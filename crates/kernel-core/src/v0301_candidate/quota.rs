@@ -29,6 +29,14 @@ pub struct Token {
     generation: u64,
 }
 
+/// Preserve the resource owner's typed rejection instead of conflating it
+/// with quota exhaustion or stale registration.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PrepareError<E> {
+    Quota(Error),
+    Resource(E),
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum State {
     Free,
@@ -160,20 +168,59 @@ impl LocalQuota {
         physical: u32,
         quota: u32,
     ) -> Result<Token, Error> {
+        match self.prepare_with(slot, group, group_generation, physical, quota, || {
+            Ok::<(), core::convert::Infallible>(())
+        }) {
+            Ok((token, ())) => Ok(token),
+            Err(PrepareError::Quota(error)) => Err(error),
+            Err(PrepareError::Resource(never)) => match never {},
+        }
+    }
+
+    /// Candidate composition with a trusted *failure-atomic reservation*
+    /// primitive, such as FreePool::reserve on a real FrameMeta ledger.
+    /// All quota, slot and generation checks precede the resource call. Once
+    /// it succeeds the quota update cannot fail. A resource error is allowed
+    /// only if no reservation, publication, or unresolved effect has occurred;
+    /// an uncertain or externally visible effect must not use this adapter.
+    /// The caller holds the real gates across both parts, binds the exact
+    /// resource result to this token, and must prove resource release before
+    /// returning the associated quota. No lock or new grant is supplied here.
+    pub fn prepare_with<T, E>(
+        &mut self,
+        slot: usize,
+        group: usize,
+        group_generation: u64,
+        physical: u32,
+        quota: u32,
+        reserve: impl FnOnce() -> Result<T, E>,
+    ) -> Result<(Token, T), PrepareError<E>> {
         if quota == 0 || (self.owner.resource == Resource::Credit && physical == 0) {
-            return Err(Error::Invalid);
+            return Err(PrepareError::Quota(Error::Invalid));
         }
-        let g = self.group(group, group_generation)?;
-        let s = *self.slots.get(slot).ok_or(Error::Invalid)?;
+        let g = self
+            .group(group, group_generation)
+            .map_err(PrepareError::Quota)?;
+        let s = *self
+            .slots
+            .get(slot)
+            .ok_or(PrepareError::Quota(Error::Invalid))?;
         if s.state != State::Free {
-            return Err(Error::Busy);
+            return Err(PrepareError::Quota(Error::Busy));
         }
-        let next = s.generation.checked_add(1).ok_or(Error::Exhausted)?;
+        let next = s
+            .generation
+            .checked_add(1)
+            .ok_or(PrepareError::Quota(Error::Exhausted))?;
         let f = self
             .physical_free
             .checked_sub(physical)
-            .ok_or(Error::Exhausted)?;
-        let u = g.free.checked_sub(quota).ok_or(Error::Exhausted)?;
+            .ok_or(PrepareError::Quota(Error::Exhausted))?;
+        let u = g
+            .free
+            .checked_sub(quota)
+            .ok_or(PrepareError::Quota(Error::Exhausted))?;
+        let resource = reserve().map_err(PrepareError::Resource)?;
         self.physical_free = f;
         self.groups[group].free = u;
         self.slots[slot] = Slot {
@@ -184,11 +231,14 @@ impl LocalQuota {
             quota,
             state: State::Reserved,
         };
-        Ok(Token {
-            owner: self.owner,
-            slot,
-            generation: next,
-        })
+        Ok((
+            Token {
+                owner: self.owner,
+                slot,
+                generation: next,
+            },
+            resource,
+        ))
     }
 
     fn lookup(&self, token: Token) -> Result<Slot, Error> {

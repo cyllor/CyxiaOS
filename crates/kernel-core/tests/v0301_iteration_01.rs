@@ -172,3 +172,65 @@ fn quota_token_cannot_be_used_by_another_shard_or_boot() {
     assert!(quota::LocalQuota::new(1, 0, quota::Resource::Page, 1).is_err());
     assert!(quota::LocalQuota::new(1, 2, quota::Resource::Credit, 65).is_err());
 }
+
+#[test]
+fn checked_prepare_rejects_busy_slot_before_calling_resource_owner() {
+    use quota::{LocalQuota, PrepareError, Resource};
+    let mut q = LocalQuota::new(1, 1, Resource::Credit, 4).unwrap();
+    q.bind_group(0, 1, 4).unwrap();
+    let token = q.prepare(0, 0, 1, 1, 1).unwrap();
+    let r = q.prepare_with(0, 0, 1, 1, 1, || -> Result<(), ()> {
+        panic!("busy slot reached resource owner")
+    });
+    assert_eq!(r.err(), Some(PrepareError::Quota(Error::Busy)));
+    assert_eq!((q.physical_free(), q.group_free(0, 1)), (3, Ok(3)));
+    q.rollback(token).unwrap();
+}
+
+#[test]
+fn checked_prepare_rejects_stale_group_and_physical_capacity_before_owner_call() {
+    use quota::{LocalQuota, PrepareError, Resource};
+    let mut q = LocalQuota::new(1, 1, Resource::Credit, 1).unwrap();
+    q.bind_group(0, 1, 4).unwrap();
+    for (generation, physical, expected) in [
+        (2, 1, Error::Stale),
+        (1, 2, Error::Exhausted),
+        (1, 0, Error::Invalid),
+    ] {
+        let r = q.prepare_with(0, 0, generation, physical, 1, || -> Result<(), ()> {
+            panic!("invalid input reached resource owner")
+        });
+        assert_eq!(r.err(), Some(PrepareError::Quota(expected)));
+        assert_eq!((q.physical_free(), q.group_free(0, 1)), (1, Ok(4)));
+    }
+}
+
+#[test]
+fn checked_prepare_preserves_resource_error_and_accepts_once() {
+    use core::cell::Cell;
+    use quota::{LocalQuota, PrepareError, Resource};
+    let mut q = LocalQuota::new(1, 1, Resource::Credit, 2).unwrap();
+    q.bind_group(0, 1, 2).unwrap();
+    assert_eq!(
+        q.prepare_with(0, 0, 1, 1, 1, || Err::<(), _>(17u32)),
+        Err(PrepareError::Resource(17))
+    );
+    assert_eq!((q.physical_free(), q.group_free(0, 1)), (2, Ok(2)));
+    let calls = Cell::new(0);
+    let (token, value) = q
+        .prepare_with(0, 0, 1, 1, 1, || {
+            calls.set(calls.get() + 1);
+            Ok::<_, u32>(42u32)
+        })
+        .unwrap();
+    assert_eq!((calls.get(), value), (1, 42));
+    q.activate(token).unwrap();
+    q.mark_unknown(token).unwrap();
+    assert_eq!(
+        q.complete_after_proof(token, || Err(Error::NotReady)),
+        Err(Error::NotReady)
+    );
+    assert_eq!((q.physical_free(), q.group_free(0, 1)), (1, Ok(1)));
+    q.complete_after_proof(token, || Ok(())).unwrap();
+    assert_eq!((q.physical_free(), q.group_free(0, 1)), (2, Ok(2)));
+}
