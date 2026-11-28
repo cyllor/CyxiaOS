@@ -22,6 +22,7 @@ from v020_production_qemu import SCRATCH_BYTES, create_scratch, qemu_args, sha, 
 from verify_smp import boot_ram_mib, require
 from verify_unified import attest_qemu
 from verify_v020_signed_resident import ROLES, STARTUP, boot, verify_disk
+from v020_g4_d08_catalog import read_catalog
 
 
 FLUSH = "VIRTIO_BLK_F_FLUSH"
@@ -180,7 +181,8 @@ def check_reopen(lines: list, snapshot: dict, *, flush: bool, before: str, after
             "boot_rows": boot_rows, "attach_errors": attach_errors}
 
 
-def reopen(binary: Path, elf: Path, disk: Path, output: Path, timeout: float, *, flush: bool) -> dict:
+def reopen(binary: Path, elf: Path, disk: Path, output: Path, timeout: float, *, flush: bool,
+           expected_policy_envelope: bytes | None = None) -> dict:
     output.mkdir()
     before = sha(disk)
     require("," not in str(disk), "scratch path cannot contain a comma in QEMU drive options")
@@ -239,7 +241,8 @@ def reopen(binary: Path, elf: Path, disk: Path, output: Path, timeout: float, *,
     lines = b"".join(frames).decode("ascii").splitlines()
     detail = check_reopen(lines, final, flush=flush, before=before, after=sha(disk))
     if flush:
-        detail["policy_sha256"] = verify_disk(disk, 2, rows(lines, "V020_SIGNED_RESIDENT_ROLE"))
+        detail["policy_sha256"] = verify_disk(disk, 2, rows(lines, "V020_SIGNED_RESIDENT_ROLE"),
+                                              expected_policy_envelope=expected_policy_envelope)
     detail["qmp_replay_checked"] = True
     detail["capture_sha256"] = {name: sha(output / name) for name in ("argv.json", "serial.bin", "serial.txt", "qmp.jsonl", "qemu-stderr.log")}
     return detail
@@ -276,6 +279,7 @@ def main() -> int:
     for name in ("fresh-elf", "reopen-elf", "qemu", "qemu-source", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--qemu-sha256", required=True)
+    parser.add_argument("--catalog", type=Path, help="exact canonical signed D08 test catalog")
     parser.add_argument("--timeout", type=float, default=45)
     args = parser.parse_args()
     require(1 <= args.timeout <= 120, "invalid run timeout")
@@ -294,30 +298,37 @@ def main() -> int:
               "formal_status": "NOT_RUN", "status": "FAIL", "checker_sha256": sha(Path(__file__)),
               **identity, **images}
     try:
+        catalog = args.catalog.resolve(strict=True) if args.catalog else None
+        policy, catalog_hashes = read_catalog(catalog) if catalog else (None, None)
+        result["policy_input_scope"] = "canonical-test-catalog" if catalog else "legacy-opaque-scratch"
+        result["catalog_sha256"] = catalog_hashes
         disk = output / "scratch.raw"
         require("," not in str(disk), "scratch path cannot contain a comma in QEMU drive options")
         create_scratch(disk)
         result["initial_disk_sha256"] = sha(disk)
         seed_dir = output / "seed"
         result["seed"] = boot(str(binary), fresh, seed_dir, args.timeout, disk, 1,
-                              budget_trace=True)
+                              budget_trace=True, expected_policy_envelope=policy)
         seed = result["seed"]
         seal_seed_capture(seed, seed_dir, disk)
         negative_dir = output / "without-flush"
         result["without_flush"] = reopen(binary, reopen_elf, disk, negative_dir, args.timeout,
-                                         flush=False)
+                                         flush=False, expected_policy_envelope=policy)
         negative = result["without_flush"]
         negative["preserved_disk_sha256"] = preserve_disk(
             disk, negative_dir / "scratch-after.raw", negative["after_sha256"])
         require(seed["preserved_disk_sha256"] == negative["before_sha256"]
                 == negative["preserved_disk_sha256"], "retained negative media differs from the seed")
-        result["with_flush"] = reopen(binary, reopen_elf, disk, output / "with-flush", args.timeout, flush=True)
+        result["with_flush"] = reopen(binary, reopen_elf, disk, output / "with-flush", args.timeout, flush=True,
+                                      expected_policy_envelope=policy)
         positive = result["with_flush"]
         require(negative["after_sha256"] == positive["before_sha256"]
                 and set(positive["host_features"]) - {FLUSH} == set(negative["host_features"]),
                 "paired boots used different media or another device feature changed")
         require(sha(fresh) == images["fresh_elf_sha256"] and sha(reopen_elf) == images["reopen_elf_sha256"]
                 and sha(binary) == identity["qemu_sha256"], "an input binary changed during the run")
+        if catalog:
+            require(read_catalog(catalog) == (policy, catalog_hashes), "catalog changed during the run")
         result["status"] = "PASS"
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
