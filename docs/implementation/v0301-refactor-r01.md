@@ -11,3 +11,7 @@ Baseline: e4f85f053354b06838bd9c147e468b0ca30d17b3 plus CI bootstrap 3701e4678b5
 ## R01 continuation: previous iteration integration
 
 Six distinct Rust components from the earlier iteration are imported under the existing opt-in v0301-candidate feature: pages, quota, locks, versions, batch and budget. Duplicate FIFO and denial implementations are not imported; their roles are now represented in the canonical ticket and audit modules above. The earlier resource, publication and batching tests are retained. No new production allocator, transfer, file commit or publisher is selected by this feature. Original design attachments and the full local trace are kept outside the public repository; no original acceptance verdict has changed.
+
+## Physical FrameMeta transition refactor
+
+F03/F12 §7.5.6: reuse the original physical row reservation transition for both reference first-fit and the opt-in exact-ID primitive. A delegated-index root-gate adapter can now inspect actual canonical FREE FrameMeta rows, rather than only an abstract callback. Three tests use the existing dense 1 GiB ledger, check permanent/allocated/quarantined rows, generation exhaustion, reference cursor preservation and atomic failure of the whole delegation-index batch. These are not native shard concurrency, root escrow, dual-dimensional admission, or allocator cutover. Native first-fit remains default and must never run against a live delegated allocator on the same resource.

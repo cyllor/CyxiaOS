@@ -727,25 +727,76 @@ impl<'a> Ledger<'a> {
             if r.flags & STATE != FREE {
                 continue;
             }
-            let Some(next) = r.frame_generation.checked_add(1) else {
-                *r = FrameMeta::unowned(PERMANENT, r.frame_generation);
-                continue;
-            };
-            *r = FrameMeta {
-                owner_slot: owner.slot,
-                owner_generation: owner.generation,
-                frame_generation: next,
-                flags: RESERVED | DIRTY,
-                ..FrameMeta::ZERO
-            };
-            return Ok(Handle {
-                index: i as u32,
-                generation: next,
-                owner,
-            });
+            if let Some(handle) = Self::reserve_free_row(i as u32, r, owner) {
+                return Ok(handle);
+            }
         }
         Err(Error::Capacity)
     }
+    // The original first-fit allocator and the candidate exact-ID allocator
+    // use one physical row transition; there is no second FrameMeta owner.
+    fn reserve_free_row(index: u32, r: &mut FrameMeta, owner: Owner) -> Option<Handle> {
+        let Some(next) = r.frame_generation.checked_add(1) else {
+            *r = FrameMeta::unowned(PERMANENT, r.frame_generation);
+            return None;
+        };
+        *r = FrameMeta {
+            owner_slot: owner.slot,
+            owner_generation: owner.generation,
+            frame_generation: next,
+            flags: RESERVED | DIRTY,
+            ..FrameMeta::ZERO
+        };
+        Some(Handle {
+            index,
+            generation: next,
+            owner,
+        })
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    fn canonical_free(r: &FrameMeta) -> bool {
+        (r.flags == FREE || r.flags == FREE | DIRTY)
+            && r.owner_slot == NONE
+            && r.owner_generation == 0
+            && r.empty_refs()
+    }
+
+    /// Read the real physical row under the existing trusted ledger gate.
+    /// This is not a proof that the free frame is delegated to a given CPU
+    /// or available outside a pending root transfer.
+    #[cfg(feature = "v0301-candidate")]
+    pub fn exact_free(&self, index: u32) -> Result<bool, Error> {
+        if self.static_mode || self.pool_mode {
+            return Ok(false);
+        }
+        let r = self.rows.get(index as usize).ok_or(Error::Invalid)?;
+        Ok(Self::canonical_free(r) && r.frame_generation < u64::MAX)
+    }
+
+    /// Candidate primitive for F12's O(1) exact frame-ID allocation.
+    /// The caller must hold the actual authorized local/root gate and verify
+    /// delegation, non-escrowed free-list membership, quota and completion
+    /// reservation. Neither the index nor this primitive grants authority.
+    /// Do not mix the first-fit reference allocator with a live delegated
+    /// pool: a protected boot-time selection is required.
+    #[cfg(feature = "v0301-candidate")]
+    pub fn reserve_exact(&mut self, index: u32, owner: Owner) -> Result<Handle, Error> {
+        if self.static_mode || self.pool_mode {
+            return Err(Error::Capacity);
+        }
+        if !owner.valid() {
+            return Err(Error::Unauthorized);
+        }
+        let r = self.rows.get_mut(index as usize).ok_or(Error::Invalid)?;
+        if !Self::canonical_free(r) {
+            return Err(Error::Busy);
+        }
+        // No first-fit cursor change: lower unconsumed physical IDs must not
+        // be skipped if this primitive is used in a reference test.
+        Self::reserve_free_row(index, r, owner).ok_or(Error::Exhausted)
+    }
+
     /// The native owner zeroes the exclusive actual page before it can
     /// become mapped. Failed clearing is quarantined, not returned free.
     pub fn commit(
@@ -1215,6 +1266,130 @@ mod tests {
         assert_eq!(again.generation(), a.generation() + 1);
         assert_eq!(ledger.reserve(owner).unwrap().index(), c.index() + 1);
         assert_eq!(ledger.inventory().unwrap().reserved, 4);
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    #[test]
+    fn delegated_exact_reservation_preserves_reference_first_fit_and_generations() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let ram = MemoryRegion {
+            kind: RegionKind::Ram,
+            ..region(0, RAM_BYTES)
+        };
+        let fixed = [
+            region(0, 64 * 1024 * 1024),
+            region(64 * 1024 * 1024, TABLE_BYTES as u64),
+            region(74 * 1024 * 1024, POOL_BYTES),
+            region(82 * 1024 * 1024, POOL_BYTES),
+        ];
+        let mut ledger = Ledger::initialize(&mut rows, ram, fixed, &[]).unwrap();
+        let first = (90 * 1024 * 1024 / PAGE) as u32;
+        let target = first + 4;
+        let owner = Owner {
+            slot: 1,
+            generation: 1,
+        };
+        assert_eq!(ledger.exact_free(0), Ok(false));
+        assert_eq!(ledger.reserve_exact(0, owner), Err(Error::Busy));
+        assert_eq!(ledger.exact_free(COUNT as u32), Err(Error::Invalid));
+        assert_eq!(ledger.exact_free(target), Ok(true));
+        let h = ledger.reserve_exact(target, owner).unwrap();
+        assert_eq!(h.index(), target);
+        assert_eq!(ledger.exact_free(target), Ok(false));
+        assert_eq!(ledger.reserve_exact(target, owner), Err(Error::Busy));
+        assert_eq!(ledger.reserve(owner).unwrap().index(), first);
+        ledger.quarantine(h).unwrap();
+        assert_eq!(ledger.exact_free(target), Ok(false));
+        assert_eq!(
+            ledger.reclaim(h, |_| Err(Error::Unknown)),
+            Err(Error::Unknown)
+        );
+        assert_eq!(ledger.exact_free(target), Ok(false));
+        ledger.reclaim(h, |_| Ok(())).unwrap();
+        assert_eq!(ledger.exact_free(target), Ok(true));
+        let successor = Owner {
+            slot: 1,
+            generation: 2,
+        };
+        let next = ledger.reserve_exact(target, successor).unwrap();
+        assert_eq!(next.generation(), h.generation() + 1);
+        assert_eq!(ledger.commit(h, false, |_| panic!()), Err(Error::Stale));
+        assert_eq!(ledger.inventory().unwrap().reserved, 2);
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    #[test]
+    fn delegation_rejects_real_allocated_and_permanent_frames_atomically() {
+        use crate::v0301_candidate::pages::{DelegationIndex, Owner as Shard};
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let ram = MemoryRegion {
+            kind: RegionKind::Ram,
+            ..region(0, RAM_BYTES)
+        };
+        let fixed = [
+            region(0, 64 * 1024 * 1024),
+            region(64 * 1024 * 1024, TABLE_BYTES as u64),
+            region(74 * 1024 * 1024, POOL_BYTES),
+            region(82 * 1024 * 1024, POOL_BYTES),
+        ];
+        let mut ledger = Ledger::initialize(&mut rows, ram, fixed, &[]).unwrap();
+        let first = (90 * 1024 * 1024 / PAGE) as usize;
+        let h = ledger
+            .reserve_exact(
+                (first + 1) as u32,
+                Owner {
+                    slot: 1,
+                    generation: 1,
+                },
+            )
+            .unwrap();
+        let mut index = DelegationIndex::new();
+        assert!(
+            index
+                .reassign_from_ledger(&ledger, &[first, first + 1], Shard::Root, Shard::Cpu1)
+                .is_err()
+        );
+        assert_eq!(index.owner(first), Ok(Shard::Root));
+        assert!(
+            index
+                .reassign_from_ledger(&ledger, &[0], Shard::Root, Shard::Cpu1)
+                .is_err()
+        );
+        ledger.quarantine(h).unwrap();
+        ledger.reclaim(h, |_| Ok(())).unwrap();
+        index
+            .reassign_from_ledger(&ledger, &[first, first + 1], Shard::Root, Shard::Cpu1)
+            .unwrap();
+        assert_eq!(index.owner(first), Ok(Shard::Cpu1));
+        assert_eq!(index.owner(first + 1), Ok(Shard::Cpu1));
+        assert_eq!(ledger.exact_free(first as u32), Ok(true));
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    #[test]
+    fn exact_reservation_retires_exhausted_generation_without_wrapping() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let ram = MemoryRegion {
+            kind: RegionKind::Ram,
+            ..region(0, RAM_BYTES)
+        };
+        let fixed = [
+            region(0, 64 * 1024 * 1024),
+            region(64 * 1024 * 1024, TABLE_BYTES as u64),
+            region(74 * 1024 * 1024, POOL_BYTES),
+            region(82 * 1024 * 1024, POOL_BYTES),
+        ];
+        let mut ledger = Ledger::initialize(&mut rows, ram, fixed, &[]).unwrap();
+        let first = (90 * 1024 * 1024 / PAGE) as u32;
+        ledger.rows[first as usize].frame_generation = u64::MAX;
+        let owner = Owner {
+            slot: 1,
+            generation: 1,
+        };
+        assert_eq!(ledger.exact_free(first), Ok(false));
+        assert_eq!(ledger.reserve_exact(first, owner), Err(Error::Exhausted));
+        assert_eq!(ledger.rows[first as usize].flags, PERMANENT);
+        assert_eq!(ledger.reserve(owner).unwrap().index(), first + 1);
     }
 
     #[test]

@@ -19,6 +19,22 @@ impl DelegationIndex {
             0 => Owner::Root, 1 => Owner::Cpu1, 2 => Owner::Cpu2, _ => Owner::Cpu3,
         })
     }
+    /// Root-gate variant using the actual canonical FrameMeta ledger.
+    /// Caller still holds the exact ID transfer record and both relevant
+    /// custody gates. In-flight IDs must be absent from all free lists.
+    pub fn reassign_from_ledger(
+        &mut self,
+        ledger: &crate::frame_meta_v0199::Ledger<'_>,
+        frames: &[usize],
+        from: Owner,
+        to: Owner,
+    ) -> Result<(), Error> {
+        self.reassign_free(frames, from, to, |id| {
+            u32::try_from(id)
+                .ok()
+                .is_some_and(|id| ledger.exact_free(id) == Ok(true))
+        })
+    }
     /// Candidate root-gate helper. Caller MUST hold the root and relevant shard
     /// gates, ensure real FREE FrameMeta rows, freeze the exact IDs in unique
     /// transfer custody, and commit quota/ownership changes in the same gate.
