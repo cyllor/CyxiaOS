@@ -225,6 +225,12 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
             })
     }
 
+    /// Observe the custody of one verified completion without releasing it.
+    pub fn retains_completion(&self, token: Token, operation: Operation) -> bool {
+        self.pending.get(usize::from(token.slot))
+            == Some(&Some((token, operation, COMPLETED_RETAINED)))
+    }
+
     /// Read old requests after the owner has permanently fenced submission.
     /// Only a verified and retained block completion sets `completed`.
     pub fn terminal_custody(&self) -> Option<BlockTerminalCustody> {
@@ -1370,10 +1376,13 @@ mod tests {
         // A caller cannot return DMA/descriptor custody before the actual
         // used-ring completion and checked device status are observed.
         assert_eq!(b.acknowledge(token), Err(Error::Response));
+        assert!(!b.retains_completion(token, Operation::Flush));
         unsafe { complete(m, token.slot, false, 0) };
         let c = b.poll(&mut [0; 512], &p).unwrap().unwrap();
         assert_eq!(c.token, token);
         assert_eq!(c.operation, Operation::Flush);
+        assert!(b.retains_completion(token, Operation::Flush));
+        assert!(!b.retains_completion(token, Operation::Read(0)));
         assert!(!b.is_quiescent());
         // A delayed ACK does not convert the held completion into a timeout.
         p.clock.set(300_000_000);
@@ -1382,11 +1391,13 @@ mod tests {
             generation: token.generation + 1,
             ..token
         };
+        assert!(!b.retains_completion(forged, Operation::Flush));
         assert_eq!(b.acknowledge(forged), Err(Error::Response));
         assert!(!b.is_quiescent());
         b.acknowledge(token).unwrap();
         assert!(b.is_quiescent());
         assert_eq!(b.acknowledge(token), Err(Error::Response));
+        assert!(!b.retains_completion(token, Operation::Flush));
     }
 
     #[test]

@@ -7,13 +7,11 @@ use cyxia_kernel_core::frame_meta_v0199::{Handle, Ledger, Owner, Reference};
 use zeroize::Zeroize;
 
 pub(super) const MAX_PAGES: usize = 8;
-const VM_BASE: u64 = 0x0000_0040_0000_0000;
-const VM_END: u64 = VM_BASE + SLOT_BYTES;
 const REGION_SLOTS: usize = 16;
 const REGION_CAP: u32 = 0x410;
 const RECEIPTS: usize = 64;
 const REPLY_BYTES: usize = 32;
-const VM_PAGES: usize = (SLOT_BYTES as usize) / PAGE;
+const VM_PAGES: usize = (placement::EL0_LEAF_BYTES as usize) / PAGE;
 const DIRECT_FLAGS: u64 = 0x0060_0000_0000_0703;
 
 #[unsafe(link_section = ".bss.sec_n")]
@@ -95,6 +93,7 @@ struct Receipt {
 }
 
 pub(super) struct Vm {
+    base: u64,
     owner: Owner,
     quota: usize,
     page_count: usize,
@@ -103,10 +102,6 @@ pub(super) struct Vm {
     regions: [Option<Region>; REGION_SLOTS],
     receipts: [Option<Receipt>; RECEIPTS],
     used: usize,
-}
-
-pub(super) fn contains(address: u64) -> bool {
-    (VM_BASE..VM_END).contains(&address)
 }
 
 fn managed<E>(result: Result<E, SvcError>) -> Result<E, Errno> {
@@ -232,6 +227,24 @@ pub(super) fn pinned<E>(
 
 impl Vm {
     pub(super) fn prepare(space: Space, grant: Grant) -> Result<Self, Errno> {
+        let base = space.layout.anonymous.ok_or(Errno::Auth)?;
+        if !placement::valid_anonymous_aperture(base) {
+            return Err(Errno::Auth);
+        }
+        // SAFETY: CPU0 owns the unpublished tables. The private aperture is
+        // disjoint from every permitted PIE and stack L1 index.
+        let (upper, lower) = unsafe {
+            let upper = addr_of_mut!((*space.backing).root.0)
+                .cast::<u64>()
+                .add((base >> 30) as usize);
+            let lower = addr_of_mut!(VM_MIDDLE.0)
+                .cast::<u64>()
+                .add((base >> 21 & 511) as usize);
+            if upper.read_volatile() != 0 || lower.read_volatile() != 0 {
+                return Err(Errno::Conflict);
+            }
+            (upper, lower)
+        };
         let page_count = usize::from(grant.owned_pages);
         let owner = Owner {
             slot: space.actor.id as u32,
@@ -256,21 +269,14 @@ impl Vm {
             }
             Ok(frames)
         }))?;
-        // SAFETY: CPU0 owns these unpublished tables. VM_BASE has a separate
-        // L1 index from every permitted PIE and stack placement.
+        // SAFETY: the preflighted empty entries still belong solely to CPU0.
         unsafe {
-            let root = addr_of_mut!((*space.backing).root.0)
-                .cast::<u64>()
-                .add((VM_BASE >> 30) as usize);
-            let middle = addr_of_mut!(VM_MIDDLE.0).cast::<u64>();
-            if root.read_volatile() != 0 || middle.read_volatile() != 0 {
-                return Err(Errno::Conflict);
-            }
-            middle.write_volatile(pa(addr_of!(VM_LEAF).cast()).0 | 3);
-            root.write_volatile(pa(addr_of!(VM_MIDDLE).cast()).0 | 3);
+            lower.write_volatile(pa(addr_of!(VM_LEAF).cast()).0 | 3);
+            upper.write_volatile(pa(addr_of!(VM_MIDDLE).cast()).0 | 3);
         }
         tlbi();
         Ok(Self {
+            base,
             owner,
             quota: usize::from(grant.vm_pages),
             page_count,
@@ -285,6 +291,10 @@ impl Vm {
     pub(super) fn possesses(&self, slot: u32) -> bool {
         self.slot(slot)
             .is_some_and(|index| self.regions[index].is_some())
+    }
+
+    pub(super) fn contains(&self, address: u64) -> bool {
+        (self.base..self.base + placement::EL0_LEAF_BYTES).contains(&address)
     }
 
     fn slot(&self, selector: u32) -> Option<usize> {
@@ -366,10 +376,10 @@ impl Vm {
 
     fn choose(&self, hint: u64, pages: usize) -> Result<usize, Errno> {
         if hint != 0 {
-            if !contains(hint) || !hint.is_multiple_of(PAGE as u64) {
+            if !self.contains(hint) || !hint.is_multiple_of(PAGE as u64) {
                 return Err(Errno::Format);
             }
-            let start = ((hint - VM_BASE) / PAGE as u64) as usize;
+            let start = ((hint - self.base) / PAGE as u64) as usize;
             return if self.available(start, pages) {
                 Ok(start)
             } else {
@@ -444,7 +454,7 @@ impl Vm {
         let mut result = [0; REPLY_BYTES];
         let epoch = self.owner.generation;
         result[..8].copy_from_slice(&selector(epoch, REGION_CAP + slot as u32).to_le_bytes());
-        result[8..16].copy_from_slice(&(VM_BASE + (region.start * PAGE) as u64).to_le_bytes());
+        result[8..16].copy_from_slice(&(self.base + (region.start * PAGE) as u64).to_le_bytes());
         result[16..24].copy_from_slice(&len.to_le_bytes());
         result[24..].copy_from_slice(&epoch.to_le_bytes());
         copy_out(space, Some(self), reply, &result)
@@ -580,8 +590,14 @@ impl Vm {
         count: usize,
         write: bool,
     ) -> Result<Fragment, Errno> {
-        checked_user_span(address, count, VM_BASE, VM_END).map_err(|_| Errno::Fault)?;
-        let offset = address - VM_BASE;
+        checked_user_span(
+            address,
+            count,
+            self.base,
+            self.base + placement::EL0_LEAF_BYTES,
+        )
+        .map_err(|_| Errno::Fault)?;
+        let offset = address - self.base;
         let index = (offset / PAGE as u64) as usize;
         let mapping = self.mapping(index).ok_or(Errno::Fault)?;
         let entry = space.leaf(address, addr_of!(VM_MIDDLE), addr_of!(VM_LEAF))?;
@@ -607,11 +623,11 @@ impl Vm {
         if !is_live_epoch(space.actor.generation)
             || esr >> 26 != 0x24
             || esr & 0x3f != 0x07
-            || !contains(context.far)
+            || !self.contains(context.far)
         {
             return false;
         }
-        let index = ((context.far - VM_BASE) / PAGE as u64) as usize;
+        let index = ((context.far - self.base) / PAGE as u64) as usize;
         let Some(region) = self
             .regions
             .iter_mut()

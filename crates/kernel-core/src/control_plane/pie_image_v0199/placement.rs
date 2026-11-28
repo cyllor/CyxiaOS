@@ -1,0 +1,166 @@
+//! Candidate windows for native business address spaces.
+
+use super::{Error, PAGE_BYTES, ROLE_STACK_BYTES};
+use core::ops::Range;
+
+pub const PIE_WINDOW: Range<u64> = 0x0000_0001_0000_0000..0x0000_0008_0000_0000;
+pub const ANONYMOUS_WINDOW: Range<u64> = 0x0000_0010_0000_0000..0x0000_0040_0000_0000;
+pub const STACK_TOP_WINDOW: Range<u64> = 0x0000_0060_0000_0000..0x0000_0070_0000_0000;
+pub const EL0_LEAF_BYTES: u64 = 2 * 1024 * 1024;
+pub const MAX_RANDOM_ATTEMPTS: usize = 16;
+
+const STACK_BYTES: u64 = ROLE_STACK_BYTES as u64;
+const STACK_TOPS_PER_LEAF: u64 = (EL0_LEAF_BYTES - STACK_BYTES) / PAGE_BYTES;
+const STACK_TOPS: u64 =
+    (STACK_TOP_WINDOW.end - STACK_TOP_WINDOW.start) / EL0_LEAF_BYTES * STACK_TOPS_PER_LEAF - 1;
+const ANONYMOUS_LEAVES: u64 = (ANONYMOUS_WINDOW.end - ANONYMOUS_WINDOW.start) / EL0_LEAF_BYTES;
+
+fn select<const BYTES: usize, T>(
+    draws: &[[u8; BYTES]],
+    place: impl FnMut(&[u8; BYTES]) -> Option<T>,
+) -> Result<T, Error> {
+    draws
+        .iter()
+        .take(MAX_RANDOM_ATTEMPTS)
+        .find_map(place)
+        .ok_or(Error::Exhausted)
+}
+
+fn slot(word: u64, count: u64) -> Option<u64> {
+    // Reject the final incomplete group so every slot has the same probability.
+    let index = word % count;
+    (word - index <= u64::MAX - (count - 1)).then_some(index)
+}
+
+fn valid_image_size(image_bytes: u64) -> bool {
+    (1..=EL0_LEAF_BYTES).contains(&image_bytes) && image_bytes.is_multiple_of(PAGE_BYTES)
+}
+
+pub fn validate_image_and_stack(image: u64, stack_top: u64, image_bytes: u64) -> bool {
+    if !valid_image_size(image_bytes)
+        || !PIE_WINDOW.contains(&image)
+        || !image.is_multiple_of(EL0_LEAF_BYTES)
+        || image + image_bytes > PIE_WINDOW.end
+        || !STACK_TOP_WINDOW.contains(&stack_top)
+        || !stack_top.is_multiple_of(PAGE_BYTES)
+    {
+        return false;
+    }
+    let guard = stack_top - STACK_BYTES - PAGE_BYTES;
+    guard >= STACK_TOP_WINDOW.start && guard / EL0_LEAF_BYTES == (stack_top - 1) / EL0_LEAF_BYTES
+}
+
+pub fn select_image_and_stack(draws: &[[u8; 16]], image_bytes: u64) -> Result<(u64, u64), Error> {
+    if !valid_image_size(image_bytes) {
+        return Err(Error::Invalid);
+    }
+    let image_slots = (PIE_WINDOW.end - PIE_WINDOW.start - image_bytes) / EL0_LEAF_BYTES + 1;
+    select(draws, |draw| {
+        let image_slot = slot(
+            u64::from_le_bytes(draw[..8].try_into().unwrap()),
+            image_slots,
+        )?;
+        let stack_slot = slot(
+            u64::from_le_bytes(draw[8..].try_into().unwrap()),
+            STACK_TOPS,
+        )?;
+        let image = PIE_WINDOW.start + image_slot * EL0_LEAF_BYTES;
+        let stack_top = STACK_TOP_WINDOW.start
+            + stack_slot / STACK_TOPS_PER_LEAF * EL0_LEAF_BYTES
+            + (stack_slot % STACK_TOPS_PER_LEAF + 1) * PAGE_BYTES
+            + STACK_BYTES;
+        Some((image, stack_top))
+    })
+}
+
+/// One private leaf table backs the signed task group's checked VM operations.
+pub fn valid_anonymous_aperture(base: u64) -> bool {
+    ANONYMOUS_WINDOW.contains(&base)
+        && base.is_multiple_of(EL0_LEAF_BYTES)
+        && base + EL0_LEAF_BYTES <= ANONYMOUS_WINDOW.end
+}
+
+pub fn select_anonymous_aperture(draws: &[[u8; 8]]) -> Result<u64, Error> {
+    select(draws, |draw| {
+        let index = slot(u64::from_le_bytes(*draw), ANONYMOUS_LEAVES)?;
+        Some(ANONYMOUS_WINDOW.start + index * EL0_LEAF_BYTES)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pair_draw(image: u64, stack: u64) -> [u8; 16] {
+        let mut draw = [0; 16];
+        draw[..8].copy_from_slice(&image.to_le_bytes());
+        draw[8..].copy_from_slice(&stack.to_le_bytes());
+        draw
+    }
+
+    #[test]
+    fn native_pie_covers_first_and_last_frozen_slot() {
+        let image_bytes = 65_536;
+        let first = select_image_and_stack(&[pair_draw(0, 0)], image_bytes).unwrap();
+        let last = select_image_and_stack(&[pair_draw(14_335, 0)], image_bytes).unwrap();
+        assert_eq!(first.0, 4 << 30);
+        assert_eq!(last.0, (32 << 30) - 2_097_152);
+        assert!(validate_image_and_stack(last.0, last.1, image_bytes));
+        assert!(!validate_image_and_stack(32 << 30, last.1, image_bytes));
+        assert!(!validate_image_and_stack(
+            first.0 + 4096,
+            first.1,
+            image_bytes
+        ));
+    }
+
+    #[test]
+    fn native_stack_excludes_window_end_and_keeps_one_private_guard_page() {
+        let image_bytes = 65_536;
+        let first = select_image_and_stack(&[pair_draw(0, 0)], image_bytes).unwrap();
+        let last = select_image_and_stack(&[pair_draw(0, 32_768 * 504 - 2)], image_bytes).unwrap();
+        assert_eq!(first.1, (384 << 30) + 9 * 4096);
+        assert_eq!(last.1, (448 << 30) - 4096);
+        assert!(validate_image_and_stack(last.0, last.1, image_bytes));
+        for top in [(384 << 30) + 8 * 4096, first.1 - 1, 448 << 30] {
+            assert!(!validate_image_and_stack(first.0, top, image_bytes));
+        }
+    }
+
+    #[test]
+    fn signed_task_aperture_is_aligned_and_inside_the_frozen_window() {
+        assert_eq!(
+            select_anonymous_aperture(&[0u64.to_le_bytes()]),
+            Ok(64 << 30)
+        );
+        let last = (256 << 30) - 2_097_152;
+        assert_eq!(
+            select_anonymous_aperture(&[98_303u64.to_le_bytes()]),
+            Ok(last)
+        );
+        assert!(valid_anonymous_aperture(last));
+        assert!(!valid_anonymous_aperture(256 << 30));
+        assert!(!valid_anonymous_aperture((64 << 30) + 4096));
+    }
+
+    #[test]
+    fn native_placement_stops_after_sixteen_rejected_draws() {
+        let rejected = pair_draw(u64::MAX, 0);
+        let candidate = pair_draw(9, 21);
+        let mut words = [rejected; 17];
+        words[16] = candidate;
+        assert_eq!(
+            select_image_and_stack(&words, 65_536),
+            Err(Error::Exhausted)
+        );
+        words[15] = candidate;
+        assert!(select_image_and_stack(&words, 65_536).is_ok());
+
+        let mut draws = [u64::MAX.to_le_bytes(); 17];
+        draws[16] = 0u64.to_le_bytes();
+        assert_eq!(select_anonymous_aperture(&draws), Err(Error::Exhausted));
+        draws[15] = draws[16];
+        assert_eq!(select_anonymous_aperture(&draws), Ok(64 << 30));
+        assert_eq!(select_anonymous_aperture(&[]), Err(Error::Exhausted));
+    }
+}

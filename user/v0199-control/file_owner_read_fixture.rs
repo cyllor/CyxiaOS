@@ -3,8 +3,12 @@
 #![no_main]
 
 mod audit_hash;
-#[cfg(cyxia_fixture_write)]
+#[cfg(cyxia_fixture_namespace)]
+mod file_owner_namespace_fixture;
+#[cfg(all(cyxia_fixture_write, not(cyxia_fixture_namespace)))]
 mod file_owner_write_fixture;
+#[cfg(cyxia_fixture_write)]
+mod file_owner_write_transport;
 use audit_hash::sha256;
 use core::{arch::asm, panic::PanicInfo};
 
@@ -261,9 +265,13 @@ extern "C" fn _start(args: *const u64, len: usize) -> ! {
     check(len == 24, 1);
     // SAFETY: the native loader placed these three aligned words on this stack.
     let [epoch, x1, x2] = unsafe { args.cast::<[u64; 3]>().read_volatile() };
-    #[cfg(cyxia_fixture_write)]
+    #[cfg(cyxia_fixture_namespace)]
+    use file_owner_namespace_fixture::{reader, service};
+    #[cfg(all(cyxia_fixture_write, not(cyxia_fixture_namespace)))]
     use file_owner_write_fixture::{reader, service};
     if x1 & 0xffff == 0xf210 {
+        #[cfg(cyxia_fixture_restore_reissue)]
+        let x2 = file_owner_write_fixture::after_restore(epoch, x1, args, x2);
         reader(epoch, x1, x2)
     } else {
         service(epoch, x1, x2)

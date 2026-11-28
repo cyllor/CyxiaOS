@@ -9,6 +9,8 @@ pub const FRAME_BYTES: usize = 512;
 pub const HEADER_BYTES: usize = 48;
 pub const NORMAL_SLOTS: usize = 10;
 pub const RECOVERY_SLOTS: usize = 6;
+pub const CONTROL_RPC_SLOT_BYTES: usize = 2048;
+pub const CONTROL_RPC_POOL_BYTES: usize = (NORMAL_SLOTS + RECOVERY_SLOTS) * CONTROL_RPC_SLOT_BYTES;
 pub const MAX_WAIT_NS: u64 = 500_000_000;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(i32)]
@@ -736,8 +738,8 @@ impl RpcTable {
         Ok(())
     }
 }
-const _: () = assert!(core::mem::size_of::<Slot>() <= 2048);
-const _: () = assert!(core::mem::size_of::<RpcTable>() <= 16 * 2048);
+const _: () = assert!(core::mem::size_of::<Slot>() <= CONTROL_RPC_SLOT_BYTES);
+const _: () = assert!(core::mem::size_of::<RpcTable>() <= CONTROL_RPC_POOL_BYTES);
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -770,6 +772,77 @@ mod tests {
         }
         (b, n)
     }
+
+    #[test]
+    fn shared_budget_preserves_independent_audit_and_publisher_custody() {
+        let mut table = RpcTable::new();
+        assert!(core::mem::size_of_val(&table) <= 32 * 1024);
+        let audit = caller();
+        let publisher = Caller {
+            holder: Identity {
+                id: 8,
+                generation: 7,
+            },
+            role: 8,
+            endpoint: 3,
+            cap: 10,
+            ..audit
+        };
+        table.bind(audit, false).unwrap();
+        table.bind(publisher, false).unwrap();
+        let (audit_wire, len) = req(Op::AuditRead, 1, 0);
+        let Admission::Execute(audit_ticket) = table
+            .admit(audit, &audit_wire[..len], FRAME_BYTES, 1, 1000, 7, |_| {
+                Ok(())
+            })
+            .unwrap()
+        else {
+            panic!("first audit request did not own its slot");
+        };
+        let (mut decision, len) = req(Op::DecisionRead, 1, 0);
+        put64(&mut decision, 48, 1);
+        put64(&mut decision, 56, 7);
+        put64(&mut decision, 64, 1);
+        let decision = &decision[..len];
+        let Admission::Execute(publisher_ticket) = table
+            .admit(publisher, decision, FRAME_BYTES, 1, 1000, 7, |_| Ok(()))
+            .unwrap()
+        else {
+            panic!("first publisher request did not own its slot");
+        };
+        let reply = table
+            .complete(publisher_ticket, State::Done, 0, 7, &[0x71; 256], || Ok(()))
+            .unwrap();
+        table
+            .complete(audit_ticket, State::Done, 0, 7, &[0x19; 144], || Ok(()))
+            .unwrap();
+        let (ack, len) = req(Op::Ack, 1, 1);
+        assert!(matches!(
+            table.admit(audit, &ack[..len], FRAME_BYTES, 2, 1000, 7, |_| panic!()),
+            Ok(Admission::Acknowledged(_))
+        ));
+        let replacement = Caller {
+            holder: Identity {
+                generation: 8,
+                ..audit.holder
+            },
+            endpoint: 12,
+            cap: 13,
+            ..audit
+        };
+        table.close(audit).unwrap();
+        table.retire_closed(audit, |_| Ok(())).unwrap();
+        table.replace_closed(audit, replacement, || Ok(())).unwrap();
+        assert_eq!(
+            table.admit(audit, &ack[..len], FRAME_BYTES, 2, 1000, 7, |_| panic!()),
+            Err(Error::Auth)
+        );
+        assert_eq!(
+            table.admit(publisher, decision, FRAME_BYTES, 2, 1000, 7, |_| panic!()),
+            Ok(Admission::Replay(reply))
+        );
+    }
+
     #[test]
     fn stale_live_cap_cannot_read_or_ack_retained_reply() {
         let mut t = RpcTable::new();

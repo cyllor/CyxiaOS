@@ -12,9 +12,10 @@ use super::{
     file_media_unified_v1::{
         BASELINE_SYSTEM_BLOCKS, BASELINE_SYSTEM_OBJECTS, UNIFIED_SYSTEM_BLOCKS,
         UNIFIED_SYSTEM_OBJECTS, UnifiedSystemKind, UnifiedSystemObject, decode_object_envelope,
-        mount::verify_snapshot_homes, unified_map_from_baseline,
+        mount::verify_snapshot_homes, protection_candidate::ProtectionRecord,
+        unified_map_from_baseline, unified_superblock_pair,
     },
-    file_media_v0199::{SuperblockV1, crc32c_zeroed},
+    file_media_v0199::{BLOCK_COUNT, SuperblockV1, crc32c_zeroed},
     file_receipt_store_v0199::{self, RECEIPT_STORE_BYTES, ReceiptStoreSummary},
     file_structure_v1::{self, BLOCK, INODES, Inode, StructureEvidence, SystemKind, SystemObject},
     offline_config_v1::{Principal, VerifiedOfflineConfig},
@@ -113,6 +114,39 @@ impl MountEvidence {
         }
     }
 
+    /// Preserve already published authorization across an exclusive live
+    /// checkpoint. The freshly verified homes must retain the exact boot,
+    /// recovery receipt and durable open proof; a cold mount stays closed.
+    pub fn retain_snapshot_writes(&mut self, running: &Self) -> Result<(), Error> {
+        if self.boot != running.boot || self.security != running.security {
+            return Err(Error::Stale);
+        }
+        let prior = running.snapshot.as_ref().ok_or(Error::Unauthorized)?;
+        let selected = self.snapshot.as_mut().ok_or(Error::Unauthorized)?;
+        if !prior.writes_open() {
+            return Ok(());
+        }
+        let old = prior.protection.ok_or(Error::Conflict)?;
+        let new = selected.protection.ok_or(Error::Conflict)?;
+        if !prior.has_open_proof()
+            || !selected.has_open_proof()
+            || prior.completed_restore() != selected.completed_restore()
+            || !selected.catalog.is_some_and(|catalog| catalog.has_periodic_coverage())
+            || new.object_generation < old.object_generation
+            || new.online_age_ns < old.online_age_ns
+            || new != (ProtectionRecord {
+                object_generation: new.object_generation,
+                online_age_ns: new.online_age_ns,
+                retention_deadlines: new.retention_deadlines,
+                ..old
+            })
+        {
+            return Err(Error::Stale);
+        }
+        selected.requalify_open();
+        Ok(())
+    }
+
     /// Qualify a verified open receipt for this running boot. Cold mount
     /// always starts closed. The native owner must authenticate the separate
     /// protection role, exact current boot and durable restore/open evidence.
@@ -136,6 +170,7 @@ impl MountEvidence {
 }
 pub struct Workspace {
     structure: file_structure_v1::Workspace,
+    allocation_census: Option<(SuperblockV1, [u8; 32])>,
     boot: [u8; BLOCK],
     security: [u8; BLOCK],
     index: [u8; BLOCK],
@@ -146,6 +181,7 @@ impl Workspace {
     pub const fn new() -> Self {
         Self {
             structure: file_structure_v1::Workspace::new(),
+            allocation_census: None,
             boot: [0; BLOCK],
             security: [0; BLOCK],
             index: [0; BLOCK],
@@ -158,6 +194,45 @@ impl Workspace {
     /// before reusing this workspace for any different committed view.
     pub fn history_owns(&self, block: u32) -> bool {
         self.structure.history_owns(block)
+    }
+
+    /// Match the protected history census to the caller's current catalog.
+    /// A partial remount cannot lend a previously verified set of marks.
+    pub fn history_owns_for(&self, snapshot: &MountedSnapshots, block: u32) -> Result<bool, Error> {
+        if block >= BLOCK_COUNT {
+            return Err(Error::Invalid);
+        }
+        if !self
+            .allocation_census
+            .is_some_and(|(_, catalog)| catalog == snapshot.catalog_sha256)
+        {
+            return Err(Error::Stale);
+        }
+        Ok(self.history_owns(block))
+    }
+
+    /// Reconcile the verified live/history union with its physical checkpoint
+    /// before the exclusive owner lends the bitmap to the journal allocator.
+    /// The single BootEpoch pair may be committed separately in the log.
+    pub fn verify_checkpointed_allocation(
+        &self,
+        io: &mut impl EpochBlockIo,
+        checkpoint: SuperblockV1,
+        mounted: &MountEvidence,
+    ) -> Result<(), Error> {
+        let snapshot = mounted.snapshot.as_ref().ok_or(Error::Unauthorized)?;
+        if self.allocation_census != Some((checkpoint, snapshot.catalog_sha256)) {
+            return Err(Error::Stale);
+        }
+        let mut first = [0; BLOCK];
+        let mut second = [0; BLOCK];
+        io.read(0, &mut first)?;
+        io.read(1, &mut second)?;
+        if unified_superblock_pair(&first, &second)? != checkpoint {
+            return Err(Error::Stale);
+        }
+        snapshot.verify_current(&mut first, |block, out| io.read(block, out))?;
+        self.structure.verify_allocation_bitmap(io, &mut first)
     }
 
     /// Validate the transaction cursor of every receipt retained in the
@@ -495,6 +570,7 @@ pub fn validate(
     w: &mut Workspace,
     policy: impl FnMut(Acl, Inode, Option<SystemKind>) -> Result<(), Error>,
 ) -> Result<MountEvidence, Error> {
+    w.allocation_census = None;
     file_structure_v1::validate_system_layout(system)?;
     let payloads = read_baseline_payloads(io, sb, system, principals, w)?;
     let structure =
@@ -553,6 +629,7 @@ pub fn validate_unified(
     w: &mut Workspace,
     policy: impl FnMut(Acl, Inode, Option<UnifiedSystemKind>) -> Result<(), Error>,
 ) -> Result<MountEvidence, Error> {
+    w.allocation_census = None;
     let system = unified_map_from_baseline(baseline, snapshot)?;
     // Use the index buffer only before reading the protected index. The
     // mount's receipt query custody must retain its exact validated bytes
@@ -593,6 +670,7 @@ pub fn validate_unified_resident(
     w: &mut Workspace,
     policy: impl FnMut(Acl, Inode, Option<UnifiedSystemKind>) -> Result<(), Error>,
 ) -> Result<MountEvidence, Error> {
+    w.allocation_census = None;
     let system = unified_map_from_baseline(baseline, snapshot)?;
     let mut snapshots = verify_snapshot_homes(io, sb, snapshot, &mut w.index)?;
     let payloads = read_baseline_payloads(io, sb, baseline, principals, w)?;
@@ -622,6 +700,7 @@ pub fn validate_unified_resident(
         UNIFIED_SYSTEM_BLOCKS,
     )?;
     snapshots.historical_only_blocks = historical_only;
+    w.allocation_census = Some((sb, snapshots.catalog_sha256));
     mounted.snapshot = Some(snapshots);
     mounted.baseline_system = Some(*baseline);
     Ok(mounted)
@@ -629,7 +708,6 @@ pub fn validate_unified_resident(
 
 /// Compute the bitmap after dropping one verified retiring root. The caller
 /// retains the mount's exclusive freeze while calculating and publishing it.
-#[cfg(not(target_os = "none"))]
 pub(super) fn gc_bitmap_after(
     io: &mut impl EpochBlockIo,
     sb: SuperblockV1,
@@ -639,6 +717,7 @@ pub(super) fn gc_bitmap_after(
     retained: &super::file_media_unified_v1::catalog_candidate::CatalogRecord,
     bitmap_after: &mut [[u8; BLOCK]; 4],
 ) -> Result<u32, Error> {
+    w.allocation_census = None;
     let system = unified_map_from_baseline(baseline, snapshot)?;
     file_structure_v1::scan_gc_reclaim(
         sb,
@@ -1125,9 +1204,21 @@ mod tests {
             let mounted = verify(&mut disk, &mut work).unwrap();
             assert_eq!(mounted.snapshot.unwrap().historical_only_blocks, 2);
             assert!(!mounted.may_overwrite_in_place());
+            assert_eq!(
+                work.history_owns_for(&mounted.snapshot.unwrap(), HISTORY_FILE),
+                Ok(true)
+            );
+            assert_eq!(
+                work.history_owns_for(&genesis.snapshot.unwrap(), HISTORY_FILE),
+                Err(Error::Stale)
+            );
 
             disk.set_allocated(HISTORY_FILE, false);
             assert_eq!(verify(&mut disk, &mut work), Err(Error::Conflict));
+            assert_eq!(
+                work.history_owns_for(&mounted.snapshot.unwrap(), HISTORY_FILE),
+                Err(Error::Stale)
+            );
             disk.set_allocated(HISTORY_FILE, true);
             let bad_child = &mut disk.0.get_mut(&HISTORY_ROOT).unwrap()[..128];
             p64(bad_child, 8, 99);
@@ -1434,6 +1525,7 @@ mod tests {
                     CHECKPOINT,
                     Some(&snapshots),
                     &mut pages[0],
+                    false,
                 )
                 .unwrap();
             assert_eq!(
@@ -1517,6 +1609,7 @@ mod tests {
                         next,
                         mounted.snapshot.as_ref(),
                         &mut pages[0],
+                        false,
                     )
                     .unwrap();
                 let finished = matches!(resume_cut, 0 | 4);
@@ -1531,6 +1624,527 @@ mod tests {
                 assert!(!mounted.writes_open());
             }
         }
+    }
+
+    #[test]
+    fn online_age_credits_one_measured_quantum_and_replays_only_the_effect_commit() {
+        use crate::security::{
+            recovery_v1::{
+                RecoveryWorkspace,
+                resident::{Journal, Record},
+            },
+            snapshot_online_age_v1::{
+                ONLINE_AGE_QUANTUM_NS, OnlineAgeCommit, OnlineAgeReplay, advance_online_age,
+            },
+        };
+
+        let (mut seed, baseline, snapshot) = unified_fixture();
+        add_snapshot(&mut seed, 6, false, HISTORY_FILE);
+        superblocks(&mut seed);
+        let protection_page = seed.0.get_mut(&SNAPSHOT_PROTECTION_BLOCK).unwrap();
+        let mut before = ProtectionRecord::decode(&**protection_page).unwrap();
+        before.cleanup_frozen = true;
+        before.encode(protection_page).unwrap();
+        let mut after = before;
+        after.object_generation += 1;
+        after.online_age_ns += ONLINE_AGE_QUANTUM_NS;
+        let expected = OnlineAgeCommit {
+            online_age_ns: after.online_age_ns,
+            commit_lsn: 10,
+        };
+        let mut new_page = [0; BLOCK];
+        after.encode(&mut new_page).unwrap();
+        for cut_at in [0, 1, 2, 3, 4] {
+            let mut disk = PowerDisk {
+                durable: Disk(seed.0.clone()),
+                pending: BTreeMap::new(),
+                flushes: 0,
+                cut_at,
+                cut_after_flush: true,
+            };
+            let mut workspace = Workspace::new();
+            let mut mounted = validate_unified_resident(
+                &mut disk,
+                CHECKPOINT,
+                &baseline,
+                &snapshot,
+                &principals(),
+                &mut workspace,
+                |_, _, _| Ok(()),
+            )
+            .unwrap();
+            let original_mount = mounted;
+            let mut journal_work = RecoveryWorkspace::new();
+            let mut writer =
+                Journal::inspect(&mut disk, &mut journal_work, CHECKPOINT, None, |_| Ok(()))
+                    .unwrap()
+                    .into_writer()
+                    .unwrap();
+            let mut page = [0; BLOCK];
+            assert_eq!(
+                advance_online_age(
+                    &mut writer,
+                    &mut mounted,
+                    2,
+                    ONLINE_AGE_QUANTUM_NS - 1,
+                    &mut page
+                ),
+                Ok(None),
+            );
+            assert_eq!(
+                advance_online_age(
+                    &mut writer,
+                    &mut mounted,
+                    3,
+                    ONLINE_AGE_QUANTUM_NS,
+                    &mut page
+                ),
+                Err(Error::Stale),
+            );
+            assert_eq!(
+                writer.evidence().unwrap().last_commit_lsn,
+                CHECKPOINT.checkpoint_lsn
+            );
+            let result = advance_online_age(
+                &mut writer,
+                &mut mounted,
+                2,
+                3 * ONLINE_AGE_QUANTUM_NS,
+                &mut page,
+            );
+            let mut expected_mount = original_mount;
+            if cut_at == 0 {
+                assert_eq!(result, Ok(Some(expected)));
+                let snap = expected_mount.snapshot.as_mut().unwrap();
+                snap.protection = Some(after);
+                snap.protection_sha256 = Sha256::digest(new_page).into();
+            } else {
+                assert_eq!(result, Err(Error::Unknown));
+            }
+            assert_eq!(mounted, expected_mount);
+            drop(writer);
+            assert_eq!(
+                disk.durable.0[&SNAPSHOT_PROTECTION_BLOCK],
+                seed.0[&SNAPSHOT_PROTECTION_BLOCK]
+            );
+
+            let mut replay = OnlineAgeReplay::default();
+            let mut tx = None;
+            let mut journal =
+                Journal::inspect(&mut disk, &mut journal_work, CHECKPOINT, None, |record| {
+                    match record {
+                        Record::Begin(plan) => {
+                            tx = Some(plan);
+                            Ok(())
+                        }
+                        Record::Image { home, contents } => {
+                            replay.image(tx.unwrap(), 0, home, contents)
+                        }
+                        Record::End { committed } => replay.finish(committed),
+                    }
+                })
+                .unwrap();
+            let effective = SuperblockV1 {
+                checkpoint_lsn: journal.evidence().last_commit_lsn,
+                ..CHECKPOINT
+            };
+            let mounted = validate_unified_resident(
+                &mut journal.view(),
+                effective,
+                &baseline,
+                &snapshot,
+                &principals(),
+                &mut workspace,
+                |_, _, _| Ok(()),
+            )
+            .unwrap();
+            let raw = &*seed.0[&SNAPSHOT_PROTECTION_BLOCK];
+            let snap = mounted.snapshot.as_ref().unwrap();
+            replay.verify(raw, snap).unwrap();
+            let committed = cut_at == 0 || cut_at == 4;
+            assert_eq!(replay.committed_age(), committed.then_some(expected));
+            assert_eq!(replay.awaiting_effect(), [2, 3].contains(&cut_at));
+            assert_eq!(
+                snap.protection,
+                Some(if committed { after } else { before })
+            );
+            if replay.touched() {
+                assert_eq!(replay.verify(&new_page, snap).is_ok(), committed);
+            }
+        }
+    }
+
+    #[test]
+    fn cold_maintenance_preserves_delete_through_gc_checkpoint_and_cut() {
+        check_maintenance_checkpoint_and_cut(false);
+    }
+
+    #[test]
+    fn quiesced_maintenance_preserves_retained_open_through_pending_delete_and_gc() {
+        check_maintenance_checkpoint_and_cut(true);
+    }
+
+    fn check_maintenance_checkpoint_and_cut(previously_open: bool) {
+        use crate::security::{
+            file_media_unified_v1::{
+                SNAP_OP_OPEN_WRITES, SNAP_OP_RESTORE,
+                catalog_candidate::{
+                    CatalogEntry,
+                    lifecycle::{
+                        GcVolume, GcWorkspace, append_checkpoint_gc, checkpoint_gc_target,
+                    },
+                },
+                request_store::{
+                    RequestRecord, RequestState, RequestStoreHeader, Watermark, record_location,
+                },
+            },
+            recovery_v1::{
+                RecoveryWorkspace, RedoTransaction, RedoWriter,
+                resident::{
+                    Journal, Record,
+                    snapshot_gc::{
+                        ExpirationReplay, GcReplay, MAINTENANCE_SLOT, append_checkpoint_delete,
+                        append_checkpoint_delete_quiesced,
+                    },
+                },
+            },
+            snapshot_restore_native_v1::restore_receipt,
+            snapshot_service_v4::{
+                FileReqKey, RECOVERY_SLOT, SnapshotKey, SnapshotRequest, encode_request,
+            },
+        };
+
+        let (mut disk, baseline, snapshots) = unified_fixture();
+        let slot = 6usize;
+        let retiring_file = if previously_open {
+            add_snapshot(&mut disk, 0, false, HISTORY_FILE);
+            add_snapshot(&mut disk, 3, false, HISTORY_FILE);
+            HISTORY_FILE + 10
+        } else {
+            HISTORY_FILE
+        };
+        add_snapshot(&mut disk, slot as u32, false, retiring_file);
+        disk.set_allocated(retiring_file, true);
+        superblocks(&mut disk);
+        let mut checkpoint = CHECKPOINT;
+        let mut watermarks = [Watermark::EMPTY; 16];
+        watermarks[MAINTENANCE_SLOT] = Watermark {
+            client_generation: 1,
+            highest_accepted_seq: 0,
+        };
+        if previously_open {
+            checkpoint.checkpoint_lsn = 28;
+            let superblock = disk.0.get_mut(&1).unwrap();
+            p64(&mut **superblock, 40, checkpoint.checkpoint_lsn);
+            seal(&mut **superblock, 76);
+            let restore_key = FileReqKey {
+                fs_uuid: checkpoint.fs_uuid,
+                client_slot: RECOVERY_SLOT,
+                client_generation: 1,
+                request_seq: 1,
+            };
+            let source = SnapshotKey {
+                fs_uuid: checkpoint.fs_uuid,
+                slot: 0,
+                snapshot_id: 1,
+                slot_generation: 1,
+            };
+            let pending = |op, key: FileReqKey, view, body: &[u8]| {
+                let mut frame = [0; 128];
+                let len = encode_request(op, key.request_seq, Some(key), view, body, 9, &mut frame)
+                    .unwrap();
+                RequestRecord::pending(&SnapshotRequest::decode(&frame[..len], 9).unwrap()).unwrap()
+            };
+            let mut body = [0; 48];
+            body[..40].copy_from_slice(&source.encode().unwrap());
+            p32(&mut body, 40, 2);
+            let restore = restore_receipt(
+                pending(SNAP_OP_RESTORE, restore_key, 1, &body),
+                RedoTransaction {
+                    fs_uuid: checkpoint.fs_uuid,
+                    log_epoch: 1,
+                    txid: 4,
+                    begin_lsn: 16,
+                    commit_lsn: 20,
+                    first_log_block: 26,
+                    log_blocks: 8,
+                },
+            )
+            .unwrap();
+            body.fill(0);
+            p64(&mut body, 0, 1);
+            body[8..44].copy_from_slice(&restore_key.encode().unwrap());
+            let mut open = pending(
+                SNAP_OP_OPEN_WRITES,
+                FileReqKey {
+                    request_seq: 2,
+                    ..restore_key
+                },
+                2,
+                &body,
+            );
+            open.state = RequestState::Done;
+            open.new_live_view_epoch = 2;
+            open.log_epoch = 1;
+            open.txid = 6;
+            open.commit_lsn = checkpoint.checkpoint_lsn;
+            let mut payload = [0; 16];
+            p64(&mut payload, 0, 2);
+            open.replace_payload(&payload).unwrap();
+            open.seal_result().unwrap();
+            let (home, range) = record_location(56).unwrap();
+            let (_, next) = record_location(57).unwrap();
+            let mut records = [0; BLOCK];
+            restore
+                .encode((&mut records[range]).try_into().unwrap())
+                .unwrap();
+            open.encode((&mut records[next]).try_into().unwrap())
+                .unwrap();
+            disk.0.insert(home, Box::new(records));
+            let page = disk.0.get_mut(&SNAPSHOT_PROTECTION_BLOCK).unwrap();
+            let mut protection = ProtectionRecord::decode(&**page).unwrap();
+            protection.object_generation += 2;
+            protection.protection_generation = 2;
+            protection.live_view_epoch = 2;
+            protection.writes_open = true;
+            protection.reopen_proof_digest = open.result_digest;
+            protection.encode(page).unwrap();
+            watermarks[RECOVERY_SLOT as usize] = Watermark {
+                client_generation: 1,
+                highest_accepted_seq: 2,
+            };
+        }
+        RequestStoreHeader {
+            fs_uuid: CHECKPOINT.fs_uuid,
+            generation: if previously_open { 3 } else { 1 },
+            watermarks,
+        }
+        .encode(disk.0.get_mut(&SNAPSHOT_REQUEST_START).unwrap())
+        .unwrap();
+
+        let mut disk = PowerDisk {
+            durable: disk,
+            pending: BTreeMap::new(),
+            flushes: 0,
+            cut_at: 0,
+            cut_after_flush: false,
+        };
+        let mut mount = Workspace::new();
+        let mut work = RecoveryWorkspace::new();
+        for (gc, cut_after_admission) in [(false, true), (false, false), (true, false)] {
+            let verify = |io: &mut _, sb, work: &mut Workspace| {
+                validate_unified_resident(
+                    io,
+                    sb,
+                    &baseline,
+                    &snapshots,
+                    &principals(),
+                    work,
+                    |_, _, _| Ok(()),
+                )
+            };
+            let before = verify(&mut disk, checkpoint, &mut mount).unwrap();
+            assert_eq!(
+                before.snapshot.unwrap().protection.unwrap().writes_open,
+                previously_open
+            );
+            assert!(!before.writes_open());
+            disk.flushes = 0;
+            disk.cut_at = if cut_after_admission { 4 } else { 0 };
+            disk.cut_after_flush = true;
+            let catalog = {
+                let append = |writer: &mut RedoWriter<'_, PowerDisk>| {
+                    if gc {
+                        let target = checkpoint_gc_target(&before).unwrap();
+                        let released = append_checkpoint_gc(
+                            writer,
+                            GcVolume {
+                                baseline: &baseline,
+                                snapshot: &snapshots,
+                                principals: &principals(),
+                            },
+                            &before,
+                            target,
+                            &mut mount,
+                            &mut GcWorkspace::new(),
+                            |_, _| Ok(()),
+                        )?;
+                        assert_eq!(released, if previously_open { 1 } else { 2 });
+                    } else if cut_after_admission && !previously_open {
+                        assert!(append_checkpoint_delete(writer, &before, 1)?);
+                    } else {
+                        if previously_open {
+                            assert!(!ExpirationReplay::can_append(&before));
+                        }
+                        let unchanged = writer.evidence();
+                        assert!(ExpirationReplay::can_append_quiesced(&before));
+                        assert_eq!(
+                            append_checkpoint_delete_quiesced(writer, &before, 1, || Err(
+                                Error::Busy
+                            )),
+                            Err(Error::Busy),
+                        );
+                        assert_eq!(writer.evidence(), unchanged);
+                        assert!(append_checkpoint_delete_quiesced(
+                            writer,
+                            &before,
+                            1,
+                            || Ok(())
+                        )?);
+                    }
+                    Ok(())
+                };
+                let authored = Journal::inspect(&mut disk, &mut work, checkpoint, None, |_| Ok(()))
+                    .unwrap()
+                    .append_for_checkpoint(append, |_| Ok(()));
+                if cut_after_admission {
+                    assert!(matches!(authored, Err(Error::Unknown)));
+                    None
+                } else {
+                    let mut catalog = [0; BLOCK];
+                    authored
+                        .unwrap()
+                        .view()
+                        .read(SNAPSHOT_CATALOG_BLOCK, &mut catalog)
+                        .unwrap();
+                    Some(catalog)
+                }
+            };
+            disk.cut_at = 0;
+            // The new catalog reached its home before the alternating
+            // superblock. All other physical homes still have the old bytes.
+            if let Some(catalog) = catalog {
+                disk.write(SNAPSHOT_CATALOG_BLOCK, &catalog).unwrap();
+                disk.flush().unwrap();
+            }
+            let mut expiring = ExpirationReplay::default();
+            let mut retiring = GcReplay::default();
+            let mut tx = None;
+            let mut index = 0;
+            let mut journal = Journal::inspect(&mut disk, &mut work, checkpoint, None, |record| {
+                match record {
+                    Record::Begin(transaction) => {
+                        tx = Some(transaction);
+                        index = 0;
+                    }
+                    Record::Image { home, contents } => {
+                        if gc {
+                            retiring.image(tx.unwrap(), index, home, contents)?;
+                        } else {
+                            expiring.image(tx.unwrap(), index, home, contents)?;
+                        }
+                        index += 1;
+                    }
+                    Record::End { committed } => {
+                        retiring.finish(committed)?;
+                        expiring.finish(committed)?;
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+            let lsn = journal.evidence().last_commit_lsn;
+            let next = SuperblockV1 {
+                checkpoint_lsn: lsn,
+                generation: checkpoint.generation + 1,
+                log_epoch: checkpoint.log_epoch + 1,
+                ..checkpoint
+            };
+            let mut page = [0; BLOCK];
+            let predecessor = if gc {
+                retiring
+                    .verify_raw(&mut journal.raw_view(), &mut page)
+                    .unwrap();
+                validate_unified_resident(
+                    &mut retiring.predecessor(journal.view()),
+                    next,
+                    &baseline,
+                    &snapshots,
+                    &principals(),
+                    &mut mount,
+                    |_, _, _| Ok(()),
+                )
+                .unwrap()
+            } else {
+                expiring
+                    .verify_raw(&mut journal.raw_view(), &mut page)
+                    .unwrap();
+                validate_unified_resident(
+                    &mut expiring.predecessor(journal.view()),
+                    next,
+                    &baseline,
+                    &snapshots,
+                    &principals(),
+                    &mut mount,
+                    |_, _, _| Ok(()),
+                )
+                .unwrap()
+            };
+            assert_eq!(predecessor, before);
+            let after = validate_unified_resident(
+                &mut journal.view(),
+                next,
+                &baseline,
+                &snapshots,
+                &principals(),
+                &mut mount,
+                |_, _, _| Ok(()),
+            )
+            .unwrap();
+            let snapshot = after.snapshot.unwrap();
+            assert_eq!(snapshot.protection.unwrap().writes_open, previously_open);
+            assert_eq!(
+                snapshot.has_open_proof(),
+                previously_open && !cut_after_admission
+            );
+            if gc {
+                retiring
+                    .verify_transition(&predecessor, &after, checkpoint.checkpoint_lsn)
+                    .unwrap();
+                assert_eq!(retiring.verified_commit(), Some(lsn));
+                assert!(matches!(
+                    after.snapshot.unwrap().catalog.unwrap().entries[slot],
+                    CatalogEntry::Free { slot_generation: 1 }
+                ));
+            } else {
+                expiring
+                    .verify_transition(&mut journal.raw_view(), &predecessor, &after, 1)
+                    .unwrap();
+                let snapshot = after.snapshot.unwrap();
+                if cut_after_admission {
+                    assert_eq!(expiring.verified_commit(), None);
+                    assert_eq!(snapshot.requests.nonterminal, 1);
+                    assert!(matches!(
+                        snapshot.catalog.unwrap().entries[slot],
+                        CatalogEntry::Active(_)
+                    ));
+                } else {
+                    assert_eq!(expiring.verified_commit(), Some(lsn));
+                    assert!(snapshot.has_committed_deletion(slot));
+                    assert_eq!(snapshot.requests.nonterminal, 0);
+                }
+            }
+            checkpoint = journal
+                .checkpoint(|disk, _| {
+                    let observed = verify(disk, next, &mut mount)?;
+                    if observed != after {
+                        return Err(Error::Conflict);
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(checkpoint, next);
+            mount
+                .verify_checkpointed_allocation(&mut disk, checkpoint, &after)
+                .unwrap();
+        }
+        let allocated = |block| {
+            disk.durable.0[&BITMAP_START]
+                .get((block / 8) as usize)
+                .is_some_and(|byte| byte & (1u8 << (block % 8)) != 0)
+        };
+        assert!(!allocated(retiring_file));
+        assert_eq!(allocated(HISTORY_ROOT), previously_open);
     }
 
     #[test]
@@ -1812,6 +2426,7 @@ mod tests {
                     );
                     continue;
                 }
+                let published = proof.checkpoint();
                 proof
                     .handoff(&mut disk, &mut gc, |published, bits| {
                         let has =
@@ -1824,6 +2439,28 @@ mod tests {
                         Ok(())
                     })
                     .unwrap();
+                let effective = validate_unified_resident(
+                    &mut disk,
+                    published,
+                    &baseline,
+                    &snapshot,
+                    &p,
+                    &mut mount,
+                    |_, _, _| Ok(()),
+                )
+                .unwrap();
+                assert_eq!(
+                    mount.verify_checkpointed_allocation(&mut disk, checkpoint, &effective),
+                    Err(Error::Stale)
+                );
+                mount
+                    .verify_checkpointed_allocation(&mut disk, published, &effective)
+                    .unwrap();
+                disk.durable.set_allocated(HISTORY_ROOT, true);
+                assert_eq!(
+                    mount.verify_checkpointed_allocation(&mut disk, published, &effective),
+                    Err(Error::Conflict)
+                );
                 continue;
             }
             assert!(matches!(result, Err(Error::Unknown)), "cut {cut_at}");
@@ -1873,12 +2510,364 @@ mod tests {
     }
 
     #[test]
+    fn native_restore_continues_only_the_exact_checkpointed_preparation() {
+        use crate::{
+            control_plane::Identity,
+            security::{
+                file_media_unified_v1::{
+                    SLOT_MIRROR_BLOCKS, SNAP_CAP_RESTORE, SNAP_OP_RESTORE, SNAPSHOT_STRIDE,
+                    SnapshotEnrollment,
+                    catalog_candidate::{CatalogEntry, CatalogRecord},
+                    protection_candidate::RestorePhase,
+                    request_store::{RequestStoreHeader, Watermark},
+                    slot_candidate::SlotDescriptor,
+                },
+                recovery_v1::{
+                    RecoveryWorkspace, RedoImage,
+                    resident::{Journal, Record, snapshot_restore::RestoreReplay},
+                },
+                snapshot_restore_native_v1::{RestoreWorkspace, restore},
+                snapshot_service_v4::{
+                    CallBinding, FileReqKey, SnapshotGrant, SnapshotKey, SnapshotRequest,
+                    encode_request,
+                },
+            },
+        };
+        let (mut disk, baseline, snapshot) = unified_fixture();
+        // A live file and distinct retained data extent on each business
+        // inode page exercise the entire protected root, including its tail.
+        let files: [_; SLOT_MIRROR_BLOCKS as usize] = core::array::from_fn(|page| {
+            if page == 0 {
+                (1, DATA_START, HISTORY_FILE)
+            } else {
+                (page as u16 * 16, 7100 + page as u32, 7200 + page as u32)
+            }
+        });
+        let file_acl = <[u8; ACL_BYTES]>::try_from(&*disk.acl_slot(1)).unwrap();
+        let mut root = [0; BLOCK];
+        for (i, &(slot, live, target)) in files.iter().enumerate() {
+            let entry = &mut root[i * 128..(i + 1) * 128];
+            p32(entry, 0, u32::from(slot));
+            p16(entry, 4, 1);
+            p64(entry, 8, 1);
+            entry[16] = b'a' + i as u8;
+            seal(entry, 124);
+            inode(disk.inode_slot(slot), 1, 8, live, 1);
+            disk.set_allocated(live, true);
+            disk.set_allocated(target, true);
+            let acl = disk.acl_slot(slot);
+            acl.copy_from_slice(&file_acl);
+            p32(acl, 0, u32::from(slot));
+            seal(acl, 60);
+        }
+        disk.0.insert(ROOT, Box::new(root));
+        let directory_len = files.len() as u64 * 128;
+        add_snapshot(&mut disk, 0, false, HISTORY_FILE);
+        add_snapshot(&mut disk, 3, false, DATA_START);
+        disk.set_allocated(ROOT, false);
+        inode(disk.inode_slot(0), 2, directory_len, HISTORY_ROOT, 1);
+        let mut catalog =
+            CatalogRecord::decode(SNAPSHOT_CATALOG_BLOCK, &disk.0[&SNAPSHOT_CATALOG_BLOCK])
+                .unwrap();
+        for snapshot_slot in [0, 3] {
+            let descriptor_home = SNAPSHOT_SLOT_START + snapshot_slot * SNAPSHOT_STRIDE;
+            let mut digest = Sha256::new();
+            for (i, &(slot, live, target)) in files.iter().enumerate() {
+                let page = disk.0.get_mut(&(descriptor_home + 1 + i as u32)).unwrap();
+                if i == 0 {
+                    inode(&mut page[..INODE_BYTES], 2, directory_len, HISTORY_ROOT, 1);
+                }
+                let at = usize::from(slot % 16) * INODE_BYTES;
+                inode(
+                    &mut page[at..at + INODE_BYTES],
+                    1,
+                    8,
+                    if snapshot_slot == 0 { target } else { live },
+                    1,
+                );
+                digest.update(&**page);
+            }
+            let page = disk.0.get_mut(&descriptor_home).unwrap();
+            let mut descriptor = SlotDescriptor::decode(descriptor_home, page).unwrap();
+            descriptor.inode_image_sha256 = digest.finalize().into();
+            descriptor.encode(page).unwrap();
+            let CatalogEntry::Active(binding) = &mut catalog.entries[snapshot_slot as usize] else {
+                panic!("expected active slot");
+            };
+            binding.descriptor_sha256 = Sha256::digest(&**page).into();
+        }
+        catalog
+            .encode(disk.0.get_mut(&SNAPSHOT_CATALOG_BLOCK).unwrap())
+            .unwrap();
+        for (i, &(slot, _, _)) in files.iter().enumerate() {
+            let file = disk.inode_slot(slot);
+            p64(file, 24, 7 + i as u64);
+            seal(file, 252);
+        }
+        let before: [_; SLOT_MIRROR_BLOCKS as usize] =
+            core::array::from_fn(|page| disk.0[&(INODE_START + page as u32)].clone());
+        let protection_page = disk.0.get_mut(&SNAPSHOT_PROTECTION_BLOCK).unwrap();
+        let mut protection = ProtectionRecord::decode(&protection_page[..]).unwrap();
+        protection.cleanup_frozen = true;
+        protection.encode(protection_page).unwrap();
+        let mut watermarks = [Watermark::EMPTY; 16];
+        watermarks[15].client_generation = 1;
+        RequestStoreHeader {
+            fs_uuid: CHECKPOINT.fs_uuid,
+            generation: 2,
+            watermarks,
+        }
+        .encode(disk.0.get_mut(&SNAPSHOT_REQUEST_START).unwrap())
+        .unwrap();
+        superblocks(&mut disk);
+        let mut raw = PowerDisk {
+            durable: disk,
+            pending: BTreeMap::new(),
+            flushes: 0,
+            cut_at: 0,
+            cut_after_flush: true,
+        };
+        let key = FileReqKey {
+            fs_uuid: CHECKPOINT.fs_uuid,
+            client_slot: 15,
+            client_generation: 1,
+            request_seq: 1,
+        };
+        let make_request = |slot, snapshot_id| {
+            let mut body = [0; 48];
+            body[..40].copy_from_slice(
+                &SnapshotKey {
+                    fs_uuid: key.fs_uuid,
+                    snapshot_id,
+                    slot,
+                    slot_generation: 1,
+                }
+                .encode()
+                .unwrap(),
+            );
+            p32(&mut body, 40, 2);
+            let mut frame = [0; 124];
+            assert_eq!(
+                encode_request(SNAP_OP_RESTORE, 1, Some(key), 1, &body, 9, &mut frame),
+                Ok(frame.len())
+            );
+            frame
+        };
+        let frame = make_request(0, 1);
+        let request = SnapshotRequest::decode(&frame, 9).unwrap();
+        let substitute_frame = make_request(3, 4);
+        let substitute = SnapshotRequest::decode(&substitute_frame, 9).unwrap();
+        let mut checkpoint = CHECKPOINT;
+        let mut work = RecoveryWorkspace::new();
+        let mut census = Workspace::new();
+        let mut restore_work = Box::new(RestoreWorkspace::new());
+        for (continuing, expected_lsn) in [(false, 32), (true, 73)] {
+            let mut state = SecurityStateStoreV2::decode(&raw.durable.0[&STATE_HOME][..]).unwrap();
+            state.state_generation += 1;
+            state.last_boot_epoch = checkpoint.generation;
+            let boot = BootEpochStoreV1 {
+                fs_uuid: key.fs_uuid,
+                boot_epoch: state.last_boot_epoch,
+            };
+            {
+                let mut writer =
+                    Journal::inspect(&mut raw, &mut work, checkpoint, None, |_| Ok(()))
+                        .unwrap()
+                        .into_writer()
+                        .unwrap();
+                writer
+                    .append(
+                        writer.prepare(2).unwrap(),
+                        &[
+                            RedoImage {
+                                home: STATE_HOME,
+                                contents: &state.encode().unwrap(),
+                            },
+                            RedoImage {
+                                home: BOOT_HOME,
+                                contents: &boot.encode().unwrap(),
+                            },
+                        ],
+                        |_| Ok(()),
+                    )
+                    .unwrap();
+            }
+            // The first caller loses the Prepared COMMIT response. The
+            // second stages a fresh BootPair and uses the original key.
+            if !continuing {
+                raw.cut_at = raw.flushes + 4;
+            }
+            let mut writer = Journal::inspect(&mut raw, &mut work, checkpoint, None, |_| Ok(()))
+                .unwrap()
+                .into_writer()
+                .unwrap();
+            let mut mount = validate_unified_resident(
+                &mut writer.committed_view(),
+                checkpoint,
+                &baseline,
+                &snapshot,
+                &principals(),
+                &mut census,
+                |_, _, _| Ok(()),
+            )
+            .unwrap();
+            let binding = CallBinding {
+                holder: Identity {
+                    id: 1,
+                    generation: boot.boot_epoch,
+                },
+                boot_epoch: boot.boot_epoch,
+                service_generation: 1,
+                endpoint: 1,
+                selector: 9,
+                fs_uuid: key.fs_uuid,
+            };
+            let owned = mount.snapshot.unwrap();
+            let mut call = |request: &SnapshotRequest<'_>, fence, protected_inode| {
+                restore(
+                    &mut writer,
+                    &mut mount,
+                    binding,
+                    SnapshotGrant {
+                        binding,
+                        enrollment: SnapshotEnrollment::RecoverySupervisor,
+                        capability_word: SNAP_CAP_RESTORE,
+                        principal: Some((key.client_slot, key.client_generation)),
+                        history_prefix_sha256: None,
+                    },
+                    request,
+                    1,
+                    protected_inode,
+                    &mut restore_work,
+                    |home| census.history_owns_for(&owned, home),
+                    || fence,
+                )
+            };
+            if continuing {
+                assert_eq!(call(&substitute, Ok(()), None), Err(Error::Conflict));
+                assert_eq!(call(&request, Err(Error::Busy), None), Ok(None));
+                assert_eq!(
+                    call(&request, Err(Error::Unknown), None),
+                    Err(Error::Unknown)
+                );
+                let terminal = call(&request, Ok(()), None).unwrap().unwrap();
+                assert_eq!((terminal.key, terminal.commit_lsn), (key, expected_lsn));
+            } else {
+                assert_eq!(
+                    call(&request, Ok(()), Some(u32::from(files.last().unwrap().0))),
+                    Err(Error::Unauthorized)
+                );
+                assert_eq!(call(&request, Ok(()), None), Err(Error::Unknown));
+            }
+            let mut replayed_protection = [0; BLOCK];
+            let mut replayed_tail = [0; BLOCK];
+            let tail = INODE_START + SLOT_MIRROR_BLOCKS - 1;
+            if continuing {
+                writer
+                    .read_committed(SNAPSHOT_PROTECTION_BLOCK, &mut replayed_protection)
+                    .unwrap();
+                writer.read_committed(tail, &mut replayed_tail).unwrap();
+            }
+            drop(writer);
+            raw.cut_at = 0;
+            for (i, page) in before.iter().enumerate() {
+                assert_eq!(&raw.durable.0[&(INODE_START + i as u32)], page);
+            }
+            if continuing {
+                // A checkpoint can lose power with just one durable home
+                // advanced. Reinspection must still prove the full result.
+                raw.durable
+                    .0
+                    .insert(SNAPSHOT_PROTECTION_BLOCK, Box::new(replayed_protection));
+                raw.durable.0.insert(tail, Box::new(replayed_tail));
+            }
+
+            let mut replay = RestoreReplay::default();
+            let mut tx = None;
+            let mut index = 0;
+            let mut journal = Journal::inspect(&mut raw, &mut work, checkpoint, None, |record| {
+                match record {
+                    Record::Begin(plan) => {
+                        tx = (plan.begin_lsn != checkpoint.checkpoint_lsn + 1).then_some(plan);
+                        index = 0;
+                    }
+                    Record::Image { home, contents } => {
+                        if let Some(plan) = tx {
+                            replay.image(plan, index, home, contents, checkpoint)?;
+                            index += 1;
+                        }
+                    }
+                    Record::End { committed } => replay.finish(committed)?,
+                }
+                Ok(())
+            })
+            .unwrap();
+            assert!(replay.has_full_inode_witness());
+            assert_eq!(replay.commit_lsn(), continuing.then_some(expected_lsn));
+            let selected = SuperblockV1 {
+                generation: checkpoint.generation + 1,
+                log_epoch: checkpoint.log_epoch + 1,
+                checkpoint_lsn: expected_lsn,
+                ..checkpoint
+            };
+            let preflight = validate_unified_resident(
+                &mut journal.view(),
+                selected,
+                &baseline,
+                &snapshot,
+                &principals(),
+                &mut census,
+                |_, _, _| Ok(()),
+            )
+            .unwrap()
+            .snapshot
+            .unwrap();
+            replay
+                .verify_raw(&mut journal.raw_view(), &mut [0; BLOCK])
+                .unwrap();
+            replay
+                .verify(&mut journal.view(), &preflight, &request, 1, 1, |home| {
+                    census.history_owns_for(&preflight, home)
+                })
+                .unwrap();
+            assert_eq!(
+                preflight.protection.unwrap().restore_phase,
+                if continuing {
+                    RestorePhase::RestoredFrozen
+                } else {
+                    RestorePhase::Prepared
+                }
+            );
+            assert_eq!(preflight.requests.occupied, 1);
+            assert_eq!(preflight.requests.generation, 3);
+            assert_eq!(preflight.requests.nonterminal, usize::from(!continuing));
+            assert!(!preflight.writes_open());
+            assert_eq!(
+                preflight.protection.unwrap().restore_obligation_digest,
+                preflight
+                    .completed_restore()
+                    .map_or(request.digest().unwrap(), |r| r.result_digest)
+            );
+            checkpoint = journal.checkpoint(|_, _| Ok(())).unwrap();
+            assert_eq!(checkpoint, selected);
+        }
+        for (i, &(slot, _, target)) in files.iter().enumerate() {
+            let file = Inode::decode(raw.durable.inode_slot(slot)).unwrap();
+            assert_eq!(
+                (file.durable_write_seq, file.runs[0].physical),
+                (7 + i as u64, target)
+            );
+        }
+    }
+
+    #[test]
     fn restored_write_gate_requires_independent_current_durable_open() {
         use crate::{
             control_plane::Identity,
             security::{
                 file_media_unified_v1::{
-                    SNAP_CAP_PROTECTION, SNAP_OP_OPEN_WRITES, SNAP_OP_RESTORE, SnapshotEnrollment,
+                    SNAP_CAP_PROTECTION, SNAP_OP_FREEZE_SET, SNAP_OP_OPEN_WRITES, SNAP_OP_RESTORE,
+                    SnapshotEnrollment,
                     catalog_candidate::{
                         CatalogContext,
                         lifecycle::{
@@ -1893,7 +2882,9 @@ mod tests {
                     slot_candidate::SlotDescriptor,
                 },
                 recovery_v1::{
-                    RecoveryWorkspace, RedoWriter, recover_checkpoint_with_evidence, scan,
+                    RecoveryWorkspace, RedoWriter, recover_checkpoint_with_evidence,
+                    resident::{Journal, Record, snapshot::ProtectionReplay},
+                    scan,
                 },
                 snapshot_restore_gate::{
                     Commit, Phase, Prepared, Recovered, RestoreGate, RestoreKey, SnapshotKey, View,
@@ -1904,13 +2895,26 @@ mod tests {
                 },
             },
         };
+        let mut config_wire = [0; 577];
+        let config = signed_fixture(&mut config_wire);
         for cut_at in 0..=3 {
             let (mut disk, baseline, snapshot) = unified_fixture();
-            add_snapshot(&mut disk, 0, false, DATA_START);
-            add_snapshot(&mut disk, 3, false, DATA_START);
-            disk.set_allocated(HISTORY_FILE, false);
+            add_snapshot(&mut disk, 0, false, HISTORY_FILE);
+            add_snapshot(&mut disk, 3, false, HISTORY_FILE);
+            disk.set_allocated(DATA_START, false);
             disk.set_allocated(ROOT, false);
             inode(disk.inode_slot(0), 2, 128, HISTORY_ROOT, 1);
+            inode(disk.inode_slot(1), 1, 8, HISTORY_FILE, 1);
+            let mut historical = Box::new([0; BLOCK]);
+            historical[..8].copy_from_slice(b"retained");
+            disk.0.insert(HISTORY_FILE, historical);
+            let acl = disk.acl_slot(1);
+            p32(acl, 32, FILE_RIGHTS);
+            seal(acl, 60);
+            let mut security = SecurityStateStoreV2::decode(&disk.0[&STATE_HOME][..]).unwrap();
+            security.offline_config_hash = config.digest();
+            disk.0
+                .insert(STATE_HOME, Box::new(security.encode().unwrap()));
             superblocks(&mut disk);
             let descriptor =
                 SlotDescriptor::decode(SNAPSHOT_SLOT_START, &disk.0[&SNAPSHOT_SLOT_START]).unwrap();
@@ -1995,6 +2999,270 @@ mod tests {
             p.cleanup_frozen = true;
             p.restore_obligation_digest = restored.result_digest;
             p.encode(raw).unwrap();
+            // Exercise the native proof path directly, including the cuts
+            // which can durably admit or commit before the caller learns the
+            // result. None of those cuts may qualify this boot's write gate.
+            let mut native = PowerDisk {
+                durable: Disk(disk.0.clone()),
+                pending: BTreeMap::new(),
+                flushes: 0,
+                cut_at: if cut_at == 0 { 0 } else { cut_at + 1 },
+                cut_after_flush: cut_at == 3,
+            };
+            let mut history = Workspace::new();
+            let mut native_mount = validate_unified_resident(
+                &mut native,
+                CHECKPOINT,
+                &baseline,
+                &snapshot,
+                &principals(),
+                &mut history,
+                |_, _, _| Ok(()),
+            )
+            .unwrap();
+            let closed_mount = native_mount;
+            let binding = CallBinding {
+                holder: Identity {
+                    id: 11,
+                    generation: 1,
+                },
+                boot_epoch: native_mount.boot.boot_epoch,
+                service_generation: 1,
+                endpoint: 1,
+                selector: 9,
+                fs_uuid: key.fs_uuid,
+            };
+            let mut native_redo = RecoveryWorkspace::new();
+            let mut writer = Journal::inspect(&mut native, &mut native_redo, CHECKPOINT, None, |_| Ok(()))
+                .unwrap()
+                .into_writer()
+                .unwrap();
+            let decision = crate::security::snapshot_protection_tx_v1::open_writes(
+                &mut writer,
+                &mut native_mount,
+                binding,
+                SnapshotGrant {
+                    binding,
+                    enrollment: SnapshotEnrollment::RecoverySupervisor,
+                    capability_word: SNAP_CAP_PROTECTION,
+                    principal: Some((key.client_slot, key.client_generation)),
+                    history_prefix_sha256: None,
+                },
+                &open,
+                &mut [[0; BLOCK]; 2],
+                |_| Ok(()),
+            );
+            if cut_at == 0 {
+                assert_eq!(decision.unwrap().state, RequestState::Done);
+                assert!(native_mount.writes_open());
+                drop(writer);
+                let grant = SnapshotGrant {
+                    binding,
+                    enrollment: SnapshotEnrollment::RecoverySupervisor,
+                    capability_word: SNAP_CAP_PROTECTION,
+                    principal: Some((open_key.client_slot, open_key.client_generation)),
+                    history_prefix_sha256: None,
+                };
+                let mut freeze_body = [0; 16];
+                p64(&mut freeze_body, 0, 2);
+                p32(&mut freeze_body, 8, 1);
+                let freeze_key = FileReqKey {
+                    request_seq: 3,
+                    ..key
+                };
+                let mut freeze_wire = [0; 128];
+                let freeze_len = encode_request(
+                    SNAP_OP_FREEZE_SET,
+                    3,
+                    Some(freeze_key),
+                    0,
+                    &freeze_body,
+                    9,
+                    &mut freeze_wire,
+                )
+                .unwrap();
+                let freeze = SnapshotRequest::decode(&freeze_wire[..freeze_len], 9).unwrap();
+                for cut in [0, 2, 4] {
+                    native_redo = RecoveryWorkspace::new();
+                    let mut frozen_mount = native_mount;
+                    let mut frozen_disk = PowerDisk {
+                        durable: Disk(native.durable.0.clone()),
+                        pending: BTreeMap::new(),
+                        flushes: 0,
+                        cut_at: cut,
+                        cut_after_flush: true,
+                    };
+                    let mut writer =
+                        RedoWriter::open(&mut frozen_disk, &mut native_redo, CHECKPOINT).unwrap();
+                    let result = crate::security::snapshot_protection_tx_v1::freeze_set(
+                        &mut writer,
+                        &mut frozen_mount,
+                        binding,
+                        grant,
+                        &freeze,
+                        &mut [[0; BLOCK]; 2],
+                        |_| Ok(()),
+                    );
+                    assert!(!frozen_mount.writes_open());
+                    if cut == 0 {
+                        assert_eq!(result.unwrap().state, RequestState::Done);
+                        assert_eq!(
+                            crate::security::snapshot_protection_tx_v1::open_writes(
+                                &mut writer,
+                                &mut frozen_mount,
+                                binding,
+                                grant,
+                                &open,
+                                &mut [[0; BLOCK]; 2],
+                                |_| panic!("old OPEN must remain idempotent"),
+                            )
+                            .unwrap()
+                            .state,
+                            RequestState::Done
+                        );
+                        assert!(
+                            !frozen_mount.writes_open(),
+                            "old proof must not reopen the frozen view"
+                        );
+                    } else {
+                        assert_eq!(result, Err(Error::Unknown));
+                    }
+                    drop(writer);
+                    frozen_disk.cut_at = 0;
+                    let mut replay = ProtectionReplay::default();
+                    let mut tx = None;
+                    let mut index = 0;
+                    let mut journal = Journal::inspect(
+                        &mut frozen_disk,
+                        &mut native_redo,
+                        CHECKPOINT,
+                        None,
+                        |record| {
+                            match record {
+                                Record::Begin(plan) => {
+                                    tx = Some(plan);
+                                    index = 0;
+                                }
+                                Record::Image { home, contents } => {
+                                    replay.image(
+                                        tx.ok_or(Error::Conflict)?,
+                                        index,
+                                        home,
+                                        contents,
+                                        1,
+                                    )?;
+                                    index += 1;
+                                }
+                                Record::End { committed } => replay.finish(committed, false)?,
+                            }
+                            Ok(())
+                        },
+                    )
+                    .unwrap();
+                    let visible = SuperblockV1 {
+                        checkpoint_lsn: journal.evidence().last_commit_lsn,
+                        ..CHECKPOINT
+                    };
+                    let mounted = validate_unified_resident(
+                        &mut journal.view(),
+                        visible,
+                        &baseline,
+                        &snapshot,
+                        &principals(),
+                        &mut Workspace::new(),
+                        |_, _, _| Ok(()),
+                    )
+                    .unwrap();
+                    replay
+                        .verify(
+                            &mut journal.raw_view(),
+                            CHECKPOINT,
+                            mounted.snapshot.as_ref(),
+                            &mut [0; BLOCK],
+                            false,
+                        )
+                        .unwrap();
+                    assert!(!mounted.snapshot.unwrap().has_open_proof());
+                }
+
+                native_redo = RecoveryWorkspace::new();
+                let mut cold = PowerDisk {
+                    durable: Disk(native.durable.0.clone()),
+                    pending: BTreeMap::new(),
+                    flushes: 0,
+                    cut_at: 0,
+                    cut_after_flush: false,
+                };
+                let (_, next) =
+                    recover_checkpoint_with_evidence(&mut cold, &mut native_redo, |_, _| Ok(()))
+                        .unwrap();
+                let mut security =
+                    SecurityStateStoreV2::decode(&cold.durable.0[&STATE_HOME][..]).unwrap();
+                security.last_boot_epoch += 1;
+                cold.durable.0
+                    .insert(STATE_HOME, Box::new(security.encode().unwrap()));
+                let boot = BootEpochStoreV1 {
+                    fs_uuid: key.fs_uuid,
+                    boot_epoch: security.last_boot_epoch,
+                };
+                cold.durable.0.insert(BOOT_HOME, Box::new(boot.encode().unwrap()));
+                let mut cold_mount = validate_unified_resident(
+                    &mut cold,
+                    next,
+                    &baseline,
+                    &snapshot,
+                    &principals(),
+                    &mut Workspace::new(),
+                    |_, _, _| Ok(()),
+                )
+                .unwrap();
+                assert!(!cold_mount.writes_open());
+                let mut cold_writer = RedoWriter::open(&mut cold, &mut native_redo, next).unwrap();
+                assert_eq!(
+                    crate::security::snapshot_protection_tx_v1::open_writes(
+                        &mut cold_writer,
+                        &mut cold_mount,
+                        binding,
+                        grant,
+                        &open,
+                        &mut [[0; BLOCK]; 2],
+                        |_| panic!("stale boot cannot write"),
+                    ),
+                    Err(Error::Stale)
+                );
+                let current = CallBinding {
+                    boot_epoch: boot.boot_epoch,
+                    ..binding
+                };
+                let before = cold_writer.evidence().unwrap().last_commit_lsn;
+                crate::security::snapshot_protection_tx_v1::open_writes(
+                    &mut cold_writer,
+                    &mut cold_mount,
+                    current,
+                    SnapshotGrant {
+                        binding: current,
+                        ..grant
+                    },
+                    &open,
+                    &mut [[0; BLOCK]; 2],
+                    |_| panic!("requalification does not mutate the journal"),
+                )
+                .unwrap();
+                assert_eq!(cold_writer.evidence().unwrap().last_commit_lsn, before);
+                assert!(cold_mount.writes_open());
+                check_unified_fsync_cow_cuts(
+                    native,
+                    &config,
+                    &native_mount,
+                    &closed_mount,
+                    &history,
+                    &baseline,
+                    &snapshot,
+                );
+            } else {
+                assert_eq!(decision, Err(Error::Unknown));
+                assert!(!native_mount.writes_open());
+            }
             let mut expected = ExpectedState {
                 catalog: CatalogContext {
                     fs_uuid: key.fs_uuid,
@@ -2518,6 +3786,306 @@ mod tests {
     #[test]
     fn signed_fsync_binds_then_recovers_segmented_data_and_receipt() {
         check_signed_fsync_roundtrip(121, None);
+    }
+
+    fn check_unified_fsync_cow_cuts(
+        disk: PowerDisk,
+        config: &VerifiedOfflineConfig<'_>,
+        mounted: &MountEvidence,
+        closed: &MountEvidence,
+        history: &Workspace,
+        baseline: &[SystemObject; 4],
+        snapshot: &[UnifiedSystemObject; 4],
+    ) {
+        assert!(disk.pending.is_empty());
+        let second = PowerDisk {
+            durable: Disk(disk.durable.0.clone()),
+            pending: BTreeMap::new(),
+            flushes: disk.flushes,
+            cut_at: disk.cut_at,
+            cut_after_flush: disk.cut_after_flush,
+        };
+        check_unified_fsync_cow_cut_case(disk, config, mounted, closed, history, baseline, snapshot, false);
+        check_unified_fsync_cow_cut_case(second, config, mounted, closed, history, baseline, snapshot, true);
+    }
+
+    fn check_unified_fsync_cow_cut_case(
+        mut disk: PowerDisk,
+        config: &VerifiedOfflineConfig<'_>,
+        mounted: &MountEvidence,
+        closed: &MountEvidence,
+        history: &Workspace,
+        baseline: &[SystemObject; 4],
+        snapshot: &[UnifiedSystemObject; 4],
+        sparse: bool,
+    ) {
+        use crate::security::{
+            file_admission_flow_v1::FileAdmissionFlowV1,
+            file_auth_context_v1::{AdmissionLedgerV1, AuthContextV1, AuthorityFacts},
+            file_auth_v3::{AdmitRequestV3, FILE_SERVICE_ROLE, Verdict},
+            file_fsync_v1::{
+                AuthorizedFsyncJob, DirtyFile, DirtyPage, FsyncAuthorization, FsyncProgress,
+                FsyncWorkspace, LiveFilePage, commit_authorized_dirty, commit_authorized_page,
+            },
+            file_media_v0199::{FileReceiptV4, RECEIPT_BYTES},
+            file_receipt_query_v4::ReceiptQueryCaller,
+            file_service_v4::{REQUEST_HEADER, REQUEST_MAGIC, REQUEST_VERSION, transactions},
+            recovery_v1::{RecoveryWorkspace, RedoWriter, recover_checkpoint_with_evidence, scan},
+        };
+        let boot_epoch = mounted.boot.boot_epoch;
+        let caller = ReceiptQueryCaller {
+            principal_id: 1,
+            boot_epoch,
+            service_generation: 1,
+        };
+        let owner = transactions::Owner {
+            mounted,
+            config,
+            service_generation: 1,
+            protected_inode: None,
+        };
+        let mut work = transactions::Workspace::new();
+        let mut journal = RecoveryWorkspace::new();
+        let mut writer = RedoWriter::open(&mut disk, &mut journal, CHECKPOINT).unwrap();
+        transactions::bind_stream(&mut writer, &owner, &mut work, caller, 0, |_| Ok(())).unwrap();
+        fn request<const N: usize>(op: u16, id: u64) -> [u8; N] {
+            let mut frame = [0; N];
+            p32(&mut frame, 0, REQUEST_MAGIC);
+            p16(&mut frame, 4, REQUEST_VERSION);
+            p16(&mut frame, 6, REQUEST_HEADER as u16);
+            p16(&mut frame, 8, op);
+            p32(&mut frame, 12, (N - REQUEST_HEADER) as u32);
+            p64(&mut frame, 16, id);
+            frame
+        }
+        let mut allocate = request::<{ REQUEST_HEADER + 16 }>(10, 0);
+        p64(&mut allocate, REQUEST_HEADER + 8, 1);
+        let ticket = transactions::allocate_ticket(
+            &mut writer,
+            &owner,
+            &mut work,
+            caller,
+            &allocate,
+            |_| Ok(()),
+        )
+        .unwrap();
+        let key = ticket.key;
+        let mut frame = request::<{ REQUEST_HEADER + 8 }>(5, key.request_id().unwrap());
+        p64(&mut frame, REQUEST_HEADER, 1);
+        let mut page = [0; BLOCK];
+        page[..8].copy_from_slice(b"new page");
+        let mut tail = [0; BLOCK];
+        tail[..8].copy_from_slice(b"new tail");
+        let dirty = [
+            DirtyPage { logical: 0, contents: &page },
+            DirtyPage { logical: 120, contents: &tail },
+        ];
+        let extension = DirtyFile {
+            original_size: 8,
+            size: 120 * BLOCK as u64 + 8,
+            pages: &dirty,
+        };
+        let mut flow = FileAdmissionFlowV1::freeze_verified_digest(
+            AuthContextV1::new(3, 1, FILE_SERVICE_ROLE, 1, boot_epoch).unwrap(),
+            &frame,
+            9,
+            AdmitRequestV3 {
+                auth_context_id: 0,
+                target_id: 1,
+                target_generation: 1,
+                required_rights: 1 << 13,
+                request_seq: key.request_seq,
+                prepared_version: 0,
+                acl_generation: 1,
+                frozen_data_digest: [0; 32],
+                operation_digest: [0; 32],
+            },
+            0,
+            if sparse { extension.digest().unwrap() } else { Sha256::digest(page).into() },
+        )
+        .unwrap();
+        let mut ledger = AdmissionLedgerV1::new(boot_epoch).unwrap();
+        flow.admit(
+            &mut ledger,
+            &AuthorityFacts {
+                current_generation: 1,
+                verdict: Verdict::Admitted,
+                deny_generation: 0,
+                accepted_local_ns: 1,
+            },
+        )
+        .unwrap();
+        flow.execute(&mut ledger, flow.request().prepared_version, true)
+            .unwrap();
+        let frozen = [&page];
+        let mut job = AuthorizedFsyncJob {
+            config,
+            mounted,
+            authorization: FsyncAuthorization::from_execution(&flow, &ledger).unwrap(),
+            inode_id: 1,
+            cap_selector: 9,
+            frame: &frame,
+            key,
+            grown_size: None,
+            pages: if sparse { &[] } else { &frozen },
+        };
+        let current = LiveFilePage {
+            home: HISTORY_FILE,
+            live_view_epoch: 2,
+        };
+        let mut work = FsyncWorkspace::new();
+        let owns = |home| history.history_owns_for(&mounted.snapshot.unwrap(), home);
+        let before = writer.evidence();
+        for (mount, view, expected) in [
+            (closed, current, Error::Busy),
+            (
+                mounted,
+                LiveFilePage {
+                    live_view_epoch: 1,
+                    ..current
+                },
+                Error::Stale,
+            ),
+            (
+                mounted,
+                LiveFilePage {
+                    home: ROOT,
+                    ..current
+                },
+                Error::Stale,
+            ),
+        ] {
+            job.mounted = mount;
+            if sparse {
+                // The single-page view separately checks the physical home.
+                continue;
+            }
+            assert_eq!(
+                commit_authorized_page(
+                    &mut writer,
+                    &job,
+                    &mut work,
+                    view,
+                    |_| panic!("stale view reached allocation"),
+                    |_| panic!("stale view reserved redo")
+                )
+                .err(),
+                Some(expected)
+            );
+            assert_eq!(writer.evidence(), before);
+        }
+        job.mounted = mounted;
+        let step = |writer: &mut RedoWriter<'_, PowerDisk>, work: &mut FsyncWorkspace| {
+            if sparse {
+                commit_authorized_dirty(writer, &job, work, 2, extension, owns, |_| Ok(()))
+            } else {
+                commit_authorized_page(writer, &job, work, current, owns, |_| Ok(()))
+                    .map(|(effect, _)| effect)
+            }
+        };
+        let progress = step(&mut writer, &mut work).unwrap();
+        let FsyncProgress::Committed { receipt: bound, .. } = progress else {
+            panic!("expected BOUND");
+        };
+        assert_eq!((bound.status, bound.completed_prefix), (2, 0));
+        let durable_prefix = if sparse {
+            let FsyncProgress::Committed { receipt, .. } = step(&mut writer, &mut work).unwrap() else {
+                panic!("expected initialized prefix before final segment");
+            };
+            assert_eq!((receipt.status, receipt.completed_prefix), (2, 120 * BLOCK as u32));
+            receipt
+        } else {
+            bound
+        };
+        let new_home = CANONICAL_BUSINESS_START;
+        for (cut, after_flush) in [(0, false), (1, false), (2, false), (2, true)] {
+            let mut cut_disk = PowerDisk {
+                durable: Disk(disk.durable.0.clone()),
+                pending: BTreeMap::new(),
+                flushes: 0,
+                cut_at: cut,
+                cut_after_flush: after_flush,
+            };
+            let mut writer = RedoWriter::open(&mut cut_disk, &mut journal, CHECKPOINT).unwrap();
+            let result = step(&mut writer, &mut work);
+            if cut == 0 {
+                let FsyncProgress::Committed { receipt: done, .. } = result.unwrap() else {
+                    panic!("expected DONE");
+                };
+                assert_eq!(done.status, 3);
+                assert_eq!(done.completed_prefix, if sparse { extension.size as u32 } else { 8 });
+                let mut raw = [0; BLOCK];
+                writer
+                    .read_committed_at_transaction(INODE_START, done.commit_lsn, done.txid, &mut raw)
+                    .unwrap();
+                let inode = Inode::decode(&raw[INODE_BYTES..2 * INODE_BYTES]).unwrap();
+                let home = inode.physical(if sparse { 120 } else { 0 }).unwrap();
+                writer
+                    .read_committed_at_transaction(home, done.commit_lsn, done.txid, &mut raw)
+                    .unwrap();
+                assert_eq!(raw, if sparse { tail } else { page });
+            } else {
+                assert_eq!(result.err(), Some(Error::Unknown));
+            }
+            cut_disk.cut_at = 0;
+            let evidence = scan(&mut cut_disk, &mut journal).unwrap();
+            let committed = cut == 0 || after_flush;
+            assert_eq!(evidence.last_commit_lsn > durable_prefix.commit_lsn, committed);
+            recover_checkpoint_with_evidence(&mut cut_disk, &mut journal, |disk, prior| {
+                let effective = SuperblockV1 {
+                    checkpoint_lsn: evidence.last_commit_lsn,
+                    ..prior
+                };
+                let mounted = validate_unified_resident(
+                    disk,
+                    effective,
+                    baseline,
+                    snapshot,
+                    &principals(),
+                    &mut Workspace::new(),
+                    |_, _, _| Ok(()),
+                )?;
+                assert!(mounted.permits_replay_of_file_writes());
+                assert!(!mounted.writes_open());
+                let mut raw = [0; BLOCK];
+                disk.read(HISTORY_FILE, &mut raw)?;
+                assert_eq!(&raw[..8], b"retained");
+                disk.read(INODE_START, &mut raw)?;
+                let inode = Inode::decode(&raw[INODE_BYTES..2 * INODE_BYTES])?;
+                let expected_size = if sparse {
+                    if committed { extension.size } else { u64::from(durable_prefix.completed_prefix) }
+                } else { 8 };
+                assert_eq!(inode.size, expected_size);
+                if sparse {
+                    assert_ne!(inode.physical(0)?, HISTORY_FILE);
+                    disk.read(inode.physical(0)?, &mut raw)?;
+                    assert_eq!(raw, page);
+                    for logical in 1..120 {
+                        disk.read(inode.physical(logical)?, &mut raw)?;
+                        assert_eq!(raw, [0; BLOCK]);
+                    }
+                    if committed {
+                        disk.read(inode.physical(120)?, &mut raw)?;
+                        assert_eq!(raw, tail);
+                    }
+                } else {
+                    assert_eq!(
+                        inode.runs[0].physical,
+                        if committed { new_home } else { HISTORY_FILE }
+                    );
+                    disk.read(new_home, &mut raw)?;
+                    assert_eq!(raw, if committed { page } else { [0; BLOCK] });
+                }
+                assert_eq!(inode.durable_write_seq, u64::from(committed));
+                disk.read(RECEIPTS, &mut raw)?;
+                let record = FileReceiptV4::decode(&raw[..RECEIPT_BYTES])?;
+                assert_eq!(record.status, if committed { 3 } else { 2 });
+                assert_eq!(record.commit_lsn, evidence.last_commit_lsn);
+                assert_eq!(record.completed_prefix, if committed { expected_size as u32 } else { durable_prefix.completed_prefix });
+                Ok(())
+            })
+            .unwrap();
+        }
     }
 
     #[test]

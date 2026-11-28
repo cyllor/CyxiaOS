@@ -6,6 +6,7 @@
 //! ACL/system payloads and actual durable checkpoint must also be verified.
 use super::{
     Error,
+    epoch_redo_v0199::EpochBlockIo,
     file_media_unified_v1::{
         BUSINESS_INODES, RESERVED_INODE_START, SLOT_MIRROR_BLOCKS, UNIFIED_SYSTEM_OBJECTS,
         UnifiedSystemObject, catalog_candidate::CatalogRecord,
@@ -19,7 +20,7 @@ pub const INODES: usize = 256;
 pub const INODE_BYTES: usize = 256;
 const MAX_EXTENTS: usize = 16;
 const BITMAP_BYTES: usize = BLOCK_COUNT as usize / 8;
-pub(super) const MAX_FILE: u64 = 8 * 1024 * 1024;
+pub const MAX_FILE: u64 = 8 * 1024 * 1024;
 const MAX_DIR: u64 = 256 * 128;
 fn u16at(b: &[u8], i: usize) -> u16 {
     u16::from_le_bytes(b[i..i + 2].try_into().unwrap())
@@ -137,7 +138,7 @@ impl Inode {
             runs,
         })
     }
-    fn physical(&self, logical: u32) -> Result<u32, Error> {
+    pub fn physical(&self, logical: u32) -> Result<u32, Error> {
         for r in &self.runs[..usize::from(self.extents)] {
             if logical >= r.logical && logical - r.logical < r.count {
                 return Ok(r.physical + logical - r.logical);
@@ -208,6 +209,29 @@ impl Workspace {
 
     pub(super) fn history_owns(&self, block: u32) -> bool {
         block < BLOCK_COUNT && self.history[(block / 8) as usize] & (1 << (block % 8)) != 0
+    }
+
+    pub(super) fn verify_allocation_bitmap(
+        &self,
+        io: &mut impl EpochBlockIo,
+        page: &mut [u8; BLOCK],
+    ) -> Result<(), Error> {
+        for (i, (live, history)) in self
+            .owned
+            .chunks_exact(BLOCK)
+            .zip(self.history.chunks_exact(BLOCK))
+            .enumerate()
+        {
+            io.read(BITMAP_START + i as u32, page)?;
+            if page
+                .iter()
+                .zip(live.iter().zip(history))
+                .any(|(&disk, (&live, &history))| disk != (live | history))
+            {
+                return Err(Error::Conflict);
+            }
+        }
+        Ok(())
     }
 }
 impl Default for Workspace {
@@ -335,7 +359,6 @@ pub(super) fn scan_unified_history(
 
 /// Recompute allocations after excluding the retiring root. The caller must
 /// have validated the same frozen view including that root and fenced pins.
-#[cfg(not(target_os = "none"))]
 pub(super) fn scan_gc_reclaim(
     sb: SuperblockV1,
     system: &[UnifiedSystemObject; UNIFIED_SYSTEM_OBJECTS],

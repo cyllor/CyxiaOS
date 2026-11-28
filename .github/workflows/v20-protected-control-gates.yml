@@ -29,6 +29,32 @@ on:
       - 'tools/test_v0199_verdict_archive_membership.py'
       - 'tools/test_v0199_verdict_vectors.py'
       - 'tools/fixtures/v0199-verdict-v4.tsv'
+      - 'tools/v0199_formal_run.py'
+      - 'tools/test_v0199_formal_run.py'
+      - 'tools/issue_v0199_verdict.py'
+      - 'tools/test_issue_v0199_verdict.py'
+      - 'tools/check_v0199_d08_verdict.py'
+      - 'tools/test_check_v0199_d08_verdict.py'
+      - 'tools/check_prototype_evidence.py'
+      - 'tools/verify_v0199_a53_handoff.py'
+      - 'tools/test_verify_v0199_a53_handoff.py'
+      - 'tools/verify_v0199_d08_flush.py'
+      - 'tools/test_verify_v0199_d08_flush.py'
+      - 'tools/check_elf.py'
+      - 'tools/check_v13_disk.py'
+      - 'tools/elf64.py'
+      - 'tools/v020_production_media.py'
+      - 'tools/v020_snapshot_envelopes.py'
+      - 'tools/verify_v020_sec_f.py'
+      - 'tools/verify_v020_signed_resident.py'
+      - 'tools/verify_unified.py'
+      - 'tools/v020_production_modes.py'
+      - 'tools/v020_production_qemu.py'
+      - 'tools/run_qemu.py'
+      - 'tools/qmp_stdio.py'
+      - 'tools/transport.py'
+      - 'tools/qemu/cyxia-per-vcpu-pmu.patch'
+      - 'tests/fixtures/v020-signed-scratch/**'
       - 'tools/test_v0199_action_vectors.py'
       - 'tools/v0199-action-payload-vectors.tsv'
       - 'tools/v0199-apply-wire-vectors.tsv'
@@ -90,6 +116,40 @@ jobs:
           cargo test --locked --offline -p cyxia-kernel-core --lib frame_meta_v0199 2>&1 | tee artifacts/control-gates/frame-meta.log
           cargo test --locked --offline -p cyxia-kernel-core --test verdict_v4_vectors 2>&1 | tee artifacts/control-gates/verdict-codec.log
           (cd tools; python3 -B -m unittest -v test_verify_v0199_verdicts test_v0199_verdict_vectors test_v0199_verdict_archive_membership) 2>&1 | tee artifacts/control-gates/verdict-custody.log
+      - name: Verify frozen Verdict v4 tooling against host fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=artifacts/control-gates
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code HEAD
+          python3 --version > "$dir/verdict-tooling-python.txt"
+          sha256sum \
+            tools/v0199_formal_run.py tools/test_v0199_formal_run.py \
+            tools/issue_v0199_verdict.py tools/test_issue_v0199_verdict.py \
+            tools/check_v0199_d08_verdict.py tools/test_check_v0199_d08_verdict.py \
+            tools/verify_v0199_d08_flush.py tools/test_verify_v0199_d08_flush.py \
+            tools/verify_v0199_verdicts.py tools/v0199-required-proof-inventory.json \
+            tools/check_prototype_evidence.py tools/verify_v0199_a53_handoff.py \
+            tools/test_verify_v0199_a53_handoff.py tools/verify_v020_g0_freeze.py \
+            tools/check_elf.py tools/check_v13_disk.py tools/elf64.py \
+            tools/qmp_stdio.py tools/run_qemu.py tools/transport.py \
+            tools/v020_production_media.py tools/v020_production_modes.py \
+            tools/v020_production_qemu.py tools/v020_snapshot_envelopes.py \
+            tools/verify_smp.py tools/verify_unified.py tools/verify_v020_sec_f.py \
+            tools/verify_v020_signed_resident.py tools/qemu/cyxia-per-vcpu-pmu.patch \
+            docs/design/v0.20-g0-baseline-lock.json \
+            docs/design/baselines/v0.19.9-implementation-spec.txt \
+            > "$dir/verdict-tooling-inputs.sha256"
+          rc=0
+          PYTHONPATH=tools python3 -B -m unittest -v \
+            test_v0199_formal_run test_issue_v0199_verdict \
+            test_check_v0199_d08_verdict test_verify_v0199_d08_flush \
+            test_verify_v0199_a53_handoff \
+            2>&1 | tee "$dir/verdict-tooling.log" || rc=$?
+          sha256sum -c "$dir/verdict-tooling-inputs.sha256"
+          git diff --exit-code HEAD
+          exit "$rc"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

@@ -1,6 +1,8 @@
 //! One bounded PMU trace prefix for the signed scratch lifecycle verifier.
 //! CPU0 owns all writes. EL0 has no mapping to this kernel-owned memory.
 
+#[cfg(cyxia_startup_catalog)]
+use super::ROLE_COUNT;
 use super::{Sample, WINDOW_NS};
 use core::sync::atomic::{AtomicU64, Ordering};
 use cyxia_kernel_core::control_plane::role_budget_v0199::{Class, Cpu0BudgetLedger, Turn};
@@ -97,6 +99,12 @@ pub(super) struct Trace {
     first_role_window: Option<u64>,
     opening_recovery: u64,
     sealed: bool,
+    #[cfg(cyxia_startup_catalog)]
+    role_window: u64,
+    #[cfg(cyxia_startup_catalog)]
+    role_returns: u8,
+    #[cfg(cyxia_startup_catalog)]
+    complete_role_windows: u8,
 }
 
 impl Trace {
@@ -122,6 +130,12 @@ impl Trace {
             first_role_window: None,
             opening_recovery,
             sealed: false,
+            #[cfg(cyxia_startup_catalog)]
+            role_window: origin.wall / WINDOW_NS,
+            #[cfg(cyxia_startup_catalog)]
+            role_returns: 0,
+            #[cfg(cyxia_startup_catalog)]
+            complete_role_windows: 0,
         }
     }
 
@@ -156,10 +170,31 @@ impl Trace {
         let Some(row) = V020_SIGNED_CPU_BUDGET_TRACE.rows.get(self.next) else {
             return;
         };
+        #[cfg(cyxia_startup_catalog)]
+        {
+            let window = end.wall / WINDOW_NS;
+            if window != self.role_window && self.complete_role_windows < 8 {
+                let all_roles = ((1u16 << ROLE_COUNT) - 1) as u8;
+                if window == self.role_window + 1
+                    && Some(self.role_window) != self.first_role_window
+                    && self.role_returns == all_roles
+                {
+                    self.complete_role_windows += 1;
+                } else {
+                    self.complete_role_windows = 0;
+                }
+                self.role_window = window;
+                self.role_returns = 0;
+            }
+        }
         let (quota, deadline, scope, id, generation) = grant.map_or((0, 0, 0, 0, 0), |grant| {
             let (class, role, domain) = grant.accounting_scope();
             let (slot, id, generation) = role.map_or((0, 0, 0), |(index, actor)| {
                 self.first_role_window.get_or_insert(end.wall / WINDOW_NS);
+                #[cfg(cyxia_startup_catalog)]
+                if returned != 0 {
+                    self.role_returns |= 1 << index;
+                }
                 (index as u64 + 1, actor.id, actor.generation)
             });
             let scope =
@@ -187,8 +222,8 @@ impl Trace {
         self.next += 1;
     }
 
-    /// Seal a settled prefix and leave the resident scheduler running.
-    /// Its first partial role window is outside the full-window witness.
+    /// Wait for a complete role witness before sealing the prefix. A paid
+    /// media turn may cross an aligned window without dispatching every role.
     pub(super) fn maybe_seal(
         &mut self,
         end: Sample,
@@ -196,6 +231,10 @@ impl Trace {
         charged: u64,
         idle: u64,
     ) {
+        #[cfg(cyxia_startup_catalog)]
+        if self.complete_role_windows < 8 {
+            return;
+        }
         let _ = self.seal(end, ledger, charged, idle);
     }
 

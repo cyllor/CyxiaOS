@@ -242,6 +242,7 @@ class SnapshotVolume(unittest.TestCase):
         from test_v020_signed_scratch_vector import sign_scratch_fixture, signed_vector
         from v020_g1_export_v2 import export_volume
         from v020_g1_migration_authority import verify_archive
+        from v020_g1_rebuild_v2 import rebuild
 
         self.capture()
         boot = bytearray(self.read(4241))
@@ -288,6 +289,10 @@ class SnapshotVolume(unittest.TestCase):
         report = export_volume(self.path, output, **options)
         self.assertEqual(report['source_authority']['acl_rows'], 4)
         self.assertEqual(verify_archive(output, anchor)['status'], 'VERIFIED_SOURCE_AUTHORITY')
+        target = root / 'invalid-target.raw'
+        with self.assertRaisesRegex(ValueError, 'nonzero legacy BootEpoch'):
+            rebuild(output, anchor, target)
+        self.assertFalse(target.exists())
         with zipfile.ZipFile(output) as archive:
             self.assertEqual(archive.read('manifest.json'), manifest)
             self.assertEqual(archive.read('authority/legacy-authority.sig'), signature)
@@ -320,6 +325,174 @@ class SnapshotVolume(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'signature verification failed'):
             export_volume(self.path, missing, **options)
         self.assertFalse(missing.exists())
+
+    def signed_rebuild_source(self, views, *, evidence=None):
+        from test_v020_signed_scratch_vector import sign_scratch_fixture, signed_vector
+        from v020_g1_export_v2 import export_volume
+
+        root = self.path.parent if evidence is None else evidence
+        anchor = root / 'trusted-old-key.bin'
+        anchor.write_bytes(bytes.fromhex('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a'))
+        config = signed_vector(root, uuid=UUID)
+        (root / 'offline-config.bin').write_bytes(config)
+        state = bytearray(BLOCK)
+        epoch, = struct.unpack_from('<Q', self.read(4241), 24)
+        struct.pack_into('<IHH16s6Q8xQ32s16Q', state, 0, 0x43595353, 2, 248, UUID,
+                         epoch + 1, 1, 1, 1, 0, epoch, 1, hashlib.sha256(config).digest(), *([1] * 16))
+        (root / 'security-state.bin').write_bytes(seal(state, 72))
+        acls = []
+        for inode, rights in ((0, 1 << 14), (1, 1 << 8)):
+            row = bytearray(64)
+            struct.pack_into('<II3QIIQI', row, 0, inode, 1, 1, 1, 1, rights, 0, 4, 0)
+            acls.append(bytes(seal(row, 60)))
+        (root / 'file-acl-views.bin').write_bytes(b''.join(
+            struct.pack('<II', view, 0) + acl for view in views for acl in acls))
+        options = {'authority_dir': root, 'trusted_old_key': anchor}
+        archive, message = (root / name for name in ('signed.zip', 'message.bin'))
+        export_volume(self.path, message, prepare_authority_message=True, **options)
+        (root / 'legacy-authority.sig').write_bytes(sign_scratch_fixture(root, message.read_bytes()))
+        export_volume(self.path, archive, **options)
+        return archive, anchor, acls, state
+
+    @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
+    def test_g1_rebuild_preserves_nonempty_tree_and_signed_identity(self):
+        from v020_g1_genesis import ACL, ROOT, SECURITY, SNAPSHOT_HEADS
+        from v020_g1_rebuild_v2 import rebuild
+        from v020_g1_snapshot_wire import read_header
+
+        requests = bytearray(self.read(8338))
+        watermark = bytearray(requests[512:640])
+        struct.pack_into('<QQ', watermark, 16, 3, 19)
+        requests[512:640] = seal(watermark, 124)
+        self.write(8338, seal(requests, 508))
+
+        archive, anchor, acls, state = self.signed_rebuild_source((0,))
+        target = self.path.with_name('rebuilt.raw')
+
+        report = rebuild(archive, anchor, target)
+        self.assertEqual(report['status'], 'VERIFIED_TARGET_CANDIDATE')
+        self.assertEqual(report['source_authority']['acl_rows'], 2)
+        self.assertFalse(report['business_writes_open'])
+        self.assertEqual(target.stat().st_size, 512 * 1024 * 1024)
+        with target.open('rb') as image:
+            first, second = image.read(BLOCK), image.read(BLOCK)
+            self.assertEqual(first, second)
+            self.assertEqual(first[16:32], UUID)
+            self.assertEqual(struct.unpack_from('<3Q', first, 32), (1, 0, 1))
+            for block, expected in ((ROOT + 1, b'A' * BLOCK), (ACL, b''.join(acls)), (SECURITY, state)):
+                image.seek(block * BLOCK)
+                self.assertEqual(image.read(len(expected)), expected)
+            image.seek(SNAPSHOT_HEADS['request'] * BLOCK)
+            self.assertEqual(read_header(image.read(BLOCK))[2][0], (3, 19))
+        self.assertEqual(self.read(BUSINESS + 1), b'A' * BLOCK)
+        with self.assertRaisesRegex(ValueError, 'target already exists'):
+            rebuild(archive, anchor, target)
+
+    def checkpointed_history(self):
+        old_bytes, indirect_block, indirect = self.install_indirect_extent()
+        self.capture(slot=0)
+        replacement = BUSINESS + 41
+        self.allocate(replacement)
+        self.write(replacement, b'Z' * BLOCK)
+        table = bytearray(self.read(4102))
+        live_inode = table[256:512]
+        struct.pack_into('<Q', live_inode, 24, 2)
+        struct.pack_into('<I', live_inode, 52, replacement)
+        table[256:512] = seal(live_inode, 252)
+        self.write(4102, table)
+        boot = bytearray(self.read(4241))
+        struct.pack_into('<Q', boot, 24, 1)
+        struct.pack_into('<I', boot, 32, crc32c(boot[:32]))
+        self.write(4241, boot)
+        system = bytearray(self.read(4116))
+        system[256:512] = node(225, 1, 64, 224, 4241, sequence=1)
+        self.write(4116, system)
+        checkpoint = bytearray(self.read(1))
+        struct.pack_into('<3Q', checkpoint, 32, 2, 4, 2)
+        self.write(1, seal(checkpoint, 108))
+        return old_bytes, indirect_block, indirect
+
+    def completed_age(self, control_generation, age_generation, age_seconds):
+        control = bytearray(self.read(4118))
+        struct.pack_into('<Q', control, 24, control_generation)
+        struct.pack_into('<2Q', control, 48, age_seconds * 10**9, age_generation)
+        self.write(4118, seal(control, 240))
+        checkpoint = bytearray(self.read(1))
+        struct.pack_into('<Q', checkpoint, 40, 4 + 3 * age_generation)
+        self.write(1, seal(checkpoint, 108))
+
+    @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
+    def test_g1_rebuild_retains_an_active_history_and_indirect_extent_bytes(self):
+        from v020_g1_genesis import BOOT, SNAPSHOT_HEADS
+        from v020_g1_rebuild_v2 import rebuild
+        from v020_snapshot_catalog_vectors import decode
+
+        old_bytes, indirect_block, indirect = self.checkpointed_history()
+        archive, anchor, _, _ = self.signed_rebuild_source((0, 1))
+        with zipfile.ZipFile(archive) as backup:
+            self.assertEqual(backup.read(f'legacy/extents/{indirect_block}.bin'), indirect)
+        target = self.path.with_name('rebuilt-history.raw')
+        report = rebuild(archive, anchor, target)
+        self.assertEqual(report['retained_snapshots'], 1)
+        self.assertEqual(report['boot_epoch'], 1)
+        with target.open('rb') as image:
+            def page(home):
+                image.seek(home * BLOCK)
+                return image.read(BLOCK)
+
+            catalog_home = SNAPSHOT_HEADS['catalog']
+            self.assertEqual(struct.unpack_from('<3Q', page(0), 32), (1, 0, 1))
+            self.assertEqual(struct.unpack_from('<3Q', page(1), 32), (2, 4, 2))
+            self.assertEqual(struct.unpack_from('<Q', page(BOOT), 24), (1,))
+            capture = decode(catalog_home, page(catalog_home)).entries[0].capture
+            self.assertEqual((capture.snapshot_id, capture.generation, capture.capture_lsn), (1, 1, 0))
+            self.assertEqual(struct.unpack_from('<Q', page(SNAPSHOT_HEADS['protection']), 72), (3600 * 10**9,))
+            for inode_table, expected in ((4102, b'Z' * BLOCK + old_bytes[BLOCK:]),
+                                         (capture.block() + 1, old_bytes)):
+                logical, physical, count = struct.unpack_from('<III', page(inode_table), 256 + 48)
+                self.assertEqual((logical, count), (0, 17))
+                image.seek(physical * BLOCK)
+                self.assertEqual(image.read(len(expected)), expected)
+
+    @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
+    def test_g1_rebuild_preserves_completed_online_age_and_remaining_retention(self):
+        from v020_g1_genesis import SNAPSHOT_HEADS
+        from v020_g1_rebuild_v2 import rebuild
+
+        self.checkpointed_history()
+        self.completed_age(4, 2, 180)
+        archive, anchor, _, _ = self.signed_rebuild_source((0, 1))
+        target = self.path.with_name('rebuilt-aged-history.raw')
+        original_control = self.read(4118)
+
+        self.assertEqual(rebuild(archive, anchor, target)['boot_epoch'], 1)
+        with target.open('rb') as image:
+            image.seek(BLOCK + 32)
+            self.assertEqual(struct.unpack('<3Q', image.read(24)), (2, 10, 2))
+            image.seek(SNAPSHOT_HEADS['protection'] * BLOCK)
+            protection = image.read(BLOCK)
+        self.assertEqual(protection, seal(bytearray(protection), 32))
+        self.assertEqual(struct.unpack_from('<Q', protection, 24), (4,))
+        generation, view, age, deadline = struct.unpack_from('<4Q', protection, 48)
+        self.assertEqual((generation, view, age, deadline), (1, 1, 180 * 10**9, 3600 * 10**9))
+        self.assertEqual(deadline - age, 3420 * 10**9)
+        self.assertEqual(protection[136], 0)
+        self.assertEqual(self.read(4118), original_control)
+
+    @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
+    def test_g1_rebuild_refuses_unproven_online_age(self):
+        from v020_g1_rebuild_v2 import rebuild
+
+        self.checkpointed_history()
+        target = self.path.with_name('refused-age.raw')
+        for control_generation, age_generation, age_seconds in ((2, 2, 180), (4, 2, 119), (4, 0, 180)):
+            with self.subTest(control=control_generation, age=age_generation, seconds=age_seconds):
+                self.completed_age(control_generation, age_generation, age_seconds)
+                with tempfile.TemporaryDirectory() as scratch:
+                    archive, anchor, _, _ = self.signed_rebuild_source((0, 1), evidence=Path(scratch))
+                    with self.assertRaisesRegex(ValueError, 'legacy online age counters'):
+                        rebuild(archive, anchor, target)
+                    self.assertFalse(target.exists())
 
     def test_snapshot_digest_and_required_old_allocation_fail_closed(self):
         self.capture()
@@ -373,7 +546,7 @@ class SnapshotVolume(unittest.TestCase):
         requests = bytearray(self.read(8338)); requests[48] = 1; self.write(8338, seal(requests, 508))
         with self.assertRaisesRegex(ValueError, 'request object'): inspect(self.path)
 
-    def test_indirect_extent_identity_and_complete_mapping_are_verified(self):
+    def install_indirect_extent(self):
         table = bytearray(self.read(4102))
         child = node(1, 1, 17 * BLOCK, 0, BUSINESS + 1, sequence=1)
         struct.pack_into('<H', child, 32, 16)
@@ -394,6 +567,10 @@ class SnapshotVolume(unittest.TestCase):
         struct.pack_into('<Q', indirect, 16, 1)
         struct.pack_into('<III', indirect, 32, 16, BUSINESS + 33, 1)
         self.write(indirect_block, seal(indirect, 4092))
+        return bytes(expected), indirect_block, indirect
+
+    def test_indirect_extent_identity_and_complete_mapping_are_verified(self):
+        expected, indirect_block, indirect = self.install_indirect_extent()
         result = inspect(self.path)
         self.assertEqual(result['files']['/value']['sha256'], hashlib.sha256(expected).hexdigest())
         self.assertEqual(result['files']['/value']['ext_count'], 1)

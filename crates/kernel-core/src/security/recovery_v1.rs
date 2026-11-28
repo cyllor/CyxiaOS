@@ -149,10 +149,24 @@ impl RecoveryWorkspace {
     fn advance(&mut self, plan: RedoTransaction) {
         self.next_log_block += plan.log_blocks;
         self.last_txid = plan.txid;
-        let evidence = self.evidence.as_mut().unwrap();
+        let mut evidence = self.evidence.unwrap();
+        self.remember_begin(
+            evidence.superblock.generation,
+            evidence.transactions,
+            plan.txid,
+            plan.first_log_block,
+        );
         evidence.last_commit_lsn = plan.commit_lsn;
         evidence.transactions += 1;
         evidence.distinct_home_blocks = self.count as u32;
+        self.evidence = Some(evidence);
+    }
+
+    fn remember_begin(&mut self, generation: u64, ordinal: u32, txid: u64, first: u32) {
+        if txid.checked_sub(generation) == Some(u64::from(ordinal)) {
+            // A valid extent has at least four blocks per committed group.
+            self.resident_begins[ordinal as usize] = first as u16;
+        }
     }
 
     fn publish_rows(&mut self, count: usize, commit_lsn: u64) -> Result<(), Error> {
@@ -328,6 +342,7 @@ pub fn scan(
     w.evidence = None;
     w.count = 0;
     w.obsolete.fill(0);
+    w.resident_begins.fill(0);
     io.read(0, &mut w.first)?;
     io.read(1, &mut w.second)?;
     let (sb, last_current) = preflight_baseline_log(
@@ -400,6 +415,7 @@ pub fn scan(
         };
         verify_commit(&w.raw, begin, commit, n, ordered.finalize().into())?;
         w.publish_rows(n, commit.lsn)?;
+        w.remember_begin(sb.generation, transactions, commit.txid, at);
         last = commit.lsn;
         last_tx = commit.txid;
         transactions += 1;
@@ -1162,6 +1178,33 @@ mod tests {
     }
 
     #[test]
+    fn restore_cut_accepts_only_exact_later_committed_home() {
+        let mut disk = disk();
+        disk.blocks.insert(7000, Box::new([2; BLOCK]));
+        disk.blocks.insert(7001, Box::new([4; BLOCK]));
+        let mut work = RecoveryWorkspace::new();
+        let checkpoint = SuperblockV1::decode(&superblock()).unwrap();
+        let mut journal =
+            resident::Journal::inspect(&mut disk, &mut work, checkpoint, None, |_| Ok(())).unwrap();
+        let mut page = [0; BLOCK];
+        assert_eq!(
+            journal.read_raw_home_with_successor(7000, 3, &mut page),
+            Ok(true)
+        );
+        assert_eq!(page, [2; BLOCK]);
+        assert_eq!(
+            journal.read_raw_home_with_successor(7000, 7, &mut page),
+            Ok(false)
+        );
+        // A prepared successor cannot make its bytes eligible for replay.
+        assert_eq!(
+            journal.read_raw_home_with_successor(7001, 3, &mut page),
+            Ok(false)
+        );
+        assert_eq!(page, [4; BLOCK]);
+    }
+
+    #[test]
     fn writer_recovers_file_inode_and_cross_block_receipt_together() {
         const DATA_HOME: u32 = 7000;
         const RECEIPT_HOME: u32 = 7001;
@@ -1457,6 +1500,179 @@ mod tests {
             (1, 2)
         );
         assert_eq!(next_checkpoint.checkpoint_lsn, plan.commit_lsn);
+    }
+
+    #[test]
+    fn resident_checkpoint_retires_old_extent_before_exclusive_append() {
+        let mut disk = blank_disk();
+        let mut work = RecoveryWorkspace::new();
+        let before = SuperblockV1::decode(&superblock()).unwrap();
+        let old_data = [31; BLOCK];
+        let new_data = [71; BLOCK];
+        let mut writer = resident::Journal::inspect(&mut disk, &mut work, before, None, |_| Ok(()))
+            .unwrap()
+            .into_writer()
+            .unwrap();
+        let old_plan = writer.prepare(2).unwrap();
+        writer
+            .append(
+                old_plan,
+                &[
+                    RedoImage {
+                        home: 7000,
+                        contents: &old_data,
+                    },
+                    RedoImage {
+                        home: 7001,
+                        contents: &old_data,
+                    },
+                ],
+                |_| Ok(()),
+            )
+            .unwrap();
+        let next = SuperblockV1 {
+            generation: before.generation + 1,
+            checkpoint_lsn: old_plan.commit_lsn,
+            log_epoch: before.log_epoch + 1,
+            ..before
+        };
+        let (selected, home_digest) = writer
+            .checkpoint_resident(|io, candidate| {
+                assert_eq!(candidate, next);
+                let mut page = [0; BLOCK];
+                io.read(1, &mut page)?;
+                assert_eq!(SuperblockV1::decode(&page)?, before);
+                for home in [7000, 7001] {
+                    io.read(home, &mut page)?;
+                    assert_eq!(page, old_data);
+                }
+                Ok(hash(&page))
+            })
+            .unwrap();
+        assert_eq!((selected, home_digest), (next, hash(&old_data)));
+        assert_eq!(SuperblockV1::decode(disk.blocks[&0].as_ref()), Ok(before));
+        assert_eq!(SuperblockV1::decode(disk.blocks[&1].as_ref()), Ok(next));
+        for log in FIRST..FIRST + old_plan.log_blocks {
+            assert_eq!(disk.blocks[&log].as_ref(), &[0; BLOCK]);
+        }
+
+        let mut resumed = RedoWriter::resume_exclusive(&mut disk, &mut work, next).unwrap();
+        let pending = resumed.evidence().unwrap();
+        assert_eq!(
+            (pending.transactions, pending.last_commit_lsn),
+            (0, next.checkpoint_lsn)
+        );
+        let plan = resumed.prepare(1).unwrap();
+        assert_eq!(
+            (
+                plan.first_log_block,
+                plan.txid,
+                plan.log_epoch,
+                plan.begin_lsn
+            ),
+            (
+                FIRST,
+                next.generation,
+                next.log_epoch,
+                next.checkpoint_lsn + 1
+            )
+        );
+        resumed
+            .append(
+                plan,
+                &[RedoImage {
+                    home: 7000,
+                    contents: &new_data,
+                }],
+                |_| Ok(()),
+            )
+            .unwrap();
+        let (last, ()) = resumed
+            .checkpoint_resident(|io, _| {
+                let mut page = [0; BLOCK];
+                io.read(7000, &mut page)?;
+                assert_eq!(page, new_data);
+                io.read(7001, &mut page)?;
+                assert_eq!(page, old_data);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(last.generation, next.generation + 1);
+        assert_eq!(last.checkpoint_lsn, plan.commit_lsn);
+        assert_eq!(SuperblockV1::decode(disk.blocks[&0].as_ref()), Ok(last));
+        assert_eq!(SuperblockV1::decode(disk.blocks[&1].as_ref()), Ok(next));
+    }
+
+    #[test]
+    fn resident_checkpoint_uncertainty_keeps_exact_homes_without_reusing_the_extent() {
+        let before = SuperblockV1::decode(&superblock()).unwrap();
+        let data = [9; BLOCK];
+        let images = [RedoImage {
+            home: 7000,
+            contents: &data,
+        }];
+        // Lost FLUSH responses on the materialized homes, the alternate
+        // superblock, and retirement of the first half of a REDO record.
+        for (fail_flush, published) in [(4, false), (5, true), (7, true)] {
+            let mut disk = blank_disk();
+            disk.fail_flush = fail_flush;
+            let mut work = RecoveryWorkspace::new();
+            let mut writer =
+                resident::Journal::inspect(&mut disk, &mut work, before, None, |_| Ok(()))
+                    .unwrap()
+                    .into_writer()
+                    .unwrap();
+            let plan = writer.prepare(1).unwrap();
+            writer.append(plan, &images, |_| Ok(())).unwrap();
+            let next = SuperblockV1 {
+                generation: before.generation + 1,
+                checkpoint_lsn: plan.commit_lsn,
+                log_epoch: before.log_epoch + 1,
+                ..before
+            };
+            assert_eq!(
+                writer.checkpoint_resident(|io, candidate| {
+                    assert_eq!(candidate, next);
+                    let mut page = [0; BLOCK];
+                    io.read(7000, &mut page)?;
+                    assert_eq!(page, data);
+                    Ok(())
+                }),
+                Err(Error::Unknown)
+            );
+            let writes = disk.events.len();
+            for checkpoint in [before, next] {
+                assert_eq!(
+                    RedoWriter::resume_exclusive(&mut disk, &mut work, checkpoint).err(),
+                    Some(Error::Unknown)
+                );
+            }
+            let selected = if published { next } else { before };
+            assert_eq!(SuperblockV1::decode(disk.blocks[&1].as_ref()), Ok(selected));
+            if published {
+                verify_checkpointed_transaction_residue(&mut disk, plan, &images).unwrap();
+            }
+            let mut independent = RecoveryWorkspace::new();
+            let mut reopened = resident::Journal::inspect(
+                &mut disk,
+                &mut independent,
+                selected,
+                published.then_some(before),
+                |_| Ok(()),
+            )
+            .unwrap();
+            let mut page = [0; BLOCK];
+            reopened.raw_view().read(7000, &mut page).unwrap();
+            assert_eq!(page, data);
+            reopened.view().read(7000, &mut page).unwrap();
+            assert_eq!(page, data);
+            if published {
+                assert_eq!(reopened.into_writer().err(), Some(Error::Unknown));
+            } else {
+                assert_eq!(reopened.evidence().last_commit_lsn, plan.commit_lsn);
+            }
+            assert_eq!(disk.events.len(), writes);
+        }
     }
 
     #[test]

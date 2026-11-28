@@ -9,7 +9,7 @@ import struct
 from subprocess import TimeoutExpired
 from zipfile import BadZipFile, ZipFile
 
-from check_v2_filesystem import BLOCK, SYSTEM_ROOT, checksum
+from check_v2_filesystem import BLOCK, COUNT, FIRST_BUSINESS_BLOCK, SYSTEM_ROOT, checksum
 from verify_unified_disk import signature
 from verify_v0199_verdicts import strict_json
 from verify_smp import require
@@ -176,6 +176,19 @@ def verify_payloads(archive, manifest):
             "invalid legacy slot inventory")
     layouts.update({f"snapshots/{slot}": 15 for slot in slots})
     sizes = {f"legacy/{name}.bin": blocks * BLOCK for name, blocks in layouts.items()}
+    extent_blocks = set()
+    for view in [manifest["live"], *snapshots]:
+        for namespace in ("files", "directories"):
+            for node in view[namespace].values():
+                block = node["ext_block"]
+                require(type(block) is int and (block == 0 or FIRST_BUSINESS_BLOCK <= block < COUNT),
+                        "invalid legacy indirect extent address")
+                if block:
+                    extent_blocks.add(block)
+    # Earlier source exports may omit the raw extent pages. Their signatures
+    # can be checked, while rebuilding an indirect inode needs the page bytes.
+    if any(name.startswith("legacy/extents/") for name in manifest["legacy_members"]):
+        sizes.update({f"legacy/extents/{block}.bin": BLOCK for block in extent_blocks})
     require(manifest["legacy_members"].keys() == sizes.keys(), "legacy metadata inventory differs")
     expected = {}
     for name, size in sizes.items():
@@ -197,25 +210,30 @@ def verify_payloads(archive, manifest):
         require(len(raw) == size and sha256(raw).hexdigest() == digest, f"contents differ from signed manifest: {name}")
 
 
+def verify_open_archive(archive, public):
+    names = archive.namelist()
+    require(len(names) <= 2 * MAX_ACL_ROWS + 20 and len(names) == len(set(names)),
+            "excess or duplicate authority archive members")
+    manifest_wire = read_zip_member(archive, "manifest.json", MANIFEST_MAX)
+    members = {name: read_zip_member(archive, f"authority/{name}", limit)
+               for name, limit in AUTHORITY_LIMITS.items()}
+    signed = read_zip_member(archive, "authority/legacy-authority.sig", SIGNATURE_BYTES)
+    message = signing_message(manifest_wire, members)
+    verify_signature(public, message, signed)
+    manifest = strict_json(manifest_wire)
+    require((json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode() == manifest_wire,
+            "non-canonical signed export manifest")
+    rows = validate_inputs(manifest, public, members)
+    verify_payloads(archive, manifest)
+    return manifest, members, {
+        "status": "VERIFIED_SOURCE_AUTHORITY", "source_sha256": manifest["source_sha256"],
+        "manifest_sha256": sha256(manifest_wire).hexdigest(), **receipt(public, message, rows),
+    }
+
+
 def verify_archive(path, key_file):
-    public = trust_key(key_file)
     with ZipFile(path) as archive:
-        names = archive.namelist()
-        require(len(names) <= MAX_ACL_ROWS + 20 and len(names) == len(set(names)),
-                "excess or duplicate authority archive members")
-        manifest_wire = read_zip_member(archive, "manifest.json", MANIFEST_MAX)
-        members = {name: read_zip_member(archive, f"authority/{name}", limit)
-                   for name, limit in AUTHORITY_LIMITS.items()}
-        signed = read_zip_member(archive, "authority/legacy-authority.sig", SIGNATURE_BYTES)
-        message = signing_message(manifest_wire, members)
-        verify_signature(public, message, signed)
-        manifest = strict_json(manifest_wire)
-        require((json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode() == manifest_wire,
-                "non-canonical signed export manifest")
-        rows = validate_inputs(manifest, public, members)
-        verify_payloads(archive, manifest)
-        return {"status": "VERIFIED_SOURCE_AUTHORITY", "source_sha256": manifest["source_sha256"],
-                "manifest_sha256": sha256(manifest_wire).hexdigest(), **receipt(public, message, rows)}
+        return verify_open_archive(archive, trust_key(key_file))[2]
 
 
 if __name__ == "__main__":

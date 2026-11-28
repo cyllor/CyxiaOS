@@ -144,10 +144,8 @@ impl Space {
         let virtual_page = address & !(PAGE as u64 - 1);
         let offset = address - virtual_page;
         let stack_base = self.layout.stack_top - ROLE_STACK_BYTES as u64;
-        if vm::contains(virtual_page) {
-            return vm
-                .ok_or(Errno::Fault)?
-                .fragment(self, address, count, write);
+        if let Some(vm) = vm.filter(|vm| vm.contains(virtual_page)) {
+            return vm.fragment(self, address, count, write);
         }
         let (base, bytes, middle, leaf, backing) = if virtual_page < stack_base {
             (
@@ -338,6 +336,7 @@ pub(super) fn prepare(
             image,
             stack_top,
             child: None,
+            anonymous: None,
             #[cfg(cyxia_file_owner_package)]
             file_owner: None,
         },

@@ -20,7 +20,11 @@ use super::Request;
 
 #[path = "namespace.rs"]
 mod namespace;
-pub use namespace::{NamespaceJob, NamespaceProgress, NamespaceStaging, Object, commit_namespace};
+pub use namespace::{
+    AuthorizedNamespaceJob, DirectoryVersion, NamespaceAuthorization, NamespaceJob,
+    NamespaceProgress, NamespaceStaging, NamespaceTarget, Object, commit_authorized_namespace,
+    commit_namespace, prepare_namespace,
+};
 
 const SERVICE_SLOT: usize = (FILE_SERVICE_ROLE - 1) as usize;
 const ISSUE: u16 = 10;
@@ -376,6 +380,60 @@ pub fn ack_ticket<I: EpochBlockIo>(
     prove_result: impl FnOnce(&mut RedoWriter<'_, I>, &FileReceiptV4) -> Result<(), Error>,
     reserve: impl FnOnce(&RedoTransaction) -> Result<(), Error>,
 ) -> Result<CommittedRedo, Error> {
+    retire_ticket(
+        writer,
+        owner,
+        work,
+        caller,
+        frame,
+        |writer, _, _, receipt| prove_result(writer, receipt),
+        reserve,
+    )
+    .map(|(redo, _)| redo)
+}
+
+/// An already delivered namespace result stays queryable until explicit
+/// ACK, even after the original in-memory admission or boot is gone.
+pub fn ack_namespace_ticket<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    owner: &Owner<'_>,
+    work: &mut Workspace,
+    caller: ReceiptQueryCaller,
+    frame: &[u8],
+    reserve: impl FnOnce(&RedoTransaction) -> Result<(), Error>,
+) -> Result<FileReceiptV4, Error> {
+    retire_ticket(
+        writer,
+        owner,
+        work,
+        caller,
+        frame,
+        |writer, base, slot, receipt| {
+            if receipt.status != DONE
+                || receipt.result != 0
+                || receipt.write_seq != 0
+                || receipt.completed_prefix != 0
+                || receipt.output_digest == [0; 32]
+                || receipt.operation_digest == [0; 32]
+            {
+                return Err(Error::Conflict);
+            }
+            writer.verify_receipt_commit(base, slot, receipt)
+        },
+        reserve,
+    )
+    .map(|(_, receipt)| receipt)
+}
+
+fn retire_ticket<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    owner: &Owner<'_>,
+    work: &mut Workspace,
+    caller: ReceiptQueryCaller,
+    frame: &[u8],
+    prove_result: impl FnOnce(&mut RedoWriter<'_, I>, u32, usize, &FileReceiptV4) -> Result<(), Error>,
+    reserve: impl FnOnce(&RedoTransaction) -> Result<(), Error>,
+) -> Result<(CommittedRedo, FileReceiptV4), Error> {
     let request = Request::decode(frame, 0)?;
     if request.op != ACK {
         return Err(Error::Invalid);
@@ -404,12 +462,14 @@ pub fn ack_ticket<I: EpochBlockIo>(
     {
         return Err(Error::Busy);
     }
-    prove_result(writer, &receipt)?;
+    prove_result(writer, base, slot, &receipt)?;
     stream.retired_through = key.request_seq;
     index.generation = index.generation.checked_add(1).ok_or(Error::Exhausted)?;
     index.encode_into(&mut work.index)?;
     let start = slot * RECEIPT_BYTES;
     work.receipts[start..start + RECEIPT_BYTES].fill(0);
     let (images, count) = receipt_images(work, base, slot)?;
-    writer.append(writer.prepare(count)?, &images[..count], reserve)
+    writer
+        .append(writer.prepare(count)?, &images[..count], reserve)
+        .map(|redo| (redo, receipt))
 }

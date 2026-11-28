@@ -21,7 +21,7 @@ use cyxia_kernel_core::{
             ONLINE as REQUIRED_ONLINE,
         },
         dispatch::Token,
-        pie_image_v0199::{PieImage, ROLE_STACK_BYTES},
+        pie_image_v0199::{PieImage, ROLE_STACK_BYTES, placement},
     },
     security::{
         Error as SvcError,
@@ -50,17 +50,18 @@ mod file_owner;
 #[cfg(cyxia_file_owner_package)]
 mod file_owner_budget;
 #[cfg(cyxia_file_read_client)]
-pub(super) use file_owner::client_read::{stage as stage_file_client, writable as file_client_writable};
+pub(super) use file_owner::client_read::{
+    snapshot_fence as file_snapshot_fence,
+    snapshot_maintenance as file_snapshot_maintenance, snapshot_rebind as file_snapshot_rebind,
+    snapshot_writes as file_snapshot_writes,
+    stage as stage_file_client,
+};
 #[cfg(cyxia_file_read_client)]
 pub(super) use file_owner::durable::{pending as file_runtime_pending, turn as file_runtime_turn};
 
 const BUSINESS_CORES: usize = 3;
 const PAGE: usize = 4096;
 const IMAGE_BYTES: usize = 64 * 1024;
-const IMAGE_MIN: u64 = 0x0000_0001_0000_0000;
-const STACK_MIN: u64 = 0x0000_0060_0000_0000;
-const SLOT_BYTES: u64 = 2 * 1024 * 1024;
-const SLOT_MASK: u64 = (1 << 13) - 1;
 const CLOSED: u64 = u64::MAX;
 const MAX_SLICE_NS: u64 = 2_000_000;
 const EXIT_MARGIN_NS: u64 = 100_000;
@@ -96,6 +97,8 @@ pub(super) struct Layout {
     stack_top: u64,
     #[cfg(cyxia_business_task_services)]
     child: Option<(u64, u64)>,
+    #[cfg(cyxia_business_task_services)]
+    anonymous: Option<u64>,
     #[cfg(cyxia_file_owner_package)]
     file_owner: Option<(u64, u64)>,
 }
@@ -189,7 +192,11 @@ pub(super) fn addresses(
 ) -> Result<[Layout; BUSINESS_CORES], Error> {
     const FILE_OWNER_INDEX: usize = BUSINESS_CORES + cfg!(cyxia_business_task_services) as usize;
     const LAYOUTS: usize = FILE_OWNER_INDEX + cfg!(cyxia_file_owner_package) as usize;
-    let mut randomness = Zeroizing::new([0u8; LAYOUTS * 16]);
+    const PAIR_DRAW_BYTES: usize = placement::MAX_RANDOM_ATTEMPTS * 16;
+    const ANON_DRAW_BYTES: usize = placement::MAX_RANDOM_ATTEMPTS * 8;
+    const PAIR_BYTES: usize = LAYOUTS * PAIR_DRAW_BYTES;
+    const DRAW_BYTES: usize = PAIR_BYTES + cfg!(cyxia_business_task_services) as usize * ANON_DRAW_BYTES;
+    let mut randomness = Zeroizing::new([0u8; DRAW_BYTES]);
     let mut standalone = || {
         super::net_entropy::startup_aslr(info, policy.boot_epoch(), &mut randomness[..], || {
             checkpoint().map_err(|_| cyxia_driver_virtio::Error::Busy)
@@ -207,31 +214,32 @@ pub(super) fn addresses(
     #[cfg(not(cyxia_resident_net))]
     standalone().map_err(|_| Error::NotReady)?;
     let limits = |index| {
-        let offset = index * 16;
-        let image = u64::from_le_bytes(randomness[offset..offset + 8].try_into().unwrap());
-        let stack = u64::from_le_bytes(randomness[offset + 8..offset + 16].try_into().unwrap());
-        // Nominating 8192 distinct 2 MiB bases keeps the entire PIE in the
-        // architectural range. Separate entropy selects a disjoint stack table
-        // and offset with room for its private guard page in the same table.
-        (
-            IMAGE_MIN + (image & SLOT_MASK) * SLOT_BYTES,
-            STACK_MIN
-                + (stack & SLOT_MASK) * SLOT_BYTES
-                + ((stack >> 13 & 0xff) + 1) * PAGE as u64
-                + ROLE_STACK_BYTES as u64,
+        let offset = index * PAIR_DRAW_BYTES;
+        placement::select_image_and_stack(
+            randomness[offset..offset + PAIR_DRAW_BYTES].as_chunks().0,
+            IMAGE_BYTES as u64,
         )
     };
-    Ok(core::array::from_fn(|index| {
-        let (image, stack_top) = limits(index);
-        Layout {
+    let layout_at = |index| -> Result<Layout, Error> {
+        let (image, stack_top) = limits(index)?;
+        Ok(Layout {
             image,
             stack_top,
             #[cfg(cyxia_business_task_services)]
-            child: (index + 1 == GROUP_CPU).then(|| limits(BUSINESS_CORES)),
+            child: (index + 1 == GROUP_CPU)
+                .then(|| limits(BUSINESS_CORES))
+                .transpose()?,
+            #[cfg(cyxia_business_task_services)]
+            anonymous: (index + 1 == GROUP_CPU)
+                .then(|| placement::select_anonymous_aperture(randomness[PAIR_BYTES..].as_chunks().0))
+                .transpose()?,
             #[cfg(cyxia_file_owner_package)]
-            file_owner: (index + 1 == file_owner::CPU).then(|| limits(FILE_OWNER_INDEX)),
-        }
-    }))
+            file_owner: (index + 1 == file_owner::CPU)
+                .then(|| limits(FILE_OWNER_INDEX))
+                .transpose()?,
+        })
+    };
+    Ok([layout_at(0)?, layout_at(1)?, layout_at(2)?])
 }
 
 fn pa(ptr: *const u8) -> PhysAddr {
@@ -343,6 +351,10 @@ fn stage_isolated_pie(
     layout: Layout,
     args: &[u8],
 ) -> Result<user::Context, Error> {
+    if !placement::validate_image_and_stack(layout.image, layout.stack_top, IMAGE_BYTES as u64) {
+        return Err(Error::Denied);
+    }
+    let _load = super::role_loader::PACKAGE_LOAD.acquire()?;
     // SAFETY: boot's serial CPU0 loader owns this registered scratch buffer.
     let scratch = unsafe { &mut *addr_of_mut!(COPY_BUFFER.0) };
     let input = scratch.get_mut(..package.len()).ok_or(Error::Invalid)?;
@@ -482,6 +494,7 @@ pub(super) fn prepare(
                 },
                 0xB0 + slot as u8,
             ),
+            &context,
         )?;
     }
     let ordinary_group = ObjectKey {
@@ -1050,6 +1063,8 @@ pub(crate) fn worker(slot: usize) -> ! {
                             id: thread.id,
                             generation: thread.generation,
                         },
+                        root,
+                        asid,
                         context,
                     ) {
                         break 'turn RunState::Runnable;

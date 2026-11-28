@@ -51,9 +51,11 @@ pub mod cap_record_v3;
 pub mod snapshot_cow_gate;
 pub mod snapshot_gc_gate;
 pub mod snapshot_list_v4;
+pub mod snapshot_online_age_v1;
 pub mod snapshot_protection_tx_v1;
 pub mod snapshot_read_v4;
 pub mod snapshot_restore_gate;
+pub mod snapshot_restore_native_v1;
 pub mod snapshot_service_v4;
 pub use file_media_unified_v1::request_store as snapshot_request_store_v1;
 

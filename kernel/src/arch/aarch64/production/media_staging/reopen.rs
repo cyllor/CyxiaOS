@@ -301,7 +301,12 @@ pub(super) fn materialize_verified_boot_for_layout(
     committed: &SecurityStateStoreV2,
     snapshots: volume::SnapshotLayout,
 ) -> Result<MountEvidence, Error> {
-    policy.verify_resident_state(committed, sb.generation)?;
+    let epoch = committed.last_boot_epoch;
+    if epoch == 0 || epoch > sb.generation || !snapshots.signed_unified() && epoch != sb.generation
+    {
+        return Err(Error::Stale);
+    }
+    policy.verify_resident_state(committed, epoch)?;
     authority::verified_pair_state_for(
         disk,
         sb,
@@ -326,8 +331,7 @@ pub(super) fn materialize_verified_boot_for_layout(
     }
     disk.flush().map_err(|_| Error::Unknown)?;
     recovery_v1::replay_home(disk, work)?;
-    let mounted =
-        volume::validate_resident_homes_for_layout(disk, sb, sb.generation, policy, snapshots)?;
+    let mounted = volume::validate_resident_homes_for_layout(disk, sb, epoch, policy, snapshots)?;
     if &mounted.security != committed {
         return Err(Error::Conflict);
     }
@@ -410,22 +414,37 @@ fn recover_boot_pair_for<D: EpochBlockIo>(
         #[cfg(any(test, cyxia_startup_catalog))]
         volume::Checkpoints::Resident => volume::verify_resident_layout(disk, sb, snapshots)?,
     }
-    let log = authority::recovery_log_for(disk, sb, |epoch, state| {
+    let log = authority::recovery_log_for(disk, sb, checkpoints, |epoch, state| {
         policies.policy_for(state, epoch).map(|_| ())
     });
-    let previous_epoch = sb.generation - 1;
+    #[cfg(any(test, cyxia_startup_catalog))]
+    let resident_previous = if matches!(checkpoints, volume::Checkpoints::Resident) {
+        match &log {
+            // Only the strict resident extent owner can accept active redo.
+            Ok(authority::BootLog::Committed(_)) => return Err(Error::Conflict),
+            Err(error) if !matches!(error, Error::Invalid | Error::Conflict | Error::Stale) => {
+                return Err(*error);
+            }
+            _ => {}
+        }
+        let installed = authority::installed_predecessor(disk, sb, &mut raw)?;
+        if !snapshots.signed_unified() && installed.last_boot_epoch != sb.generation - 1 {
+            return Err(Error::Conflict);
+        }
+        Some(installed)
+    } else {
+        None
+    };
+    #[cfg(not(any(test, cyxia_startup_catalog)))]
+    let resident_previous = None::<SecurityStateStoreV2>;
+    let previous_epoch = resident_previous.map_or(sb.generation - 1, |state| state.last_boot_epoch);
     #[cfg(any(test, cyxia_startup_catalog))]
     let log = log.or_else(|error| {
-        if !matches!(checkpoints, volume::Checkpoints::Resident)
-            || !matches!(error, Error::Invalid | Error::Conflict | Error::Stale)
-        {
-            return Err(error);
-        }
-        disk.read(volume::SECURITY_HOME, &mut raw)?;
-        let previous = SecurityStateStoreV2::decode(&raw)?;
+        let previous = resident_previous.ok_or(error)?;
         let before = policies.policy_for(&previous, previous_epoch)?;
-        let next_same_policy = before.state(sb.generation, &previous)?;
-        let next_current_policy = policies.current.state(sb.generation, &previous)?;
+        let next_epoch = previous_epoch.checked_add(1).ok_or(Error::Exhausted)?;
+        let next_same_policy = before.state(next_epoch, &previous)?;
+        let next_current_policy = policies.current.state(next_epoch, &previous)?;
         // A prior boot could have armed the old policy's ordinary epoch
         // append before a newer signed configuration was deployed.
         match authority::uncommitted_log_for(disk, sb, next_same_policy) {
@@ -438,11 +457,6 @@ fn recover_boot_pair_for<D: EpochBlockIo>(
     let log = log?;
     let (mounted_policy, replay) = match log {
         authority::BootLog::Committed(committed) => {
-            #[cfg(any(test, cyxia_startup_catalog))]
-            if matches!(checkpoints, volume::Checkpoints::Resident) {
-                // Active resident logs go through the strict extent owner.
-                return Err(Error::Conflict);
-            }
             let after = policies.policy_for(&committed, sb.generation)?;
             disk.read(volume::SECURITY_HOME, &mut raw)?;
             let home = SecurityStateStoreV2::decode(&raw)?;
@@ -460,6 +474,9 @@ fn recover_boot_pair_for<D: EpochBlockIo>(
             }
             verify_replay_homes(disk, &old, &committed)?;
             (before, Some((old, after, committed)))
+        }
+        _ if let Some(previous) = resident_previous => {
+            (policies.policy_for(&previous, previous_epoch)?, None)
         }
         _ if policies.predecessor.is_some() => {
             disk.read(volume::SECURITY_HOME, &mut raw)?;

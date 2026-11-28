@@ -81,7 +81,7 @@
 use super::Error;
 use super::file_auth_context_v1::{
     AdmissionLedgerV1, AuthContextIssuerV1, AuthContextV1, AuthorityFacts, Linearization,
-    RegisterOutcome, freeze_local,
+    RegisterOutcome, freeze_local_digest,
 };
 use super::file_auth_v3::{
     AdmitRequestV3, CompleteOutcome, CompleteRequestV1, StepThree, TerminalState, Verdict,
@@ -119,9 +119,29 @@ impl FileAdmissionFlowV1 {
         ctx: AuthContextV1,
         user_frame: &[u8],
         cap_selector: u64,
-        mut proposal: AdmitRequestV3,
+        proposal: AdmitRequestV3,
         current_prepared_version: u64,
         data: &[u8],
+    ) -> Result<Self, Error> {
+        Self::freeze_verified_digest(
+            ctx,
+            user_frame,
+            cap_selector,
+            proposal,
+            current_prepared_version,
+            super::file_auth_v3::frozen_data_digest(data),
+        )
+    }
+
+    /// Same freeze step for a digest already measured from pinned file pages
+    /// by the trusted producer. The durable writer measures the pages again.
+    pub fn freeze_verified_digest(
+        ctx: AuthContextV1,
+        user_frame: &[u8],
+        cap_selector: u64,
+        mut proposal: AdmitRequestV3,
+        current_prepared_version: u64,
+        digest: [u8; 32],
     ) -> Result<Self, Error> {
         ctx.validate()?;
         // Step ① is trusted role12 only (baseline ~4297).
@@ -133,12 +153,12 @@ impl FileAdmissionFlowV1 {
         // here, never self-reported by the service.
         proposal.auth_context_id = ctx.auth_context_id;
         // Step ① freeze owns prepared_version + the two digests (v3 formula).
-        let request = freeze_local(
+        let request = freeze_local_digest(
             proposal,
             current_prepared_version,
             ctx.boot_epoch,
             user_frame,
-            data,
+            digest,
         )?;
         Ok(Self {
             ctx,

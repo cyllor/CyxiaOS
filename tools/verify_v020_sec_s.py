@@ -47,10 +47,9 @@ def probe_rows(qmp, output, backing):
     return {"role_probes": evidence, "role_probe_sha256": digests}
 
 
-def saturated_windows(replay):
+def loaded_role_windows(replay):
     complete = set(replay["budget_complete_eight_role_windows"])
     lowest = [limit * 7 // 10 for limit in SEC_S_ROLE_LIMITS[:2]]
-    sustained = []
     for row in replay["budget_window_replay"]:
         window = row["window"]
         debits = row["role_cpu_ns"][:2]
@@ -58,16 +57,18 @@ def saturated_windows(replay):
                 and tuple(row["role_returned_turns"]) == SEC_S_ROLE_TURNS
                 and all(lo <= debit <= hi for debit, lo, hi in
                         zip(debits, lowest, SEC_S_ROLE_LIMITS[:2], strict=True))):
-            if sustained and window != sustained[-1]["window"] + 1:
-                sustained.clear()
-            sustained.append(row)
-            if len(sustained) == LOAD_WINDOWS:
-                return [{"window": w["window"], "ops_ns": w["role_cpu_ns"][0],
-                         "sec_ns": w["role_cpu_ns"][1], "upper_ns": w["upper_ns"],
-                         "role_returned_turns": w["role_returned_turns"]}
-                        for w in sustained]
-        else:
+            yield {"window": window, "ops_ns": debits[0], "sec_ns": debits[1], "upper_ns": row["upper_ns"],
+                   "role_returned_turns": row["role_returned_turns"]}
+
+
+def saturated_windows(replay):
+    sustained = []
+    for row in loaded_role_windows(replay):
+        if sustained and row["window"] != sustained[-1]["window"] + 1:
             sustained.clear()
+        sustained.append(row)
+        if len(sustained) == LOAD_WINDOWS:
+            return sustained
     raise ValueError("fewer than eight consecutive loaded Ops and Security windows")
 
 

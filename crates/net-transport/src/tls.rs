@@ -25,6 +25,10 @@ use rustls::{
     unbuffered::{ConnectionState, UnbufferedStatus},
 };
 
+#[path = "tls_handshake_bound.rs"]
+mod handshake_bound;
+use handshake_bound::{CleartextRecords, LOCAL_ECHO_CIPHER};
+
 pub const RECORD_BUFFER: usize = 32768;
 pub const PLAINTEXT_BUFFER: usize = 16384;
 pub const MAX_CERTIFICATE: usize = 4096;
@@ -285,7 +289,7 @@ impl Pairing {
         provider: CryptoProvider,
         application: ApplicationProtocol,
     ) -> Result<Self, Error> {
-        let (provider, local) = pinned_provider(&certificate, peer, &*time, provider)?;
+        let (provider, local) = pinned_provider(&certificate, peer, &*time, provider, application)?;
         // Unlike from_der's permissive Unknown case, require demonstrable
         // equality of the provisioned Ed25519 certificate and private key.
         let certified =
@@ -362,6 +366,7 @@ fn pinned_provider(
     peer: [u8; 32],
     time: &dyn TimeProvider,
     mut provider: CryptoProvider,
+    application: ApplicationProtocol,
 ) -> Result<(Arc<CryptoProvider>, [u8; 32]), Error> {
     if time.current_time().is_none() {
         return Err(Error::Time);
@@ -370,7 +375,12 @@ fn pinned_provider(
     if local == peer || peer == [0; 32] {
         return Err(Error::Identity);
     }
-    provider.cipher_suites = vec![rustls::crypto::ring::cipher_suite::TLS13_AES_128_GCM_SHA256];
+    provider.cipher_suites = vec![match application {
+        ApplicationProtocol::LocalEcho => LOCAL_ECHO_CIPHER,
+        ApplicationProtocol::LegacyCluster => {
+            rustls::crypto::ring::cipher_suite::TLS13_AES_128_GCM_SHA256
+        }
+    }];
     provider.kx_groups = vec![rustls::crypto::ring::kx_group::X25519];
     let mut probe = [0; 32];
     let entropy = provider.secure_random.fill(&mut probe);
@@ -420,6 +430,7 @@ impl LocalEchoVerifier {
             peer,
             &*time,
             rustls::crypto::ring::default_provider(),
+            ApplicationProtocol::LocalEcho,
         )?;
         if local <= peer {
             return Err(Error::Direction);
@@ -517,6 +528,7 @@ pub struct Session<'a> {
     time: Arc<dyn TimeProvider>,
     last_ms: u64,
     handshake_deadline: u64,
+    cleartext_records: CleartextRecords,
 }
 struct Step {
     close: CloseState,
@@ -565,6 +577,7 @@ impl<'a> Session<'a> {
             time,
             last_ms: now_ms,
             handshake_deadline,
+            cleartext_records: CleartextRecords::default(),
         })
     }
     pub fn authenticated_peer(&self) -> Option<[u8; 32]> {
@@ -642,6 +655,13 @@ impl<'a> Session<'a> {
         let count = bytes.len().min(RECORD_BUFFER - self.input);
         if count == 0 && !bytes.is_empty() {
             return Err(Error::WouldBlock);
+        }
+        if self.application == ApplicationProtocol::LocalEcho
+            && !self.authenticated
+            && let Err(error) = self.cleartext_records.observe(&bytes[..count])
+        {
+            self.fail();
+            return Err(Error::Protocol(error));
         }
         self.buffers.input[self.input..self.input + count].copy_from_slice(&bytes[..count]);
         self.input += count;

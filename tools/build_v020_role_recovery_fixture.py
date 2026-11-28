@@ -110,11 +110,13 @@ def build_roles(roles: Path, environment: dict) -> None:
     compile_roles(roles, environment, source_for_role)
 
 
-def build_kernel(output: Path, environment: dict, network: bool) -> None:
+def build_kernel(output: Path, environment: dict, network: bool, *, features=()) -> None:
     argv = ["cargo", "build", "--locked", "--offline", "-p", "cyxia-kernel", "--release",
             "--target", TARGET, "--features", "prototype-memory"]
     if network:
         argv.extend(("--features", "v020-production-resident-net"))
+    if features:
+        argv.extend(("--features", ",".join(features)))
     with output.open("wb") as log:
         result = subprocess.run(argv, cwd=REPO, env=environment, stdout=log, stderr=subprocess.STDOUT)
     require(result.returncode == 0, f"kernel fixture build failed, see {output}")

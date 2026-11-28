@@ -83,6 +83,8 @@ v020-production-media-signed = ["v020-production-media-staging"]
 v020-production-signed-resident = ["v020-production-media-signed"]
 # Drive the signed CPU0 roles to their evaluation/review limits and retain the terminal PMU trace.
 v020-production-sec-s-load = ["v020-production", "prototype-memory"]
+# Hold genuine read completions on the public scratch volume during signed D5 acceptance.
+v020-production-g1-shared-io-load = ["v020-production", "prototype-memory"]
 # Separate signed baseline-v1 file owner on one dedicated test disk.
 v020-production-fsync-scratch = ["v020-production-media-signed"]
 v020-production-media-envelopes = ["v020-production-media-staging"]

@@ -9,6 +9,33 @@ fn u64_at(b: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(b[at..at + 8].try_into().unwrap())
 }
 
+/// The startup word can carry a tagged snapshot endpoint. In a signed
+/// control launch, both selectors encode the same confirmed boot epoch.
+#[cfg(any(target_os = "none", test))]
+pub(super) fn probe_boot_epoch(cap: u64, target: u64) -> Option<u64> {
+    let endpoint_epoch = target >> 16;
+    let snapshot = target & 0xffff == 0x5301
+        && endpoint_epoch != 0
+        && (cap == 0 || cap >> 16 == endpoint_epoch);
+    (target != 0 && !snapshot).then_some(target)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::probe_boot_epoch;
+
+    #[test]
+    fn snapshot_endpoint_and_audit_boot_epoch_are_distinct() {
+        let epoch = 0x1_5301;
+        let cap = (epoch << 16) | 0xc007;
+        let snapshot = (epoch << 16) | 0x5301;
+        assert_eq!(probe_boot_epoch(cap, epoch), Some(epoch));
+        assert_eq!(probe_boot_epoch(cap, snapshot), None);
+        assert_eq!(probe_boot_epoch(0, snapshot), None);
+        assert_eq!(probe_boot_epoch(cap, 0), None);
+    }
+}
+
 #[cfg(target_os = "none")]
 fn header(op: u16, seq: u64, generation: u64, cursor: u64) -> [u8; 96] {
     let mut req = [0u8; 96];

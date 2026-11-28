@@ -3,7 +3,9 @@
 use super::super::{E_AUTH, EFAULT, copy_window::VerifiedSpan};
 use super::{
     ConfirmedBootPolicy, NativeRoleManifest, ROLE_COUNT, RoleRecovery, SignedCaller, Task,
-    media_staging, registered_role_abi, report_recovery,
+    WINDOW_NS,
+    media_staging::{self, OnlineMaintenance},
+    registered_role_abi, report_recovery,
 };
 use cyxia_kernel_core::{
     control_plane::{Identity, control_rpc_v1::Error as RpcError, role_manifest_v0199::Role},
@@ -14,17 +16,21 @@ use cyxia_kernel_core::{
         },
         file_mount_v1::MountedSnapshots,
         file_service_v4::{REPLY_HEADER, REQUEST_HEADER},
-        snapshot_protection_tx_v1::freeze_set,
+        snapshot_online_age_v1::ONLINE_AGE_QUANTUM_NS,
+        snapshot_protection_tx_v1::{freeze_set, open_writes},
         snapshot_request_store_v1::RequestRecord,
+        snapshot_restore_native_v1,
         snapshot_service_v4::{FILE_REQ_KEY_BYTES, Operation, SnapshotRequest, encode_reply},
         startup_catalog_v0199::snapshot_authority::SnapshotAuthority,
     },
 };
 
 const FREEZE_WIRE_BYTES: usize = REQUEST_HEADER + FILE_REQ_KEY_BYTES + 16;
+const OPEN_WIRE_BYTES: usize = REQUEST_HEADER + FILE_REQ_KEY_BYTES + 8 + 48;
 
-struct QueuedFreeze {
-    bytes: [u8; FREEZE_WIRE_BYTES],
+struct QueuedProtection {
+    bytes: [u8; OPEN_WIRE_BYTES],
+    len: usize,
     selector: u64,
     actor: Identity,
     root: u64,
@@ -41,8 +47,14 @@ pub(super) struct SnapshotEndpoint {
     endpoint: u64,
     file_generation: u64,
     reported: bool,
-    pending: Option<QueuedFreeze>,
+    pending: Option<QueuedProtection>,
     completion: Option<Completion>,
+    restore_pending: bool,
+    age_origin_ns: Option<u64>,
+    maintenance_after_ns: u64,
+    expiration_after_ns: u64,
+    #[cfg(cyxia_file_read_client)]
+    publish_write_gate: Option<(u64, u64)>,
 }
 
 const _: () = assert!(
@@ -62,6 +74,14 @@ impl SnapshotEndpoint {
             reported: false,
             pending: None,
             completion: None,
+            restore_pending: grant
+                .restore_intent()
+                .is_some_and(|intent| intent.boot_epoch() == policy.boot_epoch()),
+            age_origin_ns: None,
+            maintenance_after_ns: 0,
+            expiration_after_ns: 0,
+            #[cfg(cyxia_file_read_client)]
+            publish_write_gate: None,
         })
     }
 
@@ -137,8 +157,13 @@ impl SnapshotEndpoint {
                 u64::from(request.op),
             );
         }
-        if !matches!(request.operation, Operation::FreezeSet { .. }) {
-            return Err(RpcError::Again as i64);
+        let expected = match request.operation {
+            Operation::FreezeSet { .. } => FREEZE_WIRE_BYTES,
+            Operation::OpenWrites { .. } => OPEN_WIRE_BYTES,
+            _ => return Err(RpcError::Again as i64),
+        };
+        if len != expected {
+            return Err(RpcError::Format as i64);
         }
         let digest = request.digest().map_err(errno)?;
         if let Some(done) = self
@@ -167,10 +192,9 @@ impl SnapshotEndpoint {
             }
         }
         if self.pending.is_none() {
-            self.pending = Some(QueuedFreeze {
-                bytes: wire[..len]
-                    .try_into()
-                    .map_err(|_| RpcError::Format as i64)?,
+            self.pending = Some(QueuedProtection {
+                bytes: wire[..OPEN_WIRE_BYTES].try_into().unwrap(),
+                len,
                 selector,
                 actor: caller.member.actor,
                 root: caller.root_asid(),
@@ -180,8 +204,31 @@ impl SnapshotEndpoint {
         Err(RpcError::Again as i64)
     }
 
-    pub(super) fn pending(&self) -> bool {
-        self.pending.is_some()
+    pub(super) fn control_pending(&self) -> bool {
+        #[cfg(cyxia_file_read_client)]
+        if self.publish_write_gate.is_some() {
+            return true;
+        }
+        self.restore_pending || self.pending.is_some()
+    }
+
+    pub(super) fn pending(&mut self, boot: &media_staging::SignedResidentBoot, now: u64) -> bool {
+        self.age_origin_ns.get_or_insert(now);
+        self.control_pending() || self.maintenance_work(boot, now).is_some()
+    }
+
+    fn maintenance_work(
+        &self,
+        boot: &media_staging::SignedResidentBoot,
+        now: u64,
+    ) -> Option<OnlineMaintenance> {
+        if now < self.maintenance_after_ns {
+            return None;
+        }
+        boot.online_snapshot_work(
+            now.checked_sub(self.age_origin_ns?)?,
+            now >= self.expiration_after_ns,
+        )
     }
 
     pub(super) fn advance(
@@ -189,10 +236,21 @@ impl SnapshotEndpoint {
         boot: &mut media_staging::SignedResidentBoot,
         manifest: &NativeRoleManifest,
         tasks: &[Task; ROLE_COUNT],
+        now: u64,
         checkpoint: &mut dyn FnMut() -> Result<(), Error>,
     ) -> Result<(), Error> {
+        #[cfg(cyxia_file_read_client)]
+        if self.publish_write_gate.is_some() {
+            checkpoint()?;
+            return self.publish_writes(boot, checkpoint);
+        }
+        if self.restore_pending {
+            checkpoint()?;
+            self.restore_pending = false;
+            return self.advance_restore(boot, checkpoint);
+        }
         let Some(call) = self.pending.take() else {
-            return Ok(());
+            return self.maintain(boot, now, checkpoint);
         };
         checkpoint()?;
         let member = manifest.members[call.index];
@@ -202,8 +260,8 @@ impl SnapshotEndpoint {
         {
             return Err(Error::Stale);
         }
-        let request =
-            SnapshotRequest::decode(&call.bytes, call.selector).map_err(|_| Error::Invalid)?;
+        let request = SnapshotRequest::decode(&call.bytes[..call.len], call.selector)
+            .map_err(|_| Error::Invalid)?;
         let digest = request.digest()?;
         let (binding, grant) = self.grant.authorize_protection(
             &boot.policy()?,
@@ -212,13 +270,49 @@ impl SnapshotEndpoint {
             call.selector,
             &request,
         )?;
+        #[cfg(feature = "v020-production-g1-shared-io-load")]
+        let _io_scope = {
+            use super::super::super::scratch_blk::g1_shared_io::{self, Owner};
+            let owner = if matches!(request.operation, Operation::OpenWrites { .. }) {
+                Owner::OpenWrites
+            } else {
+                Owner::Other
+            };
+            g1_shared_io::scope(owner)
+        };
         let result = boot.with_runtime_writer(checkpoint, |writer, mount, _| {
             let mut pages = [[0; SUPER_BYTES]; 2];
-            freeze_set(writer, mount, binding, grant, &request, &mut pages, |_| {
-                Ok(())
-            })
+            let current_log_epoch = writer
+                .evidence()
+                .ok_or(Error::Unknown)?
+                .superblock
+                .log_epoch;
+            let record = match request.operation {
+                Operation::FreezeSet { .. } => {
+                    #[cfg(cyxia_file_read_client)]
+                    let prior = mount.snapshot.and_then(|snapshot| snapshot.protection);
+                    freeze_set(writer, mount, binding, grant, &request, &mut pages, |_| {
+                        #[cfg(cyxia_file_read_client)]
+                        if let Some(prior) = prior {
+                            super::super::signed_business::file_snapshot_writes(
+                                binding.boot_epoch,
+                                prior.live_view_epoch,
+                                false,
+                            )?;
+                        }
+                        Ok(())
+                    })
+                }
+                Operation::OpenWrites { .. } => {
+                    open_writes(writer, mount, binding, grant, &request, &mut pages, |_| {
+                        Ok(())
+                    })
+                }
+                _ => Err(Error::Invalid),
+            }?;
+            Ok((record, mount.writes_open(), current_log_epoch))
         });
-        if let Ok(record) = result
+        if let Ok((record, write_qualified, log_epoch)) = result
             && record.state.terminal()
         {
             report_recovery(
@@ -227,9 +321,153 @@ impl SnapshotEndpoint {
                 record.key.request_seq,
                 record.commit_lsn,
             );
+            if write_qualified && matches!(request.operation, Operation::OpenWrites { .. }) {
+                report_recovery(
+                    if record.log_epoch == log_epoch {
+                        "V020_G1_SNAPSHOT_WRITES_OPEN"
+                    } else {
+                        "V020_G1_SNAPSHOT_WRITES_REQUALIFIED"
+                    },
+                    binding.boot_epoch,
+                    record.new_live_view_epoch,
+                    record.commit_lsn,
+                );
+                #[cfg(cyxia_file_read_client)]
+                {
+                    self.publish_write_gate =
+                        Some((binding.boot_epoch, record.new_live_view_epoch));
+                }
+            }
         }
-        self.completion = Some(Completion { digest, result });
+        self.completion = Some(Completion {
+            digest,
+            result: result.map(|(record, _, _)| record),
+        });
+        #[cfg(cyxia_file_read_client)]
+        self.publish_writes(boot, checkpoint)?;
         Ok(())
+    }
+
+    fn maintain(
+        &mut self,
+        boot: &mut media_staging::SignedResidentBoot,
+        now: u64,
+        checkpoint: &mut dyn FnMut() -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let Some(action) = self.maintenance_work(boot, now) else {
+            return Ok(());
+        };
+        checkpoint()?;
+        match boot.maintain_online_snapshots(self.grant, action, checkpoint) {
+            Ok(true) => {
+                if matches!(action, OnlineMaintenance::Age { .. }) {
+                    self.age_origin_ns = self
+                        .age_origin_ns
+                        .and_then(|origin| origin.checked_add(ONLINE_AGE_QUANTUM_NS));
+                }
+                Ok(())
+            }
+            Ok(false) => {
+                if matches!(action, OnlineMaintenance::Delete) {
+                    self.expiration_after_ns = now.saturating_add(ONLINE_AGE_QUANTUM_NS);
+                } else {
+                    self.maintenance_after_ns = now.saturating_add(WINDOW_NS);
+                }
+                Ok(())
+            }
+            Err(Error::Busy) => {
+                self.maintenance_after_ns = now.saturating_add(WINDOW_NS);
+                Ok(())
+            }
+            Err(error) => {
+                self.maintenance_after_ns = now.saturating_add(ONLINE_AGE_QUANTUM_NS);
+                Err(error)
+            }
+        }
+    }
+
+    fn advance_restore(
+        &mut self,
+        boot: &mut media_staging::SignedResidentBoot,
+        checkpoint: &mut dyn FnMut() -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let intent = self.grant.restore_intent().ok_or(Error::Unauthorized)?;
+        let request = intent.request()?;
+        let policy = boot.policy()?;
+        if intent.boot_epoch() != policy.boot_epoch() {
+            return Err(Error::Stale);
+        }
+        let (binding, grant) =
+            self.grant
+                .authorize_restore(&policy, boot.current_runtime_mount()?, &request)?;
+        let audit_inode = boot.audit_inode();
+        let receipt = boot.with_runtime_writer(checkpoint, |writer, mount, _| {
+            let mounted = *mount;
+            snapshot_restore_native_v1::restore(
+                writer,
+                mount,
+                binding,
+                grant,
+                &request,
+                intent.protection_generation(),
+                audit_inode,
+                &mut snapshot_restore_native_v1::RestoreWorkspace::new(),
+                |home| media_staging::runtime_history_owns(&mounted, home),
+                || {
+                    #[cfg(cyxia_file_read_client)]
+                    super::super::signed_business::file_snapshot_fence()?;
+                    Ok(())
+                },
+            )
+        })?;
+        let Some(receipt) = receipt else {
+            self.restore_pending = true;
+            return Ok(());
+        };
+        report_recovery(
+            "V020_G1_SNAPSHOT_RESTORED_FROZEN",
+            binding.boot_epoch,
+            receipt.new_live_view_epoch,
+            receipt.commit_lsn,
+        );
+        Ok(())
+    }
+
+    #[cfg(cyxia_file_read_client)]
+    fn publish_writes(
+        &mut self,
+        boot: &mut media_staging::SignedResidentBoot,
+        checkpoint: &mut dyn FnMut() -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let Some((epoch, view)) = self.publish_write_gate else {
+            return Ok(());
+        };
+        use super::super::signed_business;
+        let mut opened = signed_business::file_snapshot_writes(epoch, view, true);
+        if opened == Err(Error::Stale) {
+            let audit_inode = boot.audit_inode();
+            opened = boot.with_runtime_writer(checkpoint, |writer, mounted, _| {
+                if mounted.boot.boot_epoch != epoch
+                    || !mounted.writes_open()
+                    || mounted
+                        .snapshot
+                        .and_then(|snapshot| snapshot.protection)
+                        .map(|proof| proof.live_view_epoch)
+                        != Some(view)
+                {
+                    return Err(Error::Stale);
+                }
+                signed_business::file_snapshot_rebind(writer, mounted, audit_inode)
+            });
+            if opened.is_ok() {
+                opened = signed_business::file_snapshot_writes(epoch, view, true);
+            }
+        }
+        if opened == Err(Error::Busy) {
+            return Ok(());
+        }
+        self.publish_write_gate = None;
+        opened
     }
 }
 

@@ -18,6 +18,7 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = "docs/design/v0.20-g0-baseline-lock.json"
 BASELINE = "docs/design/baselines/v0.19.9-implementation-spec.txt"
+G1_PARAMETER_BINDINGS = "docs/design/v0.20-g1-parameter-bindings.json"
 MEDIA = "docs/design/v0.20-g1-media-freeze.md"
 NATIVE = "docs/design/v0.20-native-local-system.md"
 SCOPE = "docs/implementation/v020-sim-acceptance-scope.md"
@@ -38,19 +39,19 @@ def section(raw, start, end):
     return raw
 
 
-def source_hashes(root):
-    native = (root / NATIVE).read_bytes()
+def source_hashes(read_source):
+    native = read_source(NATIVE)
     sources = {
-        BASELINE: (root / BASELINE).read_bytes(),
+        BASELINE: read_source(BASELINE),
         f"{NATIVE}#design": section(native, None, "\n## 6. 实施现状"),
         f"{NATIVE}#acceptance": section(native, "\n## 7. 验收与发布", "\n| 门槛 |"),
         f"{MEDIA}#approval": section(
-            (root / MEDIA).read_bytes(), "\n> 本文件是", "\n> - 标注【基线字节】",
+            read_source(MEDIA), "\n> 本文件是", "\n> - 标注【基线字节】",
         ),
-        f"{SCOPE}#approved-scope": section((root / SCOPE).read_bytes(), None, "\n## PR #101"),
-        SCOPE_MAP: (root / SCOPE_MAP).read_bytes(),
-        INVENTORY: (root / INVENTORY).read_bytes(),
-        "tools/qemu/README.md": (root / "tools/qemu/README.md").read_bytes(),
+        f"{SCOPE}#approved-scope": section(read_source(SCOPE), None, "\n## PR #101"),
+        SCOPE_MAP: read_source(SCOPE_MAP),
+        INVENTORY: read_source(INVENTORY),
+        "tools/qemu/README.md": read_source("tools/qemu/README.md"),
     }
     return {name: digest(data) for name, data in sources.items()}
 
@@ -90,15 +91,15 @@ def registry_owners(baseline):
     return keys
 
 
-def verify_topology_and_abi(root, baseline):
-    control = root / "crates/kernel-core/src/control_plane"
-    topology = (control / "cpu0_v0199.rs").read_text()
+def verify_topology_and_abi(read_source, baseline):
+    control = "crates/kernel-core/src/control_plane"
+    topology = read_source(f"{control}/cpu0_v0199.rs").decode()
     for declaration in (
         "CONTROL_CPU: usize = 0", "CONTROL_MASK: u64 = 0b0001", "BUSINESS_MASK: u64 = 0b1110",
     ):
         require(re.search(rf"^pub const {re.escape(declaration)};$", topology, re.M),
                 f"topology changed: {declaration}")
-    roles = (control / "role_manifest_v0199.rs").read_text()
+    roles = read_source(f"{control}/role_manifest_v0199.rs").decode()
     roster = re.search(r"pub const ROLES: \[Role; ROLE_COUNT\] = \[\n(.*?)\n\];", roles, re.S)
     require(roster is not None and "pub const ROLE_COUNT: usize = 8;" in roles
             and len(re.findall(r"(?m)^    Role::\w+,$", roster[1])) == 8,
@@ -107,12 +108,12 @@ def verify_topology_and_abi(root, baseline):
         require(roster[1].count(f"Role::{role},") == 1, f"missing or duplicate {role} role")
         require(f"Self::{role} => {role_id}," in roles, f"wrong {role} role id")
         require(f"Self::{role} => SNAPSHOT | {right}," in roles, f"wrong {role} authority")
-    security = root / "crates/kernel-core/src/security"
-    require("pub const ABI_VERSION: u16 = 3;" in (security / "syscall_v3.rs").read_text(),
+    security = "crates/kernel-core/src/security"
+    require("pub const ABI_VERSION: u16 = 3;" in read_source(f"{security}/syscall_v3.rs").decode(),
             "wrong native syscall ABI")
     syscall_table = section(baseline, "\n01 task_exit", "\n50 service_call").decode()
     expected = {int(n, 16) for n in re.findall(r"(?m)^([0-9a-f]{2})[ \t]+", syscall_table)} | {0x50}
-    decode = section((security / "syscall.rs").read_bytes(),
+    decode = section(read_source(f"{security}/syscall.rs"),
                      "Ok(match no {", "_ => return Err(Error::Invalid)").decode()
     abi_numbers = [int(n, 16) for n in re.findall(r"(?m)^\s*0x([0-9a-f]+) =>", decode)]
     require(len(abi_numbers) == len(expected) == 19 and set(abi_numbers) == expected,
@@ -120,13 +121,14 @@ def verify_topology_and_abi(root, baseline):
     return [f"0x{number:02x}" for number in sorted(abi_numbers)]
 
 
-def verify_scope(root):
-    g4, g5, names, _ = inventory()
-    overlay = strict_json((root / SCOPE_MAP).read_bytes())
+def verify_scope(read_source):
+    g4, g5, names, expected_inventory = inventory()
+    overlay = strict_json(read_source(SCOPE_MAP))
     require(overlay["schema"] == "cyxia-v020-sim-scope/v1" and overlay["profile"] == "V0.20-SIM",
             "wrong SIM overlay profile")
     source = overlay["source_inventory"]
-    raw = (root / INVENTORY).read_bytes()
+    raw = read_source(INVENTORY)
+    require(digest(raw) == expected_inventory, "proof inventory differs from the verifier's inventory")
     blob = sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest()
     require(source["path"] == INVENTORY and source["blob"] == blob,
             "SIM overlay inventory source changed")
@@ -158,18 +160,20 @@ def verify_scope(root):
     }
 
 
-def verify(root=ROOT):
-    lock = strict_json((root / LOCK).read_bytes())
+def verify(root=ROOT, *, read_source=None):
+    if read_source is None:
+        read_source = lambda path: (root / path).read_bytes()
+    lock = strict_json(read_source(LOCK))
     require(lock["schema"] == "cyxia-v020-g0-baseline-lock/v1", "wrong G0 lock schema")
     source_commit = lock["source_commit"]
     require(isinstance(source_commit, str) and re.fullmatch(r"[0-9a-f]{40}", source_commit),
             "invalid G0 source commit")
-    sources = source_hashes(root)
+    sources = source_hashes(read_source)
     require(lock["sources"] == sources, "normative source digest mismatch")
     sha = freeze_digest(sources)
     require(lock["baseline_sha256"] == sha and lock["security_tracks"] == dict.fromkeys(TRACKS, sha),
             "the six security tracks do not reference the same baseline")
-    baseline = (root / BASELINE).read_bytes()
+    baseline = read_source(BASELINE)
     keys = registry_owners(baseline)
     return {
         "gate": "G0",
@@ -181,8 +185,8 @@ def verify(root=ROOT):
         "security_tracks": list(TRACKS),
         "registered_parameters": len(keys),
         "parameter_owners": len(set(keys.values())),
-        "abi3_syscalls": verify_topology_and_abi(root, baseline),
-        **verify_scope(root),
+        "abi3_syscalls": verify_topology_and_abi(read_source, baseline),
+        **verify_scope(read_source),
     }
 
 

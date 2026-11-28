@@ -160,7 +160,7 @@ pub(super) fn recovery_log(
     sb: SuperblockV1,
     config: volume::Config<'_>,
 ) -> Result<BootLog, SecurityError> {
-    recovery_log_for(disk, sb, |epoch, state| {
+    recovery_log_for(disk, sb, volume::Checkpoints::Staging, |epoch, state| {
         if let Some(config) = config {
             config.check_committed(state)?;
         }
@@ -174,6 +174,7 @@ pub(super) fn recovery_log(
 pub(super) fn recovery_log_for(
     disk: &mut impl EpochBlockIo,
     sb: SuperblockV1,
+    checkpoints: volume::Checkpoints,
     verify: impl Fn(u64, &SecurityStateStoreV2) -> Result<(), SecurityError>,
 ) -> Result<BootLog, SecurityError> {
     // SAFETY: the one-shot recovery still owns the sole PAIR workspace.
@@ -183,7 +184,7 @@ pub(super) fn recovery_log_for(
         return Ok(BootLog::Empty);
     }
     let current_error = match verify_pair_state(pair, sb).and_then(|state| {
-        verify(sb.generation, &state)?;
+        verify(pair_boot_epoch(&state, sb, checkpoints)?, &state)?;
         Ok(state)
     }) {
         Ok(state) => return Ok(BootLog::Committed(state)),
@@ -204,7 +205,7 @@ pub(super) fn recovery_log_for(
     }
     disk.read(SECURITY_HOME, &mut raw)?;
     let state = SecurityStateStoreV2::decode(&raw)?;
-    verify(prior.generation, &state)?;
+    verify(pair_boot_epoch(&state, prior, checkpoints)?, &state)?;
     pair.verify_checkpointed_residue(
         disk,
         prior,
@@ -213,6 +214,44 @@ pub(super) fn recovery_log_for(
         state,
     )?;
     Ok(BootLog::Checkpointed)
+}
+
+fn pair_boot_epoch(
+    state: &SecurityStateStoreV2,
+    sb: SuperblockV1,
+    checkpoints: volume::Checkpoints,
+) -> Result<u64, SecurityError> {
+    let epoch = state.last_boot_epoch;
+    let valid = match checkpoints {
+        volume::Checkpoints::Staging => epoch == sb.generation,
+        #[cfg(any(test, cyxia_startup_catalog))]
+        volume::Checkpoints::Resident => epoch != 0 && epoch <= sb.generation,
+    };
+    if !valid || state.fs_uuid != sb.fs_uuid {
+        return Err(SecurityError::Conflict);
+    }
+    Ok(epoch)
+}
+
+/// Verify the installed predecessor when a signed resident has no committed
+/// successor. Its boot identity comes from both actual homes under the
+/// separately verified selected checkpoint.
+#[cfg(any(test, cyxia_startup_catalog))]
+pub(super) fn installed_predecessor(
+    disk: &mut impl EpochBlockIo,
+    sb: SuperblockV1,
+    raw: &mut [u8; BLOCK_BYTES],
+) -> Result<SecurityStateStoreV2, SecurityError> {
+    use cyxia_kernel_core::security::boot_epoch_v1::BootEpochStoreV1;
+
+    disk.read(SECURITY_HOME, raw)?;
+    let state = SecurityStateStoreV2::decode(raw)?;
+    disk.read(BOOT_HOME, raw)?;
+    let boot = BootEpochStoreV1::decode(raw)?;
+    if !boot.matches(&state) || state.fs_uuid != sb.fs_uuid || boot.boot_epoch >= sb.generation {
+        return Err(SecurityError::Conflict);
+    }
+    Ok(state)
 }
 
 /// Allocate and durably confirm the next epoch on the scratch volume. Returns
@@ -293,7 +332,12 @@ pub(super) fn allocate_boot(
         .last_boot_epoch
         .checked_add(1)
         .ok_or(SecurityError::Exhausted)?;
-    if next != checkpoint.generation {
+    let epoch_fits = match checkpoints {
+        volume::Checkpoints::Staging => next == checkpoint.generation,
+        #[cfg(any(test, cyxia_startup_catalog))]
+        volume::Checkpoints::Resident => next <= checkpoint.generation,
+    };
+    if !epoch_fits {
         return Err(SecurityError::Conflict);
     }
     let slots = core::array::from_fn(|i| SlotBinding {
@@ -321,7 +365,7 @@ pub(super) fn allocate_boot(
         first_log_block: FIRST_LOG_BLOCK,
         state_home: SECURITY_HOME,
         boot_home: BOOT_HOME,
-        txid: next,
+        txid: checkpoint.generation,
         commit_lsn: checkpoint
             .checkpoint_lsn
             .checked_add(4)

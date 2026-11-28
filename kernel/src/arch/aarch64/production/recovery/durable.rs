@@ -299,6 +299,22 @@ pub(in super::super) struct MeteredDisk<'a> {
     checkpoint: &'a mut dyn FnMut() -> Result<(), Error>,
 }
 
+impl<'a> MeteredDisk<'a> {
+    fn new(
+        device: &'a mut scratch_blk::ScratchBlock,
+        checkpoint: &'a mut dyn FnMut() -> Result<(), Error>,
+    ) -> Result<Self, Error> {
+        #[cfg(feature = "v020-production-g1-shared-io-load")]
+        {
+            if !super::super::startup_catalog::shared_io_fixture_key() {
+                return Err(Error::Unauthorized);
+            }
+            scratch_blk::g1_shared_io::start(device, checkpoint)?;
+        }
+        Ok(Self { device, checkpoint })
+    }
+}
+
 /// The same signed block owner serves generation transactions and audit
 /// persistence. Each closure is synchronous and cannot retain the device.
 pub(in super::super) fn with_epoch_io<T>(
@@ -306,10 +322,7 @@ pub(in super::super) fn with_epoch_io<T>(
     access: impl FnOnce(&mut MeteredDisk<'_>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     with_custody(|hold| {
-        access(&mut MeteredDisk {
-            device: hold.device,
-            checkpoint,
-        })
+        access(&mut MeteredDisk::new(hold.device, checkpoint)?)
     })
     .ok_or(Error::Unauthorized)?
 }
@@ -372,7 +385,9 @@ fn persist(
     // SAFETY: the CPU0 foreground is the sole staging and I/O worker. The
     // metering callback never borrows this workspace or touches custody.
     let work = unsafe { &mut *addr_of_mut!(WORK) };
-    let mut disk = MeteredDisk { device, checkpoint };
+    #[cfg(feature = "v020-production-g1-shared-io-load")]
+    let _io_scope = scratch_blk::g1_shared_io::scope(scratch_blk::g1_shared_io::Owner::Audit);
+    let mut disk = MeteredDisk::new(device, checkpoint)?;
     if let Some(seq) = hold.store.persist_ack(&mut disk, work)? {
         (disk.checkpoint)()?;
         report("V020_SEC_S_RECOVERY_ACK_DURABLE", hold.epoch, seq, 0);

@@ -5,8 +5,8 @@ mod apply;
 
 use super::super::signed_d01::{self, D01Observation};
 use super::{
-    Caller, MAX_WAIT_NS, NativeRole, Role, RpcError, RpcTable, SNAPSHOT, SignedCaller, Syscall,
-    VerifiedSpan, authorized, now_ns, recovery,
+    Caller, MAX_WAIT_NS, NativeRole, Role, RpcError, SNAPSHOT, SignedCaller, Syscall, VerifiedSpan,
+    authorized, now_ns, recovery, with_rpc,
 };
 use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -121,7 +121,6 @@ struct NativeControl {
     snapshots: SnapshotStore,
     desired: DesiredBank,
     gate: RegisteredDecisionGate<'static>,
-    decisions: RpcTable,
     sample: Option<Sample>,
     plan: Option<Plan>,
     terminal: [Option<Terminal>; TERMINAL_HISTORY],
@@ -139,7 +138,6 @@ impl NativeControl {
             snapshots: SnapshotStore::empty(),
             desired: DesiredBank::empty(),
             gate: RegisteredDecisionGate::unbound(),
-            decisions: RpcTable::new(),
             sample: None,
             plan: None,
             terminal: [None; TERMINAL_HISTORY],
@@ -323,10 +321,7 @@ pub(crate) fn install_native(
                 || Ok(()),
             )?;
             state.desired.register_target(binding(target), |_| Ok(()))?;
-            state
-                .decisions
-                .bind(owners.publisher, false)
-                .map_err(|_| Error::Denied)?;
+            with_rpc(|table| table.bind(owners.publisher, false)).map_err(|_| Error::Denied)?;
             state.owners = Some(owners);
         }
         state.setup = Some(Setup {
@@ -941,16 +936,18 @@ pub(super) fn read_decision(
     let reply = with_control(|state| {
         let owner = state.owners.ok_or(RpcError::Again)?.publisher;
         let now = now_ns();
-        read_registered_decision_rpc(
-            &state.gate,
-            &mut state.decisions,
-            owner,
-            native_caller(caller, args[0]),
-            args,
-            request,
-            now,
-            now.saturating_add(MAX_WAIT_NS),
-        )
+        with_rpc(|table| {
+            read_registered_decision_rpc(
+                &state.gate,
+                table,
+                owner,
+                native_caller(caller, args[0]),
+                args,
+                request,
+                now,
+                now.saturating_add(MAX_WAIT_NS),
+            )
+        })
     })?;
     copy_out(output, reply.bytes())
 }

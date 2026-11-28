@@ -8,6 +8,7 @@ use crate::control_plane::{Identity, control_rpc_v1::Error};
 pub const PAYLOAD_BYTES: usize = 512;
 pub const HEADER_BYTES: usize = 40;
 pub const FRAME_BYTES: usize = 552;
+pub const RECV_SLOT_BYTES: usize = 1024;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Endpoint {
     pub id: u64,
@@ -92,7 +93,18 @@ struct Reservation {
     ticket: ReceiveTicket,
     phase: Phase,
 }
-const _: () = assert!(core::mem::size_of::<Reservation>() <= 1024);
+
+// Include the occupied/vacant discriminant in the per-endpoint slot.
+const RECV_REMAINDER_BYTES: usize = RECV_SLOT_BYTES - core::mem::size_of::<Option<Reservation>>();
+
+#[repr(C)]
+struct ReceiveSlot {
+    reservation: Option<Reservation>,
+    _reserved: [u8; RECV_REMAINDER_BYTES],
+}
+
+const _: () = assert!(core::mem::size_of::<ReceiveSlot>() == RECV_SLOT_BYTES);
+
 /// Queue is fixed and separately accounted. Send deduplication survives
 /// dequeue through a bounded per-sender stream (one actual send holder in
 /// this restricted directional channel); old keys are stale, not requeued.
@@ -105,7 +117,7 @@ pub struct DirectionalEndpoint<const N: usize> {
     len: usize,
     hi: u64,
     retired: u64,
-    reservation: Option<Reservation>,
+    receive_slot: ReceiveSlot,
     last_send: Option<Message>,
     send_hi: u64,
 }
@@ -128,7 +140,10 @@ impl<const N: usize> DirectionalEndpoint<N> {
             len: 0,
             hi: 0,
             retired: 0,
-            reservation: None,
+            receive_slot: ReceiveSlot {
+                reservation: None,
+                _reserved: [0; RECV_REMAINDER_BYTES],
+            },
             last_send: None,
             send_hi: 0,
         }
@@ -215,7 +230,12 @@ impl<const N: usize> DirectionalEndpoint<N> {
                 .queue
                 .iter()
                 .flatten()
-                .chain(self.reservation.as_ref().map(|r| &r.ticket.message))
+                .chain(
+                    self.receive_slot
+                        .reservation
+                        .as_ref()
+                        .map(|r| &r.ticket.message),
+                )
                 .find(|m| m.request_id() == request)
             {
                 return if *old == message {
@@ -271,7 +291,7 @@ impl<const N: usize> DirectionalEndpoint<N> {
         if reply_cap < FRAME_BYTES {
             return Err(Error::Fault);
         }
-        if let Some(r) = self.reservation {
+        if let Some(r) = self.receive_slot.reservation {
             return if r.ticket.seq == seq {
                 Ok(r.ticket)
             } else if seq <= self.retired || seq < r.ticket.seq {
@@ -299,7 +319,7 @@ impl<const N: usize> DirectionalEndpoint<N> {
             message,
         };
         self.hi = seq;
-        self.reservation = Some(Reservation {
+        self.receive_slot.reservation = Some(Reservation {
             ticket,
             phase: Phase::Reserved,
         });
@@ -311,7 +331,7 @@ impl<const N: usize> DirectionalEndpoint<N> {
         if self.closed || ticket.endpoint != self.identity {
             return Err(Error::Stale);
         }
-        let r = self.reservation.as_mut().ok_or(Error::Stale)?;
+        let r = self.receive_slot.reservation.as_mut().ok_or(Error::Stale)?;
         if r.ticket != ticket {
             return Err(Error::Stale);
         }
@@ -340,7 +360,7 @@ impl<const N: usize> DirectionalEndpoint<N> {
         if seq == self.retired && seq != 0 {
             return Ok(());
         }
-        let r = self.reservation.ok_or(Error::Stale)?;
+        let r = self.receive_slot.reservation.ok_or(Error::Stale)?;
         if r.ticket.seq != seq {
             return Err(if seq < r.ticket.seq {
                 Error::Stale
@@ -353,7 +373,7 @@ impl<const N: usize> DirectionalEndpoint<N> {
         }
         release_credit()?;
         self.retired = seq;
-        self.reservation = None;
+        self.receive_slot.reservation = None;
         Ok(())
     }
     pub fn fence(&mut self) {
@@ -370,10 +390,10 @@ impl<const N: usize> DirectionalEndpoint<N> {
         if !self.closed {
             return Err(Error::Busy);
         }
-        let r = self.reservation.ok_or(Error::Stale)?;
+        let r = self.receive_slot.reservation.ok_or(Error::Stale)?;
         verify(r.ticket, r.phase == Phase::Done)?;
         self.retired = r.ticket.seq;
-        self.reservation = None;
+        self.receive_slot.reservation = None;
         Ok(())
     }
     /// After recovery has reconciled any retained receive, a closed
@@ -383,7 +403,7 @@ impl<const N: usize> DirectionalEndpoint<N> {
         &mut self,
         verify_custody: impl FnOnce(&Message) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        if !self.closed || self.reservation.is_some() {
+        if !self.closed || self.receive_slot.reservation.is_some() {
             return Err(Error::Busy);
         }
         let message = self.queue[self.head].as_ref().ok_or(Error::Again)?;
@@ -394,7 +414,7 @@ impl<const N: usize> DirectionalEndpoint<N> {
         Ok(())
     }
     pub fn drained(&self) -> bool {
-        self.closed && self.reservation.is_none() && self.len == 0
+        self.closed && self.receive_slot.reservation.is_none() && self.len == 0
     }
 }
 /// Wire adapter for native SVC64 0x30/0x31. The architecture caller
@@ -562,6 +582,46 @@ pub mod svc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn receive_slot_holds_one_maximum_frame_until_matching_ack() {
+        let sender = Identity {
+            id: 6,
+            generation: 2,
+        };
+        let receiver = Identity {
+            id: 2,
+            generation: 3,
+        };
+        let mut endpoint = DirectionalEndpoint::<1>::new(
+            Endpoint {
+                id: 9,
+                generation: 4,
+                receiver,
+            },
+            sender,
+        )
+        .unwrap();
+        assert_eq!(core::mem::size_of_val(&endpoint.receive_slot), 1024);
+        let payload = [0x35; 512];
+        endpoint.send(sender, 4, 1, &payload).unwrap();
+        let ticket = endpoint
+            .reserve_receive(receiver, 4, 1, 552, true, 0, 1, || Ok(()))
+            .unwrap();
+        assert_eq!(&ticket.message().bytes()[40..], &payload);
+        assert_eq!(endpoint.finish_copy(ticket, true), Ok(552));
+        endpoint.send(sender, 4, 2, &payload).unwrap();
+        assert_eq!(
+            endpoint.reserve_receive(receiver, 4, 2, 552, true, 0, 2, || panic!()),
+            Err(Error::Busy),
+        );
+        endpoint.ack(receiver, 4, 1, || Ok(())).unwrap();
+        let next = endpoint
+            .reserve_receive(receiver, 4, 2, 552, true, 0, 2, || Ok(()))
+            .unwrap();
+        assert_eq!(next.message().request_id(), 2);
+    }
+
     #[test]
     fn new_send_fast_path_preserves_retained_replay_and_full_queue() {
         let sender = Identity {

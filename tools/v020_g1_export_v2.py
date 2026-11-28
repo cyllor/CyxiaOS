@@ -114,6 +114,11 @@ def export_committed(archive, current, source, digest, superblocks):
         slot = snapshot["slot"]
         first = legacy.SNAPSHOT_START + slot * 15
         store(f"legacy/snapshots/{slot}.bin", b"".join(current(first + page) for page in range(15)))
+    indirect = {node["ext_block"] for view in (live, *snapshots)
+                for namespace in ("files", "directories") for node in view[namespace].values()
+                if node["ext_block"]}
+    for block in sorted(indirect):
+        store(f"legacy/extents/{block}.bin", current(block))
 
     manifest = {
         "schema": "cyxia-g1-v2-export/v1",

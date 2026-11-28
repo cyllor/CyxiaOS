@@ -15,6 +15,61 @@ use sha2::Digest;
 
 #[path = "snapshot.rs"]
 pub mod snapshot;
+#[path = "snapshot_gc.rs"]
+pub mod snapshot_gc;
+#[path = "snapshot_restore.rs"]
+pub mod snapshot_restore;
+
+/// Exactly one bulk snapshot transaction family can own an active journal
+/// prefix. Protection replay remains independent for RESTORE successors.
+#[derive(Default)]
+pub enum BulkSnapshotReplay {
+    #[default]
+    None,
+    Restore(snapshot_restore::RestoreReplay),
+    Gc(snapshot_gc::GcReplay),
+    Expiration(snapshot_gc::ExpirationReplay),
+}
+
+impl BulkSnapshotReplay {
+    pub fn finish(&mut self, committed: bool) -> Result<(), Error> {
+        let retained = match self {
+            Self::None => false,
+            Self::Restore(replay) => {
+                replay.finish(committed)?;
+                replay.touched()
+            }
+            Self::Gc(replay) => {
+                replay.finish(committed)?;
+                replay.touched()
+            }
+            Self::Expiration(replay) => {
+                replay.finish(committed)?;
+                replay.touched()
+            }
+        };
+        if !retained {
+            *self = Self::None;
+        }
+        Ok(())
+    }
+}
+
+const _: () = {
+    use crate::security::{
+        file_media_unified_v1::SNAP_CONTROL_CACHE_KIB, file_mount_v1::MountedSnapshots,
+        snapshot_online_age_v1::OnlineAgeReplay,
+    };
+    use core::mem::size_of;
+
+    assert!(
+        size_of::<BulkSnapshotReplay>()
+            + size_of::<snapshot::ProtectionReplay>()
+            + size_of::<OnlineAgeReplay>()
+            + size_of::<MountedSnapshots>()
+            <= SNAP_CONTROL_CACHE_KIB as usize * 1024
+    );
+};
 
 /// Classify the first block before selecting the active or checkpointed
 /// inspection path. The entire extent is independently verified by inspect.
@@ -59,6 +114,17 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
         work: &'a mut RecoveryWorkspace,
         checkpoint: SuperblockV1,
         prior: Option<SuperblockV1>,
+        observe: impl FnMut(Record<'_>) -> Result<(), Error>,
+    ) -> Result<Self, Error> {
+        Self::inspect_extent(io, work, checkpoint, prior, None, observe)
+    }
+
+    fn inspect_extent(
+        io: &'a mut I,
+        work: &'a mut RecoveryWorkspace,
+        checkpoint: SuperblockV1,
+        prior: Option<SuperblockV1>,
+        authored_end: Option<u32>,
         mut observe: impl FnMut(Record<'_>) -> Result<(), Error>,
     ) -> Result<Self, Error> {
         work.evidence = None;
@@ -89,8 +155,12 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
         let mut transactions = 0;
         let mut preparation = None;
         let mut extent_end = FIRST;
-        'chain: while at < END {
+        let bound = authored_end.unwrap_or(END);
+        'chain: while at < bound {
             let Some(begin) = exact_record(io, at, base.log_epoch, &mut work.raw)? else {
+                if authored_end.is_some() {
+                    return Err(Error::Conflict);
+                }
                 require_zero(io, at + 1, (&mut work.raw[..BLOCK]).try_into().unwrap())?;
                 break;
             };
@@ -103,7 +173,7 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
                 .lsn
                 .checked_add(count as u64 + 1)
                 .ok_or(Error::Exhausted)?;
-            if commit_at >= END || prior.is_some() && commit_lsn > checkpoint.checkpoint_lsn {
+            if commit_at >= bound || prior.is_some() && commit_lsn > checkpoint.checkpoint_lsn {
                 return Err(Error::Conflict);
             }
             observe(Record::Begin(RedoTransaction {
@@ -122,6 +192,9 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
                 let Some((redo, missing_continuation)) =
                     read_record_with_preparation(io, pos, &mut work.raw, true)?
                 else {
+                    if authored_end.is_some() {
+                        return Err(Error::Conflict);
+                    }
                     if work.raw[..BLOCK].iter().any(|&byte| byte != 0) {
                         return Err(Error::Conflict);
                     }
@@ -157,6 +230,9 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
                     return Err(Error::Conflict);
                 }
                 if missing_continuation {
+                    if authored_end.is_some() {
+                        return Err(Error::Conflict);
+                    }
                     // A first-half REDO may survive a cut before its
                     // continuation. No later bytes, including COMMIT, may
                     // survive. There is no complete image to authorize.
@@ -181,6 +257,9 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
                 work.obsolete[(pos + 1 - FIRST) as usize] = OLD_CONTINUATION;
             }
             let Some(commit) = exact_record(io, commit_at, base.log_epoch, &mut work.raw)? else {
+                if authored_end.is_some() {
+                    return Err(Error::Conflict);
+                }
                 require_zero(
                     io,
                     commit_at + 1,
@@ -195,7 +274,7 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
             observe(Record::End { committed: true })?;
             work.obsolete[(commit_at - FIRST) as usize] = OLD_RECORD;
             if prior.is_none() {
-                work.resident_begins[transactions as usize] = at as u16;
+                work.remember_begin(base.generation, transactions, txid, at);
                 work.publish_rows(count, commit.lsn)?;
             }
             last_lsn = commit.lsn;
@@ -203,6 +282,9 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
             transactions += 1;
             at = commit_at + 1;
             extent_end = at;
+        }
+        if authored_end.is_some_and(|end| end != extent_end || preparation.is_some()) {
+            return Err(Error::Conflict);
         }
         work.evidence = Some(RecoveryEvidence {
             superblock: checkpoint,
@@ -247,6 +329,33 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
         })
     }
 
+    /// Recheck an extent extended by this same exclusive cold owner before
+    /// checkpointing. The full original inspection already observed a zero
+    /// suffix. Every subsequent write was a verified append inside that
+    /// suffix and the writer never exposes the raw I/O borrower.
+    pub fn append_for_checkpoint(
+        self,
+        append: impl FnOnce(&mut RedoWriter<'_, I>) -> Result<(), Error>,
+        observe: impl FnMut(Record<'_>) -> Result<(), Error>,
+    ) -> Result<Self, Error> {
+        let checkpoint = self.checkpoint;
+        let mut writer = self.into_writer()?;
+        append(&mut writer)?;
+        let evidence = writer.evidence().ok_or(Error::Unknown)?;
+        if evidence.superblock != checkpoint || evidence.incomplete_tail {
+            return Err(Error::Conflict);
+        }
+        let end = writer.workspace.next_log_block;
+        Self::inspect_extent(
+            writer.io,
+            writer.workspace,
+            checkpoint,
+            None,
+            Some(end),
+            observe,
+        )
+    }
+
     pub fn view(&mut self) -> impl EpochBlockIo + '_ {
         HomeView {
             journal: self,
@@ -259,6 +368,29 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
             journal: self,
             overlay: false,
         }
+    }
+
+    /// Read the physical home and prove whether it is already the exact
+    /// final image of an independently admitted successor transaction.
+    pub fn read_raw_home_with_successor(
+        &mut self,
+        home: u32,
+        after_lsn: u64,
+        out: &mut [u8; BLOCK],
+    ) -> Result<bool, Error> {
+        if self.retired || home >= BLOCK_COUNT {
+            return Err(Error::Invalid);
+        }
+        self.io.read(home, out)?;
+        let work = &mut self.work;
+        let Some(&row) = work.rows[..work.count]
+            .iter()
+            .find(|row| row.home == home && row.commit_lsn > after_lsn)
+        else {
+            return Ok(false);
+        };
+        read_exact_image(self.io, row, self.checkpoint.log_epoch, &mut work.raw)?;
+        Ok(out[..] == work.raw[64..64 + BLOCK])
     }
 
     pub fn check_home_targets(
@@ -279,112 +411,10 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
         slot: usize,
         receipt: &FileReceiptV4,
     ) -> Result<(), Error> {
-        if self.retired
-            || receipt.fs_uuid != self.checkpoint.fs_uuid
-            || receipt.log_epoch != self.checkpoint.log_epoch
-            || receipt.commit_lsn <= self.checkpoint.checkpoint_lsn
-            || receipt.commit_lsn > self.evidence().last_commit_lsn
-        {
+        if self.retired {
             return Err(Error::Conflict);
         }
-        let ordinal = receipt
-            .txid
-            .checked_sub(self.checkpoint.generation)
-            .and_then(|n| usize::try_from(n).ok())
-            .ok_or(Error::Conflict)?;
-        let first = u32::from(
-            *self
-                .work
-                .resident_begins
-                .get(ordinal)
-                .ok_or(Error::Conflict)?,
-        );
-        if first == 0 {
-            return Err(Error::Conflict);
-        }
-        let raw = &mut self.work.raw;
-        let begin = exact_record(self.io, first, receipt.log_epoch, raw)?.ok_or(Error::Conflict)?;
-        let count = begin_count(raw)?;
-        if begin.kind != 1
-            || begin.txid != receipt.txid
-            || first + 1 + 2 * count as u32 >= END
-            || begin.lsn.checked_add(count as u64 + 1) != Some(receipt.commit_lsn)
-        {
-            return Err(Error::Conflict);
-        }
-        let closure = home_closure(slot).ok_or(Error::Invalid)?;
-        let expected = receipt.encode()?;
-        let at = slot * RECEIPT_BYTES % BLOCK;
-        let first_len = (BLOCK - at).min(RECEIPT_BYTES);
-        let base = u64::from(receipts_home);
-        let wanted = [
-            (
-                base + closure.receipt.first as u64,
-                at,
-                &expected[..first_len],
-            ),
-            (
-                closure.receipt.second.map_or(0, |page| base + page as u64),
-                0,
-                &expected[first_len..],
-            ),
-            (base + (RECEIPT_STORE_BYTES / BLOCK) as u64, 0, &[][..]),
-        ];
-        let mut seen = if closure.receipt.second.is_none() {
-            2
-        } else {
-            0
-        };
-        for i in 0..count {
-            let block = first + 1 + 2 * i as u32;
-            // Only the relevant receipt/stream images need continuation
-            // readback. Every record was CRC- and COMMIT-verified in inspect.
-            self.io
-                .read(block, (&mut raw[..BLOCK]).try_into().unwrap())?;
-            let home = u64at(raw, 40);
-            let Some((bit, (_, offset, bytes))) = wanted
-                .iter()
-                .enumerate()
-                .find(|(_, (target, _, _))| *target != 0 && *target == home)
-            else {
-                continue;
-            };
-            let record =
-                exact_record(self.io, block, receipt.log_epoch, raw)?.ok_or(Error::Conflict)?;
-            if record.kind != 2
-                || record.txid != receipt.txid
-                || begin.lsn.checked_add(i as u64 + 1) != Some(record.lsn)
-                || u64::from(after_image_home(raw, i, count)?) != home
-                || &raw[64 + offset..64 + offset + bytes.len()] != *bytes
-            {
-                return Err(Error::Conflict);
-            }
-            if bit == 2 {
-                let index = FileStreamIndexV4::decode(&raw[64..4160])?;
-                let group = &index.groups[receipt.group_id as usize];
-                let stream = &index.streams
-                    [receipt.group_id as usize * STREAMS_PER_GROUP + receipt.stream_slot as usize];
-                if index.fs_uuid != receipt.fs_uuid
-                    || group.flags == 0
-                    || stream.flags == 0
-                    || group.manifest_principal_id != receipt.owner_principal_id
-                    || receipt.group_generation > group.generation
-                    || receipt.issued_boot_epoch > group.boot_epoch
-                    || receipt.group_generation == group.generation
-                        && receipt.issued_boot_epoch != group.boot_epoch
-                    || receipt.stream_generation != u64::from(stream.generation)
-                    || receipt.request_seq <= stream.retired_through
-                    || receipt.request_seq > stream.issued_hi
-                {
-                    return Err(Error::Conflict);
-                }
-            }
-            seen |= 1 << bit;
-            if seen == 7 {
-                return Ok(());
-            }
-        }
-        Err(Error::Conflict)
+        verify_resident_receipt(self.io, self.work, receipts_home, slot, receipt)
     }
 
     pub fn checkpoint(
@@ -431,6 +461,203 @@ impl<'a, I: EpochBlockIo> Journal<'a, I> {
             self.extent_end,
         )
     }
+
+    /// Retire an exact, uncommitted start after its owner has verified the
+    /// existing durable homes. No transaction in this extent can be replayed.
+    pub fn discard_uncommitted_start(self) -> Result<u8, Error> {
+        if self.retired || self.preparation != Some(FIRST) || self.evidence().transactions != 0 {
+            return Err(Error::Conflict);
+        }
+        same_superblocks(self.io, self.work)?;
+        retire(
+            self.io,
+            &self.work.obsolete,
+            (&mut self.work.raw[..BLOCK]).try_into().unwrap(),
+            FIRST,
+            self.extent_end,
+        )?;
+        u8::try_from(self.extent_end - FIRST).map_err(|_| Error::Exhausted)
+    }
+}
+
+impl<I: EpochBlockIo> RedoWriter<'_, I> {
+    /// Check an observed terminal against the exact current redo, or the
+    /// already verified checkpoint covering the older receipt's commit.
+    pub(crate) fn verify_receipt_commit(
+        &mut self,
+        receipts_home: u32,
+        slot: usize,
+        receipt: &FileReceiptV4,
+    ) -> Result<(), Error> {
+        let checkpoint = self.evidence().ok_or(Error::Unknown)?.superblock;
+        if receipt.fs_uuid != checkpoint.fs_uuid
+            || receipt.log_epoch == 0
+            || receipt.commit_lsn == 0
+        {
+            return Err(Error::Conflict);
+        }
+        if receipt.log_epoch < checkpoint.log_epoch {
+            return if receipt.commit_lsn <= checkpoint.checkpoint_lsn {
+                Ok(())
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        verify_resident_receipt(self.io, self.workspace, receipts_home, slot, receipt)
+    }
+
+    /// Materialize, publish and read back one checkpoint while the sole
+    /// resident owner keeps the mounted filesystem quiescent. The next log
+    /// starts empty. The caller still owns its independently verified boot
+    /// and must re-establish the typed resident prefix before admitting I/O.
+    pub fn checkpoint_resident<T>(
+        self,
+        verify_homes: impl FnOnce(&mut I, SuperblockV1) -> Result<T, Error>,
+    ) -> Result<(SuperblockV1, T), Error> {
+        let evidence = self.evidence().ok_or(Error::Unknown)?;
+        if self.workspace.checkpoint_required || evidence.incomplete_tail {
+            return Err(Error::Unknown);
+        }
+        let old = evidence.superblock;
+        let expected = SuperblockV1 {
+            generation: old.generation.checked_add(1).ok_or(Error::Exhausted)?,
+            log_epoch: old.log_epoch.checked_add(1).ok_or(Error::Exhausted)?,
+            checkpoint_lsn: evidence.last_commit_lsn,
+            ..old
+        };
+        let end = self.workspace.next_log_block;
+        let mut verified = None;
+        let selected = Journal::inspect_extent(
+            &mut *self.io,
+            &mut *self.workspace,
+            old,
+            None,
+            Some(end),
+            |_| Ok(()),
+        )?
+        .checkpoint(|io, _| {
+            verified = Some(verify_homes(io, expected)?);
+            Ok(())
+        })?;
+        if selected != expected {
+            return Err(Error::Conflict);
+        }
+        // The verified old extent has just been zeroed newest-first. The
+        // sole writer had already established the untouched suffix as zero.
+        Journal::inspect_extent(self.io, self.workspace, selected, None, Some(FIRST), |_| {
+            Ok(())
+        })?
+        .into_writer()?;
+        Ok((selected, verified.ok_or(Error::Conflict)?))
+    }
+}
+
+fn verify_resident_receipt(
+    io: &mut impl EpochBlockIo,
+    work: &mut RecoveryWorkspace,
+    receipts_home: u32,
+    slot: usize,
+    receipt: &FileReceiptV4,
+) -> Result<(), Error> {
+    let evidence = work.evidence.ok_or(Error::Unknown)?;
+    let checkpoint = evidence.superblock;
+    if receipt.fs_uuid != checkpoint.fs_uuid
+        || receipt.log_epoch != checkpoint.log_epoch
+        || receipt.commit_lsn <= checkpoint.checkpoint_lsn
+        || receipt.commit_lsn > evidence.last_commit_lsn
+    {
+        return Err(Error::Conflict);
+    }
+    let ordinal = receipt
+        .txid
+        .checked_sub(checkpoint.generation)
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or(Error::Conflict)?;
+    let first = u32::from(*work.resident_begins.get(ordinal).ok_or(Error::Conflict)?);
+    if first == 0 {
+        return Err(Error::Conflict);
+    }
+    let raw = &mut work.raw;
+    let begin = exact_record(io, first, receipt.log_epoch, raw)?.ok_or(Error::Conflict)?;
+    let count = begin_count(raw)?;
+    if begin.kind != 1
+        || begin.txid != receipt.txid
+        || first + 1 + 2 * count as u32 >= END
+        || begin.lsn.checked_add(count as u64 + 1) != Some(receipt.commit_lsn)
+    {
+        return Err(Error::Conflict);
+    }
+    let closure = home_closure(slot).ok_or(Error::Invalid)?;
+    let expected = receipt.encode()?;
+    let at = slot * RECEIPT_BYTES % BLOCK;
+    let first_len = (BLOCK - at).min(RECEIPT_BYTES);
+    let base = u64::from(receipts_home);
+    let wanted = [
+        (
+            base + closure.receipt.first as u64,
+            at,
+            &expected[..first_len],
+        ),
+        (
+            closure.receipt.second.map_or(0, |page| base + page as u64),
+            0,
+            &expected[first_len..],
+        ),
+        (base + (RECEIPT_STORE_BYTES / BLOCK) as u64, 0, &[][..]),
+    ];
+    let mut seen = if closure.receipt.second.is_none() {
+        2
+    } else {
+        0
+    };
+    for i in 0..count {
+        let block = first + 1 + 2 * i as u32;
+        // Only the relevant receipt/stream images need continuation
+        // readback. Every record was CRC- and COMMIT-verified in inspect.
+        io.read(block, (&mut raw[..BLOCK]).try_into().unwrap())?;
+        let home = u64at(raw, 40);
+        let Some((bit, (_, offset, bytes))) = wanted
+            .iter()
+            .enumerate()
+            .find(|(_, (target, _, _))| *target != 0 && *target == home)
+        else {
+            continue;
+        };
+        let record = exact_record(io, block, receipt.log_epoch, raw)?.ok_or(Error::Conflict)?;
+        if record.kind != 2
+            || record.txid != receipt.txid
+            || begin.lsn.checked_add(i as u64 + 1) != Some(record.lsn)
+            || u64::from(after_image_home(raw, i, count)?) != home
+            || &raw[64 + offset..64 + offset + bytes.len()] != *bytes
+        {
+            return Err(Error::Conflict);
+        }
+        if bit == 2 {
+            let index = FileStreamIndexV4::decode(&raw[64..4160])?;
+            let group = &index.groups[receipt.group_id as usize];
+            let stream = &index.streams
+                [receipt.group_id as usize * STREAMS_PER_GROUP + receipt.stream_slot as usize];
+            if index.fs_uuid != receipt.fs_uuid
+                || group.flags == 0
+                || stream.flags == 0
+                || group.manifest_principal_id != receipt.owner_principal_id
+                || receipt.group_generation > group.generation
+                || receipt.issued_boot_epoch > group.boot_epoch
+                || receipt.group_generation == group.generation
+                    && receipt.issued_boot_epoch != group.boot_epoch
+                || receipt.stream_generation != u64::from(stream.generation)
+                || receipt.request_seq <= stream.retired_through
+                || receipt.request_seq > stream.issued_hi
+            {
+                return Err(Error::Conflict);
+            }
+        }
+        seen |= 1 << bit;
+        if seen == 7 {
+            return Ok(());
+        }
+    }
+    Err(Error::Conflict)
 }
 
 struct HomeView<'j, 'a, I> {

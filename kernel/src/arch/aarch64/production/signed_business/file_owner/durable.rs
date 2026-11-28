@@ -11,52 +11,143 @@ use cyxia_kernel_core::security::{
     Error,
     epoch_redo_v0199::EpochBlockIo,
     file_fsync_v1::{
-        AuthorizedFsyncJob, FsyncAuthorization, FsyncProgress, FsyncWorkspace,
-        commit_authorized_segment,
+        AuthorizedFsyncJob, DirtyFile, DirtyPage, FsyncAuthorization, FsyncProgress,
+        FsyncWorkspace, commit_authorized_dirty,
     },
     file_media_unified_v1::CANONICAL_BUSINESS_START,
-    file_media_v0199::FileReceiptV4,
+    file_media_v0199::{FileReceiptV4, INODE_START},
     file_mount_v1::MountEvidence,
     file_receipt_query_v4::{
         MountedReceiptQuery, RECEIPT_KEY_BYTES, ReceiptKey, ReceiptQueryCaller,
+        encode_receipt_reply,
     },
     file_receipt_store_v0199::RECEIPT_STORE_BYTES,
     file_service_v4::{
-        REPLY_HEADER, REQUEST_HEADER,
-        transactions::{self, Owner, Workspace},
+        MAX_NAME_BYTES, REPLY_HEADER, REQUEST_HEADER, Request,
+        transactions::{
+            self, AuthorizedNamespaceJob, NamespaceAuthorization, NamespaceProgress,
+            NamespaceStaging, NamespaceTarget, Object, Owner, Workspace,
+            commit_authorized_namespace, prepare_namespace,
+        },
     },
-    file_structure_v1::BLOCK,
+    file_structure_v1::{BLOCK, INODE_BYTES, Inode},
     offline_config_v1::VerifiedOfflineConfig,
     recovery_v1::{RedoTransaction, RedoWriter},
+    startup_catalog_v0199::file_owner::creation_policy,
 };
-use sha2::{Digest, Sha256};
 
-use super::super::super::media_staging::SignedResidentBoot;
+use super::super::super::media_staging::{SignedResidentBoot, runtime_history_owns};
 
 pub(super) const ALLOC_BYTES: usize = REQUEST_HEADER + 16;
 pub(super) const FSYNC_BYTES: usize = REQUEST_HEADER + 8;
 pub(super) const QUERY_BYTES: usize = REQUEST_HEADER + RECEIPT_KEY_BYTES;
 pub(super) const ACK_BYTES: usize = QUERY_BYTES + 32;
+pub(super) const NAMESPACE_BYTES: usize = REQUEST_HEADER + MAX_NAME_BYTES + 10;
+pub(super) const CACHE_PAGES: usize = 2;
+pub(super) const NO_PAGE: u32 = u32::MAX;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) struct FileVersion {
+    pub inode: u16,
+    pub generation: u64,
+    pub size: u64,
+    pub write_seq: u64,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Fetch {
+    Page(u32),
+    Range { offset: u64, len: usize },
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct CachedPage {
+    pub logical: u32,
+    pub dirty: bool,
+    pub bytes: [u8; BLOCK],
+}
+
+impl CachedPage {
+    pub(super) const EMPTY: Self = Self {
+        logical: NO_PAGE,
+        dirty: false,
+        bytes: [0; BLOCK],
+    };
+}
+
+pub(super) fn dirty_pages(
+    pages: &[CachedPage; CACHE_PAGES],
+) -> ([DirtyPage<'_>; CACHE_PAGES], usize) {
+    let mut used = 0;
+    let mut result = [DirtyPage {
+        logical: NO_PAGE,
+        contents: &[0; BLOCK],
+    }; CACHE_PAGES];
+    for page in pages.iter().filter(|page| page.dirty) {
+        result[used] = DirtyPage {
+            logical: page.logical,
+            contents: &page.bytes,
+        };
+        used += 1;
+    }
+    result[..used].sort_unstable_by_key(|page| page.logical);
+    (result, used)
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) struct FrozenFile {
+    pub before: FileVersion,
+    pub size: u64,
+    pub dirty_pages: [u32; CACHE_PAGES],
+}
 
 pub(super) struct Fsync {
     pub caller: ReceiptQueryCaller,
     pub key: ReceiptKey,
     pub frame: [u8; FSYNC_BYTES],
     pub cap: u64,
-    pub inode: u16,
-    pub home: u32,
+    pub live_view_epoch: u64,
+    pub target: FrozenFile,
     pub authorization: FsyncAuthorization,
-    pub page: [u8; BLOCK],
+    pub pages: [CachedPage; CACHE_PAGES],
+    pub bound: bool,
+}
+
+pub(super) struct NamespaceResolve {
+    pub caller: ReceiptQueryCaller,
+    pub live_view_epoch: u64,
+    pub parent: Object,
+    pub cap: u64,
+    pub frame: [u8; NAMESPACE_BYTES],
+    pub len: usize,
+}
+
+pub(super) struct NamespaceMutation {
+    pub caller: ReceiptQueryCaller,
+    pub key: ReceiptKey,
+    pub live_view_epoch: u64,
+    pub cap: u64,
+    pub target: NamespaceTarget,
+    pub frame: [u8; NAMESPACE_BYTES],
+    pub len: usize,
+    pub authorization: NamespaceAuthorization,
     pub bound: bool,
 }
 
 pub(super) enum Command {
+    Fetch {
+        version: FileVersion,
+        source: Fetch,
+        bytes: [u8; BLOCK],
+    },
     Allocate {
         caller: ReceiptQueryCaller,
         frame: [u8; ALLOC_BYTES],
         stream_ready: bool,
     },
     Fsync(Fsync),
+    ResolveNamespace(NamespaceResolve),
+    Namespace(NamespaceMutation),
     Query {
         caller: ReceiptQueryCaller,
         frame: [u8; QUERY_BYTES],
@@ -65,18 +156,31 @@ pub(super) enum Command {
         caller: ReceiptQueryCaller,
         frame: [u8; ACK_BYTES],
         receipt: FileReceiptV4,
-        home: u32,
+        target: FrozenFile,
+    },
+    AckNamespace {
+        caller: ReceiptQueryCaller,
+        frame: [u8; ACK_BYTES],
     },
 }
 
 pub(super) enum ResultBody {
+    Fetched,
     Ticket(ReceiptKey),
     Synced {
         receipt: FileReceiptV4,
         evidence: [u8; 32],
+        target: FrozenFile,
+    },
+    ResolvedNamespace(NamespaceTarget),
+    NamespaceCommitted {
+        receipt: FileReceiptV4,
+        evidence: [u8; 32],
+        object: Object,
     },
     Query([u8; REPLY_HEADER]),
     Ack,
+    NamespaceAck([u8; REPLY_HEADER]),
 }
 
 const IDLE: u8 = 0;
@@ -90,11 +194,44 @@ static mut COMMAND: MaybeUninit<Command> = MaybeUninit::uninit();
 static mut RESULT: MaybeUninit<Result<ResultBody, Error>> = MaybeUninit::uninit();
 
 pub(super) fn available() -> bool {
-    !FENCED.load(Ordering::Acquire) && PHASE.load(Ordering::Acquire) == IDLE
+    !is_fenced() && PHASE.load(Ordering::Acquire) == IDLE
+}
+
+pub(super) fn is_fenced() -> bool {
+    FENCED.load(Ordering::Acquire)
 }
 
 pub(super) fn fence() {
     FENCED.store(true, Ordering::Release);
+}
+
+/// CPU0 has closed the client view and excluded CPU3 from this mailbox.
+/// Preserve queued mutations and uncertain results. A completed copyout
+/// may be dropped because its durable receipt remains independently queryable.
+pub(super) fn retire_before_view_change() -> Result<(), Error> {
+    if cyxia_arch_aarch64::cpu::registered_slot() != Some(0) || FENCED.load(Ordering::Acquire) {
+        return Err(Error::Stale);
+    }
+    match PHASE.load(Ordering::Acquire) {
+        IDLE => Ok(()),
+        QUEUED => Err(Error::Busy),
+        DONE => {
+            // SAFETY: under the closed view there is no CPU3 consumer. The
+            // CPU0 writer is serialized and DONE initialized the result.
+            let result = unsafe { (*addr_of_mut!(RESULT)).assume_init_ref() };
+            if matches!(result, Err(Error::Unknown)) {
+                return Err(Error::Unknown);
+            }
+            if matches!(result, Ok(ResultBody::Synced { .. })) {
+                return Err(Error::Busy);
+            }
+            // SAFETY: CPU3 will only read a result after a new DONE.
+            unsafe { (*addr_of_mut!(RESULT)).assume_init_drop() };
+            PHASE.store(IDLE, Ordering::Release);
+            Ok(())
+        }
+        _ => Err(Error::Conflict),
+    }
 }
 
 pub(super) fn send(command: Command) -> Result<(), Error> {
@@ -109,6 +246,25 @@ pub(super) fn send(command: Command) -> Result<(), Error> {
 }
 
 pub(super) fn receive() -> Option<Result<ResultBody, Error>> {
+    with_result(|result| result)
+}
+
+pub(super) fn receive_fetch() -> Option<Result<[u8; BLOCK], Error>> {
+    with_result(|result| {
+        if !matches!(result?, ResultBody::Fetched) {
+            return Err(Error::Conflict);
+        }
+        // SAFETY: CPU0 finished and released its exclusive borrow when it
+        // published DONE. The result is consumed before IDLE releases it.
+        let command = unsafe { (*addr_of_mut!(COMMAND)).assume_init_ref() };
+        let Command::Fetch { bytes, .. } = command else {
+            return Err(Error::Conflict);
+        };
+        Ok(*bytes)
+    })
+}
+
+fn with_result<T>(consume: impl FnOnce(Result<ResultBody, Error>) -> T) -> Option<T> {
     if cyxia_arch_aarch64::cpu::registered_slot() != Some(super::CPU)
         || PHASE.load(Ordering::Acquire) != DONE
     {
@@ -116,7 +272,7 @@ pub(super) fn receive() -> Option<Result<ResultBody, Error>> {
     }
     // SAFETY: DONE hands CPU0's initialized result to the single CPU3
     // consumer. CPU0 never reads either slot again before a new send.
-    let result = unsafe { (*addr_of_mut!(RESULT)).assume_init_read() };
+    let result = consume(unsafe { (*addr_of_mut!(RESULT)).assume_init_read() });
     PHASE.store(IDLE, Ordering::Release);
     Some(result)
 }
@@ -135,30 +291,84 @@ pub(in super::super::super) fn turn(
     // SAFETY: QUEUED gives the single CPU0 foreground owner exclusive
     // access until it publishes DONE. CPU3 can neither replace nor read it.
     let command = unsafe { (*addr_of_mut!(COMMAND)).assume_init_mut() };
+    #[cfg(feature = "v020-production-g1-shared-io-load")]
+    let _io_scope = {
+        use super::super::super::super::scratch_blk::g1_shared_io::{self, Owner};
+        let owner = match command {
+            Command::Fsync(_) => Owner::FileFsync,
+            _ => Owner::File,
+        };
+        g1_shared_io::scope(owner)
+    };
+    let audit_inode = boot.audit_inode().map(u16::try_from).transpose();
     let result = boot.with_runtime_writer(checkpoint, |writer, mounted, config| {
+        let audit_inode = audit_inode.map_err(|_| Error::Invalid)?;
         if FENCED.load(Ordering::Acquire) {
             return Err(Error::Unknown);
         }
-        if mounted.snapshot.is_some() || !mounted.may_overwrite_in_place() {
-            return Err(Error::Unauthorized);
+        let live_epoch = mounted
+            .snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.protection)
+            .map_or(0, |protection| protection.live_view_epoch);
+        if live_epoch != super::client_read::live_epoch() {
+            super::client_read::fence_inconsistent_view()?;
+            return Err(Error::Stale);
         }
         Ok(match command {
+            Command::Fetch {
+                version,
+                source,
+                bytes,
+            } => fetch(writer, *version, *source, bytes).map(|()| Some(ResultBody::Fetched)),
             Command::Allocate {
                 caller,
                 frame,
                 stream_ready,
-            } => allocate(writer, mounted, config, *caller, frame, stream_ready)
+            } => verify_metadata_writes(writer, mounted)
+                .and_then(|()| allocate(writer, mounted, config, *caller, frame, stream_ready))
                 .map(|key| key.map(ResultBody::Ticket)),
             Command::Fsync(job) => sync_file(writer, mounted, config, job),
+            Command::ResolveNamespace(job) => {
+                resolve_namespace(writer, mounted, config, job, live_epoch, audit_inode).map(Some)
+            }
+            Command::Namespace(job) => {
+                mutate_namespace(writer, mounted, config, job, live_epoch, audit_inode)
+            }
             Command::Query { caller, frame } => query(writer, mounted, config, *caller, frame)
                 .map(|reply| Some(ResultBody::Query(reply))),
             Command::Ack {
                 caller,
                 frame,
                 receipt,
-                home,
-            } => acknowledge(writer, mounted, config, *caller, frame, *receipt, *home)
+                target,
+            } => verify_metadata_writes(writer, mounted)
+                .and_then(|()| {
+                    acknowledge(writer, mounted, config, *caller, frame, *receipt, *target)
+                })
                 .map(|()| Some(ResultBody::Ack)),
+            Command::AckNamespace { caller, frame } => verify_metadata_writes(writer, mounted)
+                .and_then(|()| {
+                    let owner = Owner {
+                        mounted,
+                        config,
+                        service_generation: caller.service_generation,
+                        protected_inode: audit_inode,
+                    };
+                    transactions::ack_namespace_ticket(
+                        writer,
+                        &owner,
+                        &mut Workspace::new(),
+                        *caller,
+                        frame,
+                        reserve,
+                    )
+                })
+                .map(|receipt| {
+                    Some(ResultBody::NamespaceAck(encode_receipt_reply(
+                        *caller, receipt,
+                    )))
+                }),
         })
     });
     let result = match result {
@@ -171,6 +381,153 @@ pub(in super::super::super) fn turn(
     PHASE.store(DONE, Ordering::Release);
 }
 
+fn verify_metadata_writes<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    mounted: &MountEvidence,
+) -> Result<(), Error> {
+    if !mounted.writes_open() {
+        return Err(Error::Busy);
+    }
+    if let Some(snapshot) = &mounted.snapshot {
+        snapshot.verify_current(&mut [0; BLOCK], |home, page| {
+            writer.read_committed(home, page)
+        })?;
+    }
+    Ok(())
+}
+
+#[inline(never)]
+fn resolve_namespace<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    mounted: &MountEvidence,
+    config: &VerifiedOfflineConfig<'_>,
+    job: &NamespaceResolve,
+    live_epoch: u64,
+    audit_inode: Option<u16>,
+) -> Result<ResultBody, Error> {
+    if job.caller.boot_epoch != mounted.boot.boot_epoch || job.live_view_epoch != live_epoch {
+        return Err(Error::Stale);
+    }
+    let frame = job.frame.get(..job.len).ok_or(Error::Invalid)?;
+    let request = Request::decode(frame, job.cap)?;
+    if request.op != 2 {
+        verify_metadata_writes(writer, mounted)?;
+    }
+    let principal = config
+        .principals()
+        .iter()
+        .find(|p| p.id == job.caller.principal_id)
+        .copied()
+        .ok_or(Error::Unauthorized)?;
+    let owner = Owner {
+        mounted,
+        config,
+        service_generation: job.caller.service_generation,
+        protected_inode: audit_inode,
+    };
+    let prepared = prepare_namespace(
+        writer,
+        &owner,
+        job.parent,
+        principal,
+        job.cap,
+        frame,
+        &mut NamespaceStaging::new(),
+    )?;
+    if matches!(request.op, 1 | 7) {
+        creation_policy(config, principal)?.initial_acl(
+            request.op,
+            prepared.requested_rights().ok_or(Error::Invalid)?,
+        )?;
+    }
+    Ok(ResultBody::ResolvedNamespace(prepared))
+}
+
+#[inline(never)]
+fn mutate_namespace<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    mounted: &MountEvidence,
+    config: &VerifiedOfflineConfig<'_>,
+    job: &mut NamespaceMutation,
+    live_epoch: u64,
+    audit_inode: Option<u16>,
+) -> Result<Option<ResultBody>, Error> {
+    if job.caller.boot_epoch != mounted.boot.boot_epoch || job.live_view_epoch != live_epoch {
+        return Err(Error::Stale);
+    }
+    verify_metadata_writes(writer, mounted)?;
+    let principal = config
+        .principals()
+        .get(job.key.group_id as usize)
+        .copied()
+        .filter(|p| p.id == job.caller.principal_id)
+        .ok_or(Error::Unauthorized)?;
+    let frame = job.frame.get(..job.len).ok_or(Error::Invalid)?;
+    if !job.target.matches_request(job.cap, frame) {
+        return Err(Error::Conflict);
+    }
+    let approved = job
+        .target
+        .requested_rights()
+        .map(|rights| creation_policy(config, principal)?.initial_acl(job.target.op(), rights))
+        .transpose()?;
+    let owner = Owner {
+        mounted,
+        config,
+        service_generation: job.caller.service_generation,
+        protected_inode: audit_inode,
+    };
+    let execution = AuthorizedNamespaceJob {
+        authorization: job.authorization,
+        prepared: job.target,
+        cap_selector: job.cap,
+        frame,
+        key: job.key,
+        approved_creation_rights: approved,
+    };
+    let progress = commit_authorized_namespace(
+        writer,
+        &owner,
+        &execution,
+        &mut Workspace::new(),
+        &mut NamespaceStaging::new(),
+        |block| runtime_history_owns(mounted, block),
+        |object| {
+            // The stopped CPU3 holder covered this exact child with its
+            // unopened-object check and holds the single FILE job until DONE.
+            if job.target.removed() != Some(object) {
+                return Err(Error::Stale);
+            }
+            require_live_owner()
+        },
+        |_| require_live_owner(),
+    )?;
+    match progress {
+        NamespaceProgress::Bound(_) if !job.bound => {
+            job.bound = true;
+            Ok(None)
+        }
+        NamespaceProgress::Committed {
+            receipt,
+            redo,
+            object,
+        } if job.bound => Ok(Some(ResultBody::NamespaceCommitted {
+            receipt,
+            evidence: redo.ordered_digest(),
+            object,
+        })),
+        _ => Err(Error::Unknown),
+    }
+}
+
+fn require_live_owner() -> Result<(), Error> {
+    if FENCED.load(Ordering::Acquire) {
+        Err(Error::Unknown)
+    } else {
+        Ok(())
+    }
+}
+
 fn query<I: EpochBlockIo>(
     writer: &mut RedoWriter<'_, I>,
     mounted: &MountEvidence,
@@ -179,7 +536,7 @@ fn query<I: EpochBlockIo>(
     frame: &[u8; QUERY_BYTES],
 ) -> Result<[u8; REPLY_HEADER], Error> {
     use cyxia_kernel_core::security::file_media_v0199::DATA_START;
-    // The baseline-only custody already validated the fixed receipt home.
+    // Both signed production layouts validate this fixed receipt home.
     let base = DATA_START + 1;
     let mut receipts = [0; RECEIPT_STORE_BYTES];
     for (index, page) in receipts.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
@@ -200,7 +557,7 @@ fn acknowledge<I: EpochBlockIo>(
     caller: ReceiptQueryCaller,
     frame: &[u8; ACK_BYTES],
     expected: FileReceiptV4,
-    home: u32,
+    target: FrozenFile,
 ) -> Result<(), Error> {
     let owner = Owner {
         mounted,
@@ -218,18 +575,7 @@ fn acknowledge<I: EpochBlockIo>(
             if record != &expected || record.status != 3 {
                 return Err(Error::Conflict);
             }
-            let mut page = [0; BLOCK];
-            writer.read_committed_at_transaction(
-                home,
-                record.commit_lsn,
-                record.txid,
-                &mut page,
-            )?;
-            let observed: [u8; 32] = Sha256::digest(page).into();
-            if observed != record.output_digest {
-                return Err(Error::Conflict);
-            }
-            Ok(())
+            verify_frozen_result(writer, target, record)
         },
         reserve,
     )?;
@@ -240,9 +586,128 @@ fn reserve(plan: &RedoTransaction) -> Result<(), Error> {
     if FENCED.load(Ordering::Acquire) {
         return Err(Error::Unknown);
     }
-    // One file page, one inode page, up to two receipt pages and the index.
-    if plan.log_blocks > 12 {
+    // Ticket/index updates are smaller than a regular FSYNC data segment.
+    if plan.log_blocks > 14 {
         return Err(Error::Capacity);
+    }
+    Ok(())
+}
+
+fn fetch<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    version: FileVersion,
+    source: Fetch,
+    result: &mut [u8; BLOCK],
+) -> Result<(), Error> {
+    let mut scratch = [0; BLOCK];
+    let inode = read_inode(writer, version, None, &mut scratch)?;
+    result.fill(0);
+    match source {
+        Fetch::Page(logical) => {
+            let offset = u64::from(logical) * BLOCK as u64;
+            if offset < inode.size {
+                read_data(writer, &inode, logical, result)?;
+                let used = (inode.size - offset).min(BLOCK as u64) as usize;
+                result[used..].fill(0);
+            }
+        }
+        Fetch::Range { offset, len } => {
+            if len > BLOCK {
+                return Err(Error::Invalid);
+            }
+            let available = inode.size.saturating_sub(offset).min(len as u64) as usize;
+            let mut copied = 0;
+            while copied < available {
+                let position = offset + copied as u64;
+                let start = (position % BLOCK as u64) as usize;
+                let bytes = (BLOCK - start).min(available - copied);
+                read_data(
+                    writer,
+                    &inode,
+                    (position / BLOCK as u64) as u32,
+                    &mut scratch,
+                )?;
+                result[copied..copied + bytes].copy_from_slice(&scratch[start..start + bytes]);
+                copied += bytes;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn read_inode<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    expected: FileVersion,
+    commit: Option<(u64, u64)>,
+    scratch: &mut [u8; BLOCK],
+) -> Result<Inode, Error> {
+    let offset = usize::from(expected.inode) * INODE_BYTES;
+    let home = INODE_START + (offset / BLOCK) as u32;
+    if let Some((lsn, txid)) = commit {
+        writer.read_committed_at_transaction(home, lsn, txid, scratch)?;
+    } else {
+        writer.read_committed(home, scratch)?;
+    }
+    let offset = offset % BLOCK;
+    let inode = Inode::decode(&scratch[offset..offset + INODE_BYTES])?;
+    if inode.kind != 1
+        || inode.generation != expected.generation
+        || inode.size != expected.size
+        || inode.durable_write_seq != expected.write_seq
+    {
+        return Err(Error::Stale);
+    }
+    Ok(inode)
+}
+
+fn read_data<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    inode: &Inode,
+    logical: u32,
+    page: &mut [u8; BLOCK],
+) -> Result<(), Error> {
+    let home = inode.physical(logical)?;
+    if home < CANONICAL_BUSINESS_START {
+        return Err(Error::Unauthorized);
+    }
+    writer.read_committed(home, page)
+}
+
+fn verify_frozen_result<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    target: FrozenFile,
+    receipt: &FileReceiptV4,
+) -> Result<(), Error> {
+    let version = FileVersion {
+        size: target.size,
+        write_seq: receipt.write_seq,
+        ..target.before
+    };
+    let inode = read_inode(
+        writer,
+        version,
+        Some((receipt.commit_lsn, receipt.txid)),
+        &mut [0; BLOCK],
+    )?;
+    let mut pages = [const { CachedPage::EMPTY }; CACHE_PAGES];
+    for (page, logical) in pages
+        .iter_mut()
+        .zip(target.dirty_pages)
+        .filter(|(_, n)| *n != NO_PAGE)
+    {
+        read_data(writer, &inode, logical, &mut page.bytes)?;
+        page.logical = logical;
+        page.dirty = true;
+    }
+    let (dirty, used) = dirty_pages(&pages);
+    let observed = DirtyFile {
+        original_size: target.before.size,
+        size: target.size,
+        pages: &dirty[..used],
+    }
+    .digest()?;
+    if observed != receipt.output_digest {
+        return Err(Error::Conflict);
     }
     Ok(())
 }
@@ -286,42 +751,51 @@ fn sync_file<I: EpochBlockIo>(
     {
         return Err(Error::Stale);
     }
-    let pages = [&job.page];
+    let (pages, used) = dirty_pages(&job.pages);
     let data = AuthorizedFsyncJob {
         config,
         mounted,
         authorization: job.authorization,
-        inode_id: job.inode,
+        inode_id: job.target.before.inode,
         cap_selector: job.cap,
         frame: &job.frame,
         key: job.key,
         grown_size: None,
-        pages: &pages,
+        pages: &[],
     };
-    let FsyncProgress::Committed { receipt, redo } = commit_authorized_segment(
+    let progress = commit_authorized_dirty(
         writer,
         &data,
         &mut FsyncWorkspace::new(),
-        CANONICAL_BUSINESS_START,
-        reserve,
-    )?
-    else {
+        job.live_view_epoch,
+        DirtyFile {
+            original_size: job.target.before.size,
+            size: job.target.size,
+            pages: &pages[..used],
+        },
+        |home| runtime_history_owns(mounted, home),
+        |_| {
+            if FENCED.load(Ordering::Acquire) {
+                Err(Error::Unknown)
+            } else {
+                Ok(())
+            }
+        },
+    )?;
+    let FsyncProgress::Committed { receipt, redo } = progress else {
         return Err(Error::Conflict);
     };
-    if !job.bound && receipt.status == 2 && receipt.completed_prefix == 0 {
+    if receipt.status == 2 {
         job.bound = true;
         return Ok(None);
     }
     if !job.bound || receipt.status != 3 || receipt.result != 0 {
         return Err(Error::Unknown);
     }
-    let mut page = [0; BLOCK];
-    writer.read_committed_at_transaction(job.home, receipt.commit_lsn, receipt.txid, &mut page)?;
-    if page != job.page {
-        return Err(Error::Unknown);
-    }
+    verify_frozen_result(writer, job.target, &receipt).map_err(|_| Error::Unknown)?;
     Ok(Some(ResultBody::Synced {
         receipt,
         evidence: redo.ordered_digest(),
+        target: job.target,
     }))
 }

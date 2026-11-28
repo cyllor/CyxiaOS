@@ -32,6 +32,55 @@ impl Class {
         self as usize
     }
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecoveryWork {
+    Audit,
+    Role,
+    File,
+    Snapshot,
+}
+
+/// Alternate the durable storage owners with lifecycle work, then rotate
+/// within each pair. CPU0 selects a ready owner in each eligible window.
+#[derive(Default)]
+pub struct RecoveryOrder {
+    media_next: bool,
+    role_next: bool,
+    snapshot_next: bool,
+}
+
+impl RecoveryOrder {
+    pub fn select(
+        &mut self,
+        audit: bool,
+        role: bool,
+        file: bool,
+        snapshot: bool,
+    ) -> Option<RecoveryWork> {
+        let media = file || snapshot;
+        if media && (self.media_next || !audit && !role) {
+            self.media_next = false;
+            if snapshot && (!file || self.snapshot_next) {
+                self.snapshot_next = false;
+                return Some(RecoveryWork::Snapshot);
+            }
+            self.snapshot_next = true;
+            return Some(RecoveryWork::File);
+        }
+        if audit || role {
+            self.media_next = media;
+            if audit && (!role || !self.role_next) {
+                self.role_next = true;
+                return Some(RecoveryWork::Audit);
+            }
+            self.role_next = false;
+            return Some(RecoveryWork::Role);
+        }
+        None
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Turn {
     serial: u64,
@@ -912,6 +961,24 @@ impl Cpu0BudgetLedger {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sustained_recovery_work_services_each_owner() {
+        use RecoveryWork::{Audit, File, Role, Snapshot};
+
+        let mut order = RecoveryOrder::default();
+        let turns: [_; 8] = core::array::from_fn(|_| order.select(true, true, true, true));
+        assert_eq!(
+            turns,
+            [Audit, File, Role, Snapshot, Audit, File, Role, Snapshot].map(Some)
+        );
+
+        let mut order = RecoveryOrder::default();
+        assert_eq!(order.select(false, false, true, false), Some(File));
+        assert_eq!(order.select(false, false, true, true), Some(Snapshot));
+        assert_eq!(order.select(false, false, false, false), None);
+        assert_eq!(order.select(false, true, false, false), Some(Role));
+    }
     use crate::control_plane::role_manifest_v0199::{
         NativeRole, PAGE_SIZE, PrivateRegion, REQUIRED_ONLINE_MASK, ROLES,
     };

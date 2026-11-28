@@ -28,6 +28,8 @@ use super::{net_entropy::Entropy, net_resident::Resident, network_worker};
 use super::{signed_control, signed_syscalls};
 use crate::machine::enqueue_resident_frame;
 use core::sync::atomic::AtomicU64;
+#[cfg(cyxia_startup_catalog)]
+use cyxia_kernel_core::control_plane::role_budget_v0199::{RecoveryOrder, RecoveryWork};
 #[cfg(not(cyxia_startup_catalog))]
 use cyxia_kernel_core::security::syscall_v3::decode_aarch64_lifecycle_svc_v3;
 #[cfg(cyxia_startup_catalog)]
@@ -137,6 +139,13 @@ struct Task {
     recovery: RoleRecovery,
 }
 
+#[derive(Default)]
+struct QuantumCharge {
+    returns: u64,
+    enter_and_return_ticks: u64,
+    syscall_ticks: u64,
+}
+
 /// The scheduler consumed this stopped role's vector capture exactly once.
 /// A checked user span borrows it only for the synchronous syscall.
 #[cfg(cyxia_startup_catalog)]
@@ -227,17 +236,23 @@ impl Services {
         self.selectors[index]
     }
 
-    fn snapshot_endpoint(&self, role: Role) -> u64 {
+    fn snapshot_startup_arg(&self, index: usize, boot_epoch: u64) -> u64 {
         #[cfg(cyxia_startup_catalog)]
-        return self
-            .snapshots
-            .as_ref()
-            .map_or(0, |entry| entry.startup_endpoint(role));
-        #[cfg(not(cyxia_startup_catalog))]
-        {
-            let _ = role;
-            0
+        if let Some(endpoint) = self.snapshots.as_ref() {
+            let selector = endpoint.startup_endpoint(ROLES[index]);
+            if selector != 0 {
+                return selector;
+            }
         }
+        #[cfg(cyxia_business_package)]
+        if self.grants.control_caps(index)
+            & cyxia_kernel_core::control_plane::role_manifest_v0199::SNAPSHOT
+            != 0
+        {
+            return super::signed_d01::target(boot_epoch).object.id;
+        }
+        let _ = (index, boot_epoch);
+        0
     }
 
     #[cfg(cyxia_startup_catalog)]
@@ -1202,7 +1217,7 @@ fn load_signed_roles(
                 actor.generation,
                 RoleLaunch::Lifecycle {
                     cap_selector: services.selector(index),
-                    snapshot_endpoint: services.snapshot_endpoint(ROLES[index]),
+                    snapshot_endpoint: services.snapshot_startup_arg(index, policy.boot_epoch()),
                     object_epoch: services
                         .grants
                         .uses_objects(index)
@@ -1228,7 +1243,7 @@ fn load_signed_roles(
 fn turn(
     policy: &ConfirmedBootPolicy<'_>,
     manifest: &ValidatedLifecycleManifest<'_>,
-    (index, round): (usize, u16),
+    (index, round, window): (usize, u16, u64),
     task: &mut Task,
     budget: &mut Budget,
     execution: &Execution,
@@ -1239,7 +1254,7 @@ fn turn(
         return Ok(());
     }
     let start = budget.sample_gap()?;
-    if start.wall < task.wake_ns {
+    if start.wall / WINDOW_NS != window || start.wall < task.wake_ns {
         return Ok(());
     }
     let member = manifest.manifest().members[index];
@@ -1282,7 +1297,7 @@ fn turn(
     };
     // Recheck the persisted authority inside the prepaid turn. No role is
     // entered using a generation or address space from its own request.
-    let mut returned = 0;
+    let mut charge = QuantumCharge::default();
     let result = if policy.service_generation(member.role) == Ok(member.actor.generation) {
         run_quantum(
             member,
@@ -1290,7 +1305,7 @@ fn turn(
             task,
             grant,
             &start,
-            &mut returned,
+            &mut charge,
             execution,
             services,
             policy,
@@ -1298,7 +1313,16 @@ fn turn(
     } else {
         Err(Error::Denied)
     };
-    budget.settle(grant, start, returned)?;
+    let settlement = budget.settle(grant, start, charge.returns);
+    if matches!(settlement, Err(Fault::Budget { .. })) {
+        report(
+            "V020_SIGNED_TURN_PHASE_NS",
+            member.actor.id,
+            timer::cpu_ns(charge.enter_and_return_ticks),
+            timer::cpu_ns(charge.syscall_ticks),
+        );
+    }
+    settlement?;
     if let Some(stop) = result? {
         #[cfg(cyxia_startup_catalog)]
         if !LOAD_EVIDENCE {
@@ -1474,7 +1498,7 @@ fn recover_role_step(
                 generation,
                 RoleLaunch::Lifecycle {
                     cap_selector: selector,
-                    snapshot_endpoint: services.snapshot_endpoint(old.role),
+                    snapshot_endpoint: services.snapshot_startup_arg(index, policy.boot_epoch()),
                     object_epoch: services
                         .grants
                         .uses_objects(index)
@@ -1590,7 +1614,7 @@ fn run_quantum(
     task: &mut Task,
     grant: Turn,
     start: &Sample,
-    returned: &mut u64,
+    charge: &mut QuantumCharge,
     execution: &Execution,
     services: &mut Services,
     policy: &ConfirmedBootPolicy<'_>,
@@ -1642,11 +1666,13 @@ fn run_quantum(
             .map_err(|_| Error::Denied)?;
         // SAFETY: CPU0 is the sole owner of each verified, pinned root and
         // context. Its ASID is private and its mappings are retained for boot.
+        let enter_tick = timer::cpu_ticks();
         unsafe {
             timer::arm(deadline);
             user::enter_pinned_until_retired(&mut task.context, member.ttbr0_root, asid);
             cpu::disable_timer();
         }
+        charge.enter_and_return_ticks += timer::cpu_ticks().saturating_sub(enter_tick);
         // Every dispatch needs a newly captured lower-EL trap from the
         // root registered for this entry. No stale trap reaches recovery.
         let capture = ACTIVE_ROLE_TTBR0.swap(0, Ordering::AcqRel);
@@ -1654,7 +1680,7 @@ fn run_quantum(
             return Err(Error::Denied);
         }
         let captured_ttbr0 = capture & !CAPTURED;
-        *returned += 1;
+        charge.returns += 1;
         // Capture the real lower-EL return before it is emulated or decoded.
         // This is charged inside the existing Decision turn, not a new grant.
         #[cfg(not(cyxia_startup_catalog))]
@@ -1665,7 +1691,11 @@ fn run_quantum(
             Return::Timer | Return::Yield => break,
             Return::Emulated => {}
             Return::Syscall => {
-                match task.syscall(syscall_abi, index, member, services, captured_ttbr0, policy)? {
+                let entry = timer::cpu_ticks();
+                let action =
+                    task.syscall(syscall_abi, index, member, services, captured_ttbr0, policy);
+                charge.syscall_ticks += timer::cpu_ticks().saturating_sub(entry);
+                match action? {
                     TaskAction::Resume => {}
                     TaskAction::EndTurn => break,
                     TaskAction::Exit(status) => return Ok(Some(RoleStop::Exited(status))),
@@ -1718,6 +1748,14 @@ fn advance_control(budget: &mut Budget, poll_ns: &mut u64) -> Result<(), Fault> 
     Ok(())
 }
 
+#[cfg(cyxia_business_package)]
+fn refresh_control_snapshot_if_due(budget: &mut Budget) -> Result<(), Fault> {
+    if signed_control::snapshot_due(now_ns()) {
+        control_turn(budget, signed_control::refresh_snapshot)?;
+    }
+    Ok(())
+}
+
 fn run_tasks(
     info: &BootInfo,
     boot: &mut media_staging::SignedResidentBoot,
@@ -1744,9 +1782,10 @@ fn run_tasks(
     #[cfg(cyxia_startup_catalog)]
     let mut recovery_cursor = 0;
     #[cfg(cyxia_startup_catalog)]
-    let mut prefer_audit = true;
+    let mut recovery_order = RecoveryOrder::default();
     #[cfg(cyxia_startup_catalog)]
-    let mut prefer_snapshot = false;
+    let standalone_load =
+        LOAD_EVIDENCE && services.snapshots.is_none() && !cfg!(cyxia_file_read_client);
     let mut command = 0;
     let mut next_evidence = EvidenceFrame::Roles;
     // Finish publishing the authenticated cohort before entering any EL0
@@ -1758,66 +1797,74 @@ fn run_tasks(
         let window = now / WINDOW_NS;
         let ready_at_start = ready_record.is_none();
         if ready_at_start && window >= next_window {
-            next_window = window + 1;
             #[cfg(cyxia_startup_catalog)]
-            if !LOAD_EVIDENCE && next_boundary(now)? - now >= MAX_WALL_NS {
-                // Recovery and audit use the same prepaid class. Alternate
-                // when both have work so continuous audit input cannot
-                // starve a stopped Supervisor's replacement.
+            if !standalone_load && next_boundary(now)? - now >= MAX_WALL_NS {
                 let role_pending = tasks.iter().any(|task| task.recovery.pending());
                 let audit_pending = recovery::has_pending_persistence();
-                let snapshot_pending = services.snapshots.as_ref().is_some_and(|s| s.pending());
+                let snapshot_pending = services.snapshots.as_mut().is_some_and(|s| s.pending(boot, now));
                 #[cfg(cyxia_file_read_client)]
                 let file_pending = signed_business::file_runtime_pending();
                 #[cfg(not(cyxia_file_read_client))]
                 let file_pending = false;
-                if file_pending && (prefer_snapshot || !role_pending && !audit_pending) {
-                    #[cfg(cyxia_file_read_client)]
-                    {
-                        let mut work = RecoveryBatches::new(budget);
-                        signed_business::file_runtime_turn(boot, &mut || work.checkpoint());
-                        let (batches, used) = work.finish()?;
-                        if batches != 0 {
-                            report_recovery("V020_G1_FILE_RUNTIME_BUDGET", batches, used, RECOVERY_NS);
+                match recovery_order.select(
+                    audit_pending,
+                    role_pending,
+                    file_pending,
+                    snapshot_pending,
+                ) {
+                    Some(RecoveryWork::File) => {
+                        #[cfg(cyxia_file_read_client)]
+                        {
+                            let mut work = RecoveryBatches::new(budget);
+                            signed_business::file_runtime_turn(boot, &mut || work.checkpoint());
+                            let (batches, used) = work.finish()?;
+                            if batches != 0 {
+                                report_recovery(
+                                    "V020_G1_FILE_RUNTIME_BUDGET",
+                                    batches,
+                                    used,
+                                    RECOVERY_NS,
+                                );
+                            }
                         }
                     }
-                    prefer_snapshot = false;
-                } else if snapshot_pending && (prefer_snapshot || !role_pending && !audit_pending) {
-                    let mut work = RecoveryBatches::new(budget);
-                    let result = services.snapshots.as_mut().unwrap().advance(
-                        boot,
-                        manifest,
-                        &tasks,
-                        &mut || work.checkpoint(),
-                    );
-                    let (batches, used) = work.finish()?;
-                    if batches != 0 {
-                        report_recovery("V020_G1_SNAPSHOT_RUNTIME_BUDGET", batches, used, RECOVERY_NS);
+                    Some(RecoveryWork::Snapshot) => {
+                        let mut work = RecoveryBatches::new(budget);
+                        let snapshots = services.snapshots.as_mut().unwrap();
+                        if !snapshots.control_pending() {
+                            work.operation_margin_ns = MEDIA_OPERATION_MARGIN_NS;
+                        }
+                        let result = snapshots.advance(boot, manifest, &tasks, now, &mut || {
+                            work.checkpoint()
+                        });
+                        let (batches, used) = work.finish()?;
+                        if batches != 0 {
+                            report_recovery(
+                                "V020_G1_SNAPSHOT_RUNTIME_BUDGET",
+                                batches,
+                                used,
+                                RECOVERY_NS,
+                            );
+                        }
+                        if let Err(error) = result {
+                            report_recovery(
+                                "V020_G1_SNAPSHOT_RUNTIME_REFUSED",
+                                boot_epoch,
+                                error as u64,
+                                0,
+                            );
+                        }
                     }
-                    if let Err(error) = result {
-                        report_recovery(
-                            "V020_G1_SNAPSHOT_RUNTIME_REFUSED",
-                            boot_epoch,
-                            error as u64,
-                            0,
-                        );
-                    }
-                    prefer_snapshot = false;
-                } else if audit_pending && (prefer_audit || !role_pending) {
-                    persist_recovery(budget, 0, true)?;
-                    prefer_audit = false;
-                    prefer_snapshot = snapshot_pending || file_pending;
-                } else if role_pending {
-                    recover_one_role(
+                    Some(RecoveryWork::Audit) => persist_recovery(budget, 0, true)?,
+                    Some(RecoveryWork::Role) => recover_one_role(
                         boot,
                         manifest,
                         &mut tasks,
                         budget,
                         services,
                         &mut recovery_cursor,
-                    )?;
-                    prefer_audit = true;
-                    prefer_snapshot = snapshot_pending || file_pending;
+                    )?,
+                    None => {}
                 }
             }
             // Resume interrupted settlement before exposing any plan query
@@ -1827,16 +1874,26 @@ fn run_tasks(
                 advance_control(budget, &mut control_poll_ns)?;
             }
             #[cfg(cyxia_business_package)]
-            if signed_control::snapshot_due(now) {
-                control_turn(budget, signed_control::refresh_snapshot)?;
-            }
+            refresh_control_snapshot_if_due(budget)?;
             let policy = boot.policy().map_err(|_| Error::Denied)?;
             let live = manifest.validated_lifecycle()?;
+            // A paid storage operation can cross a window before dispatch.
+            // Schedule the roles for the actual window of their grants.
+            let role_window = now_ns() / WINDOW_NS;
+            next_window = role_window + 1;
             for (index, task) in tasks.iter_mut().enumerate() {
+                #[cfg(cyxia_business_package)]
+                if live.manifest().members[index].role == Role::Security
+                    && now_ns() / WINDOW_NS == role_window
+                {
+                    // A busy business scheduler can defer the opening sample.
+                    // Retry between role turns using Coordination credit.
+                    refresh_control_snapshot_if_due(budget)?;
+                }
                 turn(
                     &policy,
                     &live,
-                    (index, 1),
+                    (index, 1, role_window),
                     task,
                     budget,
                     execution,
@@ -1859,14 +1916,18 @@ fn run_tasks(
                         Role::Security => 4,
                         _ => 1,
                     };
+                    #[cfg(cyxia_business_package)]
+                    if rounds > 1 && now_ns() / WINDOW_NS == role_window {
+                        refresh_control_snapshot_if_due(budget)?;
+                    }
                     for round in 2..=rounds {
-                        if now_ns() / WINDOW_NS != window {
+                        if now_ns() / WINDOW_NS != role_window {
                             break;
                         }
                         turn(
                             &policy,
                             &live,
-                            (index, round),
+                            (index, round, role_window),
                             task,
                             budget,
                             execution,
@@ -1878,7 +1939,7 @@ fn run_tasks(
             // Stopped business writers and durable ACKs do not depend on
             // an EL0 role being runnable in this window.
             #[cfg(cyxia_startup_catalog)]
-            if LOAD_EVIDENCE {
+            if standalone_load {
                 persist_recovery(budget, 0, false)?;
             }
         }

@@ -8,7 +8,10 @@ from unittest.mock import Mock
 
 from verify_v0199_eight_packages import Bringup
 
-from v0199_budget_trace import (FAILURE_MAGIC, HEADER, MAGIC, ROW, SUSTAINED_FAILURE_MAGIC,
+from verify_v020_g1_joint_budget import shared_load_overlap
+from verify_v020_sec_s import loaded_role_windows, saturated_windows
+
+from v0199_budget_trace import (FAILURE_MAGIC, HEADER, MAGIC, ROW, SEC_S_ROLE_TURNS, SUSTAINED_FAILURE_MAGIC,
                                 TRACE_BYTES, WINDOW, inspect_failure_trace, inspect_sustained_failure,
                                 verify_sustained, verify_trace)
 
@@ -246,7 +249,21 @@ class BudgetTraceTests(unittest.TestCase):
         self.assertNotIn('out[', role)
         self.assertNotIn('assume_init', role)
         self.assertIn('put64(&mut req,40,now.saturating_add(50_000_000))', role)
-        self.assertIn('if target != 0 { audit::run(cap,target,generation); }', code)
+        self.assertIn('if let Some(boot_epoch) = audit::probe_boot_epoch(cap, target)', code)
+        self.assertIn('audit::run(cap, boot_epoch, generation);', code)
+
+    def test_catalog_probe_uses_current_d01_snapshot_helper(self):
+        # Supplemental source check for the actual cfg-only E0061 build failure.
+        root = Path(__file__).resolve().parents[1]
+        code = (root / "user/v0199-control/main.rs").read_text()
+        catalog = (root / "user/v0199-control/catalog.rs").read_text()
+        self.assertIn('fn snapshot(cap:u64,target:u64)->i64', code)
+        self.assertIn('call(0x40,[cap,1,target,reply.as_mut_ptr() as u64,264,0])', code)
+        self.assertIn('clock() >= 0 && snapshot(cap, target) == 0', catalog)
+        self.assertNotIn('snapshot(cap, target, 1)', catalog)
+        self.assertIn('expect_refusal(LIST_SELECTOR, request(LIST, 100, 0), E_AUTH)', catalog)
+        self.assertIn('fn read_snapshot(cap:u64,target:u64,reply:&mut[u8;264])->i64', code)
+        self.assertIn('snapshot_load_fixture::run(cap,target,generation)', code)
 
     def test_late_decision_timer_is_diagnostic_and_keeps_existing_grant(self):
         # Supplemental wiring check; the native three-profile matrix still
@@ -374,6 +391,29 @@ class BudgetTraceTests(unittest.TestCase):
         struct.pack_into("<Q", raw, HEADER.size + last * ROW.size + 32, (2 << 32) | (7 << 8) | 4)
         with self.assertRaisesRegex(ValueError, "missing sustained role grant"):
             verify_sustained(raw, windows)
+
+
+    def test_joint_load_requires_same_window_evidence_and_replays_recovery_gap(self):
+        complete = [window for window in range(10, 29) if window != 18]
+        replay = {"budget_complete_eight_role_windows": complete,
+                  "budget_window_replay": [
+                      {"window": window, "upper_ns": 40_000_000,
+                       "role_cpu_ns": [23_000_000, 6_000_000], "role_returned_turns": SEC_S_ROLE_TURNS}
+                      for window in complete
+                  ]}
+        audit = {"holds": [15, 16, 17, 18], "drains": [20, 21],
+                 "first_read_ns": 15 * WINDOW, "first_ack_ns": 19 * WINDOW + 10}
+        io = {"open_writes": {"windows_with_io": [16]},
+              "file_fsync": {"windows_with_io": [17, 18, 19], "last_ns": 19 * WINDOW + 9},
+              "audit": {"windows_with_flush": [20]}}
+        d01 = {16, 17, 18, 19, 20, 21}
+        loaded = list(loaded_role_windows(replay))
+        overlap = shared_load_overlap(loaded, audit, io, d01)
+        self.assertTrue(all(overlap.values()))
+        self.assertEqual(overlap["fsync_with_full_audit_and_held_dma"], [17])
+        self.assertEqual([row["window"] for row in saturated_windows(replay)], list(range(10, 18)))
+        d01.remove(20)
+        self.assertEqual(shared_load_overlap(loaded, audit, io, d01)["audit_drain_with_d01_and_held_dma"], [])
 
 
 if __name__ == "__main__":

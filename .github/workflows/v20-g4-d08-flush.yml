@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/g4-d08
-          PYTHONPATH=tools python3 -B -m unittest -v tools.test_verify_v0199_d08_flush tools.test_v020_g4_d08_catalog 2>&1 | tee artifacts/g4-d08/checker-regression.log
+          PYTHONPATH=tools python3 -B -m unittest -v tools.test_verify_v0199_d08_flush tools.test_v020_g4_d08_catalog tools.test_check_v0199_d08_verdict tools.test_issue_v0199_verdict tools.test_verify_v0199_verdicts 2>&1 | tee artifacts/g4-d08/checker-regression.log
       - name: Build the signed scratch resident and cold-reopen ELF
         run: |
           set -euo pipefail
@@ -111,7 +111,7 @@ jobs:
           python3 -B tools/verify_v0199_d08_flush.py \
             --fresh-elf "$dir/fresh.elf" --reopen-elf "$dir/reopen.elf" \
             --qemu "$binary" --qemu-source "$RUNNER_TEMP/qemu-source" \
-            --qemu-sha256 "$expected" --catalog "$dir/catalog" --output "$dir/capture" --timeout 120 \
+            --qemu-sha256 "$expected" --catalog "$dir/catalog" --offline-config "$dir/catalog/offline-config.bin" --output "$dir/capture" --timeout 120 \
             2>&1 | tee "$dir/verify.log" || rc=$?
           printf '%s\n' "$rc" > "$dir/checker.exit"
           sha256sum -c "$dir/pre-run.digest"

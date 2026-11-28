@@ -15,9 +15,11 @@ mod file_read;
 mod file_receipt;
 #[cfg(all(file_fsync_probe, control_role = "11"))]
 mod file_fsync;
-#[cfg(model_operator_probe)]
+#[cfg(any(model_operator_probe, cyx_joint_snapshot_load))]
 #[path="../../crates/control-model/src/native_v0199.rs"]
 mod brain;
+#[cfg(all(cyx_joint_snapshot_load, any(control_role = "6", control_role = "7")))]
+mod snapshot_load_fixture;
 #[cfg(model_operator_probe)]
 #[path="../../crates/prototype/src/learning/seed.rs"]
 mod probe_seed;
@@ -119,21 +121,23 @@ fn yield_now(){let _=call(2,[0;6]);}
 fn put16(b:&mut[u8],at:usize,v:u16){b[at..at+2].copy_from_slice(&v.to_le_bytes());}
 fn put32(b:&mut[u8],at:usize,v:u32){b[at..at+4].copy_from_slice(&v.to_le_bytes());}
 fn put64(b:&mut[u8],at:usize,v:u64){b[at..at+8].copy_from_slice(&v.to_le_bytes());}
-fn snapshot(cap:u64,target:u64,domain:u64)->i64{
-    // ABI3 0x40 is copy-out only. The bootstrap does not interpret its reply
-    // or start inference. Do not clear or read this private stack buffer:
-    // a refusal or interrupted copy-out may leave bytes uninitialized.
-    // The real consumer must validate a complete successful reply before use.
+fn read_snapshot(cap:u64,target:u64,reply:&mut[u8;264])->i64{
+    call(0x40,[cap,1,target,reply.as_mut_ptr() as u64,264,0])
+}
+fn snapshot(cap:u64,target:u64)->i64{
+    // ABI3 0x40 is copy-out only; this bootstrap does not consume its reply.
+    // Keep the actual read_snapshot helper for consuming, initialized buffers.
+    // A refusal or interrupted copy-out may leave bytes uninitialized.
     let mut reply=core::mem::MaybeUninit::<[u8;264]>::uninit();
-    let result=call(0x40,[cap,domain,target,reply.as_mut_ptr() as u64,264,0]);
+    let result=call(0x40,[cap,1,target,reply.as_mut_ptr() as u64,264,0]);
     core::hint::black_box(result)
 }
-#[cfg(control_role="6")]
-fn role_step(cap:u64,target:u64,_generation:u64,_now:u64){snapshot(cap,target,1);}
-#[cfg(control_role="7")]
-fn role_step(cap:u64,target:u64,_generation:u64,_now:u64){snapshot(cap,target,12);}
+#[cfg(all(any(control_role="6",control_role="7"),not(cyx_joint_snapshot_load)))]
+fn role_step(cap:u64,target:u64,_generation:u64,_now:u64){snapshot(cap,target);}
+#[cfg(all(cyx_joint_snapshot_load,any(control_role="6",control_role="7")))]
+fn role_step(cap:u64,target:u64,generation:u64,_now:u64){snapshot_load_fixture::run(cap,target,generation);}
 #[cfg(control_role="2")]
-fn role_step(cap:u64,target:u64,_generation:u64,_now:u64){snapshot(cap,target,1);}
+fn role_step(cap:u64,target:u64,_generation:u64,_now:u64){snapshot(cap,target);}
 #[cfg(control_role="8")]
 fn role_step(_cap:u64,_target:u64,_generation:u64,now:u64){
     // Publication requires a real registered PlanKey/sidecar from role2.
@@ -160,9 +164,8 @@ fn role_step(cap:u64,_target:u64,generation:u64,now:u64){
     // Canonical AUDIT_READ op1. Read is non-consuming; an unready boot
     // has no durable audit identity. No fabricated ACK or cursor advance.
     let mut req=[0u8;64];
-    // This bootstrap call does not consume audit data. The response is a
-    // checked copy-out span; refusal or a short reply can leave bytes unwritten.
-    // Keep the complete request initialized and never read the unused reply.
+    // This bootstrap call does not consume audit data; a checked copy-out
+    // may leave bytes unwritten. Keep the request initialized, never read out.
     let mut out=core::mem::MaybeUninit::<[u8;192]>::uninit();
     put32(&mut req,0,0x43594351);put16(&mut req,4,1);put16(&mut req,6,48);
     put16(&mut req,8,1);put32(&mut req,12,16);put64(&mut req,16,1);
@@ -201,7 +204,9 @@ extern "C" fn _start(arg_va:u64,args_len:u64)->!{
         file_fsync::run();
     }
     #[cfg(control_role="11")]
-    if target != 0 { audit::run(cap,target,generation); }
+    if let Some(boot_epoch) = audit::probe_boot_epoch(cap, target) {
+        audit::run(cap, boot_epoch, generation);
+    }
     #[cfg(all(file_receipt_query_probe, control_role = "11"))]
     file_receipt::run();
     #[cfg(not(all(file_receipt_query_probe, control_role = "11")))]

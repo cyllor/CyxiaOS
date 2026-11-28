@@ -781,6 +781,54 @@ pub(super) fn resident_history_owns(block: u32) -> bool {
     workspace.history_owns(block)
 }
 
+#[cfg(any(test, cyxia_startup_catalog))]
+#[inline(never)]
+pub(super) fn append_resident_gc<I: EpochBlockIo>(
+    writer: &mut cyxia_kernel_core::security::recovery_v1::RedoWriter<'_, I>,
+    before: &MountEvidence,
+    target: cyxia_kernel_core::security::file_media_unified_v1::slot_candidate::SlotIdentity,
+    config: &VerifiedOfflineConfig<'_>,
+    prove_quiescent: impl FnOnce(cyxia_kernel_core::security::file_media_unified_v1::slot_candidate::SlotIdentity, u64) -> Result<(), SecurityError>,
+) -> Result<u32, SecurityError> {
+    use cyxia_kernel_core::security::file_media_unified_v1::catalog_candidate::lifecycle::{
+        GcVolume, GcWorkspace, append_checkpoint_gc,
+    };
+
+    // Both the stopped boot owner and the guarded live owner borrow the
+    // same CPU0 census only while they exclusively hold the block device.
+    let workspace = unsafe { &mut *core::ptr::addr_of_mut!(MOUNT) };
+    config.check_committed(&before.security)?;
+    append_checkpoint_gc(
+        writer,
+        GcVolume { baseline: &SYSTEM, snapshot: &SNAPSHOTS, principals: config.principals() },
+        before,
+        target,
+        workspace,
+        &mut GcWorkspace::new(),
+        prove_quiescent,
+    )
+}
+
+#[cfg(cyxia_startup_catalog)]
+pub(super) fn verify_checkpointed_allocation(
+    disk: &mut impl EpochBlockIo,
+    checkpoint: SuperblockV1,
+    mounted: &MountEvidence,
+) -> Result<(), SecurityError> {
+    // SAFETY: boot still owns MOUNT and has completed the exclusive census.
+    let workspace = unsafe { &*core::ptr::addr_of!(MOUNT) };
+    workspace.verify_checkpointed_allocation(disk, checkpoint, mounted)
+}
+
+#[cfg(cyxia_startup_catalog)]
+pub(super) fn runtime_history_owns(mounted: &MountEvidence, block: u32) -> Result<bool, SecurityError> {
+    let snapshot = mounted.snapshot.as_ref().ok_or(SecurityError::Unauthorized)?;
+    // SAFETY: the caller is the serialized CPU0 runtime writer. The
+    // workspace is also used by signed remounts, with no overlapping borrow.
+    let workspace = unsafe { &*core::ptr::addr_of!(MOUNT) };
+    workspace.history_owns_for(snapshot, block)
+}
+
 /// Validate the signed FSYNC diagnostic's persisted file and paired epoch.
 #[cfg(feature = "v020-production-fsync-scratch")]
 pub(super) fn validate_fsync_homes(

@@ -1,5 +1,5 @@
-//! Frozen baseline-v1 FSYNC for existing files. The serialized
-//! file owner holds the mounted volume, live admission, frozen pages and
+//! Frozen FSYNC for existing files. The serialized file owner holds
+//! the verified mount, live admission, frozen pages and
 //! completion resources for all segments. Recovery may query a prior boot's
 //! receipt but cannot use it to resume writing.
 
@@ -107,6 +107,79 @@ pub struct AuthorizedFsyncJob<'a> {
     pub key: ReceiptKey,
     pub grown_size: Option<usize>,
     pub pages: &'a [&'a [u8; BLOCK]],
+}
+
+/// The current extent of a boot-qualified, fixed-size one-page file. A
+/// baseline volume has live view epoch zero; a unified volume has a view
+/// epoch from its mounted protection record.
+#[derive(Clone, Copy)]
+pub struct LiveFilePage {
+    pub home: u32,
+    pub live_view_epoch: u64,
+}
+
+struct PageMutation<'a> {
+    live_view_epoch: u64,
+    one_page_home: Option<u32>,
+    dirty: Option<DirtyFile<'a>>,
+    history_owns: &'a mut dyn FnMut(u32) -> Result<bool, Error>,
+}
+
+/// A pinned after-image in the frozen, ascending logical page order.
+#[derive(Clone, Copy)]
+pub struct DirtyPage<'a> {
+    pub logical: u32,
+    pub contents: &'a [u8; BLOCK],
+}
+
+#[derive(Clone, Copy)]
+pub struct DirtyFile<'a> {
+    pub original_size: u64,
+    pub size: u64,
+    pub pages: &'a [DirtyPage<'a>],
+}
+
+impl<'a> DirtyFile<'a> {
+    /// The digest binds the size and page positions of a sparse freeze. Keep
+    /// the original pages-only digest for an unchanged single-page file.
+    pub fn digest(&self) -> Result<[u8; 32], Error> {
+        if self.size == 0 || self.size > MAX_FILE || self.original_size > self.size {
+            return Err(Error::Invalid);
+        }
+        let target_pages = self.size.div_ceil(BLOCK as u64);
+        if self.pages.is_empty()
+            || self.pages.windows(2).any(|p| p[0].logical >= p[1].logical)
+            || self.pages.last().is_some_and(|page| {
+                u64::from(page.logical) >= target_pages
+                    || u64::from(page.logical) + 1 == target_pages
+                        && self.size % BLOCK as u64 != 0
+                        && page.contents[self.size as usize % BLOCK..]
+                            .iter()
+                            .any(|&b| b != 0)
+            })
+        {
+            return Err(Error::Invalid);
+        }
+        if self.size == self.original_size && target_pages == 1 {
+            return Ok(Sha256::digest(self.pages[0].contents).into());
+        }
+        let mut hash = Sha256::new();
+        hash.update(b"CYX/FILE-FSYNC-DIRTY/v1");
+        hash.update(self.original_size.to_le_bytes());
+        hash.update(self.size.to_le_bytes());
+        for page in self.pages {
+            hash.update(page.logical.to_le_bytes());
+            hash.update(page.contents);
+        }
+        Ok(hash.finalize().into())
+    }
+
+    fn page(&self, logical: u32) -> Option<&'a [u8; BLOCK]> {
+        self.pages
+            .binary_search_by_key(&logical, |page| page.logical)
+            .ok()
+            .map(|index| self.pages[index].contents)
+    }
 }
 
 pub struct FsyncWorkspace {
@@ -317,6 +390,116 @@ fn allocate_growth(
     Ok(changed)
 }
 
+fn remap_history_pages(
+    mut read_bitmap: impl FnMut(u32, &mut [u8; BLOCK]) -> Result<(), Error>,
+    inode: &mut Inode,
+    bitmaps: &mut [[u8; BLOCK]; BITMAP_PAGES],
+    allocation_floor: u32,
+    logical: &[u32],
+    new_pages: u32,
+    allocated: u8,
+    history_owns: &mut dyn FnMut(u32) -> Result<bool, Error>,
+) -> Result<u8, Error> {
+    let mut loaded = allocated;
+    let mut load = |page: usize, bitmaps: &mut [[u8; BLOCK]; BITMAP_PAGES]| {
+        if loaded & (1 << page) == 0 {
+            read_bitmap(BITMAP_START + page as u32, &mut bitmaps[page])?;
+            loaded |= 1 << page;
+        }
+        Ok::<(), Error>(())
+    };
+    let mut replacements = [0; MAX_DATA_HOMES];
+    let mut changed = 0;
+    let old_pages = inode.size.div_ceil(BLOCK as u64) as u32;
+    for (&logical, destination) in logical.iter().zip(&mut replacements) {
+        let old = inode.physical(logical)?;
+        if !history_owns(old)? {
+            continue;
+        }
+        if logical >= old_pages {
+            return Err(Error::Conflict);
+        }
+        load(bitmap_page(old), bitmaps)?;
+        if block_free(bitmaps, old) {
+            return Err(Error::Conflict);
+        }
+        for page in bitmap_page(allocation_floor)..BITMAP_PAGES {
+            load(page, bitmaps)?;
+            let first = (page as u32 * BLOCKS_PER_BITMAP).max(allocation_floor);
+            let end = (page as u32 + 1) * BLOCKS_PER_BITMAP;
+            if let Some(home) = first_free_run(&bitmaps[page], first, end, 1) {
+                if history_owns(home)? {
+                    return Err(Error::Conflict);
+                }
+                let (byte, mask) = bitmap_bit(home);
+                bitmaps[page][byte] |= mask;
+                *destination = home;
+                changed |= 1 << page;
+                break;
+            }
+        }
+        if *destination == 0 {
+            return Err(Error::Capacity);
+        }
+    }
+    if changed == 0 {
+        return Ok(0);
+    }
+
+    let mut alternate = *inode;
+    alternate.extents = 0;
+    alternate.runs.fill(Extent {
+        logical: 0,
+        physical: 0,
+        count: 0,
+    });
+    let mut edits = logical.iter().zip(replacements).peekable();
+    for page in 0..new_pages {
+        let mut home = inode.physical(page)?;
+        if edits.peek().is_some_and(|(logical, _)| **logical == page) {
+            let (_, replacement) = edits.next().unwrap();
+            if replacement != 0 {
+                home = replacement;
+            }
+        }
+        let count = usize::from(alternate.extents);
+        if let Some(last) = alternate.runs[..count].last_mut()
+            && last.physical + last.count == home
+        {
+            last.count += 1;
+        } else {
+            *alternate.runs.get_mut(count).ok_or(Error::Capacity)? = Extent {
+                logical: page,
+                physical: home,
+                count: 1,
+            };
+            alternate.extents += 1;
+        }
+    }
+    *inode = alternate;
+    Ok(changed)
+}
+
+fn next_segment(
+    dirty: Option<DirtyFile<'_>>,
+    first: usize,
+    pages: usize,
+    old_pages: usize,
+    logicals: &mut [u32; MAX_DATA_HOMES],
+) -> (usize, usize) {
+    let mut count = 0;
+    for logical in first..pages {
+        if dirty.is_none_or(|file| logical >= old_pages || file.page(logical as u32).is_some()) {
+            if count == logicals.len() {
+                return (logical, count);
+            }
+            logicals[count] = logical as u32;
+            count += 1;
+        }
+    }
+    (pages, count)
+}
+
 /// Bind an issued ticket or durably advance one FSYNC prefix on baseline
 /// media. The unified snapshot volume requires its COW owner. The final
 /// segment updates the inode write sequence and terminal receipt together.
@@ -360,6 +543,77 @@ pub fn commit_authorized_segment<I: EpochBlockIo>(
     allocation_floor: u32,
     reserve: impl FnOnce(&RedoTransaction) -> Result<(), Error>,
 ) -> Result<FsyncProgress, Error> {
+    commit_authorized_segment_inner(writer, job, work, allocation_floor, None, reserve)
+        .map(|(progress, _)| progress)
+}
+
+/// Bind or finish a signed one-page FSYNC and return its committed physical
+/// home. On unified media the caller supplies the history census of the
+/// same mount from the sole writer, after the catalog/protection pair is
+/// reverified here. Updating a shared page preserves its historical home
+/// and publishes the replacement, inode, bitmap and receipt in one redo.
+pub fn commit_authorized_page<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    job: &AuthorizedFsyncJob<'_>,
+    work: &mut FsyncWorkspace,
+    view: LiveFilePage,
+    mut history_owns: impl FnMut(u32) -> Result<bool, Error>,
+    reserve: impl FnOnce(&RedoTransaction) -> Result<(), Error>,
+) -> Result<(FsyncProgress, u32), Error> {
+    commit_authorized_segment_inner(
+        writer,
+        job,
+        work,
+        CANONICAL_BUSINESS_START,
+        Some(PageMutation {
+            live_view_epoch: view.live_view_epoch,
+            one_page_home: Some(view.home),
+            dirty: None,
+            history_owns: &mut history_owns,
+        }),
+        reserve,
+    )
+}
+
+/// Apply the next durable prefix from pinned dirty images. Clean extents are
+/// already committed and can count towards the prefix without being written.
+/// Unwritten pages in a contiguous extension have an explicit zero image.
+pub fn commit_authorized_dirty<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    job: &AuthorizedFsyncJob<'_>,
+    work: &mut FsyncWorkspace,
+    live_view_epoch: u64,
+    dirty: DirtyFile<'_>,
+    mut history_owns: impl FnMut(u32) -> Result<bool, Error>,
+    reserve: impl FnOnce(&RedoTransaction) -> Result<(), Error>,
+) -> Result<FsyncProgress, Error> {
+    if !job.pages.is_empty() || job.grown_size.is_some() {
+        return Err(Error::Invalid);
+    }
+    commit_authorized_segment_inner(
+        writer,
+        job,
+        work,
+        CANONICAL_BUSINESS_START,
+        Some(PageMutation {
+            live_view_epoch,
+            one_page_home: None,
+            dirty: Some(dirty),
+            history_owns: &mut history_owns,
+        }),
+        reserve,
+    )
+    .map(|(progress, _)| progress)
+}
+
+fn commit_authorized_segment_inner<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    job: &AuthorizedFsyncJob<'_>,
+    work: &mut FsyncWorkspace,
+    allocation_floor: u32,
+    mut page: Option<PageMutation<'_>>,
+    reserve: impl FnOnce(&RedoTransaction) -> Result<(), Error>,
+) -> Result<(FsyncProgress, u32), Error> {
     if !(DATA_START..BLOCK_COUNT).contains(&allocation_floor) {
         return Err(Error::Invalid);
     }
@@ -407,20 +661,30 @@ pub fn commit_authorized_segment<I: EpochBlockIo>(
     writer.read_committed(home(SystemKind::BootEpoch)?, &mut work.scratch)?;
     let boot = BootEpochStoreV1::decode(&work.scratch)?;
     if !boot.matches(&security)
+        || page.is_some() && boot != job.mounted.boot
         || boot.fs_uuid != job.key.fs_uuid
         || boot.boot_epoch != ctx.boot_epoch
     {
         return Err(Error::Stale);
     }
     let allocation_floor = if let Some(snapshot) = &job.mounted.snapshot {
-        if !job.mounted.may_overwrite_in_place() {
+        if !job.mounted.writes_open() || page.is_none() && !job.mounted.may_overwrite_in_place() {
             return Err(Error::Busy);
+        }
+        if let Some(page) = &page {
+            let protection = snapshot.protection.ok_or(Error::Stale)?;
+            if page.live_view_epoch != protection.live_view_epoch {
+                return Err(Error::Stale);
+            }
         }
         snapshot.verify_current(&mut work.scratch, |home, page| {
             writer.read_committed(home, page)
         })?;
         allocation_floor.max(CANONICAL_BUSINESS_START)
     } else {
+        if page.as_ref().is_some_and(|page| page.live_view_epoch != 0) {
+            return Err(Error::Stale);
+        }
         allocation_floor
     };
 
@@ -452,39 +716,83 @@ pub fn commit_authorized_segment<I: EpochBlockIo>(
     }
 
     let current_size = usize::try_from(inode.size).map_err(|_| Error::Invalid)?;
-    let size = job.grown_size.unwrap_or(current_size);
+    let original_home = inode.runs[0].physical;
+    if page.is_some()
+        && inode.runs[..usize::from(inode.extents)]
+            .iter()
+            .any(|extent| extent.physical < allocation_floor)
+    {
+        return Err(Error::Unauthorized);
+    }
+    let dirty = page.as_ref().and_then(|page| page.dirty);
+    let size = dirty.map_or(job.grown_size.unwrap_or(current_size), |f| f.size as usize);
     let pages = size.div_ceil(BLOCK);
     let old_pages = current_size.div_ceil(BLOCK);
+    if let Some(home) = page.as_ref().and_then(|page| page.one_page_home) {
+        let extent = inode.runs[0];
+        if job.grown_size.is_some() || old_pages != 1 || inode.extents != 1 || extent.count != 1 {
+            return Err(Error::Invalid);
+        }
+        if extent.logical != 0
+            || extent.physical != home
+            || !(allocation_floor..BLOCK_COUNT).contains(&extent.physical)
+        {
+            return Err(Error::Stale);
+        }
+    }
     if job.grown_size.is_some() && (size == 0 || size < current_size || size as u64 > MAX_FILE) {
         return Err(Error::Invalid);
     }
-    if job.pages.len() != pages
-        || size % BLOCK != 0
-            && job
-                .pages
-                .last()
-                .is_some_and(|page| page[size % BLOCK..].iter().any(|&b| b != 0))
-    {
-        return Err(Error::Invalid);
-    }
-    let mut frozen = Sha256::new();
-    for page in job.pages {
-        frozen.update(*page);
-    }
-    let output_digest: [u8; 32] = if job.pages.is_empty() {
-        [0; 32]
+    let (frozen, output_digest) = if let Some(file) = dirty {
+        let digest = file.digest()?;
+        // Before making the old EOF tail visible, require either a pinned
+        // after-image or the verified zero bytes in the committed tail.
+        if file.original_size < file.size
+            && inode.size == file.original_size
+            && file.original_size % BLOCK as u64 != 0
+        {
+            let logical = (file.original_size / BLOCK as u64) as u32;
+            if file.page(logical).is_none() {
+                writer.read_committed(inode.physical(logical)?, &mut work.scratch)?;
+                if work.scratch[file.original_size as usize % BLOCK..]
+                    .iter()
+                    .any(|&b| b != 0)
+                {
+                    return Err(Error::Conflict);
+                }
+            }
+        }
+        (digest, digest)
     } else {
-        frozen.finalize().into()
-    };
-    let frozen = if job.grown_size.is_some() {
+        if job.pages.len() != pages
+            || size % BLOCK != 0
+                && job
+                    .pages
+                    .last()
+                    .is_some_and(|page| page[size % BLOCK..].iter().any(|&b| b != 0))
+        {
+            return Err(Error::Invalid);
+        }
         let mut digest = Sha256::new();
-        digest.update((size as u64).to_le_bytes());
         for page in job.pages {
             digest.update(*page);
         }
-        digest.finalize().into()
-    } else {
-        output_digest
+        let output: [u8; 32] = if job.pages.is_empty() {
+            [0; 32]
+        } else {
+            digest.finalize().into()
+        };
+        let frozen = if job.grown_size.is_some() {
+            let mut digest = Sha256::new();
+            digest.update((size as u64).to_le_bytes());
+            for page in job.pages {
+                digest.update(*page);
+            }
+            digest.finalize().into()
+        } else {
+            output
+        };
+        (frozen, output)
     };
     if frozen != proposal.frozen_data_digest {
         return Err(Error::Conflict);
@@ -533,12 +841,12 @@ pub fn commit_authorized_segment<I: EpochBlockIo>(
         if receipt.completed_prefix as usize != size
             || receipt.result != 0
             || receipt.output_digest != output_digest
-            || job.grown_size.is_some() && current_size != size
+            || (dirty.is_some() || job.grown_size.is_some()) && current_size != size
             || inode.durable_write_seq < write_seq
         {
             return Err(Error::Conflict);
         }
-        return Ok(FsyncProgress::AlreadyDone(receipt));
+        return Ok((FsyncProgress::AlreadyDone(receipt), inode.runs[0].physical));
     }
     if !matches!(receipt.status, ISSUED | BOUND)
         || receipt.result != 0
@@ -550,23 +858,23 @@ pub fn commit_authorized_segment<I: EpochBlockIo>(
         return Err(Error::Conflict);
     }
     let prefix = receipt.completed_prefix as usize;
-    if prefix > current_size || prefix != size && prefix % BLOCK != 0 {
+    if prefix > current_size
+        || prefix != size && prefix % BLOCK != 0
+        || dirty.is_some_and(|file| current_size != (file.original_size as usize).max(prefix))
+    {
         return Err(Error::Conflict);
     }
     let first = prefix.div_ceil(BLOCK);
-    let end = if bind {
-        first
-    } else {
-        (first + MAX_DATA_HOMES).min(job.pages.len())
-    };
+    let mut logicals = [0; MAX_DATA_HOMES];
+    let (planned_end, mut data_count) = next_segment(dirty, first, pages, old_pages, &mut logicals);
+    let end = if bind { first } else { planned_end };
     let completed = (end * BLOCK).min(size);
-    let final_segment = !bind && end == job.pages.len();
+    let final_segment = !bind && end == pages;
     // Every visible byte must be covered by the old file or by this
     // initialized segment. The terminal write sequence advances separately.
     let published_size = current_size.max(completed);
-    let update_inode = final_segment || published_size != current_size;
     let checked_pages = if bind {
-        pages.min(MAX_DATA_HOMES)
+        old_pages.max(planned_end)
     } else {
         published_size.div_ceil(BLOCK)
     };
@@ -581,19 +889,36 @@ pub fn commit_authorized_segment<I: EpochBlockIo>(
         bitmap_images.as_chunks_mut::<BLOCK>().0.try_into().unwrap();
     // Before binding, check space for the first segment without publishing
     // allocation. Recheck under the exclusive writer on every growth commit.
-    let changed_bitmaps = if checked_pages > old_pages {
-        let changed = allocate_growth(
+    let mut changed_bitmaps = 0;
+    if checked_pages > old_pages {
+        changed_bitmaps = allocate_growth(
             |home, bytes| writer.read_committed(home, bytes),
             &mut inode,
             bitmaps,
             allocation_floor,
             (checked_pages - old_pages) as u32,
         )?;
-        if bind { 0 } else { changed }
-    } else {
-        0
-    };
-    let count = (end - first)
+    }
+    if let Some(page) = &mut page
+        && job.mounted.snapshot.is_some()
+    {
+        changed_bitmaps |= remap_history_pages(
+            |home, bytes| writer.read_committed(home, bytes),
+            &mut inode,
+            bitmaps,
+            allocation_floor,
+            &logicals[..data_count],
+            checked_pages as u32,
+            changed_bitmaps,
+            page.history_owns,
+        )?;
+    }
+    if bind {
+        data_count = 0;
+        changed_bitmaps = 0;
+    }
+    let update_inode = final_segment || published_size != current_size || changed_bitmaps != 0;
+    let count = data_count
         + closure.receipt_block_count
         + usize::from(closure.requires_stream_index_block)
         + usize::from(update_inode)
@@ -642,18 +967,18 @@ pub fn commit_authorized_segment<I: EpochBlockIo>(
         home: 0,
         contents: &[0; BLOCK],
     });
-    for (index, (logical, contents)) in (first..end).zip(&job.pages[first..end]).enumerate() {
-        let logical = logical as u32;
-        let extent = inode.runs[..usize::from(inode.extents)]
-            .iter()
-            .find(|run| (run.logical..run.logical + run.count).contains(&logical))
-            .ok_or(Error::Conflict)?;
+    for (index, &logical) in logicals[..data_count].iter().enumerate() {
+        let contents = if let Some(file) = dirty {
+            file.page(logical).unwrap_or(&[0; BLOCK])
+        } else {
+            job.pages[logical as usize]
+        };
         images[index] = RedoImage {
-            home: extent.physical + logical - extent.logical,
+            home: inode.physical(logical)?,
             contents,
         };
     }
-    let mut next = end - first;
+    let mut next = data_count;
     for (offset, contents) in receipt_images
         .as_chunks::<BLOCK>()
         .0
@@ -690,7 +1015,14 @@ pub fn commit_authorized_segment<I: EpochBlockIo>(
         };
     }
     let redo = writer.append(plan, &images[..count], reserve)?;
-    Ok(FsyncProgress::Committed { receipt, redo })
+    Ok((
+        FsyncProgress::Committed { receipt, redo },
+        if bind {
+            original_home
+        } else {
+            inode.runs[0].physical
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -808,5 +1140,120 @@ mod tests {
         );
         assert_eq!(inode, prior);
         assert!(free.into_iter().all(|block| block_free(&bitmaps, block)));
+    }
+
+    #[test]
+    fn sparse_freeze_binds_positions_and_sizes_and_advances_only_proven_prefix() {
+        let body = [0x11; BLOCK];
+        let pages = [
+            DirtyPage {
+                logical: 1,
+                contents: &body,
+            },
+            DirtyPage {
+                logical: 127,
+                contents: &body,
+            },
+        ];
+        let file = DirtyFile {
+            original_size: 4 * BLOCK as u64,
+            size: 128 * BLOCK as u64,
+            pages: &pages,
+        };
+        let mut positions = [0; MAX_DATA_HOMES];
+        assert_eq!(
+            next_segment(Some(file), 0, 128, 4, &mut positions),
+            (123, 120)
+        );
+        assert_eq!((positions[0], positions[1], positions[119]), (1, 4, 122));
+        assert_eq!(
+            next_segment(Some(file), 123, 128, 123, &mut positions),
+            (128, 5)
+        );
+        assert_eq!(positions[..5], [123, 124, 125, 126, 127]);
+        let shifted = [
+            DirtyPage {
+                logical: 2,
+                contents: &body,
+            },
+            pages[1],
+        ];
+        assert_ne!(
+            file.digest().unwrap(),
+            DirtyFile {
+                pages: &shifted,
+                ..file
+            }
+            .digest()
+            .unwrap()
+        );
+        assert_eq!(
+            DirtyFile {
+                size: file.size - 1,
+                ..file
+            }
+            .digest(),
+            Err(Error::Invalid)
+        );
+        assert_eq!(
+            DirtyFile {
+                pages: &[pages[1], pages[0]],
+                ..file
+            }
+            .digest(),
+            Err(Error::Invalid)
+        );
+    }
+
+    #[test]
+    fn cow_across_growth_keeps_history_and_does_not_reallocate_growth_home() {
+        let mut inode = empty_inode();
+        inode.size = 2 * BLOCK as u64;
+        inode.extents = 1;
+        let old = CANONICAL_BUSINESS_START + 10;
+        inode.runs[0] = Extent {
+            logical: 0,
+            physical: old,
+            count: 2,
+        };
+        let first_free = CANONICAL_BUSINESS_START + 3;
+        let growth = old + 2;
+        let free = [first_free, first_free + 1, growth];
+        let mut bitmap = [[0; BLOCK]; BITMAP_PAGES];
+        let mut read_bitmap = |home, out: &mut [u8; BLOCK]| {
+            fragmented_image(home, &free, out);
+            Ok(())
+        };
+        let allocated = allocate_growth(
+            &mut read_bitmap,
+            &mut inode,
+            &mut bitmap,
+            CANONICAL_BUSINESS_START,
+            1,
+        )
+        .unwrap();
+        assert_eq!(inode.physical(2), Ok(growth));
+        assert_eq!(
+            remap_history_pages(
+                &mut read_bitmap,
+                &mut inode,
+                &mut bitmap,
+                CANONICAL_BUSINESS_START,
+                &[0, 1, 2],
+                3,
+                allocated,
+                &mut |block| Ok(block == old || block == old + 1),
+            ),
+            Ok(1)
+        );
+        assert_eq!(inode.extents, 2);
+        assert_eq!(inode.physical(0), Ok(first_free));
+        assert_eq!(inode.physical(1), Ok(first_free + 1));
+        assert_eq!(inode.physical(2), Ok(growth));
+        assert!(
+            free.into_iter()
+                .chain([old, old + 1])
+                .all(|block| !block_free(&bitmap, block))
+        );
     }
 }
