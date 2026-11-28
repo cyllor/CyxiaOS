@@ -265,6 +265,26 @@ class BudgetTraceTests(unittest.TestCase):
         self.assertIn('fn read_snapshot(cap:u64,target:u64,reply:&mut[u8;264])->i64', code)
         self.assertIn('snapshot_load_fixture::run(cap,target,generation)', code)
 
+    def test_snapshot_bootstrap_callers_and_diagnostic_domain(self):
+        # Supplemental regression: the cfg build/native matrix remains required.
+        root = Path(__file__).resolve().parents[1]
+        code = (root / "user/v0199-control/main.rs").read_text()
+        builder = (root / "kernel/build/v0199_roles.rs").read_text()
+        dispatch = (root / "kernel/src/arch/aarch64/v0199_control_bringup.rs").read_text()
+        file_read = (root / "user/v0199-control/file_read.rs").read_text()
+        helper = code.split('fn snapshot(cap:u64,target:u64)->i64{', 1)[1].split('\n}', 1)[0]
+        self.assertIn('clock() >= 0 && snapshot(cap, target) == 0', file_read)
+        self.assertNotIn('snapshot(cap, target, 1)', file_read)
+        self.assertIn('cfg!(all(control_role="7",model_operator_probe))', helper)
+        self.assertIn('{12} else {1}', helper)
+        self.assertIn('call(0x40,[cap,domain,target,reply.as_mut_ptr() as u64,264,0])', helper)
+        self.assertIn('let model_operator_probe = env::var_os("CARGO_FEATURE_V020_PRODUCTION").is_none()', builder)
+        self.assertIn('if model_operator_probe && matches!(role, 6 | 7)', builder)
+        self.assertIn('view == SnapshotView::RedactedSecurity && a[1] == 12', dispatch)
+        self.assertIn('&& a[1] == 12', dispatch.split('pub(super) fn disk_security_run(', 1)[1])
+        self.assertIn('call(0x40,[cap,1,target,reply.as_mut_ptr() as u64,264,0])', code.split('fn read_snapshot(', 1)[1].split('\n}', 1)[0])
+        self.assertIn('snapshot_load_fixture::run(cap,target,generation)', code)
+
     def test_late_decision_timer_is_diagnostic_and_keeps_existing_grant(self):
         # Supplemental wiring check; the native three-profile matrix still
         # decides whether the role actually makes progress within the budget.

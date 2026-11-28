@@ -129,7 +129,10 @@ fn snapshot(cap:u64,target:u64)->i64{
     // Keep the actual read_snapshot helper for consuming, initialized buffers.
     // A refusal or interrupted copy-out may leave bytes uninitialized.
     let mut reply=core::mem::MaybeUninit::<[u8;264]>::uninit();
-    let result=call(0x40,[cap,1,target,reply.as_mut_ptr() as u64,264,0]);
+    // The standalone role7 bringup/epoch probe has a D12 view. Signed
+    // production (including the shared D01 load fixture) keeps D01.
+    let domain=if cfg!(all(control_role="7",model_operator_probe)) {12} else {1};
+    let result=call(0x40,[cap,domain,target,reply.as_mut_ptr() as u64,264,0]);
     core::hint::black_box(result)
 }
 #[cfg(all(any(control_role="6",control_role="7"),not(cyx_joint_snapshot_load)))]
