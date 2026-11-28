@@ -17,7 +17,9 @@ use crate::security::{
     file_media_unified_v1::{SNAP_CAP_PROTECTION, SNAP_CAP_RESTORE, SnapshotEnrollment},
     file_mount_v1::MountEvidence,
     offline_config_v1::Principal,
-    snapshot_service_v4::{CallBinding, RECOVERY_SLOT, SnapshotGrant, SnapshotRequest},
+    snapshot_service_v4::{
+        CallBinding, Operation, RECOVERY_SLOT, RestoreMode, SnapshotGrant, SnapshotRequest,
+    },
 };
 use sha2::{Digest, Sha256};
 
@@ -25,6 +27,8 @@ const MAGIC: &[u8; 8] = b"CYXSNA01";
 const LABEL: &[u8] = b"CYX/STARTUP-SNAPSHOT-AUTHORITY/v1";
 pub const BYTES: usize = 56;
 const MESSAGE_BYTES: usize = LABEL.len() + 32 + 32 + BYTES;
+const RESTORE_LABEL: &[u8] = b"CYX/STARTUP-SNAPSHOT-RESTORE/v1";
+pub const RESTORE_INTENT_BYTES: usize = 16 + 124;
 const EL1: u64 = 1;
 const EPOCH_STRIDE: u64 = 1 << 16;
 const PROTECTION_ENDPOINT: u64 = 0x5301;
@@ -37,6 +41,34 @@ pub struct SnapshotAuthority {
     config_digest: [u8; 32],
     volume: [u8; 16],
     recovery_principal: Principal,
+    authority_digest: [u8; 32],
+    authority_key: [u8; 32],
+    restore_intent: Option<RestoreIntent>,
+}
+
+/// Boot-scoped source selection from the same offline authority as the roster
+/// and unified volume. EL0 never supplies this intent to the recovery owner.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RestoreIntent {
+    wire: [u8; RESTORE_INTENT_BYTES],
+}
+
+impl RestoreIntent {
+    pub fn boot_epoch(&self) -> u64 {
+        u64::from_le_bytes(self.wire[..8].try_into().unwrap())
+    }
+
+    pub fn protection_generation(&self) -> u64 {
+        u64::from_le_bytes(self.wire[8..16].try_into().unwrap())
+    }
+
+    pub fn request(&self) -> Result<SnapshotRequest<'_>, Error> {
+        SnapshotRequest::decode(
+            &self.wire[16..],
+            tagged(self.boot_epoch(), RECOVERY_SELECTOR)?,
+        )
+        .map_err(|_| Error::Invalid)
+    }
 }
 
 impl SnapshotAuthority {
@@ -52,11 +84,8 @@ impl SnapshotAuthority {
             return Err(Error::Conflict);
         }
         let config_digest = config.digest();
-        verify_startup_signature(
-            catalog.boot_public_key,
-            signature,
-            &message(config_digest, roster, file_volume, wire),
-        )?;
+        let signed = message(config_digest, roster, file_volume, wire);
+        verify_startup_signature(catalog.boot_public_key, signature, &signed)?;
         let volume = config.header().fs_uuid;
         let recovery_principal = config.principals()[RECOVERY_SLOT as usize];
         if *wire != encoding(volume, recovery_principal) || file_volume[8..24] != volume {
@@ -66,7 +95,47 @@ impl SnapshotAuthority {
             config_digest,
             volume,
             recovery_principal,
+            authority_digest: Sha256::digest(signed).into(),
+            authority_key: *catalog.boot_public_key,
+            restore_intent: None,
         })
+    }
+
+    pub fn with_restore_intent(
+        mut self,
+        wire: &[u8; RESTORE_INTENT_BYTES],
+        signature: &[u8; 64],
+    ) -> Result<Self, Error> {
+        let mut message = [0; RESTORE_LABEL.len() + 32 + RESTORE_INTENT_BYTES];
+        message[..RESTORE_LABEL.len()].copy_from_slice(RESTORE_LABEL);
+        let body = RESTORE_LABEL.len() + 32;
+        message[RESTORE_LABEL.len()..body].copy_from_slice(&self.authority_digest);
+        message[body..].copy_from_slice(wire);
+        verify_startup_signature(&self.authority_key, signature, &message)?;
+        let intent = RestoreIntent { wire: *wire };
+        let request = intent.request()?;
+        if intent.protection_generation() == 0
+            || !matches!(
+                request.operation,
+                Operation::Restore {
+                    mode: RestoreMode::DiscardVolatile,
+                    ..
+                }
+            )
+            || !request.durable_key.is_some_and(|key| {
+                key.fs_uuid == self.volume
+                    && key.client_slot == RECOVERY_SLOT
+                    && key.client_generation == self.recovery_principal.generation
+            })
+        {
+            return Err(Error::Unauthorized);
+        }
+        self.restore_intent = Some(intent);
+        Ok(self)
+    }
+
+    pub const fn restore_intent(&self) -> Option<&RestoreIntent> {
+        self.restore_intent.as_ref()
     }
 
     pub fn protection_endpoint(self, policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
@@ -124,7 +193,17 @@ impl SnapshotAuthority {
         request: &SnapshotRequest<'_>,
     ) -> Result<(CallBinding, SnapshotGrant), Error> {
         self.check_policy(policy)?;
-        if mount.snapshot.is_none()
+        let boot = policy.boot_epoch();
+        let intent = self.restore_intent.as_ref().ok_or(Error::Unauthorized)?;
+        if intent.boot_epoch() != boot || intent.request()? != *request {
+            return Err(Error::Unauthorized);
+        }
+        if mount
+            .snapshot
+            .and_then(|snapshot| snapshot.protection)
+            .is_none_or(|protection| {
+                protection.protection_generation != intent.protection_generation()
+            })
             || mount.boot.fs_uuid != self.volume
             || mount.boot.boot_epoch != policy.boot_epoch()
             || !mount.boot.matches(&mount.security)
@@ -132,7 +211,6 @@ impl SnapshotAuthority {
         {
             return Err(Error::Stale);
         }
-        let boot = policy.boot_epoch();
         self.authorize(
             CallBinding {
                 holder: Identity {
@@ -304,6 +382,63 @@ mod tests {
             SnapshotAuthority::verify(&catalog, &config, roster, &volume, &wire, &signed).unwrap();
         assert_eq!(verified.recovery_principal, principal);
         assert_eq!(verified.replay_principal(&config), Ok(principal));
+        let mut restore = [0; RESTORE_INTENT_BYTES];
+        restore[..8].copy_from_slice(&8_u64.to_le_bytes());
+        restore[8..16].copy_from_slice(&4_u64.to_le_bytes());
+        let source = SnapshotKey {
+            fs_uuid: uuid,
+            slot: 0,
+            snapshot_id: 1,
+            slot_generation: 1,
+        };
+        let mut body = [0; 48];
+        body[..40].copy_from_slice(&source.encode().unwrap());
+        body[40..44].copy_from_slice(&2_u32.to_le_bytes());
+        let len = encode_request(
+            SNAP_OP_RESTORE,
+            1,
+            Some(FileReqKey {
+                fs_uuid: uuid,
+                client_slot: RECOVERY_SLOT,
+                client_generation: principal.generation,
+                request_seq: 1,
+            }),
+            3,
+            &body,
+            tagged(8, RECOVERY_SELECTOR).unwrap(),
+            &mut restore[16..],
+        )
+        .unwrap();
+        assert_eq!(len + 16, RESTORE_INTENT_BYTES);
+        let mut restore_message = RESTORE_LABEL.to_vec();
+        restore_message.extend(Sha256::digest(message(
+            config.digest(),
+            roster,
+            &volume,
+            &wire,
+        )));
+        restore_message.extend(restore);
+        let signature = key.sign(&restore_message).to_bytes();
+        let authorized = verified.with_restore_intent(&restore, &signature).unwrap();
+        let intent = authorized.restore_intent().unwrap();
+        assert_eq!(intent.boot_epoch(), 8);
+        assert_eq!(intent.protection_generation(), 4);
+        assert_eq!(intent.request().unwrap().live_view_epoch, 3);
+        for offset in [0, 8, 76] {
+            restore[offset] ^= 1;
+            assert!(verified.with_restore_intent(&restore, &signature).is_err());
+            restore[offset] ^= 1;
+        }
+        let other_deployment = SnapshotAuthority {
+            authority_digest: [0; 32],
+            ..verified
+        };
+        assert!(
+            other_deployment
+                .with_restore_intent(&restore, &signature)
+                .is_err()
+        );
+
         let revoked = SnapshotAuthority {
             config_digest: [0; 32],
             ..verified
@@ -341,6 +476,9 @@ mod tests {
                 id: 16,
                 generation: 33,
             },
+            authority_digest: [0; 32],
+            authority_key: [0; 32],
+            restore_intent: None,
         };
         let mut key = FileReqKey {
             fs_uuid: uuid,

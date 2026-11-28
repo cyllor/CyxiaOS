@@ -876,9 +876,11 @@ class NativeSecurityWiring(unittest.TestCase):
         arm = ROOT / "kernel/src/arch/aarch64/production"
         signed = source(arm / "signed_resident.rs")
         turn = signed.split("fn turn(", 1)[1].split("fn stopped_evidence(", 1)[0]
-        settled = turn.index("budget.settle(grant, start, returned)?")
+        settled = turn.index("let settlement = budget.settle(grant, start, charge.returns)")
+        confirmed = turn.index("settlement?;")
         stopped = turn.index("if let Some(stop) = result?")
-        self.assertLess(settled, stopped)
+        self.assertLess(settled, confirmed)
+        self.assertLess(confirmed, stopped)
         local, terminal = turn[stopped:].split("budget.ledger.close_ordinary()", 1)
         self.assertLess(local.index(".retire(index, member)"),
                         local.index("task.recovery = RoleRecovery::Stopped"))

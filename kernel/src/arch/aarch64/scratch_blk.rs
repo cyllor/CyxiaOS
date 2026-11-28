@@ -50,8 +50,13 @@ use cyxia_kernel_core::security::{
 const TRANSFER_BYTES: usize = BLOCK_BYTES / 2;
 const SECTORS_PER_TRANSFER: u64 = (TRANSFER_BYTES / SECTOR_BYTES) as u64;
 const SECTORS_PER_BLOCK: u64 = (BLOCK_BYTES / SECTOR_BYTES) as u64;
+const CHAINS_PER_BLOCK: usize = BLOCK_BYTES / TRANSFER_BYTES;
 const EMPTY_INPUT: [u8; TRANSFER_BYTES] = [0; TRANSFER_BYTES];
 pub(crate) type ScratchBlock = BatchedBlockIo<TRANSFER_BYTES>;
+
+#[cfg(all(cyxia_startup_catalog, feature = "v020-production-g1-shared-io-load"))]
+#[path = "scratch_blk/g1_shared_io.rs"]
+pub(crate) mod g1_shared_io;
 
 #[cfg_attr(
     feature = "v020-production",
@@ -433,8 +438,24 @@ pub(crate) fn sectors(
     write: Option<&[u8; BLOCK_BYTES]>,
     out: &mut [u8; BLOCK_BYTES],
 ) -> Result<(), SecurityError> {
+    admit_ordinary(device, CHAINS_PER_BLOCK)?;
     let result = transfer(device, first, write, out, &mut || Ok(()));
     finish_io(device, result, &mut || Ok(()))
+}
+
+// Reserve a complete block transfer for the metered runtime owner once the
+// signed epoch has been confirmed. Pre-epoch format and archive paths retain
+// their original geometry and use the driver directly.
+fn admit_ordinary(device: &ScratchBlock, chains: usize) -> Result<(), SecurityError> {
+    if CONFIRMED_EPOCH.load(Ordering::Relaxed) != 0
+        && device
+            .free()
+            .checked_sub(chains)
+            .is_none_or(|remaining| remaining < CHAINS_PER_BLOCK)
+    {
+        return Err(SecurityError::Busy);
+    }
+    Ok(())
 }
 
 #[cfg(cyxia_startup_catalog)]
@@ -529,7 +550,7 @@ fn transfer(
     {
         return Err(driver(first, kind, PHASE_BEGIN)(DriverError::Address));
     }
-    let mut tokens: [Option<Token>; 2] = [None; 2];
+    let mut tokens = [None; CHAINS_PER_BLOCK];
     for (i, slot) in tokens.iter_mut().enumerate() {
         checkpoint()?;
         let input = write.map_or(&EMPTY_INPUT, |data| {
@@ -545,23 +566,28 @@ fn transfer(
                 .map_err(driver(sector, kind, PHASE_BEGIN))?,
         );
     }
+    #[cfg(all(cyxia_startup_catalog, feature = "v020-production-g1-shared-io-load"))]
+    g1_shared_io::record_occupied(device);
     checkpoint()?;
     device
         .drain(&Board)
         .map_err(driver(first, kind, PHASE_DRAIN))?;
-    complete(device, first, &tokens, write.is_some(), out, checkpoint)
+    complete(device, first, &tokens, write.is_some(), out, checkpoint)?;
+    #[cfg(all(cyxia_startup_catalog, feature = "v020-production-g1-shared-io-load"))]
+    g1_shared_io::record_transfer(device, usize::from(write.is_some()))?;
+    Ok(())
 }
 
 fn complete(
     device: &mut ScratchBlock,
     first: u64,
-    tokens: &[Option<Token>; 2],
+    tokens: &[Option<Token>; CHAINS_PER_BLOCK],
     write: bool,
     out: &mut [u8; BLOCK_BYTES],
     checkpoint: &mut (impl FnMut() -> Result<(), SecurityError> + ?Sized),
 ) -> Result<(), SecurityError> {
     let kind = if write { KIND_WRITE } else { KIND_READ };
-    let mut done = [false; 2];
+    let mut done = [false; CHAINS_PER_BLOCK];
     let mut remaining = tokens.len();
     let mut bytes = [0; TRANSFER_BYTES];
     while remaining != 0 {
@@ -596,6 +622,7 @@ fn complete(
 /// Synchronous isolated FLUSH: only the actual device completion, not queue
 /// admission or a CPU barrier, may satisfy this call.
 pub(crate) fn flush(device: &mut ScratchBlock) -> Result<(), SecurityError> {
+    admit_ordinary(device, 1)?;
     let result = issue_flush(device, &mut || Ok(()));
     finish_io(device, result, &mut || Ok(()))
 }
@@ -618,6 +645,8 @@ fn issue_flush(
     let token = device
         .begin(Operation::Flush, &EMPTY_INPUT, true, true, &Board)
         .map_err(driver(0, KIND_FLUSH, PHASE_BEGIN))?;
+    #[cfg(all(cyxia_startup_catalog, feature = "v020-production-g1-shared-io-load"))]
+    g1_shared_io::record_occupied(device);
     let mut bytes = [0; TRANSFER_BYTES];
     loop {
         checkpoint()?;
@@ -633,6 +662,8 @@ fn issue_flush(
                 device
                     .acknowledge(c.token)
                     .map_err(driver(0, KIND_FLUSH, PHASE_ACK))?;
+                #[cfg(all(cyxia_startup_catalog, feature = "v020-production-g1-shared-io-load"))]
+                g1_shared_io::record_transfer(device, 2)?;
                 return Ok(());
             }
             None => core::hint::spin_loop(),

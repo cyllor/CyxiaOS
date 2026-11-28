@@ -45,8 +45,50 @@ impl MountedSnapshots {
     pub(crate) fn record_freeze(&mut self, protection: ProtectionRecord, page: &[u8; SUPER_BYTES]) {
         self.protection = Some(protection);
         self.protection_sha256 = hash(page);
+        if protection.restore_phase == RestorePhase::Idle {
+            self.completed_restore = None;
+        }
         self.durable_open = false;
+        self.close_writes();
+    }
+
+    pub(crate) fn close_writes(&mut self) {
         self.write_qualified = false;
+    }
+
+    pub(crate) fn requalify_open(&mut self) {
+        self.write_qualified = true;
+    }
+
+    pub(crate) fn record_open(&mut self, protection: ProtectionRecord, page: &[u8; SUPER_BYTES]) {
+        self.protection = Some(protection);
+        self.protection_sha256 = hash(page);
+        self.durable_open = true;
+        self.write_qualified = true;
+    }
+
+    pub(crate) fn record_prepared_restore(
+        &mut self,
+        protection: ProtectionRecord,
+        page: &[u8; SUPER_BYTES],
+        request_generation: u64,
+    ) {
+        self.record_freeze(protection, page);
+        self.completed_restore = None;
+        self.requests.generation = request_generation;
+        self.requests.occupied += 1;
+        self.requests.nonterminal = 1;
+    }
+
+    pub(crate) fn record_restored(
+        &mut self,
+        protection: ProtectionRecord,
+        page: &[u8; SUPER_BYTES],
+        terminal: RequestRecord,
+    ) {
+        self.record_freeze(protection, page);
+        self.completed_restore = Some(terminal);
+        self.requests.nonterminal = 0;
     }
 
     /// A completed RESTORE matched to this committed protection/view state.

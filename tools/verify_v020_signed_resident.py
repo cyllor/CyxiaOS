@@ -316,7 +316,10 @@ def boot(binary: str, elf: Path, output: Path, timeout: float, disk: Path | None
          epoch: int | None, *, expected_policy_sha256: str | None = None,
          expected_policy_envelope: bytes | None = None,
          budget_trace: bool = False, unqualified_roster: bool = False,
-         expect_business: bool = False) -> dict:
+         expect_business: bool = False,
+         allocator_checkpoint: tuple[int, int, int] | None = None,
+         snapshot_boundary: tuple[str, tuple[int, int, int]] | None = None,
+         verify_startup_disk=None) -> dict:
     output.mkdir()
     elf_digest = sha(elf)
     result = {"elf_sha256": elf_digest, "status": "FAIL"}
@@ -343,7 +346,8 @@ def boot(binary: str, elf: Path, output: Path, timeout: float, disk: Path | None
                  "-device", "virtio-rng-device,rng=boot-rng"]
     deadline = time.monotonic() + timeout
     capture = (tempfile.TemporaryDirectory(prefix="cyx-signed-qmp-")
-               if budget_trace or (dense and epoch is not None) else nullcontext())
+               if budget_trace or (dense and epoch is not None and allocator_checkpoint is None
+                                   and snapshot_boundary is None) else nullcontext())
     with capture as socket_dir, (output / "qemu-stderr.log").open("wb") as stderr:
         socket_path = None
         if socket_dir is not None:
@@ -386,6 +390,61 @@ def boot(binary: str, elf: Path, output: Path, timeout: float, disk: Path | None
                     require(len(io) == 1 and io[0][0] > 0 and io[0][1:] == (0, 0),
                             "the reopen path wrote or flushed rejected media")
                     result["rejected_media_io"] = io[0]
+            elif allocator_checkpoint is not None:
+                # This boot ends at allocator publication and role roster
+                # admission. Lifecycle and PMU load have their own proofs.
+                wait_until(lambda: len(rows(lines, "V020_SIGNED_RESIDENT_ROLE")) == len(ROLES)
+                           or any(line.startswith("V020_STARTUP ") for line in lines))
+                handoff = f"V020_SEC_F_ALLOCATOR_CHECKPOINT a={allocator_checkpoint[0]} b={allocator_checkpoint[1]} c={allocator_checkpoint[2]}"
+                start = f"V020_SIGNED_RESIDENT_BOOT a={epoch} b={len(ROLES)} c=0"
+                pair = f"V020_W11_MEDIA_STEP a=4 b=1 c={epoch}"
+                require(rows(lines, "V020_SEC_F_ALLOCATOR_CHECKPOINT") == [allocator_checkpoint]
+                        and pair in lines and start in lines
+                        and lines.index(pair) < lines.index(handoff) < lines.index(start)
+                        and not any(line.startswith("V020_STARTUP ") for line in lines),
+                        "allocator handoff did not follow the durable BootEpoch pair")
+                result.update(epoch=epoch, roles=rows(lines, "V020_SIGNED_RESIDENT_ROLE"))
+            elif snapshot_boundary is not None:
+                # Read back the signed volume at transaction settlement. The
+                # full lifecycle exercise remains a separate boot contract.
+                label, boundary = snapshot_boundary
+                online = label.startswith("V020_G1_SNAPSHOT_")
+                budget_label = "V020_G1_SNAPSHOT_RUNTIME_BUDGET"
+
+                def snapshot_settled():
+                    if any(line.startswith(("V020_STARTUP ", "V020_G1_SNAPSHOT_RUNTIME_REFUSED "))
+                           for line in lines):
+                        return True
+                    if not rows(lines, label) or len(rows(lines, "V020_SIGNED_RESIDENT_ROLE")) != len(ROLES):
+                        return False
+                    # A pre-admission fence retry can pay for an earlier
+                    # attempt. The terminal event must have its own debit.
+                    return not online or next(
+                        row.startswith(budget_label + " ") for row in reversed(lines)
+                        if row.startswith((label + " ", budget_label + " "))
+                    )
+
+                wait_until(snapshot_settled)
+                starts = rows(lines, "V020_SIGNED_RESIDENT_BOOT")
+                roles = rows(lines, "V020_SIGNED_RESIDENT_ROLE")
+                require(rows(lines, label) == [boundary]
+                        and starts == [(epoch, len(ROLES), 0)]
+                        and [(index, role) for index, role, _ in roles] == list(enumerate(ROLES))
+                        and not any(line.startswith("V020_STARTUP ") for line in lines),
+                        "signed snapshot transaction or role admission failed")
+                pair = lines.index(f"V020_W11_MEDIA_STEP a=4 b=1 c={epoch}")
+                start = lines.index(f"V020_SIGNED_RESIDENT_BOOT a={epoch} b={len(ROLES)} c=0")
+                settled = next(i for i, line in enumerate(lines) if line.startswith(label + " "))
+                require(pair < start < settled if online else settled < pair < start,
+                        "snapshot transaction crossed the wrong BootEpoch boundary")
+                if online:
+                    paid = rows(lines, budget_label)
+                    require(paid and all(0 < used <= batches * quota and quota == RECOVERY_NS
+                                         for batches, used, quota in paid),
+                            "invalid paid native snapshot settlement")
+                    result["snapshot_budget"] = [sum(row[0] for row in paid),
+                                                 sum(row[1] for row in paid), RECOVERY_NS]
+                result.update(epoch=epoch, roles=roles)
             else:
                 wait_until(lambda: len(rows(lines, "V020_SIGNED_RESIDENT_PROGRESS")) >= 5
                            or any(line.startswith("V020_STARTUP ") for line in lines))
@@ -517,10 +576,13 @@ def boot(binary: str, elf: Path, output: Path, timeout: float, disk: Path | None
     (output / "serial.bin").write_bytes(data)
     (output / "serial.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     if result["status"] == "PASS" and epoch is not None:
-        result["policy_sha256"] = verify_disk(
-            disk, epoch, result["roles"], expected_policy_sha256=expected_policy_sha256,
-            expected_policy_envelope=expected_policy_envelope,
-        )
+        if verify_startup_disk is not None and (allocator_checkpoint is not None or snapshot_boundary is not None):
+            result["policy_sha256"] = verify_startup_disk(disk, result["roles"])
+        else:
+            result["policy_sha256"] = verify_disk(
+                disk, epoch, result["roles"], expected_policy_sha256=expected_policy_sha256,
+                expected_policy_envelope=expected_policy_envelope,
+            )
     return result
 
 

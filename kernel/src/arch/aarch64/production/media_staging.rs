@@ -90,6 +90,11 @@ mod authority;
 #[cfg(feature = "v020-production-fsync-scratch")]
 #[path = "media_staging/fsync.rs"]
 mod fsync;
+#[cfg(cyxia_startup_catalog)]
+#[path = "media_staging/online_maintenance.rs"]
+mod online_maintenance;
+#[cfg(cyxia_startup_catalog)]
+pub(super) use online_maintenance::OnlineMaintenance;
 #[path = "media_staging/reopen.rs"]
 mod reopen;
 #[cfg(any(test, cyxia_startup_catalog))]
@@ -184,6 +189,8 @@ pub(super) struct SignedResidentBoot {
     restarts: role_restart::RestartJournal,
     #[cfg(cyxia_startup_catalog)]
     runtime: Option<RuntimeJournal>,
+    #[cfg(cyxia_startup_catalog)]
+    audit_inode: Option<u32>,
 }
 
 #[cfg(cyxia_startup_catalog)]
@@ -191,6 +198,19 @@ struct RuntimeJournal {
     workspace: &'static mut RecoveryWorkspace,
     checkpoint: SuperblockV1,
     mounted: MountEvidence,
+    key_manifest: Option<KeyManifest>,
+    layout: volume::SnapshotLayout,
+    maintenance_faulted: bool,
+}
+
+/// The runtime owner verifies its current committed snapshot objects before
+/// using the catalog-bound mount census for a file extent.
+#[cfg(cyxia_startup_catalog)]
+pub(super) fn runtime_history_owns(mounted: &MountEvidence, block: u32) -> Result<bool, SecurityError> {
+    if cyxia_arch_aarch64::cpu::slot() != 0 {
+        return Err(SecurityError::Unauthorized);
+    }
+    volume::runtime_history_owns(mounted, block)
 }
 
 #[cfg(cyxia_startup_catalog)]
@@ -200,6 +220,8 @@ impl RuntimeJournal {
         checkpoint: SuperblockV1,
         mut mounted: MountEvidence,
         committed: SecurityStateStoreV2,
+        key_manifest: Option<KeyManifest>,
+        layout: volume::SnapshotLayout,
     ) -> Result<Self, SecurityError> {
         // SAFETY: this is the final use by the one-shot CPU0 staging owner.
         // Runtime use stays with the same CPU0 owner for the rest of boot.
@@ -223,12 +245,24 @@ impl RuntimeJournal {
         {
             return Err(SecurityError::Conflict);
         }
+        if let Some(snapshots) = &mounted.snapshot {
+            volume::verify_checkpointed_allocation(disk, checkpoint, &mounted)?;
+            report(
+                "V020_SEC_F_ALLOCATOR_CHECKPOINT",
+                checkpoint.generation,
+                checkpoint.checkpoint_lsn,
+                u64::from(snapshots.historical_only_blocks),
+            );
+        }
         mounted.boot = boot;
         mounted.security = committed;
         Ok(Self {
             workspace,
             checkpoint,
             mounted,
+            key_manifest,
+            layout,
+            maintenance_faulted: false,
         })
     }
 }
@@ -263,6 +297,9 @@ impl SignedResidentBoot {
             cyxia_kernel_core::security::durable_role_epoch_v0199::StopEvidence,
         ) -> Result<(), SecurityError>,
     ) -> Result<Option<u64>, SecurityError> {
+        if self.runtime.as_ref().is_some_and(|owner| owner.maintenance_faulted) {
+            return Err(SecurityError::Unknown);
+        }
         self.restarts.advance(
             &mut self.epochs,
             &self.config,
@@ -271,6 +308,23 @@ impl SignedResidentBoot {
             checkpoint,
             verify_stop,
         )
+    }
+
+    #[cfg(cyxia_startup_catalog)]
+    pub(super) fn current_runtime_mount(&self) -> Result<&MountEvidence, SecurityError> {
+        if cyxia_arch_aarch64::cpu::slot() != 0 {
+            return Err(SecurityError::Unauthorized);
+        }
+        let runtime = self.runtime.as_ref().ok_or(SecurityError::Unauthorized)?;
+        if runtime.maintenance_faulted {
+            return Err(SecurityError::Unknown);
+        }
+        Ok(&runtime.mounted)
+    }
+
+    #[cfg(cyxia_startup_catalog)]
+    pub(super) const fn audit_inode(&self) -> Option<u32> {
+        self.audit_inode
     }
 
     #[cfg(cyxia_startup_catalog)]
@@ -291,6 +345,9 @@ impl SignedResidentBoot {
         }
         let epoch = self.policy()?.boot_epoch();
         let runtime = self.runtime.as_mut().ok_or(SecurityError::Unauthorized)?;
+        if runtime.maintenance_faulted {
+            return Err(SecurityError::Unknown);
+        }
         if runtime.mounted.boot.boot_epoch != epoch
             || !runtime.mounted.boot.matches(&runtime.mounted.security)
         {
@@ -464,9 +521,7 @@ pub(super) fn verify_scratch_config() -> Result<VerifiedOfflineConfig<'static>, 
             not(feature = "v020-production-fsync-scratch")
         )
     ))]
-    let config = startup_catalog::verify_policy(scratch, |header, _, lists| {
-        signed::verify_lifecycle_payload(header, lists)
-    });
+    let config = startup_catalog::verify_policy(scratch, signed::verify_lifecycle_payload);
     #[cfg(all(
         cyxia_signed_scratch_catalog,
         feature = "v020-production-fsync-scratch"
@@ -485,9 +540,7 @@ pub(super) fn verify_network_predecessor()
     // SAFETY: CPU0 preflight owns the verifier's same scrubbed scratch
     // between catalog verification and any role loading.
     let scratch = unsafe { &mut *core::ptr::addr_of_mut!(super::COPY_BUFFER.0) };
-    startup_catalog::previous_policy(scratch, |header, _, lists| {
-        signed::verify_lifecycle_payload(header, lists)
-    })
+    startup_catalog::previous_policy(scratch, signed::verify_lifecycle_payload)
 }
 
 fn run_chain(
@@ -820,17 +873,13 @@ fn run_chain(
             mounted.receipts.unresolved as u64,
             (mounted.receipts.occupied - mounted.receipts.unresolved) as u64,
         );
-        let writable_file = {
-            #[cfg(cyxia_file_read_client)]
-            {
-                super::signed_business::file_client_writable()
-            }
-            #[cfg(not(cyxia_file_read_client))]
-            false
-        };
-        if (snapshot_authority.is_some() && mounted.snapshot.is_some()) || writable_file {
+        // A successfully staged read-only client also needs the committed
+        // overlay for demand reads beyond its first cached page.
+        if (snapshot_authority.is_some() && mounted.snapshot.is_some()) || cfg!(cyxia_file_read_client) {
             Some(
-                RuntimeJournal::open(disk, checkpoint, mounted, committed)
+                RuntimeJournal::open(
+                    disk, checkpoint, mounted, committed, network.current, resident_layout,
+                )
                     .inspect_err(|error| {
                         report("V020_SEC_F_JOURNAL_REFUSED", out.confirmed_epoch, *error as u64, 0)
                     })
@@ -947,6 +996,8 @@ fn run_chain(
             restarts,
             #[cfg(cyxia_startup_catalog)]
             runtime,
+            #[cfg(cyxia_startup_catalog)]
+            audit_inode: recovery_locator.map(|locator| locator.inode_slot()),
         });
     }
     out.mount_requires_recovery = false;

@@ -52,7 +52,7 @@ def _metadata(info):
     return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def _artifact(root_fd, record, limit=None):
+def _artifact(root_fd, record, limit=None, *, sink=None):
     """Read one pinned regular file beneath the already opened archive root."""
     exact_keys(record, {"path", "bytes", "sha256"})
     name, size, digest = record["path"], record["bytes"], record["sha256"]
@@ -76,6 +76,7 @@ def _artifact(root_fd, record, limit=None):
             require(_metadata(os.fstat(fd)) == _metadata(entry) and entry.st_size == size,
                     f"artifact size or identity mismatch: {name}")
             body = bytearray() if limit is not None else None
+            zero_chunk = bytes(1024 * 1024) if sink is not None else None
             hasher = hashlib.sha256()
             remaining = size
             while remaining:
@@ -84,9 +85,16 @@ def _artifact(root_fd, record, limit=None):
                 hasher.update(chunk)
                 if body is not None:
                     body.extend(chunk)
+                if sink is not None:
+                    if chunk == zero_chunk[:len(chunk)]:
+                        sink.seek(len(chunk), os.SEEK_CUR)
+                    else:
+                        sink.write(chunk)
                 remaining -= len(chunk)
             require(not stream.read(1) and _metadata(os.fstat(fd)) == _metadata(entry)
                     and hasher.hexdigest() == digest, f"artifact digest or identity mismatch: {name}")
+            if sink is not None:
+                sink.truncate(size)
     return body
 
 

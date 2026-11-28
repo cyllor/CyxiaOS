@@ -16,3 +16,16 @@ cargo test --locked -p cyxia-kernel-core --test media_staging signed_unified_gen
 scratch 格式化器，核对全部字节的相同摘要，再检查只读挂载收据、分配布局和签名配置绑定。
 这里的测试主体来自固定签名夹具。生产统一卷以签名清单内的真实根主体为准。非空目录、槽描述页、持久请求和生产配置见 D7。
 [G1 介质冻结件](../../docs/design/v0.20-g1-media-freeze.md)
+
+## 独立新卷
+
+使用绑定新 UUID 的签名启动配置，以及独立提供的 32 字节 Ed25519 公钥。启动目录需包含配置所引用的策略文件、`file-volume.bin` 和分离签名 `file-volume.sig`。
+
+```sh
+python3 -B tools/v020_g1_genesis.py generate /tmp/cyx-g1-fresh.raw \
+  --catalog /path/to/signed-catalog --public-key /path/to/trusted-ed25519.bin
+python3 -B tools/v020_g1_genesis.py verify /tmp/cyx-g1-fresh.raw \
+  --catalog /path/to/signed-catalog --public-key /path/to/trusted-ed25519.bin
+```
+
+验证报告记录新 UUID、签名绑定、根 ACL 主体、BootEpoch 0、SecurityState generation 1 和关闭的写门。旧卷迁移验收保持 `NOT_RUN`。

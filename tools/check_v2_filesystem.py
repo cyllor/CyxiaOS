@@ -62,7 +62,7 @@ def committed_volume(path):
         yield volume
 
 
-def inode(identity, slot, current):
+def inode(identity, slot, current, *, business_start=FIRST_BUSINESS_BLOCK):
     require(len(slot) == 256, 'short inode')
     checksum(slot, 252)
     magic, kind = unpack('IH', slot)
@@ -96,7 +96,7 @@ def inode(identity, slot, current):
         logical_end = 0
         physical = set()
         for logical, start, blocks in extents:
-            lower, upper = (FIRST_BUSINESS_BLOCK, COUNT) if business else (DATA_START, FIRST_BUSINESS_BLOCK)
+            lower, upper = (business_start, COUNT) if business else (DATA_START, FIRST_BUSINESS_BLOCK)
             require(logical == logical_end and blocks > 0 and lower <= start < start + blocks <= upper, 'invalid extent namespace/coverage')
             logical_end += blocks
             for block in range(start, start + blocks):
@@ -304,6 +304,31 @@ def inspect(path: Path):
         return inspect_committed(current, metadata)
 
 
+def snapshot_metadata(row, slot, uuid, ctl, last_lsn, descriptor, image):
+    state, slot_class = unpack('II', row)
+    snapshot_id, generation, captured_epoch, capture_lsn, age, retain = unpack('6Q', row, 8)
+    require(state in (1, 2) and slot_class == (1 if slot < 6 else 2)
+            and not any(row[68:72] + row[144:]), 'catalog state/class/reserved')
+    require(0 < snapshot_id < ctl['next_snapshot_id'] and generation > 0
+            and 0 < captured_epoch <= ctl['live_view_epoch'] and capture_lsn <= last_lsn
+            and age <= ctl['online_age_ns'] and retain >= age and unpack('II', row, 56) == (1, 1)
+            and u32(row, 64) < 16 and u64(row, 72) > 0 and u64(row, 80) > 0
+            and u64(row, 128) > 0, 'catalog snapshot identity/retention')
+    first = SNAPSHOT_START + slot * 15
+    require(unpack('II', row, 88) == (first, first + 1), 'catalog slot address')
+    dropped = u64(row, 136)
+    require((state == 1 and dropped == 0) or (state == 2 and 0 < dropped <= last_lsn), 'catalog root-drop proof')
+    require(hashlib.sha256(descriptor).digest() == row[96:128], 'snapshot descriptor digest mismatch')
+    header(descriptor, 0x43595352, 2, 128, 120)
+    require(descriptor[8:24] == uuid and u64(descriptor, 24) == snapshot_id and u32(descriptor, 32) == slot
+            and not any(descriptor[36:40] + descriptor[124:]) and unpack('3Q', descriptor, 40) == (generation, captured_epoch, capture_lsn)
+            and unpack('4I', descriptor, 64) == (224, 14, first + 1, 0) and u64(descriptor, 112) == age, 'snapshot descriptor identity')
+    require(hashlib.sha256(image).digest() == descriptor[80:112], 'snapshot inode image digest mismatch')
+    return dict(slot=slot, snapshot_id=snapshot_id, slot_generation=generation, state=state,
+                captured_live_view_epoch=captured_epoch, capture_commit_lsn=capture_lsn,
+                created_online_age_ns=age, retain_until_ns=retain, root_drop_commit_lsn=dropped)
+
+
 def inspect_committed(current, metadata):
     uuid = bytes.fromhex(metadata['uuid'])
     bitmap = b''.join(current(BITMAP_START + index) for index in range(4))
@@ -359,25 +384,12 @@ def inspect_committed(current, metadata):
             # FREE retains only class and slot generation.
             require(not any(row[:4] + row[8:16] + row[24:]), 'nonempty FREE snapshot')
             continue
-        snapshot_id, generation, captured_epoch, capture_lsn, age, retain = unpack('6Q', row, 8)
-        require(snapshot_id not in ids and 0 < snapshot_id < ctl['next_snapshot_id'] and generation > 0
-                and 0 < captured_epoch <= ctl['live_view_epoch'] and capture_lsn <= metadata['last_commit_lsn']
-                and age <= ctl['online_age_ns'] and retain >= age and unpack('II', row, 56) == (1, 1)
-                and u32(row, 64) < 16 and u64(row, 72) > 0 and u64(row, 80) > 0
-                and u64(row, 128) > 0, 'catalog snapshot identity/retention')
-        ids.add(snapshot_id)
         first = SNAPSHOT_START + slot * 15
-        require(unpack('II', row, 88) == (first, first + 1), 'catalog slot address')
-        dropped = u64(row, 136)
-        require((state == 1 and dropped == 0) or (state == 2 and 0 < dropped <= metadata['last_commit_lsn']), 'catalog root-drop proof')
         descriptor = current(first)
-        require(hashlib.sha256(descriptor).digest() == row[96:128], 'snapshot descriptor digest mismatch')
-        header(descriptor, 0x43595352, 2, 128, 120)
-        require(descriptor[8:24] == uuid and u64(descriptor, 24) == snapshot_id and u32(descriptor, 32) == slot
-                and not any(descriptor[36:40] + descriptor[124:]) and unpack('3Q', descriptor, 40) == (generation, captured_epoch, capture_lsn)
-                and unpack('4I', descriptor, 64) == (224, 14, first + 1, 0) and u64(descriptor, 112) == age, 'snapshot descriptor identity')
         image = b''.join(current(first + 1 + index) for index in range(14))
-        require(hashlib.sha256(image).digest() == descriptor[80:112], 'snapshot inode image digest mismatch')
+        binding = snapshot_metadata(row, slot, uuid, ctl, metadata['last_commit_lsn'], descriptor, image)
+        require(binding['snapshot_id'] not in ids, 'duplicate catalog snapshot identity')
+        ids.add(binding['snapshot_id'])
         # DELETING retains its immutable identity proof but is no longer an
         # openable persistent root. FREE_COMMITTED may already have cleared its
         # data bits; read-only inspection must not resurrect that old tree.
@@ -386,10 +398,7 @@ def inspect_committed(current, metadata):
             historical = [inode(identity, image[identity * 256:(identity + 1) * 256], current) for identity in range(224)]
             historical_files, historical_dirs, owned = validate_view(historical, 0, bitmap, current)
             reachable.update(owned)
-        snapshots.append(dict(slot=slot, snapshot_id=snapshot_id, slot_generation=generation, state=state,
-                              captured_live_view_epoch=captured_epoch, capture_commit_lsn=capture_lsn,
-                              created_online_age_ns=age, retain_until_ns=retain, root_drop_commit_lsn=dropped,
-                              files=historical_files, directories=historical_dirs))
+        snapshots.append(dict(binding, files=historical_files, directories=historical_dirs))
     if ctl['restore_source']:
         require(any(all(row[name] == value for name, value in ctl['restore_source'].items()) for row in snapshots), 'restore source missing from catalog')
     allocated = {block for block in range(FIRST_BUSINESS_BLOCK, COUNT) if bitmap[block // 8] & (1 << (block % 8))}

@@ -110,6 +110,35 @@ impl RestartJournal {
         self.pending.is_some()
     }
 
+    /// Install the canonical selected header after the exclusive resident
+    /// writer verified the checkpoint and its new same-boot anchor.
+    pub(super) fn rebind_checkpoint(
+        &mut self,
+        selected: SuperblockV1,
+        selected_raw: &[u8; BLOCK_BYTES],
+    ) -> Result<(), Error> {
+        if cyxia_arch_aarch64::cpu::registered_slot() != Some(0) {
+            return Err(Error::Unauthorized);
+        }
+        if self.pending() {
+            return Err(Error::Busy);
+        }
+        if SuperblockV1::decode(selected_raw)? != selected
+            || selected.fs_uuid != self.checkpoint.fs_uuid
+            || self.checkpoint.generation.checked_add(1) != Some(selected.generation)
+            || self.checkpoint.log_epoch.checked_add(1) != Some(selected.log_epoch)
+            || selected.checkpoint_lsn <= self.checkpoint.checkpoint_lsn
+        {
+            return Err(Error::Stale);
+        }
+        // SAFETY: CPU0 owns the checked header buffer and no role restart
+        // has borrowed the former placement.
+        unsafe { core::ptr::addr_of_mut!(CHECKPOINT).write(*selected_raw) };
+        self.checkpoint = selected;
+        self.completed = 0;
+        Ok(())
+    }
+
     pub(super) fn advance(
         &mut self,
         epochs: &mut BootEpochAuthority,

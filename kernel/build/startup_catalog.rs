@@ -89,6 +89,7 @@ pub(super) fn copy_policy_inputs(input: &Path, out: &Path) {
         ("recovery-store.bin", "recovery-store.sig", 104),
         ("file-volume.bin", "file-volume.sig", 168),
         ("snapshot-authority.bin", "snapshot-authority.sig", 56),
+        ("snapshot-restore.bin", "snapshot-restore.sig", 140),
     ] {
         let present = input
             .join(data)

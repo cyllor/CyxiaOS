@@ -3,30 +3,36 @@ use cyxia_kernel_core::security::{
     boot_epoch_v1::{BootEpochStoreV1, TlsBootPolicy},
     epoch_redo_v0199::EpochBlockIo,
     file_admission_flow_v1::FileAdmissionFlowV1,
-    file_auth_context_v1::{AdmissionLedgerV1, AuthContextV1, AuthorityFacts},
+    file_auth_context_v1::{AdmissionLedgerV1, AuthContextIssuerV1, AuthContextV1, AuthorityFacts},
     file_auth_v3::{AdmitRequestV3, FILE_SERVICE_ROLE, Verdict},
     file_format_v1::{self, FormatManifest, FormatWorkspace},
     file_fsync_v1::{FsyncJob, FsyncProgress, FsyncWorkspace, commit_segment_with_floor},
     file_media_unified_v1::{
         ACL_INODE, BOOT_INODE, CANONICAL_BUSINESS_START, RECEIPTS_INODE, SECURITY_INODE,
+        UnifiedSystemObject,
     },
     file_media_v0199::{
-        BLOCK_COUNT, DATA_START, FileReceiptV4, INODE_START, RECEIPT_BYTES, SuperblockV1,
-        crc32c_zeroed,
+        BITMAP_START, BLOCK_COUNT, DATA_START, FileReceiptV4, INODE_START, RECEIPT_BYTES,
+        SuperblockV1, crc32c_zeroed,
     },
     file_mount_v1::{MountEvidence, Workspace as MountWorkspace, validate_signed},
     file_receipt_query_v4::{ReceiptKey, ReceiptQueryCaller},
     file_service_v4::{
         REQUEST_HEADER, REQUEST_MAGIC, REQUEST_VERSION,
         transactions::{
-            NamespaceJob, NamespaceProgress, NamespaceStaging, Object, Owner, Workspace,
-            ack_ticket, allocate_ticket, bind_stream, commit_namespace,
+            AuthorizedNamespaceJob, NamespaceAuthorization, NamespaceJob, NamespaceProgress,
+            NamespaceStaging, Object, Owner, Workspace, ack_namespace_ticket, ack_ticket,
+            allocate_ticket, bind_stream, commit_authorized_namespace, commit_namespace,
+            prepare_namespace,
         },
     },
     file_structure_v1::{BLOCK, INODE_BYTES, Inode, SystemKind, SystemObject},
     offline_config_v1::{CatalogBindings, MAX_SIGNED_BYTES, VerifiedOfflineConfig},
-    recovery_v1::{RecoveryWorkspace, RedoImage, RedoWriter, recover_checkpoint, scan},
+    recovery_v1::{
+        RecoveryWorkspace, RedoImage, RedoWriter, recover_checkpoint, resident::Journal, scan,
+    },
 };
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::OpenOptions,
@@ -265,6 +271,17 @@ fn admit(
         owner.mounted.boot.boot_epoch,
     )
     .unwrap();
+    admit_context(ctx, key, object, rights, frame, data)
+}
+
+fn admit_context(
+    ctx: AuthContextV1,
+    key: ReceiptKey,
+    object: Object,
+    rights: u64,
+    frame: &[u8],
+    data: &[u8],
+) -> (FileAdmissionFlowV1, AdmissionLedgerV1) {
     let proposal = AdmitRequestV3 {
         auth_context_id: 0,
         target_id: u64::from(object.inode),
@@ -282,7 +299,7 @@ fn admit(
         .admit(
             &mut ledger,
             &AuthorityFacts {
-                current_generation: 1,
+                current_generation: ctx.generation,
                 verdict: Verdict::Admitted,
                 deny_generation: 0,
                 accepted_local_ns: 1,
@@ -655,6 +672,700 @@ fn cases(config: &VerifiedOfflineConfig<'_>, export: Option<&Path>) {
 #[test]
 fn ordinary_namespace_and_fsync_across_power_cuts() {
     cases(&check_policy(CONFIG), None);
+}
+
+fn retained_namespace_volume(
+    config: &VerifiedOfflineConfig<'_>,
+) -> (
+    PowerDisk,
+    SuperblockV1,
+    MountEvidence,
+    [UnifiedSystemObject; 4],
+    Box<MountWorkspace>,
+) {
+    use cyxia_kernel_core::control_plane::Identity;
+    use cyxia_kernel_core::security::{
+        file_media_unified_v1::{
+            SLOT_MIRROR_BLOCKS, SNAP_CAP_PROTECTION, SNAP_OP_OPEN_WRITES, SNAP_OP_RESTORE,
+            SNAPSHOT_CATALOG_BLOCK, SNAPSHOT_PROTECTION_BLOCK, SNAPSHOT_REQUEST_START,
+            SNAPSHOT_SLOT_START, SNAPSHOT_STRIDE, SnapshotEnrollment, UnifiedSystemKind,
+            catalog_candidate::{CatalogBinding, CatalogEntry, CatalogRecord},
+            protection_candidate::{ProtectionRecord, RestorePhase},
+            request_store::{
+                RequestRecord, RequestState, RequestStoreHeader, Watermark, record_location,
+            },
+            slot_candidate::{SlotDescriptor, SlotIdentity},
+        },
+        file_mount_v1::validate_unified_resident,
+        snapshot_protection_tx_v1::open_writes,
+        snapshot_service_v4::{
+            CallBinding, FileReqKey, RECOVERY_SLOT, SnapshotGrant, SnapshotKey, SnapshotRequest,
+            encode_request,
+        },
+    };
+    let policy = TlsBootPolicy::new(config, None).unwrap();
+    let mut disk = PowerDisk::default();
+    let manifest = FormatManifest {
+        fs_uuid: config.header().fs_uuid,
+        root_block: ROOT,
+        system: OBJECTS,
+        principals: *config.principals(),
+        security: policy.resident_state(0).unwrap(),
+    };
+    let snapshot = [
+        UnifiedSystemKind::SnapshotCatalog,
+        UnifiedSystemKind::SnapshotSlot,
+        UnifiedSystemKind::SnapshotRequest,
+        UnifiedSystemKind::SnapshotProtection,
+    ]
+    .map(|kind| UnifiedSystemObject {
+        kind,
+        inode: kind.inode_slot(),
+        generation: 1,
+        first_block: kind.fixed_first_block().unwrap(),
+    });
+    let old = file_format_v1::format_unified_with_writable_scratch_file(
+        &mut disk,
+        BLOCK_COUNT,
+        &manifest,
+        &snapshot,
+        &mut FormatWorkspace::new(),
+    )
+    .unwrap()
+    .superblock;
+    let sb = SuperblockV1 {
+        generation: 2,
+        log_epoch: 2,
+        checkpoint_lsn: 4,
+        ..old
+    };
+    let superblock = disk.durable.get_mut(&1).unwrap();
+    for (at, value) in [
+        (32, sb.generation),
+        (40, sb.checkpoint_lsn),
+        (48, sb.log_epoch),
+    ] {
+        superblock[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    let crc = crc32c_zeroed(&**superblock, 76).unwrap();
+    superblock[76..80].copy_from_slice(&crc.to_le_bytes());
+    let boot = BootEpochStoreV1 {
+        fs_uuid: sb.fs_uuid,
+        boot_epoch: 2,
+    };
+    disk.durable.insert(BOOT, Box::new(boot.encode().unwrap()));
+    disk.durable.insert(
+        SECURITY,
+        Box::new(policy.resident_state(2).unwrap().encode().unwrap()),
+    );
+    let root_acl = &mut disk.durable.get_mut(&ACL).unwrap()[..64];
+    root_acl[32..36].copy_from_slice(&DIR_RIGHTS.to_le_bytes());
+    let crc = crc32c_zeroed(root_acl, 60).unwrap();
+    root_acl[60..].copy_from_slice(&crc.to_le_bytes());
+
+    let mut catalog = CatalogRecord {
+        fs_uuid: sb.fs_uuid,
+        generation: 2,
+        entries: [CatalogEntry::Free { slot_generation: 0 }; 8],
+        next_snapshot_id: 3,
+    };
+    for (slot, snapshot_id) in [(0, 1), (3, 2)] {
+        let identity = SlotIdentity {
+            fs_uuid: sb.fs_uuid,
+            snapshot_id,
+            slot,
+            slot_generation: 1,
+            captured_live_view_epoch: 1,
+            capture_commit_lsn: 2,
+            created_online_age_ns: 1,
+        };
+        let home = SNAPSHOT_SLOT_START + slot * SNAPSHOT_STRIDE;
+        let mut digest = Sha256::new();
+        for i in 0..SLOT_MIRROR_BLOCKS {
+            let image = disk.durable[&(INODE_START + i)].clone();
+            digest.update(&*image);
+            disk.durable.insert(home + 1 + i, image);
+        }
+        let descriptor = SlotDescriptor {
+            identity,
+            store_generation: (slot == 0).then_some(1),
+            inode_image_sha256: digest.finalize().into(),
+        };
+        let mut page = Box::new([0; BLOCK]);
+        descriptor.encode(&mut page).unwrap();
+        catalog.entries[slot as usize] = CatalogEntry::Active(CatalogBinding {
+            identity,
+            descriptor_sha256: Sha256::digest(&*page).into(),
+        });
+        disk.durable.insert(home, page);
+    }
+    catalog
+        .encode(disk.durable.get_mut(&SNAPSHOT_CATALOG_BLOCK).unwrap())
+        .unwrap();
+    let generation = config.principals()[RECOVERY_SLOT as usize].generation;
+    let key = FileReqKey {
+        fs_uuid: sb.fs_uuid,
+        client_slot: RECOVERY_SLOT,
+        client_generation: generation,
+        request_seq: 1,
+    };
+    let source = SnapshotKey {
+        fs_uuid: sb.fs_uuid,
+        snapshot_id: 1,
+        slot: 0,
+        slot_generation: 1,
+    };
+    let mut body = [0; 48];
+    body[..40].copy_from_slice(&source.encode().unwrap());
+    body[40..44].copy_from_slice(&2u32.to_le_bytes());
+    let mut wire = [0; 128];
+    let len = encode_request(SNAP_OP_RESTORE, 1, Some(key), 1, &body, CAP, &mut wire).unwrap();
+    let mut restored =
+        RequestRecord::pending(&SnapshotRequest::decode(&wire[..len], CAP).unwrap()).unwrap();
+    restored.state = RequestState::Done;
+    restored.new_live_view_epoch = 2;
+    restored.log_epoch = 1;
+    restored.txid = 2;
+    restored.commit_lsn = 4;
+    let mut result = [0; 96];
+    result[..40].copy_from_slice(&source.encode().unwrap());
+    result[40..48].copy_from_slice(&1u64.to_le_bytes());
+    result[48..56].copy_from_slice(&2u64.to_le_bytes());
+    result[56..72].copy_from_slice(&sb.fs_uuid);
+    result[72..80].copy_from_slice(&restored.log_epoch.to_le_bytes());
+    result[80..88].copy_from_slice(&restored.txid.to_le_bytes());
+    result[88..92].copy_from_slice(&1u32.to_le_bytes());
+    restored.replace_payload(&result).unwrap();
+    restored.seal_result().unwrap();
+    let (home, range) = record_location(56).unwrap();
+    let mut records = Box::new([0; BLOCK]);
+    restored
+        .encode((&mut records[range]).try_into().unwrap())
+        .unwrap();
+    disk.durable.insert(home, records);
+    let mut watermarks = [Watermark::EMPTY; 16];
+    watermarks[RECOVERY_SLOT as usize] = Watermark {
+        client_generation: generation,
+        highest_accepted_seq: 1,
+    };
+    RequestStoreHeader {
+        fs_uuid: sb.fs_uuid,
+        generation: 2,
+        watermarks,
+    }
+    .encode(disk.durable.get_mut(&SNAPSHOT_REQUEST_START).unwrap())
+    .unwrap();
+    let mut deadlines = [0; 8];
+    deadlines[0] = 100;
+    deadlines[3] = 100;
+    ProtectionRecord {
+        fs_uuid: sb.fs_uuid,
+        object_generation: 2,
+        protection_generation: 1,
+        live_view_epoch: 2,
+        online_age_ns: 10,
+        retention_deadlines: deadlines,
+        writes_open: false,
+        restore_phase: RestorePhase::RestoredFrozen,
+        cleanup_frozen: true,
+        reopen_proof_digest: [0; 32],
+        restore_obligation_digest: restored.result_digest,
+    }
+    .encode(disk.durable.get_mut(&SNAPSHOT_PROTECTION_BLOCK).unwrap())
+    .unwrap();
+    let mut census = Box::new(MountWorkspace::new());
+    let mut mounted = validate_unified_resident(
+        &mut disk,
+        sb,
+        &OBJECTS,
+        &snapshot,
+        config.principals(),
+        &mut census,
+        |_, _, _| Ok(()),
+    )
+    .unwrap();
+    config.check_committed(&mounted.security).unwrap();
+    let parent = Object {
+        inode: 0,
+        generation: 1,
+        acl_generation: 1,
+    };
+    let mut open_file = (file_format_v1::SCRATCH_FILE_NAME.len() as u16)
+        .to_le_bytes()
+        .to_vec();
+    open_file.extend_from_slice(file_format_v1::SCRATCH_FILE_NAME);
+    open_file.extend_from_slice(&(1u32 << 8).to_le_bytes());
+    open_file.extend_from_slice(&[0; 4]);
+    let open_file = frame(2, 1, &open_file);
+    let mut journal = Box::new(RecoveryWorkspace::new());
+    let mut writer = Journal::inspect(&mut disk, &mut journal, sb, None, |_| Ok(()))
+        .unwrap()
+        .into_writer()
+        .unwrap();
+    let target = prepare_namespace(
+        &mut writer,
+        &owner(config, &mounted),
+        parent,
+        config.principals()[0],
+        CAP,
+        &open_file,
+        &mut NamespaceStaging::new(),
+    )
+    .unwrap();
+    assert!(!mounted.writes_open());
+    assert_eq!(
+        (
+            target.target().inode,
+            target.object_kind(),
+            target.required_rights()
+        ),
+        (1, 1, TRAVERSE)
+    );
+    assert_eq!(
+        target.first_data_block(),
+        Some(file_format_v1::SCRATCH_FILE_BLOCK)
+    );
+    assert!(target.matches_request(CAP, &open_file));
+    assert!(!target.matches_request(CAP + 1, &open_file));
+
+    body.fill(0);
+    body[..8].copy_from_slice(&1u64.to_le_bytes());
+    body[8..44].copy_from_slice(&key.encode().unwrap());
+    let open_key = FileReqKey {
+        request_seq: 2,
+        ..key
+    };
+    let len = encode_request(
+        SNAP_OP_OPEN_WRITES,
+        2,
+        Some(open_key),
+        2,
+        &body,
+        CAP,
+        &mut wire,
+    )
+    .unwrap();
+    let open = SnapshotRequest::decode(&wire[..len], CAP).unwrap();
+    let binding = CallBinding {
+        holder: Identity {
+            id: 11,
+            generation: 1,
+        },
+        boot_epoch: 2,
+        service_generation: 1,
+        endpoint: 1,
+        selector: CAP,
+        fs_uuid: sb.fs_uuid,
+    };
+    open_writes(
+        &mut writer,
+        &mut mounted,
+        binding,
+        SnapshotGrant {
+            binding,
+            enrollment: SnapshotEnrollment::RecoverySupervisor,
+            capability_word: SNAP_CAP_PROTECTION,
+            principal: Some((RECOVERY_SLOT, generation)),
+            history_prefix_sha256: None,
+        },
+        &open,
+        &mut [[0; BLOCK]; 2],
+        |_| Ok(()),
+    )
+    .unwrap();
+    assert!(mounted.writes_open());
+    assert!(census.history_owns(ROOT));
+    assert!(census.history_owns(file_format_v1::SCRATCH_FILE_BLOCK));
+    (disk, sb, mounted, snapshot, census)
+}
+
+fn namespace_frame(op: u16, key: ReceiptKey, name: &[u8], rights: Option<u32>) -> Vec<u8> {
+    let mut payload = (name.len() as u16).to_le_bytes().to_vec();
+    payload.extend_from_slice(name);
+    if let Some(rights) = rights {
+        payload.extend_from_slice(&rights.to_le_bytes());
+    }
+    payload.extend_from_slice(&[0; 4]);
+    frame(op, key.request_id().unwrap(), &payload)
+}
+
+#[test]
+fn authorized_namespace_copies_shared_directory_and_preserves_unlinked_history() {
+    use cyxia_kernel_core::security::file_mount_v1::{Acl, validate_unified_resident};
+    let config = check_policy(CONFIG);
+    let (mut disk, sb, mounted, snapshot, census) = retained_namespace_volume(&config);
+    let owner = owner(&config, &mounted);
+    let retained = mounted.snapshot.unwrap();
+    let history = |block| census.history_owns_for(&retained, block);
+    let parent = Object {
+        inode: 0,
+        generation: 1,
+        acl_generation: 1,
+    };
+    let principal = config.principals()[0];
+    let history_dir = disk.durable[&ROOT].clone();
+    let history_file_home = file_format_v1::SCRATCH_FILE_BLOCK;
+    let history_file = disk.durable[&history_file_home].clone();
+    let mut journal = Box::new(RecoveryWorkspace::new());
+    let mut writer = Journal::inspect(&mut disk, &mut journal, sb, None, |_| Ok(()))
+        .unwrap()
+        .into_writer()
+        .unwrap();
+    let mut work = Box::new(Workspace::new());
+    let mut staged = Box::new(NamespaceStaging::new());
+    let mkdir_key = issue(&mut writer, &owner, &mut work, 0);
+    let unlink_key = issue(&mut writer, &owner, &mut work, 1);
+    let mkdir_frame = namespace_frame(7, mkdir_key, b"project", Some(TRAVERSE as u32));
+    let unlink_frame = namespace_frame(9, unlink_key, file_format_v1::SCRATCH_FILE_NAME, None);
+    let mkdir = prepare_namespace(
+        &mut writer,
+        &owner,
+        parent,
+        principal,
+        CAP,
+        &mkdir_frame,
+        &mut staged,
+    )
+    .unwrap();
+    let old_unlink = prepare_namespace(
+        &mut writer,
+        &owner,
+        parent,
+        principal,
+        CAP,
+        &unlink_frame,
+        &mut staged,
+    )
+    .unwrap();
+    assert_eq!(mkdir.target(), parent);
+    assert_eq!(old_unlink.target().inode, 1);
+    let make_job =
+        |ctx,
+         prepared: cyxia_kernel_core::security::file_service_v4::transactions::NamespaceTarget,
+         key: ReceiptKey,
+         frame,
+         rights| {
+            let (flow, ledger) = admit_context(
+                ctx,
+                key,
+                prepared.target(),
+                prepared.required_rights(),
+                frame,
+                &[],
+            );
+            AuthorizedNamespaceJob {
+                authorization: NamespaceAuthorization::from_execution(&flow, &ledger).unwrap(),
+                prepared,
+                cap_selector: CAP,
+                frame,
+                key,
+                approved_creation_rights: rights,
+            }
+        };
+    let mut issuer = AuthContextIssuerV1::new(mounted.boot.boot_epoch).unwrap();
+    let first_context = issuer.issue(principal.id, FILE_SERVICE_ROLE).unwrap();
+    assert_eq!(first_context.generation, owner.service_generation);
+    let mkdir_job = make_job(
+        first_context,
+        mkdir,
+        mkdir_key,
+        &mkdir_frame,
+        Some(DIR_RIGHTS),
+    );
+    let later_context = issuer.issue(principal.id, FILE_SERVICE_ROLE).unwrap();
+    assert!(later_context.generation > owner.service_generation);
+    let old_unlink_job = make_job(later_context, old_unlink, unlink_key, &unlink_frame, None);
+    drop(writer);
+
+    // The retained directory needs a fresh block; a full bitmap must
+    // fail before BOUND even though the ticket and parent both match.
+    let mut full = disk.clone();
+    for block in BITMAP_START..INODE_START {
+        full.durable.get_mut(&block).unwrap().fill(0xff);
+    }
+    let mut writer = Journal::inspect(&mut full, &mut journal, sb, None, |_| Ok(()))
+        .unwrap()
+        .into_writer()
+        .unwrap();
+    let issued = writer.evidence();
+    assert!(matches!(
+        commit_authorized_namespace(
+            &mut writer,
+            &owner,
+            &mkdir_job,
+            &mut work,
+            &mut staged,
+            history,
+            |_| unreachable!(),
+            |_| unreachable!(),
+        ),
+        Err(Error::Capacity)
+    ));
+    assert_eq!(writer.evidence(), issued);
+    drop(writer);
+
+    let mut writer = Journal::inspect(&mut disk, &mut journal, sb, None, |_| Ok(()))
+        .unwrap()
+        .into_writer()
+        .unwrap();
+    assert!(matches!(
+        commit_authorized_namespace(
+            &mut writer,
+            &owner,
+            &mkdir_job,
+            &mut work,
+            &mut staged,
+            history,
+            |_| unreachable!(),
+            |_| Ok(()),
+        )
+        .unwrap(),
+        NamespaceProgress::Bound(_)
+    ));
+    let NamespaceProgress::Committed {
+        receipt: mkdir_receipt,
+        object,
+        ..
+    } = commit_authorized_namespace(
+        &mut writer,
+        &owner,
+        &mkdir_job,
+        &mut work,
+        &mut staged,
+        history,
+        |_| unreachable!(),
+        |_| Ok(()),
+    )
+    .unwrap()
+    else {
+        panic!("expected mkdir completion");
+    };
+    assert_eq!(object.inode, 2);
+    let mut page = [0; BLOCK];
+    writer.read_committed(ACL, &mut page).unwrap();
+    let acl = Acl::decode(&page[2 * 64..3 * 64]).unwrap();
+    assert_eq!(acl.owner_rights, DIR_RIGHTS);
+    writer.read_committed(ROOT, &mut page).unwrap();
+    assert_eq!(&page, history_dir.as_ref());
+    writer.read_committed(INODE_START, &mut page).unwrap();
+    let directory = Inode::decode(&page[..INODE_BYTES]).unwrap();
+    assert_eq!(
+        (directory.size, directory.physical(0).unwrap()),
+        (256, ROOT + 2)
+    );
+
+    let later = writer.evidence();
+    assert!(matches!(
+        commit_authorized_namespace(
+            &mut writer,
+            &owner,
+            &old_unlink_job,
+            &mut work,
+            &mut staged,
+            history,
+            |_| unreachable!(),
+            |_| unreachable!(),
+        ),
+        Err(Error::Stale)
+    ));
+    let fresh_unlink = prepare_namespace(
+        &mut writer,
+        &owner,
+        parent,
+        principal,
+        CAP,
+        &unlink_frame,
+        &mut staged,
+    )
+    .unwrap();
+    assert_eq!(fresh_unlink.target(), old_unlink.target());
+    let current_context = issuer.issue(principal.id, FILE_SERVICE_ROLE).unwrap();
+    let unlink_job = make_job(
+        current_context,
+        fresh_unlink,
+        unlink_key,
+        &unlink_frame,
+        None,
+    );
+    // The issuer may advance in this same boot while the independently
+    // recorded file-service generation stays fixed.
+    let wrong_service = Owner {
+        service_generation: current_context.generation,
+        ..owner
+    };
+    assert!(matches!(
+        commit_authorized_namespace(
+            &mut writer,
+            &wrong_service,
+            &unlink_job,
+            &mut work,
+            &mut staged,
+            history,
+            |_| unreachable!(),
+            |_| unreachable!(),
+        ),
+        Err(Error::Stale)
+    ));
+    let (legacy_flow, legacy_ledger) = admit(
+        &owner,
+        unlink_key,
+        parent,
+        TRAVERSE | REMOVE,
+        &unlink_frame,
+        &[],
+    );
+    let wrong_target = AuthorizedNamespaceJob {
+        authorization: NamespaceAuthorization::from_execution(&legacy_flow, &legacy_ledger)
+            .unwrap(),
+        ..unlink_job
+    };
+    assert!(matches!(
+        commit_authorized_namespace(
+            &mut writer,
+            &owner,
+            &wrong_target,
+            &mut work,
+            &mut staged,
+            history,
+            |_| unreachable!(),
+            |_| unreachable!(),
+        ),
+        Err(Error::Unauthorized)
+    ));
+    assert!(matches!(
+        commit_authorized_namespace(
+            &mut writer,
+            &owner,
+            &unlink_job,
+            &mut work,
+            &mut staged,
+            history,
+            |_| Err(Error::Busy),
+            |_| unreachable!(),
+        ),
+        Err(Error::Busy)
+    ));
+    assert_eq!(writer.evidence(), later);
+    assert!(matches!(
+        commit_authorized_namespace(
+            &mut writer,
+            &owner,
+            &unlink_job,
+            &mut work,
+            &mut staged,
+            history,
+            |_| Ok(()),
+            |_| Ok(()),
+        )
+        .unwrap(),
+        NamespaceProgress::Bound(_)
+    ));
+    drop(writer);
+
+    // Resume the exclusive cursor without reinspection. The later
+    // terminal rewrites the receipt page containing the earlier mkdir.
+    {
+        let mut warm = disk.clone();
+        let mut writer = RedoWriter::resume_exclusive(&mut warm, &mut journal, sb).unwrap();
+        assert!(matches!(
+            commit_authorized_namespace(
+                &mut writer,
+                &owner,
+                &unlink_job,
+                &mut work,
+                &mut staged,
+                history,
+                |_| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap(),
+            NamespaceProgress::Committed { .. }
+        ));
+        let mut ack = mkdir_key.encode().to_vec();
+        ack.extend_from_slice(&mkdir_receipt.output_digest);
+        let caller = ReceiptQueryCaller {
+            principal_id: principal.id,
+            boot_epoch: mounted.boot.boot_epoch,
+            service_generation: 1,
+        };
+        ack[56] ^= 1;
+        let wrong = frame(12, mkdir_key.request_id().unwrap(), &ack);
+        assert_eq!(
+            ack_namespace_ticket(&mut writer, &owner, &mut work, caller, &wrong, |_| Ok(())),
+            Err(Error::Conflict)
+        );
+        ack[56] ^= 1;
+        let exact = frame(12, mkdir_key.request_id().unwrap(), &ack);
+        assert_eq!(
+            ack_namespace_ticket(&mut writer, &owner, &mut work, caller, &exact, |_| Ok(())),
+            Ok(mkdir_receipt)
+        );
+    }
+
+    for complete in [false, true] {
+        let mut case = disk.clone();
+        case.flushes_left = Some(if complete { 2 } else { 1 });
+        let mut writer = Journal::inspect(&mut case, &mut journal, sb, None, |_| Ok(()))
+            .unwrap()
+            .into_writer()
+            .unwrap();
+        let finish = commit_authorized_namespace(
+            &mut writer,
+            &owner,
+            &unlink_job,
+            &mut work,
+            &mut staged,
+            history,
+            |child| {
+                assert_eq!(Some(child), fresh_unlink.removed());
+                Ok(())
+            },
+            |_| Ok(()),
+        );
+        if complete {
+            assert!(matches!(
+                finish.unwrap(),
+                NamespaceProgress::Committed { .. }
+            ));
+        } else {
+            assert!(matches!(finish, Err(Error::Unknown)));
+        }
+        drop(writer);
+        case.cut();
+        let recovered = Journal::inspect(&mut case, &mut journal, sb, None, |_| Ok(())).unwrap();
+        let effective = SuperblockV1 {
+            checkpoint_lsn: recovered.evidence().last_commit_lsn,
+            ..sb
+        };
+        let next = recovered
+            .checkpoint(|media, _| {
+                let after = validate_unified_resident(
+                    media,
+                    effective,
+                    &OBJECTS,
+                    &snapshot,
+                    config.principals(),
+                    &mut Box::new(MountWorkspace::new()),
+                    |_, _, _| Ok(()),
+                )?;
+                assert_eq!(
+                    after.structure.directory_entries,
+                    if complete { 1 } else { 2 }
+                );
+                assert!(after.snapshot.unwrap().has_open_proof());
+                let mut page = [0; BLOCK];
+                media.read(INODE_START, &mut page)?;
+                let child = Inode::decode(&page[INODE_BYTES..2 * INODE_BYTES])?;
+                assert_eq!((child.kind, child.generation), (u16::from(!complete), 1));
+                media.read(ROOT, &mut page)?;
+                assert_eq!(&page, history_dir.as_ref());
+                media.read(history_file_home, &mut page)?;
+                assert_eq!(&page, history_file.as_ref());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(next.checkpoint_lsn, effective.checkpoint_lsn);
+    }
 }
 
 #[test]

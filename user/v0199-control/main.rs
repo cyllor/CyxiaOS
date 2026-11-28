@@ -15,9 +15,11 @@ mod file_read;
 mod file_receipt;
 #[cfg(all(file_fsync_probe, control_role = "11"))]
 mod file_fsync;
-#[cfg(model_operator_probe)]
+#[cfg(any(model_operator_probe, cyx_joint_snapshot_load))]
 #[path="../../crates/control-model/src/native_v0199.rs"]
 mod brain;
+#[cfg(all(cyx_joint_snapshot_load, any(control_role = "6", control_role = "7")))]
+mod snapshot_load_fixture;
 #[cfg(model_operator_probe)]
 #[path="../../crates/prototype/src/learning/seed.rs"]
 mod probe_seed;
@@ -119,20 +121,23 @@ fn yield_now(){let _=call(2,[0;6]);}
 fn put16(b:&mut[u8],at:usize,v:u16){b[at..at+2].copy_from_slice(&v.to_le_bytes());}
 fn put32(b:&mut[u8],at:usize,v:u32){b[at..at+4].copy_from_slice(&v.to_le_bytes());}
 fn put64(b:&mut[u8],at:usize,v:u64){b[at..at+8].copy_from_slice(&v.to_le_bytes());}
-fn snapshot(cap:u64,target:u64,domain:u64)->i64{
+fn read_snapshot(cap:u64,target:u64,reply:&mut[u8;264])->i64{
+    call(0x40,[cap,1,target,reply.as_mut_ptr() as u64,264,0])
+}
+fn snapshot(cap:u64,target:u64)->i64{
     let mut reply=[0u8;264];
-    let result=call(0x40,[cap,domain,target,reply.as_mut_ptr() as u64,264,0]);
+    let result=read_snapshot(cap,target,&mut reply);
     // No model inference is started until a production snapshot, immutable
     // model/config and a frozen candidate/evidence context are all available.
     // This bootstrap deliberately does not accept a partially filled reply.
     core::hint::black_box((result,reply[0])).0
 }
-#[cfg(control_role="6")]
-fn role_step(cap:u64,target:u64,_generation:u64,_now:u64){snapshot(cap,target,1);}
-#[cfg(control_role="7")]
-fn role_step(cap:u64,target:u64,_generation:u64,_now:u64){snapshot(cap,target,12);}
+#[cfg(all(any(control_role="6",control_role="7"),not(cyx_joint_snapshot_load)))]
+fn role_step(cap:u64,target:u64,_generation:u64,_now:u64){snapshot(cap,target);}
+#[cfg(all(cyx_joint_snapshot_load,any(control_role="6",control_role="7")))]
+fn role_step(cap:u64,target:u64,generation:u64,_now:u64){snapshot_load_fixture::run(cap,target,generation);}
 #[cfg(control_role="2")]
-fn role_step(cap:u64,target:u64,_generation:u64,_now:u64){snapshot(cap,target,1);}
+fn role_step(cap:u64,target:u64,_generation:u64,_now:u64){snapshot(cap,target);}
 #[cfg(control_role="8")]
 fn role_step(_cap:u64,_target:u64,_generation:u64,now:u64){
     // Publication requires a real registered PlanKey/sidecar from role2.
@@ -196,7 +201,9 @@ extern "C" fn _start(arg_va:u64,args_len:u64)->!{
         file_fsync::run();
     }
     #[cfg(control_role="11")]
-    if target != 0 { audit::run(cap,target,generation); }
+    if let Some(boot_epoch) = audit::probe_boot_epoch(cap, target) {
+        audit::run(cap, boot_epoch, generation);
+    }
     #[cfg(all(file_receipt_query_probe, control_role = "11"))]
     file_receipt::run();
     #[cfg(not(all(file_receipt_query_probe, control_role = "11")))]

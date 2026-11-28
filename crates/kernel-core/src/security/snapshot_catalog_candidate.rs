@@ -8,9 +8,8 @@ use super::{
     slot_candidate::{SlotIdentity, verify_slot},
 };
 
-// Candidate mutation tooling is host-only, including in a native history
-// profile which deliberately exposes only read APIs.
-#[cfg(not(target_os = "none"))]
+// Mutation helpers require the exclusive resident volume owner and the
+// corresponding grant. A history reader has neither.
 #[path = "snapshot_lifecycle_candidate.rs"]
 pub mod lifecycle;
 

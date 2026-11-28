@@ -1,7 +1,7 @@
-//! Host-only D7 mutation candidate over the existing v1 redo writer.
+//! D7 mutation transactions over the existing v1 redo writer.
 //! The protected owner supplies the pinned current state, exact operation
 //! authorization, frozen root/COW custody and real journal reservation.
-//! These transitions do not install native mounts, grants or request recovery.
+//! The caller still owns the live mount, grants and recovery.
 
 use sha2::{Digest, Sha256};
 
@@ -300,10 +300,11 @@ pub fn extend_retention<I: EpochBlockIo>(
     )
 }
 
-fn expiring_binding(
+pub(crate) fn expiring_binding(
     catalog: &CatalogRecord,
     protection: &ProtectionRecord,
     target: WireSnapshotKey,
+    writes_quiesced: bool,
 ) -> Result<CatalogBinding, Error> {
     let slot = target.slot as usize;
     let Some(CatalogEntry::Active(binding)) = catalog.entries.get(slot) else {
@@ -316,7 +317,7 @@ fn expiring_binding(
     {
         return Err(Error::Stale);
     }
-    if protection.writes_open
+    if protection.writes_open && !writes_quiesced
         || protection.restore_phase != RestorePhase::Idle
         || protection.cleanup_frozen
         || protection.online_age_ns < protection.retention_deadlines[slot]
@@ -360,7 +361,7 @@ pub fn admit_expiration<I: EpochBlockIo>(
         |snapshot, _| {
             let catalog = snapshot.catalog.as_ref().ok_or(Error::Stale)?;
             let protection = snapshot.protection.as_ref().ok_or(Error::Stale)?;
-            expiring_binding(catalog, protection, target)?;
+            expiring_binding(catalog, protection, target, false)?;
             Ok(())
         },
         reserve,
@@ -383,7 +384,7 @@ pub fn mark_expired<I: EpochBlockIo>(
     let [catalog_page, request_page, scratch, ..] = &mut work.pages;
     let key = verify_mutation_call(writer, call, scratch)?;
     let (mut catalog, protection) = read_current(writer, expected)?;
-    let binding = expiring_binding(&catalog, &protection, target)?;
+    let binding = expiring_binding(&catalog, &protection, target, false)?;
     let journal = writer.evidence().ok_or(Error::Unknown)?;
     writer.read_committed(SNAPSHOT_REQUEST_START, scratch)?;
     let header = RequestStoreHeader::decode(scratch)?.ok_or(Error::Conflict)?;
@@ -421,18 +422,7 @@ pub fn mark_expired<I: EpochBlockIo>(
     };
     catalog.encode(catalog_page)?;
 
-    let mut terminal = pending;
-    terminal.state = RequestState::Done;
-    terminal.log_epoch = plan.log_epoch;
-    terminal.txid = plan.txid;
-    terminal.commit_lsn = plan.commit_lsn;
-    let mut result = [0; 56];
-    result[..40].copy_from_slice(&target.encode()?);
-    result[40..48].copy_from_slice(&plan.commit_lsn.to_le_bytes());
-    result[48..52].copy_from_slice(&1u32.to_le_bytes());
-    terminal.replace_payload(&result)?;
-    terminal.seal_result()?;
-    pending.permits_transition(&terminal)?;
+    let terminal = expiration_receipt(pending, plan)?;
     let (home, range) = record_location(index)?;
     writer.read_committed(home, request_page)?;
     terminal.encode(
@@ -451,6 +441,32 @@ pub fn mark_expired<I: EpochBlockIo>(
         },
     ];
     writer.append(plan, &images, |plan| reserve(plan, binding.identity))
+}
+
+pub(crate) fn expiration_receipt(
+    pending: RequestRecord,
+    plan: RedoTransaction,
+) -> Result<RequestRecord, Error> {
+    if pending.operation != SNAP_OP_DELETE_EXPIRED
+        || pending.state != RequestState::Pending
+        || pending.key.fs_uuid != plan.fs_uuid
+    {
+        return Err(Error::Conflict);
+    }
+    let target = pending.snapshot_key.ok_or(Error::Conflict)?;
+    let mut terminal = pending;
+    terminal.state = RequestState::Done;
+    terminal.log_epoch = plan.log_epoch;
+    terminal.txid = plan.txid;
+    terminal.commit_lsn = plan.commit_lsn;
+    let mut result = [0; 56];
+    result[..40].copy_from_slice(&target.encode()?);
+    result[40..48].copy_from_slice(&plan.commit_lsn.to_le_bytes());
+    result[48..52].copy_from_slice(&1u32.to_le_bytes());
+    terminal.replace_payload(&result)?;
+    terminal.seal_result()?;
+    pending.permits_transition(&terminal)?;
+    Ok(terminal)
 }
 
 /// The stopped caller and copied D7 request. The protected owner supplies
@@ -874,6 +890,153 @@ fn bitmap_hash(bitmap: &[[u8; SUPER_BYTES]; 4]) -> [u8; 32] {
     digest.finalize().into()
 }
 
+pub(crate) const GC_HOMES: [u32; 6] = [
+    SNAPSHOT_CATALOG_BLOCK,
+    SNAPSHOT_PROTECTION_BLOCK,
+    BITMAP_START,
+    BITMAP_START + 1,
+    BITMAP_START + 2,
+    BITMAP_START + 3,
+];
+
+/// Select a single already committed retirement obligation for an
+/// exclusive owner. The GC writer still requires the pin/quiescence proof.
+pub fn checkpoint_gc_target(mounted: &MountEvidence) -> Option<SlotIdentity> {
+    let snapshot = mounted.snapshot.as_ref()?;
+    let catalog = snapshot.catalog?;
+    let protection = snapshot.protection?;
+    if mounted.receipts.unresolved != 0
+        || protection.writes_open && !snapshot.has_open_proof()
+        || protection.restore_phase != RestorePhase::Idle
+        || snapshot.requests.nonterminal != 0
+    {
+        return None;
+    }
+    catalog
+        .entries
+        .iter()
+        .enumerate()
+        .find_map(|(slot, entry)| {
+            if let CatalogEntry::Deleting { binding, .. } = entry
+                && snapshot.has_committed_deletion(slot)
+                && protection.retention_deadlines[slot] <= protection.online_age_ns
+            {
+                return Some(binding.identity);
+            }
+            None
+        })
+}
+
+pub(crate) fn gc_successor(
+    mounted: &MountEvidence,
+    checkpoint_lsn: u64,
+    target: SlotIdentity,
+) -> Result<(CatalogRecord, ProtectionRecord, u64), Error> {
+    let staged = mounted.snapshot.ok_or(Error::Unauthorized)?;
+    let mut catalog = staged.catalog.ok_or(Error::Conflict)?;
+    let mut protection = staged.protection.ok_or(Error::Conflict)?;
+    let slot = target.slot as usize;
+    let Some(CatalogEntry::Deleting {
+        binding,
+        root_drop_commit_lsn,
+    }) = catalog.entries.get(slot).copied()
+    else {
+        return Err(Error::Stale);
+    };
+    if binding.identity != target
+        || root_drop_commit_lsn > checkpoint_lsn
+        || !staged.has_committed_deletion(slot)
+    {
+        return Err(Error::Conflict);
+    }
+    if protection.writes_open && !staged.has_open_proof()
+        || protection.restore_phase != RestorePhase::Idle
+        || protection.retention_deadlines[slot] > protection.online_age_ns
+        || staged.requests.nonterminal != 0
+        || mounted.receipts.unresolved != 0
+    {
+        return Err(Error::Busy);
+    }
+    catalog.entries[slot] = CatalogEntry::Free {
+        slot_generation: target.slot_generation,
+    };
+    catalog.generation = catalog.generation.checked_add(1).ok_or(Error::Exhausted)?;
+    protection.retention_deadlines[slot] = 0;
+    protection.object_generation = protection
+        .object_generation
+        .checked_add(1)
+        .ok_or(Error::Exhausted)?;
+    Ok((catalog, protection, root_drop_commit_lsn))
+}
+
+fn gc_images(work: &GcWorkspace) -> [RedoImage<'_>; GC_HOMES.len()] {
+    core::array::from_fn(|at| RedoImage {
+        home: GC_HOMES[at],
+        contents: match at {
+            0 => &work.catalog,
+            1 => &work.protection,
+            _ => &work.bitmap[at - 2],
+        },
+    })
+}
+
+/// Append an unchanged prior-image witness, followed by the exact six-home
+/// GC effect. The boot owner validates the whole selected journal before
+/// installation. No released block is supplied to the running allocator
+/// until that checkpoint and its raw homes have been independently checked.
+#[allow(clippy::too_many_arguments)]
+pub fn append_checkpoint_gc<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    volume: GcVolume<'_>,
+    mounted: &MountEvidence,
+    target: SlotIdentity,
+    mount_work: &mut MountWorkspace,
+    work: &mut GcWorkspace,
+    prove_quiescent: impl FnOnce(SlotIdentity, u64) -> Result<(), Error>,
+) -> Result<u32, Error> {
+    let evidence = writer.evidence().ok_or(Error::Unknown)?;
+    let (catalog, protection, lsn) =
+        gc_successor(mounted, evidence.superblock.checkpoint_lsn, target)?;
+    let snapshot = mounted.snapshot.as_ref().ok_or(Error::Unauthorized)?;
+    snapshot.verify_current(&mut work.catalog, |home, out| {
+        writer.read_committed(home, out)
+    })?;
+    writer.verify_append_extent(writer.prepare(GC_HOMES.len() * 2 + 1)?)?;
+    prove_quiescent(target, lsn)?;
+    writer.read_committed(SNAPSHOT_CATALOG_BLOCK, &mut work.catalog)?;
+    writer.read_committed(SNAPSHOT_PROTECTION_BLOCK, &mut work.protection)?;
+    for (i, page) in work.bitmap.iter_mut().enumerate() {
+        writer.read_committed(BITMAP_START + i as u32, page)?;
+    }
+    writer.append(
+        writer.prepare(GC_HOMES.len())?,
+        &gc_images(work),
+        |_| Ok(()),
+    )?;
+
+    let effective = SuperblockV1 {
+        checkpoint_lsn: evidence.last_commit_lsn,
+        ..evidence.superblock
+    };
+    let released = file_mount_v1::gc_bitmap_after(
+        &mut writer.committed_view(),
+        effective,
+        volume.baseline,
+        volume.snapshot,
+        mount_work,
+        &catalog,
+        &mut work.bitmap,
+    )?;
+    catalog.encode(&mut work.catalog)?;
+    protection.encode(&mut work.protection)?;
+    writer.append(
+        writer.prepare(GC_HOMES.len())?,
+        &gc_images(work),
+        |_| Ok(()),
+    )?;
+    Ok(released)
+}
+
 /// Retire one previously dropped root. Two full root censuses compute the
 /// exact bitmap delta while the file owner keeps writes and each external
 /// pin fenced. One redo commits the bitmap, catalog and retention together.
@@ -904,40 +1067,8 @@ pub fn retire_deleted_snapshot<I: EpochBlockIo>(
         mount_work,
         &mut policy,
     )?;
-    let staged = prior.snapshot.ok_or(Error::Unauthorized)?;
-    let mut catalog = staged.catalog.ok_or(Error::Conflict)?;
-    let mut protection = staged.protection.ok_or(Error::Conflict)?;
-    let slot = target.slot as usize;
-    let Some(CatalogEntry::Deleting {
-        binding,
-        root_drop_commit_lsn,
-    }) = catalog.entries.get(slot)
-    else {
-        return Err(Error::Stale);
-    };
-    if binding.identity != target || *root_drop_commit_lsn > before.checkpoint_lsn {
-        return Err(Error::Conflict);
-    }
-    if !staged.has_committed_deletion(slot) {
-        return Err(Error::Conflict);
-    }
-    if protection.writes_open
-        || protection.restore_phase != RestorePhase::Idle
-        || protection.retention_deadlines[slot] > protection.online_age_ns
-        || staged.requests.nonterminal != 0
-    {
-        return Err(Error::Busy);
-    }
-    prove_quiescent(target, *root_drop_commit_lsn)?;
-    catalog.entries[slot] = CatalogEntry::Free {
-        slot_generation: target.slot_generation,
-    };
-    catalog.generation = catalog.generation.checked_add(1).ok_or(Error::Exhausted)?;
-    protection.retention_deadlines[slot] = 0;
-    protection.object_generation = protection
-        .object_generation
-        .checked_add(1)
-        .ok_or(Error::Exhausted)?;
+    let (catalog, protection, lsn) = gc_successor(&prior, before.checkpoint_lsn, target)?;
+    prove_quiescent(target, lsn)?;
     let released = file_mount_v1::gc_bitmap_after(
         &mut writer.committed_view(),
         before,

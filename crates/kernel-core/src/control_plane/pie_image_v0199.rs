@@ -7,15 +7,58 @@
 //! never writes or publishes user mappings, never grants task capabilities
 //! and never treats a hash match as a complete trusted launch proof.
 use super::Error;
+use core::sync::atomic::{AtomicUsize, Ordering};
 use sha2::{Digest, Sha256};
 
+pub mod placement;
+
 pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+pub const PACKAGE_LOAD_CONCURRENCY: usize = 1;
 pub const PAGE_BYTES: u64 = 4096;
 pub const MAX_HEADERS: usize = 16;
 pub const MAX_RELOCATIONS: usize = 512;
 pub const MACHINE_AARCH64: u16 = 183;
 pub const TYPE_DYN: u16 = 3;
 pub const R_AARCH64_RELATIVE: u64 = 1027;
+
+/// A native owner shares this reservation across control and business PIE
+/// staging. The lease is held while the loader can touch unpublished pages.
+pub struct PackageLoadGate {
+    active: AtomicUsize,
+}
+
+impl PackageLoadGate {
+    pub const fn new() -> Self {
+        Self {
+            active: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn acquire(&self) -> Result<PackageLoad<'_>, Error> {
+        self.active
+            .fetch_update(Ordering::Acquire, Ordering::Relaxed, |active| {
+                (active < PACKAGE_LOAD_CONCURRENCY).then(|| active + 1)
+            })
+            .map(|_| PackageLoad { gate: self })
+            .map_err(|_| Error::Busy)
+    }
+}
+
+impl Default for PackageLoadGate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub struct PackageLoad<'a> {
+    gate: &'a PackageLoadGate,
+}
+
+impl Drop for PackageLoad<'_> {
+    fn drop(&mut self) {
+        self.gate.active.fetch_sub(1, Ordering::Release);
+    }
+}
 
 const PT_NULL: u32 = 0;
 const PT_LOAD: u32 = 1;
@@ -565,6 +608,20 @@ mod tests {
     extern crate std;
     use super::*;
     use std::vec;
+
+    #[test]
+    fn simultaneous_package_load_requires_the_shared_lease() {
+        let gate = PackageLoadGate::new();
+        let first = gate.acquire().unwrap();
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| assert!(matches!(gate.acquire(), Err(Error::Busy))))
+                .join()
+                .unwrap();
+        });
+        drop(first);
+        assert!(gate.acquire().is_ok());
+    }
 
     fn elf() -> std::vec::Vec<u8> {
         // One 4KiB RX LOAD followed by a 4KiB RW LOAD.

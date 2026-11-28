@@ -32,6 +32,7 @@ SEC_S_ROLE_LIMITS = CLASS_LIMITS[:2] + (SIGNED_ROLE_LIMIT,) * (len(SIGNED_ROLES)
 SEC_S_ROLE_TURNS = (15, 4, 1, 1, 1, 1, 1, 1)
 SIGNED_CONSOLE_QUOTA = 1_000_000
 SIGNED_RECOVERY_QUOTA = CLASS_LIMITS[RECOVERY]
+SIGNED_SUPERVISOR_AUDIT_QUOTA = 1_000_000
 NATIVE_CONTROL_QUOTA = 250_000
 NATIVE_DECISION_TURN = 400_000
 DECISION_DOMAIN_QUOTA = 500_000
@@ -68,7 +69,7 @@ def verify_trace(raw, summary, replacement_roles=None, recovery_slices=None, *, 
 
 def _replay_intervals(intervals, origin, summary, replacement_roles=None, recovery_slices=None,
                       *, boot_accounting=None, signed_roles=None, opening_recovery=None,
-                      sec_s_load=False, native_d01=False):
+                      sec_s_load=False, native_d01=False, native_snapshot=False, supervisor_audit=False):
     wall, counter, before = origin
     boot_intervals, boot_end, boot_cpu_ns = boot_accounting or (0, 0, 0)
     signed = signed_roles is not None
@@ -199,7 +200,8 @@ def _replay_intervals(intervals, origin, summary, replacement_roles=None, recove
                             KERNEL_COORDINATION_LIMIT - kernel_coordination - 200_000)
                 if signed:
                     expected = SIGNED_RECOVERY_QUOTA if category == RECOVERY else SIGNED_CONSOLE_QUOTA
-                native_control = native_d01 and category == COORDINATION and quota == NATIVE_CONTROL_QUOTA
+                native_control = ((native_d01 or native_snapshot) and category == COORDINATION
+                                  and quota == NATIVE_CONTROL_QUOTA)
                 require(quota == expected or native_control, "incorrect EL1 prepayment")
                 if category == RECOVERY:
                     recovery_count += 1
@@ -211,6 +213,8 @@ def _replay_intervals(intervals, origin, summary, replacement_roles=None, recove
                 if native_decision:
                     expected_quota = min(NATIVE_DECISION_TURN,
                                          DECISION_DOMAIN_QUOTA - decision_spending[expected_domain])
+                if signed and supervisor_audit and SIGNED_ROLES[role] == 11:
+                    expected_quota = SIGNED_SUPERVISOR_AUDIT_QUOTA
                 require((category, quota) == (expected_class, expected_quota)
                         and (domain == expected_domain or (sec_s_load and role == 0)),
                         "incorrect role grant class, domain, or quota")
@@ -297,7 +301,8 @@ def _replay_intervals(intervals, origin, summary, replacement_roles=None, recove
 def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
                         media_budget=None, frame_budget=None, business_entropy_budget=None,
                         runtime_recovery=(), sec_s_load=False, trace_final=None,
-                        native_d01=False, business_task_services=False):
+                        native_d01=False, business_task_services=False, business_file_owner=False,
+                        native_snapshot=False, supervisor_audit=False):
     """Bind sealed CPU accounting to the durable role inventory and native UART."""
     trace_sizes = {1: (SIGNED_TRACE_BYTES, SIGNED_CAPACITY),
                    2: (SIGNED_EARLY_TRACE_BYTES, SIGNED_EARLY_CAPACITY),
@@ -351,11 +356,11 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
                                  recovery_slices=(len(debits), max(debits)), signed_roles=roles,
                                  opening_recovery=(phase_start, phase_end))
 
-    if native_d01 or business_task_services:
+    if native_d01 or native_snapshot or business_task_services or business_file_owner:
         require(business_entropy_budget is not None, "native backends require admitted business CPUs")
     expected_recovery_counts = ((3, 2 + split_startup) if business_entropy_budget is None
-                                else (2 + split_startup + 3 + int(native_d01)
-                                      + int(business_task_services),))
+                                else (2 + split_startup + 3 + int(native_d01 or native_snapshot)
+                                      + int(business_task_services) + int(business_file_owner),))
     require(media_budget is not None and len(recovery) in expected_recovery_counts
             and 0 < phase_start < phase_end < count,
             "missing signed media accounting span")
@@ -366,10 +371,12 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
             == (1 if version == 3 else 2)
             and media_rows[-1][4] == RECOVERY + 1, "invalid signed media scope")
     current = tick
+    current_wall = wall
     media_recovery = []
     frame_recovery = []
     startup_recovery = []
     foreground_recovery = []
+    foreground_ranges = []
     roles_entered = False
     for index, row in enumerate(intervals):
         roles_entered |= bool(row[4] & 0xff00)
@@ -377,12 +384,14 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
             debits = startup_recovery
             if roles_entered:
                 debits = foreground_recovery
+                foreground_ranges.append((current_wall, row[0]))
             elif frame_start <= index < frame_end:
                 debits = frame_recovery
             elif phase_start <= index < phase_end:
                 debits = media_recovery
             debits.append(row[1] - current)
         current = row[1]
+        current_wall = row[0]
     if frame_budget is not None:
         require(intervals[frame_end - 1][4] == RECOVERY + 1
                 and all(0 <= used <= SIGNED_RECOVERY_QUOTA for used in frame_recovery)
@@ -402,18 +411,22 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
             and media_budget == (len(media_recovery), sum(media_recovery), SIGNED_RECOVERY_QUOTA)
             and sum(media_recovery) > 0, "signed media PMU debits differ from UART")
     pending = foreground_recovery
+    start = 0
+    runtime_ranges = []
     for count, used, quota in runtime_recovery:
         require(count > 0 and 0 < used <= count * quota == count * SIGNED_RECOVERY_QUOTA,
                 "invalid signed runtime Recovery budget")
         require(len(pending) >= count and sum(pending[:count]) == used,
                 "signed runtime Recovery PMU debits differ from UART")
         pending = pending[count:]
+        runtime_ranges.append(foreground_ranges[start:start + count])
+        start += count
     require(not pending, "missing signed runtime Recovery settlement")
     all_recovery = frame_recovery + media_recovery + startup_recovery + foreground_recovery
     result = _replay_intervals(
         intervals, (wall, tick, before), replay, signed_roles=roles,
         recovery_slices=(len(all_recovery), max(all_recovery)), sec_s_load=sec_s_load,
-        native_d01=native_d01,
+        native_d01=native_d01, native_snapshot=native_snapshot, supervisor_audit=supervisor_audit,
     )
     if frame_budget is not None:
         result.update(boot_frame_meta_recovery_batches=len(frame_recovery),
@@ -425,7 +438,8 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
                   early_boot_recovery_cpu_ns=startup_recovery[0])
     if foreground_recovery:
         result.update(runtime_recovery_batches=len(foreground_recovery),
-                      runtime_recovery_cpu_ns=sum(foreground_recovery))
+                      runtime_recovery_cpu_ns=sum(foreground_recovery),
+                      runtime_recovery_ranges_ns=runtime_ranges)
     return result
 
 

@@ -186,7 +186,11 @@ impl OneStateRedo {
         verify_stop: impl FnOnce(StopEvidence) -> Result<(), Error>,
     ) -> Result<ServiceRestartAppend, Error> {
         Self::extent(placement.first)?;
-        if gate.boot_epoch() != Some(sb.generation)
+        // A verified resident checkpoint can advance while the confirmed
+        // boot and its service generations remain active.
+        if !gate
+            .boot_epoch()
+            .is_some_and(|epoch| epoch != 0 && epoch <= sb.generation)
             || placement.fs_uuid != sb.fs_uuid
             || placement.log_epoch != sb.log_epoch
             || placement.boot_home.is_some()
@@ -504,7 +508,7 @@ impl VerifiedStateCommit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::control_plane::role_manifest_v0199::ROLES;
+    use crate::control_plane::role_manifest_v0199::{ROLES, Role};
     use crate::security::durable_role_epoch_v0199::{Change, DurableEpochGate, SlotBinding};
     struct HostDisk {
         blocks: [[u8; BLOCK_BYTES]; 4],
@@ -557,6 +561,93 @@ mod tests {
             flushes: 0,
         }
     }
+
+    #[test]
+    fn role_restart_keeps_its_boot_after_a_resident_checkpoint() {
+        let mut former = state();
+        former.last_boot_epoch = 1;
+        let slots = core::array::from_fn(|i| SlotBinding {
+            role: ROLES[i],
+            slot: i as u8,
+        });
+        let mut gate =
+            DurableEpochGate::recovered(&former.encode().unwrap(), slots, |_| Ok(())).unwrap();
+        let ticket = gate
+            .prepare(Change::AllocateBoot, |_| panic!("not a stop"))
+            .unwrap();
+        let boot = gate.after_image(ticket).unwrap();
+        let receipt = CommitEvidence {
+            fs_uuid: former.fs_uuid,
+            log_epoch: 2,
+            txid: 2,
+            commit_lsn: 8,
+            after_digest: digest(&boot),
+        };
+        assert_eq!(
+            gate.confirm(ticket, receipt, &boot, |_, _| Ok(())),
+            Ok(Outcome::Boot { epoch: 2 })
+        );
+        let checkpoint = SuperblockV1 {
+            fs_uuid: former.fs_uuid,
+            generation: 3,
+            checkpoint_lsn: 8,
+            log_epoch: 3,
+        };
+        let placement = RedoPlacement {
+            fs_uuid: checkpoint.fs_uuid,
+            log_epoch: checkpoint.log_epoch,
+            first: 8,
+            state_home: 7000,
+            boot_home: None,
+            txid: 4,
+            commit_lsn: 15,
+        };
+        let stop = StopEvidence {
+            role: Role::Supervisor,
+            generation: 1,
+            digest: [0x52; 32],
+        };
+        let mut log = OneStateRedo::zeroed();
+        let too_old = SuperblockV1 {
+            generation: 1,
+            checkpoint_lsn: 0,
+            log_epoch: 1,
+            ..checkpoint
+        };
+        let old_placement = RedoPlacement {
+            log_epoch: 1,
+            txid: 2,
+            commit_lsn: 7,
+            ..placement
+        };
+        assert_eq!(
+            log.prepare_restart(&mut gate, too_old, old_placement, stop, |_| panic!(
+                "stale checkpoint"
+            ))
+            .err(),
+            Some(Error::Conflict)
+        );
+        log.prepare_restart(&mut gate, checkpoint, placement, stop, |actual| {
+            assert_eq!(actual, stop);
+            Ok(())
+        })
+        .unwrap();
+        let mut expected = SecurityStateStoreV2::decode(&boot).unwrap();
+        expected.state_generation += 1;
+        let slot = ROLES.iter().position(|role| *role == stop.role).unwrap();
+        expected.service_generations[slot] += 1;
+        assert_eq!(
+            log.verify(
+                checkpoint,
+                placement.first,
+                placement.state_home,
+                placement.txid,
+                placement.commit_lsn,
+            ),
+            Ok(expected)
+        );
+    }
+
     #[test]
     fn write_order_and_unknown_after_second_flush() {
         let raw = state().encode().unwrap();

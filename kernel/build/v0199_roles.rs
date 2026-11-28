@@ -201,6 +201,7 @@ pub fn build(default_catalog: bool) {
     for rel in [
         "user/v0199-control/audit.rs",
         "user/v0199-control/audit_hash.rs",
+        "user/v0199-control/snapshot_load_fixture.rs",
         "user/v0199-control/catalog.rs",
         "user/v0199-control/file_read.rs",
         "user/v0199-control/file_receipt.rs",
@@ -272,6 +273,7 @@ pub fn build(default_catalog: bool) {
                 "--edition=2024",
                 "--check-cfg=cfg(control_role, values(\"2\", \"3\", \"6\", \"7\", \"8\", \"9\", \"10\", \"11\"))",
                 "--check-cfg=cfg(model_operator_probe)",
+                "--check-cfg=cfg(cyx_joint_snapshot_load)",
                 "--check-cfg=cfg(snapshot_catalog_probe)",
                 "--check-cfg=cfg(file_read_probe)",
                 "--check-cfg=cfg(file_receipt_query_probe)",

@@ -890,6 +890,30 @@ fn v019_sec_n_d_tls_pending_reply_prevents_even_quiescent_socket_retirement() {
 }
 
 #[test]
+fn local_echo_admission_rejects_an_over_limit_cleartext_handshake_header() {
+    let pair = v019_local_pairings();
+    let mut buffers = Buffers::new();
+    let mut server = pair[1].server(&mut buffers, 0).unwrap();
+    // A 16381-byte body plus its four-byte header exceeds the message cap.
+    let first_record = [22, 3, 3, 0, 2, 1, 0];
+    let next_record = [22, 3, 3, 0, 2, 0x3f, 0xfd];
+    assert_eq!(
+        server.receive_tls(&first_record).unwrap(),
+        first_record.len()
+    );
+    assert_eq!(server.receive_tls(&next_record[..6]).unwrap(), 6);
+    assert!(matches!(
+        server.receive_tls(&next_record[6..]),
+        Err(Error::Protocol(TlsError::InvalidMessage(
+            rustls::InvalidMessage::HandshakePayloadTooLarge
+        )))
+    ));
+    assert!(server.authenticated_peer().is_none());
+    assert_eq!(server.receive_capacity(), 0);
+    assert!(matches!(server.pump(1), Err(Error::Closed)));
+}
+
+#[test]
 fn authenticated_normal_close_requires_both_alerts_an_empty_output_and_live_proof() {
     let pair = v019_local_pairings();
     let mut client_buf = Buffers::new();

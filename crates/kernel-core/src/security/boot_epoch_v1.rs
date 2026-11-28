@@ -144,6 +144,9 @@ pub fn verify_boot_pair(
         txid,
         commit_lsn,
     )?;
+    if u64at(redos[0], 40) != u64::from(state_home) || u64at(redos[1], 40) != u64::from(boot_home) {
+        return Err(Error::Conflict);
+    }
     Ok(state)
 }
 /// 24 KiB explicitly preallocated progress workspace; no stack-sized copy
@@ -220,7 +223,8 @@ impl BootPairRedo {
                 .iter()
                 .any(|home| !(DATA_START..BLOCK_COUNT).contains(home))
             || state.fs_uuid != sb.fs_uuid
-            || state.last_boot_epoch != sb.generation
+            || state.last_boot_epoch == 0
+            || state.last_boot_epoch > sb.generation
         {
             return Err(Error::Conflict);
         }
@@ -232,7 +236,7 @@ impl BootPairRedo {
             sb,
             homes[0],
             homes[1],
-            state.last_boot_epoch,
+            sb.generation,
             sb.checkpoint_lsn.checked_add(4).ok_or(Error::Exhausted)?,
             &state.encode()?,
             &boot.encode()?,
@@ -1196,6 +1200,65 @@ mod tests {
         let recovered2 = rec2.verify(sb, 8, 7000, 7002, 3, 11).unwrap();
         assert_eq!(recovered2.last_boot_epoch, 7);
         assert_eq!(recovered2.state_generation, 9);
+    }
+
+    #[test]
+    fn normal_boot_pair_recovers_below_checkpoint_generation() {
+        let uuid = [1; 16];
+        let mut raw = prod_sb_raw(uuid);
+        p64(&mut raw, 32, 4);
+        p64(&mut raw, 40, 12);
+        p64(&mut raw, 48, 4);
+        let crc = crc32c_zeroed(&raw, 76).unwrap();
+        p32(&mut raw, 76, crc);
+        let sb = SuperblockV1::decode(&raw).unwrap();
+        let mut authority = BootEpochAuthority::open(
+            &prod_state(uuid, 2, 1),
+            &prod_boot(uuid, 1),
+            prod_slots(),
+            |_| Ok(()),
+        )
+        .unwrap();
+        let mut pair = BootPairRedo::new();
+        let mut disk = prod_disk(false);
+        let grant = authority
+            .allocate(&mut disk, &mut pair, prod_tx(&raw, 2, 4, 16))
+            .unwrap();
+        assert_eq!(grant.epoch(), 2);
+        assert_eq!(grant.receipt().txid, 4);
+        let state = pair.verify(sb, 2, 7000, 7002, 4, 16).unwrap();
+        let state_bytes = *pair.state_image();
+        let boot_bytes = *pair.boot_image();
+
+        disk.blocks[7] = [0; BLOCK];
+        assert_ne!(
+            pair.verify_uncommitted_prefix(&mut disk, sb, 2, [7000, 7002], state)
+                .unwrap(),
+            0
+        );
+        pair.verify_checkpointed_residue(&mut disk, sb, 2, [7000, 7002], state)
+            .unwrap();
+
+        // The reverse order belongs to the same-boot anchor, not the boot
+        // allocating pair, even with exact expected images and valid CRCs.
+        pair.encode(sb, 7002, 7000, 4, 16, &boot_bytes, &state_bytes)
+            .unwrap();
+        assert_eq!(
+            verify_boot_pair(
+                sb,
+                2,
+                7000,
+                7002,
+                &pair.begin,
+                &[&pair.state_redo, &pair.boot_redo],
+                &pair.commit,
+                &state_bytes,
+                &boot_bytes,
+                4,
+                16,
+            ),
+            Err(Error::Conflict)
+        );
     }
 
     #[test]

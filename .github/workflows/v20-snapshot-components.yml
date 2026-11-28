@@ -133,7 +133,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B tools/v020_g1_snapshot_wire.py 2>&1 | tee artifacts/snapshot-media/d7-wire.log
-          python3 -B tools/verify_v020_g1_parameter_use.py --list-candidates > artifacts/snapshot-media/g1-parameter-bindings.json
+          python3 -B tools/verify_v020_g1_parameter_use.py --frozen-source --list-candidates > artifacts/snapshot-media/g1-parameter-bindings.json
           python3 -B -m unittest -v tools.test_v020_g1_parameter_use 2>&1 | tee artifacts/snapshot-media/g1-parameter-scanner.log
           PYTHONPATH=tools python3 -B -m unittest test_v020_g1_file_budget 2>&1 | tee artifacts/snapshot-media/g1-budget-replay.log
           cargo test --locked --offline -p cyxia-kernel-core --test snapshot_g1_parameters --test snapshot_d7_wire 2>&1 | tee artifacts/snapshot-media/g1-parameters.log

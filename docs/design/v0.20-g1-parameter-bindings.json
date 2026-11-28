@@ -1,6 +1,108 @@
 {
   "schema": "cyxia-v020-g1-parameter-bindings/v1",
   "bindings": {
+    "action.D01.values": {
+      "owner": "ActionSchema.v2", "unit": "weight", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "1 => &[\n                GroupWeight(1),\n                GroupWeight(2),\n                GroupWeight(4),\n                GroupWeight(8),\n            ]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D02.values": {
+      "owner": "ActionSchema.v2", "unit": "tokens/100 ms", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "2 => &[\n                SpawnTokens(1),\n                SpawnTokens(2),\n                SpawnTokens(4),\n                SpawnTokens(8),\n            ]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D03.values": {
+      "owner": "ActionSchema.v2", "unit": "[pages, pages]", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "3 => &[\n                Cache {\n                    pages: 64,\n                    batch: 4,\n                },\n                Cache {\n                    pages: 256,\n                    batch: 16,\n                },\n                Cache {\n                    pages: 1024,\n                    batch: 32,\n                },\n                Cache {\n                    pages: 4096,\n                    batch: 64,\n                },\n            ]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D04.values": {
+      "owner": "ActionSchema.v2", "unit": "[pages, pages]", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "4 => &[\n                File {\n                    readahead: 0,\n                    flush: 4,\n                },\n                File {\n                    readahead: 2,\n                    flush: 8,\n                },\n                File {\n                    readahead: 8,\n                    flush: 16,\n                },\n                File {\n                    readahead: 16,\n                    flush: 32,\n                },\n            ]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D05.values": {
+      "owner": "ActionSchema.v2", "unit": "[slots, messages]", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "5 => &[\n                Ipc {\n                    budget: 8,\n                    batch: 1,\n                },\n                Ipc {\n                    budget: 32,\n                    batch: 4,\n                },\n                Ipc {\n                    budget: 64,\n                    batch: 8,\n                },\n                Ipc {\n                    budget: 128,\n                    batch: 16,\n                },\n            ]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D06.values": {
+      "owner": "ActionSchema.v2", "unit": "CPU ID", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "6 => &[IrqCpu(1), IrqCpu(2), IrqCpu(3)]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D07.values": {
+      "owner": "ActionSchema.v2", "unit": "us", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "7 => &[\n                SoftCoalesce(0),\n                SoftCoalesce(50),\n                SoftCoalesce(200),\n                SoftCoalesce(1000),\n            ]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D08.values": {
+      "owner": "ActionSchema.v2", "unit": "items", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "8 => &[\n                ServiceBatch(1),\n                ServiceBatch(2),\n                ServiceBatch(4),\n                ServiceBatch(8),\n            ]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D09.values": {
+      "owner": "ActionSchema.v2", "unit": "permille", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "9 => &[IoShare(100), IoShare(250), IoShare(500), IoShare(750)]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D10.values": {
+      "owner": "ActionSchema.v2", "unit": "messages", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "10 => &[TxBatch(1), TxBatch(4), TxBatch(8), TxBatch(16)]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D11.values": {
+      "owner": "ActionSchema.v2", "unit": "descriptors", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "11 => &[\n                NotifyBatch(1),\n                NotifyBatch(2),\n                NotifyBatch(4),\n                NotifyBatch(8),\n            ]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D12.values": {
+      "owner": "ActionSchema.v2", "unit": "connections/s", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "12 => &[UnauthRate(4), UnauthRate(8), UnauthRate(16), UnauthRate(32)]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D13.values": {
+      "owner": "ActionSchema.v2", "unit": "milli-core", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "13 => &[\n                BackgroundBudget(50),\n                BackgroundBudget(100),\n                BackgroundBudget(200),\n                BackgroundBudget(400),\n            ]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D14.values": {
+      "owner": "ActionSchema.v2", "unit": "recipe ID", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "14 => &[RecoveryRecipe(0), RecoveryRecipe(1), RecoveryRecipe(2)]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.D15.values": {
+      "owner": "ActionSchema.v2", "unit": "characters", "derivation": "Fixed local tiers accepted by ActionSchema v2",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "15 => &[\n                ConsolePump(1),\n                ConsolePump(8),\n                ConsolePump(32),\n                ConsolePump(64),\n            ]"]],
+      "uses": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "if !Self::values(domain)?.contains(&self)"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "ActionV2::decode(w.domain, 1, w.payload)?"]],
+      "tests": [["crates/kernel-core/src/control_plane/action_schema_v2.rs", "independent_literal_action_vectors_cover_every_normative_tier"], ["crates/kernel-core/src/control_plane/apply_work_v1.rs", "independent_complete_wire_vectors_cover_all_action_tiers"]]
+    },
+    "action.d11_notify_deadline_us": {
+      "owner": "ActionSchema.v2", "unit": "us", "derivation": "50 us from first queued descriptor before a VirtIO notification",
+      "definitions": [["crates/kernel-core/src/security/device.rs", "NOTIFY_DEADLINE_NS", "50_000"], ["crates/driver-virtio/src/queue.rs", "MAX_DELAY_NS", "50_000"]],
+      "uses": [["crates/kernel-core/src/security/device.rs", "age_ns >= NOTIFY_DEADLINE_NS"], ["crates/driver-virtio/src/queue.rs", "now.saturating_sub(self.first) >= MAX_DELAY_NS"], ["crates/driver-virtio/src/queue.rs", "p.now_ns().saturating_sub(self.first) >= MAX_DELAY_NS"]],
+      "tests": [["crates/kernel-core/src/security/device.rs", "sec_d08_lonely_chain_reaches_notification_deadline"], ["crates/driver-virtio/src/queue.rs", "first_deadline_sync_and_isolated_never_wait_for_threshold"]]
+    },
+    "action.d15_retry_us": {
+      "owner": "ActionSchema.v2", "unit": "us", "derivation": "Native console delays a blocked attempt by 100 us while retaining its queued suffix",
+      "definitions": [["crates/kernel-core/src/control_plane/d15_owner_v0199.rs", "RETRY", "100_000"]],
+      "uses": [["crates/kernel-core/src/control_plane/d15_owner_v0199.rs", "end.checked_add(RETRY)"]],
+      "tests": [["crates/kernel-core/src/control_plane/d15_owner_v0199.rs", "actual_successful_pump_required_and_full_retains_queue"]]
+    },
     "advice.disposition_bytes": {
       "owner": "AdviceDisposition.v1", "unit": "bytes", "derivation": "Fixed AdviceDisposition v1 frame",
       "definitions": [["crates/kernel-core/src/control_plane/advice_disposition_v1.rs", "DISPOSITION_BYTES", "240"]],
@@ -12,6 +114,18 @@
       "definitions": [["crates/kernel-core/src/control_plane/advice_envelope_v1.rs", "ADVICE_BYTES", "152"]],
       "uses": [["crates/kernel-core/src/control_plane/advice_envelope_v1.rs", "bytes.len() != ADVICE_BYTES"]],
       "tests": [["crates/kernel-core/src/control_plane/advice_envelope_v1.rs", "exact_152_byte_frame_uses_trusted_candidate_value"]]
+    },
+    "arch.entry_frame_margin_bytes": {
+      "owner": "PlatformSchema.v1", "unit": "bytes", "derivation": "Minimum space for the fixed native entry frame above the registered stack base",
+      "definitions": [["crates/kernel-core/src/security/memory.rs", "ENTRY_FRAME_BYTES", "512"]],
+      "uses": [["crates/kernel-core/src/security/memory.rs", "if sp - slot.base < ENTRY_FRAME_BYTES"], ["crates/kernel-core/src/security/memory.rs", "if !(ENTRY_FRAME_BYTES..=ENTRY_SCRATCH_BYTES).contains(&frame_len)"]],
+      "tests": [["crates/kernel-core/src/security/memory.rs", "sec_m12_sp_guard_and_entry_classification"]]
+    },
+    "audit.digest_label": {
+      "owner": "SecurityAudit.v2", "unit": "ASCII bytes", "derivation": "Shared SecurityAudit v2 digest domain for normal and persistent audit records",
+      "definition_anchors": [["kernel/src/arch/aarch64/production/observations/audit_record.rs", "digest.update(b\"CYX/AUDIT/v2\")"]],
+      "uses": [["crates/kernel-core/src/security/recovery_proof_store.rs", "hash(&[b\"CYX/AUDIT/v2\", &r[..96]])"]],
+      "tests": [["crates/kernel-core/src/security/recovery_proof_store_tests.rs", "delivery_ack_and_boot_takeover_keep_exact_identity"]]
     },
     "audit.recovery_digest_label": {
       "owner": "RecoveryProof.v2", "unit": "ASCII bytes", "derivation": "Domain of the per-CPU recovery digest chain",
@@ -40,7 +154,7 @@
     "evidence.verdict_digest_label": {
       "owner": "Verdict.v4", "unit": "ASCII bytes", "derivation": "Domain of the canonical V4 verdict digest",
       "definitions": [["crates/kernel-core/src/security/verdict_v4.rs", "LABEL", "b\"CYX/VERDICT/v4\""]],
-      "uses": [["crates/kernel-core/src/security/verdict_v4.rs", "hash.update(LABEL)"]],
+      "uses": [["crates/kernel-core/src/security/verdict_v4.rs", "hash.update(LABEL)"], ["tools/verify_v0199_verdicts.py", "digest(b\"CYX/VERDICT/v4\"+raw[:288])"], ["tools/verify_v0199_verdicts.py", "hashlib.sha256(b\"CYX/VERDICT/v4\" + body).digest()"]],
       "tests": [["crates/kernel-core/tests/verdict_v4_vectors.rs", "all_262_g4_records_match_the_reference_corpus"]]
     },
     "file.admit_digest_label": {
@@ -55,6 +169,30 @@
       "uses": [["kernel/src/arch/aarch64/production/media_staging/volume.rs", "file_format_v1::format_unified(disk, BLOCK_COUNT"]],
       "tests": [["crates/kernel-core/tests/snapshot_g1_parameters.rs", "d1_geometry_matches_file_format_and_system_object_owners"]]
     },
+    "file.disk_bytes": {
+      "owner": "FileFormat.v1", "unit": "bytes", "derivation": "131072 × 4096 B. Signed attachment converts each block to the exact sector count",
+      "definitions": [["crates/kernel-core/src/security/file_index_v0199.rs", "BLOCK_BYTES", "4096"], ["kernel/src/arch/aarch64/scratch_blk.rs", "SECTORS_PER_BLOCK", "(BLOCK_BYTES / SECTOR_BYTES) as u64"]],
+      "uses": [["kernel/src/arch/aarch64/scratch_blk.rs", "u64::from(BLOCK_COUNT) * SECTORS_PER_BLOCK"], ["crates/driver-virtio/src/block/batched.rs", "expected_sectors.is_some_and(|expected| expected != sectors)"]],
+      "tests": [["crates/kernel-core/src/security/file_format_v1.rs", "rejects_wrong_capacity_before_any_io"], ["crates/driver-virtio/src/block/batched.rs", "exact_writable_capacity_is_checked_before_dma_queue_publication"], ["tools/test_v020_g1_genesis.py", "test_existing_destination_is_preserved_and_short_image_rejected"]]
+    },
+    "file.initial_checkpoint_lsn": {
+      "owner": "FileFormat.v1", "unit": "LSN", "derivation": "Initial FileFormat v1 value serialized in both verified superblocks",
+      "definition_anchors": [["crates/kernel-core/src/security/file_format_v1.rs", "generation: 1,\n        checkpoint_lsn: 0,"]],
+      "uses": [["kernel/src/arch/aarch64/production/media_staging/volume.rs", "generation: 1,\n        checkpoint_lsn: 0,"]],
+      "tests": [["crates/kernel-core/src/security/file_format_v1.rs", "golden_format_passes_full_mount_validation_and_checkpoint_preflight"], ["crates/kernel-core/src/security/file_format_v1.rs", "superblock_crc32c_golden_and_both_copies_published"]]
+    },
+    "file.initial_log_epoch": {
+      "owner": "FileFormat.v1", "unit": "epoch", "derivation": "Initial FileFormat v1 value serialized in both verified superblocks",
+      "definition_anchors": [["crates/kernel-core/src/security/file_format_v1.rs", "checkpoint_lsn: 0,\n        log_epoch: 1,"]],
+      "uses": [["kernel/src/arch/aarch64/production/media_staging/volume.rs", "checkpoint_lsn: 0,\n        log_epoch: 1,"]],
+      "tests": [["crates/kernel-core/src/security/file_format_v1.rs", "golden_format_passes_full_mount_validation_and_checkpoint_preflight"], ["crates/kernel-core/src/security/file_format_v1.rs", "superblock_crc32c_golden_and_both_copies_published"]]
+    },
+    "file.initial_superblock_generation": {
+      "owner": "FileFormat.v1", "unit": "generation", "derivation": "Initial FileFormat v1 value serialized in both verified superblocks",
+      "definition_anchors": [["crates/kernel-core/src/security/file_format_v1.rs", "fs_uuid: m.fs_uuid,\n        generation: 1,"]],
+      "uses": [["kernel/src/arch/aarch64/production/media_staging/volume.rs", "fs_uuid: manifest.fs_uuid,\n        generation: 1,"]],
+      "tests": [["crates/kernel-core/src/security/file_format_v1.rs", "golden_format_passes_full_mount_validation_and_checkpoint_preflight"], ["crates/kernel-core/src/security/file_format_v1.rs", "superblock_crc32c_golden_and_both_copies_published"]]
+    },
     "file.inodes": {
       "owner": "FileFormat.v1", "unit": "inodes", "derivation": "The v1 table has 16 pages of 16 inode records",
       "definitions": [["crates/kernel-core/src/security/file_structure_v1.rs", "INODES", "256"]],
@@ -62,7 +200,7 @@
       "tests": [["crates/kernel-core/tests/snapshot_g1_parameters.rs", "d1_geometry_matches_file_format_and_system_object_owners"]]
     },
     "file.io_max_bytes": {
-      "owner": "FileServiceRequest.v4", "unit": "bytes", "derivation": "64 KiB per logical I/O",
+      "owner": "FileServiceRequest.v4", "unit": "bytes", "derivation": "64 KiB wire limit per logical I/O. The current signed file role uses a 256-byte transport.",
       "definitions": [["crates/kernel-core/src/security/file_service_v4.rs", "MAX_IO_BYTES", "65_536"]],
       "uses": [["crates/kernel-core/src/security/file_service_v4.rs", "le32(payload, 8)? as usize <= MAX_IO_BYTES"], ["crates/kernel-core/src/security/file_service_v4.rs", "len <= MAX_IO_BYTES && 12usize.checked_add(len)"]],
       "tests": [["crates/kernel-core/src/security/file_service_v4.rs", "file_read_write_limits_and_wrong_source_rejected"]]
@@ -82,8 +220,8 @@
     "file.max_bytes": {
       "owner": "FileFormat.v1", "unit": "bytes", "derivation": "8 MiB maximum per ordinary file",
       "definitions": [["crates/kernel-core/src/security/file_structure_v1.rs", "MAX_FILE", "8 * 1024 * 1024"]],
-      "uses": [["crates/kernel-core/src/security/file_structure_v1.rs", "|| size > MAX_FILE"]],
-      "tests": [["crates/kernel-core/tests/file_transactions_v1.rs", "ordinary_namespace_and_fsync_across_power_cuts"]]
+      "uses": [["crates/kernel-core/src/security/file_structure_v1.rs", "|| size > MAX_FILE"], ["kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs", "if len == 0 || end > MAX_FILE"], ["crates/kernel-core/src/security/file_fsync_v1.rs", "size as u64 > MAX_FILE"]],
+      "tests": [["crates/kernel-core/tests/file_transactions_v1.rs", "ordinary_namespace_and_fsync_across_power_cuts"], ["crates/kernel-core/src/security/file_fsync_v1.rs", "sparse_freeze_binds_positions_and_sizes_and_advances_only_proven_prefix"]]
     },
     "file.name_path_max": {
       "owner": "FileFormat.v1", "unit": "UTF-8 bytes", "derivation": "63 bytes per name and 512 bytes per absolute path",
@@ -97,11 +235,48 @@
       "uses": [["crates/kernel-core/src/security/recovery_v1.rs", "if !(1..=MAX_REDO).contains(&images)"]],
       "tests": [["crates/kernel-core/tests/file_transactions_v1.rs", "ordinary_namespace_and_fsync_across_power_cuts"]]
     },
+    "learn.canary_initial_windows": {
+      "owner": "LearningConfig.v2", "unit": "100 ms windows", "derivation": "Native contract ten seconds ÷ 100 ms and prototype initial permit of 100 windows",
+      "definitions": [["crates/kernel-core/src/control_plane/model_lifecycle_v0199.rs", "INITIAL_SECONDS", "10"], ["crates/kernel-core/src/control_plane/model_lifecycle_v0199.rs", "WINDOW_NS", "100_000_000"]],
+      "definition_anchors": [["crates/prototype/src/learning/governance.rs", "windows: 100,\n            quota: 100,"]],
+      "uses": [["crates/kernel-core/src/control_plane/model_lifecycle_v0199.rs", "permit.expires_ns - permit.start_ns != SECOND_NS * u64::from(INITIAL_SECONDS)"]],
+      "tests": [["crates/prototype/tests/learning_governance.rs", "insufficient_windows_need_independent_preexpiry_extension_and_three_bad_seconds_abort"], ["crates/kernel-core/src/control_plane/model_lifecycle_v0199.rs", "promotion_requires_closed_permit_and_verified_applied_feedback"]]
+    },
+    "learn.canary_max_windows": {
+      "owner": "LearningConfig.v2", "unit": "100 ms windows", "derivation": "Prototype extended canary lease caps its schedulable windows at 300",
+      "definition_anchors": [["crates/prototype/src/learning/governance.rs", "new_windows > 300"]],
+      "uses": [["crates/prototype/src/learning/governance.rs", "permit.windows = new_windows"]],
+      "tests": [["crates/prototype/tests/learning_governance.rs", "insufficient_windows_need_independent_preexpiry_extension_and_three_bad_seconds_abort"]]
+    },
+    "learn.model_shape": {
+      "owner": "LearningConfig.v2", "unit": "neurons/layer", "derivation": "Prototype rejects model not matching the fixed four-layer inference shape",
+      "definitions": [["crates/prototype/src/learning/manifest.rs", "SHAPE", "[64, 32, 16, 1]"]],
+      "uses": [["crates/prototype/src/learning/manifest.rs", "manifest.shape != SHAPE"], ["crates/prototype/src/learning/worker/encode.rs", "model_manifest.shape != manifest::SHAPE"]],
+      "tests": [["crates/prototype/tests/learning_train.rs", "full_integer_reference_matches_independent_extreme_models_and_fixed_operators"]]
+    },
+    "learn.train_val_per_domain": {
+      "owner": "LearningConfig.v2", "unit": "samples/domain", "derivation": "Prototype enforces at least eight training and four independent validation samples per family",
+      "definitions": [["crates/prototype/src/learning/data.rs", "MIN_TRAINING_PER_FAMILY", "8"], ["crates/prototype/src/learning/data.rs", "MIN_VALIDATION_PER_FAMILY", "4"]],
+      "uses": [["crates/prototype/src/learning/worker/execute.rs", "*n < MIN_TRAINING_PER_FAMILY as u16"], ["crates/prototype/src/learning/worker/execute.rs", "*n < MIN_VALIDATION_PER_FAMILY as u16"]],
+      "tests": [["crates/prototype/tests/learning_worker.rs", "resumable_training_and_independent_validation_match_host_exactly"]]
+    },
+    "learn.window_sec": {
+      "owner": "LearningConfig.v2", "unit": "s", "derivation": "Prototype fixed observation duration for one evidence window, in nanoseconds",
+      "definitions": [["crates/prototype/src/learning/reward.rs", "OBSERVATION_NS", "10_000_000_000"]],
+      "uses": [["crates/prototype/src/learning/reward.rs", "c.observation_end_ns.checked_sub(c.observation_ns) != Some(OBSERVATION_NS)"], ["crates/prototype/src/learning/reward.rs", "performance_window(requests, start, OBSERVATION_NS, work)"]],
+      "tests": [["crates/prototype/tests/learning_reward.rs", "insufficient_windows_keep_raw_penalties_but_do_not_hide_malformed_requests"]]
+    },
     "offline.signature_label": {
       "owner": "OfflineConfigEnvelope.v1", "unit": "ASCII bytes", "derivation": "Domain of the canonical offline envelope signature",
       "definitions": [["crates/kernel-core/src/security/offline_config_v1.rs", "SIGNATURE_LABEL", "b\"CYX/OFFLINE/v1\""]],
       "uses": [["crates/kernel-core/src/security/offline_config_v1.rs", "SIGNATURE_LABEL,"]],
       "tests": [["crates/kernel-core/src/security/offline_config_v1.rs", "real_ed25519_signature_binds_exact_config_and_domain_label"]]
+    },
+    "platform.anonymous_window": {
+      "owner": "PlatformSchema.v1", "unit": "B address range", "derivation": "Frozen half-open 64–256 GiB range. The signed task group's owned 2 MiB leaf is selected at startup from disjoint candidates; checked reserve, mapping and fault handling stay inside that aperture. Evidence covers the signed business loader; other role layouts remain in the source inventory.",
+      "definitions": [["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "ANONYMOUS_WINDOW", "0x0000_0010_0000_0000..0x0000_0040_0000_0000"]],
+      "uses": [["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "Some(ANONYMOUS_WINDOW.start + index * EL0_LEAF_BYTES)"], ["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "ANONYMOUS_WINDOW.contains(&base)"], ["kernel/src/arch/aarch64/production/signed_business/task_vm.rs", "placement::valid_anonymous_aperture(base)"], ["kernel/src/arch/aarch64/production/signed_business/task_vm.rs", "checked_user_span(\n            address,\n            count,\n            self.base,\n            self.base + placement::EL0_LEAF_BYTES,\n        )"]],
+      "tests": [["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "signed_task_aperture_is_aligned_and_inside_the_frozen_window"]]
     },
     "platform.control_cpu": {
       "owner": "PlatformSchema.v1", "unit": "CPU ID", "derivation": "The pinned CPU0 identifier",
@@ -115,17 +290,48 @@
       "uses": [["crates/kernel-core/src/control_plane/cpu0_v0199.rs", "online == ONLINE"]],
       "tests": [["crates/kernel-core/src/control_plane/cpu0_v0199.rs", "cpu0_is_the_only_control_and_three_others_are_business"]]
     },
+    "platform.dtb_pa": {
+      "owner": "PlatformSchema.v1", "unit": "B physical address", "derivation": "QEMU virt DTB resides at the base of RAM",
+      "definitions": [["crates/platform-virt/src/lib.rs", "RAM_BASE", "0x40000000"]],
+      "uses": [["kernel/src/arch/aarch64/boot.rs", "(HIGH + cyxia_platform_virt::RAM_BASE) as *const u8"]],
+      "tests": [["crates/platform-virt/tests/fdt.rs", "valid_virt_resources"]]
+    },
+    "platform.entry_pa": {
+      "owner": "PlatformSchema.v1", "unit": "B physical address", "derivation": "QEMU virt kernel entry and linker load base",
+      "definitions": [["crates/platform-virt/src/lib.rs", "ENTRY", "0x40200000"]],
+      "definition_anchors": [["kernel/linker/aarch64.ld", ". = 0x40200000;"]],
+      "uses": [["kernel/src/arch/aarch64/mod.rs", "entry = const cyxia_platform_virt::ENTRY"]],
+      "tests": [["tests/host/test_elf.py", "test_valid"]]
+    },
     "platform.page_bytes": {
       "owner": "PlatformSchema.v1", "unit": "bytes", "derivation": "4 KiB native translation granule",
       "definitions": [["crates/kernel-core/src/frame_meta_v0199.rs", "PAGE", "4096"], ["crates/kernel-core/src/control_plane/pie_image_v0199.rs", "PAGE_BYTES", "4096"], ["crates/kernel-core/src/control_plane/role_manifest_v0199.rs", "PAGE_SIZE", "4096"]],
       "uses": [["crates/kernel-core/src/frame_meta_v0199.rs", "COUNT as u64 * PAGE"], ["crates/kernel-core/src/control_plane/pie_image_v0199.rs", "align != PAGE_BYTES"], ["crates/kernel-core/src/control_plane/role_manifest_v0199.rs", "entry.ttbr0_root % PAGE_SIZE"]],
       "tests": [["crates/kernel-core/src/frame_meta_v0199.rs", "exact_layout_and_full_1g_conservation_with_retained_dma"], ["crates/kernel-core/src/control_plane/pie_image_v0199.rs", "phdr_overflow_truncated_file_overlap_and_bad_manifest_rejected"]]
     },
+    "platform.pie_window": {
+      "owner": "PlatformSchema.v1", "unit": "B address range", "derivation": "Frozen half-open 4–32 GiB range; 2 MiB start granularity and a complete private native image fitting within one leaf table. Evidence covers the signed business loader; other role layouts remain in the source inventory.",
+      "definitions": [["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "PIE_WINDOW", "0x0000_0001_0000_0000..0x0000_0008_0000_0000"]],
+      "uses": [["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "let image_slots = (PIE_WINDOW.end - PIE_WINDOW.start - image_bytes) / EL0_LEAF_BYTES + 1;"], ["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "let image = PIE_WINDOW.start + image_slot * EL0_LEAF_BYTES;"], ["kernel/src/arch/aarch64/production/signed_business.rs", "placement::validate_image_and_stack(layout.image, layout.stack_top, IMAGE_BYTES as u64)"]],
+      "tests": [["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "native_pie_covers_first_and_last_frozen_slot"]]
+    },
     "platform.ram_bytes": {
       "owner": "PlatformSchema.v1", "unit": "bytes", "derivation": "262144 physical frames × 4096 bytes",
       "definitions": [["crates/kernel-core/src/frame_meta_v0199.rs", "RAM_BYTES", "COUNT as u64 * PAGE"]],
       "uses": [["crates/kernel-core/src/frame_meta_v0199.rs", "ram.len != RAM_BYTES"], ["kernel/src/arch/aarch64/production/frames/dense.rs", "ram.len != RAM_BYTES"]],
       "tests": [["crates/kernel-core/tests/snapshot_g1_parameters.rs", "d5_reserves_fit_the_existing_resource_owner_units"]]
+    },
+    "platform.random_attempts": {
+      "owner": "PlatformSchema.v1", "unit": "attempts", "derivation": "Each private native EL0 image/stack or anonymous aperture nomination accepts at most 16 CSPRNG draws. Rejected samples and unavailable private tables fail before context publication. Evidence covers the signed business loader; other role layouts remain in the source inventory.",
+      "definitions": [["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "MAX_RANDOM_ATTEMPTS", "16"]],
+      "uses": [["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", ".take(MAX_RANDOM_ATTEMPTS)"], ["kernel/src/arch/aarch64/production/signed_business.rs", "const PAIR_DRAW_BYTES: usize = placement::MAX_RANDOM_ATTEMPTS * 16;"], ["kernel/src/arch/aarch64/production/signed_business.rs", "const ANON_DRAW_BYTES: usize = placement::MAX_RANDOM_ATTEMPTS * 8;"]],
+      "tests": [["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "native_placement_stops_after_sixteen_rejected_draws"]]
+    },
+    "platform.stack_window": {
+      "owner": "PlatformSchema.v1", "unit": "B address range", "derivation": "Frozen half-open 384–448 GiB stack-top range; page-aligned native stack with an independent unmapped guard in its private leaf. Evidence covers the signed business loader; other role layouts remain in the source inventory.",
+      "definitions": [["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "STACK_TOP_WINDOW", "0x0000_0060_0000_0000..0x0000_0070_0000_0000"]],
+      "uses": [["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "!STACK_TOP_WINDOW.contains(&stack_top)"], ["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "guard >= STACK_TOP_WINDOW.start && guard / EL0_LEAF_BYTES == (stack_top - 1) / EL0_LEAF_BYTES"], ["kernel/src/arch/aarch64/production/signed_business.rs", "placement::validate_image_and_stack(layout.image, layout.stack_top, IMAGE_BYTES as u64)"]],
+      "tests": [["crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "native_stack_excludes_window_end_and_keeps_one_private_guard_page"]]
     },
     "policy.actions_max": {
       "owner": "PolicySchema.v2", "unit": "actions/plan", "derivation": "Maximum number of ordered local actions",
@@ -187,11 +393,23 @@
       "uses": [["crates/prototype/src/domains/tasks/scheduler.rs", "WINDOW_NS - IRQ_MAINTENANCE_RESERVE_NS"]],
       "tests": [["crates/prototype/src/domains/tasks/scheduler.rs", "window_splits_into_ninety_ms_business_and_ten_ms_reserve"]]
     },
+    "resource.cap_depth": {
+      "owner": "ResourceSchema.v1", "unit": "levels", "derivation": "CapRecord v3 structural gate caps encoded depth at eight",
+      "definition_anchors": [["crates/kernel-core/src/security/cap_record_v3.rs", "|| self.depth > 8"]],
+      "uses": [["crates/kernel-core/src/security/cap_record_v3.rs", "if !self.valid()"], ["crates/kernel-core/src/security/cap_record_v3.rs", "depth: u16at(b, 84)"]],
+      "tests": [["crates/kernel-core/src/security/cap_record_v3.rs", "record_type_rights_and_exact_holder_cap_lookup"]]
+    },
     "resource.completion_slots_each": {
       "owner": "ResourceSchema.v1", "unit": "slots/queue", "derivation": "Independent ordinary and recovery completion credit maxima",
       "definitions": [["crates/prototype/src/domains/io.rs", "COMPLETION_CREDITS", "64"]],
       "uses": [["crates/prototype/src/domains/io.rs", "self.usage.submit_credits == COMPLETION_CREDITS"]],
       "tests": [["crates/kernel-core/tests/g1_shared_resources.rs", "ordinary_saturation_preserves_recovery_io_and_terminal_custody"]]
+    },
+    "resource.control_coord_ms": {
+      "owner": "ResourceSchema.v1", "unit": "ms/window", "derivation": "Coordination index of the ordered class limits includes role and kernel debits",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "30_000_000, 8_000_000, 7_500_000, 8_000_000, 8_000_000, 8_500_000,"]],
+      "uses": [["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "requested > CLASS_LIMITS[class.index()].saturating_sub(self.spent[class.index()])"], ["kernel/src/arch/aarch64/production/signed_resident.rs", "Role::ModelManager | Role::Supervisor => (Class::Coordination, 0, 500_000)"]],
+      "tests": [["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "kernel_coordination_is_prepaid_and_cannot_borrow_role_or_recovery_credit"]]
     },
     "resource.control_pool_bytes": {
       "owner": "ResourceSchema.v1", "unit": "bytes", "derivation": "8 MiB total bounded control allocation",
@@ -204,6 +422,12 @@
       "definitions": [["crates/kernel-core/src/control_plane/role_manifest_v0199.rs", "ROLE_COUNT", "8"]],
       "uses": [["kernel/src/arch/aarch64/production/signed_resident.rs", "selectors: [u64; ROLE_COUNT]"]],
       "tests": [["tools/verify_v020_g0_freeze.py", "verify_topology_and_abi"]]
+    },
+    "resource.control_rpc_slot_bytes": {
+      "owner": "ResourceSchema.v1", "unit": "bytes/slot", "derivation": "2048-byte bound per request/reply slot. The signed audit and publisher transports charge a single 16-slot reservation in the control pool.",
+      "definitions": [["crates/kernel-core/src/control_plane/control_rpc_v1.rs", "CONTROL_RPC_SLOT_BYTES", "2048"], ["crates/kernel-core/src/control_plane/control_rpc_v1.rs", "CONTROL_RPC_POOL_BYTES", "(NORMAL_SLOTS + RECOVERY_SLOTS) * CONTROL_RPC_SLOT_BYTES"]],
+      "uses": [["crates/kernel-core/src/control_plane/control_rpc_v1.rs", "core::mem::size_of::<Slot>() <= CONTROL_RPC_SLOT_BYTES"], ["crates/kernel-core/src/control_plane/control_rpc_v1.rs", "core::mem::size_of::<RpcTable>() <= CONTROL_RPC_POOL_BYTES"], ["kernel/src/arch/aarch64/production/signed_control.rs", "+ CONTROL_RPC_POOL_BYTES"], ["kernel/src/arch/aarch64/production/signed_control.rs", "static mut CONTROL_RPC: RpcTable = RpcTable::new();"]],
+      "tests": [["crates/kernel-core/src/control_plane/control_rpc_v1.rs", "shared_budget_preserves_independent_audit_and_publisher_custody"], ["crates/kernel-core/src/control_plane/control_rpc_v1.rs", "ordinary_role_slots_and_executor_capacity_do_not_borrow_recovery"]]
     },
     "resource.control_rpc_slots": {
       "owner": "ResourceSchema.v1", "unit": "slots", "derivation": "Ten ordinary physical slots plus six separately reserved recovery slots",
@@ -220,7 +444,8 @@
     "resource.cpu_window_ms": {
       "owner": "ResourceSchema.v1", "unit": "ms", "derivation": "100 ms × 1,000,000 ns/ms",
       "definitions": [["crates/contracts/src/resource.rs", "CPU_ACCOUNTING_WINDOW_NS", "100_000_000"]],
-      "uses": [["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "pub use cyxia_contracts::CPU_ACCOUNTING_WINDOW_NS as WINDOW_NS"], ["crates/prototype/src/domains/types.rs", "pub use cyxia_contracts::CPU_ACCOUNTING_WINDOW_NS as WINDOW_NS"], ["crates/prototype/src/domains/tasks/scheduler.rs", "let window = finished_ns / WINDOW_NS"]],
+      "definition_anchors": [["tools/v0199_budget_trace.py", "WINDOW = 100_000_000"]],
+      "uses": [["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "pub use cyxia_contracts::CPU_ACCOUNTING_WINDOW_NS as WINDOW_NS"], ["crates/prototype/src/domains/types.rs", "pub use cyxia_contracts::CPU_ACCOUNTING_WINDOW_NS as WINDOW_NS"], ["crates/prototype/src/domains/tasks/scheduler.rs", "let window = finished_ns / WINDOW_NS"], ["kernel/src/arch/aarch64/production/signed_resident.rs", "start.wall / WINDOW_NS != window"], ["tools/v0199_budget_trace.py", "before // WINDOW == wall // WINDOW"], ["tools/v0199_budget_trace.py", "last_window = max(wall, end - 1) // WINDOW"]],
       "tests": [["tools/test_v020_g1_file_budget.py", "test_charges_both_windows_when_the_scheduler_carries_completion"], ["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "measured_boundary_split_conserves_debit_and_never_invents_credit"]]
     },
     "resource.d09_normal_window_bytes": {
@@ -235,11 +460,23 @@
       "uses": [["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "DECISION_DOMAIN_LIMIT_NS.saturating_sub(spent)"], ["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "overrun |= *d > DECISION_DOMAIN_LIMIT_NS"]],
       "tests": [["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "g1_control_window_retains_full_recovery_debit"]]
     },
+    "resource.finding_review_slot_bytes": {
+      "owner": "ResourceSchema.v1", "unit": "bytes/slot", "derivation": "Compile-time upper bound on one live finding review row",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/security_finding.rs", "core::mem::size_of::<Option<FindingRow>>() <= 512"]],
+      "uses": [["crates/kernel-core/src/control_plane/security_finding.rs", "rows: [Option<FindingRow>; FINDING_SLOTS]"]],
+      "tests": [["crates/kernel-core/src/control_plane/security_finding.rs", "fixed_evaluation_window_and_slots_cannot_be_refilled_by_retries"]]
+    },
     "resource.finding_review_slots": {
       "owner": "ResourceSchema.v1", "unit": "slots", "derivation": "Bounded finding ledger rows",
       "definitions": [["crates/kernel-core/src/control_plane/security_finding.rs", "FINDING_SLOTS", "16"]],
       "uses": [["crates/kernel-core/src/control_plane/security_finding.rs", "rows: [Option<FindingRow>; FINDING_SLOTS]"]],
       "tests": [["crates/kernel-core/src/control_plane/security_finding.rs", "fixed_evaluation_window_and_slots_cannot_be_refilled_by_retries"]]
+    },
+    "resource.frame_meta_bytes": {
+      "owner": "ResourceSchema.v1", "unit": "bytes/frame", "derivation": "Compile-time C layout size from all published frame ownership fields",
+      "definition_anchors": [["crates/kernel-core/src/frame_meta_v0199.rs", "core::mem::size_of::<FrameMeta>() == 40"]],
+      "uses": [["kernel/src/arch/aarch64/production/frames/dense.rs", ".cast::<FrameMeta>()"], ["crates/kernel-core/src/frame_meta_v0199.rs", "const TABLE_BYTES: usize = COUNT * 40"]],
+      "tests": [["crates/kernel-core/src/frame_meta_v0199.rs", "exact_layout_and_full_1g_conservation_with_retained_dma"]]
     },
     "resource.frame_meta_count": {
       "owner": "ResourceSchema.v1", "unit": "frames", "derivation": "1 GiB divided by 4096 bytes",
@@ -252,6 +489,12 @@
       "definitions": [["crates/kernel-core/src/frame_meta_v0199.rs", "TABLE_BYTES", "COUNT * 40"]],
       "uses": [["kernel/src/arch/aarch64/production/frames/dense.rs", "reserve_user_pool(info, TABLE_BYTES as u64)"]],
       "tests": [["crates/kernel-core/tests/snapshot_g1_parameters.rs", "d5_reserves_fit_the_existing_resource_owner_units"]]
+    },
+    "resource.frame_meta_reserved_pages": {
+      "owner": "ResourceSchema.v1", "unit": "pages", "derivation": "10485760 frame table bytes ÷ 4096 bytes per page",
+      "definition_anchors": [["crates/kernel-core/src/frame_meta_v0199.rs", "fixed[1].len != TABLE_BYTES as u64"]],
+      "uses": [["kernel/src/arch/aarch64/production/frames/dense.rs", "let metadata = reserve_user_pool(info, TABLE_BYTES as u64).map_err(|_| Error::Range)?"], ["crates/kernel-core/src/frame_meta_v0199.rs", ".checked_add((r.len / PAGE) as u32)"]],
+      "tests": [["crates/kernel-core/src/frame_meta_v0199.rs", "exact_layout_and_full_1g_conservation_with_retained_dma"]]
     },
     "resource.io_queue_max": {
       "owner": "ResourceSchema.v1", "unit": "requests", "derivation": "Physical scheduler entries",
@@ -271,6 +514,24 @@
       "uses": [["crates/kernel-core/src/control_plane/policy_lock_v0199.rs", "held.len() >= MAX_LOCKS_PER_IRQ_OFF"]],
       "tests": [["crates/kernel-core/src/control_plane/policy_lock_v0199.rs", "lock_count_cap_is_eight_actual_locks"]]
     },
+    "resource.max_package_bytes": {
+      "owner": "ResourceSchema.v1", "unit": "bytes", "derivation": "8 MiB upper bound in the verified PIE parser. The native signed profile also enforces smaller per-role capacities",
+      "definitions": [["crates/kernel-core/src/control_plane/pie_image_v0199.rs", "MAX_IMAGE_BYTES", "8 * 1024 * 1024"]],
+      "uses": [["crates/kernel-core/src/control_plane/pie_image_v0199.rs", "bytes.len() > MAX_IMAGE_BYTES"], ["kernel/src/arch/aarch64/production/role_loader.rs", "let verified = VerifiedRolePackage::verify_checkpointed("]],
+      "tests": [["crates/kernel-core/src/control_plane/pie_image_v0199.rs", "phdr_overflow_truncated_file_overlap_and_bad_manifest_rejected"], ["crates/kernel-core/src/control_plane/pie_image_v0199.rs", "role_inventory_requires_exact_package_sidecar_abi_and_stack"]]
+    },
+    "resource.ops_slot_us": {
+      "owner": "ResourceSchema.v1", "unit": "us/domain/window", "derivation": "One operations grant per domain with a 2000 us maximum",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "if requested > 2_000_000 || self.operations_seen & bit != 0"]],
+      "uses": [["kernel/src/arch/aarch64/production/signed_resident.rs", "Role::Operations => (Class::Operations, round, 2_000_000)"]],
+      "tests": [["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "g1_control_window_retains_full_recovery_debit"]]
+    },
+    "resource.optional_us": {
+      "owner": "ResourceSchema.v1", "unit": "us/window", "derivation": "Optional index of the CPU0 class limits. The learning data gate applies the same debit",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "8_000_000, 8_000_000, 8_500_000,"]],
+      "uses": [["crates/kernel-core/src/control_plane/learning_data_v0199.rs", "e.optional_cpu_ns > 8_500_000"], ["kernel/src/arch/aarch64/production/signed_resident.rs", "Role::Validator | Role::Learner => (Class::Optional, 0, 500_000)"]],
+      "tests": [["crates/kernel-core/src/control_plane/role_budget_v0199.rs", "fixed_categories_share_single_cpu_and_recovery_cannot_be_borrowed"]]
+    },
     "resource.ordinary_ipc_payload_bytes": {
       "owner": "ResourceSchema.v1", "unit": "bytes", "derivation": "512-byte copied ordinary receive payload bound",
       "definitions": [["crates/kernel-core/src/security/ipc_receive_v3.rs", "PAYLOAD_BYTES", "512"]],
@@ -282,6 +543,18 @@
       "definitions": [["crates/kernel-core/src/control_plane/registered_gate_v3.rs", "MAX_PUBLISHED_PLANS", "64"]],
       "uses": [["crates/kernel-core/src/control_plane/registered_gate_v3.rs", "self.published_count() >= MAX_PUBLISHED_PLANS"]],
       "tests": [["crates/kernel-core/src/control_plane/registered_gate_v3.rs", "sixty_four_inflight_plus_one_frozen_preserve_unknown_and_release_by_exact_key"]]
+    },
+    "resource.progress_pool_bytes": {
+      "owner": "ResourceSchema.v1", "unit": "bytes", "derivation": "Separate 8192 KiB progress reservation uses the platform 8 MiB pool geometry",
+      "definitions": [["crates/kernel-core/src/security/file_media_unified_v1.rs", "PROGRESS_POOL_KIB", "8192"]],
+      "uses": [["kernel/src/arch/aarch64/production/frames/dense.rs", "let progress = reserve_user_pool(info, POOL_BYTES).map_err(|_| Error::Range)?"], ["crates/kernel-core/tests/snapshot_g1_parameters.rs", "u64::from(unified::PROGRESS_POOL_KIB) * KIB as u64"]],
+      "tests": [["crates/kernel-core/src/frame_meta_v0199.rs", "exact_layout_and_full_1g_conservation_with_retained_dma"], ["crates/kernel-core/tests/snapshot_g1_parameters.rs", "d5_reserves_fit_the_existing_resource_owner_units"]]
+    },
+    "resource.recv_slot_bytes": {
+      "owner": "ResourceSchema.v1", "unit": "bytes/endpoint", "derivation": "Fixed per-directional-endpoint receive reservation backing, including the occupied record and its metadata; the queue is budgeted independently.",
+      "definitions": [["crates/kernel-core/src/security/ipc_receive_v3.rs", "RECV_SLOT_BYTES", "1024"]],
+      "uses": [["crates/kernel-core/src/security/ipc_receive_v3.rs", "core::mem::size_of::<ReceiveSlot>() == RECV_SLOT_BYTES"], ["crates/kernel-core/src/security/ipc_receive_v3.rs", "self.receive_slot.reservation = Some(Reservation {"], ["kernel/src/arch/aarch64/production/signed_syscalls.rs", "queue: DirectionalEndpoint<1>"]],
+      "tests": [["crates/kernel-core/src/security/ipc_receive_v3.rs", "receive_slot_holds_one_maximum_frame_until_matching_ack"]]
     },
     "resource.recovery_ms": {
       "owner": "ResourceSchema.v1", "unit": "ms/window", "derivation": "Recovery class entry in CLASS_LIMITS ÷ 1000000 ns/ms",
@@ -301,11 +574,35 @@
       "uses": [["crates/kernel-core/src/control_plane/registered_gate_v3.rs", "self.history_next = (self.history_next + 1) % TERMINAL_HISTORY"]],
       "tests": [["crates/kernel-core/src/control_plane/registered_gate_v3.rs", "bounded_terminal_summary_history_retains_only_latest_256_distinct_plan_keys"]]
     },
+    "resource.thread_hard_budget_milli": {
+      "owner": "ResourceSchema.v1", "unit": "milli-core/thread", "derivation": "Prototype admission caps a single task budget at the per-CPU capacity of 900",
+      "definitions": [["crates/prototype/src/cores.rs", "CAPACITY_MILLI", "900"]],
+      "uses": [["crates/prototype/src/cores.rs", "spec.budget_milli > CAPACITY_MILLI"]],
+      "tests": [["crates/prototype/tests/cores.rs", "aggregate_spare_capacity_does_not_allow_per_core_overcommit"], ["crates/kernel-core/tests/control_plane.rs", "thread_budget_stops_at_quota_and_absolute_deadline"]]
+    },
+    "resource.unpublished_plan_max": {
+      "owner": "ResourceSchema.v1", "unit": "plan/controller epoch", "derivation": "One frozen candidate in addition to the 64 published nonterminal obligations",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/registered_gate_v3.rs", "slots: [Option<Pending>; MAX_PUBLISHED_PLANS + 1]"]],
+      "uses": [["crates/kernel-core/src/control_plane/registered_gate_v3.rs", "if self.frozen_or_legacy_busy().is_some()"]],
+      "tests": [["crates/kernel-core/src/control_plane/registered_gate_v3.rs", "sixty_four_inflight_plus_one_frozen_preserve_unknown_and_release_by_exact_key"]]
+    },
+    "rules.apply_deadline_ms": {
+      "owner": "RuleProfile.v2", "unit": "ms", "derivation": "50 ms × 1000000 ns/ms, beginning at publication and enforced through owner dispatch",
+      "definitions": [["kernel/src/arch/aarch64/production/signed_control/native.rs", "APPLY_DEADLINE_NS", "50_000_000"]],
+      "uses": [["kernel/src/arch/aarch64/production/signed_control/native/apply.rs", ".checked_add(APPLY_DEADLINE_NS)"], ["kernel/src/arch/aarch64/production/signed_control/native.rs", "now.saturating_sub(a.published_ns) >= APPLY_DEADLINE_NS"]],
+      "tests": [["crates/prototype/tests/learning_governance.rs", "closing_never_restarts_the_fifty_ms_action_or_finalization_deadline"]]
+    },
     "rules.d01_protected_wait_ms": {
       "owner": "RuleProfile.v2", "unit": "ms", "derivation": "One 100 ms accounting window",
       "definitions": [["crates/prototype/src/domains/tasks/scheduler.rs", "FAIR_WAIT_NS", "WINDOW_NS"]],
       "uses": [["crates/prototype/src/domains/tasks/scheduler.rs", "now.saturating_sub(t.ready_since) >= FAIR_WAIT_NS"]],
       "tests": [["crates/prototype/tests/domain_tasks.rs", "scheduler_executes_minima_before_weighted_surplus"]]
+    },
+    "rules.hold_ms": {
+      "owner": "RuleProfile.v2", "unit": "ms", "derivation": "100 ms minimum hold is enforced by the native D05, D07 and D15 owners before a value change",
+      "definitions": [["crates/kernel-core/src/control_plane/d05_owner_v0199.rs", "HOLD", "100_000_000"], ["crates/kernel-core/src/control_plane/d07_owner_v0199.rs", "HOLD", "100_000_000"], ["crates/kernel-core/src/control_plane/d15_owner_v0199.rs", "HOLD", "100_000_000"]],
+      "uses": [["crates/kernel-core/src/control_plane/d05_owner_v0199.rs", "now - self.last_change < HOLD"], ["crates/kernel-core/src/control_plane/d07_owner_v0199.rs", "now - self.last_change < HOLD"], ["crates/kernel-core/src/control_plane/d15_owner_v0199.rs", "now.saturating_sub(self.last_change) < HOLD"]],
+      "tests": [["crates/kernel-core/src/control_plane/d05_owner_v0199.rs", "shrink_keeps_fifo_and_exact_retry_batch_effect_after_copy"], ["crates/kernel-core/src/control_plane/d07_owner_v0199.rs", "exact_grid_slack_and_hard_deadlines"], ["crates/kernel-core/src/control_plane/d15_owner_v0199.rs", "actual_successful_pump_required_and_full_retains_queue"]]
     },
     "rules.lease_ms": {
       "owner": "RuleProfile.v2", "unit": "ms", "derivation": "10000 ms × 1000000 ns/ms from the authenticated snapshot",
@@ -313,11 +610,35 @@
       "uses": [["crates/prototype/src/domains/types.rs", "snapshot_ns.checked_add(POLICY_NS)"]],
       "tests": [["crates/kernel-core/src/control_plane/registered_gate_v3.rs", "continuous_plan_requires_exact_lease_and_distinct_live_role_ids"], ["crates/prototype/tests/domain_tasks.rs", "scheduler_installs_already_published_weight_after_snapshot_admission_expires"]]
     },
+    "rules.max_reversals_per_sec": {
+      "owner": "RuleProfile.v2", "unit": "reversals/s", "derivation": "Prototype freezes on the fifth reversal within a rolling one-second window",
+      "definitions": [["crates/prototype/src/domains/stability.rs", "REVERSALS_TO_FREEZE", "5"], ["crates/prototype/src/domains/stability.rs", "SECOND_NS", "1_000_000_000"]],
+      "uses": [["crates/prototype/src/domains/stability.rs", "now_ns - self.reversal_ns[index] <= SECOND_NS"], ["crates/prototype/src/domains/stability.rs", "if retained == REVERSALS_TO_FREEZE"]],
+      "tests": [["crates/prototype/tests/domain_stability.rs", "rolling_reversals_cannot_escape_across_a_fixed_second_boundary"]]
+    },
+    "rules.sensitive_domains": {
+      "owner": "RuleProfile.v2", "unit": "domain IDs", "derivation": "D06, D11, D12 and D14 deny adoption of model advice",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/advisory.rs", "let sensitive = matches!(trusted.domain, 6 | 11 | 12 | 14)"]],
+      "uses": [["crates/kernel-core/src/control_plane/advisory.rs", "let adopted = !sensitive"]],
+      "tests": [["crates/kernel-core/src/control_plane/advisory.rs", "security_sensitive_domains_never_adopt_model_candidates"]]
+    },
+    "rules.snapshot_age_ms": {
+      "owner": "RuleProfile.v2", "unit": "ms", "derivation": "100 ms × 1000000 ns/ms maximum age before a trusted snapshot is stale",
+      "definitions": [["crates/control-model/src/native_v0199.rs", "MAX_AGE_NS", "100_000_000"]],
+      "uses": [["crates/kernel-core/src/control_plane/snapshot_store_v3.rs", "now_ns - snap.sampled_ns >= MAX_AGE_NS"], ["crates/control-model/src/native_v0199.rs", "now_ns - self.sampled_ns >= MAX_AGE_NS"]],
+      "tests": [["crates/kernel-core/src/control_plane/snapshot_store_v3.rs", "snapshot_scope_redaction_age_and_retirement"]]
+    },
     "rules.storage_max_bytes": {
       "owner": "RuleProfile.v2", "unit": "bytes", "derivation": "64 KiB maximum stored RuleProfile v2",
       "definitions": [["crates/kernel-core/src/control_plane/rule_profile_v2.rs", "MAX_BYTES", "64 * 1024"]],
       "uses": [["crates/kernel-core/src/control_plane/rule_profile_v2.rs", "bytes.len() > MAX_BYTES"]],
       "tests": [["crates/kernel-core/src/control_plane/rule_profile_v2.rs", "reject_old_version_wrong_length_unsafe_mode_and_reserved_bytes"]]
+    },
+    "security.score_thresholds": {
+      "owner": "SecurityBrainSchema.v2", "unit": "Q8.8", "derivation": "Positive score cut-offs determine the structural severity accepted for a finding",
+      "definition_anchors": [["crates/kernel-core/src/control_plane/security_finding.rs", "1..=255 => self.severity == 1,\n                256..=511 => self.severity == 2,\n                512..=i16::MAX => self.severity == 3,"]],
+      "uses": [["crates/kernel-core/src/control_plane/security_finding.rs", "self.structurally_valid()\n            && self.boot_epoch == trusted.boot_epoch"]],
+      "tests": [["crates/kernel-core/src/control_plane/security_finding.rs", "corrupt_length_reserved_kind_score_and_legacy_format_fail_closed"]]
     },
     "tcp.mss_values": {
       "owner": "TcpSchema.v1", "unit": "bytes", "derivation": "Ordered indices for eight SYN cookie MSS tiers",
@@ -337,11 +658,51 @@
       "uses": [["crates/kernel-core/src/security/network.rs", "hkdf_subkey(&syn_domain_key, SYN_COOKIE_LABEL)"]],
       "tests": [["crates/kernel-core/src/security/network.rs", "sec_n09_cookie_mac_binds_every_field"]]
     },
+    "resource.load_concurrency": {
+      "owner": "ResourceSchema.v1", "unit": "packages", "derivation": "One active native PIE staging lease across control, business and file-role loaders",
+      "definitions": [["crates/kernel-core/src/control_plane/pie_image_v0199.rs", "PACKAGE_LOAD_CONCURRENCY", "1"]],
+      "uses": [["crates/kernel-core/src/control_plane/pie_image_v0199.rs", "active < PACKAGE_LOAD_CONCURRENCY"], ["kernel/src/arch/aarch64/production/role_loader.rs", "let _load = PACKAGE_LOAD.acquire()?"], ["kernel/src/arch/aarch64/production/signed_business.rs", "let _load = super::role_loader::PACKAGE_LOAD.acquire()?"]],
+      "tests": [["crates/kernel-core/src/control_plane/pie_image_v0199.rs", "simultaneous_package_load_requires_the_shared_lease"]]
+    },
+    "tls.handshake_message_max_bytes": {
+      "owner": "TlsSchema.v1", "unit": "bytes", "derivation": "Maximum complete LocalEcho TLS 1.3 handshake message including its four-byte header; checked in the record stream and after authenticated decryption.",
+      "definitions": [["crates/net-transport/src/tls_handshake_bound.rs", "MAX_HANDSHAKE_MESSAGE_BYTES", "16_384"]],
+      "uses": [["crates/net-transport/src/tls_handshake_bound.rs", "size as usize + HANDSHAKE_HEADER_BYTES > MAX_HANDSHAKE_MESSAGE_BYTES"], ["crates/net-transport/src/tls_handshake_bound.rs", "self.handshake.observe(message.payload)?;"], ["crates/net-transport/src/tls.rs", "self.cleartext_records.observe(&bytes[..count])"]],
+      "tests": [["crates/net-transport/src/tls_handshake_bound.rs", "decrypted_handshake_applies_the_complete_size_limit_across_fragments"], ["crates/net-transport/src/tls_duplex_tests.rs", "local_echo_admission_rejects_an_over_limit_cleartext_handshake_header"]]
+    },
     "tls.leaf_der_max_bytes": {
       "owner": "TlsSchema.v1", "unit": "bytes", "derivation": "Maximum encoded leaf certificate passed to the peer verifier",
       "definitions": [["crates/net-transport/src/tls.rs", "MAX_CERTIFICATE", "4096"]],
       "uses": [["crates/net-transport/src/tls.rs", "certificate.as_ref().len() > MAX_CERTIFICATE"]],
       "tests": [["crates/net-transport/src/tls.rs", "entropy_failure_prevents_pairing_construction"]]
     }
+  },
+  "gaps": {
+    "audit.deny_reason_count": {"reason": "Audit rows and RecoveryProof retain reason IDs. The complete 32-code owner table, namespace validation and index-boundary tests are missing.", "sources": ["kernel/src/arch/aarch64/production/observations/audit_record.rs", "crates/kernel-core/src/security/recovery_proof_v2.rs"]},
+    "crypto.hkdf_domain_labels": {"reason": "TLS, TCP-ISN and ASLR labels are consumed by NetworkRandom. SYN and ACK have documented labels but no matching derivation use was found.", "sources": ["crates/kernel-core/src/security/network/entropy.rs", "crates/kernel-core/src/security/network.rs", "kernel/src/arch/aarch64/production/net_entropy.rs"]},
+    "platform.kaslr_base": {"reason": "The linked/high-half placement can be inspected. The frozen base must be tied to an actual entropy-selected EL1 relocation at boot.", "sources": ["kernel/linker/aarch64.ld", "kernel/src/arch/aarch64/mod.rs", "kernel/src/arch/aarch64/boot.rs"]},
+    "platform.kaslr_slots": {"reason": "No native random EL1 relocation selector with 256 slots or slot-boundary test was found.", "sources": ["kernel/linker/aarch64.ld", "kernel/src/arch/aarch64/mod.rs", "kernel/src/arch/aarch64/boot.rs"]},
+    "platform.random_alignment": {"reason": "Business PIE sampling uses 2 MiB slots. A shared placement rule with an exercised EL1 KASLR use is still missing.", "sources": ["kernel/src/arch/aarch64/production/signed_business.rs", "kernel/src/arch/aarch64/mod.rs", "kernel/linker/aarch64.ld"]},
+    "resource.batch_metadata_max": {"reason": "The lock meter counts acquisitions. There is no mapped 16-object metadata batch cap across memory/control mutation and lock admission.", "sources": ["crates/kernel-core/src/control_plane/policy_lock_v0199.rs", "crates/kernel-core/src/security/memory.rs"]},
+    "resource.bbm_transition_slots": {"reason": "Native mapping updates implement break-before-make. The bounded transition table with 64 slots and its full-table recovery evidence are missing.", "sources": ["kernel/src/arch/aarch64/production/role_loader.rs", "kernel/src/arch/aarch64/v0199_control_bringup.rs", "crates/kernel-core/src/security/memory.rs"]},
+    "resource.control_pool_kib_rows": {"reason": "The total native 8 MiB reserve is live. The complete per-owner row partition and exact aggregate accounting still need active bindings.", "sources": ["crates/kernel-core/src/frame_meta_v0199.rs", "kernel/src/arch/aarch64/production/frames/dense.rs", "crates/kernel-core/src/security/file_media_unified_v1.rs"]},
+    "resource.executor_targets_max": {"reason": "The signed controller has a concrete executor path. No 96-target native registration envelope and saturation case were found.", "sources": ["kernel/src/arch/aarch64/production/signed_control/native.rs", "crates/kernel-core/src/control_plane/registered_gate_v3.rs"]},
+    "resource.finding_review_pool_bytes": {"reason": "The control component has 16 rows statically bounded at 512 bytes each. No 8 KiB native owner reservation with shared-pool accounting was found.", "sources": ["crates/kernel-core/src/control_plane/security_finding.rs", "crates/kernel-core/src/frame_meta_v0199.rs"]},
+    "resource.irq_handler_us": {"reason": "The deployed IRQ and device paths need dispatch/completion measurement with a tested 25 us handler limit. The lock IRQ-off budget measures a different interval.", "sources": ["kernel/src/arch/aarch64/mod.rs", "crates/kernel-core/src/control_plane/policy_lock_v0199.rs", "crates/kernel-core/src/security/device.rs"]},
+    "resource.lock_copy_bytes": {"reason": "The current lock meter enforces times and held-lock count. The protected copy path still needs a 256-byte per-lock bound and a boundary test.", "sources": ["crates/kernel-core/src/control_plane/policy_lock_v0199.rs", "kernel/src/arch/aarch64/production/signed_resident.rs"]},
+    "resource.lock_ticket_page_bytes": {"reason": "No charged 4096-byte native lock-ticket backing page was found.", "sources": ["crates/kernel-core/src/control_plane/policy_lock_v0199.rs", "crates/kernel-core/src/frame_meta_v0199.rs", "kernel/src/arch/aarch64/production/frames/dense.rs"]},
+    "resource.lock_ticket_slot_bytes": {"reason": "No 32-byte lock-ticket layout with a size assertion and native allocator use was found.", "sources": ["crates/kernel-core/src/control_plane/policy_lock_v0199.rs", "crates/kernel-core/src/frame_meta_v0199.rs"]},
+    "resource.lock_ticket_slots": {"reason": "The held-lock bound exists. The separate 80-ticket capacity, role partition and recovery reuse remain unmapped.", "sources": ["crates/kernel-core/src/control_plane/policy_lock_v0199.rs", "crates/kernel-core/src/frame_meta_v0199.rs"]},
+    "resource.new_contracts_kib": {"reason": "The parser bounds RuleProfile bytes and permit code accounts for retained permits. A combined 64 KiB charge for every required fixed metadata row needs its native budget check.", "sources": ["crates/kernel-core/src/control_plane/rule_profile_v2.rs", "crates/kernel-core/src/control_plane/trial_permit_v1.rs", "crates/kernel-core/src/frame_meta_v0199.rs"]},
+    "rules.d12_hold_ms": {"reason": "Static D12 values and the ordinary minimum are checked. The native rate executor must enforce the 1000 ms hold on live changes and retain token debt.", "sources": ["crates/kernel-core/src/control_plane/action_schema_v2.rs", "crates/kernel-core/src/security/network.rs", "kernel/src/arch/aarch64/production/signed_control/native.rs"]},
+    "rules.d14_cooldown_ms": {"reason": "The decision gate enforces the one-shot shape. The registered recovery executor has no mapped 1000 ms cooldown and retry evidence.", "sources": ["crates/kernel-core/src/control_plane/registered_gate_v3.rs", "crates/kernel-core/src/control_plane/plan_wire_v2.rs", "kernel/src/arch/aarch64/production/signed_control/native.rs"]},
+    "test.n10b_pending_target_ms": {"reason": "The overload-only host proof lacks the N10-B native legitimate-flow schedule and per-flow 300 ms pending bound.", "sources": ["tools/acceptance_coverage.py", "crates/kernel-core/src/security/network.rs"]},
+    "test.n13_legit_rate": {"reason": "The bounded host bucket contracts do not drive the N13 schedule at five legitimate connections per second.", "sources": ["tools/acceptance_coverage.py", "crates/kernel-core/src/security/network.rs"]},
+    "test.n13_pending_target_ms": {"reason": "The host N13 contracts do not measure the 600 ms pending bound on the frozen native acceptance schedule.", "sources": ["tools/acceptance_coverage.py", "crates/kernel-core/src/security/network.rs"]},
+    "test.network_rtt_max_ms": {"reason": "The N10/N13 stable proof sources do not capture the 20 ms RTT bound and expected packet conditions for the same live run.", "sources": ["tools/acceptance_coverage.py", "tools/v020_tls_peer.py"]},
+    "test.signer_rate": {"reason": "The Signer integrity path has host coverage. A native isolated 16 jobs/s run with identity and completion capture is missing.", "sources": ["tools/acceptance_coverage.py", "crates/net-transport/src/tls.rs", "crates/kernel-core/src/security/network/tls_packages.rs"]}
+  },
+  "source_reviews": {
+    "crates/platform-virt/tests/fdt.rs": {"sha256": "017d5784c1cc09f488cf796be930b838cda2280ef53e1b855a659104d6740475", "sites": [{"kind": "include_locations", "line": 2, "column": 20, "key": "platform.dtb_pa", "reason": "Fixed QEMU FDT bytes for the independent virt physical base test", "inputs": {"tests/fixtures/fdt/virt.dtb": "9f697b782dea301044a3e8f5b9a1f4347d7bee318e6557c32af16812d7b5adbf"}}]}
   }
 }

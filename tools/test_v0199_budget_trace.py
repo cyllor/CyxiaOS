@@ -3,7 +3,11 @@
 import struct
 import unittest
 
-from v0199_budget_trace import HEADER, MAGIC, ROW, TRACE_BYTES, WINDOW, verify_sustained, verify_trace
+from v0199_budget_trace import (
+    HEADER, MAGIC, ROW, SEC_S_ROLE_TURNS, TRACE_BYTES, WINDOW, verify_sustained, verify_trace,
+)
+from verify_v020_g1_joint_budget import shared_load_overlap
+from verify_v020_sec_s import loaded_role_windows, saturated_windows
 
 
 class BudgetTraceTests(unittest.TestCase):
@@ -128,6 +132,28 @@ class BudgetTraceTests(unittest.TestCase):
         struct.pack_into("<Q", raw, HEADER.size + last * ROW.size + 32, (2 << 32) | (7 << 8) | 4)
         with self.assertRaisesRegex(ValueError, "missing sustained role grant"):
             verify_sustained(raw, windows)
+
+    def test_joint_load_requires_same_window_evidence_and_replays_recovery_gap(self):
+        complete = [window for window in range(10, 29) if window != 18]
+        replay = {"budget_complete_eight_role_windows": complete,
+                  "budget_window_replay": [
+                      {"window": window, "upper_ns": 40_000_000,
+                       "role_cpu_ns": [23_000_000, 6_000_000], "role_returned_turns": SEC_S_ROLE_TURNS}
+                      for window in complete
+                  ]}
+        audit = {"holds": [15, 16, 17, 18], "drains": [20, 21],
+                 "first_read_ns": 15 * WINDOW, "first_ack_ns": 19 * WINDOW + 10}
+        io = {"open_writes": {"windows_with_io": [16]},
+              "file_fsync": {"windows_with_io": [17, 18, 19], "last_ns": 19 * WINDOW + 9},
+              "audit": {"windows_with_flush": [20]}}
+        d01 = {16, 17, 18, 19, 20, 21}
+        loaded = list(loaded_role_windows(replay))
+        overlap = shared_load_overlap(loaded, audit, io, d01)
+        self.assertTrue(all(overlap.values()))
+        self.assertEqual(overlap["fsync_with_full_audit_and_held_dma"], [17])
+        self.assertEqual([row["window"] for row in saturated_windows(replay)], list(range(10, 18)))
+        d01.remove(20)
+        self.assertEqual(shared_load_overlap(loaded, audit, io, d01)["audit_drain_with_d01_and_held_dma"], [])
 
 
 if __name__ == "__main__":

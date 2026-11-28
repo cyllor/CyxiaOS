@@ -589,7 +589,7 @@ fn lifecycle_reopen_uses_the_signed_volume_and_generations() {
         &key.verifying_key().to_bytes(),
         bindings,
         &mut [0; 1024],
-        |header, _, lists| signed::verify_lifecycle_payload(header, lists),
+        signed::verify_lifecycle_payload,
     )
     .unwrap();
     let config = Some(&verified);
@@ -747,7 +747,7 @@ fn signed_tls_boot_pair_rotates_replays_and_revokes_without_changing_file_homes(
             public,
             bindings,
             &mut [0; 1024],
-            |header, _, lists| signed::verify_lifecycle_payload(header, lists),
+            signed::verify_lifecycle_payload,
         )
         .unwrap()
     }

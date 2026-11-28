@@ -44,6 +44,13 @@ const CATALOG: PinnedStartupCatalog<'static> = PinnedStartupCatalog {
     )),
 };
 
+#[cfg(all(cyxia_startup_catalog, feature = "v020-production-g1-shared-io-load"))]
+pub(super) fn shared_io_fixture_key() -> bool {
+    // RFC 8032 test vector 1, the repository's public scratch signer.
+    CATALOG.boot_public_key
+        == b"\xd7\x5a\x98\x01\x82\xb1\x0a\xb7\xd5\x4b\xfe\xd3\xc9\x64\x07\x3a\x0e\xe1\x72\xf3\xda\xa6\x23\x25\xaf\x02\x1a\x68\xf7\x07\x51\x1a"
+}
+
 #[cfg(cyxia_network_predecessor)]
 const PREDECESSOR: PinnedStartupCatalog<'static> = PinnedStartupCatalog {
     boot_public_key: CATALOG.boot_public_key,
@@ -249,8 +256,20 @@ pub(super) fn snapshot_authority(
         env!("OUT_DIR"),
         "/startup-catalog/snapshot-authority.sig"
     ));
+    let restore = include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/startup-catalog/snapshot-restore.bin"
+    ));
+    let restore_signature = include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/startup-catalog/snapshot-restore.sig"
+    ));
     if wire.is_empty() && signature.is_empty() {
-        return Ok(None);
+        return if restore.is_empty() && restore_signature.is_empty() {
+            Ok(None)
+        } else {
+            Err(Error::Unauthorized)
+        };
     }
     let volume = include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/file-volume.bin"));
     let volume_signature =
@@ -259,7 +278,7 @@ pub(super) fn snapshot_authority(
     UnifiedFileVolume::verify(config, CATALOG.boot_public_key, volume, volume_signature)?
         .ok_or(Error::Unauthorized)?;
     checkpoint()?;
-    SnapshotAuthority::verify(
+    let authority = SnapshotAuthority::verify(
         &CATALOG,
         config,
         super::role_loader::lifecycle_package_digests(),
@@ -269,8 +288,15 @@ pub(super) fn snapshot_authority(
             .as_slice()
             .try_into()
             .map_err(|_| Error::Invalid)?,
-    )
-    .map(Some)
+    )?;
+    if restore.is_empty() && restore_signature.is_empty() {
+        return Ok(Some(authority));
+    }
+    checkpoint()?;
+    authority.with_restore_intent(
+        restore.as_slice().try_into().map_err(|_| Error::Invalid)?,
+        restore_signature.as_slice().try_into().map_err(|_| Error::Invalid)?,
+    ).map(Some)
 }
 
 #[cfg(all(cyxia_startup_catalog, not(cyxia_lifecycle_package_signature)))]

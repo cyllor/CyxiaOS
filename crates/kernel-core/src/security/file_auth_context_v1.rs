@@ -618,18 +618,34 @@ impl AdmissionLedgerV1 {
 /// version advance and the two digests. Overflow permanently stops the
 /// object (Exhausted), never wraps.
 pub fn freeze_local(
-    mut proposal: AdmitRequestV3,
+    proposal: AdmitRequestV3,
     current_prepared_version: u64,
     boot_epoch: u64,
     original_user_frame: &[u8],
     data: &[u8],
+) -> Result<AdmitRequestV3, Error> {
+    freeze_local_digest(
+        proposal,
+        current_prepared_version,
+        boot_epoch,
+        original_user_frame,
+        frozen_data_digest(data),
+    )
+}
+
+pub(super) fn freeze_local_digest(
+    mut proposal: AdmitRequestV3,
+    current_prepared_version: u64,
+    boot_epoch: u64,
+    original_user_frame: &[u8],
+    digest: [u8; 32],
 ) -> Result<AdmitRequestV3, Error> {
     if proposal.auth_context_id == 0 || proposal.request_seq == 0 || boot_epoch == 0 {
         return Err(Error::Invalid);
     }
     let next = next_prepared_version(current_prepared_version).ok_or(Error::Exhausted)?;
     proposal.prepared_version = next;
-    proposal.frozen_data_digest = frozen_data_digest(data);
+    proposal.frozen_data_digest = digest;
     proposal.operation_digest = operation_digest(boot_epoch, original_user_frame, &proposal)?;
     Ok(proposal)
 }

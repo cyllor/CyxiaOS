@@ -21,6 +21,11 @@ STATUS={0:"NOT_RUN",1:"PASS",2:"FAIL"}
 REASONS={0:{1,2,7,8,9},1:{0},2:{3,4,5,6}}
 INVENTORY=Path(__file__).resolve().parent/"v0199-required-proof-inventory.json"
 VERDICT_GATES = {"g4": "G4_QEMU", "g5": "G5_ARCH"}
+HEADER = struct.Struct("<IHHQIHHIIII")
+EPOCH_FIELDS = ("boot_epoch", "controller_epoch", "security_epoch",
+                "object_or_stream_generation", "seed", "fault_point_id")
+HASH_FIELDS = ("design_hash", "binary_hash", "security_profile_hash", "input_hash", "rule_hash",
+               "evidence_digest")
 
 # Verdict v4 identity allocation and the ranges in baseline 安§7.4.
 _CASE_RANGES = (
@@ -130,7 +135,7 @@ def inventory():
     return g4,g5,ids,digest(raw)
 def parse(raw):
     require(len(raw)==320,"wrong Verdict v4 size")
-    magic,ver,size,run,test,status,proof,checker,checker_version,reason,count=struct.unpack_from("<IHHQIHHIIII",raw)
+    magic,ver,size,run,test,status,proof,checker,checker_version,reason,count=HEADER.unpack_from(raw)
     require((magic,ver,size)==(0x43595632,4,320),"wrong Verdict v4 header")
     require(test in STABLE_CASES, "unknown stable test ID")
     require(status in STATUS and proof in NAMES and reason in REASONS[status],"invalid status/reason/class")
@@ -143,14 +148,62 @@ def parse(raw):
     require((count==0)==empty and (status==0 or count>0),"PASS/FAIL without evidence")
     return dict(run_id=run,test_id=test,proof_class=proof,status=STATUS[status],checker_id=checker,
                 checker_version=checker_version,reason=reason,evidence_count=count,
-                boot_epoch=epochs[0],controller_epoch=epochs[1],security_epoch=epochs[2],
-                object_or_stream_generation=epochs[3],seed=epochs[4],fault_point_id=epochs[5],
-                **dict(zip(("design_hash","binary_hash","security_profile_hash","input_hash","rule_hash","evidence_digest"),hashes)))
+                **dict(zip(EPOCH_FIELDS, epochs[:6])), **dict(zip(HASH_FIELDS, hashes)))
+
+
+def encode(record):
+    """Encode the adjudicated record, with the same checks used on receipt."""
+    status = next((code for code, name in STATUS.items() if name == record["status"]), None)
+    require(status is not None, "unknown Verdict v4 status")
+    integers = ("run_id", "test_id", "proof_class", "checker_id", "checker_version", "reason", "evidence_count")
+    require(all(type(record[field]) is int for field in (*integers, *EPOCH_FIELDS)),
+            "invalid Verdict v4 integer field")
+    header = HEADER.pack(0x43595632, 4, 320, record["run_id"], record["test_id"], status,
+                         record["proof_class"], record["checker_id"], record["checker_version"],
+                         record["reason"], record["evidence_count"])
+    epochs = struct.pack("<7Q", *(record[field] for field in EPOCH_FIELDS), 0)
+    hashes = b"".join(bytes.fromhex(hash_value(record[field])) for field in HASH_FIELDS)
+    body = header + epochs + hashes
+    raw = body + hashlib.sha256(b"CYX/VERDICT/v4" + body).digest()
+    require(parse(raw) == record, "noncanonical Verdict v4 fields")
+    return raw
+
+
+def evidence_members(raw, root, run, key, expected_count, expected_digest, *, a53_lock=None):
+    """Return the pinned descriptors of the exact captured proof."""
+    require(digest(raw) == expected_digest, "evidence manifest digest mismatch")
+    evidence = strict_json(raw)
+    require(isinstance(evidence, dict), "invalid evidence manifest")
+    require(type(evidence.get("run_id")) is int and type(evidence.get("test_id")) is int
+            and (evidence["run_id"], evidence["test_id"], evidence.get("proof_class"))
+            == (run, key[0], NAMES[key[1]]), "evidence manifest does not bind the run and proof key")
+    if a53_lock is not None:
+        require(evidence.get("platform_lock_sha256") == a53_lock["manifest_sha256"]
+                and evidence.get("raw_capture_sha256") == a53_lock["raw_capture_sha256"],
+                "ARCH_A53 evidence does not bind the physical capture")
+    members = evidence["files"]
+    require(isinstance(members, list) and len(members) == expected_count, "evidence count mismatch")
+    identities, paths = set(), {}
+    previous_path = b""
+    for item in members:
+        path = safe_file(root, item["path"])
+        utf8_path = item["path"].encode("utf-8")
+        require(previous_path < utf8_path, "evidence paths must be unique and UTF-8 sorted")
+        previous_path = utf8_path
+        stat = path.stat()
+        identity = (stat.st_dev, stat.st_ino)
+        require(identity not in identities, "aliased physical evidence member")
+        identities.add(identity)
+        require(type(item["bytes"]) is int and 0 <= item["bytes"] < 2**64
+                and stat.st_size == item["bytes"] and sha_path(path) == hash_value(item["sha256"]),
+                "evidence object mismatch")
+        paths[item["path"]] = item
+    return paths
 
 FIELDS=("checker_id","checker_version","boot_epoch","controller_epoch","security_epoch",
         "object_or_stream_generation","seed","fault_point_id","design_hash","binary_hash",
         "security_profile_hash","input_hash","rule_hash")
-def aggregate(manifest_raw, locked_digest, root, *, a53_lock=None):
+def aggregate(manifest_raw, locked_digest, root, *, a53_lock=None, check_verdict=None):
     require(digest(manifest_raw)==hash_value(locked_digest),"run manifest not the locked input")
     j=strict_json(manifest_raw)
     g4,g5,ids,inv_hash=inventory()
@@ -212,44 +265,17 @@ def aggregate(manifest_raw, locked_digest, root, *, a53_lock=None):
                 require(hash_value(item.get("platform_lock_sha256")) == a53_lock["manifest_sha256"]
                         and v["binary_hash"] == a53_lock["boot_image_sha256"],
                         "ARCH_A53 platform or kernel differs from the frozen input")
+            members = {}
             if v["evidence_count"]:
                 require(v["evidence_count"] == item.get("evidence_count"),
                         "evidence count differs from frozen input")
                 require(v["evidence_digest"] == item.get("evidence_digest"),
                         "evidence digest differs from frozen input")
-                # Digest of the exact external manifest bytes; each member's
-                # SHA256/size is then independently read from the archive.
-                m=safe_file(root,f'evidence/{stem}.json').read_bytes()
-                require(digest(m)==v["evidence_digest"],"evidence manifest digest mismatch")
-                evidence = strict_json(m)
-                require(isinstance(evidence, dict), "invalid evidence manifest")
-                # Bind the evidence envelope to the proof independently of
-                # its filename and digest. Raw members may be shared, but a
-                # different case, class or run cannot supply this envelope.
-                require(type(evidence.get("run_id")) is int and type(evidence.get("test_id")) is int
-                        and (evidence["run_id"], evidence["test_id"], evidence.get("proof_class"))
-                        == (run, key[0], NAMES[key[1]]),
-                        "evidence manifest does not bind the run and proof key")
-                if physical:
-                    require(evidence.get("platform_lock_sha256") == a53_lock["manifest_sha256"]
-                            and evidence.get("raw_capture_sha256") == a53_lock["raw_capture_sha256"],
-                            "ARCH_A53 evidence does not bind the physical capture")
-                members=evidence["files"]
-                require(isinstance(members,list) and len(members)==v["evidence_count"],"evidence count mismatch")
-                identities=set()
-                previous_path = b""
-                for e in members:
-                    p=safe_file(root,e["path"])
-                    utf8_path = e["path"].encode("utf-8")
-                    require(previous_path < utf8_path, "evidence paths must be unique and UTF-8 sorted")
-                    previous_path = utf8_path
-                    st=p.stat()
-                    identity=(st.st_dev,st.st_ino)
-                    require(identity not in identities,"aliased physical evidence member")
-                    identities.add(identity)
-                    require(type(e["bytes"]) is int and 0<=e["bytes"]<2**64
-                            and st.st_size==e["bytes"] and sha_path(p)==hash_value(e["sha256"]),
-                            "evidence object mismatch")
+                m = safe_file(root, f'evidence/{stem}.json').read_bytes()
+                members = evidence_members(m, root, run, key, v["evidence_count"], v["evidence_digest"],
+                                           a53_lock=a53_lock if physical else None)
+            if check_verdict is not None:
+                check_verdict(key, v, members)
             rows[key]={**base,"status":v["status"],"reason_code":v["reason"],"evidence_count":v["evidence_count"],
                        "record_sha256":digest(raw)}
         except (OSError,ValueError,KeyError,TypeError,struct.error) as exc:

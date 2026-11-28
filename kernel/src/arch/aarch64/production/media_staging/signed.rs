@@ -8,14 +8,12 @@
 use super::volume::UUID;
 #[cfg(any(feature = "v020-production-media-signed", not(cyxia_startup_catalog)))]
 use cyxia_kernel_core::security::network::TlsInstallation;
-#[cfg(any(
-    feature = "v020-production-fsync-scratch",
-    not(any(cyxia_signed_scratch_catalog, cyxia_startup_catalog))
-))]
-use cyxia_kernel_core::security::offline_config_v1::Principal;
 #[cfg(not(any(cyxia_signed_scratch_catalog, cyxia_startup_catalog)))]
 use cyxia_kernel_core::security::offline_config_v1::{CatalogBindings, VerifiedOfflineConfig};
-use cyxia_kernel_core::security::{Error, offline_config_v1::ConfigHeader};
+use cyxia_kernel_core::security::{
+    Error,
+    offline_config_v1::{ConfigHeader, Principal},
+};
 
 #[cfg(not(any(
     feature = "v020-production-fsync-scratch",
@@ -27,7 +25,10 @@ pub(super) const WIRE: &[u8] =
 #[cfg(feature = "v020-production-fsync-scratch")]
 pub(super) const WIRE: &[u8] =
     include_bytes!("../../../../../../tests/fixtures/v020-signed-scratch/fsync-config.bin");
-#[cfg(not(feature = "v020-production-fsync-scratch"))]
+#[cfg(all(
+    not(feature = "v020-production-fsync-scratch"),
+    not(any(cyxia_signed_scratch_catalog, cyxia_startup_catalog)),
+))]
 pub(super) const PAYLOAD: &[u8] = &[0; 12];
 #[cfg(feature = "v020-production-fsync-scratch")]
 pub(super) const PAYLOAD: &[u8] = b"CYX-SCRATCH-FSYNC/v1:inode=1,principal=1";
@@ -160,13 +161,18 @@ pub(super) fn verify_scratch_payload(
     ),
     test,
 ))]
-pub(super) fn verify_lifecycle_payload(header: &ConfigHeader, lists: &[u8]) -> Result<(), Error> {
-    // Only the three empty lists are understood here. A signature cannot
-    // authorize service rights, a mode change or clearance of isolation.
-    if header.mode != 0 || header.clear_isolation_bitmap != 0 || lists != PAYLOAD {
+pub(super) fn verify_lifecycle_payload(
+    header: &ConfigHeader,
+    principals: &[Principal; 16],
+    lists: &[u8],
+) -> Result<(), Error> {
+    if header.mode != 0 || header.clear_isolation_bitmap != 0 {
         return Err(Error::Unauthorized);
     }
-    Ok(())
+    cyxia_kernel_core::security::startup_catalog_v0199::file_owner::creation_policies(
+        header, principals, lists,
+    )
+    .map(|_| ())
 }
 
 #[cfg(not(any(cyxia_signed_scratch_catalog, cyxia_startup_catalog)))]

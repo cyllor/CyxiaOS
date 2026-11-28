@@ -1,11 +1,79 @@
 //! Two-boot verification of the signed ordinary FILE owner.
 
-use super::{call, check, clock, exit, file_header, get, put, sha256, sleep_until, svc};
+use super::{
+    call, check, clock, exit, file_header,
+    file_owner_write_transport::{ack_ipc, admit, complete, receipt_key, receive},
+    get, put, sha256, sleep_until,
+};
 
 const DATA: &[u8; 8] = b"G1 write";
+#[cfg(not(cyxia_fixture_unified_write))]
 const LOGICAL_BYTES: &[u8] = b"G1 writeckpoint bytes\n";
+#[cfg(cyxia_fixture_unified_write)]
+const LOGICAL_BYTES: &[u8] = b"G1 writed historical bytes\n";
+const WRITE_BOOT: u64 = match option_env!("CYXIA_FIXTURE_WRITE_BOOT") {
+    Some(raw) => match u64::from_str_radix(raw, 10) {
+        Ok(epoch) => epoch,
+        Err(_) => panic!("invalid file fixture write epoch"),
+    },
+    None if cfg!(cyxia_fixture_unified_write) => 2,
+    None => 1,
+};
 const RECEIPT_ID: u64 = (1 << 56) | 1;
 const RETRY: i64 = -13;
+const BLOCK_BYTES: usize = 4096;
+const WRITE_OFFSET: usize = if cfg!(cyxia_fixture_general_write) {
+    BLOCK_BYTES - 4
+} else {
+    0
+};
+const RESULT_SIZE: usize = if cfg!(cyxia_fixture_general_write) {
+    WRITE_OFFSET + DATA.len()
+} else {
+    LOGICAL_BYTES.len()
+};
+const BASE_HISTORY: &[u8] = b"preserved historical bytes\n";
+
+fn write_request() -> [u8; 52] {
+    let mut write = [0; 52];
+    file_header(&mut write, 4, 1);
+    put(&mut write, 32, WRITE_OFFSET as u64);
+    write[40..44].copy_from_slice(&8u32.to_le_bytes());
+    write[44..].copy_from_slice(DATA);
+    write
+}
+
+#[cfg(cyxia_fixture_restore_reissue)]
+pub(super) fn after_restore(epoch: u64, endpoint: u64, startup: *const u64, old: u64) -> u64 {
+    let write = write_request();
+    let mut reply = [0xa5; 128];
+    if epoch != WRITE_BOOT {
+        check(
+            call(endpoint, old, &write, &mut reply) == RETRY && reply == [0xa5; 128],
+            56,
+        );
+        return old;
+    }
+    loop {
+        let result = call(endpoint, old, &write, &mut reply);
+        check(
+            matches!(result, -1 | -4 | RETRY) && reply == [0xa5; 128],
+            53,
+        );
+        // The kernel can refresh this reserved startup word while the same
+        // authenticated client is stopped in the FILE entry.
+        let cap = unsafe { startup.add(2).read_volatile() };
+        if cap != old {
+            check(cap != 0 && result == -4, 54);
+            check(
+                call(endpoint, old, &write, &mut reply) == -1 && reply == [0xa5; 128],
+                55,
+            );
+            return cap;
+        }
+        sleep_until(clock() + 1_000_000);
+    }
+}
 
 fn retry(endpoint: u64, cap: u64, request: &[u8], reply: &mut [u8]) -> i64 {
     loop {
@@ -28,12 +96,13 @@ fn retire_volatile(epoch: u64, endpoint: u64, id: u64, reply: &[u8]) {
 }
 
 fn first_boot(epoch: u64, endpoint: u64, cap: u64) {
-    let mut write = [0; 52];
-    file_header(&mut write, 4, 1);
-    write[40..44].copy_from_slice(&8u32.to_le_bytes());
-    write[44..].copy_from_slice(DATA);
+    let write = write_request();
     let mut ack = [0; 128];
     check(call(endpoint, cap ^ 1, &write, &mut ack) != 0, 41);
+    check(
+        call(endpoint, cap ^ (1 << 16), &write, &mut ack) != 0 && ack == [0; 128],
+        52,
+    );
     check(retry(endpoint, cap, &write, &mut ack) == 0, 42);
     check(
         get(&ack, 8) == 1
@@ -51,7 +120,7 @@ fn first_boot(epoch: u64, endpoint: u64, cap: u64) {
     let mut ticket = [0; 184];
     check(retry(endpoint, 0, &alloc, &mut ticket) == 0, 44);
     check(
-        get(&ticket, 8) == RECEIPT_ID && ticket[128..] == receipt_key(),
+        get(&ticket, 8) == RECEIPT_ID && ticket[128..] == receipt_key(WRITE_BOOT, 1),
         45,
     );
 
@@ -65,41 +134,36 @@ fn first_boot(epoch: u64, endpoint: u64, cap: u64) {
     verify_query(endpoint);
 }
 
-fn hex(c: u8) -> u8 {
-    match c {
-        b'0'..=b'9' => c - b'0',
-        b'a'..=b'f' => c - b'a' + 10,
-        _ => exit(49),
-    }
-}
-
-fn receipt_key() -> [u8; 56] {
-    let uuid = env!("CYXIA_FIXTURE_FS_UUID_HEX").as_bytes();
-    let mut key = [0; 56];
-    for (slot, bytes) in key[..16].iter_mut().zip(uuid.chunks_exact(2)) {
-        *slot = (hex(bytes[0]) << 4) | hex(bytes[1]);
-    }
-    put(&mut key, 16, 1);
-    key[28..32].copy_from_slice(&1u32.to_le_bytes());
-    put(&mut key, 40, 1);
-    put(&mut key, 48, 1);
-    key
-}
-
 fn check_terminal(reply: &[u8]) {
-    let mut page = [0; 4096];
-    page[..LOGICAL_BYTES.len()].copy_from_slice(LOGICAL_BYTES);
+    let digest = if cfg!(cyxia_fixture_general_write) {
+        const TAG: &[u8] = b"CYX/FILE-FSYNC-DIRTY/v1";
+        let mut image = [0; TAG.len() + 16 + 2 * (4 + BLOCK_BYTES)];
+        image[..TAG.len()].copy_from_slice(TAG);
+        put(&mut image, TAG.len(), BASE_HISTORY.len() as u64);
+        put(&mut image, TAG.len() + 8, RESULT_SIZE as u64);
+        let first = TAG.len() + 16 + 4;
+        let second = first + BLOCK_BYTES + 4;
+        image[first..first + BASE_HISTORY.len()].copy_from_slice(BASE_HISTORY);
+        image[first + WRITE_OFFSET..first + BLOCK_BYTES].copy_from_slice(&DATA[..4]);
+        image[second - 4..second].copy_from_slice(&1u32.to_le_bytes());
+        image[second..second + 4].copy_from_slice(&DATA[4..]);
+        sha256(&image)
+    } else {
+        let mut page = [0; BLOCK_BYTES];
+        page[..LOGICAL_BYTES.len()].copy_from_slice(LOGICAL_BYTES);
+        sha256(&page)
+    };
     check(
         get(reply, 8) == RECEIPT_ID
             && reply[24..26] == [3, 0]
             && reply[28..32] == [0; 4]
-            && reply[32..36] == (LOGICAL_BYTES.len() as u32).to_le_bytes()
+            && reply[32..36] == (RESULT_SIZE as u32).to_le_bytes()
             && get(reply, 40) > 0
             && get(reply, 48) > 0
             && get(reply, 56) > 0
             && get(reply, 112) == RECEIPT_ID
             && get(reply, 120) == 1
-            && reply[80..112] == sha256(&page),
+            && reply[80..112] == digest,
         48,
     );
 }
@@ -107,19 +171,35 @@ fn check_terminal(reply: &[u8]) {
 fn verify_query(endpoint: u64) {
     let mut query = [0; 88];
     file_header(&mut query, 11, RECEIPT_ID);
-    query[32..].copy_from_slice(&receipt_key());
+    query[32..].copy_from_slice(&receipt_key(WRITE_BOOT, 1));
     let mut reply = [0; 128];
     check(retry(endpoint, 0, &query, &mut reply) == 0, 50);
     check_terminal(&reply);
 }
 
 pub(super) fn reader(epoch: u64, endpoint: u64, cap: u64) -> ! {
-    if epoch == 1 {
+    if epoch < WRITE_BOOT {
+        super::idle();
+    }
+    if epoch == WRITE_BOOT {
+        if cfg!(cyxia_fixture_online_gc) {
+            // Leave one trusted 60s age quantum and time for all three
+            // checkpoints to finish before the first new write.
+            sleep_until(clock() + 100_000_000_000);
+        }
         first_boot(epoch, endpoint, cap);
     } else {
+        if cfg!(cyxia_fixture_online_gc) {
+            let mut reply = [0xa5; 128];
+            check(
+                call(endpoint, cap, &write_request(), &mut reply) == RETRY && reply == [0xa5; 128],
+                57,
+            );
+        }
         verify_query(endpoint);
         let mut read = [0; 44];
         file_header(&mut read, 3, 1);
+        put(&mut read, 32, WRITE_OFFSET as u64);
         read[40..44].copy_from_slice(&8u32.to_le_bytes());
         let mut reply = [0; 136];
         check(
@@ -129,82 +209,6 @@ pub(super) fn reader(epoch: u64, endpoint: u64, cap: u64) -> ! {
         retire_volatile(epoch, endpoint, 1, &reply);
     }
     super::idle();
-}
-
-fn receive(epoch: u64, seq: u64) -> ([u8; 552], usize) {
-    let mut work = [0; 552];
-    let selector = (epoch << 16) | 0xf201;
-    let used = loop {
-        let code = svc(0x31, [selector, work.as_mut_ptr() as u64, 552, 0, 1, seq]);
-        if code != RETRY {
-            break code;
-        }
-        sleep_until(clock() + 1_000_000);
-    };
-    check(
-        (40..=552).contains(&used) && get(&work, 16) == seq && get(&work, 24) == epoch,
-        60,
-    );
-    (work, used as usize)
-}
-
-fn ack_ipc(epoch: u64, seq: u64) {
-    check(
-        svc(0x31, [(epoch << 16) | 0xf201, 0, 0, 0, 2, seq]) == 0,
-        61,
-    );
-}
-
-fn admit(
-    epoch: u64,
-    endpoint: u64,
-    work: &[u8],
-    original: &[u8],
-    rights: u64,
-    version: u64,
-    frozen: [u8; 32],
-) -> (u64, [u8; 32]) {
-    let context = get(work, 24);
-    let mut admit = [0; 128];
-    put(&mut admit, 0, 0x0080_0003_4359_5646);
-    for (index, word) in [
-        context,
-        get(work, 48),
-        get(work, 56),
-        rights,
-        1,
-        version,
-        get(work, 64),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        put(&mut admit, 8 + index * 8, word);
-    }
-    admit[64..96].copy_from_slice(&frozen);
-    let mut material = [0; 145];
-    material[..17].copy_from_slice(b"CYX/FILE-ADMIT/v3");
-    put(&mut material, 17, epoch);
-    put(&mut material, 25, context);
-    material[33..65].copy_from_slice(&sha256(original));
-    material[65..145].copy_from_slice(&admit[16..96]);
-    let operation = sha256(&material);
-    admit[96..].copy_from_slice(&operation);
-    let mut reply = [0; 48];
-    check(
-        call(endpoint, 0, &admit, &mut reply) == 0 && reply[16..18] == [1, 0],
-        62,
-    );
-    (get(&reply, 32), operation)
-}
-
-fn complete(endpoint: u64, admission: u64, digest: [u8; 32]) -> i64 {
-    let mut frame = [0; 56];
-    put(&mut frame, 0, 0x0038_0001_4359_4643);
-    put(&mut frame, 8, admission);
-    put(&mut frame, 16, 1);
-    frame[24..].copy_from_slice(&digest);
-    call(endpoint, 0, &frame, &mut [0; 8])
 }
 
 fn volatile(epoch: u64, generation: u64, endpoint: u64, write: bool) {
@@ -230,6 +234,7 @@ fn volatile(epoch: u64, generation: u64, endpoint: u64, write: bool) {
         work,
         &original[..original_len],
         rights,
+        1,
         1,
         frozen,
     );
@@ -260,8 +265,14 @@ fn volatile(epoch: u64, generation: u64, endpoint: u64, write: bool) {
 }
 
 pub(super) fn service(epoch: u64, generation: u64, endpoint: u64) -> ! {
-    volatile(epoch, generation, endpoint, epoch == 1);
-    if epoch == 1 {
+    if epoch < WRITE_BOOT {
+        super::idle();
+    }
+    if cfg!(cyxia_fixture_online_gc) && epoch == WRITE_BOOT {
+        sleep_until(clock() + 100_000_000_000);
+    }
+    volatile(epoch, generation, endpoint, epoch == WRITE_BOOT);
+    if epoch == WRITE_BOOT {
         let (message, len) = receive(epoch, 2);
         let work = &message[40..len];
         check(
@@ -273,7 +284,7 @@ pub(super) fn service(epoch: u64, generation: u64, endpoint: u64) -> ! {
         original[24..32].fill(0);
         let mut frozen = [0; 32];
         frozen.copy_from_slice(&work[80..112]);
-        let (admission, _) = admit(epoch, endpoint, work, &original, 1 << 13, 2, frozen);
+        let (admission, _) = admit(epoch, endpoint, work, &original, 1 << 13, 1, 2, frozen);
         check(complete(endpoint, admission, [1; 32]) == RETRY, 66);
         ack_ipc(epoch, 2);
 

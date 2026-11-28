@@ -15,7 +15,7 @@ use cyxia_kernel_core::control_plane::role_manifest_v0199::LifecycleBinding;
 use cyxia_kernel_core::control_plane::{
     Error, Identity, cpu0_v0199 as profile,
     pie_image_v0199::{
-        ROLE_STACK_BYTES, RelativeRelocation, RolePackageInput, RolePackageSpec,
+        PackageLoadGate, ROLE_STACK_BYTES, RelativeRelocation, RolePackageInput, RolePackageSpec,
         VerifiedRolePackage,
     },
     role_manifest_v0199::{NativeRole, PrivateRegion, ROLE_COUNT, ROLES, Role},
@@ -31,6 +31,7 @@ const STACK_END: u64 = STACK_BASE + ROLE_STACK_BYTES as u64;
 const DIRECT_RW: u64 = 0x0060_0000_0000_0703;
 
 pub(super) static PIE_CAP: [AtomicU64; ROLE_COUNT] = [const { AtomicU64::new(0) }; ROLE_COUNT];
+pub(super) static PACKAGE_LOAD: PackageLoadGate = PackageLoadGate::new();
 
 // ---- PIE role backing / page tables (CPU0 sole loader) ----
 struct BootPackage {
@@ -350,6 +351,7 @@ pub(super) fn load_role_with_identity(
     if pkg.role_id != role.id() || pkg.bytes.len() > COPY || generation == 0 {
         return Err(Error::Denied);
     }
+    let _load = PACKAGE_LOAD.acquire()?;
     #[cfg(cyxia_signed_resident)]
     let lifecycle = matches!(launch, RoleLaunch::Lifecycle { .. });
     #[cfg(cyxia_signed_resident)]

@@ -10,7 +10,6 @@ import argparse
 import base64
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import time
 
@@ -167,14 +166,20 @@ def check_reopen(lines: list, snapshot: dict, *, flush: bool, before: str, after
             "boot_rows": boot_rows, "attach_errors": attach_errors}
 
 
-def reopen(binary: Path, elf: Path, disk: Path, output: Path, timeout: float, *, flush: bool) -> dict:
-    output.mkdir()
-    before = sha(disk)
+def reopen_argv(binary: Path, elf: Path, disk: Path, *, flush: bool) -> list:
     require("," not in str(disk), "scratch path cannot contain a comma in QEMU drive options")
     argv = qemu_args(str(binary), "", elf, 0, disk, nic=False, qmp_stdio=True)
     cache = "on" if flush else "off"
     argv[argv.index("virtio-blk-device,drive=scratch")] += f",id=d08,write-cache={cache},config-wce=off"
     argv.append("-S")
+    return argv
+
+
+def reopen(binary: Path, elf: Path, disk: Path, output: Path, timeout: float,
+           *, flush: bool, offline_config: bytes | None = None) -> dict:
+    output.mkdir()
+    before = sha(disk)
+    argv = reopen_argv(binary, elf, disk, flush=flush)
     (output / "argv.json").write_text(json.dumps(argv, indent=2) + "\n")
     raw = bytearray()
     frames = []
@@ -217,6 +222,7 @@ def reopen(binary: Path, elf: Path, disk: Path, output: Path, timeout: float, *,
             proc.stdout.close()
             (output / "serial.bin").write_bytes(raw)
             (output / "serial.txt").write_bytes(b"".join(frames))
+            (output / "process-exit.json").write_text(json.dumps({"returncode": proc.returncode}) + "\n")
             if qmp is not None:
                 (output / "qmp.jsonl").write_text("".join(json.dumps(row) + "\n" for row in qmp.transcript))
     require(proc.returncode == 0, "QEMU did not shut down cleanly")
@@ -226,17 +232,26 @@ def reopen(binary: Path, elf: Path, disk: Path, output: Path, timeout: float, *,
     lines = b"".join(frames).decode("ascii").splitlines()
     detail = check_reopen(lines, final, flush=flush, before=before, after=sha(disk))
     if flush:
-        detail["policy_sha256"] = verify_disk(disk, 2, rows(lines, "V020_SIGNED_RESIDENT_ROLE"))
+        detail["policy_sha256"] = verify_disk(disk, 2, rows(lines, "V020_SIGNED_RESIDENT_ROLE"),
+                                              expected_policy_envelope=offline_config)
     detail["qmp_replay_checked"] = True
-    detail["capture_sha256"] = {name: sha(output / name) for name in ("argv.json", "serial.bin", "serial.txt", "qmp.jsonl", "qemu-stderr.log")}
+    detail["capture_sha256"] = {name: sha(output / name) for name in
+                                ("argv.json", "serial.bin", "serial.txt", "qmp.jsonl",
+                                 "qemu-stderr.log", "process-exit.json")}
     return detail
 
 
 def preserve_disk(disk: Path, output: Path, expected: str) -> str:
     """Retain independently replayable bytes before the next writable boot."""
     require(disk.stat().st_size == SCRATCH_BYTES, "unexpected scratch image size")
+    zero = bytes(1024 * 1024)
     with disk.open("rb") as source, output.open("xb") as target:
-        shutil.copyfileobj(source, target, 1024 * 1024)
+        for block in iter(lambda: source.read(len(zero)), b""):
+            if block == zero[:len(block)]:
+                target.seek(len(block), 1)
+            else:
+                target.write(block)
+        target.truncate()
     require(output.stat().st_size == SCRATCH_BYTES and sha(output) == expected
             and sha(disk) == expected, "preserved disk differs from the observed image")
     return expected
@@ -258,28 +273,80 @@ def seal_seed_capture(seed: dict, seed_dir: Path, disk: Path) -> None:
             "could not seed a signed volume at BootEpoch 1: " + str(seed.get("error", "unknown")))
 
 
+def bind_pre_run(args, binary: Path, fresh: Path, reopen_elf: Path, output: Path) -> dict:
+    """Validate the externally pinned run before starting a formal capture."""
+    if args.pre_run is None:
+        return {}
+    import sys
+
+    import check_v0199_d08_verdict as checker
+    from v0199_formal_run import _read_manifest, load_frozen_run, verify_artifact
+    from verify_v0199_verdicts import safe_file, strict_json
+
+    root = args.input_root.resolve(strict=True)
+    run = load_frozen_run(_read_manifest(args.pre_run), args.pre_run_sha256, root)
+    declared = [row for row in run["proofs"]
+                if (row["test_id"], row["proof_class"]) == (checker.TEST_ID, "RUNTIME_QEMU")]
+    require(len(declared) == 1, "expected one frozen D08 runtime proof")
+    proof = declared[0]
+    require(proof["checker"]["sha256"] == sha(Path(checker.__file__)), "wrong frozen D08 checker")
+    config = strict_json(verify_artifact(root, proof["checker_config"], read_limit=16 * 1024))
+    require(isinstance(config, dict) and set(config) == {"schema", "python", "support_sha256"}
+            and isinstance(config["support_sha256"], dict), "invalid frozen D08 checker configuration")
+    support = config.get("support_sha256", {})
+    require(sys.implementation.name == "cpython" and config.get("python") == list(sys.version_info[:3])
+            and set(support) == set(checker.SUPPORT_SOURCES)
+            and all(sha(Path(__file__).resolve().parent / name) == expected for name, expected in support.items()),
+            "wrong frozen D08 Python implementation or support files")
+    actual = {"qemu": binary, "fresh_elf": fresh, "reopen_elf": reopen_elf,
+              "offline_config": args.offline_config.resolve(strict=True)}
+    frozen = {**proof.get("artifacts", {}), "reopen_elf": proof["binary"]}
+    require(all(name in frozen and file.stat().st_size == frozen[name]["bytes"]
+                and sha(file) == frozen[name]["sha256"] for name, file in actual.items()),
+            "observed D08 startup artifacts differ from the frozen case")
+    descriptors = {"plan": proof["input"], "checker_config": proof["checker_config"],
+                   **{name: run[name] for name in ("security_profile", "rule_profile", "platform")}}
+    inputs = {**actual, **{name: safe_file(root, ref["path"]) for name, ref in descriptors.items()}}
+    _, original_paths, _, timeout = checker._frozen_configuration(proof, inputs)
+    require(original_paths == {"qemu_path": binary, "fresh_elf_path": fresh, "reopen_elf_path": reopen_elf,
+                               "scratch_path": output / "scratch.raw"} and timeout == args.timeout,
+            "actual D08 invocation differs from the frozen case plan")
+    return {"run_id": run["run_id"], "pre_run_sha256": args.pre_run_sha256}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("fresh-elf", "reopen-elf", "qemu", "qemu-source", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--qemu-sha256", required=True)
+    parser.add_argument("--offline-config", type=Path,
+                        help="exact signed config installed in both catalog-built ELF files")
+    parser.add_argument("--pre-run", type=Path)
+    parser.add_argument("--pre-run-sha256")
+    parser.add_argument("--input-root", type=Path)
     parser.add_argument("--timeout", type=float, default=45)
     args = parser.parse_args()
+    binding = (args.pre_run, args.pre_run_sha256, args.input_root)
+    if any(binding) and (not all(binding) or args.offline_config is None):
+        parser.error("formal capture requires --pre-run, --pre-run-sha256, --input-root and --offline-config")
     require(1 <= args.timeout <= 120, "invalid run timeout")
     binary = args.qemu.resolve(strict=True)
-    identity = attest_qemu(binary, args.qemu_source)
-    require(identity["qemu_pmu_patch_attested"] and identity["qemu_sha256"] == args.qemu_sha256,
-            "unexpected QEMU binary or source")
     fresh = args.fresh_elf.resolve(strict=True)
     reopen_elf = args.reopen_elf.resolve(strict=True)
+    offline_config = None if args.offline_config is None else args.offline_config.read_bytes()
     images = {"fresh_elf_sha256": sha(fresh), "reopen_elf_sha256": sha(reopen_elf)}
     require(all(boot_ram_mib(image.read_bytes()) == 1024 for image in (fresh, reopen_elf)),
             "expected linked 1 GiB boot profiles")
     output = args.output.resolve()
+    run_binding = bind_pre_run(args, binary, fresh, reopen_elf, output)
+    identity = attest_qemu(binary, args.qemu_source)
+    require(identity["qemu_pmu_patch_attested"] and identity["qemu_sha256"] == args.qemu_sha256,
+            "unexpected QEMU binary or source")
     output.mkdir(parents=True, exist_ok=False)
     result = {"id": "D08", "proof_class": "RUNTIME_QEMU", "scope": "signed-scratch-mount-flush",
               "formal_status": "NOT_RUN", "status": "FAIL", "checker_sha256": sha(Path(__file__)),
-              **identity, **images}
+              "timeout_seconds": args.timeout,
+              **identity, **images, **run_binding}
     try:
         disk = output / "scratch.raw"
         require("," not in str(disk), "scratch path cannot contain a comma in QEMU drive options")
@@ -287,18 +354,19 @@ def main() -> int:
         result["initial_disk_sha256"] = sha(disk)
         seed_dir = output / "seed"
         result["seed"] = boot(str(binary), fresh, seed_dir, args.timeout, disk, 1,
-                              budget_trace=True)
+                              budget_trace=True, expected_policy_envelope=offline_config)
         seed = result["seed"]
         seal_seed_capture(seed, seed_dir, disk)
         negative_dir = output / "without-flush"
         result["without_flush"] = reopen(binary, reopen_elf, disk, negative_dir, args.timeout,
-                                         flush=False)
+                                         flush=False, offline_config=offline_config)
         negative = result["without_flush"]
         negative["preserved_disk_sha256"] = preserve_disk(
             disk, negative_dir / "scratch-after.raw", negative["after_sha256"])
         require(seed["preserved_disk_sha256"] == negative["before_sha256"]
                 == negative["preserved_disk_sha256"], "retained negative media differs from the seed")
-        result["with_flush"] = reopen(binary, reopen_elf, disk, output / "with-flush", args.timeout, flush=True)
+        result["with_flush"] = reopen(binary, reopen_elf, disk, output / "with-flush", args.timeout,
+                                      flush=True, offline_config=offline_config)
         positive = result["with_flush"]
         require(negative["after_sha256"] == positive["before_sha256"]
                 and set(positive["host_features"]) - {FLUSH} == set(negative["host_features"]),

@@ -15,8 +15,8 @@ use cyxia_kernel_core::{
     control_plane::{
         advice_disposition_v1::{AdviceDispositionV1, DISPOSITION_BYTES},
         control_rpc_v1::{
-            Admission, Caller, Error as RpcError, FRAME_BYTES, Frame, HEADER_BYTES, MAX_WAIT_NS,
-            Op, Request, RpcTable, State, Ticket,
+            Admission, CONTROL_RPC_POOL_BYTES, Caller, Error as RpcError, FRAME_BYTES, Frame,
+            HEADER_BYTES, MAX_WAIT_NS, Op, Request, RpcTable, State, Ticket,
         },
         decision_record_v3::{DECISION_BYTES, DecisionRecordV3},
         role_manifest_v0199::{
@@ -90,7 +90,6 @@ pub(super) fn authorized(
 
 struct AuditTransport {
     caller: Option<Caller>,
-    table: RpcTable,
     closed: bool,
     pending_ack: Option<PendingAck>,
 }
@@ -106,28 +105,42 @@ impl AuditTransport {
     const fn new() -> Self {
         Self {
             caller: None,
-            table: RpcTable::new(),
             closed: false,
             pending_ack: None,
         }
     }
 }
 
-pub(super) const PROTECTED_BYTES: usize = core::mem::size_of::<AuditTransport>() + {
-    #[cfg(cyxia_business_package)]
-    {
-        native::PROTECTED_BYTES
-    }
-    #[cfg(not(cyxia_business_package))]
-    {
-        0
-    }
-};
+pub(super) const PROTECTED_BYTES: usize =
+    core::mem::size_of::<AuditTransport>() + CONTROL_RPC_POOL_BYTES + {
+        #[cfg(cyxia_business_package)]
+        {
+            native::PROTECTED_BYTES
+        }
+        #[cfg(not(cyxia_business_package))]
+        {
+            0
+        }
+    };
 
 // CPU0 alone binds, serves, retires and replaces the Supervisor transport.
 // Its disk owner settles admitted ACKs separately. IRQs never use either.
 #[unsafe(link_section = ".bss.sec_n")]
 static mut AUDIT_TRANSPORT: AuditTransport = AuditTransport::new();
+
+// Audit and decision reads share the signed boot's ordinary and recovery
+// partition. Their separately bound callers retain independent sequences.
+#[unsafe(link_section = ".bss.sec_n")]
+static mut CONTROL_RPC: RpcTable = RpcTable::new();
+
+fn with_rpc<T>(access: impl FnOnce(&mut RpcTable) -> Result<T, RpcError>) -> Result<T, RpcError> {
+    if cpu::slot() != 0 {
+        return Err(RpcError::Auth);
+    }
+    // SAFETY: CPU0 uses this table only during serialized startup or the
+    // stopped caller's SVC. Neither IRQs nor table callbacks reenter it.
+    access(unsafe { &mut *addr_of_mut!(CONTROL_RPC) })
+}
 
 pub(super) fn bind_audit(
     member: NativeRole,
@@ -162,10 +175,7 @@ pub(super) fn bind_audit(
     };
     // SAFETY: This startup call is serialized with all CPU0 transport users.
     let transport = unsafe { &mut *addr_of_mut!(AUDIT_TRANSPORT) };
-    transport
-        .table
-        .bind(caller, false)
-        .map_err(|_| Error::Unauthorized)?;
+    with_rpc(|table| table.bind(caller, false)).map_err(|_| Error::Unauthorized)?;
     transport.caller = Some(caller);
     recovery::audit_transport_online(member, capabilities & AUDIT_RIGHTS == AUDIT_RIGHTS)
 }
@@ -182,7 +192,7 @@ pub(super) fn retire_role(index: usize, member: NativeRole, selector: u64) -> Re
             if caller.holder != member.actor || caller.cap != selector {
                 return Err(Error::Unauthorized);
             }
-            transport.table.close(caller).map_err(transport_error)?;
+            with_rpc(|table| table.close(caller)).map_err(transport_error)?;
             transport.closed = true;
         }
         recovery::close_audit_reader(member)?;
@@ -250,9 +260,8 @@ fn restore_audit(
         return Err(Error::Unauthorized);
     }
     if let Some(pending) = transport.pending_ack {
-        transport
-            .table
-            .reconcile(
+        with_rpc(|table| {
+            table.reconcile(
                 pending.ticket,
                 0,
                 old.holder.generation,
@@ -270,23 +279,21 @@ fn restore_audit(
                         .map_err(security_error)
                 },
             )
-            .map_err(transport_error)?;
+        })
+        .map_err(transport_error)?;
         transport.pending_ack = None;
     }
-    transport
-        .table
-        .retire_closed(old, |_| {
+    with_rpc(|table| {
+        table.retire_closed(old, |_| {
             // All terminal ACKs were established by independent durable
             // read-back. Read caches are mere copies of retained audit records.
             Ok(())
-        })
-        .map_err(transport_error)?;
-    transport
-        .table
-        .replace_closed(old, replacement, || {
+        })?;
+        table.replace_closed(old, replacement, || {
             recovery::replace_audit_reader(old_member, policy).map_err(security_error)
         })
-        .map_err(transport_error)?;
+    })
+    .map_err(transport_error)?;
     transport.caller = Some(replacement);
     transport.closed = false;
     recovery::audit_transport_online(next, capabilities & AUDIT_RIGHTS == AUDIT_RIGHTS)
@@ -455,34 +462,35 @@ fn audit(
     }
     let generation = caller.holder.generation;
     let now = now_ns();
-    let table = &mut transport.table;
     let audit_ack = (request.op == Op::AuditAck).then(|| {
         (
             u64_at(request.payload, 8),
             request.payload[16..48].try_into().unwrap(),
         )
     });
-    let admitted = table.admit(
-        caller,
-        wire,
-        cap,
-        now,
-        now.saturating_add(MAX_WAIT_NS),
-        generation,
-        |_| {
-            if let Some((seq, digest)) = audit_ack {
-                recovery::check_durable_ack(member, seq, digest).map_err(security_error)?;
-            }
-            Ok(())
-        },
-    )?;
+    let admitted = with_rpc(|table| {
+        table.admit(
+            caller,
+            wire,
+            cap,
+            now,
+            now.saturating_add(MAX_WAIT_NS),
+            generation,
+            |_| {
+                if let Some((seq, digest)) = audit_ack {
+                    recovery::check_durable_ack(member, seq, digest).map_err(security_error)?;
+                }
+                Ok(())
+            },
+        )
+    })?;
     let reply = match admitted {
         Admission::Execute(ticket) if request.op == Op::AuditRead => {
             let cursor = u64_at(request.payload, 8);
             let payload = recovery::read_durable(member, cursor).map_err(security_error);
-            match payload {
+            with_rpc(|table| match payload {
                 Ok(payload) => {
-                    table.complete(ticket, State::Done, 0, generation, &payload, || Ok(()))?
+                    table.complete(ticket, State::Done, 0, generation, &payload, || Ok(()))
                 }
                 Err(error) => table.complete(
                     ticket,
@@ -491,8 +499,8 @@ fn audit(
                     generation,
                     &[],
                     || Ok(()),
-                )?,
-            }
+                ),
+            })?
         }
         Admission::Execute(ticket) => {
             let (seq, digest) = audit_ack.ok_or(RpcError::Auth)?;
@@ -545,14 +553,16 @@ fn complete_ack(
         Err(Error::Unknown) => (State::Unknown, RpcError::Io as i32),
         Err(error) => (State::Done, security_error(error) as i32),
     };
-    let frame = transport.table.complete(
-        pending.ticket,
-        status,
-        code,
-        member.actor.generation,
-        &[],
-        || Ok(()),
-    )?;
+    let frame = with_rpc(|table| {
+        table.complete(
+            pending.ticket,
+            status,
+            code,
+            member.actor.generation,
+            &[],
+            || Ok(()),
+        )
+    })?;
     if status == State::Done {
         transport.pending_ack = None;
     }
