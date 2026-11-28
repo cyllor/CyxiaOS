@@ -102,8 +102,10 @@ class FlushGateTests(unittest.TestCase):
             exchange("x-query-virtio-status", {"device-id": 2}, {"path": "/d08"})
             exchange("query-block", [{"device": "scratch", "qdev": "d08",
                                       "inserted": {"file": str(disk)}}])
-            exchange("query-blockstats", [{"device": "scratch",
-                                           "stats": dict.fromkeys(check.COUNTERS, count)}])
+            stats = {**dict.fromkeys(check.COUNTERS, count),
+                     **dict.fromkeys(check.OTHER_COUNTERS + check.ERROR_COUNTERS, 0),
+                     "account_failed": True, "account_invalid": True}
+            exchange("query-blockstats", [{"device": "scratch", "stats": stats}])
 
         exchange("qmp_capabilities", {})
         exchange("query-cpus-fast", [{"cpu-index": i, "qom-type": "cortex-a53-arm-cpu"}
@@ -131,6 +133,37 @@ class FlushGateTests(unittest.TestCase):
             check.replay_reopen_qmp(records, b"abd", disk)
         with self.assertRaises(ValueError):
             check.replay_reopen_qmp(records, b"abc", Path("/another.raw"))
+
+        # Real pinned-QEMU blockstats has independent failed/invalid
+        # counters. Zero successful operations does not rule out I/O.
+        # Exercise both pre-start and stopped snapshots (including a failed
+        # request masked by otherwise valid positive success counters).
+        for snapshot_index in (0, 1):
+            for key, value in (
+                *((key, 1) for key in check.OTHER_COUNTERS + check.ERROR_COUNTERS),
+                ("account_failed", False), ("account_invalid", False),
+                ("account_failed", 1), ("rd_operations", True),
+                ("wr_operations", -1), ("flush_operations", 2**64),
+            ):
+                with self.subTest(snapshot=snapshot_index, key=key, value=value):
+                    altered = copy.deepcopy(records)
+                    stats = [row["message"]["return"][0]["stats"] for row in altered
+                             if isinstance(row["message"].get("return"), list)
+                             and row["message"]["return"]
+                             and "stats" in row["message"]["return"][0]][snapshot_index]
+                    stats[key] = value
+                    with self.assertRaises(ValueError):
+                        check.replay_reopen_qmp(altered, b"abc", disk)
+            for key in ("account_invalid", "invalid_flush_operations", "rd_operations"):
+                with self.subTest(snapshot=snapshot_index, missing=key):
+                    altered = copy.deepcopy(records)
+                    stats = [row["message"]["return"][0]["stats"] for row in altered
+                             if isinstance(row["message"].get("return"), list)
+                             and row["message"]["return"]
+                             and "stats" in row["message"]["return"][0]][snapshot_index]
+                    del stats[key]
+                    with self.assertRaises(ValueError):
+                        check.replay_reopen_qmp(altered, b"abc", disk)
 
 
     def test_preserved_disks_survive_next_writable_boot(self):

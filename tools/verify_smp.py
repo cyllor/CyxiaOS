@@ -51,15 +51,19 @@ def overrun_diagnostic(serial: bytes) -> dict:
     require(reserved > 0, 'zero reserved CPU quota')
     result = dict(role=role, actual_ns=actual, reserved_ns=reserved,
                   cpu_excess_ns=max(0, actual-reserved))
-    phases = b'V0199_DECISION_OVERRUN_PHASES'
-    trap = b'V0199_DECISION_OVERRUN_TRAP'
-    if phases in serial or trap in serial:
+    groups = ((b'V0199_DECISION_OVERRUN_PHASES', b'V0199_DECISION_OVERRUN_TRAP', (2, 8)),
+              (b'V0199_SUPERVISOR_OVERRUN_PHASES', b'V0199_SUPERVISOR_OVERRUN_TRAP', (11,)))
+    present = [(phases, trap, roles) for phases, trap, roles in groups
+               if phases in serial or trap in serial]
+    require(len(present) <= 1, 'mixed role overrun diagnostics')
+    if present:
+        phases, trap, roles = present[0]
         before, after, dispatched = row(phases)
         kind, esr, syscall = row(trap)
-        require(role in (2, 8) and before <= actual
+        require(role in roles and (role != 11 or reserved == 500_000) and before <= actual
                 and (after == 0 or before <= after <= actual)
                 and (dispatched == 0 or after != 0 and after <= dispatched <= actual),
-                'inconsistent decision overrun phases')
+                'inconsistent role overrun phases')
         require(serial.index(phases) < serial.index(trap)
                 < serial.index(b'V0199_BOOTSTRAP_OVERRUN'),
                 'out-of-order overrun diagnostics')
@@ -76,12 +80,27 @@ def overrun_diagnostic(serial: bytes) -> dict:
                   17:"map_leaves",18:"publish_asid",19:"replacement_inventory"}
         require(phase in stages and checkpoint > 0 and charged == actual
                 and reserved == 2_000_000 and role in (2,3,6,7,8,9,10,11)
-                and phases not in serial and trap not in serial
+                and not present
                 and serial.index(recovery) < serial.index(b'V0199_BOOTSTRAP_OVERRUN'),
                 'inconsistent recovery overrun checkpoint')
         result.update(recovery_stage=stages[phase], recovery_checkpoint=checkpoint,
                       recovery_phase_id=phase)
     return result
+
+
+def capture_terminal_overrun(serial, qmp, acceptance, output, report):
+    """Keep the original failure and raw stopped prefix even if UART fields are invalid."""
+    try:
+        report['cpu0_overrun'] = overrun_diagnostic(serial)
+    except ValueError as error:
+        report['cpu0_overrun_parse_error'] = str(error)
+    capture = getattr(acceptance, 'capture_overrun', None)
+    if capture is not None:
+        try:
+            qmp.execute('stop')
+            report['cpu0_overrun_capture'] = capture(qmp, output)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            report['cpu0_overrun_capture_error'] = type(error).__name__ + ': ' + str(error)
 
 
 def sha(path: Path) -> str:
@@ -349,9 +368,19 @@ def run(elf: Path, output: Path, timeout: float = 20, cpus: int = 4, *, acceptan
                 require(len(raw) <= 2 * 1024 * 1024, 'serial budget exceeded')
                 for frame in decoder.feed(data): decoded.extend(frame)
                 if b'V0199_BOOTSTRAP_OVERRUN' in decoded:
-                    report['cpu0_overrun'] = overrun_diagnostic(bytes(decoded))
+                    capture_terminal_overrun(bytes(decoded), qmp, acceptance, output, report)
                     raise ValueError('native CPU0 execution overrun (see framed UART)')
-                if b'FAIL' in decoded or b'SMP_ERROR' in decoded: raise ValueError('guest failure')
+                if b'FAIL' in decoded or b'SMP_ERROR' in decoded:
+                    capture = getattr(acceptance, 'capture_panic', None)
+                    if capture is not None and b'FAIL panic\n' in decoded:
+                        try:
+                            qmp.execute('stop')
+                            detail = capture(qmp, output)
+                            if detail is not None:
+                                report['guest_panic'] = detail
+                        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                            report['guest_panic_capture_error'] = type(error).__name__ + ': ' + str(error)
+                    raise ValueError('guest failure')
                 completion = b'SMP_SELFTEST_PASS cpus=4\n' if acceptance is None else acceptance.completion
                 if completion in decoded:
                     qmp.execute('stop')

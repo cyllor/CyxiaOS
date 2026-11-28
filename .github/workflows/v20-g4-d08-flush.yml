@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/g4-d08
-          PYTHONPATH=tools python3 -B -m unittest -v tools.test_verify_v0199_d08_flush 2>&1 | tee artifacts/g4-d08/checker-regression.log
+          PYTHONPATH=tools python3 -B -m unittest -v tools.test_verify_v0199_d08_flush tools.test_v020_g4_d08_catalog tools.test_check_v0199_d08_verdict tools.test_issue_v0199_verdict tools.test_verify_v0199_verdicts 2>&1 | tee artifacts/g4-d08/checker-regression.log
       - name: Build the signed scratch resident and cold-reopen ELF
         run: |
           set -euo pipefail
@@ -59,7 +59,7 @@ jobs:
           git rev-parse HEAD^{tree} > "$dir/tree.txt"
           git diff --exit-code HEAD
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev python3-venv
+          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev python3-venv openssl
           rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat --target aarch64-unknown-none
           rustup override set 1.95.0
           rustc -vV > "$dir/rustc.txt"
@@ -67,9 +67,10 @@ jobs:
           python3 --version > "$dir/python.txt"
           cargo fetch --locked 2>&1 | tee "$dir/fetch.log"
           python3 -B -c 'import sys; sys.path.insert(0, "tools"); import verify_v0199_sec_n as s; s.build_guest(isolated_signer=True)' 2>&1 | tee "$dir/guest-build.log"
-          cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v020-production-signed-resident 2>&1 | tee "$dir/fresh-build.log"
+          python3 -B tools/v020_g4_d08_catalog.py build "$dir/catalog" | tee "$dir/catalog-generation.json"
+          CYXIA_STARTUP_CATALOG_DIR="$PWD/$dir/catalog" cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v020-production-signed-resident 2>&1 | tee "$dir/fresh-build.log"
           cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel "$dir/fresh.elf"
-          cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v020-production-signed-resident,v020-production-media-reopen 2>&1 | tee "$dir/reopen-build.log"
+          CYXIA_STARTUP_CATALOG_DIR="$PWD/$dir/catalog" cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v020-production-signed-resident,v020-production-media-reopen 2>&1 | tee "$dir/reopen-build.log"
           cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel "$dir/reopen.elf"
       - name: Build exact-source pinned PMU-only QEMU
         run: |
@@ -92,10 +93,17 @@ jobs:
           set -euo pipefail
           dir=artifacts/g4-d08
           binary="$RUNNER_TEMP/qemu-source/build/qemu-system-aarch64"
+          # Preserve the exact tested executable, not just its hash, for
+          # independent offline identity checks and replay. This does not
+          # authenticate the CI-local freeze or confer a formal Verdict.
+          install -m 0755 "$binary" "$dir/qemu-system-aarch64"
+          cmp "$binary" "$dir/qemu-system-aarch64"
           # This CI-local pre-run hash manifest is not a separately authenticated
           # normative run manifest, so the checker retains formal_status=NOT_RUN.
           git ls-files -z 'tools/*.py' 'tests/fixtures/v020-signed-scratch/**' | xargs -0 sha256sum > "$dir/pre-run.sha256"
-          sha256sum "$binary" "$dir/fresh.elf" "$dir/reopen.elf" Cargo.lock docs/design/baselines/v0.19.9-implementation-spec.txt tools/v0199-required-proof-inventory.json tools/qemu/cyxia-per-vcpu-pmu.patch "$dir/commit.txt" "$dir/tree.txt" "$dir/rustc.txt" "$dir/cargo.txt" "$dir/python.txt" "$dir/qemu-applied.patch" "$dir/qemu-upstream.txt" >> "$dir/pre-run.sha256"
+          sha256sum "$binary" "$dir/qemu-system-aarch64" "$dir/fresh.elf" "$dir/reopen.elf" Cargo.lock docs/design/baselines/v0.19.9-implementation-spec.txt tools/v0199-required-proof-inventory.json tools/qemu/cyxia-per-vcpu-pmu.patch "$dir/commit.txt" "$dir/tree.txt" "$dir/rustc.txt" "$dir/cargo.txt" "$dir/python.txt" "$dir/qemu-applied.patch" "$dir/qemu-upstream.txt" >> "$dir/pre-run.sha256"
+          python3 -B tools/v020_g4_d08_catalog.py verify "$dir/catalog"
+          sha256sum "$dir"/catalog/* >> "$dir/pre-run.sha256"
           sha256sum "$dir/pre-run.sha256" > "$dir/pre-run.digest"
           git diff --exit-code HEAD
           read -r expected ignored < <(sha256sum "$binary")
@@ -103,7 +111,7 @@ jobs:
           python3 -B tools/verify_v0199_d08_flush.py \
             --fresh-elf "$dir/fresh.elf" --reopen-elf "$dir/reopen.elf" \
             --qemu "$binary" --qemu-source "$RUNNER_TEMP/qemu-source" \
-            --qemu-sha256 "$expected" --output "$dir/capture" --timeout 120 \
+            --qemu-sha256 "$expected" --catalog "$dir/catalog" --offline-config "$dir/catalog/offline-config.bin" --output "$dir/capture" --timeout 120 \
             2>&1 | tee "$dir/verify.log" || rc=$?
           printf '%s\n' "$rc" > "$dir/checker.exit"
           sha256sum -c "$dir/pre-run.digest"

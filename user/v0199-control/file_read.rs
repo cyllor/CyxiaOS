@@ -67,7 +67,7 @@ fn expect_refusal<const N: usize>(selector: u64, request: [u8; N], status: i64) 
 #[cfg(control_role = "6")]
 pub(super) fn probe_operations(cap: u64, target: u64) {
     loop {
-        if clock() >= 0 && snapshot(cap, target, 1) == 0 {
+        if clock() >= 0 && snapshot(cap, target) == 0 {
             break;
         }
         yield_now();

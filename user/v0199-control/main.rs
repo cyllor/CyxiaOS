@@ -125,12 +125,15 @@ fn read_snapshot(cap:u64,target:u64,reply:&mut[u8;264])->i64{
     call(0x40,[cap,1,target,reply.as_mut_ptr() as u64,264,0])
 }
 fn snapshot(cap:u64,target:u64)->i64{
-    let mut reply=[0u8;264];
-    let result=read_snapshot(cap,target,&mut reply);
-    // No model inference is started until a production snapshot, immutable
-    // model/config and a frozen candidate/evidence context are all available.
-    // This bootstrap deliberately does not accept a partially filled reply.
-    core::hint::black_box((result,reply[0])).0
+    // ABI3 0x40 is copy-out only; this bootstrap does not consume its reply.
+    // Keep the actual read_snapshot helper for consuming, initialized buffers.
+    // A refusal or interrupted copy-out may leave bytes uninitialized.
+    let mut reply=core::mem::MaybeUninit::<[u8;264]>::uninit();
+    // The standalone role7 bringup/epoch probe has a D12 view. Signed
+    // production (including the shared D01 load fixture) keeps D01.
+    let domain=if cfg!(all(control_role="7",model_operator_probe)) {12} else {1};
+    let result=call(0x40,[cap,domain,target,reply.as_mut_ptr() as u64,264,0]);
+    core::hint::black_box(result)
 }
 #[cfg(all(any(control_role="6",control_role="7"),not(cyx_joint_snapshot_load)))]
 fn role_step(cap:u64,target:u64,_generation:u64,_now:u64){snapshot(cap,target);}
@@ -163,13 +166,16 @@ fn role_step(_cap:u64,_target:u64,_generation:u64,now:u64){
 fn role_step(cap:u64,_target:u64,generation:u64,now:u64){
     // Canonical AUDIT_READ op1. Read is non-consuming; an unready boot
     // has no durable audit identity. No fabricated ACK or cursor advance.
-    let mut req=[0u8;64];let mut out=[0u8;192];
+    let mut req=[0u8;64];
+    // This bootstrap call does not consume audit data; a checked copy-out
+    // may leave bytes unwritten. Keep the request initialized, never read out.
+    let mut out=core::mem::MaybeUninit::<[u8;192]>::uninit();
     put32(&mut req,0,0x43594351);put16(&mut req,4,1);put16(&mut req,6,48);
     put16(&mut req,8,1);put32(&mut req,12,16);put64(&mut req,16,1);
     put64(&mut req,32,generation);put64(&mut req,40,now.saturating_add(50_000_000));
     put64(&mut req,48,generation);
     let result=call(0x50,[cap,req.as_ptr() as u64,64,0,out.as_mut_ptr() as u64,192]);
-    core::hint::black_box((result,out[0]));
+    core::hint::black_box(result);
 }
 #[unsafe(no_mangle)]
 #[unsafe(link_section=".text.entry")]

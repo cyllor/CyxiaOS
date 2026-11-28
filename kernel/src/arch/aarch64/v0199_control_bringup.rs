@@ -217,6 +217,17 @@ fn ticks_for(ns: u64) -> u64 {
         .max(1)
 }
 
+// Absolute deadline conversion is rounded DOWN, unlike a wake-up delay.
+#[cfg(feature = "v0199-control-bringup")]
+fn deadline_ticks_floor(ns: u64) -> u64 {
+    let scale = TIMER_INTEGRAL_NS_PER_TICK.load(Ordering::Relaxed);
+    if scale != 0 {
+        return ns / scale;
+    }
+    u64::try_from(u128::from(ns) * u128::from(timer_frequency()) / 1_000_000_000)
+        .expect("absolute timer deadline")
+}
+
 fn observe_budget_clock() -> budget_trace::Sample {
     let tick_ns = 1_000_000_000u64.div_ceil(timer_frequency());
     for _ in 0..8 {
@@ -296,6 +307,7 @@ impl BudgetMeter {
             self.crossed_gaps += 1;
         }
         if receipt.overrun {
+            self.trace.seal_failure();
             report(
                 "V0199_BOOTSTRAP_OVERRUN",
                 0,
@@ -352,6 +364,33 @@ impl BudgetMeter {
             .unwrap();
         self.idle_until(next);
     }
+    /// Observe the pre-GIC boot prefix without trying to sleep before the
+    /// CPU0 timer PPI is ready. This is still the original coordination debit.
+    #[cfg(feature = "v0199-control-bringup")]
+    pub(crate) fn observe_boot_phase(&mut self) {
+        self.sample_gap();
+    }
+    /// At safe boot boundaries, leave headroom for the next indivisible step.
+    /// Once the local timer PPI is enabled, wait for an actual aligned window
+    /// rather than executing the entire SMP bootstrap in one coordination gap.
+    /// Every observation and the masked timer wait remain charged; an overrun
+    /// of any individual step still takes the existing terminal failure path.
+    #[cfg(feature = "v0199-control-bringup")]
+    pub(super) fn boot_checkpoint(&mut self) {
+        let until = now_ns().checked_add(5_000_000_000).unwrap();
+        loop {
+            let (now, _) = self.sample_gap();
+            if now >= until {
+                fatal(688);
+            }
+            if self.ledger.kernel_coordination_spent() < KERNEL_COORDINATION_LIMIT_NS / 2
+                && now % WINDOW_NS <= WINDOW_NS - 5_000_000
+            {
+                return;
+            }
+            self.idle_retry();
+        }
+    }
     // Startup has no admitted roles. Initial loader work uses the same
     // fixed EL1 coordination sub-budget, not the protected recovery quota.
     // No estimate is substituted for the actual PMU debit.
@@ -387,6 +426,7 @@ impl BudgetMeter {
     fn settle_coordination(&mut self, token: Turn, began: u64) -> u64 {
         let receipt = self.settle(token, began);
         if receipt.overrun || receipt.crossed_window {
+            self.trace.seal_failure();
             report(
                 "V0199_BOOTSTRAP_OVERRUN",
                 0,
@@ -466,6 +506,7 @@ impl BudgetMeter {
     ) -> u64 {
         let receipt = self.settle(t, began);
         if receipt.overrun || receipt.crossed_window {
+            self.trace.seal_failure();
             report(
                 "V0199_RECOVERY_OVERRUN_PHASE",
                 phase,
@@ -1070,6 +1111,10 @@ fn turn(
         Err(Error::Exhausted | Error::Busy) => return false,
         Err(e) => panic!("native control budget refused: {e:?}"),
     };
+    #[cfg(feature = "v0199-control-bringup")]
+    let late_decision = class == Class::Decision;
+    #[cfg(not(feature = "v0199-control-bringup"))]
+    let late_decision = false;
     let mut parked = false;
     // One prepaid role turn may traverse several real SVCs; the advisory
     // slot is not refilled per syscall or timer preemption.
@@ -1082,9 +1127,17 @@ fn turn(
     } else {
         TURN_EXIT_GUARD_NS
     };
+    #[cfg(feature = "v0199-control-bringup")]
+    let late_wall_ceiling = if late_decision {
+        deadline_ticks_floor(token.deadline_ns().saturating_sub(exit_guard))
+    } else {
+        0
+    };
     // Failure localization: these are cumulative PMU offsets from the
     // same prepaid turn, not new accounting grants. Their own cost is
     // included in final settlement. Zero means the phase was not reached.
+    let track_phases = class == Class::Decision || member.role == Role::Supervisor;
+    let mut entered = false;
     let mut before_enter = 0;
     let mut after_exit = 0;
     let mut after_dispatch = 0;
@@ -1107,22 +1160,45 @@ fn turn(
         let mut interval = (cpu_left - exit_guard).min(wall_left - exit_guard);
         if class == Class::Decision {
             interval = interval.min(DECISION_SLICE_NS);
+        }
+        if track_phases {
+            entered = true;
             before_enter = actual;
+            // Do not report a prior trap's exit/dispatch for this entry.
+            after_exit = 0;
+            after_dispatch = 0;
         }
         unsafe {
-            // Anchor to the sampled physical timer, not a later reading
-            // that would silently extend the original wall allowance.
-            timer::arm(wall_ticks.checked_add(ticks_for(interval)).unwrap());
             // Each live root is immutable, private, and all leaves are nG.
             // Retire_root disconnects it and completes TLBI before reclaim.
-            user::enter_pinned_until_retired(&mut r.context, root, asid);
+            if late_decision {
+                // A 20us wall slice armed before the full context restore can
+                // expire before EL0 retires even one instruction. Start that
+                // same bounded slice at the final entry epilogue instead.
+                // The original grant and exit guard remain hard ceilings;
+                // the assembly also rechecks remaining measured CPU credit.
+                #[cfg(feature = "v0199-control-bringup")]
+                user::enter_pinned_until_retired_timed(
+                    &mut r.context,
+                    root,
+                    asid,
+                    late_wall_ceiling,
+                    began.checked_add(actual).unwrap(),
+                    began.checked_add(quota - exit_guard).unwrap(),
+                    interval,
+                );
+            } else {
+                // Preserve the original path for all other roles/profiles.
+                timer::arm(wall_ticks.checked_add(ticks_for(interval)).unwrap());
+                user::enter_pinned_until_retired(&mut r.context, root, asid);
+            }
             // The dedicated SMP timer IRQ handler has already disabled
             // CNT(P)_CTL before returning kind9. Sync traps still need it.
             if cfg!(feature = "unified-runtime") || r.context.kind != 9 {
                 cpu::disable_timer();
             }
         }
-        if class == Class::Decision {
+        if track_phases {
             after_exit = timer::cpu_elapsed_ns(began);
         }
         // Settle immediately after a timer exit instead of re-entering in
@@ -1149,7 +1225,7 @@ fn turn(
             fatal(600 + index as u64);
         }
         parked = dispatch(index, m, r);
-        if class == Class::Decision {
+        if track_phases {
             after_dispatch = timer::cpu_elapsed_ns(began);
         }
         if parked {
@@ -1160,15 +1236,21 @@ fn turn(
     r.charges = r.charges.checked_add(receipt.actual_ns).unwrap();
     r.turns += 1;
     if receipt.overrun || receipt.crossed_window {
-        if class == Class::Decision {
+        budget.trace.seal_failure();
+        if track_phases && entered {
+            let (phases, trap) = if class == Class::Decision {
+                ("V0199_DECISION_OVERRUN_PHASES", "V0199_DECISION_OVERRUN_TRAP")
+            } else {
+                ("V0199_SUPERVISOR_OVERRUN_PHASES", "V0199_SUPERVISOR_OVERRUN_TRAP")
+            };
             report(
-                "V0199_DECISION_OVERRUN_PHASES",
+                phases,
                 before_enter,
                 after_exit,
                 after_dispatch,
             );
             report(
-                "V0199_DECISION_OVERRUN_TRAP",
+                trap,
                 r.context.kind as u64,
                 r.context.esr,
                 r.context.regs[8],
@@ -1212,6 +1294,10 @@ fn exercise_sustained(
     wait_until(budget, first_window * WINDOW_NS);
     let before_business = business();
     let mut serviced_in_run = 0;
+    // Capture the actual decision returns without logging on the hot path.
+    // This fixed, diagnostic-only buffer is published only on terminal failure.
+    let mut decision_returns = [[0u64; 8]; WINDOW_COUNT * 2];
+    let mut decision_count = 0;
     for (index, row) in rows.chunks_exact(6).enumerate() {
         let window = first_window + index as u64;
         let (wall, _) = budget.sample_gap();
@@ -1226,6 +1312,7 @@ fn exercise_sustained(
             let role = &mut roles[role_index];
             let first_call = role.role_calls;
             let decision = class(manifest.manifest().members[role_index].role).0 == Class::Decision;
+            let before = (role.context.pc, role.preemptions, role.clocks, role.yields);
             let wanted = if role_index == 1 { 4 } else { 1 };
             // Give both decision roles one prepaid turn per window. They
             // share 0.5ms and may finish a multi-SVC step in later windows.
@@ -1247,6 +1334,19 @@ fn exercise_sustained(
                 }
             }
             let calls = role.role_calls - first_call;
+            if decision {
+                decision_returns[decision_count] = [
+                    window,
+                    role_index as u64,
+                    before.0,
+                    role.context.pc,
+                    role.preemptions - before.1,
+                    role.clocks - before.2,
+                    role.yields - before.3,
+                    calls,
+                ];
+                decision_count += 1;
+            }
             if calls == wanted {
                 serviced |= 1 << role_index;
             } else if !decision || calls != 0 {
@@ -1288,6 +1388,17 @@ fn exercise_sustained(
             cell.store(value, Ordering::Relaxed);
         }
         wait_until(budget, (window + 1) * WINDOW_NS);
+    }
+    if serviced_in_run != (1 << ROLE_COUNT) - 1 {
+        // Terminal-only overlay of the as-yet unpublished final role rows.
+        // No success header or successful budget seal can be produced here.
+        let failed = &SMP_EVIDENCE.words[128..258];
+        for (cell, value) in failed[2..].iter().zip(decision_returns.iter().flatten()) {
+            cell.store(*value, Ordering::Relaxed);
+        }
+        failed[1].store(decision_count as u64, Ordering::Relaxed);
+        failed[0].store(0x4359_5853_4641_494c, Ordering::Release);
+        budget.trace.seal_failure();
     }
     assert_eq!(serviced_in_run, (1 << ROLE_COUNT) - 1);
     let after_business = business();
