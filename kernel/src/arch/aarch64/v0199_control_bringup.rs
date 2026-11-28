@@ -1136,6 +1136,8 @@ fn turn(
     // Failure localization: these are cumulative PMU offsets from the
     // same prepaid turn, not new accounting grants. Their own cost is
     // included in final settlement. Zero means the phase was not reached.
+    let track_phases = class == Class::Decision || member.role == Role::Supervisor;
+    let mut entered = false;
     let mut before_enter = 0;
     let mut after_exit = 0;
     let mut after_dispatch = 0;
@@ -1158,7 +1160,13 @@ fn turn(
         let mut interval = (cpu_left - exit_guard).min(wall_left - exit_guard);
         if class == Class::Decision {
             interval = interval.min(DECISION_SLICE_NS);
+        }
+        if track_phases {
+            entered = true;
             before_enter = actual;
+            // Do not report a prior trap's exit/dispatch for this entry.
+            after_exit = 0;
+            after_dispatch = 0;
         }
         unsafe {
             // Each live root is immutable, private, and all leaves are nG.
@@ -1190,7 +1198,7 @@ fn turn(
                 cpu::disable_timer();
             }
         }
-        if class == Class::Decision {
+        if track_phases {
             after_exit = timer::cpu_elapsed_ns(began);
         }
         // Settle immediately after a timer exit instead of re-entering in
@@ -1217,7 +1225,7 @@ fn turn(
             fatal(600 + index as u64);
         }
         parked = dispatch(index, m, r);
-        if class == Class::Decision {
+        if track_phases {
             after_dispatch = timer::cpu_elapsed_ns(began);
         }
         if parked {
@@ -1229,15 +1237,20 @@ fn turn(
     r.turns += 1;
     if receipt.overrun || receipt.crossed_window {
         budget.trace.seal_failure();
-        if class == Class::Decision {
+        if track_phases && entered {
+            let (phases, trap) = if class == Class::Decision {
+                ("V0199_DECISION_OVERRUN_PHASES", "V0199_DECISION_OVERRUN_TRAP")
+            } else {
+                ("V0199_SUPERVISOR_OVERRUN_PHASES", "V0199_SUPERVISOR_OVERRUN_TRAP")
+            };
             report(
-                "V0199_DECISION_OVERRUN_PHASES",
+                phases,
                 before_enter,
                 after_exit,
                 after_dispatch,
             );
             report(
-                "V0199_DECISION_OVERRUN_TRAP",
+                trap,
                 r.context.kind as u64,
                 r.context.esr,
                 r.context.regs[8],

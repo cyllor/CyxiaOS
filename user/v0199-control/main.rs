@@ -159,13 +159,17 @@ fn role_step(_cap:u64,_target:u64,_generation:u64,now:u64){
 fn role_step(cap:u64,_target:u64,generation:u64,now:u64){
     // Canonical AUDIT_READ op1. Read is non-consuming; an unready boot
     // has no durable audit identity. No fabricated ACK or cursor advance.
-    let mut req=[0u8;64];let mut out=[0u8;192];
+    let mut req=[0u8;64];
+    // This bootstrap call does not consume audit data. The response is a
+    // checked copy-out span; refusal or a short reply can leave bytes unwritten.
+    // Keep the complete request initialized and never read the unused reply.
+    let mut out=core::mem::MaybeUninit::<[u8;192]>::uninit();
     put32(&mut req,0,0x43594351);put16(&mut req,4,1);put16(&mut req,6,48);
     put16(&mut req,8,1);put32(&mut req,12,16);put64(&mut req,16,1);
     put64(&mut req,32,generation);put64(&mut req,40,now.saturating_add(50_000_000));
     put64(&mut req,48,generation);
     let result=call(0x50,[cap,req.as_ptr() as u64,64,0,out.as_mut_ptr() as u64,192]);
-    core::hint::black_box((result,out[0]));
+    core::hint::black_box(result);
 }
 #[unsafe(no_mangle)]
 #[unsafe(link_section=".text.entry")]

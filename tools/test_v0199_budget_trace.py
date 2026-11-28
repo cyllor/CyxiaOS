@@ -232,6 +232,22 @@ class BudgetTraceTests(unittest.TestCase):
             self.assertIn('budget.boot_checkpoint();', before_marker)
         self.assertIn('budget.boot_checkpoint();', early)
 
+    def test_supervisor_bootstrap_keeps_initialized_request_and_output_only_reply(self):
+        # Supplemental source check, not a replacement for the actual role ELF
+        # or its native EAGAIN/authorization/progress and budget verification.
+        root = Path(__file__).resolve().parents[1]
+        code = (root / "user/v0199-control/main.rs").read_text()
+        role = code.split('#[cfg(all(control_role="11", not(file_receipt_query_probe)))]', 1)[1]
+        role = role.split('#[unsafe(no_mangle)]', 1)[0]
+        self.assertIn('let mut req=[0u8;64];', role)
+        self.assertIn('let mut out=core::mem::MaybeUninit::<[u8;192]>::uninit();', role)
+        self.assertIn('call(0x50,[cap,req.as_ptr() as u64,64,0,out.as_mut_ptr() as u64,192])', role)
+        self.assertIn('core::hint::black_box(result);', role)
+        self.assertNotIn('out[', role)
+        self.assertNotIn('assume_init', role)
+        self.assertIn('put64(&mut req,40,now.saturating_add(50_000_000))', role)
+        self.assertIn('if target != 0 { audit::run(cap,target,generation); }', code)
+
     def test_late_decision_timer_is_diagnostic_and_keeps_existing_grant(self):
         # Supplemental wiring check; the native three-profile matrix still
         # decides whether the role actually makes progress within the budget.
