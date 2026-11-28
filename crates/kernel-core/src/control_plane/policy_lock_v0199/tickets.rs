@@ -2,6 +2,8 @@
 
 use super::super::{Error, Identity};
 
+pub mod sharded;
+
 pub const LOCK_TICKET_SLOTS: usize = 80;
 pub const LOCK_TICKET_SLOT_BYTES: usize = 32;
 pub const LOCK_TICKET_PAGE_BYTES: usize = 4096;

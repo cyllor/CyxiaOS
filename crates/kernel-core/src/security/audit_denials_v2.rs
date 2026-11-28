@@ -6,6 +6,8 @@
 use super::Error;
 use crate::control_plane::control_rpc_v1::Error as AbiError;
 
+pub mod window;
+
 pub const DENY_REASON_COUNT: usize = 32;
 const GROUP_SLOTS: usize = 16;
 const LAST_ABI_ERROR: u64 = (AbiError::Io as i64).unsigned_abs();

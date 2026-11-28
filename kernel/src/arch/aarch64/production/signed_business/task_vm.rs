@@ -3,8 +3,12 @@
 //! FrameMeta handles. The RAM alias is disconnected before any EL0 mapping.
 use super::super::super::frames::with_business_ledger;
 use super::*;
-use cyxia_kernel_core::control_plane::policy_lock_v0199::tickets::{
-    LOCK_TICKET_PAGE_BYTES, LockTicketPage,
+use cyxia_kernel_core::control_plane::policy_lock_v0199::tickets::LOCK_TICKET_PAGE_BYTES;
+#[cfg(not(feature = "v0301-sharded-tickets"))]
+use cyxia_kernel_core::control_plane::policy_lock_v0199::tickets::LockTicketPage as MetadataTickets;
+#[cfg(feature = "v0301-sharded-tickets")]
+use cyxia_kernel_core::control_plane::policy_lock_v0199::tickets::sharded::{
+    QueueKey, ShardedTicketPage as MetadataTickets,
 };
 use cyxia_kernel_core::frame_meta_v0199::{Handle, Ledger, Owner, Reference};
 use cyxia_kernel_core::security::memory::transitions::{
@@ -34,7 +38,9 @@ static mut V020_TASK_VM_BBM: TransitionPage = TransitionPage::new();
 static V020_TASK_VM_TRANSITION_GENERATION: AtomicU64 = AtomicU64::new(0);
 #[unsafe(no_mangle)]
 #[unsafe(link_section = ".bss.sec_n")]
-static mut V020_TASK_VM_LOCK_TICKETS: LockTicketPage = LockTicketPage::EMPTY;
+static mut V020_TASK_VM_LOCK_TICKETS: MetadataTickets = MetadataTickets::EMPTY;
+#[cfg(feature = "v0301-sharded-tickets")]
+const _: () = assert!(GROUP_CPU == 2);
 
 pub(super) fn try_metadata<T>(
     holder: Identity,
@@ -49,9 +55,21 @@ pub(super) fn try_metadata<T>(
         // SAFETY: the authenticated CPU2 foreground alone owns the gate.
         // The reference ends before any actual metadata lock is attempted.
         let queue = unsafe { &mut *addr_of_mut!(V020_TASK_VM_LOCK_TICKETS) };
+        #[cfg(not(feature = "v0301-sharded-tickets"))]
         let ticket = queue
             .reserve(holder, deadline_ns, now)
             .map_err(|_| Errno::Again)?;
+        // The signed group owner is the sole caller of this registered
+        // context. Other contexts and physical queue gates remain unbound.
+        #[cfg(feature = "v0301-sharded-tickets")]
+        let ticket = {
+            if holder.id != BUSINESS_THREAD_ID_BASE + GROUP_CPU as u64 {
+                return Err(Errno::Auth);
+            }
+            queue
+                .reserve(GROUP_CPU, holder, QueueKey::Cpu2, deadline_ns, now)
+                .map_err(|_| Errno::Again)?
+        };
         if queue.is_head(ticket, now) != Ok(true) || now_ns() >= deadline_ns {
             queue
                 .retire(ticket)
