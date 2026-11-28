@@ -51,7 +51,6 @@ jobs:
     timeout-minutes: 20
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
-      CARGO_HOME: ${{ runner.temp }}/cyxia-public-cargo
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -61,6 +60,7 @@ jobs:
           set -euo pipefail
           rustup toolchain install 1.95.0 --profile minimal --no-self-update
           # Restrict archive to public crate index and cache, not Cargo config or credentials.
+          export CARGO_HOME="$RUNNER_TEMP/cyxia-public-cargo"
           cargo fetch --locked
           mkdir -p "$RUNNER_TEMP/dist"
           tar -C "$CARGO_HOME" -czf "$RUNNER_TEMP/dist/registry.tar.gz" registry/index registry/cache
