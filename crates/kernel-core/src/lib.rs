@@ -9,3 +9,6 @@ pub mod time;
 pub mod console;
 
 pub mod frame_meta_v0199;
+
+#[cfg(feature = "v0301-candidate")]
+pub mod v0301_candidate;

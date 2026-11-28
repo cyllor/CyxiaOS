@@ -5,6 +5,7 @@ edition.workspace = true
 
 [features]
 snapshot-history-candidate = []
+v0301-candidate = []
 
 [dependencies]
 cyxia-contracts = { path = "../contracts" }
