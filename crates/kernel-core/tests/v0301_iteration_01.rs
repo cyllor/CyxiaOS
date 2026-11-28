@@ -28,13 +28,20 @@ fn quota_unknown_cannot_be_rolled_back_or_reused() {
     ledger.mark_unknown(a).unwrap();
     assert!(ledger.rollback(a).is_err());
     assert_eq!(ledger.prepare(4, 1, 2, 1, 1), Err(Error::Busy));
-    assert_eq!(ledger.complete_after_proof(a, || Err(Error::NotReady)), Err(Error::NotReady));
+    assert_eq!(
+        ledger.complete_after_proof(a, || Err(Error::NotReady)),
+        Err(Error::NotReady)
+    );
     assert_eq!(ledger.physical_free(), 5);
     ledger.complete_after_proof(a, || Ok(())).unwrap();
     let b = ledger.prepare(4, 1, 2, 1, 2).unwrap();
     assert_ne!(a, b);
     assert!(ledger.activate(a).is_err());
-    assert!(ledger.complete_after_proof(a, || panic!("stale proof invoked")).is_err());
+    assert!(
+        ledger
+            .complete_after_proof(a, || panic!("stale proof invoked"))
+            .is_err()
+    );
     assert_eq!(ledger.group_free(1, 2), Ok(6));
 }
 
@@ -56,14 +63,22 @@ fn version_capture_retries_once_and_ignores_unrelated_shards() {
     let root = Cell::new(3u64);
     let local = Cell::new(1u64);
     let reads = Cell::new(0u32);
-    let snapshot = versions::capture(0b001, || Ok(root.get()), |i| {
-        assert_eq!(i, 0);
-        reads.set(reads.get() + 1);
-        Ok((local.get(), 123u32))
-    }, |_| {
-        if reads.get() == 1 { local.set(2); }
-        Ok(local.get())
-    }).unwrap();
+    let snapshot = versions::capture(
+        0b001,
+        || Ok(root.get()),
+        |i| {
+            assert_eq!(i, 0);
+            reads.set(reads.get() + 1);
+            Ok((local.get(), 123u32))
+        },
+        |_| {
+            if reads.get() == 1 {
+                local.set(2);
+            }
+            Ok(local.get())
+        },
+    )
+    .unwrap();
     assert_eq!(reads.get(), 2);
     assert_eq!(snapshot.root(), 3);
     assert_eq!(snapshot.shard(0), Some((2, 123)));
@@ -77,20 +92,34 @@ fn version_capture_retries_once_and_ignores_unrelated_shards() {
 fn version_capture_rejects_unstable_or_invalid_inputs() {
     use core::cell::Cell;
     let reads = Cell::new(0u32);
-    let result = versions::capture(0b001, || Ok(1), |_| {
-        reads.set(reads.get() + 1);
-        Ok((1, 0u8))
-    }, |_| Ok(2));
+    let result = versions::capture(
+        0b001,
+        || Ok(1),
+        |_| {
+            reads.set(reads.get() + 1);
+            Ok((1, 0u8))
+        },
+        |_| Ok(2),
+    );
     assert_eq!(result.err(), Some(Error::Stale));
     assert_eq!(reads.get(), 2);
-    assert_eq!(versions::capture(0b1000, || panic!(), |_| Ok((1, 0u8)), |_| Ok(1)).err(), Some(Error::Invalid));
+    assert_eq!(
+        versions::capture(0b1000, || panic!(), |_| Ok((1, 0u8)), |_| Ok(1)).err(),
+        Some(Error::Invalid)
+    );
     assert_eq!(versions::next(u64::MAX), Err(Error::Exhausted));
     assert_eq!(versions::next(0), Err(Error::Invalid));
 }
 
 fn ready<'a>(seq: u64, homes: &'a [u32]) -> batch::Ready<'a> {
-    batch::Ready { sequence: seq, stage: batch::Stage::Bound, view: 1, protection: 1,
-        isolation: false, homes }
+    batch::Ready {
+        sequence: seq,
+        stage: batch::Stage::Bound,
+        view: 1,
+        protection: 1,
+        isolation: false,
+        homes,
+    }
 }
 
 #[test]
@@ -105,14 +134,20 @@ fn batch_respects_stage_views_limits_and_does_not_skip_conflicts() {
     assert_eq!(chosen.log_blocks(), 8);
     let different = batch::Ready { protection: 2, ..b };
     assert_eq!(batch::select(&[a, different], 4096).unwrap().count(), 1);
-    let urgent = batch::Ready { isolation: true, ..a };
+    let urgent = batch::Ready {
+        isolation: true,
+        ..a
+    };
     assert_eq!(batch::select(&[urgent, b], 4096).unwrap().count(), 1);
 }
 
 #[test]
 fn batch_checkpoint_and_maximum_transaction_limits() {
     let homes: [u32; 128] = core::array::from_fn(|i| 4118 + i as u32);
-    assert_eq!(batch::select(&[ready(1, &homes)], 257).err(), Some(Error::NotReady));
+    assert_eq!(
+        batch::select(&[ready(1, &homes)], 257).err(),
+        Some(Error::NotReady)
+    );
     let plan = batch::select(&[ready(1, &homes), ready(2, &[5000])], 258).unwrap();
     assert_eq!(plan.count(), 1);
     assert_eq!(plan.log_blocks(), 258);

@@ -168,11 +168,7 @@ impl FreeFrameIndex {
 
     // Bits strictly above bit, without shifting by 64.
     fn after(bit: usize) -> u64 {
-        if bit == 63 {
-            0
-        } else {
-            u64::MAX << (bit + 1)
-        }
+        if bit == 63 { 0 } else { u64::MAX << (bit + 1) }
     }
 
     /// Lowest available index >= start. At most one current leaf, one
@@ -1010,7 +1006,10 @@ mod tests {
             assert_eq!(a, b);
             handles.push(a);
         }
-        assert_eq!(indexed.alloc_zeroed(owner, &mut zero), Err(FrameError::Exhausted));
+        assert_eq!(
+            indexed.alloc_zeroed(owner, &mut zero),
+            Err(FrameError::Exhausted)
+        );
         for _ in 0..8 {
             let h = handles[PAGES - 1];
             for pool in [&mut plain, &mut indexed] {
@@ -1111,22 +1110,37 @@ mod tests {
         pool.attach_free_index(&mut storage).unwrap();
         pool.attach_recorder(&mock);
         mock.fail_on.set(Some("retired"));
-        assert_eq!(pool.alloc_zeroed(owner, &mut NoZero), Err(FrameError::Ledger));
+        assert_eq!(
+            pool.alloc_zeroed(owner, &mut NoZero),
+            Err(FrameError::Ledger)
+        );
         assert_eq!(pool.snapshot().free, 2);
         mock.fail_on.set(None);
-        assert_eq!(pool.alloc_zeroed(owner, &mut ToggleZero(true)), Err(FrameError::ZeroFailed));
+        assert_eq!(
+            pool.alloc_zeroed(owner, &mut ToggleZero(true)),
+            Err(FrameError::ZeroFailed)
+        );
         assert_eq!(pool.snapshot().free, 1);
         mock.fail_on.set(Some("alloc"));
-        assert_eq!(pool.alloc_zeroed(owner, &mut ToggleZero(false)), Err(FrameError::Ledger));
+        assert_eq!(
+            pool.alloc_zeroed(owner, &mut ToggleZero(false)),
+            Err(FrameError::Ledger)
+        );
         assert_eq!(pool.snapshot().free, 1);
         mock.fail_on.set(None);
         assert!(pool.clean_one(&mut ToggleZero(false)).unwrap());
         let h = pool.alloc_clean(owner).unwrap();
         assert_eq!(h.index(), 1);
-        assert_eq!(pool.alloc_zeroed(owner, &mut NoZero), Err(FrameError::Exhausted));
+        assert_eq!(
+            pool.alloc_zeroed(owner, &mut NoZero),
+            Err(FrameError::Exhausted)
+        );
         mock.fail_on.set(Some("begin_revoke"));
         assert_eq!(pool.begin_revoke(h, owner), Err(FrameError::Ledger));
-        assert_eq!(pool.alloc_zeroed(owner, &mut NoZero), Err(FrameError::Exhausted));
+        assert_eq!(
+            pool.alloc_zeroed(owner, &mut NoZero),
+            Err(FrameError::Exhausted)
+        );
         mock.fail_on.set(None);
         pool.begin_revoke(h, owner).unwrap();
         mock.fail_on.set(Some("finish_revoke"));
@@ -1134,7 +1148,10 @@ mod tests {
             pool.finish_revoke(h, unsafe { RevokeComplete::after_unmap(h) }),
             Err(FrameError::Ledger)
         );
-        assert_eq!(pool.alloc_zeroed(owner, &mut NoZero), Err(FrameError::Again));
+        assert_eq!(
+            pool.alloc_zeroed(owner, &mut NoZero),
+            Err(FrameError::Again)
+        );
         mock.fail_on.set(None);
         pool.finish_revoke(h, unsafe { RevokeComplete::after_unmap(h) })
             .unwrap();

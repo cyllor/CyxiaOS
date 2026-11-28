@@ -104,7 +104,10 @@ impl RecoveryWorkspace {
         if self.next_log_block + log_blocks > END {
             return Err(Error::Capacity);
         }
-        let begin_lsn = evidence.last_commit_lsn.checked_add(1).ok_or(Error::Exhausted)?;
+        let begin_lsn = evidence
+            .last_commit_lsn
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
         Ok(RedoTransaction {
             fs_uuid: evidence.superblock.fs_uuid,
             log_epoch: evidence.superblock.log_epoch,
@@ -614,7 +617,10 @@ impl<'a, I: EpochBlockIo> RedoWriter<'a, I> {
         mounted: SuperblockV1,
     ) -> Result<Self, Error> {
         let evidence = workspace.evidence.ok_or(Error::Unknown)?;
-        if workspace.checkpoint_required || evidence.incomplete_tail || workspace.retire_after.is_some() {
+        if workspace.checkpoint_required
+            || evidence.incomplete_tail
+            || workspace.retire_after.is_some()
+        {
             return Err(Error::Unknown);
         }
         if evidence.superblock != mounted {

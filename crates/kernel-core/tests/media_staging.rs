@@ -13,14 +13,14 @@ use cyxia_kernel_core::security::{
 mod authority;
 #[path = "../../../kernel/src/arch/aarch64/production/media_staging/reopen.rs"]
 mod reopen;
+#[path = "media_staging/resident_file_redo.rs"]
+mod resident_file_redo;
 #[path = "../../../kernel/src/arch/aarch64/production/media_staging/role_restart.rs"]
 mod role_restart;
 #[path = "../../../kernel/src/arch/aarch64/production/media_staging/signed.rs"]
 mod signed;
 #[path = "../../../kernel/src/arch/aarch64/production/media_staging/volume.rs"]
 mod volume;
-#[path = "media_staging/resident_file_redo.rs"]
-mod resident_file_redo;
 use volume::SnapshotLayout::{
     AllocatedEnvelopes, AllocatedEnvelopesWithFile, AllocatedEnvelopesWithWritableFile,
     EmptyEnvelopes, LegacyZero,
@@ -181,13 +181,25 @@ fn running_role_redo_preserves_peers_and_cold_mount_reconciles_exactly_once() {
                 assert_eq!((disk.writes, disk.flushes), (4, 2));
                 let proof = pending.verified_redo().unwrap();
                 workspace.include_service_restart(proof).unwrap();
-                assert_eq!(workspace.include_service_restart(proof), Err(Error::Conflict));
-                let mut writer = RedoWriter::resume_exclusive(disk, &mut workspace, checkpoint).unwrap();
-                writer.read_committed_at(volume::SECURITY_HOME, next.commit_lsn, &mut scratch).unwrap();
+                assert_eq!(
+                    workspace.include_service_restart(proof),
+                    Err(Error::Conflict)
+                );
+                let mut writer =
+                    RedoWriter::resume_exclusive(disk, &mut workspace, checkpoint).unwrap();
+                writer
+                    .read_committed_at(volume::SECURITY_HOME, next.commit_lsn, &mut scratch)
+                    .unwrap();
                 assert_eq!(scratch, *log.image());
                 let successor = writer.prepare(1).unwrap();
-                assert_eq!((successor.first_log_block, successor.txid, successor.begin_lsn),
-                           (first + 4, next.txid + 1, next.commit_lsn + 1));
+                assert_eq!(
+                    (
+                        successor.first_log_block,
+                        successor.txid,
+                        successor.begin_lsn
+                    ),
+                    (first + 4, next.txid + 1, next.commit_lsn + 1)
+                );
             }
             Err(Error::Unknown) => {
                 assert!(pending.verified_redo().is_none());

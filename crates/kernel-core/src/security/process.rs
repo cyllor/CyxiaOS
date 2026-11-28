@@ -1053,19 +1053,25 @@ mod tests {
                 assert_eq!(classify_el0_sync(esr | code), El0SyncClass::Fault);
             }
             for field in [
-                0x08,       // Access flag level 0 is reserved on Cortex-A53.
-                0x0c,       // Permission level 0 is reserved on Cortex-A53.
-                0x10,       // Synchronous external abort.
-                0x17,       // External abort while walking the page table.
-                0x18,       // Synchronous parity or ECC error.
-                0x1f,       // ECC error on a page table walk.
-                0x30,       // TLB conflict abort.
-                0x07 | 128, // Stage-1 walk syndrome flag is unexpected at EL1.
-                0x07 | 512, // External abort type is invalid here.
+                0x08,        // Access flag level 0 is reserved on Cortex-A53.
+                0x0c,        // Permission level 0 is reserved on Cortex-A53.
+                0x10,        // Synchronous external abort.
+                0x17,        // External abort while walking the page table.
+                0x18,        // Synchronous parity or ECC error.
+                0x1f,        // ECC error on a page table walk.
+                0x30,        // TLB conflict abort.
+                0x07 | 128,  // Stage-1 walk syndrome flag is unexpected at EL1.
+                0x07 | 512,  // External abort type is invalid here.
                 0x07 | 1024, // FAR invalid.
             ] {
                 assert_eq!(
-                    decide_trap(TrapSource::LowerElAarch64, TrapKind::Sync, esr | field, 0x1000, 0),
+                    decide_trap(
+                        TrapSource::LowerElAarch64,
+                        TrapKind::Sync,
+                        esr | field,
+                        0x1000,
+                        0
+                    ),
                     TrapDecision::FailStop,
                 );
             }

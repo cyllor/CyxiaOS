@@ -6,10 +6,6 @@ use core::mem::MaybeUninit;
 use cyxia_kernel_core::security::boot_epoch_v1::{TlsBootPolicy, TlsBootTransition};
 #[cfg(test)]
 use cyxia_kernel_core::security::offline_config_v1::VerifiedOfflineConfig;
-#[cfg(any(test, cyxia_startup_catalog))]
-use cyxia_kernel_core::security::{
-    recovery_proof_store::RecoveryLocator, startup_catalog_v0199::snapshot_authority::SnapshotAuthority,
-};
 use cyxia_kernel_core::security::{
     Error,
     boot_epoch_v1::BootEpochStoreV1,
@@ -18,6 +14,11 @@ use cyxia_kernel_core::security::{
     file_media_v0199::{BITMAP_START, SuperblockV1},
     file_mount_v1::MountEvidence,
     recovery_v1::{self, RecoveryWorkspace},
+};
+#[cfg(any(test, cyxia_startup_catalog))]
+use cyxia_kernel_core::security::{
+    recovery_proof_store::RecoveryLocator,
+    startup_catalog_v0199::snapshot_authority::SnapshotAuthority,
 };
 
 #[cfg(any(test, cyxia_startup_catalog))]

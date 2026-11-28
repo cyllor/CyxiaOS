@@ -9,7 +9,9 @@ const ATTEMPTS: usize = 2;
 const MASK: u8 = 0b111;
 
 pub fn next(generation: u64) -> Result<u64, Error> {
-    if generation == 0 { return Err(Error::Invalid); }
+    if generation == 0 {
+        return Err(Error::Invalid);
+    }
     generation.checked_add(1).ok_or(Error::Exhausted)
 }
 
@@ -22,7 +24,9 @@ pub struct Snapshot<T: Copy> {
 }
 
 impl<T: Copy> Snapshot<T> {
-    pub fn root(&self) -> u64 { self.root }
+    pub fn root(&self) -> u64 {
+        self.root
+    }
     pub fn shard(&self, index: usize) -> Option<(u64, T)> {
         self.entries.get(index).copied().flatten()
     }
@@ -31,10 +35,14 @@ impl<T: Copy> Snapshot<T> {
     /// captured versions: rule, target generation, reservation, deadline, and
     /// all other live plan constraints must still be checked by the publisher.
     pub fn revalidate(&self, root: u64, shards: [u64; SHARDS]) -> Result<(), Error> {
-        if root != self.root { return Err(Error::Stale); }
+        if root != self.root {
+            return Err(Error::Stale);
+        }
         for (index, entry) in self.entries.iter().enumerate() {
             if let Some((seq, _)) = entry {
-                if *seq != shards[index] { return Err(Error::Stale); }
+                if *seq != shards[index] {
+                    return Err(Error::Stale);
+                }
             }
         }
         Ok(())
@@ -44,20 +52,27 @@ impl<T: Copy> Snapshot<T> {
 /// Read root, copy related shard facts, verify the same shards in order,
 /// then recheck root. Only consistent copies are returned. Any owner error
 /// (including missing resource/expired budget) immediately aborts; no spin.
-pub fn capture<T: Copy>(mask: u8,
+pub fn capture<T: Copy>(
+    mask: u8,
     mut root_version: impl FnMut() -> Result<u64, Error>,
     mut copy_shard: impl FnMut(usize) -> Result<(u64, T), Error>,
     mut shard_version: impl FnMut(usize) -> Result<u64, Error>,
 ) -> Result<Snapshot<T>, Error> {
-    if mask & !MASK != 0 { return Err(Error::Invalid); }
+    if mask & !MASK != 0 {
+        return Err(Error::Invalid);
+    }
     for _ in 0..ATTEMPTS {
         let root = root_version()?;
-        if root == 0 { return Err(Error::NotReady); }
+        if root == 0 {
+            return Err(Error::NotReady);
+        }
         let mut entries = [None; SHARDS];
         for (i, entry) in entries.iter_mut().enumerate() {
             if mask & (1 << i) != 0 {
                 let value = copy_shard(i)?;
-                if value.0 == 0 { return Err(Error::NotReady); }
+                if value.0 == 0 {
+                    return Err(Error::NotReady);
+                }
                 *entry = Some(value);
             }
         }
@@ -68,7 +83,9 @@ pub fn capture<T: Copy>(mask: u8,
             }
         }
         stable &= root_version()? == root;
-        if stable { return Ok(Snapshot { root, entries }); }
+        if stable {
+            return Ok(Snapshot { root, entries });
+        }
     }
     Err(Error::Stale)
 }

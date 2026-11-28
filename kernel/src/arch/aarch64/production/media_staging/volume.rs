@@ -788,7 +788,10 @@ pub(super) fn append_resident_gc<I: EpochBlockIo>(
     before: &MountEvidence,
     target: cyxia_kernel_core::security::file_media_unified_v1::slot_candidate::SlotIdentity,
     config: &VerifiedOfflineConfig<'_>,
-    prove_quiescent: impl FnOnce(cyxia_kernel_core::security::file_media_unified_v1::slot_candidate::SlotIdentity, u64) -> Result<(), SecurityError>,
+    prove_quiescent: impl FnOnce(
+        cyxia_kernel_core::security::file_media_unified_v1::slot_candidate::SlotIdentity,
+        u64,
+    ) -> Result<(), SecurityError>,
 ) -> Result<u32, SecurityError> {
     use cyxia_kernel_core::security::file_media_unified_v1::catalog_candidate::lifecycle::{
         GcVolume, GcWorkspace, append_checkpoint_gc,
@@ -800,7 +803,11 @@ pub(super) fn append_resident_gc<I: EpochBlockIo>(
     config.check_committed(&before.security)?;
     append_checkpoint_gc(
         writer,
-        GcVolume { baseline: &SYSTEM, snapshot: &SNAPSHOTS, principals: config.principals() },
+        GcVolume {
+            baseline: &SYSTEM,
+            snapshot: &SNAPSHOTS,
+            principals: config.principals(),
+        },
         before,
         target,
         workspace,
@@ -821,8 +828,14 @@ pub(super) fn verify_checkpointed_allocation(
 }
 
 #[cfg(cyxia_startup_catalog)]
-pub(super) fn runtime_history_owns(mounted: &MountEvidence, block: u32) -> Result<bool, SecurityError> {
-    let snapshot = mounted.snapshot.as_ref().ok_or(SecurityError::Unauthorized)?;
+pub(super) fn runtime_history_owns(
+    mounted: &MountEvidence,
+    block: u32,
+) -> Result<bool, SecurityError> {
+    let snapshot = mounted
+        .snapshot
+        .as_ref()
+        .ok_or(SecurityError::Unauthorized)?;
     // SAFETY: the caller is the serialized CPU0 runtime writer. The
     // workspace is also used by signed remounts, with no overlapping borrow.
     let workspace = unsafe { &*core::ptr::addr_of!(MOUNT) };

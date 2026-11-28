@@ -104,7 +104,12 @@ pub fn build() {
         env::var("CARGO_MANIFEST_DIR").unwrap()
     );
     if env::var_os("CARGO_FEATURE_V020_EL1_KASLR").is_some() {
-        for arg in ["-pie", "-znotext", "--no-dynamic-linker", "--apply-dynamic-relocs"] {
+        for arg in [
+            "-pie",
+            "-znotext",
+            "--no-dynamic-linker",
+            "--apply-dynamic-relocs",
+        ] {
             println!("cargo:rustc-link-arg={arg}");
         }
     }

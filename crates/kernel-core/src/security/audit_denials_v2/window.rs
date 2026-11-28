@@ -89,8 +89,7 @@ pub fn delta(old: &[Sample; 4], new: &[Sample; 4]) -> Result<Delta, Error> {
             || b.subject != a.subject
             || b.version < a.version
             || a.overflow & !b.overflow != 0
-            || (a.version == b.version
-                && (a.counts != b.counts || a.overflow != b.overflow))
+            || (a.version == b.version && (a.counts != b.counts || a.overflow != b.overflow))
         {
             return Err(Error::Stale);
         }
@@ -115,15 +114,16 @@ mod tests {
 
     #[test]
     fn four_cpu_delta_uses_existing_reason_mapping_and_never_resets() {
-        let mut counters: [DenialCounters; 4] =
-            core::array::from_fn(|_| DenialCounters::new());
-        let old = core::array::from_fn(|cpu| sample(&counters[cpu], cpu, 1, 1, Subject::System).unwrap());
+        let mut counters: [DenialCounters; 4] = core::array::from_fn(|_| DenialCounters::new());
+        let old =
+            core::array::from_fn(|cpu| sample(&counters[cpu], cpu, 1, 1, Subject::System).unwrap());
         for c in &mut counters {
             c.record_system(-1);
             c.record_system(i64::MIN);
             c.record_system(0);
         }
-        let new = core::array::from_fn(|cpu| sample(&counters[cpu], cpu, 1, 2, Subject::System).unwrap());
+        let new =
+            core::array::from_fn(|cpu| sample(&counters[cpu], cpu, 1, 2, Subject::System).unwrap());
         let result = delta(&old, &new).unwrap();
         assert_eq!(result.counts()[1], 4);
         assert_eq!(result.counts()[31], 4);
@@ -142,12 +142,18 @@ mod tests {
         new[2].boot = 2;
         assert_eq!(delta(&old, &new).err(), Some(Error::Stale));
         new = old;
-        new[2].subject = Subject::Group { slot: 0, generation: 1 };
+        new[2].subject = Subject::Group {
+            slot: 0,
+            generation: 1,
+        };
         assert_eq!(delta(&old, &new).err(), Some(Error::Stale));
         new = old;
         new[2].counts[1] = 1;
         assert_eq!(delta(&old, &new).err(), Some(Error::Stale));
-        assert_eq!(sample(&c, 4, 1, 1, Subject::System).err(), Some(Error::Invalid));
+        assert_eq!(
+            sample(&c, 4, 1, 1, Subject::System).err(),
+            Some(Error::Invalid)
+        );
     }
 
     #[test]

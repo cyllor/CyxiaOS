@@ -131,15 +131,18 @@ impl MountEvidence {
         if !prior.has_open_proof()
             || !selected.has_open_proof()
             || prior.completed_restore() != selected.completed_restore()
-            || !selected.catalog.is_some_and(|catalog| catalog.has_periodic_coverage())
+            || !selected
+                .catalog
+                .is_some_and(|catalog| catalog.has_periodic_coverage())
             || new.object_generation < old.object_generation
             || new.online_age_ns < old.online_age_ns
-            || new != (ProtectionRecord {
-                object_generation: new.object_generation,
-                online_age_ns: new.online_age_ns,
-                retention_deadlines: new.retention_deadlines,
-                ..old
-            })
+            || new
+                != (ProtectionRecord {
+                    object_generation: new.object_generation,
+                    online_age_ns: new.online_age_ns,
+                    retention_deadlines: new.retention_deadlines,
+                    ..old
+                })
         {
             return Err(Error::Stale);
         }
@@ -3033,10 +3036,11 @@ mod tests {
                 fs_uuid: key.fs_uuid,
             };
             let mut native_redo = RecoveryWorkspace::new();
-            let mut writer = Journal::inspect(&mut native, &mut native_redo, CHECKPOINT, None, |_| Ok(()))
-                .unwrap()
-                .into_writer()
-                .unwrap();
+            let mut writer =
+                Journal::inspect(&mut native, &mut native_redo, CHECKPOINT, None, |_| Ok(()))
+                    .unwrap()
+                    .into_writer()
+                    .unwrap();
             let decision = crate::security::snapshot_protection_tx_v1::open_writes(
                 &mut writer,
                 &mut native_mount,
@@ -3199,13 +3203,16 @@ mod tests {
                 let mut security =
                     SecurityStateStoreV2::decode(&cold.durable.0[&STATE_HOME][..]).unwrap();
                 security.last_boot_epoch += 1;
-                cold.durable.0
+                cold.durable
+                    .0
                     .insert(STATE_HOME, Box::new(security.encode().unwrap()));
                 let boot = BootEpochStoreV1 {
                     fs_uuid: key.fs_uuid,
                     boot_epoch: security.last_boot_epoch,
                 };
-                cold.durable.0.insert(BOOT_HOME, Box::new(boot.encode().unwrap()));
+                cold.durable
+                    .0
+                    .insert(BOOT_HOME, Box::new(boot.encode().unwrap()));
                 let mut cold_mount = validate_unified_resident(
                     &mut cold,
                     next,
@@ -3805,8 +3812,12 @@ mod tests {
             cut_at: disk.cut_at,
             cut_after_flush: disk.cut_after_flush,
         };
-        check_unified_fsync_cow_cut_case(disk, config, mounted, closed, history, baseline, snapshot, false);
-        check_unified_fsync_cow_cut_case(second, config, mounted, closed, history, baseline, snapshot, true);
+        check_unified_fsync_cow_cut_case(
+            disk, config, mounted, closed, history, baseline, snapshot, false,
+        );
+        check_unified_fsync_cow_cut_case(
+            second, config, mounted, closed, history, baseline, snapshot, true,
+        );
     }
 
     fn check_unified_fsync_cow_cut_case(
@@ -3877,8 +3888,14 @@ mod tests {
         let mut tail = [0; BLOCK];
         tail[..8].copy_from_slice(b"new tail");
         let dirty = [
-            DirtyPage { logical: 0, contents: &page },
-            DirtyPage { logical: 120, contents: &tail },
+            DirtyPage {
+                logical: 0,
+                contents: &page,
+            },
+            DirtyPage {
+                logical: 120,
+                contents: &tail,
+            },
         ];
         let extension = DirtyFile {
             original_size: 8,
@@ -3901,7 +3918,11 @@ mod tests {
                 operation_digest: [0; 32],
             },
             0,
-            if sparse { extension.digest().unwrap() } else { Sha256::digest(page).into() },
+            if sparse {
+                extension.digest().unwrap()
+            } else {
+                Sha256::digest(page).into()
+            },
         )
         .unwrap();
         let mut ledger = AdmissionLedgerV1::new(boot_epoch).unwrap();
@@ -3989,10 +4010,14 @@ mod tests {
         };
         assert_eq!((bound.status, bound.completed_prefix), (2, 0));
         let durable_prefix = if sparse {
-            let FsyncProgress::Committed { receipt, .. } = step(&mut writer, &mut work).unwrap() else {
+            let FsyncProgress::Committed { receipt, .. } = step(&mut writer, &mut work).unwrap()
+            else {
                 panic!("expected initialized prefix before final segment");
             };
-            assert_eq!((receipt.status, receipt.completed_prefix), (2, 120 * BLOCK as u32));
+            assert_eq!(
+                (receipt.status, receipt.completed_prefix),
+                (2, 120 * BLOCK as u32)
+            );
             receipt
         } else {
             bound
@@ -4013,10 +4038,18 @@ mod tests {
                     panic!("expected DONE");
                 };
                 assert_eq!(done.status, 3);
-                assert_eq!(done.completed_prefix, if sparse { extension.size as u32 } else { 8 });
+                assert_eq!(
+                    done.completed_prefix,
+                    if sparse { extension.size as u32 } else { 8 }
+                );
                 let mut raw = [0; BLOCK];
                 writer
-                    .read_committed_at_transaction(INODE_START, done.commit_lsn, done.txid, &mut raw)
+                    .read_committed_at_transaction(
+                        INODE_START,
+                        done.commit_lsn,
+                        done.txid,
+                        &mut raw,
+                    )
                     .unwrap();
                 let inode = Inode::decode(&raw[INODE_BYTES..2 * INODE_BYTES]).unwrap();
                 let home = inode.physical(if sparse { 120 } else { 0 }).unwrap();
@@ -4030,7 +4063,10 @@ mod tests {
             cut_disk.cut_at = 0;
             let evidence = scan(&mut cut_disk, &mut journal).unwrap();
             let committed = cut == 0 || after_flush;
-            assert_eq!(evidence.last_commit_lsn > durable_prefix.commit_lsn, committed);
+            assert_eq!(
+                evidence.last_commit_lsn > durable_prefix.commit_lsn,
+                committed
+            );
             recover_checkpoint_with_evidence(&mut cut_disk, &mut journal, |disk, prior| {
                 let effective = SuperblockV1 {
                     checkpoint_lsn: evidence.last_commit_lsn,
@@ -4053,8 +4089,14 @@ mod tests {
                 disk.read(INODE_START, &mut raw)?;
                 let inode = Inode::decode(&raw[INODE_BYTES..2 * INODE_BYTES])?;
                 let expected_size = if sparse {
-                    if committed { extension.size } else { u64::from(durable_prefix.completed_prefix) }
-                } else { 8 };
+                    if committed {
+                        extension.size
+                    } else {
+                        u64::from(durable_prefix.completed_prefix)
+                    }
+                } else {
+                    8
+                };
                 assert_eq!(inode.size, expected_size);
                 if sparse {
                     assert_ne!(inode.physical(0)?, HISTORY_FILE);
@@ -4081,7 +4123,14 @@ mod tests {
                 let record = FileReceiptV4::decode(&raw[..RECEIPT_BYTES])?;
                 assert_eq!(record.status, if committed { 3 } else { 2 });
                 assert_eq!(record.commit_lsn, evidence.last_commit_lsn);
-                assert_eq!(record.completed_prefix, if committed { expected_size as u32 } else { durable_prefix.completed_prefix });
+                assert_eq!(
+                    record.completed_prefix,
+                    if committed {
+                        expected_size as u32
+                    } else {
+                        durable_prefix.completed_prefix
+                    }
+                );
                 Ok(())
             })
             .unwrap();

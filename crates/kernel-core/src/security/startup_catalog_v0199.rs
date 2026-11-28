@@ -24,7 +24,9 @@ pub use business_package::TASK_SERVICES_BYTES;
 use business_package::{business_package_message, task_services_message};
 pub use lifecycle_packages::LifecyclePackageDigest;
 use lifecycle_packages::lifecycle_package_message;
-pub use profile::{FILE_ALLOC_GROUP_PER_SECOND, FILE_FSYNC_TASK_PER_SECOND, FILE_RETIRE_GROUP_PER_SECOND};
+pub use profile::{
+    FILE_ALLOC_GROUP_PER_SECOND, FILE_FSYNC_TASK_PER_SECOND, FILE_RETIRE_GROUP_PER_SECOND,
+};
 
 pub struct PinnedStartupCatalog<'a> {
     pub boot_public_key: &'a [u8; 32],

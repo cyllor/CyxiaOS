@@ -22,13 +22,28 @@ fn replenishment_never_exceeds_root_or_subject_allowance() {
 #[test]
 fn plan_lock_fanout_is_deduplicated_and_sorted() {
     use locks::{Class, Key, LockSet};
-    let family = Key { class: Class::Family, id: 42 };
-    let root = Key { class: Class::Root, id: 0 };
-    let policy = Key { class: Class::Policy, id: 0 };
+    let family = Key {
+        class: Class::Family,
+        id: 42,
+    };
+    let root = Key {
+        class: Class::Root,
+        id: 0,
+    };
+    let policy = Key {
+        class: Class::Policy,
+        id: 0,
+    };
     let set = LockSet::preflight(&[policy, family, root, family], 5000, 45000).unwrap();
     assert_eq!(set.keys(), &[family, root, policy]);
-    assert_eq!(LockSet::preflight(&[family; 16], 0, 0).unwrap().keys(), &[family]);
-    let nine = core::array::from_fn::<_, 9, _>(|i| Key { class: Class::Family, id: i as u64 + 1 });
+    assert_eq!(
+        LockSet::preflight(&[family; 16], 0, 0).unwrap().keys(),
+        &[family]
+    );
+    let nine = core::array::from_fn::<_, 9, _>(|i| Key {
+        class: Class::Family,
+        id: i as u64 + 1,
+    });
     assert!(LockSet::preflight(&nine, 1, 1).is_err());
     assert!(LockSet::preflight(&[root], 5001, 1).is_err());
     assert!(LockSet::preflight(&[root], 1, 45001).is_err());
@@ -48,14 +63,30 @@ fn budget_no_borrow_and_exact_carve_out() {
 fn delegation_batch_validates_all_before_changing_any_index() {
     use pages::{DelegationIndex, Owner};
     let mut index = DelegationIndex::new();
-    assert!(index.reassign_free(&[1, 2], Owner::Root, Owner::Cpu1, |id| id == 1).is_err());
+    assert!(
+        index
+            .reassign_free(&[1, 2], Owner::Root, Owner::Cpu1, |id| id == 1)
+            .is_err()
+    );
     assert_eq!(index.owner(1).unwrap(), Owner::Root);
-    assert!(index.reassign_free(&[1, 1], Owner::Root, Owner::Cpu1, |_| true).is_err());
-    index.reassign_free(&[1, 2, 3, 4, 262143], Owner::Root, Owner::Cpu1, |_| true).unwrap();
+    assert!(
+        index
+            .reassign_free(&[1, 1], Owner::Root, Owner::Cpu1, |_| true)
+            .is_err()
+    );
+    index
+        .reassign_free(&[1, 2, 3, 4, 262143], Owner::Root, Owner::Cpu1, |_| true)
+        .unwrap();
     assert_eq!(index.owner(0).unwrap(), Owner::Root);
     assert_eq!(index.owner(4).unwrap(), Owner::Cpu1);
     assert_eq!(index.owner(262143).unwrap(), Owner::Cpu1);
-    assert!(index.reassign_free(&[4], Owner::Root, Owner::Cpu2, |_| true).is_err());
-    index.reassign_free(&[4], Owner::Cpu1, Owner::Cpu2, |_| true).unwrap();
+    assert!(
+        index
+            .reassign_free(&[4], Owner::Root, Owner::Cpu2, |_| true)
+            .is_err()
+    );
+    index
+        .reassign_free(&[4], Owner::Cpu1, Owner::Cpu2, |_| true)
+        .unwrap();
     assert_eq!(index.owner(4).unwrap(), Owner::Cpu2);
 }

@@ -33,7 +33,11 @@ struct Link {
     queue: u8,
 }
 impl Link {
-    const EMPTY: Self = Self { prev: 0, next: 0, queue: 0 };
+    const EMPTY: Self = Self {
+        prev: 0,
+        next: 0,
+        queue: 0,
+    };
 }
 
 #[repr(C)]
@@ -97,14 +101,23 @@ impl ShardedTicketPage {
             q.head = link;
         }
         q.tail = link;
-        self.links[context] = Link { prev, next: 0, queue: queue as u8 };
+        self.links[context] = Link {
+            prev,
+            next: 0,
+            queue: queue as u8,
+        };
         self.slots[context] = TicketSlot {
             holder_id: holder.id,
             holder_generation: holder.generation,
             sequence,
             deadline_ns,
         };
-        Ok(ShardTicket { context, holder, sequence, queue })
+        Ok(ShardTicket {
+            context,
+            holder,
+            sequence,
+            queue,
+        })
     }
 
     fn checked(&self, t: ShardTicket) -> Result<TicketSlot, Error> {
@@ -146,7 +159,10 @@ impl ShardedTicketPage {
         }
         self.links[t.context] = Link::EMPTY;
         // Keep the sequence across retirement; no ABA on context reuse.
-        self.slots[t.context] = TicketSlot { sequence: s.sequence, ..TicketSlot::EMPTY };
+        self.slots[t.context] = TicketSlot {
+            sequence: s.sequence,
+            ..TicketSlot::EMPTY
+        };
         Ok(if l.prev == 0 { index(l.next) } else { None })
     }
 
@@ -166,7 +182,10 @@ impl ShardedTicketPage {
         }
         self.retire(ShardTicket {
             context,
-            holder: Identity { id: s.holder_id, generation: s.holder_generation },
+            holder: Identity {
+                id: s.holder_id,
+                generation: s.holder_generation,
+            },
             sequence: s.sequence,
             queue,
         })
@@ -192,7 +211,10 @@ mod tests {
         assert_eq!(p.is_head(b, 0), Ok(false));
         assert_eq!(p.is_head(c, 0), Ok(true));
         assert_eq!(p.is_head(root, 0), Ok(true));
-        assert_eq!(p.reserve(0, holder(1), QueueKey::Root, 100, 0), Err(Error::Busy));
+        assert_eq!(
+            p.reserve(0, holder(1), QueueKey::Root, 100, 0),
+            Err(Error::Busy)
+        );
         assert_eq!(p.retire(a), Ok(Some(1)));
         assert_eq!(p.is_head(b, 0), Ok(true));
         assert_eq!(p.is_head(c, 0), Ok(true));
@@ -225,7 +247,10 @@ mod tests {
             p.reserve(i, holder(i as u64 + 1), QueueKey::Cpu1, 100, 0)
                 .unwrap()
         });
-        assert_eq!(p.reserve(80, holder(81), QueueKey::Cpu2, 100, 0), Err(Error::Invalid));
+        assert_eq!(
+            p.reserve(80, holder(81), QueueKey::Cpu2, 100, 0),
+            Err(Error::Invalid)
+        );
         for (i, ticket) in tickets.into_iter().enumerate() {
             assert_eq!(p.is_head(ticket, 1), Ok(true));
             assert_eq!(p.retire(ticket), Ok((i < 79).then_some(i + 1)));
@@ -236,7 +261,10 @@ mod tests {
     fn sequence_exhaustion_has_no_partial_enqueue() {
         let mut p = ShardedTicketPage::EMPTY;
         p.slots[0].sequence = u64::MAX;
-        assert_eq!(p.reserve(0, holder(1), QueueKey::Root, 100, 0), Err(Error::Exhausted));
+        assert_eq!(
+            p.reserve(0, holder(1), QueueKey::Root, 100, 0),
+            Err(Error::Exhausted)
+        );
         let b = p.reserve(1, holder(2), QueueKey::Root, 100, 0).unwrap();
         assert_eq!(p.is_head(b, 1), Ok(true));
     }
@@ -245,8 +273,12 @@ mod tests {
     fn one_queue_matches_reference_for_live_waiters() {
         let mut old = super::super::LockTicketPage::EMPTY;
         let mut new = ShardedTicketPage::EMPTY;
-        let a: [_; 8] = core::array::from_fn(|i| old.reserve(holder(i as u64 + 1), 100, 0).unwrap());
-        let b: [_; 8] = core::array::from_fn(|i| new.reserve(i, holder(i as u64 + 1), QueueKey::Cpu2, 100, 0).unwrap());
+        let a: [_; 8] =
+            core::array::from_fn(|i| old.reserve(holder(i as u64 + 1), 100, 0).unwrap());
+        let b: [_; 8] = core::array::from_fn(|i| {
+            new.reserve(i, holder(i as u64 + 1), QueueKey::Cpu2, 100, 0)
+                .unwrap()
+        });
         for i in 0..8 {
             assert_eq!(old.is_head(a[i], 1), new.is_head(b[i], 1));
             old.retire(a[i]).unwrap();
