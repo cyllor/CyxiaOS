@@ -1,0 +1,28 @@
+name: V0.30.1 offline QEMU runtime dependencies
+on:
+  push:
+    branches: [dev/v0301-offline-toolchain]
+    paths: ['.github/workflows/v0301-qemu-runtime.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve public Ubuntu runtime packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          mkdir -p "$RUNNER_TEMP/dist"
+          cd "$RUNNER_TEMP/dist"
+          apt-get download libfdt1 libslirp0
+          sha256sum ./*.deb > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v0301-qemu-runtime-debs
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 7
