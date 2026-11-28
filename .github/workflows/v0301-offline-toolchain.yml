@@ -1,0 +1,75 @@
+# One-time public toolchain recovery for the isolated developer container.
+# No credentials, private inputs, machine secrets, or Git history exported.
+name: V0.30.1 pinned offline developer toolchain
+on:
+  push:
+    branches: [dev/v0301-offline-toolchain]
+    paths: ['.github/workflows/v0301-offline-toolchain.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rust-components:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        component:
+          - rustc-1.95.0-x86_64-unknown-linux-gnu
+          - cargo-1.95.0-x86_64-unknown-linux-gnu
+          - rust-std-1.95.0-x86_64-unknown-linux-gnu
+          - rustfmt-1.95.0-x86_64-unknown-linux-gnu
+          - rust-std-1.95.0-aarch64-unknown-none-softfloat
+          - rust-std-1.95.0-aarch64-unknown-none
+          - rust-std-1.95.0-x86_64-unknown-none
+          - llvm-tools-1.95.0-x86_64-unknown-linux-gnu
+    env:
+      COMPONENT: ${{ matrix.component }}
+    steps:
+      - name: Download exact public distribution and check upstream digest
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dist"
+          cd "$RUNNER_TEMP/dist"
+          base="https://static.rust-lang.org/dist/$COMPONENT.tar.xz"
+          curl --fail --location --retry 3 --proto '=https' --output "$COMPONENT.tar.xz" "$base"
+          curl --fail --location --retry 3 --proto '=https' --output "$COMPONENT.tar.xz.sha256" "$base.sha256"
+          read -r hash ignored < "$COMPONENT.tar.xz.sha256"
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$hash" "$COMPONENT.tar.xz" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.component }}
+          path: ${{ runner.temp }}/dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  crates-cache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: '1.95.0'
+      CARGO_HOME: ${{ runner.temp }}/cyxia-public-cargo
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch only locked public crates and retain offline cache
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update
+          # Restrict archive to public crate index and cache, not Cargo config or credentials.
+          cargo fetch --locked
+          mkdir -p "$RUNNER_TEMP/dist"
+          tar -C "$CARGO_HOME" -czf "$RUNNER_TEMP/dist/registry.tar.gz" registry/index registry/cache
+          cd "$RUNNER_TEMP/dist"
+          sha256sum registry.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v0301-public-crates-cache
+          path: ${{ runner.temp }}/dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
