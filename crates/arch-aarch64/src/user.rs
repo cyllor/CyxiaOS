@@ -17,6 +17,7 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 core::arch::global_asm!(
     include_str!("user.S"),
     software_pan = const cfg!(feature = "software-pan") as u8,
+    diagnostic_decision_timer = const cfg!(feature = "diagnostic-decision-timer") as u8,
 );
 #[repr(C, align(16))]
 #[derive(Default)]
@@ -77,7 +78,18 @@ static INTEGER_ONLY: [core::sync::atomic::AtomicBool; super::cpu::MAX_CPUS] =
 unsafe extern "C" {
     // The last word is the packed user root/ASID under software PAN, or the
     // historical invalidate flag when the bounded legacy transition is built.
+    #[cfg(not(feature = "diagnostic-decision-timer"))]
     fn cyxia_enter_user(context: *mut Context, restore_fp: u64, translation: u64);
+    #[cfg(feature = "diagnostic-decision-timer")]
+    fn cyxia_enter_user(
+        context: *mut Context,
+        restore_fp: u64,
+        translation: u64,
+        wall_ceiling_ticks: u64,
+        cpu_floor: u64,
+        cpu_ceiling: u64,
+        slice_ns: u64,
+    );
     fn cyxia_user_return();
     #[cfg(feature = "software-pan")]
     fn cyxia_captured_user_root() -> u64;
@@ -112,6 +124,57 @@ unsafe fn invalidate_dynamic_asid(translation: u64) {
              options(nostack, preserves_flags));
     }
 }
+#[cfg(feature = "diagnostic-decision-timer")]
+#[derive(Clone, Copy)]
+struct LateTimer {
+    wall_ceiling_ticks: u64,
+    cpu_floor: u64,
+    cpu_ceiling: u64,
+    slice_ns: u64,
+}
+#[cfg(feature = "diagnostic-decision-timer")]
+type EntryTimer = Option<LateTimer>;
+#[cfg(not(feature = "diagnostic-decision-timer"))]
+type EntryTimer = ();
+#[cfg(feature = "diagnostic-decision-timer")]
+const NO_ENTRY_TIMER: EntryTimer = None;
+#[cfg(not(feature = "diagnostic-decision-timer"))]
+const NO_ENTRY_TIMER: EntryTimer = ();
+
+#[inline(always)]
+unsafe fn enter_asm(
+    context: *mut Context,
+    restore_fp: u64,
+    translation: u64,
+    entry_timer: EntryTimer,
+) {
+    #[cfg(feature = "diagnostic-decision-timer")]
+    {
+        let t = entry_timer.unwrap_or(LateTimer {
+            wall_ceiling_ticks: 0,
+            cpu_floor: 0,
+            cpu_ceiling: 0,
+            slice_ns: 0,
+        });
+        unsafe {
+            cyxia_enter_user(
+                context,
+                restore_fp,
+                translation,
+                t.wall_ceiling_ticks,
+                t.cpu_floor,
+                t.cpu_ceiling,
+                t.slice_ns,
+            )
+        };
+    }
+    #[cfg(not(feature = "diagnostic-decision-timer"))]
+    {
+        let () = entry_timer;
+        unsafe { cyxia_enter_user(context, restore_fp, translation) };
+    }
+}
+
 /// # Safety
 /// A registered CPU with a private pinned EL1 stack, no nested entry. Context and EL1 stack remain pinned until return. The
 /// supplied TTBR0 must map only this process's validated non-global user
@@ -122,7 +185,13 @@ unsafe fn invalidate_dynamic_asid(translation: u64) {
 /// runs because their additional register state is not saved. A context must be
 /// initialized or reset before reuse by a different process so its full
 /// integer, FP/SIMD and TLS state belongs exclusively to the entered process.
-unsafe fn enter_inner(context: &mut Context, root: u64, restore_fp: bool, invalidate: bool) {
+unsafe fn enter_inner(
+    context: &mut Context,
+    root: u64,
+    restore_fp: bool,
+    invalidate: bool,
+    entry_timer: EntryTimer,
+) {
     let saved_daif: u64;
     // Do not expose a half-installed ACTIVE/TTBR0 pair to an IRQ.
     unsafe {
@@ -145,10 +214,11 @@ unsafe fn enter_inner(context: &mut Context, root: u64, restore_fp: bool, invali
         };
         // Publish new table writes before the final, masked assembly return.
         asm!("dsb ishst", options(nostack, preserves_flags));
-        cyxia_enter_user(
+        enter_asm(
             core::ptr::from_mut(context),
             u64::from(restore_fp),
             translation,
+            entry_timer,
         );
         if invalidate {
             invalidate_dynamic_asid(translation);
@@ -164,10 +234,11 @@ unsafe fn enter_inner(context: &mut Context, root: u64, restore_fp: bool, invali
             // mapping can be reclaimed before the later ordinary TLBI.
             asm!("dsb ishst","msr ttbr0_el1, {root}","mrs x9, tcr_el1","bic x9, x9, #0x80","msr tcr_el1, x9","isb",root=in(reg)root,out("x9")_);
         }
-        cyxia_enter_user(
+        enter_asm(
             core::ptr::from_mut(context),
             u64::from(restore_fp),
             u64::from(invalidate),
+            entry_timer,
         );
         // user.S has disabled low walks, completed TLBI, saved all enabled user
         // state, and restored the original EL1 CPACR/TLS before returning.
@@ -186,7 +257,7 @@ unsafe fn enter_inner(context: &mut Context, root: u64, restore_fp: bool, invali
 pub unsafe fn enter(context: &mut Context, root: u64) {
     #[cfg(feature = "software-pan")]
     assert!(root != 0 && root >> 48 == 0 && root.is_multiple_of(4096));
-    unsafe { enter_inner(context, root, true, true) };
+    unsafe { enter_inner(context, root, true, true, NO_ENTRY_TIMER) };
 }
 /// Enter a complete user context whose page-table descriptors remain unchanged
 /// and whose mapped frames remain pinned for the boot lifetime. A private ASID
@@ -206,7 +277,15 @@ pub unsafe fn enter_immutable(context: &mut Context, root: u64, asid: u8) {
             && root.is_multiple_of(4096)
     );
     debug_assert!(root >> 48 == 0);
-    unsafe { enter_inner(context, root | (u64::from(asid) << 48), true, false) };
+    unsafe {
+        enter_inner(
+            context,
+            root | (u64::from(asid) << 48),
+            true,
+            false,
+            NO_ENTRY_TIMER,
+        )
+    };
 }
 /// Enter a pinned private root with a one-shot ASID. Unlike
 /// `enter_immutable`, this root may be retired, but never entered again.
@@ -223,7 +302,55 @@ pub unsafe fn enter_pinned_until_retired(context: &mut Context, root: u64, asid:
     assert!(asid != 0 && root >> 48 == 0 && root.is_multiple_of(4096));
     #[cfg(feature = "software-pan")]
     assert!(asid < FIRST_DYNAMIC_ASID && root != 0);
-    unsafe { enter_inner(context, root | (u64::from(asid) << 48), true, false) };
+    unsafe {
+        enter_inner(
+            context,
+            root | (u64::from(asid) << 48),
+            true,
+            false,
+            NO_ENTRY_TIMER,
+        )
+    };
+}
+
+/// Enter a pinned diagnostic role with late, bounded timer programming.
+/// # Safety
+/// Same root, ASID and custody contract as `enter_pinned_until_retired`.
+/// The CPU0 diagnostic owner must own the masked physical timer, have the
+/// pinned QEMU ns PMU configured, and already hold the grant from which all
+/// four bounds are derived. No new grant is created here. Settlement must
+/// include the entire entry/exit/dispatch path and reject an overrun.
+#[cfg(feature = "diagnostic-decision-timer")]
+pub unsafe fn enter_pinned_until_retired_timed(
+    context: &mut Context,
+    root: u64,
+    asid: u8,
+    wall_ceiling_ticks: u64,
+    cpu_floor: u64,
+    cpu_ceiling: u64,
+    slice_ns: u64,
+) {
+    assert!(asid != 0 && root >> 48 == 0 && root.is_multiple_of(4096));
+    #[cfg(feature = "software-pan")]
+    assert!(asid < FIRST_DYNAMIC_ASID && root != 0);
+    assert!(wall_ceiling_ticks != 0 && cpu_floor < cpu_ceiling);
+    // CNTFRQ is 32 bits. This bound also prevents overflow in the assembly
+    // floor conversion even if the caller passes an invalidly large slice.
+    assert!(slice_ns != 0 && slice_ns <= u32::MAX as u64);
+    unsafe {
+        enter_inner(
+            context,
+            root | (u64::from(asid) << 48),
+            true,
+            false,
+            Some(LateTimer {
+                wall_ceiling_ticks,
+                cpu_floor,
+                cpu_ceiling,
+                slice_ns,
+            }),
+        )
+    };
 }
 
 /// Enter a protection probe that must fault before executing any FP/SIMD
@@ -241,7 +368,7 @@ pub unsafe fn enter_integer_probe(context: &mut Context, root: u64) {
     #[cfg(feature = "software-pan")]
     assert!(root != 0 && root >> 48 == 0 && root.is_multiple_of(4096));
     debug_assert!(asid <= 0xff && root >> 48 == 0);
-    unsafe { enter_inner(context, root | (asid << 48), false, false) };
+    unsafe { enter_inner(context, root | (asid << 48), false, false, NO_ENTRY_TIMER) };
 }
 /// # Safety
 /// Called only from a synchronous/IRQ AArch64 lower-EL vector, while enter() is

@@ -5,6 +5,8 @@ edition.workspace = true
 
 [features]
 software-pan = []
+# Only the measured native eight-role diagnostic uses late timer arming.
+diagnostic-decision-timer = []
 
 [dependencies]
 cyxia-contracts = { path = "../contracts" }

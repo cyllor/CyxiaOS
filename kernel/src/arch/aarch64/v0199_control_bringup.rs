@@ -217,6 +217,17 @@ fn ticks_for(ns: u64) -> u64 {
         .max(1)
 }
 
+// Absolute deadline conversion is rounded DOWN, unlike a wake-up delay.
+#[cfg(feature = "v0199-control-bringup")]
+fn deadline_ticks_floor(ns: u64) -> u64 {
+    let scale = TIMER_INTEGRAL_NS_PER_TICK.load(Ordering::Relaxed);
+    if scale != 0 {
+        return ns / scale;
+    }
+    u64::try_from(u128::from(ns) * u128::from(timer_frequency()) / 1_000_000_000)
+        .expect("absolute timer deadline")
+}
+
 fn observe_budget_clock() -> budget_trace::Sample {
     let tick_ns = 1_000_000_000u64.div_ceil(timer_frequency());
     for _ in 0..8 {
@@ -1100,6 +1111,10 @@ fn turn(
         Err(Error::Exhausted | Error::Busy) => return false,
         Err(e) => panic!("native control budget refused: {e:?}"),
     };
+    #[cfg(feature = "v0199-control-bringup")]
+    let late_decision = class == Class::Decision;
+    #[cfg(not(feature = "v0199-control-bringup"))]
+    let late_decision = false;
     let mut parked = false;
     // One prepaid role turn may traverse several real SVCs; the advisory
     // slot is not refilled per syscall or timer preemption.
@@ -1111,6 +1126,12 @@ fn turn(
         DECISION_EXIT_GUARD_NS
     } else {
         TURN_EXIT_GUARD_NS
+    };
+    #[cfg(feature = "v0199-control-bringup")]
+    let late_wall_ceiling = if late_decision {
+        deadline_ticks_floor(token.deadline_ns().saturating_sub(exit_guard))
+    } else {
+        0
     };
     // Failure localization: these are cumulative PMU offsets from the
     // same prepaid turn, not new accounting grants. Their own cost is
@@ -1140,12 +1161,29 @@ fn turn(
             before_enter = actual;
         }
         unsafe {
-            // Anchor to the sampled physical timer, not a later reading
-            // that would silently extend the original wall allowance.
-            timer::arm(wall_ticks.checked_add(ticks_for(interval)).unwrap());
             // Each live root is immutable, private, and all leaves are nG.
             // Retire_root disconnects it and completes TLBI before reclaim.
-            user::enter_pinned_until_retired(&mut r.context, root, asid);
+            if late_decision {
+                // A 20us wall slice armed before the full context restore can
+                // expire before EL0 retires even one instruction. Start that
+                // same bounded slice at the final entry epilogue instead.
+                // The original grant and exit guard remain hard ceilings;
+                // the assembly also rechecks remaining measured CPU credit.
+                #[cfg(feature = "v0199-control-bringup")]
+                user::enter_pinned_until_retired_timed(
+                    &mut r.context,
+                    root,
+                    asid,
+                    late_wall_ceiling,
+                    began.checked_add(actual).unwrap(),
+                    began.checked_add(quota - exit_guard).unwrap(),
+                    interval,
+                );
+            } else {
+                // Preserve the original path for all other roles/profiles.
+                timer::arm(wall_ticks.checked_add(ticks_for(interval)).unwrap());
+                user::enter_pinned_until_retired(&mut r.context, root, asid);
+            }
             // The dedicated SMP timer IRQ handler has already disabled
             // CNT(P)_CTL before returning kind9. Sync traps still need it.
             if cfg!(feature = "unified-runtime") || r.context.kind != 9 {

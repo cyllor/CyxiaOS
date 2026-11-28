@@ -232,6 +232,51 @@ class BudgetTraceTests(unittest.TestCase):
             self.assertIn('budget.boot_checkpoint();', before_marker)
         self.assertIn('budget.boot_checkpoint();', early)
 
+    def test_late_decision_timer_is_diagnostic_and_keeps_existing_grant(self):
+        # Supplemental wiring check; the native three-profile matrix still
+        # decides whether the role actually makes progress within the budget.
+        root = Path(__file__).resolve().parents[1]
+        cargo = (root / "kernel/Cargo.toml").read_text()
+        self.assertEqual(cargo.count('cyxia-arch-aarch64/diagnostic-decision-timer'), 1)
+        self.assertIn('v0199-control-bringup = ["v0199-cpu0-role-selftest", '
+                      '"cyxia-arch-aarch64/diagnostic-decision-timer"]', cargo)
+        code = (root / "kernel/src/arch/aarch64/v0199_control_bringup.rs").read_text()
+        self.assertIn('const DECISION_SLICE_NS: u64 = 20_000;', code)
+        self.assertIn('const DECISION_EXIT_GUARD_NS: u64 = 150_000;', code)
+        self.assertIn('Role::DeterministicController | Role::Publisher => (Class::Decision, 1, 250_000)', code)
+        turn = code.split('fn turn(', 1)[1].split('fn exercise_sustained(', 1)[0]
+        self.assertIn('let trap_limit = if class == Class::Decision { 1 } else { 32 };', turn)
+        self.assertEqual(turn.count('reserve_indexed_role_with_wall('), 1)
+        self.assertEqual(turn.count('budget.settle(token, began)'), 1)
+        self.assertIn('deadline_ticks_floor(token.deadline_ns().saturating_sub(exit_guard))', turn)
+        self.assertIn('interval = interval.min(DECISION_SLICE_NS);', turn)
+        self.assertIn('began.checked_add(quota - exit_guard).unwrap()', turn)
+        self.assertIn('began.checked_add(actual).unwrap()', turn)
+        self.assertIn('if receipt.overrun || receipt.crossed_window', turn)
+        self.assertLess(turn.index('if cpu_left <= exit_guard || wall_left <= exit_guard'),
+                        turn.index('user::enter_pinned_until_retired_timed('))
+        self.assertIn('if r.context.kind == 9 {\n            r.preemptions += 1;\n            break;', turn)
+
+    def test_late_timer_epilogue_preserves_privilege_and_deadline_bounds(self):
+        root = Path(__file__).resolve().parents[1]
+        asm = (root / "crates/arch-aarch64/src/user.S").read_text()
+        block = asm.split('.if {diagnostic_decision_timer}', 1)[1].split('.endif', 1)[0]
+        instructions = [line.strip() for line in block.splitlines()
+                        if line.strip() and not line.lstrip().startswith('//')]
+        ordered = ['cbz x3, .Lentry_timer_done', 'mrs x9, pmccntr_el0', 'cmp x9, x4',
+                   'b.lo .Lentry_timer_bad_clock', 'subs x10, x5, x9',
+                   'b.ls .Lentry_timer_expired', 'cmp x10, x6', 'csel x10, x10, x6, lo',
+                   'mrs x9, cntfrq_el0', 'mul x10, x10, x9', 'udiv x10, x10, x9',
+                   'b .Lentry_timer_wall', '.Lentry_timer_bad_clock:', 'brk #0x199',
+                   'b .Luser_admission_closed', '.Lentry_timer_expired:', 'mov x10, xzr',
+                   '.Lentry_timer_wall:', 'mrs x9, cntpct_el0', 'adds x10, x9, x10',
+                   'csel x10, x10, x3, cc', 'cmp x10, x3', 'csel x10, x10, x3, lo',
+                   'msr cntp_cval_el0, x10', 'msr cntp_ctl_el0, x9', '.Lentry_timer_done:']
+        self.assertEqual([op for op in instructions if op in ordered], ordered)
+        self.assertLess(asm.index('ldp q30, q31'), asm.index('.if {diagnostic_decision_timer}'))
+        self.assertLess(asm.index('.Lentry_timer_done:'), asm.index('ldr x9, =EXCEPTION_ADMISSION_CLOSED'))
+        self.assertLess(asm.index('ldr x9, =EXCEPTION_ADMISSION_CLOSED'), asm.index(' eret'))
+
     def test_grant_must_precede_deadline_and_have_enough_credit(self):
         end, counter, _, deadline, scope, lower = self.rows[1]
         self.rows[1] = end, counter, 310_000, deadline, scope, lower
