@@ -15,6 +15,7 @@ use core::ptr;
 #[cfg(feature = "v020-production-frame-pool")]
 use core::sync::atomic::AtomicU64;
 use cyxia_contracts::BootInfo;
+use cyxia_kernel_core::control_plane::control_pool_v0199::CONTROL_POOL_BYTES;
 use cyxia_kernel_core::frame_meta_v0199::{Inventory, POOL_BYTES, RAM_BYTES, TABLE_BYTES};
 #[cfg(feature = "v020-production-frame-pool")]
 use cyxia_kernel_core::frame_meta_v0199::{Owner, Reference};
@@ -76,7 +77,7 @@ pub(in super::super) fn prepare(
     };
     let metadata = reserve_user_pool(info, TABLE_BYTES as u64).map_err(|_| Error::Range)?;
     checkpoint().map_err(Error::Ledger)?;
-    let control = reserve_user_pool(info, POOL_BYTES).map_err(|_| Error::Range)?;
+    let control = reserve_user_pool(info, CONTROL_POOL_BYTES as u64).map_err(|_| Error::Range)?;
     checkpoint().map_err(Error::Ledger)?;
     let progress = reserve_user_pool(info, POOL_BYTES).map_err(|_| Error::Range)?;
     let end = metadata.end().map_err(|_| Error::Range)?;

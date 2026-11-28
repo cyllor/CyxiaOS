@@ -42,6 +42,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cyxia-contracts"
+version = "0.1.0"
+
+[[package]]
 name = "cyxia-driver-virtio"
 version = "0.1.0"
 
@@ -49,6 +53,7 @@ version = "0.1.0"
 name = "cyxia-net-transport"
 version = "0.1.0"
 dependencies = [
+ "cyxia-contracts",
  "cyxia-driver-virtio",
  "getrandom",
  "ring",

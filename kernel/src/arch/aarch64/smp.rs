@@ -24,6 +24,11 @@ use cyxia_kernel_core::control_plane::{
 #[cfg(feature = "ai-control-selftest")]
 #[path = "../../runtime/control/control_service.rs"]
 mod controller;
+#[path = "smp/irq_timing.rs"]
+mod irq_timing;
+pub(super) use irq_timing::Arrival as IrqArrival;
+#[cfg(cyxia_signed_resident)]
+pub(super) const IRQ_TIMING_BYTES: usize = irq_timing::PROTECTED_BYTES;
 #[cfg(feature = "model-v13-selftest")]
 #[path = "../../runtime/control/prototype_model.rs"]
 mod prototype_model;
@@ -253,6 +258,7 @@ core::arch::global_asm!(
     exec_stack_pages = const EXEC_STACK_BYTES / 4096,
     software_pan = const crate::machine::SOFTWARE_PAN,
     secondary_copy_windows = const crate::machine::SECONDARY_COPY_WINDOWS,
+    el1_kaslr = const cfg!(feature = "v020-el1-kaslr") as u8,
 );
 core::arch::global_asm!(
     include_str!("smp_user.S"),
@@ -268,6 +274,8 @@ impl Page {
 }
 #[repr(C, align(4096))]
 struct Stacks([u8; C * STACK_BYTES]);
+#[cfg_attr(feature = "v020-el1-kaslr", unsafe(link_section = ".stack.secondary"))]
+#[cfg_attr(feature = "v020-el1-kaslr", used)]
 static mut STACKS: Stacks = Stacks([0; C * STACK_BYTES]);
 #[unsafe(no_mangle)]
 static mut SMP_STACK_TOPS: [u64; C] = [0; C];
@@ -288,6 +296,7 @@ static STOPPED: AtomicU64 = AtomicU64::new(0);
 static TIMER_IRQ: AtomicU64 = AtomicU64::new(0);
 static GATES: [Gate; C] = [const { Gate::new() }; C];
 static PROGRESS: [AtomicU64; C * 2] = [const { AtomicU64::new(0) }; C * 2];
+#[unsafe(export_name = "CYXIA_TIMER_IRQS")]
 static IRQS: [AtomicU64; C] = [const { AtomicU64::new(0) }; C];
 static FAULT_PROBES: [AtomicU64; C] = [const { AtomicU64::new(0) }; C];
 static FAILURES: [AtomicU64; C] = [const { AtomicU64::new(0) }; C];
@@ -363,6 +372,8 @@ fn builtin_detail(slot: usize, phase: usize) {
 const _: () = assert!(core::mem::size_of::<BuiltinDetail>() == 256);
 unsafe extern "C" {
     static cyxia_secondary_start: u8;
+    #[cfg(feature = "v020-production")]
+    static mut low_l1: u8;
     static smp_user_start: u8;
     static smp_user_end: u8;
     static ram_l3: u8;
@@ -376,9 +387,7 @@ fn index(slot: usize, plane: Plane) -> usize {
     slot * 2 + usize::from(plane == Plane::Control)
 }
 fn phys(address: u64) -> u64 {
-    address
-        .checked_sub(super::HIGH)
-        .expect("high kernel pointer")
+    crate::machine::kernel_address::ram_pa(address, 1).expect("pinned kernel RAM address")
 }
 #[cfg(any(feature = "unified-runtime", feature = "v020-production-diagnostic"))]
 fn builtin_asid(root: u64) -> u8 {
@@ -399,11 +408,14 @@ fn deadline() -> u64 {
         .expect("deadline")
 }
 pub(crate) fn gic() -> &'static Gic {
+    gic_for_slot(cpu::slot())
+}
+fn gic_for_slot(slot: usize) -> &'static Gic {
     // Each slot is initialized on its own CPU before it enables interrupts.
     unsafe {
         (&*core::ptr::addr_of!(GICS)
             .cast::<Option<Gic>>()
-            .add(cpu::slot()))
+            .add(slot))
             .as_ref()
             .unwrap()
     }
@@ -516,7 +528,7 @@ fn stop_failed(code: u64) -> ! {
 }
 /// Handle only this profile's private timer and EL0 traps. No production global
 /// IRQ singleton or CPU0 user scheduler is touched by a secondary CPU.
-pub fn exception(frame: &mut super::ExceptionFrame, kind: u64) {
+pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqArrival>) {
     let slot = cpu::slot();
     #[cfg(any(cyxia_business_package, cyxia_resident_net))]
     if slot != 0 && matches!(kind, 8 | 9) {
@@ -533,47 +545,76 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64) {
     }
     LAST_ESR[slot].store(frame.esr, Ordering::Relaxed);
     LAST_FAR[slot].store(frame.far, Ordering::Relaxed);
-    if kind == 9 || kind == 5 {
+    let _timing;
+    if let Some(irq) = irq {
+        let gic = gic_for_slot(slot);
         #[cfg(feature = "unified-runtime")]
         let irq_started = timer::ticks();
         #[cfg(feature = "prototype-runtime")]
-        prototype_runtime::irq_enter(slot);
-        let ack = gic().acknowledge();
+        let (ack, before_iar, acknowledged) = {
+            // Prototype SPI drain observes this marker even before IAR.
+            prototype_runtime::irq_enter(slot);
+            let before_iar = timer::ticks();
+            let ack = gic.acknowledge();
+            (ack, before_iar, irq_timing::after_iar())
+        };
+        #[cfg(not(feature = "prototype-runtime"))]
+        let (ack, before_iar, acknowledged) = (
+            IrqAck::from_token(irq.token),
+            irq.before_iar,
+            irq.acknowledged,
+        );
+        let timer_irq = TIMER_IRQ.load(Ordering::Relaxed) as u32;
+        _timing = irq_timing::Timing::acknowledged(
+            slot,
+            [irq.entry, before_iar, acknowledged],
+            kind,
+            ack,
+            timer_irq,
+        );
         match ack {
-            IrqAck::Active { id, .. } if id as u64 == TIMER_IRQ.load(Ordering::Relaxed) => {
+            IrqAck::Active { id, .. } if id == timer_irq => {
+                let period = None;
+                #[cfg(feature = "unified-runtime")]
+                let period = HEARTBEAT[slot]
+                    .load(Ordering::Acquire)
+                    .then(heartbeat_ticks)
+                    .or(period);
+                #[cfg(cyxia_business_package)]
+                let period = if slot != 0 && kind == 5 {
+                    production::signed_business::idle_timer_period(slot).or(period)
+                } else {
+                    period
+                };
+                #[cfg(cyxia_resident_net)]
+                let period = if kind == 5 {
+                    production::network_worker::idle_timer_period(slot).or(period)
+                } else {
+                    period
+                };
                 #[cfg(feature = "v020-production-authenticated-net")]
-                let active_poll;
+                let active_poll = if slot == 0 && kind == 5 {
+                    sec_n_broker::active_poll_period()
+                } else {
+                    None
+                };
+                #[cfg(feature = "v020-production-authenticated-net")]
+                let period = active_poll.or(period);
+                #[cfg(any(
+                    feature = "v020-production-signed-resident",
+                    all(feature = "v020-production", not(feature = "v020-production-diagnostic"))
+                ))]
+                let period = (slot == 0 && kind == 5)
+                    .then(production::timer_period_ticks)
+                    .or(period);
+                // The final owner arms once. If no periodic owner is active,
+                // consume the one-shot (including ordinary EL0 slices).
+                // Both actions clear the old timer level before EOIR.
                 unsafe {
-                    #[cfg(feature = "unified-runtime")]
-                    if HEARTBEAT[slot].load(Ordering::Acquire) {
-                        timer::arm(timer::ticks().saturating_add(heartbeat_ticks()));
+                    if let Some(period) = period {
+                        timer::arm_after(period);
                     } else {
                         cpu::disable_timer();
-                    }
-                    #[cfg(not(feature = "unified-runtime"))]
-                    cpu::disable_timer();
-                    #[cfg(cyxia_business_package)]
-                    if slot != 0 && kind == 5 {
-                        production::signed_business::rearm_idle_timer(slot);
-                    }
-                    #[cfg(cyxia_resident_net)]
-                    if kind == 5 {
-                        production::network_worker::rearm_idle_timer(slot);
-                    }
-                    #[cfg(feature = "v020-production-authenticated-net")]
-                    {
-                        active_poll =
-                            slot == 0 && kind == 5 && sec_n_broker::rearm_active_poll_timer();
-                    }
-                    #[cfg(any(
-                        feature = "v020-production-signed-resident",
-                        all(
-                            feature = "v020-production",
-                            not(feature = "v020-production-diagnostic")
-                        )
-                    ))]
-                    if slot == 0 && kind == 5 {
-                        timer::arm(production::timer_deadline());
                     }
                 }
                 #[cfg(feature = "unified-runtime")]
@@ -582,18 +623,20 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64) {
                         .store(irq_started, Ordering::Relaxed);
                     TASK_SLICE_EVIDENCE.words[2 + slot * 30 + 21].fetch_add(1, Ordering::Relaxed);
                 }
-                IRQS[slot].fetch_add(1, Ordering::Relaxed);
-                gic().end(ack);
+                // The interrupted CPU is the only writer of its timer count.
+                let count = &IRQS[slot];
+                count.store(count.load(Ordering::Relaxed) + 1, Ordering::Release);
+                gic.end(ack);
                 #[cfg(feature = "prototype-runtime")]
                 prototype_runtime::irq_exit(slot);
                 #[cfg(feature = "v020-production-authenticated-net")]
-                if active_poll {
+                if active_poll.is_some() {
                     return;
                 }
             }
             #[cfg(feature = "unified-runtime")]
             IrqAck::Active { id: 0, .. } => {
-                gic().end(ack);
+                gic.end(ack);
                 crate::domain_platform::ipi_enter(slot);
                 prototype_runtime::irq_exit(slot);
             }
@@ -610,12 +653,12 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64) {
                     cyxia_prototype::learning::reward::CpuClass::ExecutorWork,
                     || {
                         let registered =
-                            crate::domain_platform::irq_enter(gic(), id, slot, irq_started);
+                            crate::domain_platform::irq_enter(gic, id, slot, irq_started);
                         if !registered {
-                            let _ = gic().mask(id);
+                            let _ = gic.mask(id);
                             crate::domain_platform::unknown_irq();
                         }
-                        gic().end(ack);
+                        gic.end(ack);
                         if registered {
                             crate::domain_platform::irq_complete(id);
                         }
@@ -717,10 +760,25 @@ unsafe fn init_memory() {
     }
 }
 
+fn secondary_stack_base() -> u64 {
+    #[cfg(not(feature = "v020-el1-kaslr"))]
+    return core::ptr::addr_of_mut!(STACKS) as u64;
+    #[cfg(feature = "v020-el1-kaslr")]
+    {
+        // The stack arena is outside the moving image. Its physical
+        // literal retains the direct address after text relocates.
+        let pa: u64;
+        unsafe {
+            core::arch::asm!("ldr {}, =__secondary_stacks_phys", out(reg) pa, options(nostack));
+        }
+        super::HIGH + pa
+    }
+}
+
 /// Install guard pages and stack tops before permitting any PSCI CPU_ON.
 unsafe fn init_secondary_stacks() {
     unsafe {
-        let base = core::ptr::addr_of_mut!(STACKS) as u64;
+        let base = secondary_stack_base();
         let boot_leaves = (core::ptr::addr_of!(ram_l3) as u64 + super::HIGH) as *mut u64;
         for slot in 0..C {
             let guard = base + slot as u64 * STACK_BYTES as u64;
@@ -763,6 +821,8 @@ fn bring_up_production(info: &BootInfo) {
     unsafe {
         *core::ptr::addr_of_mut!(RESOURCE) = Some(resource);
         *core::ptr::addr_of_mut!(GICS).cast::<Option<Gic>>() = Some(Gic::new(resource).unwrap());
+        #[cfg(not(feature = "prototype-runtime"))]
+        irq_timing::register_iar(gic());
         #[cfg(feature = "v020-production-diagnostic")]
         init_memory();
         #[cfg(not(feature = "v020-production-diagnostic"))]
@@ -792,6 +852,21 @@ fn bring_up_production(info: &BootInfo) {
     }
     let online = (1 << REQUIRED) - 1;
     wait(|| ONLINE.load(Ordering::Acquire) == online);
+    // SAFETY: each secondary publishes ONLINE from the high entry after
+    // leaving the temporary TTBR0 root. CPU0 is the only writer of that
+    // retired tree and there are no later CPU_ON calls for this boot.
+    unsafe {
+        let root = (core::ptr::addr_of_mut!(low_l1) as u64 + super::HIGH) as *mut u64;
+        let slot = (cyxia_platform_virt::ENTRY >> 30) as usize;
+        root.add(slot).write_volatile(0);
+        core::arch::asm!(
+            "dsb ishst",
+            "tlbi vmalle1is",
+            "dsb ish",
+            "isb",
+            options(nostack)
+        );
+    }
     crate::machine::panic_stop::publish_ready(online);
     report("SMP_BOOT_OK", topo.count as u64, online, 0);
     #[cfg(feature = "v020-panic-stop-selftest")]
@@ -1374,6 +1449,8 @@ pub fn run(
     unsafe {
         *core::ptr::addr_of_mut!(RESOURCE) = Some(resource);
         *core::ptr::addr_of_mut!(GICS).cast::<Option<Gic>>() = Some(Gic::new(resource).unwrap());
+        #[cfg(not(feature = "prototype-runtime"))]
+        irq_timing::register_iar(gic());
         #[cfg(feature = "unified-runtime")]
         crate::domain_platform::register_ipi_cpu(gic(), 0).expect("IPI bootstrap registration");
         #[cfg(feature = "unified-runtime")]

@@ -212,12 +212,10 @@ fn idle(period: u64) {
     IDLE_ARMED.store(false, Ordering::Relaxed);
 }
 
-pub(crate) fn rearm_idle_timer(slot: usize) {
-    if slot == CPU && IDLE_ARMED.load(Ordering::Relaxed) {
-        // Rearm even if the first IRQ arrived just before WFI.
-        let interval = timer::frequency().div_ceil(500).max(1);
-        unsafe { timer::arm(timer::ticks().saturating_add(interval)) };
-    }
+pub(crate) fn idle_timer_period(slot: usize) -> Option<u64> {
+    // Rearm even if the first IRQ arrived just before WFI.
+    (slot == CPU && IDLE_ARMED.load(Ordering::Relaxed))
+        .then(|| timer::frequency().div_ceil(500).max(1))
 }
 
 fn with_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {

@@ -8,6 +8,7 @@
 .equ FRAME_KIND, 312
 .equ FRAME_SCRATCH, 320
 .equ FRAME_PRIOR_BASE, 328
+.equ SCRATCH_IRQ_ENTRY_TICKS, 336
 .equ SCRATCH_BUSY, 352
 .equ SCRATCH_DEPTH, 360
 .equ SCRATCH_EXEC_BASE, 368
@@ -72,6 +73,13 @@ vector_\kind:
  ldr x0, =__exception_scratch + 2 * 4096
 .Lscratch\@:
  str x1, [x0, #8]
+.if {irq_timing} && (\kind == 5 || \kind == 9)
+ // x0 is the registered scratch pointer and x1 has just been saved.
+ // Measure before the frame save, PAN fence and IRQ stack switch.
+ isb
+ mrs x1, cntpct_el0
+ str x1, [x0, #SCRATCH_IRQ_ENTRY_TICKS]
+.endif
  ldr x1, [x0, #SCRATCH_BUSY]
  cbnz x1, .Lbusy\@
  mov x1, #1
@@ -216,6 +224,20 @@ exception_irq_stack:
  add x4, x4, x5, lsl #15
  add x4, x4, #1, lsl #12
  add x3, x4, #4, lsl #12
+.if {irq_vector_ack}
+ // The full frame is already in registered scratch, PAN is in force,
+ // and the interrupted SP and dedicated IRQ bank are checked. Keep BUSY
+ // set so faults here or during the transplant remain terminal.
+ ldr x6, =CYXIA_GICC_IAR
+ ldar x6, [x6]
+ cbz x6, exception_emergency
+ isb
+ mrs x10, cntpct_el0
+ ldr w11, [x6]
+ dsb ld
+ isb
+ mrs x12, cntpct_el0
+.endif
 exception_use_stack:
  sub x6, x3, #FRAME_BYTES
  // Transplant the complete, integer-only architectural snapshot. Neither
@@ -240,6 +262,23 @@ exception_publish_stack:
  stp x4, x6, [x0, #SCRATCH_ACTIVE_BASE]
  mov sp, x6
  str xzr, [x0, #SCRATCH_BUSY]
+.if {irq_timing}
+ // Only these two vector classes captured an entry tick.
+ cmp x1, #5
+ b.eq .Lirq_dispatch
+ cmp x1, #9
+ b.ne .Ldispatch
+.Lirq_dispatch:
+ ldr x2, [x0, #SCRATCH_IRQ_ENTRY_TICKS]
+.if {irq_vector_ack}
+ // The transplant does not use these registers. The dispatcher receives
+ // the original banked IAR token after publication of the complete frame.
+ mov x3, x10
+ mov w4, w11
+ mov x5, x12
+.endif
+.Ldispatch:
+.endif
  mov x0, sp
  bl exception_dispatch
 

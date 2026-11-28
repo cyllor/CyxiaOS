@@ -185,10 +185,57 @@ class ClosureTests(unittest.TestCase):
         self.registry["source_reviews"]["lib.rs"]["sites"][0]["generated_output"] = "build/config.bin"
         self.assertEqual(self.report()["status"], "PASS")
 
+    def test_configured_include_keeps_the_supplier_variable(self):
+        self.source += 'fn input() -> &\'static [u8] { include_bytes!(env!("PACKAGE_PATH")) }\n'
+        included, = self.report()["include_locations"]
+        self.assertTrue(included["generated_or_configured"])
+        self.assertEqual(included["base_env"], "PACKAGE_PATH")
+        self.assertEqual(self.report()["environment_locations"], [])
+
+    def test_direct_build_rust_is_scanned_beyond_cargo_members(self):
+        outside = "user/signed_supply.rs"
+        self.write("crates/owner/src/lib.rs", self.source)
+        self.write(outside, 'option_env!("PACKAGE_PATH");\n')
+        self.write("vendor/dependency/lib.rs", "const EXTERNAL: usize = 17;\n")
+        self.git("init", "-q")
+        metadata = {"workspace_members": ["owner"], "packages": [{
+            "id": "owner", "manifest_path": str(self.root / "crates/owner/Cargo.toml"),
+            "features": {}, "targets": [{"kind": ["lib"], "src_path": str(self.root / "crates/owner/src/lib.rs")}],
+        }]}
+        original = subprocess.check_output
+
+        def metadata_or_git(argv, **kwargs):
+            if argv[0] == "cargo":
+                return json.dumps(metadata).encode()
+            return original(argv, **kwargs)
+
+        with patch.object(audit.subprocess, "check_output", side_effect=metadata_or_git):
+            sources, inventory, _ = audit.workspace_sources(self.root)
+        self.assertIn(outside, sources)
+        self.assertEqual(inventory["rust_outside_workspace_files"], [outside])
+        self.assertNotIn("vendor/dependency/lib.rs", sources)
+
     def test_both_condition_attribute_and_macro_are_reported(self):
         self.source += '#[cfg(any(target_arch = "aarch64", test))]\nfn enabled() { cfg!(feature = "signed"); }\n'
         self.assertEqual([site["condition"] for site in self.report()["cfg_locations"]],
                          ['any(target_arch = "aarch64", test)', 'feature = "signed"'])
+
+    def test_compile_time_environment_requires_a_locked_supplier(self):
+        self.source += ('fn target() -> Option<&\'static str> { option_env!("RUNTIME_PROFILE") }\n'
+                        '// env!("IGNORED")\n'
+                        'fn quoted() -> &\'static str { r#"env!("ALSO_IGNORED")"# }\n')
+        site, = self.report()["environment_locations"]
+        self.assertEqual((site["macro"], site["variable"]), ("option_env", "RUNTIME_PROFILE"))
+        self.review("environment_locations", site, "Profile supplied by the exact build recipe", nonparameter=True)
+        with self.assertRaisesRegex(ValueError, "needs a locked build input"):
+            self.report()
+        self.write("build.rs", "// fixture supplier")
+        review = self.registry["source_reviews"]["lib.rs"]["sites"][0]
+        review["inputs"] = {"build.rs": sha256(b"// fixture supplier").hexdigest()}
+        self.assertEqual(self.report()["status"], "PASS")
+        self.write("build.rs", "// changed supplier")
+        with self.assertRaisesRegex(ValueError, "changed reviewed source or input"):
+            self.report()
 
 
 if __name__ == "__main__":

@@ -27,12 +27,31 @@ _start:
  b.hs 4f
  stp xzr, xzr, [x0], #16
  b 3b
-4: ldr x0, =ram_l2
+4: // Both physical entry points and their literals fit in one RX page.
+ // Keep this identity path private to the temporary TTBR0 root.
+ ldr x9, ={entry}
+ ldr x0, =identity_l3
+ ldr x1, =0x0040000000000783
+ orr x1, x1, x9
+ ubfx x2, x9, #12, #9
+ str x1, [x0, x2, lsl #3]
  orr x0, x0, #3
+ ldr x1, =identity_l2
+ ubfx x2, x9, #21, #9
+ str x0, [x1, x2, lsl #3]
+ orr x0, x1, #3
  ldr x1, =low_l1
- str x0, [x1, #8]
+ ubfx x2, x9, #30, #9
+ str x0, [x1, x2, lsl #3]
+ ldr x0, =ram_l2
+ orr x0, x0, #3
  ldr x1, =high_l1
  str x0, [x1, #2056]
+.if {el1_kaslr}
+ ldr x2, =el1_kaslr_l2
+ orr x2, x2, #3
+ str x2, [x1]
+.endif
  ldr x0, =dev_l2
  orr x0, x0, #3
  str x0, [x1, #2048]
@@ -48,6 +67,11 @@ _start:
 .endif
  mov x6, #{secondary_copy_roots}
 .Linit_secondary_copy:
+.if {el1_kaslr}
+ ldr x7, =el1_kaslr_l2
+ orr x7, x7, #3
+ str x7, [x2]
+.endif
  str x0, [x2, #2048]
  str x3, [x2, #2056]
 .if {secondary_copy_windows}
@@ -108,7 +132,7 @@ _start:
 6: ldr x8, =0x0060000000000703
  cmp x1, x7
  b.eq 10f
- // The shared low/high RAM leaves omit both guards in every exception bank.
+ // The high RAM leaves omit both guards in every exception bank.
  cmp x1, x10
  b.lo .Lordinary_boot_page
  cmp x1, x11
@@ -131,7 +155,7 @@ _start:
 .endif
  ldr x9, ={entry}
  cmp x1, x9
- b.eq 8f
+ b.eq .Lreadonly_boot_page
  cmp x1, x3
  b.lo 7f
  cmp x1, x4
@@ -189,6 +213,8 @@ boot_halt:
 .balign 4096
 .global low_l1
 low_l1: .skip 4096
+identity_l2: .skip 4096
+identity_l3: .skip 4096
 .global high_l1
 high_l1: .skip 4096
 .if {software_pan}

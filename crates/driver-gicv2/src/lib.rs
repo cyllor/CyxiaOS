@@ -5,6 +5,16 @@ pub enum IrqAck {
     Spurious,
     Active { token: u32, id: u32 },
 }
+impl IrqAck {
+    pub const fn from_token(token: u32) -> Self {
+        let id = token & 0x3ff;
+        if id >= 1020 {
+            Self::Spurious
+        } else {
+            Self::Active { token, id }
+        }
+    }
+}
 /// Hardware-discovered banked CPU target bits. One atomic word makes the
 /// entire eight-slot assignment unique even when secondary CPUs register
 /// concurrently. No logical CPU index is interpreted as a hardware bit.
@@ -137,14 +147,14 @@ impl Gic {
         }
         Ok(())
     }
+    /// Banked GICC_IAR for the verified EL1 vector. A read consumes the
+    /// pending interrupt. The vector hands that exact token to `end`.
+    pub fn acknowledge_register(&self) -> usize {
+        self.cpu + 0xc
+    }
     pub fn acknowledge(&self) -> IrqAck {
-        let token = unsafe { self.read(self.cpu, 0xc) };
-        let id = token & 0x3ff;
-        if id >= 1020 {
-            IrqAck::Spurious
-        } else {
-            IrqAck::Active { token, id }
-        }
+        let token = unsafe { core::ptr::read_volatile(self.acknowledge_register() as *const u32) };
+        IrqAck::from_token(token)
     }
     pub fn end(&self, ack: IrqAck) {
         if let IrqAck::Active { token, .. } = ack {

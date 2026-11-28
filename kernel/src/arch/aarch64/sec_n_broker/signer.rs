@@ -9,9 +9,16 @@ use cyxia_contracts::tls_signer::{
 };
 use cyxia_kernel_core::security::network::deployment::SIGNER_FRAMES;
 
-#[cfg(feature = "v020-production-authenticated-net")]
+#[cfg(all(
+    feature = "v020-production-authenticated-net",
+    not(feature = "v020-production-signer-capacity")
+))]
 pub(super) const SIGNER_ELF: &[u8] =
     include_bytes!("../../../../../target/aarch64-unknown-none/release/cyxia-echo-signer");
+#[cfg(feature = "v020-production-signer-capacity")]
+pub(super) const SIGNER_ELF: &[u8] = include_bytes!(
+    "../../../../../target/aarch64-unknown-none/release/cyxia-signer-capacity-signer"
+);
 const SIGNER_ASID: u8 = 0x41;
 const SIGNER_STACK_PAGES: usize = 16;
 #[unsafe(link_section = ".bss.sec_n")]
@@ -40,6 +47,26 @@ pub(crate) struct Signer<'a> {
     issued: Option<(Request, Option<[u8; SIGNATURE_BYTES]>)>,
     pending: Option<user::Context>,
     retired_through: u64,
+    #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+    started_ns: u64,
+    #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+    finished_ns: u64,
+    #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+    first_dispatch_ns: u64,
+    #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+    cpu_ns: u64,
+}
+
+#[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+pub(crate) struct SigningTimes {
+    pub boot_epoch: u64,
+    pub verifier_generation: u64,
+    pub key_generation: u64,
+    pub started_ns: u64,
+    pub finished_ns: u64,
+    pub expires_ns: u64,
+    pub first_dispatch_ns: u64,
+    pub cpu_ns: u64,
 }
 
 impl<'a> Signer<'a> {
@@ -73,14 +100,14 @@ impl<'a> Signer<'a> {
         let memory = unsafe { AddressSpace::memory(core::ptr::addr_of_mut!(SIGNER)) };
         let key = unsafe { memory.shared.add(1).cast::<u8>() };
         let key_pa = phys(key as u64);
-        let alias = high_leaf(key_pa);
-        if unsafe { alias.read_volatile() } != (key_pa | 0x0060_0000_0000_0703) {
+        let aliases = PageAliases::for_page(key_pa);
+        if unsafe { aliases.read() } != Some(key_pa | 0x0060_0000_0000_0703) {
             return Err(Error::Conflict);
         }
         let layout = load_image(image, &memory, 1, true);
         // SAFETY: the dedicated page is still reachable by EL1 only. The
         // loaded root is stopped. Move the secret, erase the staging bytes,
-        // then remove the direct alias before any observer can run the root.
+        // then remove its kernel aliases before any observer can run the root.
         unsafe {
             key.cast::<u64>().write_volatile(KEY_BYTES as u64);
             for i in 0..KEY_BYTES {
@@ -90,7 +117,7 @@ impl<'a> Signer<'a> {
         }
         Self::discard_deployment_input();
         memory.map_page(KEY_PAGE_VA as u64, key_pa, false, false);
-        unsafe { alias.write_volatile(0) };
+        unsafe { aliases.write(0) };
         tlbi();
         Ok(Self::loaded(memory, layout, identity))
     }
@@ -123,6 +150,14 @@ impl<'a> Signer<'a> {
             issued: None,
             pending: None,
             retired_through: 0,
+            #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+            started_ns: 0,
+            #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+            finished_ns: 0,
+            #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+            first_dispatch_ns: 0,
+            #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+            cpu_ns: 0,
         }
     }
 
@@ -170,6 +205,13 @@ impl<'a> Signer<'a> {
         ctx.regs[6] = request.key_generation;
         self.issued = Some((request, None));
         self.pending = Some(ctx);
+        #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+        {
+            self.started_ns = now;
+            self.finished_ns = 0;
+            self.first_dispatch_ns = 0;
+            self.cpu_ns = 0;
+        }
         // SAFETY: EL0 is stopped and no other role maps the Signer mailbox.
         unsafe { self.mailbox().write_volatile(request.encode()) };
         true
@@ -193,12 +235,22 @@ impl<'a> Signer<'a> {
         if now >= deadline_ns {
             return Poll::Pending;
         }
+        #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+        if self.first_dispatch_ns == 0 {
+            self.first_dispatch_ns = now;
+        }
+        #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+        let entered = timer::cpu_ticks();
         step(
             ctx,
             phys(self.memory.root as u64),
             SIGNER_ASID,
             ticks_at_ns(request.expires_ns.min(deadline_ns)),
         );
+        #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+        {
+            self.cpu_ns = self.cpu_ns.saturating_add(timer::cpu_elapsed_ns(entered));
+        }
         if ctx.kind == 9 && now_ns() < request.expires_ns {
             return Poll::Pending;
         }
@@ -212,9 +264,17 @@ impl<'a> Signer<'a> {
             .then(|| unsafe { self.mailbox().read_volatile() })
             .and_then(|reply| request.reply_signature(&reply));
         self.scrub_request();
-        let signature = signature.filter(|_| now_ns() < request.expires_ns);
+        let finished_ns = now_ns();
+        let signature = signature.filter(|_| finished_ns < request.expires_ns);
         self.issued = Some((request, signature));
-        #[cfg(feature = "v020-production-authenticated-net")]
+        #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+        if signature.is_some() {
+            self.finished_ns = finished_ns;
+        }
+        #[cfg(all(
+            feature = "v020-production-authenticated-net",
+            not(feature = "v020-production-signer-capacity")
+        ))]
         if signature.is_some() {
             report(
                 "V020_SEC_N_SIGNER_IDENTITY",
@@ -244,16 +304,45 @@ impl<'a> Signer<'a> {
         }
     }
 
+    #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
+    pub(crate) fn signing_times(&self, connection: u64) -> Option<SigningTimes> {
+        let (request, signature) = self.issued.as_ref()?;
+        if signature.is_none() || request.conn_generation != connection {
+            return None;
+        }
+        Some(SigningTimes {
+            boot_epoch: request.boot_epoch,
+            verifier_generation: request.verifier_generation,
+            key_generation: request.key_generation,
+            started_ns: self.started_ns,
+            finished_ns: self.finished_ns,
+            expires_ns: request.expires_ns,
+            first_dispatch_ns: self.first_dispatch_ns,
+            cpu_ns: self.cpu_ns,
+        })
+    }
+
+    #[cfg(feature = "v020-production-signer-capacity")]
+    pub(super) fn pending_count(&self) -> u64 {
+        u64::from(self.pending.is_some())
+    }
+
+    #[cfg(feature = "v020-production-signer-capacity")]
+    pub(super) fn signed_request(&self, connection: u64) -> Option<Request> {
+        let (request, signature) = self.issued.as_ref()?;
+        (signature.is_some() && request.conn_generation == connection).then_some(*request)
+    }
+
     /// Called after the native owner proves completion for this exact
     /// generation. A later connection never reuses the previous nonce.
-    #[cfg(cyxia_resident_net)]
+    #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
     pub(crate) fn retire(&mut self, connection: u64) -> bool {
         self.issued_for(connection) && self.reject(connection)
     }
 
     /// A positive transport reset witness relinquishes a pending connection
     /// once its Signer context has stopped.
-    #[cfg(cyxia_resident_net)]
+    #[cfg(any(cyxia_resident_net, feature = "v020-production-signer-capacity"))]
     pub(crate) fn reject(&mut self, connection: u64) -> bool {
         if connection <= self.retired_through
             || self.pending.is_some()
@@ -279,7 +368,9 @@ impl<'a> Signer<'a> {
             unsafe { (*self.memory.root).0.as_mut_ptr().write_volatile(0) };
             tlbi();
             unsafe {
-                high_leaf(key_pa).write_volatile(key_pa | 0x0060_0000_0000_0703);
+                let aliases = PageAliases::for_page(key_pa);
+                assert_eq!(aliases.read(), Some(0));
+                aliases.write(key_pa | 0x0060_0000_0000_0703);
                 core::arch::asm!("dsb ishst", "isb", options(nostack));
             }
         }

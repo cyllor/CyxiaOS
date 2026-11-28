@@ -1,7 +1,8 @@
 //! Shared CPU0 loader for the compiled-in ABI3 PIE role packages.
 //! CPU0 is the only writer of role backing and page tables. The published
 //! RX mappings have their writable aliases removed before first entry.
-use super::{Page, mmu, phys, ram_l3, timer, user};
+use super::{Page, mmu, phys, timer, user};
+use crate::machine::kernel_address::{PageAliases, direct_leaf};
 #[cfg(cyxia_startup_catalog)]
 use core::sync::atomic::AtomicU8;
 #[cfg(cyxia_signed_resident)]
@@ -141,10 +142,7 @@ pub(super) fn role_asid(index: usize) -> u8 {
     (0xA0 + index) as u8
 }
 pub(super) fn high_leaf(pa: u64) -> *mut u64 {
-    assert!(pa.is_multiple_of(PAGE as u64) && pa >= cyxia_platform_virt::RAM_BASE);
-    let offset = (pa - cyxia_platform_virt::RAM_BASE) / PAGE as u64;
-    assert!(offset < (cyxia_platform_virt::RAM_MIB * 1024 * 1024 / PAGE as u64));
-    unsafe { ((core::ptr::addr_of!(ram_l3) as u64 + crate::HIGH) as *mut u64).add(offset as usize) }
+    direct_leaf(pa)
 }
 pub(super) fn sync_code(addr: u64, bytes: usize) {
     let ctr: u64;
@@ -174,28 +172,28 @@ pub(super) fn tlbi() {
     }
 }
 fn seal_page(pa: u64) {
-    let leaf = high_leaf(pa);
-    let old = unsafe { core::ptr::read_volatile(leaf) };
-    assert_eq!(old, pa | DIRECT_RW);
+    let aliases = PageAliases::for_page(pa);
+    let old = pa | DIRECT_RW;
     unsafe {
-        core::ptr::write_volatile(leaf, 0);
+        assert_eq!(aliases.read(), Some(old));
+        aliases.write(0);
     }
     tlbi();
     unsafe {
-        core::ptr::write_volatile(leaf, old | (1 << 7));
+        aliases.write(old | (1 << 7));
     }
     tlbi();
 }
 
 #[cfg(cyxia_startup_catalog)]
 fn remove_writable_alias(pa: u64) {
-    let leaf = high_leaf(pa);
+    let aliases = PageAliases::for_page(pa);
     // SAFETY: CPU0 is preparing this never-entered role. No reader uses its
     // writable backing after staging. The final broadcast TLBI completes
     // every removal before its TTBR0 can be used.
     unsafe {
-        assert_eq!(leaf.read_volatile(), pa | DIRECT_RW);
-        leaf.write_volatile(0);
+        assert_eq!(aliases.read(), Some(pa | DIRECT_RW));
+        aliases.write(0);
     }
 }
 
@@ -262,9 +260,8 @@ fn verify_signed_translations(
         let pa = phys(backing_base + (page * PAGE) as u64);
         let permissions =
             PagePermissions::new(flags & 2 != 0, flags & 1 != 0).map_err(|_| Error::Denied)?;
-        // SAFETY: the trusted direct map table is live and CPU0 staged all
-        // alias changes before the final broadcast TLBI.
-        let alias = unsafe { high_leaf(pa).read_volatile() };
+        // SAFETY: CPU0 staged all kernel aliases before the broadcast TLBI.
+        let alias = unsafe { PageAliases::for_page(pa).read() }.ok_or(Error::Denied)?;
         mmu::checked_private_role_leaf(PhysAddr(pa), permissions, pte, alias)
             .map_err(|_| Error::Denied)?;
     }
@@ -627,18 +624,18 @@ fn recover_backing(index: usize, old: Identity) -> Result<(), Error> {
     // Validate all descriptors before changing any. Only the pinned pages
     // of this stopped CPU0 role can regain the kernel-only RW/NX alias.
     for pa in pages.clone() {
-        let alias = unsafe { high_leaf(pa).read_volatile() };
+        let alias = unsafe { PageAliases::for_page(pa).read() }.ok_or(Error::Denied)?;
         let rw = pa | DIRECT_RW;
         if alias != 0 && alias != rw && alias != rw | (1 << 7) {
             return Err(Error::Denied);
         }
     }
     for pa in pages.clone() {
-        unsafe { high_leaf(pa).write_volatile(0) };
+        unsafe { PageAliases::for_page(pa).write(0) };
     }
     tlbi();
     for pa in pages {
-        unsafe { high_leaf(pa).write_volatile(pa | DIRECT_RW) };
+        unsafe { PageAliases::for_page(pa).write(pa | DIRECT_RW) };
     }
     tlbi();
     // SAFETY: the old root and its aliases have been invalidated. The

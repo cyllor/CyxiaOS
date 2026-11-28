@@ -13,16 +13,16 @@ PERMANENT_ROW = (0xFFFFFFFF, 4, 0, 0, 0, 0, 0, 0)
 QUEUES = {"block": (2, 0), "net_rx": (1, 0), "net_tx": (1, 1), "rng": (4, 0)}
 
 
-def queue_dma_rows(qmp, image: bytes, raw: bytes, required: set[str]) -> tuple[dict, dict]:
-    start = symbol(image, "__sec_n_dma_start")["pa"]
-    end = symbol(image, "__sec_n_dma_end")["pa"]
+def queue_dma_rows(qmp, image: bytes, raw: bytes, required: set[str], *, find=symbol) -> tuple[dict, dict]:
+    start = find(image, "__sec_n_dma_start")["pa"]
+    end = find(image, "__sec_n_dma_end")["pa"]
     require(RAM_BASE <= start <= end <= 0x44000000 and start % PAGE == end % PAGE == 0,
             "linked DMA arena is outside reserved RAM")
     layout = []
     for name in QUEUES:
         label = f"V020_DMA_{name.upper()}_QUEUE"
         try:
-            location = symbol(image, label)
+            location = find(image, label)
         except ValueError as error:
             if str(error) != f"missing symbol {label}" or name in required:
                 raise

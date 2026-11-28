@@ -8,6 +8,7 @@ build = "build.rs"
 default = []
 guest = []
 guest-signer = ["guest", "dep:ring"]
+guest-signer-capacity = ["guest-signer"]
 # A deployed signer receives its private key on a signer-only page.
 guest-resident = ["guest-signer"]
 
@@ -36,6 +37,13 @@ path = "src/signer.rs"
 test = false
 bench = false
 required-features = ["guest-signer"]
+
+[[bin]]
+name = "cyxia-signer-capacity-verifier"
+path = "src/signer_capacity.rs"
+test = false
+bench = false
+required-features = ["guest-signer-capacity"]
 
 [[bin]]
 name = "cyxia-echo-ingress"

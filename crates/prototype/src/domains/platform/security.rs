@@ -1,4 +1,5 @@
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp};
+use cyxia_contracts::D12_HOLD_NS;
 
 const TOKEN: u64 = 1_000_000_000;
 const BURST: u64 = 4 * TOKEN;
@@ -115,7 +116,7 @@ impl SecurityIngress {
         if rate != prior
             && self
                 .changed
-                .is_some_and(|at| now.saturating_sub(at) < TOKEN)
+                .is_some_and(|at| now.saturating_sub(at) < D12_HOLD_NS)
         {
             return Err(Error::Busy);
         }

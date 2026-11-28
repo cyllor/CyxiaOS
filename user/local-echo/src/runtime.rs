@@ -22,7 +22,7 @@ use rustls::{
 };
 
 #[derive(Debug)]
-struct VerifierKey(SubjectPublicKeyInfoDer<'static>);
+pub(crate) struct VerifierKey(pub SubjectPublicKeyInfoDer<'static>);
 
 impl SigningKey for VerifierKey {
     fn choose_scheme(&self, offered: &[SignatureScheme]) -> Option<Box<dyn Signer>> {
@@ -59,7 +59,7 @@ impl Signer for CertificateVerify {
     }
 }
 #[derive(Debug)]
-struct Clock;
+pub(crate) struct Clock;
 impl TimeProvider for Clock {
     fn current_time(&self) -> Option<UnixTime> {
         broker::unix_seconds().map(|secs| UnixTime::since_unix_epoch(Duration::from_secs(secs)))

@@ -7,6 +7,7 @@
 //! a same-IP reconnect or replayed TLS identity is not that session.
 #![forbid(unsafe_code)]
 use crate::tls::{EchoProof, Session};
+use cyxia_contracts::D12_HOLD_NS;
 pub const SOURCES: usize = 32;
 pub const PENDING: usize = 4;
 pub const ACTIVE: usize = 16;
@@ -83,6 +84,7 @@ pub struct Admission {
     clock: u64,
     tokens: u64,
     rate: u16,
+    rate_since_ns: Option<u64>,
     restarting: bool,
 }
 impl Default for Admission {
@@ -100,6 +102,7 @@ impl Admission {
             clock: 0,
             tokens: BURST,
             rate: 16,
+            rate_since_ns: None,
             restarting: false,
         }
     }
@@ -112,6 +115,14 @@ impl Admission {
         if ![4, 8, 16, 32].contains(&rate) || now_ns < self.clock {
             return Err(Error::Invalid);
         }
+        if rate != self.rate
+            && self
+                .rate_since_ns
+                .is_some_and(|since| now_ns - since < D12_HOLD_NS)
+        {
+            return Err(Error::Busy);
+        }
+        // Accrue the interval at the previous rate before activating a new tier.
         self.tokens = Self::refill(self.tokens, now_ns - self.clock, self.rate);
         self.clock = now_ns;
         if rate != self.rate {
@@ -121,6 +132,7 @@ impl Admission {
                 source.last_ns = now_ns;
             }
             self.rate = rate;
+            self.rate_since_ns = Some(now_ns);
         }
         Ok(())
     }
@@ -178,6 +190,8 @@ impl Admission {
             return Err(Error::Busy);
         }
         self.settle(now_ns, rate)?;
+        // The first admission establishes the baseline hold, even at tier 16.
+        self.rate_since_ns.get_or_insert(now_ns);
         let slot = self
             .pending
             .iter()
@@ -553,23 +567,42 @@ mod tests {
         gate.reject(fresh).unwrap();
     }
     #[test]
-    fn v0199_ns_admission_preserves_rate_debt_and_rejects_duplicate_pending() {
+    fn d12_rate_change_holds_one_second_and_preserves_both_token_debts() {
         let mut gate = Admission::new();
         let first = gate.begin_ns(1, 0, 4).unwrap();
         assert_eq!(gate.begin_ns(1, 0, 4), Err(Error::Capacity));
         gate.reject(first).unwrap();
-        for ip in 2..=4 {
-            let t = gate.begin_ns(ip, 0, 4).unwrap();
+        for _ in 1..4 {
+            let t = gate.begin_ns(1, 0, 4).unwrap();
             gate.reject(t).unwrap();
         }
-        for ip in 5..=40 {
-            assert_eq!(gate.begin_ns(ip, 0, 4), Err(Error::RateLimited));
+        assert_eq!(gate.begin_ns(2, 0, 4), Err(Error::RateLimited));
+        assert_eq!(gate.sources.iter().flatten().count(), 1);
+        for _ in 0..3 {
+            let t = gate.begin_ns(1, 875_000_000, 4).unwrap();
+            gate.reject(t).unwrap();
         }
-        assert_eq!(gate.sources.iter().flatten().count(), 4);
-        assert_eq!(gate.begin_ns(41, 125_000_000, 32), Err(Error::RateLimited));
-        let t = gate.begin_ns(41, 140_625_000, 32).unwrap();
+        assert_eq!(gate.begin_ns(1, 999_999_999, 32), Err(Error::Busy));
+        assert_eq!(
+            (gate.clock, gate.rate, gate.tokens),
+            (875_000_000, 4, 500_000_000)
+        );
+        let t = gate.begin_ns(1, 1_000_000_000, 32).unwrap();
         gate.reject(t).unwrap();
-        assert_eq!(gate.begin_ns(42, 140_624_999, 32), Err(Error::Invalid));
+        assert_eq!(gate.begin_ns(2, 1_031_249_999, 32), Err(Error::RateLimited));
+        assert_eq!(gate.begin_ns(1, 1_031_250_000, 32), Err(Error::RateLimited));
+        let t = gate.begin_ns(2, 1_031_250_000, 32).unwrap();
+        gate.reject(t).unwrap();
+        assert_eq!(gate.begin_ns(3, 1_031_249_999, 32), Err(Error::Invalid));
+        assert_eq!(gate.begin_ns(2, 1_999_999_999, 16), Err(Error::Busy));
+        let t = gate.begin_ns(2, 2_000_000_000, 16).unwrap();
+        gate.reject(t).unwrap();
+
+        let mut baseline = Admission::new();
+        let t = baseline.begin_ns(1, 100, 16).unwrap();
+        baseline.reject(t).unwrap();
+        assert_eq!(baseline.begin_ns(2, 1_000_000_099, 32), Err(Error::Busy));
+        assert!(baseline.begin_ns(2, 1_000_000_100, 32).is_ok());
     }
     #[test]
     fn v0199_eviction_does_not_discard_global_refill() {

@@ -35,10 +35,13 @@ RUST_NONCODE = re.compile(
 BLOCK_MARKER = re.compile(r"/\*|\*/")
 CFG = re.compile(r"#\!?\[\s*cfg(?:_attr)?\s*\(|\bcfg!\s*\(")
 GENERATED = re.compile(r"\b(include(?:_bytes|_str)?)!\s*\(")
+COMPILE_ENV = re.compile(r"\b(env|option_env)!\s*\(")
+ENV_NAME = re.compile(r'\s*"([A-Za-z_][A-Za-z_0-9]*)"\s*[,)]')
 LITERAL_INCLUDE = re.compile(r'\s*"([^"\\\n]+)"\s*\)')
 CONFIGURED_INCLUDE = re.compile(
     r'\s*concat!\s*\(\s*env!\s*\(\s*"(\w+)"\s*\)\s*,\s*"(/[^"\\\n]+)"\s*,?\s*\)\s*\)'
 )
+ENV_INCLUDE = re.compile(r'\s*env!\s*\(\s*"([A-Za-z_][A-Za-z_0-9]*)"\s*,?\s*\)\s*\)')
 NUMBER = re.compile(
     r"(?<![\w'])0(?:[xX][\da-fA-F_]+|[bB][01_]+|[oO][0-7_]+)(?:[iu](?:size|\d+))?\b|"
     r"(?<![\w'])\d[\d_]*(?:\.(?!\.)\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?(?:[fiu](?:size|\d+))?\b"
@@ -145,16 +148,14 @@ def workspace_sources(root):
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root,
     ).decode().split("\0")
     paths = sorted({path for path in files if path and (root / path).is_file()})
-    sources = {
-        path: (root / path).read_text(encoding="utf-8")
-        for path in paths
-        if path.endswith(".rs") and (path in targets or any(path.startswith(r) for r in roots))
-    }
+    rust_paths = [path for path in paths if path.endswith(".rs") and not path.startswith("vendor/")]
+    sources = {path: (root / path).read_text(encoding="utf-8") for path in rust_paths}
     inventory = {
         "cargo_packages": len(manifests),
         "cargo_targets": len(targets),
         "rust_outside_workspace_files": [
-            path for path in paths if path.endswith(".rs") and path not in sources and not path.startswith("vendor/")
+            path for path in rust_paths
+            if path not in targets and not any(path.startswith(prefix) for prefix in roots)
         ],
         "non_rust_inventory": {
             "assembly_or_linker_files": [path for path in paths if path.endswith(NATIVE_SUFFIXES)
@@ -177,13 +178,18 @@ def source_location(path, text, start, **fields):
             "column": start - text.rfind("\n", 0, start), **fields}
 
 
-def cfg_site(path, source, code, match):
+def macro_end(path, code, start):
     depth = 1
-    for token in DELIMITER.finditer(code, match.end()):
+    for token in DELIMITER.finditer(code, start):
         depth += (token[0] == "(") - (token[0] == ")")
         if depth == 0:
-            return source_location(path, code, match.start(), condition=source[match.end():token.start()].strip())
-    raise ValueError(f"unterminated cfg at {path}")
+            return token.start()
+    raise ValueError(f"unterminated macro or attribute at {path}")
+
+
+def cfg_site(path, source, code, match):
+    end = macro_end(path, code, match.end())
+    return source_location(path, code, match.start(), condition=source[match.end():end].strip())
 
 
 def include_site(root, path, source, code, match):
@@ -199,6 +205,9 @@ def include_site(root, path, source, code, match):
     else:
         if configured is not None:
             return {**site, "generated_or_configured": True, "base_env": configured[1], "output_suffix": configured[2]}
+        direct = ENV_INCLUDE.match(source, match.end())
+        if direct is not None:
+            return {**site, "generated_or_configured": True, "base_env": direct[1]}
         return {**site, "generated_or_configured": True}
     resolved = target.resolve()
     if resolved.is_relative_to(root):
@@ -242,6 +251,8 @@ def classify_candidates(root, candidates, reviews, bindings):
             else:
                 require(reviewed["nonparameter"] is True, f"invalid non-parameter review: {coord}")
             inputs = reviewed.get("inputs", {})
+            if kind == "environment_locations":
+                require(inputs, f"compile-time environment use needs a locked build input: {coord}")
             if kind == "include_locations":
                 require(inputs, f"include needs at least one locked input: {coord}")
                 if "input" in site:
@@ -363,6 +374,7 @@ def verify(root=ROOT, *, include_candidates=False, frozen_source=False):
     literals = []
     cfg = []
     includes = []
+    environment = []
     symbols = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(symbol_keys))) + r")\b")
     for path, (uncommented, code) in syntax.items():
         unresolved.extend(source_location(path, code, match.start(), item=match[1])
@@ -376,13 +388,23 @@ def verify(root=ROOT, *, include_candidates=False, frozen_source=False):
             if not any(first <= match.start() and match.end() <= end for first, end in confirmed):
                 literals.append(source_location(path, code, match.start(), literal=match[0]))
         cfg.extend(cfg_site(path, uncommented, code, match) for match in CFG.finditer(code))
-        includes.extend(include_site(root, path, uncommented, code, match) for match in GENERATED.finditer(code))
+        include_spans = []
+        for match in GENERATED.finditer(code):
+            includes.append(include_site(root, path, uncommented, code, match))
+            include_spans.append((match.end(), macro_end(path, code, match.end())))
+        for match in COMPILE_ENV.finditer(code):
+            if any(start <= match.start() < end for start, end in include_spans):
+                continue
+            variable = ENV_NAME.match(uncommented, match.end())
+            environment.append(source_location(path, code, match.start(), macro=match[1],
+                                               variable=variable[1] if variable is not None else None))
     pending_scope = [dict(file=path, line=1, column=1, category=category)
                      for category, paths in {**scope["non_rust_inventory"],
                                               "rust_outside_workspace_files": scope["rust_outside_workspace_files"]}.items()
                      for path in paths]
     candidates = dict(declaration_candidates=unresolved, reference_candidates=references,
                       numeric_candidates=literals, cfg_locations=cfg, include_locations=includes,
+                      environment_locations=environment,
                       source_file_candidates=pending_scope)
     remaining = classify_candidates(root, candidates, registry.get("source_reviews", {}), bindings)
     missing = sorted(set(registered) - set(bindings))
@@ -408,7 +430,8 @@ def verify(root=ROOT, *, include_candidates=False, frozen_source=False):
               "unclassified_named_declarations": len(remaining["declaration_candidates"]),
               "unclassified_named_references": len(remaining["reference_candidates"]),
               "unclassified_numeric_occurrences": len(remaining["numeric_candidates"]),
-              "cfg_annotations": len(cfg), "include_calls": len(includes), **scope}
+              "cfg_annotations": len(cfg), "include_calls": len(includes),
+              "compile_time_environment_calls": len(environment), **scope}
     if include_candidates:
         report.update(remaining, cargo_manifest_features=manifests)
     if frozen_source:

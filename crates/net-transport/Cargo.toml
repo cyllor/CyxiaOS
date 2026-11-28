@@ -5,7 +5,7 @@ edition.workspace = true
 
 [features]
 default = []
-tls = ["dep:rustls", "dep:ring", "dep:getrandom", "smoltcp"]
+tls = ["dep:cyxia-contracts", "dep:rustls", "dep:ring", "dep:getrandom", "smoltcp"]
 # Bounded native smoltcp Ethernet/IPv4/TCP stack (device, tcp) relocated from
 # the excluded legacy cluster crate. `tls` implies it so the SEC-N
 # NativeSocket adapter is available whenever the trait bridge is.
@@ -18,6 +18,7 @@ name = "virtio_custody"
 required-features = ["smoltcp"]
 
 [dependencies]
+cyxia-contracts = { path = "../contracts", optional = true }
 cyxia-driver-virtio = { path = "../driver-virtio", optional = true }
 smoltcp = { version = "=0.14.0", default-features = false, features = ["medium-ethernet", "proto-ipv4", "socket-tcp"], optional = true }
 rustls = { version = "=0.23.45", default-features = false, features = ["ring"], optional = true }

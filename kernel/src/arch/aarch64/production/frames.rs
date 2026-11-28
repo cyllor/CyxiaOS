@@ -20,7 +20,7 @@
 //! * `__sec_n_start` / `__sec_n_end` (linker symbols): only their addresses are
 //!   taken (`addr_of!`); the linker places the pinned arena on page boundaries.
 //! * Registered statics are only addressed via `addr_of!` (no reference is
-//!   formed); their PA is `VA - HIGH`, checked, failing Range on underflow.
+//!   formed). Each whole span must resolve through a validated kernel RAM map.
 
 #[cfg(any(
     feature = "v020-production-frame-pool",
@@ -33,7 +33,8 @@ use super::super::fatal;
 ))]
 use super::super::report;
 use super::super::{
-    DATA_PAGES, LEAVES, MIDDLES, PRIVATE_SPACES, Page, ROOTS, STACKS, Stacks, USER_STACKS,
+    DATA_PAGES, LEAVES, MIDDLES, PRIVATE_SPACES, Page, ROOTS, Stacks, USER_STACKS,
+    secondary_stack_base,
 };
 use super::{BACKING, Backing, COPY_BUFFER, CopyBuffer, ROLE_COUNT, TABLES, Tables};
 #[cfg(feature = "v020-production-diagnostic")]
@@ -123,7 +124,7 @@ pub(super) enum Error {
 }
 
 fn region(va: u64, len: usize, class: StaticClass) -> Result<StaticRegion, Error> {
-    let pa = va.checked_sub(crate::HIGH).ok_or(Error::Range)?;
+    let pa = crate::machine::kernel_address::ram_pa(va, len as u64).ok_or(Error::Range)?;
     Ok(StaticRegion {
         region: MemoryRegion {
             start: PhysAddr(pa),
@@ -188,7 +189,7 @@ fn statics(service: StaticRegion) -> Result<[StaticRegion; STATICS], Error> {
         #[cfg(feature = "v020-production-diagnostic")]
         region(addr_of!(PLAN_POOL) as u64, PLAN_POOL_BYTES, Control)?,
         region(
-            addr_of!(STACKS) as u64,
+            secondary_stack_base(),
             core::mem::size_of::<Stacks>(),
             Arena,
         )?,

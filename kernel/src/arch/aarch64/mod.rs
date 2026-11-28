@@ -26,6 +26,7 @@ mod console;
 ))]
 pub(crate) mod copy_window;
 mod exceptions;
+pub(crate) mod kernel_address;
 pub(crate) mod panic_stop;
 #[cfg(any(
     feature = "v020-production-signed-resident",
@@ -96,6 +97,7 @@ core::arch::global_asm!(
     software_pan = const SOFTWARE_PAN,
     secondary_copy_windows = const SECONDARY_COPY_WINDOWS,
     secondary_copy_roots = const SECONDARY_COPY_ROOTS,
+    el1_kaslr = const cfg!(feature = "v020-el1-kaslr") as u8,
 );
 // Versioned loader contract, retained in the ELF's read-only load segment.
 #[used]
@@ -108,6 +110,8 @@ static CYXIA_BOOT_PROFILE: [u64; 3] = [
 ];
 core::arch::global_asm!(
     include_str!("../../../../crates/arch-aarch64/src/vectors.S"),
+    irq_timing = const cfg!(feature = "smp-selftest") as u8,
+    irq_vector_ack = const cfg!(all(feature = "smp-selftest", not(feature = "prototype-runtime"))) as u8,
     legacy_guard_probe = const cfg!(all(
         feature = "selftest",
         feature = "legacy-desktop",

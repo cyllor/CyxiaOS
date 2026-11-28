@@ -39,6 +39,24 @@ impl Rng {
         platform.barrier();
     }
 
+    /// Quiesce a one-shot early-boot owner before the device is attached by
+    /// its runtime owner. The backing stays pinned even if reset readback
+    /// fails. A closed driver cannot submit another descriptor.
+    pub fn close_boot_source(&mut self, platform: &impl Platform) -> Result<(), Error> {
+        self.failed = true;
+        self.queue.poisoned = true;
+        for byte in &mut self.pool {
+            // The old source bytes are no longer needed by software.
+            unsafe { core::ptr::write_volatile(byte, 0) };
+        }
+        self.available = 0;
+        self.transport
+            .observe_mmio_reset(4, &[0], platform, || Ok(()))?;
+        self.queue.memory.response.clear();
+        unsafe { platform.sync(self.queue.memory.response.address(), 4096) };
+        Ok(())
+    }
+
     /// Submit one bounded entropy request without waiting for the device.
     /// Only one DMA request can be outstanding; unread bytes are never replaced.
     pub fn prefetch(&mut self, platform: &impl Platform) -> Result<(), Error> {

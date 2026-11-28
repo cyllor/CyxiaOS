@@ -96,6 +96,8 @@ pub(crate) struct Verifier {
     dispatched: u64,
     signing: bool,
     scrub_cursor: Option<usize>,
+    admitted_ns: Option<u64>,
+    authenticated_ns: Option<u64>,
 }
 
 pub(crate) enum Progress {
@@ -124,6 +126,8 @@ impl Verifier {
             dispatched: 0,
             signing: false,
             scrub_cursor: None,
+            admitted_ns: None,
+            authenticated_ns: None,
         })
     }
 
@@ -132,6 +136,8 @@ impl Verifier {
         // to the stopped continuation. Only change connection metadata.
         bind_connection(true, epoch, source, accepted_ns);
         self.dispatched = 0;
+        self.admitted_ns = None;
+        self.authenticated_ns = None;
     }
 
     pub(crate) fn run<P: Port>(
@@ -207,6 +213,18 @@ impl Verifier {
                 return Ok(Progress::Pending);
             }
             broker(port, entropy, Some(close_poll), Some(signer));
+            // The stopped verifier cannot change this reply. Only the broker's
+            // successful grant and promotion stamp the native pending interval.
+            if matches!(op, OP_ADMISSION_GRANTED | OP_TLS_AUTHENTICATED)
+                && shared_read(OFF_STATUS) == ST_OK
+            {
+                let observed = now_ns();
+                if op == OP_ADMISSION_GRANTED {
+                    self.admitted_ns = Some(observed);
+                } else {
+                    self.authenticated_ns = Some(observed);
+                }
+            }
             if unsafe { CLOSE_SEEN } {
                 return stop(902, self.dispatched);
             }
@@ -227,6 +245,13 @@ impl Verifier {
 
     pub(crate) fn authenticated(&self, connection: u64) -> bool {
         unsafe { TLS_AUTHENTICATED_EPOCH == connection }
+    }
+
+    pub(crate) fn authentication_times(&self, connection: u64) -> Option<(u64, u64)> {
+        if !self.authenticated(connection) {
+            return None;
+        }
+        Some((self.admitted_ns?, self.authenticated_ns?))
     }
 
     pub(crate) fn revoke(&mut self) {

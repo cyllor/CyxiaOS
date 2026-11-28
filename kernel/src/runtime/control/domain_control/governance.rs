@@ -5,8 +5,8 @@ use super::{
     Action, ApplyId, Candidate, CandidateSet, Error as DomainError, ExecutionState, Executor,
     Family, ModelBinding, NativeClock, ObjectKey, Owner, POLICY_NS, PlanHeader, PlanView,
     PolicyStamp, PublicationScope, RawFeatures, Snapshot, State, WINDOW_NS, bind_dependencies,
-    categorical, ensure_stability, execution_blocks_replacement, family_index, locate, now, policy,
-    policy_wire, publisher, queued_control_wcet_us, submission, tiers, with,
+    categorical, ensure_stability, execution_blocks_replacement, family_index, hold_ns, locate,
+    now, policy, policy_wire, publisher, queued_control_wcet_us, submission, tiers, with,
 };
 use crate::{control_pool::Allocation, smp::prototype_runtime as runtime};
 use core::mem::MaybeUninit;
@@ -245,12 +245,7 @@ fn candidates_into(
     if current != Action::OfferCpu(0) && !legal[..count].iter().any(|a| *a == Some(current)) {
         return Err(DomainError::Stale);
     }
-    let hold = if matches!(current, Action::ControlSet(_) | Action::UnauthRate(_)) {
-        1_000_000_000
-    } else {
-        WINDOW_NS
-    };
-    let held = at.saturating_sub(guard.last_change_ns()) >= hold;
+    let held = at.saturating_sub(guard.last_change_ns()) >= hold_ns(current);
     let queued = queued_control_wcet_us(state, family_index(f.domain, f.kind)?, at)?;
     let mut choices = [Candidate {
         action: current,

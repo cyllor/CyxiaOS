@@ -1052,6 +1052,13 @@ fn categorical(action: Action) -> bool {
         Action::IrqTarget(_) | Action::RecoveryRecipe(_) | Action::Placement(_)
     )
 }
+fn hold_ns(action: Action) -> u64 {
+    match action {
+        Action::ControlSet(_) => 1_000_000_000,
+        Action::UnauthRate(_) => cyxia_contracts::D12_HOLD_NS,
+        _ => WINDOW_NS,
+    }
+}
 fn validate_selection(
     owner: &Owner,
     f: Family,
@@ -1125,12 +1132,7 @@ fn validate_selection_with_at(
     if categorical(action) {
         return Ok(());
     }
-    let hold = if matches!(action, Action::ControlSet(_) | Action::UnauthRate(_)) {
-        1_000_000_000
-    } else {
-        WINDOW_NS
-    };
-    if at.saturating_sub(guard.last_change_ns()) < hold {
+    if at.saturating_sub(guard.last_change_ns()) < hold_ns(action) {
         return Err(Error::Busy);
     }
     let (options, n) = tiers(current);
@@ -1717,12 +1719,7 @@ fn next_normal(
             Err(e) => return Err(e),
         };
         preparation_detail(5);
-        let hold = if matches!(current, Action::ControlSet(_) | Action::UnauthRate(_)) {
-            1_000_000_000
-        } else {
-            WINDOW_NS
-        };
-        let held = wall_started.saturating_sub(stability.last_change_ns()) >= hold;
+        let held = wall_started.saturating_sub(stability.last_change_ns()) >= hold_ns(current);
         let (options, n) = tiers(current);
         let current_only = [Some(current)];
         // An adjacent numerical action cannot enter this candidate set before

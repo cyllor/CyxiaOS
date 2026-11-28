@@ -47,4 +47,8 @@ fn main() {
         println!("cargo:rustc-link-arg-bin=cyxia-echo-ingress=-T{dir}/linker.ld");
         println!("cargo:rustc-link-arg-bin=cyxia-echo-ingress=-zmax-page-size=4096");
     }
+    if env::var_os("CARGO_FEATURE_GUEST_SIGNER_CAPACITY").is_some() {
+        println!("cargo:rustc-link-arg-bin=cyxia-signer-capacity-verifier=-T{dir}/linker.ld");
+        println!("cargo:rustc-link-arg-bin=cyxia-signer-capacity-verifier=-zmax-page-size=4096");
+    }
 }

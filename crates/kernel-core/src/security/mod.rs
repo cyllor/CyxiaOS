@@ -18,6 +18,7 @@ pub enum Error {
     Exhausted,
 }
 
+pub mod audit_denials_v2;
 pub mod device;
 pub mod file;
 pub mod file_admission_flow_v1;

@@ -49,11 +49,12 @@ pub(crate) fn run(info: &BootInfo) -> ! {
     signed_resident::run(info)
 }
 
-pub(crate) fn exception(frame: &mut ExceptionFrame, kind: u64) {
+pub(crate) fn exception(frame: &mut ExceptionFrame, kind: u64, irq: Option<IrqArrival>) {
     signed_resident::verify_captured_role(frame, kind);
-    super::exception(frame, kind);
+    super::exception(frame, kind, irq);
 }
 
-pub(super) fn timer_deadline() -> u64 {
-    resident::timer_deadline()
+#[inline(always)]
+pub(super) fn timer_period_ticks() -> u64 {
+    resident::timer_period_ticks()
 }

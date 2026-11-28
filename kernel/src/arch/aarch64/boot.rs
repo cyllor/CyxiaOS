@@ -6,6 +6,15 @@
 use super::exceptions::{FAULT_COUNT, fault_probe};
 use super::*;
 
+#[cfg(feature = "v020-el1-kaslr")]
+mod kaslr;
+
+#[cfg(all(
+    feature = "v020-el1-kaslr",
+    any(feature = "v020-production-diagnostic", feature = "unified-runtime")
+))]
+compile_error!("the EL1 relocation profile requires the resident startup path");
+
 // The V0.20 aarch64 boot is either an SMP/production profile (the default
 // v020-production implies smp-selftest) or the explicitly retired legacy-desktop
 // reference path. A build with neither has no boot mechanism.
@@ -14,10 +23,7 @@ compile_error!(
     "V0.20 aarch64 boot requires the default v020-production profile, an explicit smp-selftest fixture, or the retired legacy-desktop feature"
 );
 
-#[unsafe(no_mangle)]
-extern "C" fn boot_entry() -> ! {
-    #[cfg(feature = "v0199-control-bringup")]
-    let budget = smp::BudgetMeter::begin_boot();
+fn read_boot_info() -> BootInfo {
     let ptr = (HIGH + cyxia_platform_virt::RAM_BASE) as *const u8;
     let header = unsafe { core::slice::from_raw_parts(ptr, 40) };
     let len = u32::from_be_bytes(header[4..8].try_into().unwrap()) as usize;
@@ -32,6 +38,15 @@ extern "C" fn boot_entry() -> ! {
     assert_eq!(info.ram_count, 1);
     assert_eq!(info.ram[0].start.0, 0x40000000);
     assert_eq!(info.ram[0].len, cyxia_platform_virt::RAM_MIB * 1024 * 1024);
+    info
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn boot_entry() -> ! {
+    #[cfg(feature = "v0199-control-bringup")]
+    let budget = smp::BudgetMeter::begin_boot();
+    let info = read_boot_info();
+    let u = info.uart.unwrap();
     UART.store(u.base.0 + HIGH, Ordering::Relaxed);
     // The only configuration write. Subsequent log/console handles attach without
     // resetting incoming bytes. All console operations run on CPU0 foreground.
@@ -44,13 +59,43 @@ extern "C" fn boot_entry() -> ! {
     .unwrap();
     log(b"BOOT_ENTRY v1 EL1 CPU0 BOOTSTRAP\n");
     log(b"PLATFORM_OK DTB RAM UART GIC TIMER BOOTSTRAP\n");
+    #[cfg(feature = "v020-el1-kaslr")]
+    log(match kaslr::relocate(&info) {
+        kaslr::Failure::Entropy => b"V020_KASLR state=SECURE_DEGRADED reason=boot_entropy\n",
+        kaslr::Failure::Relocations => b"V020_KASLR state=SECURE_DEGRADED reason=relocations\n",
+        kaslr::Failure::Mapping => b"V020_KASLR state=SECURE_DEGRADED reason=placement\n",
+    });
+    boot_loaded(
+        info,
+        #[cfg(feature = "v0199-control-bringup")]
+        budget,
+    );
+}
+
+#[cfg(feature = "v020-el1-kaslr")]
+#[unsafe(no_mangle)]
+extern "C" fn boot_relocated() -> ! {
+    kaslr::seal_placement();
+    log(b"V020_KASLR state=RELOCATED\n");
+    boot_loaded(read_boot_info());
+}
+
+fn boot_loaded(
+    info: BootInfo,
+    #[cfg(feature = "v0199-control-bringup")] budget: smp::BudgetMeter,
+) -> ! {
     let sp: u64;
     let vbar: u64;
     unsafe {
         core::arch::asm!("mov {}, sp",out(reg)sp);
         core::arch::asm!("mrs {}, vbar_el1",out(reg)vbar)
     }
-    assert!(sp >= HIGH && boot_entry as *const () as u64 >= HIGH);
+    let executable_low = if cfg!(feature = "v020-el1-kaslr") {
+        cyxia_platform_virt::KASLR_BASE
+    } else {
+        HIGH
+    };
+    assert!(sp >= HIGH && boot_loaded as *const () as u64 >= executable_low);
     assert_eq!(vbar, core::ptr::addr_of!(exception_vectors) as u64);
     log(b"HIGH_VA_OK BOOTSTRAP\n");
     clock::init(&info);

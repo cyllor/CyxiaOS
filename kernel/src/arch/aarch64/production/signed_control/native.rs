@@ -2,6 +2,7 @@
 //! The native business scheduler owns observations and policy effects.
 
 mod apply;
+mod policy_lock;
 
 use super::super::signed_d01::{self, D01Observation};
 use super::{
@@ -22,11 +23,12 @@ use cyxia_kernel_core::{
         apply_work_v1::WorkFrame,
         candidate_registry_v0199::{CatalogEntry, FrozenCandidates},
         decision_record_v3::{DECISION_BYTES, DecisionRecordV3, DecisionSource},
-        desired_plan_v0199::DesiredBank,
+        desired_plan_v0199::{DesiredBank, PublishedAction},
         plan_wire_v2::{
             PLAN_HEADER_BYTES, POLICY_ENVELOPE_BYTES, PlanHeaderV2, PolicyActionV2,
             encode_single_action,
         },
+        policy_lock_v0199::root::{LOCK_COPY_BYTES, PolicyRoot},
         registered_gate_v3::{
             Publication, RegisteredDecisionGate, TERMINAL_HISTORY, TrustedRegistrationScope,
         },
@@ -46,6 +48,7 @@ use cyxia_kernel_core::{
         syscall_v3::ABI_VERSION,
     },
 };
+use policy_lock::{Operation as PolicyLockOperation, with_policy_irq_mask};
 use sha2::{Digest, Sha256};
 
 const DOMAIN: u16 = 1;
@@ -53,6 +56,7 @@ const PLAN_BYTES: usize = PLAN_HEADER_BYTES + POLICY_ENVELOPE_BYTES + 4;
 const REPORT_BYTES: usize = APPLY_HEADER_BYTES + 2;
 const APPLY_DEADLINE_NS: u64 = 50_000_000;
 const LEASE_NS: u64 = 10_000_000_000;
+const _: () = assert!(core::mem::size_of::<PublishedAction>() <= LOCK_COPY_BYTES);
 const NO_HOLDER: Identity = Identity {
     id: 0,
     generation: 0,
@@ -120,6 +124,7 @@ struct NativeControl {
     views: [Option<CapRecordV3>; ROLE_COUNT],
     snapshots: SnapshotStore,
     desired: DesiredBank,
+    policy_root: PolicyRoot<PublishedAction>,
     gate: RegisteredDecisionGate<'static>,
     sample: Option<Sample>,
     plan: Option<Plan>,
@@ -137,6 +142,7 @@ impl NativeControl {
             views: [None; ROLE_COUNT],
             snapshots: SnapshotStore::empty(),
             desired: DesiredBank::empty(),
+            policy_root: PolicyRoot::empty(),
             gate: RegisteredDecisionGate::unbound(),
             sample: None,
             plan: None,
@@ -147,7 +153,8 @@ impl NativeControl {
     }
 }
 
-pub(super) const PROTECTED_BYTES: usize = core::mem::size_of::<NativeControl>();
+pub(super) const PROTECTED_BYTES: usize =
+    core::mem::size_of::<NativeControl>() + policy_lock::PROTECTED_BYTES;
 
 // The initialized kernel data segment contains the table enum sentinels.
 // This storage has no EL0 alias and is charged to the control pool above.
@@ -807,7 +814,7 @@ pub(super) fn register(
                 _ => return Ok(()),
             }
         }
-        if recovery::audit_degraded() {
+        if recovery::audit_degraded() || policy_lock::admission_closed() {
             return Err(RpcError::Again);
         }
         register_prepared(
@@ -1004,8 +1011,11 @@ pub(super) fn publish(
         }
         // Audit backpressure fences the first publication. Retained
         // results and the foreground's accepted work remain reachable.
-        if recovery::audit_degraded() {
+        if recovery::audit_degraded() || policy_lock::admission_closed() {
             return Err(RpcError::Again);
+        }
+        if policy_lock::held() {
+            return Err(RpcError::Busy);
         }
         let now = now_ns();
         if now >= plan.expires_ns {
@@ -1036,6 +1046,7 @@ pub(super) fn publish(
             publisher_cap: owners.publisher.cap,
         };
         let mut entered_owner = false;
+        let policy_root = &mut state.policy_root;
         let result = bridge.publish_plan(
             native_caller(caller, selector),
             args,
@@ -1052,12 +1063,17 @@ pub(super) fn publish(
                         &wire,
                         context,
                         |actions| {
-                            if actions.len() != 1
-                                || actions[0].is_none_or(|a| a.binding != binding(setup.target))
-                            {
+                            let [Some(action)] = actions else {
+                                return Err(Error::Denied);
+                            };
+                            if action.binding != binding(setup.target) {
                                 return Err(Error::Denied);
                             }
-                            Ok(())
+                            // The bank makes the corresponding publication
+                            // visible after this last fallible preflight.
+                            with_policy_irq_mask(PolicyLockOperation::Replace, || {
+                                policy_root.replace(*action)
+                            })
                         },
                     )
                     .map(|_| ())

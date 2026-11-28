@@ -709,7 +709,8 @@ mod tests {
     fn full_registry_preflights_high_slot_targets_atomically() {
         let mut b = DesiredBank::empty();
         b.bind_boot(1, 1, PUB, || Ok(())).unwrap();
-        for id in 1..=MAX_BINDINGS as u64 {
+        assert_eq!(MAX_BINDINGS, 96);
+        for id in 1..=96 {
             b.register_target(binding(id), |_| Ok(())).unwrap();
         }
         assert_eq!(
@@ -717,7 +718,7 @@ mod tests {
             Err(Error::Busy)
         );
         assert_eq!(
-            b.register_target(binding(1000), |_| panic!()),
+            b.register_target(binding(97), |_| panic!()),
             Err(Error::Exhausted)
         );
         let first = binding(MAX_BINDINGS as u64 - 1);

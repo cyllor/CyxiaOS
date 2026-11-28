@@ -15,6 +15,7 @@ use cyxia_driver_virtio::{Error, Platform};
 ))]
 use cyxia_kernel_core::{frame_meta_v0199::Owner, security::Error as LedgerError};
 #[cfg(any(
+    feature = "v020-el1-kaslr",
     feature = "v020-panic-stop-dma-selftest",
     feature = "v020-production-diagnostic",
     cyxia_business_package,
@@ -34,8 +35,8 @@ mod dma_stop;
 pub(crate) use dma_stop::{DMA_STOP_DEVICES, registered_dma, reset_registered_dma};
 
 pub struct Board;
-// SAFETY: CPU0 admits statically pinned DMA pools at HIGH+PA. This board maps
-// the complete kernel load budget; IRQ handlers never access these queues.
+// SAFETY: CPU0 admits statically pinned DMA pools through bounded kernel RAM
+// aliases. The FrameMeta admission below assigns a physical owner to each span.
 unsafe impl Platform for Board {
     fn diagnostic_stage(&self, stage: u64) {
         #[cfg(feature = "unified-runtime")]
@@ -44,8 +45,7 @@ unsafe impl Platform for Board {
         let _ = stage;
     }
     fn physical(&self, address: usize, len: usize) -> Result<u64, Error> {
-        let pa = (address as u64)
-            .checked_sub(super::HIGH)
+        let pa = crate::machine::kernel_address::ram_pa(address as u64, len as u64)
             .ok_or(Error::Address)?;
         let end = pa.checked_add(len as u64).ok_or(Error::Address)?;
         if pa < cyxia_platform_virt::ENTRY || end > cyxia_platform_virt::KERNEL_POOL_END {
@@ -154,13 +154,11 @@ fn dma_arena() -> Result<Range<u64>, Error> {
         static __sec_n_dma_start: u8;
         static __sec_n_dma_end: u8;
     }
-    let start = (addr_of!(__sec_n_dma_start) as u64)
-        .checked_sub(crate::HIGH)
-        .ok_or(Error::Address)?;
-    let end = (addr_of!(__sec_n_dma_end) as u64)
-        .checked_sub(crate::HIGH)
-        .ok_or(Error::Address)?;
-    Ok(start..end)
+    let start = addr_of!(__sec_n_dma_start) as u64;
+    let end = addr_of!(__sec_n_dma_end) as u64;
+    let len = end.checked_sub(start).ok_or(Error::Address)?;
+    let pa = crate::machine::kernel_address::ram_pa(start, len).ok_or(Error::Address)?;
+    Ok(pa..pa.checked_add(len).ok_or(Error::Address)?)
 }
 
 #[cfg(feature = "unified-runtime")]
@@ -212,6 +210,7 @@ mod unified_dma {
 
 /// Find the unique device of this type in the DTB-validated MMIO window.
 #[cfg(any(
+    feature = "v020-el1-kaslr",
     feature = "v020-panic-stop-dma-selftest",
     feature = "v020-production-diagnostic",
     cyxia_business_package,

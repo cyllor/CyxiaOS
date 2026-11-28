@@ -2,6 +2,8 @@
 //! This is not a hardware PTE flusher or a replacement for the platform ledger.
 use super::Error;
 
+pub mod transitions;
+
 pub const PAGE_SIZE: u64 = 4096;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FrameKind {

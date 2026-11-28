@@ -19,7 +19,10 @@ pub struct Progress {
     pub ready: AtomicU64,
 }
 #[cfg_attr(feature = "selftest", unsafe(no_mangle))]
-#[cfg_attr(feature = "selftest", unsafe(link_section = ".test_progress"))]
+#[cfg_attr(
+    all(feature = "selftest", not(feature = "v020-el1-kaslr")),
+    unsafe(link_section = ".test_progress")
+)]
 pub static TEST_PROGRESS: Progress = Progress {
     magic: AtomicU64::new(0),
     irqs: AtomicU64::new(0),

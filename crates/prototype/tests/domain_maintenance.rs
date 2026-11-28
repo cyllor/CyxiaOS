@@ -196,6 +196,49 @@ fn recovery_unknown_start_is_queried_not_repeated() {
 }
 
 #[test]
+fn d14_cooldown_spans_new_generation_and_preserves_same_apply_retry() {
+    let mut supervisor = RecoverySupervisor::new();
+    supervisor.register(key(), 1).unwrap();
+    let mut backend = Service::default();
+    let accepted_ns = 100;
+    let cooldown_end_ns = accepted_ns + 1_000_000_000;
+
+    supervisor.begin(apply(1), 1, accepted_ns).unwrap();
+    for now in accepted_ns + 1..=accepted_ns + 6 {
+        supervisor.poll(apply(1), now, &mut backend).unwrap();
+    }
+    let applied = supervisor.query(apply(1)).unwrap();
+    assert_eq!(applied.state, ExecutionState::Applied);
+    assert_eq!(applied.generation, key().generation + 1);
+    let next = ApplyId {
+        target: ObjectKey {
+            generation: applied.generation,
+            ..key()
+        },
+        ..apply(2)
+    };
+
+    assert_eq!(
+        supervisor.begin(apply(1), 1, cooldown_end_ns - 1),
+        Ok(applied)
+    );
+    assert_eq!(
+        supervisor.begin(next, 1, cooldown_end_ns - 1),
+        Err(Error::Again)
+    );
+    assert_eq!(supervisor.query(next), Err(Error::Stale));
+    assert_eq!(
+        supervisor.begin(apply(2), 1, cooldown_end_ns),
+        Err(Error::Stale)
+    );
+    let pending = supervisor.begin(next, 1, cooldown_end_ns).unwrap();
+    assert_eq!(pending.state, ExecutionState::Pending);
+    assert_eq!(pending.generation, applied.generation + 1);
+    assert_eq!(supervisor.begin(next, 1, cooldown_end_ns), Ok(pending));
+    assert_eq!((backend.stops, backend.starts), (1, 1));
+}
+
+#[test]
 fn recovery_failed_observation_keeps_issued_start_owned_and_rejects_clock_rewind() {
     let mut supervisor = RecoverySupervisor::new();
     supervisor.register(key(), 1).unwrap();

@@ -27,6 +27,7 @@ from v020_snapshot_envelopes import BLOCK_BYTES, crc32c_zeroed
 from v020_task_vm_fixture import toolchain_bin
 from v020_tls_peer import exchange
 from verify_smp import require
+from verify_v020_sec_f import clone_raw
 from verify_v020_sec_s import recovery_pages
 from verify_v020_signed_resident import (PMU_PATCH, ROLES, capture_role_syscall_abi,
                                          verify_disk, verify_role_mappings)
@@ -44,6 +45,10 @@ PROGRESS = "V020_SIGNED_RESIDENT_PROGRESS"
 BUSINESS = "V020_SIGNED_BUSINESS_PROGRESS"
 RECOVERY = "V020_SEC_S_RECOVERY_BUDGET"
 NET_READY = "V020_SIGNED_NET_READY"
+POLICY_ROW = struct.Struct("<8Q")
+POLICY_LIMITS_NS = (45_000, 5_000, 50_000)
+POLICY_SAMPLES = 32
+IRQ_MASK = 1 << 7
 
 
 def qemu_command(args, disk, path):
@@ -85,6 +90,63 @@ def role_rows(qmp, output: Path, backing):
     require(len(raw) == len(ROLES) * ROLE_BYTES, "unexpected signed role backing size")
     return {role: struct.unpack_from("<16Q", raw, index * ROLE_BYTES + PROBE_OFFSET)
             for index, role in enumerate(ROLES)}
+
+
+def decode_policy_lock(raw, closed):
+    require(len(raw) == POLICY_ROW.size * (POLICY_SAMPLES + 2), "unexpected D01 lock evidence size")
+    header, first_failure, *records = POLICY_ROW.iter_unpack(raw)
+    count = header[0]
+    require(count <= POLICY_SAMPLES and not any(map(any, records[count:])), "incomplete D01 lock trace")
+    busy = masked = invalid = overruns = 0
+    maxima = (0, 0, 0)
+    failed_at = None
+    samples = []
+    for row in records[:count]:
+        op, daif, took_lock, hz, before, start, end, after = row
+        require(op in (1, 2) and took_lock in (0, 1), "invalid D01 lock sample tag")
+        require(took_lock or before == start == end, "busy D01 sample attributed effective work")
+        busy += not took_lock
+        masked += bool(daif & IRQ_MASK)
+        wall = ()
+        if hz and before <= start <= end <= after:
+            work, total = end - start, after - before
+            wall = tuple((ticks * 1_000_000_000 + hz - 1) // hz for ticks in (work, total - work, total))
+        maximum = (1 << 64) - 1
+        timing = None
+        if not wall or max(wall) > maximum:
+            invalid += 1
+            failed = True
+        else:
+            slack = (1_000_000_000 + hz - 1) // hz
+            allowances = (took_lock * slack, (1 + took_lock) * slack, slack)
+            timing = tuple(min(maximum, value + extra) for value, extra in zip(wall, allowances, strict=True))
+            maxima = tuple(map(max, zip(maxima, timing, strict=True)))
+            failed = any(actual > limit for actual, limit in zip(timing, POLICY_LIMITS_NS, strict=True))
+            overruns += failed
+        if failed and failed_at is None:
+            failed_at = row
+        samples.append(dict(operation="replace" if op == 1 else "copy", entry_daif=daif,
+                            acquired=bool(took_lock), frequency_hz=hz, ticks=[before, start, end, after],
+                            timing_ns=timing, failed=failed))
+    require(header[1:] == (busy, masked, invalid, overruns, *maxima)
+            and first_failure == (failed_at or (0,) * 8) and closed == bool(failed_at),
+            "D01 lock aggregate or admission latch disagrees with raw ticks")
+    return dict(status="LIMIT_EXCEEDED" if closed else "WITHIN_LOCAL_LIMITS" if count else "NOT_RUN",
+                samples=samples, entered_masked=masked, busy=busy, invalid_clock=invalid, overruns=overruns,
+                admission_closed=closed, work_max_ns=maxima[0], overhead_max_ns=maxima[1], total_max_ns=maxima[2])
+
+
+def read_policy_lock(elf, image, qmp, output):
+    trace = symbol(image, "V020_SIGNED_POLICY_LOCK")
+    raw = dump(qmp, output / "policy-lock.bin", trace["pa"], trace["size"])
+    names = subprocess.check_output([toolchain_bin() / "llvm-nm", "-P", "--defined-only", elf],
+                                    text=True).splitlines()
+    latch_names = [line.split()[0] for line in names if "ADMISSIONS_CLOSED" in line]
+    require(len(latch_names) == 1, "missing D01 admission latch")
+    latch = symbol(image, latch_names[0])
+    state = dump(qmp, output / "policy-lock-latch.bin", latch["pa"], latch["size"])
+    require(state in (b"\x00", b"\x01"), "invalid D01 admission latch value")
+    return decode_policy_lock(raw, state == b"\x01")
 
 
 def plan_receipts(elf, image, qmp, output, epoch, probes):
@@ -306,7 +368,7 @@ def check_echo_timing(samples, stop, restart):
         sample["restart_observed_ns"] = after
 
 
-def run(args, disk, output, proof):
+def run(args, disk, output, proof, *, policy_lock=False):
     image = args.elf.read_bytes()
     backing = symbol(image, "V020_SIGNED_ROLE_BACKING")
     deadline = time.monotonic() + args.timeout
@@ -367,6 +429,12 @@ def run(args, disk, output, proof):
                 raise TimeoutError("the three signed replacements and four deterministic receipts did not complete")
             qmp.execute("stop")
             require(qmp.execute("query-status")["status"] == "paused", "failed to freeze final QEMU evidence")
+            if policy_lock:
+                timing = read_policy_lock(args.elf, image, qmp, output)
+                proof["policy_lock"] = timing
+                require(timing["status"] == "WITHIN_LOCAL_LIMITS" and not timing["busy"]
+                        and [sample["operation"] for sample in timing["samples"]] == ["replace", "copy"] * 4,
+                        "the four D01 publications and copies did not all fit the local lock budgets")
             final = role_rows(qmp, output, backing)
             proof["transport"] = dict(frames=decoder.frames, lost=decoder.loss, corrupt=decoder.corrupt)
             require(decoder.loss == decoder.corrupt == 0, "corrupt local recovery serial stream")
@@ -394,7 +462,16 @@ def run(args, disk, output, proof):
             proof["audit_takeover"] = verify_audit(disk, output, (args.catalog / "recovery-store.bin").read_bytes(),
                                                     policy, args.epoch, final[11], lines)
         finally:
-            shutdown(proc, qmp)
+            try:
+                if policy_lock and qmp is not None and "policy_lock" not in proof:
+                    if qmp.execute("query-status")["running"]:
+                        qmp.execute("stop")
+                    proof["policy_lock"] = read_policy_lock(args.elf, image, qmp, output)
+                    proof["observed_restarts"] = rows(lines, RESTART)
+            except (OSError, EOFError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+                proof["policy_lock_readback_error"] = str(error)
+            finally:
+                shutdown(proc, qmp)
             if conn is not None:
                 conn.close()
             proc.stdout.close()
@@ -411,6 +488,8 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--qemu-sha256", required=True)
     parser.add_argument("--patch-sha256", required=True)
+    parser.add_argument("--policy-lock", action="store_true",
+                        help="recompute every D01 short-lock interval and require all four receipts")
     parser.add_argument("--tls-server", type=Path)
     parser.add_argument("--tls-peer", type=Path)
     parser.add_argument("--epoch", type=int, default=2)
@@ -429,8 +508,12 @@ def main():
         require((proof["qemu_sha256"], proof["pmu_patch_sha256"]) == (args.qemu_sha256, args.patch_sha256),
                 "pinned QEMU or PMU patch differs")
         disk = output / "recovery.raw"
-        shutil.copyfile(args.scratch_disk, disk)
-        run(args, disk, output, proof)
+        if args.policy_lock:
+            proof["disk_seed_sha256"] = sha(args.scratch_disk)
+            clone_raw(args.scratch_disk, disk)
+        else:
+            shutil.copyfile(args.scratch_disk, disk)
+        run(args, disk, output, proof, policy_lock=args.policy_lock)
         require((sha(args.elf), sha(args.qemu)) == (proof["elf_sha256"], proof["qemu_sha256"]),
                 "acceptance inputs changed during execution")
         proof["status"] = "PASS"

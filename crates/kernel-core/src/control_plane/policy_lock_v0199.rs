@@ -46,6 +46,9 @@
 //!   the role budget's rule that a new window never clears an execution fault.
 use super::Error;
 
+pub mod root;
+pub mod tickets;
+
 /// Effective held work budget per interval: ≤45μs (spec L1542, L1548, L7340).
 pub const WORK_BUDGET_NS: u64 = 45_000;
 /// Whole local IRQ-mask→restore interval budget: ≤50μs (spec L1542, L1548).

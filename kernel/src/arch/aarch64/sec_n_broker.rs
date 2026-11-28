@@ -53,8 +53,21 @@ pub(super) mod resident;
 #[cfg(any(feature = "v020-production-authenticated-net", cyxia_resident_net))]
 #[path = "sec_n_broker/signer.rs"]
 pub(super) mod signer;
+#[cfg(feature = "v020-production-signer-capacity")]
+#[path = "sec_n_broker/signer_capacity.rs"]
+pub(super) mod signer_capacity;
+#[cfg(all(
+    feature = "v020-production-signer-capacity",
+    any(
+        cyxia_startup_catalog,
+        cyxia_resident_net,
+        feature = "v020-production-media-staging"
+    )
+))]
+compile_error!("the Signer capacity fixture requires a standalone diagnostic image");
 
 use super::*;
+use crate::machine::kernel_address::PageAliases;
 #[cfg(feature = "v020-production-media-signed")]
 use cyxia_kernel_core::security::durable_role_epoch_v0199::ConfirmedBootPolicy;
 #[cfg(not(cyxia_resident_net))]
@@ -80,9 +93,16 @@ pub(crate) fn now_ns() -> u64 {
 // (cargo build --release -p cyxia-local-echo --features guest --target
 // aarch64-unknown-none) with the fixed test identity below BEFORE this kernel
 // feature is compiled. The default kernel build never embeds it.
-#[cfg(not(cyxia_resident_net))]
+#[cfg(all(
+    not(cyxia_resident_net),
+    not(feature = "v020-production-signer-capacity")
+))]
 pub(crate) static GUEST_ELF: &[u8] =
     include_bytes!("../../../../target/aarch64-unknown-none/release/cyxia-local-echo");
+#[cfg(feature = "v020-production-signer-capacity")]
+pub(crate) static GUEST_ELF: &[u8] = include_bytes!(
+    "../../../../target/aarch64-unknown-none/release/cyxia-signer-capacity-verifier"
+);
 
 // ---- guest broker ABI (mirrors user/local-echo/src/abi.rs + lib.rs) ----
 const SHARED_VA: u64 = 0x0200_0000;
@@ -222,8 +242,13 @@ impl<'a> BootIdentity<'a> {
             0x07, 0x3a, 0x0e, 0xe1, 0x72, 0xf3, 0xda, 0xa6, 0x23, 0x25, 0xaf, 0x02, 0x1a, 0x68,
             0xf7, 0x07, 0x51, 0x1a,
         ];
+        #[cfg(not(feature = "v020-production-signer-capacity"))]
         const SIGNATURE: &[u8; 64] = include_bytes!(
             "../../../../target/aarch64-unknown-none/release/cyxia-tls-packages.sig"
+        );
+        #[cfg(feature = "v020-production-signer-capacity")]
+        const SIGNATURE: &[u8; 64] = include_bytes!(
+            "../../../../target/aarch64-unknown-none/release/cyxia-signer-capacity-packages.sig"
         );
         let installed = self.tls();
         installed.qualify_packages(PUBLIC_KEY, SIGNATURE, GUEST_ELF, signer::SIGNER_ELF)?;
@@ -417,14 +442,6 @@ fn le64(b: &[u8], at: usize) -> u64 {
 }
 
 // ---- boot direct-map helpers (mirror v0199_control_bringup) ----
-fn high_leaf(pa: u64) -> *mut u64 {
-    assert!(pa.is_multiple_of(PAGE as u64) && pa >= cyxia_platform_virt::RAM_BASE);
-    let offset = (pa - cyxia_platform_virt::RAM_BASE) / PAGE as u64;
-    assert!(offset < cyxia_platform_virt::RAM_MIB * 1024 * 1024 / PAGE as u64);
-    unsafe {
-        ((core::ptr::addr_of!(ram_l3) as u64 + super::super::HIGH) as *mut u64).add(offset as usize)
-    }
-}
 fn tlbi() {
     unsafe {
         core::arch::asm!(
@@ -437,15 +454,15 @@ fn tlbi() {
     }
 }
 fn seal_page(pa: u64) {
-    let leaf = high_leaf(pa);
-    let old = unsafe { core::ptr::read_volatile(leaf) };
-    assert_eq!(old, pa | 0x0060_0000_0000_0703);
+    let aliases = PageAliases::for_page(pa);
+    let old = pa | 0x0060_0000_0000_0703;
     unsafe {
-        core::ptr::write_volatile(leaf, 0);
+        assert_eq!(aliases.read(), Some(old));
+        aliases.write(0);
     }
     tlbi();
     unsafe {
-        core::ptr::write_volatile(leaf, old | (1 << 7));
+        aliases.write(old | (1 << 7));
     }
     tlbi();
 }
@@ -1007,7 +1024,10 @@ fn broker_tls_authenticated(signer: Option<&mut signer::Signer<'_>>) {
         TLS_WINDOW = Some(window);
         TLS_AUTHENTICATED_EPOCH = epoch;
     };
-    #[cfg(not(cyxia_resident_net))]
+    #[cfg(all(
+        not(cyxia_resident_net),
+        not(feature = "v020-production-signer-capacity")
+    ))]
     report(
         "V020_SEC_N_VERIFIER_AUTHENTICATED",
         epoch,
@@ -1245,12 +1265,17 @@ fn disconnect() {
 
 /// Called only for CPU0's banked timer PPI from the current-EL IRQ vector.
 #[cfg(feature = "v020-production-authenticated-net")]
-pub(super) fn rearm_active_poll_timer() -> bool {
+pub(super) fn active_poll_period() -> Option<u64> {
     let period = ACTIVE_POLL_TIMER.load(Ordering::Acquire);
-    if period != 0 {
+    (period != 0).then_some(period)
+}
+
+#[cfg(feature = "v020-production-authenticated-net")]
+pub(super) fn rearm_active_poll_timer() -> bool {
+    if let Some(period) = active_poll_period() {
         // A periodic wake prevents an IRQ just before WFI from stranding the
         // foreground. The waiter disarms it before returning to EL0.
-        unsafe { timer::arm(timer::ticks().saturating_add(period)) };
+        unsafe { timer::arm_after(period) };
         true
     } else {
         false

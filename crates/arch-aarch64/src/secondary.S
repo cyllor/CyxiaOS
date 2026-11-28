@@ -16,6 +16,10 @@ cyxia_secondary_start:
  mrs x1, sctlr_el1
  tst x1, #1
  b.ne secondary_halt
+.if {el1_kaslr}
+ ldr x1, =el1_kaslr_slide
+ ldr x20, [x1]
+.endif
  msr tpidr_el1, x19
  msr cntp_ctl_el0, xzr
 .if {software_pan}
@@ -50,6 +54,9 @@ cyxia_secondary_start:
  msr sctlr_el1, x0
  isb
  ldr x0, =secondary_high
+.if {el1_kaslr}
+ add x0, x0, x20
+.endif
  br x0
 secondary_halt:
  wfe

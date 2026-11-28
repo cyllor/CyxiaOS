@@ -3,12 +3,19 @@
 //! EL1 authenticates the role and builds FrozenObservation from protected
 //! snapshot metadata. A REVIEW_RESTRICTION hint requests an independent
 //! deterministic review. It is never an allow, deny, policy, or execution.
-use super::{Error, Identity};
+use super::{Error, Identity, role_manifest_v0199::Role};
 
 pub const FINDING_BYTES: usize = 192;
 pub const FINDING_MAGIC: u32 = 0x4359_4644;
 pub const FINDING_VERSION: u16 = 2;
 pub const MAX_FINDING_AGE_NS: u64 = 100_000_000;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FindingKey {
+    pub boot_epoch: u64,
+    pub security_epoch: u64,
+    pub finding_seq: u64,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SecurityFinding {
@@ -74,6 +81,14 @@ pub const fn domain_for_kind(kind: u16) -> Option<u16> {
     }
 }
 impl SecurityFinding {
+    pub fn key(self) -> FindingKey {
+        FindingKey {
+            boot_epoch: self.boot_epoch,
+            security_epoch: self.security_epoch,
+            finding_seq: self.finding_seq,
+        }
+    }
+
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         if bytes.len() != FINDING_BYTES
             || u32_at(bytes, 0)? != FINDING_MAGIC
@@ -273,6 +288,7 @@ struct DispositionStamp {
 /// both actor identities and the offline mode, and separately accounts CPU.
 /// No field or method grants an action, capability, restriction or APPLIED.
 pub const FINDING_SLOTS: usize = 16;
+pub const FINDING_REVIEW_POOL_BYTES: usize = 8192;
 pub const EVALUATIONS_PER_WINDOW: u8 = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -311,27 +327,74 @@ struct FindingRow {
     terminal: Option<DispositionStamp>,
     audit_acked: bool,
 }
+impl FindingRow {
+    fn has_key(&self, key: FindingKey) -> bool {
+        self.finding.is_some_and(|finding| finding.key() == key)
+    }
+}
 const _: () = assert!(core::mem::size_of::<Option<FindingRow>>() <= 512);
+const _: () = assert!(FINDING_SLOTS * 512 == FINDING_REVIEW_POOL_BYTES);
 
+#[repr(C, align(4096))]
 pub struct FindingCustody {
-    security: Identity,
-    supervisor: Identity,
     boot_epoch: u64,
     security_epoch: u64,
+    security: Identity,
+    supervisor: Identity,
     high_water: u64,
     last_ns: u64,
     window: u64,
     evaluations: u8,
+    security_live: bool,
+    supervisor_live: bool,
     rows: [Option<FindingRow>; FINDING_SLOTS],
 }
 
+const _: () = assert!(core::mem::size_of::<FindingCustody>() == FINDING_REVIEW_POOL_BYTES);
+
 impl FindingCustody {
+    pub const fn unbound() -> Self {
+        let unset = Identity {
+            id: 0,
+            generation: 0,
+        };
+        Self {
+            boot_epoch: 0,
+            security_epoch: 0,
+            security: unset,
+            supervisor: unset,
+            high_water: 0,
+            last_ns: 0,
+            window: 0,
+            evaluations: 0,
+            security_live: false,
+            supervisor_live: false,
+            rows: [None; FINDING_SLOTS],
+        }
+    }
+
     pub fn new(
         security: Identity,
         supervisor: Identity,
         boot_epoch: u64,
         security_epoch: u64,
     ) -> Result<Self, Error> {
+        let mut custody = Self::unbound();
+        custody.bind(security, supervisor, boot_epoch, security_epoch)?;
+        Ok(custody)
+    }
+
+    /// Bind the reserved storage to one verified boot and role pair.
+    pub fn bind(
+        &mut self,
+        security: Identity,
+        supervisor: Identity,
+        boot_epoch: u64,
+        security_epoch: u64,
+    ) -> Result<(), Error> {
+        if self.boot_epoch != 0 {
+            return Err(Error::Busy);
+        }
         if !security.valid()
             || !supervisor.valid()
             || security.id == supervisor.id
@@ -340,18 +403,81 @@ impl FindingCustody {
         {
             return Err(Error::Invalid);
         }
-        Ok(Self {
-            security,
-            supervisor,
-            boot_epoch,
-            security_epoch,
-            high_water: 0,
-            last_ns: 0,
-            window: 0,
-            evaluations: 0,
-            rows: [None; FINDING_SLOTS],
-        })
+        self.security = security;
+        self.supervisor = supervisor;
+        self.boot_epoch = boot_epoch;
+        self.security_epoch = security_epoch;
+        self.security_live = true;
+        self.supervisor_live = true;
+        Ok(())
     }
+
+    fn role_binding(&mut self, role: Role) -> Result<(&mut Identity, &mut bool), Error> {
+        match role {
+            Role::Security => Ok((&mut self.security, &mut self.security_live)),
+            Role::Supervisor => Ok((&mut self.supervisor, &mut self.supervisor_live)),
+            _ => Err(Error::Denied),
+        }
+    }
+
+    /// Revoke a stopped holder while retaining all admitted rows.
+    pub fn suspend_role(&mut self, role: Role, actor: Identity) -> Result<(), Error> {
+        let (holder, live) = self.role_binding(role)?;
+        if !actor.valid() || actor != *holder {
+            return Err(Error::Denied);
+        }
+        *live = false;
+        Ok(())
+    }
+
+    /// The caller has verified the successor's durable lifecycle generation.
+    pub fn restore_role(
+        &mut self,
+        role: Role,
+        old: Identity,
+        next: Identity,
+        boot_epoch: u64,
+    ) -> Result<(), Error> {
+        if boot_epoch == 0 || boot_epoch != self.boot_epoch {
+            return Err(Error::Stale);
+        }
+        if !old.valid()
+            || next.id != old.id
+            || old.generation.checked_add(1) != Some(next.generation)
+        {
+            return Err(Error::Denied);
+        }
+        let advanced_epoch = self.security_epoch.checked_add(1);
+        let (holder, live) = self.role_binding(role)?;
+        if *holder == next && *live {
+            return Ok(());
+        }
+        if *holder != old || *live {
+            return Err(Error::Stale);
+        }
+        let epoch = match role {
+            Role::Security => Some(advanced_epoch.ok_or(Error::Exhausted)?),
+            _ => None,
+        };
+        *holder = next;
+        *live = true;
+        if let Some(epoch) = epoch {
+            // Only the source sequence is fresh. The shared evaluation
+            // debit and every old receipt remain in custody.
+            self.security_epoch = epoch;
+            self.high_water = 0;
+        }
+        Ok(())
+    }
+
+    fn current_key(&self, finding_seq: u64) -> FindingKey {
+        FindingKey {
+            boot_epoch: self.boot_epoch,
+            security_epoch: self.security_epoch,
+            finding_seq,
+        }
+    }
+
     fn time(&mut self, now: u64) -> Result<(), Error> {
         if now < self.last_ns {
             return Err(Error::Clock);
@@ -395,7 +521,7 @@ impl FindingCustody {
         observation: RegisteredObservation,
         mode: FindingMode,
     ) -> Result<(), Error> {
-        if actor != self.security || mode == FindingMode::Disabled {
+        if !self.security_live || actor != self.security || mode == FindingMode::Disabled {
             return Err(Error::Denied);
         }
         if !self.valid_observation(observation) {
@@ -438,7 +564,7 @@ impl FindingCustody {
         Ok(())
     }
     pub fn submit(&mut self, actor: Identity, wire: &[u8], now: u64) -> Result<(), Error> {
-        if actor != self.security {
+        if !self.security_live || actor != self.security {
             return Err(Error::Denied);
         }
         let finding = SecurityFinding::decode(wire)?;
@@ -496,18 +622,19 @@ impl FindingCustody {
         mode: FindingMode,
         offline_review_allowed: bool,
     ) -> Result<ReviewTarget, Error> {
-        if actor != self.supervisor {
+        if !self.security_live || !self.supervisor_live || actor != self.supervisor {
             return Err(Error::Denied);
         }
         if !self.valid_observation(current) {
             return Err(Error::Invalid);
         }
         self.time(current.scope.now_ns)?;
+        let key = self.current_key(finding_seq);
         let row = self
             .rows
             .iter_mut()
             .flatten()
-            .find(|r| r.finding.is_some_and(|f| f.finding_seq == finding_seq))
+            .find(|r| r.has_key(key))
             .ok_or(Error::Stale)?;
         // InvalidTarget can finalize an admitted finding before review. Its
         // retained terminal evidence must never be turned back into work,
@@ -563,7 +690,17 @@ impl FindingCustody {
         resolution: FindingResolution,
         now: u64,
     ) -> Result<FindingDisposition, Error> {
-        if actor != self.supervisor {
+        self.finalize_for_key(actor, self.current_key(finding_seq), resolution, now)
+    }
+
+    pub fn finalize_for_key(
+        &mut self,
+        actor: Identity,
+        key: FindingKey,
+        resolution: FindingResolution,
+        now: u64,
+    ) -> Result<FindingDisposition, Error> {
+        if !self.supervisor_live || actor != self.supervisor {
             return Err(Error::Denied);
         }
         self.time(now)?;
@@ -571,7 +708,7 @@ impl FindingCustody {
             .rows
             .iter_mut()
             .flatten()
-            .find(|r| r.finding.is_some_and(|f| f.finding_seq == finding_seq))
+            .find(|r| r.has_key(key))
             .ok_or(Error::Stale)?;
         if let Some(old) = row.terminal {
             return if old.resolution == resolution {
@@ -605,14 +742,22 @@ impl FindingCustody {
         actor: Identity,
         finding_seq: u64,
     ) -> Result<FindingDisposition, Error> {
-        if actor != self.supervisor {
+        self.query_disposition_for_key(actor, self.current_key(finding_seq))
+    }
+
+    pub fn query_disposition_for_key(
+        &self,
+        actor: Identity,
+        key: FindingKey,
+    ) -> Result<FindingDisposition, Error> {
+        if !self.supervisor_live || actor != self.supervisor {
             return Err(Error::Denied);
         }
         let row = self
             .rows
             .iter()
             .flatten()
-            .find(|r| r.finding.is_some_and(|f| f.finding_seq == finding_seq))
+            .find(|r| r.has_key(key))
             .ok_or(Error::Stale)?;
         Self::disposition(row)
     }
@@ -626,7 +771,17 @@ impl FindingCustody {
         digest: [u8; 32],
         now: u64,
     ) -> Result<(), Error> {
-        if actor != self.supervisor {
+        self.acknowledge_disposition_for_key(actor, self.current_key(finding_seq), digest, now)
+    }
+
+    pub fn acknowledge_disposition_for_key(
+        &mut self,
+        actor: Identity,
+        key: FindingKey,
+        digest: [u8; 32],
+        now: u64,
+    ) -> Result<(), Error> {
+        if !self.supervisor_live || actor != self.supervisor {
             return Err(Error::Denied);
         }
         self.time(now)?;
@@ -634,7 +789,7 @@ impl FindingCustody {
             .rows
             .iter_mut()
             .flatten()
-            .find(|r| r.finding.is_some_and(|f| f.finding_seq == finding_seq))
+            .find(|r| r.has_key(key))
             .ok_or(Error::Stale)?;
         if finding_sha256(&Self::disposition(row)?.encode()?) != digest {
             return Err(Error::Denied);
@@ -643,7 +798,7 @@ impl FindingCustody {
         Ok(())
     }
     pub fn reap_expired(&mut self, actor: Identity, now: u64) -> Result<usize, Error> {
-        if actor != self.supervisor {
+        if !self.supervisor_live || actor != self.supervisor {
             return Err(Error::Denied);
         }
         self.time(now)?;
@@ -863,6 +1018,105 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn finding_review_storage_binds_once_inside_two_protected_pages() {
+        assert_eq!(core::mem::size_of::<FindingCustody>(), 8192);
+        assert_eq!(core::mem::align_of::<FindingCustody>(), 4096);
+        let mut custody = FindingCustody::unbound();
+        assert_eq!(
+            custody.reserve(ROLE7, registered(), FindingMode::Shadow),
+            Err(Error::Denied)
+        );
+        assert_eq!(custody.bind(ROLE7, ROLE7, 1, 2), Err(Error::Invalid));
+        custody.bind(ROLE7, ROLE11, 1, 2).unwrap();
+        custody
+            .reserve(ROLE7, registered(), FindingMode::Shadow)
+            .unwrap();
+        assert_eq!(custody.bind(ROLE7, ROLE11, 2, 2), Err(Error::Busy));
+        assert_eq!(custody.occupied(), 1);
+    }
+
+    #[test]
+    fn replacements_fence_old_authority_and_preserve_exact_finding_receipts() {
+        let mut custody = FindingCustody::new(ROLE7, ROLE11, 1, 2).unwrap();
+        let original = registered();
+        custody
+            .reserve(ROLE7, original, FindingMode::Shadow)
+            .unwrap();
+        custody.submit(ROLE7, &wire(), 150).unwrap();
+        custody
+            .consume(ROLE11, 3, original, FindingMode::Shadow, false)
+            .unwrap();
+        let receipt = custody
+            .finalize(ROLE11, 3, FindingResolution::Recorded, 151)
+            .unwrap();
+        let old_key = FindingKey {
+            boot_epoch: 1,
+            security_epoch: 2,
+            finding_seq: 3,
+        };
+
+        custody.suspend_role(Role::Supervisor, ROLE11).unwrap();
+        assert_eq!(
+            custody.query_disposition_for_key(ROLE11, old_key),
+            Err(Error::Denied)
+        );
+        custody.suspend_role(Role::Security, ROLE7).unwrap();
+        assert_eq!(custody.submit(ROLE7, &wire(), 152), Err(Error::Denied));
+
+        let security = Identity {
+            generation: 2,
+            ..ROLE7
+        };
+        let supervisor = Identity {
+            generation: 2,
+            ..ROLE11
+        };
+        assert_eq!(
+            custody.restore_role(Role::Security, ROLE7, security, 2),
+            Err(Error::Stale)
+        );
+        custody
+            .restore_role(Role::Security, ROLE7, security, 1)
+            .unwrap();
+        custody
+            .restore_role(Role::Supervisor, ROLE11, supervisor, 1)
+            .unwrap();
+        assert_eq!(
+            custody.query_disposition_for_key(ROLE11, old_key),
+            Err(Error::Denied)
+        );
+
+        let mut current = original;
+        current.scope.security_epoch = 3;
+        current.scope.now_ns = 152;
+        custody
+            .reserve(security, current, FindingMode::Shadow)
+            .unwrap();
+        let mut finding = wire();
+        finding[16..24].copy_from_slice(&3u64.to_le_bytes());
+        custody.submit(security, &finding, 152).unwrap();
+        assert_eq!(custody.occupied(), 2);
+        assert_eq!(custody.evaluations, 2);
+        assert_eq!(
+            custody.query_disposition_for_key(supervisor, old_key),
+            Ok(receipt)
+        );
+        assert_eq!(
+            custody.query_disposition(supervisor, 3),
+            Err(Error::NotReady)
+        );
+        let digest = finding_sha256(&receipt.encode().unwrap());
+        custody
+            .acknowledge_disposition_for_key(supervisor, old_key, digest, 153)
+            .unwrap();
+        assert_eq!(
+            custody.reap_expired(supervisor, 100 + MAX_FINDING_AGE_NS),
+            Ok(1)
+        );
+        assert_eq!(custody.occupied(), 1);
+    }
+
     #[test]
     fn fixed_evaluation_window_and_slots_cannot_be_refilled_by_retries() {
         let mut q = FindingCustody::new(ROLE7, ROLE11, 1, 2).unwrap();

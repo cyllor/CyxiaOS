@@ -503,7 +503,6 @@ impl SynAckTokens {
     /// CYX/SYN/v1 (主§13.3); the contract never generates key material, and
     /// entropy failure means no authority constructs/rotates keys, which
     /// stops new cookies (SEC-N 降级路径). Buckets start full (安§0.8).
-    #[allow(dead_code)] // Constructed by the native authority adapter once integrated.
     pub(crate) const fn from_native_syn_domain(syn_domain_key: [u8; 32]) -> Self {
         Self {
             buckets: [SynBucket {
@@ -512,6 +511,16 @@ impl SynAckTokens {
             }; SYN_BUCKET_COUNT],
             bucket_key: syn_domain_key,
         }
+    }
+
+    /// A signed single-peer listener has only one permitted source bucket.
+    /// Move that bucket's timestamp and debt with its authenticated prefix.
+    fn rekey_single_peer(&mut self, peer_ipv4: u32, syn_domain_key: &[u8; 32]) {
+        let previous = self.bucket_of(peer_ipv4);
+        self.bucket_key.zeroize();
+        self.bucket_key.copy_from_slice(syn_domain_key);
+        let current = self.bucket_of(peer_ipv4);
+        self.buckets.swap(previous, current);
     }
     /// 安§0.8: bucket = low 4 bits of HMAC-SHA256(SYN-domain subkey,
     /// "CYX/SYN-BUCKET/v1" || IPv4 first 24 bits in network order).
@@ -549,6 +558,12 @@ impl SynAckTokens {
         }
         bucket.tokens_nano -= TOKEN;
         Ok(at)
+    }
+}
+
+impl Drop for SynAckTokens {
+    fn drop(&mut self) {
+        self.bucket_key.zeroize();
     }
 }
 

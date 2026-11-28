@@ -75,6 +75,7 @@ pub mod manager;
 pub mod wire;
 
 pub mod cpu0_v0199;
+pub mod control_pool_v0199;
 pub mod dispatch;
 pub mod exchange;
 pub mod fixed;

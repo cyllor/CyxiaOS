@@ -6,6 +6,43 @@ pub const ENTRY: u64 = 0x40200000;
 /// End of the pinned boot image/DMA arena (DTB occupies the first 2 MiB).
 pub const KERNEL_POOL_END: u64 = 0x44000000;
 pub const HIGH_BASE: u64 = 0xffffffc000000000;
+pub const KASLR_BASE: u64 = 0xffffff8002000000;
+pub const KASLR_SLOTS: u16 = 256;
+pub const RANDOM_ALIGNMENT: u64 = 2 * 1024 * 1024;
+
+/// Place the relocatable image inside the first TTBR1 L1 slot. The bootstrap,
+/// direct map, page tables and stacks retain their separate address ranges.
+pub const fn kernel_image_base(slot: u16, image_bytes: u64) -> Option<u64> {
+    const TTBR1_L1_END: u64 = 0xffffff8040000000;
+    if slot >= KASLR_SLOTS
+        || image_bytes == 0
+        || !image_bytes.is_multiple_of(4096)
+        || image_bytes > KERNEL_POOL_END - ENTRY
+    {
+        return None;
+    }
+    let base = KASLR_BASE + RANDOM_ALIGNMENT * slot as u64;
+    match base.checked_add(image_bytes) {
+        Some(end) if end <= TTBR1_L1_END => Some(base),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod kaslr_tests {
+    use super::*;
+
+    #[test]
+    fn el1_image_slots_are_aligned_and_inside_the_first_ttbr1_l1_slot() {
+        let bytes = KERNEL_POOL_END - ENTRY;
+        assert_eq!(kernel_image_base(0, bytes), Some(0xffffff8002000000));
+        assert_eq!(kernel_image_base(255, bytes), Some(0xffffff8021e00000));
+        assert_eq!(kernel_image_base(256, bytes), None);
+        assert_eq!(kernel_image_base(0, bytes + 4096), None);
+        assert_eq!(kernel_image_base(0, 0), None);
+        assert_eq!(kernel_image_base(0, 4097), None);
+    }
+}
 /// Explicit board profile: initial 256 MiB, desktop 512 MiB, prototype 1 GiB.
 pub const RAM_MIB: u64 = if cfg!(feature = "prototype-memory") {
     1024

@@ -169,8 +169,9 @@ mod snapshot_catalog;
 compile_error!("The signed resident fixture requires the empty scratch authorization profile");
 
 #[cfg(feature = "v020-production-signed-resident")]
-pub(super) fn timer_deadline() -> u64 {
-    resident::timer_deadline()
+#[inline(always)]
+pub(super) fn timer_period_ticks() -> u64 {
+    resident::timer_period_ticks()
 }
 
 // The advice EL0 advisor/carrier program is the SAME proven bounded program the
@@ -1106,7 +1107,7 @@ fn with_bundle(f: impl FnOnce(&FrozenNativePlan<'_>, &AssistedScope<'_>) -> u64)
 
 /// Production exception entry: dispatch the ABI-v3 production subset in-vector,
 /// fall through to the proven smp path for everything else.
-pub(crate) fn exception(f: &mut ExceptionFrame, kind: u64) {
+pub(crate) fn exception(f: &mut ExceptionFrame, kind: u64, irq: Option<IrqArrival>) {
     #[cfg(feature = "v020-production-signed-resident")]
     signed_resident::verify_captured_role(f, kind);
     if !cfg!(feature = "v020-production-signed-resident")
@@ -1119,7 +1120,7 @@ pub(crate) fn exception(f: &mut ExceptionFrame, kind: u64) {
         // ELR_EL1 already points past the trapped SVC; SPSR stays EL0t.
         return;
     }
-    super::exception(f, kind);
+    super::exception(f, kind, irq);
 }
 
 // ---- bounded turn loops ----

@@ -138,6 +138,27 @@ pub unsafe fn arm(deadline: u64) {
     }
 }
 
+/// Arm a relative interval without separately reading the physical counter.
+///
+/// # Safety
+/// Caller owns the physical timer interrupt and has installed its handler.
+#[inline(always)]
+pub unsafe fn arm_after(interval: u64) {
+    if interval > i32::MAX as u64 {
+        // TVAL sign-extends its 32-bit input. Preserve long alarms via CVAL.
+        unsafe { arm(ticks().saturating_add(interval)) };
+        return;
+    }
+    unsafe {
+        asm!(
+            "msr cntp_tval_el0, {interval}", "msr cntp_ctl_el0, {enabled}", "isb",
+            interval = in(reg) interval,
+            enabled = in(reg) 1u64,
+            options(nostack, preserves_flags),
+        );
+    }
+}
+
 /// # Safety
 /// Exception vectors and device state must be ready for IRQ entry.
 pub unsafe fn enable_irqs() {

@@ -103,6 +103,11 @@ pub fn build() {
         "cargo:rustc-link-arg=-T{}/linker/aarch64.ld",
         env::var("CARGO_MANIFEST_DIR").unwrap()
     );
+    if env::var_os("CARGO_FEATURE_V020_EL1_KASLR").is_some() {
+        for arg in ["-pie", "-znotext", "--no-dynamic-linker", "--apply-dynamic-relocs"] {
+            println!("cargo:rustc-link-arg={arg}");
+        }
+    }
     println!("cargo:rerun-if-changed=../user");
     println!("cargo:rerun-if-env-changed=CYXIA_CC");
     println!("cargo:rerun-if-env-changed=CYXIA_PORTED_ELF");
@@ -212,6 +217,7 @@ pub fn build() {
         let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("..");
         for path in [
             "user/prototype-runtime",
+            "crates/contracts/src",
             "crates/prototype/src/boot_model.rs",
             "crates/prototype/src/learning/seed.rs",
             "crates/prototype/src/model.rs",
@@ -238,9 +244,33 @@ pub fn build() {
             },
         )
         .unwrap();
+        let rustc = env::var("RUSTC").unwrap();
+        let contracts = out.join("libcyxia_contracts.rlib");
         checked(
-            Command::new(env::var("RUSTC").unwrap())
+            Command::new(&rustc)
+                .arg(root.join("crates/contracts/src/lib.rs"))
+                .args([
+                    "--edition=2024",
+                    "--target",
+                    "aarch64-unknown-none-softfloat",
+                    "--crate-name",
+                    "cyxia_contracts",
+                    "--crate-type=rlib",
+                    "-C",
+                    "opt-level=2",
+                    "-C",
+                    "panic=abort",
+                    "-C",
+                    "overflow-checks=yes",
+                    "-o",
+                ])
+                .arg(&contracts),
+        );
+        checked(
+            Command::new(rustc)
                 .arg(root.join("user/prototype-runtime/main.rs"))
+                .arg("--extern")
+                .arg(format!("cyxia_contracts={}", contracts.display()))
                 .args([
                     "--edition=2024",
                     "--target",

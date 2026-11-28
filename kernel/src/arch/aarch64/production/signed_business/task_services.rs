@@ -13,6 +13,8 @@ use cyxia_kernel_core::{
 #[path = "task_vm.rs"]
 mod vm;
 
+pub(in super::super) const BBM_PROTECTED_BYTES: usize = vm::BBM_PROTECTED_BYTES;
+pub(in super::super) const LOCK_TICKET_PROTECTED_BYTES: usize = vm::LOCK_TICKET_PROTECTED_BYTES;
 pub(in super::super) const GROUP_CPU: usize = 2;
 const CHILD_ASID: u8 = 0xB4;
 const OWNER_ASID: u8 = 0xB0 + GROUP_CPU as u8;
@@ -462,6 +464,7 @@ impl Group {
         &mut self,
         context: &mut user::Context,
         sleeping_until: &mut Option<u64>,
+        deadline_ns: u64,
     ) -> RunState {
         let epoch = self.owner.actor.generation;
         if !is_live_epoch(epoch) {
@@ -494,9 +497,13 @@ impl Group {
                 Ok(None) => Ok(()),
                 Err(error) => Err(error),
             },
-            Syscall::ReserveVm => self.vm.reserve(self.owner, call.args),
-            Syscall::MapOwned => self.vm.map(call.args),
-            Syscall::Unmap => self.vm.unmap(call.args),
+            Syscall::ReserveVm => vm::try_metadata(self.owner.actor, deadline_ns, || {
+                self.vm.reserve(self.owner, call.args)
+            }),
+            Syscall::MapOwned => {
+                vm::try_metadata(self.owner.actor, deadline_ns, || self.vm.map(call.args))
+            }
+            Syscall::Unmap => self.vm.unmap(self.owner.actor, deadline_ns, call.args),
             _ => Err(Errno::Auth),
         };
         context.regs[0] = result.map_or_else(|errno| errno as i64 as u64, |()| 0);
@@ -800,9 +807,13 @@ impl Group {
         }
     }
 
-    /// The waiter still owns this context when its next exact D01 credit
-    /// begins. Charge re-authorizing and copying the deferred reply to it.
-    pub(super) fn finish_join(&mut self, owner: &mut user::Context) {
+    /// Settle pending VM reclamation and authorize any deferred join reply
+    /// on the owner's next D01 credit.
+    pub(super) fn finish_owner_work(&mut self, owner: &mut user::Context) {
+        match self.vm.advance_unmap() {
+            Ok(()) | Err(Errno::Again) => (),
+            Err(_) => fatal(BUSINESS_FAULT),
+        }
         let Some(wait) = self.join.take_if(|wait| wait.ready) else {
             return;
         };

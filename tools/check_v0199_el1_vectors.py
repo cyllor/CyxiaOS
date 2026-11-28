@@ -27,6 +27,7 @@ STACK_BANK_BYTES = 32768
 VECTOR_STRIDE = 128
 VECTOR_COUNT = 16
 TABLE_BYTES = VECTOR_STRIDE * VECTOR_COUNT
+IRQ_ENTRY_TICKS_OFFSET = 0x150
 PAN_TCR = 0x00000002B5593519
 WRITER_OFFSETS = {"high_entry": 20, "secondary_high": 32}
 VBAR_STORE = "msr vbar_el1,x0"
@@ -63,7 +64,11 @@ def check_sequence(instructions, address, expected, scope, read_literal):
 
 
 def vector_route(kind, pc, symbols):
-    scratch, saved, busy = symbols["__exception_scratch"], pc + 0x44, pc + 0x70
+    scratch, saved = symbols["__exception_scratch"], pc + 0x44
+    sampling = []
+    if "V020_IRQ_TIMING" in symbols and kind in (5, 9):
+        sampling = ["isb", "mrs x1,cntpct_el0", f"str x1,{memory('x0', IRQ_ENTRY_TICKS_OFFSET)}"]
+    busy = pc + 0x70 + 4 * len(sampling)
     return [
         "msr tpidr_el1,x0", "msr daifset,#0xf", "mrs x0,contextidr_el1",
         f"cbz x0,{pc + 0x30:#x}", "cmp x0,#0x1", f"b.eq {pc + 0x38:#x}",
@@ -71,7 +76,7 @@ def vector_route(kind, pc, symbols):
         f"b.ne {symbols['exception_unregistered']:#x}",
         ("x0", scratch + PAGE * 3), f"b {saved:#x}", ("x0", scratch), f"b {saved:#x}",
         ("x0", scratch + PAGE), f"b {saved:#x}", ("x0", scratch + PAGE * 2),
-        "str x1,[x0,#0x8]", "ldr x1,[x0,#0x160]", f"cbnz x1,{busy:#x}",
+        "str x1,[x0,#0x8]", *sampling, "ldr x1,[x0,#0x160]", f"cbnz x1,{busy:#x}",
         "mov x1,#0x1", "str x1,[x0,#0x160]", "mrs x1,tpidr_el1", "str x1,[x0]",
         "mrs x1,contextidr_el1", "msr tpidr_el1,x1",
         f"mov x1,#{kind:#x}", f"b {symbols['exception_entry']:#x}",
@@ -162,7 +167,30 @@ def stack_gate_sequences(symbols):
                        "ldp x7,x8,[x0,#0x180]", "stp x7,x8,[x6,#0x148]"]
     transfer_tail = [
         "add x2,x2,#0x1", "str x2,[x0,#0x168]", "stp x4,x6,[x0,#0x180]", "mov sp,x6",
-        "str xzr,[x0,#0x160]", "mov x0,sp", f"bl {symbols['exception_dispatch']:#x}",
+        "str xzr,[x0,#0x160]",
+    ]
+    irq_stack = [
+        ("x4", stacks), "mrs x5,contextidr_el1", "add x4,x4,x5,lsl #15",
+        "add x4,x4,#0x1,lsl #12", "add x3,x4,#0x4,lsl #12",
+    ]
+    if "CYXIA_GICC_IAR" in symbols:
+        irq_stack += [
+            ("x6", symbols["CYXIA_GICC_IAR"]), "ldar x6,[x6]", f"cbz x6,{emergency:#x}",
+            "isb", "mrs x10,cntpct_el0", "ldr w11,[x6]", "dsb ld", "isb", "mrs x12,cntpct_el0",
+        ]
+    if "V020_IRQ_TIMING" in symbols:
+        tail_start = (symbols["exception_publish_stack"] if sw_pan else
+                      symbols["exception_use_stack"] + 4 * len(transfer_prefix))
+        probe = tail_start + 4 * len(transfer_tail)
+        irq_handoff = [f"ldr x2,{memory('x0', IRQ_ENTRY_TICKS_OFFSET)}"]
+        if "CYXIA_GICC_IAR" in symbols:
+            irq_handoff += ["mov x3,x10", "mov w4,w11", "mov x5,x12"]
+        transfer_tail += [
+            "cmp x1,#0x5", f"b.eq {probe + 16:#x}", "cmp x1,#0x9",
+            f"b.ne {probe + 4 * (4 + len(irq_handoff)):#x}", *irq_handoff,
+        ]
+    transfer_tail += [
+        "mov x0,sp", f"bl {symbols['exception_dispatch']:#x}",
         "mov x30,sp", "ldr x0,[x30,#0x140]", "mov x2,#0x1", "str x2,[x0,#0x160]",
         ("x2", gate), "ldar x2,[x2]", "ldr x1,[x30,#0x138]", f"cbnz x2,{observed:#x}",
         "ldp x2,x3,[x30,#0xf8]", "and x4,x3,#0x1f", f"cbz x4,{symbols['exception_restore_user']:#x}",
@@ -198,10 +226,7 @@ def stack_gate_sequences(symbols):
             "cmp x1,#0x5", f"b.eq {symbols['exception_irq_stack']:#x}",
             "cmp x1,#0x9", f"b.ne {symbols['exception_use_stack']:#x}",
         ],
-        "exception_irq_stack": [
-            ("x4", stacks), "mrs x5,contextidr_el1", "add x4,x4,x5,lsl #15",
-            "add x4,x4,#0x1,lsl #12", "add x3,x4,#0x4,lsl #12",
-        ],
+        "exception_irq_stack": irq_stack,
         "exception_use_stack": transfer_prefix if sw_pan else [*transfer_prefix, *transfer_tail],
         **({"exception_publish_stack": transfer_tail} if sw_pan else {}),
         "exception_restore_user": restore_user,
@@ -377,6 +402,29 @@ def inspect(raw, disassembly):
                "__stack_base", "__stack_top", "SMP_STACK_TOPS", "secondary_high_halt",
                "EXCEPTION_ADMISSION_CLOSED")}
     try:
+        irq_timing = elf64.symbol(raw, "V020_IRQ_TIMING", loads)
+        va = irq_timing["va"]
+        size = irq_timing["size"]
+        elf64.require(size in (1024, 1536) and va % 64 == 0 and any(
+            load["flags"] == 6 and load["va"] <= va < va + size <= load["va"] + load["mem"]
+            for load in loads
+        ), "IRQ timing rows outside their aligned RW data load")
+        symbols["V020_IRQ_TIMING"] = va
+    except ValueError as error:
+        if str(error) != "missing symbol V020_IRQ_TIMING":
+            raise
+    try:
+        iar = elf64.symbol(raw, "CYXIA_GICC_IAR", loads)
+        va = iar["va"]
+        elf64.require("V020_IRQ_TIMING" in symbols and iar["size"] == 8 and va % 8 == 0 and any(
+            load["flags"] == 6 and load["va"] <= va < va + 8 <= load["va"] + load["mem"]
+            for load in loads
+        ), "GICC_IAR publication outside its aligned RW data load")
+        symbols["CYXIA_GICC_IAR"] = va
+    except ValueError as error:
+        if str(error) != "missing symbol CYXIA_GICC_IAR":
+            raise
+    try:
         symbols["empty_l1"] = address("empty_l1")
     except ValueError as error:
         if str(error) != "missing symbol empty_l1":
@@ -421,6 +469,8 @@ def inspect(raw, disassembly):
         "software_terminal_va": f"{symbols['cyxia_terminal_stop']:#x}",
         "software_pan": pan,
         "vector_slots": routes,
+        "irq_entry_timing": "V020_IRQ_TIMING" in symbols,
+        "irq_vector_iar": "CYXIA_GICC_IAR" in symbols,
         "vbar_installations": writers,
         "entry_scratch_bytes_per_cpu": PAGE,
         "irq_stack_bytes_per_cpu": 16384,

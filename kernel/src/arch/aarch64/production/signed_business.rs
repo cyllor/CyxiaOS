@@ -5,7 +5,9 @@
 //! Closing the shared epoch denies new turns without discarding live grants.
 //! Only a separately signed task group may create a child or map owned pages.
 use super::super::{GATES, ONLINE, Page, fatal, signed_exec_trap};
-use super::role_loader::{COPY_BUFFER, high_leaf, now_ns, sync_code, tlbi};
+#[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
+use super::role_loader::high_leaf;
+use super::role_loader::{COPY_BUFFER, now_ns, sync_code, tlbi};
 #[cfg(cyxia_resident_net)]
 use super::{net_entropy::Entropy, network_worker};
 use super::{recovery, startup_catalog};
@@ -44,7 +46,7 @@ use zeroize::Zeroizing;
 #[cfg(cyxia_business_task_services)]
 mod task_services;
 #[cfg(cyxia_business_task_services)]
-pub(super) use task_services::GROUP_CPU;
+pub(super) use task_services::{BBM_PROTECTED_BYTES, GROUP_CPU, LOCK_TICKET_PROTECTED_BYTES};
 #[cfg(cyxia_file_owner_package)]
 mod file_owner;
 #[cfg(cyxia_file_owner_package)]
@@ -130,6 +132,7 @@ impl Backing {
 // CPU0 owns it through preparation. Only the appointed secondary acquires
 // its context and retires its root after the release publication.
 #[unsafe(link_section = ".bss.sec_n")]
+#[cfg_attr(feature = "v020-el1-kaslr", unsafe(export_name = "V020_SIGNED_BUSINESS_BACKING"))]
 static mut BACKING: [Backing; BUSINESS_CORES] = [const { Backing::ZERO }; BUSINESS_CORES];
 static mut CONTEXTS: [user::Context; BUSINESS_CORES] =
     [const { user::Context::empty() }; BUSINESS_CORES];
@@ -312,27 +315,29 @@ fn encode_tables(
 }
 
 fn install_page(slot: &mut u64, frame: PhysAddr, write: bool, exec: bool) -> Result<(), Error> {
+    use crate::machine::kernel_address::PageAliases;
+
     let permissions = PagePermissions::new(write, exec).map_err(|_| Error::Denied)?;
-    let leaf = high_leaf(frame.0);
-    let direct = |writable| {
+    let aliases = PageAliases::for_page(frame.0);
+    let kernel_leaf = |writable| {
         let p = PagePermissions::new(writable, false).map_err(|_| Error::Denied)?;
         mmu::encode_leaf(frame, p, mmu::MemoryAttr::Normal).map_err(|_| Error::Denied)
     };
+    let user_leaf = mmu::encode_user_leaf(frame, write, exec).map_err(|_| Error::Denied)?;
+    let published = if write { 0 } else { kernel_leaf(false)? };
     // SAFETY: the loader exclusively owns the page until publication and
     // has already synchronized any instruction bytes to the point of unification.
-    // Clearing the direct alias and its stale translation precedes any break to RO.
-    let old = unsafe { leaf.read_volatile() };
-    if old != direct(true)? || *slot != 0 {
+    if unsafe { aliases.read() } != Some(kernel_leaf(true)?) || *slot != 0 {
         return Err(Error::Denied);
     }
-    unsafe { leaf.write_volatile(0) };
+    unsafe { aliases.write(0) };
     if !write {
         tlbi();
-        unsafe { leaf.write_volatile(direct(false)?) };
+        unsafe { aliases.write(published) };
     }
-    *slot = mmu::encode_user_leaf(frame, write, exec).map_err(|_| Error::Denied)?;
-    mmu::checked_private_role_leaf(frame, permissions, *slot, unsafe { leaf.read_volatile() })
-        .map_err(|_| Error::Denied)
+    *slot = user_leaf;
+    let observed = unsafe { aliases.read() }.ok_or(Error::Denied)?;
+    mmu::checked_private_role_leaf(frame, permissions, *slot, observed).map_err(|_| Error::Denied)
 }
 
 fn stage_package(
@@ -707,14 +712,12 @@ fn sleep_until(deadline_ns: u64) {
     }
 }
 
-/// The SMP PPI handler re-arms a secondary's idle wait. EL0 return never
-/// rearms its slice. The worker masks and disables the idle timer before entry.
-pub(crate) fn rearm_idle_timer(slot: usize) {
-    if IDLE_ARMED[slot - 1].load(Ordering::Relaxed) {
-        let interval = timer::frequency().div_ceil(500).max(1);
-        // SAFETY: this is the same CPU's acknowledged private timer IRQ.
-        unsafe { timer::arm(timer::ticks().saturating_add(interval)) };
-    }
+/// The SMP PPI handler re-arms a secondary's idle wait. The worker masks
+/// and disables that timer before entering EL0.
+pub(crate) fn idle_timer_period(slot: usize) -> Option<u64> {
+    IDLE_ARMED[slot - 1]
+        .load(Ordering::Relaxed)
+        .then(|| timer::frequency().div_ceil(500).max(1))
 }
 
 fn poll_later() {
@@ -988,7 +991,7 @@ pub(crate) fn worker(slot: usize) -> ! {
             && EPOCH.load(Ordering::Acquire) == epoch
             && let Some(group) = group.as_mut()
         {
-            group.finish_join(context);
+            group.finish_owner_work(context);
         }
         #[cfg(cyxia_file_owner_package)]
         let owner_turn = file_owner::thread(slot, epoch) == Some(dispatch.thread);
@@ -1054,7 +1057,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                 signed_exec_trap::Return::Syscall => {
                     #[cfg(cyxia_business_task_services)]
                     if let Some(group) = group.as_mut() {
-                        break 'turn group.syscall(context, &mut sleeping_until);
+                        break 'turn group.syscall(context, &mut sleeping_until, latest);
                     }
                     #[cfg(cyxia_file_read_client)]
                     if file_owner::client_read::client_syscall(

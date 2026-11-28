@@ -208,6 +208,7 @@ dependencies = [
 name = "cyxia-net-transport"
 version = "0.1.0"
 dependencies = [
+ "cyxia-contracts",
  "cyxia-driver-virtio",
  "getrandom",
  "ring",

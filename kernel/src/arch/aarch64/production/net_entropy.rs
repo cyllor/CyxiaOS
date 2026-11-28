@@ -4,6 +4,8 @@ use crate::virtio_platform::{Board, find_transport};
 use core::sync::atomic::{AtomicBool, Ordering};
 use cyxia_contracts::BootInfo;
 use cyxia_driver_virtio::{Error, Platform, queue::BatchMemory, rng::BatchedRng};
+#[cfg(cyxia_resident_net)]
+use cyxia_kernel_core::security::network::entropy::SynListenerBudget;
 use cyxia_kernel_core::security::network::entropy::{
     Domain, HEALTH_STARTUP_SAMPLES, INIT_SEED_BYTES, NetworkRandom, RawHealth,
 };
@@ -168,6 +170,26 @@ impl Entropy {
 
     pub(super) fn fill_tcp_seed(&mut self, out: &mut [u8; 8]) -> Result<(), Error> {
         self.fill_domain(Domain::TcpIsn, out)
+    }
+
+    #[cfg(cyxia_resident_net)]
+    pub(super) fn syn_listener_budget(
+        &mut self,
+        peer: [u8; 4],
+    ) -> Result<SynListenerBudget, Error> {
+        self.drbg
+            .syn_listener_budget(u32::from_be_bytes(peer), Board.now_ms())
+            .map_err(map_error)
+    }
+
+    #[cfg(cyxia_resident_net)]
+    pub(super) fn renew_syn_listener_budget(
+        &mut self,
+        budget: &mut SynListenerBudget,
+    ) -> Result<(), Error> {
+        self.drbg
+            .renew_syn_listener_budget(budget, Board.now_ms())
+            .map_err(map_error)
     }
 
     #[cfg(all(cyxia_resident_net, cyxia_business_package))]

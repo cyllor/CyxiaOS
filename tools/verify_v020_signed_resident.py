@@ -100,11 +100,11 @@ def frame_geometry(lines: list) -> tuple:
 
 
 def verify_frame_table(qmp, image: bytes, path: Path, table_bytes: int, permanent: int,
-                       ranges: list, dma_queues: set[str]) -> dict:
+                       ranges: list, dma_queues: set[str], *, find=symbol) -> dict:
     raw = path.read_bytes()
     row = FRAME_ROW
     require(len(raw) == table_bytes, "incomplete signed FrameMeta readback")
-    dma_rows, queues = queue_dma_rows(qmp, image, raw, dma_queues)
+    dma_rows, queues = queue_dma_rows(qmp, image, raw, dma_queues, find=find)
     free = (0xFFFFFFFF, 8, 0, 0, 0, 0, 0, 0)
     observed = 0
     for index, record in enumerate(row.iter_unpack(raw)):
@@ -123,9 +123,10 @@ def verify_frame_table(qmp, image: bytes, path: Path, table_bytes: int, permanen
 
 
 def verify_role_mappings(qmp, output: Path, elf: bytes, backing: dict,
-                         retired_index: int | None = None) -> dict:
-    tables = symbol(elf, "V020_SIGNED_ROLE_TABLES")
-    direct = symbol(elf, "ram_l3")["pa"]
+                         retired_index: int | None = None, *, find=symbol,
+                         image_leaves: tuple[int, int] | None = None) -> dict:
+    tables = find(elf, "V020_SIGNED_ROLE_TABLES")
+    direct = find(elf, "ram_l3")["pa"]
     image_pages, stack_pages = 16, 8
     role_pages = image_pages + stack_pages
     table_pages = 3
@@ -144,6 +145,13 @@ def verify_role_mappings(qmp, output: Path, elf: bytes, backing: dict,
     aliases = capture("signed-role-aliases.bin",
                       direct + ((backing["pa"] - 0x40000000) // PAGE) * 8,
                       len(ROLES) * role_pages * 8)
+    if image_leaves is not None:
+        image_pa, leaves_pa = image_leaves
+        require(backing["pa"] >= image_pa, "signed role backing predates relocated image")
+        relocated = capture("signed-role-image-aliases.bin",
+                            leaves_pa + ((backing["pa"] - image_pa) // PAGE) * 8,
+                            len(aliases) * 8)
+        require(relocated == aliases, "relocated and direct role aliases differ")
     entries = capture("signed-role-tables.bin", tables["pa"], tables["size"])
     page_entries = PAGE // 8
     user_leaf = (1 << 53) | 0xf43
@@ -168,10 +176,13 @@ def verify_role_mappings(qmp, output: Path, elf: bytes, backing: dict,
                 and not any(leaf[stack_at + stack_pages:]),
                 "signed role stack, guard, or image mapping is invalid")
         for index, entry in enumerate(image + stack):
-            if not entry:
-                continue
             page_index = role * role_pages + index
             pa = backing["pa"] + page_index * PAGE
+            if not entry:
+                if image_leaves is not None:
+                    require(aliases[page_index] == (pa | 0x0060000000000703),
+                            "unmapped role backing unexpectedly changed rights")
+                continue
             expected = pa | user_leaf | (entry & (read_only | no_execute))
             require(entry == expected, "signed role has an unexpected frame or flags")
             if entry & read_only:

@@ -3,10 +3,19 @@
 //! FrameMeta handles. The RAM alias is disconnected before any EL0 mapping.
 use super::super::super::frames::with_business_ledger;
 use super::*;
+use cyxia_kernel_core::control_plane::policy_lock_v0199::tickets::{
+    LOCK_TICKET_PAGE_BYTES, LockTicketPage,
+};
 use cyxia_kernel_core::frame_meta_v0199::{Handle, Ledger, Owner, Reference};
+use cyxia_kernel_core::security::memory::transitions::{
+    BBM_TRANSITION_PAGE_BYTES, METADATA_BATCH_MAX, TransitionKey, TransitionPage, TransitionRequest,
+};
 use zeroize::Zeroize;
 
 pub(super) const MAX_PAGES: usize = 8;
+pub(super) const BBM_PROTECTED_BYTES: usize = BBM_TRANSITION_PAGE_BYTES;
+pub(super) const LOCK_TICKET_PROTECTED_BYTES: usize = LOCK_TICKET_PAGE_BYTES;
+const _: () = assert!(MAX_PAGES <= METADATA_BATCH_MAX);
 const REGION_SLOTS: usize = 16;
 const REGION_CAP: u32 = 0x410;
 const RECEIPTS: usize = 64;
@@ -18,6 +27,58 @@ const DIRECT_FLAGS: u64 = 0x0060_0000_0000_0703;
 static mut VM_MIDDLE: Page = Page::ZERO;
 #[unsafe(link_section = ".bss.sec_n")]
 static mut VM_LEAF: Page = Page::ZERO;
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".bss.sec_n")]
+static mut V020_TASK_VM_BBM: TransitionPage = TransitionPage::new();
+#[unsafe(no_mangle)]
+static V020_TASK_VM_TRANSITION_GENERATION: AtomicU64 = AtomicU64::new(0);
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".bss.sec_n")]
+static mut V020_TASK_VM_LOCK_TICKETS: LockTicketPage = LockTicketPage::EMPTY;
+
+pub(super) fn try_metadata<T>(
+    holder: Identity,
+    deadline_ns: u64,
+    access: impl FnOnce() -> Result<T, Errno>,
+) -> Result<T, Errno> {
+    if cpu::registered_slot() != Some(GROUP_CPU) || !is_live_epoch(holder.generation) {
+        return Err(Errno::Auth);
+    }
+    let now = now_ns();
+    let ticket = {
+        // SAFETY: the authenticated CPU2 foreground alone owns the gate.
+        // The reference ends before any actual metadata lock is attempted.
+        let queue = unsafe { &mut *addr_of_mut!(V020_TASK_VM_LOCK_TICKETS) };
+        let ticket = queue
+            .reserve(holder, deadline_ns, now)
+            .map_err(|_| Errno::Again)?;
+        if queue.is_head(ticket, now) != Ok(true) || now_ns() >= deadline_ns {
+            queue
+                .retire(ticket)
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            return Err(Errno::Again);
+        }
+        ticket
+    };
+    let result = access();
+    // SAFETY: all actual locks have returned and the same CPU still owns
+    // the gate. A syscall retains no ordinary ticket on EAGAIN or success.
+    unsafe { &mut *addr_of_mut!(V020_TASK_VM_LOCK_TICKETS) }
+        .retire(ticket)
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    result
+}
+
+fn with_transitions<T>(
+    access: impl FnOnce(&mut TransitionPage) -> Result<T, SvcError>,
+) -> Result<T, SvcError> {
+    if cpu::registered_slot() != Some(GROUP_CPU) {
+        return Err(SvcError::Unauthorized);
+    }
+    // SAFETY: CPU2 exclusively owns this root after release publication.
+    // IRQ handlers cannot borrow or enter the foreground task service.
+    access(unsafe { &mut *addr_of_mut!(V020_TASK_VM_BBM) })
+}
 
 #[derive(Clone, Copy)]
 struct Frame {
@@ -92,6 +153,14 @@ struct Receipt {
     region: usize,
 }
 
+#[derive(Clone, Copy)]
+struct PendingUnmap {
+    receipt: Receipt,
+    first: usize,
+    end: usize,
+    tickets: [Option<TransitionKey>; MAX_PAGES],
+}
+
 pub(super) struct Vm {
     base: u64,
     owner: Owner,
@@ -102,6 +171,7 @@ pub(super) struct Vm {
     regions: [Option<Region>; REGION_SLOTS],
     receipts: [Option<Receipt>; RECEIPTS],
     used: usize,
+    pending_unmap: Option<PendingUnmap>,
 }
 
 fn managed<E>(result: Result<E, SvcError>) -> Result<E, Errno> {
@@ -285,6 +355,7 @@ impl Vm {
             regions: [None; REGION_SLOTS],
             receipts: [None; RECEIPTS],
             used: 0,
+            pending_unmap: None,
         })
     }
 
@@ -410,7 +481,7 @@ impl Vm {
         let slot = if let Some(slot) = previous {
             slot
         } else {
-            if recovery::audit_degraded() {
+            if self.pending_unmap.is_some() || recovery::audit_degraded() {
                 return Err(Errno::Again);
             }
             let reserved = self.active_pages();
@@ -472,7 +543,7 @@ impl Vm {
         if self.retry(id, operation)?.is_some() {
             return Ok(());
         }
-        if recovery::audit_degraded() {
+        if self.pending_unmap.is_some() || recovery::audit_degraded() {
             return Err(Errno::Again);
         }
         self.reserve_receipt(self.active_pages())?;
@@ -515,7 +586,12 @@ impl Vm {
         Ok(())
     }
 
-    pub(super) fn unmap(&mut self, [cap, offset, len, id, _, _]: [u64; 6]) -> Result<(), Errno> {
+    pub(super) fn unmap(
+        &mut self,
+        holder: Identity,
+        deadline_ns: u64,
+        [cap, offset, len, id, _, _]: [u64; 6],
+    ) -> Result<(), Errno> {
         let index = self.region(cap)?;
         let operation = Operation::Unmap {
             region: cap,
@@ -525,22 +601,166 @@ impl Vm {
         if self.retry(id, operation)?.is_some() {
             return Ok(());
         }
+        if let Some(pending) = self.pending_unmap {
+            return if pending.receipt.id != id {
+                Err(Errno::Again)
+            } else if pending.receipt.operation != operation {
+                Err(Errno::Conflict)
+            } else {
+                self.advance_unmap()
+            };
+        }
         let pages = usize::try_from(len / PAGE as u64).map_err(|_| Errno::Format)?;
-        let region = self.regions[index].as_mut().unwrap();
+        if !(1..=METADATA_BATCH_MAX).contains(&pages) {
+            return Err(Errno::Format);
+        }
+        let region = self.regions[index].as_ref().unwrap();
         let range = region.range(offset, pages)?;
-        managed(with_business_ledger(|ledger| {
-            for i in range {
-                Self::drop_page(ledger, region, i).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        let mut requests = [None; MAX_PAGES];
+        for i in range.clone() {
+            let entry = page_entry(region.start + i);
+            requests[i] = managed(self.unmap_request(region, i))?;
+            if unsafe { entry.read_volatile() } != requests[i].map_or(0, |request| request.old_pte)
+            {
+                fatal(BUSINESS_FAULT);
             }
+        }
+        let tickets = try_metadata(holder, deadline_ns, || {
+            managed(with_business_ledger(|ledger| {
+                with_transitions(|transitions| {
+                    let mut sequence = V020_TASK_VM_TRANSITION_GENERATION.load(Ordering::Relaxed);
+                    let tickets = transitions.begin(
+                        GROUP_CPU,
+                        self.owner.generation,
+                        &mut sequence,
+                        &requests,
+                    )?;
+                    V020_TASK_VM_TRANSITION_GENERATION.store(sequence, Ordering::Release);
+                    for i in range.clone().filter(|&i| tickets[i].is_some()) {
+                        let frame = region.state[i].mapping.unwrap().frame;
+                        ledger
+                            .retain(frame.handle, Reference::Pin, |pa| {
+                                if pa != frame.address {
+                                    return Err(SvcError::Stale);
+                                }
+                                Ok(())
+                            })
+                            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                        // SAFETY: exact valid descriptor, pinned FrameMeta, stopped
+                        // root and exclusive CPU2 address-space ownership.
+                        unsafe { page_entry(region.start + i).write_volatile(0) };
+                    }
+                    // SAFETY: complete the break stores before publishing WAIT_ACK.
+                    unsafe { core::arch::asm!("dsb ishst", options(nostack, preserves_flags)) };
+                    for i in range.clone() {
+                        if let Some(ticket) = tickets[i] {
+                            let observed = unsafe { page_entry(region.start + i).read_volatile() };
+                            transitions
+                                .wait_ack(ticket, observed)
+                                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                        }
+                    }
+                    Ok(tickets)
+                })
+            }))
+        })?;
+        // The ordinary ticket and FrameMeta lock have both been released.
+        // Only CPU2 loads the owner ASID. A completed TLBI followed by this
+        // CPU's ISB establishes its ACK.
+        if tickets.iter().any(Option::is_some) {
+            invalidate_user_asid(OWNER_ASID);
+            with_transitions(|table| {
+                for ticket in tickets.into_iter().flatten() {
+                    table.acknowledge(ticket, GROUP_CPU, self.owner.generation)?;
+                }
+                Ok(())
+            })
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        }
+        self.pending_unmap = Some(PendingUnmap {
+            receipt: Receipt {
+                id,
+                operation,
+                region: index,
+            },
+            first: range.start,
+            end: range.end,
+            tickets,
+        });
+        self.advance_unmap()
+    }
+
+    fn unmap_request(
+        &self,
+        region: &Region,
+        i: usize,
+    ) -> Result<Option<TransitionRequest>, SvcError> {
+        let Some(mapping) = region.state[i].mapping else {
+            return Ok(None);
+        };
+        let old_pte = mmu::encode_user_leaf(PhysAddr(mapping.frame.address), mapping.write, false)
+            .map_err(|_| SvcError::Conflict)?;
+        Ok(Some(TransitionRequest {
+            address_space_id: u64::from(self.owner.slot),
+            address_space_generation: self.owner.generation,
+            va: self.base + ((region.start + i) * PAGE) as u64,
+            old_pte,
+            proposed_pte: 0,
+        }))
+    }
+
+    pub(super) fn advance_unmap(&mut self) -> Result<(), Errno> {
+        let Some(pending) = self.pending_unmap else {
+            return Ok(());
+        };
+        let index = pending.receipt.region;
+        let mut region = self.regions[index].unwrap();
+        managed(with_business_ledger(|ledger| {
+            with_transitions(|transitions| {
+                for i in pending.first..pending.end {
+                    let state = region.state[i];
+                    let entry = page_entry(region.start + i);
+                    if let (Some(ticket), Some(mapping)) = (pending.tickets[i], state.mapping) {
+                        let request = self.unmap_request(&region, i)?.ok_or(SvcError::Conflict)?;
+                        transitions
+                            .verify_invalid(ticket, request, unsafe { entry.read_volatile() })?;
+                        ledger.release_ref(mapping.frame.handle, Reference::Mapping, |pa| {
+                            if pa != mapping.frame.address {
+                                return Err(SvcError::Stale);
+                            }
+                            Ok(())
+                        })?;
+                        ledger.release_ref(mapping.frame.handle, Reference::Pin, |_| Ok(()))?;
+                        if !mapping.owned {
+                            reclaim(ledger, mapping.frame)?;
+                        }
+                        transitions.finish(ticket, request, unsafe { entry.read_volatile() })?;
+                    } else if pending.tickets[i].is_some()
+                        || state.mapping.is_some()
+                        || unsafe { entry.read_volatile() } != 0
+                    {
+                        return Err(SvcError::Conflict);
+                    }
+                    if let Some(frame) = state.reserved {
+                        reclaim(ledger, frame)?;
+                    }
+                    region.state[i] = PageState::default();
+                    region.present &= !(1 << i);
+                }
+                Ok(())
+            })
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             Ok(())
         }))?;
+        self.regions[index] = Some(region);
+        self.pending_unmap = None;
         self.owned_mapped = self.regions.iter().flatten().any(|region| {
             region
                 .state
                 .iter()
                 .any(|state| state.mapping.is_some_and(|m| m.owned))
         });
-        self.record(id, operation, index);
+        self.record(pending.receipt.id, pending.receipt.operation, index);
         Ok(())
     }
 
@@ -628,6 +848,14 @@ impl Vm {
             return false;
         }
         let index = ((context.far - self.base) / PAGE as u64) as usize;
+        if let Some(pending) = self.pending_unmap {
+            let root = self.regions[pending.receipt.region].as_ref().unwrap().start;
+            if (root + pending.first..root + pending.end).contains(&index) {
+                // The pending record retains the exact invalid leaf and
+                // its frame pins until the foreground finishes reclamation.
+                return true;
+            }
+        }
         let Some(region) = self
             .regions
             .iter_mut()
@@ -671,6 +899,13 @@ impl Vm {
     }
 
     pub(super) fn retire(&mut self) {
+        while self.pending_unmap.is_some() {
+            match self.advance_unmap() {
+                Ok(()) => break,
+                Err(Errno::Again) => poll_later(),
+                Err(_) => fatal(BUSINESS_FAULT),
+            }
+        }
         loop {
             let outcome = with_business_ledger(|ledger| {
                 for region in self.regions.iter_mut().flatten() {

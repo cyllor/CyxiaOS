@@ -27,11 +27,27 @@ const _: () = {
 };
 
 #[unsafe(no_mangle)]
-extern "C" fn exception_dispatch(f: &mut ExceptionFrame, kind: u64) {
+extern "C" fn exception_dispatch(
+    f: &mut ExceptionFrame,
+    kind: u64,
+    #[cfg(feature = "smp-selftest")] irq_entry_ticks: u64,
+    #[cfg(all(feature = "smp-selftest", not(feature = "prototype-runtime")))] irq_before_iar: u64,
+    #[cfg(all(feature = "smp-selftest", not(feature = "prototype-runtime")))] irq_token: u32,
+    #[cfg(all(feature = "smp-selftest", not(feature = "prototype-runtime")))] irq_acknowledged: u64,
+) {
     // The diagnostic build adds the ABI3 trap path and per-CPU EL0 fault
     // evidence. The resident startup profile services its architectural IRQs.
     #[cfg(feature = "smp-selftest")]
     {
+        let irq = matches!(kind, 5 | 9).then_some(smp::IrqArrival {
+            entry: irq_entry_ticks,
+            #[cfg(not(feature = "prototype-runtime"))]
+            before_iar: irq_before_iar,
+            #[cfg(not(feature = "prototype-runtime"))]
+            token: irq_token,
+            #[cfg(not(feature = "prototype-runtime"))]
+            acknowledged: irq_acknowledged,
+        });
         #[cfg(all(
             feature = "v020-production-diagnostic",
             not(feature = "v020-production-signed-resident")
@@ -55,12 +71,12 @@ extern "C" fn exception_dispatch(f: &mut ExceptionFrame, kind: u64) {
             }
         }
         #[cfg(feature = "v020-production")]
-        smp::production::exception(f, kind);
+        smp::production::exception(f, kind, irq);
         // Isolated --no-default-features smp-selftest fixture: no production
         // control plane is compiled there, so the proven smp capture path (the
         // production dispatcher's own fall-through target) is the whole entry.
         #[cfg(not(feature = "v020-production"))]
-        smp::exception(f, kind);
+        smp::exception(f, kind, irq);
     }
     // Retired legacy CPU0 desktop path: explicit legacy-desktop feature only,
     // never the default V0.20 aarch64 production profile.

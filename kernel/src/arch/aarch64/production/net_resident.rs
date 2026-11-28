@@ -17,8 +17,13 @@ use core::{
 use cyxia_arch_aarch64::cpu;
 use cyxia_contracts::BootInfo;
 use cyxia_driver_virtio::{Error, net::BatchedNet};
+use cyxia_kernel_core::security::{
+    Error as SecurityError,
+    network::{deployment::Listener, entropy::SynListenerBudget},
+};
 use cyxia_net_transport::{
     device::{self, MTU, Port, VirtioPort},
+    ingress::{ListenerFrame, listener_frame},
     tcp::{self, BUFFER_SIZE, Config, State, Storage, Tcp},
 };
 
@@ -40,6 +45,12 @@ static mut SOCKET: MaybeUninit<[Storage<'static>; 1]> = MaybeUninit::uninit();
 #[unsafe(no_mangle)]
 static V020_RESIDENT_NET_EVIDENCE: [AtomicU64; 11] = [const { AtomicU64::new(0) }; 11];
 
+// The last orderly-retired authenticated flow. The connection generation is
+// published last. This owner-private witness contains no TLS key or transcript.
+#[used]
+#[unsafe(no_mangle)]
+static V020_RESIDENT_NET_FLOW_EVIDENCE: [AtomicU64; 14] = [const { AtomicU64::new(0) }; 14];
+
 const PREPARED: u64 = 1;
 const LISTENING: u64 = 2;
 const CONNECTED: u64 = 3;
@@ -60,6 +71,10 @@ fn record(index: usize, value: u64) {
 struct Ingress {
     nic: VirtioPort<'static, Board, BatchedNet>,
     parser: Parser,
+    listener: Listener,
+    syn_budget: SynListenerBudget,
+    syn_openings: u64,
+    listening: bool,
     deadline_ns: u64,
     available: bool,
 }
@@ -81,7 +96,33 @@ impl Port for Ingress {
             self.parser
                 .stage_frame(frame.get(..length).ok_or(device::Error::Frame)?)?;
         }
-        self.parser.poll_frame(frame, self.deadline_ns)
+        let Some(length) = self.parser.poll_frame(frame, self.deadline_ns)? else {
+            return Ok(None);
+        };
+        if self.listening {
+            let listener = self.listener;
+            let Some(frame) = listener_frame(
+                &frame[..length],
+                listener.mac,
+                listener.local_ipv4,
+                listener.peer_ipv4,
+                listener.listen_port,
+            ) else {
+                return Ok(None);
+            };
+            if frame == ListenerFrame::Syn {
+                match self.syn_budget.admit_opening(sec_n_broker::now_ns()) {
+                    Ok(()) => (),
+                    Err(SecurityError::Capacity) => return Ok(None),
+                    Err(_) => return Err(device::Error::Device),
+                }
+                self.syn_openings = self
+                    .syn_openings
+                    .checked_add(1)
+                    .ok_or(device::Error::Device)?;
+            }
+        }
+        Ok(Some(length))
     }
 
     fn flush(&mut self) -> Result<(), device::Error> {
@@ -164,6 +205,7 @@ impl Resident {
         let listener = identity.listener();
         let mut bytes = [0; 8];
         entropy.fill_tcp_seed(&mut bytes)?;
+        let syn_budget = entropy.syn_listener_budget(listener.peer_ipv4)?;
         let seed = u64::from_le_bytes(bytes) | 1;
         zeroize::Zeroize::zeroize(&mut bytes);
         checkpoint()?;
@@ -204,6 +246,10 @@ impl Resident {
                     platform: &Board,
                 },
                 parser,
+                listener,
+                syn_budget,
+                syn_openings: 0,
+                listening: false,
                 deadline_ns: 0,
                 available: false,
             },
@@ -258,11 +304,19 @@ impl Resident {
     }
 
     fn turn(&mut self, deadline_ns: u64) -> Result<(), Error> {
-        if !matches!(self.connection, Connection::Rejecting(_)) && !self.entropy.maintain()? {
+        let rejecting = matches!(self.connection, Connection::Rejecting(_));
+        if !rejecting && !self.entropy.maintain()? {
             return Ok(());
         }
+        let listening = matches!(self.connection, Connection::Listening)
+            && self.stream.state().map_err(|_| Error::Response)? == State::Listen;
         // Poll one submitted TX completion even when the network is idle.
         let port = self.stream.port_mut();
+        if listening {
+            self.entropy
+                .renew_syn_listener_budget(&mut port.syn_budget)?;
+        }
+        port.listening = listening;
         port.nic.net.poll_tx(&Board)?;
         port.deadline_ns = deadline_ns.saturating_sub(DEPART_MARGIN_NS);
         port.available = true;
@@ -355,6 +409,8 @@ impl Resident {
         }
         match result {
             Ok(Progress::Retired) => {
+                let authentication = self.verifier.authentication_times(self.epoch);
+                let signing = signer.signing_times(self.epoch);
                 if !signer.retire(self.epoch) {
                     return Err(Error::Response);
                 }
@@ -364,6 +420,29 @@ impl Resident {
                 self.connection = Connection::Listening;
                 record(5, self.epoch);
                 record(2, LISTENING);
+                if let (Some((admitted, authenticated)), Some(signing)) = (authentication, signing)
+                {
+                    let [generation, fields @ ..] = &V020_RESIDENT_NET_FLOW_EVIDENCE;
+                    generation.store(0, Ordering::Release);
+                    for (field, value) in fields.iter().zip([
+                        signing.boot_epoch,
+                        signing.verifier_generation,
+                        signing.key_generation,
+                        u64::from(u32::from_be_bytes(self.peer)),
+                        admitted,
+                        signing.started_ns,
+                        signing.finished_ns,
+                        signing.expires_ns,
+                        authenticated,
+                        sec_n_broker::now_ns(),
+                        signing.first_dispatch_ns,
+                        signing.cpu_ns,
+                        self.stream.port().syn_openings,
+                    ]) {
+                        field.store(value, Ordering::Relaxed);
+                    }
+                    generation.store(self.epoch, Ordering::Release);
+                }
             }
             Ok(Progress::Rejected) => {
                 self.stream.abort_rejected().map_err(|_| Error::Response)?;
@@ -387,6 +466,7 @@ impl Resident {
         if let Some(signer) = self.signer.take() {
             self.stream.abort();
             let port = self.stream.port_mut();
+            port.syn_budget.close();
             port.parser.discard_frame();
             port.nic.net.fence_native(&Board);
             self.verifier.revoke();

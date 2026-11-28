@@ -8,6 +8,7 @@
 //! one continuous CPU0 cursor from early boot through the durable media
 //! handoff and the resident roles.
 
+use super::super::IRQ_TIMING_BYTES;
 #[cfg(cyxia_resident_net)]
 use super::super::sec_n_broker::{BootIdentity, signer::Signer};
 use super::super::signed_exec_trap::{Execution, Return};
@@ -27,9 +28,16 @@ use super::{net_entropy::Entropy, net_resident::Resident, network_worker};
 #[cfg(cyxia_startup_catalog)]
 use super::{signed_control, signed_syscalls};
 use crate::machine::enqueue_resident_frame;
+#[cfg(cyxia_startup_catalog)]
+use core::mem::MaybeUninit;
+use core::ptr::addr_of_mut;
 use core::sync::atomic::AtomicU64;
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::control_plane::role_budget_v0199::{RecoveryOrder, RecoveryWork};
+#[cfg(cyxia_startup_catalog)]
+use cyxia_kernel_core::control_plane::security_finding::{
+    FINDING_REVIEW_POOL_BYTES, FindingCustody,
+};
 #[cfg(not(cyxia_startup_catalog))]
 use cyxia_kernel_core::security::syscall_v3::decode_aarch64_lifecycle_svc_v3;
 #[cfg(cyxia_startup_catalog)]
@@ -41,11 +49,16 @@ use cyxia_kernel_core::security::{Error as SvcError, durable_role_epoch_v0199::S
 use cyxia_kernel_core::{
     console::OutputQueue,
     control_plane::{
+        apply_report_v1::{BINDING_BYTES, ExecutorBindingV1, MAX_BINDINGS},
+        control_pool_v0199::{Contract, Row, check_charges},
+        control_rpc_v1::CONTROL_RPC_POOL_BYTES,
+        pie_image_v0199::ROLE_STACK_BYTES,
         role_budget_v0199::{CLASS_LIMITS, Class, Cpu0BudgetLedger, Settlement, Turn, WINDOW_NS},
         role_manifest_v0199::ValidatedLifecycleManifest,
     },
     security::{
-        durable_role_epoch_v0199::ConfirmedBootPolicy, offline_config_v1::VerifiedOfflineConfig,
+        audit_denials_v2::DenialCounters, durable_role_epoch_v0199::ConfirmedBootPolicy,
+        offline_config_v1::VerifiedOfflineConfig,
         startup_catalog_v0199::role_services::RoleServices, syscall::Syscall,
         syscall_v3::preflight_errno,
     },
@@ -111,6 +124,32 @@ const UNQUALIFIED_BUSINESS: &[u8] =
 // All registered roots are page aligned and use no TTBR0 flags.
 const CAPTURED: u64 = 1;
 static ACTIVE_ROLE_TTBR0: AtomicU64 = AtomicU64::new(0);
+
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".bss.sec_n")]
+static mut V020_SIGNED_DENIALS: DenialCounters = DenialCounters::new();
+
+#[cfg(cyxia_startup_catalog)]
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".bss.sec_n")]
+static mut V020_SIGNED_FINDING_POOL: MaybeUninit<FindingCustody> = MaybeUninit::uninit();
+
+#[cfg(cyxia_startup_catalog)]
+fn with_finding_custody<T>(access: impl FnOnce(&mut FindingCustody) -> T) -> T {
+    // SAFETY: only the serialized CPU0 foreground calls this after roster
+    // installation. It cannot enter EL0 or another owner while borrowed.
+    access(unsafe { (&mut *addr_of_mut!(V020_SIGNED_FINDING_POOL)).assume_init_mut() })
+}
+
+#[cfg(cyxia_startup_catalog)]
+fn suspend_finding_role(member: NativeRole) -> Result<(), Error> {
+    if matches!(member.role, Role::Security | Role::Supervisor) {
+        with_finding_custody(|custody| custody.suspend_role(member.role, member.actor))?;
+    }
+    Ok(())
+}
+
+const _: () = assert!(core::mem::size_of::<ExecutorBindingV1>() <= BINDING_BYTES);
 
 pub(super) fn verify_captured_role(frame: &ExceptionFrame, kind: u64) {
     if cpu::slot() == 0 && matches!(kind, 8 | 9) {
@@ -268,6 +307,7 @@ impl Services {
 
     #[cfg(cyxia_startup_catalog)]
     fn retire(&mut self, index: usize, old: NativeRole) -> Result<(), SvcError> {
+        suspend_finding_role(old).map_err(|_| SvcError::Unauthorized)?;
         if let Some(objects) = self.objects.as_mut() {
             objects.retire(index);
         }
@@ -283,6 +323,13 @@ impl Services {
         selector: u64,
         policy: &ConfirmedBootPolicy<'_>,
     ) -> Result<(), SvcError> {
+        let finding_owner = matches!(next.role, Role::Security | Role::Supervisor);
+        if finding_owner
+            && (next.role != old.role
+                || policy.service_generation(next.role)? != next.actor.generation)
+        {
+            return Err(SvcError::Stale);
+        }
         signed_control::restore_role(
             index,
             old,
@@ -291,6 +338,16 @@ impl Services {
             selector,
             policy,
         )?;
+        if finding_owner {
+            with_finding_custody(|custody| {
+                custody.restore_role(next.role, old.actor, next.actor, policy.boot_epoch())
+            })
+            .map_err(|error| match error {
+                Error::Exhausted => SvcError::Exhausted,
+                Error::Stale => SvcError::Stale,
+                _ => SvcError::Unauthorized,
+            })?;
+        }
         self.selectors[index] = selector;
         Ok(())
     }
@@ -299,8 +356,31 @@ impl Services {
     fn install(
         &mut self,
         members: &[NativeRole; ROLE_COUNT],
-        boot_epoch: u64,
+        policy: &ConfirmedBootPolicy<'_>,
     ) -> Result<(), Error> {
+        let boot_epoch = policy.boot_epoch();
+        let [security, supervisor] = [Role::Security, Role::Supervisor].map(|role| {
+            let actor = members
+                .iter()
+                .find(|member| member.role == role)
+                .ok_or(Error::Denied)?
+                .actor;
+            if policy.service_generation(role) != Ok(actor.generation) {
+                return Err(Error::Denied);
+            }
+            Ok(actor)
+        });
+        let security = security?;
+        let supervisor = supervisor?;
+        // SAFETY: only CPU0 initializes the protected storage during the
+        // one-shot signed startup, before any role or other CPU can use it.
+        let storage = unsafe { &mut *addr_of_mut!(V020_SIGNED_FINDING_POOL) };
+        storage.write(FindingCustody::unbound()).bind(
+            security,
+            supervisor,
+            boot_epoch,
+            security.generation,
+        )?;
         if self.grants != RoleServices::NONE {
             self.objects = Some(
                 signed_syscalls::Objects::new(
@@ -913,6 +993,17 @@ fn register_frames(info: &mut BootInfo, budget: &mut Budget) -> Result<(), Fault
 }
 
 impl Task {
+    fn record_rejection(&mut self, result: i64) {
+        if result == E_AUTH {
+            self.activity |= DENIED;
+        }
+        if result < 0 {
+            // SAFETY: Only the CPU0 foreground can reach this task's
+            // verified dispatch. IRQs and business CPUs never write it.
+            unsafe { (&mut *addr_of_mut!(V020_SIGNED_DENIALS)).record_system(result) };
+        }
+    }
+
     fn syscall(
         &mut self,
         syscall_abi: u16,
@@ -947,10 +1038,8 @@ impl Task {
             Ok(call) => call,
             Err(error) => {
                 let result = preflight_errno(error);
-                if result == E_AUTH {
-                    self.activity |= DENIED;
-                }
                 ctx.regs[0] = result as u64;
+                self.record_rejection(result);
                 return Ok(TaskAction::Resume);
             }
         };
@@ -978,10 +1067,8 @@ impl Task {
                 let result = services.dispatch(&caller, call, policy);
                 #[cfg(not(cyxia_startup_catalog))]
                 let result = E_AUTH;
-                if result == E_AUTH {
-                    self.activity |= DENIED;
-                }
                 ctx.regs[0] = result as u64;
+                self.record_rejection(result);
             }
         }
         Ok(TaskAction::Resume)
@@ -1228,7 +1315,7 @@ fn load_signed_roles(
             if index + 1 == ROLE_COUNT {
                 services.install(
                     &members.map(|entry| entry.expect("complete roster")),
-                    policy.boot_epoch(),
+                    policy,
                 )?;
             }
             Ok::<(), Error>(())
@@ -1386,8 +1473,11 @@ fn turn(
             }
             retire_stopped_role(index, member)?;
             #[cfg(cyxia_startup_catalog)]
-            if let Some(objects) = services.objects.as_mut() {
-                objects.retire(index);
+            {
+                suspend_finding_role(member)?;
+                if let Some(objects) = services.objects.as_mut() {
+                    objects.retire(index);
+                }
             }
             task.context = user::Context::empty();
             Ok::<(), Error>(())
@@ -2244,6 +2334,15 @@ pub(super) fn run(info: &BootInfo) -> ! {
         ledger: Cpu0BudgetLedger::new(),
         continuous: None,
     };
+    #[cfg(feature = "v020-el1-kaslr")]
+    if !crate::machine::kernel_address::relocation_active() {
+        bring_up_production(info);
+        degraded(
+            info,
+            budget,
+            Some(b"V020_STARTUP state=SECURE_DEGRADED reason=kaslr_unavailable command=status\n"),
+        );
+    }
     #[cfg(cyxia_startup_catalog)]
     if !cfg!(cyxia_lifecycle_package_signature) {
         // A signing-input build has no authorized service arena. Bring up
@@ -2403,12 +2502,65 @@ pub(super) fn run(info: &BootInfo) -> ! {
         Ok(loaded) => loaded,
         Err(fault) => fence(info, budget, OutputQueue::new(), fault),
     };
-    let other_protected_pool_bytes =
-        core::mem::size_of::<[super::Tables; ROLE_COUNT]>() + super::COPY + 1024 * 1024;
+    let role_stacks = ROLE_COUNT * ROLE_STACK_BYTES;
+    let role_backing = core::mem::size_of::<[super::Backing; ROLE_COUNT]>();
+    let role_runtime = core::mem::size_of::<[super::Tables; ROLE_COUNT]>() + super::COPY;
+    let endpoint_bytes = core::mem::size_of::<Services>();
+    #[cfg(cyxia_business_task_services)]
+    let (bbm_bytes, lock_ticket_bytes) = (
+        signed_business::BBM_PROTECTED_BYTES,
+        signed_business::LOCK_TICKET_PROTECTED_BYTES,
+    );
+    #[cfg(not(cyxia_business_task_services))]
+    let (bbm_bytes, lock_ticket_bytes) = (0, 0);
+    let kernel_metadata_bytes =
+        core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES + lock_ticket_bytes;
     #[cfg(cyxia_startup_catalog)]
-    let other_protected_pool_bytes = other_protected_pool_bytes
-        + core::mem::size_of::<Services>()
-        + signed_control::PROTECTED_BYTES;
+    let finding_bytes = FINDING_REVIEW_POOL_BYTES;
+    #[cfg(not(cyxia_startup_catalog))]
+    let finding_bytes = 0;
+    let executor_bytes = if cfg!(cyxia_business_package) {
+        MAX_BINDINGS * BINDING_BYTES
+    } else {
+        0
+    };
+    let rpc_bytes = if cfg!(cyxia_startup_catalog) {
+        CONTROL_RPC_POOL_BYTES
+    } else {
+        0
+    };
+    let contracts = [
+        (Contract::Bbm, bbm_bytes),
+        (Contract::ExecutorBindings, executor_bytes),
+        (Contract::ControlRpc, rpc_bytes),
+    ];
+    if contracts
+        .iter()
+        .any(|(contract, bytes)| *bytes > contract.limit_bytes())
+        || check_charges(&[
+            (Row::RoleImages, role_backing - role_stacks),
+            (Row::RoleStacks, role_stacks),
+            (Row::Runtime, role_runtime),
+            (Row::KernelMetadata, kernel_metadata_bytes),
+            (Row::IpcAndCompletion, endpoint_bytes),
+            (Row::SecurityModel, finding_bytes),
+            (
+                Row::ProtectedContracts,
+                bbm_bytes + executor_bytes + rpc_bytes,
+            ),
+        ])
+        .is_err()
+    {
+        fence(info, budget, OutputQueue::new(), Error::Exhausted.into());
+    }
+    let other_protected_pool_bytes = role_runtime
+        + kernel_metadata_bytes
+        + endpoint_bytes
+        + bbm_bytes
+        + finding_bytes
+        + 1024 * 1024;
+    #[cfg(cyxia_startup_catalog)]
+    let other_protected_pool_bytes = other_protected_pool_bytes + signed_control::PROTECTED_BYTES;
     #[cfg(feature = "v020-production-diagnostic")]
     let other_protected_pool_bytes = other_protected_pool_bytes + super::PLAN_POOL_BYTES;
     let mut manifest = NativeRoleManifest {

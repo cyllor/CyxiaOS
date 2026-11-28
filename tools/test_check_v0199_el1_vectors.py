@@ -6,7 +6,7 @@ from tools import check_v0199_el1_vectors as checker
 
 
 class VectorChecks(unittest.TestCase):
-    def layout(self, software_pan=False):
+    def layout(self, software_pan=False, irq_timing=False):
         table = 0x8000
         symbols = {
             **dict.fromkeys(checker.STACK_GATE_LABELS, 0),
@@ -25,9 +25,14 @@ class VectorChecks(unittest.TestCase):
         if software_pan:
             symbols.update(dict.fromkeys(checker.PAN_VECTOR_LABELS, 0))
             symbols["empty_l1"] = 0x26000
-        route_words = len(checker.vector_route(0, 0, symbols))
-        frames = [table + checker.TABLE_BYTES + kind * route_words * 4 for kind in range(checker.VECTOR_COUNT)]
-        start = frames[-1] + route_words * 4
+        if irq_timing:
+            symbols["V020_IRQ_TIMING"] = 0x64000
+            symbols["CYXIA_GICC_IAR"] = 0x64600
+        frames = []
+        start = table + checker.TABLE_BYTES
+        for kind in range(checker.VECTOR_COUNT):
+            frames.append(start)
+            start += 4 * len(checker.vector_route(kind, start, symbols))
         for name, ops in checker.stack_gate_sequences(symbols).items():
             symbols[name] = start
             start += 4 * len(ops)
@@ -85,6 +90,35 @@ class VectorChecks(unittest.TestCase):
         instructions[frames[12] + 0x68] = "mov x1,#0x8"
         with self.assertRaisesRegex(ValueError, "vector route 12"):
             checker.check_vectors(*layout)
+
+    def test_irq_timing_uses_the_physical_counter_and_registered_scratch(self):
+        instructions, _, frames, symbols, read_literal = layout = self.layout(
+            software_pan=True, irq_timing=True)
+        checker.check_vectors(*layout)
+        checker.check_stack_gate(instructions, symbols, read_literal)
+        sample = frames[5] + 0x4c
+        instructions[sample] = "mrs x1,cntvct_el0"
+        with self.assertRaisesRegex(ValueError, "vector route 5"):
+            checker.check_vectors(*layout)
+        handoff = next(pc for pc, op in instructions.items() if op == "ldr x2,[x0,#0x150]")
+        instructions[handoff] = "ldr x2,[x0,#0x158]"
+        with self.assertRaisesRegex(ValueError, "exception_publish_stack"):
+            checker.check_stack_gate(instructions, symbols, read_literal)
+
+    def test_irq_acknowledges_after_stack_checks_while_scratch_custody_remains_held(self):
+        instructions, _, _, symbols, read_literal = self.layout(software_pan=True, irq_timing=True)
+        instructions_by_address = sorted(instructions.items())
+        irq_reads = [(pc, op) for pc, op in instructions_by_address if op == "ldr w11,[x6]"]
+        self.assertEqual(len(irq_reads), 1)
+        read_pc, _ = irq_reads[0]
+        self.assertEqual(instructions[read_pc - 4], "mrs x10,cntpct_el0")
+        self.assertEqual(instructions[read_pc + 4], "dsb ld")
+        self.assertEqual(instructions[read_pc + 12], "mrs x12,cntpct_el0")
+        self.assertGreater(read_pc, symbols["exception_irq_stack"])
+        self.assertLess(read_pc, symbols["exception_use_stack"])
+        instructions[read_pc + 4] = "nop"
+        with self.assertRaisesRegex(ValueError, "exception_irq_stack"):
+            checker.check_stack_gate(instructions, symbols, read_literal)
 
     def test_stack_frame_requires_full_precheck(self):
         instructions, _, _, symbols, read_literal = self.layout()

@@ -578,7 +578,7 @@ class NativeSecurityWiring(unittest.TestCase):
         boot = source(ROOT / "kernel/src/arch/aarch64/boot.rs")
         self.assertIn('feature = "v020-production"))]\n    smp::production::run(&info);', boot)
         exceptions = source(ROOT / "kernel/src/arch/aarch64/exceptions.rs")
-        self.assertIn("smp::production::exception(f, kind);", exceptions)
+        self.assertIn("smp::production::exception(f, kind, irq);", exceptions)
         prod_path = ROOT / "kernel/src/arch/aarch64/production.rs"
         self.assertTrue(prod_path.is_file())
         prod = source(prod_path)

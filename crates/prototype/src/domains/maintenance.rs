@@ -1,6 +1,7 @@
 //! Optional CPU accounting, whitelisted recovery, and bounded serial output.
 use super::{Action, ApplyId, Error, ObjectKey, PolicyStamp, WINDOW_NS};
 use crate::policy::ExecutionState;
+use cyxia_contracts::D14_COOLDOWN_NS;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct OptionalStatus {
@@ -539,7 +540,7 @@ impl RecoverySupervisor {
         if recipe != 0
             && service
                 .last_start
-                .is_some_and(|old| now < old || now - old < 1_000_000_000)
+                .is_some_and(|old| now < old || now - old < D14_COOLDOWN_NS)
         {
             return Err(Error::Again);
         }

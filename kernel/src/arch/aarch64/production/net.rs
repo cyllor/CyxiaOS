@@ -374,6 +374,14 @@ pub(super) fn serve(info: &BootInfo, identity: sec_n_broker::BootIdentity<'_>) -
         );
         return NetOutcome::default();
     }
+    #[cfg(feature = "v020-production-signer-capacity")]
+    if identity.confirmed_installation().is_none() {
+        let Ok(mut entropy) = net_entropy::Entropy::attach(info, identity.boot_epoch()) else {
+            report("V020_SIGNER_CAPACITY_FAIL", 0, 1, 0);
+            return NetOutcome::default();
+        };
+        sec_n_broker::signer_capacity::run(identity, &mut |bytes| entropy.fill(bytes));
+    }
     if let Some(installation) = identity.confirmed_installation() {
         report(
             "V020_SEC_N_CONFIRMED_BOOT",

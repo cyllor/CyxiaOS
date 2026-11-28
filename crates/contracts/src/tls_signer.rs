@@ -4,6 +4,7 @@ pub const WIRE_BYTES: usize = 112;
 pub const TRANSCRIPT_BYTES: usize = 32;
 pub const SIGNATURE_BYTES: usize = 64;
 pub const SIGN_TIMEOUT_NS: u64 = 250_000_000;
+pub const CAPACITY_TEST_JOBS: usize = 100;
 /// Read-only credential page mapped by the native owner only in the
 /// provisioned Signer's private EL0 address space.
 pub const KEY_PAGE_VA: usize = 0x0200_1000;

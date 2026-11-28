@@ -86,6 +86,7 @@ def exchange(port: int, timeout: float = 5.0, *, orderly_close: bool = False,
         raise RuntimeError("SEC-N peer requires the CPython TLS message callback")
     context._msg_callback = observe
 
+    tcp_started_ns = time.monotonic_ns()
     with socket.create_connection(("127.0.0.1", port), timeout=remaining()) as raw:
         raw.settimeout(remaining())
         with context.wrap_socket(raw, suppress_ragged_eofs=not orderly_close) as conn:
@@ -109,6 +110,7 @@ def exchange(port: int, timeout: float = 5.0, *, orderly_close: bool = False,
             if reply != frame:
                 raise ValueError("SEC-N Echo header or challenge mismatch")
             result = {
+                "tcp_started_ns": tcp_started_ns,
                 "tls_version": conn.version(),
                 "alpn": conn.selected_alpn_protocol(),
                 "client_certificate_verify": client_signed,

@@ -3,18 +3,34 @@ HIGH = 0xffffffc000000000;
 PHDRS { boot PT_LOAD FLAGS(5); tables PT_LOAD FLAGS(6); text PT_LOAD FLAGS(5); ro PT_LOAD FLAGS(4); data PT_LOAD FLAGS(6); }
 SECTIONS {
  . = 0x40200000;
- .boot : { KEEP(*(.text.boot.primary)) KEEP(*(.text.boot)) KEEP(*(.text.boot.secondary)) } :boot
+ .boot : {
+   KEEP(*(.text.boot.primary)) KEEP(*(.text.boot)) KEEP(*(.text.boot.secondary))
+   KEEP(*(.text.boot.fault_vectors))
+   __boot_phys_file_end = .;
+ } :boot
  ASSERT(SIZEOF(.boot) <= 4096, "all physical bootstrap entries must fit the executable boot page")
  . = ALIGN(4096);
  .boot_tables (NOLOAD) : { __boot_bss_start = .; *(.boot.bss) __boot_bss_end = .; } :tables
  . = HIGH + ALIGN(.,4096);
  __text_start = .;
  .text : AT(ADDR(.text)-HIGH) { *(.text .text.*) } :text
+ __el1_text_file_end = .;
  . = ALIGN(4096); __text_end = .;
  __ro_start = .;
  .rodata : AT(ADDR(.rodata)-HIGH) { KEEP(*(.cyxia.boot)) *(.rodata .rodata.*) } :ro
+ __el1_ro_file_end = .;
+ .dynsym : AT(ADDR(.dynsym)-HIGH) { *(.dynsym) } :ro
+ .gnu.hash : AT(ADDR(.gnu.hash)-HIGH) { *(.gnu.hash) } :ro
+ .hash : AT(ADDR(.hash)-HIGH) { *(.hash) } :ro
+ .dynstr : AT(ADDR(.dynstr)-HIGH) { *(.dynstr) } :ro
+ .rela.dyn : AT(ADDR(.rela.dyn)-HIGH) {
+   __el1_rela_start = .; *(.rela.dyn) __el1_rela_end = .;
+ } :ro
  . = ALIGN(4096); __ro_end = .;
+ __el1_data_start = .;
  .data : AT(ADDR(.data)-HIGH) { *(.data .data.*) *(.got .got.*) } :data
+ __el1_data_file_end = .;
+ .dynamic : AT(ADDR(.dynamic)-HIGH) { *(.dynamic) } :data
  .bss (NOLOAD) : AT(ADDR(.bss)-HIGH) {
   . = ALIGN(16); __bss_start = .;
   /* The pinned network/staging arena must not share a page with other statics. */
@@ -47,6 +63,8 @@ SECTIONS {
   __exception_stacks = .;
   . += 4 * 32768;
   __exception_stacks_end = .;
+  __secondary_stacks_start = .;
+  KEEP(*(.stack.secondary))
  } :data
  ASSERT(__stack_top - __stack_base == 16384 || __stack_top - __stack_base == 262144,
         "unexpected primary EL1 execution stack size")
@@ -63,5 +81,6 @@ SECTIONS {
  __guard_phys = __stack_guard-HIGH;
  __exception_stacks_phys = __exception_stacks-HIGH;
  __exception_stacks_end_phys = __exception_stacks_end-HIGH;
+ __secondary_stacks_phys = __secondary_stacks_start-HIGH;
  /DISCARD/ : { *(.eh_frame*) *(.comment*) }
 }

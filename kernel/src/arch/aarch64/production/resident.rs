@@ -110,13 +110,14 @@ impl ResidentBudget {
     }
 }
 
-pub(super) fn timer_deadline() -> u64 {
-    timer::ticks().saturating_add((timer::frequency() / 1_000).max(1))
+#[inline(always)]
+pub(super) fn timer_period_ticks() -> u64 {
+    (timer::frequency() / 1_000).max(1)
 }
 
 #[cfg(not(cyxia_signed_resident))]
-pub(crate) fn exception(frame: &mut ExceptionFrame, kind: u64) {
-    super::exception(frame, kind);
+pub(crate) fn exception(frame: &mut ExceptionFrame, kind: u64, irq: Option<crate::smp::IrqArrival>) {
+    super::exception(frame, kind, irq);
 }
 
 pub(super) fn drain_console(uart: &mut Pl011, pending: &mut OutputQueue<128>) {
@@ -226,7 +227,7 @@ pub(super) fn serve_with_queue(
     // SAFETY: fixed GIC and exception vectors are installed. The EL1 IRQ
     // handler rearms this timer even if the interrupt arrives before WFI.
     unsafe {
-        timer::arm(timer_deadline());
+        timer::arm_after(timer_period_ticks());
         timer::enable_irqs();
     }
     #[cfg(not(cyxia_startup_catalog))]

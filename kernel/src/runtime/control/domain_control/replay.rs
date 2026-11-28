@@ -3624,12 +3624,7 @@ pub fn validation_probe(token: Token) -> Result<ValidationProbe, Error> {
         if !legal[..legal_count].contains(&Some(current)) {
             return Err(Error::NotReady);
         }
-        let hold = if matches!(current, Action::ControlSet(_) | Action::UnauthRate(_)) {
-            1_000_000_000
-        } else {
-            WINDOW_NS
-        };
-        let held = at.saturating_sub(stability.last_change_ns()) >= hold;
+        let held = at.saturating_sub(stability.last_change_ns()) >= hold_ns(current);
         let queued = queued_control_wcet_us(s, index, at)?;
         let mut choices = [Candidate {
             action: current,

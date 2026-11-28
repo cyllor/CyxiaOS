@@ -37,9 +37,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cyxia-contracts"
+version = "0.1.0"
+
+[[package]]
 name = "cyxia-prototype"
 version = "0.1.0"
 dependencies = [
+ "cyxia-contracts",
  "sha2",
 ]
 

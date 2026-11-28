@@ -4,7 +4,7 @@ use core::{
     cell::UnsafeCell,
     sync::atomic::{AtomicBool, Ordering},
 };
-use cyxia_contracts::{ConsoleOps, PlatformError};
+use cyxia_contracts::{ConsoleOps, D14_COOLDOWN_NS, PlatformError};
 use cyxia_prototype::{
     domains::{
         Action, ApplyId, Error, ObjectKey, PolicyStamp,
@@ -964,7 +964,7 @@ fn legal_locked(s: &State, action: Action, target: ObjectKey, now: u64) -> Resul
             }
             if service
                 .last_restart
-                .is_some_and(|at| now < at || now - at < 1_000_000_000)
+                .is_some_and(|at| now < at || now - at < D14_COOLDOWN_NS)
             {
                 return Err(Error::Again);
             }
@@ -1086,7 +1086,7 @@ fn legal_view_with_move(
             }
             if service
                 .last_restart
-                .is_some_and(|at| now < at || now - at < 1_000_000_000)
+                .is_some_and(|at| now < at || now - at < D14_COOLDOWN_NS)
             {
                 return Err(Error::Again);
             }
