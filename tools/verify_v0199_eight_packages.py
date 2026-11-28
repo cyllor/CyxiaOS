@@ -12,7 +12,8 @@ from pathlib import Path
 import re
 import struct
 import verify_smp
-from v0199_budget_trace import TRACE_BYTES, inspect_failure_trace, verify_sustained, verify_trace
+from v0199_budget_trace import (SUSTAINED_FAILURE_MAGIC, TRACE_BYTES, inspect_failure_trace,
+                                inspect_sustained_failure, verify_sustained, verify_trace)
 
 ROLES=(6,7,2,8,9,3,10,11)
 MAGIC=0x43595838424f4f54
@@ -95,8 +96,14 @@ class Bringup:
         verify_smp.require((line == column == file_hash == 0) or
                            (0 < line < 2**32 and 0 < column < 2**32 and file_hash != 0),
                            "invalid panic source location")
-        return dict(scope="terminal_panic_only", cpu_slot=slot, line=line, column=column,
-                    file_fnv1a64=f"{file_hash:016x}", elr_el1=elr, esr_el1=esr, far_el1=far)
+        detail = dict(scope="terminal_panic_only", cpu_slot=slot, line=line, column=column,
+                      file_fnv1a64=f"{file_hash:016x}", elr_el1=elr, esr_el1=esr, far_el1=far)
+        page = (output / "native-panic-page.bin").read_bytes()
+        verify_smp.require(len(page) == 4096, "incomplete native panic page")
+        if struct.unpack_from("<Q", page, 128 * 8)[0] == SUSTAINED_FAILURE_MAGIC:
+            detail["sustained_failure"] = inspect_sustained_failure(
+                page, (output / "cpu0-budget-panic-raw.bin").read_bytes())
+        return detail
 
     def capture_overrun(self, qmp, output):
         # The caller has stopped every vCPU. Keep failed bytes separately;

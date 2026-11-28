@@ -8,8 +8,9 @@ from unittest.mock import Mock
 
 from verify_v0199_eight_packages import Bringup
 
-from v0199_budget_trace import (FAILURE_MAGIC, HEADER, MAGIC, ROW, TRACE_BYTES, WINDOW,
-                                inspect_failure_trace, verify_sustained, verify_trace)
+from v0199_budget_trace import (FAILURE_MAGIC, HEADER, MAGIC, ROW, SUSTAINED_FAILURE_MAGIC,
+                                TRACE_BYTES, WINDOW, inspect_failure_trace, inspect_sustained_failure,
+                                verify_sustained, verify_trace)
 
 
 class BudgetTraceTests(unittest.TestCase):
@@ -106,6 +107,46 @@ class BudgetTraceTests(unittest.TestCase):
             qmp.reset_mock()
             self.assertIsNone(bringup.capture_panic(qmp, output))
             qmp.execute.assert_not_called()
+
+    def test_sustained_failure_overlay_is_terminal_and_bound_to_actual_grants(self):
+        raw = bytearray(TRACE_BYTES)
+        page = bytearray(4096)
+        trace = []
+        tick = 10_000
+        struct.pack_into("<2Q", page, 128 * 8, SUSTAINED_FAILURE_MAGIC, 16)
+        for i, window in enumerate(range(2, 10)):
+            wall = window * WINDOW + 32
+            trace.append((wall, tick, 0, 0, 0, wall - 16))
+            begin = len(trace)
+            for j, index in enumerate((2, 3)):
+                wall += 1_000
+                tick += 100
+                scope = (2 << 32) | (1 << 16) | ((index + 1) << 8) | 3
+                trace.append((wall, tick, 250_000, wall + 10_000, scope, wall - 16))
+                # Controller never completes ReadSnapshot; publisher does.
+                struct.pack_into("<8Q", page, (130 + (2 * i + j) * 8) * 8,
+                                 window, index, 0x11000, 0x11004, 1-j, 0, 0, j)
+            struct.pack_into("<6Q", page, (80 + i * 6) * 8,
+                             window, begin, len(trace), 0xfb, 3, 4)
+        HEADER.pack_into(raw, 0, FAILURE_MAGIC, 4, len(trace), WINDOW + 32, 10_000, WINDOW + 16)
+        for index, row in enumerate(trace):
+            ROW.pack_into(raw, HEADER.size + index * ROW.size, *row)
+        detail = inspect_sustained_failure(page, raw)
+        self.assertEqual(detail["missing_role_indices"], [2])
+        self.assertEqual(len(detail["decision_returns"]), 16)
+        self.assertEqual(detail["budget_prefix"]["intervals"], 24)
+        with self.assertRaisesRegex(ValueError, "unsealed CPU0 trace"):
+            verify_trace(raw, self.summary)
+        for offset, value in ((0, 1), (72 * 8, 1), (129 * 8, 15),
+                              (131 * 8, 4), (137 * 8, 1), (83 * 8, 0xff)):
+            corrupt = bytearray(page)
+            struct.pack_into("<Q", corrupt, offset, value)
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                inspect_sustained_failure(corrupt, raw)
+        corrupt = bytearray(raw)
+        struct.pack_into("<Q", corrupt, HEADER.size + ROW.size + 32, 0)
+        with self.assertRaisesRegex(ValueError, "missing exact terminal decision grant"):
+            inspect_sustained_failure(page, corrupt)
 
     def test_boundary_stop_and_gap_crossing_debit_once(self):
         result = verify_trace(self.evidence(), self.summary, recovery_slices=(1, 100))

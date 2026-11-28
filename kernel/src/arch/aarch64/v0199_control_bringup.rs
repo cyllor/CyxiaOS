@@ -1243,6 +1243,10 @@ fn exercise_sustained(
     wait_until(budget, first_window * WINDOW_NS);
     let before_business = business();
     let mut serviced_in_run = 0;
+    // Capture the actual decision returns without logging on the hot path.
+    // This fixed, diagnostic-only buffer is published only on terminal failure.
+    let mut decision_returns = [[0u64; 8]; WINDOW_COUNT * 2];
+    let mut decision_count = 0;
     for (index, row) in rows.chunks_exact(6).enumerate() {
         let window = first_window + index as u64;
         let (wall, _) = budget.sample_gap();
@@ -1257,6 +1261,7 @@ fn exercise_sustained(
             let role = &mut roles[role_index];
             let first_call = role.role_calls;
             let decision = class(manifest.manifest().members[role_index].role).0 == Class::Decision;
+            let before = (role.context.pc, role.preemptions, role.clocks, role.yields);
             let wanted = if role_index == 1 { 4 } else { 1 };
             // Give both decision roles one prepaid turn per window. They
             // share 0.5ms and may finish a multi-SVC step in later windows.
@@ -1278,6 +1283,19 @@ fn exercise_sustained(
                 }
             }
             let calls = role.role_calls - first_call;
+            if decision {
+                decision_returns[decision_count] = [
+                    window,
+                    role_index as u64,
+                    before.0,
+                    role.context.pc,
+                    role.preemptions - before.1,
+                    role.clocks - before.2,
+                    role.yields - before.3,
+                    calls,
+                ];
+                decision_count += 1;
+            }
             if calls == wanted {
                 serviced |= 1 << role_index;
             } else if !decision || calls != 0 {
@@ -1319,6 +1337,17 @@ fn exercise_sustained(
             cell.store(value, Ordering::Relaxed);
         }
         wait_until(budget, (window + 1) * WINDOW_NS);
+    }
+    if serviced_in_run != (1 << ROLE_COUNT) - 1 {
+        // Terminal-only overlay of the as-yet unpublished final role rows.
+        // No success header or successful budget seal can be produced here.
+        let failed = &SMP_EVIDENCE.words[128..258];
+        for (cell, value) in failed[2..].iter().zip(decision_returns.iter().flatten()) {
+            cell.store(*value, Ordering::Relaxed);
+        }
+        failed[1].store(decision_count as u64, Ordering::Relaxed);
+        failed[0].store(0x4359_5853_4641_494c, Ordering::Release);
+        budget.trace.seal_failure();
     }
     assert_eq!(serviced_in_run, (1 << ROLE_COUNT) - 1);
     let after_business = business();

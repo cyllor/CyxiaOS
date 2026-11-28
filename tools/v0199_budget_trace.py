@@ -67,6 +67,55 @@ def inspect_failure_trace(raw):
                 sampled_cpu_ns=counter-origin_counter, last_debit_ns=last_debit)
 
 
+
+SUSTAINED_FAILURE_MAGIC = 0x435958534641494C
+
+
+def inspect_sustained_failure(page, raw):
+    """Decode the terminal-only decision return overlay, never a PASS verdict."""
+    require(len(page) == 4096, "wrong terminal native page size")
+    words = struct.unpack("<512Q", page)
+    require(words[0] == words[72] == 0 and words[128:130] == (SUSTAINED_FAILURE_MAGIC, 16),
+            "invalid sustained failure overlay")
+    prefix = inspect_failure_trace(raw)
+    windows = list(struct.iter_unpack("<6Q", page[80 * 8:128 * 8]))
+    returns = list(struct.iter_unpack("<8Q", page[130 * 8:258 * 8]))
+    trace = list(ROW.iter_unpack(raw[HEADER.size:HEADER.size + prefix["intervals"] * ROW.size]))
+    first = windows[0][0]
+    seen = set()
+    details = []
+    union = 0
+    previous_end = 0
+    for i, (window, begin, end, mask, refused, reads) in enumerate(windows):
+        require(window == first + i and max(1, previous_end) <= begin < end <= len(trace)
+                and mask & 0xF3 == 0xF3 and mask <= 0xFF and (refused, reads) == (3, 4),
+                "invalid terminal sustained window")
+        union |= mask
+        previous_end = end
+        for index in (2, 3):
+            grants = [n for n in range(begin, end)
+                      if ((trace[n][4] >> 8) & 0xff) == index + 1]
+            expected_scope = (2 << 32) | (1 << 16) | ((index + 1) << 8) | 3
+            require(len(grants) == 1 and trace[grants[0]][2] == 250_000
+                    and trace[grants[0]][4] == expected_scope
+                    and trace[grants[0] - 1][0] // WINDOW == window
+                    and (trace[grants[0]][0] - 1) // WINDOW == window,
+                    "missing exact terminal decision grant")
+    require(union != 0xff, "terminal sustained failure has complete progress")
+    for window, index, before_pc, after_pc, preemptions, clocks, yields, calls in returns:
+        key = (window, index)
+        require(first <= window < first + 8 and index in (2, 3) and key not in seen
+                and preemptions + clocks + yields + calls <= 1
+                and bool(windows[window - first][3] & (1 << index)) == (calls == 1),
+                "invalid terminal decision return")
+        seen.add(key)
+        details.append(dict(window=window, role_index=index, before_pc=before_pc, after_pc=after_pc,
+                            timer_returns=preemptions, clock_calls=clocks, yields=yields, role_calls=calls))
+    return dict(scope="terminal_sustained_failure_only", progress_mask=union,
+                missing_role_indices=[i for i in range(8) if not union & (1 << i)],
+                budget_prefix=prefix, decision_returns=details)
+
+
 def verify_trace(raw, summary, replacement_roles=None, recovery_slices=None, *, boot_accounting=None):
     """Replay scalar accounting and bind the optional boot-entry prefix."""
     require(len(raw) == TRACE_BYTES, "wrong stopped CPU0 trace size")
