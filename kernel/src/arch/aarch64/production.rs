@@ -1293,9 +1293,18 @@ pub(crate) fn run(info: &BootInfo) -> ! {
         .expect("deadline");
     loop {
         let done = (0..ROLE_COUNT).all(|i| {
+            // A snapshot/audit role yielding after a refused or malformed
+            // request is not evidence that its authenticated endpoint ran.
+            let endpoint = matches!(
+                ROLES[i],
+                Role::Operations | Role::Security | Role::DeterministicController | Role::Supervisor
+            );
             PIE_CLOCKS[i].load(Ordering::Acquire) >= 1
-                && (PIE_ROLE_CALLS[i].load(Ordering::Acquire) >= 1
-                    || PIE_YIELDS[i].load(Ordering::Acquire) >= 1)
+                && if endpoint {
+                    PIE_ROLE_CALLS[i].load(Ordering::Acquire) >= 1
+                } else {
+                    PIE_YIELDS[i].load(Ordering::Acquire) >= 1
+                }
         });
         if done {
             break;

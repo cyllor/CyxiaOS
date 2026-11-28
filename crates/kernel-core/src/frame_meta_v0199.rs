@@ -619,7 +619,9 @@ impl<'a> Ledger<'a> {
                 // until a zero proof, with no owner and possibly generation 0.
                 if state == PERMANENT && r.owner_slot != NONE {
                     let pa = self.base + (batch_index * ROW_BATCH + index) as u64 * PAGE;
-                    if !r.is_static_dma() || !self.statically_pinned(pa..pa + PAGE, StaticClass::Arena) {
+                    if !r.is_static_dma()
+                        || !self.statically_pinned(pa..pa + PAGE, StaticClass::Arena)
+                    {
                         return Err(Error::Conflict);
                     }
                 } else if state == FREE
@@ -895,8 +897,14 @@ impl<'a> Ledger<'a> {
             return Err(Error::Busy);
         }
         verify_and_zero(pa)?;
-        *r = FrameMeta::unowned(FREE, h.generation);
-        self.next_free = self.next_free.min(h.index as usize);
+        // After the last possible generation, retirement must not publish
+        // an unusable ID to a delegated free pool or the reference allocator.
+        if h.generation == u64::MAX {
+            *r = FrameMeta::unowned(PERMANENT, h.generation);
+        } else {
+            *r = FrameMeta::unowned(FREE, h.generation);
+            self.next_free = self.next_free.min(h.index as usize);
+        }
         Ok(())
     }
 
@@ -925,9 +933,8 @@ impl<'a> Ledger<'a> {
         if !owner.valid() {
             return Err(Error::Unauthorized);
         }
-        let reusable = r.flags == FREE
-            || r.flags == (FREE | DIRTY)
-            || r.flags == (QUARANTINED | DIRTY);
+        let reusable =
+            r.flags == FREE || r.flags == (FREE | DIRTY) || r.flags == (QUARANTINED | DIRTY);
         if !reusable || r.owner_slot != NONE || r.owner_generation != 0 || !r.empty_refs() {
             return Err(Error::Busy);
         }
@@ -1390,6 +1397,49 @@ mod tests {
         assert_eq!(ledger.reserve_exact(first, owner), Err(Error::Exhausted));
         assert_eq!(ledger.rows[first as usize].flags, PERMANENT);
         assert_eq!(ledger.reserve(owner).unwrap().index(), first + 1);
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    #[test]
+    fn last_generation_reclaimed_by_pool_is_permanently_retired() {
+        use crate::v0301_candidate::{page_transfer::Custody, pages::Owner as Shard};
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let ram = MemoryRegion {
+            kind: RegionKind::Ram,
+            ..region(0, RAM_BYTES)
+        };
+        let fixed = [
+            region(0, 64 * 1024 * 1024),
+            region(64 * 1024 * 1024, TABLE_BYTES as u64),
+            region(74 * 1024 * 1024, POOL_BYTES),
+            region(82 * 1024 * 1024, POOL_BYTES),
+        ];
+        let mut ledger = Ledger::initialize(&mut rows, ram, fixed, &[]).unwrap();
+        let first = (90 * 1024 * 1024 / PAGE) as u32;
+        ledger.rows[first as usize].frame_generation = u64::MAX - 1;
+        let mut custody = Custody::<1>::new(1).unwrap();
+        let mut pool = custody
+            .register::<1>(&ledger, Shard::Root, 1, &[first])
+            .unwrap();
+        let mut page = Some(
+            pool.reserve(
+                &mut ledger,
+                Owner {
+                    slot: 1,
+                    generation: 1,
+                },
+            )
+            .unwrap(),
+        );
+        let handle = page.as_ref().unwrap().handle();
+        assert_eq!(handle.generation(), u64::MAX);
+        ledger.quarantine(handle).unwrap();
+        pool.reclaim(&mut ledger, &mut page, |_| Ok(())).unwrap();
+        assert!(page.is_none());
+        assert_eq!(pool.free(), 0);
+        assert_eq!(pool.owned(), 0);
+        assert_eq!(ledger.rows[first as usize].flags, PERMANENT);
+        assert_eq!(ledger.exact_free(first), Ok(false));
     }
 
     #[test]
@@ -2275,18 +2325,20 @@ mod tests {
             bridge.ledger.borrow_mut().record_retired(0x40000000),
             Err(Error::Busy)
         );
-        assert!(bridge
-            .ledger
-            .borrow_mut()
-            .record_alloc(
-                0x40001000,
-                Owner {
-                    slot: 7,
-                    generation: 1
-                },
-                1
-            )
-            .is_ok());
+        assert!(
+            bridge
+                .ledger
+                .borrow_mut()
+                .record_alloc(
+                    0x40001000,
+                    Owner {
+                        slot: 7,
+                        generation: 1
+                    },
+                    1
+                )
+                .is_ok()
+        );
         assert_eq!(
             bridge.ledger.borrow_mut().record_retired(0x40001000),
             Err(Error::Busy)

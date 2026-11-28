@@ -122,7 +122,10 @@ fn put16(b:&mut[u8],at:usize,v:u16){b[at..at+2].copy_from_slice(&v.to_le_bytes()
 fn put32(b:&mut[u8],at:usize,v:u32){b[at..at+4].copy_from_slice(&v.to_le_bytes());}
 fn put64(b:&mut[u8],at:usize,v:u64){b[at..at+8].copy_from_slice(&v.to_le_bytes());}
 fn read_snapshot(cap:u64,target:u64,reply:&mut[u8;264])->i64{
-    call(0x40,[cap,1,target,reply.as_mut_ptr() as u64,264,0])
+    // Security's bootstrap request must select its authorized redacted D12
+    // view, not the Operations/Controller D01 scheduling view.
+    let domain=if ROLE==7{12}else{1};
+    call(0x40,[cap,domain,target,reply.as_mut_ptr() as u64,264,0])
 }
 fn snapshot(cap:u64,target:u64)->i64{
     let mut reply=[0u8;264];

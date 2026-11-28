@@ -9,3 +9,5 @@ pub mod locks;
 pub mod pages;
 pub mod quota;
 pub mod versions;
+
+pub mod page_transfer;

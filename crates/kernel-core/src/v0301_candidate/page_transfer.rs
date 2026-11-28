@@ -1,0 +1,537 @@
+//! F12 §7.5.2/7.5.6: exact physical-ID custody for a bounded delegated pool.
+//!
+//! FrameMeta remains the physical authority. The root owns one delegation
+//! index and retained transfer records; each registered pool owns its free-ID
+//! stack. EXPORT removes IDs from that stack before publishing the record;
+//! only a terminal root transition can put them in another stack. Local
+//! reserve/reclaim do not access the root book. The actual root/source/target
+//! locks, boot-time unique registration, group quota/credit gates, physical
+//! zero/drain proof, and linked free-list storage still need native integration.
+//! This candidate uses a bounded root inventory, not the entire RAM allocator.
+use super::pages::{DelegationIndex, FRAME_COUNT, Owner};
+use crate::{
+    frame_meta_v0199::{Handle, Ledger, Owner as FrameOwner},
+    security::Error,
+};
+
+pub const BATCH_MAX: usize = 32;
+pub const RECORD_MAX: usize = 64;
+pub const METADATA_BYTES: usize = 32 * 1024;
+
+fn next(version: u64) -> Result<u64, Error> {
+    version.checked_add(1).ok_or(Error::Exhausted)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Batch {
+    ids: [u32; BATCH_MAX],
+    len: u8,
+}
+
+impl Batch {
+    pub fn new(ids: &[u32]) -> Result<Self, Error> {
+        if ids.is_empty()
+            || ids.len() > BATCH_MAX
+            || ids.iter().any(|&id| id as usize >= FRAME_COUNT)
+            || ids.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err(Error::Invalid);
+        }
+        let mut result = Self {
+            ids: [0; BATCH_MAX],
+            len: ids.len() as u8,
+        };
+        result.ids[..ids.len()].copy_from_slice(ids);
+        Ok(result)
+    }
+
+    pub fn ids(&self) -> &[u32] {
+        &self.ids[..usize::from(self.len)]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PoolIdentity {
+    boot: u64,
+    owner: Owner,
+    generation: u64,
+}
+
+#[must_use = "retain the exact physical handle until proved reclamation"]
+pub struct LocalPage {
+    pool: PoolIdentity,
+    handle: Handle,
+}
+
+impl LocalPage {
+    pub fn handle(&self) -> Handle {
+        self.handle
+    }
+}
+
+/// One registered inventory, including slots for eventual return of active
+/// pages. The fixed-size backing is a candidate metadata bound, not a new
+/// grant, and may not be allocated dynamically on the ordinary hot path.
+pub struct FreePool<const N: usize> {
+    identity: PoolIdentity,
+    ids: [u32; N],
+    free: usize,
+    owned: usize,
+    sequence: u64,
+}
+
+impl<const N: usize> FreePool<N> {
+    pub fn identity(&self) -> PoolIdentity {
+        self.identity
+    }
+    pub fn free(&self) -> usize {
+        self.free
+    }
+    pub fn owned(&self) -> usize {
+        self.owned
+    }
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    pub fn tail(&self, count: usize) -> Result<Batch, Error> {
+        if count == 0 || count > BATCH_MAX || count > self.free {
+            return Err(Error::Invalid);
+        }
+        let mut ids = [0; BATCH_MAX];
+        ids[..count].copy_from_slice(&self.ids[self.free - count..self.free]);
+        ids[..count].sort_unstable();
+        Batch::new(&ids[..count])
+    }
+
+    /// Caller holds the actual local resource, authorization and completion
+    /// gates. This consumes one previously delegated ID, not a new grant.
+    /// The real ledger still supplies the handle and frame generation.
+    pub fn reserve(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        owner: FrameOwner,
+    ) -> Result<LocalPage, Error> {
+        let slot = self.free.checked_sub(1).ok_or(Error::Capacity)?;
+        let id = self.ids[slot];
+        if !ledger.exact_free(id)? {
+            return Err(Error::Unknown);
+        }
+        let sequence = next(self.sequence)?;
+        let handle = ledger.reserve_exact(id, owner)?;
+        self.sequence = sequence;
+        self.free = slot;
+        self.ids[slot] = 0;
+        Ok(LocalPage {
+            pool: self.identity,
+            handle,
+        })
+    }
+
+    /// The actual FrameMeta quarantine, references, and zero proof are
+    /// authoritative. Failure retains the token and the original obligation.
+    /// An exhausted generation becomes permanent rather than re-entering F.
+    pub fn reclaim(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        page: &mut Option<LocalPage>,
+        verify: impl FnOnce(u64) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let p = page.as_ref().ok_or(Error::Stale)?;
+        if p.pool != self.identity {
+            return Err(Error::Unauthorized);
+        }
+        if self.free >= self.owned || self.owned > N {
+            return Err(Error::Conflict);
+        }
+        let h = p.handle;
+        let sequence = next(self.sequence)?;
+        ledger.reclaim(h, verify)?;
+        self.sequence = sequence;
+        if h.generation() == u64::MAX {
+            self.owned -= 1;
+        } else {
+            self.ids[self.free] = h.index();
+            self.free += 1;
+        }
+        *page = None;
+        Ok(())
+    }
+
+    fn can_append(&self, count: usize) -> Result<(), Error> {
+        if count > N.checked_sub(self.owned).ok_or(Error::Conflict)? {
+            return Err(Error::Capacity);
+        }
+        Ok(())
+    }
+
+    // Both helpers follow complete validation in the root gate. No fallible
+    // operations occur after the index or the source free list changes.
+    fn append(&mut self, batch: Batch) {
+        let n = batch.ids().len();
+        self.ids[self.free..self.free + n].copy_from_slice(batch.ids());
+        self.free += n;
+        self.owned += n;
+    }
+
+    fn remove_tail(&mut self, n: usize) {
+        self.ids[self.free - n..self.free].fill(0);
+        self.free -= n;
+        self.owned -= n;
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum State {
+    Pending,
+    Unknown,
+    Imported,
+    Cancelled,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Receipt {
+    id: u64,
+    source: PoolIdentity,
+    target: PoolIdentity,
+    batch: Batch,
+    state: State,
+    landed: Option<PoolIdentity>,
+}
+
+impl Receipt {
+    pub fn state(self) -> State {
+        self.state
+    }
+    pub fn batch(self) -> Batch {
+        self.batch
+    }
+}
+
+/// Root-owned records: all pending, unknown and unacknowledged terminal
+/// transfers are retained. Only the root gate may call these methods. The
+/// high-water sequence survives record acknowledgment and forbids reissue.
+pub struct Custody<const R: usize> {
+    boot: u64,
+    registrations: [u64; 4],
+    index: DelegationIndex,
+    records: [Option<Receipt>; R],
+    high: u64,
+    generation: u64,
+    pool_bytes: usize,
+}
+
+const _: () = assert!(
+    core::mem::size_of::<Custody<RECORD_MAX>>() - core::mem::size_of::<DelegationIndex>()
+        <= METADATA_BYTES
+);
+
+impl<const R: usize> Custody<R> {
+    pub fn new(boot: u64) -> Result<Self, Error> {
+        if boot == 0 || R == 0 || R > RECORD_MAX {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            boot,
+            registrations: [0; 4],
+            index: DelegationIndex::new(),
+            records: [None; R],
+            high: 0,
+            generation: 1,
+            pool_bytes: 0,
+        })
+    }
+
+    /// Boot-time initialization only. Only root may start with an inventory;
+    /// all local pools receive IDs exclusively via a transfer. The caller
+    /// establishes that this is the sole book and disables the old allocator
+    /// for the selected inventory. No live registration replacement here.
+    pub fn register<const N: usize>(
+        &mut self,
+        ledger: &Ledger<'_>,
+        owner: Owner,
+        generation: u64,
+        initial: &[u32],
+    ) -> Result<FreePool<N>, Error> {
+        if N == 0
+            || N > FRAME_COUNT
+            || generation == 0
+            || initial.len() > N
+            || (owner != Owner::Root && !initial.is_empty())
+            || initial.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err(Error::Invalid);
+        }
+        if self.registrations[owner as usize] != 0 {
+            return Err(Error::Conflict);
+        }
+        let generation_next = next(self.generation)?;
+        let pool_bytes = self
+            .pool_bytes
+            .checked_add(core::mem::size_of::<FreePool<N>>())
+            .ok_or(Error::Capacity)?;
+        if Self::book_bytes()
+            .checked_add(pool_bytes)
+            .ok_or(Error::Capacity)?
+            > METADATA_BYTES
+        {
+            return Err(Error::Capacity);
+        }
+        for &id in initial {
+            if self.owner(id)? != Owner::Root || !ledger.exact_free(id)? {
+                return Err(Error::Busy);
+            }
+        }
+        let mut ids = [0; N];
+        ids[..initial.len()].copy_from_slice(initial);
+        self.registrations[owner as usize] = generation;
+        self.pool_bytes = pool_bytes;
+        self.generation = generation_next;
+        Ok(FreePool {
+            identity: PoolIdentity {
+                boot: self.boot,
+                owner,
+                generation,
+            },
+            ids,
+            free: initial.len(),
+            owned: initial.len(),
+            sequence: 1,
+        })
+    }
+
+    const fn book_bytes() -> usize {
+        core::mem::size_of::<Self>() - core::mem::size_of::<DelegationIndex>()
+    }
+
+    /// Candidate transfer/queue row, including registered free-ID stack
+    /// backing. The separately charged 64 KiB index is excluded. This does
+    /// not account for the rest of the kernel's actual linked queue objects.
+    pub fn metadata_bytes(&self) -> usize {
+        Self::book_bytes() + self.pool_bytes
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn owner(&self, id: u32) -> Result<Owner, Error> {
+        self.index.owner(id as usize).map_err(|_| Error::Invalid)
+    }
+
+    fn check_pool(&self, pool: PoolIdentity) -> Result<(), Error> {
+        if pool.boot != self.boot
+            || pool.generation == 0
+            || self.registrations[pool.owner as usize] != pool.generation
+        {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
+    fn record_slot(&self, id: u64) -> Result<usize, Error> {
+        if id == 0 {
+            return Err(Error::Invalid);
+        }
+        self.records
+            .iter()
+            .position(|r| r.is_some_and(|r| r.id == id))
+            .ok_or(Error::Stale)
+    }
+
+    pub fn query(&self, id: u64) -> Result<Receipt, Error> {
+        Ok(self.records[self.record_slot(id)?].unwrap())
+    }
+
+    fn check_batch(&self, ledger: &Ledger<'_>, batch: Batch, source: Owner) -> Result<(), Error> {
+        for &id in batch.ids() {
+            if self.owner(id)? != source {
+                return Err(Error::Stale);
+            }
+            if !ledger.exact_free(id)? {
+                return Err(Error::Busy);
+            }
+        }
+        Ok(())
+    }
+
+    /// Root→source gate: exact IDs leave source F and enter retained X.
+    /// Replay returns the original state, before checking the now-changed F.
+    pub fn export<const N: usize>(
+        &mut self,
+        ledger: &Ledger<'_>,
+        id: u64,
+        source: &mut FreePool<N>,
+        target: PoolIdentity,
+        batch: Batch,
+    ) -> Result<Receipt, Error> {
+        self.check_pool(source.identity)?;
+        self.check_pool(target)?;
+        if source.identity == target || id == 0 {
+            return Err(Error::Invalid);
+        }
+        if let Ok(old) = self.query(id) {
+            return if (old.source, old.target, old.batch) == (source.identity, target, batch) {
+                Ok(old)
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        if id <= self.high {
+            return Err(Error::Stale);
+        }
+        if id != self.high.checked_add(1).ok_or(Error::Exhausted)? {
+            return Err(Error::Invalid);
+        }
+        let slot = self
+            .records
+            .iter()
+            .position(Option::is_none)
+            .ok_or(Error::Capacity)?;
+        if source.tail(batch.ids().len())? != batch {
+            return Err(Error::Conflict);
+        }
+        self.check_batch(ledger, batch, source.identity.owner)?;
+        let generation = next(self.generation)?;
+        let sequence = next(source.sequence)?;
+        let record = Receipt {
+            id,
+            source: source.identity,
+            target,
+            batch,
+            state: State::Pending,
+            landed: None,
+        };
+        source.remove_tail(batch.ids().len());
+        source.sequence = sequence;
+        self.records[slot] = Some(record);
+        self.high = id;
+        self.generation = generation;
+        Ok(record)
+    }
+
+    pub fn mark_unknown(&mut self, id: u64) -> Result<(), Error> {
+        let slot = self.record_slot(id)?;
+        let r = self.records[slot].as_mut().unwrap();
+        match r.state {
+            State::Pending => {
+                let generation = next(self.generation)?;
+                r.state = State::Unknown;
+                self.generation = generation;
+            }
+            State::Unknown => (),
+            _ => return Err(Error::Conflict),
+        }
+        Ok(())
+    }
+
+    /// Root→target gate. Source is not accessed: its IDs were removed by
+    /// EXPORT. Local quota/credit and target eligibility remain native gate
+    /// obligations, not proof supplied by a model or by this record alone.
+    pub fn import<const N: usize>(
+        &mut self,
+        ledger: &Ledger<'_>,
+        id: u64,
+        target: &mut FreePool<N>,
+    ) -> Result<Receipt, Error> {
+        let r = self.query(id)?;
+        if r.target != target.identity {
+            return Err(Error::Unauthorized);
+        }
+        self.finish(ledger, id, target, State::Imported, false, || Ok(()))
+    }
+
+    pub fn cancel<const N: usize>(
+        &mut self,
+        ledger: &Ledger<'_>,
+        id: u64,
+        destination: &mut FreePool<N>,
+    ) -> Result<Receipt, Error> {
+        self.finish(ledger, id, destination, State::Cancelled, false, || Ok(()))
+    }
+
+    /// UNKNOWN remains charged unless the actual authority establishes a
+    /// reliable stop/reset or non-import proof. The verifier is a trusted
+    /// nonmutating adapter called after all other fallible checks.
+    pub fn reconcile_cancel<const N: usize>(
+        &mut self,
+        ledger: &Ledger<'_>,
+        id: u64,
+        destination: &mut FreePool<N>,
+        verify: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<Receipt, Error> {
+        self.finish(ledger, id, destination, State::Cancelled, true, verify)
+    }
+
+    fn finish<const N: usize>(
+        &mut self,
+        ledger: &Ledger<'_>,
+        id: u64,
+        destination: &mut FreePool<N>,
+        terminal: State,
+        reconcile: bool,
+        verify: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<Receipt, Error> {
+        self.check_pool(destination.identity)?;
+        let slot = self.record_slot(id)?;
+        let mut r = self.records[slot].unwrap();
+        if terminal == State::Cancelled
+            && destination.identity != r.source
+            && destination.identity.owner != Owner::Root
+        {
+            return Err(Error::Unauthorized);
+        }
+        match r.state {
+            State::Imported | State::Cancelled => {
+                return if r.state == terminal && r.landed == Some(destination.identity) {
+                    Ok(r)
+                } else {
+                    Err(Error::Conflict)
+                };
+            }
+            State::Unknown if !reconcile => return Err(Error::Unknown),
+            State::Pending if reconcile => return Err(Error::Conflict),
+            _ => (),
+        }
+        destination.can_append(r.batch.ids().len())?;
+        self.check_batch(ledger, r.batch, r.source.owner)?;
+        let generation = next(self.generation)?;
+        let sequence = next(destination.sequence)?;
+        verify()?;
+        if r.source.owner != destination.identity.owner {
+            let mut ids = [0usize; BATCH_MAX];
+            for (out, &id) in ids.iter_mut().zip(r.batch.ids()) {
+                *out = id as usize;
+            }
+            self.index
+                .reassign_from_ledger(
+                    ledger,
+                    &ids[..r.batch.ids().len()],
+                    r.source.owner,
+                    destination.identity.owner,
+                )
+                .map_err(|_| Error::Conflict)?;
+        }
+        destination.append(r.batch);
+        destination.sequence = sequence;
+        self.generation = generation;
+        r.state = terminal;
+        r.landed = Some(destination.identity);
+        self.records[slot] = Some(r);
+        Ok(r)
+    }
+
+    pub fn ack(&mut self, id: u64) -> Result<(), Error> {
+        let slot = self.record_slot(id)?;
+        if !matches!(
+            self.records[slot].unwrap().state,
+            State::Imported | State::Cancelled
+        ) {
+            return Err(Error::Busy);
+        }
+        let generation = next(self.generation)?;
+        self.records[slot] = None;
+        self.generation = generation;
+        Ok(())
+    }
+}
