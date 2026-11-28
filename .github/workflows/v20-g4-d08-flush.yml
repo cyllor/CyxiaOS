@@ -92,10 +92,15 @@ jobs:
           set -euo pipefail
           dir=artifacts/g4-d08
           binary="$RUNNER_TEMP/qemu-source/build/qemu-system-aarch64"
+          # Preserve the exact tested executable, not just its hash, for
+          # independent offline identity checks and replay. This does not
+          # authenticate the CI-local freeze or confer a formal Verdict.
+          install -m 0755 "$binary" "$dir/qemu-system-aarch64"
+          cmp "$binary" "$dir/qemu-system-aarch64"
           # This CI-local pre-run hash manifest is not a separately authenticated
           # normative run manifest, so the checker retains formal_status=NOT_RUN.
           git ls-files -z 'tools/*.py' 'tests/fixtures/v020-signed-scratch/**' | xargs -0 sha256sum > "$dir/pre-run.sha256"
-          sha256sum "$binary" "$dir/fresh.elf" "$dir/reopen.elf" Cargo.lock docs/design/baselines/v0.19.9-implementation-spec.txt tools/v0199-required-proof-inventory.json tools/qemu/cyxia-per-vcpu-pmu.patch "$dir/commit.txt" "$dir/tree.txt" "$dir/rustc.txt" "$dir/cargo.txt" "$dir/python.txt" "$dir/qemu-applied.patch" "$dir/qemu-upstream.txt" >> "$dir/pre-run.sha256"
+          sha256sum "$binary" "$dir/qemu-system-aarch64" "$dir/fresh.elf" "$dir/reopen.elf" Cargo.lock docs/design/baselines/v0.19.9-implementation-spec.txt tools/v0199-required-proof-inventory.json tools/qemu/cyxia-per-vcpu-pmu.patch "$dir/commit.txt" "$dir/tree.txt" "$dir/rustc.txt" "$dir/cargo.txt" "$dir/python.txt" "$dir/qemu-applied.patch" "$dir/qemu-upstream.txt" >> "$dir/pre-run.sha256"
           sha256sum "$dir/pre-run.sha256" > "$dir/pre-run.digest"
           git diff --exit-code HEAD
           read -r expected ignored < <(sha256sum "$binary")

@@ -30,6 +30,12 @@ VERSION_1 = "VIRTIO_F_VERSION_1"
 DRIVER_OK = "VIRTIO_CONFIG_S_DRIVER_OK"
 FAILED = "VIRTIO_CONFIG_S_FAILED"
 COUNTERS = ("rd_operations", "wr_operations", "flush_operations")
+# A failed or invalid request can leave the successful operation counters at
+# zero. The pinned QEMU exposes these counters separately. Do not interpret
+# zero successes as proof that a refused mount never accessed the device.
+OTHER_COUNTERS = ("unmap_operations", "zone_append_operations")
+ERROR_COUNTERS = tuple(f"{prefix}_{counter}" for prefix in ("failed", "invalid")
+                       for counter in COUNTERS + OTHER_COUNTERS)
 
 
 def names(labels):
@@ -44,6 +50,13 @@ def device_snapshot(qmp, disk: Path) -> dict:
               if item.get("device") == "scratch")
     require(drive.get("qdev") == "d08" and drive["inserted"]["file"] == str(disk),
             "QEMU block backend differs from the writable scratch input")
+    require(stats.get("account_failed") is True and stats.get("account_invalid") is True,
+            "QEMU block failure/invalid accounting is disabled or missing")
+    require(all(type(stats.get(key)) is int and 0 <= stats[key] < 2**64
+                for key in COUNTERS + OTHER_COUNTERS + ERROR_COUNTERS),
+            "missing or invalid QEMU block operation counter")
+    require(all(stats[key] == 0 for key in OTHER_COUNTERS + ERROR_COUNTERS),
+            "unexpected failed, invalid or non-mount block operation")
     return {"virtio": status, "drive": drive["inserted"], "operations": {k: stats[k] for k in COUNTERS}}
 
 
