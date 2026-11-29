@@ -150,6 +150,40 @@ class TranscriptTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'SHUTDOWN origin'):
             self.replay()
 
+    def test_no_argument_commands_reject_unknown_fields(self):
+        for command in ('query-cpus-fast', 'stop', 'quit'):
+            with self.subTest(command=command):
+                msg = next(r['message'] for r in self.records
+                           if r['message'].get('execute') == command)
+                msg['arguments'] = {'invented': True}
+                try:
+                    with self.assertRaises(ValueError):
+                        self.stopped_replay()
+                finally:
+                    msg['arguments'] = {}
+                    self.records = [r for r in self.records
+                                    if r['message'].get('event') != 'STOP']
+
+    def test_exact_integer_qmp_version(self):
+        self.records[0]['message']['QMP']['version']['qemu']['major'] = 10.0
+        with self.assertRaises(ValueError):
+            self.stopped_replay()
+
+    def test_exact_integer_readback_size(self):
+        self.records[7]['message']['arguments']['size'] = 4096.0
+        with self.assertRaises(ValueError):
+            self.stopped_replay()
+
+    def test_exact_readback_arguments(self):
+        self.records[7]['message']['arguments']['invented'] = True
+        with self.assertRaises(ValueError):
+            self.stopped_replay()
+
+    def test_exact_integer_ringbuf_size(self):
+        self.records[3]['message']['arguments']['size'] = 1048576.0
+        with self.assertRaises(ValueError):
+            self.stopped_replay()
+
     def test_missing_response(self):
         self.records.pop()
         with self.assertRaisesRegex(ValueError, 'incomplete'): self.stopped_replay()

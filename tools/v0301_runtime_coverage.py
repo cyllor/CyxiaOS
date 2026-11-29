@@ -66,8 +66,10 @@ def replay_qmp(raw):
         direction = row['direction']
         require(direction in ('send', 'receive'), 'invalid QMP direction')
         if direction == 'receive' and 'QMP' in m:
-            require(not greeting and not seen and m['QMP']['version']['qemu'] ==
-                    {'major': 10, 'minor': 2, 'micro': 2}, 'wrong QMP greeting')
+            version = m['QMP']['version']['qemu']
+            require(not greeting and not seen and isinstance(version, dict) and
+                    all(type(v) is int for v in version.values()) and
+                    version == {'major': 10, 'minor': 2, 'micro': 2}, 'wrong QMP greeting')
             greeting = True
             continue
         require(greeting, 'missing QMP greeting')
@@ -110,6 +112,9 @@ def replay_qmp(raw):
         cmd, args, ret = pending['execute'], pending.get('arguments', {}), m['return']
         pending = None
         require(capabilities or cmd == 'qmp_capabilities', 'missing QMP capabilities')
+        require(isinstance(args, dict), 'invalid QMP arguments')
+        if cmd in ('qmp_capabilities', 'query-cpus-fast', 'stop', 'quit'):
+            require(not args, 'unexpected QMP arguments: ' + cmd)
         if cmd in ('qmp_capabilities', 'stop', 'pmemsave', 'quit'):
             require(ret == {}, 'unexpected QMP command return: ' + cmd)
         if cmd == 'query-cpus-fast':
@@ -125,7 +130,7 @@ def replay_qmp(raw):
                     and len({c['thread-id'] for c in ret}) == 4, 'wrong CPU roster')
             cpu = ret
         elif cmd == 'ringbuf-read':
-            require(not stop_ack and cpu is not None and args ==
+            require(not stop_ack and cpu is not None and type(args.get('size')) is int and args ==
                     {'device': 'cyxlog', 'format': 'base64', 'size': 1048576}, 'wrong UART request')
             serial.extend(base64.b64decode(ret, validate=True))
             require(len(serial) <= 2*1024*1024, 'UART budget exceeded')
@@ -133,6 +138,9 @@ def replay_qmp(raw):
             require(not stop_ack and cpu is not None and bool(serial), 'invalid stop order')
             stop_ack = True
         elif cmd == 'pmemsave':
+            require(set(args) == {'filename', 'size', 'val'} and
+                    type(args['filename']) is str and bool(args['filename']) and
+                    type(args['size']) is int, 'invalid stopped readback arguments')
             name = Path(args['filename']).name
             require(stop_ack and stop_event and name not in pages and args['size'] == 4096 and
                     type(args['val']) is int and args['val'] >= 0 and args['val'] % 4096 == 0,
