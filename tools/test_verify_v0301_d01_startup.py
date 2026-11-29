@@ -57,6 +57,11 @@ class D01VerifierTests(unittest.TestCase):
         for name, invalid in cases.items():
             with self.subTest(case=name), self.assertRaises(ValueError):
                 accept([first, invalid])
+        # A non-Decision role must not be able to spend Decision credit.
+        for debit in (1, 100000):
+            with self.subTest(debit=debit), self.assertRaises(ValueError):
+                accept([first, (6, debit, 200000, 700000, 50400000, 3, 1),
+                        (8, 200000, 200000, 1000000, 50700000, 3, 1)])
         # Cold-start usage remains charged when ordinary work opens in the same window.
         cold = (8, 150000, 500000, 200000, 50001000, 3, 1)
         ordinary = (2, 200000, 350000, 500000, 50200000, 3, 1)
@@ -87,6 +92,10 @@ class D01VerifierTests(unittest.TestCase):
             role: [{"returns": 1, "actual_ns": 20, "quota_ns": 30}] for role in (2, 8)}}
         control = report(9, 1) + report(10, 2)
         self.assertEqual(len(verify_positive([ready, opened, progress], probes, control, lock, trace, 2)), 2)
+        for marker in ("DEADLINE", "COORD_OVERRUN", "EXIT", "ROLE_FAULT"):
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                verify_positive([ready, opened, progress, f"V020_SIGNED_RESIDENT_{marker} a=2 b=0 c=0"],
+                                probes, control, lock, trace, 2)
         for lines in ([ready, opened, progress, "V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0"],
                       [progress, ready, opened], [ready, progress, opened],
                       [progress, ready, opened, progress]):
@@ -247,11 +256,26 @@ class D01VerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "extent"):
             read_decision_totals(raw[:-1])
         for field, value in (("actual_max_ns", 0), ("grant_at_max_ns", 1),
-                             ("largest_grant_ns", 400001), ("overruns", 1)):
+                             ("largest_grant_ns", 400001), ("overruns", 1), ("returns", 45)):
             modified = dict(totals)
             modified[8] = {**totals[8], field: value}
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "lifetime totals"):
                 verify_decision_totals(modified, 1200)
+
+    def test_lifetime_budget_cannot_understate_complete_ordinary_prefix(self):
+        totals = read_decision_totals(struct.pack("<14Q", 12, 15, 330000, 360000, 400000, 0, 1400,
+                                                  11, 22, 300000, 350000, 400000, 0, 1500))
+        trace = {"decision_turns": {
+            2: [dict(actual_ns=200000, quota_ns=400000, finished_ns=i+1, returns=1) for i in range(12)],
+            8: [dict(actual_ns=300000, quota_ns=400000, finished_ns=1500, returns=4)]}}
+        verify_decision_totals(totals, 1200, trace)
+        for role, field, value in ((2, "turns", 11), (2, "returns", 11),
+                                   (8, "actual_max_ns", 299999), (8, "largest_grant_ns", 399999),
+                                   (8, "last_finished_ns", 1499), (2, "last_finished_ns", 11)):
+            modified = dict(totals)
+            modified[role] = {**totals[role], field: value}
+            with self.subTest(role=role, field=field), self.assertRaises(ValueError):
+                verify_decision_totals(modified, 1200, trace)
 
 
 if __name__ == "__main__":

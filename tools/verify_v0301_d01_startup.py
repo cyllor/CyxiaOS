@@ -33,6 +33,8 @@ CONTROL_UNREADY = "V020_SIGNED_CONTROL_UNREADY"
 LOCK_CLOSED = "V020_SIGNED_D01_LOCK_CLOSED "
 FATAL = ("V020_SIGNED_RESIDENT_OVERRUN ",
          "V020_SIGNED_RESIDENT_FAULT ", "V020_SIGNED_ROLE_ISOLATED ",
+         "V020_SIGNED_RESIDENT_DEADLINE ", "V020_SIGNED_RESIDENT_COORD_OVERRUN ",
+         "V020_SIGNED_RESIDENT_EXIT ", "V020_SIGNED_RESIDENT_ROLE_FAULT ",
          "V020_SIGNED_RECOVERY_REPORT_LOSS ", STARTUP_FENCED)
 REPORT_BYTES = 98
 TARGET_ID = 0x100
@@ -89,6 +91,9 @@ def budget_prefix(raw, generations, ordinary_start=None):
         actual = tick - counter
         ordinary = (0 < quota <= NATIVE_DECISION_TURN if ordinary_start is None
                     else 0 < ordinary_start <= wall)
+        if actor not in decisions and (scope & 255) == 3:
+            decision_violations.append(dict(row=complete, actor=actor, scope=scope,
+                                            reason="Decision credit outside protected roles"))
         if actor in decisions:
             # D01's controller and Publisher consume the same prepaid domain
             # credit. Keep cold-start charges in the window when ordinary
@@ -166,15 +171,22 @@ def read_publisher_phases(raw, trace, complete, ordinary_start):
     return matched
 
 
-def verify_decision_totals(totals, completed_ns):
+def verify_decision_totals(totals, completed_ns, trace=None):
     if completed_ns is None:
         require(not any(any(row.values()) for row in totals.values()), "ordinary Decision work before open")
         return
     for role, row in totals.items():
-        require(row["turns"] > 0 and row["returns"] > 0 and row["overruns"] == 0
+        require(row["turns"] > 0 and 0 < row["returns"] <= 4 * row["turns"] and row["overruns"] == 0
                 and 0 < row["actual_max_ns"] <= row["grant_at_max_ns"] <= row["largest_grant_ns"]
                 <= NATIVE_DECISION_TURN and row["last_finished_ns"] > 0,
                 f"invalid ordinary Decision lifetime totals for role {role}")
+        if trace is not None:
+            turns = trace["decision_turns"][role]
+            require(row["turns"] >= len(turns) and row["returns"] >= sum(t["returns"] for t in turns)
+                    and all(row["actual_max_ns"] >= t["actual_ns"]
+                            and row["largest_grant_ns"] >= t["quota_ns"]
+                            and row["last_finished_ns"] >= t["finished_ns"] for t in turns),
+                    f"ordinary Decision lifetime totals understate complete prefix for role {role}")
     require(totals[8]["last_finished_ns"] >= completed_ns, "Publisher totals predate the latest APPLIED")
 
 
@@ -421,7 +433,7 @@ def capture(args, output, report):
                     (output / f"d01-applied-{receipt['plan_version']}.bin").write_bytes(raw)
                 report["observed_receipts"] = [receipt for _, receipt in partial]
                 if totals is not None and partial:
-                    verify_decision_totals(totals, partial[-1][1]["completed_ns"])
+                    verify_decision_totals(totals, partial[-1][1]["completed_ns"], report["budget"])
                     # A lifetime maximum does not replace prefix window accounting.
                     report["observed_budget_verified"] = (
                         not report["budget"]["decision_violations"]
