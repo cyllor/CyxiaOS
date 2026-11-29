@@ -422,12 +422,26 @@ impl LocalQuota {
         })
     }
 
+    /// A paired obligation belongs to its exact pool registration, not merely
+    /// the same boot/shard/resource and slot generation. Check before any
+    /// state transition or proof. Unique native registration remains required.
+    fn check_page_reservation(&self, page: &PageReservation) -> Result<Slot, Error> {
+        let slot = self.lookup(page.token)?;
+        let resource = page.page.as_ref().ok_or(Error::Stale)?;
+        if self.page_pool != Some(resource.pool_identity()) {
+            return Err(Error::Stale);
+        }
+        Ok(slot)
+    }
+
     /// Call only at the real admission linearization gate.
     pub fn activate_page(&mut self, page: &PageReservation) -> Result<(), Error> {
+        self.check_page_reservation(page)?;
         self.activate(page.token)
     }
 
     pub fn mark_page_unknown(&mut self, page: &PageReservation) -> Result<(), Error> {
+        self.check_page_reservation(page)?;
         self.mark_unknown(page.token)
     }
 
@@ -465,7 +479,9 @@ impl LocalQuota {
         cancel: bool,
         verify: impl FnOnce(u64) -> Result<(), FrameError>,
     ) -> Result<(), PrepareError<FrameError>> {
-        let s = self.lookup(page.token).map_err(PrepareError::Quota)?;
+        let s = self
+            .check_page_reservation(page)
+            .map_err(PrepareError::Quota)?;
         if (cancel && s.state != State::Reserved)
             || (!cancel && !matches!(s.state, State::Active | State::Unknown))
         {

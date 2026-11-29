@@ -74,6 +74,10 @@ pub struct LocalPage {
 }
 
 impl LocalPage {
+    pub(super) fn pool_identity(&self) -> PoolIdentity {
+        self.pool
+    }
+
     pub fn handle(&self) -> Handle {
         self.handle
     }

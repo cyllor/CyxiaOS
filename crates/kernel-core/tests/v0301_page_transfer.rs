@@ -1030,4 +1030,79 @@ mod registration_binding {
             (0, 0, State::Unknown)
         );
     }
+
+    fn paired(l: &Ledger<'_>, generation: u64, ids: &[u32]) -> (LocalQuota, FreePool<8>) {
+        let (mut book, mut root, mut pool) = registered(l, generation, ids);
+        let batch = root.tail(ids.len()).unwrap();
+        book.export(l, 1, &mut root, pool.identity(), batch)
+            .unwrap();
+        let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
+        q.bind_group(0, 1, 2).unwrap();
+        q.import_pages(&mut book, l, 1, &mut pool).unwrap();
+        (q, pool)
+    }
+
+    #[test]
+    fn foreign_reservation_cannot_activate_equal_slot_in_other_registration() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let (mut a, mut ap) = paired(&l, 1, &IDS[..2]);
+        let (mut b, mut bp) = paired(&l, 2, &IDS[2..]);
+        let pa = a.reserve_page(0, 0, 1, &mut ap, &mut l, ACTOR).unwrap();
+        let mut pb = b.reserve_page(0, 0, 1, &mut bp, &mut l, ACTOR).unwrap();
+        assert_eq!(b.activate_page(&pa), Err(QError::Stale));
+        l.quarantine(pb.handle().unwrap()).unwrap();
+        b.cancel_page(&mut pb, &mut bp, &mut l, |_| Ok(())).unwrap();
+        assert_eq!((b.physical_free(), b.group_free(0, 1)), (2, Ok(2)));
+        a.activate_page(&pa).unwrap();
+    }
+
+    #[test]
+    fn foreign_reservation_cannot_mark_other_registration_unknown() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let (mut a, mut ap) = paired(&l, 1, &IDS[..2]);
+        let (mut b, mut bp) = paired(&l, 2, &IDS[2..]);
+        let pa = a.reserve_page(0, 0, 1, &mut ap, &mut l, ACTOR).unwrap();
+        let mut pb = b.reserve_page(0, 0, 1, &mut bp, &mut l, ACTOR).unwrap();
+        a.activate_page(&pa).unwrap();
+        b.activate_page(&pb).unwrap();
+        assert_eq!(b.mark_page_unknown(&pa), Err(QError::Stale));
+        b.mark_page_unknown(&pb).unwrap();
+        l.quarantine(pb.handle().unwrap()).unwrap();
+        b.reclaim_page(&mut pb, &mut bp, &mut l, |_| Ok(()))
+            .unwrap();
+        assert_eq!((b.physical_free(), b.group_free(0, 1)), (2, Ok(2)));
+    }
+
+    #[test]
+    fn unbound_accounting_slot_cannot_consume_foreign_paired_reservation() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let (mut a, mut ap) = paired(&l, 1, &IDS[..2]);
+        let mut pa = a.reserve_page(0, 0, 1, &mut ap, &mut l, ACTOR).unwrap();
+        let h = pa.handle().unwrap();
+        l.quarantine(h).unwrap();
+        let mut other = LocalQuota::new(1, 1, Resource::Page, 2).unwrap();
+        other.bind_group(0, 1, 2).unwrap();
+        let raw = other.prepare(0, 0, 1, 1, 1).unwrap();
+        assert_eq!(
+            other.cancel_page(&mut pa, &mut ap, &mut l, |_| panic!(
+                "foreign obligation reached proof"
+            )),
+            Err(PrepareError::Quota(QError::Stale))
+        );
+        assert_eq!(other.activate_page(&pa), Err(QError::Stale));
+        assert_eq!(
+            (a.physical_free(), other.physical_free(), ap.free()),
+            (1, 1, 1)
+        );
+        assert_eq!(pa.handle(), Some(h));
+        other.rollback(raw).unwrap();
+        a.cancel_page(&mut pa, &mut ap, &mut l, |_| Ok(())).unwrap();
+        assert_eq!(
+            (a.physical_free(), other.physical_free(), ap.free()),
+            (2, 2, 2)
+        );
+    }
 }
