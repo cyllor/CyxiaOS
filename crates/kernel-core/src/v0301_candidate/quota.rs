@@ -4,7 +4,12 @@
 //! registered instance. The real family, shard, object and completion-slot
 //! gates must enclose use; this component does not establish any of them.
 //! A token identifies a reserved existing request/credit slot, not an EL0 grant.
-use crate::control_plane::Error;
+use super::page_transfer::{FreePool, LocalPage};
+use crate::{
+    control_plane::Error,
+    frame_meta_v0199::{Handle, Ledger, Owner as FrameOwner},
+    security::Error as FrameError,
+};
 
 const GROUPS: usize = 16;
 const SLOTS: usize = 64;
@@ -35,6 +40,21 @@ pub struct Token {
 pub enum PrepareError<E> {
     Quota(Error),
     Resource(E),
+}
+
+/// Candidate custody of one exact physical page and its accounting slot.
+/// Neither half can be extracted through this adapter. The native owner must
+/// retain this value (including on errors) until the real proof completes.
+#[must_use = "retain the paired obligation until proved cancellation or reclaim"]
+pub struct PageReservation {
+    token: Token,
+    page: Option<LocalPage>,
+}
+
+impl PageReservation {
+    pub fn handle(&self) -> Option<Handle> {
+        self.page.as_ref().map(LocalPage::handle)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -239,6 +259,124 @@ impl LocalQuota {
             },
             resource,
         ))
+    }
+
+    fn check_page_pool<const N: usize>(&self, pool: &FreePool<N>) -> Result<(), Error> {
+        if self.owner.resource != Resource::Page
+            || !pool
+                .identity()
+                .matches_business_shard(self.owner.boot, self.owner.cpu)
+        {
+            return Err(Error::Denied);
+        }
+        if self.physical_free as usize != pool.free()
+            || self.physical_limit as usize != pool.owned()
+        {
+            return Err(Error::NotReady);
+        }
+        Ok(())
+    }
+
+    /// Exact one-page candidate reservation. Requires unique registration,
+    /// authenticated subject/owner binding and all actual caller gates. The
+    /// free pool and accounting inventory must agree; transfer reconciliation
+    /// and shared-page references are intentionally outside this adapter.
+    pub fn reserve_page<const N: usize>(
+        &mut self,
+        slot: usize,
+        group: usize,
+        group_generation: u64,
+        pool: &mut FreePool<N>,
+        ledger: &mut Ledger<'_>,
+        owner: FrameOwner,
+    ) -> Result<PageReservation, PrepareError<FrameError>> {
+        self.check_page_pool(pool).map_err(PrepareError::Quota)?;
+        let (token, page) = self.prepare_with(slot, group, group_generation, 1, 1, || {
+            pool.reserve(ledger, owner)
+        })?;
+        Ok(PageReservation {
+            token,
+            page: Some(page),
+        })
+    }
+
+    /// Call only at the real admission linearization gate.
+    pub fn activate_page(&mut self, page: &PageReservation) -> Result<(), Error> {
+        self.activate(page.token)
+    }
+
+    pub fn mark_page_unknown(&mut self, page: &PageReservation) -> Result<(), Error> {
+        self.mark_unknown(page.token)
+    }
+
+    /// Unused reservation cancellation still needs exact physical release.
+    /// The caller must establish that no admitted external effect occurred.
+    pub fn cancel_page<const N: usize>(
+        &mut self,
+        page: &mut PageReservation,
+        pool: &mut FreePool<N>,
+        ledger: &mut Ledger<'_>,
+        verify: impl FnOnce(u64) -> Result<(), FrameError>,
+    ) -> Result<(), PrepareError<FrameError>> {
+        self.finish_page(page, pool, ledger, true, verify)
+    }
+
+    /// Active/UNKNOWN obligations remain charged until the authoritative
+    /// FrameMeta reclaim checks quarantine, references and actual proof.
+    /// The caller holds the same real locks and verifies the specific page's
+    /// unmap/TLBI/DMA drain and zero evidence. No proof is fabricated here.
+    pub fn reclaim_page<const N: usize>(
+        &mut self,
+        page: &mut PageReservation,
+        pool: &mut FreePool<N>,
+        ledger: &mut Ledger<'_>,
+        verify: impl FnOnce(u64) -> Result<(), FrameError>,
+    ) -> Result<(), PrepareError<FrameError>> {
+        self.finish_page(page, pool, ledger, false, verify)
+    }
+
+    fn finish_page<const N: usize>(
+        &mut self,
+        page: &mut PageReservation,
+        pool: &mut FreePool<N>,
+        ledger: &mut Ledger<'_>,
+        cancel: bool,
+        verify: impl FnOnce(u64) -> Result<(), FrameError>,
+    ) -> Result<(), PrepareError<FrameError>> {
+        let s = self.lookup(page.token).map_err(PrepareError::Quota)?;
+        if (cancel && s.state != State::Reserved)
+            || (!cancel && !matches!(s.state, State::Active | State::Unknown))
+        {
+            return Err(PrepareError::Quota(Error::Busy));
+        }
+        self.check_page_pool(pool).map_err(PrepareError::Quota)?;
+        if s.physical != 1 || s.quota != 1 {
+            return Err(PrepareError::Quota(Error::Invalid));
+        }
+        let handle = page.handle().ok_or(PrepareError::Quota(Error::Stale))?;
+        let (mut f, u) = self.returned(s).map_err(PrepareError::Quota)?;
+        let mut limit = self.physical_limit;
+        // FrameMeta permanently retires the last generation. Release the
+        // subject allowance, but remove that page from physical capacity.
+        if handle.generation() == u64::MAX {
+            f = f
+                .checked_sub(1)
+                .ok_or(PrepareError::Quota(Error::Invalid))?;
+            limit = limit
+                .checked_sub(1)
+                .ok_or(PrepareError::Quota(Error::Invalid))?;
+        }
+        if f > limit {
+            return Err(PrepareError::Quota(Error::Invalid));
+        }
+        // The pool checks exact identity and generation. Failure preserves
+        // both the paired handle and the quota; after success no fallible
+        // accounting operation remains.
+        pool.reclaim(ledger, &mut page.page, verify)
+            .map_err(PrepareError::Resource)?;
+        self.physical_limit = limit;
+        self.release(page.token.slot, s, f, u);
+        Ok(())
     }
 
     fn lookup(&self, token: Token) -> Result<Slot, Error> {

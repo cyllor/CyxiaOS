@@ -1442,6 +1442,89 @@ mod tests {
         assert_eq!(ledger.exact_free(first), Ok(false));
     }
 
+    #[cfg(feature = "v0301-candidate")]
+    #[test]
+    fn last_generation_bound_quota_retires_physical_capacity_only() {
+        use crate::control_plane::Error as QuotaError;
+        use crate::v0301_candidate::{
+            page_transfer::Custody,
+            pages::Owner as Shard,
+            quota::{LocalQuota, PrepareError, Resource},
+        };
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let ram = MemoryRegion {
+            kind: RegionKind::Ram,
+            ..region(0, RAM_BYTES)
+        };
+        let fixed = [
+            region(0, 64 * 1024 * 1024),
+            region(64 * 1024 * 1024, TABLE_BYTES as u64),
+            region(74 * 1024 * 1024, POOL_BYTES),
+            region(82 * 1024 * 1024, POOL_BYTES),
+        ];
+        let mut ledger = Ledger::initialize(&mut rows, ram, fixed, &[]).unwrap();
+        let first = (90 * 1024 * 1024 / PAGE) as u32;
+        ledger.rows[first as usize].frame_generation = u64::MAX - 1;
+        let mut custody = Custody::<1>::new(1).unwrap();
+        let mut root = custody
+            .register::<1>(&ledger, Shard::Root, 1, &[first])
+            .unwrap();
+        let mut pool = custody.register::<1>(&ledger, Shard::Cpu1, 1, &[]).unwrap();
+        let batch = root.tail(1).unwrap();
+        custody
+            .export(&ledger, 1, &mut root, pool.identity(), batch)
+            .unwrap();
+        custody.import(&ledger, 1, &mut pool).unwrap();
+        let mut quota = LocalQuota::new(1, 1, Resource::Page, 1).unwrap();
+        quota.bind_group(0, 1, 1).unwrap();
+        let owner = Owner {
+            slot: 1,
+            generation: 1,
+        };
+        let mut page = quota
+            .reserve_page(0, 0, 1, &mut pool, &mut ledger, owner)
+            .unwrap();
+        let handle = page.handle().unwrap();
+        assert_eq!(handle.generation(), u64::MAX);
+        quota.activate_page(&page).unwrap();
+        quota.mark_page_unknown(&page).unwrap();
+        ledger.quarantine(handle).unwrap();
+        assert_eq!(
+            quota.reclaim_page(&mut page, &mut pool, &mut ledger, |_| Err(Error::Unknown)),
+            Err(PrepareError::Resource(Error::Unknown))
+        );
+        assert_eq!(
+            (
+                pool.owned(),
+                pool.free(),
+                quota.physical_free(),
+                quota.group_free(0, 1)
+            ),
+            (1, 0, 0, Ok(0))
+        );
+        quota
+            .reclaim_page(&mut page, &mut pool, &mut ledger, |_| Ok(()))
+            .unwrap();
+        assert_eq!(
+            (
+                pool.owned(),
+                pool.free(),
+                quota.physical_free(),
+                quota.group_free(0, 1)
+            ),
+            (0, 0, 0, Ok(1))
+        );
+        assert_eq!(ledger.rows[first as usize].flags, PERMANENT);
+        assert_eq!(ledger.exact_free(first), Ok(false));
+        assert_eq!(
+            quota
+                .reserve_page(0, 0, 1, &mut pool, &mut ledger, owner)
+                .err(),
+            Some(PrepareError::Quota(QuotaError::Exhausted))
+        );
+        assert_eq!(quota.group_free(0, 1), Ok(1));
+    }
+
     #[test]
     fn static_registration_golden_control_pool_shape() {
         // Exact native control-pool shape: one 8MiB physically contiguous

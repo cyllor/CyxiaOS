@@ -398,3 +398,264 @@ fn real_pool_rejection_retains_quota_and_does_not_consume_slot() {
     assert_eq!(page.handle().index(), IDS[3]);
     assert_eq!((quota.physical_free(), quota.group_free(0, 1)), (0, Ok(0)));
 }
+
+mod bound_quota {
+    use super::*;
+    use cyxia_kernel_core::{
+        control_plane::Error as QError,
+        frame_meta_v0199::Reference,
+        v0301_candidate::{
+            page_transfer::FreePool,
+            quota::{LocalQuota, PrepareError, Resource},
+        },
+    };
+
+    fn shard(ledger: &Ledger<'_>) -> FreePool<4> {
+        let mut book = Custody::<2>::new(1).unwrap();
+        let mut root = book.register::<4>(ledger, Owner::Root, 1, &IDS).unwrap();
+        let mut cpu1 = book.register::<4>(ledger, Owner::Cpu1, 1, &[]).unwrap();
+        let batch = root.tail(2).unwrap();
+        book.export(ledger, 1, &mut root, cpu1.identity(), batch)
+            .unwrap();
+        book.import(ledger, 1, &mut cpu1).unwrap();
+        cpu1
+    }
+
+    fn quota() -> LocalQuota {
+        let mut q = LocalQuota::new(1, 1, Resource::Page, 2).unwrap();
+        q.bind_group(0, 1, 2).unwrap();
+        q
+    }
+
+    #[test]
+    fn bound_prepare_rejects_wrong_shard_boot_and_resource() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let mut pool = shard(&l);
+        for (boot, cpu, resource) in [
+            (1, 2, Resource::Page),
+            (2, 1, Resource::Page),
+            (1, 1, Resource::Credit),
+        ] {
+            let mut q = LocalQuota::new(boot, cpu, resource, 2).unwrap();
+            q.bind_group(0, 1, 2).unwrap();
+            assert_eq!(
+                q.reserve_page(0, 0, 1, &mut pool, &mut l, ACTOR).err(),
+                Some(PrepareError::Quota(QError::Denied))
+            );
+            assert_eq!(q.physical_free(), 2);
+        }
+        assert_eq!(pool.free(), 2);
+        assert_eq!(l.exact_free(IDS[3]), Ok(true));
+    }
+
+    #[test]
+    fn discordant_inventory_rejects_before_physical_reservation() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let mut pool = shard(&l);
+        let mut q = LocalQuota::new(1, 1, Resource::Page, 1).unwrap();
+        q.bind_group(0, 1, 1).unwrap();
+        assert_eq!(
+            q.reserve_page(0, 0, 1, &mut pool, &mut l, ACTOR).err(),
+            Some(PrepareError::Quota(QError::NotReady))
+        );
+        assert_eq!(
+            (pool.free(), q.physical_free(), q.group_free(0, 1)),
+            (2, 1, Ok(1))
+        );
+    }
+
+    #[test]
+    fn bound_active_return_releases_both_dimensions_only_after_real_reclaim() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let mut pool = shard(&l);
+        let mut q = quota();
+        let mut page = q.reserve_page(0, 0, 1, &mut pool, &mut l, ACTOR).unwrap();
+        let h = page.handle().unwrap();
+        q.activate_page(&page).unwrap();
+        assert_eq!(
+            q.reclaim_page(&mut page, &mut pool, &mut l, |_| panic!()),
+            Err(PrepareError::Resource(Error::Busy))
+        );
+        l.quarantine(h).unwrap();
+        assert_eq!(
+            q.reclaim_page(&mut page, &mut pool, &mut l, |_| Err(Error::Unknown)),
+            Err(PrepareError::Resource(Error::Unknown))
+        );
+        assert_eq!(
+            (pool.free(), q.physical_free(), q.group_free(0, 1)),
+            (1, 1, Ok(1))
+        );
+        q.reclaim_page(&mut page, &mut pool, &mut l, |pa| {
+            assert_eq!(pa, u64::from(h.index()) * PAGE);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(page.handle(), None);
+        assert_eq!(
+            (pool.free(), q.physical_free(), q.group_free(0, 1)),
+            (2, 2, Ok(2))
+        );
+        assert_eq!(l.exact_free(h.index()), Ok(true));
+        assert_eq!(
+            q.reclaim_page(&mut page, &mut pool, &mut l, |_| panic!()),
+            Err(PrepareError::Quota(QError::Stale))
+        );
+    }
+
+    #[test]
+    fn unknown_with_dma_cannot_return_quota_or_reuse_slot() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let mut pool = shard(&l);
+        let mut q = quota();
+        let mut page = q.reserve_page(0, 0, 1, &mut pool, &mut l, ACTOR).unwrap();
+        let h = page.handle().unwrap();
+        l.commit(h, false, |_| Ok(())).unwrap();
+        l.retain(h, Reference::Dma, |_| Ok(())).unwrap();
+        q.activate_page(&page).unwrap();
+        q.mark_page_unknown(&page).unwrap();
+        l.quarantine(h).unwrap();
+        assert_eq!(
+            q.reclaim_page(&mut page, &mut pool, &mut l, |_| panic!()),
+            Err(PrepareError::Resource(Error::Busy))
+        );
+        assert_eq!(
+            q.reserve_page(0, 0, 1, &mut pool, &mut l, ACTOR).err(),
+            Some(PrepareError::Quota(QError::Busy))
+        );
+        assert_eq!(
+            (pool.free(), q.physical_free(), q.group_free(0, 1)),
+            (1, 1, Ok(1))
+        );
+        l.release_ref(h, Reference::Dma, |_| Ok(())).unwrap();
+        q.reclaim_page(&mut page, &mut pool, &mut l, |_| Ok(()))
+            .unwrap();
+        assert_eq!(
+            (pool.free(), q.physical_free(), q.group_free(0, 1)),
+            (2, 2, Ok(2))
+        );
+    }
+
+    #[test]
+    fn reserved_cancel_requires_real_release_and_cannot_cancel_active() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let mut pool = shard(&l);
+        let mut q = quota();
+        let mut page = q.reserve_page(0, 0, 1, &mut pool, &mut l, ACTOR).unwrap();
+        let h = page.handle().unwrap();
+        assert_eq!(
+            q.reclaim_page(&mut page, &mut pool, &mut l, |_| panic!()),
+            Err(PrepareError::Quota(QError::Busy))
+        );
+        assert_eq!(
+            q.cancel_page(&mut page, &mut pool, &mut l, |_| panic!()),
+            Err(PrepareError::Resource(Error::Busy))
+        );
+        l.quarantine(h).unwrap();
+        q.cancel_page(&mut page, &mut pool, &mut l, |_| Ok(()))
+            .unwrap();
+        assert_eq!(
+            (pool.free(), q.physical_free(), q.group_free(0, 1)),
+            (2, 2, Ok(2))
+        );
+        let mut active = q.reserve_page(0, 0, 1, &mut pool, &mut l, ACTOR).unwrap();
+        q.activate_page(&active).unwrap();
+        assert_eq!(
+            q.cancel_page(&mut active, &mut pool, &mut l, |_| panic!()),
+            Err(PrepareError::Quota(QError::Busy))
+        );
+    }
+
+    #[test]
+    fn stale_bound_handle_cannot_release_a_reused_slot() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let mut pool = shard(&l);
+        let mut q = quota();
+        let mut old = q.reserve_page(0, 0, 1, &mut pool, &mut l, ACTOR).unwrap();
+        let old_handle = old.handle().unwrap();
+        l.quarantine(old_handle).unwrap();
+        q.cancel_page(&mut old, &mut pool, &mut l, |_| Ok(()))
+            .unwrap();
+        let mut new = q.reserve_page(0, 0, 1, &mut pool, &mut l, ACTOR).unwrap();
+        let new_handle = new.handle().unwrap();
+        assert_eq!(old_handle.index(), new_handle.index());
+        assert_ne!(old_handle.generation(), new_handle.generation());
+        assert_eq!(q.activate_page(&old), Err(QError::Stale));
+        assert_eq!(
+            q.cancel_page(&mut old, &mut pool, &mut l, |_| panic!()),
+            Err(PrepareError::Quota(QError::Stale))
+        );
+        assert_eq!(
+            (pool.free(), q.physical_free(), q.group_free(0, 1)),
+            (1, 1, Ok(1))
+        );
+        l.quarantine(new_handle).unwrap();
+        q.cancel_page(&mut new, &mut pool, &mut l, |_| Ok(()))
+            .unwrap();
+    }
+
+    #[test]
+    fn equal_inventory_wrong_pool_generation_cannot_reclaim_bound_handle() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let mut pool = shard(&l);
+        let mut q = quota();
+        let mut page = q.reserve_page(0, 0, 1, &mut pool, &mut l, ACTOR).unwrap();
+        l.quarantine(page.handle().unwrap()).unwrap();
+        // Deliberately exercise an invalid second registration with disjoint
+        // frame IDs, equal counts and a different pool generation.
+        let mut other_book = Custody::<2>::new(1).unwrap();
+        let mut other_root = other_book
+            .register::<4>(&l, Owner::Root, 1, &IDS[..2])
+            .unwrap();
+        let mut other_pool = other_book.register::<4>(&l, Owner::Cpu1, 2, &[]).unwrap();
+        let batch = other_root.tail(2).unwrap();
+        other_book
+            .export(&l, 1, &mut other_root, other_pool.identity(), batch)
+            .unwrap();
+        other_book.import(&l, 1, &mut other_pool).unwrap();
+        let other_page = other_pool.reserve(&mut l, ACTOR).unwrap();
+        assert_eq!(
+            (other_pool.free(), other_pool.owned()),
+            (pool.free(), pool.owned())
+        );
+        assert_eq!(
+            q.cancel_page(&mut page, &mut other_pool, &mut l, |_| panic!()),
+            Err(PrepareError::Resource(Error::Unauthorized))
+        );
+        assert!(page.handle().is_some());
+        assert_eq!(
+            (pool.free(), q.physical_free(), q.group_free(0, 1)),
+            (1, 1, Ok(1))
+        );
+        q.cancel_page(&mut page, &mut pool, &mut l, |_| Ok(()))
+            .unwrap();
+        l.quarantine(other_page.handle()).unwrap();
+        other_pool
+            .reclaim(&mut l, &mut Some(other_page), |_| Ok(()))
+            .unwrap();
+    }
+
+    #[test]
+    fn wrong_quota_owner_cannot_consume_bound_page() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let mut pool = shard(&l);
+        let mut q = quota();
+        let mut page = q.reserve_page(0, 0, 1, &mut pool, &mut l, ACTOR).unwrap();
+        let mut other = LocalQuota::new(2, 1, Resource::Page, 2).unwrap();
+        other.bind_group(0, 1, 2).unwrap();
+        assert_eq!(other.activate_page(&page), Err(QError::Stale));
+        assert_eq!(
+            other.cancel_page(&mut page, &mut pool, &mut l, |_| panic!()),
+            Err(PrepareError::Quota(QError::Stale))
+        );
+        assert_eq!(pool.free(), 1);
+        assert!(page.handle().is_some());
+    }
+}

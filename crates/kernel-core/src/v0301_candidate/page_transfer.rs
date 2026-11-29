@@ -57,6 +57,16 @@ pub struct PoolIdentity {
     generation: u64,
 }
 
+impl PoolIdentity {
+    pub(super) fn matches_business_shard(self, boot: u64, cpu: u8) -> bool {
+        self.boot == boot
+            && matches!(
+                (self.owner, cpu),
+                (Owner::Cpu1, 1) | (Owner::Cpu2, 2) | (Owner::Cpu3, 3)
+            )
+    }
+}
+
 #[must_use = "retain the exact physical handle until proved reclamation"]
 pub struct LocalPage {
     pool: PoolIdentity,
