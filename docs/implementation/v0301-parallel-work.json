@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "6c0f94fdd29ea3f7797ab30800e7e95120b76c17",
+  "base_sha": "172df882dd7098a568c1197b9d53e342790681ea",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R25: exact R24 source and CI 46305280524 7/7 verified; D01 evidence-checker code tree c0d6ce1a57e973ee8833910b611259195253587c with actual host RED/GREEN, not production closure. Re-read live HEAD and blobs; do not infer formal acceptance.",
+  "head_binding": "R27: exact R26 CI 46316552055 7/7; exact verified D08 component and real vector-transport host fixture code tree eed08fd8b4d6e533db26cf2990d6a12b639bcb5e. No active single-device production D08 or formal closure; re-read live HEAD and blobs.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -34,7 +34,9 @@
     "tools/verify_v020_signed_resident.py",
     "tools/test_verify_v020_signed_resident.py",
     "tools/verify_v0301_d01_startup.py",
-    "tools/test_verify_v0301_d01_startup.py"
+    "tools/test_verify_v0301_d01_startup.py",
+    "crates/net-transport/src/tls.rs",
+    "kernel/src/arch/aarch64/production/network_worker.rs"
   ],
   "packages": [
     {
@@ -1328,6 +1330,67 @@
           "crates/kernel-core/tests/v0301_atomic_admission.rs": "59541b70129c1c2d3ea91865daac286fbf929346"
         }
       }
+    },
+    {
+      "package_id": "R27-MAIN-D08-BOUNDED-PROGRESS-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "主线集成",
+      "base_sha": "89e78307d6f711fd8ee689430d3d2c59df463c3c",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F04 主§8.8、安§6 SEC-S07",
+      "authority_objects": [
+        "private read-only vector progress cursor, no new authorization or credit authority"
+      ],
+      "existing_files": [
+        "crates/prototype/src/domains/tasks/service.rs",
+        "crates/prototype/tests/native_service_retry.rs"
+      ],
+      "new_files": [
+        "crates/prototype/tests/v0301_service_vector.rs"
+      ],
+      "file_whitelist": [
+        "crates/prototype/src/domains/tasks/service.rs",
+        "crates/prototype/tests/native_service_retry.rs",
+        "crates/prototype/tests/v0301_service_vector.rs"
+      ],
+      "shared_interface_version": "existing ServiceBackend; private cursor only; wire ABI unchanged",
+      "dependencies": [],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Component + actual IPC transport host fixture; active signed single-device D08 wiring and exact native fault load still required.",
+      "delivery": {
+        "code_commit": "172df882dd7098a568c1197b9d53e342790681ea",
+        "code_tree": "eed08fd8b4d6e533db26cf2990d6a12b639bcb5e",
+        "patch_sha256": "3253d33dacc65835a190ece271d99555be0762ae97c400c7f0994cf40f1d68a3",
+        "red": "3 actual failures",
+        "green": "75 passed",
+        "native": "ARM diagnostic build PASS; guest D08 NOT_RUN"
+      }
+    },
+    {
+      "package_id": "R27-SINGLE-TLS-FIXTURE-MIGRATION-01",
+      "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
+      "role": "单机化开发",
+      "base_sha": "172df882dd7098a568c1197b9d53e342790681ea",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "SAD-00 主§1.1/1.3/1.4; F07 主§2.4 and SEC-N",
+      "authority_objects": [
+        "test-only TLS fixture migration; no protocol authority"
+      ],
+      "existing_files": [
+        "crates/net-transport/src/tls_duplex_tests.rs"
+      ],
+      "existing_file_blobs": {
+        "crates/net-transport/src/tls_duplex_tests.rs": "2dbf09f253600115182ce6b6990214105734d6e5"
+      },
+      "new_files": [],
+      "file_whitelist": [
+        "crates/net-transport/src/tls_duplex_tests.rs"
+      ],
+      "shared_interface_version": "existing new_local_echo API only",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Migrate the duplex tests using legacy Pairing::new to authorized local Echo TLS; adapt test cryptographic algorithm to actually negotiated local cipher; preserve all record/KeyUpdate/close/fragmentation assertions and negative security semantics; verify old baseline and new test coverage. Do not edit tls.rs/public constructor, manifests or network worker files. If constraints prevent migration, provide exact counterexample and proposed main-only interface change. Full patch and raw RED/GREEN/commands evidence must be readable, inline compressed if durable private handoff unavailable.",
+      "delivery": null
     }
   ],
   "dependency_dag": [
@@ -1470,22 +1533,32 @@
       "from": "R25-F12-CREDIT-SLOT-01",
       "to": "MAIN-PAIRED-ADMISSION",
       "condition": "Review exact F12 credit cardinality candidate and one-slot exhaustion before paired completion identity integration; physical proof and family authority remain separate dependencies."
+    },
+    {
+      "from": "R27-SINGLE-TLS-FIXTURE-MIGRATION-01",
+      "to": "MAIN-CLUSTER-DELETE",
+      "condition": "Preserve all TLS duplex security semantics on local Echo before main-only removal of legacy constructor and ALPN in net-transport; no changes to old cluster crate until remaining consumer audit."
+    },
+    {
+      "from": "R27-MAIN-D08-BOUNDED-PROGRESS-01",
+      "to": "MAIN-NATIVE-REGISTRATION",
+      "condition": "Migrate the retained local vector owner to the active single-device native service path without carrying legacy unified-runtime/cluster; obtain actual D08 bounded load and deadline evidence."
     }
   ],
   "previous_round": {
-    "head": "dc931f1ff31d9ff37bef32cf4e0bba6843c2bdaa",
-    "ci_run": 46305280524,
-    "ci": "7/7 success on exact R24 base; no R25 native result",
+    "head": "89e78307d6f711fd8ee689430d3d2c59df463c3c",
+    "ci_run": 46316552055,
+    "ci": "7/7 on exact R26",
     "integrated_candidates": [
-      "R25-MAIN-D01-EVIDENCE-01"
+      "R27-MAIN-D08-BOUNDED-PROGRESS-01"
     ],
     "formal_closures": 0,
     "retained_candidates": [
       "R24-HAL-DTB-IDENTITY-01",
-      "R11-F13-01",
-      "R11-PHYS-01"
+      "R25-F12-CREDIT-SLOT-01",
+      "R11-IPC-01"
     ],
-    "coordination": "13 specialist latest runs complete; model latest run in progress. R24 D01 checker defects independently reproduced and corrected. F12 new exclusive candidate; shared authority remains main-only."
+    "coordination": "HAL/F12 original patches recovered and independently tested previously but full original worker evidence remains unreadable; no forced integration. Request full original raw logs and manifest via readable private archive or lossless compressed inline with hashes, not competing reconstruction. CPU network advance/settle needs common explicit outcome across active R11-NET-01 net_resident and two main scheduler paths; no double-write. F13/physical/IPC paired receipt identity remains main-only."
   },
   "main_changes": [
     {
@@ -1680,6 +1753,16 @@
       "patch_sha256": "67777a284642c90af4d4f54de404aa342a1ee35a272562efcd02f7969cd1c4b5",
       "scope": "D01 shared budget prefix and contradictory readiness/progress evidence checks; 10/10 targeted, 162/162 adjacent Python tests; no new Rust or guest execution; no production budget change",
       "formal_closures": 0
+    },
+    {
+      "round": "R27",
+      "package_id": "R27-MAIN-D08-BOUNDED-PROGRESS-01",
+      "base_sha": "89e78307d6f711fd8ee689430d3d2c59df463c3c",
+      "code_commit": "172df882dd7098a568c1197b9d53e342790681ea",
+      "code_tree": "eed08fd8b4d6e533db26cf2990d6a12b639bcb5e",
+      "patch_sha256": "3253d33dacc65835a190ece271d99555be0762ae97c400c7f0994cf40f1d68a3",
+      "scope": "F04 main 8.8 / SEC-S07: private per-vector rotation after retryable transport refusal, unchanged deadline and authorization, one batch per step. RED 2 component + 1 host real transport failure; GREEN 75/75 incl 71 adjacent. ARM diagnostic builds but does not exercise legacy unified-runtime D08. No active production wiring closure.",
+      "formal_closures": 0
     }
   ],
   "gates": {
@@ -1815,6 +1898,18 @@
       ],
       "blocker": "Target lacks D01 verifier and test/workflow files; exact dependency-closed target migration and verified CI required.",
       "formal_closures": 0
+    },
+    {
+      "package_id": "R27-MAIN-D08-BOUNDED-PROGRESS-01",
+      "state": "VERIFIED_DEV_ONLY_PENDING_TARGET_REVIEW",
+      "source_commit": "172df882dd7098a568c1197b9d53e342790681ea",
+      "target_base": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
+      "rollback_boundary": [
+        "crates/prototype/src/domains/tasks/service.rs",
+        "crates/prototype/tests/native_service_retry.rs",
+        "crates/prototype/tests/v0301_service_vector.rs"
+      ],
+      "blocker": "Target service, retry fixture, vector transport, execution and prototype manifest blobs equal prepatch development; target composition and kernel manifest differ. Current vector production path depends on retired-to-be unified-runtime. Need exact target dependency closure and active native workload with bounded progress before independent merge."
     }
   ]
 }
