@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "cbad936228a38876f2776a05bc480a50b88ed5e9",
+  "base_sha": "e71e3669deab67d46dc4a0d04dc26be560ab9a8f",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R21 ledger-only commit parent cbad936228a38876f2776a05bc480a50b88ed5e9 exact locally reconstructed code tree 1c5c1be45c4ca64fc491a4e6f1fb4f74188362a0; fresh HEAD and blob identity checks required; DRAFT not G1 freeze.",
+  "head_binding": "R22 ledger-only commit parent is the exact tested combined candidate tree; recheck current HEAD and blob identities before new assignment. DRAFT, no G1 freeze.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -835,14 +835,21 @@
       ],
       "shared_interface_version": "R21 exact blobs, prototype-only; DRAFT",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "F02 8.1–8.2 bounded prototype scheduler minimum commitments for admission, dispatch, slice enlargement, migration and service reservation. Preserve existing budgets, no native call sites, ABI or independent authority. Correct prior typo in test blob; main independently rechecked original F02 and both source blobs. RED/GREEN and adjacent regressions; no native or formal claim.",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "F02 8.1–8.2 bounded prototype scheduler minimum commitments for admission, dispatch, slice enlargement, migration and service reservation. Preserve existing budgets, no native call sites, ABI or independent authority. Correct prior typo in test blob; main independently rechecked original F02 and both source blobs. RED/GREEN and adjacent regressions; no native or formal claim. R22 candidate integrated; no competing edits; follow-up read-only until explicit new assignment.",
       "delivery": {
-        "state": "NOT_RUN",
+        "state": "INTEGRATED_CANDIDATE_ONLY",
         "observed_base_blobs": {
           "crates/prototype/src/domains/tasks/scheduler.rs": "870fbffb70904cb4598827e2ac4b1db3b0c71bb5",
           "crates/prototype/tests/domain_tasks.rs": "be6a463063a04221a7910f4efb4dca8e4dfddd05"
-        }
+        },
+        "actual_test_base": "e01715431d9ae6252b60ded9fc8adaa3d6281330",
+        "source_commit": "e71e3669deab67d46dc4a0d04dc26be560ab9a8f",
+        "source_tree": "db06160d6b4773e7ed5b56587955541b60eb476a",
+        "patch_sha256": "bc8ba31366e7317114114e6b3d58fad650af2a910fa2d76c99e2d059ae7ff873",
+        "worker_archive_sha256": "6ca59ce870cecd45ad4465dfbc3e2e106f9d85b123ebfafc945fdce7cb661747",
+        "main_checks": "Independent RED: eight failures, exit 101; GREEN: 121 Rust tests after rustfmt limited to the two assigned files. Combined ARM SMP/resident and x86 builds pass, ARM SMP and degraded resident fixture boots pass; actual minimum-commitment native service workload NOT_RUN, physical and F14 NOT_RUN.",
+        "formal_closures": 0
       }
     },
     {
@@ -1126,16 +1133,23 @@
       "dependencies": [
         "R13-FS-FIXTURE-01"
       ],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Align host prechecks with native checkpoint-pair requirements. Reproduce exact generation, position, LSN and epoch discrepancies, retain negative and positive controls. No actual signing, native recovery, on-disk format, ABI, OPEN_WRITES, or approval changes. Integrated historical fixture package is closed for edits; this is exclusive new assignment.",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Align host prechecks with native checkpoint-pair requirements. Reproduce exact generation, position, LSN and epoch discrepancies, retain negative and positive controls. No actual signing, native recovery, on-disk format, ABI, OPEN_WRITES, or approval changes. Integrated historical fixture package is closed for edits; this is exclusive new assignment. R22 candidate integrated; no competing edits; follow-up read-only until explicit new assignment.",
       "delivery": {
-        "state": "NOT_RUN",
+        "state": "INTEGRATED_CANDIDATE_ONLY",
         "observed_base_blobs": {
           "tools/package_v020_recovery_store.py": "56eb586c6c26deb0f88ac733efa7a26789b5d3c8",
           "tools/v020_snapshot_envelopes.py": "cb99d4ba3692e6214fc0671fa3ffbca659e212e9",
           "tools/test_package_v020_recovery_store.py": "b0f4c888117b6a1d52deec24e24fdf3cac772b63",
           "tools/test_v020_snapshot_envelopes.py": "526efc46d8914a4c5ed8f78e15190459e8cee438"
-        }
+        },
+        "actual_test_base": "e01715431d9ae6252b60ded9fc8adaa3d6281330",
+        "source_commit": "97c94d762775dc153747339ce6cc66375a71d095",
+        "source_tree": "2d2a4e4caf2d1e96166e3220827991abc91bcdd3",
+        "patch_sha256": "87a88ee470e736fb7da1f5c032d3521e8a1f73eee7a1f44b35622ef9013a140c",
+        "worker_archive_sha256": "f6886cd14e14b04cc493e83e7910d0dc7ef084fde92cc3ecdd7b1a87e17f2a2b",
+        "main_checks": "Independent exact-base RED: 29 tests, 16 failing subtests; GREEN: 217 tests, 42/42 read-only media matrix; combined Python 238. Host-only; no signing, native recovery or schema change.",
+        "formal_closures": 0
       }
     }
   ],
@@ -1262,12 +1276,12 @@
     }
   ],
   "previous_round": {
-    "head": "8628c32a5c500eb37778219cd4567d1fda10f685",
-    "ci_run": 46281324502,
-    "ci": "7/7 success; existing fixture evidence only",
+    "head": "e01715431d9ae6252b60ded9fc8adaa3d6281330",
+    "ci_run": 46287970219,
+    "ci": "7/7 success on previous exact HEAD; not R22 proof",
     "integrated_candidates": [
-      "R20-MAIN-NET-PEER-EVIDENCE-01",
-      "R21-MAIN-F15-QMP-SHAPE-01"
+      "R21-FS-CHECKPOINT-CONSUMER-01",
+      "R16-CPU-MINIMUM-01"
     ],
     "formal_closures": 0,
     "retained_candidates": [
@@ -1387,6 +1401,34 @@
       "scope": "PR110 target engineering merge verified on exact tested tree, no product or formal acceptance closure. No duplicate application of target code.",
       "target_head": "c78becdd1f15b20e7839dd08b75cbdcb54e48958",
       "formal_closures": 0
+    },
+    {
+      "round": "R22",
+      "package_id": "R21-FS-CHECKPOINT-CONSUMER-01",
+      "base_sha": "e01715431d9ae6252b60ded9fc8adaa3d6281330",
+      "code_commit": "97c94d762775dc153747339ce6cc66375a71d095",
+      "code_tree": "2d2a4e4caf2d1e96166e3220827991abc91bcdd3",
+      "patch_sha256": "87a88ee470e736fb7da1f5c032d3521e8a1f73eee7a1f44b35622ef9013a140c",
+      "scope": "Independent exact-base RED: 29 tests, 16 failing subtests; GREEN: 217 tests, 42/42 read-only media matrix; combined Python 238. Host-only; no signing, native recovery or schema change.",
+      "formal_closures": 0
+    },
+    {
+      "round": "R22",
+      "package_id": "R16-CPU-MINIMUM-01",
+      "base_sha": "e01715431d9ae6252b60ded9fc8adaa3d6281330",
+      "code_commit": "e71e3669deab67d46dc4a0d04dc26be560ab9a8f",
+      "code_tree": "db06160d6b4773e7ed5b56587955541b60eb476a",
+      "patch_sha256": "bc8ba31366e7317114114e6b3d58fad650af2a910fa2d76c99e2d059ae7ff873",
+      "scope": "Independent RED: eight failures, exit 101; GREEN: 121 Rust tests after rustfmt limited to the two assigned files. Combined ARM SMP/resident and x86 builds pass, ARM SMP and degraded resident fixture boots pass; actual minimum-commitment native service workload NOT_RUN, physical and F14 NOT_RUN.",
+      "formal_closures": 0
+    },
+    {
+      "round": "R22",
+      "package_id": "R20-MAIN-NET-PEER-EVIDENCE-01",
+      "scope": "Synchronize previously verified PR110 ancestry; no repeated target merge.",
+      "sync_commit": "b020ef4acf332e8b5fcbeb58aecfb36be2fbcb95",
+      "target_head": "c78becdd1f15b20e7839dd08b75cbdcb54e48958",
+      "formal_closures": 0
     }
   ],
   "gates": {
@@ -1420,13 +1462,38 @@
       "tested_tree": "6068d40f0acbad0865ae3aad3b0bc014372bacf4",
       "ci_run": 46288016493,
       "ci": "3/3 success; 109 Python TLS/production tests, 7 guard + 7 transport tests, cross-ISA active closure; artifact digests 3/3 verified",
-      "sync_state": "All 4 changed target paths equal development blobs; ancestry and ledger sync prepared, do not move dev ref until existing CI finishes"
+      "sync_state": "Four target paths equal development blobs; target ancestor included in R22 candidate history without replaying patch.",
+      "sync_commit": "b020ef4acf332e8b5fcbeb58aecfb36be2fbcb95"
     },
     {
       "package_id": "R21-MAIN-F15-QMP-SHAPE-01",
       "state": "BLOCKED_TARGET_DEPENDENCY",
       "source_commit": "cbad936228a38876f2776a05bc480a50b88ed5e9",
       "rollback_boundary": "QMP reviewer and targeted dev workflow only"
+    },
+    {
+      "package_id": "R21-FS-CHECKPOINT-CONSUMER-01",
+      "state": "BLOCKED_TARGET_DEPENDENCY",
+      "source_commit": "97c94d762775dc153747339ce6cc66375a71d095",
+      "target_base": "c78becdd1f15b20e7839dd08b75cbdcb54e48958",
+      "rollback_boundary": [
+        "tools/package_v020_recovery_store.py",
+        "tools/v020_snapshot_envelopes.py",
+        "tools/test_package_v020_recovery_store.py",
+        "tools/test_v020_snapshot_envelopes.py"
+      ],
+      "blocker": "Two target host file blobs and native file_media_v0199 differ; previous fixture and exact target replay required."
+    },
+    {
+      "package_id": "R16-CPU-MINIMUM-01",
+      "state": "VERIFIED_DEV_ONLY_PENDING_TARGET_REVIEW",
+      "source_commit": "e71e3669deab67d46dc4a0d04dc26be560ab9a8f",
+      "target_base": "c78becdd1f15b20e7839dd08b75cbdcb54e48958",
+      "rollback_boundary": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs"
+      ],
+      "blocker": "Target source blobs match prior base, but native service workload and applicable performance/production integration evidence remain missing."
     }
   ]
 }
