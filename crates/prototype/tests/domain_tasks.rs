@@ -1907,3 +1907,198 @@ fn wave5_capability_index_preserves_ids_and_revocation_scopes() {
     s.step(&mut v, 5, &mut b).unwrap();
     assert_eq!(v.results()[0].status, ItemStatus::Error(Error::Auth));
 }
+
+// Fixed CPU0 control, CPU1..3 business. All values are CPU nanoseconds.
+fn minimum_commitment_layout() -> CpuLayout {
+    CpuLayout {
+        business_mask: 0b1110,
+        healthy_mask: 0b1111,
+        generation: 1,
+    }
+}
+
+const MS: u64 = 1_000_000;
+
+fn pending_remote_reservation() -> (Scheduler, Dispatch) {
+    let mut s = Scheduler::new();
+    let l = minimum_commitment_layout();
+    s.register_group(key(1)).unwrap();
+    s.admit(spec(10, 1, 1, 0, 30 * MS), l, 0).unwrap();
+    let old = s.dispatch(1, l, 0, 30 * MS).unwrap().unwrap();
+    s.complete(old, 30 * MS, RunState::Exited, 30 * MS).unwrap();
+    s.remove(key(10)).unwrap();
+    s.admit(spec(11, 1, 1, 20 * MS, 60 * MS), l, 30 * MS)
+        .unwrap();
+    s.set_runnable(key(11), false, 30 * MS).unwrap();
+    let remote = s
+        .dispatch_service(key(11), 2, l, 30 * MS, 30 * MS)
+        .unwrap()
+        .unwrap();
+    (s, remote)
+}
+
+#[test]
+fn minimum_commitment_admission_cannot_spend_pending_remote_refund() {
+    let (mut s, remote) = pending_remote_reservation();
+    let l = minimum_commitment_layout();
+    let incoming = spec(12, 1, 1, 0, 30 * MS);
+    let admission = s.prepare_admission(incoming, l, 30 * MS).unwrap();
+    s.cancel_unstarted(remote, 30 * MS).unwrap();
+    let spent = s.cpu_spent_ns(1).unwrap();
+    let outstanding = s.admission_observation(1).0;
+    eprintln!(
+        "post-cancel home CPU: spent={spent} outstanding={outstanding} total={}",
+        spent + outstanding
+    );
+    assert_eq!(spent + outstanding, CPU_BUDGET_NS);
+    assert_eq!(admission, None);
+    assert_eq!(s.thread_count(), 1);
+    assert_eq!(spent, 30 * MS);
+    assert_eq!(outstanding, 60 * MS);
+    assert_eq!(s.admit(incoming, l, 30 * MS), Err(Error::Budget));
+    s.admit(incoming, l, WINDOW_NS).unwrap();
+}
+
+#[test]
+fn minimum_commitment_migration_cannot_spend_pending_remote_refund() {
+    let (mut s, remote) = pending_remote_reservation();
+    let l = minimum_commitment_layout();
+    let mut incoming = spec(12, 1, 3, 0, 30 * MS);
+    incoming.allowed_mask |= 1 << 1;
+    s.admit(incoming, l, 30 * MS).unwrap();
+    assert_eq!(s.relocate(incoming.key, 1, l, 30 * MS), Err(Error::Budget));
+    assert_eq!(s.committed_ns(3), 30 * MS);
+    assert_eq!(s.committed_ns(1), 60 * MS);
+    s.complete(remote, 30 * MS, RunState::Blocked, 60 * MS)
+        .unwrap();
+    s.relocate(incoming.key, 1, l, 60 * MS).unwrap();
+    assert_eq!(s.committed_ns(1), 90 * MS);
+}
+
+#[test]
+fn minimum_commitment_broker_cannot_spend_pending_remote_refund() {
+    let (mut s, remote) = pending_remote_reservation();
+    let l = minimum_commitment_layout();
+    let caller = spec(12, 1, 3, 0, 30 * MS);
+    s.admit(caller, l, 30 * MS).unwrap();
+    s.set_runnable(caller.key, false, 30 * MS).unwrap();
+    assert_eq!(
+        s.dispatch_service(caller.key, 1, l, 30 * MS, 30 * MS),
+        Ok(None)
+    );
+    assert_eq!(s.cpu_window_usage(1, 30 * MS), Ok((30 * MS, 0)));
+    s.complete(remote, 30 * MS, RunState::Blocked, 60 * MS)
+        .unwrap();
+    let d = s
+        .dispatch_service(caller.key, 1, l, 60 * MS, 30 * MS)
+        .unwrap()
+        .unwrap();
+    assert_eq!(d.reserved_ns, 30 * MS);
+    s.cancel_unstarted(d, 60 * MS).unwrap();
+}
+
+#[test]
+fn minimum_commitment_admission_counts_unsettled_local_slice_in_wall_tail() {
+    let l = minimum_commitment_layout();
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    s.admit(spec(10, 1, 1, 0, 40 * MS), l, 0).unwrap();
+    let d = s.dispatch(1, l, 60 * MS, 30 * MS).unwrap().unwrap();
+    let incoming = spec(11, 1, 1, 20 * MS, 20 * MS);
+    assert_eq!(s.admit(incoming, l, 60 * MS), Err(Error::Budget));
+    assert_eq!(s.thread_count(), 1);
+    s.cancel_unstarted(d, 60 * MS).unwrap();
+    s.admit(incoming, l, 60 * MS).unwrap();
+}
+
+#[test]
+fn minimum_commitment_normal_resize_preserves_peer_wall_tail_and_old_credit() {
+    let l = minimum_commitment_layout();
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    s.admit(spec(10, 1, 1, 10 * MS, 40 * MS), l, 0).unwrap();
+    s.admit(spec(11, 1, 1, 20 * MS, 20 * MS), l, 0).unwrap();
+    let d = s.dispatch(1, l, 70 * MS, 10 * MS).unwrap().unwrap();
+    assert_eq!((d.thread, d.reason), (key(10), DispatchReason::Minimum));
+    assert_eq!(s.resize_dispatch(d, 10 * MS + 1), Err(Error::Budget));
+    assert_eq!(s.cpu_window_usage(1, 70 * MS), Ok((0, 10 * MS)));
+    s.complete(d, 10 * MS, RunState::Runnable, 80 * MS).unwrap();
+    let peer = s.dispatch(1, l, 80 * MS, 20 * MS).unwrap().unwrap();
+    assert_eq!((peer.thread, peer.reserved_ns), (key(11), 20 * MS));
+    s.complete(peer, 20 * MS, RunState::Runnable, WINDOW_NS)
+        .unwrap();
+}
+
+#[test]
+fn minimum_commitment_service_exact_preserves_peer_wall_tail() {
+    let l = minimum_commitment_layout();
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    s.admit(spec(10, 1, 1, 20 * MS, 20 * MS), l, 0).unwrap();
+    s.admit(spec(11, 1, 2, 0, 40 * MS), l, 0).unwrap();
+    s.set_runnable(key(11), false, 0).unwrap();
+    assert_eq!(
+        s.dispatch_service_exact(key(11), 1, l, 70 * MS, 10 * MS + 1),
+        Ok(None)
+    );
+    assert_eq!(s.cpu_window_usage(1, 70 * MS), Ok((0, 0)));
+    let d = s
+        .dispatch_service_exact(key(11), 1, l, 70 * MS, 10 * MS)
+        .unwrap()
+        .unwrap();
+    assert_eq!(s.resize_dispatch(d, 10 * MS + 1), Err(Error::Budget));
+    s.complete(d, 10 * MS, RunState::Blocked, 80 * MS).unwrap();
+    let peer = s.dispatch(1, l, 80 * MS, 20 * MS).unwrap().unwrap();
+    assert_eq!((peer.thread, peer.reserved_ns), (key(10), 20 * MS));
+}
+
+#[test]
+fn minimum_commitment_remote_partial_receipt_releases_only_actual_home_promise() {
+    let (mut s, remote) = pending_remote_reservation();
+    let l = minimum_commitment_layout();
+    assert_eq!(s.admission_observation(1).0, 60 * MS);
+    assert_eq!(s.cpu_window_usage(2, 30 * MS), Ok((0, 30 * MS)));
+    s.complete(remote, 10 * MS, RunState::Blocked, 40 * MS)
+        .unwrap();
+    assert_eq!(s.admission_observation(1).0, 50 * MS);
+    assert_eq!(s.cpu_window_usage(2, 40 * MS), Ok((10 * MS, 0)));
+    assert_eq!(
+        s.admit(spec(12, 1, 1, 0, 10 * MS + 1), l, 40 * MS),
+        Err(Error::Budget)
+    );
+    s.admit(spec(12, 1, 1, 0, 10 * MS), l, 40 * MS).unwrap();
+    assert_eq!(
+        s.cpu_spent_ns(1).unwrap() + s.admission_observation(1).0,
+        CPU_BUDGET_NS
+    );
+}
+
+#[test]
+fn minimum_commitment_service_resize_protects_remote_pending_peer() {
+    let (mut s, remote) = pending_remote_reservation();
+    let l = minimum_commitment_layout();
+    // Actual completion frees 10 ms on the home CPU, while the remaining
+    // caller's promise must still be honored. A second remote reservation
+    // cannot be treated as settled when an existing service grant grows.
+    s.complete(remote, 10 * MS, RunState::Blocked, 40 * MS)
+        .unwrap();
+    s.admit(spec(12, 1, 3, 0, 30 * MS), l, 40 * MS).unwrap();
+    s.set_runnable(key(12), false, 40 * MS).unwrap();
+    let broker = s
+        .dispatch_service(key(12), 1, l, 40 * MS, 5 * MS)
+        .unwrap()
+        .unwrap();
+    let remote2 = s
+        .dispatch_service(key(11), 2, l, 40 * MS, 20 * MS)
+        .unwrap()
+        .unwrap();
+    assert_eq!(s.resize_dispatch(broker, 10 * MS + 1), Err(Error::Budget));
+    let resized = s.resize_dispatch(broker, 10 * MS).unwrap();
+    s.cancel_unstarted(remote2, 40 * MS).unwrap();
+    assert_eq!(
+        s.cpu_spent_ns(1).unwrap() + s.admission_observation(1).0,
+        CPU_BUDGET_NS
+    );
+    s.cancel_unstarted(resized, 40 * MS).unwrap();
+    assert_eq!(s.cpu_window_usage(1, 40 * MS), Ok((30 * MS, 0)));
+}

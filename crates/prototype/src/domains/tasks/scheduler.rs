@@ -225,6 +225,41 @@ impl Scheduler {
             .position(|t| t.is_some_and(|t| t.spec.key == key))
             .ok_or(Error::Stale)
     }
+    /// Unspent home-CPU promises, including any still-refundable service
+    /// grant executing on another CPU. The latter debits the caller's thread
+    /// immediately but not the home CPU. Only a settled actual receipt may
+    /// reduce that home promise; cancellation or a short receipt can restore it.
+    fn remaining_promises(&self, cpu: usize, exclude: Option<ObjectKey>) -> (u64, u64) {
+        let (mut budget, minimum) = self
+            .threads
+            .iter()
+            .flatten()
+            .filter(|t| usize::from(t.spec.cpu) == cpu && Some(t.spec.key) != exclude)
+            .fold((0u64, 0u64), |(budget, minimum), t| {
+                (
+                    budget.saturating_add(t.spec.budget_ns.saturating_sub(t.spent)),
+                    minimum.saturating_add(if t.state == RunState::Runnable {
+                        t.spec.minimum_ns.saturating_sub(t.spent)
+                    } else {
+                        0
+                    }),
+                )
+            });
+        for d in self.cpus.iter().filter_map(|c| c.active) {
+            if d.reason == DispatchReason::Service
+                && usize::from(d.cpu) != cpu
+                && Some(d.thread) != exclude
+                && self
+                    .threads
+                    .iter()
+                    .flatten()
+                    .any(|t| t.spec.key == d.thread && usize::from(t.spec.cpu) == cpu)
+            {
+                budget = budget.saturating_add(d.reserved_ns);
+            }
+        }
+        (budget, minimum)
+    }
     fn roll(&mut self, cpu: usize, now: u64) -> Result<(), Error> {
         let window = now / WINDOW_NS;
         if self.cpus[cpu].window == window {
@@ -511,13 +546,7 @@ impl Scheduler {
             // the retained spawn receipt table, this occupancy can clear.
             return Ok(Admission::Deferred(Error::Capacity));
         }
-        let remaining: u64 = self
-            .threads
-            .iter()
-            .flatten()
-            .filter(|t| t.spec.cpu == spec.cpu)
-            .map(|t| t.spec.budget_ns.saturating_sub(t.spent))
-            .sum();
+        let (remaining, minimum) = self.remaining_promises(cpu, None);
         if self.cpus[cpu]
             .spent
             .saturating_add(remaining)
@@ -526,14 +555,14 @@ impl Scheduler {
         {
             return Ok(Admission::Deferred(Error::Budget));
         }
-        let minimum: u64 = self
-            .threads
-            .iter()
-            .flatten()
-            .filter(|t| t.spec.cpu == spec.cpu && t.state == RunState::Runnable)
-            .map(|t| t.spec.minimum_ns.saturating_sub(t.spent))
-            .sum();
-        if minimum.saturating_add(spec.minimum_ns) > WINDOW_NS - now % WINDOW_NS {
+        // Prepaid CPU time is not a completed execution receipt. Do not sell
+        // the same wall-window tail to a new minimum while a slice is active.
+        let active = self.cpus[cpu].active.map_or(0, |d| d.reserved_ns);
+        if active
+            .saturating_add(minimum)
+            .saturating_add(spec.minimum_ns)
+            > WINDOW_NS - now % WINDOW_NS
+        {
             return Ok(Admission::Deferred(Error::Budget));
         }
         let Some(slot) = self.threads.iter_mut().find(|t| t.is_none()) else {
@@ -775,13 +804,7 @@ impl Scheduler {
         }
         self.roll(source, now)?;
         self.roll(cpu, now)?;
-        let protected: u64 = self
-            .threads
-            .iter()
-            .flatten()
-            .filter(|t| usize::from(t.spec.cpu) == cpu && t.spec.key != caller)
-            .map(|t| t.spec.budget_ns.saturating_sub(t.spent))
-            .sum();
+        let (protected, minimum) = self.remaining_promises(cpu, Some(caller));
         let physical = CPU_BUDGET_NS
             .saturating_sub(self.cpus[cpu].spent)
             .saturating_sub(protected);
@@ -792,7 +815,7 @@ impl Scheduler {
             .ok_or(Error::Overflow)?;
         let reserved = maximum_ns
             .min(physical)
-            .min(end - now)
+            .min((end - now).saturating_sub(minimum))
             .min(t.spec.budget_ns.saturating_sub(t.spent));
         if reserved == 0 {
             return Ok(None);
@@ -854,13 +877,9 @@ impl Scheduler {
             return Err(Error::Range);
         }
         let i = self.thread(d.thread)?;
+        let (peer_budget, peer_minimum) = self.remaining_promises(cpu, Some(d.thread));
         let protected = if d.reason == DispatchReason::Service {
-            self.threads
-                .iter()
-                .flatten()
-                .filter(|t| usize::from(t.spec.cpu) == cpu && t.spec.key != d.thread)
-                .map(|t| t.spec.budget_ns.saturating_sub(t.spent))
-                .sum::<u64>()
+            peer_budget
         } else {
             0
         };
@@ -883,6 +902,27 @@ impl Scheduler {
             || reserved_ns > end.saturating_sub(d.started_ns)
         {
             return Err(Error::Budget);
+        }
+        // Enlargement must not displace another runnable minimum. Count
+        // the proposed full grant and any remaining minimum of its owner,
+        // using the latest known time without assuming partial execution.
+        // Shrinking an existing credit is not a new commitment.
+        if reserved_ns > d.reserved_ns {
+            let own_minimum = if t.state == RunState::Runnable {
+                t.spec
+                    .minimum_ns
+                    .saturating_sub(base.saturating_add(reserved_ns))
+            } else {
+                0
+            };
+            let minimum = peer_minimum.saturating_add(own_minimum);
+            if reserved_ns.saturating_add(minimum)
+                > end.saturating_sub(d.started_ns.max(self.last_now))
+                || (d.reason != DispatchReason::Service
+                    && cpu_base.saturating_add(reserved_ns).saturating_add(minimum) > CPU_BUDGET_NS)
+            {
+                return Err(Error::Budget);
+            }
         }
         let extra = t
             .spent
@@ -1113,13 +1153,7 @@ impl Scheduler {
         if self.committed_ns(cpu).saturating_add(t.spec.budget_ns) > CPU_BUDGET_NS {
             return Err(Error::Capacity);
         }
-        let outstanding: u64 = self
-            .threads
-            .iter()
-            .flatten()
-            .filter(|t| usize::from(t.spec.cpu) == cpu)
-            .map(|t| t.spec.budget_ns.saturating_sub(t.spent))
-            .sum();
+        let (outstanding, destination_minimum) = self.remaining_promises(cpu, None);
         if self.cpus[cpu]
             .spent
             .saturating_add(outstanding)
@@ -1130,13 +1164,7 @@ impl Scheduler {
         }
         // Like new admission, migration must leave enough wall-window
         // capacity for every runnable minimum, not just aggregate CPU quota.
-        let destination_minimum: u64 = self
-            .threads
-            .iter()
-            .flatten()
-            .filter(|peer| usize::from(peer.spec.cpu) == cpu && peer.state == RunState::Runnable)
-            .map(|peer| peer.spec.minimum_ns.saturating_sub(peer.spent))
-            .sum();
+
         let incoming_minimum = if t.state == RunState::Runnable {
             t.spec.minimum_ns.saturating_sub(t.spent)
         } else {
@@ -1243,20 +1271,7 @@ impl Scheduler {
     /// Actual outstanding thread promises in the current scheduler ledger.
     /// Read-only diagnostics do not roll the window or retire active credit.
     pub fn admission_observation(&self, cpu: usize) -> (u64, u64) {
-        self.threads
-            .iter()
-            .flatten()
-            .filter(|t| usize::from(t.spec.cpu) == cpu)
-            .fold((0u64, 0u64), |(budget, minimum), t| {
-                (
-                    budget.saturating_add(t.spec.budget_ns.saturating_sub(t.spent)),
-                    minimum.saturating_add(if t.state == RunState::Runnable {
-                        t.spec.minimum_ns.saturating_sub(t.spent)
-                    } else {
-                        0
-                    }),
-                )
-            })
+        self.remaining_promises(cpu, None)
     }
     pub fn thread_count(&self) -> usize {
         self.threads.iter().flatten().count()
