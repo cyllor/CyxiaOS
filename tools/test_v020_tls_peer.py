@@ -1,12 +1,16 @@
 """Real loopback handshakes for the fixture client, independent of QEMU."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from functools import wraps
 import hashlib
+import os
 from pathlib import Path
 import socket
 import ssl
 import struct
+import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -50,7 +54,39 @@ def read_exact(tls, n):
     return bytes(data)
 
 
+# CPython does not expose a TLS 1.3 ciphersuite setter. Start a fresh
+# interpreter with an isolated OpenSSL configuration for each real handshake
+# test instead of weakening the fixed-suite assertion or changing the host.
+FIXED_SUITE = "TLS_AES_128_GCM_SHA256"
+OTHER_SUITE = "TLS_AES_256_GCM_SHA384"
+
+
+def with_suite(suite):
+    def decorate(method):
+        @wraps(method)
+        def run(self):
+            marker = f"{method.__name__}:{suite}"
+            if os.environ.get("CYXIA_TLS_TEST_CHILD") == marker:
+                return method(self)
+            with tempfile.TemporaryDirectory() as directory:
+                config = Path(directory) / "openssl.cnf"
+                config.write_text("openssl_conf = init\n[init]\nssl_conf = tls\n"
+                                  "[tls]\nsystem_default = profile\n[profile]\n"
+                                  f"Ciphersuites = {suite}\n", encoding="ascii")
+                env = dict(os.environ, OPENSSL_CONF=str(config), CYXIA_TLS_TEST_CHILD=marker)
+                result = subprocess.run(
+                    [sys.executable, "-B", "-m", "unittest", "-v",
+                     f"tools.test_v020_tls_peer.FixturePeerTests.{method.__name__}"],
+                    cwd=Path(__file__).resolve().parents[1], env=env,
+                    capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return run
+    return decorate
+
+
 class FixturePeerTests(unittest.TestCase):
+    @with_suite(FIXED_SUITE)
     def test_mutual_tls_and_fragmented_exact_echo(self):
         def echo(tls):
             header = read_exact(tls, 16)
@@ -66,12 +102,15 @@ class FixturePeerTests(unittest.TestCase):
             client_cert, frame = server_result.result()
         self.assertEqual(client_cert, (peer.FIXTURES / "a-test-cert.der").read_bytes())
         self.assertEqual(result["tls_version"], "TLSv1.3")
+        self.assertEqual(result["cipher_suite"], FIXED_SUITE)
+        self.assertIs(result["stream_boundary_verified"], False)
         self.assertTrue(result["client_certificate_verify"])
         self.assertEqual(result["alpn"], "cyxia-echo/1")
         self.assertEqual((result["sent"], result["received"]), (48, 48))
         self.assertEqual(result["request_sha256"], hashlib.sha256(frame).hexdigest())
         self.assertEqual(result["reply_sha256"], result["request_sha256"])
 
+    @with_suite(FIXED_SUITE)
     def test_rejects_wrong_server_certificate(self):
         with server(lambda tls: tls.recv(1), identity="a") as (port, server_result):
             with self.assertRaises(ssl.SSLCertVerificationError):
@@ -79,6 +118,7 @@ class FixturePeerTests(unittest.TestCase):
             with self.assertRaises(ssl.SSLError):
                 server_result.result()
 
+    @with_suite(FIXED_SUITE)
     def test_rejects_one_way_tls_or_wrong_alpn_before_request(self):
         for options, reason in (({"request_client": False}, "CertificateVerify"),
                                 ({"alpn": "cyxia-cluster/1"}, "ALPN")):
@@ -88,6 +128,7 @@ class FixturePeerTests(unittest.TestCase):
                         peer.exchange(port)
                     self.assertEqual(server_result.result(), b"")
 
+    @with_suite(FIXED_SUITE)
     def test_rejects_mismatched_or_truncated_reply(self):
         def send_reply(tls):
             frame = read_exact(tls, 48)
@@ -100,6 +141,7 @@ class FixturePeerTests(unittest.TestCase):
                         peer.exchange(port)
                     server_result.result()
 
+    @with_suite(FIXED_SUITE)
     def test_silent_peer_exhausts_deadline(self):
         def withhold_reply(tls):
             read_exact(tls, 48)
@@ -110,6 +152,7 @@ class FixturePeerTests(unittest.TestCase):
                 peer.exchange(port, timeout=1.0)
             self.assertEqual(server_result.result(), b"")
 
+    @with_suite(FIXED_SUITE)
     def test_orderly_tls_and_tcp_shutdown(self):
         def echo_and_close(tls):
             tls.sendall(read_exact(tls, peer.FRAME_BYTES))
@@ -122,7 +165,9 @@ class FixturePeerTests(unittest.TestCase):
             server_result.result()
         self.assertTrue(result["tls_close_notify_verified"])
         self.assertTrue(result["tcp_orderly_eof"])
+        self.assertIs(result["stream_boundary_verified"], True)
 
+    @with_suite(FIXED_SUITE)
     def test_echo_without_close_notify_cannot_prove_shutdown(self):
         def echo_only(tls):
             tls.sendall(read_exact(tls, peer.FRAME_BYTES))
@@ -131,3 +176,60 @@ class FixturePeerTests(unittest.TestCase):
             with self.assertRaises((OSError, EOFError, ValueError)):
                 peer.exchange(port, orderly_close=True)
             server_result.result()
+
+    @with_suite(OTHER_SUITE)
+    def test_wrong_negotiated_cipher_rejected_before_echo(self):
+        def receive(tls):
+            return tls.cipher()[0], tls.recv(1)
+
+        with server(receive) as (port, server_result):
+            with self.assertRaisesRegex(ValueError, "cipher suite"):
+                peer.exchange(port)
+            suite, request = server_result.result()
+        self.assertEqual(suite, OTHER_SUITE)
+        self.assertEqual(request, b"")
+
+    @with_suite(FIXED_SUITE)
+    def test_rejects_extra_byte_in_echo_record(self):
+        def oversized(tls):
+            tls.sendall(read_exact(tls, peer.FRAME_BYTES) + b"X")
+
+        with server(oversized) as (port, server_result):
+            with self.assertRaises(ValueError):
+                peer.exchange(port)
+            server_result.result()
+
+    @with_suite(FIXED_SUITE)
+    def test_orderly_close_rejects_extra_application_record(self):
+        def oversized(tls):
+            tls.sendall(read_exact(tls, peer.FRAME_BYTES))
+            tls.sendall(b"X")
+            try:
+                with tls.unwrap():
+                    pass
+            except OSError:
+                # The peer must abort the corrupted stream.
+                pass
+
+        with server(oversized) as (port, server_result):
+            with self.assertRaises((ValueError, OSError)):
+                peer.exchange(port, orderly_close=True)
+            server_result.result()
+
+    @with_suite(FIXED_SUITE)
+    def test_consumer_rejects_incomplete_or_inconsistent_receipt(self):
+        from v020_production_modes import authenticated_echo
+
+        with server(lambda tls: tls.sendall(read_exact(tls, peer.FRAME_BYTES))) as (port, result):
+            proof = peer.exchange(port)
+            result.result()
+        authenticated_echo(proof, 512, False)
+        for key, invalid in (("cipher_suite", OTHER_SUITE), ("stream_boundary_verified", True),
+                             ("stream_boundary_verified", 0)):
+            with self.subTest(key=key, invalid=invalid):
+                with self.assertRaises(ValueError):
+                    authenticated_echo(dict(proof, **{key: invalid}), 512, False)
+        for key in ("cipher_suite", "stream_boundary_verified"):
+            with self.subTest(missing=key):
+                with self.assertRaises(ValueError):
+                    authenticated_echo({k: v for k, v in proof.items() if k != key}, 512, False)
