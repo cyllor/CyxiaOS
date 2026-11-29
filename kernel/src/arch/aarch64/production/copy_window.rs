@@ -2,9 +2,7 @@
 
 #[cfg(cyxia_startup_catalog)]
 use super::signed_resident::SignedCaller;
-#[cfg(feature = "v020-production-diagnostic")]
-use super::trapped_ttbr0;
-use super::{EFAULT, cpu, frames};
+use super::{EFAULT, frames};
 #[cfg(any(
     feature = "v020-production-snapshot-catalog",
     feature = "v020-production-file-read",
@@ -12,6 +10,8 @@ use super::{EFAULT, cpu, frames};
     feature = "v020-production-live-control"
 ))]
 use super::{NativeRole, Role, role_asid, trapped_pie_cap};
+#[cfg(feature = "v020-production-diagnostic")]
+use super::{cpu, trapped_ttbr0};
 #[cfg(any(
     cyxia_startup_catalog,
     feature = "v020-production-snapshot-catalog",
@@ -83,7 +83,7 @@ impl Origin<'_> {
     fn matches_root(&self, root_asid: u64) -> bool {
         match self {
             #[cfg(feature = "v020-production-diagnostic")]
-            Self::Vector(_) => trapped_ttbr0() == root_asid,
+            Self::Vector(_) => cpu::registered_slot() == Some(0) && trapped_ttbr0() == root_asid,
             #[cfg(cyxia_startup_catalog)]
             Self::Signed(caller) => caller.root_asid() == root_asid && caller.registered(),
         }
@@ -222,11 +222,19 @@ impl<'call> VerifiedSpan<'call> {
         origin: Origin<'call>,
     ) -> Result<Self, i64> {
         let end = physical.checked_add(length as u64).ok_or(EFAULT)?;
-        if length == 0
-            || !owner.valid()
-            || root_asid >> 48 == 0
-            || cpu::registered_slot() != Some(0)
-            || !origin.matches_root(root_asid)
+        if length == 0 || !owner.valid() || root_asid >> 48 == 0 {
+            return Err(EFAULT);
+        }
+        // verify_signed authenticated the live binding before walking its
+        // page tables. The frame ledger independently checks CPU0 custody,
+        // and copy rechecks the binding immediately before using the span.
+        let root_matches = match &origin {
+            #[cfg(feature = "v020-production-diagnostic")]
+            Origin::Vector(_) => origin.matches_root(root_asid),
+            #[cfg(cyxia_startup_catalog)]
+            Origin::Signed(caller) => caller.root_asid() == root_asid,
+        };
+        if !root_matches
             || physical < cyxia_platform_virt::ENTRY
             || end > cyxia_platform_virt::KERNEL_POOL_END
             || !frames::statically_pinned_control_span(physical..end)
@@ -282,11 +290,7 @@ impl<'call> VerifiedSpan<'call> {
         length: usize,
         mut transfer: impl FnMut(u64, usize, usize, u8) -> Result<bool, Error>,
     ) -> Result<bool, i64> {
-        if length == 0
-            || length > self.length
-            || cpu::registered_slot() != Some(0)
-            || !self.origin.matches_root(self.root_asid)
-        {
+        if length == 0 || length > self.length || !self.origin.matches_root(self.root_asid) {
             return Err(EFAULT);
         }
         let asid = (self.root_asid >> 48) as u8;

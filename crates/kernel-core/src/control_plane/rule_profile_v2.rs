@@ -5,6 +5,7 @@
 //! grant: a separate deterministic controller must still check authoritative
 //! ledgers, capabilities, stability, current epochs and any TrialPermit.
 use super::Error;
+use sha2::{Digest, Sha256};
 
 pub const RULE_MAGIC: u32 = 0x4359_5255;
 pub const RULE_VERSION: u16 = 2;
@@ -46,6 +47,7 @@ pub struct Candidates<'a> {
 #[derive(Clone, Copy)]
 pub struct Profile<'a> {
     bytes: &'a [u8],
+    digest: [u8; 32],
     pub generation: u64,
     pub rule_count: u32,
 }
@@ -53,6 +55,11 @@ impl<'a> Profile<'a> {
     /// Exact canonical bytes; the EL1 owner hashes these, never a model claim.
     pub fn canonical_bytes(&self) -> &'a [u8] {
         self.bytes
+    }
+
+    /// SHA-256 of the immutable canonical bytes validated by `parse`.
+    pub fn digest(&self) -> [u8; 32] {
+        self.digest
     }
 
     pub fn parse(bytes: &'a [u8]) -> Result<Self, Error> {
@@ -143,6 +150,7 @@ impl<'a> Profile<'a> {
         }
         Ok(Self {
             bytes,
+            digest: Sha256::digest(bytes).into(),
             generation: get64(bytes, 8)?,
             rule_count: count,
         })

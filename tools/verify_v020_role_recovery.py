@@ -43,6 +43,8 @@ STOP = "V020_SIGNED_ROLE_STOP"
 RESTART = "V020_SIGNED_ROLE_RESTART"
 PROGRESS = "V020_SIGNED_RESIDENT_PROGRESS"
 BUSINESS = "V020_SIGNED_BUSINESS_PROGRESS"
+BUSINESS_READY = "V020_SIGNED_BUSINESS_READY"
+CONTROL_READY = "V020_SIGNED_CONTROL_READY"
 RECOVERY = "V020_SEC_S_RECOVERY_BUDGET"
 NET_READY = "V020_SIGNED_NET_READY"
 POLICY_ROW = struct.Struct("<8Q")
@@ -177,13 +179,25 @@ def plan_receipts(elf, image, qmp, output, epoch, probes):
     return results
 
 
-def check_transitions(lines, epoch, initial, final, receipts):
+def check_transitions(lines, epoch, initial, final, receipts, *, require_control_ready=False):
     roles = rows(lines, "V020_SIGNED_RESIDENT_ROLE")
     require(roles == [(index, role, 1) for index, role in enumerate(ROLES)]
             and rows(lines, "V020_SIGNED_RESIDENT_BOOT") == [(epoch, 8, 0)]
             and rows(lines, "SMP_BOOT_OK") == [(4, 15, 0)]
-            and rows(lines, "V020_SIGNED_BUSINESS_READY") == [(epoch, 14, 0)],
+            and rows(lines, BUSINESS_READY) == [(epoch, 14, 0)],
             "the native CPU0/CPU1-3 topology or boot identity changed")
+    result = {}
+    control = rows(lines, CONTROL_READY)
+    if require_control_ready or control:
+        require(len(control) == 1 and control[0][:2] == (epoch, 1)
+                and 0 < control[0][2] <= receipts[0]["seq"],
+                "missing or mismatched deterministic-control startup decision")
+        ready = lines.index(f"{CONTROL_READY} a={epoch} b=1 c={control[0][2]}")
+        require(lines.index(f"V020_W11_MEDIA_STEP a=4 b=1 c={epoch}") < ready
+                < lines.index(f"{BUSINESS_READY} a={epoch} b=14 c=0")
+                and all(ready < i for i, line in enumerate(lines) if line.startswith(NET_READY + " ")),
+                "startup exposed a native service before its boot or control authority")
+        result["control_startup"] = dict(boot_epoch=epoch, controller_epoch=1, decision_seq=control[0][2])
     require(not any(line.startswith(("V020_STARTUP state=SECURE_DEGRADED", "V020_SIGNED_ROLE_ISOLATED",
                                      "V020_SIGNED_RECOVERY_REPORT_LOSS")) for line in lines),
             "the local fault path fenced, isolated, or lost its recovery trace")
@@ -229,7 +243,7 @@ def check_transitions(lines, epoch, initial, final, receipts):
             and all(a[0] < b[0] for a, b in zip(pmu, pmu[1:])), "CPU0 PMU and ledger differ")
     require(len(debit) >= 3 and all(count > 0 and 0 < used <= count * limit and limit == 8_000_000
                                    for count, used, limit in debit), "incomplete metered role retirement")
-    return roles, {"transitions": events, "pmu_samples": pmu, "recovery_debits": debit}
+    return roles, dict(result, transitions=events, pmu_samples=pmu, recovery_debits=debit)
 
 
 def verify_generation_suffix(disk, roles, epoch):
@@ -368,7 +382,7 @@ def check_echo_timing(samples, stop, restart):
         sample["restart_observed_ns"] = after
 
 
-def run(args, disk, output, proof, *, policy_lock=False):
+def run(args, disk, output, proof, *, policy_lock=False, require_control_ready=False):
     image = args.elf.read_bytes()
     backing = symbol(image, "V020_SIGNED_ROLE_BACKING")
     deadline = time.monotonic() + args.timeout
@@ -445,7 +459,8 @@ def run(args, disk, output, proof, *, policy_lock=False):
             require(proof.get("role_syscall_abi") == dict.fromkeys(ROLES, 3),
                     "the restored CPU0 role lost its registered ABI3 identity")
             receipts = plan_receipts(args.elf, image, qmp, output, args.epoch, final)
-            roles, result = check_transitions(lines, args.epoch, initial, final, receipts)
+            roles, result = check_transitions(lines, args.epoch, initial, final, receipts,
+                                              require_control_ready=require_control_ready)
             proof.update(result, decision_receipts=receipts)
             if net is not None:
                 manifest = (args.catalog / "key-manifest.bin").read_bytes()
@@ -490,6 +505,8 @@ def main():
     parser.add_argument("--patch-sha256", required=True)
     parser.add_argument("--policy-lock", action="store_true",
                         help="recompute every D01 short-lock interval and require all four receipts")
+    parser.add_argument("--require-control-ready", action="store_true",
+                        help="require the protected deterministic startup decision before native service activation")
     parser.add_argument("--tls-server", type=Path)
     parser.add_argument("--tls-peer", type=Path)
     parser.add_argument("--epoch", type=int, default=2)
@@ -513,7 +530,8 @@ def main():
             clone_raw(args.scratch_disk, disk)
         else:
             shutil.copyfile(args.scratch_disk, disk)
-        run(args, disk, output, proof, policy_lock=args.policy_lock)
+        run(args, disk, output, proof, policy_lock=args.policy_lock,
+            require_control_ready=args.require_control_ready)
         require((sha(args.elf), sha(args.qemu)) == (proof["elf_sha256"], proof["qemu_sha256"]),
                 "acceptance inputs changed during execution")
         proof["status"] = "PASS"

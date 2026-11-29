@@ -5,11 +5,13 @@
 //! stack. EXPORT removes IDs from that stack before publishing the record;
 //! only a terminal root transition can put them in another stack. Local
 //! reserve/reclaim do not access the root book. The actual root/source/target
-//! locks, boot-time unique registration, group quota/credit gates, physical
-//! zero/drain proof, and linked free-list storage still need native integration.
+//! locks, group quota/credit gates, physical zero/drain proof, and linked
+//! free-list storage still need native integration.
 //! This candidate uses a bounded root inventory, not the entire RAM allocator.
 use super::pages::{DelegationIndex, FRAME_COUNT, Owner};
+use super::quota::{GroupDelegation, LocalQuota, QuotaRoot};
 use crate::{
+    control_plane::Error as QuotaError,
     frame_meta_v0199::{Handle, Ledger, Owner as FrameOwner},
     security::Error,
 };
@@ -54,6 +56,7 @@ impl Batch {
 pub struct PoolIdentity {
     boot: u64,
     owner: Owner,
+    table: u32,
     generation: u64,
 }
 
@@ -126,13 +129,14 @@ impl<const N: usize> FreePool<N> {
         ledger: &mut Ledger<'_>,
         owner: FrameOwner,
     ) -> Result<LocalPage, Error> {
+        ledger.check_delegated(self.identity.table)?;
         let slot = self.free.checked_sub(1).ok_or(Error::Capacity)?;
         let id = self.ids[slot];
         if !ledger.exact_free(id)? {
             return Err(Error::Unknown);
         }
         let sequence = next(self.sequence)?;
-        let handle = ledger.reserve_exact(id, owner)?;
+        let handle = ledger.reserve_delegated_exact(self.identity.table, id, owner)?;
         self.sequence = sequence;
         self.free = slot;
         self.ids[slot] = 0;
@@ -155,6 +159,7 @@ impl<const N: usize> FreePool<N> {
         if p.pool != self.identity {
             return Err(Error::Unauthorized);
         }
+        ledger.check_delegated(self.identity.table)?;
         if self.free >= self.owned || self.owned > N {
             return Err(Error::Conflict);
         }
@@ -227,12 +232,14 @@ impl Receipt {
 /// high-water sequence survives record acknowledgment and forbids reissue.
 pub struct Custody<const R: usize> {
     boot: u64,
+    table: u32,
     registrations: [u64; 4],
     index: DelegationIndex,
     records: [Option<Receipt>; R],
     high: u64,
     generation: u64,
     pool_bytes: usize,
+    quotas: QuotaRoot,
 }
 
 const _: () = assert!(
@@ -247,19 +254,22 @@ impl<const R: usize> Custody<R> {
         }
         Ok(Self {
             boot,
+            table: 0,
             registrations: [0; 4],
             index: DelegationIndex::new(),
             records: [None; R],
             high: 0,
             generation: 1,
             pool_bytes: 0,
+            quotas: QuotaRoot::new(),
         })
     }
 
     /// Boot-time initialization only. Only root may start with an inventory;
-    /// all local pools receive IDs exclusively via a transfer. The caller
-    /// establishes that this is the sole book and disables the old allocator
-    /// for the selected inventory. No live registration replacement here.
+    /// all local pools receive IDs exclusively via a transfer. Registering
+    /// the root selects delegated mode on the physical ledger and excludes
+    /// other books and the legacy allocator for that table. The caller holds
+    /// the root boot gate. There is no live registration replacement.
     pub fn register<const N: usize>(
         &mut self,
         ledger: &Ledger<'_>,
@@ -278,6 +288,9 @@ impl<const R: usize> Custody<R> {
         }
         if self.registrations[owner as usize] != 0 {
             return Err(Error::Conflict);
+        }
+        if owner != Owner::Root {
+            ledger.check_delegated(self.table)?;
         }
         let generation_next = next(self.generation)?;
         let pool_bytes = self
@@ -298,6 +311,9 @@ impl<const R: usize> Custody<R> {
         }
         let mut ids = [0; N];
         ids[..initial.len()].copy_from_slice(initial);
+        if owner == Owner::Root {
+            self.table = ledger.select_delegated()?;
+        }
         self.registrations[owner as usize] = generation;
         self.pool_bytes = pool_bytes;
         self.generation = generation_next;
@@ -305,6 +321,7 @@ impl<const R: usize> Custody<R> {
             identity: PoolIdentity {
                 boot: self.boot,
                 owner,
+                table: self.table,
                 generation,
             },
             ids,
@@ -325,6 +342,47 @@ impl<const R: usize> Custody<R> {
         Self::book_bytes() + self.pool_bytes
     }
 
+    /// Set the real task-group limit once under the boot root gate. Both
+    /// dimensions are debited when a business shard registers its accounts.
+    pub fn bind_group_quota(
+        &mut self,
+        group: usize,
+        generation: u64,
+        pages: u32,
+        credits: u32,
+    ) -> Result<(), QuotaError> {
+        if self.table == 0 {
+            return Err(QuotaError::NotReady);
+        }
+        self.quotas.bind_group(GroupDelegation {
+            group,
+            generation,
+            pages,
+            credits,
+        })
+    }
+
+    /// Grant a shard its boot-time allowances and a subset of the actual
+    /// ordinary completion slots. The root caller supplies slots from the
+    /// protected completion registry and excludes recovery/progress slots.
+    pub fn register_shard_quotas<const N: usize>(
+        &mut self,
+        pool: &FreePool<N>,
+        completion_slots: u64,
+        grants: &[GroupDelegation],
+    ) -> Result<(LocalQuota, LocalQuota), QuotaError> {
+        let id = pool.identity();
+        self.check_pool(id).map_err(|_| QuotaError::Stale)?;
+        self.quotas.register(
+            self.boot,
+            self.table,
+            id.owner as u8,
+            pool,
+            completion_slots,
+            grants,
+        )
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -335,6 +393,7 @@ impl<const R: usize> Custody<R> {
 
     fn check_pool(&self, pool: PoolIdentity) -> Result<(), Error> {
         if pool.boot != self.boot
+            || pool.table != self.table
             || pool.generation == 0
             || self.registrations[pool.owner as usize] != pool.generation
         {
@@ -379,6 +438,7 @@ impl<const R: usize> Custody<R> {
         target: PoolIdentity,
         batch: Batch,
     ) -> Result<Receipt, Error> {
+        ledger.check_delegated(self.table)?;
         self.check_pool(source.identity)?;
         self.check_pool(target)?;
         if source.identity == target || id == 0 {
@@ -486,6 +546,7 @@ impl<const R: usize> Custody<R> {
         reconcile: bool,
         verify: impl FnOnce() -> Result<(), Error>,
     ) -> Result<Receipt, Error> {
+        ledger.check_delegated(self.table)?;
         self.check_pool(destination.identity)?;
         let slot = self.record_slot(id)?;
         let mut r = self.records[slot].unwrap();

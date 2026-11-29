@@ -979,6 +979,19 @@ impl Scheduler {
         state: RunState,
         finished_ns: u64,
     ) -> Result<(), Error> {
+        self.settle_dispatch(d, actual_ns, state, finished_ns, true)
+    }
+
+    /// Charge the entire dispatch, including setup and exit. Only a dispatch
+    /// that actually ran its workload can acknowledge the selected policy.
+    pub fn settle_dispatch(
+        &mut self,
+        d: Dispatch,
+        actual_ns: u64,
+        state: RunState,
+        finished_ns: u64,
+        ran_workload: bool,
+    ) -> Result<(), Error> {
         let cpu = usize::from(d.cpu);
         if cpu >= 64 || self.cpus[cpu].active != Some(d) {
             return Err(Error::Stale);
@@ -1047,7 +1060,7 @@ impl Scheduler {
             self.stats.quarantine_mask |= 1u64 << cpu;
             return Err(Error::Budget);
         }
-        if actual_ns != 0 {
+        if ran_workload && actual_ns != 0 {
             let g = self.groups[group].as_mut().ok_or(Error::Stale)?;
             if d.policy_version > g.applied_version {
                 g.applied_version = d.policy_version;

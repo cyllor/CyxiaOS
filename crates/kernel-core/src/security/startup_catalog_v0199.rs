@@ -124,7 +124,7 @@ impl<'a> PinnedStartupCatalog<'a> {
 
     fn bindings(&self) -> Result<CatalogBindings, Error> {
         let rules = Profile::parse(self.rules).map_err(|_| Error::Invalid)?;
-        let rule_hash: [u8; 32] = Sha256::digest(rules.canonical_bytes()).into();
+        let rule_hash = rules.digest();
         let security = self.security_profile;
         let security_generation = profile::generation(security, &rule_hash)?;
         if self.key_generation == 0 || self.key_manifest.is_empty() {

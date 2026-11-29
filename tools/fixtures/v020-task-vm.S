@@ -10,6 +10,7 @@
 .equ E_CONFLICT, -5
 .equ E_TIMEOUT, -6
 .equ E_AGAIN, -13
+.equ E_NO_MEMORY, -14
 .equ CHILD_EXIT, 37
 .equ PAGE_BYTES, 4096
 
@@ -218,12 +219,18 @@ _start:
     expect CHILD_EXIT
 
     phase 7
+    // A failed quota check leaves the request ID and allowance available.
     reserve_args 101
+    mov x1, #(5 * PAGE_BYTES)
+    retry_call 0x20
+    expect E_NO_MEMORY
+    reserve_args 101
+    mov x1, #(2 * PAGE_BYTES)
     retry_call 0x20
     expect 0
     ldp x22, x23, [sp, #96]
     ldr x0, [sp, #112]
-    expect PAGE_BYTES
+    expect (2 * PAGE_BYTES)
     cbz x22, .Lfailed
     cbz x23, .Lfailed
     stp x22, x23, [x19, #48]
@@ -249,14 +256,17 @@ _start:
 
     phase 9
     unmap_args 103
+    mov x2, #(2 * PAGE_BYTES)
     retry_call 0x22
     expect 0
     unmap_args 103
+    mov x2, #(2 * PAGE_BYTES)
     call 0x22
     expect 0
 
     phase 10
     reserve_args 104
+    mov x2, xzr               // Admit the VA now and reserve its frame on fault.
     mov x0, x23               // Reuse the VA only after the original unmap.
     retry_call 0x20
     expect 0

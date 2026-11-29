@@ -42,6 +42,54 @@ struct Row {
     snapshot: Option<SnapshotReplyV3>,
     active: bool,
 }
+
+/// An observed owner row preflighted against the current protected registry.
+/// The row stays private to its owner until `publish_single_capture`.
+pub struct PreparedSnapshot {
+    slot: usize,
+    target: Target,
+    row: SnapshotReplyV3,
+    wire: [u8; SNAPSHOT_BYTES],
+}
+
+impl PreparedSnapshot {
+    pub fn row(&self) -> &SnapshotReplyV3 {
+        &self.row
+    }
+
+    pub(super) fn encoded_row(&self) -> &[u8; SNAPSHOT_BYTES] {
+        &self.wire
+    }
+}
+
+struct CaptureStamp {
+    boot: u64,
+    seq: u64,
+    ledger: u64,
+    cores: u64,
+    sampled_ns: u64,
+    common: [Option<u64>; 8],
+}
+
+impl CaptureStamp {
+    fn row(&self, o: &DomainObservation) -> SnapshotReplyV3 {
+        let mut fields = [None; 12];
+        fields[..8].copy_from_slice(&self.common);
+        fields[8..].copy_from_slice(&o.fields);
+        SnapshotReplyV3 {
+            snapshot_seq: self.seq,
+            boot_epoch: self.boot,
+            ledger_generation: self.ledger,
+            core_generation: self.cores,
+            target_id: o.target.object.id,
+            target_generation: o.target.object.generation,
+            sampled_ns: self.sampled_ns,
+            domain: o.target.domain,
+            fields,
+        }
+    }
+}
+
 pub struct SnapshotStore {
     boot: u64,
     sequence: u64,
@@ -214,6 +262,106 @@ impl SnapshotStore {
         observations: &[DomainObservation],
         mut verify_source: impl FnMut(&DomainObservation) -> Result<(), Error>,
     ) -> Result<u64, Error> {
+        let stamp = self.capture_stamp(ledger, cores, sampled_ns, common, observations.len())?;
+        // Record exact, already verified registry positions. A duplicate
+        // slot denotes the same full live target, including owner/generation.
+        let mut slots = [0u8; TARGETS];
+        let mut seen = [false; TARGETS];
+        for (i, o) in observations.iter().enumerate() {
+            let at = self.capture_slot(o.target)?;
+            if seen[at] {
+                return Err(Error::Denied);
+            }
+            stamp.row(o).encode().map_err(|_| Error::Invalid)?;
+            verify_source(o)?;
+            slots[i] = at as u8;
+            seen[at] = true;
+        }
+        // The old batch becomes stale as a whole, including objects not
+        // selected in this round. No owner can see a partially new batch.
+        self.clear_capture();
+        for (o, &at) in observations.iter().zip(&slots) {
+            self.targets[usize::from(at)]
+                .as_mut()
+                .expect("immutable capture preflight")
+                .snapshot = Some(stamp.row(o));
+        }
+        self.sequence = stamp.seq;
+        self.last_sample_ns = sampled_ns;
+        self.last_ledger = ledger;
+        self.last_cores = cores;
+        Ok(stamp.seq)
+    }
+
+    /// Prepare a single observed row before deriving its owner evidence in
+    /// a separate bounded grant. Readers still see the previous capture.
+    pub fn prepare_single_capture(
+        &self,
+        ledger: u64,
+        cores: u64,
+        sampled_ns: u64,
+        common: [Option<u64>; 8],
+        observation: &DomainObservation,
+        verify_source: impl FnOnce(&DomainObservation) -> Result<(), Error>,
+    ) -> Result<PreparedSnapshot, Error> {
+        let stamp = self.capture_stamp(ledger, cores, sampled_ns, common, 1)?;
+        let slot = self.capture_slot(observation.target)?;
+        let row = stamp.row(observation);
+        let wire = row.encode().map_err(|_| Error::Invalid)?;
+        verify_source(observation)?;
+        Ok(PreparedSnapshot {
+            slot,
+            target: observation.target,
+            row,
+            wire,
+        })
+    }
+
+    pub fn publish_single_capture(&mut self, prepared: PreparedSnapshot) -> Result<u64, Error> {
+        let row = prepared.row;
+        if self.boot == 0
+            || self.boot != row.boot_epoch
+            || self.sequence.checked_add(1) != Some(row.snapshot_seq)
+            || row.sampled_ns < self.last_sample_ns
+            || row.ledger_generation < self.last_ledger
+            || row.core_generation < self.last_cores
+            || !self.targets[prepared.slot]
+                .as_ref()
+                .is_some_and(|current| current.active && current.target == prepared.target)
+        {
+            return Err(Error::Stale);
+        }
+        // Advance the published sequence without walking the target table.
+        // A row from an older sequence is absent from the new capture.
+        self.targets[prepared.slot].as_mut().unwrap().snapshot = Some(row);
+        self.sequence = row.snapshot_seq;
+        self.last_sample_ns = row.sampled_ns;
+        self.last_ledger = row.ledger_generation;
+        self.last_cores = row.core_generation;
+        Ok(row.snapshot_seq)
+    }
+
+    fn clear_capture(&mut self) {
+        for r in self.targets.iter_mut().flatten() {
+            r.snapshot = None;
+        }
+    }
+
+    fn capture_slot(&self, target: Target) -> Result<usize, Error> {
+        self.targets
+            .iter()
+            .position(|r| r.as_ref().is_some_and(|r| r.active && r.target == target))
+            .ok_or(Error::Denied)
+    }
+
+    fn capture_stamp(
+        &self,
+        ledger: u64,
+        cores: u64,
+        sampled_ns: u64,
+        common: [Option<u64>; 8],
+        count: usize,
+    ) -> Result<CaptureStamp, Error> {
         if self.boot == 0 {
             return Err(Error::NotReady);
         }
@@ -221,8 +369,8 @@ impl SnapshotStore {
             || cores == 0
             || sampled_ns == 0
             || sampled_ns < self.last_sample_ns
-            || observations.is_empty()
-            || observations.len() > TARGETS
+            || count == 0
+            || count > TARGETS
             || common[6].is_some()
             || common[7].is_some()
         {
@@ -233,60 +381,14 @@ impl SnapshotStore {
         if ledger < self.last_ledger || cores < self.last_cores {
             return Err(Error::Stale);
         }
-        let seq = self.sequence.checked_add(1).ok_or(Error::Exhausted)?;
-        // Complete preflight before altering any prior snapshot; no
-        // per-target partial new sequence on owner or bounds error.
-        let boot = self.boot;
-        let make = |o: &DomainObservation| {
-            let mut fields = [None; 12];
-            fields[..8].copy_from_slice(&common);
-            fields[8..].copy_from_slice(&o.fields);
-            SnapshotReplyV3 {
-                snapshot_seq: seq,
-                boot_epoch: boot,
-                ledger_generation: ledger,
-                core_generation: cores,
-                target_id: o.target.object.id,
-                target_generation: o.target.object.generation,
-                sampled_ns,
-                domain: o.target.domain,
-                fields,
-            }
-        };
-        // Record exact, already verified registry positions. A duplicate
-        // slot denotes the same full live target, including owner/generation.
-        let mut slots = [0u8; TARGETS];
-        let mut seen = [false; TARGETS];
-        for (i, o) in observations.iter().enumerate() {
-            let at = self
-                .targets
-                .iter()
-                .position(|r| r.is_some_and(|r| r.active && r.target == o.target))
-                .ok_or(Error::Denied)?;
-            if seen[at] {
-                return Err(Error::Denied);
-            }
-            make(o).encode().map_err(|_| Error::Invalid)?;
-            verify_source(o)?;
-            slots[i] = at as u8;
-            seen[at] = true;
-        }
-        // The old batch becomes stale as a whole, including objects not
-        // selected in this round. Never mix snapshots across sequences.
-        for r in self.targets.iter_mut().flatten() {
-            r.snapshot = None;
-        }
-        for (o, &at) in observations.iter().zip(&slots) {
-            self.targets[usize::from(at)]
-                .as_mut()
-                .expect("immutable capture preflight")
-                .snapshot = Some(make(o));
-        }
-        self.sequence = seq;
-        self.last_sample_ns = sampled_ns;
-        self.last_ledger = ledger;
-        self.last_cores = cores;
-        Ok(seq)
+        Ok(CaptureStamp {
+            boot: self.boot,
+            seq: self.sequence.checked_add(1).ok_or(Error::Exhausted)?,
+            ledger,
+            cores,
+            sampled_ns,
+            common,
+        })
     }
     /// EL1-only owner handoff of exact captured evidence for candidate
     /// registration. Unlike a redacted user read, preserves the original
@@ -309,9 +411,11 @@ impl SnapshotStore {
             .flatten()
             .find(|r| r.active && r.target == target)
             .ok_or(Error::Stale)?;
-        let snap = r.snapshot.ok_or(Error::NotReady)?;
-        if snap.snapshot_seq != self.sequence
-            || snap.ledger_generation != ledger
+        let snap = r
+            .snapshot
+            .filter(|snapshot| snapshot.snapshot_seq == self.sequence)
+            .ok_or(Error::NotReady)?;
+        if snap.ledger_generation != ledger
             || snap.core_generation != cores
             || now_ns < snap.sampled_ns
             || now_ns - snap.sampled_ns >= MAX_AGE_NS
@@ -388,9 +492,11 @@ impl SnapshotStore {
             .flatten()
             .find(|r| r.active && r.target.domain == domain && r.target.object == grant.target)
             .ok_or(Error::Stale)?;
-        let mut snap = r.snapshot.ok_or(Error::NotReady)?;
-        if snap.snapshot_seq != self.sequence
-            || snap.ledger_generation != ledger
+        let mut snap = r
+            .snapshot
+            .filter(|snapshot| snapshot.snapshot_seq == self.sequence)
+            .ok_or(Error::NotReady)?;
+        if snap.ledger_generation != ledger
             || snap.core_generation != cores
             || now_ns < snap.sampled_ns
             || now_ns - snap.sampled_ns >= MAX_AGE_NS
@@ -534,6 +640,92 @@ mod tests {
             store.frozen_for_owner(last.target, 2, 3, 103, |_| panic!()),
             Err(Error::NotReady)
         ));
+    }
+
+    #[test]
+    fn separately_prepared_capture_stays_private_and_cannot_replace_a_newer_row() {
+        let mut store = SnapshotStore::new(7).unwrap();
+        let target = Target {
+            domain: 2,
+            object: Identity {
+                id: 2,
+                generation: 1,
+            },
+            owner: Identity {
+                id: 1,
+                generation: 1,
+            },
+        };
+        store.register_target(target, |_| Ok(())).unwrap();
+        let o = DomainObservation {
+            target,
+            fields: [None, Some(1), None, Some(2)],
+        };
+        let omitted = DomainObservation {
+            target: Target {
+                object: Identity {
+                    id: 5,
+                    generation: 1,
+                },
+                ..target
+            },
+            ..o
+        };
+        store.register_target(omitted.target, |_| Ok(())).unwrap();
+        let view = ViewGrant {
+            cap: 1,
+            holder: target.owner,
+            endpoint: 2,
+            view: SnapshotView::RedactedSupervision,
+            selector: omitted.target.object.id,
+            domain: target.domain,
+            target: omitted.target.object,
+            allowed_fields: 1 << 8,
+        };
+        store.register_protected_view(view, |_| Ok(())).unwrap();
+        assert_eq!(
+            store.capture(2, 3, 100, [None; 8], &[o, omitted], |_| Ok(())),
+            Ok(1)
+        );
+        let draft = store
+            .prepare_single_capture(2, 3, 101, [None; 8], &o, |_| Ok(()))
+            .unwrap();
+        assert_eq!((draft.row().snapshot_seq, draft.row().sampled_ns), (2, 101));
+        assert_eq!(
+            store
+                .frozen_for_owner(target, 2, 3, 101, |_| Ok(()))
+                .unwrap()
+                .snapshot_seq,
+            1
+        );
+        let current = store
+            .prepare_single_capture(2, 3, 102, [None; 8], &o, |_| Ok(()))
+            .unwrap();
+        let published = *current.row();
+        assert_eq!(store.publish_single_capture(current), Ok(2));
+        assert_eq!(store.publish_single_capture(draft), Err(Error::Stale));
+        assert_eq!(
+            store.frozen_for_owner(target, 2, 3, 103, |_| Ok(())),
+            Ok(published)
+        );
+        assert_eq!(
+            store.frozen_for_owner(omitted.target, 2, 3, 103, |_| panic!()),
+            Err(Error::NotReady)
+        );
+        assert_eq!(
+            store.read_protected(
+                view.holder,
+                0,
+                view.cap,
+                view.domain,
+                view.selector,
+                2,
+                3,
+                103,
+                |_| Ok(())
+            ),
+            Err(Error::NotReady)
+        );
     }
 
     #[test]

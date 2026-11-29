@@ -130,3 +130,50 @@ impl Drop for Permit<'_> {
         self.gate.state.fetch_and(!BUSY, Ordering::Release);
     }
 }
+
+/// Boot-scoped admission fence for a single owner that already holds its
+/// resource and completion gates. The owner does all fallible preflight
+/// before `try_admit`, then publishes the in-flight record under those gates.
+/// Closing forbids later admissions while the owner retains earlier work.
+#[derive(Default)]
+pub struct AdmissionGate(AtomicU64);
+
+impl AdmissionGate {
+    const CLOSED: u64 = u64::MAX;
+
+    pub const fn new() -> Self {
+        Self(AtomicU64::new(0))
+    }
+
+    pub fn open(&self, epoch: u64) -> Result<(), Error> {
+        if epoch == 0 || epoch == Self::CLOSED {
+            return Err(Error::Invalid);
+        }
+        self.0
+            .compare_exchange(0, epoch, Ordering::Release, Ordering::Relaxed)
+            .map(|_| ())
+            .map_err(|old| match old {
+                Self::CLOSED => Error::NotReady,
+                _ => Error::Busy,
+            })
+    }
+
+    pub fn try_admit(&self, epoch: u64) -> Result<(), Error> {
+        if epoch == 0 || epoch == Self::CLOSED {
+            return Err(Error::Invalid);
+        }
+        // A read-modify-write orders admission against close even though
+        // the epoch value remains the same. The caller owns the actual slot.
+        self.0
+            .compare_exchange(epoch, epoch, Ordering::AcqRel, Ordering::Relaxed)
+            .map(|_| ())
+            .map_err(|old| match old {
+                0 | Self::CLOSED => Error::NotReady,
+                _ => Error::Stale,
+            })
+    }
+
+    pub fn close(&self) {
+        self.0.swap(Self::CLOSED, Ordering::AcqRel);
+    }
+}

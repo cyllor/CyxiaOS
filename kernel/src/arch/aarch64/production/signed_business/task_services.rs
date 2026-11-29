@@ -3,7 +3,9 @@
 use super::*;
 use crate::machine::copy_window;
 use cyxia_kernel_core::{
-    control_plane::{control_rpc_v1::Error as Errno, d02_owner_v0199 as d02},
+    control_plane::{
+        control_rpc_v1::Error as Errno, d02_owner_v0199 as d02, dispatch::AdmissionGate,
+    },
     security::{
         memory::checked_user_span, startup_catalog_v0199::TASK_SERVICES_BYTES,
         syscall_v3::decode_aarch64_authorized_svc_v3,
@@ -307,8 +309,34 @@ pub(super) struct Group {
 static mut CHILD_BACKING: Backing = Backing::ZERO;
 static mut GROUP: core::mem::MaybeUninit<Group> = core::mem::MaybeUninit::uninit();
 static mut D02: d02::Owner = d02::Owner::empty();
+static GROUP_PREPARED: AtomicBool = AtomicBool::new(false);
 static GROUP_READY: AtomicU64 = AtomicU64::new(0);
 static GROUP_TAKEN: AtomicBool = AtomicBool::new(false);
+static VM_ADMISSION: AdmissionGate = AdmissionGate::new();
+
+pub(super) fn open_vm_admission(epoch: u64) -> Result<(), Error> {
+    VM_ADMISSION.open(epoch)
+}
+
+pub(super) fn fence_vm_admission() {
+    VM_ADMISSION.close();
+}
+
+fn admit_vm(epoch: u64, deadline_ns: Option<u64>) -> Result<(), SvcError> {
+    if cpu::registered_slot() != Some(GROUP_CPU) {
+        return Err(SvcError::Unauthorized);
+    }
+    if deadline_ns.is_some_and(|deadline| now_ns() >= deadline) {
+        return Err(SvcError::Busy);
+    }
+    if recovery::audit_degraded() {
+        return Err(SvcError::Unauthorized);
+    }
+    VM_ADMISSION.try_admit(epoch).map_err(|error| match error {
+        Error::Stale => SvcError::Stale,
+        _ => SvcError::Unauthorized,
+    })
+}
 
 pub(super) fn prepare(
     policy: &ConfirmedBootPolicy<'_>,
@@ -317,6 +345,9 @@ pub(super) fn prepare(
     storage: *mut Backing,
 ) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
+    if cpu::slot() != 0 || GROUP_PREPARED.load(Ordering::Acquire) {
+        return Err(Error::Denied);
+    }
     let (image, stack_top) = root_layout.child.ok_or(Error::Denied)?;
     let owner_key = thread(GROUP_CPU, epoch);
     let owner = Space {
@@ -344,9 +375,21 @@ pub(super) fn prepare(
         },
         asid: CHILD_ASID,
     };
+    // SAFETY: CPU0 is the only writer until the shared epoch opens. Setup
+    // records carry no in-flight requests until then.
+    unsafe {
+        let d02 = &mut *addr_of_mut!(D02);
+        d02.bind(epoch, epoch, || Ok(()))?;
+        d02.register_group(
+            Identity {
+                id: u64::from(grant.group_id),
+                generation: epoch,
+            },
+            || Ok(()),
+        )?;
+    }
     let vm = vm::Vm::prepare(owner, grant).map_err(|_| Error::Denied)?;
-    // SAFETY: only CPU0 initializes signed registries before publishing the
-    // epoch. The unique GROUP_CPU then owns both statics until retirement.
+    // SAFETY: only CPU0 initializes GROUP before publishing the epoch.
     unsafe {
         addr_of_mut!(GROUP).write(core::mem::MaybeUninit::new(Group {
             grant,
@@ -360,17 +403,21 @@ pub(super) fn prepare(
             join: None,
             vm,
         }));
-        let d02 = &mut *addr_of_mut!(D02);
-        d02.bind(epoch, epoch, || Ok(()))?;
-        d02.register_group(
-            Identity {
-                id: u64::from(grant.group_id),
-                generation: epoch,
-            },
-            || Ok(()),
-        )?;
     }
+    GROUP_PREPARED.store(true, Ordering::Release);
     Ok(())
+}
+
+pub(super) fn abort_prepared() {
+    assert_eq!(cpu::slot(), 0);
+    assert_eq!(PUBLISHED.load(Ordering::Acquire), 0);
+    if GROUP_PREPARED.swap(false, Ordering::AcqRel) {
+        GROUP_READY.store(0, Ordering::Release);
+        // SAFETY: only CPU0 can reach a staged group before handoff; the
+        // unpublished root has never run and carries no EL0 references.
+        let group = unsafe { (&mut *addr_of_mut!(GROUP)).assume_init_mut() };
+        group.vm.retire();
+    }
 }
 
 pub(super) fn prepare_child(
@@ -381,6 +428,7 @@ pub(super) fn prepare_child(
     if cpu::slot() != 0
         || epoch == 0
         || !policy.matches_config_digest(package.config)
+        || !GROUP_PREPARED.load(Ordering::Acquire)
         || GROUP_READY.load(Ordering::Acquire) != 0
         || PREPARED.load(Ordering::Acquire) & (1 << GROUP_CPU) == 0
     {
@@ -439,12 +487,7 @@ impl Group {
     }
 
     fn allowed(&self, operation: Syscall, cap: u64) -> bool {
-        if super::super::signed_control::publications_fenced()
-            && matches!(
-                operation,
-                Syscall::Spawn | Syscall::ReserveVm | Syscall::MapOwned
-            )
-        {
+        if super::super::signed_control::publications_fenced() && operation == Syscall::Spawn {
             return false;
         }
         match operation {
@@ -498,11 +541,11 @@ impl Group {
                 Err(error) => Err(error),
             },
             Syscall::ReserveVm => vm::try_metadata(self.owner.actor, deadline_ns, || {
-                self.vm.reserve(self.owner, call.args)
+                self.vm.reserve(self.owner, deadline_ns, call.args)
             }),
-            Syscall::MapOwned => {
-                vm::try_metadata(self.owner.actor, deadline_ns, || self.vm.map(call.args))
-            }
+            Syscall::MapOwned => vm::try_metadata(self.owner.actor, deadline_ns, || {
+                self.vm.map(deadline_ns, call.args)
+            }),
             Syscall::Unmap => self.vm.unmap(self.owner.actor, deadline_ns, call.args),
             _ => Err(Errno::Auth),
         };

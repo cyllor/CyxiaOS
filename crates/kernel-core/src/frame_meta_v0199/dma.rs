@@ -113,6 +113,7 @@ mod tests {
         }
         let first = Handle {
             index: 0,
+            table: ledger.table,
             generation: 1,
             owner: NET_RX,
         };

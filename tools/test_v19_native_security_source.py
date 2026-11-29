@@ -844,7 +844,11 @@ class NativeSecurityWiring(unittest.TestCase):
 
         window = source(arm / "copy_window.rs")
         self.assertIn("Signed(&'call SignedCaller)", window)
-        self.assertIn("Self::Vector(_) => trapped_ttbr0() == root_asid", window)
+        self.assertRegex(
+            window,
+            r"Self::Vector\(_\)\s*=>\s*cpu::registered_slot\(\)\s*==\s*Some\(0\)"
+            r"\s*&&\s*trapped_ttbr0\(\)\s*==\s*root_asid",
+        )
         self.assertIn("Self::Signed(caller) => caller.root_asid() == root_asid && caller.registered()",
                       window)
 
@@ -856,6 +860,52 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertIn("TrapSource::LowerElAarch64", traps)
         self.assertIn("decide_trap(", traps)
         self.assertIn("resume_frame(", traps)
+
+    def test_publisher_split_copyout_requires_the_confirmed_startup_epoch(self):
+        arm = ROOT / "kernel/src/arch/aarch64/production"
+        signed = source(arm / "signed_resident.rs")
+        self.assertRegex(
+            signed,
+            r"let startup_reply = \(member.role == Role::Publisher\s*"
+            r"&& signed_business::is_staged_epoch\(policy.boot_epoch\(\)\)\)\s*"
+            r"\.then_some\(&mut services.publisher_reply\);",
+        )
+        control = source(arm / "signed_control.rs")
+        advance = control.split("fn advance_decision_service(", 1)[1].split("fn service_bounds(", 1)[0]
+        self.assertIn("(Resolve, Some(reply)) if role == Role::Publisher", advance)
+        self.assertRegex(advance, r"\(Resolve, _\) => \{\s*dispatch_copied_service\(")
+        self.assertIn("(Copyout, _) => Err(RpcError::Auth)", advance)
+
+    def test_staged_controller_uses_the_ingress_tail_and_fresh_resolve_credit(self):
+        signed = source(ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs")
+        capture = signed.split("let startup_controller_call =", 1)[1].split(
+            "charge.continue_decision = true;", 1
+        )[0]
+        self.assertRegex(
+            capture,
+            r"if staged_decision\s*&& member.role == Role::DeterministicController\s*"
+            r"&& matches!\(number, 0x40 \| 0x50\)",
+        )
+        self.assertIn("decode_aarch64_authorized_svc_v3(", capture)
+        self.assertIn("services.permits(&caller, operation, first)", capture)
+        self.assertRegex(
+            capture,
+            r"startup_register: startup_controller_call.is_some_and\(\|call\| \{\s*"
+            r"call.operation == Syscall::ServiceCall\s*&& call.args\[2\] == DECISION_BYTES as u64"
+            r"\s*&& call.args\[3\] == 0",
+        )
+        self.assertIn("CONTROL_STARTUP_REGISTER_INGRESS_NS: u64 = 200_000", signed)
+        minimum = signed.split("fn minimum_decision_grant(", 1)[1].split("fn startup_work", 1)[0]
+        for phase, floor in (("Ingress", "CONTROL_STARTUP_REGISTER_INGRESS_NS"),
+                             ("Resolve", "DECISION_DOMAIN_LIMIT_NS")):
+            self.assertRegex(
+                minimum,
+                r"if staged && svc.startup_register && svc.phase == DecisionServicePhase::"
+                + phase + r"\s*=>\s*\{\s*" + floor,
+            )
+        turn = signed.split("fn turn(", 1)[1].split("fn stopped_evidence(", 1)[0]
+        self.assertLess(turn.index("budget.ledger.decision_credit(domain, start.wall)?"),
+                        turn.index("reserve_indexed_role_with_wall("))
 
     def test_authorized_network_is_published_after_confirmed_boot_on_business_cpu(self):
         arm = ROOT / "kernel/src/arch/aarch64"

@@ -297,6 +297,42 @@ impl<'a> PlanV2<'a> {
         Ok(action_at(self.bytes, self.offsets[index])?.0)
     }
 
+    pub(super) fn canonical_bytes(&self) -> &'a [u8] {
+        self.bytes
+    }
+
+    /// Check one already decoded record against its canonical plan action.
+    /// The caller checks sidecar cardinality and agreement across actions.
+    pub(super) fn check_sidecar(
+        &self,
+        index: usize,
+        rec: &DecisionRecordV3,
+        act: &PolicyActionV2<'_>,
+    ) -> Result<(), Error> {
+        if rec.action_index != index as u16
+            || rec.plan_seq != self.header.plan_seq
+            || rec.controller_epoch != self.header.controller_epoch
+            || rec.snapshot_seq != self.header.snapshot_seq
+            || rec.decision_seq != act.decision_seq
+            || rec.domain_id != act.domain_id
+            || rec.action_kind != act.action_kind
+            || rec.target_id != act.target_id
+            || rec.target_generation != act.target_generation
+            || rec.ledger_generation != act.ledger_generation
+            || rec.core_generation != act.core_generation
+            || rec.decision_expires_ns != act.expires_local_ns
+            || rec.candidate_set_hash != act.candidate_set_hash
+            || rec.selected_index != act.candidate_index
+            || (self.header.flags == 0 && rec.source == DecisionSource::AiAssisted)
+            || (self.header.flags == 1 && rec.source != DecisionSource::AiAssisted)
+            || (self.header.flags == 1
+                && rec.advice_model_generation != self.header.active_model_generation)
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
     /// Require exact v3 sidecar consistency before the native authority gate.
     /// This deliberately does not calculate the plan SHA256, register decisions,
     /// authenticate the publisher or make any work executable.
@@ -314,26 +350,8 @@ impl<'a> PlanV2<'a> {
         for (index, bytes) in records.iter().enumerate() {
             let rec = DecisionRecordV3::decode(bytes)?;
             let act = self.action(index)?;
-            if rec.action_index != index as u16
-                || rec.plan_seq != self.header.plan_seq
-                || rec.controller_epoch != self.header.controller_epoch
-                || rec.snapshot_seq != self.header.snapshot_seq
-                || rec.decision_seq != act.decision_seq
-                || rec.domain_id != act.domain_id
-                || rec.action_kind != act.action_kind
-                || rec.target_id != act.target_id
-                || rec.target_generation != act.target_generation
-                || rec.ledger_generation != act.ledger_generation
-                || rec.core_generation != act.core_generation
-                || rec.decision_expires_ns != act.expires_local_ns
-                || rec.candidate_set_hash != act.candidate_set_hash
-                || rec.selected_index != act.candidate_index
-                || decision_seqs[..index].contains(&rec.decision_seq)
-                || (self.header.flags == 0 && rec.source == DecisionSource::AiAssisted)
-                || (self.header.flags == 1 && rec.source != DecisionSource::AiAssisted)
-                || (self.header.flags == 1
-                    && rec.advice_model_generation != self.header.active_model_generation)
-            {
+            self.check_sidecar(index, &rec, &act)?;
+            if decision_seqs[..index].contains(&rec.decision_seq) {
                 return Err(Error::Denied);
             }
             if rules_generation

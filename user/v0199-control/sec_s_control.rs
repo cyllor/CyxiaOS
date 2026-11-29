@@ -15,6 +15,8 @@ const ROLE: u8 = 8;
 const E_AUTH: i64 = -1;
 const E_STALE: i64 = -4;
 const E_CONFLICT: i64 = -5;
+#[cfg(control_role = "8")]
+const E_TIMEOUT: i64 = -6;
 const E_EXPIRED: i64 = -7;
 const E_BUSY: i64 = -10;
 const E_AGAIN: i64 = -13;
@@ -23,6 +25,10 @@ const TARGET: u64 = 0x100;
 const RECORD_BYTES: usize = 256;
 const PLAN_BYTES: usize = 212;
 const WINDOW_NS: u64 = 100_000_000;
+#[cfg(control_role = "8")]
+// The ControlRPC v1 MAX_WAIT_NS. Only the initial read-only handshake uses
+// this transport allowance. Decisions still expire after their sample window.
+const CONTROL_RPC_V1_MAX_WAIT_NS: u64 = 500_000_000;
 const MAGIC: u64 = 0x4359_5853_434f_4e00 | ROLE as u64;
 const PROBE_WORDS: usize = if cfg!(sec_ps_recovery) { 12 } else { 8 };
 const WEIGHT: u16 = 2;
@@ -349,10 +355,27 @@ fn controller(cap: u64, boot: u64, base: u64) -> u64 {
 #[cfg(control_role = "8")]
 fn publisher(cap: u64, boot: u64, base: u64, seq: &mut u64) -> u64 {
     let mut retries = 0;
+    let mut previous_miss = None;
+    let mut current_miss = None;
     let mut response = [0; 304];
     let (wire, record) = 'attempt: loop {
         let now = clock();
-        let decision_seq = now / WINDOW_NS;
+        let current = now / WINDOW_NS;
+        // The previous window's lease expires first. A reply to a request
+        // from an older window cannot consume either new lookup.
+        let previous = current > 1 && previous_miss != Some(current);
+        if !previous && current_miss == Some(current) {
+            previous_miss = None;
+            current_miss = None;
+            yield_now();
+            continue;
+        }
+        let decision_seq = current - u64::from(previous);
+        let wait_ns = if *seq == 1 {
+            CONTROL_RPC_V1_MAX_WAIT_NS
+        } else {
+            WINDOW_NS
+        };
         let mut request = [0; 72];
         put(&mut request, 0, 0x4359_4351u32.to_le_bytes());
         put(&mut request, 4, 1u16.to_le_bytes());
@@ -363,7 +386,7 @@ fn publisher(cap: u64, boot: u64, base: u64, seq: &mut u64) -> u64 {
             (16, *seq),
             (24, *seq - 1),
             (32, 1),
-            (40, now + WINDOW_NS),
+            (40, now + wait_ns),
             (48, boot),
             (56, 1),
             (64, decision_seq),
@@ -371,22 +394,57 @@ fn publisher(cap: u64, boot: u64, base: u64, seq: &mut u64) -> u64 {
             put(&mut request, at, value.to_le_bytes());
         }
         let result = service(cap, &request, &mut response);
-        check(result == 0, 21);
-        check(
-            get16(&response, 10) == 1 && get64(&response, 16) == *seq,
-            22,
-        );
-        let raw_result = i32::from_le_bytes(response[12..16].try_into().unwrap()) as i64;
-        *seq += 1;
-        if raw_result == E_STALE {
+        // A preempted Clock-to-DecisionRead may reach EL1 after the RPC
+        // deadline. Timeout precedes ticket creation, so keep this RPC
+        // sequence and obtain a fresh deadline and DecisionKey.
+        if result == E_TIMEOUT {
             retries += 1;
-            check(retries < RETRY_LIMIT, 23);
+            check(retries < RETRY_LIMIT, 21);
             yield_now();
             continue;
         }
-        check(raw_result == 0, 24);
+        check(result == 0, 21);
+        check(
+            response[..4] == *b"RCYC"
+                && response[4..12] == [1, 0, 48, 0, 9, 0, 1, 0]
+                && get64(&response, 16) == *seq
+                && get64(&response, 24) == 1
+                && get64(&response, 32) == 1
+                && response[44..48] == [0; 4],
+            22,
+        );
+        let raw_result = i32::from_le_bytes(response[12..16].try_into().unwrap()) as i64;
+        let payload_len = u32::from_le_bytes(response[40..44].try_into().unwrap()) as usize;
+        *seq += 1;
+        if raw_result == E_STALE {
+            check(payload_len == 0, 22);
+            retries += 1;
+            check(retries < RETRY_LIMIT, 23);
+            // This retained Done reply is acknowledged by the next request.
+            if previous {
+                previous_miss = Some(current);
+            } else {
+                current_miss = Some(current);
+            }
+            continue;
+        }
+        check(raw_result == 0 && payload_len == RECORD_BYTES, 24);
         let record: [u8; RECORD_BYTES] = response[48..].try_into().unwrap();
-        let sampled = get64(&record, 144) - WINDOW_NS;
+        let expires = get64(&record, 144);
+        check(
+            get64(&record, 8) == boot
+                && get64(&record, 16) == 1
+                && get64(&record, 24) == decision_seq
+                && expires >= WINDOW_NS,
+            24,
+        );
+        if expires <= now {
+            retries += 1;
+            check(retries < RETRY_LIMIT, 26);
+            yield_now();
+            continue;
+        }
+        let sampled = expires - WINDOW_NS;
         let wire = plan(&record, sampled, base);
         let mut attempts = 0;
         loop {

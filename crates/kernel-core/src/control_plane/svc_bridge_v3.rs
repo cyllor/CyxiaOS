@@ -10,7 +10,10 @@ use super::{
         ApplyReportV1, BoundReport, ExecutorBindingV1, MAX_APPLY_REPORT_BYTES, ReportOrigin,
         TrustedApplyScope,
     },
-    control_rpc_v1::{Caller, Error as RpcError, RpcTable},
+    control_rpc_v1::{
+        AdmissionScope, Caller, CopiedRequest, Error as RpcError, Frame, HEADER_BYTES, Op,
+        RpcTable, State,
+    },
     decision_record_v3::DECISION_BYTES,
     plan_wire_v2::{MAX_PLAN_BYTES, PlanV2},
     registered_gate_v3::{
@@ -96,7 +99,159 @@ pub fn read_registered_decision_rpc(
     now_ns: u64,
     parent_deadline: u64,
 ) -> Result<super::control_rpc_v1::Frame, super::control_rpc_v1::Error> {
-    use super::control_rpc_v1::{Admission, Error as RpcError, Op, Request, State};
+    authorize_decision_reader(caller, native, args, copied.len())?;
+    let copied = CopiedRequest::decode(copied)?;
+    read_authorized_decision(
+        gate,
+        table,
+        caller,
+        args[5],
+        &copied,
+        now_ns,
+        parent_deadline,
+        |_, reply| Ok(*reply),
+    )
+}
+
+/// Native EL1 has already checked and pinned the output and has decoded
+/// this complete protected request copy for capability dispatch. Borrow the
+/// final frozen frame in `deliver` instead of moving it through the trap.
+#[allow(clippy::too_many_arguments)]
+pub fn read_copied_decision_rpc<T>(
+    gate: &RegisteredDecisionGate,
+    table: &mut RpcTable,
+    caller: Caller,
+    native: VerifiedNativeCaller,
+    args: [u64; 6],
+    copied: &CopiedRequest<'_>,
+    now_ns: u64,
+    parent_deadline: u64,
+    deliver: impl FnOnce(&Frame) -> Result<T, RpcError>,
+) -> Result<T, RpcError> {
+    authorize_decision_reader(caller, native, args, copied.bytes().len())?;
+    read_authorized_decision(
+        gate,
+        table,
+        caller,
+        args[5],
+        copied,
+        now_ns,
+        parent_deadline,
+        |_, reply| deliver(reply),
+    )
+}
+
+struct DecisionReplyBinding {
+    caller: Caller,
+    args: [u64; 6],
+    epoch: u64,
+    sequence: u64,
+    op: Op,
+    length: usize,
+}
+
+/// Stopped publisher copyout state held by EL1 between prepaid turns.
+/// It captures only the encoded reply extent, with no user view or loan
+/// from the table. The live stream must still vouch for it at copyout.
+pub struct FrozenDecisionReply {
+    binding: Option<DecisionReplyBinding>,
+    bytes: [u8; Op::DecisionRead.max_reply_len()],
+}
+
+impl FrozenDecisionReply {
+    pub const fn empty() -> Self {
+        Self {
+            binding: None,
+            bytes: [0; Op::DecisionRead.max_reply_len()],
+        }
+    }
+
+    pub fn operation(&self) -> Option<Op> {
+        self.binding.as_ref().map(|binding| binding.op)
+    }
+}
+
+/// Resolve an authenticated, copied publisher request and freeze its exact
+/// retained reply. The platform preflights its writable span before calling.
+#[allow(clippy::too_many_arguments)]
+pub fn freeze_copied_decision_rpc(
+    gate: &RegisteredDecisionGate,
+    table: &mut RpcTable,
+    caller: Caller,
+    native: VerifiedNativeCaller,
+    args: [u64; 6],
+    copied: &CopiedRequest<'_>,
+    now_ns: u64,
+    parent_deadline: u64,
+    frozen: &mut FrozenDecisionReply,
+) -> Result<(), RpcError> {
+    frozen.binding = None;
+    authorize_decision_reader(caller, native, args, copied.bytes().len())?;
+    read_authorized_decision(
+        gate,
+        table,
+        caller,
+        args[5],
+        copied,
+        now_ns,
+        parent_deadline,
+        |epoch, reply| {
+            let bytes = reply.bytes();
+            frozen.bytes[..bytes.len()].copy_from_slice(bytes);
+            let request = copied.request();
+            frozen.binding = Some(DecisionReplyBinding {
+                caller,
+                args,
+                epoch,
+                sequence: request.seq,
+                op: request.op,
+                length: bytes.len(),
+            });
+            Ok(())
+        },
+    )
+}
+
+/// Copy the exact frozen reply for the same stopped call. This is read-only
+/// in the RPC table, even after the request deadline. A successful checked
+/// copy of a canonical stale DecisionRead returns the startup proof bit.
+pub fn copy_frozen_decision_reply(
+    gate: &RegisteredDecisionGate,
+    table: &RpcTable,
+    caller: Caller,
+    native: VerifiedNativeCaller,
+    args: [u64; 6],
+    frozen: &FrozenDecisionReply,
+    copy_and_check: impl FnOnce(&[u8]) -> Result<(), RpcError>,
+) -> Result<bool, RpcError> {
+    let binding = frozen.binding.as_ref().ok_or(RpcError::Stale)?;
+    if binding.caller != caller || binding.args != args {
+        return Err(RpcError::Auth);
+    }
+    authorize_decision_reader(
+        caller,
+        native,
+        args,
+        HEADER_BYTES + binding.op.request_len(),
+    )?;
+    if decision_reader_epoch(gate, caller)? != binding.epoch {
+        return Err(RpcError::Stale);
+    }
+    let bytes = &frozen.bytes[..binding.length];
+    table.check_decision_reply(caller, binding.op, binding.sequence, bytes)?;
+    copy_and_check(bytes)?;
+    Ok(binding.op == Op::DecisionRead
+        && bytes.len() == HEADER_BYTES
+        && bytes[10..12] == (State::Done as u16).to_le_bytes()
+        && bytes[12..16] == (RpcError::Stale as i32).to_le_bytes())
+}
+
+fn authorize_decision_reader(
+    caller: Caller,
+    native: VerifiedNativeCaller,
+    args: [u64; 6],
+    len: usize,
+) -> Result<(), RpcError> {
     decode_v3(native.package_abi, 0x50, args).map_err(|_| RpcError::Format)?;
     if native.cpu != 0
         || caller.role != 8
@@ -108,42 +263,60 @@ pub fn read_registered_decision_rpc(
     {
         return Err(RpcError::Auth);
     }
-    if args[2] != copied.len() as u64 {
+    if args[2] != len as u64 {
         return Err(RpcError::Format);
     }
-    let r = Request::decode(copied)?;
-    if !matches!(r.op, Op::DecisionRead | Op::Ack) {
-        return Err(RpcError::Auth);
-    }
+    Ok(())
+}
+
+fn decision_reader_epoch(gate: &RegisteredDecisionGate, caller: Caller) -> Result<u64, RpcError> {
     let (boot, epoch) = gate
         .publisher_scope(caller.holder)
         .map_err(|_| RpcError::Auth)?;
     if caller.boot_epoch != boot {
         return Err(RpcError::Stale);
     }
-    let cap = usize::try_from(args[5]).map_err(|_| RpcError::Format)?;
-    match table.admit(caller, copied, cap, now_ns, parent_deadline, epoch, |_| {
-        Ok(())
-    })? {
-        Admission::Replay(reply) | Admission::Acknowledged(reply) => Ok(reply),
-        Admission::Execute(ticket) => {
-            // Canonical op9 payload is exactly DecisionKey, three u64s.
-            let at = |i: usize| u64::from_le_bytes(r.payload[i..i + 8].try_into().unwrap());
-            let record = gate.read_decision(caller.holder, at(0), at(8), at(16));
-            match record {
-                Ok(bytes) => table.complete(ticket, State::Done, 0, epoch, &bytes, || Ok(())),
-                Err(e) => {
-                    let result = match e {
-                        Error::Denied => RpcError::Auth,
-                        Error::Stale => RpcError::Stale,
-                        Error::NotReady => RpcError::Again,
-                        _ => RpcError::Format,
-                    };
-                    table.complete(ticket, State::Done, result as i32, epoch, &[], || Ok(()))
-                }
-            }
-        }
+    Ok(epoch)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn read_authorized_decision<T>(
+    gate: &RegisteredDecisionGate,
+    table: &mut RpcTable,
+    caller: Caller,
+    reply_cap: u64,
+    copied: &CopiedRequest<'_>,
+    now_ns: u64,
+    parent_deadline: u64,
+    deliver: impl FnOnce(u64, &Frame) -> Result<T, RpcError>,
+) -> Result<T, RpcError> {
+    if !matches!(copied.request().op, Op::DecisionRead | Op::Ack) {
+        return Err(RpcError::Auth);
     }
+    let epoch = decision_reader_epoch(gate, caller)?;
+    let scope = AdmissionScope {
+        reply_cap: usize::try_from(reply_cap).map_err(|_| RpcError::Format)?,
+        now: now_ns,
+        parent_deadline,
+        observed_generation: epoch,
+    };
+    table.read_decision(
+        caller,
+        copied,
+        scope,
+        |request| {
+            // Canonical op9 payload is exactly DecisionKey, three u64s.
+            let at = |i: usize| u64::from_le_bytes(request.payload[i..i + 8].try_into().unwrap());
+            gate.read_decision(caller.holder, at(0), at(8), at(16))
+                .map_err(|error| match error {
+                    Error::Denied => RpcError::Auth,
+                    Error::Stale => RpcError::Stale,
+                    Error::NotReady => RpcError::Again,
+                    _ => RpcError::Format,
+                })
+        },
+        |reply| deliver(epoch, reply),
+    )
 }
 
 fn file_executor_origin(
@@ -376,9 +549,9 @@ impl SvcV3Bridge<'_, '_> {
         if plan.header.action_count != 1 {
             return Err(Error::NotReady);
         }
-        self.gate.register_rule_only(
+        self.gate.register_rule_only_decoded(
             caller.identity,
-            frozen.bytes,
+            &plan,
             frozen.sidecars,
             frozen.rules,
             frozen.actions,
@@ -932,6 +1105,35 @@ mod tests {
             ),
             Err(RpcError::Auth)
         );
+        let copied = CopiedRequest::decode(&request).unwrap();
+        let mut frozen_reply = FrozenDecisionReply::empty();
+        freeze_copied_decision_rpc(
+            bridge.gate,
+            &mut table,
+            caller,
+            native,
+            args,
+            &copied,
+            150,
+            200,
+            &mut frozen_reply,
+        )
+        .unwrap();
+        assert_eq!(
+            copy_frozen_decision_reply(
+                bridge.gate,
+                &table,
+                caller,
+                native,
+                args,
+                &frozen_reply,
+                |reply| {
+                    assert_eq!(&reply[48..], &sidecars[0]);
+                    Err(RpcError::Fault)
+                },
+            ),
+            Err(RpcError::Fault)
+        );
         let reply = read_registered_decision_rpc(
             bridge.gate,
             &mut table,
@@ -939,7 +1141,7 @@ mod tests {
             native,
             args,
             &request,
-            150,
+            201,
             200,
         )
         .unwrap();
@@ -1005,6 +1207,206 @@ mod tests {
             Ok(Publication::ReplayNoEffect)
         );
         assert_eq!(invoked, 1);
+    }
+
+    #[test]
+    fn frozen_startup_read_reauthorizes_copy_and_preserves_reply_and_ack_order() {
+        let controller = Identity {
+            id: 2,
+            generation: 1,
+        };
+        let publisher = Identity {
+            id: 8,
+            generation: 1,
+        };
+        let gate = RegisteredDecisionGate::new(controller, publisher, 1, 2).unwrap();
+        let caller = Caller {
+            boot_epoch: 1,
+            holder: publisher,
+            role: 8,
+            endpoint: 89,
+            cap: 89,
+        };
+        let native = VerifiedNativeCaller {
+            identity: publisher,
+            package_abi: 3,
+            endpoint_cap: 89,
+            cpu: 0,
+        };
+        let mut table = RpcTable::new();
+        table.bind(caller, false).unwrap();
+
+        let mut wire = [0u8; 72];
+        wire[..4].copy_from_slice(&0x43594351u32.to_le_bytes());
+        wire[4..12].copy_from_slice(&[1, 0, 48, 0, 9, 0, 0, 0]);
+        wire[12..16].copy_from_slice(&24u32.to_le_bytes());
+        for (at, value) in [(16, 1u64), (32, 2), (40, 200), (48, 1), (56, 2), (64, 10)] {
+            wire[at..at + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        let request = CopiedRequest::decode(&wire).unwrap();
+        let args = [89, 4096, 72, 0, 8192, 304];
+        let mut reply = FrozenDecisionReply::empty();
+        let mut short = args;
+        short[5] -= 1;
+        assert_eq!(
+            freeze_copied_decision_rpc(
+                &gate, &mut table, caller, native, short, &request, 150, 200, &mut reply
+            ),
+            Err(RpcError::Fault)
+        );
+        assert_eq!(reply.operation(), None);
+        assert_eq!(
+            freeze_copied_decision_rpc(
+                &gate, &mut table, caller, native, args, &request, 201, 200, &mut reply
+            ),
+            Err(RpcError::Timeout)
+        );
+        freeze_copied_decision_rpc(
+            &gate, &mut table, caller, native, args, &request, 150, 200, &mut reply,
+        )
+        .unwrap();
+
+        let mut different_output = args;
+        different_output[4] += 16;
+        let next = VerifiedNativeCaller {
+            identity: Identity {
+                generation: 2,
+                ..publisher
+            },
+            ..native
+        };
+        assert_eq!(
+            copy_frozen_decision_reply(&gate, &table, caller, next, args, &reply, |_| panic!()),
+            Err(RpcError::Auth)
+        );
+        assert_eq!(
+            copy_frozen_decision_reply(
+                &gate,
+                &table,
+                caller,
+                native,
+                different_output,
+                &reply,
+                |_| panic!()
+            ),
+            Err(RpcError::Auth)
+        );
+        let next_epoch = RegisteredDecisionGate::new(controller, publisher, 1, 3).unwrap();
+        assert_eq!(
+            copy_frozen_decision_reply(
+                &next_epoch,
+                &table,
+                caller,
+                native,
+                args,
+                &reply,
+                |_| panic!()
+            ),
+            Err(RpcError::Stale)
+        );
+
+        let mut original = [0; 48];
+        assert_eq!(
+            copy_frozen_decision_reply(&gate, &table, caller, native, args, &reply, |bytes| {
+                original.copy_from_slice(bytes);
+                Err(RpcError::Fault)
+            }),
+            Err(RpcError::Fault)
+        );
+        assert_eq!(original[12..16], (RpcError::Stale as i32).to_le_bytes());
+        freeze_copied_decision_rpc(
+            &gate, &mut table, caller, native, args, &request, 201, 200, &mut reply,
+        )
+        .unwrap();
+        assert_eq!(
+            copy_frozen_decision_reply(&gate, &table, caller, native, args, &reply, |bytes| {
+                assert_eq!(bytes, original);
+                Ok(())
+            }),
+            Ok(true)
+        );
+
+        let mut ack_wire = wire;
+        ack_wire[8..10].copy_from_slice(&(Op::Ack as u16).to_le_bytes());
+        ack_wire[12..16].fill(0);
+        ack_wire[24..32].copy_from_slice(&1u64.to_le_bytes());
+        ack_wire[32..40].copy_from_slice(&1u64.to_le_bytes());
+        let ack = CopiedRequest::decode(&ack_wire[..48]).unwrap();
+        let ack_args = [89, 4096, 48, 0, 8192, 48];
+        let mut ack_reply = FrozenDecisionReply::empty();
+        freeze_copied_decision_rpc(
+            &gate,
+            &mut table,
+            caller,
+            native,
+            ack_args,
+            &ack,
+            202,
+            200,
+            &mut ack_reply,
+        )
+        .unwrap();
+        assert_eq!(
+            copy_frozen_decision_reply(&gate, &table, caller, native, args, &reply, |_| panic!()),
+            Err(RpcError::Stale)
+        );
+        let mut acknowledged = [0; 48];
+        assert_eq!(
+            copy_frozen_decision_reply(
+                &gate,
+                &table,
+                caller,
+                native,
+                ack_args,
+                &ack_reply,
+                |bytes| {
+                    acknowledged.copy_from_slice(bytes);
+                    Err(RpcError::Fault)
+                }
+            ),
+            Err(RpcError::Fault)
+        );
+        assert_eq!(acknowledged[12..16], [0; 4]);
+        freeze_copied_decision_rpc(
+            &gate,
+            &mut table,
+            caller,
+            native,
+            ack_args,
+            &ack,
+            203,
+            200,
+            &mut ack_reply,
+        )
+        .unwrap();
+        assert_eq!(
+            copy_frozen_decision_reply(
+                &gate,
+                &table,
+                caller,
+                native,
+                ack_args,
+                &ack_reply,
+                |bytes| {
+                    assert_eq!(bytes, acknowledged);
+                    Ok(())
+                }
+            ),
+            Ok(false)
+        );
+        table.close(caller).unwrap();
+        assert_eq!(
+            copy_frozen_decision_reply(
+                &gate,
+                &table,
+                caller,
+                native,
+                ack_args,
+                &ack_reply,
+                |_| panic!()
+            ),
+            Err(RpcError::Stale)
+        );
     }
     #[test]
     fn file_executor_requires_accepted_work_and_independent_effect() {

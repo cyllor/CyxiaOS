@@ -389,6 +389,31 @@ fn scheduler_installs_already_published_weight_after_snapshot_admission_expires(
 }
 
 #[test]
+fn scheduler_charges_dispatch_setup_without_acknowledging_a_weight_effect() {
+    let mut scheduler = Scheduler::new();
+    scheduler.register_group(key(1)).unwrap();
+    scheduler
+        .admit(spec(10, 1, 0, 0, 20_000_000), layout(1), 0)
+        .unwrap();
+    scheduler
+        .install_weight(key(1), 2, stamp(1, 0, 0), 0)
+        .unwrap();
+    let grant = scheduler.dispatch(0, layout(1), 1, 100).unwrap().unwrap();
+    scheduler
+        .settle_dispatch(grant, 10, RunState::Runnable, 11, false)
+        .unwrap();
+    assert_eq!(scheduler.thread_cpu_ns(key(10)), Ok(10));
+    assert_eq!(
+        scheduler.verify_weight_effect(key(1), 1, 2, 11),
+        Err(Error::NotReady)
+    );
+    let next = scheduler.dispatch(0, layout(1), 12, 100).unwrap().unwrap();
+    scheduler.complete(next, 5, RunState::Runnable, 17).unwrap();
+    assert_eq!(scheduler.thread_cpu_ns(key(10)), Ok(15));
+    assert_eq!(scheduler.verify_weight_effect(key(1), 1, 2, 17), Ok(17));
+}
+
+#[test]
 fn scheduler_sixteen_groups_sixty_four_threads_and_exit_never_refills_credit() {
     let mut s = Scheduler::new();
     for i in 1..=16 {

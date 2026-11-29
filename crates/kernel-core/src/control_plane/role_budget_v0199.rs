@@ -1742,6 +1742,73 @@ mod tests {
         );
         assert_eq!(indexed.lifetime_total(), Ok(240_000));
     }
+
+    #[test]
+    fn deferred_decision_reacquires_credit_without_replaying_settlement() {
+        let mut roles = manifest();
+        for member in &mut roles.members {
+            member.actor.id = u64::from(member.role.id());
+            member.caps = 0;
+            member.endpoint_id = 0;
+        }
+        let live = roles.validated_lifecycle().unwrap();
+        let actor = roles.members[2].actor;
+        let reserve = |ledger: &mut Cpu0BudgetLedger, quota, now| {
+            ledger.reserve_indexed_role_with_wall(
+                &live,
+                2,
+                actor,
+                0,
+                Class::Decision,
+                1,
+                quota,
+                50_000_000,
+                now,
+            )
+        };
+        let mut ledger = Cpu0BudgetLedger::new();
+        let start = WINDOW_NS - 600_000;
+        ledger.start_continuous(0, start, || Ok(())).unwrap();
+        let capture = reserve(&mut ledger, 400_000, start).unwrap();
+        let stopped = start + 160_000;
+        assert!(!ledger.settle(0, capture, 160_000, stopped).unwrap().overrun);
+        assert_eq!(ledger.decision_credit(1, stopped), Ok(340_000));
+        assert_eq!(
+            reserve(&mut ledger, 350_000, stopped),
+            Err(Error::Exhausted)
+        );
+
+        // Waiting for the next window is coordination. The old Decision
+        // receipt cannot debit the ledger again while a fresh grant is live.
+        ledger
+            .account_coordination_gap(0, stopped, WINDOW_NS, 15_000)
+            .unwrap();
+        let service = reserve(&mut ledger, 400_000, WINDOW_NS).unwrap();
+        assert_eq!(
+            ledger.settle(0, capture, 160_000, stopped),
+            Err(Error::Stale)
+        );
+        let returned = WINDOW_NS + 280_000;
+        assert!(
+            !ledger
+                .settle(0, service, 260_000, returned)
+                .unwrap()
+                .overrun
+        );
+        assert_eq!(
+            reserve(&mut ledger, 240_001, returned),
+            Err(Error::Exhausted)
+        );
+        let resumed = reserve(&mut ledger, 240_000, returned).unwrap();
+        let end = returned + 240_000;
+        assert!(!ledger.settle(0, resumed, 240_000, end).unwrap().overrun);
+        assert_eq!(ledger.decision_credit(1, end), Ok(0));
+        assert_eq!(ledger.spent(Class::Decision), DECISION_DOMAIN_LIMIT_NS);
+        assert_eq!(ledger.lifetime_spent(Class::Decision), 660_000);
+        assert_eq!(ledger.lifetime_spent(Class::Coordination), 15_000);
+        assert!(!ledger.ordinary_closed());
+    }
+
     #[test]
     fn cpu_quota_and_wall_deadline_are_independently_enforced() {
         let m = manifest();

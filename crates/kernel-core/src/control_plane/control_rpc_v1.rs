@@ -225,6 +225,31 @@ impl<'a> Request<'a> {
         Ok(r)
     }
 }
+
+/// A decoded request tied to the same immutable, protected copy used for
+/// exact replay and the retained request digest.
+pub struct CopiedRequest<'a> {
+    wire: &'a [u8],
+    decoded: Request<'a>,
+}
+
+impl<'a> CopiedRequest<'a> {
+    pub fn decode(wire: &'a [u8]) -> Result<Self, Error> {
+        Ok(Self {
+            wire,
+            decoded: Request::decode(wire)?,
+        })
+    }
+
+    pub fn request(&self) -> &Request<'a> {
+        &self.decoded
+    }
+
+    pub(super) fn bytes(&self) -> &'a [u8] {
+        self.wire
+    }
+}
+
 /// All fields come from the protected boot/task/cap registry, never EL0.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Caller {
@@ -335,6 +360,20 @@ struct Slot {
     entry: Option<Entry>,
     rebind_ready: bool,
 }
+
+pub(super) struct AdmissionScope {
+    pub reply_cap: usize,
+    pub now: u64,
+    pub parent_deadline: u64,
+    pub observed_generation: u64,
+}
+
+enum CheckedAdmission {
+    Replay,
+    Acknowledge { retire: bool },
+    Execute { ack: u64 },
+}
+
 impl Slot {
     const fn empty() -> Self {
         Self {
@@ -344,6 +383,128 @@ impl Slot {
             entry: None,
             rebind_ready: false,
         }
+    }
+
+    fn check_request(
+        &self,
+        caller: Caller,
+        copied: &CopiedRequest<'_>,
+        scope: &AdmissionScope,
+    ) -> Result<CheckedAdmission, Error> {
+        let r = copied.request();
+        if !r.op.permits_role(caller.role) {
+            return Err(Error::Auth);
+        }
+        if scope.reply_cap < r.op.max_reply_len() {
+            return Err(Error::Fault);
+        }
+        // Exact retry is a read-only query, not renewed authority/lease.
+        if r.op != Op::Ack
+            && let Some(e) = &self.entry
+            && e.ticket.seq == r.seq
+        {
+            if e.request[..usize::from(e.len)] != *copied.bytes() {
+                return Err(Error::Conflict);
+            }
+            return Ok(CheckedAdmission::Replay);
+        }
+        if r.op == Op::Ack {
+            if r.expected_generation != caller.holder.generation {
+                return Err(Error::Stale);
+            }
+            if r.seq == self.retired && self.retired != 0 {
+                return Ok(CheckedAdmission::Acknowledge { retire: false });
+            }
+            let e = self.entry.as_ref().ok_or(Error::Stale)?;
+            if r.seq != e.ticket.seq {
+                return Err(if r.seq < e.ticket.seq {
+                    Error::Stale
+                } else {
+                    Error::Again
+                });
+            }
+            if e.reply.state() != State::Done {
+                return Err(Error::Busy);
+            }
+            return Ok(CheckedAdmission::Acknowledge { retire: true });
+        }
+        if r.seq <= self.retired {
+            return Err(Error::Stale);
+        }
+        let (next, ack) = if let Some(e) = &self.entry {
+            if e.reply.state() != State::Done {
+                return Err(Error::Busy);
+            }
+            (
+                e.ticket.seq.checked_add(1).ok_or(Error::Capacity)?,
+                e.ticket.seq,
+            )
+        } else {
+            (self.retired.checked_add(1).ok_or(Error::Capacity)?, 0)
+        };
+        if r.seq != next {
+            return Err(Error::Again);
+        }
+        // After an explicit ACK either zero or the exact retired watermark
+        // is allowed. No other watermark silently acknowledges work.
+        if r.ack != ack && !(self.entry.is_none() && r.ack == self.retired) {
+            return Err(Error::Conflict);
+        }
+        if r.deadline_ns <= scope.now {
+            return Err(Error::Timeout);
+        }
+        if r.deadline_ns > scope.parent_deadline || r.deadline_ns - scope.now > MAX_WAIT_NS {
+            return Err(Error::Format);
+        }
+        if r.expected_generation != scope.observed_generation {
+            return Err(Error::Stale);
+        }
+        Ok(CheckedAdmission::Execute { ack })
+    }
+
+    fn acknowledge(&mut self, caller: Caller, seq: u64, retire: bool) -> Result<Frame, Error> {
+        let reply = Frame::reply(
+            caller,
+            Op::Ack,
+            seq,
+            State::Done,
+            0,
+            caller.holder.generation,
+            &[],
+        )?;
+        if retire {
+            self.retired = seq;
+            self.entry = None;
+        }
+        Ok(reply)
+    }
+
+    fn retain(
+        &mut self,
+        caller: Caller,
+        copied: &CopiedRequest<'_>,
+        ack: u64,
+        reply: Frame,
+    ) -> &Entry {
+        let wire = copied.bytes();
+        let r = copied.request();
+        let ticket = Ticket {
+            caller,
+            seq: r.seq,
+            request_hash: Sha256::digest(wire).into(),
+        };
+        let mut request = [0; FRAME_BYTES];
+        request[..wire.len()].copy_from_slice(wire);
+        if ack != 0 {
+            self.retired = ack;
+        }
+        self.entry.insert(Entry {
+            ticket,
+            request,
+            len: wire.len() as u16,
+            op: r.op,
+            reply,
+        })
     }
 }
 /// Ten ordinary reservations and six independent recovery reservations.
@@ -461,122 +622,111 @@ impl RpcTable {
         if slot.closed {
             return Err(Error::Stale);
         }
-        let r = Request::decode(wire)?;
-        if !r.op.permits_role(caller.role) {
+        let copied = CopiedRequest::decode(wire)?;
+        let r = copied.request();
+        let scope = AdmissionScope {
+            reply_cap,
+            now,
+            parent_deadline,
+            observed_generation,
+        };
+        match slot.check_request(caller, &copied, &scope)? {
+            CheckedAdmission::Replay => Ok(Admission::Replay(
+                slot.entry.as_ref().expect("checked replay").reply,
+            )),
+            CheckedAdmission::Acknowledge { retire } => Ok(Admission::Acknowledged(
+                slot.acknowledge(caller, r.seq, retire)?,
+            )),
+            CheckedAdmission::Execute { ack } => {
+                authorize_operation(r)?;
+                let reply = Frame::reply(
+                    caller,
+                    r.op,
+                    r.seq,
+                    State::Pending,
+                    0,
+                    observed_generation,
+                    &[],
+                )?;
+                Ok(Admission::Execute(
+                    slot.retain(caller, &copied, ack, reply).ticket,
+                ))
+            }
+        }
+    }
+
+    /// A synchronous DecisionRead has no outstanding native work. Resolve
+    /// it under the same admission gate, then retain and borrow the exact
+    /// final reply. A failed copyout leaves that reply available for retry.
+    pub(super) fn read_decision<T>(
+        &mut self,
+        caller: Caller,
+        copied: &CopiedRequest<'_>,
+        scope: AdmissionScope,
+        read: impl FnOnce(
+            &Request<'_>,
+        ) -> Result<[u8; super::decision_record_v3::DECISION_BYTES], Error>,
+        deliver: impl FnOnce(&Frame) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let slot = self.slot(caller)?;
+        if slot.closed {
+            return Err(Error::Stale);
+        }
+        let r = copied.request();
+        if caller.role != 8 || !matches!(r.op, Op::DecisionRead | Op::Ack) {
             return Err(Error::Auth);
         }
-        if reply_cap < r.op.max_reply_len() {
-            return Err(Error::Fault);
-        }
-        // Exact retry is a read-only query, not renewed authority/lease.
-        if r.op != Op::Ack
-            && let Some(e) = &slot.entry
-            && e.ticket.seq == r.seq
-        {
-            if e.request[..usize::from(e.len)] != *wire {
-                return Err(Error::Conflict);
+        match slot.check_request(caller, copied, &scope)? {
+            CheckedAdmission::Replay => {
+                deliver(&slot.entry.as_ref().expect("checked replay").reply)
             }
-            return Ok(Admission::Replay(e.reply));
-        }
-        if r.op == Op::Ack {
-            if r.expected_generation != caller.holder.generation {
-                return Err(Error::Stale);
+            CheckedAdmission::Acknowledge { retire } => {
+                deliver(&slot.acknowledge(caller, r.seq, retire)?)
             }
-            if r.seq == slot.retired && slot.retired != 0 {
-                return Ok(Admission::Acknowledged(Frame::reply(
+            CheckedAdmission::Execute { ack } => {
+                let record = read(r);
+                let (result, payload): (_, &[u8]) = match &record {
+                    Ok(bytes) => (0, bytes),
+                    Err(error) => (*error as i32, &[]),
+                };
+                let reply = Frame::reply(
                     caller,
-                    Op::Ack,
+                    r.op,
                     r.seq,
                     State::Done,
-                    0,
-                    caller.holder.generation,
-                    &[],
-                )?));
+                    result,
+                    scope.observed_generation,
+                    payload,
+                )?;
+                deliver(&slot.retain(caller, copied, ack, reply).reply)
             }
-            let e = slot.entry.as_ref().ok_or(Error::Stale)?;
-            if e.ticket.seq != r.seq {
-                return Err(if r.seq < e.ticket.seq {
-                    Error::Stale
-                } else {
-                    Error::Again
-                });
-            }
-            if e.reply.state() != State::Done {
-                return Err(Error::Busy);
-            }
-            let out = Frame::reply(
-                caller,
-                Op::Ack,
-                r.seq,
-                State::Done,
-                0,
-                caller.holder.generation,
-                &[],
-            )?;
-            slot.retired = r.seq;
-            slot.entry = None;
-            return Ok(Admission::Acknowledged(out));
         }
-        if r.seq <= slot.retired {
-            return Err(Error::Stale);
-        }
-        let (next, ack) = if let Some(e) = &slot.entry {
-            if e.reply.state() != State::Done {
-                return Err(Error::Busy);
-            }
-            (
-                e.ticket.seq.checked_add(1).ok_or(Error::Capacity)?,
-                e.ticket.seq,
-            )
-        } else {
-            (slot.retired.checked_add(1).ok_or(Error::Capacity)?, 0)
-        };
-        if r.seq != next {
-            return Err(Error::Again);
-        }
-        // After an explicit ACK either zero or the exact retired watermark
-        // is allowed. No other watermark silently acknowledges work.
-        if r.ack != ack && !(slot.entry.is_none() && r.ack == slot.retired) {
-            return Err(Error::Conflict);
-        }
-        if r.deadline_ns <= now {
-            return Err(Error::Timeout);
-        }
-        if r.deadline_ns > parent_deadline || r.deadline_ns - now > MAX_WAIT_NS {
-            return Err(Error::Format);
-        }
-        if r.expected_generation != observed_generation {
-            return Err(Error::Stale);
-        }
-        authorize_operation(&r)?;
-        let ticket = Ticket {
-            caller,
-            seq: r.seq,
-            request_hash: Sha256::digest(wire).into(),
-        };
-        let reply = Frame::reply(
-            caller,
-            r.op,
-            r.seq,
-            State::Pending,
-            0,
-            observed_generation,
-            &[],
-        )?;
-        let mut request = [0; FRAME_BYTES];
-        request[..wire.len()].copy_from_slice(wire);
-        if ack != 0 {
-            slot.retired = ack;
-        }
-        slot.entry = Some(Entry {
-            ticket,
-            request,
-            len: wire.len() as u16,
-            op: r.op,
-            reply,
-        });
-        Ok(Admission::Execute(ticket))
     }
+
+    /// A split copyout can expose only the same reply in the live stream.
+    /// Acknowledgment replies are canonical and remain replayable at the
+    /// current retired watermark, even if the next request is already live.
+    pub(super) fn check_decision_reply(
+        &self,
+        caller: Caller,
+        op: Op,
+        seq: u64,
+        bytes: &[u8],
+    ) -> Result<(), Error> {
+        let slot = &self.slots[self.slot_index(caller)?];
+        let retained = match op {
+            Op::DecisionRead => slot.entry.as_ref().is_some_and(|entry| {
+                entry.ticket.seq == seq && entry.op == op && entry.reply.bytes() == bytes
+            }),
+            Op::Ack => seq != 0 && slot.retired == seq,
+            _ => false,
+        };
+        if slot.closed || !retained {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
     /// The ordinary native backend reports actual completion for a live
     /// pending request. Once UNKNOWN or fenced, only independent recovery
     /// can establish a new terminal result. Exact terminal replay is read-only.
@@ -771,6 +921,70 @@ mod tests {
             put64(&mut b, 48, 7);
         }
         (b, n)
+    }
+
+    #[test]
+    fn synchronous_decision_miss_retains_exact_reply_until_acknowledged() {
+        let mut table = RpcTable::new();
+        let publisher = Caller {
+            role: 8,
+            holder: Identity {
+                id: 8,
+                generation: 7,
+            },
+            ..caller()
+        };
+        table.bind(publisher, false).unwrap();
+        let (mut wire, len) = req(Op::DecisionRead, 1, 0);
+        for (offset, value) in [(48, 1), (56, 7), (64, 1)] {
+            put64(&mut wire, offset, value);
+        }
+        let request = CopiedRequest::decode(&wire[..len]).unwrap();
+        let scope = |now| AdmissionScope {
+            reply_cap: Op::DecisionRead.max_reply_len(),
+            now,
+            parent_deadline: 1000,
+            observed_generation: 7,
+        };
+        let original = table
+            .read_decision(
+                publisher,
+                &request,
+                scope(10),
+                |_| Err(Error::Stale),
+                |reply| Ok(*reply),
+            )
+            .unwrap();
+        assert_eq!(original.state(), State::Done);
+        assert_eq!(original.bytes().len(), HEADER_BYTES);
+        assert_eq!(u32at(original.bytes(), 12), Error::Stale as i32 as u32);
+        assert_eq!(
+            table.read_decision(
+                publisher,
+                &request,
+                scope(1001),
+                |_| panic!(),
+                |reply| Ok(*reply)
+            ),
+            Ok(original),
+        );
+        let (ack, len) = req(Op::Ack, 1, 1);
+        let ack = CopiedRequest::decode(&ack[..len]).unwrap();
+        let acknowledged = table
+            .read_decision(
+                publisher,
+                &ack,
+                scope(1001),
+                |_| panic!(),
+                |reply| Ok(*reply),
+            )
+            .unwrap();
+        assert_eq!(acknowledged.state(), State::Done);
+        assert_eq!(u32at(acknowledged.bytes(), 12), 0);
+        assert_eq!(
+            table.read_decision(publisher, &request, scope(11), |_| panic!(), |_| panic!()),
+            Err::<(), _>(Error::Stale),
+        );
     }
 
     #[test]

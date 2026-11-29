@@ -4,17 +4,21 @@
 //! registered instance. The real family, shard, object and completion-slot
 //! gates must enclose use; this component does not establish any of them.
 //! A token identifies a reserved existing request/credit slot, not an EL0 grant.
+use super::capability::{Admission, VM_REGION};
 use super::page_transfer::{
     Batch, Custody, FreePool, LocalPage, PoolIdentity, Receipt, State as TransferState,
 };
+use super::pages::FRAME_COUNT;
 use crate::{
-    control_plane::Error,
+    control_plane::{Error, Identity},
     frame_meta_v0199::{Handle, Ledger, Owner as FrameOwner},
     security::Error as FrameError,
 };
+use core::sync::atomic::{AtomicU64, Ordering};
 
 const GROUPS: usize = 16;
 const SLOTS: usize = 64;
+static NEXT_REGISTRATION: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Resource {
@@ -25,6 +29,7 @@ pub enum Resource {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct LedgerId {
     boot: u64,
+    registration: u64,
     cpu: u8,
     resource: Resource,
 }
@@ -34,6 +39,12 @@ pub struct Token {
     owner: LedgerId,
     slot: usize,
     generation: u64,
+}
+
+impl Token {
+    pub fn generation(self) -> u64 {
+        self.generation
+    }
 }
 
 /// Preserve the resource owner's typed rejection instead of conflating it
@@ -59,6 +70,36 @@ impl PageReservation {
     }
 }
 
+/// Frozen request and the real owner-selected slots for the page obligation
+/// and ordinary completion. The holder and group come from the family gate.
+#[derive(Clone, Copy)]
+pub struct PageAdmissionRequest {
+    pub target: Identity,
+    pub request_id: u64,
+    pub group_generation: u64,
+    pub page_slot: usize,
+    pub completion_slot: usize,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct RequestKey {
+    holder: Identity,
+    id: u64,
+}
+
+#[must_use = "retain both obligations until authoritative completion and reclaim"]
+pub struct PageAdmission {
+    page: PageReservation,
+    credit: Token,
+    key: RequestKey,
+}
+
+impl PageAdmission {
+    pub fn handle(&self) -> Option<Handle> {
+        self.page.handle()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum State {
     Free,
@@ -75,6 +116,7 @@ struct Slot {
     physical: u32,
     quota: u32,
     state: State,
+    request: Option<RequestKey>,
 }
 
 impl Slot {
@@ -85,6 +127,7 @@ impl Slot {
         physical: 0,
         quota: 0,
         state: State::Free,
+        request: None,
     };
 }
 
@@ -103,6 +146,116 @@ impl Group {
     };
 }
 
+#[derive(Clone, Copy)]
+pub struct GroupDelegation {
+    pub group: usize,
+    pub generation: u64,
+    pub pages: u32,
+    pub credits: u32,
+}
+
+/// Owned by the same boot root that registers the physical pools. Only the
+/// root can delegate group allowances and actual ordinary completion IDs.
+pub(super) struct QuotaRoot {
+    groups: [GroupQuota; GROUPS],
+    shards: u8,
+    credit_slots: u64,
+}
+
+#[derive(Clone, Copy)]
+struct GroupQuota {
+    generation: u64,
+    pages: u32,
+    credits: u32,
+}
+
+impl QuotaRoot {
+    pub(super) const fn new() -> Self {
+        Self {
+            groups: [GroupQuota {
+                generation: 0,
+                pages: 0,
+                credits: 0,
+            }; GROUPS],
+            shards: 0,
+            credit_slots: 0,
+        }
+    }
+
+    pub(super) fn bind_group(&mut self, limit: GroupDelegation) -> Result<(), Error> {
+        let group = self.groups.get_mut(limit.group).ok_or(Error::Invalid)?;
+        if limit.generation == 0 || limit.pages > FRAME_COUNT as u32 || limit.credits > SLOTS as u32
+        {
+            return Err(Error::Invalid);
+        }
+        if group.generation != 0 {
+            return Err(Error::Busy);
+        }
+        *group = GroupQuota {
+            generation: limit.generation,
+            pages: limit.pages,
+            credits: limit.credits,
+        };
+        Ok(())
+    }
+
+    // Called after the actual boot root has resolved the registered pool.
+    pub(super) fn register<const N: usize>(
+        &mut self,
+        boot: u64,
+        table: u32,
+        cpu: u8,
+        pool: &FreePool<N>,
+        slots: u64,
+        grants: &[GroupDelegation],
+    ) -> Result<(LocalQuota, LocalQuota), Error> {
+        if !(1..=3).contains(&cpu) || grants.len() > GROUPS {
+            return Err(Error::Invalid);
+        }
+        let shard = 1 << cpu;
+        if self.shards & shard != 0 || self.credit_slots & slots != 0 {
+            return Err(Error::Busy);
+        }
+        if pool.free() != pool.owned() {
+            return Err(Error::Busy);
+        }
+        let mut seen = 0u16;
+        for grant in grants {
+            let group = self.groups.get(grant.group).ok_or(Error::Invalid)?;
+            let bit = 1 << grant.group;
+            if seen & bit != 0 {
+                return Err(Error::Invalid);
+            }
+            seen |= bit;
+            if grant.generation == 0 || grant.generation != group.generation {
+                return Err(Error::Stale);
+            }
+            if grant.pages > group.pages || grant.credits > group.credits {
+                return Err(Error::Exhausted);
+            }
+        }
+
+        let mut pages = LocalQuota::new(boot, cpu, Resource::Page, pool.owned() as u32)?;
+        let mut credits = LocalQuota::new(boot, cpu, Resource::Credit, slots.count_ones())?;
+        for grant in grants {
+            pages.bind_group(grant.group, grant.generation, grant.pages)?;
+            credits.bind_group(grant.group, grant.generation, grant.credits)?;
+        }
+        for grant in grants {
+            let group = &mut self.groups[grant.group];
+            group.pages -= grant.pages;
+            group.credits -= grant.credits;
+        }
+        self.shards |= shard;
+        self.credit_slots |= slots;
+        pages.quota_table = table;
+        pages.page_pool = Some(pool.identity());
+        credits.quota_table = table;
+        credits.completion_slots = slots;
+        Ok((pages, credits))
+    }
+}
+
 /// Per-shard, per-class local accounting. No root reads during local prepare.
 /// Slots retain generations after release; UNKNOWN is charged until proof.
 /// Real allocation, request deduplication and actual completion-slot ownership
@@ -115,32 +268,45 @@ pub struct LocalQuota {
     // Once a paired operation succeeds, equal counts alone cannot authorize
     // a different pool generation. Native unique registration is still required.
     page_pool: Option<PoolIdentity>,
+    quota_table: u32,
+    completion_slots: u64,
     groups: [Group; GROUPS],
     slots: [Slot; SLOTS],
 }
 
 // Three business shards × the two candidate resource classes. Other indexes
 // and the actual linked layout still need a complete G1 budget proof.
-const _: () = assert!(core::mem::size_of::<LocalQuota>() * 6 <= 32 * 1024);
+const _: () = assert!(
+    core::mem::size_of::<QuotaRoot>() + core::mem::size_of::<LocalQuota>() * 6 <= 32 * 1024
+);
 
 impl LocalQuota {
     pub fn new(boot: u64, cpu: u8, resource: Resource, physical: u32) -> Result<Self, Error> {
         let max = match resource {
-            Resource::Page => 262_144,
-            Resource::Credit => 64,
+            Resource::Page => FRAME_COUNT as u32,
+            Resource::Credit => SLOTS as u32,
         };
         if boot == 0 || !(1..=3).contains(&cpu) || physical > max {
             return Err(Error::Invalid);
         }
+        let registration = NEXT_REGISTRATION
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last| {
+                last.checked_add(1)
+            })
+            .map_err(|_| Error::Exhausted)?
+            + 1;
         Ok(Self {
             owner: LedgerId {
                 boot,
+                registration,
                 cpu,
                 resource,
             },
             physical_limit: physical,
             physical_free: physical,
             page_pool: None,
+            quota_table: 0,
+            completion_slots: u64::MAX,
             groups: [Group::EMPTY; GROUPS],
             slots: [Slot::EMPTY; SLOTS],
         })
@@ -159,6 +325,9 @@ impl LocalQuota {
             } else {
                 Err(Error::Busy)
             };
+        }
+        if self.quota_table != 0 {
+            return Err(Error::Denied);
         }
         *g = Group {
             generation,
@@ -232,6 +401,9 @@ impl LocalQuota {
             .slots
             .get(slot)
             .ok_or(PrepareError::Quota(Error::Invalid))?;
+        if self.owner.resource == Resource::Credit && self.completion_slots & (1 << slot) == 0 {
+            return Err(PrepareError::Quota(Error::Denied));
+        }
         if s.state != State::Free {
             return Err(PrepareError::Quota(Error::Busy));
         }
@@ -257,6 +429,7 @@ impl LocalQuota {
             physical,
             quota,
             state: State::Reserved,
+            request: None,
         };
         Ok((
             Token {
@@ -420,6 +593,123 @@ impl LocalQuota {
             token,
             page: Some(page),
         })
+    }
+
+    /// Publish a page and a completion obligation while holding the actual
+    /// family, shard and object gates. Both accounts come from the physical
+    /// custody root, with distinct registered completion slots per shard.
+    /// The owner routes retries through its retained completion records.
+    pub fn admit_page_with_credit<const N: usize>(
+        &mut self,
+        credits: &mut Self,
+        pool: &mut FreePool<N>,
+        ledger: &mut Ledger<'_>,
+        authority: Admission<'_>,
+        request: PageAdmissionRequest,
+    ) -> Result<PageAdmission, PrepareError<FrameError>> {
+        if request.request_id == 0 {
+            return Err(PrepareError::Quota(Error::Invalid));
+        }
+        if authority.scope().object_kind != VM_REGION
+            || authority.target() != request.target
+            || self.owner.resource != Resource::Page
+            || credits.owner.resource != Resource::Credit
+            || self.quota_table == 0
+            || self.quota_table != credits.quota_table
+            || self.owner.boot != credits.owner.boot
+            || self.owner.cpu != credits.owner.cpu
+        {
+            return Err(PrepareError::Quota(Error::Denied));
+        }
+        let holder = authority.holder();
+        let key = RequestKey {
+            holder,
+            id: request.request_id,
+        };
+        if credits.slots.iter().any(|slot| slot.request == Some(key)) {
+            return Err(PrepareError::Quota(Error::Busy));
+        }
+        let group = authority.owner_group() as usize;
+        let owner = FrameOwner {
+            slot: u32::try_from(holder.id).map_err(|_| PrepareError::Quota(Error::Denied))?,
+            generation: holder.generation,
+        };
+
+        // The completion slot and both allowance checks precede the exact
+        // FrameMeta reserve. All state publication after it is infallible.
+        let (credit, page) = credits
+            .prepare_with(
+                request.completion_slot,
+                group,
+                request.group_generation,
+                1,
+                1,
+                || {
+                    self.reserve_page(
+                        request.page_slot,
+                        group,
+                        request.group_generation,
+                        pool,
+                        ledger,
+                        owner,
+                    )
+                },
+            )
+            .map_err(|error| match error {
+                PrepareError::Quota(error) => PrepareError::Quota(error),
+                PrepareError::Resource(error) => error,
+            })?;
+        self.slots[page.token.slot].state = State::Active;
+        credits.slots[credit.slot].state = State::Active;
+        credits.slots[credit.slot].request = Some(key);
+        Ok(PageAdmission { page, credit, key })
+    }
+
+    fn check_admission_pair(
+        &self,
+        credits: &Self,
+        admission: &PageAdmission,
+    ) -> Result<Slot, Error> {
+        let page = self.check_page_reservation(&admission.page)?;
+        let credit = credits.lookup(admission.credit)?;
+        if credit.request != Some(admission.key) || credit.state != page.state {
+            return Err(Error::Stale);
+        }
+        Ok(credit)
+    }
+
+    pub fn mark_admission_unknown(
+        &mut self,
+        credits: &mut Self,
+        admission: &PageAdmission,
+    ) -> Result<(), Error> {
+        let credit = self.check_admission_pair(credits, admission)?;
+        if !matches!(credit.state, State::Active | State::Unknown) {
+            return Err(Error::Busy);
+        }
+        self.slots[admission.page.token.slot].state = State::Unknown;
+        credits.slots[admission.credit.slot].state = State::Unknown;
+        Ok(())
+    }
+
+    /// Settle only after the actual completion owner confirms the request and
+    /// the physical owner proves unmap/drain/zero for the exact frame. Either
+    /// proof's failure retains all charges, including UNKNOWN work.
+    pub fn reclaim_admission<const N: usize>(
+        &mut self,
+        credits: &mut Self,
+        pool: &mut FreePool<N>,
+        ledger: &mut Ledger<'_>,
+        admission: &mut PageAdmission,
+        verify: impl FnOnce(u64) -> Result<(), FrameError>,
+    ) -> Result<(), PrepareError<FrameError>> {
+        let credit = self
+            .check_admission_pair(credits, admission)
+            .map_err(PrepareError::Quota)?;
+        let (physical, quota) = credits.returned(credit).map_err(PrepareError::Quota)?;
+        self.reclaim_page(&mut admission.page, pool, ledger, verify)?;
+        credits.release(admission.credit.slot, credit, physical, quota);
+        Ok(())
     }
 
     /// A paired obligation belongs to its exact pool registration, not merely

@@ -150,11 +150,33 @@ struct TrialProof {
     hold: Option<super::trial_permit_v1::Hold>,
     cost_settled: bool,
 }
+
+// Keep the exact common singleton inline without initializing a batch.
+// The slot's storage is preallocated for the bounded multi-action case.
+#[allow(clippy::large_enum_variant)]
+enum PendingDecisionBytes {
+    Single([u8; DECISION_BYTES]),
+    Batch([[u8; DECISION_BYTES]; MAX_ACTIONS]),
+}
+
+impl PendingDecisionBytes {
+    fn from_slice(records: &[[u8; DECISION_BYTES]]) -> Self {
+        match records {
+            [record] => Self::Single(*record),
+            _ => {
+                let mut batch = [[0; DECISION_BYTES]; MAX_ACTIONS];
+                batch[..records.len()].copy_from_slice(records);
+                Self::Batch(batch)
+            }
+        }
+    }
+}
+
 struct Pending {
     plan_seq: u64,
     plan_digest: [u8; 32],
     count: usize,
-    decision_bytes: [[u8; DECISION_BYTES]; MAX_ACTIONS],
+    decision_bytes: PendingDecisionBytes,
     status: PendingStatus,
     recovered_version: Option<u64>,
     expires_ns: u64,
@@ -163,7 +185,22 @@ struct Pending {
     trial: Option<TrialProof>,
 }
 
+struct ValidatedRuleOnly {
+    plan_digest: [u8; 32],
+    first_decision_seq: u64,
+    last_decision_seq: u64,
+    expires_ns: u64,
+}
+
 impl Pending {
+    fn decisions(&self) -> &[[u8; DECISION_BYTES]] {
+        let records: &[[u8; DECISION_BYTES]] = match &self.decision_bytes {
+            PendingDecisionBytes::Single(record) => core::slice::from_ref(record),
+            PendingDecisionBytes::Batch(batch) => batch,
+        };
+        &records[..self.count]
+    }
+
     fn verify_apply_report_claim(
         &self,
         copied: BoundReport<'_>,
@@ -579,6 +616,31 @@ impl<'pool> RegisteredDecisionGate<'pool> {
     ) -> Result<Registration, Error> {
         self.authorize_request(actor, self.controller, &context)?;
         let plan = PlanV2::decode(plan_wire)?;
+        self.register_checked_rule_only(&plan, records, rule_profile, actions, context)
+    }
+
+    /// The ABI adapter has already decoded the exact copied plan bytes.
+    pub(super) fn register_rule_only_decoded(
+        &mut self,
+        actor: Identity,
+        plan: &PlanV2<'_>,
+        records: &[[u8; DECISION_BYTES]],
+        rule_profile: &Profile<'_>,
+        actions: &[FrozenAction<'_>],
+        context: TrustedRegistrationScope,
+    ) -> Result<Registration, Error> {
+        self.authorize_request(actor, self.controller, &context)?;
+        self.register_checked_rule_only(plan, records, rule_profile, actions, context)
+    }
+
+    fn register_checked_rule_only(
+        &mut self,
+        plan: &PlanV2<'_>,
+        records: &[[u8; DECISION_BYTES]],
+        rule_profile: &Profile<'_>,
+        actions: &[FrozenAction<'_>],
+        context: TrustedRegistrationScope,
+    ) -> Result<Registration, Error> {
         if let Some(pending) = self
             .lookup(plan.header.plan_seq)
             .or_else(|| self.frozen_or_legacy_busy())
@@ -586,86 +648,54 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             if pending.assisted.is_some() || pending.trial.is_some() {
                 return Err(Error::Busy);
             }
-            let same_key = plan.header.plan_seq == pending.plan_seq;
-            let same_bytes = same_key
-                && sha256(plan_wire) == pending.plan_digest
-                && records.len() == pending.count
-                && records
-                    .iter()
-                    .zip(pending.decision_bytes[..pending.count].iter())
-                    .all(|(a, b)| a == b);
-            return if same_bytes {
-                match pending.status {
-                    // No effects occurred yet: even an exact retry must not
-                    // bypass a revoked rule, changed ledger or expired scope.
-                    PendingStatus::Frozen => {
-                        self.validate_rule_only(
-                            plan_wire,
-                            &plan,
-                            records,
-                            rule_profile,
-                            actions,
-                            context,
-                            false,
-                        )?;
-                        Ok(Registration::ExactRetry)
-                    }
-                    // A previously accepted plan is only queryable by its
-                    // immutable identity. It is never re-authorized or applied.
-                    PendingStatus::AdapterAccepted => Ok(Registration::ExactRetry),
-                    // Unknown real-device outcomes cannot be re-registered
-                    // as if they were safely awaiting a new submission.
-                    PendingStatus::AdapterUnknown => Err(Error::NotReady),
+            if plan.header.plan_seq != pending.plan_seq {
+                return Err(Error::Busy);
+            }
+            let digest = sha256(plan.canonical_bytes());
+            if digest != pending.plan_digest || records != pending.decisions() {
+                return Err(Error::Denied);
+            }
+            return match pending.status {
+                // A still-frozen retry rechecks current rules and scope.
+                PendingStatus::Frozen => {
+                    self.validate_rule_only(
+                        plan,
+                        Some(digest),
+                        records,
+                        rule_profile,
+                        actions,
+                        context,
+                        false,
+                    )?;
+                    Ok(Registration::ExactRetry)
                 }
-            } else if same_key {
-                Err(Error::Denied)
-            } else {
-                Err(Error::Busy)
+                // Only immutable identity may be queried once accepted.
+                PendingStatus::AdapterAccepted => Ok(Registration::ExactRetry),
+                PendingStatus::AdapterUnknown => Err(Error::NotReady),
             };
         }
         self.check_registration_slot()?;
-        self.validate_rule_only(
-            plan_wire,
-            &plan,
-            records,
-            rule_profile,
-            actions,
-            context,
-            false,
-        )?;
-        if plan.header.plan_seq <= self.last_plan_seq {
+        let validated =
+            self.validate_rule_only(plan, None, records, rule_profile, actions, context, false)?;
+        if plan.header.plan_seq <= self.last_plan_seq
+            || validated.first_decision_seq <= self.last_decision_seq
+        {
             return Err(Error::Stale);
-        }
-        let mut last = self.last_decision_seq;
-        for raw in records {
-            let record = DecisionRecordV3::decode(raw)?;
-            if record.decision_seq <= last {
-                return Err(Error::Stale);
-            }
-            last = record.decision_seq;
-        }
-        let mut copied = [[0u8; DECISION_BYTES]; MAX_ACTIONS];
-        for (dest, src) in copied.iter_mut().zip(records) {
-            *dest = *src;
-        }
-        let mut expires = u64::MAX;
-        for index in 0..usize::from(plan.header.action_count) {
-            expires = expires.min(plan.action(index)?.expires_local_ns);
         }
         self.insert_frozen(Pending {
             plan_seq: plan.header.plan_seq,
-            plan_digest: sha256(plan_wire),
+            plan_digest: validated.plan_digest,
             count: records.len(),
-            decision_bytes: copied,
+            decision_bytes: PendingDecisionBytes::from_slice(records),
             status: PendingStatus::Frozen,
             recovered_version: None,
-            expires_ns: expires,
+            expires_ns: validated.expires_ns,
             assisted: None,
             claimed: [None; MAX_ACTIONS],
             trial: None,
         });
         self.last_plan_seq = plan.header.plan_seq;
-        self.last_decision_seq = last;
+        self.last_decision_seq = validated.last_decision_seq;
         Ok(Registration::Frozen)
     }
 
@@ -673,14 +703,14 @@ impl<'pool> RegisteredDecisionGate<'pool> {
     #[allow(clippy::too_many_arguments)]
     fn validate_rule_only(
         &self,
-        plan_wire: &[u8],
         plan: &PlanV2<'_>,
+        plan_digest: Option<[u8; 32]>,
         records: &[[u8; DECISION_BYTES]],
         profile: &Profile<'_>,
         actions: &[FrozenAction<'_>],
         context: TrustedRegistrationScope,
         causal_fallback: bool,
-    ) -> Result<(), Error> {
+    ) -> Result<ValidatedRuleOnly, Error> {
         self.check_current_context(context)?;
         if plan.header.flags != 0 {
             return Err(Error::NotReady);
@@ -698,8 +728,16 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         {
             return Err(Error::Stale);
         }
-        plan.matches_untrusted_sidecars(records)?;
-        let digest = sha256(plan_wire);
+        let single = if let [record] = records {
+            let decoded = DecisionRecordV3::decode(record)?;
+            let action = plan.action(0)?;
+            plan.check_sidecar(0, &decoded, &action)?;
+            Some((decoded, action))
+        } else {
+            plan.matches_untrusted_sidecars(records)?;
+            None
+        };
+        let digest = plan_digest.unwrap_or_else(|| sha256(plan.canonical_bytes()));
         let admission_end = context
             .sampled_ns
             .checked_add(100_000_000)
@@ -710,18 +748,28 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             .ok_or(Error::Clock)?;
         // D14 is the single one-shot family. A continuous parameter
         // cannot be accepted with a zero lease (or be extended at APPLY).
-        let required_lease = if plan.action(0)?.domain_id == 14 {
-            0
-        } else {
-            installed_end
+        let first_domain = match single.as_ref() {
+            Some((_, action)) => action.domain_id,
+            None => plan.action(0)?.domain_id,
         };
+        let required_lease = if first_domain == 14 { 0 } else { installed_end };
         if plan.header.active_until_local_ns != required_lease {
             return Err(Error::Invalid);
         }
-        let mut last_seq = 0u64;
+        let mut validated = ValidatedRuleOnly {
+            plan_digest: digest,
+            first_decision_seq: 0,
+            last_decision_seq: 0,
+            expires_ns: u64::MAX,
+        };
         for (index, (raw, local)) in records.iter().zip(actions).enumerate() {
-            let rec = DecisionRecordV3::decode(raw)?;
-            let act = plan.action(index)?;
+            let decoded;
+            let (rec, act) = if let Some(single) = single.as_ref() {
+                single
+            } else {
+                decoded = (DecisionRecordV3::decode(raw)?, plan.action(index)?);
+                &decoded
+            };
             local.verify_selected(rec.selected_index)?;
             if super::action_schema_v2::ActionV2::decode(
                 act.domain_id,
@@ -741,7 +789,7 @@ impl<'pool> RegisteredDecisionGate<'pool> {
                 || rec.rules_generation != context.rules_generation
                 || rec.rules_hash != context.rules_hash
                 || rec.plan_digest != digest
-                || rec.decision_seq <= last_seq
+                || rec.decision_seq <= validated.last_decision_seq
                 || rec.target_id != local.target.id
                 || rec.target_generation != local.target.generation
                 || rec.domain_id != local.domain_id
@@ -770,9 +818,13 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             {
                 return Err(Error::Denied);
             }
-            last_seq = rec.decision_seq;
+            if index == 0 {
+                validated.first_decision_seq = rec.decision_seq;
+            }
+            validated.last_decision_seq = rec.decision_seq;
+            validated.expires_ns = validated.expires_ns.min(act.expires_local_ns);
         }
-        Ok(())
+        Ok(validated)
     }
 
     /// Invokes the caller's **EL1 native publication adapter at most once**,
@@ -800,14 +852,11 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         if pending.assisted.is_some() || pending.trial.is_some() {
             return Err(Error::Denied);
         }
-        if plan.header.plan_seq != pending.plan_seq
-            || sha256(plan_wire) != pending.plan_digest
-            || records.len() != pending.count
-            || !records
-                .iter()
-                .zip(pending.decision_bytes[..pending.count].iter())
-                .all(|(a, b)| a == b)
-        {
+        if plan.header.plan_seq != pending.plan_seq {
+            return Err(Error::Denied);
+        }
+        let digest = sha256(plan_wire);
+        if digest != pending.plan_digest || records != pending.decisions() {
             return Err(Error::Denied);
         }
         match pending.status {
@@ -818,7 +867,15 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             PendingStatus::AdapterUnknown => return Err(Error::NotReady),
             PendingStatus::Frozen => {}
         }
-        self.validate_rule_only(plan_wire, &plan, records, profile, actions, context, false)?;
+        self.validate_rule_only(
+            &plan,
+            Some(digest),
+            records,
+            profile,
+            actions,
+            context,
+            false,
+        )?;
         // Mark before the potentially side-effecting callback; failures
         // cannot safely be interpreted as "nothing happened".
         self.begin_publish(plan.header.plan_seq)?;
@@ -943,8 +1000,7 @@ impl<'pool> RegisteredDecisionGate<'pool> {
                 return Err(Error::Busy);
             }
             let trial = p.trial.ok_or(Error::Denied)?;
-            if p.count != 1 || p.plan_digest != sha256(plan_wire) || p.decision_bytes[0] != *record
-            {
+            if p.count != 1 || p.plan_digest != sha256(plan_wire) || p.decisions()[0] != *record {
                 return Err(Error::Denied);
             }
             return match p.status {
@@ -971,13 +1027,11 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         {
             return Err(Error::Stale);
         }
-        let mut copied = [[0; DECISION_BYTES]; MAX_ACTIONS];
-        copied[0] = *record;
         self.insert_frozen(Pending {
             plan_seq: plan.header.plan_seq,
             plan_digest: sha256(plan_wire),
             count: 1,
-            decision_bytes: copied,
+            decision_bytes: PendingDecisionBytes::Single(*record),
             status: PendingStatus::Frozen,
             recovered_version: None,
             expires_ns: plan.action(0)?.expires_local_ns,
@@ -1015,7 +1069,7 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         let plan = PlanV2::decode(plan_wire)?;
         let p = self.lookup(plan.header.plan_seq).ok_or(Error::Stale)?;
         let trial = p.trial.ok_or(Error::Denied)?;
-        if p.count != 1 || p.plan_digest != sha256(plan_wire) || p.decision_bytes[0] != *record {
+        if p.count != 1 || p.plan_digest != sha256(plan_wire) || p.decisions()[0] != *record {
             return Err(Error::Denied);
         }
         match p.status {
@@ -1227,7 +1281,7 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             let proof = p.assisted.ok_or(Error::Denied)?;
             if p.count != 1
                 || sha256(plan_wire) != p.plan_digest
-                || p.decision_bytes[0] != *record
+                || p.decisions()[0] != *record
                 || sha256(disposition) != proof.disposition_digest
             {
                 return Err(Error::Denied);
@@ -1281,14 +1335,12 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             .action(0)?
             .expires_local_ns
             .min(AdviceEnvelopeV1::decode(&advice_wire)?.expires_ns);
-        let mut copied = [[0; DECISION_BYTES]; MAX_ACTIONS];
-        copied[0] = *record;
         ledger.finalize_registered_adoption(actor, disposition, record, context.now_ns)?;
         self.insert_frozen(Pending {
             plan_seq: plan.header.plan_seq,
             plan_digest: sha256(plan_wire),
             count: 1,
-            decision_bytes: copied,
+            decision_bytes: PendingDecisionBytes::Single(*record),
             status: PendingStatus::Frozen,
             recovered_version: None,
             expires_ns: expiry,
@@ -1345,7 +1397,7 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             let proof = p.assisted.ok_or(Error::Denied)?;
             if p.count != 1
                 || p.plan_digest != sha256(plan_wire)
-                || p.decision_bytes[0] != *record
+                || p.decisions()[0] != *record
                 || proof.disposition_digest != sha256(disposition)
             {
                 return Err(Error::Denied);
@@ -1353,8 +1405,8 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             return match p.status {
                 PendingStatus::Frozen => {
                     self.validate_rule_only(
-                        plan_wire,
                         &plan,
+                        None,
                         core::slice::from_ref(record),
                         profile,
                         core::slice::from_ref(local),
@@ -1369,8 +1421,8 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         }
         self.check_registration_slot()?;
         self.validate_rule_only(
-            plan_wire,
             &plan,
+            None,
             core::slice::from_ref(record),
             profile,
             core::slice::from_ref(local),
@@ -1436,15 +1488,13 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             return Err(Error::Stale);
         }
         let expiry = plan.action(0)?.expires_local_ns;
-        let mut copied = [[0; DECISION_BYTES]; MAX_ACTIONS];
-        copied[0] = *record;
         // No fallible mutation after the causal ledger is finalized.
         ledger.finalize_registered_fallback(actor, disposition, record, context.now_ns)?;
         self.insert_frozen(Pending {
             plan_seq: plan.header.plan_seq,
             plan_digest: sha256(plan_wire),
             count: 1,
-            decision_bytes: copied,
+            decision_bytes: PendingDecisionBytes::Single(*record),
             status: PendingStatus::Frozen,
             recovered_version: None,
             expires_ns: expiry,
@@ -1483,7 +1533,7 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             || p.assisted.is_none()
             || p.count != 1
             || p.plan_digest != sha256(plan_wire)
-            || p.decision_bytes[0] != *record
+            || p.decisions()[0] != *record
         {
             return Err(Error::Denied);
         }
@@ -1493,8 +1543,8 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             PendingStatus::Frozen => {}
         }
         self.validate_rule_only(
-            plan_wire,
             &plan,
+            None,
             core::slice::from_ref(record),
             profile,
             core::slice::from_ref(local),
@@ -1533,7 +1583,7 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         if plan.header.plan_seq != p.plan_seq
             || p.count != 1
             || sha256(plan_wire) != p.plan_digest
-            || p.decision_bytes[0] != *record
+            || p.decisions()[0] != *record
         {
             return Err(Error::Denied);
         }
@@ -1855,7 +1905,7 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             return Err(Error::Stale);
         }
         let find = |p: &Pending| -> Result<Option<[u8; DECISION_BYTES]>, Error> {
-            for raw in &p.decision_bytes[..p.count] {
+            for raw in p.decisions() {
                 let d = DecisionRecordV3::decode(raw)?;
                 if d.decision_seq == seq {
                     return Ok(Some(*raw));
@@ -2017,7 +2067,7 @@ impl<'pool> RegisteredDecisionGate<'pool> {
                 AdviceDispositionV1::decode(pair.disposition)?.matches_decision_pair(
                     self.boot_epoch,
                     pair.advice,
-                    &pending.decision_bytes[0],
+                    &pending.decisions()[0],
                 )?;
             }
             (None, None) => (),
@@ -2035,7 +2085,7 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         // accepted the whole batch. Failure/backpressure keeps it owned.
         let batch = super::feedback_v0199::VerifiedFeedbackBatch {
             plan_wire,
-            decisions: &pending.decision_bytes[..pending.count],
+            decisions: pending.decisions(),
             reports: report_frames,
             causal,
         };
@@ -2108,8 +2158,7 @@ impl<'pool> RegisteredDecisionGate<'pool> {
     }
 }
 fn rule_profile_mismatch(profile: &Profile<'_>, ctx: TrustedRegistrationScope) -> bool {
-    profile.generation != ctx.rules_generation
-        || sha256(profile.canonical_bytes()) != ctx.rules_hash
+    profile.generation != ctx.rules_generation || profile.digest() != ctx.rules_hash
 }
 
 #[cfg(test)]

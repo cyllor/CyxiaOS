@@ -23,7 +23,8 @@ PROBE_CPU = 2
 TASK_GRANT = struct.pack("<IIQQHHI", 0x2000, 0, 7, 20_000_000, 2, 1, 4)
 STAGES = (
     "entry", "unauthorized spawn", "spawn", "spawn replay and conflict", "stale join",
-    "join", "VM reserve", "owned page map", "unmap and replay", "anonymous page fault",
+    "join", "quota refusal and eager two-page reserve", "owned page map", "two-page unmap and replay",
+    "lazy anonymous page fault",
     "unauthorized report", "done",
 )
 LINKER = """ENTRY(_start)

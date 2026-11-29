@@ -1,6 +1,6 @@
 use cyxia_kernel_core::control_plane::{
     Error, Plane,
-    dispatch::{Gate, MAX_GENERATION, Token},
+    dispatch::{AdmissionGate, Gate, MAX_GENERATION, Token},
 };
 fn token(n: u64, plane: Plane) -> Token {
     Token {
@@ -69,4 +69,25 @@ fn concurrent_close_and_return_preserve_exactly_one_fence() {
         assert!(!gate.view().enabled);
         assert!(matches!(gate.try_enter(t), Err(Error::NotReady)));
     }
+}
+
+#[test]
+fn admission_requires_the_open_boot_and_a_fence_is_permanent() {
+    let gate = AdmissionGate::new();
+    assert_eq!(gate.try_admit(7), Err(Error::NotReady));
+    assert_eq!(gate.open(0), Err(Error::Invalid));
+    gate.open(7).unwrap();
+    assert_eq!(gate.try_admit(8), Err(Error::Stale));
+    gate.try_admit(7).unwrap();
+    gate.close();
+    assert_eq!(gate.try_admit(7), Err(Error::NotReady));
+    assert_eq!(gate.open(8), Err(Error::NotReady));
+}
+
+#[test]
+fn fencing_before_publication_cannot_be_undone_by_boot_open() {
+    let gate = AdmissionGate::new();
+    gate.close();
+    assert_eq!(gate.open(7), Err(Error::NotReady));
+    assert_eq!(gate.try_admit(7), Err(Error::NotReady));
 }

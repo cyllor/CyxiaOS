@@ -204,12 +204,11 @@ fn managed<E>(result: Result<E, SvcError>) -> Result<E, Errno> {
     })
 }
 
-fn reserve_frame(ledger: &mut Ledger<'_>, owner: Owner) -> Result<Frame, SvcError> {
-    let handle = ledger.reserve(owner)?;
-    Ok(Frame {
+fn frame_for(ledger: &Ledger<'_>, handle: Handle) -> Frame {
+    Frame {
         address: ledger.address(handle),
         handle,
-    })
+    }
 }
 
 fn direct_leaf(address: u64) -> Result<*mut u64, SvcError> {
@@ -339,20 +338,17 @@ impl Vm {
             generation: space.actor.generation,
         };
         let owned = managed(with_business_ledger(|ledger| {
-            let mut frames = [None; MAX_PAGES];
-            for i in 0..page_count {
-                let next = reserve_frame(ledger, owner).and_then(|frame| {
-                    commit_frame(ledger, frame)?;
-                    Ok(frame)
-                });
-                match next {
-                    Ok(frame) => frames[i] = Some(frame),
-                    Err(error) => {
-                        for frame in frames[..i].iter().flatten().copied() {
-                            reclaim(ledger, frame)?;
-                        }
-                        return Err(error);
+            let frames = ledger
+                .reserve_batch::<MAX_PAGES>(page_count, owner)?
+                .map(|handle| handle.map(|handle| frame_for(ledger, handle)));
+            for frame in frames.iter().flatten().copied() {
+                if let Err(error) = commit_frame(ledger, frame) {
+                    // None of these frames was published to a runnable root.
+                    // Retain every handle through quarantine and clean proof.
+                    for reserved in frames.iter().flatten().copied() {
+                        reclaim(ledger, reserved).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     }
+                    return Err(error);
                 }
             }
             Ok(frames)
@@ -483,6 +479,7 @@ impl Vm {
     pub(super) fn reserve(
         &mut self,
         space: Space,
+        deadline_ns: u64,
         [hint, len, flags, id, reply, capacity]: [u64; 6],
     ) -> Result<(), Errno> {
         let pages = usize::try_from(len / PAGE as u64).map_err(|_| Errno::NoMemory)?;
@@ -513,30 +510,31 @@ impl Vm {
                 .position(Option::is_none)
                 .ok_or(Errno::Capacity)?;
             let start = self.choose(hint, pages)?;
-            let mut state = [PageState::default(); MAX_PAGES];
-            if flags == 1 {
-                managed(with_business_ledger(|ledger| {
-                    for i in 0..pages {
-                        match reserve_frame(ledger, self.owner) {
-                            Ok(frame) => state[i].reserved = Some(frame),
-                            Err(error) => {
-                                for reserved in state[..i].iter().filter_map(|s| s.reserved) {
-                                    reclaim(ledger, reserved)?;
-                                }
-                                return Err(error);
-                            }
-                        }
-                    }
-                    Ok(())
-                }))?;
-            }
-            self.regions[region] = Some(Region {
-                start,
-                pages,
-                present: (1 << pages) - 1,
-                state,
-            });
-            self.record(id, operation, region);
+            managed(with_business_ledger(|ledger| {
+                // CPU2 owns both the VM quota (region occupancy) and the
+                // real receipt slot. No other caller can alter either while
+                // this request preflights the exact FrameMeta rows.
+                let admit = || admit_vm(self.owner.generation, Some(deadline_ns));
+                let state = if flags == 1 {
+                    ledger
+                        .reserve_batch_after::<MAX_PAGES>(pages, self.owner, admit)?
+                        .map(|handle| PageState {
+                            reserved: handle.map(|handle| frame_for(ledger, handle)),
+                            mapping: None,
+                        })
+                } else {
+                    admit()?;
+                    [PageState::default(); MAX_PAGES]
+                };
+                self.regions[region] = Some(Region {
+                    start,
+                    pages,
+                    present: (1 << pages) - 1,
+                    state,
+                });
+                self.record(id, operation, region);
+                Ok(())
+            }))?;
             region
         };
         let region = self.regions[slot].unwrap();
@@ -549,7 +547,11 @@ impl Vm {
         copy_out(space, Some(self), reply, &result)
     }
 
-    pub(super) fn map(&mut self, [cap, set, offset, flags, id, _]: [u64; 6]) -> Result<(), Errno> {
+    pub(super) fn map(
+        &mut self,
+        deadline_ns: u64,
+        [cap, set, offset, flags, id, _]: [u64; 6],
+    ) -> Result<(), Errno> {
         let index = self.region(cap)?;
         check_selector(set, self.owner.generation, OWNED_PAGE_SLOT)?;
         let operation = Operation::Map {
@@ -565,7 +567,7 @@ impl Vm {
             return Err(Errno::Again);
         }
         self.reserve_receipt(self.active_pages())?;
-        let region = self.regions[index].as_mut().unwrap();
+        let region = self.regions[index].as_ref().unwrap();
         let range = region.range(offset, self.page_count)?;
         if self.owned_mapped || range.clone().any(|i| region.state[i].mapping.is_some()) {
             return Err(Errno::Conflict);
@@ -574,6 +576,7 @@ impl Vm {
         // epoch during boot. Validate the destination and aliases before any
         // effects. Only this root can map their single live copy.
         managed(with_business_ledger(|ledger| {
+            let region = self.regions[index].as_mut().unwrap();
             for (n, i) in range.clone().enumerate() {
                 let frame = self.owned[n].ok_or(SvcError::Conflict)?;
                 let pte = page_entry(region.start + i);
@@ -583,6 +586,7 @@ impl Vm {
                     return Err(SvcError::Conflict);
                 }
             }
+            admit_vm(self.owner.generation, Some(deadline_ns))?;
             for (n, i) in range.enumerate() {
                 let frame = self.owned[n].unwrap();
                 let mapping = Mapping {
@@ -597,10 +601,10 @@ impl Vm {
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                 region.state[i].mapping = Some(mapping);
             }
+            self.owned_mapped = true;
+            self.record(id, operation, index);
             Ok(())
         }))?;
-        self.owned_mapped = true;
-        self.record(id, operation, index);
         Ok(())
     }
 
@@ -889,10 +893,15 @@ impl Vm {
             return false;
         }
         let result = with_business_ledger(|ledger| {
-            let frame = if let Some(frame) = state.reserved.take() {
+            let frame = if let Some(frame) = state.reserved {
                 frame
             } else {
-                reserve_frame(ledger, self.owner)?
+                let [handle] = ledger.reserve_batch_after::<1>(1, self.owner, || {
+                    admit_vm(self.owner.generation, None)
+                })?;
+                let frame = frame_for(ledger, handle.unwrap());
+                state.reserved = Some(frame);
+                frame
             };
             commit_frame(ledger, frame).map_err(|error| match error {
                 SvcError::Busy => SvcError::Conflict,
@@ -909,6 +918,7 @@ impl Vm {
                 })
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             state.mapping = Some(mapping);
+            state.reserved = None;
             Ok(())
         });
         // A transient ledger turn on CPU0 is retried by reentering the same

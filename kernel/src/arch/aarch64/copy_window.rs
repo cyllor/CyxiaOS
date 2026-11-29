@@ -84,11 +84,14 @@ struct MaskDaif(u64);
 impl MaskDaif {
     fn all() -> Self {
         let saved: u64;
-        // SAFETY: only this CPU's DAIF changes. The saved value is restored on
-        // every returning path, after any live descriptor has been revoked.
+        // SAFETY: this read observes the executing CPU's interrupt mask.
         unsafe {
-            asm!("mrs {}, daif", "msr daifset, #15", out(reg) saved,
-                 options(nostack, preserves_flags));
+            asm!("mrs {}, daif", out(reg) saved, options(nostack, preserves_flags));
+        }
+        if saved & DAIF_MASK != DAIF_MASK {
+            // SAFETY: only this CPU's DAIF changes. The saved masks are
+            // restored after any live descriptor has been revoked.
+            unsafe { asm!("msr daifset, #15", options(nostack, preserves_flags)) };
         }
         Self(saved)
     }
@@ -96,9 +99,13 @@ impl MaskDaif {
 
 impl Drop for MaskDaif {
     fn drop(&mut self) {
-        // SAFETY: restore this CPU's saved masks once the window is closed.
-        unsafe {
-            asm!("msr daif, {}", in(reg) self.0, options(nostack, preserves_flags));
+        // CopyWindow operations do not change DAIF. A nested masked copy
+        // that entered with all masks set has no change to restore.
+        if self.0 & DAIF_MASK != DAIF_MASK {
+            // SAFETY: restore this CPU's saved masks once the window closes.
+            unsafe {
+                asm!("msr daif, {}", in(reg) self.0, options(nostack, preserves_flags));
+            }
         }
     }
 }
@@ -153,13 +160,51 @@ pub(crate) unsafe fn copy_out_and_check(
     input: &[u8],
 ) -> Result<bool, Error> {
     copy_fragment(physical, owner, user_asid, input.len(), true, |mapped| {
-        // SAFETY: both accesses stay inside the checked destination.
-        unsafe { ptr::copy_nonoverlapping(input.as_ptr(), mapped, input.len()) };
-        input
+        // SAFETY: the checked destination is a writable Normal-memory
+        // mapping. It stays installed until after the volatile comparison.
+        unsafe {
+            ptr::copy_nonoverlapping(input.as_ptr(), mapped, input.len());
+            matches_reply(mapped, input)
+        }
+    })
+}
+
+/// Compare the entire checked window span with the expected reply bytes.
+///
+/// # Safety
+/// `mapped` is a live Normal-memory span of at least `input.len()` readable
+/// bytes. The caller holds its backing stable until this comparison finishes.
+#[cfg(any(
+    cyxia_startup_catalog,
+    feature = "v020-production-live-control",
+    feature = "v020-production-fsync-scratch"
+))]
+unsafe fn matches_reply(mapped: *const u8, input: &[u8]) -> bool {
+    const WORD_BYTES: usize = core::mem::size_of::<u64>();
+    let head_len = mapped
+        .align_offset(core::mem::align_of::<u64>())
+        .min(input.len());
+    let (head, rest) = input.split_at(head_len);
+    let (words, tail) = rest.as_chunks::<WORD_BYTES>();
+    let tail_at = head_len + words.len() * WORD_BYTES;
+    head.iter()
+        .enumerate()
+        .all(|(i, &byte)| unsafe { mapped.add(i).read_volatile() == byte })
+        && words.iter().enumerate().all(|(i, word)| {
+            // SAFETY: a nonempty word slice starts after the full alignment
+            // prefix, and every word fits entirely in the validated span.
+            let actual = unsafe {
+                mapped
+                    .add(head_len + i * WORD_BYTES)
+                    .cast::<u64>()
+                    .read_volatile()
+            };
+            actual == u64::from_ne_bytes(*word)
+        })
+        && tail
             .iter()
             .enumerate()
-            .all(|(i, &byte)| unsafe { mapped.add(i).read_volatile() == byte })
-    })
+            .all(|(i, &byte)| unsafe { mapped.add(tail_at + i).read_volatile() == byte })
 }
 
 fn copy_fragment<R>(

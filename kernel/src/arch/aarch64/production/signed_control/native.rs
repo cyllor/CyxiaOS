@@ -4,10 +4,14 @@
 mod apply;
 mod policy_lock;
 
-use super::super::signed_d01::{self, D01Observation};
+use super::super::{
+    signed_business,
+    signed_d01::{self, D01Observation},
+};
 use super::{
-    Caller, MAX_WAIT_NS, NativeRole, Role, RpcError, SNAPSHOT, SignedCaller, Syscall, VerifiedSpan,
-    authorized, now_ns, recovery, with_rpc,
+    Caller, CopiedRequest, HEADER_BYTES, MAX_WAIT_NS, NativeRole, Op, PublisherReply, Role,
+    RpcError, SNAPSHOT, SignedCaller, State, Syscall, VerifiedSpan, authorized, now_ns, recovery,
+    requires_deterministic_control, with_rpc,
 };
 use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -21,24 +25,25 @@ use cyxia_kernel_core::{
             APPLY_HEADER_BYTES, ApplyReportV1, ExecutorBindingV1, PlanKey, PlanQueryReplyV3,
         },
         apply_work_v1::WorkFrame,
-        candidate_registry_v0199::{CatalogEntry, FrozenCandidates},
+        candidate_registry_v0199::{CatalogEntry, FrozenCandidates, PreparedCandidates},
         decision_record_v3::{DECISION_BYTES, DecisionRecordV3, DecisionSource},
         desired_plan_v0199::{DesiredBank, PublishedAction},
         plan_wire_v2::{
             PLAN_HEADER_BYTES, POLICY_ENVELOPE_BYTES, PlanHeaderV2, PolicyActionV2,
             encode_single_action,
         },
-        policy_lock_v0199::root::{LOCK_COPY_BYTES, PolicyRoot},
+        policy_lock_v0199::root::LOCK_COPY_BYTES,
         registered_gate_v3::{
             Publication, RegisteredDecisionGate, TERMINAL_HISTORY, TrustedRegistrationScope,
         },
         role_manifest_v0199::{
             AUDIT_READ, DECISION_REGISTER, PUBLISH_PLAN, READ_DECISIONS, ROLE_COUNT, SnapshotView,
         },
-        rule_profile_v2::{Candidates, Profile},
-        snapshot_store_v3::{SnapshotStore, Target, ViewGrant},
+        rule_profile_v2::Profile,
+        snapshot_store_v3::{PreparedSnapshot, SnapshotStore, Target, ViewGrant},
         svc_bridge_v3::{
-            FrozenNativePlan, SvcV3Bridge, VerifiedNativeCaller, read_registered_decision_rpc,
+            FrozenNativePlan, SvcV3Bridge, VerifiedNativeCaller, copy_frozen_decision_reply,
+            freeze_copied_decision_rpc, read_copied_decision_rpc,
         },
     },
     security::{
@@ -48,7 +53,6 @@ use cyxia_kernel_core::{
         syscall_v3::ABI_VERSION,
     },
 };
-use policy_lock::{Operation as PolicyLockOperation, with_policy_irq_mask};
 use sha2::{Digest, Sha256};
 
 const DOMAIN: u16 = 1;
@@ -56,7 +60,7 @@ const PLAN_BYTES: usize = PLAN_HEADER_BYTES + POLICY_ENVELOPE_BYTES + 4;
 const REPORT_BYTES: usize = APPLY_HEADER_BYTES + 2;
 const APPLY_DEADLINE_NS: u64 = 50_000_000;
 const LEASE_NS: u64 = 10_000_000_000;
-const _: () = assert!(core::mem::size_of::<PublishedAction>() <= LOCK_COPY_BYTES);
+const _: () = assert!(core::mem::size_of::<Option<PublishedAction>>() <= LOCK_COPY_BYTES);
 const NO_HOLDER: Identity = Identity {
     id: 0,
     generation: 0,
@@ -68,7 +72,6 @@ struct Setup {
     controller_epoch: u64,
     target: Target,
     rules: Profile<'static>,
-    rules_hash: [u8; 32],
     catalog_digest: [u8; 32],
 }
 
@@ -85,7 +88,19 @@ struct Sample {
     at: u64,
     base_version: u64,
     observation: D01Observation,
+}
+
+struct PreparedSample {
+    stage: PreparedSampleStage,
+    observation: D01Observation,
+    controller_epoch: u64,
+    base_version: u64,
     weight_hold: bool,
+}
+
+enum PreparedSampleStage {
+    Captured(PreparedSnapshot),
+    Derived(PreparedCandidates),
 }
 
 enum Stage {
@@ -104,7 +119,6 @@ struct Plan {
     sampled_ns: u64,
     expires_ns: u64,
     weight_before: u16,
-    candidates: FrozenCandidates,
     stage: Stage,
 }
 
@@ -120,13 +134,17 @@ struct Terminal {
 struct NativeControl {
     setup: Option<Setup>,
     owners: Option<Owners>,
+    startup_publisher: bool,
+    startup_decision: Option<u64>,
     supervisor_closed: bool,
     views: [Option<CapRecordV3>; ROLE_COUNT],
     snapshots: SnapshotStore,
     desired: DesiredBank,
-    policy_root: PolicyRoot<PublishedAction>,
+    policy_root: Option<PublishedAction>,
     gate: RegisteredDecisionGate<'static>,
     sample: Option<Sample>,
+    sample_candidates: Option<FrozenCandidates>,
+    prepared_sample: Option<PreparedSample>,
     plan: Option<Plan>,
     terminal: [Option<Terminal>; TERMINAL_HISTORY],
     next_terminal: usize,
@@ -138,13 +156,17 @@ impl NativeControl {
         Self {
             setup: None,
             owners: None,
+            startup_publisher: false,
+            startup_decision: None,
             supervisor_closed: false,
             views: [None; ROLE_COUNT],
             snapshots: SnapshotStore::empty(),
             desired: DesiredBank::empty(),
-            policy_root: PolicyRoot::empty(),
+            policy_root: None,
             gate: RegisteredDecisionGate::unbound(),
             sample: None,
+            sample_candidates: None,
+            prepared_sample: None,
             plan: None,
             terminal: [None; TERMINAL_HISTORY],
             next_terminal: 0,
@@ -260,9 +282,10 @@ pub(crate) fn install_native(
     selectors: [u64; ROLE_COUNT],
     catalog_digest: [u8; 32],
     rules: Profile<'static>,
-) -> Result<(), SecurityError> {
-    if !(0..ROLE_COUNT).any(|index| grants.control_caps(index) & SNAPSHOT != 0) {
-        return Ok(());
+) -> Result<bool, SecurityError> {
+    let deterministic = requires_deterministic_control(grants);
+    if !deterministic && !(0..ROLE_COUNT).any(|index| grants.control_caps(index) & SNAPSHOT != 0) {
+        return Ok(false);
     }
     with_control(|state| {
         if state.setup.is_some() || catalog_digest == [0; 32] || controller_epoch == 0 {
@@ -280,17 +303,16 @@ pub(crate) fn install_native(
                 cap: selector,
             })
         };
-        let owners = match (
-            owner(Role::DeterministicController, SNAPSHOT | DECISION_REGISTER),
-            owner(Role::Publisher, PUBLISH_PLAN | READ_DECISIONS),
-            owner(Role::Supervisor, AUDIT_READ),
-        ) {
-            (Some(controller), Some(publisher), Some(supervisor)) => Some(Owners {
-                controller,
-                publisher,
-                supervisor,
-            }),
-            _ => None,
+        let owners = if deterministic {
+            Some(Owners {
+                controller: owner(Role::DeterministicController, SNAPSHOT | DECISION_REGISTER)
+                    .ok_or(Error::Denied)?,
+                publisher: owner(Role::Publisher, PUBLISH_PLAN | READ_DECISIONS)
+                    .ok_or(Error::Denied)?,
+                supervisor: owner(Role::Supervisor, AUDIT_READ).ok_or(Error::Denied)?,
+            })
+        } else {
+            None
         };
         // The confirmed boot owner supplies members, profile and actual
         // detached grants. The scheduler proves live target state again at
@@ -314,6 +336,7 @@ pub(crate) fn install_native(
             )?;
         }
         if let Some(owners) = owners {
+            policy_lock::prepare()?;
             state.gate.bind_terminal_owner(
                 owners.controller.holder,
                 owners.publisher.holder,
@@ -336,10 +359,9 @@ pub(crate) fn install_native(
             controller_epoch,
             target,
             rules,
-            rules_hash: sha(rules.canonical_bytes()),
             catalog_digest,
         });
-        Ok(())
+        Ok(deterministic)
     })
     .map_err(|e| match e {
         Error::Exhausted => SecurityError::Capacity,
@@ -385,6 +407,8 @@ pub(super) fn retire_role(
                 if publications_fenced() {
                     return Ok(());
                 }
+                #[cfg(cyxia_business_task_services)]
+                signed_business::fence_vm_admission();
                 let setup = state.setup.as_mut().ok_or(SecurityError::Unauthorized)?;
                 let next_epoch = setup
                     .controller_epoch
@@ -468,6 +492,41 @@ pub(crate) fn native_active() -> bool {
     with_control(|state| state.owners.is_some())
 }
 
+pub(crate) fn startup_actor_ready(role: Role) -> bool {
+    with_control(|state| match role {
+        Role::Publisher => state.startup_publisher,
+        Role::DeterministicController => state.startup_decision.is_some(),
+        _ => false,
+    })
+}
+
+/// Called only by CPU0 before handing the staged scheduler to CPU1–3.
+pub(crate) fn startup_ready(boot_epoch: u64, now: u64) -> Result<Option<(u64, u64)>, Error> {
+    with_control(|state| {
+        let setup = state.setup.ok_or(Error::NotReady)?;
+        if setup.boot_epoch != boot_epoch
+            || state.owners.is_none()
+            || state.supervisor_closed
+            || publications_fenced()
+            || policy_lock::admission_closed()
+            || !signed_business::is_staged_epoch(boot_epoch)
+        {
+            return Err(Error::Denied);
+        }
+        if !state.startup_publisher || recovery::audit_degraded() {
+            return Ok(None);
+        }
+        Ok(state.plan.as_ref().and_then(|plan| {
+            (matches!(plan.stage, Stage::Prepared)
+                && plan.key.boot_epoch == boot_epoch
+                && plan.key.controller_epoch == setup.controller_epoch
+                && plan.expires_ns > now
+                && state.startup_decision == Some(plan.decision_seq))
+            .then_some((setup.controller_epoch, plan.decision_seq))
+        }))
+    })
+}
+
 pub(crate) fn native_pending() -> bool {
     with_control(|state| {
         state.plan.as_ref().is_some_and(|plan| {
@@ -483,14 +542,30 @@ pub(crate) fn snapshot_due(now: u64) -> bool {
     with_control(|state| state.snapshot_due(now))
 }
 
+pub(crate) fn snapshot_phase(now: u64) -> Option<u64> {
+    with_control(
+        |state| match state.prepared_sample.as_ref().map(|p| &p.stage) {
+            Some(PreparedSampleStage::Captured(_)) => Some(2),
+            Some(PreparedSampleStage::Derived(_)) => Some(3),
+            None => state.new_snapshot_due(now).then_some(1),
+        },
+    )
+}
+
 pub(crate) fn refresh_snapshot(now: u64) -> Result<(), Error> {
     with_control(|state| {
         if !state.snapshot_due(now) {
             return Ok(());
         }
         let setup = state.setup.ok_or(Error::NotReady)?;
+        if let Some(prepared) = state.prepared_sample.take() {
+            return match state.advance_snapshot(setup, prepared, now) {
+                Err(Error::Busy | Error::NotReady | Error::Stale) => Ok(()),
+                result => result,
+            };
+        }
         match setup.observe(now) {
-            Ok(o) => state.capture_snapshot(setup, o),
+            Ok(o) => state.prepare_snapshot(setup, o),
             Err(Error::Busy | Error::NotReady | Error::Stale) => Ok(()),
             Err(error) => Err(error),
         }
@@ -499,41 +574,116 @@ pub(crate) fn refresh_snapshot(now: u64) -> Result<(), Error> {
 
 impl NativeControl {
     fn snapshot_due(&self, now: u64) -> bool {
-        self.setup.is_some()
-            && self
-                .plan
-                .as_ref()
-                .is_none_or(|plan| matches!(plan.stage, Stage::Prepared) && now >= plan.expires_ns)
-            && self.sample.is_none_or(|sample| {
-                now / MAX_AGE_NS != sample.at / MAX_AGE_NS
-                    || sample.base_version != self.desired.version()
-            })
+        self.prepared_sample.is_some() || self.new_snapshot_due(now)
     }
 
-    fn capture_snapshot(&mut self, setup: Setup, o: D01Observation) -> Result<(), Error> {
-        let seq = self.snapshots.capture(
+    fn new_snapshot_due(&self, now: u64) -> bool {
+        self.setup.is_some_and(|setup| {
+            self.sample.is_none_or(|sample| {
+                let due = if signed_business::is_staged_epoch(setup.boot_epoch) {
+                    now.saturating_sub(sample.at) >= MAX_AGE_NS
+                } else {
+                    now / MAX_AGE_NS != sample.at / MAX_AGE_NS
+                };
+                due || sample.base_version != self.desired.version()
+            })
+        }) && self
+            .plan
+            .as_ref()
+            .is_none_or(|plan| matches!(plan.stage, Stage::Prepared) && now >= plan.expires_ns)
+    }
+
+    fn prepare_snapshot(&mut self, setup: Setup, o: D01Observation) -> Result<(), Error> {
+        let snapshot = self.snapshots.prepare_single_capture(
             o.ledger_generation,
             o.core_generation,
             o.sampled_ns,
             [None; 8],
-            &[o.domain],
+            &o.domain,
             |row| {
-                if row.target == setup.target {
-                    Ok(())
-                } else {
-                    Err(Error::Stale)
+                if row.target != setup.target {
+                    return Err(Error::Stale);
                 }
+                Ok(())
             },
         )?;
-        self.sample = Some(Sample {
-            seq,
-            at: o.sampled_ns,
-            base_version: self.desired.version(),
+        let base_version = self.desired.version();
+        if self.owners.is_none() {
+            return self.commit_snapshot(snapshot, o, base_version, None);
+        }
+        // Keep the last published row and candidate set visible while this
+        // protected capture passes through derivation and digest grants.
+        self.prepared_sample = Some(PreparedSample {
+            stage: PreparedSampleStage::Captured(snapshot),
             observation: o,
+            controller_epoch: setup.controller_epoch,
+            base_version,
             weight_hold: self
                 .last_weight_change_ns
                 .is_some_and(|at| o.sampled_ns.saturating_sub(at) < MAX_AGE_NS),
         });
+        Ok(())
+    }
+
+    fn advance_snapshot(
+        &mut self,
+        setup: Setup,
+        prepared: PreparedSample,
+        now: u64,
+    ) -> Result<(), Error> {
+        let sampled_ns = prepared.observation.sampled_ns;
+        if !self.new_snapshot_due(now)
+            || prepared.controller_epoch != setup.controller_epoch
+            || prepared.base_version != self.desired.version()
+            || now.checked_sub(sampled_ns).ok_or(Error::Clock)? >= MAX_AGE_NS
+        {
+            return Err(Error::Stale);
+        }
+        match prepared.stage {
+            PreparedSampleStage::Captured(snapshot) => {
+                let candidates = derive_candidates(
+                    setup,
+                    snapshot,
+                    prepared.observation.current_weight,
+                    prepared.weight_hold,
+                )?;
+                self.prepared_sample = Some(PreparedSample {
+                    stage: PreparedSampleStage::Derived(candidates),
+                    ..prepared
+                });
+                Ok(())
+            }
+            PreparedSampleStage::Derived(candidates) => {
+                let (snapshot, frozen) = candidates.finish();
+                signed_d01::check_scope(setup.boot_epoch)?;
+                if now_ns().checked_sub(sampled_ns).ok_or(Error::Clock)? >= MAX_AGE_NS {
+                    return Err(Error::Stale);
+                }
+                self.commit_snapshot(
+                    snapshot,
+                    prepared.observation,
+                    prepared.base_version,
+                    Some(frozen),
+                )
+            }
+        }
+    }
+
+    fn commit_snapshot(
+        &mut self,
+        snapshot: PreparedSnapshot,
+        observation: D01Observation,
+        base_version: u64,
+        frozen: Option<FrozenCandidates>,
+    ) -> Result<(), Error> {
+        let seq = self.snapshots.publish_single_capture(snapshot)?;
+        self.sample = Some(Sample {
+            seq,
+            at: observation.sampled_ns,
+            base_version,
+            observation,
+        });
+        self.sample_candidates = frozen;
         Ok(())
     }
 }
@@ -622,7 +772,7 @@ impl Sample {
             boot_epoch: setup.boot_epoch(),
             controller_epoch: setup.controller_epoch,
             rules_generation: setup.rules.generation,
-            rules_hash: setup.rules_hash,
+            rules_hash: setup.rules.digest(),
             base_plan_version: self.base_version,
             ledger_generation: self.observation.ledger_generation,
             core_generation: self.observation.core_generation,
@@ -693,27 +843,13 @@ pub(super) fn read_snapshot(
     copy_out(bytes.0, &bytes.1)
 }
 
-fn candidates(
-    state: &NativeControl,
+fn derive_candidates(
     setup: Setup,
-    sample: Sample,
-    now: u64,
-) -> Result<FrozenCandidates, Error> {
-    let o = sample.observation;
-    let snapshot = state.snapshots.frozen_for_owner(
-        setup.target,
-        o.ledger_generation,
-        o.core_generation,
-        now,
-        |target| {
-            if target == o.domain.target {
-                Ok(())
-            } else {
-                Err(Error::Stale)
-            }
-        },
-    )?;
-    let current = ActionV2::GroupWeight(o.current_weight);
+    snapshot: PreparedSnapshot,
+    weight: u16,
+    weight_hold: bool,
+) -> Result<PreparedCandidates, Error> {
+    let current = ActionV2::GroupWeight(weight);
     let values = ActionV2::values(DOMAIN)?;
     let current_index = values
         .iter()
@@ -725,7 +861,7 @@ fn candidates(
     });
     // ActionSchema fixes the compiled ordinals. The signed startup catalog
     // digest binds them to this deployment's authenticated rule inputs.
-    FrozenCandidates::capture(
+    PreparedCandidates::derive(
         snapshot,
         &catalog,
         setup.catalog_digest,
@@ -742,7 +878,7 @@ fn candidates(
         },
         |value| {
             Ok(values.iter().position(|v| *v == value).is_some_and(|i| {
-                i == current_index || (!sample.weight_hold && current_index.abs_diff(i) == 1)
+                i == current_index || (!weight_hold && current_index.abs_diff(i) == 1)
             }))
         },
     )
@@ -822,7 +958,11 @@ pub(super) fn register(
         )
         .map_err(rpc_error)
     })?;
-    copy_out(output, &record.decision_seq.to_le_bytes())
+    copy_out(output, &record.decision_seq.to_le_bytes())?;
+    if signed_business::is_staged_epoch(record.boot_epoch) {
+        with_control(|state| state.startup_decision = Some(record.decision_seq));
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -840,24 +980,42 @@ fn register_prepared(
     let sample = state.sample.ok_or(Error::NotReady)?;
     if sample.seq != record.snapshot_seq
         || sample.base_version != state.desired.version()
-        || !sample.matches(setup.observe(now)?)
+        || now.checked_sub(sample.at).ok_or(Error::Clock)? >= MAX_AGE_NS
     {
         return Err(Error::Stale);
     }
-    let candidates = candidates(state, setup, sample, now)?;
-    let rule = setup
-        .rules
-        .match_candidates(
-            DOMAIN,
-            setup.target.object.id,
-            candidates.rule_fields(),
-            Candidates {
-                static_ordinals: candidates.ordinals(),
-            },
-        )?
-        .ok_or(Error::Denied)?;
+    // Terminal and accepted replays have already been resolved. A new
+    // registration cannot use an expired row even if its target is live.
+    let expires_ns = sample.at.checked_add(MAX_AGE_NS).ok_or(Error::Clock)?;
+    if record.decision_expires_ns > expires_ns || record.decision_expires_ns <= now {
+        return Err(Error::Expired);
+    }
+    if !sample.matches(setup.observe(now)?) {
+        return Err(Error::Stale);
+    }
+    let observation = sample.observation;
+    let snapshot = state.snapshots.frozen_for_owner(
+        setup.target,
+        observation.ledger_generation,
+        observation.core_generation,
+        now,
+        |target| {
+            if target == observation.domain.target {
+                Ok(())
+            } else {
+                Err(Error::Stale)
+            }
+        },
+    )?;
+    let candidates = state
+        .sample_candidates
+        .as_ref()
+        .filter(|frozen| frozen.snapshot() == snapshot)
+        .ok_or(Error::Stale)?;
     let view = candidates.view();
-    let local = view.selected(rule.fallback_index)?;
+    // The proposed index only selects bytes from the locally frozen set.
+    // The registration gate independently derives the rule and fallback.
+    let local = view.selected(record.selected_index)?;
     let selected = ActionV2::decode(DOMAIN, 1, local.action_payload)?;
     let reason_valid = match record.reason_code {
         1 => selected == ActionV2::GroupWeight(sample.observation.current_weight),
@@ -865,19 +1023,11 @@ fn register_prepared(
         3 => true,
         _ => false,
     };
-    if !record.matches_rule(rule)
-        || record.selected_index != rule.fallback_index
-        || record.candidate_set_hash != candidates.digest()
-        || !reason_valid
-    {
+    if !reason_valid {
         return Err(Error::Denied);
     }
     let context = sample.context(setup, now);
     let mut wire = [0; PLAN_BYTES];
-    let expires_ns = sample.at.checked_add(MAX_AGE_NS).ok_or(Error::Clock)?;
-    if record.decision_expires_ns > expires_ns || record.decision_expires_ns <= now {
-        return Err(Error::Expired);
-    }
     encode_single_action(
         PlanHeaderV2 {
             plan_seq: key.plan_seq,
@@ -902,7 +1052,7 @@ fn register_prepared(
             expires_local_ns: record.decision_expires_ns,
             model_hash: [0; 32],
             candidate_set_hash: candidates.digest(),
-            candidate_index: rule.fallback_index,
+            candidate_index: record.selected_index,
             action_payload: local.action_payload,
         },
         &mut wire,
@@ -928,7 +1078,6 @@ fn register_prepared(
         sampled_ns: sample.at,
         expires_ns: record.decision_expires_ns,
         weight_before: sample.observation.current_weight,
-        candidates,
         stage: Stage::Prepared,
     });
     Ok(())
@@ -937,26 +1086,107 @@ fn register_prepared(
 pub(super) fn read_decision(
     caller: &SignedCaller,
     args: [u64; 6],
-    request: &[u8],
+    copied: &CopiedRequest<'_>,
     output: VerifiedSpan<'_>,
 ) -> Result<(), RpcError> {
-    let reply = with_control(|state| {
+    with_control(|state| {
+        let setup = state.setup.as_ref().ok_or(RpcError::Again)?;
         let owner = state.owners.ok_or(RpcError::Again)?.publisher;
         let now = now_ns();
-        with_rpc(|table| {
-            read_registered_decision_rpc(
+        let startup = startup_publisher_request(setup, copied);
+        let startup_reply_copied = with_rpc(|table| {
+            read_copied_decision_rpc(
                 &state.gate,
                 table,
                 owner,
                 native_caller(caller, args[0]),
                 args,
-                request,
+                copied,
                 now,
                 now.saturating_add(MAX_WAIT_NS),
+                |reply| {
+                    let bytes = reply.bytes();
+                    copy_out(output, bytes)?;
+                    Ok(startup
+                        && reply.state() == State::Done
+                        && bytes.len() == HEADER_BYTES
+                        && bytes[12..16] == (RpcError::Stale as i32).to_le_bytes())
+                },
             )
-        })
-    })?;
-    copy_out(output, reply.bytes())
+        })?;
+        if startup_reply_copied {
+            state.startup_publisher = true;
+        }
+        Ok(())
+    })
+}
+
+fn startup_publisher_request(setup: &Setup, copied: &CopiedRequest<'_>) -> bool {
+    let request = copied.request();
+    // Only an in-scope stale lookup returning through a verified copy
+    // demonstrates the signed publisher's transport during startup.
+    request.op == Op::DecisionRead
+        && signed_business::is_staged_epoch(setup.boot_epoch)
+        && request.payload[..8] == setup.boot_epoch.to_le_bytes()
+        && request.payload[8..16] == setup.controller_epoch.to_le_bytes()
+}
+
+pub(super) fn freeze_publisher_reply(
+    caller: &SignedCaller,
+    args: [u64; 6],
+    copied: &CopiedRequest<'_>,
+    reply: &mut PublisherReply,
+) -> Result<(), RpcError> {
+    with_control(|state| {
+        let setup = state.setup.as_ref().ok_or(RpcError::Again)?;
+        let owner = state.owners.ok_or(RpcError::Again)?.publisher;
+        let now = now_ns();
+        with_rpc(|table| {
+            freeze_copied_decision_rpc(
+                &state.gate,
+                table,
+                owner,
+                native_caller(caller, args[0]),
+                args,
+                copied,
+                now,
+                now.saturating_add(MAX_WAIT_NS),
+                &mut reply.frame,
+            )
+        })?;
+        reply.startup_candidate = startup_publisher_request(setup, copied);
+        Ok(())
+    })
+}
+
+pub(super) fn copy_publisher_reply(
+    caller: &SignedCaller,
+    args: [u64; 6],
+    reply: &PublisherReply,
+    output: VerifiedSpan<'_>,
+) -> Result<(), RpcError> {
+    with_control(|state| {
+        let setup = state.setup.as_ref().ok_or(RpcError::Again)?;
+        let owner = state.owners.ok_or(RpcError::Again)?.publisher;
+        let stale_copied = with_rpc(|table| {
+            copy_frozen_decision_reply(
+                &state.gate,
+                table,
+                owner,
+                native_caller(caller, args[0]),
+                args,
+                &reply.frame,
+                |bytes| copy_out(output, bytes),
+            )
+        })?;
+        if stale_copied
+            && reply.startup_candidate
+            && signed_business::is_staged_epoch(setup.boot_epoch)
+        {
+            state.startup_publisher = true;
+        }
+        Ok(())
+    })
 }
 
 pub(super) fn publish(
@@ -969,6 +1199,9 @@ pub(super) fn publish(
         let owners = state.owners.ok_or(RpcError::Again)?;
         if caller.member.actor != owners.publisher.holder || selector != owners.publisher.cap {
             return Err(RpcError::Auth);
+        }
+        if !signed_business::is_live_epoch(setup.boot_epoch) {
+            return Err(RpcError::Again);
         }
         if args[1] != PLAN_BYTES as u64 || args[3] != 1 {
             return Err(RpcError::Format);
@@ -1028,9 +1261,16 @@ pub(super) fn publish(
         {
             return Err(RpcError::Stale);
         }
-        // Reuse the decoded candidate evidence only while the exact frozen
-        // snapshot and resource generations still match the native owner.
-        let view = plan.candidates.view();
+        // The checked sample and candidates were committed together. The
+        // exact retained plan also binds the candidate digest from its
+        // own registration.
+        let candidates = state.sample_candidates.as_ref().ok_or(RpcError::Again)?;
+        if candidates.snapshot().snapshot_seq != record.snapshot_seq
+            || candidates.digest() != record.candidate_set_hash
+        {
+            return Err(RpcError::Stale);
+        }
+        let view = candidates.view();
         let local = view.selected(record.selected_index).map_err(rpc_error)?;
         let context = sample.context(setup, now);
         let frozen = FrozenNativePlan {
@@ -1071,9 +1311,7 @@ pub(super) fn publish(
                             }
                             // The bank makes the corresponding publication
                             // visible after this last fallible preflight.
-                            with_policy_irq_mask(PolicyLockOperation::Replace, || {
-                                policy_root.replace(*action)
-                            })
+                            policy_lock::replace(policy_root, *action)
                         },
                     )
                     .map(|_| ())

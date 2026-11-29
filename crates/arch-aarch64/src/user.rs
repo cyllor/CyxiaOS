@@ -123,10 +123,15 @@ unsafe fn invalidate_dynamic_asid(translation: u64) {
 /// initialized or reset before reuse by a different process so its full
 /// integer, FP/SIMD and TLS state belongs exclusively to the entered process.
 unsafe fn enter_inner(context: &mut Context, root: u64, restore_fp: bool, invalidate: bool) {
+    const ALL_DAIF: u64 = 0x3c0;
     let saved_daif: u64;
     // Do not expose a half-installed ACTIVE/TTBR0 pair to an IRQ.
     unsafe {
-        asm!("mrs {}, daif", "msr daifset, #15", out(reg) saved_daif, options(nostack));
+        asm!("mrs {}, daif", out(reg) saved_daif, options(nostack, preserves_flags));
+    }
+    let change_mask = saved_daif & ALL_DAIF != ALL_DAIF;
+    if change_mask {
+        unsafe { asm!("msr daifset, #15", options(nostack, preserves_flags)) };
     }
     let slot = super::cpu::slot();
     let active = &ACTIVE[slot];
@@ -174,8 +179,12 @@ unsafe fn enter_inner(context: &mut Context, root: u64, restore_fp: bool, invali
     }
     active.store(core::ptr::null_mut(), Ordering::Relaxed);
     INTEGER_ONLY[slot].store(false, Ordering::Relaxed);
-    unsafe {
-        asm!("msr daif, {}", in(reg) saved_daif, options(nostack, preserves_flags));
+    // cyxia_user_return restored the exact mask it received from this
+    // wrapper. Restore the caller's original bits if entry changed them.
+    if change_mask {
+        unsafe {
+            asm!("msr daif, {}", in(reg) saved_daif, options(nostack, preserves_flags));
+        }
     }
 }
 /// Enter a complete user context, including its private Advanced SIMD/FP bank.

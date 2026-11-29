@@ -3,6 +3,26 @@
 use cyxia_kernel_core::v0301_candidate::{budget, locks, pages};
 
 #[test]
+fn equal_registrations_cannot_settle_each_others_tokens() {
+    use cyxia_kernel_core::{
+        control_plane::Error,
+        v0301_candidate::quota::{LocalQuota, Resource},
+    };
+
+    let mut first = LocalQuota::new(1, 2, Resource::Credit, 1).unwrap();
+    let mut second = LocalQuota::new(1, 2, Resource::Credit, 1).unwrap();
+    first.bind_group(0, 1, 1).unwrap();
+    second.bind_group(0, 1, 1).unwrap();
+    let foreign = first.prepare(0, 0, 1, 1, 1).unwrap();
+    let local = second.prepare(0, 0, 1, 1, 1).unwrap();
+
+    assert_eq!(second.rollback(foreign), Err(Error::Stale));
+    assert_eq!(second.physical_free(), 0);
+    second.rollback(local).unwrap();
+    assert_eq!(second.physical_free(), 1);
+}
+
+#[test]
 fn packed_owner_index_rejects_out_of_range() {
     let map = pages::DelegationIndex::new();
     assert_eq!(core::mem::size_of_val(&map), 65536);

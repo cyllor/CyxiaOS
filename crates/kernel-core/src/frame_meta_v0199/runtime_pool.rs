@@ -10,7 +10,6 @@ pub struct RuntimePool<'a>(Ledger<'a>);
 
 #[must_use = "the copy window must be revoked before returning this pin"]
 pub struct Pin {
-    base: u64,
     handle: Handle,
 }
 
@@ -63,6 +62,7 @@ impl<'a> RuntimePool<'a> {
     /// the task generation and the frame generation, even across slot reuse.
     pub fn pin(&mut self, address: u64, owner: Owner) -> Result<Pin, Error> {
         let base = self.0.base;
+        let table = self.0.table;
         let row = self.0.pool_row(address)?;
         if !owner.valid() {
             return Err(Error::Unauthorized);
@@ -75,9 +75,9 @@ impl<'a> RuntimePool<'a> {
         }
         row.pin_count = row.pin_count.checked_add(1).ok_or(Error::Capacity)?;
         Ok(Pin {
-            base,
             handle: Handle {
                 index: ((address - base) / PAGE) as u32,
+                table,
                 generation: row.frame_generation,
                 owner,
             },
@@ -86,9 +86,6 @@ impl<'a> RuntimePool<'a> {
 
     /// The copy window owner must finish its local invalidation first.
     pub fn unpin(&mut self, pin: Pin) -> Result<(), Error> {
-        if pin.base != self.0.base {
-            return Err(Error::Stale);
-        }
         let row = self.0.row(pin.handle)?;
         if row.flags != ALLOCATED || row.refcnt != 1 {
             return Err(Error::Busy);
@@ -178,7 +175,6 @@ mod tests {
         assert_ne!(old_identity.generation(), next.handle.generation());
         assert_eq!(
             pool.unpin(Pin {
-                base,
                 handle: old_identity,
             }),
             Err(Error::Stale)
@@ -189,23 +185,22 @@ mod tests {
     #[test]
     fn a_pin_cannot_release_a_different_physical_pool() {
         let base = 0x4400_0000;
-        let other_base = base + 2 * PAGE;
         let mut rows = [FrameMeta::ZERO; 2];
         let mut other_rows = [FrameMeta::ZERO; 2];
         let mut pool = RuntimePool::initialize(&mut rows, base, 1).unwrap();
-        let mut other = RuntimePool::initialize(&mut other_rows, other_base, 1).unwrap();
+        let mut other = RuntimePool::initialize(&mut other_rows, base, 1).unwrap();
         let owner = Owner {
             slot: 7,
             generation: 1,
         };
         pool.map_zeroed(base + PAGE, owner, || {}).unwrap();
-        other.map_zeroed(other_base + PAGE, owner, || {}).unwrap();
+        other.map_zeroed(base + PAGE, owner, || {}).unwrap();
         let pin = pool.pin(base + PAGE, owner).unwrap();
-        let other_pin = other.pin(other_base + PAGE, owner).unwrap();
-        assert_eq!(pin.handle, other_pin.handle);
+        let other_pin = other.pin(base + PAGE, owner).unwrap();
+        assert_eq!(pin.handle.index(), other_pin.handle.index());
+        assert_eq!(pin.handle.generation(), other_pin.handle.generation());
         assert_eq!(
             pool.unpin(Pin {
-                base: other_pin.base,
                 handle: other_pin.handle,
             }),
             Err(Error::Stale)

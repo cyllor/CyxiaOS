@@ -1,10 +1,11 @@
 //! CPU0-only D01 publication and action-copy intervals.
 
 use super::super::super::signed_resident::report_recovery;
+use super::PublishedAction;
 use core::{
     arch::asm,
     mem::size_of,
-    ptr::addr_of_mut,
+    ptr::{self, addr_of_mut},
     sync::atomic::{AtomicBool, Ordering},
 };
 use cyxia_arch_aarch64::timer;
@@ -12,10 +13,12 @@ use cyxia_kernel_core::control_plane::{Error, policy_lock_v0199::IrqOffTiming};
 
 const IRQ_MASK: u64 = 1 << 7;
 const RECORDS: usize = 32;
+const TRANSFER_BYTES: usize = size_of::<Option<PublishedAction>>();
+const _: () = assert!(TRANSFER_BYTES.is_multiple_of(8) && TRANSFER_BYTES <= super::LOCK_COPY_BYTES);
 
 #[derive(Clone, Copy)]
 #[repr(u64)]
-pub(super) enum Operation {
+enum Operation {
     Replace = 1,
     Copy = 2,
 }
@@ -127,7 +130,16 @@ static ADMISSIONS_CLOSED: AtomicBool = AtomicBool::new(false);
 #[unsafe(no_mangle)]
 static mut V020_SIGNED_POLICY_LOCK: Evidence = Evidence::EMPTY;
 
-pub(super) const PROTECTED_BYTES: usize = size_of::<Evidence>() + 2 * size_of::<AtomicBool>();
+// The cold private startup checks belong to the prepaid bootstrap turn.
+// Keep their actual counter readings separate from all live lock attempts.
+#[unsafe(no_mangle)]
+static mut V0301_SIGNED_POLICY_PATH_INIT: [u64; 10] = [0; 10];
+
+#[unsafe(no_mangle)]
+static mut V0301_SIGNED_POLICY_MASK_PATH_INIT: [u64; 10] = [0; 10];
+
+pub(super) const PROTECTED_BYTES: usize =
+    size_of::<Evidence>() + 2 * size_of::<[u64; 10]>() + 2 * size_of::<AtomicBool>();
 
 pub(super) fn admission_closed() -> bool {
     ADMISSIONS_CLOSED.load(Ordering::Acquire)
@@ -137,70 +149,107 @@ pub(super) fn held() -> bool {
     POLICY_LOCK.load(Ordering::Acquire)
 }
 
-#[inline(always)]
-fn sample_counter() -> u64 {
-    let ticks;
-    // SAFETY: this ordered EL1 counter read may not move across the
-    // compiler's copy or the acquire/release of the policy lock.
-    unsafe {
-        asm!("isb", "mrs {}, cntpct_el0", out(reg) ticks, options(nostack, preserves_flags));
-    }
-    ticks
+fn daif() -> u64 {
+    let value;
+    // SAFETY: this only reads this CPU's EL1 interrupt masks.
+    unsafe { asm!("mrs {}, daif", out(reg) value, options(nomem, nostack, preserves_flags)) };
+    value
 }
 
-#[inline(always)]
-pub(super) fn with_policy_irq_mask<T>(
-    operation: Operation,
-    copy: impl FnOnce() -> Result<T, Error>,
-) -> Result<T, Error> {
+/// Bring the bounded native path into use before the first live publication.
+/// A private occupied lock must reject the copy and retain its ownership.
+/// Exercise both linked mask variants, including their contention paths.
+pub(super) fn prepare() -> Result<(), Error> {
+    let masks = daif();
     let frequency = timer::frequency();
-    let outer_daif: u64;
-    let before: u64;
-    // SAFETY: the only callers execute on the serialized CPU0 foreground.
-    // The operation accesses one owned policy value and cannot block.
+    let already_masked = check_private_path::<false>(masks, frequency)?;
+    let explicit_mask = check_private_path::<true>(masks, frequency)?;
+    // SAFETY: only the CPU0 signed bootstrap writes these before binding,
+    // and the diagnostic reader inspects the stopped guest.
     unsafe {
-        asm!(
-            "mrs {outer}, daif",
-            "isb",
-            "mrs {begin}, cntpct_el0",
-            "tbnz {outer}, #7, 2f",
-            "msr daifset, #2",
-            "isb",
-            "2:",
-            outer = out(reg) outer_daif,
-            begin = out(reg) before,
-            options(nostack, preserves_flags)
-        );
+        addr_of_mut!(V0301_SIGNED_POLICY_PATH_INIT).write(already_masked);
+        addr_of_mut!(V0301_SIGNED_POLICY_MASK_PATH_INIT).write(explicit_mask);
     }
-    // CPU0 foreground excludes every other writer, including throughout
-    // the publication preflight. IRQ and secondary paths never acquire it.
-    let acquired = !held();
-    let (work_start, work_end, result) = if acquired {
-        POLICY_LOCK.store(true, Ordering::Relaxed);
-        let work_start = sample_counter();
-        let result = copy();
-        let work_end = sample_counter();
-        // The lock protects only normal memory. Release publishes the
-        // copy to the next acquire without a device completion barrier.
-        POLICY_LOCK.store(false, Ordering::Release);
-        (work_start, work_end, result)
-    } else {
-        (before, before, Err(Error::Busy))
+    Ok(())
+}
+
+fn check_private_path<const UPDATE_MASK: bool>(
+    masks: u64,
+    frequency: u64,
+) -> Result<[u64; 10], Error> {
+    const WORDS: usize = TRANSFER_BYTES / 8;
+    let source: [u64; WORDS] = core::array::from_fn(|i| 0x5a5a_a5a5_0123_0000 + i as u64);
+    let mut destination = [0u64; WORDS];
+    let private = AtomicBool::new(false);
+    let mut check = |occupied: bool| {
+        private.store(occupied, Ordering::Relaxed);
+        destination.fill(0);
+        // SAFETY: the two arrays cover TRANSFER_BYTES, are disjoint, and
+        // only this CPU can access this private initialization lock.
+        let (took, ticks) = unsafe {
+            transfer_bounded::<UPDATE_MASK>(
+                &private,
+                source.as_ptr().cast(),
+                destination.as_mut_ptr().cast(),
+                masks | IRQ_MASK,
+                masks,
+            )
+        };
+        let expected = if occupied { &[0u64; WORDS] } else { &source };
+        if took == occupied
+            || private.load(Ordering::Acquire) != occupied
+            || &destination != expected
+            || daif() != masks
+        {
+            return Err(Error::Denied);
+        }
+        if frequency == 0 || !ticks.is_sorted() {
+            return Err(Error::Clock);
+        }
+        Ok(ticks)
     };
-    let after: u64;
-    // SAFETY: restore every saved DAIF bit before sampling the end.
-    unsafe {
-        asm!(
-            "tbnz {outer}, #7, 2f",
-            "msr daif, {outer}",
-            "2:",
-            "isb",
-            "mrs {end}, cntpct_el0",
-            outer = in(reg) outer_daif,
-            end = lateout(reg) after,
-            options(nostack, preserves_flags)
-        );
-    }
+    let [a, b, c, d] = check(false)?;
+    let [e, f, g, h] = check(true)?;
+    Ok([frequency, masks, a, b, c, d, e, f, g, h])
+}
+
+pub(super) fn replace(
+    root: &mut Option<PublishedAction>,
+    action: PublishedAction,
+) -> Result<(), Error> {
+    transfer(Operation::Replace, &Some(action), root)
+}
+
+pub(super) fn copy(root: &Option<PublishedAction>) -> Result<Option<PublishedAction>, Error> {
+    let mut owned = None;
+    transfer(Operation::Copy, root, &mut owned)?;
+    Ok(owned)
+}
+
+fn transfer(
+    operation: Operation,
+    source: &Option<PublishedAction>,
+    destination: &mut Option<PublishedAction>,
+) -> Result<(), Error> {
+    let frequency = timer::frequency();
+    let outer_daif = daif();
+    // SAFETY: CPU0 foreground is the sole participant and masks IRQ for
+    // this attempt. The typed references prove the exact size and custody.
+    let (acquired, [before, work_start, work_end, after]) = unsafe {
+        let source = ptr::from_ref(source).cast();
+        let destination = ptr::from_mut(destination).cast();
+        if outer_daif & IRQ_MASK != 0 {
+            transfer_bounded::<false>(&POLICY_LOCK, source, destination, outer_daif, outer_daif)
+        } else {
+            transfer_bounded::<true>(
+                &POLICY_LOCK,
+                source,
+                destination,
+                outer_daif | IRQ_MASK,
+                outer_daif,
+            )
+        }
+    };
     let sample = Sample {
         operation: operation as u64,
         outer_daif,
@@ -224,5 +273,82 @@ pub(super) fn with_policy_irq_mask<T>(
             sample.frequency,
         );
     }
-    result
+    if acquired { Ok(()) } else { Err(Error::Busy) }
+}
+
+/// Initialization, Replace and Copy use the same linked path for each IRQ state.
+/// The physical counter brackets all required mask changes, the attempt, work and release.
+/// All elapsed time on an unsuccessful attempt is acquisition overhead.
+///
+/// # Safety
+/// The buffers cover TRANSFER_BYTES and are disjoint. The caller owns the
+/// lock protocol on CPU0: either a private lock, or the live lock with IRQ
+/// masked. `restore` is the incoming DAIF and `inside` can only add I.
+#[inline(never)]
+unsafe fn transfer_bounded<const UPDATE_MASK: bool>(
+    lock: &AtomicBool,
+    source: *const u8,
+    destination: *mut u8,
+    inside: u64,
+    restore: u64,
+) -> (bool, [u64; 4]) {
+    let (before, start, end, after): (u64, u64, u64, u64);
+    let busy: u32;
+    // SAFETY: caller establishes exclusive custody or the masked protocol.
+    // On contention no buffer or lock store is performed. An acquired copy
+    // transfers the entire representation, including padding, like memcpy.
+    unsafe {
+        asm!(
+            "isb",
+            "mrs {before}, cntpct_el0",
+            ".if {update_mask}",
+            "msr daif, {inside}",
+            "isb",
+            ".endif",
+            "ldarb {busy:w}, [{lock}]",
+            "cbnz {busy:w}, 2f",
+            "strb {one:w}, [{lock}]",
+            "isb",
+            "mrs {start}, cntpct_el0",
+            ".rept {pairs}",
+            "ldp {lo}, {hi}, [{src}], #16",
+            "stp {lo}, {hi}, [{dst}], #16",
+            ".endr",
+            ".if {tail}",
+            "ldr {lo}, [{src}]",
+            "str {lo}, [{dst}]",
+            ".endif",
+            "isb",
+            "mrs {end}, cntpct_el0",
+            "stlrb wzr, [{lock}]",
+            "b 3f",
+            "2:",
+            "mov {start}, {before}",
+            "mov {end}, {before}",
+            "3:",
+            ".if {update_mask}",
+            "msr daif, {restore}",
+            ".endif",
+            "isb",
+            "mrs {after}, cntpct_el0",
+            src = inout(reg) source => _,
+            dst = inout(reg) destination => _,
+            lock = in(reg) lock.as_ptr(),
+            inside = in(reg) inside,
+            restore = in(reg) restore,
+            one = in(reg) 1_u32,
+            update_mask = const UPDATE_MASK as u8,
+            pairs = const TRANSFER_BYTES / 16,
+            tail = const TRANSFER_BYTES % 16,
+            busy = out(reg) busy,
+            before = out(reg) before,
+            start = out(reg) start,
+            end = out(reg) end,
+            after = out(reg) after,
+            lo = out(reg) _,
+            hi = out(reg) _,
+            options(nostack),
+        );
+    }
+    (busy == 0, [before, start, end, after])
 }

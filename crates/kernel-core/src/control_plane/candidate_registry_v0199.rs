@@ -2,8 +2,11 @@
 //! This is an internal frozen object, not a new user wire format. Static
 //! ordinals are taken from the authenticated ActionSchema catalog, never
 //! assigned by a model or inferred from the candidate array index.
-use super::{Error, Identity, action_schema_v2::ActionV2, registered_gate_v3::FrozenAction};
-use cyxia_control_model::native_v0199::SnapshotReplyV3;
+use super::{
+    Error, Identity, action_schema_v2::ActionV2, registered_gate_v3::FrozenAction,
+    snapshot_store_v3::PreparedSnapshot,
+};
+use cyxia_control_model::native_v0199::{SNAPSHOT_BYTES, SnapshotReplyV3};
 use sha2::{Digest, Sha256};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CatalogEntry {
@@ -26,12 +29,70 @@ impl Payload {
 }
 pub struct FrozenCandidates {
     snapshot: SnapshotReplyV3,
+    rows: CandidateRows,
+    digest: [u8; 32],
+}
+
+struct CandidateRows {
     ordinals: [u16; 32],
     payloads: [Payload; 32],
     len: usize,
     raw_fields: [Option<u64>; 7],
-    digest: [u8; 32],
 }
+
+/// Derived owner evidence held together with the exact protected capture.
+/// It has no action view or digest until `finish` completes it.
+pub struct PreparedCandidates {
+    snapshot: PreparedSnapshot,
+    rows: CandidateRows,
+    catalog_digest: [u8; 32],
+    trial: bool,
+}
+
+impl PreparedCandidates {
+    #[allow(clippy::too_many_arguments)]
+    pub fn derive(
+        snapshot: PreparedSnapshot,
+        catalog: &[CatalogEntry],
+        catalog_digest: [u8; 32],
+        current: ActionV2,
+        used: Option<u64>,
+        healthy: Option<bool>,
+        trial: bool,
+        verify_catalog: impl FnOnce(&[CatalogEntry], [u8; 32]) -> Result<(), Error>,
+        hard_legal: impl FnMut(ActionV2) -> Result<bool, Error>,
+    ) -> Result<Self, Error> {
+        let rows = CandidateRows::derive(
+            snapshot.row(),
+            catalog,
+            catalog_digest,
+            current,
+            used,
+            healthy,
+            trial,
+            verify_catalog,
+            hard_legal,
+        )?;
+        Ok(Self {
+            snapshot,
+            rows,
+            catalog_digest,
+            trial,
+        })
+    }
+
+    /// Complete the canonical digest and return the same unpublished capture.
+    pub fn finish(self) -> (PreparedSnapshot, FrozenCandidates) {
+        let frozen = self.rows.freeze(
+            *self.snapshot.row(),
+            self.snapshot.encoded_row(),
+            self.catalog_digest,
+            self.trial,
+        );
+        (self.snapshot, frozen)
+    }
+}
+
 pub struct View<'a> {
     set: &'a FrozenCandidates,
     refs: [&'a [u8]; 32],
@@ -39,7 +100,8 @@ pub struct View<'a> {
 impl<'a> View<'a> {
     pub fn selected(&self, index: u16) -> Result<FrozenAction<'_>, Error> {
         let s = self.set;
-        let payload = *self.refs[..s.len]
+        let rows = &s.rows;
+        let payload = *self.refs[..rows.len]
             .get(usize::from(index))
             .ok_or(Error::Denied)?;
         Ok(FrozenAction {
@@ -49,9 +111,9 @@ impl<'a> View<'a> {
                 generation: s.snapshot.target_generation,
             },
             candidate_set_hash: s.digest,
-            static_ordinals: &s.ordinals[..s.len],
-            candidate_payloads: &self.refs[..s.len],
-            raw_fields: s.raw_fields,
+            static_ordinals: &rows.ordinals[..rows.len],
+            candidate_payloads: &self.refs[..rows.len],
+            raw_fields: rows.raw_fields,
             action_payload: payload,
         })
     }
@@ -73,9 +135,111 @@ impl FrozenCandidates {
         healthy: Option<bool>,
         trial: bool,
         verify_catalog: impl FnOnce(&[CatalogEntry], [u8; 32]) -> Result<(), Error>,
-        mut hard_legal: impl FnMut(ActionV2) -> Result<bool, Error>,
+        hard_legal: impl FnMut(ActionV2) -> Result<bool, Error>,
     ) -> Result<Self, Error> {
         let wire = snapshot.encode().map_err(|_| Error::Invalid)?;
+        Self::capture_with_wire(
+            snapshot,
+            &wire,
+            catalog,
+            catalog_digest,
+            current,
+            used,
+            healthy,
+            trial,
+            verify_catalog,
+            hard_legal,
+        )
+    }
+
+    /// Stage candidates from the exact canonical row already validated by
+    /// the protected snapshot registry. The row and bytes share custody.
+    #[allow(clippy::too_many_arguments)]
+    pub fn capture_prepared(
+        prepared: &PreparedSnapshot,
+        catalog: &[CatalogEntry],
+        catalog_digest: [u8; 32],
+        current: ActionV2,
+        used: Option<u64>,
+        healthy: Option<bool>,
+        trial: bool,
+        verify_catalog: impl FnOnce(&[CatalogEntry], [u8; 32]) -> Result<(), Error>,
+        hard_legal: impl FnMut(ActionV2) -> Result<bool, Error>,
+    ) -> Result<Self, Error> {
+        Self::capture_with_wire(
+            *prepared.row(),
+            prepared.encoded_row(),
+            catalog,
+            catalog_digest,
+            current,
+            used,
+            healthy,
+            trial,
+            verify_catalog,
+            hard_legal,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn capture_with_wire(
+        snapshot: SnapshotReplyV3,
+        wire: &[u8; SNAPSHOT_BYTES],
+        catalog: &[CatalogEntry],
+        catalog_digest: [u8; 32],
+        current: ActionV2,
+        used: Option<u64>,
+        healthy: Option<bool>,
+        trial: bool,
+        verify_catalog: impl FnOnce(&[CatalogEntry], [u8; 32]) -> Result<(), Error>,
+        hard_legal: impl FnMut(ActionV2) -> Result<bool, Error>,
+    ) -> Result<Self, Error> {
+        let rows = CandidateRows::derive(
+            &snapshot,
+            catalog,
+            catalog_digest,
+            current,
+            used,
+            healthy,
+            trial,
+            verify_catalog,
+            hard_legal,
+        )?;
+        Ok(rows.freeze(snapshot, wire, catalog_digest, trial))
+    }
+
+    pub fn snapshot(&self) -> SnapshotReplyV3 {
+        self.snapshot
+    }
+    pub fn digest(&self) -> [u8; 32] {
+        self.digest
+    }
+    pub fn ordinals(&self) -> &[u16] {
+        &self.rows.ordinals[..self.rows.len]
+    }
+    pub fn rule_fields(&self) -> [Option<u64>; 7] {
+        self.rows.raw_fields
+    }
+    pub fn view(&self) -> View<'_> {
+        View {
+            set: self,
+            refs: core::array::from_fn(|i| self.rows.payloads[i].as_slice()),
+        }
+    }
+}
+
+impl CandidateRows {
+    #[allow(clippy::too_many_arguments)]
+    fn derive(
+        snapshot: &SnapshotReplyV3,
+        catalog: &[CatalogEntry],
+        catalog_digest: [u8; 32],
+        current: ActionV2,
+        used: Option<u64>,
+        healthy: Option<bool>,
+        trial: bool,
+        verify_catalog: impl FnOnce(&[CatalogEntry], [u8; 32]) -> Result<(), Error>,
+        mut hard_legal: impl FnMut(ActionV2) -> Result<bool, Error>,
+    ) -> Result<Self, Error> {
         let all = ActionV2::values(snapshot.domain)?;
         if catalog_digest == [0; 32]
             || catalog.len() != all.len()
@@ -96,12 +260,10 @@ impl FrozenCandidates {
         }
         verify_catalog(catalog, catalog_digest)?;
         let mut out = Self {
-            snapshot,
             ordinals: [u16::MAX; 32],
             payloads: [EMPTY; 32],
             len: 0,
             raw_fields: [None; 7],
-            digest: [0; 32],
         };
         out.raw_fields[..4].copy_from_slice(&snapshot.fields[8..12]);
         out.raw_fields[4] = catalog
@@ -129,48 +291,61 @@ impl FrozenCandidates {
         if out.len == 0 {
             return Err(Error::NotReady);
         }
-        // Internal immutable object hash binds exact observation, catalog,
-        // rule fields and legal ordered list. G1 must independently freeze
-        // any external canonical hash/schema artifact before deployment.
-        let mut h = Sha256::new();
-        h.update(b"CYX/REGISTERED-CANDIDATES/v0199");
-        h.update(catalog_digest);
-        h.update(wire);
-        h.update([u8::from(trial)]);
-        for v in out.raw_fields {
-            h.update([u8::from(v.is_some())]);
-            h.update(v.unwrap_or(0).to_le_bytes());
-        }
-        h.update((out.len as u16).to_le_bytes());
-        for (i, p) in out.payloads[..out.len].iter().enumerate() {
-            h.update(out.ordinals[i].to_le_bytes());
-            h.update([p.len]);
-            h.update(p.as_slice());
-        }
-        out.digest = h.finalize().into();
         Ok(out)
     }
-    pub fn snapshot(&self) -> SnapshotReplyV3 {
-        self.snapshot
-    }
-    pub fn digest(&self) -> [u8; 32] {
-        self.digest
-    }
-    pub fn ordinals(&self) -> &[u16] {
-        &self.ordinals[..self.len]
-    }
-    pub fn rule_fields(&self) -> [Option<u64>; 7] {
-        self.raw_fields
-    }
-    pub fn view(&self) -> View<'_> {
-        View {
-            set: self,
-            refs: core::array::from_fn(|i| self.payloads[i].as_slice()),
+
+    fn freeze(
+        self,
+        snapshot: SnapshotReplyV3,
+        wire: &[u8; SNAPSHOT_BYTES],
+        catalog_digest: [u8; 32],
+        trial: bool,
+    ) -> FrozenCandidates {
+        let digest = self.candidate_digest(wire, catalog_digest, trial);
+        FrozenCandidates {
+            snapshot,
+            rows: self,
+            digest,
         }
+    }
+
+    fn candidate_digest(
+        &self,
+        wire: &[u8; SNAPSHOT_BYTES],
+        catalog_digest: [u8; 32],
+        trial: bool,
+    ) -> [u8; 32] {
+        // This format binds the exact observation, catalog, raw rule fields
+        // and ordered legal action payloads. Hash the same canonical prefix
+        // with one buffer update, including only present payload bytes.
+        const LABEL: &[u8] = b"CYX/REGISTERED-CANDIDATES/v0199";
+        const PREFIX: usize = LABEL.len() + 32 + SNAPSHOT_BYTES + 1 + 7 * 9 + 2;
+        let mut bytes = [0; PREFIX + 32 * (2 + 1 + 6)];
+        let mut end = 0;
+        let mut append = |field: &[u8]| {
+            bytes[end..end + field.len()].copy_from_slice(field);
+            end += field.len();
+        };
+        append(LABEL);
+        append(&catalog_digest);
+        append(wire);
+        append(&[u8::from(trial)]);
+        for value in self.raw_fields {
+            append(&[u8::from(value.is_some())]);
+            append(&value.unwrap_or(0).to_le_bytes());
+        }
+        append(&(self.len as u16).to_le_bytes());
+        for (ordinal, payload) in self.ordinals.iter().zip(&self.payloads[..self.len]) {
+            append(&ordinal.to_le_bytes());
+            append(&[payload.len]);
+            append(payload.as_slice());
+        }
+        Sha256::digest(&bytes[..end]).into()
     }
 }
 #[cfg(test)]
 mod tests {
+    use super::super::snapshot_store_v3::{DomainObservation, SnapshotStore, Target};
     use super::*;
     fn snapshot() -> SnapshotReplyV3 {
         SnapshotReplyV3 {
@@ -217,6 +392,81 @@ mod tests {
             |v| Ok(v != values[0]),
         )
         .unwrap();
+        // Independently encoded old preimage for this canonical row,
+        // catalog, rule field set and three ConsolePump actions.
+        assert_eq!(
+            s.digest(),
+            [
+                0xe1, 0xb8, 0x4e, 0xf1, 0x11, 0x87, 0x95, 0x9c, 0x18, 0x30, 0x50, 0x5e, 0xd9, 0x13,
+                0x9d, 0x24, 0x3f, 0x5e, 0x21, 0x4f, 0x53, 0x20, 0x96, 0x5b, 0x87, 0x93, 0xfb, 0xb5,
+                0xdd, 0xb4, 0x7f, 0x9c,
+            ]
+        );
+        let mut store = SnapshotStore::new(1).unwrap();
+        let target = Target {
+            domain: 15,
+            object: Identity {
+                id: 15,
+                generation: 1,
+            },
+            owner: Identity {
+                id: 1,
+                generation: 1,
+            },
+        };
+        store.register_target(target, |_| Ok(())).unwrap();
+        let observed = DomainObservation {
+            target,
+            fields: [Some(20), Some(0), Some(1), Some(1)],
+        };
+        let prepared = store
+            .prepare_single_capture(2, 3, 10, [None; 8], &observed, |_| Ok(()))
+            .unwrap();
+        let reused = FrozenCandidates::capture_prepared(
+            &prepared,
+            &c,
+            [1; 32],
+            values[1],
+            Some(20),
+            Some(true),
+            false,
+            |_, _| Ok(()),
+            |v| Ok(v != values[0]),
+        )
+        .unwrap();
+        assert_eq!(reused.snapshot(), s.snapshot());
+        assert_eq!(reused.digest(), s.digest());
+        let draft = PreparedCandidates::derive(
+            prepared,
+            &c,
+            [1; 32],
+            values[1],
+            Some(20),
+            Some(true),
+            false,
+            |_, _| Ok(()),
+            |v| Ok(v != values[0]),
+        )
+        .unwrap();
+        let (prepared, completed) = draft.finish();
+        assert_eq!(*prepared.row(), s.snapshot());
+        assert_eq!(completed.digest(), s.digest());
+        assert_eq!(completed.ordinals(), s.ordinals());
+        assert_eq!(completed.rule_fields(), s.rule_fields());
+        assert_eq!(
+            store.frozen_for_owner(target, 2, 3, 10, |_| panic!("uncommitted capture")),
+            Err(Error::NotReady)
+        );
+        let newer = store
+            .prepare_single_capture(2, 3, 11, [None; 8], &observed, |_| Ok(()))
+            .unwrap();
+        let newer_row = *newer.row();
+        assert_eq!(store.publish_single_capture(newer), Ok(1));
+        assert_eq!(store.publish_single_capture(prepared), Err(Error::Stale));
+        assert_eq!(
+            store.frozen_for_owner(target, 2, 3, 11, |_| Ok(())),
+            Ok(newer_row)
+        );
         assert_eq!(s.ordinals(), &[11, 12, 13]);
         assert_eq!(
             s.rule_fields(),

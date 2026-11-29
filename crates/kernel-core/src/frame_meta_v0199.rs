@@ -32,7 +32,11 @@
 //! fence each anonymous page through confirmed revocation and reuse.
 use crate::frames::{FrameError, FrameRecorder, FrameSnapshot};
 use crate::security::Error;
+use core::sync::atomic::{AtomicU32, Ordering};
 use cyxia_contracts::{MemoryRegion, PhysAddr, RegionKind, TaskId};
+
+#[cfg(feature = "v0301-candidate")]
+use core::cell::Cell;
 
 mod runtime_pool;
 pub use runtime_pool::{Pin, RuntimePool};
@@ -53,6 +57,25 @@ const QUARANTINED: u32 = 3;
 const PERMANENT: u32 = 4;
 const DIRTY: u32 = 8;
 const SECRET: u32 = 16;
+const RESERVATION_BATCH_MAX: usize = 32;
+
+// Distinct FrameMeta tables can describe equal-looking indices and owner
+// generations. A boot-local, never-reused table instance disambiguates them.
+static LAST_TABLE: AtomicU32 = AtomicU32::new(0);
+
+fn next_table() -> Result<u32, Error> {
+    LAST_TABLE
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        .map(|id| id + 1)
+        .map_err(|_| Error::Exhausted)
+}
+
+fn check_batch_count<const N: usize>(count: usize) -> Result<(), Error> {
+    if count == 0 || count > N || count > RESERVATION_BATCH_MAX {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
 
 mod dma;
 
@@ -104,6 +127,16 @@ impl FrameMeta {
             && self.dma_inflight == 0
             && self.share_count == 0
     }
+
+    fn reservation(handle: Handle) -> Self {
+        Self {
+            owner_slot: handle.owner.slot,
+            owner_generation: handle.owner.generation,
+            frame_generation: handle.generation,
+            flags: RESERVED | DIRTY,
+            ..Self::ZERO
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Owner {
@@ -118,9 +151,12 @@ impl Owner {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Handle {
     index: u32,
+    table: u32,
     generation: u64,
     owner: Owner,
 }
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<Handle>() == 32);
 impl Handle {
     pub fn index(self) -> u32 {
         self.index
@@ -169,6 +205,9 @@ pub struct Inventory {
 pub struct Ledger<'a> {
     base: u64,
     rows: &'a mut [FrameMeta],
+    table: u32,
+    #[cfg(feature = "v0301-candidate")]
+    allocation: Cell<AllocationMode>,
     // Ordinary first-fit hint, never an ownership or capacity authority.
     next_free: usize,
     arena: u32,
@@ -186,6 +225,14 @@ pub struct Ledger<'a> {
     pool_mode: bool,
     fixed_count: usize,
     classes: [StaticClass; MAX_STATIC_REGIONS],
+}
+
+#[cfg(feature = "v0301-candidate")]
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum AllocationMode {
+    Unselected,
+    FirstFit,
+    Delegated,
 }
 fn span(r: MemoryRegion, base: u64) -> Result<(usize, usize), Error> {
     let end = r.end().map_err(|_| Error::Invalid)?;
@@ -302,6 +349,7 @@ impl<'a> Ledger<'a> {
                 return Err(Error::Busy);
             }
         }
+        let table = next_table()?;
         for batch in rows.chunks_mut(ROW_BATCH) {
             checkpoint()?;
             batch.fill(FrameMeta::unowned(FREE | DIRTY, 0));
@@ -340,6 +388,9 @@ impl<'a> Ledger<'a> {
         let l = Self {
             base,
             rows,
+            table,
+            #[cfg(feature = "v0301-candidate")]
+            allocation: Cell::new(AllocationMode::Unselected),
             next_free: 0,
             arena,
             firmware_extra,
@@ -389,6 +440,7 @@ impl<'a> Ledger<'a> {
         if rows.iter().any(|r| *r != FrameMeta::ZERO) {
             return Err(Error::Busy);
         }
+        let table = next_table()?;
         for r in fixed[..regions.len()].iter() {
             let a = ((r.start.0 - base) / PAGE) as usize;
             let b = ((r.end().map_err(|_| Error::Invalid)? - base) / PAGE) as usize;
@@ -397,6 +449,9 @@ impl<'a> Ledger<'a> {
         let l = Self {
             base,
             rows,
+            table,
+            #[cfg(feature = "v0301-candidate")]
+            allocation: Cell::new(AllocationMode::Unselected),
             next_free: 0,
             arena: 0,
             firmware_extra: 0,
@@ -441,10 +496,14 @@ impl<'a> Ledger<'a> {
         if rows.iter().any(|r| *r != FrameMeta::ZERO) {
             return Err(Error::Busy);
         }
+        let table = next_table()?;
         rows.fill(FrameMeta::unowned(PERMANENT, 0));
         let l = Self {
             base,
             rows,
+            table,
+            #[cfg(feature = "v0301-candidate")]
+            allocation: Cell::new(AllocationMode::Unselected),
             next_free: 0,
             arena: 0,
             firmware_extra: 0,
@@ -565,6 +624,7 @@ impl<'a> Ledger<'a> {
         if rows.iter().any(|r| *r != FrameMeta::ZERO) {
             return Err(Error::Busy);
         }
+        let table = next_table()?;
         for (i, row) in rows.iter_mut().enumerate() {
             let pa = base + (i as u64) * PAGE;
             let page = MemoryRegion {
@@ -585,6 +645,9 @@ impl<'a> Ledger<'a> {
         let l = Self {
             base,
             rows,
+            table,
+            #[cfg(feature = "v0301-candidate")]
+            allocation: Cell::new(AllocationMode::Unselected),
             next_free: 0,
             arena: 0,
             firmware_extra: 0,
@@ -699,6 +762,9 @@ impl<'a> Ledger<'a> {
         })
     }
     fn row(&mut self, h: Handle) -> Result<&mut FrameMeta, Error> {
+        if h.table != self.table {
+            return Err(Error::Stale);
+        }
         let r = self.rows.get_mut(h.index as usize).ok_or(Error::Invalid)?;
         if r.owner_slot != h.owner.slot
             || r.owner_generation != h.owner.generation
@@ -708,9 +774,31 @@ impl<'a> Ledger<'a> {
         }
         Ok(r)
     }
+    /// Resolve a handle just issued by this ledger. Lifecycle transitions
+    /// independently check the table, owner and frame generation.
     pub fn address(&self, h: Handle) -> u64 {
         self.base + u64::from(h.index) * PAGE
     }
+
+    fn check_first_fit(&self, owner: Owner) -> Result<(), Error> {
+        if self.static_mode || self.pool_mode {
+            return Err(Error::Capacity);
+        }
+        #[cfg(feature = "v0301-candidate")]
+        if self.allocation.get() == AllocationMode::Delegated {
+            return Err(Error::Busy);
+        }
+        if !owner.valid() {
+            return Err(Error::Unauthorized);
+        }
+        Ok(())
+    }
+
+    fn select_first_fit(&self) {
+        #[cfg(feature = "v0301-candidate")]
+        self.allocation.set(AllocationMode::FirstFit);
+    }
+
     /// COMMIT_RESERVE: reserve one actual free physical frame. A generation
     /// that cannot advance is retired permanently, never wrapped. Bounded
     /// static and pool-accounting ledgers have no ordinary pool: registered
@@ -718,45 +806,84 @@ impl<'a> Ledger<'a> {
     /// only through the bridge, so reservation fails closed even before
     /// scanning.
     pub fn reserve(&mut self, owner: Owner) -> Result<Handle, Error> {
-        if self.static_mode || self.pool_mode {
-            return Err(Error::Capacity);
-        }
-        if !owner.valid() {
-            return Err(Error::Unauthorized);
-        }
+        self.check_first_fit(owner)?;
+        self.select_first_fit();
         for (i, r) in self.rows.iter_mut().enumerate().skip(self.next_free) {
             self.next_free = i + 1;
-            if r.flags & STATE != FREE {
+            if !Self::canonical_free(r) {
                 continue;
             }
-            if let Some(handle) = Self::reserve_free_row(i as u32, r, owner) {
-                return Ok(handle);
+            let Some(generation) = r.frame_generation.checked_add(1) else {
+                *r = FrameMeta::unowned(PERMANENT, r.frame_generation);
+                continue;
+            };
+            let handle = Handle {
+                index: i as u32,
+                table: self.table,
+                generation,
+                owner,
+            };
+            *r = FrameMeta::reservation(handle);
+            return Ok(handle);
+        }
+        Err(Error::Capacity)
+    }
+
+    /// Reserve a bounded first-fit batch on the native root path. A denial
+    /// leaves all physical rows, generations and the first-fit cursor intact.
+    pub fn reserve_batch<const N: usize>(
+        &mut self,
+        count: usize,
+        owner: Owner,
+    ) -> Result<[Option<Handle>; N], Error> {
+        self.reserve_batch_after(count, owner, || Ok(()))
+    }
+
+    /// The caller holds the root allocation gate. Call `admit` once, after
+    /// validating the complete physical batch and before publishing any row.
+    /// `admit` must perform only its own bounded, non-reentrant gate operation.
+    /// Success is followed only by the validated row and cursor writes.
+    pub fn reserve_batch_after<const N: usize>(
+        &mut self,
+        count: usize,
+        owner: Owner,
+        admit: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<[Option<Handle>; N], Error> {
+        self.check_first_fit(owner)?;
+        check_batch_count::<N>(count)?;
+        let mut handles = [None; N];
+        let mut found = 0;
+        for (index, row) in self.rows.iter().enumerate().skip(self.next_free) {
+            if !Self::canonical_free(row) {
+                continue;
+            }
+            let Some(generation) = row.frame_generation.checked_add(1) else {
+                continue;
+            };
+            handles[found] = Some(Handle {
+                index: index as u32,
+                table: self.table,
+                generation,
+                owner,
+            });
+            found += 1;
+            if found == count {
+                admit()?;
+                self.select_first_fit();
+                self.publish_reservations(&handles[..count]);
+                self.next_free = index + 1;
+                return Ok(handles);
             }
         }
         Err(Error::Capacity)
     }
-    // The original first-fit allocator and the candidate exact-ID allocator
-    // use one physical row transition; there is no second FrameMeta owner.
-    fn reserve_free_row(index: u32, r: &mut FrameMeta, owner: Owner) -> Option<Handle> {
-        let Some(next) = r.frame_generation.checked_add(1) else {
-            *r = FrameMeta::unowned(PERMANENT, r.frame_generation);
-            return None;
-        };
-        *r = FrameMeta {
-            owner_slot: owner.slot,
-            owner_generation: owner.generation,
-            frame_generation: next,
-            flags: RESERVED | DIRTY,
-            ..FrameMeta::ZERO
-        };
-        Some(Handle {
-            index,
-            generation: next,
-            owner,
-        })
+
+    fn publish_reservations(&mut self, handles: &[Option<Handle>]) {
+        for &handle in handles.iter().flatten() {
+            self.rows[handle.index as usize] = FrameMeta::reservation(handle);
+        }
     }
 
-    #[cfg(feature = "v0301-candidate")]
     fn canonical_free(r: &FrameMeta) -> bool {
         (r.flags == FREE || r.flags == FREE | DIRTY)
             && r.owner_slot == NONE
@@ -776,27 +903,101 @@ impl<'a> Ledger<'a> {
         Ok(Self::canonical_free(r) && r.frame_generation < u64::MAX)
     }
 
-    /// Candidate primitive for F12's O(1) exact frame-ID allocation.
-    /// The caller must hold the actual authorized local/root gate and verify
-    /// delegation, non-escrowed free-list membership, quota and completion
-    /// reservation. Neither the index nor this primitive grants authority.
-    /// Do not mix the first-fit reference allocator with a live delegated
-    /// pool: a protected boot-time selection is required.
+    /// Reference exact-ID reservation for a ledger running the root allocator.
+    /// In delegated mode all exact-ID allocation must pass through its pool.
     #[cfg(feature = "v0301-candidate")]
     pub fn reserve_exact(&mut self, index: u32, owner: Owner) -> Result<Handle, Error> {
-        if self.static_mode || self.pool_mode {
-            return Err(Error::Capacity);
+        self.check_first_fit(owner)?;
+        let handle = match self.preflight_exact(index, owner) {
+            Ok(handle) => handle,
+            Err(Error::Exhausted) => {
+                self.select_first_fit();
+                self.rows[index as usize] = FrameMeta::unowned(PERMANENT, u64::MAX);
+                return Err(Error::Exhausted);
+            }
+            Err(error) => return Err(error),
+        };
+        // Preserve first-fit order for lower unconsumed physical IDs.
+        self.select_first_fit();
+        self.rows[index as usize] = FrameMeta::reservation(handle);
+        Ok(handle)
+    }
+
+    /// Check all sorted, unique actual IDs before publishing any reservation.
+    /// For root-allocator mode only. The caller holds the authority gate and
+    /// has preflighted the quota and authorization checks for the same batch.
+    #[cfg(feature = "v0301-candidate")]
+    pub fn reserve_exact_batch<const N: usize>(
+        &mut self,
+        indexes: &[u32],
+        owner: Owner,
+    ) -> Result<[Option<Handle>; N], Error> {
+        self.check_first_fit(owner)?;
+        check_batch_count::<N>(indexes.len())?;
+        if indexes.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(Error::Invalid);
         }
+        let mut handles = [None; N];
+        for (out, &index) in handles.iter_mut().zip(indexes) {
+            *out = Some(self.preflight_exact(index, owner)?);
+        }
+        self.select_first_fit();
+        self.publish_reservations(&handles[..indexes.len()]);
+        Ok(handles)
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    fn preflight_exact(&self, index: u32, owner: Owner) -> Result<Handle, Error> {
+        let row = self.rows.get(index as usize).ok_or(Error::Invalid)?;
+        if !Self::canonical_free(row) {
+            return Err(Error::Busy);
+        }
+        let generation = row
+            .frame_generation
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
+        Ok(Handle {
+            index,
+            table: self.table,
+            generation,
+            owner,
+        })
+    }
+
+    /// Select the one registered boot-time delegation book while the caller
+    /// holds the root gate. Selection is permanent for this ledger instance.
+    #[cfg(feature = "v0301-candidate")]
+    pub(crate) fn select_delegated(&self) -> Result<u32, Error> {
+        if self.static_mode || self.pool_mode || self.allocation.get() != AllocationMode::Unselected
+        {
+            return Err(Error::Conflict);
+        }
+        self.allocation.set(AllocationMode::Delegated);
+        Ok(self.table)
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    pub(crate) fn check_delegated(&self, table: u32) -> Result<(), Error> {
+        if self.table != table || self.allocation.get() != AllocationMode::Delegated {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    pub(crate) fn reserve_delegated_exact(
+        &mut self,
+        table: u32,
+        index: u32,
+        owner: Owner,
+    ) -> Result<Handle, Error> {
+        self.check_delegated(table)?;
         if !owner.valid() {
             return Err(Error::Unauthorized);
         }
-        let r = self.rows.get_mut(index as usize).ok_or(Error::Invalid)?;
-        if !Self::canonical_free(r) {
-            return Err(Error::Busy);
-        }
-        // No first-fit cursor change: lower unconsumed physical IDs must not
-        // be skipped if this primitive is used in a reference test.
-        Self::reserve_free_row(index, r, owner).ok_or(Error::Exhausted)
+        let handle = self.preflight_exact(index, owner)?;
+        self.rows[index as usize] = FrameMeta::reservation(handle);
+        Ok(handle)
     }
 
     /// The native owner zeroes the exclusive actual page before it can
@@ -810,11 +1011,12 @@ impl<'a> Ledger<'a> {
         if self.pool_mode {
             return Err(Error::Busy);
         }
-        let pa = self.address(h);
+        let base = self.base;
         let r = self.row(h)?;
         if r.flags & STATE != RESERVED || !r.empty_refs() {
             return Err(Error::Busy);
         }
+        let pa = base + u64::from(h.index) * PAGE;
         if let Err(e) = zero(pa) {
             r.flags = QUARANTINED | DIRTY | if secret { SECRET } else { 0 };
             return Err(e);
@@ -839,13 +1041,14 @@ impl<'a> Ledger<'a> {
         if self.pool_mode {
             return Err(Error::Busy);
         }
-        let pa = self.address(h);
+        let base = self.base;
         let r = self.row(h)?;
         if r.flags & STATE != ALLOCATED {
             return Err(Error::Busy);
         }
         let c = Self::counter(r, kind);
         let n = c.checked_add(1).ok_or(Error::Capacity)?;
+        let pa = base + u64::from(h.index) * PAGE;
         verify(pa)?;
         *c = n;
         Ok(())
@@ -859,13 +1062,14 @@ impl<'a> Ledger<'a> {
         if self.pool_mode {
             return Err(Error::Busy);
         }
-        let pa = self.address(h);
+        let base = self.base;
         let r = self.row(h)?;
         if !matches!(r.flags & STATE, ALLOCATED | QUARANTINED) {
             return Err(Error::Busy);
         }
         let c = Self::counter(r, kind);
         let n = c.checked_sub(1).ok_or(Error::Conflict)?;
+        let pa = base + u64::from(h.index) * PAGE;
         verify(pa)?;
         *c = n;
         Ok(())
@@ -875,6 +1079,9 @@ impl<'a> Ledger<'a> {
             return Err(Error::Busy);
         }
         let r = self.row(h)?;
+        if r.flags & STATE == QUARANTINED {
+            return Ok(());
+        }
         if !matches!(r.flags & STATE, ALLOCATED | RESERVED) {
             return Err(Error::Busy);
         }
@@ -891,12 +1098,12 @@ impl<'a> Ledger<'a> {
         if self.pool_mode {
             return Err(Error::Busy);
         }
-        let pa = self.address(h);
+        let base = self.base;
         let r = self.row(h)?;
         if r.flags & STATE != QUARANTINED || !r.empty_refs() {
             return Err(Error::Busy);
         }
-        verify_and_zero(pa)?;
+        verify_and_zero(base + u64::from(h.index) * PAGE)?;
         // After the last possible generation, retirement must not publish
         // an unusable ID to a delegated free pool or the reference allocator.
         if h.generation == u64::MAX {
@@ -1169,6 +1376,174 @@ mod tests {
             kind: RegionKind::Reserved,
         }
     }
+
+    fn ordinary_ledger(rows: &mut [FrameMeta]) -> Ledger<'_> {
+        Ledger::initialize(
+            rows,
+            MemoryRegion {
+                kind: RegionKind::Ram,
+                ..region(0, RAM_BYTES)
+            },
+            [
+                region(0, 64 * 1024 * 1024),
+                region(64 * 1024 * 1024, TABLE_BYTES as u64),
+                region(74 * 1024 * 1024, POOL_BYTES),
+                region(82 * 1024 * 1024, POOL_BYTES),
+            ],
+            &[],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn frame_handle_is_bound_to_the_table_that_issued_it() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut other_rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let mut other = ordinary_ledger(&mut other_rows);
+        let owner = Owner {
+            slot: 7,
+            generation: 2,
+        };
+        let h = ledger.reserve(owner).unwrap();
+        let other_h = other.reserve(owner).unwrap();
+        assert_eq!(h.index(), other_h.index());
+        assert_eq!(h.generation(), other_h.generation());
+        assert_eq!(ledger.address(h), other.address(other_h));
+        assert_eq!(other.quarantine(h), Err(Error::Stale));
+        assert_eq!(other.inventory().unwrap().reserved, 1);
+        other.quarantine(other_h).unwrap();
+        assert_eq!(other.reclaim(h, |_| panic!()), Err(Error::Stale));
+    }
+
+    #[test]
+    fn exact_quarantine_is_inert_on_a_retry_after_uncertain_clear() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 7,
+            generation: 2,
+        };
+        let h = ledger.reserve(owner).unwrap();
+        assert_eq!(
+            ledger.commit(h, true, |_| Err(Error::Unknown)),
+            Err(Error::Unknown)
+        );
+        let held = ledger.rows[h.index() as usize];
+        assert_eq!(ledger.quarantine(h), Ok(()));
+        assert_eq!(
+            ledger.reclaim(h, |_| Err(Error::Unknown)),
+            Err(Error::Unknown)
+        );
+        assert_eq!(ledger.rows[h.index() as usize], held);
+        ledger.reclaim(h, |_| Ok(())).unwrap();
+        assert_eq!(ledger.quarantine(h), Err(Error::Stale));
+    }
+
+    #[test]
+    fn native_batch_gate_denial_preserves_frames_generations_and_cursor() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 7,
+            generation: 2,
+        };
+        let cursor = ledger.next_free;
+        let before = ledger.inventory().unwrap();
+        let mut calls = 0;
+        assert_eq!(
+            ledger.reserve_batch_after::<8>(3, owner, || {
+                calls += 1;
+                Err(Error::Unauthorized)
+            }),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(calls, 1);
+        assert_eq!(ledger.next_free, cursor);
+        assert_eq!(ledger.inventory().unwrap(), before);
+        let handles = ledger.reserve_batch::<8>(3, owner).unwrap();
+        let first = (90 * 1024 * 1024 / PAGE) as u32;
+        for (offset, handle) in handles[..3].iter().enumerate() {
+            let handle = handle.unwrap();
+            assert_eq!(handle.index(), first + offset as u32);
+            assert_eq!(handle.generation(), 1);
+        }
+        assert_eq!(handles[3..], [None; 5]);
+        assert_eq!(ledger.reserve(owner).unwrap().index(), first + 3);
+    }
+
+    #[test]
+    fn native_batch_exhaustion_does_not_enter_final_gate() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 7,
+            generation: 2,
+        };
+        let first = (90 * 1024 * 1024 / PAGE) as usize;
+        ledger.rows[first + 1..].fill(FrameMeta::unowned(PERMANENT, 0));
+        let cursor = ledger.next_free;
+        let before = ledger.rows[first];
+        assert_eq!(
+            ledger.reserve_batch_after::<8>(2, owner, || panic!("partial batch reached gate")),
+            Err(Error::Capacity)
+        );
+        assert_eq!(
+            ledger.reserve_batch_after::<2>(3, owner, || panic!("invalid batch reached gate")),
+            Err(Error::Invalid)
+        );
+        assert_eq!(ledger.next_free, cursor);
+        assert_eq!(ledger.rows[first], before);
+        let handle = ledger.reserve_batch::<1>(1, owner).unwrap()[0].unwrap();
+        assert_eq!(handle.index(), first as u32);
+        assert_eq!(handle.generation(), 1);
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    #[test]
+    fn exact_batch_rejects_a_blocked_final_frame_without_consuming_the_prefix() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 7,
+            generation: 2,
+        };
+        let first = (90 * 1024 * 1024 / PAGE) as u32;
+        let blocked = ledger.reserve_exact(first + 2, owner).unwrap();
+        ledger.quarantine(blocked).unwrap();
+        assert_eq!(
+            ledger.reclaim(blocked, |_| Err(Error::Unknown)),
+            Err(Error::Unknown)
+        );
+        ledger.rows[(first + 3) as usize].frame_generation = u64::MAX;
+        ledger.rows[(first + 4) as usize] = FrameMeta::unowned(PERMANENT, u64::MAX);
+        let start = first as usize;
+        let before = ledger.rows[start..start + 5].to_vec();
+        let cursor = ledger.next_free;
+        for (indexes, expected) in [
+            ([first, first + 2], Error::Busy),
+            ([first, first + 3], Error::Exhausted),
+            ([first, first + 4], Error::Busy),
+            ([first, COUNT as u32], Error::Invalid),
+            ([first, first], Error::Invalid),
+            ([first + 1, first], Error::Invalid),
+        ] {
+            assert_eq!(
+                ledger.reserve_exact_batch::<2>(&indexes, owner),
+                Err(expected)
+            );
+            assert_eq!(ledger.rows[start..start + 5], before);
+            assert_eq!(ledger.next_free, cursor);
+        }
+        let handles = ledger
+            .reserve_exact_batch::<3>(&[first, first + 1], owner)
+            .unwrap();
+        assert_eq!(handles[0].unwrap().generation(), 1);
+        assert_eq!(handles[1].unwrap().generation(), 1);
+        assert_eq!(handles[2], None);
+        assert_eq!(ledger.next_free, cursor);
+    }
+
     #[test]
     fn exact_layout_and_full_1g_conservation_with_retained_dma() {
         let mut rows = std::vec![FrameMeta::ZERO;COUNT];
@@ -1851,6 +2226,7 @@ mod tests {
         for h in [
             Handle {
                 index: 0,
+                table: l.table,
                 generation: 0,
                 owner: Owner {
                     slot: NONE,
@@ -1859,6 +2235,7 @@ mod tests {
             },
             Handle {
                 index: 0,
+                table: l.table,
                 generation: 1,
                 owner: Owner {
                     slot: 1,
@@ -2341,6 +2718,7 @@ mod tests {
         pool.detach_recorder();
         let forged = Handle {
             index: 0,
+            table: bridge.ledger.borrow().table,
             generation: 1,
             owner: Owner {
                 slot: 7,

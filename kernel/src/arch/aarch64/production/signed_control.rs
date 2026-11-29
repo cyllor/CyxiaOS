@@ -5,18 +5,20 @@ mod native;
 #[cfg(cyxia_business_package)]
 pub(super) use native::{
     install_native, native_active, native_pending, publications_fenced, refresh_snapshot,
-    snapshot_due, tick_native,
+    snapshot_due, snapshot_phase, startup_actor_ready, startup_ready, tick_native,
 };
 
 use super::{copy_window::VerifiedSpan, now_ns, recovery, signed_resident::SignedCaller};
 use core::ptr::addr_of_mut;
 use cyxia_arch_aarch64::cpu;
+#[cfg(cyxia_business_package)]
+use cyxia_kernel_core::control_plane::svc_bridge_v3::FrozenDecisionReply;
 use cyxia_kernel_core::{
     control_plane::{
         advice_disposition_v1::{AdviceDispositionV1, DISPOSITION_BYTES},
         control_rpc_v1::{
-            Admission, CONTROL_RPC_POOL_BYTES, Caller, Error as RpcError, FRAME_BYTES, Frame,
-            HEADER_BYTES, MAX_WAIT_NS, Op, Request, RpcTable, State, Ticket,
+            Admission, CONTROL_RPC_POOL_BYTES, Caller, CopiedRequest, Error as RpcError,
+            FRAME_BYTES, Frame, HEADER_BYTES, MAX_WAIT_NS, Op, Request, RpcTable, State, Ticket,
         },
         decision_record_v3::{DECISION_BYTES, DecisionRecordV3},
         role_manifest_v0199::{
@@ -33,6 +35,15 @@ use cyxia_kernel_core::{
 
 const AUDIT_RIGHTS: u64 = AUDIT_READ | AUDIT_ACK;
 const ASSISTED_BYTES: usize = DECISION_BYTES + DISPOSITION_BYTES;
+
+#[cfg(any(cyxia_business_package, cyxia_role_services))]
+pub(super) fn requires_deterministic_control(
+    grants: cyxia_kernel_core::security::startup_catalog_v0199::role_services::RoleServices,
+) -> bool {
+    (0..ROLES.len()).any(|index| {
+        grants.control_caps(index) & (DECISION_REGISTER | READ_DECISIONS | PUBLISH_PLAN) != 0
+    })
+}
 
 const fn service_rights(role: Role) -> u64 {
     match role {
@@ -335,15 +346,7 @@ pub(super) fn dispatch(
     selector: u64,
     call: ValidatedCall,
 ) -> i64 {
-    if !caller.registered()
-        || !authorized(
-            caller.member,
-            capabilities,
-            selector,
-            call.operation,
-            call.args[0],
-        )
-    {
+    if !authenticated_call(caller, capabilities, selector, call) {
         return RpcError::Auth as i64;
     }
     let result = match call.operation {
@@ -361,14 +364,161 @@ pub(super) fn dispatch(
     result.map_or_else(|error| error as i64, |()| 0)
 }
 
-fn service_call(caller: &SignedCaller, capabilities: u64, args: [u64; 6]) -> Result<(), RpcError> {
-    let member = caller.member;
+fn authenticated_call(
+    caller: &SignedCaller,
+    capabilities: u64,
+    selector: u64,
+    call: ValidatedCall,
+) -> bool {
+    caller.registered()
+        && authorized(
+            caller.member,
+            capabilities,
+            selector,
+            call.operation,
+            call.args[0],
+        )
+}
+
+#[cfg(cyxia_business_package)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DecisionServiceBinding {
+    holder: cyxia_kernel_core::control_plane::Identity,
+    root_asid: u64,
+    call: ValidatedCall,
+}
+
+#[cfg(cyxia_business_package)]
+impl DecisionServiceBinding {
+    fn authenticate(
+        caller: &SignedCaller,
+        capabilities: u64,
+        selector: u64,
+        call: ValidatedCall,
+    ) -> Result<Self, RpcError> {
+        if call.operation != Syscall::ServiceCall
+            || !matches!(
+                caller.member.role,
+                Role::DeterministicController | Role::Publisher
+            )
+            || !authenticated_call(caller, capabilities, selector, call)
+        {
+            return Err(RpcError::Auth);
+        }
+        Ok(Self {
+            holder: caller.member.actor,
+            root_asid: caller.root_asid(),
+            call,
+        })
+    }
+}
+
+/// The only data carried between the captured Decision call's ingress and
+/// service grant. It contains an EL1 copy and no live user span, alias or
+/// transport reservation. The originating role remains stopped until finish.
+#[cfg(cyxia_business_package)]
+pub(super) struct DecisionServiceInput {
+    binding: Option<DecisionServiceBinding>,
+    wire: [u8; FRAME_BYTES],
+}
+
+#[cfg(cyxia_business_package)]
+impl DecisionServiceInput {
+    pub(super) const fn empty() -> Self {
+        Self {
+            binding: None,
+            wire: [0; FRAME_BYTES],
+        }
+    }
+}
+
+#[cfg(cyxia_business_package)]
+pub(super) struct PublisherReply {
+    frame: FrozenDecisionReply,
+    startup_candidate: bool,
+}
+
+#[cfg(cyxia_business_package)]
+impl PublisherReply {
+    pub(super) const fn empty() -> Self {
+        Self {
+            frame: FrozenDecisionReply::empty(),
+            startup_candidate: false,
+        }
+    }
+}
+
+#[cfg(cyxia_business_package)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(super) enum DecisionServicePhase {
+    Ingress = 1,
+    Resolve = 2,
+    Copyout = 3,
+}
+
+/// Each call runs inside a single reservation for the same stopped actor.
+/// Staged startup can supply a reply slot for the Publisher's cold copyout.
+#[cfg(cyxia_business_package)]
+pub(super) fn advance_decision_service(
+    caller: &SignedCaller,
+    capabilities: u64,
+    selector: u64,
+    call: ValidatedCall,
+    phase: DecisionServicePhase,
+    input: &mut DecisionServiceInput,
+    startup_reply: Option<&mut PublisherReply>,
+) -> Result<Option<DecisionServicePhase>, i64> {
+    use DecisionServicePhase::{Copyout, Ingress, Resolve};
+    (|| {
+        if phase == Ingress {
+            input.binding = None;
+        }
+        let binding = DecisionServiceBinding::authenticate(caller, capabilities, selector, call)?;
+        if phase != Ingress && input.binding != Some(binding) {
+            return Err(RpcError::Auth);
+        }
+        let role = caller.member.role;
+        let (len, cap) = service_bounds(role, call.args)?;
+        match (phase, startup_reply) {
+            (Ingress, _) => {
+                copy_service_input(caller, call.args[1], &mut input.wire[..len])?;
+                input.binding = Some(binding);
+                Ok(Some(Resolve))
+            }
+            (Resolve, Some(reply)) if role == Role::Publisher => {
+                let copied = authorized_rpc_request(role, capabilities, &input.wire[..len])?;
+                // An invalid destination must not consume the sequence.
+                rpc_output(caller, call.args[4], cap, copied.request().op)?;
+                native::freeze_publisher_reply(caller, call.args, &copied, reply)?;
+                Ok(Some(Copyout))
+            }
+            (Resolve, _) => {
+                dispatch_copied_service(caller, capabilities, call.args, &input.wire[..len], cap)?;
+                Ok(None)
+            }
+            (Copyout, Some(reply)) if role == Role::Publisher => {
+                let op = reply.frame.operation().ok_or(RpcError::Stale)?;
+                if capabilities & fixed_rpc_rights(role, op) == 0 {
+                    return Err(RpcError::Auth);
+                }
+                let output = rpc_output(caller, call.args[4], cap, op)?;
+                native::copy_publisher_reply(caller, call.args, reply, output)?;
+                Ok(None)
+            }
+            (Copyout, _) => Err(RpcError::Auth),
+        }
+    })()
+    .map_err(|error| error as i64)
+}
+
+fn service_bounds(role: Role, args: [u64; 6]) -> Result<(usize, usize), RpcError> {
     if args[3] != 0 {
         return Err(RpcError::Auth);
     }
     let len = usize::try_from(args[2]).map_err(|_| RpcError::Format)?;
     let cap = usize::try_from(args[5]).map_err(|_| RpcError::Fault)?;
-    let max_len = if member.role == Role::DeterministicController {
+    let max_len = if role == Role::DeterministicController {
         if len != DECISION_BYTES && len != ASSISTED_BYTES {
             return Err(RpcError::Format);
         }
@@ -379,11 +529,36 @@ fn service_call(caller: &SignedCaller, capabilities: u64, args: [u64; 6]) -> Res
     if len > max_len {
         return Err(RpcError::Format);
     }
-    let source =
-        VerifiedSpan::verify_signed(caller, args[1], len, false).map_err(|_| RpcError::Fault)?;
+    Ok((len, cap))
+}
+
+fn copy_service_input(
+    caller: &SignedCaller,
+    address: u64,
+    wire: &mut [u8],
+) -> Result<(), RpcError> {
+    VerifiedSpan::verify_signed(caller, address, wire.len(), false)
+        .and_then(|source| source.copy_in(wire))
+        .map_err(|_| RpcError::Fault)
+}
+
+fn service_call(caller: &SignedCaller, capabilities: u64, args: [u64; 6]) -> Result<(), RpcError> {
+    let (len, cap) = service_bounds(caller.member.role, args)?;
     let mut storage = [0; FRAME_BYTES];
     let wire = &mut storage[..len];
-    source.copy_in(wire).map_err(|_| RpcError::Fault)?;
+    copy_service_input(caller, args[1], wire)?;
+    dispatch_copied_service(caller, capabilities, args, wire, cap)
+}
+
+fn dispatch_copied_service(
+    caller: &SignedCaller,
+    capabilities: u64,
+    args: [u64; 6],
+    wire: &[u8],
+    cap: usize,
+) -> Result<(), RpcError> {
+    let member = caller.member;
+    let len = wire.len();
     if member.role == Role::DeterministicController {
         let decision =
             DecisionRecordV3::decode(&wire[..DECISION_BYTES]).map_err(|_| RpcError::Format)?;
@@ -397,27 +572,18 @@ fn service_call(caller: &SignedCaller, capabilities: u64, args: [u64; 6]) -> Res
             VerifiedSpan::verify_signed(caller, args[4], cap, true).map_err(|_| RpcError::Fault)?;
         #[cfg(cyxia_business_package)]
         if len == DECISION_BYTES {
-            return native::register(caller, args, (&*wire).try_into().unwrap(), decision, output);
+            return native::register(caller, args, wire.try_into().unwrap(), decision, output);
         }
         let _ = decision;
         let _ = output;
         return Err(RpcError::Again);
     }
-    let request = Request::decode(wire)?;
-    if capabilities & fixed_rpc_rights(member.role, request.op) == 0 {
-        return Err(RpcError::Auth);
-    }
-    if recovery::audit_degraded() && matches!(request.op, Op::Promote | Op::TrialInstantiate) {
-        return Err(RpcError::Again);
-    }
-    if cap < request.op.max_reply_len() {
-        return Err(RpcError::Fault);
-    }
-    let output =
-        VerifiedSpan::verify_signed(caller, args[4], cap, true).map_err(|_| RpcError::Fault)?;
+    let copied = authorized_rpc_request(member.role, capabilities, wire)?;
+    let request = *copied.request();
+    let output = rpc_output(caller, args[4], cap, request.op)?;
     #[cfg(cyxia_business_package)]
     if member.role == Role::Publisher && matches!(request.op, Op::DecisionRead | Op::Ack) {
-        return native::read_decision(caller, args, wire, output);
+        return native::read_decision(caller, args, &copied, output);
     }
     if member.role != Role::Supervisor
         || !matches!(request.op, Op::AuditRead | Op::AuditAck | Op::Ack)
@@ -425,6 +591,34 @@ fn service_call(caller: &SignedCaller, capabilities: u64, args: [u64; 6]) -> Res
         return Err(RpcError::Again);
     }
     audit(member, args[0], wire, request, cap, output)
+}
+
+fn authorized_rpc_request(
+    role: Role,
+    capabilities: u64,
+    wire: &[u8],
+) -> Result<CopiedRequest<'_>, RpcError> {
+    let copied = CopiedRequest::decode(wire)?;
+    let op = copied.request().op;
+    if capabilities & fixed_rpc_rights(role, op) == 0 {
+        return Err(RpcError::Auth);
+    }
+    if matches!(op, Op::Promote | Op::TrialInstantiate) && recovery::audit_degraded() {
+        return Err(RpcError::Again);
+    }
+    Ok(copied)
+}
+
+fn rpc_output(
+    caller: &SignedCaller,
+    address: u64,
+    cap: usize,
+    op: Op,
+) -> Result<VerifiedSpan<'_>, RpcError> {
+    if cap < op.max_reply_len() {
+        return Err(RpcError::Fault);
+    }
+    VerifiedSpan::verify_signed(caller, address, cap, true).map_err(|_| RpcError::Fault)
 }
 
 fn security_error(error: Error) -> RpcError {

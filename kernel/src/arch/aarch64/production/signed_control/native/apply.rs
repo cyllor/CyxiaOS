@@ -1,8 +1,8 @@
 //! Independently verified D01 terminal custody on the metered CPU0 turn.
 
 use super::{
-    APPLY_DEADLINE_NS, DOMAIN, Error, NativeControl, PolicyLockOperation, REPORT_BYTES, RpcError,
-    Stage, Terminal, binding, now_ns, sha, signed_d01, with_control, with_policy_irq_mask,
+    APPLY_DEADLINE_NS, DOMAIN, Error, NativeControl, REPORT_BYTES, RpcError, Stage, Terminal,
+    binding, now_ns, policy_lock, sha, signed_d01, with_control,
 };
 use cyxia_kernel_core::control_plane::{
     apply_report_v1::{
@@ -39,9 +39,7 @@ impl NativeControl {
             return Err(Error::Stale);
         }
         let action = if matches!(plan.stage, Stage::Published) {
-            let copied =
-                with_policy_irq_mask(PolicyLockOperation::Copy, || self.policy_root.copy())?
-                    .ok_or(Error::Stale)?;
+            let copied = policy_lock::copy(&self.policy_root)?.ok_or(Error::Stale)?;
             if copied != action {
                 return Err(Error::Stale);
             }

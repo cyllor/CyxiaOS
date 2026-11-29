@@ -42,12 +42,14 @@ fn group(epoch: u64) -> ObjectKey {
     }
 }
 
-fn inspect_live<T>(
+fn inspect<T>(
     epoch: u64,
+    include_staged: bool,
     access: impl FnOnce(&mut Scheduler, ObjectKey) -> Result<T, Error>,
 ) -> Result<T, Error> {
     signed_business::try_scheduler(|scheduler| {
-        if !signed_business::is_live_epoch(epoch)
+        if !(signed_business::is_live_epoch(epoch)
+            || include_staged && signed_business::is_staged_epoch(epoch))
             || super::super::ONLINE.load(Ordering::Acquire) != ONLINE
             || scheduler.stats().quarantine_mask & BUSINESS_MASK != 0
         {
@@ -73,7 +75,7 @@ fn scheduler_error(error: SchedulerError) -> Error {
 }
 
 pub(super) fn check_scope(epoch: u64) -> Result<(), Error> {
-    inspect_live(epoch, |scheduler, object| {
+    inspect(epoch, true, |scheduler, object| {
         scheduler
             .weight_version(object)
             .map(|_| ())
@@ -82,7 +84,7 @@ pub(super) fn check_scope(epoch: u64) -> Result<(), Error> {
 }
 
 pub(super) fn observe(epoch: u64, _now_ns: u64) -> Result<D01Observation, Error> {
-    inspect_live(epoch, |scheduler, object| {
+    inspect(epoch, true, |scheduler, object| {
         let (threads, runnable) = scheduler.group_threads(object).map_err(scheduler_error)?;
         if threads == 0 {
             return Err(Error::Stale);
@@ -128,7 +130,7 @@ pub(super) fn apply(
     apply_deadline_ns: u64,
 ) -> Result<(), Error> {
     let weight = weight(work)?;
-    inspect_live(work.key.boot_epoch, |scheduler, target| {
+    inspect(work.key.boot_epoch, false, |scheduler, target| {
         if scheduler.weight_version(target).map_err(scheduler_error)? != prior_target_version {
             return Err(Error::Stale);
         }
@@ -151,7 +153,7 @@ pub(super) fn apply(
 
 pub(super) fn verify_applied(work: ApplyWorkV1<'_>, _now_ns: u64) -> Result<u64, Error> {
     let weight = weight(work)?;
-    inspect_live(work.key.boot_epoch, |scheduler, target| {
+    inspect(work.key.boot_epoch, false, |scheduler, target| {
         scheduler
             .verify_weight_effect(target, work.plan_version, weight, now_ns())
             .map_err(scheduler_error)

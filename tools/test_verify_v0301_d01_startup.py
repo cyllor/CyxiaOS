@@ -1,0 +1,180 @@
+import struct
+import unittest
+
+import verify_v0301_d01_startup
+from verify_v0301_d01_startup import (DECISION_MAGIC, NATIVE_DECISION_TURN,
+                                      SIGNED_EARLY_TRACE_BYTES, SIGNED_FRAME_SPAN,
+                                      SIGNED_HEADER, SIGNED_ROW, WINDOW_NS, budget_prefix,
+                                      decode_applied, read_decision_totals, read_verified_prefix,
+                                      verify_decision_totals, verify_negative, verify_positive)
+
+
+def report(plan, version):
+    return struct.pack("<3Q4H4QiIQ16sH", 2, 1, plan, 0, 1, 1, 0, 256, 2, 2,
+                       version, 0, 2, plan * WINDOW_NS + 1, bytes(16), 2)
+
+
+class D01VerifierTests(unittest.TestCase):
+    def test_startup_publisher_phases_are_distinct_prepaid_staged_settlements(self):
+        trace = bytearray(SIGNED_EARLY_TRACE_BYTES)
+        start, tick = 1000, 50
+        SIGNED_HEADER.pack_into(trace, 0, 0, 0, 0, start, tick, 900, *([0] * 14))
+        offset = SIGNED_HEADER.size + SIGNED_FRAME_SPAN.size
+        phases = []
+        for i, use in enumerate((110, 180, 350)):
+            end, grant = start + 1000, 500000 - (tick - 50)
+            phases.append(struct.pack("<5Q", start, end, grant, use, 1))
+            tick += use
+            SIGNED_ROW.pack_into(trace, offset + i * SIGNED_ROW.size,
+                                 end, tick, grant, end + 100, 0x10403, end - 10, 8, 1)
+            start = end
+        read = verify_v0301_d01_startup.read_publisher_phases
+        raw = b"".join(phases)
+        self.assertEqual([r["ledger_row"] for r in read(raw, trace, 3, start + 1)], [0, 1, 2])
+        self.assertEqual(read(bytes(120), trace, 3, 0), [])
+        self.assertEqual(len(read(phases[0] + bytes(80), trace, 3, 0)), 1)
+        for invalid in (bytes(40) + b"".join(phases[1:]), b"".join(reversed(phases)), raw[:-1],
+                        raw[:40] + phases[0] + phases[2]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                read(invalid, trace, 3, 0)
+        for end_of_trace, ordinary in ((2, 0), (3, 2010)):
+            with self.subTest(ordinary=ordinary), self.assertRaisesRegex(ValueError, "settlement"):
+                read(raw, trace, end_of_trace, ordinary)
+        for field, value in ((2, 500000), (3, 3999), (4, 0x10303), (4, 0x100010403)):
+            changed, witness = bytearray(trace), bytearray(raw)
+            struct.pack_into("<Q", changed, offset + 2 * SIGNED_ROW.size + field * 8, value)
+            if field == 2:
+                struct.pack_into("<Q", witness, 2 * 40 + 2 * 8, value)
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                read(witness, changed, 3, 0)
+
+    def test_private_policy_path_readback_keeps_both_physical_intervals(self):
+        raw = struct.pack("<10Q", 62_500_000, 0x3c0, 100, 110, 120, 130, 140, 140, 140, 150)
+        read = verify_v0301_d01_startup.read_policy_path_init
+        self.assertIsNone(read(bytes(len(raw))))
+        self.assertEqual(read(raw), dict(frequency_hz=62_500_000, entry_daif=0x3c0,
+                                         success_ticks=[100, 110, 120, 130], busy_ticks=[140, 140, 140, 150]))
+        for offset, value in ((0, 0), (8, 1), (24, 99), (40, 141), (56, 142), (72, 139)):
+            changed = bytearray(raw)
+            struct.pack_into("<Q", changed, offset, value)
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                read(changed)
+        with self.assertRaisesRegex(ValueError, "extent"):
+            read(raw[:-8])
+
+    def test_receipt_checks_frozen_identity_and_completion_time(self):
+        genuine = report(9, 1)
+        raw, receipt = decode_applied(b"prefix" + genuine, 2, 1, 9, 1)
+        self.assertEqual(raw, genuine)
+        self.assertEqual(receipt["completed_ns"], 9 * WINDOW_NS + 1)
+        for offset in (0, 8, 16, 28, 32, 40, 48, 56, 64, 68, 80, 96):
+            bad = bytearray(genuine)
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                decode_applied(bytes(bad), 2, 1, 9, 1)
+        bad = bytearray(genuine)
+        struct.pack_into("<Q", bad, 72, 9 * WINDOW_NS - 1)
+        with self.assertRaisesRegex(ValueError, "predates"):
+            decode_applied(bytes(bad), 2, 1, 9, 1)
+        for ambiguous in (genuine[:-1], genuine * 2):
+            with self.assertRaises(ValueError):
+                decode_applied(ambiguous, 2, 1, 9, 1)
+
+    def test_readback_requires_both_probes_real_receipts_and_an_open_lock(self):
+        lines = ["V020_SIGNED_CONTROL_READY a=2 b=1 c=8", "V020_SIGNED_BUSINESS_READY a=2 b=14 c=0",
+                 "V020_SIGNED_BUSINESS_PROGRESS a=3 b=1 c=2"]
+        probes = {role: [DECISION_MAGIC | role, 0, 2, 2, 4, 0, 10, 0, 9, 10] for role in (2, 8)}
+        lock = {"status": "WITHIN_LOCAL_LIMITS", "admission_closed": False,
+                "samples": [{"operation": "replace"}, {"operation": "copy"}]}
+        trace = {"decision_turns": {role: [{"returns": 1, "actual_ns": 20, "quota_ns": 30}]
+                                    for role in (2, 8)}}
+        control = report(9, 1) + report(10, 2)
+        result = verify_positive(lines, probes, control, lock, trace, 2)
+        self.assertEqual([receipt[1]["plan_seq"] for receipt in result], [9, 10])
+        single = {role: [DECISION_MAGIC | role, 31, 2, 0, 0, 0, 9, 0] for role in (2, 8)}
+        single[8][1:5] = [63, 2, 1, 4]
+        self.assertEqual(verify_positive(lines, single, control, lock, trace, 1)[0][1]["plan_seq"], 9)
+        with self.assertRaisesRegex(ValueError, "ordered plan keys"):
+            verify_positive(lines, single, control, lock, trace, 2)
+        single[8][4] = 3
+        with self.assertRaisesRegex(ValueError, "ordered plan keys"):
+            verify_positive(lines, single, control, lock, trace, 1)
+        with self.assertRaisesRegex(ValueError, "protected APPLIED"):
+            verify_positive(lines, probes, report(9, 1), lock, trace, 2)
+        with self.assertRaisesRegex(ValueError, "fenced"):
+            verify_positive(lines + ["V020_SIGNED_D01_LOCK_CLOSED a=1 b=2 c=3"], probes, control, lock, trace, 2)
+        with self.assertRaisesRegex(ValueError, "policy lock"):
+            verify_positive(lines, probes, control, dict(lock, admission_closed=True), trace, 2)
+        trace["decision_turns"][8][0]["quota_ns"] = NATIVE_DECISION_TURN + 1
+        with self.assertRaisesRegex(ValueError, "over-budget ordinary Decision work"):
+            verify_positive(lines, probes, control, lock, trace, 2)
+        trace["decision_turns"][8][0]["quota_ns"] = 30
+        probes[2][9] = 11
+        with self.assertRaisesRegex(ValueError, "same ordered plan keys"):
+            verify_positive(lines, probes, control, lock, trace, 2)
+
+    def test_closed_run_retains_a_verified_terminal_even_if_later_replay_could_not_run(self):
+        lines = ["V020_SIGNED_CONTROL_READY a=2 b=1 c=8", "V020_SIGNED_D01_LOCK_CLOSED a=1 b=2 c=3"]
+        probes = {role: [DECISION_MAGIC | role, 3, 2, 0, 0, 0, 9, 0, 0, 0, 0, 0] for role in (2, 8)}
+        probes[8][3:5] = [1, 4]
+        receipts = read_verified_prefix(lines, probes, report(9, 1))
+        self.assertEqual([receipt[1]["plan_seq"] for receipt in receipts], [9])
+        self.assertEqual(read_verified_prefix(lines, probes, b""), [])
+        probes[2][6] = 10
+        self.assertEqual(read_verified_prefix(lines, probes, report(9, 1)), [])
+
+    def test_partial_budget_row_is_excluded_and_later_rows_cannot_be_skipped(self):
+        trace = bytearray(SIGNED_EARLY_TRACE_BYTES)
+        SIGNED_HEADER.pack_into(trace, 0, 0, 0, 0, 2000, 100, 1990, *([0] * 14))
+        start = SIGNED_HEADER.size + SIGNED_FRAME_SPAN.size
+        account = (1 << 32) | (1 << 16) | (3 << 8) | 3
+        SIGNED_ROW.pack_into(trace, start, 3000, 145, NATIVE_DECISION_TURN, 5000, account, 2990, 2, 1)
+        SIGNED_ROW.pack_into(trace, start + SIGNED_ROW.size, 4000, 205, 0, 0, 0, 0, 0, 0)
+        prefix = budget_prefix(trace, {2: 1})
+        self.assertEqual(prefix["complete_rows"], 1)
+        self.assertEqual(prefix["decision_turns"][2][0]["actual_ns"], 45)
+        self.assertEqual(budget_prefix(trace, {2: 1}, 2001)["decision_turns"][2], [])
+        SIGNED_ROW.pack_into(trace, start + 2 * SIGNED_ROW.size, 5000, 230, 0, 0, 0, 4990, 0, 0)
+        with self.assertRaisesRegex(ValueError, "hole"):
+            budget_prefix(trace, {2: 1})
+
+    def test_negative_probe_does_not_accept_a_business_publication(self):
+        degraded = ["V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status",
+                    "V020_RESIDENT_STATUS a=15 b=0 c=102"]
+        silent = degraded + ["V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0",
+                             "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0"]
+        verify_negative(silent, "silent")
+        verify_negative(degraded + ["V020_SIGNED_RESIDENT_FAULT a=4 b=0 c=0"], "incomplete")
+        with self.assertRaisesRegex(ValueError, "opened"):
+            verify_negative(silent + ["V020_SIGNED_BUSINESS_READY a=2 b=14 c=0"], "silent")
+        with self.assertRaisesRegex(ValueError, "silent-authorizer"):
+            verify_negative(silent + ["V020_SIGNED_RESIDENT_OVERRUN a=2 b=600000 c=500000"], "silent")
+        for index, alternative in ((0, "V020_STARTUP state=SECURE_DEGRADED reason=catalog_budget command=status"),
+                                   (1, "V020_RESIDENT_STATUS a=15 b=2 c=102")):
+            wrong = silent.copy()
+            wrong[index] = alternative
+            with self.subTest(alternative=alternative), self.assertRaisesRegex(ValueError, "degraded status"):
+                verify_negative(wrong, "silent")
+
+    def test_lifetime_budget_binds_latest_report_and_rejects_invalid_totals(self):
+        raw = struct.pack("<14Q", 12, 15, 330000, 360000, 400000, 0, 1000,
+                          11, 22, 300000, 350000, 400000, 0, 1200)
+        totals = read_decision_totals(raw)
+        verify_decision_totals(totals, 1200)
+        with self.assertRaisesRegex(ValueError, "predate"):
+            verify_decision_totals(totals, 1201)
+        with self.assertRaisesRegex(ValueError, "before open"):
+            verify_decision_totals(totals, None)
+        verify_decision_totals(read_decision_totals(bytes(112)), None)
+        with self.assertRaisesRegex(ValueError, "extent"):
+            read_decision_totals(raw[:-1])
+        for field, value in (("actual_max_ns", 0), ("grant_at_max_ns", 1),
+                             ("largest_grant_ns", 400001), ("overruns", 1)):
+            modified = dict(totals)
+            modified[8] = {**totals[8], field: value}
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "lifetime totals"):
+                verify_decision_totals(modified, 1200)
+
+
+if __name__ == "__main__":
+    unittest.main()

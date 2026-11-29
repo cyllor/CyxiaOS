@@ -10,7 +10,7 @@ use super::role_loader::high_leaf;
 use super::role_loader::{COPY_BUFFER, now_ns, sync_code, tlbi};
 #[cfg(cyxia_resident_net)]
 use super::{net_entropy::Entropy, network_worker};
-use super::{recovery, startup_catalog};
+use super::{recovery, signed_control, startup_catalog};
 use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_arch_aarch64::{cpu, mmu, timer, user};
@@ -53,9 +53,8 @@ mod file_owner;
 mod file_owner_budget;
 #[cfg(cyxia_file_read_client)]
 pub(super) use file_owner::client_read::{
-    snapshot_fence as file_snapshot_fence,
-    snapshot_maintenance as file_snapshot_maintenance, snapshot_rebind as file_snapshot_rebind,
-    snapshot_writes as file_snapshot_writes,
+    snapshot_fence as file_snapshot_fence, snapshot_maintenance as file_snapshot_maintenance,
+    snapshot_rebind as file_snapshot_rebind, snapshot_writes as file_snapshot_writes,
     stage as stage_file_client,
 };
 #[cfg(cyxia_file_read_client)]
@@ -132,11 +131,15 @@ impl Backing {
 // CPU0 owns it through preparation. Only the appointed secondary acquires
 // its context and retires its root after the release publication.
 #[unsafe(link_section = ".bss.sec_n")]
-#[cfg_attr(feature = "v020-el1-kaslr", unsafe(export_name = "V020_SIGNED_BUSINESS_BACKING"))]
+#[cfg_attr(
+    feature = "v020-el1-kaslr",
+    unsafe(export_name = "V020_SIGNED_BUSINESS_BACKING")
+)]
 static mut BACKING: [Backing; BUSINESS_CORES] = [const { Backing::ZERO }; BUSINESS_CORES];
 static mut CONTEXTS: [user::Context; BUSINESS_CORES] =
     [const { user::Context::empty() }; BUSINESS_CORES];
 static PREPARED: AtomicU64 = AtomicU64::new(0);
+static STAGED_EPOCH: AtomicU64 = AtomicU64::new(0);
 static PUBLISHED: AtomicU64 = AtomicU64::new(0);
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 #[used]
@@ -151,6 +154,12 @@ static mut SCHEDULER: Scheduler = Scheduler::new();
 
 pub(super) fn is_live_epoch(epoch: u64) -> bool {
     epoch != 0 && epoch != CLOSED && EPOCH.load(Ordering::Acquire) == epoch
+}
+
+pub(super) fn is_staged_epoch(epoch: u64) -> bool {
+    epoch != 0
+        && STAGED_EPOCH.load(Ordering::Acquire) == epoch
+        && EPOCH.load(Ordering::Acquire) == 0
 }
 
 #[cfg(cyxia_business_task_services)]
@@ -198,7 +207,8 @@ pub(super) fn addresses(
     const PAIR_DRAW_BYTES: usize = placement::MAX_RANDOM_ATTEMPTS * 16;
     const ANON_DRAW_BYTES: usize = placement::MAX_RANDOM_ATTEMPTS * 8;
     const PAIR_BYTES: usize = LAYOUTS * PAIR_DRAW_BYTES;
-    const DRAW_BYTES: usize = PAIR_BYTES + cfg!(cyxia_business_task_services) as usize * ANON_DRAW_BYTES;
+    const DRAW_BYTES: usize =
+        PAIR_BYTES + cfg!(cyxia_business_task_services) as usize * ANON_DRAW_BYTES;
     let mut randomness = Zeroizing::new([0u8; DRAW_BYTES]);
     let mut standalone = || {
         super::net_entropy::startup_aslr(info, policy.boot_epoch(), &mut randomness[..], || {
@@ -234,7 +244,9 @@ pub(super) fn addresses(
                 .transpose()?,
             #[cfg(cyxia_business_task_services)]
             anonymous: (index + 1 == GROUP_CPU)
-                .then(|| placement::select_anonymous_aperture(randomness[PAIR_BYTES..].as_chunks().0))
+                .then(|| {
+                    placement::select_anonymous_aperture(randomness[PAIR_BYTES..].as_chunks().0)
+                })
                 .transpose()?,
             #[cfg(cyxia_file_owner_package)]
             file_owner: (index + 1 == file_owner::CPU)
@@ -603,13 +615,14 @@ pub(super) fn prepare_file_owner(
     Ok(())
 }
 
-pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
+pub(super) fn seal_prepared(policy: &ConfirmedBootPolicy<'_>) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
     if cpu::slot() != 0
         || epoch == 0
         || epoch == CLOSED
         || ONLINE.load(Ordering::Acquire) != REQUIRED_ONLINE
         || PREPARED.load(Ordering::Acquire) != BUSINESS_MASK
+        || STAGED_EPOCH.load(Ordering::Acquire) != 0
         || EPOCH.load(Ordering::Acquire) != 0
     {
         return Err(Error::Denied);
@@ -622,17 +635,48 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     if !file_owner::prepared(epoch) {
         return Err(Error::Denied);
     }
-    let token = Token {
-        generation: epoch,
-        plane: Plane::Business,
-    };
     #[cfg(cyxia_resident_net)]
     if network_worker::staged(epoch) {
         try_scheduler(|scheduler| network_worker::admit(scheduler, layout(epoch)))
             .ok_or(Error::Busy)??;
     }
-    for gate in &GATES[1..=BUSINESS_CORES] {
-        gate.open(token)?;
+    STAGED_EPOCH.store(epoch, Ordering::Release);
+    Ok(())
+}
+
+pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
+    let epoch = policy.boot_epoch();
+    if cpu::slot() != 0
+        || ONLINE.load(Ordering::Acquire) != REQUIRED_ONLINE
+        || !is_staged_epoch(epoch)
+    {
+        return Err(Error::Denied);
+    }
+    if signed_control::native_active() && signed_control::startup_ready(epoch, now_ns())?.is_none()
+    {
+        return Err(Error::NotReady);
+    }
+    let token = Token {
+        generation: epoch,
+        plane: Plane::Business,
+    };
+    let gates = &GATES[1..=BUSINESS_CORES];
+    let close_unpublished = |opened: usize| {
+        for gate in &gates[..opened] {
+            // The worker cannot acquire a turn before EPOCH is published.
+            gate.close(token).expect("unpublished business gate");
+        }
+    };
+    for (index, gate) in gates.iter().enumerate() {
+        if let Err(error) = gate.open(token) {
+            close_unpublished(index);
+            return Err(error);
+        }
+    }
+    #[cfg(cyxia_business_task_services)]
+    if let Err(error) = task_services::open_vm_admission(epoch) {
+        close_unpublished(gates.len());
+        return Err(error);
     }
     // The shared handoff is after all roots, scheduler admissions and target
     // gates have been published. No secondary can observe a partial roster.
@@ -643,12 +687,23 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     Ok(BUSINESS_MASK)
 }
 
+#[cfg(cyxia_business_task_services)]
+pub(super) fn fence_vm_admission() {
+    task_services::fence_vm_admission();
+}
+
 pub(super) fn close() {
+    #[cfg(cyxia_business_task_services)]
+    fence_vm_admission();
     #[cfg(cyxia_resident_net)]
     network_worker::close();
     // EPOCH is rechecked after acquiring each individual gate. A grant that
     // entered before this store still owns its exact completion and pages.
     let epoch = EPOCH.swap(CLOSED, Ordering::AcqRel);
+    #[cfg(cyxia_business_task_services)]
+    if epoch == 0 {
+        task_services::abort_prepared();
+    }
     if epoch == 0 || epoch == CLOSED {
         return;
     }
@@ -1081,7 +1136,13 @@ pub(crate) fn worker(slot: usize) -> ! {
                 let cost = timer::cpu_elapsed_ns(started);
                 let finished_ns = now_ns();
                 (
-                    scheduler.complete(dispatch, cost, next, finished_ns),
+                    scheduler.settle_dispatch(
+                        dispatch,
+                        cost,
+                        next,
+                        finished_ns,
+                        entered && !failed,
+                    ),
                     cost,
                     finished_ns,
                 )

@@ -226,17 +226,108 @@ fn real_quarantine_and_zero_proof_gate_local_return() {
 #[test]
 fn cross_boot_pool_is_not_accepted_by_the_root_book() {
     let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let mut other_rows = vec![FrameMeta::ZERO; COUNT];
+    let other_ledger = ledger(&mut other_rows);
     let ledger = ledger(&mut rows);
     let mut a = Custody::<4>::new(1).unwrap();
     let mut b = Custody::<4>::new(2).unwrap();
     let mut root = a.register::<8>(&ledger, Owner::Root, 1, &IDS).unwrap();
-    let other = b.register::<8>(&ledger, Owner::Cpu1, 1, &[]).unwrap();
+    let _other_root = b.register::<8>(&other_ledger, Owner::Root, 1, &[]).unwrap();
+    let other = b.register::<8>(&other_ledger, Owner::Cpu1, 1, &[]).unwrap();
     let batch = root.tail(2).unwrap();
     assert_eq!(
         a.export(&ledger, 1, &mut root, other.identity(), batch),
         Err(Error::Stale)
     );
     assert_eq!(root.free(), 4);
+}
+
+#[test]
+fn boot_root_selection_fences_the_reference_allocator_and_second_book() {
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let mut ledger = ledger(&mut rows);
+    let mut book = Custody::<4>::new(1).unwrap();
+    let mut other_book = Custody::<4>::new(1).unwrap();
+    let mut root = book.register::<8>(&ledger, Owner::Root, 1, &IDS).unwrap();
+    assert_eq!(
+        other_book
+            .register::<8>(&ledger, Owner::Root, 1, &IDS)
+            .err(),
+        Some(Error::Conflict)
+    );
+    assert_eq!(
+        other_book.register::<8>(&ledger, Owner::Cpu1, 1, &[]).err(),
+        Some(Error::Stale)
+    );
+    let mut cpu = book.register::<8>(&ledger, Owner::Cpu1, 1, &[]).unwrap();
+    let batch = root.tail(IDS.len()).unwrap();
+    book.export(&ledger, 1, &mut root, cpu.identity(), batch)
+        .unwrap();
+    for marker in [State::Pending, State::Unknown] {
+        assert_eq!(book.query(1).unwrap().state(), marker);
+        assert_eq!(ledger.reserve(ACTOR), Err(Error::Busy));
+        assert_eq!(ledger.reserve_batch::<2>(2, ACTOR), Err(Error::Busy));
+        assert_eq!(ledger.reserve_exact(IDS[0], ACTOR), Err(Error::Busy));
+        assert_eq!(
+            ledger.reserve_exact_batch::<4>(&IDS, ACTOR),
+            Err(Error::Busy)
+        );
+        assert_eq!(
+            root.reserve(&mut ledger, ACTOR).err(),
+            Some(Error::Capacity)
+        );
+        assert_eq!(cpu.reserve(&mut ledger, ACTOR).err(), Some(Error::Capacity));
+        book.mark_unknown(1).unwrap();
+    }
+    book.reconcile_cancel(&ledger, 1, &mut root, || Ok(()))
+        .unwrap();
+    let p = root.reserve(&mut ledger, ACTOR).unwrap();
+    assert_eq!(p.handle().index(), IDS[3]);
+    assert_eq!(p.handle().generation(), 1);
+}
+
+#[test]
+fn first_fit_cannot_be_replaced_by_delegation_after_allocating() {
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let mut ledger = ledger(&mut rows);
+    let before = ledger.reserve(ACTOR).unwrap();
+    let mut book = Custody::<4>::new(1).unwrap();
+    assert_eq!(
+        book.register::<8>(&ledger, Owner::Root, 1, &IDS[1..]).err(),
+        Some(Error::Conflict)
+    );
+    assert_eq!(ledger.reserve(ACTOR).unwrap().index(), before.index() + 1);
+}
+
+#[test]
+fn live_pool_and_transfer_book_reject_another_table_with_equal_boot_and_ids() {
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let mut other_rows = vec![FrameMeta::ZERO; COUNT];
+    let mut other_ledger = ledger(&mut other_rows);
+    let ledger = ledger(&mut rows);
+    let mut a = Custody::<4>::new(1).unwrap();
+    let mut b = Custody::<4>::new(1).unwrap();
+    let mut root = a.register::<8>(&ledger, Owner::Root, 1, &IDS).unwrap();
+    let cpu = a.register::<8>(&ledger, Owner::Cpu1, 1, &[]).unwrap();
+    let _other_root = b
+        .register::<8>(&other_ledger, Owner::Root, 1, &IDS)
+        .unwrap();
+    let other_cpu = b.register::<8>(&other_ledger, Owner::Cpu1, 1, &[]).unwrap();
+    let batch = root.tail(IDS.len()).unwrap();
+    assert_eq!(
+        root.reserve(&mut other_ledger, ACTOR).err(),
+        Some(Error::Stale)
+    );
+    assert_eq!(
+        a.export(&other_ledger, 1, &mut root, cpu.identity(), batch),
+        Err(Error::Stale)
+    );
+    assert_eq!(
+        a.export(&ledger, 1, &mut root, other_cpu.identity(), batch),
+        Err(Error::Stale)
+    );
+    assert_eq!(root.free(), IDS.len());
+    assert_eq!(a.query(1), Err(Error::Stale));
 }
 
 #[test]
@@ -372,6 +463,7 @@ fn dual_quota_and_exact_frame_prepare_succeed_under_one_serialized_owner() {
 
 #[test]
 fn real_pool_rejection_retains_quota_and_does_not_consume_slot() {
+    use cyxia_kernel_core::control_plane::Error as QError;
     use cyxia_kernel_core::v0301_candidate::quota::{LocalQuota, PrepareError, Resource};
     let mut rows = vec![FrameMeta::ZERO; COUNT];
     let mut ledger = ledger(&mut rows);
@@ -393,8 +485,12 @@ fn real_pool_rejection_retains_quota_and_does_not_consume_slot() {
         .unwrap();
     let mut clean = LocalQuota::new(1, 1, Resource::Page, 1).unwrap();
     clean.bind_group(0, 1, 1).unwrap();
-    // Token generations must match the first successful reservation in the reference ledger.
-    assert_eq!(token, clean.prepare(0, 0, 1, 1, 1).unwrap());
+    // The failed attempt did not advance this slot. Even with an equal slot
+    // generation, the two ledgers issue distinct, nontransferable tokens.
+    let reference = clean.prepare(0, 0, 1, 1, 1).unwrap();
+    assert_eq!(token.generation(), reference.generation());
+    assert_ne!(token, reference);
+    assert_eq!(quota.rollback(reference), Err(QError::Stale));
     assert_eq!(page.handle().index(), IDS[3]);
     assert_eq!((quota.physical_free(), quota.group_free(0, 1)), (0, Ok(0)));
 }
@@ -602,30 +698,34 @@ mod bound_quota {
     #[test]
     fn equal_inventory_wrong_pool_generation_cannot_reclaim_bound_handle() {
         let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut other_rows = vec![FrameMeta::ZERO; COUNT];
         let mut l = ledger(&mut rows);
+        let mut other = ledger(&mut other_rows);
         let mut pool = shard(&l);
         let mut q = quota();
         let mut page = q.reserve_page(0, 0, 1, &mut pool, &mut l, ACTOR).unwrap();
         l.quarantine(page.handle().unwrap()).unwrap();
-        // Deliberately exercise an invalid second registration with disjoint
-        // frame IDs, equal counts and a different pool generation.
+        // Give the foreign registration equal counts and a different pool
+        // generation in its independently selected physical ledger.
         let mut other_book = Custody::<2>::new(1).unwrap();
         let mut other_root = other_book
-            .register::<4>(&l, Owner::Root, 1, &IDS[..2])
+            .register::<4>(&other, Owner::Root, 1, &IDS[..2])
             .unwrap();
-        let mut other_pool = other_book.register::<4>(&l, Owner::Cpu1, 2, &[]).unwrap();
+        let mut other_pool = other_book
+            .register::<4>(&other, Owner::Cpu1, 2, &[])
+            .unwrap();
         let batch = other_root.tail(2).unwrap();
         other_book
-            .export(&l, 1, &mut other_root, other_pool.identity(), batch)
+            .export(&other, 1, &mut other_root, other_pool.identity(), batch)
             .unwrap();
-        other_book.import(&l, 1, &mut other_pool).unwrap();
-        let other_page = other_pool.reserve(&mut l, ACTOR).unwrap();
+        other_book.import(&other, 1, &mut other_pool).unwrap();
+        let other_page = other_pool.reserve(&mut other, ACTOR).unwrap();
         assert_eq!(
             (other_pool.free(), other_pool.owned()),
             (pool.free(), pool.owned())
         );
         assert_eq!(
-            q.cancel_page(&mut page, &mut other_pool, &mut l, |_| panic!()),
+            q.cancel_page(&mut page, &mut other_pool, &mut other, |_| panic!()),
             Err(PrepareError::Resource(Error::Unauthorized))
         );
         assert!(page.handle().is_some());
@@ -635,9 +735,9 @@ mod bound_quota {
         );
         q.cancel_page(&mut page, &mut pool, &mut l, |_| Ok(()))
             .unwrap();
-        l.quarantine(other_page.handle()).unwrap();
+        other.quarantine(other_page.handle()).unwrap();
         other_pool
-            .reclaim(&mut l, &mut Some(other_page), |_| Ok(()))
+            .reclaim(&mut other, &mut Some(other_page), |_| Ok(()))
             .unwrap();
     }
 
@@ -919,9 +1019,11 @@ mod registration_binding {
     #[test]
     fn equal_empty_other_registration_cannot_import_after_export() {
         let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut other_rows = vec![FrameMeta::ZERO; COUNT];
         let l = ledger(&mut rows);
+        let other_ledger = ledger(&mut other_rows);
         let (mut a, mut ar, mut ap) = registered(&l, 1, &IDS[..2]);
-        let (mut b, mut br, mut bp) = registered(&l, 2, &IDS[2..]);
+        let (mut b, mut br, mut bp) = registered(&other_ledger, 2, &IDS[2..]);
         let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
         let batch = ar.tail(2).unwrap();
         a.export(&l, 1, &mut ar, ap.identity(), batch).unwrap();
@@ -929,10 +1031,11 @@ mod registration_binding {
         q.export_pages(&mut a, &l, 2, &mut ap, ar.identity(), batch)
             .unwrap();
         let other = br.tail(2).unwrap();
-        b.export(&l, 1, &mut br, bp.identity(), other).unwrap();
+        b.export(&other_ledger, 1, &mut br, bp.identity(), other)
+            .unwrap();
         let version = b.generation();
         assert_eq!(
-            q.import_pages(&mut b, &l, 1, &mut bp),
+            q.import_pages(&mut b, &other_ledger, 1, &mut bp),
             Err(PrepareError::Quota(QError::Denied))
         );
         assert_eq!(
@@ -947,24 +1050,28 @@ mod registration_binding {
     #[test]
     fn equal_nonempty_other_registration_cannot_reserve_or_export() {
         let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut other_rows = vec![FrameMeta::ZERO; COUNT];
         let mut l = ledger(&mut rows);
+        let mut other_ledger = ledger(&mut other_rows);
         let (mut a, mut ar, mut ap) = registered(&l, 1, &IDS[..2]);
-        let (mut b, mut br, mut bp) = registered(&l, 2, &IDS[2..]);
+        let (mut b, mut br, mut bp) = registered(&other_ledger, 2, &IDS[2..]);
         let batch = ar.tail(2).unwrap();
         a.export(&l, 1, &mut ar, ap.identity(), batch).unwrap();
         let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
         q.bind_group(0, 1, 2).unwrap();
         q.import_pages(&mut a, &l, 1, &mut ap).unwrap();
         let other = br.tail(2).unwrap();
-        b.export(&l, 1, &mut br, bp.identity(), other).unwrap();
-        b.import(&l, 1, &mut bp).unwrap();
+        b.export(&other_ledger, 1, &mut br, bp.identity(), other)
+            .unwrap();
+        b.import(&other_ledger, 1, &mut bp).unwrap();
         assert_eq!(
-            q.reserve_page(0, 0, 1, &mut bp, &mut l, ACTOR).err(),
+            q.reserve_page(0, 0, 1, &mut bp, &mut other_ledger, ACTOR)
+                .err(),
             Some(PrepareError::Quota(QError::Denied))
         );
         let version = b.generation();
         assert_eq!(
-            q.export_pages(&mut b, &l, 2, &mut bp, br.identity(), other),
+            q.export_pages(&mut b, &other_ledger, 2, &mut bp, br.identity(), other),
             Err(PrepareError::Quota(QError::Denied))
         );
         assert_eq!(
@@ -976,7 +1083,7 @@ mod registration_binding {
             ),
             (2, 2, Ok(2), version)
         );
-        assert_eq!(l.exact_free(IDS[3]), Ok(true));
+        assert_eq!(other_ledger.exact_free(IDS[3]), Ok(true));
         let page = q.reserve_page(0, 0, 1, &mut ap, &mut l, ACTOR).unwrap();
         assert_eq!(page.handle().unwrap().index(), IDS[1]);
     }
@@ -984,26 +1091,31 @@ mod registration_binding {
     #[test]
     fn failed_initial_import_does_not_pin_registration() {
         let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut other_rows = vec![FrameMeta::ZERO; COUNT];
         let l = ledger(&mut rows);
+        let other_ledger = ledger(&mut other_rows);
         let (mut a, _ar, mut ap) = registered(&l, 1, &IDS[..2]);
-        let (mut b, mut br, mut bp) = registered(&l, 2, &IDS[2..]);
+        let (mut b, mut br, mut bp) = registered(&other_ledger, 2, &IDS[2..]);
         let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
         assert_eq!(
             q.import_pages(&mut a, &l, 1, &mut ap),
             Err(PrepareError::Resource(Error::Stale))
         );
         let batch = br.tail(2).unwrap();
-        b.export(&l, 1, &mut br, bp.identity(), batch).unwrap();
-        q.import_pages(&mut b, &l, 1, &mut bp).unwrap();
+        b.export(&other_ledger, 1, &mut br, bp.identity(), batch)
+            .unwrap();
+        q.import_pages(&mut b, &other_ledger, 1, &mut bp).unwrap();
         assert_eq!(q.physical_free(), 2);
     }
 
     #[test]
     fn wrong_registration_cannot_cancel_unknown_or_invoke_proof() {
         let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut other_rows = vec![FrameMeta::ZERO; COUNT];
         let l = ledger(&mut rows);
+        let other_ledger = ledger(&mut other_rows);
         let (mut a, mut ar, mut ap) = registered(&l, 1, &IDS[..2]);
-        let (mut b, mut br, mut bp) = registered(&l, 2, &IDS[2..]);
+        let (mut b, mut br, mut bp) = registered(&other_ledger, 2, &IDS[2..]);
         let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
         let batch = ar.tail(2).unwrap();
         a.export(&l, 1, &mut ar, ap.identity(), batch).unwrap();
@@ -1011,16 +1123,18 @@ mod registration_binding {
         q.export_pages(&mut a, &l, 2, &mut ap, ar.identity(), batch)
             .unwrap();
         let other = br.tail(2).unwrap();
-        b.export(&l, 1, &mut br, bp.identity(), other).unwrap();
-        b.import(&l, 1, &mut bp).unwrap();
-        b.export(&l, 2, &mut bp, br.identity(), other).unwrap();
+        b.export(&other_ledger, 1, &mut br, bp.identity(), other)
+            .unwrap();
+        b.import(&other_ledger, 1, &mut bp).unwrap();
+        b.export(&other_ledger, 2, &mut bp, br.identity(), other)
+            .unwrap();
         assert_eq!(
-            q.cancel_pages(&mut b, &l, 2, &mut bp),
+            q.cancel_pages(&mut b, &other_ledger, 2, &mut bp),
             Err(PrepareError::Quota(QError::Denied))
         );
         b.mark_unknown(2).unwrap();
         assert_eq!(
-            q.reconcile_cancel_pages(&mut b, &l, 2, &mut bp, || panic!(
+            q.reconcile_cancel_pages(&mut b, &other_ledger, 2, &mut bp, || panic!(
                 "wrong registration reached proof"
             )),
             Err(PrepareError::Quota(QError::Denied))
@@ -1045,14 +1159,19 @@ mod registration_binding {
     #[test]
     fn foreign_reservation_cannot_activate_equal_slot_in_other_registration() {
         let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut other_rows = vec![FrameMeta::ZERO; COUNT];
         let mut l = ledger(&mut rows);
+        let mut other_ledger = ledger(&mut other_rows);
         let (mut a, mut ap) = paired(&l, 1, &IDS[..2]);
-        let (mut b, mut bp) = paired(&l, 2, &IDS[2..]);
+        let (mut b, mut bp) = paired(&other_ledger, 2, &IDS[2..]);
         let pa = a.reserve_page(0, 0, 1, &mut ap, &mut l, ACTOR).unwrap();
-        let mut pb = b.reserve_page(0, 0, 1, &mut bp, &mut l, ACTOR).unwrap();
+        let mut pb = b
+            .reserve_page(0, 0, 1, &mut bp, &mut other_ledger, ACTOR)
+            .unwrap();
         assert_eq!(b.activate_page(&pa), Err(QError::Stale));
-        l.quarantine(pb.handle().unwrap()).unwrap();
-        b.cancel_page(&mut pb, &mut bp, &mut l, |_| Ok(())).unwrap();
+        other_ledger.quarantine(pb.handle().unwrap()).unwrap();
+        b.cancel_page(&mut pb, &mut bp, &mut other_ledger, |_| Ok(()))
+            .unwrap();
         assert_eq!((b.physical_free(), b.group_free(0, 1)), (2, Ok(2)));
         a.activate_page(&pa).unwrap();
     }
@@ -1060,17 +1179,21 @@ mod registration_binding {
     #[test]
     fn foreign_reservation_cannot_mark_other_registration_unknown() {
         let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut other_rows = vec![FrameMeta::ZERO; COUNT];
         let mut l = ledger(&mut rows);
+        let mut other_ledger = ledger(&mut other_rows);
         let (mut a, mut ap) = paired(&l, 1, &IDS[..2]);
-        let (mut b, mut bp) = paired(&l, 2, &IDS[2..]);
+        let (mut b, mut bp) = paired(&other_ledger, 2, &IDS[2..]);
         let pa = a.reserve_page(0, 0, 1, &mut ap, &mut l, ACTOR).unwrap();
-        let mut pb = b.reserve_page(0, 0, 1, &mut bp, &mut l, ACTOR).unwrap();
+        let mut pb = b
+            .reserve_page(0, 0, 1, &mut bp, &mut other_ledger, ACTOR)
+            .unwrap();
         a.activate_page(&pa).unwrap();
         b.activate_page(&pb).unwrap();
         assert_eq!(b.mark_page_unknown(&pa), Err(QError::Stale));
         b.mark_page_unknown(&pb).unwrap();
-        l.quarantine(pb.handle().unwrap()).unwrap();
-        b.reclaim_page(&mut pb, &mut bp, &mut l, |_| Ok(()))
+        other_ledger.quarantine(pb.handle().unwrap()).unwrap();
+        b.reclaim_page(&mut pb, &mut bp, &mut other_ledger, |_| Ok(()))
             .unwrap();
         assert_eq!((b.physical_free(), b.group_free(0, 1)), (2, Ok(2)));
     }
