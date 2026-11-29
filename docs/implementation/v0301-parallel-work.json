@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "98de2bf395a21b138db1c2eadf0b114ee8af99bd",
+  "base_sha": "cbad936228a38876f2776a05bc480a50b88ed5e9",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R19 containing commit parent 98de2bf395a21b138db1c2eadf0b114ee8af99bd; independently tested code-only tree e87e125061b8462212a953d21f906962b7578cda; verify actual HEAD and exact blobs before using whitelist; DRAFT not G1 freeze.",
+  "head_binding": "R21 ledger-only commit parent cbad936228a38876f2776a05bc480a50b88ed5e9 exact locally reconstructed code tree 1c5c1be45c4ca64fc491a4e6f1fb4f74188362a0; fresh HEAD and blob identity checks required; DRAFT not G1 freeze.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -25,7 +25,12 @@
     "tools/test_v020_frame_meta.py",
     "kernel/src/arch/aarch64/production/signed_business.rs",
     "kernel/src/arch/aarch64/production/signed_control/native.rs",
-    "all unlisted shared interfaces and formal acceptance ledgers"
+    "all unlisted shared interfaces and formal acceptance ledgers",
+    "tools/v020_tls_peer.py",
+    "tools/test_v020_tls_peer.py",
+    "tools/v020_production_modes.py",
+    "tools/v0301_runtime_coverage.py",
+    "tools/test_v0301_runtime_coverage.py"
   ],
   "packages": [
     {
@@ -813,7 +818,7 @@
       "package_id": "R16-CPU-MINIMUM-01",
       "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
       "role": "CPU 并发机制",
-      "base_sha": "1901de42e3aca6525d4ce237dda079200d09022f",
+      "base_sha": "cbad936228a38876f2776a05bc480a50b88ed5e9",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F02 8.1–8.2",
       "authority_objects": [
@@ -824,16 +829,19 @@
         "crates/prototype/tests/domain_tasks.rs"
       ],
       "new_files": [],
-      "file_whitelist": [],
-      "shared_interface_version": "Proposed only; no write permission pending main original DOCX review and current blob recheck",
+      "file_whitelist": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs"
+      ],
+      "shared_interface_version": "R21 exact blobs, prototype-only; DRAFT",
       "dependencies": [],
-      "state": "PROPOSED_PENDING_DESIGN_REVIEW",
-      "scope": "Minimum commitments during slice enlargement; preserve budgets and existing scheduling recovery. No native call-site or shared ABI changes. Read-only until main confirms original design and grants exclusive whitelist. R17 original F02/SAD-00 reviewed; local rebuilt exact tree hashes match proposal, connector domain_tasks.rs SHA inconsistent with local/ledger. Remain read-only pending exact byte identity reconciliation. Candidate scope includes service dispatch admission and slice enlargement protecting runnable minima, existing budgets unchanged.",
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "F02 8.1–8.2 bounded prototype scheduler minimum commitments for admission, dispatch, slice enlargement, migration and service reservation. Preserve existing budgets, no native call sites, ABI or independent authority. Correct prior typo in test blob; main independently rechecked original F02 and both source blobs. RED/GREEN and adjacent regressions; no native or formal claim.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
           "crates/prototype/src/domains/tasks/scheduler.rs": "870fbffb70904cb4598827e2ac4b1db3b0c71bb5",
-          "crates/prototype/tests/domain_tasks.rs": "be6a463063a04221a7910f4ef4dca8e4dfddd05"
+          "crates/prototype/tests/domain_tasks.rs": "be6a463063a04221a7910f4efb4dca8e4dfddd05"
         }
       }
     },
@@ -1090,6 +1098,45 @@
         "native": "NOT_RUN",
         "formal_closures": 0
       }
+    },
+    {
+      "package_id": "R21-FS-CHECKPOINT-CONSUMER-01",
+      "task_id": "Automation_c1574819ec688191962a21ef76cab01f",
+      "role": "文件快照恢复",
+      "base_sha": "cbad936228a38876f2776a05bc480a50b88ed5e9",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F05 主§9.3–9.5；F06 主§9.8–9.10.2",
+      "authority_objects": [
+        "host checkpoint pair precheck consumers only"
+      ],
+      "existing_files": [
+        "tools/package_v020_recovery_store.py",
+        "tools/v020_snapshot_envelopes.py",
+        "tools/test_package_v020_recovery_store.py",
+        "tools/test_v020_snapshot_envelopes.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tools/package_v020_recovery_store.py",
+        "tools/v020_snapshot_envelopes.py",
+        "tools/test_package_v020_recovery_store.py",
+        "tools/test_v020_snapshot_envelopes.py"
+      ],
+      "shared_interface_version": "R21 current schema read-only precheck; no G1 freeze",
+      "dependencies": [
+        "R13-FS-FIXTURE-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Align host prechecks with native checkpoint-pair requirements. Reproduce exact generation, position, LSN and epoch discrepancies, retain negative and positive controls. No actual signing, native recovery, on-disk format, ABI, OPEN_WRITES, or approval changes. Integrated historical fixture package is closed for edits; this is exclusive new assignment.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tools/package_v020_recovery_store.py": "56eb586c6c26deb0f88ac733efa7a26789b5d3c8",
+          "tools/v020_snapshot_envelopes.py": "cb99d4ba3692e6214fc0671fa3ffbca659e212e9",
+          "tools/test_package_v020_recovery_store.py": "b0f4c888117b6a1d52deec24e24fdf3cac772b63",
+          "tools/test_v020_snapshot_envelopes.py": "526efc46d8914a4c5ed8f78e15190459e8cee438"
+        }
+      }
     }
   ],
   "dependency_dag": [
@@ -1207,19 +1254,22 @@
       "from": "R16-SINGLE-LOCAL-STORE-TEST-01",
       "to": "MAIN-CLUSTER-DELETE",
       "condition": "preserve all local tests before removing historical feature"
+    },
+    {
+      "from": "R13-FS-FIXTURE-01",
+      "to": "R21-FS-CHECKPOINT-CONSUMER-01",
+      "condition": "prior fixture integrated; exclusive host-only consistency candidate"
     }
   ],
   "previous_round": {
-    "head": "98de2bf395a21b138db1c2eadf0b114ee8af99bd",
-    "ci_run": 46271290971,
-    "ci": "7/7 success (push job query)",
+    "head": "8628c32a5c500eb37778219cd4567d1fda10f685",
+    "ci_run": 46281324502,
+    "ci": "7/7 success; existing fixture evidence only",
     "integrated_candidates": [
-      "R19-MAIN-FS-LOG-MAGIC-01",
-      "R19-MAIN-LOCAL-VOLUME-BOUND-01",
-      "R19-MAIN-FEATURE-CLOSURE-01"
+      "R20-MAIN-NET-PEER-EVIDENCE-01",
+      "R21-MAIN-F15-QMP-SHAPE-01"
     ],
     "formal_closures": 0,
-    "main_retest_code_patch_sha256": "d6380f331b49310605b9a698d72c4353eef20cce164c6fa56a9726a3e9a1d829",
     "retained_candidates": [
       "R18-F15-DENSE-OWNER-01",
       "R11-F12-01",
@@ -1309,6 +1359,27 @@
       "evidence_sha256": "1ab79cddb84193405c4544a4189d3c37e53078ccff88481bbb52a95c56615b13",
       "scope": "Three independent main-owned code packages: strict baseline log magic; local volume record bound decoupling; feature-aware default local link guard. 731 core lib + 16 integration + 6 volume host test passes, 193 Python, two core cross-builds. Two completed worker archives 187 internal SHA, FS 501 frames and reconstructed media replay, SVC source and binary replay. F15 candidate bytes unavailable. Fresh candidate native NOT_RUN; no proof closure.",
       "formal_closures": 0
+    },
+    {
+      "round": "R21",
+      "base_sha": "8628c32a5c500eb37778219cd4567d1fda10f685",
+      "sync_commit": "908815983dbe9372251b862201c3d58b741e3ced",
+      "code_commit": "6e45b117ef41217d77526b2bd4c1356bff063a3f",
+      "code_tree": "20ba098c377c7c7d62e857a16a4d6bf59d1d2431",
+      "package_id": "R20-MAIN-NET-PEER-EVIDENCE-01",
+      "patch_sha256": "916cec31ab8f868fd824e58b63dea82b5501fb2c5a4b31cc8b34f9159c4219b1",
+      "scope": "Original TLS host candidate independently replayed; RED 5 failures, GREEN 172 tests. Exact target CI/approval pending. Add targeted CI and commit/tree logs. No production protocol changes.",
+      "formal_closures": 0
+    },
+    {
+      "round": "R21",
+      "base_sha": "6e45b117ef41217d77526b2bd4c1356bff063a3f",
+      "code_commit": "cbad936228a38876f2776a05bc480a50b88ed5e9",
+      "code_tree": "1c5c1be45c4ca64fc491a4e6f1fb4f74188362a0",
+      "package_id": "R21-MAIN-F15-QMP-SHAPE-01",
+      "patch_sha256": "7872b55cf20f75e7c1de3dd41febfa5f87c6f13e700765df57faacd5f5c04cdd",
+      "scope": "Bounded offline QMP checker strict argument/type checks. RED 7 failed assertions; GREEN 186 host tests, archived original 2/2 accepted and malformed 14/14 rejected. CI targeted combined 144 tests pass locally. Native NOT_RUN. F15 independent review only, no competing edits. Target transfer requires reviewer dependency closure.",
+      "formal_closures": 0
     }
   ],
   "gates": {
@@ -1316,5 +1387,31 @@
     "G1": "NOT_READY",
     "G4-QEMU": "NOT_RUN",
     "G5-ARCH": "NOT_RUN"
-  }
+  },
+  "target_integrations": [
+    {
+      "package_id": "R19-MAIN-FEATURE-CLOSURE-01",
+      "state": "MERGED_ENGINEERING_ONLY",
+      "pr": 109,
+      "merge_commit": "02f49e69669799631e9c506bf6bfd0f763401fdf",
+      "target_base": "85e726a60f2232def89ee71a08f84505ecd9910a",
+      "ci_run": 46281394880,
+      "ci": "3/3 success",
+      "sync_commit": "908815983dbe9372251b862201c3d58b741e3ced",
+      "rollback_boundary": "PR109 independent merge"
+    },
+    {
+      "package_id": "R20-MAIN-NET-PEER-EVIDENCE-01",
+      "state": "VERIFIED_LOCAL_TARGET_CI_PENDING",
+      "source_commit": "6e45b117ef41217d77526b2bd4c1356bff063a3f",
+      "target_base": "02f49e69669799631e9c506bf6bfd0f763401fdf",
+      "rollback_boundary": "3 tool files and targeted workflow only"
+    },
+    {
+      "package_id": "R21-MAIN-F15-QMP-SHAPE-01",
+      "state": "BLOCKED_TARGET_DEPENDENCY",
+      "source_commit": "cbad936228a38876f2776a05bc480a50b88ed5e9",
+      "rollback_boundary": "QMP reviewer and targeted dev workflow only"
+    }
+  ]
 }
