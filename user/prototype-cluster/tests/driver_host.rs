@@ -6,7 +6,7 @@ use std::cell::RefCell;
 mod driver;
 #[path = "../src/runtime.rs"]
 mod runtime;
-#[path = "../../../kernel/src/unified_store/identity.rs"]
+#[path = "../../../kernel/src/runtime/local_store/identity.rs"]
 mod store_identity;
 #[derive(Default)]
 struct Node {
