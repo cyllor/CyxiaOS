@@ -9,10 +9,10 @@ import struct
 
 if __package__:
     from .v020_g1_genesis import ACL, ROOT
-    from .v020_snapshot_envelopes import BLOCK_BYTES, BLOCK_COUNT, INODE_BYTES, INODE_START, crc32c_zeroed
+    from .v020_snapshot_envelopes import BITMAP_START, BLOCK_BYTES, BLOCK_COUNT, DATA_START, INODE_BYTES, INODE_START, crc32c_zeroed
 else:
     from v020_g1_genesis import ACL, ROOT
-    from v020_snapshot_envelopes import BLOCK_BYTES, BLOCK_COUNT, INODE_BYTES, INODE_START, crc32c_zeroed
+    from v020_snapshot_envelopes import BITMAP_START, BLOCK_BYTES, BLOCK_COUNT, DATA_START, INODE_BYTES, INODE_START, crc32c_zeroed
 
 
 LOCATOR_LABEL = b"CYX/RECOVERY-STORE/v1"
@@ -43,12 +43,28 @@ def prepare(config, disk, inode_id):
     if os.fstat(disk.fileno()).st_size != BLOCK_COUNT * BLOCK_BYTES:
         raise ValueError("expected a complete canonical 512 MiB V0.20 raw volume")
     uuid = config[16:32]
+    checkpoints = []
     for slot in range(2):
         checkpoint = _read(disk, slot * BLOCK_BYTES, BLOCK_BYTES)
         if (not any(uuid) or checkpoint[16:32] != uuid
                 or struct.unpack_from("<IHHII", checkpoint) != (0x43594653, 1, 80, BLOCK_BYTES, BLOCK_COUNT)
                 or not _crc_matches(checkpoint, 76)):
             raise ValueError("the volume and offline configuration identity differ")
+        if (struct.unpack_from("<5I", checkpoint, 56) != (BITMAP_START, INODE_START, DATA_START, 256, 0)
+                or any(checkpoint[80:])):
+            raise ValueError("invalid v1 checkpoint geometry or reserved bytes")
+        generation, lsn, epoch = struct.unpack_from("<3Q", checkpoint, 32)
+        if not generation or not epoch:
+            raise ValueError("invalid checkpoint generation or epoch")
+        checkpoints.append((generation, lsn, epoch))
+    older, newer = sorted(checkpoints)
+    if older[0] == newer[0]:
+        if older != newer:
+            raise ValueError("conflicting same-generation checkpoints")
+    elif newer[0] != older[0] + 1 or newer[2] != older[2] + 1 or newer[1] < older[1]:
+        raise ValueError("invalid alternating checkpoint transition")
+    # Header-pair precheck only: redo scanning, replay and authorization remain
+    # independent kernel obligations; this does not authorize a mount.
 
     inode = _read(disk, INODE_START * BLOCK_BYTES + inode_id * INODE_BYTES, INODE_BYTES)
     magic, kind, reserved, generation, size = struct.unpack_from("<IHHQQ", inode)

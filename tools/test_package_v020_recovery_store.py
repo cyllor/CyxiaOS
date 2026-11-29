@@ -46,6 +46,52 @@ class RecoveryStorePackageTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "without EL0 rights"):
                 prepare(config, disk, inode_id)
 
+    def test_strict_checkpoint_pair_before_signing(self):
+        config = BUILTIN_CONFIG.read_bytes()
+        base = _superblock(config[16:32])
+
+        def changed(offset, fmt, value):
+            data = bytearray(base)
+            struct.pack_into(fmt, data, offset, value)
+            return _seal(data, BLOCK_BYTES, 76)
+
+        newer = bytearray(base)
+        struct.pack_into("<3Q", newer, 32, 2, 1, 2)
+        newer = _seal(newer, BLOCK_BYTES, 76)
+        bad_transition = bytearray(newer)
+        struct.pack_into("<Q", bad_transition, 48, 3)
+        bad_transition = _seal(bad_transition, BLOCK_BYTES, 76)
+        inode = _inode(1, 2 * BLOCK_BYTES, ROOT + 1, 2)
+        acl = _seal(struct.pack("<II3QIIQ", 1, 1, 1, 1, 1, 0, 0, 1), 64, 60)
+        with TemporaryFile() as disk:
+            disk.truncate(CAPACITY)
+            disk.seek(INODE_START * BLOCK_BYTES + INODE_BYTES)
+            disk.write(inode)
+            disk.seek(ACL * BLOCK_BYTES + 64)
+            disk.write(acl)
+            for pair in ((base, base), (base, newer), (newer, base)):
+                disk.seek(0)
+                disk.write(b"".join(pair))
+                wire, message = prepare(config, disk, 1)
+                self.assertEqual(message, b"CYX/RECOVERY-STORE/v1" + wire)
+            for name, pair in (
+                ("same-generation conflict", (base, changed(40, "<Q", 1))),
+                ("generation gap", (base, changed(32, "<Q", 3))),
+                ("epoch gap", (base, bad_transition)),
+                ("zero generation", (base, changed(32, "<Q", 0))),
+                ("zero epoch", (base, changed(48, "<Q", 0))),
+                ("bitmap geometry", (base, changed(56, "<I", 4099))),
+                ("root identity", (base, changed(72, "<I", 1))),
+                ("nonzero tail", (base, changed(80, "<B", 1))),
+                ("regressed LSN", (changed(40, "<Q", 2), newer)),
+                ("CRC", (base, base[:80] + b"\x01" + base[81:])),
+            ):
+                with self.subTest(name=name):
+                    disk.seek(0)
+                    disk.write(b"".join(pair))
+                    with self.assertRaises(ValueError):
+                        prepare(config, disk, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -57,7 +57,7 @@ def replay_qmp(raw):
     cpu = None
     serial = bytearray()
     pages = {}
-    stopped = quit_seen = greeting = False
+    stop_ack = stop_event = quit_seen = shutdown_seen = greeting = False
     for line in raw.splitlines():
         row = strict_json(line)
         m = row['message']
@@ -70,13 +70,32 @@ def replay_qmp(raw):
             continue
         require(greeting, 'missing QMP greeting')
         if direction == 'receive' and 'event' in m:
-            require('id' not in m, 'event has response identity')
+            require('id' not in m and 'return' not in m and 'error' not in m,
+                    'event has response identity')
+            event = m['event']
+            active = pending['execute'] if pending is not None else None
+            if event == 'STOP':
+                # QEMU may deliver STOP before or after the stop response,
+                # but both are required before issuing any readback request.
+                require(not stop_event and not quit_seen and
+                        (active == 'stop' or (stop_ack and pending is None)),
+                        'unexpected or duplicate STOP event')
+                stop_event = True
+            elif event == 'SHUTDOWN':
+                require(not shutdown_seen and (active == 'quit' or quit_seen),
+                        'unexpected or duplicate SHUTDOWN event')
+                shutdown_seen = True
+            else:
+                # The bounded fixture never resumes. Fail closed on any
+                # unmodelled event instead of inferring a stable stop state.
+                raise ValueError('unsupported QMP event: ' + str(event))
             continue
         require(not quit_seen, 'command after quit')
         if direction == 'send':
             ident = m.get('id')
             require(pending is None and type(ident) is int and ident not in seen,
                     'duplicate or overlapping QMP request')
+            require(not stop_ack or stop_event, 'missing STOP before next command')
             seen.add(ident)
             pending = m
             continue
@@ -85,30 +104,30 @@ def replay_qmp(raw):
         cmd, args, ret = pending['execute'], pending.get('arguments', {}), m['return']
         pending = None
         if cmd == 'query-cpus-fast':
-            require(not stopped and cpu is None and isinstance(ret, list) and len(ret) == 4
+            require(not stop_ack and cpu is None and isinstance(ret, list) and len(ret) == 4
                     and all(type(c.get('cpu-index')) is int and c.get('target') == 'aarch64'
                             and c.get('qom-type') == 'cortex-a53-arm-cpu' for c in ret)
                     and {c['cpu-index'] for c in ret} == {0,1,2,3}, 'wrong CPU roster')
             cpu = ret
         elif cmd == 'ringbuf-read':
-            require(not stopped and cpu is not None and args ==
+            require(not stop_ack and cpu is not None and args ==
                     {'device': 'cyxlog', 'format': 'base64', 'size': 1048576}, 'wrong UART request')
             serial.extend(base64.b64decode(ret, validate=True))
             require(len(serial) <= 2*1024*1024, 'UART budget exceeded')
         elif cmd == 'stop':
-            require(not stopped and cpu is not None and bool(serial), 'invalid stop order')
-            stopped = True
+            require(not stop_ack and cpu is not None and bool(serial), 'invalid stop order')
+            stop_ack = True
         elif cmd == 'pmemsave':
             name = Path(args['filename']).name
-            require(stopped and name not in pages and args['size'] == 4096 and
+            require(stop_ack and stop_event and name not in pages and args['size'] == 4096 and
                     type(args['val']) is int and args['val'] >= 0 and args['val'] % 4096 == 0,
                     'invalid or duplicate stopped readback')
             pages[name] = (args['val'], args['size'])
         elif cmd == 'quit':
-            require(stopped and pages, 'quit before readback')
+            require(stop_ack and stop_event and pages, 'quit before readback')
             quit_seen = True
         elif cmd == 'qmp_capabilities':
-            require(cpu is None and not stopped, 'late QMP capabilities')
+            require(cpu is None and not stop_ack, 'late QMP capabilities')
         else:
             raise ValueError('unsupported QMP command: ' + cmd)
     require(pending is None and greeting and quit_seen and cpu is not None,
@@ -132,8 +151,9 @@ def review(kind, evidence, source, elf, qemu):
             s['model_driven'] is False and s['qemu_exit'] == 0, 'wrong fixture outcome/scope')
     if kind == 'diagnostic':
         for key in ('full_authority', 'real_models', 'authenticated_net_mode',
-                    'media_staging_enabled', 'live_control_mode', 'tls_echo_turn_verified'):
-            require(s[key] is False, 'unsupported diagnostic promotion: ' + key)
+                    'media_staging_enabled', 'live_control_mode', 'tls_echo_turn_verified',
+                    'real_control_services', 'durable_audit_consumer_takeover'):
+            require(s.get(key) is False, 'unsupported diagnostic promotion: ' + key)
     else:
         for key in ('runtime_truth_attested', 'production_isolation_verified',
                     'host_physical_isolation_verified', 'native_cluster_verified'):

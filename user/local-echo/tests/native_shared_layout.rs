@@ -126,11 +126,26 @@ fn historical_v4_layout_stays_byte_exact() {
         };
     }
     offsets!(
-        magic = 0, version = 8, sequence = 16, op = 24, status = 32,
-        len = 40, offset = 48, arg0 = 56, arg1 = 64, arg2 = 72,
-        monotonic_ms = 80, unix_seconds = 88, boot_epoch = 96,
-        service_generation = 104, connection_epoch = 112, uuid = 120,
-        local_node = 136, peer_node = 168, domains = 200, payload = 2696,
+        magic = 0,
+        version = 8,
+        sequence = 16,
+        op = 24,
+        status = 32,
+        len = 40,
+        offset = 48,
+        arg0 = 56,
+        arg1 = 64,
+        arg2 = 72,
+        monotonic_ms = 80,
+        unix_seconds = 88,
+        boot_epoch = 96,
+        service_generation = 104,
+        connection_epoch = 112,
+        uuid = 120,
+        local_node = 136,
+        peer_node = 168,
+        domains = 200,
+        payload = 2696,
         monotonic_ns = 6792,
     );
     assert_eq!(limited::FEEDBACK_WORDS * size_of::<u64>(), 2112);
@@ -160,13 +175,21 @@ fn broker_drift_and_unreviewed_declarations_are_rejected() {
         "const OFF_PAYLOAD: u64 = 2704;",
     );
     assert_ne!(drift, BROKER);
-    assert!(check_broker(&drift).unwrap_err().starts_with("OFF_PAYLOAD:"));
+    assert!(
+        check_broker(&drift)
+            .unwrap_err()
+            .starts_with("OFF_PAYLOAD:")
+    );
     let drift = BROKER.replace(
         "const SHARED_PAGES: usize = 4;",
         "const SHARED_PAGES: usize = 3;",
     );
     assert_ne!(drift, BROKER);
-    assert!(check_broker(&drift).unwrap_err().starts_with("broker shared region"));
+    assert!(
+        check_broker(&drift)
+            .unwrap_err()
+            .starts_with("broker shared region")
+    );
 }
 
 // Retain protected broker receipt decoder tests independently of layout checks.

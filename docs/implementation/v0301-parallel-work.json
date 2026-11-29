@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "6118fe7aa111ebb52d5a36ffdd09269ec05b2bb4",
+  "base_sha": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R14 containing commit is a direct child of R13 HEAD 6118fe7a; exact R13 source tree 326a8b82 reconstructed. New packages bind to this R13 base and the R14 child (verify current HEAD and unchanged whitelisted blobs); integrated historical packages never replayed. Pending original candidates require complete bytes/hash and compatibility, no automatic acceptance. No worker remote writes.",
+  "head_binding": "R15 containing commit is a direct child of exact R14 base_sha. For each active assignment verify actual current HEAD and unchanged whitelisted blobs or rebind only after main review. Integrated packages are immutable history, not permission to edit. R15 code tree (before scheduling record/docs): da835f202f900994971db2b778dc82a64cf21fad. No overlapping writes; no G1 freeze.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -53,7 +53,7 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce root-capacity/duplicate-token failures; design and test bounded registration candidate. No second authority; paired page API and native registration require main review. R13: recover original exact patch/evidence first; no duplicate candidate.",
+      "scope": "Reproduce root-capacity/duplicate-token failures; design and test bounded registration candidate. No second authority; paired page API and native registration require main review. R13: recover original exact patch/evidence first; no duplicate candidate. R15 retain paired admission priority; exact complete original candidate and independent evidence required before integration, not another redundant patch.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
@@ -86,7 +86,7 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Separate same-object attenuation and creation grants; prove stale/revoking rejection. No new independent production family registry or changes to quota/page APIs. R13: recover original exact patch/evidence first; no duplicate candidate.",
+      "scope": "Separate same-object attenuation and creation grants; prove stale/revoking rejection. No new independent production family registry or changes to quota/page APIs. R13: recover original exact patch/evidence first; no duplicate candidate. R15 retain family-gate priority; exact complete original candidate and independent evidence required before integration.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
@@ -154,7 +154,7 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce startup order and failure unwinding; service sequencing only. signed_business and signed_control/native are main-owned; propose needed interface changes rather than editing them. R13 reported partial-open failure; main owns signed_business authority and actual readiness. No new shared authority edits until main assigns.",
+      "scope": "Reproduce startup order and failure unwinding; service sequencing only. signed_business and signed_control/native are main-owned; propose needed interface changes rather than editing them. R13 reported partial-open failure; main owns signed_business authority and actual readiness. No new shared authority edits until main assigns. R15 fresh Resident fixture still missing_startup_authority, do not treat emulator restoration as control readiness.",
       "delivery": {
         "state": "VERIFIED_LOCAL_PENDING_NATIVE_AND_CONTROL_READY",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
@@ -240,7 +240,7 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Separate bridge call duration from target lock work and IRQ-off accounting. Reproduce budget violations; capture environment, inputs and samples. No production or budget changes. R14 independent synthetic replay confirmed idle_ns=901/2501 accepted with gap=900; retain prior verified candidate and recover exact bytes first. Follow-up idle scope check only after original candidate verified and main confirms compatible combined revision; no physical timing claim.",
+      "scope": "Separate bridge call duration from target lock work and IRQ-off accounting. Reproduce budget violations; capture environment, inputs and samples. No production or budget changes. R14 independent synthetic replay confirmed idle_ns=901/2501 accepted with gap=900; retain prior verified candidate and recover exact bytes first. Follow-up idle scope check only after original candidate verified and main confirms compatible combined revision; no physical timing claim. R15 main restored local QEMU; fresh diagnostic timing varies, no stable speed claim. Preserve existing pending candidate; measure with exact input and keep all budgets unchanged.",
       "delivery": {
         "state": "VERIFIED_LOCAL_PENDING_REMOTE_TRANSFER",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
@@ -358,7 +358,7 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "First diagnose READ POLL failure with real device traces; separately test DTB identity rejection. No file journal semantics, composition or shared IRQ registration changes. R14: use original R13 push artifacts, not PR-only query. Obtain exact completion length/status/token before any native fix. Request ownership of any extra driver/queue files from main before modifying; no repeat original candidate.",
+      "scope": "First diagnose READ POLL failure with real device traces; separately test DTB identity rejection. No file journal semantics, composition or shared IRQ registration changes. R14: use original R13 push artifacts, not PR-only query. Obtain exact completion length/status/token before any native fix. Request ownership of any extra driver/queue files from main before modifying; no repeat original candidate. R15 main recovered libfdt/libslirp: existing runtime dependencies archive 15278310146 (SHA256 0090bd5fc6328d121d20a66ceebb28ea67ea2f69575a15d690fad81f91c4e501), both QEMU 10.2.2 variants executable. Reuse pinned offline toolchain run 46181405652, independent outputs. First replay existing scratch device READ/POLL on actual guest, collect exact device completion length/status/token and reset/FLUSH if available. Ordinary stock/diagnostic/resident fixture success is not scratch or signed-production success. Preserve original candidate, GIC mapping acceptance diagnostics must be reconciled within same fdt ownership; do not edit shared boot or quota.",
       "delivery": {
         "state": "VERIFIED_LOCAL_PENDING_NATIVE",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
@@ -438,7 +438,7 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce failed wake and sequence gap behavior; bounded retry, no fake delivery. Native startup failure diagnostic only until HAL/FS dependencies resolve. No credit/authorization edits. R13: recover original exact patch/evidence first; no duplicate candidate.",
+      "scope": "Reproduce failed wake and sequence gap behavior; bounded retry, no fake delivery. Native startup failure diagnostic only until HAL/FS dependencies resolve. No credit/authorization edits. R13: recover original exact patch/evidence first; no duplicate candidate. R14 verified archive for closed custody diagnostics; recover original candidate bytes and preserve nonempty queue, exact ACK and credit authority. No direct queue clear or new credit.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
@@ -475,7 +475,7 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce early SYN state and directional buffer excess; preserve authenticated local Echo, no legacy cluster re-enable. D12 credit/authority migration and ALPN removal wait for serial interface/deletion review. R13: recover original exact patch/evidence first; no duplicate candidate.",
+      "scope": "Reproduce early SYN state and directional buffer excess; preserve authenticated local Echo, no legacy cluster re-enable. D12 credit/authority migration and ALPN removal wait for serial interface/deletion review. R13: recover original exact patch/evidence first; no duplicate candidate. R14 completed worker reports RTO above 3000ms, pending readable diagnostic and original patch. Rebind and resolve original candidate before new changes to same TCP file.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
@@ -647,9 +647,19 @@
       "dependencies": [
         "R11-F15-01"
       ],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce on exact R13 push CI 46241853407, patched artifact 15302049843. Missing STOP event, RESUME after STOP, inconsistent real_control_services and durable_audit_consumer_takeover declarations were independently accepted by reviewer on mutated copies. RED/GREEN and unmodified real archive compatibility; distinguish STOP event and command response ordering, reject stale state and promotion; no formal verdict or production/static/model authority edit.",
-      "delivery": null
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Reproduce on exact R13 push CI 46241853407, patched artifact 15302049843. Missing STOP event, RESUME after STOP, inconsistent real_control_services and durable_audit_consumer_takeover declarations were independently accepted by reviewer on mutated copies. RED/GREEN and unmodified real archive compatibility; distinguish STOP event and command response ordering, reject stale state and promotion; no formal verdict or production/static/model authority edit. R15 integrated; do not replay.",
+      "delivery": {
+        "state": "INTEGRATED_CANDIDATE_ONLY",
+        "original_base_sha": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
+        "main_retest_base_sha": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
+        "patch_sha256": "89016a4dea769d81e7285a16a49237ee9420b1ab5baf867da8ca367d2086a785",
+        "evidence_sha256": "ee2de63bf7caaac5d0c934d000ece49707db52725d7748fc2a628d0d2db5f24b",
+        "code_commit": "containing R15 commit",
+        "code_tree": "da835f202f900994971db2b778dc82a64cf21fad",
+        "main_checks": "194 Python pass; exact R14 CI archives replay: 6/9 mismatches RED, 0/9 GREEN; two newly captured R14 QEMU fixtures accepted; no formal proof",
+        "formal_closed": 0
+      }
     },
     {
       "package_id": "R14-AI-EXPIRY-01",
@@ -676,7 +686,13 @@
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Exact R13 worker probe independently reproduced controller early EXPIRED at 150 with expiry 200, blocking valid SHADOW at 151. Reject premature expiry for both roles; preserve monotonicity, valid due expiry, immutable terminal replay, and custody. Do not modify registered decision, F13, native control or model checker authority. RED/GREEN and full adjacent regressions; model proof must be rebound after integration.",
-      "delivery": null
+      "delivery": {
+        "state": "REPORTED_PENDING_READABLE_BYTES",
+        "base_sha": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
+        "patch_sha256": "6f818f718593bc1ff6e7fc64f22183514ae05c671bb894c80a402f7ff9ec52d7",
+        "evidence_sha256": "3cb27e115be15732d143083768cfb83c61e39ecd493c83ff9ccbc3f91bb3273a",
+        "note": "Worker reports 168 tests and 90/90 diagnostic cases. Completed result read; exact files not accessible to main. Recover original bytes, do not remake patch or imply main verified. For small patch include complete base64 or exact text and SHA in completed result, and provide readable full logs. No production edit by other tasks."
+      }
     },
     {
       "package_id": "R14-SINGLE-NET-TEST-AUDIT-01",
@@ -703,6 +719,82 @@
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Classify the two exact remaining old ABI test consumers. Read original tests and actual production imports; preserve local safety semantics with independent negative coverage, not remote placement functionality. Only submit patch if existing local-only equivalent semantics established and tests pass without old source. If quote-stop/placement purely legacy or requiring shared source/ABI change, return read-only classification and dependency proposal, not deletion or weakened tests.",
+      "delivery": {
+        "state": "REVIEWED_READ_ONLY_BLOCKED_EQUIVALENCE",
+        "base_sha": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
+        "evidence_sha256": "639819b0656d8fad31e6cba68f8cce5d540c1bf12f137bf1e122853b1c51e5d5",
+        "note": "Actual archive hashes verified; historical tests still directly depend on old ABI. Keep local safety meanings and reject remote capability; no deletion until exact negative equivalence verified. No new patch."
+      }
+    },
+    {
+      "package_id": "R15-MODEL-WSP-01",
+      "task_id": "Automation_42a2145b73108191946e20b927ad7fe3",
+      "role": "静态模型证明",
+      "base_sha": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F01 EL1 stack constraints; F15 security 7.4",
+      "authority_objects": [
+        "EL1 stack checker and its regression only"
+      ],
+      "existing_files": [
+        "tools/check_v020_el1_stack.py",
+        "tools/test_check_v020_el1_stack.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tools/check_v020_el1_stack.py",
+        "tools/test_check_v020_el1_stack.py"
+      ],
+      "shared_interface_version": "R14 exact base; R15 containing commit changes only other code files; verify actual HEAD/blobs before editing; DRAFT no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Main independently reproduced add wsp,wsp,#0x10; sub wsp,wsp,#0x10; mov wsp,w0; add wsp,w0,#0x10 accepted as zero stack on exact R14 synthetic CFG. Verify linked opcode/alias semantics, fail closed on unmodelled SP/WSP writes, preserve legal SP read-only and stack arithmetic, regression and real ELF checks. Not formal STATIC_EL1 absent complete notes/identity. Distinct from original H04 model; no changes to inventory.",
+      "delivery": null
+    },
+    {
+      "package_id": "R15-PHYS-FINAL-GEN-01",
+      "task_id": "Automation_cfbfd23e5914819188ef9a2d75fc62e3",
+      "role": "物理页与回收",
+      "base_sha": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F03 memory generation and custody; F12 7.5",
+      "authority_objects": [
+        "legacy FramePool final generation retirement accounting; no new root"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/frames.rs",
+        "crates/kernel-core/tests/frames.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/frames.rs",
+        "crates/kernel-core/tests/frames.rs"
+      ],
+      "shared_interface_version": "R14 exact base; R15 containing commit changes only other code files; verify actual HEAD/blobs before editing; DRAFT no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "R14 verified worker archive for final-generation retired row still counted available until allocation. Reproduce old pool and Recorder-attached branch. Only submit candidate if old pool and Recorder synchronization can be proved without changing shared FrameMeta/credit authority or making UNKNOWN reusable. Otherwise read-only report and request main coordinated paired-admission review. No change to existing pending R11-PHYS-01 candidate or ABI.",
+      "delivery": null
+    },
+    {
+      "package_id": "R15-FS-NATIVE-REOPEN-01",
+      "task_id": "Automation_c1574819ec688191962a21ef76cab01f",
+      "role": "文件快照恢复",
+      "base_sha": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F05 9.3-9.5; F06 9.8-9.10.2",
+      "authority_objects": [
+        "read-only native cold-reopen diagnostics, test lane only"
+      ],
+      "existing_files": [],
+      "new_files": [],
+      "file_whitelist": [],
+      "shared_interface_version": "R14 exact base; R15 containing commit changes only other code files; verify actual HEAD/blobs before editing; DRAFT no G1/ABI/schema freeze",
+      "dependencies": [
+        "R11-HAL-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "R15 main fixed offline header-pair presigning tool; do not redo. Reuse recovered QEMU libraries and pinned source, coordinate actual scratch device evidence with HAL, only read-only reproduction of actual restart and persistence until transport prerequisite. No production file writes or media layout changes. Separate host fsync from guest device FLUSH.",
       "delivery": null
     }
   ],
@@ -786,24 +878,44 @@
       "from": "R13-SINGLE-ECHO-ABI-01",
       "to": "R14-SINGLE-NET-TEST-AUDIT-01",
       "condition": "prior candidate integrated; verify exact current source identity; bounded follow-up only"
+    },
+    {
+      "from": "R11-HAL-01",
+      "to": "R15-FS-NATIVE-REOPEN-01",
+      "condition": "real scratch read/completion, then cold-reopen; no production write while missing evidence"
+    },
+    {
+      "from": "R15-MODEL-WSP-01",
+      "to": "R11-F15-01",
+      "condition": "independent applicability review, not formal proof substitution"
+    },
+    {
+      "from": "R15-PHYS-FINAL-GEN-01",
+      "to": "MAIN-PAIRED-ADMISSION",
+      "condition": "if shared Recorder authority changes required, main serial review only"
     }
   ],
   "previous_round": {
-    "head": "6118fe7aa111ebb52d5a36ffdd09269ec05b2bb4",
-    "ci_run": 46241853407,
-    "ci": "7/7 actual push jobs success; fixture only",
+    "head": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
+    "ci_run": 46246651229,
+    "ci": "5/7 success; host-tests and evidence-summary failed; fmt cause reproduced and corrected locally",
     "integrated_candidates": [
-      "R13-FS-FIXTURE-01",
-      "R13-SINGLE-ECHO-ABI-01"
+      "R14-F15-QMP-01"
     ],
+    "main_changes": [
+      "R15-MAIN-FMT-01",
+      "R15-MAIN-FS-PRESIGN-01"
+    ],
+    "native_r14_replays": 3,
     "formal_closures": 0,
     "retained_candidates": [
       "R11-SVC-01",
       "R11-PHYS-01",
       "R11-HAL-01",
-      "R11-F14-01"
+      "R11-F14-01",
+      "R14-AI-EXPIRY-01"
     ],
-    "main_retest_code_patch_sha256": "2b72dd5e1eb81f799cf60cbf40e2c383d5540afb353a56ce41edb1266389911a"
+    "main_retest_code_patch_sha256": "4c275de1d0f3c87aebec7d4bad312f142e8259c5ac212fb098662a91328f4fd3"
   },
   "main_changes": [
     {
@@ -830,6 +942,17 @@
       "base_sha": "6118fe7aa111ebb52d5a36ffdd09269ec05b2bb4",
       "base_tree": "326a8b820333019a465734c305bedf7897d39386",
       "scope": "Integrate two exact test-only candidates and remove redundant local Echo dev dependency and lock edge; strengthen source guard. Host 71 Rust + 215 Python pass; no-legacy RED/GREEN and drift rejection. No production ABI/budget changes. Assign F15 reviewer, AI expiry, and two legacy test consumer audit. Formal closure 0.",
+      "formal_closures": 0
+    },
+    {
+      "round": "R15",
+      "commit": "containing commit",
+      "base_sha": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
+      "base_tree": "9158ee413d5bbaccfad0dd2c6d5c4d4baf9baa47",
+      "code_tree": "da835f202f900994971db2b778dc82a64cf21fad",
+      "patch_sha256": "4c275de1d0f3c87aebec7d4bad312f142e8259c5ac212fb098662a91328f4fd3",
+      "evidence_sha256": "e0974d0cdd3e5e43675bce3870b3735086b4c229a4efe6bf61a5ac8b49f0ed8c",
+      "scope": "Integrate exact F15 QMP verifier patch; format-only Echo test repair; strict v1 checkpoint pair precheck in offline recovery signing preparation. No production ABI/schema/budget or proof inventory edit. 194+49 Python and 71 Rust host tests passed; 9/9 archive mutation results GREEN; restored exact QEMU dependency libraries and ran three new R14 fixture guests, not R15 or G4. M14 ARCH_A53 additive existing requirement retained. No new formal closure.",
       "formal_closures": 0
     }
   ],
