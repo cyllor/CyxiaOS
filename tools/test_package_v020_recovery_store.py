@@ -9,10 +9,12 @@ if __package__:
     from .package_v020_recovery_store import prepare
     from .v020_g1_genesis import ACL, BUILTIN_CONFIG, CAPACITY, ROOT, _inode, _seal, _superblock
     from .v020_snapshot_envelopes import BLOCK_BYTES, INODE_BYTES, INODE_START
+    from .test_v020_snapshot_envelopes import checkpoint_pair_cases
 else:
     from package_v020_recovery_store import prepare
     from v020_g1_genesis import ACL, BUILTIN_CONFIG, CAPACITY, ROOT, _inode, _seal, _superblock
     from v020_snapshot_envelopes import BLOCK_BYTES, INODE_BYTES, INODE_START
+    from test_v020_snapshot_envelopes import checkpoint_pair_cases
 
 
 class RecoveryStorePackageTest(unittest.TestCase):
@@ -56,7 +58,7 @@ class RecoveryStorePackageTest(unittest.TestCase):
             return _seal(data, BLOCK_BYTES, 76)
 
         newer = bytearray(base)
-        struct.pack_into("<3Q", newer, 32, 2, 1, 2)
+        struct.pack_into("<3Q", newer, 32, 2, 4, 2)
         newer = _seal(newer, BLOCK_BYTES, 76)
         bad_transition = bytearray(newer)
         struct.pack_into("<Q", bad_transition, 48, 3)
@@ -69,7 +71,7 @@ class RecoveryStorePackageTest(unittest.TestCase):
             disk.write(inode)
             disk.seek(ACL * BLOCK_BYTES + 64)
             disk.write(acl)
-            for pair in ((base, base), (base, newer), (newer, base)):
+            for pair in ((base, base), (base, newer)):
                 disk.seek(0)
                 disk.write(b"".join(pair))
                 wire, message = prepare(config, disk, 1)
@@ -83,7 +85,8 @@ class RecoveryStorePackageTest(unittest.TestCase):
                 ("bitmap geometry", (base, changed(56, "<I", 4099))),
                 ("root identity", (base, changed(72, "<I", 1))),
                 ("nonzero tail", (base, changed(80, "<B", 1))),
-                ("regressed LSN", (changed(40, "<Q", 2), newer)),
+                ("regressed LSN", (changed(40, "<Q", 5), newer)),
+                ("reversed positions", (newer, base)),
                 ("CRC", (base, base[:80] + b"\x01" + base[81:])),
             ):
                 with self.subTest(name=name):
@@ -91,6 +94,29 @@ class RecoveryStorePackageTest(unittest.TestCase):
                     disk.write(b"".join(pair))
                     with self.assertRaises(ValueError):
                         prepare(config, disk, 1)
+
+    def test_checkpoint_pair_consumer_matches_native_common_header_gate(self):
+        config = BUILTIN_CONFIG.read_bytes()
+        inode = _inode(1, 2 * BLOCK_BYTES, ROOT + 1, 2)
+        acl = _seal(struct.pack("<II3QIIQ", 1, 1, 1, 1, 1, 0, 0, 1), 64, 60)
+        with TemporaryFile() as disk:
+            disk.truncate(CAPACITY)
+            disk.seek(INODE_START * BLOCK_BYTES + INODE_BYTES)
+            disk.write(inode)
+            disk.seek(ACL * BLOCK_BYTES + 64)
+            disk.write(acl)
+            for name, pair, expected in checkpoint_pair_cases(config[16:32]):
+                with self.subTest(name=name):
+                    disk.seek(0)
+                    disk.write(b"".join(pair))
+                    if expected is None:
+                        with self.assertRaises(ValueError):
+                            prepare(config, disk, 1)
+                    else:
+                        wire, message = prepare(config, disk, 1)
+                        self.assertEqual(message, b"CYX/RECOVERY-STORE/v1" + wire)
+                    disk.seek(0)
+                    self.assertEqual(disk.read(2 * BLOCK_BYTES), b"".join(pair))
 
 
 if __name__ == "__main__":

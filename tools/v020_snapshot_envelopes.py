@@ -159,7 +159,7 @@ def _read_block(disk: BinaryIO, block: int) -> bytes:
     return raw
 
 
-def _read_superblock(disk: BinaryIO, index: int) -> _Checkpoint:
+def _read_superblock(disk: BinaryIO, index: int, expected_uuid: bytes) -> _Checkpoint:
     raw = _read_block(disk, index)
     record = f"v1 superblock {index}"
     if (struct.unpack_from("<IHHII", raw) != (0x43594653, 1, 80, BLOCK_BYTES, BLOCK_COUNT)
@@ -170,18 +170,35 @@ def _read_superblock(disk: BinaryIO, index: int) -> _Checkpoint:
         raise EnvelopeVerificationError(f"{record} has nonzero padding")
     fs_uuid = raw[16:32]
     generation, lsn, log_epoch = struct.unpack_from("<3Q", raw, 32)
-    if fs_uuid != STAGING_UUID or generation == 0 or log_epoch == 0:
-        raise EnvelopeVerificationError(f"{record} has an invalid scratch UUID, generation, or log epoch")
+    if not any(expected_uuid) or fs_uuid != expected_uuid:
+        raise EnvelopeVerificationError(f"{record} and expected filesystem identity differ")
+    if generation == 0 or log_epoch != generation:
+        raise EnvelopeVerificationError(f"{record} has an invalid generation or log epoch")
+    # Common floor of media_staging::volume::read_checkpoint_for: every
+    # post-genesis generation has checkpointed at least one two-home boot
+    # transaction. Match checked u64 multiplication in the native gate.
+    # The boot-only/FSYNC-specific exact LSN checks remain native obligations.
+    boot_lsn = 4 * (generation - 1)
+    if (generation == 1 and lsn != 0) or boot_lsn >= 2**64 or lsn < boot_lsn:
+        raise EnvelopeVerificationError(f"{record} has an invalid checkpoint LSN")
     return _Checkpoint(fs_uuid, generation, lsn, log_epoch)
 
 
-def _read_checkpoint_pair(disk: BinaryIO) -> _Checkpoint:
-    older, newer = sorted((_read_superblock(disk, 0), _read_superblock(disk, 1)),
-                          key=lambda checkpoint: checkpoint.generation)
-    if older == newer == _Checkpoint(STAGING_UUID, 1, 0, 1):
-        return newer
+def read_v1_checkpoint_pair(disk: BinaryIO, expected_uuid: bytes) -> _Checkpoint:
+    """Common native staging/resident header precheck, not mount authority.
+
+    F05 §9.4–9.5 and the existing native staging entry require an initial
+    pair or provably alternating checkpoint copies. Log replay, mode-specific
+    LSN checks, structure/ACL validation and authorization remain independent.
+    """
+    first = _read_superblock(disk, 0, expected_uuid)
+    second = _read_superblock(disk, 1, expected_uuid)
+    if first == second == _Checkpoint(expected_uuid, 1, 0, 1):
+        return first
+    older, newer = sorted((first, second), key=lambda checkpoint: checkpoint.generation)
     if (newer.generation != older.generation + 1
-            or newer.log_epoch != older.log_epoch + 1 or newer.lsn < older.lsn):
+            or newer.log_epoch != older.log_epoch + 1 or newer.lsn < older.lsn
+            or (newer == first) != (newer.generation % 2 == 1)):
         raise EnvelopeVerificationError("invalid v1 checkpoint pair")
     return newer
 
@@ -332,7 +349,7 @@ def verify_envelopes(path: Path, *, unified: bool = False, file_read: bool = Fal
     with path.open("rb") as disk:
         if disk.seek(0, os.SEEK_END) != BLOCK_BYTES * BLOCK_COUNT:
             raise EnvelopeVerificationError("scratch image must be exactly 512 MiB")
-        checkpoint = _read_checkpoint_pair(disk)
+        checkpoint = read_v1_checkpoint_pair(disk, STAGING_UUID)
         if unified:
             allocation = _verify_unified_metadata(disk, file_owner_rights=file_owner_rights)
         else:

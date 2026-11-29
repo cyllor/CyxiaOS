@@ -81,6 +81,48 @@ def seal_fixture(prefix, record_bytes):
     return raw[:-4] + crc.to_bytes(4, "little")
 
 
+def checkpoint_pair_cases(uuid=STAGING_UUID):
+    """Independent CRC fixtures for both native-staging header consumers."""
+    def header(generation, lsn, epoch):
+        head = bytearray(GENESIS_SUPERBLOCK[:76])
+        head[16:32] = uuid
+        struct.pack_into("<3Q", head, 32, generation, lsn, epoch)
+        crc = seal_fixture(bytes(head), BLOCK_BYTES)[-4:]
+        return (bytes(head) + crc).ljust(BLOCK_BYTES, b"\0")
+
+    initial = header(1, 0, 1)
+    second = header(2, 4, 2)
+    third = header(3, 8, 3)
+    late = header(3, 21, 3)
+    max_gen = 1 << 62
+    limit = header(max_gen, (1 << 64) - 4, max_gen)
+    # A later checkpoint may include extra file transactions. Do not require
+    # the exact LSN of the boot-only fixture in a general host precheck.
+    return (
+        ("initial", (initial, initial), 1),
+        ("even selected in slot 1", (initial, second), 2),
+        ("odd selected in slot 0", (third, second), 3),
+        ("additional file transactions", (late, second), 3),
+        ("last representable boot floor", (header(max_gen - 1, (1 << 64) - 8, max_gen - 1), limit), max_gen),
+        ("identical noninitial", (second, second), None),
+        ("even selected in slot 0", (second, initial), None),
+        ("odd selected in slot 1", (second, third), None),
+        ("identical initial with nonzero LSN", (header(1, 1, 1),) * 2, None),
+        ("initial LSN not zero in adjacent pair", (header(1, 1, 1), second), None),
+        ("identical initial with shifted epoch", (header(1, 0, 2),) * 2, None),
+        ("adjacent shifted epochs", (header(1, 0, 2), header(2, 4, 3)), None),
+        ("boot LSN below minimum", (initial, header(2, 3, 2)), None),
+        ("newer LSN regressed", (third, header(2, 9, 2)), None),
+        ("generation gap", (third, initial), None),
+        ("epoch gap", (initial, header(2, 4, 3)), None),
+        ("different same generation", (initial, header(1, 1, 1)), None),
+        ("boot LSN multiplication overflow", (header(max_gen + 1, (1 << 64) - 1, max_gen + 1), limit), None),
+        ("zero generation", (initial, header(0, 0, 1)), None),
+        ("zero epoch", (initial, header(2, 4, 0)), None),
+        ("CRC damage", (initial, second[:76] + bytes(4) + second[80:]), None),
+    )
+
+
 def live_inode(kind, size, physical, blocks):
     fields = struct.pack("<4sHHQQQHHIQIII", b"NIYC", kind, 0, 1, size, 0, 1, 0, 0, 1, 0, physical, blocks)
     return seal_fixture(fields, 256)
@@ -200,6 +242,19 @@ class SnapshotEnvelopeTests(unittest.TestCase):
         self.assertEqual(proof["superblock_generation"], 2)
         self.assertTrue(all(envelope["generation"] == 1 for envelope in proof["objects"].values()))
 
+    def test_checkpoint_pair_consumer_matches_native_common_header_gate(self):
+        path = self.scratch_image()
+        for name, pair, expected in checkpoint_pair_cases():
+            with self.subTest(name=name):
+                self.write_at(path, 0, b"".join(pair))
+                if expected is None:
+                    with self.assertRaises(codec.EnvelopeVerificationError):
+                        codec.verify_envelopes(path)
+                else:
+                    self.assertEqual(codec.verify_envelopes(path)["superblock_generation"], expected)
+                with path.open("rb") as disk:
+                    self.assertEqual(disk.read(2 * BLOCK_BYTES), b"".join(pair))
+
     def test_verify_rejects_v2_data_start_even_with_a_valid_superblock_crc(self):
         path = self.scratch_image()
         bad_geometry = bytearray(GENESIS_SUPERBLOCK)
@@ -211,10 +266,10 @@ class SnapshotEnvelopeTests(unittest.TestCase):
 
     def test_verify_rejects_superblock_generation_jump(self):
         path = self.scratch_image()
-        bad_checkpoint = bytearray(CHECKPOINT_SUPERBLOCK)
-        bad_checkpoint[32] = 3
-        bad_checkpoint[76:80] = bytes.fromhex("f2f92f65")
-        self.write_at(path, BLOCK_BYTES, bad_checkpoint)
+        bad_checkpoint = bytearray(CHECKPOINT_SUPERBLOCK[:76])
+        struct.pack_into("<3Q", bad_checkpoint, 32, 3, 8, 3)
+        crc = seal_fixture(bytes(bad_checkpoint), BLOCK_BYTES)[-4:]
+        self.write_at(path, BLOCK_BYTES, (bytes(bad_checkpoint) + crc).ljust(BLOCK_BYTES, b"\0"))
         with self.assertRaisesRegex(codec.EnvelopeVerificationError, "checkpoint pair"):
             codec.verify_envelopes(path)
 
