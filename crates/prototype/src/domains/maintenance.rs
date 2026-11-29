@@ -91,6 +91,20 @@ impl BackgroundBudgets {
         });
         Ok(())
     }
+    // The deterministic fallback must preserve current-window accounting,
+    // not just the committed minimum. A policy may expire mid-window.
+    fn expired_fallback(status: &mut OptionalStatus) {
+        let fits = status
+            .spent_ns
+            .checked_add(status.reserved_ns)
+            .is_some_and(|used| used <= 100 * WINDOW_NS / 1000);
+        if status.committed_milli <= 100 && fits {
+            status.budget_milli = 100;
+            status.freeze_admission = status.overrun;
+        } else {
+            status.freeze_admission = true;
+        }
+    }
     fn refresh(&mut self, index: usize, now: u64) -> Result<(), Error> {
         let group = self.groups[index].as_mut().ok_or(Error::Stale)?;
         let window = now / WINDOW_NS;
@@ -116,11 +130,7 @@ impl BackgroundBudgets {
             group.status.freeze_admission = group.status.overrun;
         }
         if group.stamp.version != 0 && !group.stamp.live(now) {
-            if group.status.committed_milli <= 100 {
-                group.status.budget_milli = 100;
-            } else {
-                group.status.freeze_admission = true;
-            }
+            Self::expired_fallback(&mut group.status);
         }
         Ok(())
     }
@@ -303,11 +313,7 @@ impl BackgroundBudgets {
             status.freeze_admission = status.overrun;
         }
         if group.stamp.version != 0 && !group.stamp.live(now) {
-            if status.committed_milli <= 100 {
-                status.budget_milli = 100;
-            } else {
-                status.freeze_admission = true;
-            }
+            Self::expired_fallback(&mut status);
         }
         Ok(status)
     }
@@ -328,6 +334,9 @@ impl BackgroundBudgets {
         let g = self.groups[i].as_mut().ok_or(Error::Stale)?;
         g.status.overrun = false;
         g.status.freeze_admission = !g.stamp.live(now) && g.status.committed_milli > 100;
+        if g.stamp.version != 0 && !g.stamp.live(now) {
+            Self::expired_fallback(&mut g.status);
+        }
         Ok(())
     }
 }

@@ -11,3 +11,5 @@ pub mod quota;
 pub mod versions;
 
 pub mod page_transfer;
+
+pub mod capability;

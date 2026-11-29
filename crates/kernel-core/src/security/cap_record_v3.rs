@@ -8,6 +8,35 @@ use crate::control_plane::{
     Identity,
     role_manifest_v0199::{self as rm, NativeRoleManifest, Role, ValidatedRoleManifest},
 };
+/// Validate a signed file client's existing, monotonically issued selector
+/// chain under its single CPU3 owner. The lookup must return the unique live
+/// parent of each child. This is not a general family gate: it neither locks
+/// another owner nor performs final authorization, ACL checks or admission.
+pub fn check_selector_lineage(
+    root: u64,
+    leaf: u64,
+    mut parent_of: impl FnMut(u64) -> Result<u64, Error>,
+) -> Result<(), Error> {
+    if root == 0 || leaf == 0 || root == leaf {
+        return Err(Error::Invalid);
+    }
+    let mut child = leaf;
+    for _ in 0..8 {
+        if child <= root {
+            return Err(Error::Stale);
+        }
+        let parent = parent_of(child)?;
+        if parent == root {
+            return Ok(());
+        }
+        if parent <= root || parent >= child {
+            return Err(Error::Stale);
+        }
+        child = parent;
+    }
+    Err(Error::Stale)
+}
+
 pub const RECORD_BYTES: usize = 128;
 pub const IPC_SEND: u64 = 1 << 16;
 pub const IPC_RECV: u64 = 1 << 17;

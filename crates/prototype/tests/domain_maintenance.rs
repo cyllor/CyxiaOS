@@ -462,3 +462,87 @@ fn wave6_recovery_full_history_evicts_only_oldest_terminal_receipt() {
     assert_eq!(s.begin(apply(1), 1, 2_000_000_001), Ok(pending));
     assert_eq!(s.recover_stopped(key()), Err(Error::Busy));
 }
+
+#[test]
+fn expiry_preserves_charged_window_until_baseline_fits() {
+    let mut b = BackgroundBudgets::new();
+    let snapshot = WINDOW_NS / 2;
+    let expiry = snapshot + POLICY_NS;
+    b.register(key(), 400, 50, 0).unwrap();
+    b.install(
+        key(),
+        400,
+        PolicyStamp::new(1, snapshot, snapshot).unwrap(),
+        snapshot,
+    )
+    .unwrap();
+    let d = b.reserve(key(), 20_000_000, expiry - 40_000_000).unwrap();
+    b.complete(d, 20_000_000, expiry - 10_000_000).unwrap();
+    let before = b.status(key()).unwrap();
+    let projected = b.peek_status(key(), expiry).unwrap();
+    assert_eq!(b.status(key()).unwrap(), before);
+    assert_eq!(projected.budget_milli, 400);
+    assert!(projected.freeze_admission);
+    assert_eq!(projected.spent_ns, 20_000_000);
+    assert_eq!(b.current_status(key(), expiry).unwrap(), projected);
+    let next = b
+        .current_status(key(), (expiry / WINDOW_NS + 1) * WINDOW_NS)
+        .unwrap();
+    assert_eq!(next.budget_milli, 100);
+    assert!(!next.freeze_admission);
+    assert_eq!(next.spent_ns, 0);
+}
+
+#[test]
+fn expiry_preserves_live_reservations_then_rechecks_baseline_after_receipt() {
+    let mut b = BackgroundBudgets::new();
+    let snapshot = WINDOW_NS / 2;
+    let expiry = snapshot + POLICY_NS;
+    b.register(key(), 400, 50, 0).unwrap();
+    b.install(
+        key(),
+        400,
+        PolicyStamp::new(1, snapshot, snapshot).unwrap(),
+        snapshot,
+    )
+    .unwrap();
+    let d = b.reserve(key(), 20_000_000, expiry - 40_000_000).unwrap();
+    let projected = b.peek_status(key(), expiry).unwrap();
+    assert_eq!(projected.budget_milli, 400);
+    assert_eq!(projected.reserved_ns, 20_000_000);
+    assert!(projected.freeze_admission);
+    assert_eq!(b.current_status(key(), expiry).unwrap(), projected);
+    assert_eq!(b.set_commitment(key(), 60, expiry), Err(Error::Busy));
+    b.complete(d, 5_000_000, expiry + 1).unwrap();
+    let settled = b.current_status(key(), expiry + 1).unwrap();
+    assert_eq!(settled.budget_milli, 100);
+    assert_eq!(settled.reserved_ns, 0);
+    assert_eq!(settled.spent_ns, 5_000_000);
+    assert!(!settled.freeze_admission);
+}
+
+#[test]
+fn expiry_stopped_recovery_does_not_erase_charged_window() {
+    let mut b = BackgroundBudgets::new();
+    let snapshot = WINDOW_NS / 2;
+    let expiry = snapshot + POLICY_NS;
+    b.register(key(), 400, 50, 0).unwrap();
+    b.install(
+        key(),
+        400,
+        PolicyStamp::new(1, snapshot, snapshot).unwrap(),
+        snapshot,
+    )
+    .unwrap();
+    let d = b.reserve(key(), 15_000_000, expiry - 40_000_000).unwrap();
+    assert_eq!(
+        b.complete(d, 20_000_000, expiry - 10_000_000),
+        Err(Error::Budget)
+    );
+    b.recover_stopped(key(), expiry).unwrap();
+    let status = b.status(key()).unwrap();
+    assert!(!status.overrun);
+    assert!(status.freeze_admission);
+    assert_eq!(status.budget_milli, 400);
+    assert_eq!(status.spent_ns, 20_000_000);
+}

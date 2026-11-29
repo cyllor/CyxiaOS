@@ -9,7 +9,9 @@ use super::{
     errno, live_epoch, next_cap, persistent_op, reply_header, word, write_work_target, writes_open,
 };
 use core::sync::atomic::Ordering;
-use cyxia_kernel_core::security::file_service_v4::transactions::NamespaceTarget;
+use cyxia_kernel_core::security::{
+    cap_record_v3::check_selector_lineage, file_service_v4::transactions::NamespaceTarget,
+};
 use sha2::Digest;
 
 pub(super) const CREATE: u16 = 1;
@@ -115,12 +117,20 @@ impl Namespace {
         Ok(())
     }
 
-    fn handle(&self, cap: u64) -> Option<Handle> {
-        self.children
-            .iter()
-            .flatten()
-            .find(|handle| handle.cap == cap)
-            .copied()
+    fn unique_handle(&self, cap: u64) -> Result<Handle, SecurityError> {
+        let mut matches = self.children.iter().flatten().filter(|h| h.cap == cap);
+        let handle = matches.next().copied().ok_or(SecurityError::Stale)?;
+        if matches.next().is_some() {
+            return Err(SecurityError::Conflict);
+        }
+        Ok(handle)
+    }
+
+    fn handle(&self, root: u64, cap: u64) -> Option<Handle> {
+        // The stopped client's CPU3 owner resolves its live table, not a
+        // copied authorization. A broken chain cannot authorize new work.
+        check_selector_lineage(root, cap, |id| self.unique_handle(id).map(|h| h.parent)).ok()?;
+        self.unique_handle(cap).ok()
     }
 
     pub(super) fn owns_live_handle(&self, object: Object) -> bool {
@@ -210,7 +220,7 @@ impl ReadState {
         }
         let handle = self
             .namespace
-            .handle(cap)
+            .handle(self.cap, cap)
             .filter(|handle| !handle.directory && handle.rights & required == required)
             .ok_or(E_AUTH)?;
         if self.view.cap != cap {
@@ -246,7 +256,7 @@ impl ReadState {
             });
         }
         self.namespace
-            .handle(cap)
+            .handle(self.cap, cap)
             .filter(|handle| handle.directory && handle.rights & required == required)
             .map(|handle| handle.object)
             .ok_or(E_AUTH)
