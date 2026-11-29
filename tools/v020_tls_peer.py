@@ -13,6 +13,7 @@ import time
 
 FIXTURES = Path(__file__).resolve().parents[1] / "crates/net-transport/tests/fixtures"
 ALPN = "cyxia-echo/1"
+CIPHER_SUITE = "TLS_AES_128_GCM_SHA256"
 HEADER = struct.Struct("<HHIQ")
 CHALLENGE_BYTES = 32
 FRAME_BYTES = HEADER.size + CHALLENGE_BYTES
@@ -40,8 +41,10 @@ def exchange(port: int, timeout: float = 5.0, *, orderly_close: bool = False,
              server_identity: Path | None = None, peer_identity: Path | None = None) -> dict:
     """Exchange one unpredictable read-only Echo frame with a pinned fixture guest.
 
-    Both byte counts refer to the application frame. An invalid or incomplete
-    exchange raises an exception and never produces a successful transcript.
+    Both byte counts refer to the application frame. A successful receipt
+    binds the negotiated cipher suite. Without orderly shutdown it proves
+    only the received frame prefix, not absence of later application records.
+    An invalid or incomplete requested exchange raises an exception.
     """
     if not math.isfinite(timeout) or not 0 < timeout <= 300:
         raise ValueError("TLS peer timeout must be positive and at most 300 seconds")
@@ -96,6 +99,9 @@ def exchange(port: int, timeout: float = 5.0, *, orderly_close: bool = False,
                 raise ValueError("SEC-N server did not negotiate the Echo ALPN")
             if not client_signed:
                 raise ValueError("SEC-N handshake omitted client CertificateVerify")
+            negotiated = conn.cipher()
+            if conn.version() != "TLSv1.3" or not negotiated or negotiated[0] != CIPHER_SUITE:
+                raise ValueError("SEC-N server negotiated an unexpected TLS cipher suite")
             challenge = secrets.token_bytes(CHALLENGE_BYTES)
             frame = HEADER.pack(1, 1, len(challenge), secrets.randbits(64)) + challenge
             conn.settimeout(remaining())
@@ -103,15 +109,18 @@ def exchange(port: int, timeout: float = 5.0, *, orderly_close: bool = False,
             reply = bytearray()
             while len(reply) < len(frame):
                 conn.settimeout(remaining())
-                chunk = conn.recv(len(frame) - len(reply))
+                # Detect an oversized record instead of silently reading
+                # only its expected prefix. This is not a proof of EOF.
+                chunk = conn.recv(len(frame) + 1 - len(reply))
                 if not chunk:
                     raise EOFError("SEC-N peer closed before returning the Echo frame")
                 reply.extend(chunk)
-            if reply != frame:
-                raise ValueError("SEC-N Echo header or challenge mismatch")
+            if reply != frame or conn.pending():
+                raise ValueError("SEC-N Echo header, challenge or frame length mismatch")
             result = {
                 "tcp_started_ns": tcp_started_ns,
                 "tls_version": conn.version(),
+                "cipher_suite": negotiated[0],
                 "alpn": conn.selected_alpn_protocol(),
                 "client_certificate_verify": client_signed,
                 "server_certificate_sha256": hashlib.sha256(server_cert).hexdigest(),
@@ -122,6 +131,7 @@ def exchange(port: int, timeout: float = 5.0, *, orderly_close: bool = False,
                 "received": len(reply),
                 "tls_close_notify_verified": False,
                 "tcp_orderly_eof": False,
+                "stream_boundary_verified": False,
             }
             if orderly_close:
                 conn.settimeout(remaining())
@@ -134,4 +144,5 @@ def exchange(port: int, timeout: float = 5.0, *, orderly_close: bool = False,
                         raise ValueError("unexpected bytes before SEC-N TCP EOF")
                 result["tls_close_notify_verified"] = True
                 result["tcp_orderly_eof"] = True
+                result["stream_boundary_verified"] = True
             return result

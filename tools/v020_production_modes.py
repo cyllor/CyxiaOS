@@ -500,6 +500,7 @@ def authenticated_echo(proof: dict, relay_bytes: int, orderly_close: bool) -> No
         for role, name in (("client", "a-test-cert.der"), ("server", "b-test-cert.der"))
     }
     require(proof.get("tls_version") == "TLSv1.3" and proof.get("alpn") == v020_tls_peer.ALPN
+            and proof.get("cipher_suite") == v020_tls_peer.CIPHER_SUITE
             and proof.get("client_certificate_verify") is True,
             f"authenticated TLS peer failed: {proof.get('error', 'incomplete transcript')}")
     require(all(proof.get(f"{role}_certificate_sha256") == digest for role, digest in digests.items()),
@@ -509,5 +510,6 @@ def authenticated_echo(proof: dict, relay_bytes: int, orderly_close: bool) -> No
             and proof["request_sha256"] == proof.get("reply_sha256"),
             "authenticated TLS Echo bytes or challenge digest do not match")
     require(proof.get("tls_close_notify_verified") is orderly_close
-            and proof.get("tcp_orderly_eof") is orderly_close,
+            and proof.get("tcp_orderly_eof") is orderly_close
+            and proof.get("stream_boundary_verified") is orderly_close,
             "host TLS close_notify and TCP EOF disagree with the close mode")
