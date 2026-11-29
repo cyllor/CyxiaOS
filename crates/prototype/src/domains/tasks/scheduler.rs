@@ -1028,8 +1028,16 @@ impl Scheduler {
                     .saturating_sub(base.saturating_sub(t.spec.minimum_ns)),
             );
         t.actual = t.actual.saturating_add(actual_ns);
+        // A failed or zero-work turn does not end a continuous runnable
+        // episode. Charge its actual overhead, but keep its fairness age.
+        // A genuine state transition or completed workload starts a new age.
+        if t.state != RunState::Runnable
+            || state != RunState::Runnable
+            || (ran_workload && actual_ns != 0)
+        {
+            t.ready_since = finished_ns;
+        }
         t.state = state;
-        t.ready_since = finished_ns;
         self.cpus[cpu].active = None;
         self.stats.actual_ns = self.stats.actual_ns.saturating_add(actual_ns);
         if actual_ns > d.reserved_ns {

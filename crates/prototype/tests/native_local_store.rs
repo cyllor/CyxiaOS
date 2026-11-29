@@ -1,7 +1,7 @@
-//! Host regression for the production CPU0 STORE broker. Journal, Volume and
-//! Engine are real; only the block device, CPU slot and progress hook are host
-//! substitutes. This is not native boot or physical-device evidence.
-#![cfg(feature = "cluster-engine")]
+//! Host regression for the production CPU0 STORE broker. Journal and Volume
+//! are real; only the block device, CPU slot and progress hook are host
+//! substitutes. Historical Engine replay is an explicitly gated compatibility
+//! fixture, not a dependency of the local tests or native boot evidence.
 
 extern crate self as cyxia_arch_aarch64;
 pub mod cpu {
@@ -10,16 +10,18 @@ pub mod cpu {
     }
 }
 
+#[cfg(feature = "cluster-engine")]
+use cyxia_prototype::cluster::{
+    wire::{Config, Proof},
+    *,
+};
 use cyxia_prototype::{
     boot::BootSession,
-    cluster::{
-        wire::{Config, Proof},
-        *,
-    },
     journal::{self, BlockDevice, Journal},
-    local_volume::{Cursor, START, Volume, VolumeScratch},
+    local_volume::{Cursor, MAX_EFFECT, START, Volume, VolumeScratch},
     storage::TOTAL_BLOCKS,
 };
+#[cfg(feature = "cluster-engine")]
 use sha2::{Digest, Sha256};
 use std::{cell::RefCell, collections::BTreeMap, sync::Mutex};
 
@@ -162,7 +164,9 @@ fn read(key: u64, offset: usize, len: usize) -> ((u64, usize, u64), Vec<u8>) {
 
 // Same deterministic signature fixture as cluster_engine.rs. We test legal
 // journal histories and IO work, not cryptographic security.
+#[cfg(feature = "cluster-engine")]
 struct TestCrypto([u8; 32]);
+#[cfg(feature = "cluster-engine")]
 fn signature(node: [u8; 32], body: &[u8]) -> [u8; 64] {
     let mut hash = Sha256::new();
     hash.update(node);
@@ -173,6 +177,7 @@ fn signature(node: [u8; 32], body: &[u8]) -> [u8; 64] {
     out[32..].copy_from_slice(&digest);
     out
 }
+#[cfg(feature = "cluster-engine")]
 impl Crypto for TestCrypto {
     fn sha256(&self, body: &[u8]) -> [u8; 32] {
         Sha256::digest(body).into()
@@ -184,11 +189,13 @@ impl Crypto for TestCrypto {
         signature(*node, body) == *sig
     }
 }
+#[cfg(feature = "cluster-engine")]
 fn commit(engine: &mut Engine<TestCrypto>, effect: Effect) -> Vec<u8> {
     let bytes = effect.bytes.clone();
     engine.complete(effect.id, Durability::Committed).unwrap();
     bytes
 }
+#[cfg(feature = "cluster-engine")]
 fn history(cycles: usize) -> Vec<Vec<u8>> {
     let mut a = Engine::new([1; 32], [2; 32], 1, TestCrypto([1; 32])).unwrap();
     let mut b = Engine::new([2; 32], [1; 32], 1, TestCrypto([2; 32])).unwrap();
@@ -247,8 +254,7 @@ fn history(cycles: usize) -> Vec<Vec<u8>> {
     log
 }
 
-#[test]
-fn sequential_recovery_preserves_records_with_linear_disk_reads() {
+fn assert_linear_recovery(mut history: impl FnMut(usize) -> Vec<Vec<u8>>) {
     let _cpu = CPU0.lock().unwrap_or_else(|e| e.into_inner());
     let mut previous = None;
     for cycles in [16, 32, 64] {
@@ -307,6 +313,33 @@ fn sequential_recovery_preserves_records_with_linear_disk_reads() {
         }
         previous = Some(broker_reads);
     }
+}
+
+// The broker treats nonzero-key bodies as immutable bounded records, not
+// executable messages. Retain the existing v2 identity solely for on-media
+// compatibility; the local history below does not form a cluster or run a
+// remote task. The original short-record IO limits still apply.
+#[test]
+fn local_sequential_recovery_preserves_records_with_linear_disk_reads() {
+    assert_linear_recovery(|cycles| {
+        let mut log = vec![identity(1)];
+        for index in 0..(2 * cycles + 3) {
+            let len = 128 + index % 233;
+            let record = (0..len)
+                .map(|byte| ((index * 31 + byte * 17) % 251) as u8)
+                .collect();
+            log.push(record);
+        }
+        log
+    });
+}
+
+#[cfg(feature = "cluster-engine")]
+#[test]
+fn sequential_recovery_preserves_records_with_linear_disk_reads() {
+    // Keep the original legal historical Engine replay and all IO assertions
+    // until the versioned offline migration contract is approved.
+    assert_linear_recovery(history);
 }
 
 #[test]

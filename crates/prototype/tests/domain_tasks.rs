@@ -2127,3 +2127,65 @@ fn minimum_commitment_service_resize_protects_remote_pending_peer() {
     s.cancel_unstarted(resized, 40 * MS).unwrap();
     assert_eq!(s.cpu_window_usage(1, 40 * MS), Ok((30 * MS, 0)));
 }
+
+#[test]
+fn unexecuted_settlement_retains_continuous_runnable_wait_age() {
+    for (actual, ran_workload) in [(0, true), (0, false), (1, false)] {
+        let mut s = Scheduler::new();
+        s.register_group(key(1)).unwrap();
+        s.admit(spec(10, 1, 1, 0, 10_000_000), layout(1), 0)
+            .unwrap();
+        let now = FAIR_WAIT_NS + 1;
+        let d = s.dispatch(1, layout(1), now, 10).unwrap().unwrap();
+        assert_eq!(d.reason, DispatchReason::FairRecovery);
+        let finished = now + actual;
+        s.settle_dispatch(d, actual, RunState::Runnable, finished, ran_workload)
+            .unwrap();
+        let next = s.dispatch(1, layout(1), finished, 10).unwrap().unwrap();
+        assert_eq!(
+            next.reason,
+            DispatchReason::FairRecovery,
+            "actual={actual} ran={ran_workload}"
+        );
+        assert_eq!(next.waited_ns, finished);
+        assert_eq!(s.thread_cpu_ns(key(10)), Ok(actual));
+    }
+}
+
+#[test]
+fn actual_execution_or_new_runnable_episode_resets_wait_age() {
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    s.admit(spec(10, 1, 1, 0, 10_000_000), layout(1), 0)
+        .unwrap();
+    let now = FAIR_WAIT_NS + 1;
+    let d = s.dispatch(1, layout(1), now, 10).unwrap().unwrap();
+    s.settle_dispatch(d, 1, RunState::Runnable, now + 1, true)
+        .unwrap();
+    let d = s.dispatch(1, layout(1), now + 1, 10).unwrap().unwrap();
+    assert_eq!((d.reason, d.waited_ns), (DispatchReason::Weighted, 0));
+    s.settle_dispatch(d, 0, RunState::Blocked, now + 1, false)
+        .unwrap();
+    let wake = now + FAIR_WAIT_NS;
+    s.set_runnable(key(10), true, wake).unwrap();
+    let d = s.dispatch(1, layout(1), wake, 10).unwrap().unwrap();
+    assert_eq!((d.reason, d.waited_ns), (DispatchReason::Weighted, 0));
+}
+
+#[test]
+fn service_completion_starts_fresh_runnable_episode() {
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    s.admit(spec(10, 1, 1, 0, 10_000_000), layout(1), 0)
+        .unwrap();
+    s.set_runnable(key(10), false, 1).unwrap();
+    let now = FAIR_WAIT_NS + 1;
+    let d = s
+        .dispatch_service(key(10), 0, layout(1), now, 10)
+        .unwrap()
+        .unwrap();
+    s.settle_dispatch(d, 0, RunState::Runnable, now, false)
+        .unwrap();
+    let d = s.dispatch(1, layout(1), now, 10).unwrap().unwrap();
+    assert_eq!((d.reason, d.waited_ns), (DispatchReason::Weighted, 0));
+}
