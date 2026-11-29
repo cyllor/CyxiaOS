@@ -894,3 +894,140 @@ fn paired_export_rejects_non_tail_and_conflicting_receipt_without_debit() {
     );
     assert_eq!((cpu.free(), q.physical_free()), (2, 2));
 }
+
+mod registration_binding {
+    use super::*;
+    use cyxia_kernel_core::{
+        control_plane::Error as QError,
+        v0301_candidate::{
+            page_transfer::FreePool,
+            quota::{LocalQuota, PrepareError, Resource},
+        },
+    };
+
+    fn registered(
+        l: &Ledger<'_>,
+        generation: u64,
+        ids: &[u32],
+    ) -> (Custody<4>, FreePool<8>, FreePool<8>) {
+        let mut book = Custody::<4>::new(1).unwrap();
+        let root = book.register::<8>(l, Owner::Root, 1, ids).unwrap();
+        let cpu = book.register::<8>(l, Owner::Cpu1, generation, &[]).unwrap();
+        (book, root, cpu)
+    }
+
+    #[test]
+    fn equal_empty_other_registration_cannot_import_after_export() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let l = ledger(&mut rows);
+        let (mut a, mut ar, mut ap) = registered(&l, 1, &IDS[..2]);
+        let (mut b, mut br, mut bp) = registered(&l, 2, &IDS[2..]);
+        let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
+        let batch = ar.tail(2).unwrap();
+        a.export(&l, 1, &mut ar, ap.identity(), batch).unwrap();
+        q.import_pages(&mut a, &l, 1, &mut ap).unwrap();
+        q.export_pages(&mut a, &l, 2, &mut ap, ar.identity(), batch)
+            .unwrap();
+        let other = br.tail(2).unwrap();
+        b.export(&l, 1, &mut br, bp.identity(), other).unwrap();
+        let version = b.generation();
+        assert_eq!(
+            q.import_pages(&mut b, &l, 1, &mut bp),
+            Err(PrepareError::Quota(QError::Denied))
+        );
+        assert_eq!(
+            (bp.free(), q.physical_free(), b.generation()),
+            (0, 0, version)
+        );
+        assert_eq!(b.query(1).unwrap().state(), State::Pending);
+        q.cancel_pages(&mut a, &l, 2, &mut ap).unwrap();
+        assert_eq!(q.physical_free(), 2);
+    }
+
+    #[test]
+    fn equal_nonempty_other_registration_cannot_reserve_or_export() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let (mut a, mut ar, mut ap) = registered(&l, 1, &IDS[..2]);
+        let (mut b, mut br, mut bp) = registered(&l, 2, &IDS[2..]);
+        let batch = ar.tail(2).unwrap();
+        a.export(&l, 1, &mut ar, ap.identity(), batch).unwrap();
+        let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
+        q.bind_group(0, 1, 2).unwrap();
+        q.import_pages(&mut a, &l, 1, &mut ap).unwrap();
+        let other = br.tail(2).unwrap();
+        b.export(&l, 1, &mut br, bp.identity(), other).unwrap();
+        b.import(&l, 1, &mut bp).unwrap();
+        assert_eq!(
+            q.reserve_page(0, 0, 1, &mut bp, &mut l, ACTOR).err(),
+            Some(PrepareError::Quota(QError::Denied))
+        );
+        let version = b.generation();
+        assert_eq!(
+            q.export_pages(&mut b, &l, 2, &mut bp, br.identity(), other),
+            Err(PrepareError::Quota(QError::Denied))
+        );
+        assert_eq!(
+            (
+                bp.free(),
+                q.physical_free(),
+                q.group_free(0, 1),
+                b.generation()
+            ),
+            (2, 2, Ok(2), version)
+        );
+        assert_eq!(l.exact_free(IDS[3]), Ok(true));
+        let page = q.reserve_page(0, 0, 1, &mut ap, &mut l, ACTOR).unwrap();
+        assert_eq!(page.handle().unwrap().index(), IDS[1]);
+    }
+
+    #[test]
+    fn failed_initial_import_does_not_pin_registration() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let l = ledger(&mut rows);
+        let (mut a, _ar, mut ap) = registered(&l, 1, &IDS[..2]);
+        let (mut b, mut br, mut bp) = registered(&l, 2, &IDS[2..]);
+        let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
+        assert_eq!(
+            q.import_pages(&mut a, &l, 1, &mut ap),
+            Err(PrepareError::Resource(Error::Stale))
+        );
+        let batch = br.tail(2).unwrap();
+        b.export(&l, 1, &mut br, bp.identity(), batch).unwrap();
+        q.import_pages(&mut b, &l, 1, &mut bp).unwrap();
+        assert_eq!(q.physical_free(), 2);
+    }
+
+    #[test]
+    fn wrong_registration_cannot_cancel_unknown_or_invoke_proof() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let l = ledger(&mut rows);
+        let (mut a, mut ar, mut ap) = registered(&l, 1, &IDS[..2]);
+        let (mut b, mut br, mut bp) = registered(&l, 2, &IDS[2..]);
+        let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
+        let batch = ar.tail(2).unwrap();
+        a.export(&l, 1, &mut ar, ap.identity(), batch).unwrap();
+        q.import_pages(&mut a, &l, 1, &mut ap).unwrap();
+        q.export_pages(&mut a, &l, 2, &mut ap, ar.identity(), batch)
+            .unwrap();
+        let other = br.tail(2).unwrap();
+        b.export(&l, 1, &mut br, bp.identity(), other).unwrap();
+        b.import(&l, 1, &mut bp).unwrap();
+        b.export(&l, 2, &mut bp, br.identity(), other).unwrap();
+        assert_eq!(
+            q.cancel_pages(&mut b, &l, 2, &mut bp),
+            Err(PrepareError::Quota(QError::Denied))
+        );
+        b.mark_unknown(2).unwrap();
+        assert_eq!(
+            q.reconcile_cancel_pages(&mut b, &l, 2, &mut bp, || panic!(
+                "wrong registration reached proof"
+            )),
+            Err(PrepareError::Quota(QError::Denied))
+        );
+        assert_eq!(
+            (bp.free(), q.physical_free(), b.query(2).unwrap().state()),
+            (0, 0, State::Unknown)
+        );
+    }
+}

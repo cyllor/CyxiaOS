@@ -106,11 +106,15 @@ impl Group {
 /// Per-shard, per-class local accounting. No root reads during local prepare.
 /// Slots retain generations after release; UNKNOWN is charged until proof.
 /// Real allocation, request deduplication and actual completion-slot ownership
-/// remain caller obligations. This does not implement cross-shard export/import.
+/// remain caller obligations. Paired page operations retain the first successful
+/// pool identity; no live rebind or global registration is supplied here.
 pub struct LocalQuota {
     owner: LedgerId,
     physical_limit: u32,
     physical_free: u32,
+    // Once a paired operation succeeds, equal counts alone cannot authorize
+    // a different pool generation. Native unique registration is still required.
+    page_pool: Option<PoolIdentity>,
     groups: [Group; GROUPS],
     slots: [Slot; SLOTS],
 }
@@ -136,6 +140,7 @@ impl LocalQuota {
             },
             physical_limit: physical,
             physical_free: physical,
+            page_pool: None,
             groups: [Group::EMPTY; GROUPS],
             slots: [Slot::EMPTY; SLOTS],
         })
@@ -271,6 +276,9 @@ impl LocalQuota {
         {
             return Err(Error::Denied);
         }
+        if self.page_pool.is_some_and(|id| id != pool.identity()) {
+            return Err(Error::Denied);
+        }
         if self.physical_free as usize != pool.free()
             || self.physical_limit as usize != pool.owned()
         {
@@ -294,9 +302,11 @@ impl LocalQuota {
     ) -> Result<Receipt, PrepareError<FrameError>> {
         self.check_page_pool(pool).map_err(PrepareError::Quota)?;
         if book.query(id).is_ok() {
-            return book
+            let receipt = book
                 .export(ledger, id, pool, target, batch)
-                .map_err(PrepareError::Resource);
+                .map_err(PrepareError::Resource)?;
+            self.page_pool = Some(pool.identity());
+            return Ok(receipt);
         }
         let n = batch.ids().len() as u32;
         let free = self
@@ -312,6 +322,7 @@ impl LocalQuota {
             .map_err(PrepareError::Resource)?;
         self.physical_free = free;
         self.physical_limit = limit;
+        self.page_pool = Some(pool.identity());
         Ok(receipt)
     }
 
@@ -365,7 +376,9 @@ impl LocalQuota {
             before.state(),
             TransferState::Imported | TransferState::Cancelled
         ) {
-            return land(book, pool).map_err(PrepareError::Resource);
+            let receipt = land(book, pool).map_err(PrepareError::Resource)?;
+            self.page_pool = Some(pool.identity());
+            return Ok(receipt);
         }
         let n = before.batch().ids().len() as u32;
         let free = self
@@ -381,6 +394,7 @@ impl LocalQuota {
         let receipt = land(book, pool).map_err(PrepareError::Resource)?;
         self.physical_free = free;
         self.physical_limit = limit;
+        self.page_pool = Some(pool.identity());
         Ok(receipt)
     }
 
@@ -401,6 +415,7 @@ impl LocalQuota {
         let (token, page) = self.prepare_with(slot, group, group_generation, 1, 1, || {
             pool.reserve(ledger, owner)
         })?;
+        self.page_pool = Some(pool.identity());
         Ok(PageReservation {
             token,
             page: Some(page),
@@ -455,6 +470,10 @@ impl LocalQuota {
             || (!cancel && !matches!(s.state, State::Active | State::Unknown))
         {
             return Err(PrepareError::Quota(Error::Busy));
+        }
+        // Preserve the typed resource identity rejection for paired handles.
+        if self.page_pool.is_some_and(|id| id != pool.identity()) {
+            return Err(PrepareError::Resource(FrameError::Unauthorized));
         }
         self.check_page_pool(pool).map_err(PrepareError::Quota)?;
         if s.physical != 1 || s.quota != 1 {
