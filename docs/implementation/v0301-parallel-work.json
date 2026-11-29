@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "4351a6ee19c80c2ede3375672987644cb45b777d",
+  "base_sha": "98de2bf395a21b138db1c2eadf0b114ee8af99bd",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R18 containing commit parent 4351a6ee19c80c2ede3375672987644cb45b777d; independently tested code-only tree 18c6f7297a1a7086d6bb94862d9af494cbb7b39c; verify current HEAD and exact blobs before using whitelist; DRAFT not a G1 freeze.",
+  "head_binding": "R19 containing commit parent 98de2bf395a21b138db1c2eadf0b114ee8af99bd; independently tested code-only tree e87e125061b8462212a953d21f906962b7578cda; verify actual HEAD and exact blobs before using whitelist; DRAFT not G1 freeze.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -801,12 +801,12 @@
         "R11-HAL-01"
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "R15 main fixed offline header-pair presigning tool; do not redo. Reuse recovered QEMU libraries and pinned source, coordinate actual scratch device evidence with HAL, only read-only reproduction of actual restart and persistence until transport prerequisite. No production file writes or media layout changes. Separate host fsync from guest device FLUSH. R17 HAL host-backend distinction independently confirmed; isolate scratch on suitable backend, keep cache=none/status/FLUSH. New checkpoint pair report needs complete archive and original F05/F06 review; no media or production write permission.",
+      "scope": "R15 main fixed offline header-pair presigning tool; do not redo. Reuse recovered QEMU libraries and pinned source, coordinate actual scratch device evidence with HAL, only read-only reproduction of actual restart and persistence until transport prerequisite. No production file writes or media layout changes. Separate host fsync from guest device FLUSH. R17 HAL host-backend distinction independently confirmed; isolate scratch on suitable backend, keep cache=none/status/FLUSH. New checkpoint pair report needs complete archive and original F05/F06 review; no media or production write permission. R19 main independently integrated strict baseline log magic fix. Recheck exact new HEAD and run candidate native cold reopen plus negative media cases in disposable isolated images. Do not duplicate patch or change media schema.",
       "delivery": {
         "state": "REVIEWED_READ_ONLY_FIXTURE_ONLY",
-        "base_sha": "1901de42e3aca6525d4ce237dda079200d09022f",
-        "evidence_sha256": "2d3c2f2d0fd5692eea0b04c972dded3c43a0f745866e6972e64d9c0ba38e19e0",
-        "note": "Main verified 173 internal hashes; worker reports signed epoch1->2 and nine negative runs, empty envelope, tmpfs. No physical persistence or full COW proof; no patch."
+        "base_sha": "98de2bf395a21b138db1c2eadf0b114ee8af99bd",
+        "evidence_sha256": "c7141947fd9032768f98e66b62da93542f8fb97e802694d0d249e96dfdfe9c04",
+        "note": "Main verified 140 internal digests, independently reconstructed 5 mutated 512MiB images and parsed 501 UART frames across 7 R18 runs. 5 rejects no writes/flush; 2 positive fixture boots. R19 host fix rechecked 14 variants; fresh candidate guest NOT_RUN."
       }
     },
     {
@@ -869,7 +869,7 @@
       "package_id": "R16-SINGLE-LOCAL-STORE-TEST-01",
       "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
       "role": "单机化开发",
-      "base_sha": "1901de42e3aca6525d4ce237dda079200d09022f",
+      "base_sha": "98de2bf395a21b138db1c2eadf0b114ee8af99bd",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "SAD-00 1.1/1.3/1.4; F05/F06/F07",
       "authority_objects": [
@@ -881,11 +881,14 @@
       "new_files": [
         "crates/prototype/tests/native_local_store.rs"
       ],
-      "file_whitelist": [],
-      "shared_interface_version": "Proposed only; no write permission pending main original DOCX review and current blob recheck",
+      "file_whitelist": [
+        "crates/prototype/tests/native_unified_store.rs",
+        "crates/prototype/tests/native_local_store.rs"
+      ],
+      "shared_interface_version": "R18 exact existing blob dd02d0d92c3eb44a43557a862e51bdecab9a3390 checked by main; re-read current HEAD/blobs before edit; no ABI change",
       "dependencies": [],
-      "state": "PROPOSED_PENDING_DESIGN_REVIEW",
-      "scope": "Decouple proven local-only tests from cluster engine; retain history-specific test and all local assertions. No production source, Cargo, media schema, TLS or old ABI edits. Read-only until main confirms original design and grants exclusive whitelist.",
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Main approved SAD/F05/F06/F07 original DOCX and exact source identity. Extract proven local-only tests to native_local_store.rs with no cluster feature; retain historical Engine-specific test and every local assertion. Demonstrate default and historical feature coverage, real broker path, failure behavior, no duplicated or weakened tests. Only these two test files. No production source, Cargo, media schema, TLS or old ABI edits.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -987,13 +990,105 @@
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Correct false rejection of Dense FrameMeta supervisor owner using protected identity evidence, not UART startup clock-call counts. Prove actual role table layout and provenance against exact ELF and stopped readback; reject missing, stale, fabricated or mismatched owner/role identity and preserve all prior checks. Never trust worker summary as authority. Replay the 3 original dense archives plus legacy positive and negative mutations. Fresh isolated native run if feasible; no physical claims. If needed identity capture requires a change outside whitelist or unfrozen interface, stop and ask main for serial coordination; no production, ABI, frame ledger, proof inventory or formal verdict change.",
       "delivery": {
-        "state": "NOT_RUN",
+        "state": "REPORTED_PENDING_READABLE_BYTES",
         "observed_base_blobs": {
           "tools/verify_v020_production.py": "b8bef532e2a39eaac111b036ed97db55f64956aa",
           "tools/test_verify_v020_production.py": "08cd4e0dc07efd4c7c4f07f357314601ae8779ec"
         },
         "reference_archive": "R17-PHYS-DENSE-READBACK-01",
-        "reference_archive_sha256": "036c4d312b45b43911b0296f7aeb9ebc9f186217187d529c9684444bf347bf4c"
+        "reference_archive_sha256": "036c4d312b45b43911b0296f7aeb9ebc9f186217187d529c9684444bf347bf4c",
+        "reported_base_sha": "98de2bf395a21b138db1c2eadf0b114ee8af99bd",
+        "reported_patch_sha256": "e7cde798c13360b9b727db371934d03f243b10e3eb245c5d0f35dd7eba1b0063",
+        "reported_evidence_sha256": "0da7cfa2a72cc35a1a7dc0a354ed913e9de0d249aac59f9f0ba00552fb69cab1",
+        "note": "Completed report read; original patch and archive failed visibility/materialization. Do not recreate or integrate from summary. Recover complete original bytes with digest and actual logs; historical clock_calls=2 run lacks protected role table."
+      }
+    },
+    {
+      "package_id": "R19-MAIN-FS-LOG-MAGIC-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "主线集成",
+      "base_sha": "98de2bf395a21b138db1c2eadf0b114ee8af99bd",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F05 9.2.1, 9.4, 9.5; F06 9.8-9.10",
+      "authority_objects": [
+        "baseline redo preflight and current-record validation; no new schema or owner"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/security/file_media_v0199.rs",
+        "crates/kernel-core/src/security/recovery_v1.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [],
+      "shared_interface_version": "Existing contract only; tested code tree e87e125061b8462212a953d21f906962b7578cda",
+      "dependencies": [],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Reject nonempty unrecognized aligned log headers and reread ambiguity. Preserve verified REDO continuation and wholly absent commit behavior. 731 core library tests, 16 media/native store tests and 14 worker-media variants GREEN; no fresh candidate QEMU.",
+      "delivery": {
+        "state": "INTEGRATED_CANDIDATE_ONLY",
+        "patch_sha256": "d6380f331b49310605b9a698d72c4353eef20cce164c6fa56a9726a3e9a1d829",
+        "evidence_sha256": "1ab79cddb84193405c4544a4189d3c37e53078ccff88481bbb52a95c56615b13",
+        "native": "NOT_RUN",
+        "formal_closures": 0
+      }
+    },
+    {
+      "package_id": "R19-MAIN-LOCAL-VOLUME-BOUND-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "主线集成",
+      "base_sha": "98de2bf395a21b138db1c2eadf0b114ee8af99bd",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "SAD-00 1.1/1.3/1.4; F05/F06",
+      "authority_objects": [
+        "existing local volume record bound, unchanged media"
+      ],
+      "existing_files": [
+        "crates/prototype/src/local_volume.rs",
+        "crates/prototype/src/cluster/engine.rs",
+        "crates/prototype/tests/cluster_volume.rs",
+        "tools/test_v19_native_security_source.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [],
+      "shared_interface_version": "Existing contract only; tested code tree e87e125061b8462212a953d21f906962b7578cda",
+      "dependencies": [],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Local volume owns unchanged 33200 byte record bound; historical engine re-exports local value. Structural RED then GREEN; default and historical feature host 3/3 each. No old format renaming or migration.",
+      "delivery": {
+        "state": "INTEGRATED_CANDIDATE_ONLY",
+        "patch_sha256": "d6380f331b49310605b9a698d72c4353eef20cce164c6fa56a9726a3e9a1d829",
+        "evidence_sha256": "1ab79cddb84193405c4544a4189d3c37e53078ccff88481bbb52a95c56615b13",
+        "native": "NOT_RUN",
+        "formal_closures": 0
+      }
+    },
+    {
+      "package_id": "R19-MAIN-FEATURE-CLOSURE-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "主线集成",
+      "base_sha": "98de2bf395a21b138db1c2eadf0b114ee8af99bd",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "SAD-00 1.1/1.3/1.4; F07 2.4; F15 11.4-11.5",
+      "authority_objects": [
+        "build graph guard only; existing CI"
+      ],
+      "existing_files": [
+        "tools/verify_v0199_local_link_graph.py",
+        "tools/test_v0199_local_link_graph.py",
+        ".github/workflows/v0301-development.yml",
+        ".github/workflows/v20-local-link-closure.yml"
+      ],
+      "new_files": [],
+      "file_whitelist": [],
+      "shared_interface_version": "Existing contract only; tested code tree e87e125061b8462212a953d21f906962b7578cda",
+      "dependencies": [],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Require explicit Cargo feature annotation and reject legacy implementation activation. Actual ARM/x86 default trees accepted and both explicit legacy trees rejected. No claim all supported profiles or source deletion.",
+      "delivery": {
+        "state": "INTEGRATED_CANDIDATE_ONLY",
+        "patch_sha256": "d6380f331b49310605b9a698d72c4353eef20cce164c6fa56a9726a3e9a1d829",
+        "evidence_sha256": "1ab79cddb84193405c4544a4189d3c37e53078ccff88481bbb52a95c56615b13",
+        "native": "NOT_RUN",
+        "formal_closures": 0
       }
     }
   ],
@@ -1097,24 +1192,44 @@
       "from": "R18-MAIN-F15-DECLARATION-01",
       "to": "R18-F15-DENSE-OWNER-01",
       "condition": "review exact archive identities and no overlapping edits; independent fixture checker only"
+    },
+    {
+      "from": "R19-MAIN-FS-LOG-MAGIC-01",
+      "to": "R15-FS-NATIVE-REOPEN-01",
+      "condition": "fresh candidate native regression only, no competing production writes"
+    },
+    {
+      "from": "R19-MAIN-LOCAL-VOLUME-BOUND-01",
+      "to": "R16-SINGLE-LOCAL-STORE-TEST-01",
+      "condition": "local test decoupling after unchanged bound and source identity verified"
+    },
+    {
+      "from": "R16-SINGLE-LOCAL-STORE-TEST-01",
+      "to": "MAIN-CLUSTER-DELETE",
+      "condition": "preserve all local tests before removing historical feature"
     }
   ],
   "previous_round": {
-    "head": "4351a6ee19c80c2ede3375672987644cb45b777d",
-    "ci_run": 46266482771,
+    "head": "98de2bf395a21b138db1c2eadf0b114ee8af99bd",
+    "ci_run": 46271290971,
     "ci": "7/7 success (push job query)",
     "integrated_candidates": [
-      "R18-MAIN-F15-DECLARATION-01"
+      "R19-MAIN-FS-LOG-MAGIC-01",
+      "R19-MAIN-LOCAL-VOLUME-BOUND-01",
+      "R19-MAIN-FEATURE-CLOSURE-01"
     ],
     "formal_closures": 0,
-    "main_retest_code_patch_sha256": "a2d17c1f0484cdc32616eae28d36a663994fd25ac849bd2c31841e5d0d1de0fd",
+    "main_retest_code_patch_sha256": "d6380f331b49310605b9a698d72c4353eef20cce164c6fa56a9726a3e9a1d829",
     "retained_candidates": [
-      "R15-MODEL-WSP-01",
+      "R18-F15-DENSE-OWNER-01",
+      "R11-F12-01",
+      "R11-F13-01",
       "R11-SVC-01",
       "R11-PHYS-01",
       "R11-HAL-01",
       "R11-F14-01",
-      "R14-AI-EXPIRY-01"
+      "R14-AI-EXPIRY-01",
+      "R15-MODEL-WSP-01"
     ]
   },
   "main_changes": [
@@ -1183,6 +1298,16 @@
       "patch_sha256": "a2d17c1f0484cdc32616eae28d36a663994fd25ac849bd2c31841e5d0d1de0fd",
       "evidence_sha256": "aa08fe666a72de79a5cb9ae30c74c520bcca058b8d7af93efad9892604506384",
       "scope": "F15 offline reviewer only: strict typed fixture outcomes and QMP greeting/capability handshake, request/response correlation, shutdown reason, positive unique vCPU thread/core identity. R17 archived artifacts: RED 17/36 matching (19 erroneous accepts), GREEN 36/36 including 2 originals. 170 Python regressions and strict coverage pass. Nine worker archives (642 internal hashes); independent HAL five-input, PHYS four-run and F14 six-window offline replays. No new native execution, proof or production authority. Dense-owner verifier follow-up assigned to F15.",
+      "formal_closures": 0
+    },
+    {
+      "round": "R19",
+      "commit": "containing commit",
+      "base_sha": "98de2bf395a21b138db1c2eadf0b114ee8af99bd",
+      "code_tree": "e87e125061b8462212a953d21f906962b7578cda",
+      "patch_sha256": "d6380f331b49310605b9a698d72c4353eef20cce164c6fa56a9726a3e9a1d829",
+      "evidence_sha256": "1ab79cddb84193405c4544a4189d3c37e53078ccff88481bbb52a95c56615b13",
+      "scope": "Three independent main-owned code packages: strict baseline log magic; local volume record bound decoupling; feature-aware default local link guard. 731 core lib + 16 integration + 6 volume host test passes, 193 Python, two core cross-builds. Two completed worker archives 187 internal SHA, FS 501 frames and reconstructed media replay, SVC source and binary replay. F15 candidate bytes unavailable. Fresh candidate native NOT_RUN; no proof closure.",
       "formal_closures": 0
     }
   ],

@@ -332,6 +332,7 @@ fn current_record(
     match read_record(io, block, raw)? {
         Some(h) if h.epoch == epoch => Ok(Some(h)),
         Some(h) if h.epoch > epoch => Err(Error::Conflict),
+        None if raw[..BLOCK].iter().any(|&byte| byte != 0) => Err(Error::Unknown),
         _ => Ok(None),
     }
 }
@@ -1413,6 +1414,14 @@ mod tests {
         let mut d = blank_disk();
         d.blocks.insert(3, Box::new([4; BLOCK]));
         let mut w = RecoveryWorkspace::new();
+        assert_eq!(
+            RedoWriter::open(&mut d, &mut w, sb).err(),
+            Some(Error::Unknown)
+        );
+        assert!(d.events.is_empty());
+        assert!(d.blocks[&3].iter().all(|&byte| byte == 4));
+
+        let mut d = blank_disk();
         let mut writer = RedoWriter::open(&mut d, &mut w, sb).unwrap();
         assert_eq!(writer.prepare(129), Err(Error::Capacity));
         let plan = writer.prepare(1).unwrap();
@@ -1434,6 +1443,8 @@ mod tests {
             writer.append(plan, &images, |_| Err(Error::Capacity)).err(),
             Some(Error::Capacity)
         );
+        // Media changes after opening must still be rejected at append time.
+        writer.io.blocks.insert(3, Box::new([4; BLOCK]));
         assert_eq!(
             writer.append(plan, &images, |_| Ok(())).err(),
             Some(Error::Busy)
@@ -1826,6 +1837,49 @@ mod tests {
         // scan of the new checkpoint ignores the now older epoch.
         assert_eq!(scan(&mut d, &mut w).unwrap().transactions, 0);
     }
+    #[test]
+    fn corrupted_log_magic_is_not_an_empty_or_uncommitted_tail() {
+        // One complete committed transaction with a two-block REDO.
+        // An intact continuation has arbitrary payload bytes and is not a header.
+        let mut control = blank_disk();
+        let next = append(&mut control, 2, 1, 1, &[(7000, 0x41)], true);
+        assert_eq!(next, 6);
+        let mut w = RecoveryWorkspace::new();
+        assert_eq!(scan(&mut control, &mut w).unwrap().last_commit_lsn, 3);
+        assert!(control.events.is_empty());
+
+        // A wholly absent COMMIT may be an uncommitted preparation.
+        control.blocks.remove(&5);
+        let e = scan(&mut control, &mut w).unwrap();
+        assert_eq!(e.last_commit_lsn, 0);
+        assert!(e.incomplete_tail);
+
+        for (block, reseal) in [(5, false), (5, true), (4097, false), (4097, true)] {
+            let mut d = blank_disk();
+            append(&mut d, 2, 1, 1, &[(7000, 0x41)], true);
+            if block == 4097 {
+                let mut higher = *d.blocks[&2];
+                p64(&mut higher, 32, 2);
+                let crc = crc32c_zeroed(&higher[..64], 56).unwrap();
+                p32(&mut higher, 56, crc);
+                d.blocks.insert(block, Box::new(higher));
+            }
+            let damaged = d.blocks.get_mut(&block).unwrap();
+            damaged[0] ^= 1;
+            if reseal {
+                let crc = crc32c_zeroed(&damaged[..64], 56).unwrap();
+                p32(damaged.as_mut(), 56, crc);
+            }
+            assert_eq!(
+                scan(&mut d, &mut w),
+                Err(Error::Unknown),
+                "block={block} reseal={reseal}"
+            );
+            assert_eq!(replay_home(&mut d, &mut w), Err(Error::Busy));
+            assert!(d.events.is_empty());
+        }
+    }
+
     #[test]
     fn holes_and_flush_failure_cannot_advance_checkpoint() {
         let mut w = RecoveryWorkspace::new();

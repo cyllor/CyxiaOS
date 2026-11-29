@@ -324,7 +324,7 @@ class NativeSecurityWiring(unittest.TestCase):
 
     def test_v020_wave_structural_pins_local_volume_relocation(self):
         # Wave 3: reserved-volume storage left the cluster module; the local
-        # module keeps the exact MAX_EFFECT bound under both cfg branches.
+        # module owns the exact bound independently of the historical engine.
         lib = source(ROOT / "crates/prototype/src/lib.rs")
         cluster = source(ROOT / "crates/prototype/src/cluster/mod.rs")
         self.assertIn("pub mod local_volume;", lib)
@@ -333,8 +333,12 @@ class NativeSecurityWiring(unittest.TestCase):
         volume_path = ROOT / "crates/prototype/src/local_volume.rs"
         self.assertTrue(volume_path.is_file())
         volume = source(volume_path)
-        self.assertIn('#[cfg(feature = "cluster-engine")]\npub use crate::cluster::engine::MAX_EFFECT;', volume)
-        self.assertIn('#[cfg(not(feature = "cluster-engine"))]\npub const MAX_EFFECT: usize = 33_200;', volume)
+        self.assertNotIn("crate::cluster::", volume)
+        self.assertNotIn('feature = "cluster-engine"', volume)
+        self.assertIn("pub const MAX_EFFECT: usize = 33_200;", volume)
+        engine = source(ROOT / "crates/prototype/src/cluster/engine.rs")
+        self.assertIn("pub use crate::local_volume::MAX_EFFECT;", engine)
+        self.assertNotIn("pub const MAX_EFFECT:", engine)
 
     def test_v020_wave_structural_pins_admit_v3_contract(self):
         # Wave 2: FILE_AUTH ADMIT v3 / COMPLETE v1 contract layer pins the

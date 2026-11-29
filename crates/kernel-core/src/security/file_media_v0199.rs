@@ -300,6 +300,13 @@ pub(super) fn preflight_baseline_log(
         let (head, tail) = scratch.split_at_mut(SUPER_BYTES);
         read_block(block, head.try_into().map_err(|_| Error::Invalid)?)?;
         if le32(head, 0)? != 0x4359_4c47 {
+            // Only a wholly empty aligned block is absent. A nonempty block
+            // with an unrecognized magic may be a damaged COMMIT or newer
+            // record. Verified REDO continuations are skipped below; an
+            // orphan continuation has no such provenance here.
+            if head.iter().any(|&byte| byte != 0) {
+                return Err(Error::Unknown);
+            }
             block += 1;
             continue;
         }

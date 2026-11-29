@@ -108,7 +108,7 @@ pub struct Execution {
     pub package_hash: [u8; 32],
     pub input_hash: [u8; 32],
 }
-pub const MAX_EFFECT: usize = 33_200;
+pub use crate::local_volume::MAX_EFFECT;
 pub struct Engine<C: Crypto> {
     pub crypto: C,
     pub local: [u8; 32],

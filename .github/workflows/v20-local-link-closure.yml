@@ -32,7 +32,7 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts/local-link-${{ matrix.target }}
           cargo tree --locked --offline --target ${{ matrix.target }} \
-            -p cyxia-kernel --prefix none --format '{p}' \
+            -p cyxia-kernel --prefix none --format '{p} [{f}]' \
             | tee artifacts/local-link-${{ matrix.target }}/resolved-tree.txt
           python3 -B tools/verify_v0199_local_link_graph.py \
             artifacts/local-link-${{ matrix.target }}/resolved-tree.txt \

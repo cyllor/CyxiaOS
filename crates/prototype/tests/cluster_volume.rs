@@ -118,3 +118,48 @@ fn failed_flush_loses_uncommitted_event_after_crash() {
         None
     );
 }
+
+#[test]
+fn local_record_bound_preserves_bytes_and_rejects_oversize_before_write() {
+    use cyxia_prototype::local_volume::{Error, MAX_EFFECT};
+    assert_eq!(MAX_EFFECT, 33_200);
+    let mut d = Disk::default();
+    let mut s = [0; 8192];
+    journal::format(&mut d, [7; 16], &mut s).unwrap();
+    let mut j = Journal::new();
+    j.mount(&mut d, &mut s).unwrap();
+    let mut w = Box::new([[0; 4096]; 16]);
+    let mut v = Volume::open(&mut j, &mut d, &mut s, &mut w).unwrap();
+    let before = d.stable.clone();
+    let pending = d.pending.clone();
+    for body in [&[][..], &[0x9a; 33_201][..]] {
+        assert_eq!(
+            v.append(&mut j, &mut d, &mut s, &mut w, body, false),
+            Err(Error::Capacity)
+        );
+        assert_eq!(v.used(), 0);
+        assert_eq!(d.stable, before);
+        assert_eq!(d.pending, pending);
+    }
+    let body = [0xa7; 33_200];
+    v.append(&mut j, &mut d, &mut s, &mut w, &body, false)
+        .unwrap();
+    assert_eq!(v.used(), 33_216);
+    d.pending.clear();
+    let mut j = Journal::new();
+    j.mount(&mut d, &mut s).unwrap();
+    let v = Volume::open(&mut j, &mut d, &mut s, &mut w).unwrap();
+    let mut c = Cursor::new();
+    let mut out = [0; 33_200];
+    assert_eq!(
+        v.next(&mut j, &mut d, &mut s, &mut w, &mut c, &mut out)
+            .unwrap(),
+        Some(33_200)
+    );
+    assert_eq!(out, body);
+    assert_eq!(
+        v.next(&mut j, &mut d, &mut s, &mut w, &mut c, &mut out)
+            .unwrap(),
+        None
+    );
+}

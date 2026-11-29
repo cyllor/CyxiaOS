@@ -2,23 +2,23 @@
 import unittest
 from tools.verify_v0199_local_link_graph import inspect_tree
 
-BASE = """cyxia-kernel v0.1.0 (/workspace/kernel)
-cyxia-kernel-core v0.1.0 (/workspace/crates/kernel-core)
-cyxia-prototype v0.1.0 (/workspace/crates/prototype)
-cyxia-driver-virtio v0.1.0 (/workspace/crates/driver-virtio)
+BASE = """cyxia-kernel v0.1.0 (/workspace/kernel) []
+cyxia-kernel-core v0.1.0 (/workspace/crates/kernel-core) []
+cyxia-prototype v0.1.0 (/workspace/crates/prototype) []
+cyxia-driver-virtio v0.1.0 (/workspace/crates/driver-virtio) []
 """
 
 
 class NativeLocalClosureTests(unittest.TestCase):
     def test_only_native_core_and_independent_network_pass(self):
-        report = inspect_tree(BASE + "cyxia-net-transport v0.1.0 (/workspace/crates/net-transport)\n")
+        report = inspect_tree(BASE + "cyxia-net-transport v0.1.0 (/workspace/crates/net-transport) [tls]\n")
         self.assertEqual(report["status"], "PASS")
         self.assertTrue(report["native_network_independent"])
 
     def test_cross_node_transport_and_peer_accounting_fail(self):
-        for item in ("cyxia-cluster-transport", "cyxia-peer-billing"):
+        for item in ("cyxia-cluster-transport", "cyxia-peer-billing", "cyxia-prototype-cluster"):
             with self.subTest(name=item):
-                report = inspect_tree(BASE + f"{item} v0.1.0 (/workspace/crates/{item})\n")
+                report = inspect_tree(BASE + f"{item} v0.1.0 (/workspace/crates/{item}) []\n")
                 self.assertEqual(report["status"], "FAIL")
                 self.assertIn(item, report["prohibited_active"])
 
@@ -27,6 +27,37 @@ class NativeLocalClosureTests(unittest.TestCase):
         self.assertEqual(report["status"], "FAIL")
         self.assertIn("cyxia-kernel", report["required_missing"])
         self.assertIn("cyxia-kernel-core", report["required_missing"])
+
+    def test_legacy_features_on_otherwise_allowed_packages_fail(self):
+        for package, feature in (
+            ("cyxia-prototype", "cluster-engine"),
+            ("cyxia-prototype", "legacy-cluster"),
+            ("cyxia-prototype", "legacy-d16-decode"),
+            ("cyxia-kernel", "unified-runtime"),
+            ("cyxia-kernel", "tcp-v13-selftest"),
+            ("cyxia-kernel-core", "legacy-cluster"),
+        ):
+            with self.subTest(package=package, feature=feature):
+                text = "\n".join(
+                    row.replace("[]", f"[{feature}]") if row.startswith(package + " ") else row
+                    for row in BASE.splitlines()
+                )
+                result = inspect_tree(text)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn(f"{package}/{feature}", result["prohibited_features"])
+
+    def test_missing_or_malformed_features_are_not_a_closure_proof(self):
+        for value in ("", "[legacy-cluster,]", "[legacy-cluster] garbage"):
+            with self.subTest(value=value):
+                text = BASE.replace("(/workspace/crates/prototype) []", "(/workspace/crates/prototype) " + value)
+                result = inspect_tree(text)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn("cyxia-prototype", result["missing_feature_evidence"])
+
+    def test_deduplication_marker_and_allowed_features(self):
+        text = BASE + "cyxia-prototype v0.1.0 (/workspace/crates/prototype) [hardware-sha256] (*)\n"
+        self.assertEqual(inspect_tree(text)["status"], "PASS")
+        self.assertEqual(inspect_tree(text.replace("hardware-sha256", "cluster-engine"))["status"], "FAIL")
 
     def test_history_comments_are_not_active_package_entries(self):
         report = inspect_tree(BASE + "# historical cyxia-cluster-transport v0.1.0\n"
