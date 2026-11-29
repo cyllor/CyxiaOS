@@ -125,6 +125,66 @@ class DiagnosticPromotionTests(unittest.TestCase):
                             r.review('diagnostic', root, root, root, root)
 
 
+class ConfigDeclarationTests(unittest.TestCase):
+    def setUp(self):
+        self.transcript = json.dumps({'message': {'QMP': {'version': {'package': 'v10.2.2'}}}})
+        self.summary = {
+            'argv': ['/tmp/qemu-system-aarch64', '-machine',
+                     'virt-10.2,gic-version=2,secure=off,virtualization=off',
+                     '-cpu', 'cortex-a53', '-smp', '4', '-m', '256M',
+                     '-accel', 'tcg,thread=multi', '-display', 'none', '-monitor', 'none',
+                     '-nic', 'none', '-chardev', 'ringbuf,id=cyxlog,size=1048576',
+                     '-serial', 'chardev:cyxlog', '-qmp', 'stdio', '-kernel', '/tmp/smp.elf', '-no-reboot'],
+            'qmp_transport': 'stdio', 'qemu_version': 'QEMU emulator version 10.2.2 (v10.2.2)\n',
+            'qemu_sha256': 'a'*64, 'elapsed_seconds': 0.123,
+        }
+
+    def test_both_supported_transport_declarations(self):
+        r.check_declared_config('smp', self.summary, self.transcript)
+        self.summary['argv'][self.summary['argv'].index('-qmp')+1] = 'unix:/tmp/q.sock,server=on,wait=off'
+        self.summary['qmp_transport'] = 'unix'
+        r.check_declared_config('smp', self.summary, self.transcript)
+
+    def test_wrong_or_additional_argv(self):
+        for flag, value in (('-cpu', 'cortex-a72'), ('-smp', '1'), ('-m', '1024M')):
+            with self.subTest(flag=flag):
+                args = self.summary['argv'].copy()
+                args[args.index(flag)+1] = value
+                with self.assertRaisesRegex(ValueError, 'argv'):
+                    r.check_declared_config('smp', dict(self.summary, argv=args), self.transcript)
+        with self.assertRaisesRegex(ValueError, 'argv'):
+            r.check_declared_config('smp', dict(self.summary, argv=self.summary['argv']+['-S']), self.transcript)
+
+    def test_mismatched_declarations(self):
+        for field, values in (('qmp_transport', ('tcp', 'unix')), ('qemu_version', ('9.0.0', '')),
+                              ('expected_qemu_sha256', ('0'*64, None)),
+                              ('elapsed_seconds', (-1, float('nan'), float('inf'), True, None))):
+            for value in values:
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    r.check_declared_config('smp', dict(self.summary, **{field: value}), self.transcript)
+        r.check_declared_config('smp', dict(self.summary, expected_qemu_sha256='a'*64), self.transcript)
+
+    def test_diagnostic_local_forward_and_peer(self):
+        args = self.summary['argv'].copy(); i = args.index('-nic')
+        args[i:i+2] = ['-netdev', 'user,id=n0,hostfwd=tcp:127.0.0.1:12345-:7',
+                       '-device', 'virtio-net-device,netdev=n0,mac=52:54:00:12:34:56',
+                       '-global', 'virtio-mmio.force-legacy=false']
+        r.check_declared_config('diagnostic', dict(self.summary, argv=args), self.transcript)
+        for value in ('user,id=n0,hostfwd=tcp:0.0.0.0:12345-:7',
+                      'user,id=n0,hostfwd=tcp:127.0.0.1:65536-:7'):
+            wrong = args.copy(); wrong[i+1] = value
+            with self.assertRaisesRegex(ValueError, 'host-forward'):
+                r.check_declared_config('diagnostic', dict(self.summary, argv=wrong), self.transcript)
+        good = {'sent': 512, 'received': 0, 'closed_by_guest': True}
+        obs = {'echo_bytes_relayed': 512}
+        r.check_peer_declaration({'host_peer':good}, obs)
+        for field, value in (('sent', 7), ('received', 1), ('closed_by_guest', 1)):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'host peer'):
+                r.check_peer_declaration({'host_peer':dict(good, **{field:value})}, obs)
+        with self.assertRaisesRegex(ValueError, 'host peer'):
+            r.check_peer_declaration({'host_peer':good}, {'echo_bytes_relayed':511})
+
+
 class FileTests(unittest.TestCase):
     def test_hash_and_escape(self):
         with tempfile.TemporaryDirectory() as tmp:

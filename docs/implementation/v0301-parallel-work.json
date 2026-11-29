@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
+  "base_sha": "1901de42e3aca6525d4ce237dda079200d09022f",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R15 containing commit is a direct child of exact R14 base_sha. For each active assignment verify actual current HEAD and unchanged whitelisted blobs or rebind only after main review. Integrated packages are immutable history, not permission to edit. R15 code tree (before scheduling record/docs): da835f202f900994971db2b778dc82a64cf21fad. No overlapping writes; no G1 freeze.",
+  "head_binding": "R16 containing commit has exact R15 parent 1901de42e3aca6525d4ce237dda079200d09022f and code-only tree 54a63b1383242f5fdac6a24df2456b968b623f67; active packages require current HEAD/blob recheck. No G1 freeze.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -749,7 +749,12 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Main independently reproduced add wsp,wsp,#0x10; sub wsp,wsp,#0x10; mov wsp,w0; add wsp,w0,#0x10 accepted as zero stack on exact R14 synthetic CFG. Verify linked opcode/alias semantics, fail closed on unmodelled SP/WSP writes, preserve legal SP read-only and stack arithmetic, regression and real ELF checks. Not formal STATIC_EL1 absent complete notes/identity. Distinct from original H04 model; no changes to inventory.",
-      "delivery": null
+      "delivery": {
+        "state": "VERIFIED_PATCH_PENDING_ORIGINAL_LOGS",
+        "base_sha": "1901de42e3aca6525d4ce237dda079200d09022f",
+        "patch_sha256": "ee8a453eb929152e1d73381815371c3655586c3e8860656e1f89f91e049bfdd4",
+        "note": "Inline bytes initially 2627 vs declared 2621; exact original hash recovered after removing six extra spaces, resulting blobs and diff verified. Main RED exit1, GREEN 75 Python tests. Original full worker archive/logs not readable to main; not integrated. Current worker run not consumed."
+      }
     },
     {
       "package_id": "R15-PHYS-FINAL-GEN-01",
@@ -773,7 +778,7 @@
       "shared_interface_version": "R14 exact base; R15 containing commit changes only other code files; verify actual HEAD/blobs before editing; DRAFT no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "R14 verified worker archive for final-generation retired row still counted available until allocation. Reproduce old pool and Recorder-attached branch. Only submit candidate if old pool and Recorder synchronization can be proved without changing shared FrameMeta/credit authority or making UNKNOWN reusable. Otherwise read-only report and request main coordinated paired-admission review. No change to existing pending R11-PHYS-01 candidate or ABI.",
+      "scope": "R14 verified worker archive for final-generation retired row still counted available until allocation. Reproduce old pool and Recorder-attached branch. Only submit candidate if old pool and Recorder synchronization can be proved without changing shared FrameMeta/credit authority or making UNKNOWN reusable. Otherwise read-only report and request main coordinated paired-admission review. No change to existing pending R11-PHYS-01 candidate or ABI. R16: include clean_one partial zero failure under same two-file boundary; first reread original F03/F12 and verify current HEAD/blobs. Candidate only if existing Recorder contract can preserve exact quarantine and no early reuse; otherwise report shared contract dependency. No changes to FrameMeta or quota API.",
       "delivery": null
     },
     {
@@ -795,7 +800,94 @@
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "R15 main fixed offline header-pair presigning tool; do not redo. Reuse recovered QEMU libraries and pinned source, coordinate actual scratch device evidence with HAL, only read-only reproduction of actual restart and persistence until transport prerequisite. No production file writes or media layout changes. Separate host fsync from guest device FLUSH.",
-      "delivery": null
+      "delivery": {
+        "state": "REVIEWED_READ_ONLY_FIXTURE_ONLY",
+        "base_sha": "1901de42e3aca6525d4ce237dda079200d09022f",
+        "evidence_sha256": "2d3c2f2d0fd5692eea0b04c972dded3c43a0f745866e6972e64d9c0ba38e19e0",
+        "note": "Main verified 173 internal hashes; worker reports signed epoch1->2 and nine negative runs, empty envelope, tmpfs. No physical persistence or full COW proof; no patch."
+      }
+    },
+    {
+      "package_id": "R16-CPU-MINIMUM-01",
+      "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
+      "role": "CPU 并发机制",
+      "base_sha": "1901de42e3aca6525d4ce237dda079200d09022f",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F02 8.1–8.2",
+      "authority_objects": [
+        "Minimum commitments during slice enlargement; preserve budgets and existing scheduling recovery. No native call-site or shared ABI changes."
+      ],
+      "existing_files": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [],
+      "shared_interface_version": "Proposed only; no write permission pending main original DOCX review and current blob recheck",
+      "dependencies": [],
+      "state": "PROPOSED_PENDING_DESIGN_REVIEW",
+      "scope": "Minimum commitments during slice enlargement; preserve budgets and existing scheduling recovery. No native call-site or shared ABI changes. Read-only until main confirms original design and grants exclusive whitelist.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/prototype/src/domains/tasks/scheduler.rs": "870fbffb70904cb4598827e2ac4b1db3b0c71bb5",
+          "crates/prototype/tests/domain_tasks.rs": "be6a463063a04221a7910f4ef4dca8e4dfddd05"
+        }
+      }
+    },
+    {
+      "package_id": "R16-AI-FINDING-EPOCH-01",
+      "task_id": "Automation_c3e231a7a9a881918c39deeff3ffa2dd",
+      "role": "AI 控制隔离",
+      "base_sha": "1901de42e3aca6525d4ce237dda079200d09022f",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F11 5.4/6.1; SAD-00 4/8",
+      "authority_objects": [
+        "Current generation admission versus historical settlement and audit; preserve custody, no F13 or native control edits."
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/security_finding.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [],
+      "shared_interface_version": "Proposed only; no write permission pending main original DOCX review and current blob recheck",
+      "dependencies": [],
+      "state": "PROPOSED_PENDING_DESIGN_REVIEW",
+      "scope": "Current generation admission versus historical settlement and audit; preserve custody, no F13 or native control edits. Read-only until main confirms original design and grants exclusive whitelist.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/control_plane/security_finding.rs": "ad708e58495b7bf22ed9bacc9764daa974f48d41"
+        }
+      }
+    },
+    {
+      "package_id": "R16-SINGLE-LOCAL-STORE-TEST-01",
+      "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
+      "role": "单机化开发",
+      "base_sha": "1901de42e3aca6525d4ce237dda079200d09022f",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "SAD-00 1.1/1.3/1.4; F05/F06/F07",
+      "authority_objects": [
+        "Decouple proven local-only tests from cluster engine; retain history-specific test and all local assertions. No production source, Cargo, media schema, TLS or old ABI edits."
+      ],
+      "existing_files": [
+        "crates/prototype/tests/native_unified_store.rs"
+      ],
+      "new_files": [
+        "crates/prototype/tests/native_local_store.rs"
+      ],
+      "file_whitelist": [],
+      "shared_interface_version": "Proposed only; no write permission pending main original DOCX review and current blob recheck",
+      "dependencies": [],
+      "state": "PROPOSED_PENDING_DESIGN_REVIEW",
+      "scope": "Decouple proven local-only tests from cluster engine; retain history-specific test and all local assertions. No production source, Cargo, media schema, TLS or old ABI edits. Read-only until main confirms original design and grants exclusive whitelist.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/prototype/tests/native_unified_store.rs": "dd02d0d92c3eb44a43557a862e51bdecab9a3390"
+        }
+      }
     }
   ],
   "dependency_dag": [
@@ -896,26 +988,23 @@
     }
   ],
   "previous_round": {
-    "head": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
-    "ci_run": 46246651229,
-    "ci": "5/7 success; host-tests and evidence-summary failed; fmt cause reproduced and corrected locally",
-    "integrated_candidates": [
-      "R14-F15-QMP-01"
-    ],
+    "head": "1901de42e3aca6525d4ce237dda079200d09022f",
+    "ci_run": 46251240353,
+    "ci": "7/7 success, independently queried",
+    "integrated_candidates": [],
     "main_changes": [
-      "R15-MAIN-FMT-01",
-      "R15-MAIN-FS-PRESIGN-01"
+      "R16-MAIN-F15-CONFIG-01"
     ],
-    "native_r14_replays": 3,
     "formal_closures": 0,
     "retained_candidates": [
+      "R15-MODEL-WSP-01",
       "R11-SVC-01",
       "R11-PHYS-01",
       "R11-HAL-01",
       "R11-F14-01",
       "R14-AI-EXPIRY-01"
     ],
-    "main_retest_code_patch_sha256": "4c275de1d0f3c87aebec7d4bad312f142e8259c5ac212fb098662a91328f4fd3"
+    "main_retest_code_patch_sha256": "bdb283b801b8d8d5bc0f3cb1e0991666922d7722a4ac17346a16c84674cf5ef8"
   },
   "main_changes": [
     {
@@ -953,6 +1042,16 @@
       "patch_sha256": "4c275de1d0f3c87aebec7d4bad312f142e8259c5ac212fb098662a91328f4fd3",
       "evidence_sha256": "e0974d0cdd3e5e43675bce3870b3735086b4c229a4efe6bf61a5ac8b49f0ed8c",
       "scope": "Integrate exact F15 QMP verifier patch; format-only Echo test repair; strict v1 checkpoint pair precheck in offline recovery signing preparation. No production ABI/schema/budget or proof inventory edit. 194+49 Python and 71 Rust host tests passed; 9/9 archive mutation results GREEN; restored exact QEMU dependency libraries and ran three new R14 fixture guests, not R15 or G4. M14 ARCH_A53 additive existing requirement retained. No new formal closure.",
+      "formal_closures": 0
+    },
+    {
+      "round": "R16",
+      "commit": "containing commit",
+      "base_sha": "1901de42e3aca6525d4ce237dda079200d09022f",
+      "code_tree": "54a63b1383242f5fdac6a24df2456b968b623f67",
+      "patch_sha256": "bdb283b801b8d8d5bc0f3cb1e0991666922d7722a4ac17346a16c84674cf5ef8",
+      "evidence_sha256": "4dcf6306e88998d3ab008f05194a01e33873444171a679eb24b3771c84e64b93",
+      "scope": "R16-MAIN-F15-CONFIG-01: bounded fixture declaration consistency only. 15/15 mutated summaries accepted RED, 0/15 GREEN; 2 genuine archived runs accepted before/after; 219 Python regressions pass; 2 newly executed exact R15 QEMU fixture runs accepted. No launch/timing attestation, production authority, formal proof or budget change.",
       "formal_closures": 0
     }
   ],

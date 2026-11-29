@@ -10,6 +10,8 @@ import argparse
 import base64
 import hashlib
 import json
+import math
+import re
 from pathlib import Path
 
 from transport import FrameDecoder
@@ -135,6 +137,68 @@ def replay_qmp(raw):
     return cpu, bytes(serial), pages
 
 
+def check_declared_config(kind, summary, transcript):
+    """Check the bounded lane declaration, not an attestation of argv or time.
+
+    Only the captured QMP version/CPU roster, UART, and stopped pages are
+    independently corroborated by the transcript. Paths, memory, transport
+    and elapsed time remain producer declarations; reject inconsistent or
+    unsupported declarations without promoting them to native proof.
+    """
+    argv = summary.get('argv')
+    require(isinstance(argv, list) and all(type(x) is str and x for x in argv)
+            and bool(argv) and Path(argv[0]).name == 'qemu-system-aarch64',
+            'invalid fixture argv')
+    prefix = ['-machine', 'virt-10.2,gic-version=2,secure=off,virtualization=off',
+              '-cpu', 'cortex-a53', '-smp', '4', '-m', '256M',
+              '-accel', 'tcg,thread=multi', '-display', 'none', '-monitor', 'none']
+    if kind == 'smp':
+        prefix += ['-nic', 'none']
+    else:
+        # Match only the producer's fixed local, unprivileged host-forward
+        # lane; do not allow extra switches, disks, firmware or other devices.
+        index = 1 + len(prefix)
+        require(len(argv) > index + 1 and argv[index] == '-netdev', 'wrong fixture network argv')
+        match = re.fullmatch(r'user,id=n0,hostfwd=tcp:127\.0\.0\.1:([1-9][0-9]{0,4})-:7',
+                             argv[index+1])
+        require(match is not None and 0 < int(match[1]) <= 65535, 'wrong fixture host-forward')
+        prefix += ['-netdev', argv[index+1], '-device',
+                   'virtio-net-device,netdev=n0,mac=52:54:00:12:34:56',
+                   '-global', 'virtio-mmio.force-legacy=false']
+    prefix += ['-chardev', 'ringbuf,id=cyxlog,size=1048576', '-serial', 'chardev:cyxlog', '-qmp']
+    tail = argv[1+len(prefix):]
+    require(argv[1:1+len(prefix)] == prefix and len(tail) == 4 and
+            tail[1] == '-kernel' and tail[3] == '-no-reboot', 'wrong fixture argv')
+    transport = summary.get('qmp_transport')
+    require((transport == 'stdio' and tail[0] == 'stdio') or
+            (transport == 'unix' and re.fullmatch(r'unix:[^,]+,server=on,wait=off', tail[0])),
+            'QMP transport declaration mismatch')
+    version = strict_json(transcript.splitlines()[0])['message']['QMP']['version']
+    package = version.get('package')
+    require(type(package) is str and package in ('', 'v10.2.2', 'v10.2.2-dirty'),
+            'unsupported QMP package declaration')
+    expected_version = 'QEMU emulator version 10.2.2' + (f' ({package})' if package else '')
+    declared = summary.get('qemu_version')
+    require(type(declared) is str and bool(declared.splitlines()) and
+            declared.splitlines()[0] == expected_version, 'QEMU version declaration mismatch')
+    if 'expected_qemu_sha256' in summary:
+        require(summary['expected_qemu_sha256'] == summary['qemu_sha256'], 'QEMU pin mismatch')
+    elapsed = summary.get('elapsed_seconds')
+    require(type(elapsed) in (int, float) and elapsed >= 0 and
+            (type(elapsed) is int or math.isfinite(elapsed)),
+            'invalid elapsed-time declaration')
+
+
+def check_peer_declaration(summary, observations):
+    peer = summary.get('host_peer')
+    require(isinstance(peer, dict) and set(peer) == {'sent', 'received', 'closed_by_guest'} and
+            type(peer['sent']) is int and type(peer['received']) is int and
+            type(peer['closed_by_guest']) is bool and
+            peer['sent'] == observations['echo_bytes_relayed'] == 512 and peer['received'] == 0,
+            'host peer declaration contradicts bounded non-TLS relay')
+    # closed_by_guest and host receive count are not independently captured.
+
+
 def report_scope(kind):
     require(kind in ('smp', 'diagnostic'), 'not a supported bounded fixture')
     return {'scope': 'offline-bounded-fixture-review', 'fixture': kind,
@@ -168,7 +232,9 @@ def review(kind, evidence, source, elf, qemu):
     manifest = strict_json(manifest_path.read_text())
     expected = set(prod.PRODUCTION_SOURCES) if kind == 'diagnostic' else set(smp.working_tree_names(source))
     check_files(source, manifest, expected)
-    cpu, serial, pages = replay_qmp((evidence/'qmp.jsonl').read_text())
+    transcript = (evidence/'qmp.jsonl').read_text()
+    cpu, serial, pages = replay_qmp(transcript)
+    check_declared_config(kind, s, transcript)
     require(cpu == s['qmp_cpus'] and serial == (evidence/'serial.bin').read_bytes(), 'QMP/summary or UART mismatch')
     decoder = FrameDecoder()
     decoded = b''.join(decoder.feed(serial))
@@ -183,6 +249,7 @@ def review(kind, evidence, source, elf, qemu):
     require(json.loads(json.dumps(observations)) == s['observations'], 'raw observations differ from summary')
     expected_pages = {'native-page.bin'}
     if kind == 'diagnostic':
+        check_peer_declaration(s, observations)
         class Readback:
             def execute(self, cmd, args):
                 name = Path(args['filename']).name
@@ -194,7 +261,8 @@ def review(kind, evidence, source, elf, qemu):
         require(copy['syscall_copy_window'] == s['syscall_copy_window'], 'copy-window summary mismatch')
     require(set(pages) == expected_pages, 'unexpected stopped readback')
     report.update(review_status='CONSISTENT_FIXTURE_ONLY', source_files=len(manifest),
-                  uart_frames=decoder.frames, stopped_pages=len(pages), observations=observations)
+                  uart_frames=decoder.frames, stopped_pages=len(pages), observations=observations,
+                  configuration_scope='declaration-consistency-only; not launch or timing attestation')
     return report
 
 
