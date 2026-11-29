@@ -293,6 +293,20 @@ fn busy_native_readers_keep_pending_recheck_authority_and_obey_original_deadline
             assert!(v.results().iter().all(|r| r.status == ItemStatus::Pending));
             assert_eq!(n.services.policy_receipt(), 0);
             assert_eq!(n.ipc.stats(n.file_endpoint).unwrap().depth, 1);
+            // A second turn must select the healthy task service while the
+            // file endpoint remains occupied; draining the blocker is not a
+            // prerequisite for independent progress.
+            n.step(&mut v);
+            assert_eq!(n.ipc.stats(n.file_endpoint).unwrap().depth, 1);
+            assert_eq!(n.ipc.stats(n.task_endpoint).unwrap().delivered, 1);
+            assert_eq!(
+                v.results()
+                    .iter()
+                    .filter(|r| r.status == ItemStatus::Value(Life::Ready as u64))
+                    .count(),
+                4
+            );
+            assert_eq!(READ_COMPLETIONS.load(Ordering::Acquire), 0);
             n.ipc
                 .receive_batch(FILE_SERVICE, n.file_endpoint, now_ns(), &mut BlockerDrain)
                 .unwrap();

@@ -85,6 +85,8 @@ pub struct SubmitVector {
     items: [ServiceItem; MAX_VECTOR],
     results: [ItemCompletion; MAX_VECTOR],
     count: usize,
+    // Private per-vector scan position; never part of the wire ABI.
+    cursor: usize,
     deadline_ns: u64,
     submitted_ns: u64,
 }
@@ -296,6 +298,7 @@ impl ServiceBatch {
             items: [ServiceItem::EMPTY; MAX_VECTOR],
             results: [ItemCompletion::EMPTY; MAX_VECTOR],
             count: items.len(),
+            cursor: 0,
             deadline_ns,
             submitted_ns: now,
         };
@@ -363,7 +366,12 @@ impl ServiceBatch {
         let mut resolved = [ResolvedItem::EMPTY; 8];
         let mut indexes = [0usize; 8];
         let mut count = 0;
-        for i in 0..vector.count {
+        let mut next_service = None;
+        // Scan at most one full vector per prepaid service turn. A retryable
+        // failure must not keep selecting the same unavailable service ahead
+        // of other independently authorized items.
+        for offset in 0..vector.count {
+            let i = (vector.cursor + offset) % vector.count;
             if vector.results[i].status != ItemStatus::Pending {
                 continue;
             }
@@ -375,7 +383,13 @@ impl ServiceBatch {
                     continue;
                 }
             };
-            if service.is_some_and(|s| s != cap.service) || count == limit {
+            if service.is_some_and(|s| s != cap.service) {
+                if next_service.is_none() {
+                    next_service = Some(i);
+                }
+                continue;
+            }
+            if count == limit {
                 continue;
             }
             if let Err(e) = backend.validate_object(cap.object, item.op) {
@@ -408,6 +422,11 @@ impl ServiceBatch {
         }
         let ipc_calls = usize::from(count != 0);
         if let Some(service) = service {
+            // Rotate after an attempted batch, even when no completion is
+            // returned. Prefer the next distinct service; within one service
+            // rotate past the selected chunk. Re-resolve all capabilities on
+            // the next turn. Deadlines and original result indexes stay fixed.
+            vector.cursor = next_service.unwrap_or((indexes[count - 1] + 1) % vector.count);
             let mut values = [None; 8];
             self.stats.ipc_calls = self.stats.ipc_calls.saturating_add(1);
             let transport = backend.call_batch(service, &resolved[..count], &mut values[..count]);
