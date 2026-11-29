@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
+  "base_sha": "6c0f94fdd29ea3f7797ab30800e7e95120b76c17",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R24: preserve independently arrived 58a5f719 VM atomic-admission/D01 service phases commit, exact CI 46301801099 verified 7/7. Main code tree 4d925803 adds only CPU fairness and default local-store tests; candidate evidence, not G1 freeze. Re-read live HEAD and blobs before any work; old overlapping candidate bytes cannot be applied blindly.",
+  "head_binding": "R25: exact R24 source and CI 46305280524 7/7 verified; D01 evidence-checker code tree c0d6ce1a57e973ee8833910b611259195253587c with actual host RED/GREEN, not production closure. Re-read live HEAD and blobs; do not infer formal acceptance.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -32,7 +32,9 @@
     "tools/v0301_runtime_coverage.py",
     "tools/test_v0301_runtime_coverage.py",
     "tools/verify_v020_signed_resident.py",
-    "tools/test_verify_v020_signed_resident.py"
+    "tools/test_verify_v020_signed_resident.py",
+    "tools/verify_v0301_d01_startup.py",
+    "tools/test_verify_v0301_d01_startup.py"
   ],
   "packages": [
     {
@@ -59,8 +61,8 @@
       ],
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce root-capacity/duplicate-token failures; design and test bounded registration candidate. No second authority; paired page API and native registration require main review. R13: recover original exact patch/evidence first; no duplicate candidate. R15 retain paired admission priority; exact complete original candidate and independent evidence required before integration, not another redundant patch. R24: incoming 58a5f719 changes overlapping authority/source; previous candidate is retained for provenance only and must NOT be applied. READ-ONLY exact-head reconciliation and independent negative tests until main assigns a replacement; report residual defect, exact current blobs, contract and dependency. No parallel authority or shared API edit.",
+      "state": "SUPERSEDED_BY_R25_F12_CREDIT_SLOT",
+      "scope": "Reproduce root-capacity/duplicate-token failures; design and test bounded registration candidate. No second authority; paired page API and native registration require main review. R13: recover original exact patch/evidence first; no duplicate candidate. R15 retain paired admission priority; exact complete original candidate and independent evidence required before integration, not another redundant patch. R24: incoming 58a5f719 changes overlapping authority/source; previous candidate is retained for provenance only and must NOT be applied. READ-ONLY exact-head reconciliation and independent negative tests until main assigns a replacement; report residual defect, exact current blobs, contract and dependency. No parallel authority or shared API edit. R25: original delivery remains provenance only; do not apply against changed authority.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
@@ -71,7 +73,8 @@
         "state": "READ_ONLY_REBASE_REQUIRED",
         "observed_head": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
         "prior_delivery_retained": true
-      }
+      },
+      "superseded_by": "R25-F12-CREDIT-SLOT-01"
     },
     {
       "package_id": "R11-F13-01",
@@ -1275,10 +1278,54 @@
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "New exclusive assignment replacing R11-HAL-01 stale delivery. Re-read exact HEAD and original F01/F08 sections, reproduce four reported malformed DTB acceptance cases, first verify actual negative inputs, then implement bounded fail-closed parser + tests preserving valid DTB; collect RED/GREEN and native mutation rerun when available. No scratch/IO, shared IRQ ownership, budget, G1 or ABI edits. Retain original patch provenance but do not apply missing/stale candidate. Report readable full patch+hash and original logs.",
       "delivery": {
-        "state": "NOT_RUN",
+        "state": "REPORTED_VERIFIED_LOCAL_PENDING_READABLE_BYTES",
         "observed_base_blobs": {
           "crates/platform-virt/src/fdt.rs": "d682fafb8282e16c0b3bcf92a711bc0be08592e8",
           "crates/platform-virt/tests/fdt.rs": "b3b4342eb794bcf926f7113ccaac01f2ce7b7de7"
+        },
+        "reported_base_sha": "dc931f1ff31d9ff37bef32cf4e0bba6843c2bdaa",
+        "reported_candidate_tree": "0fbfb8690bf5fdba954bfa100a4bc050f3655bae",
+        "reported_patch_bytes": 13906,
+        "reported_patch_sha256": "4d8aef713768733f1108f2b097b14fdf5210123b3332024f98f90a04b759a068",
+        "reported_archive_sha256": "3ff163560b1dc3e35c09e5cfb127caf7cd765cb085336f0f3ff4049b6672a3e7",
+        "reported_file_id": "file_0000000020988212bdcd3f010d0a43b5",
+        "note": "Specialist reports 180 tests and 21 native runs; main materialization failed (file not visible). Recover original full bytes and evidence privately, do not recreate from summary or rerun identical candidate. Not independently verified or integrated."
+      }
+    },
+    {
+      "package_id": "R25-F12-CREDIT-SLOT-01",
+      "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
+      "role": "F12 额度信用",
+      "base_sha": "6c0f94fdd29ea3f7797ab30800e7e95120b76c17",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F12 主§7.5.1–7.5.6; read original and cross references",
+      "authority_objects": [
+        "existing quota candidate: ordinary credit slot cardinality only"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs",
+        "crates/kernel-core/tests/v0301_boundary_regression.rs",
+        "crates/kernel-core/tests/v0301_iteration_01.rs",
+        "crates/kernel-core/tests/v0301_atomic_admission.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs",
+        "crates/kernel-core/tests/v0301_boundary_regression.rs",
+        "crates/kernel-core/tests/v0301_iteration_01.rs",
+        "crates/kernel-core/tests/v0301_atomic_admission.rs"
+      ],
+      "shared_interface_version": "R25 exact code base, DRAFT; do not change public paired API, ABI, schema, budget or authority ownership",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Independently reproduce single ordinary credit slot carrying multiple physical credits. Reconcile the exact F12 one-slot cardinality contract and current tests; add negative RED/GREEN for multi-credit request and unchanged accounting/callback state, valid one-slot exhaustion and preserved aggregated page reservation. Preserve all original security assertions (replace a contradictory positive expectation only with equivalent valid boundary coverage and explicit rationale). No competing root registry, native registration, FrameMeta or paired commit edits; main owns cross-shard and paired completion identity contract. Recover original design and exact blobs; return readable patch, hash, raw test logs and limitations. No remote writes or duplicate CI.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/v0301_candidate/quota.rs": "1de2958a423b1097526b5af0b2a15d076dc0ffda",
+          "crates/kernel-core/tests/v0301_boundary_regression.rs": "ebae04920005fe3e3b66759e0fcbadaadf8c3846",
+          "crates/kernel-core/tests/v0301_iteration_01.rs": "56673220651a01efa2f61328eeb1af58cd1dcf59",
+          "crates/kernel-core/tests/v0301_atomic_admission.rs": "59541b70129c1c2d3ea91865daac286fbf929346"
         }
       }
     }
@@ -1418,29 +1465,27 @@
       "from": "R24-HAL-DTB-IDENTITY-01",
       "to": "R15-FS-NATIVE-REOPEN-01",
       "condition": "New parser candidate must pass exact native valid/invalid DTB; does not establish scratch block completion."
+    },
+    {
+      "from": "R25-F12-CREDIT-SLOT-01",
+      "to": "MAIN-PAIRED-ADMISSION",
+      "condition": "Review exact F12 credit cardinality candidate and one-slot exhaustion before paired completion identity integration; physical proof and family authority remain separate dependencies."
     }
   ],
   "previous_round": {
-    "head": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
-    "ci_run": 46301801099,
-    "ci": "7/7 success on incoming exact base, not R24 candidate CI",
+    "head": "dc931f1ff31d9ff37bef32cf4e0bba6843c2bdaa",
+    "ci_run": 46305280524,
+    "ci": "7/7 success on exact R24 base; no R25 native result",
     "integrated_candidates": [
-      "R24-MAIN-CPU-WAIT-AGE-01",
-      "R24-MAIN-SINGLE-LOCAL-STORE-DEFAULT-01"
+      "R25-MAIN-D01-EVIDENCE-01"
     ],
     "formal_closures": 0,
     "retained_candidates": [
-      "R18-F15-DENSE-OWNER-01",
-      "R11-F12-01",
+      "R24-HAL-DTB-IDENTITY-01",
       "R11-F13-01",
-      "R11-SVC-01",
-      "R11-PHYS-01",
-      "R11-HAL-01",
-      "R11-F14-01",
-      "R14-AI-EXPIRY-01",
-      "R15-MODEL-WSP-01"
+      "R11-PHYS-01"
     ],
-    "external_commit_reconciled": "58a5f719955344851ea5fb8a7eb570f352cca3c1"
+    "coordination": "13 specialist latest runs complete; model latest run in progress. R24 D01 checker defects independently reproduced and corrected. F12 new exclusive candidate; shared authority remains main-only."
   },
   "main_changes": [
     {
@@ -1625,6 +1670,16 @@
       "patch_sha256": "0be368be3fa8e784e1480bbaa7288a42e082dca27c7ddd10ae03516e2b018f26",
       "scope": "default 5 passed, legacy 6 passed; no historical assertions removed",
       "formal_closures": 0
+    },
+    {
+      "round": "R25",
+      "package_id": "R25-MAIN-D01-EVIDENCE-01",
+      "base_sha": "dc931f1ff31d9ff37bef32cf4e0bba6843c2bdaa",
+      "code_commit": "6c0f94fdd29ea3f7797ab30800e7e95120b76c17",
+      "code_tree": "c0d6ce1a57e973ee8833910b611259195253587c",
+      "patch_sha256": "67777a284642c90af4d4f54de404aa342a1ee35a272562efcd02f7969cd1c4b5",
+      "scope": "D01 shared budget prefix and contradictory readiness/progress evidence checks; 10/10 targeted, 162/162 adjacent Python tests; no new Rust or guest execution; no production budget change",
+      "formal_closures": 0
     }
   ],
   "gates": {
@@ -1746,6 +1801,19 @@
         "crates/prototype/tests/native_local_store.rs"
       ],
       "blocker": "Target test and volume blobs differ; runtime/local_store.rs and identity.rs absent on target; exact dependency-closed migration and target CI required.",
+      "formal_closures": 0
+    },
+    {
+      "package_id": "R25-MAIN-D01-EVIDENCE-01",
+      "state": "BLOCKED_TARGET_DEPENDENCY",
+      "source_commit": "6c0f94fdd29ea3f7797ab30800e7e95120b76c17",
+      "target_base": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
+      "rollback_boundary": [
+        "tools/verify_v0301_d01_startup.py",
+        "tools/test_verify_v0301_d01_startup.py",
+        ".github/workflows/v0301-development.yml"
+      ],
+      "blocker": "Target lacks D01 verifier and test/workflow files; exact dependency-closed target migration and verified CI required.",
       "formal_closures": 0
     }
   ]
