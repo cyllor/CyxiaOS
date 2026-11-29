@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
+  "base_sha": "37b1cef106f01aaa7df19d76e9119d667e55b60b",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R12 code commit plus this two-document-only child. Pending R11 candidates based on 5d248be898231cfe8681f789313a0e493e6144dd remain eligible ONLY after main verifies exact bytes, file ownership, disjointness from R12 relocation, interface compatibility and reruns tests on current HEAD. No automatic rebase or approval. Do not recreate pending packages; report prior complete patch and accessible delivery first. Workers confirm exact HEAD and active assignment each run.",
+  "head_binding": "R13 code commit plus one documentation-only child; verify actual HEAD and binding before work. Historical integrated candidates must never be replayed. Pending R11 candidates require exact original bytes and hash, assigned file/authority review, compatibility check on actual HEAD and serial main retest. No automatic rebase or approval. New packages bind to R13 code commit and verified documentation-only child. No worker remote writes.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -53,8 +53,12 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce root-capacity/duplicate-token failures; design and test bounded registration candidate. No second authority; paired page API and native registration require main review.",
-      "delivery": null,
+      "scope": "Reproduce root-capacity/duplicate-token failures; design and test bounded registration candidate. No second authority; paired page API and native registration require main review. R13: recover original exact patch/evidence first; no duplicate candidate.",
+      "delivery": {
+        "state": "REPORTED_PENDING_READABLE_BYTES",
+        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "note": "No R13 verified original candidate bytes. Recover exact original patch and evidence; do not duplicate or infer integration."
+      },
       "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
@@ -82,11 +86,11 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Separate same-object attenuation and creation grants; prove stale/revoking rejection. No new independent production family registry or changes to quota/page APIs.",
+      "scope": "Separate same-object attenuation and creation grants; prove stale/revoking rejection. No new independent production family registry or changes to quota/page APIs. R13: recover original exact patch/evidence first; no duplicate candidate.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
-        "note": "Do not integrate report alone; retrieve exact patch and logs and retest."
+        "note": "No R13 verified original candidate bytes. Recover exact original patch and evidence; do not duplicate or infer integration."
       },
       "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
@@ -112,9 +116,19 @@
       ],
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Test and correct bounded task group owner behavior, compare configured 16-group global design with actual owner scope. Do not impose global policy on private/recovery owners without verifying semantics. No IRQ or quota edits.",
-      "delivery": null,
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Test and correct bounded task group owner behavior, compare configured 16-group global design with actual owner scope. Do not impose global policy on private/recovery owners without verifying semantics. No IRQ or quota edits. Integrated R13: no duplicate patch; read-only review until another explicit assignment.",
+      "delivery": {
+        "state": "INTEGRATED_CANDIDATE_ONLY",
+        "original_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "main_retest_base_sha": "2598409dbb46c72bd60a5a12aa3c48b6177a07bd",
+        "patch_sha256": "c5f636f6f2f0af039a9ff93902c26c1a874c09e423eee9ccdea4d3d32efde31a",
+        "code_commit": "37b1cef106f01aaa7df19d76e9119d667e55b60b",
+        "code_tree": "3034de97d26fb5f938166bb31000658a224328a0",
+        "main_checks": "RED 0/3; GREEN 3/3; local ordinary owner only",
+        "native": "NOT_RUN",
+        "formal_closed": 0
+      },
       "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
@@ -141,7 +155,12 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Reproduce startup order and failure unwinding; service sequencing only. signed_business and signed_control/native are main-owned; propose needed interface changes rather than editing them.",
-      "delivery": null,
+      "delivery": {
+        "state": "VERIFIED_LOCAL_PENDING_NATIVE_AND_CONTROL_READY",
+        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "patch_sha256": "91e84feea905355e37ad96256107b1330ed6a079bfb467a5b7401aa872cad1d0",
+        "note": "R13 applied in five-package trial; four source checks passed; excluded from final tree because actual deterministic controller readiness is not proved by install_control success. No signed native retest."
+      },
       "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
@@ -253,12 +272,18 @@
       ],
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Check fresh 289 inherited proof pairs and independently reproduce missing real workload evidence. No inventory/verdict aggregator, static/model producer or production edits.",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Check fresh 289 inherited proof pairs and independently reproduce missing real workload evidence. No inventory/verdict aggregator, static/model producer or production edits. Integrated R13: no duplicate patch; read-only review until another explicit assignment.",
       "delivery": {
-        "state": "VERIFIED_LOCAL_PENDING_REMOTE_TRANSFER",
-        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
-        "note": "Patch/evidence hashes checked, locally replayed and regression tested; not committed. Preserve candidate, no duplicate work."
+        "state": "INTEGRATED_CANDIDATE_ONLY",
+        "original_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "main_retest_base_sha": "2598409dbb46c72bd60a5a12aa3c48b6177a07bd",
+        "patch_sha256": "9159b3b9a3e5f298ea967d40922a0c3a06b043a2e7108b84a84cdb4343c25467",
+        "code_commit": "37b1cef106f01aaa7df19d76e9119d667e55b60b",
+        "code_tree": "3034de97d26fb5f938166bb31000658a224328a0",
+        "main_checks": "Python regression and clean R12 fixture replay; not a formal proof",
+        "native": "NOT_RUN",
+        "formal_closed": 0
       },
       "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
@@ -297,9 +322,10 @@
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Reproduce cross-ledger identity and allocator collision; implement only within owner boundary, preserve UNKNOWN/retirement. Any change to paired quota interface or handle ABI requires main decision before edit.",
       "delivery": {
-        "state": "VERIFIED_LOCAL_PENDING_REMOTE_TRANSFER",
+        "state": "VERIFIED_BYTES_BLOCKED_SHARED_AUTHORITY",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
-        "note": "Patch/evidence hashes checked, locally replayed and regression tested; not committed. Preserve candidate, no duplicate work."
+        "patch_sha256": "0489d4a712b9832fec260e9784c5d9b153d6cdf52c6f7efc060535cc0451f8b8",
+        "note": "R13 byte/ZIP and apply-check verified, not integrated; retain UNKNOWN custody, reserve_exact admission and cross-root identity counterexamples for MAIN-PAIRED-ADMISSION."
       },
       "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
@@ -366,12 +392,18 @@
       ],
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Inspect native recovery failure before journal; independently test snapshot restore candidate boundaries, do not relax existing rejection or change media/schema pre-G1. Re-run real cold recovery after HAL fix. Local store relocation belongs SINGLE.",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Inspect native recovery failure before journal; independently test snapshot restore candidate boundaries, do not relax existing rejection or change media/schema pre-G1. Re-run real cold recovery after HAL fix. Local store relocation belongs SINGLE. Integrated R13: no duplicate patch; read-only review until another explicit assignment.",
       "delivery": {
-        "state": "VERIFIED_LOCAL_PENDING_REMOTE_TRANSFER",
-        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
-        "note": "Patch/evidence hashes checked, locally replayed and regression tested; not committed. Preserve candidate, no duplicate work."
+        "state": "INTEGRATED_CANDIDATE_ONLY",
+        "original_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "main_retest_base_sha": "2598409dbb46c72bd60a5a12aa3c48b6177a07bd",
+        "patch_sha256": "501c31f8102da8d6c8782d4b5fc47bbc3d29633b4572bd3fac1f8ffd8d7a3a88",
+        "code_commit": "37b1cef106f01aaa7df19d76e9119d667e55b60b",
+        "code_tree": "3034de97d26fb5f938166bb31000658a224328a0",
+        "main_checks": "RED 1/3; GREEN 3/3; snapshot gate only",
+        "native": "NOT_RUN",
+        "formal_closed": 0
       },
       "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
@@ -406,11 +438,11 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce failed wake and sequence gap behavior; bounded retry, no fake delivery. Native startup failure diagnostic only until HAL/FS dependencies resolve. No credit/authorization edits.",
+      "scope": "Reproduce failed wake and sequence gap behavior; bounded retry, no fake delivery. Native startup failure diagnostic only until HAL/FS dependencies resolve. No credit/authorization edits. R13: recover original exact patch/evidence first; no duplicate candidate.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
-        "note": "Do not integrate report alone; retrieve exact patch and logs and retest."
+        "note": "No R13 verified original candidate bytes. Recover exact original patch and evidence; do not duplicate or infer integration."
       },
       "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
@@ -443,8 +475,12 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce early SYN state and directional buffer excess; preserve authenticated local Echo, no legacy cluster re-enable. D12 credit/authority migration and ALPN removal wait for serial interface/deletion review.",
-      "delivery": null,
+      "scope": "Reproduce early SYN state and directional buffer excess; preserve authenticated local Echo, no legacy cluster re-enable. D12 credit/authority migration and ALPN removal wait for serial interface/deletion review. R13: recover original exact patch/evidence first; no duplicate candidate.",
+      "delivery": {
+        "state": "REPORTED_PENDING_READABLE_BYTES",
+        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "note": "No R13 verified original candidate bytes. Recover exact original patch and evidence; do not duplicate or infer integration."
+      },
       "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
@@ -471,9 +507,19 @@
       ],
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Test domain identity/redaction, stale/overload and role isolation; no direct authorization, publication or execution, no model wait. Native signed_control registration remains main-owned.",
-      "delivery": null,
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Test domain identity/redaction, stale/overload and role isolation; no direct authorization, publication or execution, no model wait. Native signed_control registration remains main-owned. Integrated R13: no duplicate patch; read-only review until another explicit assignment.",
+      "delivery": {
+        "state": "INTEGRATED_CANDIDATE_ONLY",
+        "original_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "main_retest_base_sha": "2598409dbb46c72bd60a5a12aa3c48b6177a07bd",
+        "patch_sha256": "489894f09f6ff80d54d78f2076a20b14815734c79f5cd5f141d041f1fa1f4e89",
+        "code_commit": "37b1cef106f01aaa7df19d76e9119d667e55b60b",
+        "code_tree": "3034de97d26fb5f938166bb31000658a224328a0",
+        "main_checks": "RED 3/4; GREEN 4/4; observation/advice ledger only",
+        "native": "NOT_RUN",
+        "formal_closed": 0
+      },
       "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
@@ -502,8 +548,61 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Review H04 exact normative invariants, demonstrate counterexample/coverage and identity; no formal ledger change, no ordinary unit test renamed model proof.",
-      "delivery": null,
+      "delivery": {
+        "state": "REPORTED_PENDING_READABLE_BYTES",
+        "note": "Earlier completed result separate from later unfinished run; original candidate bytes not visible to R13. No inferred formal MODEL_CHECK."
+      },
       "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
+    },
+    {
+      "package_id": "R13-FS-FIXTURE-01",
+      "task_id": "Automation_c1574819ec688191962a21ef76cab01f",
+      "role": "文件快照恢复",
+      "base_sha": "37b1cef106f01aaa7df19d76e9119d667e55b60b",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F05 主§9.3–9.7、F06 主§9.8–9.10.2",
+      "authority_objects": [
+        "recovery test fixture only"
+      ],
+      "existing_files": [
+        "tools/test_package_v020_recovery_store.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tools/test_package_v020_recovery_store.py"
+      ],
+      "shared_interface_version": "R13 existing interfaces only; DRAFT, no ABI/schema freeze",
+      "dependencies": [
+        "R11-FS-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Reproduce fixture _superblock() missing uuid on actual R13; fix test fixture only using existing signed config UUID, retain all checks and media schema, run RED/GREEN and adjacent recovery tests. No production media/ABI edit.",
+      "delivery": null
+    },
+    {
+      "package_id": "R13-SINGLE-ECHO-ABI-01",
+      "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
+      "role": "单机化开发",
+      "base_sha": "37b1cef106f01aaa7df19d76e9119d667e55b60b",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "SAD-00 主§1.1/1.3/1.4、F07",
+      "authority_objects": [
+        "local Echo ABI verification test only"
+      ],
+      "existing_files": [
+        "user/local-echo/tests/native_shared_layout.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "user/local-echo/tests/native_shared_layout.rs"
+      ],
+      "shared_interface_version": "R13 existing interfaces only; DRAFT, no ABI/schema freeze",
+      "dependencies": [
+        "R11-SINGLE-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Audit and decouple local Echo layout test from legacy prototype-cluster ABI if independent comparison to actual protected kernel broker constants and historical fixed byte layout can preserve coverage. No production ABI edits, no deletion of other consumers, no wholesale migration of remote types. If equivalence cannot be proved, return read-only diagnosis.",
+      "delivery": null
     }
   ],
   "dependency_dag": [
@@ -561,19 +660,34 @@
       "from": "R11-MODEL-01",
       "to": "R11-F15-01",
       "condition": "independent proof applicability review only"
+    },
+    {
+      "from": "R11-FS-01",
+      "to": "R13-FS-FIXTURE-01",
+      "condition": "R13 prior migration/candidate integrated; independent bounded follow-up only"
+    },
+    {
+      "from": "R11-SINGLE-01",
+      "to": "R13-SINGLE-ECHO-ABI-01",
+      "condition": "R13 prior migration/candidate integrated; independent bounded follow-up only"
     }
   ],
   "previous_round": {
-    "head": "5d248be898231cfe8681f789313a0e493e6144dd",
-    "ci_run": 46232365687,
-    "ci": "7/7 baseline success; not R12 proof",
-    "completed_candidate_patches": 0,
-    "integrated_worker_patches": 1,
-    "reviewed_attachment_count": 10,
-    "notes": "Readonly worker reports received; F12/F13/CPU attachment bytes not mounted in this run, and static/model last run in progress at inspection. Do not infer pass or integration from report alone. Earlier completed F12 result separate from newer in-progress run.",
-    "completed_candidate_patches_reported": 8,
-    "verified_worker_patch_zip_pairs": 6,
-    "formal_closures": 0
+    "head": "2598409dbb46c72bd60a5a12aa3c48b6177a07bd",
+    "ci_run": 46237357788,
+    "ci": "7/7 baseline jobs",
+    "integrated_candidates": [
+      "R11-CPU-01",
+      "R11-AI-01",
+      "R11-FS-01",
+      "R11-F15-01"
+    ],
+    "formal_closures": 0,
+    "retained_candidates": [
+      "R11-SVC-01",
+      "R11-PHYS-01"
+    ],
+    "evidence_sha256": "198e91cde78e282eaeed768c297f2761ddde6b9bf5b77cc9b0547c8505f13b70"
   },
   "main_changes": [
     {
@@ -585,6 +699,14 @@
       "commit": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "scope": "R11-SINGLE-01 exact relocation candidate; independently replayed exact tree; 11 exact-tree host tests passed",
       "formal_closures": 0
+    },
+    {
+      "round": "R13",
+      "code_commit": "37b1cef106f01aaa7df19d76e9119d667e55b60b",
+      "tree": "3034de97d26fb5f938166bb31000658a224328a0",
+      "base_sha": "2598409dbb46c72bd60a5a12aa3c48b6177a07bd",
+      "patch_sha256": "09139d2f6050b1890edc8aba1dd1e32ed133561f4e77f3837f36920981bb0c83",
+      "summary": "Integrate four exact worker candidates; keep paired admission and startup readiness reserved; no formal closure."
     }
   ],
   "gates": {
