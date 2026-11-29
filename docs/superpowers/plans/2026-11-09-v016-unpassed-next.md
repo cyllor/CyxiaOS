@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python standard library, existing Rust/AArch64 source and C4 builds, pinned QEMU.
 
-**Spec:** `docs/superpowers/specs/2026-11-09-v016-unpassed-next-design.md`; pinned `CyxiaOS_Minimal_Prototype_Design_Final.docx` A03/A08/A10/A16 and §§6.3/9/14.4.
+**Spec:** `docs/design/archive/specs/2026-11-09-v016-unpassed-next-design.md`; pinned `docs/design/archive/CyxiaOS_Minimal_Prototype_Design_Final.docx` A03/A08/A10/A16 and §§6.3/9/14.4.
 
 ## Global Constraints
 

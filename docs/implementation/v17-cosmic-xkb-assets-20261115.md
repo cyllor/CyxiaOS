@@ -1,7 +1,7 @@
 # Installed COSMIC keyboard rules and immutable mappings
 
 This stage continues the approved complete CyxiaOS/COSMIC plan from `6b3461d`.
-It implements `docs/superpowers/specs/2026-11-15-cosmic-xkb-assets.md`.
+It implements `docs/design/archive/specs/2026-11-15-cosmic-xkb-assets.md`.
 Evidence is in `artifacts/v017-cosmic-xkb-20261115-r1/`.
 Complete OS and COSMIC session verification remain false.
 

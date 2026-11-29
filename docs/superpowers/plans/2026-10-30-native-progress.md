@@ -8,7 +8,7 @@
 
 Goal: continue the native configuration-1.3 prototype by removing evidenced blockers, with independent parallel work and original runtime evidence.
 
-Spec: `CyxiaOS_Minimal_Prototype_Design_Final.docx`, SHA-256 `01f8c315018d8117c0b43671add6527fe76d0b83caabe865b5d714a99fa135a0`. Relevant clauses: 3.2, 5.3, 6.2–6.3, 7.3, 8.2, 8.8, 10–13, 14.4–14.5. The prior findings and record identities are in `docs/implementation/v012-parallel-execution.md` and `v012-native-learning-archive-inspection.md`.
+Spec: `docs/design/archive/CyxiaOS_Minimal_Prototype_Design_Final.docx`, SHA-256 `01f8c315018d8117c0b43671add6527fe76d0b83caabe865b5d714a99fa135a0`. Relevant clauses: 3.2, 5.3, 6.2–6.3, 7.3, 8.2, 8.8, 10–13, 14.4–14.5. The prior findings and record identities are in `docs/implementation/v012-parallel-execution.md` and `v012-native-learning-archive-inspection.md`.
 
 ## Global Constraints
 

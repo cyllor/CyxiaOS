@@ -30,8 +30,7 @@ python3 -B tools/acceptance_coverage.py --strict   # 证据路径缺失即失败
 - `docs/design/v0.20-native-local-system.md` §7：同口径 127 ID 与 G0–G4 门槛状态。
   快照新增断言建立独立需求追溯、保留原 ID，不得以旧测试 PASS 冒充新断言通过。
 
-注意：仓库根 `CyxiaOS-architecture-review-coverage.json` 的 A01/S01 等条目属于旧架构评审
-命名空间（P0–P4 阶段场景），与本次 127 稳定 ID 无关，未复用。
+[历史架构审核覆盖表](../architecture-review/CyxiaOS-architecture-review-coverage.json) 的 A01/S01 等条目使用旧架构评审的 P0–P4 场景编号。本次覆盖矩阵依据前述 127 个稳定 ID 独立映射。
 
 ## 2. 映射方法与状态规则
 

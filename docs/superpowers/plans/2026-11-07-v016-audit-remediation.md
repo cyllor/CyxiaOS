@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust 2024, Python 3, GitHub Actions, existing workspace and cluster application test suites.
 
-**Spec:** `CyxiaOS_Minimal_Prototype_Design_Final.docx` (design v1.3), `docs/implementation/v13-requirements.json`, and the V0.15 full-audit/Superpowers recheck of commit `32057802`. The controller retains the original report and reproducibility evidence outside this worktree; findings R01–R09 below are the implementation requirements.
+**Spec:** `docs/design/archive/CyxiaOS_Minimal_Prototype_Design_Final.docx` (design v1.3), `docs/implementation/v13-requirements.json`, and the V0.15 full-audit/Superpowers recheck of commit `32057802`. The controller retains the original report and reproducibility evidence outside this worktree; findings R01–R09 below are the implementation requirements.
 
 ## Global Constraints
 

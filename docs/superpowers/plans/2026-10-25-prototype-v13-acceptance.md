@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust no_std, AArch64 assembly, Python tooling, pinned QEMU 10.2.2.
 
-**Spec:** `CyxiaOS_Minimal_Prototype_Design_Final.docx`, 1.3 Rust revision, SHA-256 `01f8c315018d8117c0b43671add6527fe76d0b83caabe865b5d714a99fa135a0`.
+**Spec:** `docs/design/archive/CyxiaOS_Minimal_Prototype_Design_Final.docx`, 1.3 Rust revision, SHA-256 `01f8c315018d8117c0b43671add6527fe76d0b83caabe865b5d714a99fa135a0`.
 
 ## Global Constraints
 

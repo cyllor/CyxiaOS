@@ -1,0 +1,6767 @@
+{
+  "source_name": "CyxiaOS_V0.30.1_完整合订设计规范.docx",
+  "source_sha256": "5ca7e3aef86af16f3edc89b4e2ca4230854dedde69636ab810a41cb5a54dffd3",
+  "source_version": "V0.30.1",
+  "document_revision": "结构重组，不升技术版本",
+  "design_status": "DRAFT",
+  "G1": "NOT_READY",
+  "G4-QEMU": "NOT_RUN",
+  "G5-ARCH": "NOT_RUN",
+  "total_source_body_blocks": 995,
+  "migrated_blocks": 984,
+  "omitted_presentation_blocks": [
+    {
+      "source_block": 0,
+      "reason": "旧总标题"
+    },
+    {
+      "source_block": 1,
+      "reason": "旧副标题"
+    },
+    {
+      "source_block": 2,
+      "reason": "旧封面元数据（新版封面保留版本与平台）"
+    },
+    {
+      "source_block": 6,
+      "reason": "旧导航标题"
+    },
+    {
+      "source_block": 7,
+      "reason": "旧单册导航（由新目录替代）"
+    },
+    {
+      "source_block": 594,
+      "reason": "旧分节符"
+    },
+    {
+      "source_block": 595,
+      "reason": "旧安全附编封面标识"
+    },
+    {
+      "source_block": 596,
+      "reason": "旧附编标题"
+    },
+    {
+      "source_block": 597,
+      "reason": "旧附编封面副标题"
+    },
+    {
+      "source_block": 598,
+      "reason": "旧封面空段"
+    },
+    {
+      "source_block": 603,
+      "reason": "旧分页符"
+    }
+  ],
+  "source_tables_preserved": 129,
+  "stable_test_ids": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A15",
+    "A16",
+    "E01",
+    "E02",
+    "E03",
+    "E04",
+    "E05",
+    "E06",
+    "E07",
+    "E08",
+    "E13",
+    "E14",
+    "E15",
+    "H01",
+    "H02",
+    "H03",
+    "H04",
+    "H05",
+    "H06",
+    "J01",
+    "J02",
+    "J03",
+    "J04",
+    "J05",
+    "J06",
+    "J07",
+    "J08",
+    "J09",
+    "J10",
+    "J11",
+    "J12",
+    "J13",
+    "SEC-D01",
+    "SEC-D02",
+    "SEC-D03",
+    "SEC-D04",
+    "SEC-D05",
+    "SEC-D06",
+    "SEC-D07",
+    "SEC-D08",
+    "SEC-D09",
+    "SEC-D10",
+    "SEC-D11",
+    "SEC-D12",
+    "SEC-D13",
+    "SEC-D14",
+    "SEC-F01",
+    "SEC-F02",
+    "SEC-F03",
+    "SEC-F04",
+    "SEC-F05",
+    "SEC-F06",
+    "SEC-F07",
+    "SEC-F08",
+    "SEC-F09",
+    "SEC-F10",
+    "SEC-F11",
+    "SEC-F12",
+    "SEC-F13",
+    "SEC-M01",
+    "SEC-M02",
+    "SEC-M03",
+    "SEC-M04",
+    "SEC-M05",
+    "SEC-M06",
+    "SEC-M07",
+    "SEC-M08",
+    "SEC-M09",
+    "SEC-M10",
+    "SEC-M11",
+    "SEC-M12",
+    "SEC-M13",
+    "SEC-M14",
+    "SEC-M15",
+    "SEC-N01",
+    "SEC-N02",
+    "SEC-N03",
+    "SEC-N04",
+    "SEC-N05",
+    "SEC-N06",
+    "SEC-N07",
+    "SEC-N08",
+    "SEC-N09",
+    "SEC-N10",
+    "SEC-N11",
+    "SEC-N12",
+    "SEC-N13",
+    "SEC-N14",
+    "SEC-N15",
+    "SEC-N16",
+    "SEC-P01",
+    "SEC-P02",
+    "SEC-P03",
+    "SEC-P04",
+    "SEC-P05",
+    "SEC-P06",
+    "SEC-P07",
+    "SEC-P08",
+    "SEC-P09",
+    "SEC-P10",
+    "SEC-P11",
+    "SEC-P12",
+    "SEC-P13",
+    "SEC-S01",
+    "SEC-S02",
+    "SEC-S03",
+    "SEC-S04",
+    "SEC-S05",
+    "SEC-S06",
+    "SEC-S07",
+    "SEC-S08",
+    "SEC-S09",
+    "SEC-S10",
+    "SEC-S11",
+    "SEC-S12",
+    "SEC-S13"
+  ],
+  "documents": [
+    {
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx",
+      "title": "总体架构设计",
+      "original_clauses": "1（1.2 见 F01）；2.0；4；8 总则、8.0、8.16；10.2；13.6、13.10、13.14–13.15；规范性参考及发布属性。",
+      "related_documents": [
+        "F11",
+        "F12",
+        "F13",
+        "F14",
+        "F15"
+      ],
+      "source_paragraphs": 65,
+      "source_tables": 14,
+      "source_blocks": [
+        {
+          "source_block": 3,
+          "output_block": 16,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 4,
+          "output_block": 17,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 5,
+          "output_block": 18,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 8,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 9,
+          "output_block": 20,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 10,
+          "output_block": 21,
+          "type": "table"
+        },
+        {
+          "source_block": 11,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 12,
+          "output_block": 23,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 13,
+          "output_block": 24,
+          "type": "table"
+        },
+        {
+          "source_block": 14,
+          "output_block": 25,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 15,
+          "output_block": 26,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 23,
+          "output_block": 27,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 24,
+          "output_block": 28,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 25,
+          "output_block": 29,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 26,
+          "output_block": 30,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 27,
+          "output_block": 31,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 28,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 29,
+          "output_block": 33,
+          "type": "table"
+        },
+        {
+          "source_block": 30,
+          "output_block": 34,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 31,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 32,
+          "output_block": 37,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 33,
+          "output_block": 38,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 34,
+          "output_block": 39,
+          "type": "table"
+        },
+        {
+          "source_block": 124,
+          "output_block": 40,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 125,
+          "output_block": 41,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 126,
+          "output_block": 42,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 127,
+          "output_block": 43,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 128,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 129,
+          "output_block": 45,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 130,
+          "output_block": 46,
+          "type": "table"
+        },
+        {
+          "source_block": 131,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 132,
+          "output_block": 48,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 133,
+          "output_block": 49,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 134,
+          "output_block": 50,
+          "type": "table"
+        },
+        {
+          "source_block": 135,
+          "output_block": 51,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 136,
+          "output_block": 52,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 137,
+          "output_block": 53,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 264,
+          "output_block": 54,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 265,
+          "output_block": 56,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 266,
+          "output_block": 57,
+          "type": "table"
+        },
+        {
+          "source_block": 267,
+          "output_block": 58,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 268,
+          "output_block": 59,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 269,
+          "output_block": 61,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 270,
+          "output_block": 62,
+          "type": "table"
+        },
+        {
+          "source_block": 271,
+          "output_block": 63,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 272,
+          "output_block": 64,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 273,
+          "output_block": 65,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 323,
+          "output_block": 66,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 324,
+          "output_block": 67,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 325,
+          "output_block": 68,
+          "type": "table"
+        },
+        {
+          "source_block": 446,
+          "output_block": 69,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 447,
+          "output_block": 70,
+          "type": "table"
+        },
+        {
+          "source_block": 448,
+          "output_block": 71,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 531,
+          "output_block": 72,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 532,
+          "output_block": 73,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 533,
+          "output_block": 74,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 534,
+          "output_block": 75,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 553,
+          "output_block": 76,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 554,
+          "output_block": 77,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 555,
+          "output_block": 78,
+          "type": "table"
+        },
+        {
+          "source_block": 556,
+          "output_block": 79,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 557,
+          "output_block": 80,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 558,
+          "output_block": 81,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 559,
+          "output_block": 82,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 580,
+          "output_block": 83,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 581,
+          "output_block": 84,
+          "type": "table"
+        },
+        {
+          "source_block": 582,
+          "output_block": 85,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 583,
+          "output_block": 86,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 584,
+          "output_block": 87,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 585,
+          "output_block": 88,
+          "type": "table"
+        },
+        {
+          "source_block": 586,
+          "output_block": 89,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 587,
+          "output_block": 90,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 588,
+          "output_block": 91,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 589,
+          "output_block": 92,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 590,
+          "output_block": 93,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 591,
+          "output_block": 94,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 592,
+          "output_block": 95,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 593,
+          "output_block": 96,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 599,
+          "output_block": 98,
+          "type": "table"
+        }
+      ],
+      "sha256": "b13ad2e8b96dbfb42309db1a02c75d2f7293d9e5540ca410a270bb099aabc4b1"
+    },
+    {
+      "document_id": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx",
+      "title": "原生启动与平台HAL",
+      "original_clauses": "1.2；2.1–2.1.2；2.2.1（寄存器与向量）；8.15/D15；13.2；13.3（随机化与熵）；13.9；13.13–13.13.1。",
+      "related_documents": [
+        "F02",
+        "F03",
+        "F04",
+        "F07",
+        "F08",
+        "F13",
+        "F15"
+      ],
+      "source_paragraphs": 51,
+      "source_tables": 8,
+      "source_blocks": [
+        {
+          "source_block": 16,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 17,
+          "output_block": 9,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 18,
+          "output_block": 10,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 19,
+          "output_block": 11,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 20,
+          "output_block": 12,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 21,
+          "output_block": 13,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 22,
+          "output_block": 14,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 35,
+          "output_block": 15,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 36,
+          "output_block": 16,
+          "type": "table"
+        },
+        {
+          "source_block": 37,
+          "output_block": 17,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 38,
+          "output_block": 18,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 39,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 40,
+          "output_block": 20,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 41,
+          "output_block": 21,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 42,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 43,
+          "output_block": 23,
+          "type": "table"
+        },
+        {
+          "source_block": 44,
+          "output_block": 24,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 45,
+          "output_block": 25,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 46,
+          "output_block": 26,
+          "type": "table"
+        },
+        {
+          "source_block": 47,
+          "output_block": 27,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 51,
+          "output_block": 28,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 52,
+          "output_block": 30,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 53,
+          "output_block": 31,
+          "type": "table"
+        },
+        {
+          "source_block": 54,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 55,
+          "output_block": 33,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 56,
+          "output_block": 34,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 57,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 58,
+          "output_block": 36,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 59,
+          "output_block": 37,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 60,
+          "output_block": 38,
+          "type": "table"
+        },
+        {
+          "source_block": 320,
+          "output_block": 39,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 321,
+          "output_block": 40,
+          "type": "table"
+        },
+        {
+          "source_block": 322,
+          "output_block": 41,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 512,
+          "output_block": 42,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 513,
+          "output_block": 43,
+          "type": "table"
+        },
+        {
+          "source_block": 514,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 515,
+          "output_block": 45,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 516,
+          "output_block": 46,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 517,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 518,
+          "output_block": 48,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 519,
+          "output_block": 49,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 520,
+          "output_block": 50,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 521,
+          "output_block": 51,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 522,
+          "output_block": 52,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 523,
+          "output_block": 54,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 524,
+          "output_block": 55,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 525,
+          "output_block": 56,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 526,
+          "output_block": 57,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 550,
+          "output_block": 58,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 551,
+          "output_block": 59,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 552,
+          "output_block": 60,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 572,
+          "output_block": 61,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 573,
+          "output_block": 62,
+          "type": "table"
+        },
+        {
+          "source_block": 574,
+          "output_block": 63,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 575,
+          "output_block": 64,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 576,
+          "output_block": 65,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 577,
+          "output_block": 66,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 578,
+          "output_block": 67,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 579,
+          "output_block": 68,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "69cca1aea360db22edab45cb6b1510df732c93233b3cd46304ad05469ea7358b"
+    },
+    {
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx",
+      "title": "CPU调度与进程管理",
+      "original_clauses": "8.1–8.2；安1（SEC-P01–13）。固定核拓扑及系统预算见 SAD-00 §4。",
+      "related_documents": [
+        "F01",
+        "F03",
+        "F04",
+        "F12",
+        "F13",
+        "F14",
+        "F15"
+      ],
+      "source_paragraphs": 48,
+      "source_tables": 5,
+      "source_blocks": [
+        {
+          "source_block": 275,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 276,
+          "output_block": 9,
+          "type": "table"
+        },
+        {
+          "source_block": 277,
+          "output_block": 10,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 278,
+          "output_block": 11,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 279,
+          "output_block": 12,
+          "type": "table"
+        },
+        {
+          "source_block": 280,
+          "output_block": 13,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 671,
+          "output_block": 14,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 672,
+          "output_block": 15,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 673,
+          "output_block": 16,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 674,
+          "output_block": 17,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 675,
+          "output_block": 18,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 676,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 677,
+          "output_block": 20,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 678,
+          "output_block": 21,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 679,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 680,
+          "output_block": 23,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 681,
+          "output_block": 24,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 682,
+          "output_block": 25,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 683,
+          "output_block": 26,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 684,
+          "output_block": 27,
+          "type": "table"
+        },
+        {
+          "source_block": 685,
+          "output_block": 28,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 686,
+          "output_block": 29,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 687,
+          "output_block": 30,
+          "type": "table"
+        },
+        {
+          "source_block": 688,
+          "output_block": 31,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 689,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 690,
+          "output_block": 33,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 691,
+          "output_block": 34,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 692,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 693,
+          "output_block": 36,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 694,
+          "output_block": 37,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 695,
+          "output_block": 38,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 696,
+          "output_block": 39,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 697,
+          "output_block": 40,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 698,
+          "output_block": 41,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 699,
+          "output_block": 42,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 700,
+          "output_block": 43,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 701,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 702,
+          "output_block": 45,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 703,
+          "output_block": 46,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 704,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 705,
+          "output_block": 48,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 706,
+          "output_block": 49,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 707,
+          "output_block": 50,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 708,
+          "output_block": 51,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 709,
+          "output_block": 52,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 710,
+          "output_block": 53,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 711,
+          "output_block": 54,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 712,
+          "output_block": 55,
+          "type": "table"
+        },
+        {
+          "source_block": 713,
+          "output_block": 56,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 714,
+          "output_block": 57,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 715,
+          "output_block": 58,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 716,
+          "output_block": 59,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 717,
+          "output_block": 60,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "556118ce46a6e3b0e4105ba0955910993afa1d86b726e277b3e494035b15089f"
+    },
+    {
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx",
+      "title": "内存管理与地址空间",
+      "original_clauses": "8.3；9、9.1（内存语义）；安3（SEC-M01–15）。文件语义见 F05 §9.1 续。",
+      "related_documents": [
+        "F01",
+        "F02",
+        "F04",
+        "F05",
+        "F08",
+        "F12",
+        "F13",
+        "F15"
+      ],
+      "source_paragraphs": 53,
+      "source_tables": 4,
+      "source_blocks": [
+        {
+          "source_block": 281,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 282,
+          "output_block": 9,
+          "type": "table"
+        },
+        {
+          "source_block": 283,
+          "output_block": 10,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 326,
+          "output_block": 11,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 327,
+          "output_block": 12,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 328,
+          "output_block": 14,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 329,
+          "output_block": 15,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 330,
+          "output_block": 16,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 766,
+          "output_block": 17,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 767,
+          "output_block": 18,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 768,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 769,
+          "output_block": 20,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 770,
+          "output_block": 21,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 771,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 772,
+          "output_block": 23,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 773,
+          "output_block": 24,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 774,
+          "output_block": 25,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 775,
+          "output_block": 26,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 776,
+          "output_block": 27,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 777,
+          "output_block": 28,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 778,
+          "output_block": 29,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 779,
+          "output_block": 30,
+          "type": "table"
+        },
+        {
+          "source_block": 780,
+          "output_block": 31,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 781,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 782,
+          "output_block": 33,
+          "type": "table"
+        },
+        {
+          "source_block": 783,
+          "output_block": 34,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 784,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 785,
+          "output_block": 36,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 786,
+          "output_block": 37,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 787,
+          "output_block": 38,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 788,
+          "output_block": 39,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 789,
+          "output_block": 40,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 790,
+          "output_block": 41,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 791,
+          "output_block": 42,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 792,
+          "output_block": 43,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 793,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 794,
+          "output_block": 45,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 795,
+          "output_block": 46,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 796,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 797,
+          "output_block": 48,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 798,
+          "output_block": 49,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 799,
+          "output_block": 50,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 800,
+          "output_block": 51,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 801,
+          "output_block": 52,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 802,
+          "output_block": 53,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 803,
+          "output_block": 54,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 804,
+          "output_block": 55,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 805,
+          "output_block": 56,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 806,
+          "output_block": 57,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 807,
+          "output_block": 58,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 808,
+          "output_block": 59,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 809,
+          "output_block": 60,
+          "type": "table"
+        },
+        {
+          "source_block": 810,
+          "output_block": 61,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 811,
+          "output_block": 62,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 812,
+          "output_block": 63,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 813,
+          "output_block": 64,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 814,
+          "output_block": 65,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "1ead4d99ed10d8ae8a8864d554f9a226c48ce2e10c24ff8757bf0126fcbc905f"
+    },
+    {
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx",
+      "title": "系统调用与IPC",
+      "original_clauses": "2.2；2.2.1 末尾（调用号表）；2.2.2；8.5、8.8；安6（SEC-S01–13）。寄存器与异常向量见 F01 §2.2.1，ControlRPC 见 F11 §2.2.3。",
+      "related_documents": [
+        "F01",
+        "F02",
+        "F03",
+        "F05",
+        "F11",
+        "F12",
+        "F13",
+        "F15"
+      ],
+      "source_paragraphs": 64,
+      "source_tables": 8,
+      "source_blocks": [
+        {
+          "source_block": 48,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 49,
+          "output_block": 9,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 50,
+          "output_block": 10,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 61,
+          "output_block": 12,
+          "type": "table"
+        },
+        {
+          "source_block": 62,
+          "output_block": 13,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 63,
+          "output_block": 14,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 64,
+          "output_block": 15,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 65,
+          "output_block": 16,
+          "type": "table"
+        },
+        {
+          "source_block": 66,
+          "output_block": 17,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 67,
+          "output_block": 18,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 68,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 69,
+          "output_block": 20,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 70,
+          "output_block": 21,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 71,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 287,
+          "output_block": 23,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 288,
+          "output_block": 24,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 289,
+          "output_block": 25,
+          "type": "table"
+        },
+        {
+          "source_block": 290,
+          "output_block": 26,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 297,
+          "output_block": 27,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 298,
+          "output_block": 28,
+          "type": "table"
+        },
+        {
+          "source_block": 299,
+          "output_block": 29,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 919,
+          "output_block": 30,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 920,
+          "output_block": 31,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 921,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 922,
+          "output_block": 33,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 923,
+          "output_block": 34,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 924,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 925,
+          "output_block": 36,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 926,
+          "output_block": 37,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 927,
+          "output_block": 38,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 928,
+          "output_block": 39,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 929,
+          "output_block": 40,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 930,
+          "output_block": 41,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 931,
+          "output_block": 42,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 932,
+          "output_block": 43,
+          "type": "table"
+        },
+        {
+          "source_block": 933,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 934,
+          "output_block": 45,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 935,
+          "output_block": 46,
+          "type": "table"
+        },
+        {
+          "source_block": 936,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 937,
+          "output_block": 48,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 938,
+          "output_block": 49,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 939,
+          "output_block": 50,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 940,
+          "output_block": 51,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 941,
+          "output_block": 52,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 942,
+          "output_block": 53,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 943,
+          "output_block": 54,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 944,
+          "output_block": 55,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 945,
+          "output_block": 56,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 946,
+          "output_block": 57,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 947,
+          "output_block": 58,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 948,
+          "output_block": 59,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 949,
+          "output_block": 60,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 950,
+          "output_block": 61,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 951,
+          "output_block": 62,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 952,
+          "output_block": 63,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 953,
+          "output_block": 64,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 954,
+          "output_block": 65,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 955,
+          "output_block": 66,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 956,
+          "output_block": 67,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 957,
+          "output_block": 68,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 958,
+          "output_block": 69,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 959,
+          "output_block": 70,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 960,
+          "output_block": 71,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 961,
+          "output_block": 72,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 962,
+          "output_block": 73,
+          "type": "table"
+        },
+        {
+          "source_block": 963,
+          "output_block": 74,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 964,
+          "output_block": 75,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 965,
+          "output_block": 76,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 966,
+          "output_block": 77,
+          "type": "table"
+        },
+        {
+          "source_block": 967,
+          "output_block": 78,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 968,
+          "output_block": 79,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 969,
+          "output_block": 80,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "f202ef3da3a6c852c1ff72e692f04b5e9290f70aca6fe2ef0efd411b36f8df25"
+    },
+    {
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx",
+      "title": "文件系统与持久事务",
+      "original_clauses": "8.4；9.1（文件语义续）；9.2–9.7；安2（SEC-F01–13）。快照扩展权威条款见 F06。",
+      "related_documents": [
+        "F03",
+        "F04",
+        "F06",
+        "F08",
+        "F12",
+        "F13",
+        "F14",
+        "F15"
+      ],
+      "source_paragraphs": 103,
+      "source_tables": 11,
+      "source_blocks": [
+        {
+          "source_block": 284,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 285,
+          "output_block": 9,
+          "type": "table"
+        },
+        {
+          "source_block": 286,
+          "output_block": 10,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 331,
+          "output_block": 12,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 332,
+          "output_block": 13,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 333,
+          "output_block": 14,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 334,
+          "output_block": 15,
+          "type": "table"
+        },
+        {
+          "source_block": 335,
+          "output_block": 16,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 336,
+          "output_block": 17,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 337,
+          "output_block": 18,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 338,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 339,
+          "output_block": 20,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 340,
+          "output_block": 21,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 341,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 342,
+          "output_block": 23,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 343,
+          "output_block": 24,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 344,
+          "output_block": 25,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 345,
+          "output_block": 26,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 346,
+          "output_block": 27,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 347,
+          "output_block": 28,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 348,
+          "output_block": 29,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 349,
+          "output_block": 30,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 350,
+          "output_block": 31,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 351,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 352,
+          "output_block": 33,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 353,
+          "output_block": 34,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 354,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 355,
+          "output_block": 36,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 356,
+          "output_block": 37,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 357,
+          "output_block": 38,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 358,
+          "output_block": 39,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 359,
+          "output_block": 40,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 360,
+          "output_block": 41,
+          "type": "table"
+        },
+        {
+          "source_block": 361,
+          "output_block": 42,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 362,
+          "output_block": 43,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 363,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 364,
+          "output_block": 45,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 365,
+          "output_block": 46,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 366,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 367,
+          "output_block": 48,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 368,
+          "output_block": 49,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 369,
+          "output_block": 50,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 370,
+          "output_block": 51,
+          "type": "table"
+        },
+        {
+          "source_block": 371,
+          "output_block": 52,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 372,
+          "output_block": 53,
+          "type": "table"
+        },
+        {
+          "source_block": 373,
+          "output_block": 54,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 374,
+          "output_block": 55,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 375,
+          "output_block": 56,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 376,
+          "output_block": 57,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 377,
+          "output_block": 58,
+          "type": "table"
+        },
+        {
+          "source_block": 378,
+          "output_block": 59,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 379,
+          "output_block": 60,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 380,
+          "output_block": 61,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 381,
+          "output_block": 62,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 382,
+          "output_block": 63,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 383,
+          "output_block": 64,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 384,
+          "output_block": 65,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 385,
+          "output_block": 66,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 386,
+          "output_block": 67,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 387,
+          "output_block": 68,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 388,
+          "output_block": 69,
+          "type": "table"
+        },
+        {
+          "source_block": 389,
+          "output_block": 70,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 390,
+          "output_block": 71,
+          "type": "table"
+        },
+        {
+          "source_block": 391,
+          "output_block": 72,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 392,
+          "output_block": 73,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 393,
+          "output_block": 74,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 718,
+          "output_block": 75,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 719,
+          "output_block": 76,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 720,
+          "output_block": 77,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 721,
+          "output_block": 78,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 722,
+          "output_block": 79,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 723,
+          "output_block": 80,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 724,
+          "output_block": 81,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 725,
+          "output_block": 82,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 726,
+          "output_block": 83,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 727,
+          "output_block": 84,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 728,
+          "output_block": 85,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 729,
+          "output_block": 86,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 730,
+          "output_block": 87,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 731,
+          "output_block": 88,
+          "type": "table"
+        },
+        {
+          "source_block": 732,
+          "output_block": 89,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 733,
+          "output_block": 90,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 734,
+          "output_block": 91,
+          "type": "table"
+        },
+        {
+          "source_block": 735,
+          "output_block": 92,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 736,
+          "output_block": 93,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 737,
+          "output_block": 94,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 738,
+          "output_block": 95,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 739,
+          "output_block": 96,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 740,
+          "output_block": 97,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 741,
+          "output_block": 98,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 742,
+          "output_block": 99,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 743,
+          "output_block": 100,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 744,
+          "output_block": 101,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 745,
+          "output_block": 102,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 746,
+          "output_block": 103,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 747,
+          "output_block": 104,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 748,
+          "output_block": 105,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 749,
+          "output_block": 106,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 750,
+          "output_block": 107,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 751,
+          "output_block": 108,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 752,
+          "output_block": 109,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 753,
+          "output_block": 110,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 754,
+          "output_block": 111,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 755,
+          "output_block": 112,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 756,
+          "output_block": 113,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 757,
+          "output_block": 114,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 758,
+          "output_block": 115,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 759,
+          "output_block": 116,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 760,
+          "output_block": 117,
+          "type": "table"
+        },
+        {
+          "source_block": 761,
+          "output_block": 118,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 762,
+          "output_block": 119,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 763,
+          "output_block": 120,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 764,
+          "output_block": 121,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 765,
+          "output_block": 122,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "a3078054cad10844848a8bda4fd017aef7c1e01a6058bc325df11be7ff4db3e5"
+    },
+    {
+      "document_id": "F06",
+      "path": "01_功能设计/F06_不可变快照与可信恢复.docx",
+      "title": "不可变快照与可信恢复",
+      "original_clauses": "9.8–9.10.2。SEC-F 及持久事务见 F05；跨域故障恢复见 F14；安全观测接口见 F11 §13.1.1。",
+      "related_documents": [
+        "F03",
+        "F04",
+        "F05",
+        "F08",
+        "F11",
+        "F12",
+        "F13",
+        "F14",
+        "F15"
+      ],
+      "source_paragraphs": 38,
+      "source_tables": 5,
+      "source_blocks": [
+        {
+          "source_block": 394,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 395,
+          "output_block": 9,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 396,
+          "output_block": 10,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 397,
+          "output_block": 11,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 398,
+          "output_block": 12,
+          "type": "table"
+        },
+        {
+          "source_block": 399,
+          "output_block": 13,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 400,
+          "output_block": 14,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 401,
+          "output_block": 15,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 402,
+          "output_block": 16,
+          "type": "table"
+        },
+        {
+          "source_block": 403,
+          "output_block": 17,
+          "type": "table"
+        },
+        {
+          "source_block": 404,
+          "output_block": 18,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 405,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 406,
+          "output_block": 20,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 407,
+          "output_block": 21,
+          "type": "table"
+        },
+        {
+          "source_block": 408,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 409,
+          "output_block": 23,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 410,
+          "output_block": 24,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 411,
+          "output_block": 25,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 412,
+          "output_block": 26,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 413,
+          "output_block": 27,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 414,
+          "output_block": 28,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 415,
+          "output_block": 29,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 416,
+          "output_block": 30,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 417,
+          "output_block": 31,
+          "type": "table"
+        },
+        {
+          "source_block": 418,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 419,
+          "output_block": 33,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 420,
+          "output_block": 34,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 421,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 422,
+          "output_block": 36,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 423,
+          "output_block": 37,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 424,
+          "output_block": 38,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 425,
+          "output_block": 39,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 426,
+          "output_block": 40,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 427,
+          "output_block": 41,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 428,
+          "output_block": 42,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 429,
+          "output_block": 43,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 430,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 431,
+          "output_block": 45,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 432,
+          "output_block": 46,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 433,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 434,
+          "output_block": 48,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 435,
+          "output_block": 49,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 436,
+          "output_block": 50,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "aaa1148b8d4072e03d536c200d3ea7f89e6b1d3c0feae3db89e061ed5b559bd0"
+    },
+    {
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx",
+      "title": "原生网络与认证隔离",
+      "original_clauses": "2.4–2.4.1；8.10、8.12；13.3（Signer）；13.8（网络验证）；安4（SEC-N01–16）。双脑限速边界见 F11 §13.8。",
+      "related_documents": [
+        "F01",
+        "F03",
+        "F04",
+        "F08",
+        "F11",
+        "F12",
+        "F13",
+        "F14",
+        "F15"
+      ],
+      "source_paragraphs": 67,
+      "source_tables": 6,
+      "source_blocks": [
+        {
+          "source_block": 84,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 85,
+          "output_block": 9,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 86,
+          "output_block": 10,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 87,
+          "output_block": 11,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 88,
+          "output_block": 12,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 89,
+          "output_block": 13,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 90,
+          "output_block": 14,
+          "type": "table"
+        },
+        {
+          "source_block": 91,
+          "output_block": 15,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 303,
+          "output_block": 16,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 304,
+          "output_block": 17,
+          "type": "table"
+        },
+        {
+          "source_block": 305,
+          "output_block": 18,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 309,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 310,
+          "output_block": 20,
+          "type": "table"
+        },
+        {
+          "source_block": 311,
+          "output_block": 21,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 312,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 527,
+          "output_block": 24,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 528,
+          "output_block": 25,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 547,
+          "output_block": 27,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 548,
+          "output_block": 28,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 549,
+          "output_block": 29,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 815,
+          "output_block": 30,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 816,
+          "output_block": 31,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 817,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 818,
+          "output_block": 33,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 819,
+          "output_block": 34,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 820,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 821,
+          "output_block": 36,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 822,
+          "output_block": 37,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 823,
+          "output_block": 38,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 824,
+          "output_block": 39,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 825,
+          "output_block": 40,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 826,
+          "output_block": 41,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 827,
+          "output_block": 42,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 828,
+          "output_block": 43,
+          "type": "table"
+        },
+        {
+          "source_block": 829,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 830,
+          "output_block": 45,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 831,
+          "output_block": 46,
+          "type": "table"
+        },
+        {
+          "source_block": 832,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 833,
+          "output_block": 48,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 834,
+          "output_block": 49,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 835,
+          "output_block": 50,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 836,
+          "output_block": 51,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 837,
+          "output_block": 52,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 838,
+          "output_block": 53,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 839,
+          "output_block": 54,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 840,
+          "output_block": 55,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 841,
+          "output_block": 56,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 842,
+          "output_block": 57,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 843,
+          "output_block": 58,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 844,
+          "output_block": 59,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 845,
+          "output_block": 60,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 846,
+          "output_block": 61,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 847,
+          "output_block": 62,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 848,
+          "output_block": 63,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 849,
+          "output_block": 64,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 850,
+          "output_block": 65,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 851,
+          "output_block": 66,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 852,
+          "output_block": 67,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 853,
+          "output_block": 68,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 854,
+          "output_block": 69,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 855,
+          "output_block": 70,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 856,
+          "output_block": 71,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 857,
+          "output_block": 72,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 858,
+          "output_block": 73,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 859,
+          "output_block": 74,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 860,
+          "output_block": 75,
+          "type": "table"
+        },
+        {
+          "source_block": 861,
+          "output_block": 76,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 862,
+          "output_block": 77,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 863,
+          "output_block": 78,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 864,
+          "output_block": 79,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 865,
+          "output_block": 80,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 866,
+          "output_block": 81,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 867,
+          "output_block": 82,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "5029c7ae0e861f7d4f82569b506653ac5efcd6b59b3b1b93b13d86ac6e6fcbde"
+    },
+    {
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx",
+      "title": "设备驱动中断与IO",
+      "original_clauses": "8.6、8.9、8.11；安5（SEC-D01–14）。架构寄存器/向量见 F01 §2.2.1。",
+      "related_documents": [
+        "F01",
+        "F03",
+        "F04",
+        "F05",
+        "F07",
+        "F12",
+        "F13",
+        "F14",
+        "F15"
+      ],
+      "source_paragraphs": 54,
+      "source_tables": 6,
+      "source_blocks": [
+        {
+          "source_block": 291,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 292,
+          "output_block": 9,
+          "type": "table"
+        },
+        {
+          "source_block": 293,
+          "output_block": 10,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 300,
+          "output_block": 11,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 301,
+          "output_block": 12,
+          "type": "table"
+        },
+        {
+          "source_block": 302,
+          "output_block": 13,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 306,
+          "output_block": 14,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 307,
+          "output_block": 15,
+          "type": "table"
+        },
+        {
+          "source_block": 308,
+          "output_block": 16,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 868,
+          "output_block": 17,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 869,
+          "output_block": 18,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 870,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 871,
+          "output_block": 20,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 872,
+          "output_block": 21,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 873,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 874,
+          "output_block": 23,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 875,
+          "output_block": 24,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 876,
+          "output_block": 25,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 877,
+          "output_block": 26,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 878,
+          "output_block": 27,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 879,
+          "output_block": 28,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 880,
+          "output_block": 29,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 881,
+          "output_block": 30,
+          "type": "table"
+        },
+        {
+          "source_block": 882,
+          "output_block": 31,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 883,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 884,
+          "output_block": 33,
+          "type": "table"
+        },
+        {
+          "source_block": 885,
+          "output_block": 34,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 886,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 887,
+          "output_block": 36,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 888,
+          "output_block": 37,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 889,
+          "output_block": 38,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 890,
+          "output_block": 39,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 891,
+          "output_block": 40,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 892,
+          "output_block": 41,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 893,
+          "output_block": 42,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 894,
+          "output_block": 43,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 895,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 896,
+          "output_block": 45,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 897,
+          "output_block": 46,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 898,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 899,
+          "output_block": 48,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 900,
+          "output_block": 49,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 901,
+          "output_block": 50,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 902,
+          "output_block": 51,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 903,
+          "output_block": 52,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 904,
+          "output_block": 53,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 905,
+          "output_block": 54,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 906,
+          "output_block": 55,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 907,
+          "output_block": 56,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 908,
+          "output_block": 57,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 909,
+          "output_block": 58,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 910,
+          "output_block": 59,
+          "type": "table"
+        },
+        {
+          "source_block": 911,
+          "output_block": 60,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 912,
+          "output_block": 61,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 913,
+          "output_block": 62,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 914,
+          "output_block": 63,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 915,
+          "output_block": 64,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 916,
+          "output_block": 65,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 917,
+          "output_block": 66,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 918,
+          "output_block": 67,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "d067f5b2f07889187d9848982e14022cb5f7afb909c0abfb985216020fc3fc9c"
+    },
+    {
+      "document_id": "F09",
+      "path": "01_功能设计/F09_时钟与定时器.docx",
+      "title": "时钟与定时器",
+      "original_clauses": "8.7/D07。平台计时器、单调时钟与 read_clock ABI 分别见 F01、F04。",
+      "related_documents": [
+        "F01",
+        "F02",
+        "F04",
+        "F12",
+        "F14",
+        "F15"
+      ],
+      "source_paragraphs": 2,
+      "source_tables": 1,
+      "source_blocks": [
+        {
+          "source_block": 294,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 295,
+          "output_block": 9,
+          "type": "table"
+        },
+        {
+          "source_block": 296,
+          "output_block": 10,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "91fd07394a935b7fd7b0939f1dbb5717c2debec258696416d52ed3c31804c7e0"
+    },
+    {
+      "document_id": "F10",
+      "path": "01_功能设计/F10_能耗代理与后台预算.docx",
+      "title": "能耗代理与后台预算",
+      "original_clauses": "8.0 末尾（D13 成本口径）；8.13/D13。RewardSchema 及计费见 F11 §6.3。",
+      "related_documents": [
+        "F02",
+        "F08",
+        "F11",
+        "F12",
+        "F14",
+        "F15"
+      ],
+      "source_paragraphs": 3,
+      "source_tables": 1,
+      "source_blocks": [
+        {
+          "source_block": 274,
+          "output_block": 9,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 313,
+          "output_block": 10,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 314,
+          "output_block": 11,
+          "type": "table"
+        },
+        {
+          "source_block": 315,
+          "output_block": 12,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "9d9a2bcc20f8371b571cbf8e2f1c4f99b370e1370062aeb5752365fb984c56c7"
+    },
+    {
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx",
+      "title": "AI控制平面与策略闭环",
+      "original_clauses": "2.2.3、2.3；5–6；13.1–13.1.1；13.7–13.7.1；13.8（双脑与限速边界）。核心归属见 SAD-00 §4；计划原子发布见 F12。",
+      "related_documents": [
+        "SAD-00",
+        "F04",
+        "F06",
+        "F07",
+        "F12",
+        "F13",
+        "F14",
+        "F15"
+      ],
+      "source_paragraphs": 99,
+      "source_tables": 16,
+      "source_blocks": [
+        {
+          "source_block": 72,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 73,
+          "output_block": 9,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 74,
+          "output_block": 10,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 75,
+          "output_block": 11,
+          "type": "table"
+        },
+        {
+          "source_block": 76,
+          "output_block": 12,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 77,
+          "output_block": 13,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 78,
+          "output_block": 14,
+          "type": "table"
+        },
+        {
+          "source_block": 79,
+          "output_block": 15,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 80,
+          "output_block": 16,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 81,
+          "output_block": 17,
+          "type": "table"
+        },
+        {
+          "source_block": 82,
+          "output_block": 18,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 83,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 138,
+          "output_block": 20,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 139,
+          "output_block": 21,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 140,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 141,
+          "output_block": 23,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 142,
+          "output_block": 24,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 143,
+          "output_block": 25,
+          "type": "table"
+        },
+        {
+          "source_block": 144,
+          "output_block": 26,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 145,
+          "output_block": 27,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 146,
+          "output_block": 28,
+          "type": "table"
+        },
+        {
+          "source_block": 147,
+          "output_block": 29,
+          "type": "table"
+        },
+        {
+          "source_block": 148,
+          "output_block": 30,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 149,
+          "output_block": 31,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 150,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 151,
+          "output_block": 33,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 152,
+          "output_block": 34,
+          "type": "table"
+        },
+        {
+          "source_block": 153,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 154,
+          "output_block": 36,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 155,
+          "output_block": 37,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 156,
+          "output_block": 38,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 157,
+          "output_block": 39,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 158,
+          "output_block": 40,
+          "type": "table"
+        },
+        {
+          "source_block": 159,
+          "output_block": 41,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 160,
+          "output_block": 42,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 161,
+          "output_block": 43,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 162,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 163,
+          "output_block": 45,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 164,
+          "output_block": 46,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 165,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 166,
+          "output_block": 48,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 167,
+          "output_block": 49,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 168,
+          "output_block": 50,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 169,
+          "output_block": 51,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 170,
+          "output_block": 52,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 171,
+          "output_block": 53,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 172,
+          "output_block": 54,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 173,
+          "output_block": 55,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 174,
+          "output_block": 56,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 175,
+          "output_block": 57,
+          "type": "table"
+        },
+        {
+          "source_block": 176,
+          "output_block": 58,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 177,
+          "output_block": 59,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 178,
+          "output_block": 60,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 179,
+          "output_block": 61,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 180,
+          "output_block": 62,
+          "type": "table"
+        },
+        {
+          "source_block": 181,
+          "output_block": 63,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 182,
+          "output_block": 64,
+          "type": "table"
+        },
+        {
+          "source_block": 183,
+          "output_block": 65,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 184,
+          "output_block": 66,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 185,
+          "output_block": 67,
+          "type": "table"
+        },
+        {
+          "source_block": 186,
+          "output_block": 68,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 187,
+          "output_block": 69,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 188,
+          "output_block": 70,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 189,
+          "output_block": 71,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 190,
+          "output_block": 72,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 191,
+          "output_block": 73,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 192,
+          "output_block": 74,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 193,
+          "output_block": 75,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 194,
+          "output_block": 76,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 195,
+          "output_block": 77,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 196,
+          "output_block": 78,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 197,
+          "output_block": 79,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 198,
+          "output_block": 80,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 199,
+          "output_block": 81,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 200,
+          "output_block": 82,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 201,
+          "output_block": 83,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 202,
+          "output_block": 84,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 203,
+          "output_block": 85,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 204,
+          "output_block": 86,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 205,
+          "output_block": 87,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 206,
+          "output_block": 88,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 207,
+          "output_block": 89,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 208,
+          "output_block": 90,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 209,
+          "output_block": 91,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 210,
+          "output_block": 92,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 211,
+          "output_block": 93,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 212,
+          "output_block": 94,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 213,
+          "output_block": 95,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 214,
+          "output_block": 96,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 215,
+          "output_block": 97,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 499,
+          "output_block": 98,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 500,
+          "output_block": 99,
+          "type": "table"
+        },
+        {
+          "source_block": 501,
+          "output_block": 100,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 502,
+          "output_block": 101,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 503,
+          "output_block": 102,
+          "type": "table"
+        },
+        {
+          "source_block": 504,
+          "output_block": 103,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 505,
+          "output_block": 104,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 506,
+          "output_block": 105,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 507,
+          "output_block": 106,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 508,
+          "output_block": 107,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 509,
+          "output_block": 108,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 510,
+          "output_block": 109,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 511,
+          "output_block": 110,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 535,
+          "output_block": 111,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 536,
+          "output_block": 112,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 537,
+          "output_block": 113,
+          "type": "table"
+        },
+        {
+          "source_block": 538,
+          "output_block": 114,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 539,
+          "output_block": 115,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 540,
+          "output_block": 116,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 541,
+          "output_block": 117,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 542,
+          "output_block": 118,
+          "type": "table"
+        },
+        {
+          "source_block": 543,
+          "output_block": 119,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 544,
+          "output_block": 120,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 545,
+          "output_block": 122,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 546,
+          "output_block": 123,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "bf8c18d55f923c9795fffc14efc2db499b87088a5214e7677b2ec1b89fe8b9a6"
+    },
+    {
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx",
+      "title": "并发机制与分片资源账本",
+      "original_clauses": "3–3.5；7–7.5.6。局部能力家族授权线性化见 F13 §2.5.1。",
+      "related_documents": [
+        "F02",
+        "F03",
+        "F04",
+        "F05",
+        "F06",
+        "F07",
+        "F08",
+        "F11",
+        "F13",
+        "F14",
+        "F15"
+      ],
+      "source_paragraphs": 63,
+      "source_tables": 8,
+      "source_blocks": [
+        {
+          "source_block": 101,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 102,
+          "output_block": 9,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 103,
+          "output_block": 10,
+          "type": "table"
+        },
+        {
+          "source_block": 104,
+          "output_block": 11,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 105,
+          "output_block": 12,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 106,
+          "output_block": 13,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 107,
+          "output_block": 14,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 108,
+          "output_block": 15,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 109,
+          "output_block": 16,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 110,
+          "output_block": 17,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 111,
+          "output_block": 18,
+          "type": "table"
+        },
+        {
+          "source_block": 112,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 113,
+          "output_block": 20,
+          "type": "table"
+        },
+        {
+          "source_block": 114,
+          "output_block": 21,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 115,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 116,
+          "output_block": 23,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 117,
+          "output_block": 24,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 118,
+          "output_block": 25,
+          "type": "table"
+        },
+        {
+          "source_block": 119,
+          "output_block": 26,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 120,
+          "output_block": 27,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 121,
+          "output_block": 28,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 122,
+          "output_block": 29,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 123,
+          "output_block": 30,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 216,
+          "output_block": 31,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 217,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 218,
+          "output_block": 33,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 219,
+          "output_block": 34,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 220,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 221,
+          "output_block": 36,
+          "type": "table"
+        },
+        {
+          "source_block": 222,
+          "output_block": 37,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 223,
+          "output_block": 38,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 224,
+          "output_block": 39,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 225,
+          "output_block": 40,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 226,
+          "output_block": 41,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 227,
+          "output_block": 42,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 228,
+          "output_block": 43,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 229,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 230,
+          "output_block": 45,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 231,
+          "output_block": 46,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 232,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 233,
+          "output_block": 48,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 234,
+          "output_block": 49,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 235,
+          "output_block": 50,
+          "type": "table"
+        },
+        {
+          "source_block": 236,
+          "output_block": 51,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 237,
+          "output_block": 52,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 238,
+          "output_block": 53,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 239,
+          "output_block": 54,
+          "type": "table"
+        },
+        {
+          "source_block": 240,
+          "output_block": 55,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 241,
+          "output_block": 56,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 242,
+          "output_block": 57,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 243,
+          "output_block": 58,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 244,
+          "output_block": 59,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 245,
+          "output_block": 60,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 246,
+          "output_block": 61,
+          "type": "table"
+        },
+        {
+          "source_block": 247,
+          "output_block": 62,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 248,
+          "output_block": 63,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 249,
+          "output_block": 64,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 250,
+          "output_block": 65,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 251,
+          "output_block": 66,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 252,
+          "output_block": 67,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 253,
+          "output_block": 68,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 254,
+          "output_block": 69,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 255,
+          "output_block": 70,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 256,
+          "output_block": 71,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 257,
+          "output_block": 72,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 258,
+          "output_block": 73,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 259,
+          "output_block": 74,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 260,
+          "output_block": 75,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 261,
+          "output_block": 76,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 262,
+          "output_block": 77,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 263,
+          "output_block": 78,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "dda081c9b8cffd2817afd80059e3c75186d4473f0e805e4e0e1b35bef3e3f0a6"
+    },
+    {
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx",
+      "title": "统一安全底座与审计",
+      "original_clauses": "2.5–2.5.1；13 总则、13.11–13.12.1；安0（安0.9 的 Judge/Verdict 段见 F15）。",
+      "related_documents": [
+        "SAD-00",
+        "F01",
+        "F02",
+        "F03",
+        "F04",
+        "F05",
+        "F06",
+        "F07",
+        "F08",
+        "F11",
+        "F12",
+        "F14",
+        "F15"
+      ],
+      "source_paragraphs": 73,
+      "source_tables": 16,
+      "source_blocks": [
+        {
+          "source_block": 92,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 93,
+          "output_block": 9,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 94,
+          "output_block": 10,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 95,
+          "output_block": 11,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 96,
+          "output_block": 12,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 97,
+          "output_block": 13,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 98,
+          "output_block": 14,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 99,
+          "output_block": 15,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 100,
+          "output_block": 16,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 497,
+          "output_block": 17,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 498,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 560,
+          "output_block": 20,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 561,
+          "output_block": 21,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 562,
+          "output_block": 22,
+          "type": "table"
+        },
+        {
+          "source_block": 563,
+          "output_block": 23,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 564,
+          "output_block": 24,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 565,
+          "output_block": 25,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 566,
+          "output_block": 26,
+          "type": "table"
+        },
+        {
+          "source_block": 567,
+          "output_block": 27,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 568,
+          "output_block": 28,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 569,
+          "output_block": 29,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 570,
+          "output_block": 30,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 571,
+          "output_block": 31,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 600,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 601,
+          "output_block": 33,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 602,
+          "output_block": 34,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 604,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 605,
+          "output_block": 36,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 606,
+          "output_block": 37,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 607,
+          "output_block": 38,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 608,
+          "output_block": 39,
+          "type": "table"
+        },
+        {
+          "source_block": 609,
+          "output_block": 40,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 610,
+          "output_block": 41,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 611,
+          "output_block": 42,
+          "type": "table"
+        },
+        {
+          "source_block": 612,
+          "output_block": 43,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 613,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 614,
+          "output_block": 45,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 615,
+          "output_block": 46,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 616,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 617,
+          "output_block": 48,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 618,
+          "output_block": 49,
+          "type": "table"
+        },
+        {
+          "source_block": 619,
+          "output_block": 50,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 620,
+          "output_block": 51,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 621,
+          "output_block": 52,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 622,
+          "output_block": 53,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 623,
+          "output_block": 54,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 624,
+          "output_block": 55,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 625,
+          "output_block": 56,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 626,
+          "output_block": 57,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 627,
+          "output_block": 58,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 628,
+          "output_block": 59,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 629,
+          "output_block": 60,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 630,
+          "output_block": 61,
+          "type": "table"
+        },
+        {
+          "source_block": 631,
+          "output_block": 62,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 632,
+          "output_block": 63,
+          "type": "table"
+        },
+        {
+          "source_block": 633,
+          "output_block": 64,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 634,
+          "output_block": 65,
+          "type": "table"
+        },
+        {
+          "source_block": 635,
+          "output_block": 66,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 636,
+          "output_block": 67,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 637,
+          "output_block": 68,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 638,
+          "output_block": 69,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 639,
+          "output_block": 70,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 640,
+          "output_block": 71,
+          "type": "table"
+        },
+        {
+          "source_block": 641,
+          "output_block": 72,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 642,
+          "output_block": 73,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 643,
+          "output_block": 74,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 644,
+          "output_block": 75,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 645,
+          "output_block": 76,
+          "type": "table"
+        },
+        {
+          "source_block": 646,
+          "output_block": 77,
+          "type": "table"
+        },
+        {
+          "source_block": 647,
+          "output_block": 78,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 648,
+          "output_block": 80,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 649,
+          "output_block": 81,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 650,
+          "output_block": 82,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 651,
+          "output_block": 83,
+          "type": "table"
+        },
+        {
+          "source_block": 652,
+          "output_block": 84,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 657,
+          "output_block": 85,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 658,
+          "output_block": 86,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 659,
+          "output_block": 87,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 660,
+          "output_block": 88,
+          "type": "table"
+        },
+        {
+          "source_block": 661,
+          "output_block": 89,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 662,
+          "output_block": 90,
+          "type": "table"
+        },
+        {
+          "source_block": 663,
+          "output_block": 91,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 664,
+          "output_block": 92,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 665,
+          "output_block": 93,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 666,
+          "output_block": 94,
+          "type": "table"
+        },
+        {
+          "source_block": 667,
+          "output_block": 95,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 668,
+          "output_block": 96,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 669,
+          "output_block": 97,
+          "type": "table"
+        },
+        {
+          "source_block": 670,
+          "output_block": 98,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "477a95b04e0a97e244f95aaaa0288e8207a428c0673bbaf9b9ffdf66b63ac11f"
+    },
+    {
+      "document_id": "F14",
+      "path": "01_功能设计/F14_诊断故障恢复与安全执行.docx",
+      "title": "诊断故障恢复与安全执行",
+      "original_clauses": "8.14；10、10.1、10.3。全局不变量 10.2 见 SAD-00；快照业务视图重建见 F06。",
+      "related_documents": [
+        "SAD-00",
+        "F03",
+        "F05",
+        "F06",
+        "F07",
+        "F08",
+        "F11",
+        "F12",
+        "F13",
+        "F15"
+      ],
+      "source_paragraphs": 11,
+      "source_tables": 5,
+      "source_blocks": [
+        {
+          "source_block": 316,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 317,
+          "output_block": 9,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 318,
+          "output_block": 10,
+          "type": "table"
+        },
+        {
+          "source_block": 319,
+          "output_block": 11,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 437,
+          "output_block": 12,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 438,
+          "output_block": 14,
+          "type": "table"
+        },
+        {
+          "source_block": 439,
+          "output_block": 15,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 440,
+          "output_block": 16,
+          "type": "table"
+        },
+        {
+          "source_block": 441,
+          "output_block": 17,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 442,
+          "output_block": 18,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 443,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 444,
+          "output_block": 20,
+          "type": "table"
+        },
+        {
+          "source_block": 445,
+          "output_block": 21,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 449,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 450,
+          "output_block": 23,
+          "type": "table"
+        },
+        {
+          "source_block": 451,
+          "output_block": 24,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "abba93003b7edae3c01528212daf16e8c273c34e8a8134a422c468bc1ae40683"
+    },
+    {
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx",
+      "title": "验证验收与工程交付",
+      "original_clauses": "11–12；13.5；安0.9（独立判定器与 Verdict v4）；安7。六专项单域测试定义各归 F02/F03/F04/F05/F07/F08。",
+      "related_documents": [
+        "SAD-00",
+        "F01",
+        "F02",
+        "F03",
+        "F04",
+        "F05",
+        "F06",
+        "F07",
+        "F08",
+        "F09",
+        "F10",
+        "F11",
+        "F12",
+        "F13",
+        "F14"
+      ],
+      "source_paragraphs": 61,
+      "source_tables": 15,
+      "source_blocks": [
+        {
+          "source_block": 452,
+          "output_block": 8,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 453,
+          "output_block": 9,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 454,
+          "output_block": 10,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 455,
+          "output_block": 11,
+          "type": "table"
+        },
+        {
+          "source_block": 456,
+          "output_block": 12,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 457,
+          "output_block": 13,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 458,
+          "output_block": 14,
+          "type": "table"
+        },
+        {
+          "source_block": 459,
+          "output_block": 15,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 460,
+          "output_block": 16,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 461,
+          "output_block": 17,
+          "type": "table"
+        },
+        {
+          "source_block": 462,
+          "output_block": 18,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 463,
+          "output_block": 19,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 464,
+          "output_block": 20,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 465,
+          "output_block": 21,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 466,
+          "output_block": 22,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 467,
+          "output_block": 23,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 468,
+          "output_block": 24,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 469,
+          "output_block": 25,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 470,
+          "output_block": 26,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 471,
+          "output_block": 27,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 472,
+          "output_block": 28,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 473,
+          "output_block": 29,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 474,
+          "output_block": 30,
+          "type": "table"
+        },
+        {
+          "source_block": 475,
+          "output_block": 31,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 476,
+          "output_block": 32,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 477,
+          "output_block": 33,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 478,
+          "output_block": 34,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 479,
+          "output_block": 35,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 480,
+          "output_block": 36,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 481,
+          "output_block": 37,
+          "type": "table"
+        },
+        {
+          "source_block": 482,
+          "output_block": 38,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 483,
+          "output_block": 39,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 484,
+          "output_block": 40,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 485,
+          "output_block": 41,
+          "type": "table"
+        },
+        {
+          "source_block": 486,
+          "output_block": 42,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 487,
+          "output_block": 43,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 488,
+          "output_block": 44,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 489,
+          "output_block": 45,
+          "type": "table"
+        },
+        {
+          "source_block": 490,
+          "output_block": 46,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 491,
+          "output_block": 47,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 492,
+          "output_block": 48,
+          "type": "table"
+        },
+        {
+          "source_block": 493,
+          "output_block": 49,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 494,
+          "output_block": 50,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 495,
+          "output_block": 51,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 496,
+          "output_block": 52,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 529,
+          "output_block": 53,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 530,
+          "output_block": 54,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 653,
+          "output_block": 56,
+          "type": "table"
+        },
+        {
+          "source_block": 654,
+          "output_block": 57,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 655,
+          "output_block": 58,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 656,
+          "output_block": 59,
+          "type": "table"
+        },
+        {
+          "source_block": 970,
+          "output_block": 60,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 971,
+          "output_block": 61,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 972,
+          "output_block": 62,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 973,
+          "output_block": 63,
+          "type": "table"
+        },
+        {
+          "source_block": 974,
+          "output_block": 64,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 975,
+          "output_block": 65,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 976,
+          "output_block": 66,
+          "type": "table"
+        },
+        {
+          "source_block": 977,
+          "output_block": 67,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 978,
+          "output_block": 68,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 979,
+          "output_block": 69,
+          "type": "table"
+        },
+        {
+          "source_block": 980,
+          "output_block": 70,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 981,
+          "output_block": 71,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 982,
+          "output_block": 72,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 983,
+          "output_block": 73,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 984,
+          "output_block": 74,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 985,
+          "output_block": 75,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 986,
+          "output_block": 76,
+          "type": "table"
+        },
+        {
+          "source_block": 987,
+          "output_block": 77,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 988,
+          "output_block": 78,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 989,
+          "output_block": 79,
+          "type": "table"
+        },
+        {
+          "source_block": 990,
+          "output_block": 80,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 991,
+          "output_block": 81,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 992,
+          "output_block": 82,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 993,
+          "output_block": 83,
+          "type": "paragraph"
+        },
+        {
+          "source_block": 994,
+          "output_block": 84,
+          "type": "paragraph"
+        }
+      ],
+      "sha256": "1205f2a0fc1302347bbe3679a7f7430a768260d18996e2498fe685f4e1cb7b38"
+    }
+  ],
+  "heading_index": [
+    {
+      "source_block": 3,
+      "heading": "适用范围与规范效力",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 8,
+      "heading": "1 范围 架构与实现配置",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 12,
+      "heading": "1.1 固定实验配置",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 16,
+      "heading": "1.2 实现边界与构建契约",
+      "document_id": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx"
+    },
+    {
+      "source_block": 23,
+      "heading": "1.3 本版范围与版本标识",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 27,
+      "heading": "1.4 V0.30.1 总体架构与效力",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 31,
+      "heading": "2 原生内核 启动与服务接口",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 32,
+      "heading": "2.0 角色、身份与端点命名",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 35,
+      "heading": "2.1 最小部署与启动",
+      "document_id": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx"
+    },
+    {
+      "source_block": 41,
+      "heading": "2.1.1 EL0 登记包加载器与异常归因",
+      "document_id": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx"
+    },
+    {
+      "source_block": 45,
+      "heading": "2.1.2 早期熵、平台一致性与启动阶段",
+      "document_id": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx"
+    },
+    {
+      "source_block": 48,
+      "heading": "2.2 最小系统调用 ABI",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 51,
+      "heading": "2.2.1 Cortex-A53 EL1/EL0 强制寄存器基线",
+      "document_id": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx"
+    },
+    {
+      "source_block": 61,
+      "heading": "原主§2.2.1 末尾 · 系统调用号总表（续）",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 63,
+      "heading": "2.2.2 系统调用ABI v3逐入口参数与子封包",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 72,
+      "heading": "2.2.3 静态控制端点与最小 ControlRPC v1",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 80,
+      "heading": "2.3 控制面生存资源",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 84,
+      "heading": "2.4 原生网络与本机服务",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 88,
+      "heading": "2.4.1 网络预认证资源门与连接边界",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 92,
+      "heading": "2.5 统一安全入口与受保护请求上下文",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 96,
+      "heading": "2.5.1 局部身份索引与受理线性化（V0.30.1）",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 101,
+      "heading": "3 并发 对象生命期与最低进度",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 102,
+      "heading": "3.1 对象所有权",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 105,
+      "heading": "3.2 锁与上下文",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 112,
+      "heading": "3.3 可恢复的等待依赖",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 116,
+      "heading": "3.4 快路径、慢路径与独立恢复路径",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 120,
+      "heading": "3.5 快路径锁预算与失败转移",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 124,
+      "heading": "4 固定单核控制面与静态业务核心集合",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 127,
+      "heading": "4.1 固定核心分配与单核负载裁决",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 133,
+      "heading": "4.2 静态归属、故障隔离与控制面恢复",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 138,
+      "heading": "5 本地 AI 模型与特征编码",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 139,
+      "heading": "5.1 有界候选评分模型",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 142,
+      "heading": "5.2.64 维输入布局",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 150,
+      "heading": "5.3 候选生成与预算",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 156,
+      "heading": "5.4 统一 AI 基础设施与双分析域隔离",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 160,
+      "heading": "6 辅助建议 策略 ABI 与反馈学习",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 161,
+      "heading": "6.1 建议接口与本地策略格式",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 191,
+      "heading": "6.2 模型与反馈",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 194,
+      "heading": "6.3 最小本地学习与受控切换",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 216,
+      "heading": "7 跨域计划 资源账本与稳定性",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 217,
+      "heading": "7.1 唯一字段所有者",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 220,
+      "heading": "7.2 本地资源授予生命期",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 224,
+      "heading": "7.3 计划发布与部分执行",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 231,
+      "heading": "7.4 闭环稳定性",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 233,
+      "heading": "7.5 分片资源账本与局部准入（V0.30.1 新选型）",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 236,
+      "heading": "7.5.1 容量、配额与唯一所有权",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 241,
+      "heading": "7.5.1.1 双维额度与组合预留",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 245,
+      "heading": "7.5.2 本地消费、退还与转移",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 249,
+      "heading": "7.5.3 全局版本、局部版本及一致快照",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 252,
+      "heading": "7.5.3.1 有界原子发布与组合计划",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 256,
+      "heading": "7.5.4 复杂度与瓶颈边界",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 258,
+      "heading": "7.5.5 失效、迁移与回退",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 260,
+      "heading": "7.5.6 补额、空闲回收与数据表示",
+      "document_id": "F12",
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx"
+    },
+    {
+      "source_block": 264,
+      "heading": "8 一级子系统 AI 辅助决策契约",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 268,
+      "heading": "8.0 执行器注册与真实回执边界",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 274,
+      "heading": "原主§8.0 末尾 · D13 成本计量口径（续）",
+      "document_id": "F10",
+      "path": "01_功能设计/F10_能耗代理与后台预算.docx"
+    },
+    {
+      "source_block": 275,
+      "heading": "8.1 CPU 与调度 D01",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 278,
+      "heading": "8.2 进程与线程管理 D02",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 281,
+      "heading": "8.3 内存管理 D03",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 284,
+      "heading": "8.4 文件系统 D04",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 287,
+      "heading": "8.5 IPC 与同步 D05",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 291,
+      "heading": "8.6 中断与异常 D06",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 294,
+      "heading": "8.7 时钟与定时器 D07",
+      "document_id": "F09",
+      "path": "01_功能设计/F09_时钟与定时器.docx"
+    },
+    {
+      "source_block": 297,
+      "heading": "8.8 系统调用与 ABI D08",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 300,
+      "heading": "8.9 输入输出 管理 D09",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 303,
+      "heading": "8.10 网络系统 D10",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 306,
+      "heading": "8.11 设备与驱动管理 D11",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 309,
+      "heading": "8.12 安全与隔离 D12",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 313,
+      "heading": "8.13 能耗与热管理 D13",
+      "document_id": "F10",
+      "path": "01_功能设计/F10_能耗代理与后台预算.docx"
+    },
+    {
+      "source_block": 316,
+      "heading": "8.14 监控诊断与故障恢复 D14",
+      "document_id": "F14",
+      "path": "01_功能设计/F14_诊断故障恢复与安全执行.docx"
+    },
+    {
+      "source_block": 320,
+      "heading": "8.15 HAL 与平台管理 D15",
+      "document_id": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx"
+    },
+    {
+      "source_block": 323,
+      "heading": "8.16 各领域的 V0.30.1 公共机制接入",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 326,
+      "heading": "9 内存 页缓存与日志文件机制",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 327,
+      "heading": "9.1 内存与文件最小语义",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 331,
+      "heading": "原主§9.1 · 文件最小语义（续）",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 333,
+      "heading": "9.2 磁盘格式",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 338,
+      "heading": "9.2.1 固定 inode 和目录格式",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 344,
+      "heading": "9.3 写入与确认顺序",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 347,
+      "heading": "9.3.1 高效率持久事务与保守批量提交",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 352,
+      "heading": "9.4 检查点与日志复用",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 355,
+      "heading": "9.4.1 日志空间与回写调度",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 358,
+      "heading": "9.5 挂载恢复算法",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 362,
+      "heading": "9.6 资源枯竭和损坏",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 366,
+      "heading": "9.6.1 文件服务授权、持久票据及查询协议",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 392,
+      "heading": "9.7 持久化安全不变量",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 394,
+      "heading": "9.8 不可变快照与策略 A 统一介质",
+      "document_id": "F06",
+      "path": "01_功能设计/F06_不可变快照与可信恢复.docx"
+    },
+    {
+      "source_block": 396,
+      "heading": "9.8.1 策略 A 固定系统对象地图",
+      "document_id": "F06",
+      "path": "01_功能设计/F06_不可变快照与可信恢复.docx"
+    },
+    {
+      "source_block": 401,
+      "heading": "9.8.2 快照状态、COW 与历史访问",
+      "document_id": "F06",
+      "path": "01_功能设计/F06_不可变快照与可信恢复.docx"
+    },
+    {
+      "source_block": 406,
+      "heading": "9.8.3 保留期与容量保护",
+      "document_id": "F06",
+      "path": "01_功能设计/F06_不可变快照与可信恢复.docx"
+    },
+    {
+      "source_block": 409,
+      "heading": "9.8.4 COW 引用索引、碎片控制及周期维护",
+      "document_id": "F06",
+      "path": "01_功能设计/F06_不可变快照与可信恢复.docx"
+    },
+    {
+      "source_block": 415,
+      "heading": "9.9 独立快照服务端点与保护控制",
+      "document_id": "F06",
+      "path": "01_功能设计/F06_不可变快照与可信恢复.docx"
+    },
+    {
+      "source_block": 420,
+      "heading": "9.10 防勒索保护、可信恢复与离线迁移",
+      "document_id": "F06",
+      "path": "01_功能设计/F06_不可变快照与可信恢复.docx"
+    },
+    {
+      "source_block": 424,
+      "heading": "9.10.1 确定性防勒索处置链",
+      "document_id": "F06",
+      "path": "01_功能设计/F06_不可变快照与可信恢复.docx"
+    },
+    {
+      "source_block": 429,
+      "heading": "9.10.2 恢复身份重建与跨事务状态机",
+      "document_id": "F06",
+      "path": "01_功能设计/F06_不可变快照与可信恢复.docx"
+    },
+    {
+      "source_block": 437,
+      "heading": "10 故障恢复服务契约",
+      "document_id": "F14",
+      "path": "01_功能设计/F14_诊断故障恢复与安全执行.docx"
+    },
+    {
+      "source_block": 442,
+      "heading": "10.1 确定性安全执行",
+      "document_id": "F14",
+      "path": "01_功能设计/F14_诊断故障恢复与安全执行.docx"
+    },
+    {
+      "source_block": 446,
+      "heading": "10.2 必须保持的不变量",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 449,
+      "heading": "10.3 分片与不可变快照故障收尾",
+      "document_id": "F14",
+      "path": "01_功能设计/F14_诊断故障恢复与安全执行.docx"
+    },
+    {
+      "source_block": 452,
+      "heading": "11 原型设计验收要求",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 454,
+      "heading": "11.1 单机与全模块 A 类用例",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 457,
+      "heading": "11.2 AI 辅助决策权限 H01 至 H06",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 460,
+      "heading": "11.3 必须覆盖的实现边界 E 类用例",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 464,
+      "heading": "11.4 证据最小集合",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 469,
+      "heading": "11.5 完成条件",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 472,
+      "heading": "11.6 同安全语义的性能与扩展性验收",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 478,
+      "heading": "11.6.1 专项性能矩阵与验收判定",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 483,
+      "heading": "11.7 新增需求追溯与验收矩阵",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 487,
+      "heading": "11.8 V0.30.1 整改与复审追踪",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 491,
+      "heading": "12 实施交付与集成门槛",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 497,
+      "heading": "13 确定性安全契约与 EL1 实现约束",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 499,
+      "heading": "13.1 控制面双大脑能力与建议链",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 507,
+      "heading": "13.1.1 文件保护观测与安全分析扩展（独立版本候选）",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 512,
+      "heading": "13.2 EL1 内核完整性与体系结构门",
+      "document_id": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx"
+    },
+    {
+      "source_block": 522,
+      "heading": "13.3 随机化与可信启动边界",
+      "document_id": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx"
+    },
+    {
+      "source_block": 527,
+      "heading": "原主§13.3 · TLS 签名与验证服务（续）",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 529,
+      "heading": "13.5 验收状态与证明分类",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 531,
+      "heading": "13.6 接口版本与拒绝规则",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 535,
+      "heading": "13.7 受保护控制内存池逐项预算",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 540,
+      "heading": "13.7.1 新增内存预算明细（候选，非已测）",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 544,
+      "heading": "13.8 双大脑独立验证与安全限速边界",
+      "document_id": "F11",
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx"
+    },
+    {
+      "source_block": 547,
+      "heading": "原主§13.8 · 网络可用性验证（续）",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 550,
+      "heading": "13.9 熵不足降级与代码发布失败模式（不声明安全启动）",
+      "document_id": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx"
+    },
+    {
+      "source_block": 553,
+      "heading": "13.10 资产、信任边界与必交契约",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 560,
+      "heading": "13.11 统一确定性安全基础设施",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 564,
+      "heading": "13.12 异步安全分析与审计分片",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 568,
+      "heading": "13.12.1 单控制核拥塞与审计消费",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 572,
+      "heading": "13.13 硬件安全能力契约与加速后端",
+      "document_id": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx"
+    },
+    {
+      "source_block": 577,
+      "heading": "13.13.1 硬件加速与公共热路径干扰计量",
+      "document_id": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx"
+    },
+    {
+      "source_block": 580,
+      "heading": "13.14 设计来源、变更及 G1 冻结责任",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 587,
+      "heading": "13.15 整改选型效力与未决门槛",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 591,
+      "heading": "规范性参考",
+      "document_id": "SAD-00",
+      "path": "SAD-00_总体架构设计.docx"
+    },
+    {
+      "source_block": 604,
+      "heading": "安0 公共安全基线",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 607,
+      "heading": "安0.1 不允许改变的原文约束",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 610,
+      "heading": "安0.2 信任与攻击模型",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 617,
+      "heading": "安0.3 六组共用安全不变量",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 620,
+      "heading": "安0.4 共用执行时序与授权源",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 623,
+      "heading": "安0.5 横切安全域与 AI 的关系",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 625,
+      "heading": "安0.6 SEC-BUF：统一缓冲区、栈与 unsafe 边界",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 628,
+      "heading": "安0.7 SEC-CAP：能力位、继承和撤销的冻结契约",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 638,
+      "heading": "安0.8 SecurityProfile v3：确定性原型资源与期限",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 647,
+      "heading": "安0.9 SecurityAudit v2：关键事件、系统恢复槽与独立判定器",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 653,
+      "heading": "原安§0.9 · 独立判定器与 Verdict v4（续）",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 657,
+      "heading": "安0.10 参数分治与交叉引用注册表",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 664,
+      "heading": "安0.11 V0.30.1 公共安全底座与新增参数登记",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 667,
+      "heading": "安0.12 V0.30.1 新增候选参数拥有者",
+      "document_id": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.docx"
+    },
+    {
+      "source_block": 671,
+      "heading": "安1 进程安全（SEC-P）",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 673,
+      "heading": "目标与不适用范围",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 676,
+      "heading": "威胁输入与安全拒绝条件",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 683,
+      "heading": "受保护对象与最小数据结构",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 686,
+      "heading": "对象状态机与线性化边界",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 689,
+      "heading": "核心处理流程（可直接转为实现任务）",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 696,
+      "heading": "并发交错 / 锁与资源安全",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 703,
+      "heading": "实现产物与接口责任",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 708,
+      "heading": "验收测试：SEC-P01～13（13项）",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 709,
+      "heading": "SEC-P 实施契约",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 716,
+      "heading": "SEC-P / V0.30.1 公共机制接入",
+      "document_id": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx"
+    },
+    {
+      "source_block": 718,
+      "heading": "安2 文件安全（SEC-F）",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 720,
+      "heading": "目标与不适用范围",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 723,
+      "heading": "威胁输入与安全拒绝条件",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 730,
+      "heading": "受保护对象与最小数据结构",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 733,
+      "heading": "对象状态机与线性化边界",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 736,
+      "heading": "核心处理流程（可直接转为实现任务）",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 743,
+      "heading": "并发交错 / 锁与资源安全",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 750,
+      "heading": "实现产物与接口责任",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 755,
+      "heading": "验收测试：SEC-F01～13（13项）",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 756,
+      "heading": "SEC-F 实施契约",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 764,
+      "heading": "SEC-F / V0.30.1 不可变历史与统一介质",
+      "document_id": "F05",
+      "path": "01_功能设计/F05_文件系统与持久事务.docx"
+    },
+    {
+      "source_block": 766,
+      "heading": "安3 内存安全（SEC-M）",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 768,
+      "heading": "目标与不适用范围",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 771,
+      "heading": "威胁输入与安全拒绝条件",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 778,
+      "heading": "受保护对象与最小数据结构",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 781,
+      "heading": "对象状态机与线性化边界",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 784,
+      "heading": "核心处理流程（可直接转为实现任务）",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 791,
+      "heading": "并发交错 / 锁与资源安全",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 798,
+      "heading": "实现产物与接口责任",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 803,
+      "heading": "验收测试：SEC-M01～15（15项）",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 804,
+      "heading": "SEC-M 实施契约",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 813,
+      "heading": "SEC-M / V0.30.1 局部页额度与硬件保护",
+      "document_id": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.docx"
+    },
+    {
+      "source_block": 815,
+      "heading": "安4 网络安全（SEC-N）",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 817,
+      "heading": "目标与不适用范围",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 820,
+      "heading": "威胁输入与安全拒绝条件",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 827,
+      "heading": "受保护对象与最小数据结构",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 830,
+      "heading": "对象状态机与线性化边界",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 833,
+      "heading": "核心处理流程（可直接转为实现任务）",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 840,
+      "heading": "并发交错 / 锁与资源安全",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 847,
+      "heading": "实现产物与接口责任",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 852,
+      "heading": "验收测试：SEC-N01～16（16项）",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 853,
+      "heading": "SEC-N 实施契约",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 866,
+      "heading": "SEC-N / V0.30.1 局部执行及密码加速",
+      "document_id": "F07",
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx"
+    },
+    {
+      "source_block": 868,
+      "heading": "安5 设备安全（SEC-D）",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 870,
+      "heading": "目标与不适用范围",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 873,
+      "heading": "威胁输入与安全拒绝条件",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 880,
+      "heading": "受保护对象与最小数据结构",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 883,
+      "heading": "对象状态机与线性化边界",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 886,
+      "heading": "核心处理流程（可直接转为实现任务）",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 893,
+      "heading": "并发交错 / 锁与资源安全",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 900,
+      "heading": "实现产物与接口责任",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 905,
+      "heading": "验收测试：SEC-D01～14（14项）",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 906,
+      "heading": "SEC-D 实施契约",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 917,
+      "heading": "SEC-D / V0.30.1 队列与DMA资源分片",
+      "document_id": "F08",
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx"
+    },
+    {
+      "source_block": 919,
+      "heading": "安6 系统调用安全（SEC-S）",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 921,
+      "heading": "目标与不适用范围",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 924,
+      "heading": "威胁输入与安全拒绝条件",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 931,
+      "heading": "受保护对象与最小数据结构",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 934,
+      "heading": "对象状态机与线性化边界",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 937,
+      "heading": "核心处理流程（可直接转为实现任务）",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 945,
+      "heading": "并发交错 / 锁与资源安全",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 952,
+      "heading": "实现产物与接口责任",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 957,
+      "heading": "验收测试：SEC-S01～13（13项）",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 958,
+      "heading": "SEC-S 实施契约",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 968,
+      "heading": "SEC-S / V0.30.1 公共入口与分片公平门",
+      "document_id": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.docx"
+    },
+    {
+      "source_block": 970,
+      "heading": "安7 六方向并行实施与集成验收",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 971,
+      "heading": "安7.1 分工与依赖边界",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 975,
+      "heading": "安7.2 交付门槛（QEMU与实体分离）",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 978,
+      "heading": "安7.3 必测交错调度矩阵",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 981,
+      "heading": "安7.4 安全证据与通过判定",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 988,
+      "heading": "安7.5 设计决定及 G1 证据门槛",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    },
+    {
+      "source_block": 992,
+      "heading": "安7.6 本增补的版本与符合性声明",
+      "document_id": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.docx"
+    }
+  ]
+}

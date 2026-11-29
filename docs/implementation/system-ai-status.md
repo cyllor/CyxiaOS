@@ -99,4 +99,4 @@ python3 tools/verify_graphics_updates.py --elf artifacts/ai-system-r2/cyxia-kern
 4. 网络栈和对应准入/带宽策略，设备扩展、多核放置、第二 ISA 验收。
 5. 完整跨域事件因果日志，以及固定工作负载下的推理成本、吞吐、尾延迟和能耗评估。
 
-详见 [AI 决策契约](../../CyxiaOS-ai-decision-contract.md)、[执行计量](ai-execution-accounting.md)、[显示节奏](display-ai-pacing.md)、[持久存储](persistent-storage.md)。
+详见 [AI 决策契约](../design/archive/CyxiaOS-ai-decision-contract.md)、[执行计量](ai-execution-accounting.md)、[显示节奏](display-ai-pacing.md)、[持久存储](persistent-storage.md)。

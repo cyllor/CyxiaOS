@@ -1,7 +1,7 @@
 # Real filesystem notifications for COSMIC
 
 This continues the complete CyxiaOS / COSMIC plan from `508da71`, against
-`docs/superpowers/specs/2026-11-15-cosmic-inotify.md`. The prior unchanged
+`docs/design/archive/specs/2026-11-15-cosmic-inotify.md`. The prior unchanged
 compositor stopped at `ConfigWatchSource::new` with Notify/ENOSYS. This stage
 implements real committed filesystem observations and Linux inotify objects.
 Complete OS and complete desktop-session verification remain separate claims.

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust 1.95.0 `no_std`、AArch64 汇编、QEMU 10.2.2、Python 标准库验收工具；密码和 TCP/TLS 使用锁定的原生依赖。
 
-**Spec:** `CyxiaOS_Minimal_Prototype_Design_Final.docx`，设计配置 1.3，SHA256 `e427ff5b75c5a7b5f3ae96ddb13905985b142132493b3af98544a9895865675a`。
+**Spec:** `docs/design/archive/CyxiaOS_Minimal_Prototype_Design_Final.docx`，设计配置 1.3，SHA256 `e427ff5b75c5a7b5f3ae96ddb13905985b142132493b3af98544a9895865675a`。
 
 ## Global Constraints
 
