@@ -1380,6 +1380,13 @@
       "patch_sha256": "7872b55cf20f75e7c1de3dd41febfa5f87c6f13e700765df57faacd5f5c04cdd",
       "scope": "Bounded offline QMP checker strict argument/type checks. RED 7 failed assertions; GREEN 186 host tests, archived original 2/2 accepted and malformed 14/14 rejected. CI targeted combined 144 tests pass locally. Native NOT_RUN. F15 independent review only, no competing edits. Target transfer requires reviewer dependency closure.",
       "formal_closures": 0
+    },
+    {
+      "round": "R21",
+      "package_id": "R20-MAIN-NET-PEER-EVIDENCE-01",
+      "scope": "PR110 target engineering merge verified on exact tested tree, no product or formal acceptance closure. No duplicate application of target code.",
+      "target_head": "c78becdd1f15b20e7839dd08b75cbdcb54e48958",
+      "formal_closures": 0
     }
   ],
   "gates": {
@@ -1402,10 +1409,18 @@
     },
     {
       "package_id": "R20-MAIN-NET-PEER-EVIDENCE-01",
-      "state": "VERIFIED_LOCAL_TARGET_CI_PENDING",
+      "state": "MERGED_ENGINEERING_ONLY",
       "source_commit": "6e45b117ef41217d77526b2bd4c1356bff063a3f",
       "target_base": "02f49e69669799631e9c506bf6bfd0f763401fdf",
-      "rollback_boundary": "3 tool files and targeted workflow only"
+      "rollback_boundary": "3 tool files and targeted workflow only",
+      "pr": 110,
+      "target_candidate": "308102e7a9202d0bff898cc4d91d70ef39bab069",
+      "tested_preview": "dccf84b7483f1bf634ebe7a5e9df3a63c4589133",
+      "merge_commit": "c78becdd1f15b20e7839dd08b75cbdcb54e48958",
+      "tested_tree": "6068d40f0acbad0865ae3aad3b0bc014372bacf4",
+      "ci_run": 46288016493,
+      "ci": "3/3 success; 109 Python TLS/production tests, 7 guard + 7 transport tests, cross-ISA active closure; artifact digests 3/3 verified",
+      "sync_state": "All 4 changed target paths equal development blobs; ancestry and ledger sync prepared, do not move dev ref until existing CI finishes"
     },
     {
       "package_id": "R21-MAIN-F15-QMP-SHAPE-01",
