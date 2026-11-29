@@ -1,8 +1,8 @@
 {
   "schema": "cyxia-v0199-required-proof-inventory/v1",
-  "normative_source": "docs/design/baselines/v0.19.9-implementation-spec.txt",
-  "section": "安§7.4 pp.171–172",
-  "note": "Required proof inventory only. It is not a Verdict v4 record, proof, or PASS. All absent evidence remains NOT_RUN.",
+  "normative_source": "CyxiaOS V0.30.1 F15 at design commit 37599d65c8f9a9deb98c39bc001d4713a56d094d (DOCX SHA256 1205f2a0fc1302347bbe3679a7f7430a768260d18996e2498fe685f4e1cb7b38)",
+  "section": "安§7.4, table 14",
+  "note": "Required proof inventory for the 127 inherited stable IDs on the V0.30.1 development branch. Additive M14 ARCH_A53 correction; not a G1 freeze, Verdict v4 record, proof, or PASS. All absent evidence remains NOT_RUN.",
   "required_ids": 127,
   "cases": [
     {
@@ -381,7 +381,9 @@
         "STATIC_EL1",
         "MODEL_CHECK"
       ],
-      "g5_additional": []
+      "g5_additional": [
+        "ARCH_A53"
+      ]
     },
     {
       "id": "M15",

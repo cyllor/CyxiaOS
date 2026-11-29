@@ -17,10 +17,17 @@ class InventoryTests(unittest.TestCase):
         result = inventory.requirements()
         self.assertEqual(result["stable_ids"], 127)
         self.assertEqual(result["g4_required_pairs"], 262)
-        self.assertEqual(result["g5_required_pairs"], 288)
+        self.assertEqual(result["g5_required_pairs"], 289)
         self.assertEqual(result["g4_required"], {"RUNTIME_QEMU": 127, "STATIC_EL1": 51,
                                                  "MODEL_CHECK": 84})
-        self.assertEqual(result["g5_additional"], {"ARCH_A53": 26})
+        self.assertEqual(result["g5_additional"], {"ARCH_A53": 27})
+
+    def test_m14_physical_proof_is_mandatory(self):
+        # V0.30.1 F15 security section 7.4, fixed design commit.
+        result = inventory.requirements()
+        row = next(r for r in result["required_by_id"] if r["id"] == "M14")
+        self.assertEqual(row["test_id"], 0x3000e)
+        self.assertEqual(row["g5_additional"], ["ARCH_A53"])
 
     def test_reads_zip_members_and_sees_malformed_candidates_without_promoting_status(self):
         with tempfile.TemporaryDirectory() as folder:

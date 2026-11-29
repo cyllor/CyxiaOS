@@ -149,7 +149,7 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual((process.returncode, process.stderr), (1, ""))
         report = json.loads(output.read_bytes())
         self.assertEqual(report["a53_platform_lock_sha256"], lock_record["sha256"])
-        self.assertEqual(report["ARCH_A53"]["counts"]["NOT_RUN"], 26)
+        self.assertEqual(report["ARCH_A53"]["counts"]["NOT_RUN"], 27)
         self.assertEqual(report["G4_QEMU"]["counts"]["NOT_RUN"], 262)
 
     def test_operator_pin_and_ambiguous_json(self):

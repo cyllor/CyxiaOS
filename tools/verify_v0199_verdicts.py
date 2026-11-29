@@ -39,7 +39,8 @@ STABLE_CASES = {
     for number in numbers
 }
 
-# Independently transcribed from baseline 安§7.4, not derived from inventory JSON.
+# Independently checked against V0.30.1 F15 安§7.4 (table 14), not derived from inventory JSON.
+# M14 ARCH_A53 is mandatory in the fixed design; the inherited ID remains unchanged.
 _REQUIRED_CLASSES = {
     "STATIC_EL1": frozenset(
         "P09 P10 P11 P12 P13 F02 F09 M02 M04 M05 M08 M10 M11 M12 M13 M14 "
@@ -58,7 +59,7 @@ _REQUIRED_CLASSES = {
         .split()
     ),
     "ARCH_A53": frozenset(
-        "P10 P11 P12 M02 M04 M08 M10 M11 M12 M13 M15 D04 D06 D09 D10 D14 "
+        "P10 P11 P12 M02 M04 M08 M10 M11 M12 M13 M14 M15 D04 D06 D09 D10 D14 "
         "S09 S13 J01 J02 J07 A01 A04 A06 E03 E08"
         .split()
     ),
@@ -128,7 +129,7 @@ def inventory():
         g4.update((test, CLASSES[proof]) for proof in required)
         physical.update((test, CLASSES[proof]) for proof in additional)
     g5 = g4 | physical
-    require(len(g4)==262 and len(g5-g4)==26,"inventory proof count mismatch")
+    require(len(g4)==262 and len(g5-g4)==27,"inventory proof count mismatch")
     for proof, names in _REQUIRED_CLASSES.items():
         actual = {ids[test] for test, kind in g5 if kind == CLASSES[proof]}
         require(actual == names, "inventory proof assignment mismatch: " + proof)

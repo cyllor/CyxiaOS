@@ -126,11 +126,11 @@ class VerdictTests(unittest.TestCase):
                     v.inventory()
 
     def test_every_proof_pair_matches_baseline_matrix(self):
-        # 安§7.4, pp. 171–172. Check membership as well as totals.
+        # V0.30.1 F15 安§7.4, table 14. Check membership as well as totals.
         matrix = {
             "P": ("9 10 11 12 13", "10 11 12", "2 4 5 6 13"),
             "F": ("2 9", "", "2 3 5 6 7 9 10 11 12 13"),
-            "M": ("2 4 5 8 10 11 12 13 14 15", "2 4 8 10 11 12 13 15", "4 5 6 9 11 13 14"),
+            "M": ("2 4 5 8 10 11 12 13 14 15", "2 4 8 10 11 12 13 14 15", "4 5 6 9 11 13 14"),
             "N": ("1 7 12 15", "", "3 4 9 10 11 13 15 16"),
             "D": ("2 3 9 10 12 13 14", "4 6 9 10 14", "3 4 5 6 9 14"),
             "S": ("1 2 9 11 12 13", "9 13", "2 3 4 5 6 7 8 11 12 13"),
@@ -213,7 +213,7 @@ class VerdictTests(unittest.TestCase):
             self.assertEqual(a["G4_QEMU"]["status"],"NOT_RUN")
             self.assertEqual(a["G4_QEMU"]["counts"]["PASS"],1)
             self.assertEqual(a["G4_QEMU"]["counts"]["NOT_RUN"],261)
-            self.assertEqual(a["G5_ARCH"]["counts"]["NOT_RUN"],287)
+            self.assertEqual(a["G5_ARCH"]["counts"]["NOT_RUN"],288)
             rec=bytearray(p.read_bytes());struct.pack_into("<H",rec,20,2);struct.pack_into("<I",rec,32,4)
             rec[288:]=hashlib.sha256(b"CYX/VERDICT/v4"+rec[:288]).digest();p.write_bytes(rec)
             self.assertEqual(v.aggregate(m,v.digest(m),r)["G4_QEMU"]["status"],"FAIL")
@@ -250,7 +250,7 @@ class VerdictTests(unittest.TestCase):
             self.assertEqual(report["required_gate"], "G4_QEMU")
             self.assertEqual(report["G4_QEMU"]["counts"]["PASS"], 262)
             self.assertEqual(report["G4_QEMU"]["complete_ids"], 127)
-            self.assertEqual(report["ARCH_A53"]["counts"]["NOT_RUN"], 26)
+            self.assertEqual(report["ARCH_A53"]["counts"]["NOT_RUN"], 27)
 
             code, report = check("physical", "--scope", "g5")
             self.assertEqual(code, 1)
