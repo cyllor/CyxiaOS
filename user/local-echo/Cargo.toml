@@ -19,11 +19,6 @@ rustls = { version = "=0.23.45", default-features = false, features = ["ring"] }
 getrandom = { version = "=0.2.17", default-features = false, features = ["custom"] }
 ring = { version = "=0.17.14", default-features = false, optional = true }
 
-[dev-dependencies]
-# Test-only comparison with the kernel's historical shared-page ABI.
-# This dependency is NOT compiled into the native Echo guest.
-cyxia-prototype = { path = "../../crates/prototype" }
-
 [[bin]]
 name = "cyxia-local-echo"
 path = "src/main.rs"

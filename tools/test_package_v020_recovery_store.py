@@ -24,7 +24,7 @@ class RecoveryStorePackageTest(unittest.TestCase):
         acl_offset = ACL * BLOCK_BYTES + inode_id * 64
         with TemporaryFile() as disk:
             disk.truncate(CAPACITY)
-            disk.write(_superblock() * 2)
+            disk.write(_superblock(config[16:32]) * 2)
             disk.seek(INODE_START * BLOCK_BYTES + inode_id * INODE_BYTES)
             disk.write(inode)
             disk.seek(acl_offset)

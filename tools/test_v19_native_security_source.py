@@ -266,6 +266,11 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertIn("cyxia-net-transport", manifest)
         self.assertNotIn("cyxia-cluster-transport", manifest)
         self.assertNotIn("cyxia-prototype-cluster", manifest)
+        self.assertNotIn("cyxia-prototype", manifest)
+        import tomllib
+        lock = tomllib.loads(source(ROOT / "Cargo.lock"))
+        echo = next(p for p in lock["package"] if p["name"] == "cyxia-local-echo")
+        self.assertNotIn("cyxia-prototype", echo["dependencies"])
         self.assertIn("pub const DIRECT_TLS_CIPHERTEXT: u64 = 1", surface)
         self.assertIn("match op {", surface)
         self.assertIn("allowed::allowed(op, len, arg0)", broker)
@@ -282,6 +287,7 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertNotIn("cyxia_prototype",abi)
         self.assertNotIn("prototype-cluster/src/abi.rs",main)
         fixture=source(ROOT / "user/local-echo/tests/native_shared_layout.rs")
+        self.assertNotIn("prototype-cluster/src/abi.rs", fixture)
         self.assertIn("native_local_echo_shared_page_matches_kernel_broker_offsets",fixture)
         self.assertIn("cargo check --release --locked --offline -p cyxia-local-echo --features guest", source(ROOT / ".github/workflows/v19-advisory-smoke.yml"))
 
