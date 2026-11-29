@@ -20,7 +20,7 @@ HTML SHA-256：`2294560d9d436bb8c4699ba5cfb83a5f9791ead35d39fa9c22431c47e602445e
 
 - [桌面截图](CyxiaOS-learning-prototype.jpg)
 - [窄屏截图](CyxiaOS-learning-prototype-mobile.jpg)
-- [学习能力设计](CyxiaOS-learning-prototype-design.md)
-- [独立构建检查](architecture-review/learning-prototype-builder-check.md)
+- [学习能力设计](../design/archive/CyxiaOS-learning-prototype-design.md)
+- [独立构建检查](../architecture-review/learning-prototype-builder-check.md)
 
 限制：这是浏览器中的三参数回归实验，合成数据、虚拟时间、模拟资源限额。99.5% 是该固定演示样本的预测误差改善，不是系统性能提升。没有执行 ARM 内核、正式整数策略网络、真实抢占、内存隔离、模型映射事务或持久化验证。刷新页面会清空学习结果。v0.8 学习架构增量仍待全域审核，不能继承 v0.7 的问题归零结论。

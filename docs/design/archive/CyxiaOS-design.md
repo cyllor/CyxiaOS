@@ -4,15 +4,15 @@
 
 V0.17 平台约束以 [x86-64 平台设计](CyxiaOS-v0.17-platform-design.md) 为准。
 下文未改写的 EL1/EL0、GIC、DTB 和 AArch64 寄存器细节属于 ARM 兼容适配，不能作为 PC 接口。
-既有代码实施状态段保留其标注日期；当前实现见 [V0.17 开发状态](docs/implementation/v17-development.md)。
+既有代码实施状态段保留其标注日期；当前实现见 [V0.17 开发状态](../../implementation/v17-development.md)。
 
-代码实施状态（2026-10-16）：已有 M1 单核 ARM 内核、[Shell 与 AI 文件系统](docs/implementation/shell-ai-fs.md)、[AI 内存/任务/设备切片](docs/implementation/ai-resource-management.md)，以及 [EL0/POSIX 文件接口子集](docs/implementation/posix-compatibility.md) 的指定 QEMU 验证。现有本地模型主要在内核集成路径运行，文件域具备有限学习；已有 [固定 ELF 多进程与 IPC 基础](docs/implementation/desktop-process-foundation.md)；独立用户态 AI 服务、全系统统一调度、通用应用装载和完整 POSIX 仍是目标，不能将局部实现等同于下文全部架构完成。
+代码实施状态（2026-10-16）：已有 M1 单核 ARM 内核、[Shell 与 AI 文件系统](../../implementation/shell-ai-fs.md)、[AI 内存/任务/设备切片](../../implementation/ai-resource-management.md)，以及 [EL0/POSIX 文件接口子集](../../implementation/posix-compatibility.md) 的指定 QEMU 验证。现有本地模型主要在内核集成路径运行，文件域具备有限学习；已有 [固定 ELF 多进程与 IPC 基础](../../implementation/desktop-process-foundation.md)；独立用户态 AI 服务、全系统统一调度、通用应用装载和完整 POSIX 仍是目标，不能将局部实现等同于下文全部架构完成。
 
-图形与应用扩展状态：规划 LXDE/X11 轻量桌面及 [Linux 应用兼容层](CyxiaOS-linux-compatibility-design.md)，详见 [GUI 设计](CyxiaOS-gui-design.md)。桌面与 Linux ABI 尚未实现；已有 [D1 显示/原始键鼠切片](docs/implementation/graphics-bringup.md)，不代表正式图形服务；直接运行 ARM64 Linux 二进制为待确认的规划假设，除实现文档所列 D1 与 D2 基础切片外，D/L 阶段不属于已验证能力。
+图形与应用扩展状态：规划 LXDE/X11 轻量桌面及 [Linux 应用兼容层](CyxiaOS-linux-compatibility-design.md)，详见 [GUI 设计](CyxiaOS-gui-design.md)。桌面与 Linux ABI 尚未实现；已有 [D1 显示/原始键鼠切片](../../implementation/graphics-bringup.md)，不代表正式图形服务；直接运行 ARM64 Linux 二进制为待确认的规划假设，除实现文档所列 D1 与 D2 基础切片外，D/L 阶段不属于已验证能力。
 
 配套文件：[CyxiaOS 详细设计](CyxiaOS-detailed-design.md)。本文件描述总体目标与边界；配套文件细化模块职责、状态机、接口、模型结构与验证方法。数值与接口为设计约束；运行验证范围仅限上述实现文档和证据中明确列出的部分。
 
-交互入口：[全系统机制原型](CyxiaOS-system-prototype.html) · [原型范围说明](CyxiaOS-system-prototype-design.md) · [原型验证记录](CyxiaOS-system-prototype-verification.md)。这些是浏览器模拟，不代表客体操作系统已实现。
+交互入口：[全系统机制原型](../../prototypes/CyxiaOS-system-prototype.html) · [原型范围说明](CyxiaOS-system-prototype-design.md) · [原型验证记录](../../prototypes/CyxiaOS-system-prototype-verification.md)。这些是浏览器模拟，不代表客体操作系统已实现。
 
 ## 1. 设计目标与需求来源
 
@@ -401,7 +401,7 @@ UP-ARM 的串口固定有界内存 ringbuf 后端并异步导出，不能将任�
 
 根据用户新增要求，将本地反馈学习纳入首版 P3c。新增独立训练/验证/发布服务、共享后台额度、候选封存/验证票据、受控启用和回退。建议后台学习/验证共用 2 ms/100 ms，并另预留 8 MiB，不能借用原控制器预算；资源准入和全部 CPU 成本需一起测量。
 
-[交互原型](CyxiaOS-learning-prototype.html) 在浏览器内真实更新一个小型回归模型，输入为合成反馈；并非 CyxiaOS 客体内训练或正式调度模型。该版本尚未执行 v0.7 那样的全域递归终审，新增验证见[学习设计](CyxiaOS-learning-prototype-design.md)。
+[交互原型](../../prototypes/CyxiaOS-learning-prototype.html) 在浏览器内真实更新一个小型回归模型，输入为合成反馈；并非 CyxiaOS 客体内训练或正式调度模型。该版本尚未执行 v0.7 那样的全域递归终审，新增验证见[学习设计](CyxiaOS-learning-prototype-design.md)。
 
 
 ### v0.9 全系统 AI 决策原则

@@ -2,21 +2,21 @@
 
 版本：1.0 · 日期：2026-10-18（Asia/Muscat） · 复杂度：高，涉及内核对象、图形运行库及桌面会话。
 
-本文件是 `/ecc plan 移植 COSMIC` 的规划交付。实施状态以 [移植记录](docs/implementation/cosmic-port.md) 和客体验收报告为准；本文的“新增文件”“接口”“门禁”均为待实施设计，不能当作已经存在的代码或成功证据。
+本文件是 `/ecc plan 移植 COSMIC` 的规划交付。实施状态以 [移植记录](cosmic-port.md) 和客体验收报告为准；本文的“新增文件”“接口”“门禁”均为待实施设计，不能当作已经存在的代码或成功证据。
 
-2026-10-20 实施更新：P1 的 30 组件元数据盘点和受控构建工具已落地；P2 全局 OFD 与 P3 SCM_RIGHTS、memfd/MAP_SHARED、真实 wl_shm 固定池协议已形成 [18 组同镜像客体检查](artifacts/cosmic-shared-r3/summary.json)，包含原桌面操作及持久化回归。P4a 已实现 [单调 timerfd](docs/implementation/timerfd.md) 的 73 项客体检查；P5 的 Mesa r9 已修复较大计算工作组 dispatch 准备阶段的 OOM 崩溃，并通过真实错误、输出不变、恢复及旧库对照，详见 [Mesa 记录](docs/implementation/mesa-softpipe-port.md)。固定 Smithay 生成绑定也已在 Rust 客体静态调用真实 EGL/GLES 并验证像素，完整 Smithay renderer 尚未集成。P1 完整传递闭包、P2 会话扩容 profile、P4a 完整 reactor、完整 G-SHM、G-EGL 及 C0–C3 仍按下文退出条件分别验收，不能据此标为已完成。
+2026-10-20 实施更新：P1 的 30 组件元数据盘点和受控构建工具已落地；P2 全局 OFD 与 P3 SCM_RIGHTS、memfd/MAP_SHARED、真实 wl_shm 固定池协议已形成 [18 组同镜像客体检查](../../artifacts/cosmic-shared-r3/summary.json)，包含原桌面操作及持久化回归。P4a 已实现 [单调 timerfd](timerfd.md) 的 73 项客体检查；P5 的 Mesa r9 已修复较大计算工作组 dispatch 准备阶段的 OOM 崩溃，并通过真实错误、输出不变、恢复及旧库对照，详见 [Mesa 记录](mesa-softpipe-port.md)。固定 Smithay 生成绑定也已在 Rust 客体静态调用真实 EGL/GLES 并验证像素，完整 Smithay renderer 尚未集成。P1 完整传递闭包、P2 会话扩容 profile、P4a 完整 reactor、完整 G-SHM、G-EGL 及 C0–C3 仍按下文退出条件分别验收，不能据此标为已完成。
 
-2026-10-20 后续实施：P4a 的真实提交事件驱动 ET epoll、连接流 sendto 及固定 Mio 已通过 ARM 客体检查；P5L 的真实 Smithay `EGLContext/GlesRenderer` 已完成三次渲染/纹理/回读验收。Mesa 显式缩小 NIR GC slab，保持现有内存模型输入域和 16 MiB 额度。对应 [最新实现记录](docs/implementation/cosmic-port.md) 更新了这些子项，完整 COSMIC、Tokio/calloop、窗口呈现与会话资源配置继续按各自退出条件实施。
+2026-10-20 后续实施：P4a 的真实提交事件驱动 ET epoll、连接流 sendto 及固定 Mio 已通过 ARM 客体检查；P5L 的真实 Smithay `EGLContext/GlesRenderer` 已完成三次渲染/纹理/回读验收。Mesa 显式缩小 NIR GC slab，保持现有内存模型输入域和 16 MiB 额度。对应 [最新实现记录](cosmic-port.md) 更新了这些子项，完整 COSMIC、Tokio/calloop、窗口呈现与会话资源配置继续按各自退出条件实施。
 
 ## 1. 目标与约束
 
-2026-10-22 最新实施：[锚定缩放与抓取清理工作包](docs/implementation/smithay-resize-native.md) 已通过三次独立 ARM 验收，包含左上角/左边缘缩放、ACK 与匹配缓冲绑定的位置提交、反向运动、普通重绘，以及按钮仍按住时关闭所有者并接管剩余释放。通用模块实现并单测八个方向；其余六个方向尚无本轮客体证据。原移动/右下角缩放和原桌面回归通过。下一步推进动态客户端接入、其余方向客体验收、保留窗口的 Escape 回滚及通用窗口管理，再继续 cosmic-comp 闭包与会话容量验证；本轮尚未达到 C0 退出条件。
+2026-10-22 最新实施：[锚定缩放与抓取清理工作包](smithay-resize-native.md) 已通过三次独立 ARM 验收，包含左上角/左边缘缩放、ACK 与匹配缓冲绑定的位置提交、反向运动、普通重绘，以及按钮仍按住时关闭所有者并接管剩余释放。通用模块实现并单测八个方向；其余六个方向尚无本轮客体证据。原移动/右下角缩放和原桌面回归通过。下一步推进动态客户端接入、其余方向客体验收、保留窗口的 Escape 回滚及通用窗口管理，再继续 cosmic-comp 闭包与会话容量验证；本轮尚未达到 C0 退出条件。
 
-2026-10-22 先前实施：[交互移动与缩放](docs/implementation/smithay-interactive-native.md) 已验收真实 xdg move/右下角 resize、按下序号及所有者校验、无效/过期/跨客户端请求拒绝，以及移动后的普通重绘。
+2026-10-22 先前实施：[交互移动与缩放](smithay-interactive-native.md) 已验收真实 xdg move/右下角 resize、按下序号及所有者校验、无效/过期/跨客户端请求拒绝，以及移动后的普通重绘。
 
-2026-10-22 先前实施：[xdg-shell 生命周期工作包](docs/implementation/smithay-xdg-native.md) 已验证真实配置确认、resize、close 与错误客户端隔离后恢复，使用依次运行的客户端。
+2026-10-22 先前实施：[xdg-shell 生命周期工作包](smithay-xdg-native.md) 已验证真实配置确认、resize、close 与错误客户端隔离后恢复，使用依次运行的客户端。
 
-2026-10-22 实施更新：[真实 Smithay 前端、GLES、原生显示和座席输入](docs/implementation/smithay-wayland-native.md) 已完成三次独立 ARM 验收，每次两个独立客户端、六帧和 73,728 个实际屏幕像素。全部对象、页和 AI grant 回到基线。该普通 `wl_surface` 工作包完成，后续 xdg-shell 与并发多表面合成增量见上。完整 G-SHM、G-EGL、C0–C3 的退出条件保持不变。
+2026-10-22 实施更新：[真实 Smithay 前端、GLES、原生显示和座席输入](smithay-wayland-native.md) 已完成三次独立 ARM 验收，每次两个独立客户端、六帧和 73,728 个实际屏幕像素。全部对象、页和 AI grant 回到基线。该普通 `wl_surface` 工作包完成，后续 xdg-shell 与并发多表面合成增量见上。完整 G-SHM、G-EGL、C0–C3 的退出条件保持不变。
 
 将固定版本的真实 COSMIC 源码移植到 CyxiaOS 自研 Rust 内核，逐步达到原生主桌面和整套组件可验收。首版保持单核 ARM64；本地模型决定正常资源准入、CPU 派发、内存和图形额度，内核执行权限、对象生命周期、协议和持久化语义。
 
@@ -35,7 +35,7 @@
 SHA256：`0d31c3fcb2668b67b31a9e1388c62579f32025aefc47babbb121560c595e2b5d`。
 配置：单核 ARM64、512 MiB，`graphics,lxpanel,large-memory,spawn-test`。
 
-[联合报告](artifacts/cosmic-bootstrap-r3/summary.json) 记录 9 组客体门禁 PASS，以及 274 项主机 Rust、128 项 large-memory 配置、109 项 Python 测试；默认与 large-memory 测试有重叠，不能相加称独立用例总数。
+[联合报告](../../artifacts/cosmic-bootstrap-r3/summary.json) 记录 9 组客体门禁 PASS，以及 274 项主机 Rust、128 项 large-memory 配置、109 项 Python 测试；默认与 large-memory 测试有重叠，不能相加称独立用例总数。
 
 | 领域 | 已验证 | 本计划需要补齐 |
 |---|---|---|
@@ -332,12 +332,12 @@ G-EGL 的两条呈现入边是候选替代路线，按决策选择一条；P5L �
 
 | 类别 | 既有依据 | 实施应遵循的模式 |
 |---|---|---|
-| 命名/构建 | [build_wayland.py](tools/build_wayland.py)、[build_xkbcommon.py](tools/build_xkbcommon.py) | `build_*` 只构建、`verify_*` 运行客体；原生生成器与 target 库隔离、固定源/许可/产物 hash |
-| 错误/边界 | [POSIX 对象](crates/posix/src/lib.rs)、[event.rs](kernel/src/user/event.rs) | `Result<_, Errno>`；先验证，再提交；不支持的能力显式失败，不吞未实现标志 |
-| 对象引用 | [spawn.rs](crates/posix/src/spawn.rs)、[unix.rs](crates/posix/src/unix.rs) | 继承/传递保留真实语义；现有私有描述表只是重构起点，尚无可直接复用的全局 OFD 实现 |
-| AI/日志 | [user/ai.rs](kernel/src/user/ai.rs)、[accounting.rs](crates/ai-runtime/src/accounting.rs) | 区分提案/批准/提交/实际执行/归还及 AI/机制/保护来源；不可把队列成功等同于 I/O 完成 |
-| 数据 | [ai-fs](crates/ai-fs/src/lib.rs)、[持久化](docs/implementation/persistent-storage.md) | 文件权限/字节与存储屏障保持确定性；扩大文件格式必须同时扩大模型与 snapshot 契约 |
-| 测试 | [verify_wayland.py](tools/verify_wayland.py)、[verify_rust_std.py](tools/verify_rust_std.py)、[epoll.rs](crates/posix/src/epoll.rs) | 主机测状态机边界，真实 ARM guest 测跨进程/设备；精确镜像、重复使用、失败和最终回收 |
+| 命名/构建 | [build_wayland.py](../../tools/build_wayland.py)、[build_xkbcommon.py](../../tools/build_xkbcommon.py) | `build_*` 只构建、`verify_*` 运行客体；原生生成器与 target 库隔离、固定源/许可/产物 hash |
+| 错误/边界 | [POSIX 对象](../../crates/posix/src/lib.rs)、[event.rs](../../kernel/src/user/event.rs) | `Result<_, Errno>`；先验证，再提交；不支持的能力显式失败，不吞未实现标志 |
+| 对象引用 | [spawn.rs](../../crates/posix/src/spawn.rs)、[unix.rs](../../crates/posix/src/unix.rs) | 继承/传递保留真实语义；现有私有描述表只是重构起点，尚无可直接复用的全局 OFD 实现 |
+| AI/日志 | [user/ai.rs](../../kernel/src/user/ai.rs)、[accounting.rs](../../crates/ai-runtime/src/accounting.rs) | 区分提案/批准/提交/实际执行/归还及 AI/机制/保护来源；不可把队列成功等同于 I/O 完成 |
+| 数据 | [ai-fs](../../crates/ai-fs/src/lib.rs)、[持久化](persistent-storage.md) | 文件权限/字节与存储屏障保持确定性；扩大文件格式必须同时扩大模型与 snapshot 契约 |
+| 测试 | [verify_wayland.py](../../tools/verify_wayland.py)、[verify_rust_std.py](../../tools/verify_rust_std.py)、[epoll.rs](../../crates/posix/src/epoll.rs) | 主机测状态机边界，真实 ARM guest 测跨进程/设备；精确镜像、重复使用、失败和最终回收 |
 
 目前没有真实 EGL/GLES、动态装载器、跨进程共享文件映射或完整会话服务实现；这些应新建独立模块，不能在规划中描述为“调用现有实现”。
 

@@ -5,7 +5,7 @@
 ## 交付
 
 - [全系统原型](CyxiaOS-system-prototype.html)：13 个功能页，一个共享系统状态，8 条跨页导览。
-- [设计和范围](CyxiaOS-system-prototype-design.md)。
+- [设计和范围](../design/archive/CyxiaOS-system-prototype-design.md)。
 - [桌面总览](CyxiaOS-system-prototype.jpg)、[学习页面](CyxiaOS-system-prototype-learning.jpg)、[窄屏总览](CyxiaOS-system-prototype-mobile.jpg)。
 
 HTML SHA-256：`9e1e07cedf68e50bfd4c5eb8b983b45f542456b0e8e8438a9e7054e7c8f7e85f`。

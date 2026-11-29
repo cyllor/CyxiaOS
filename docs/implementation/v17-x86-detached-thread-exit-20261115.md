@@ -1,7 +1,7 @@
 # Real musl detached-thread exit on x86
 
 This continues the complete CyxiaOS/COSMIC plan from `0847553`, against
-`docs/superpowers/specs/2026-11-15-x86-detached-thread-exit.md`.
+`docs/design/archive/specs/2026-11-15-x86-detached-thread-exit.md`.
 The unchanged compositor's Fault139 is fixed. Its next observed failure is a
 Mesa GLSL allocation assertion after anonymous-memory admission is denied;
 complete desktop and complete OS verification remain false.

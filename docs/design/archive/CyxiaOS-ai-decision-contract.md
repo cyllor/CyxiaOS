@@ -1,12 +1,12 @@
-> **注意（V0.19，2026-11-23）：** 旧正文是 V0.18 及更早版本的“AI 主体决策”设计历史，**不适用于 V0.19**。V0.19 必须由确定性控制器最终裁决，AI 仅辅助建议；迁移状态及未完成项见 [V0.19 开发记录](docs/releases/v0.19.md)。
+> **注意（V0.19，2026-11-23）：** 旧正文是 V0.18 及更早版本的“AI 主体决策”设计历史，**不适用于 V0.19**。V0.19 必须由确定性控制器最终裁决，AI 仅辅助建议；迁移状态及未完成项见 [V0.19 开发记录](../../releases/v0.19.md)。
 
 # CyxiaOS 全系统 AI 决策契约
 
-版本：0.4。关联架构版本：v0.12。状态：尚未全域审核或实现验证；已实现的文件域子集与偏离/限制见 [Shell 与 AI 文件系统切片](docs/implementation/shell-ai-fs.md)。
+版本：0.4。关联架构版本：v0.12。状态：尚未全域审核或实现验证；已实现的文件域子集与偏离/限制见 [Shell 与 AI 文件系统切片](../../implementation/shell-ai-fs.md)。
 
-最新资源域实现范围见 [AI 内存/任务/设备管理](docs/implementation/ai-resource-management.md)；固定模型切片尚未完成全系统统一调度或全域学习验收。
+最新资源域实现范围见 [AI 内存/任务/设备管理](../../implementation/ai-resource-management.md)；固定模型切片尚未完成全系统统一调度或全域学习验收。
 
-新增 [EL0/POSIX 子集](docs/implementation/posix-compatibility.md)：用户池准入复用内存模型，用户态派发使用模型 12290；异常/时限保护与正常 AI 策略分开。2026-10-16 新增 [固定 ELF 多进程/IPC 基础](docs/implementation/desktop-process-foundation.md)，模型 12289 选择可运行 EL0 进程，12290 分配预算；防饥饿保护单独统计，仍非全系统统一调度或全套 POSIX。
+新增 [EL0/POSIX 子集](../../implementation/posix-compatibility.md)：用户池准入复用内存模型，用户态派发使用模型 12290；异常/时限保护与正常 AI 策略分开。2026-10-16 新增 [固定 ELF 多进程/IPC 基础](../../implementation/desktop-process-foundation.md)，模型 12289 选择可运行 EL0 进程，12290 分配预算；防饥饿保护单独统计，仍非全系统统一调度或全套 POSIX。
 
 ## 1. 用户要求与判定标准
 
@@ -187,4 +187,4 @@ P4-S/P4-X 仍为多核/第二架构独立验证阶段。学习机制在新资源
 
 ## 2026-10-18 实现核对记录
 
-真实单核 ARM 实现及本轮代码修正见 [全系统 AI 强化落地清单](docs/implementation/system-ai-status.md)。进程/线程/内存/文件/部分设备具有本地策略，本轮增加显示节奏与存储新请求额度、实际执行/拒绝/归还计量，新增 `ai system`。这不代表 C01—C08 全域验收：跨域协调、完整请求/版本/期限回执、模型替换故障恢复、全域学习、网络及多核仍未实现；BOOTSTRAP/MECHANISM/SAFETY_GUARD 不计入 AI 覆盖。
+真实单核 ARM 实现及本轮代码修正见 [全系统 AI 强化落地清单](../../implementation/system-ai-status.md)。进程/线程/内存/文件/部分设备具有本地策略，本轮增加显示节奏与存储新请求额度、实际执行/拒绝/归还计量，新增 `ai system`。这不代表 C01—C08 全域验收：跨域协调、完整请求/版本/期限回执、模型替换故障恢复、全域学习、网络及多核仍未实现；BOOTSTRAP/MECHANISM/SAFETY_GUARD 不计入 AI 覆盖。

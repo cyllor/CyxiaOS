@@ -1,7 +1,7 @@
 # Nested epoll and actual COSMIC configuration startup
 
 This continues the complete OS / COSMIC plan from `4355cc5` and specification
-`docs/superpowers/specs/2026-11-15-cosmic-nested-epoll.md`. The same real source08
+`docs/design/archive/specs/2026-11-15-cosmic-nested-epoll.md`. The same real source08
 COSMIC ELF now advances beyond Wayland Display event-source registration to
 configuration watching. Complete compositor rendering/input and desktop session
 operation remain unverified.

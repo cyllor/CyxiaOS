@@ -43,7 +43,7 @@ PC 的多核、CPU 执行计量、设备与生产运行时必须补齐；不能�
 2. `arch-x86_64` / `arch-aarch64` 负责 CPU 指令、页表、陷阱和上下文切换。
 3. `platform-pc` / `platform-virt` 负责固件/启动信息、设备发现和板级适配。
 4. `kernel/src/composition` 选择功能组合；`arch`、`platform`、`runtime`、`desktop`、
-   `diagnostics` 和 `selftest` 按职责组织，见 [kernel 目录契约](kernel/README.md)。
+   `diagnostics` 和 `selftest` 按职责组织，见 [kernel 目录契约](../../../kernel/README.md)。
 
 CPU 逻辑编号、所有权状态、ApplyID、模型版本和原始证据编码必须与硬件寄存器分开。
 共享接口不能携带 ARM 异常帧或 x86 TrapFrame；平台适配提供明确的值和执行结果。
@@ -57,7 +57,7 @@ CPU 逻辑编号、所有权状态、ApplyID、模型版本和原始证据编码
 
 本节不再安排执行。当前路线是正式 x86 启动与多核、进程/内存隔离、持久文件与网络、
 用户态应用环境、PCI/VirtIO 显示和输入，以及已有 COSMIC 桌面的完整集成。
-参考[更新后的实施计划](docs/superpowers/plans/2026-11-14-v017-x86-runtime.md)。
+参考[更新后的实施计划](../../superpowers/plans/2026-11-14-v017-x86-runtime.md)。
 
 A03 的最终条件仍是：普通负载上升、下降时，真实 Active 模型作出选择，控制核心实际完成
 1→2→1，并具有完整 DRAIN→QUIESCED→PUBLISH→APPLIED 及所有权证据。配置 mask 变化、
@@ -89,4 +89,4 @@ V0.17 CI 在 Linux x86-64 上验证共享 Rust 组件及 PC dev/release 构建�
 CI 编译成功不代表 KVM、实体机、多核运行时或 A03 通过；原生验证单独执行并绑定输入。
 原生 VM、构建和有时间含义的采集仍使用统一 native lease，禁止相互争用制造不可解释时延。
 
-当前开发状态及本轮增量见 [V0.17 开发记录](docs/implementation/v17-development.md)。
+当前开发状态及本轮增量见 [V0.17 开发记录](../../implementation/v17-development.md)。

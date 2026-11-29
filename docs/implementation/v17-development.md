@@ -2,7 +2,7 @@
 
 更新：2026-11-15；分支 `CyxiaOS-V0.17`；版本 `0.17.0-dev`。
 分支承接 V0.16 `208cd29db8f79533b893ca040f5faa1ebfd5cd23` 和本地 R15/R16 实现，
-保留原有 ARM 兼容功能。主平台与验收边界见 [V0.17 设计](../../CyxiaOS-v0.17-platform-design.md)。
+保留原有 ARM 兼容功能。主平台与验收边界见 [V0.17 设计](../design/archive/CyxiaOS-v0.17-platform-design.md)。
 
 本轮已调整总设计、详细设计、实施计划、README、VERSION 和构建 CLI 默认目标。
 已有 x86 平台支持与 kernel 目录重构一并纳入新分支；`.qwen/tmp` 本地日志不属于源码提交。

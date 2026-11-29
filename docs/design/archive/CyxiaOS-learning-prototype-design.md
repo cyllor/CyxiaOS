@@ -4,7 +4,7 @@
 
 > v0.9 适用补充：CPU 学习方案继续有效；所有后续资源域的学习与发布必须遵守 [全系统 AI 决策契约](CyxiaOS-ai-decision-contract.md)。学习器不能改授权与验证门槛；现有浏览器预测实验不代表全域 AI 决策。
 
-关联：[总体设计](CyxiaOS-design.md)、[详细设计](CyxiaOS-detailed-design.md)、[v0.7 审核报告](CyxiaOS-architecture-review-report.md)。
+关联：[总体设计](CyxiaOS-design.md)、[详细设计](CyxiaOS-detailed-design.md)、[v0.7 审核报告](../../architecture-review/CyxiaOS-architecture-review-report.md)。
 
 ## 1. 用户要求与本次交付
 
@@ -124,4 +124,4 @@ CyxiaOS                         机制原型 / 浏览器本地学习
 
 ## 9. 独立构建检查
 
-[构建检查记录](architecture-review/learning-prototype-builder-check.md) 提出三项重要问题，均在本版明确：正式四输出策略与演示预测模型分开；原始/训练/验证数据分离页池和能力映射；新候选的自检答案由可信独立参考生成并随票据封存。没有要求用户再次决定这些内部实现选择。此检查不是全域问题归零证明。
+[构建检查记录](../../architecture-review/learning-prototype-builder-check.md) 提出三项重要问题，均在本版明确：正式四输出策略与演示预测模型分开；原始/训练/验证数据分离页池和能力映射；新候选的自检答案由可信独立参考生成并随票据封存。没有要求用户再次决定这些内部实现选择。此检查不是全域问题归零证明。

@@ -1,7 +1,7 @@
 # V0.17 x86 多核、执行计量与完整运行时设计
 
 状态：已获用户批准直接实施；2026-11-14 用户进一步变更为“完整 CyxiaOS 和 COSMIC 桌面”。基线为 `CyxiaOS-V0.17` 的 `e5369c5`。
-本文细化 [平台设计](../../../CyxiaOS-v0.17-platform-design.md)，不宣称已有 x86 原生 A03 PASS。
+本文细化 [平台设计](../CyxiaOS-v0.17-platform-design.md)，不宣称已有 x86 原生 A03 PASS。
 
 ## 用户变更：完整操作系统与 COSMIC 桌面
 
@@ -160,6 +160,6 @@ common/notify/ISR/device 配置适配，复用现有队列、block/net/rng 驱�
 
 ## 参考依据
 
-- [现有内核分层](../../../kernel/README.md)、[已有 QEMU 计量补丁](../../../tools/qemu/cyxia-per-vcpu-pmu.patch)。
+- [现有内核分层](../../../../kernel/README.md)、[已有 QEMU 计量补丁](../../../../tools/qemu/cyxia-per-vcpu-pmu.patch)。
 - [ACPI 6.6 系统表与 MADT](https://uefi.org/specs/ACPI/6.6/05_ACPI_Software_Programming_Model.html)。
 - [Intel MultiProcessor Specification，AP 启动算法](https://pdos.csail.mit.edu/6.828/2008/readings/ia32/MPspec.pdf)。

@@ -12,7 +12,7 @@
 - **所有相关 crate 均 `#![no_std]`、无堆、定长数组**。任何建议只能用位图 / 侵入式定长结构 / 计数器，**不得引入 std 集合或分配器**。
 - 生产验收配置：**4 vCPU（CPU0 服务 + 3 AP）、1 GiB**。单 CPU 分支只在较少核数启动时走到。
 - 调度：协作式，时间片 1/4 ms（`ai-runtime/src/lib.rs` `user_cpu_policy`），session 有 ×8 budget 与 `SYSCALL_CAP=512`。
-- 实测规模锚点（`docs/implementation/v17-system-capacity-design-20261121.md` §5）：13 进程 / 59 活线程 / 56 epoll 实例 / 280 watch / 405 OFD / 106 unix 端点。
+- 实测规模锚点（`docs/design/archive/v17-system-capacity-design-20261121.md` §5）：13 进程 / 59 活线程 / 56 epoll 实例 / 280 watch / 405 OFD / 106 unix 端点。
 - 仓库惯例：**每个 perf 改动配 host 回归证据**；原生验收用 `os_smoke.py`。
 
 ### 验证命令（已实测可用）

@@ -7,7 +7,7 @@
 
 ## 1. 意图
 
-第十波已经把生产启动和 in-vector SVC 分发骨架接好（[production.rs](../../../kernel/src/arch/aarch64/production.rs)），
+第十波已经把生产启动和 in-vector SVC 分发骨架接好（[production.rs](../../../../kernel/src/arch/aarch64/production.rs)），
 但 2026-11-25 的接线审计显示，生产路径里只有建议链（0x50/0x41）、固定 CPU0 拓扑，以及一个 fail-closed 的快照 0x40 in-vector 入口（production.rs:865，后端返回 EAGAIN）。
 其余 V0.20 新特性只在契约层或原生夹具里存在，内核生产路径没有调用方。
 
@@ -31,7 +31,7 @@
   4. **policy_lock 计量**：生产建议链的 review/publish 改走 `review_brains_metered` / `publish_metered`。
      超预算时粘性 fail-closed，计量结果进入证据输出。只做计量；生产 policy_lock 对象与 IRQ-off 强制点按 manager.rs:140-142 归 G1 冻结交付，本波不做。
      时间源用 CNTVCT 换算 ns，预算用 policy_lock_v0199 中已登记的基线常量（L1542–1558）。【实施者决定，已记录】
-  5. 修正 [aarch64.rs:238](../../../kernel/src/composition/aarch64.rs) 与实际不符的注释，去掉 `net_device` 上的 `#[allow(dead_code)]`。
+  5. 修正 [aarch64.rs:238](../../../../kernel/src/composition/aarch64.rs) 与实际不符的注释，去掉 `net_device` 上的 `#[allow(dead_code)]`。
 - G-B（介质暂存，新特性 `v020-production-media-staging`，默认关闭，蕴含 `v020-production`）：
   v1 格式化器与挂载、file_media_unified_v1、FileServiceRequest v4 / ADMIT v3 的 EL1 准入流
   （file_admission_flow_v1）、快照 SVC 0x40 后端，以及持久审计槽。持久 BootEpoch 是否放在这一组，见 §7 的 Q1。

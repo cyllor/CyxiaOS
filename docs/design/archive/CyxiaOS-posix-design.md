@@ -3,13 +3,13 @@
 版本：0.4 · 关联总体/详细设计：v0.12 · 日期：2026-10-16。
 状态：正式需求增量；第一阶段及后续桌面兼容子集已有实现证据，完整目标尚未实现或通过全域审核。
 
-2026-10-18 COSMIC 移植增量：新增备用信号栈及上下文恢复、带剩余时间的相对 nanosleep/clock_nanosleep、绝对 MONOTONIC 等待、futex 位集、level/oneshot epoll、流式 sendmsg/recvmsg 标志与 FD 复用保护。官方 Rust 标准库的明确子集、真实 libwayland 和 libxkbcommon 已在 ARM 来宾验收，见 [COSMIC 基础与边界](docs/implementation/cosmic-port.md)。epoll/futex 等属于 Linux 扩展，不计作 POSIX 标准覆盖项；SCM_RIGHTS、共享映射、完整线程/信号语义仍未完成。
+2026-10-18 COSMIC 移植增量：新增备用信号栈及上下文恢复、带剩余时间的相对 nanosleep/clock_nanosleep、绝对 MONOTONIC 等待、futex 位集、level/oneshot epoll、流式 sendmsg/recvmsg 标志与 FD 复用保护。官方 Rust 标准库的明确子集、真实 libwayland 和 libxkbcommon 已在 ARM 来宾验收，见 [COSMIC 基础与边界](../../implementation/cosmic-port.md)。epoll/futex 等属于 Linux 扩展，不计作 POSIX 标准覆盖项；SCM_RIGHTS、共享映射、完整线程/信号语义仍未完成。
 
-2026-10-20 后续增量：全局共享 OFD、有界 SCM_RIGHTS、memfd/MAP_SHARED、单调 timerfd、ET epoll 和连接 AF_UNIX 流的 sendto 子集已有独立客体验证。真实 Mio 已通过重复通知、线程唤醒、socket 和定时器检查；详见 [事件实现与边界](docs/implementation/epoll-edge.md)。这些 Linux 扩展继续复用本地 AI 的资源准入与 CPU 派发；协议、所有权、事件投递和权限由确定性机制执行。完整 POSIX、完整线程/信号及 Tokio/calloop 不因这些子项通过而视为完成。
+2026-10-20 后续增量：全局共享 OFD、有界 SCM_RIGHTS、memfd/MAP_SHARED、单调 timerfd、ET epoll 和连接 AF_UNIX 流的 sendto 子集已有独立客体验证。真实 Mio 已通过重复通知、线程唤醒、socket 和定时器检查；详见 [事件实现与边界](../../implementation/epoll-edge.md)。这些 Linux 扩展继续复用本地 AI 的资源准入与 CPU 派发；协议、所有权、事件投递和权限由确定性机制执行。完整 POSIX、完整线程/信号及 Tokio/calloop 不因这些子项通过而视为完成。
 
 ## 1. 需求地位与范围
 
-2026-10-22 实施增量：`poll` 可无消费地查询 epoll 的真实可读状态；连接 Unix stream 的 `recvmsg` 接受输出地址缓冲区并返回零地址长度。memfd 新增 `F_SEAL_WRITE`、跨进程未来写权限约束、全封印文件的真实匿名私有快照，以及不改共享 OFD 偏移的 `pread64/pwrite64` 子集。三次独立 ARM 启动通过相应失败原子性、权限、数据和回收检查，见 [共享内存范围](docs/implementation/shared-memory.md) 与 [事件范围](docs/implementation/epoll-edge.md)。普通文件定位 I/O、可变文件的私有映射和通用写时复制仍未实现；不能据此扩大 POSIX 完成声明。
+2026-10-22 实施增量：`poll` 可无消费地查询 epoll 的真实可读状态；连接 Unix stream 的 `recvmsg` 接受输出地址缓冲区并返回零地址长度。memfd 新增 `F_SEAL_WRITE`、跨进程未来写权限约束、全封印文件的真实匿名私有快照，以及不改共享 OFD 偏移的 `pread64/pwrite64` 子集。三次独立 ARM 启动通过相应失败原子性、权限、数据和回收检查，见 [共享内存范围](../../implementation/shared-memory.md) 与 [事件范围](../../implementation/epoll-edge.md)。普通文件定位 I/O、可变文件的私有映射和通用写时复制仍未实现；不能据此扩大 POSIX 完成声明。
 
 根据用户要求，**POSIX 兼容是 CyxiaOS 的正式系统设计要求，必须纳入应用接口、进程、内存、文件、设备、同步、构建和验收设计**。它与“不基于 Linux、本地 AI 决策、首版单核 ARM、跨平台/多核/解耦”同时成立，不得因首版只实现部分接口而取消长期兼容目标。
 
@@ -17,9 +17,9 @@
 
 长期目标是完成明确兼容配置所要求的系统接口、C 运行环境及 Shell/工具行为。阶段声明必须附支持矩阵；所选配置的必需项和已声明选项应全部满足，不能把缺失的必需项改名为“可选”而宣称完全兼容。是否申请正式认证另行决定，本设计和自测报告不构成认证。
 
-原生第一阶段事实记录在 [第一阶段实现与验证](docs/implementation/posix-compatibility.md)：15 个基础接口、固定静态 ELF、EL0 隔离和 IRQ 抢占已验证；[D2 原生多进程/IPC/等待](docs/implementation/desktop-process-foundation.md)的私有调用不计作 POSIX 接口。后续 [X11 集成记录](docs/implementation/x11-desktop-integration.md)覆盖静态 musl/Linux AArch64 personality、目录、事件、socket、部分信号及 X.Org/Openbox；这些子集仍未满足下面全部要求。
+原生第一阶段事实记录在 [第一阶段实现与验证](../../implementation/posix-compatibility.md)：15 个基础接口、固定静态 ELF、EL0 隔离和 IRQ 抢占已验证；[D2 原生多进程/IPC/等待](../../implementation/desktop-process-foundation.md)的私有调用不计作 POSIX 接口。后续 [X11 集成记录](../../implementation/x11-desktop-integration.md)覆盖静态 musl/Linux AArch64 personality、目录、事件、socket、部分信号及 X.Org/Openbox；这些子集仍未满足下面全部要求。
 
-2026-10-16 新增 [匿名内存及 FP/TLS 实施记录](docs/implementation/desktop-memory-display.md)。原生私有接口与 Linux personality 的匿名 mmap/mprotect/munmap 子集分开；当前完整分配释放不等价于 POSIX munmap 的部分区间语义，不改变本设计的兼容要求和验收标准。
+2026-10-16 新增 [匿名内存及 FP/TLS 实施记录](../../implementation/desktop-memory-display.md)。原生私有接口与 Linux personality 的匿名 mmap/mprotect/munmap 子集分开；当前完整分配释放不等价于 POSIX munmap 的部分区间语义，不改变本设计的兼容要求和验收标准。
 
 ## 2. 需求追踪矩阵
 
@@ -82,7 +82,7 @@ FD 整数不是全局能力。兼容层必须将其解析为当前进程持有�
 - 对外 C API、内部 ABI、模型协议独立版本化；每个应用构建产物应绑定目标架构、ABI 主版本、必需功能和所选兼容配置。加载器拒绝不匹配的映像。
 - 指针宽度、字节序、整数/结构布局、对齐、errno 数值、系统调用编码由对应 SDK 固定；不直接导出 Rust 枚举或结构的隐式布局。跨平台优先承诺重编译后的行为一致，不承诺同一二进制通用。
 - 原详细设计 §6.1 是研究 CPU 控制器 ABI v1；原生 POSIX 子集使用独立实验 ABI（`svc #0`，x8，最初调用号 1–15）。**编号表不可混用**。静态 musl 映像已有加载时绑定的独立 Linux AArch64 personality，内核按映像身份分流；后续仍需通用版本/功能发现，不能让应用靠猜测调用号识别 ABI。
-- 第一阶段最小 C shim 可继续使用；移植第三方 C 库前先盘点所需 syscall、TLS、原子操作、启动约定、浮点/向量上下文、链接和许可证要求，不因“库能编译”标为兼容。已有 [FP/SIMD、musl 静态 TLS 与匿名内存](docs/implementation/desktop-memory-display.md)，内核仍为 soft-float；动态 TLS、pthread 和完整 C/POSIX 运行环境尚未完成。
+- 第一阶段最小 C shim 可继续使用；移植第三方 C 库前先盘点所需 syscall、TLS、原子操作、启动约定、浮点/向量上下文、链接和许可证要求，不因“库能编译”标为兼容。已有 [FP/SIMD、musl 静态 TLS 与匿名内存](../../implementation/desktop-memory-display.md)，内核仍为 soft-float；动态 TLS、pthread 和完整 C/POSIX 运行环境尚未完成。
 - 兼容配置清单必须列明资源上限、路径/文件名规则、初始标准流和可查询限制。当前 ASCII 名称、1 KiB 文件、空 stdin、非阻塞保留控制台等均标为阶段限制，后续按选定标准配置逐项解决；不偷偷沿用为普遍语义。
 
 ## 6. 分阶段交付与现状
@@ -123,7 +123,7 @@ S 阶段为 POSIX 专项，不替换总体设计 P 阶段或代码路线 M 阶�
 
 ## 8. 文档关系与参考
 
-总体目标见 [总体设计](CyxiaOS-design.md)，系统接口与不变量见 [详细设计](CyxiaOS-detailed-design.md)，资源决定权见 [AI 决策契约](CyxiaOS-ai-decision-contract.md)，落地依赖见 [代码实施路线](CyxiaOS-code-implementation-plan.md)。本文件是 POSIX 专项需求的统一来源；实现文档只记录交付事实。新增或变更兼容范围时同步上述文档及测试矩阵，不修改历史审核基线来伪造覆盖。
+总体目标见 [总体设计](CyxiaOS-design.md)，系统接口与不变量见 [详细设计](CyxiaOS-detailed-design.md)，资源决定权见 [AI 决策契约](CyxiaOS-ai-decision-contract.md)，落地依赖见 [代码实施路线](../../implementation/CyxiaOS-code-implementation-plan.md)。本文件是 POSIX 专项需求的统一来源；实现文档只记录交付事实。新增或变更兼容范围时同步上述文档及测试矩阵，不修改历史审核基线来伪造覆盖。
 
 标准参考：[POSIX.1-2024 总则与接口约定](https://pubs.opengroup.org/onlinepubs/9799919799/functions/V2_chap02.html)、[系统接口索引](https://pubs.opengroup.org/onlinepubs/9799919799/idx/functions.html)、[open](https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html)、[dup/dup2](https://pubs.opengroup.org/onlinepubs/9799919799/functions/dup.html)。实现时逐接口核查适用条款，不把本设计的摘要当作标准全文。
 

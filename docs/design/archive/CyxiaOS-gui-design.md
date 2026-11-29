@@ -1,13 +1,13 @@
 # CyxiaOS 轻量桌面与 Linux 图形环境移植设计
 
 版本：0.6 · 日期：2026-10-18 · 关联总体/详细设计 v0.12。
-状态更新：真实 X.Org/Openbox/GTK、PCManFM 文件操作和 LXPanel 任务栏已有客体证据；当前第一版组合加入原生 PTY 终端/shell、真实 GLib spawn 和图形检查点保存，使用单核 ARM 512 MiB 配置。实际实现与最终联合报告见 [第一版轻量桌面](docs/implementation/lightweight-desktop.md)。完整 LXDE（LXSession、menu-cache 服务、VTE/LXTerminal）和广泛 Linux 二进制兼容仍保留为后续范围，不把第一版组合等同于整套 LXDE。此路线替代 v0.1 的 LVGL 工作台及原 24 MiB 预算。
+状态更新：真实 X.Org/Openbox/GTK、PCManFM 文件操作和 LXPanel 任务栏已有客体证据；当前第一版组合加入原生 PTY 终端/shell、真实 GLib spawn 和图形检查点保存，使用单核 ARM 512 MiB 配置。实际实现与最终联合报告见 [第一版轻量桌面](../../implementation/lightweight-desktop.md)。完整 LXDE（LXSession、menu-cache 服务、VTE/LXTerminal）和广泛 Linux 二进制兼容仍保留为后续范围，不把第一版组合等同于整套 LXDE。此路线替代 v0.1 的 LVGL 工作台及原 24 MiB 预算。
 
-2026-10-16 实施增量：[匿名内存、FP/TLS 与 EL0 绘制](docs/implementation/desktop-memory-display.md)，以及 [上游依赖与源码准备](docs/implementation/desktop-port-inventory.md)。本地模型参与进程、映像和匿名页准入及 CPU 派发；GPU 提交通过真实异步 fence 等待，协议与资源所有权由内核机制检查。各阶段完整退出条件仍需独立验收。
+2026-10-16 实施增量：[匿名内存、FP/TLS 与 EL0 绘制](../../implementation/desktop-memory-display.md)，以及 [上游依赖与源码准备](../../implementation/desktop-port-inventory.md)。本地模型参与进程、映像和匿名页准入及 CPU 派发；GPU 提交通过真实异步 fence 等待，协议与资源所有权由内核机制检查。各阶段完整退出条件仍需独立验收。
 
 ## 1. 目标与选型
 
-2026-10-18 用户指定后续桌面为 **COSMIC**。新增 [COSMIC 移植设计与源码锁](docs/implementation/cosmic-port.md)：以固定 cosmic-epoch 的真实 Rust/Wayland 组件为目标，先验证运行时、IPC/共享缓冲区和软件 EGL/GLES，再移植合成器及会话。下面的 LXDE 核心组合是现有可运行基线和回归环境；COSMIC 尚未完成，不能将基础库通信测试称为新桌面。首次候选是客体 Xorg 上的 winit 嵌套后端；原生直接显示后端保持独立接口，跨平台和后续 SMP 边界不绑定于 X11。
+2026-10-18 用户指定后续桌面为 **COSMIC**。新增 [COSMIC 移植设计与源码锁](../../implementation/cosmic-port.md)：以固定 cosmic-epoch 的真实 Rust/Wayland 组件为目标，先验证运行时、IPC/共享缓冲区和软件 EGL/GLES，再移植合成器及会话。下面的 LXDE 核心组合是现有可运行基线和回归环境；COSMIC 尚未完成，不能将基础库通信测试称为新桌面。首次候选是客体 Xorg 上的 winit 嵌套后端；原生直接显示后端保持独立接口，跨平台和后续 SMP 边界不绑定于 X11。
 
 用户要求轻量桌面，并运行大多数 Linux 程序。采用 **LXDE 核心桌面 + X.Org/X11 + Linux 应用兼容层 + GTK/Qt 运行库** 的阶段路线；后续增加 Wayland 合成器与 Xwayland。LVGL 不再是桌面主线，也不作为这些组件的移植前置。
 
@@ -49,7 +49,7 @@ X.Org 的平台/设备后端必须适配 CyxiaOS，不能把 Linux fbdev、DRM/K
 
 ## 3. 当前差距和依赖
 
-已有单核 ARM 内核、串口、计时器、RAMFS/Shell、独立 EL0 地址空间及有界原生 IPC/等待；已实现静态 ET_EXEC、musl 静态 TLS、匿名 mmap/mprotect/整块 munmap 子集、命名 AF_UNIX stream、poll/eventfd、部分信号和目录语义。VirtIO 显示/键鼠通过原生 DDX 接入真实 X.Org；Openbox、字体/XML 运行库及 Xlib 客户端已经并发运行。具体映像、输入和回收证据由 [X11 集成记录](docs/implementation/x11-desktop-integration.md)限定。
+已有单核 ARM 内核、串口、计时器、RAMFS/Shell、独立 EL0 地址空间及有界原生 IPC/等待；已实现静态 ET_EXEC、musl 静态 TLS、匿名 mmap/mprotect/整块 munmap 子集、命名 AF_UNIX stream、poll/eventfd、部分信号和目录语义。VirtIO 显示/键鼠通过原生 DDX 接入真实 X.Org；Openbox、字体/XML 运行库及 Xlib 客户端已经并发运行。具体映像、输入和回收证据由 [X11 集成记录](../../implementation/x11-desktop-integration.md)限定。
 
 当前已有 8 个进程槽、最多准入 7 个活动进程，七进程和高槽内存回收已验证。剩余差距包括通用 fork/execve/等待、动态装载、共享映射、完整 pthread/clone 语义、完整信号/PTY、更完整文件服务及 LXDE 应用闭包。当前 Openbox 的 Pango 字体发现仍以受控补丁同步执行；后续单核 8 线程子集已通过真实 musl 验证，但不代表完整 pthread；内核仍按本地 AI 预算抢占该进程。只读字体/配置资产不受 RAMFS 文件大小限制；RAMFS 源码已扩至 64 节点、每文件 4 KiB、UTF-8 名称与保留打开 inode 的普通文件原子重命名，真实 musl 客体验收通过（`thread-abi-r2`）。
 
@@ -120,7 +120,7 @@ D1 可与运行环境工作独立推进。D2/D3 原生源码移植不必等待�
 | 存储 | 专用 VirtIO 磁盘双槽检查点、两次 flush、CRC 回退和只读磁盘有独立证据；图形保存必须在第二次 flush 完成后显示成功，并在新 VM 中验证恢复 |
 | 资源与恢复 | 七进程容量、AI 准入/派发、线程/FP/TLS、故障回收有探针；联合测试核对全部终态、线程及 heap/image grants 回收 |
 
-第一版轻量桌面的实际功能完成与完整 LXDE 移植分别报告。完整 D3 路线中的 LXSession、动态菜单服务、VTE/LXTerminal 不因原生替代组件通过就标为完成；D4 的 Linux 原二进制兼容继续独立验收。最终功能证据必须绑定同一内核与实际嵌入程序身份，见 [联合验收](docs/implementation/lightweight-desktop.md#联合验收)。
+第一版轻量桌面的实际功能完成与完整 LXDE 移植分别报告。完整 D3 路线中的 LXSession、动态菜单服务、VTE/LXTerminal 不因原生替代组件通过就标为完成；D4 的 Linux 原二进制兼容继续独立验收。最终功能证据必须绑定同一内核与实际嵌入程序身份，见 [联合验收](../../implementation/lightweight-desktop.md#联合验收)。
 
 ## 8. 文档关系与修订
 
@@ -133,7 +133,7 @@ v0.4 同步 GTK 客体交互、七进程准入、匿名映射记录和 RAMFS 扩
 v0.3 同步静态 musl/X.Org/Openbox 实施状态、事件/目录接口、256 KiB 栈和当前内存预算；保留 D3 完整桌面的既定退出条件，不把窗口管理器集成升级为完整桌面验收。
 
 
-历史存储阶段记录（已由上述第一版集成状态更新）：当时已实现 [有界双槽检查点](docs/implementation/persistent-storage.md)，当时由串口 `storage checkpoint` 显式触发，随后已增加图形保存入口；该阶段记录的 D3 用户工作流还需把保存/退出操作接入该真实服务；`write` 返回不等于已持久化，不假装实现未提供的 fsync。线程与文件语义的后续证据为 `thread-runtime-r2` 和 `thread-abi-r2`。另外新增 `large-memory` 候选配置为 512 MiB RAM、每槽 16 MiB 匿名池，保持原 256 MiB 配置；候选配置以自身后续运行证据为准，不能继承本页旧构建的 PASS。
+历史存储阶段记录（已由上述第一版集成状态更新）：当时已实现 [有界双槽检查点](../../implementation/persistent-storage.md)，当时由串口 `storage checkpoint` 显式触发，随后已增加图形保存入口；该阶段记录的 D3 用户工作流还需把保存/退出操作接入该真实服务；`write` 返回不等于已持久化，不假装实现未提供的 fsync。线程与文件语义的后续证据为 `thread-runtime-r2` 和 `thread-abi-r2`。另外新增 `large-memory` 候选配置为 512 MiB RAM、每槽 16 MiB 匿名池，保持原 256 MiB 配置；候选配置以自身后续运行证据为准，不能继承本页旧构建的 PASS。
 
 
 v0.5 明确第一版四常驻进程组合、512 MiB 大池、原生 spawn/PTY/保存和真实资源预算，保留完整 LXDE 与 Linux 二进制兼容的剩余条件；不以单个窗口或截图替代联合验收。

@@ -1,7 +1,7 @@
 # Full-OS v2 anonymous memory
 
 This continues the complete CyxiaOS/COSMIC plan from `4d22e83`, against
-`docs/superpowers/specs/2026-11-15-full-os-heap-capacity.md`.
+`docs/design/archive/specs/2026-11-15-full-os-heap-capacity.md`.
 The unchanged compositor has advanced past its Mesa allocation assertion to
 keyboard configuration loading. Complete OS and COSMIC session verification
 remain false.

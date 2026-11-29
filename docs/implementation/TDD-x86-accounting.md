@@ -1,6 +1,6 @@
 # x86 accounting backend implementation evidence, 2026-11-14
 
-Source plan: [Task 2](../../docs/superpowers/plans/2026-11-14-v017-x86-runtime.md).
+Source plan: [Task 2](../superpowers/plans/2026-11-14-v017-x86-runtime.md).
 The user authorized implementation directly; checkpoint commits are owned by the
 integration controller and were not created by this worker.
 

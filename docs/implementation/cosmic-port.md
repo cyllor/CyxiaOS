@@ -11,7 +11,7 @@ xkbcommon 已通过真实客体测试；Mesa EGL/GLES 离屏渲染及 OOM 恢复
 
 更新于 2026-10-22。本阶段已固定官方源码，完成真实 Rust 标准库、Wayland、libxkbcommon 及 Smithay 原生表面显示/输入、xdg-shell 生命周期、双窗口合成/焦点和交互移动/缩放的有界客体集成，并提供可重复构建和 ARM/QEMU 门禁。**尚未编译或运行 CyxiaOS 客体内的 cosmic-comp，也未实现完整 COSMIC 桌面。** 现有 Xorg/Openbox/LXPanel 桌面的验收不计作 COSMIC 验收；宿主 macOS/Linux 的窗口也不计作客体移植结果。
 
-后续工作按 [COSMIC 移植实施计划](../../CyxiaOS-COSMIC-port-plan.md) 推进：对象/共享缓冲与真实 EGL 路线先验，随后交付合成器、核心开发会话、原生核心桌面和完整冻结套件。计划列出每阶段依赖、AI 资源契约、验收与替代路线；不改变本文记录的已完成范围。
+后续工作按 [COSMIC 移植实施计划](CyxiaOS-COSMIC-port-plan.md) 推进：对象/共享缓冲与真实 EGL 路线先验，随后交付合成器、核心开发会话、原生核心桌面和完整冻结套件。计划列出每阶段依赖、AI 资源契约、验收与替代路线；不改变本文记录的已完成范围。
 
 ## 按计划实施的新增进展
 

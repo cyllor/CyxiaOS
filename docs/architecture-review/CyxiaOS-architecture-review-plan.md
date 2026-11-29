@@ -8,7 +8,7 @@
 
 **Tech Stack:** Markdown 架构文档、JSON 审核台账、文件内容散列、官方技术规范、独立审阅上下文。当前审核对象为设计文件，不编写或运行操作系统实现。
 
-**Spec:** [总体设计](CyxiaOS-design.md)、[详细设计](CyxiaOS-detailed-design.md)。执行者必须读取二者；不能只依据本计划审核。
+**Spec:** [总体设计](../design/archive/CyxiaOS-design.md)、[详细设计](../design/archive/CyxiaOS-detailed-design.md)。执行者必须读取二者；不能只依据本计划审核。
 
 计划版本：1.0 · 日期：2026-10-15 · 状态：执行完成；发现9项独立问题全部关闭，同版两轮完整终审通过，详见台账及最终报告。
 

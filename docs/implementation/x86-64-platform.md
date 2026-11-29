@@ -1,6 +1,6 @@
 # x86-64 PC 平台与多架构边界
 
-V0.17 起 x86-64 为主开发目标，平台约束见 [V0.17 设计](../../CyxiaOS-v0.17-platform-design.md)。
+V0.17 起 x86-64 为主开发目标，平台约束见 [V0.17 设计](../design/archive/CyxiaOS-v0.17-platform-design.md)。
 已加入真正的 x86-64 裸机内核入口，复用现有内核核心。首个平台是
 QEMU `pc-i440fx-10.2` / `qemu64` / 单 BSP / 256 MiB；这是平台机制支持，
 尚不是 ARM `unified-runtime`、桌面或 A01–A16 的 x86 移植完成。

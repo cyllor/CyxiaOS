@@ -10,8 +10,8 @@
 
 ## 交付文件
 
-- [总体架构 v0.7](CyxiaOS-design.md)：系统目标、AI 决策边界、首版范围、跨平台和多核路线。
-- [详细设计 v0.7](CyxiaOS-detailed-design.md)：生命周期、协议、调度预算、本地模型、故障处理与验证矩阵。
+- [总体架构 v0.7](baselines/R04/CyxiaOS-design.md)：系统目标、AI 决策边界、首版范围、跨平台和多核路线。
+- [详细设计 v0.7](baselines/R04/CyxiaOS-detailed-design.md)：生命周期、协议、调度预算、本地模型、故障处理与验证矩阵。
 - [执行计划](CyxiaOS-architecture-review-plan.md)、[问题台账](CyxiaOS-architecture-review-ledger.json)、[覆盖表](CyxiaOS-architecture-review-coverage.json)：任务状态和可追溯证据。
 
 ## 审核范围与方法
@@ -28,12 +28,12 @@
 
 | 轮次 | 输入 | 新独立问题 | 重开 | 结果与证据 |
 |---|---|---:|---:|---|
-| R01 | v0.5 | 9 | 0 | 完整发现并登记：[A](architecture-review/rounds/R01/A.json)、[B](architecture-review/rounds/R01/B.json)、[C](architecture-review/rounds/R01/C.json) |
-| R02 | v0.6 | 0 | 1 | 8 项关闭，0003 重开；不计清轮：[A](architecture-review/rounds/R02/A.json)、[B](architecture-review/rounds/R02/B.json)、[C](architecture-review/rounds/R02/C.json) |
-| R03 / FINAL-1 | v0.7 | 0 | 0 | 9 项全部关闭，完整终审通过：[A](architecture-review/rounds/R03/A.json)、[B](architecture-review/rounds/R03/B.json)、[C](architecture-review/rounds/R03/C.json) |
-| R04 / FINAL-2 | 同一 v0.7 | 0 | 0 | 新上下文、交换分工、反向完整终审通过：[A](architecture-review/rounds/R04/A.json)、[B](architecture-review/rounds/R04/B.json)、[C](architecture-review/rounds/R04/C.json) |
+| R01 | v0.5 | 9 | 0 | 完整发现并登记：[A](rounds/R01/A.json)、[B](rounds/R01/B.json)、[C](rounds/R01/C.json) |
+| R02 | v0.6 | 0 | 1 | 8 项关闭，0003 重开；不计清轮：[A](rounds/R02/A.json)、[B](rounds/R02/B.json)、[C](rounds/R02/C.json) |
+| R03 / FINAL-1 | v0.7 | 0 | 0 | 9 项全部关闭，完整终审通过：[A](rounds/R03/A.json)、[B](rounds/R03/B.json)、[C](rounds/R03/C.json) |
+| R04 / FINAL-2 | 同一 v0.7 | 0 | 0 | 新上下文、交换分工、反向完整终审通过：[A](rounds/R04/A.json)、[B](rounds/R04/B.json)、[C](rounds/R04/C.json) |
 
-跨域有序轨迹：[R03 正向推演](architecture-review/rounds/R03/coordinator-traces.md)、[R04 反向推演](architecture-review/rounds/R04/coordinator-traces.md)。无误报或范围外候选被用来降低计数；R02 的一项属于原根因重开，不另计第十个问题。
+跨域有序轨迹：[R03 正向推演](rounds/R03/coordinator-traces.md)、[R04 反向推演](rounds/R04/coordinator-traces.md)。无误报或范围外候选被用来降低计数；R02 的一项属于原根因重开，不另计第十个问题。
 
 ## 问题关闭摘要
 
@@ -82,8 +82,8 @@ R03 与 R04 两轮使用以下完全相同的文件内容；终审后没有修�
 | CyxiaOS-design.md | `b494a41b509ed7254562cfc48d01eaddf5c82251ae772e6d34db4d1b03d18035` |
 | CyxiaOS-detailed-design.md | `01d6c734144a1e2643543e155d325e0dc86c9050c1de375c0f372438dfaa76de` |
 
-基线证据：[R03 清单](architecture-review/baselines/R03/manifest.json)、[R04 清单](architecture-review/baselines/R04/manifest.json)。
+基线证据：[R03 清单](baselines/R03/manifest.json)、[R04 清单](baselines/R04/manifest.json)。
 
 ## 交付核验
 
-65 项文档与证据一致性检查通过，失败 0、失效本地链接 0。检查覆盖各轮快照散列、独立关闭证据、同版两轮终审、16 域和全部标题覆盖、64 字节动作长度、模型参数/MAC 数、整数范围及审计预算；未执行 OS 测试。详见[机器可读核验记录](architecture-review/document-validation.json)。
+65 项文档与证据一致性检查通过，失败 0、失效本地链接 0。检查覆盖各轮快照散列、独立关闭证据、同版两轮终审、16 域和全部标题覆盖、64 字节动作长度、模型参数/MAC 数、整数范围及审计预算；未执行 OS 测试。详见[机器可读核验记录](document-validation.json)。

@@ -4,7 +4,7 @@ This continues from `8c4cfe3` and the actual `RuntimeDirNotSet` panic in
 `v017-full-os-capacity-20261115-r1/cosmic-startup-04`. The application remains
 the same real source08 x86 COSMIC ELF, SHA256
 `f7eb5c8a16aa498785929ec3499f00a954553c8ba4210251ed1efbe6d2e1af96`.
-The specification is `docs/superpowers/specs/2026-11-15-cosmic-runtime-locks.md`.
+The specification is `docs/design/archive/specs/2026-11-15-cosmic-runtime-locks.md`.
 
 ## Runtime lifecycle
 

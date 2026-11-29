@@ -1,9 +1,9 @@
 # CyxiaOS Linux 应用兼容架构
 
 版本：0.2 · 日期：2026-10-16 · 关联总体/详细设计 v0.12。
-状态：整体兼容架构仍为分阶段目标；独立 Linux AArch64 syscall 子集已执行指定静态 musl、X.Org/Openbox 和探针，见 [X11 集成记录](docs/implementation/x11-desktop-integration.md)。未实现完整 Linux ABI、动态链接或发行版应用普遍兼容。
+状态：整体兼容架构仍为分阶段目标；独立 Linux AArch64 syscall 子集已执行指定静态 musl、X.Org/Openbox 和探针，见 [X11 集成记录](../../implementation/x11-desktop-integration.md)。未实现完整 Linux ABI、动态链接或发行版应用普遍兼容。
 
-2026-10-18：为 COSMIC 增加并验收官方 Rust 标准库的有界运行子集、libwayland 协议通信及 libxkbcommon 键位状态；补充 Linux MAP_STACK 提示、sigaltstack、futex 位集、level/oneshot epoll、clock_nanosleep 与真实非阻塞熵路径。精确镜像、报告和未实现接口见 [COSMIC 移植记录](docs/implementation/cosmic-port.md)。这些新增证据不代表 cosmic-comp、完整会话、wl_shm 或通用 Linux 二进制兼容完成。
+2026-10-18：为 COSMIC 增加并验收官方 Rust 标准库的有界运行子集、libwayland 协议通信及 libxkbcommon 键位状态；补充 Linux MAP_STACK 提示、sigaltstack、futex 位集、level/oneshot epoll、clock_nanosleep 与真实非阻塞熵路径。精确镜像、报告和未实现接口见 [COSMIC 移植记录](../../implementation/cosmic-port.md)。这些新增证据不代表 cosmic-comp、完整会话、wl_shm 或通用 Linux 二进制兼容完成。
 
 ## 1. 目标与待确认范围
 
@@ -80,7 +80,7 @@ L1/L2 与图形驱动可并行开发，但窗口服务器和桌面验收依赖�
 
 程序运行与包管理是两个验收项。第一阶段使用带哈希和依赖清单的受控用户空间映像；解包不等于安装脚本、触发器、账户创建或服务启动已可用。后续单独验证软件包安装、升级、回退及持久化。
 
-RAMFS 源码当前为 64 节点、可写文件上限 4 KiB，新增 UTF-8 名称和普通文件原子重命名已通过真实 musl 客体验收（`thread-abi-r2`）；只读引导资产已经承载字体和配置，受控目录中的静态 ELF 由装载器映射。每进程已有 16 MiB 映像额度（含 256 KiB 栈）和 8 MiB 匿名额度，详情见 [内存实施记录](docs/implementation/desktop-memory-display.md)。正式桌面仍需持久可写用户目录、大文件及后续动态库装载。X.Org/Openbox 集成仍使用单核 256 MiB QEMU；完整桌面可再评估 1 GiB 集成配置，这只是候选，不能当作最低需求或已改动的启动参数。
+RAMFS 源码当前为 64 节点、可写文件上限 4 KiB，新增 UTF-8 名称和普通文件原子重命名已通过真实 musl 客体验收（`thread-abi-r2`）；只读引导资产已经承载字体和配置，受控目录中的静态 ELF 由装载器映射。每进程已有 16 MiB 映像额度（含 256 KiB 栈）和 8 MiB 匿名额度，详情见 [内存实施记录](../../implementation/desktop-memory-display.md)。正式桌面仍需持久可写用户目录、大文件及后续动态库装载。X.Org/Openbox 集成仍使用单核 256 MiB QEMU；完整桌面可再评估 1 GiB 集成配置，这只是候选，不能当作最低需求或已改动的启动参数。
 
 LVGL 原方案的 24 MiB 预算撤销，不适用于 Linux 桌面。资源总账分别记录内核/模型保留、页表、共享库唯一物理页、每进程私有页、图形缓冲/缓存、文件缓存及恢复余量；不能把各进程 RSS 相加当成实际总占用。硬上限、AI 授予和实际使用分别报告。
 

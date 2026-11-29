@@ -6,9 +6,9 @@
 
 ## 打开和使用
 
-双击 [CyxiaOS-system-prototype.html](CyxiaOS-system-prototype.html) 打开。可以点击“启动系统”后自由操作，也可以进入“场景导览”，选择一个场景并按底部步骤按钮推进。场景会重置实验；刷新清空全部模拟状态。无需启动服务或联网。
+双击 [CyxiaOS-system-prototype.html](../../prototypes/CyxiaOS-system-prototype.html) 打开。可以点击“启动系统”后自由操作，也可以进入“场景导览”，选择一个场景并按底部步骤按钮推进。场景会重置实验；刷新清空全部模拟状态。无需启动服务或联网。
 
-[实际验证记录](CyxiaOS-system-prototype-verification.md) 列出已操作路径与限制。
+[实际验证记录](../../prototypes/CyxiaOS-system-prototype-verification.md) 列出已操作路径与限制。
 
 ## 目的与边界
 

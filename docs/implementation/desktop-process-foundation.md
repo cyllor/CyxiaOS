@@ -1,6 +1,6 @@
 # 桌面 D2 基础：原生多进程与本地通信
 
-日期：2026-10-16。范围：自研内核上的 Rust/no_std 原生多进程/IPC 切片，QEMU virt-10.2、Cortex-A53、单核、256 MiB。本文保留该阶段的私有 ABI、布局和测试证据。后续已增加静态 musl/Linux AArch64 ABI 子集、Unix socket、事件及目录接口，真实 X.Org/Openbox 已运行；当前状态见 [X11 集成记录](x11-desktop-integration.md)。**本页历史结果不代表完整 LXDE 验收。** 桌面选型以 [GUI 设计](../../CyxiaOS-gui-design.md)为准。
+日期：2026-10-16。范围：自研内核上的 Rust/no_std 原生多进程/IPC 切片，QEMU virt-10.2、Cortex-A53、单核、256 MiB。本文保留该阶段的私有 ABI、布局和测试证据。后续已增加静态 musl/Linux AArch64 ABI 子集、Unix socket、事件及目录接口，真实 X.Org/Openbox 已运行；当前状态见 [X11 集成记录](x11-desktop-integration.md)。**本页历史结果不代表完整 LXDE 验收。** 桌面选型以 [GUI 设计](../design/archive/CyxiaOS-gui-design.md)为准。
 
 ## 已实现的运行链路
 

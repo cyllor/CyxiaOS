@@ -8,7 +8,7 @@
 
 ## 目标与完成信号
 
-“完整原型”按仓库已锁定的设计配置 **1.3 原生最小原型**执行。规范文件为 `CyxiaOS_Minimal_Prototype_Design_Final.docx`，本次实测 SHA-256 为 `01f8c315018d8117c0b43671add6527fe76d0b83caabe865b5d714a99fa135a0`，与机器目录一致。完整 COSMIC 会话另按桌面移植计划推进，不作为这份 1.3 验收计划的完成条件。
+“完整原型”按仓库已锁定的设计配置 **1.3 原生最小原型**执行。规范文件为 `docs/design/archive/CyxiaOS_Minimal_Prototype_Design_Final.docx`，本次实测 SHA-256 为 `01f8c315018d8117c0b43671add6527fe76d0b83caabe865b5d714a99fa135a0`，与机器目录一致。完整 COSMIC 会话另按桌面移植计划推进，不作为这份 1.3 验收计划的完成条件。
 
 完成必须同时满足：
 

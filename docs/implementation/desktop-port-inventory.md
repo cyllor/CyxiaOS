@@ -1,6 +1,6 @@
 # 原生 LXDE/X11 桌面移植清单
 
-日期：2026-10-16。对应 [GUI 设计](../../CyxiaOS-gui-design.md) 的 D0/D2/D3。机器可读版本见 [manifest.json](../../ports/desktop/manifest.json)。
+日期：2026-10-16。对应 [GUI 设计](../design/archive/CyxiaOS-gui-design.md) 的 D0/D2/D3。机器可读版本见 [manifest.json](../../ports/desktop/manifest.json)。
 
 **实施更新（2026-10-18）：** X.Org、Openbox/TWM 和 GTK 已有真实运行验证；PCManFM 文件操作、LXPanel 任务栏已有独立客体验收。当前加入原生 PTY 终端/shell、GLib/CyxiaOS spawn 后端和图形持久检查点，第一版集成状态见 [轻量桌面](lightweight-desktop.md)。采用上游 LXPanel 静态 Menu 插件，未运行动态 menu-cache 服务；会话由启动器编排，LXSession、VTE/LXTerminal 仍未移植。下文保留最初候选依赖快照，不能据旧表把已实现接口视为缺失，也不能把当前第一版称为完整 LXDE。
 

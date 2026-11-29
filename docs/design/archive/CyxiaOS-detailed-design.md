@@ -4,11 +4,11 @@
 
 V0.17 平台约束以 [x86-64 平台设计](CyxiaOS-v0.17-platform-design.md) 为准。
 下文未改写的 EL1/EL0、GIC、DTB 和 AArch64 寄存器细节属于 ARM 兼容适配，不能作为 PC 接口。
-既有代码实施状态段保留其标注日期；当前实现见 [V0.17 开发状态](docs/implementation/v17-development.md)。
+既有代码实施状态段保留其标注日期；当前实现见 [V0.17 开发状态](../../implementation/v17-development.md)。
 
-代码实施状态（2026-10-16）：已有 M1 单核 ARM 内核、[Shell 与 AI 文件系统](docs/implementation/shell-ai-fs.md)、[AI 内存/任务/设备切片](docs/implementation/ai-resource-management.md)，以及 [EL0/POSIX 文件接口子集](docs/implementation/posix-compatibility.md) 的指定 QEMU 验证。现有本地模型主要在内核集成路径运行，文件域具备有限学习；已有 [固定 ELF 多进程与 IPC 基础](docs/implementation/desktop-process-foundation.md)；独立用户态 AI 服务、全系统统一调度、通用应用装载和完整 POSIX 仍是目标，不能将局部实现等同于下文全部架构完成。
+代码实施状态（2026-10-16）：已有 M1 单核 ARM 内核、[Shell 与 AI 文件系统](../../implementation/shell-ai-fs.md)、[AI 内存/任务/设备切片](../../implementation/ai-resource-management.md)，以及 [EL0/POSIX 文件接口子集](../../implementation/posix-compatibility.md) 的指定 QEMU 验证。现有本地模型主要在内核集成路径运行，文件域具备有限学习；已有 [固定 ELF 多进程与 IPC 基础](../../implementation/desktop-process-foundation.md)；独立用户态 AI 服务、全系统统一调度、通用应用装载和完整 POSIX 仍是目标，不能将局部实现等同于下文全部架构完成。
 
-图形与应用扩展状态：规划 LXDE/X11 轻量桌面及 [Linux 应用兼容层](CyxiaOS-linux-compatibility-design.md)，详见 [GUI 设计](CyxiaOS-gui-design.md)。桌面与 Linux ABI 尚未实现；已有 [D1 显示/原始键鼠切片](docs/implementation/graphics-bringup.md)，不代表正式图形服务；直接运行 ARM64 Linux 二进制为待确认的规划假设，除实现文档所列 D1 与 D2 基础切片外，D/L 阶段不属于已验证能力。
+图形与应用扩展状态：规划 LXDE/X11 轻量桌面及 [Linux 应用兼容层](CyxiaOS-linux-compatibility-design.md)，详见 [GUI 设计](CyxiaOS-gui-design.md)。桌面与 Linux ABI 尚未实现；已有 [D1 显示/原始键鼠切片](../../implementation/graphics-bringup.md)，不代表正式图形服务；直接运行 ARM64 Linux 二进制为待确认的规划假设，除实现文档所列 D1 与 D2 基础切片外，D/L 阶段不属于已验证能力。
 
 总设计：[CyxiaOS-design.md](CyxiaOS-design.md)
 
@@ -208,9 +208,9 @@ CPU 继续使用现有受限同步控制窗口。其他域采用有界请求和�
 
 采用 [LXDE/X11 桌面路线](CyxiaOS-gui-design.md)及 [Linux 应用兼容层](CyxiaOS-linux-compatibility-design.md)。原生移植的 X.Org 后端访问 CyxiaOS 显示/输入服务；原生和 Linux 客户端通过协议通信，框架私有结构不进入通用内核契约。后续 Wayland/Xwayland 单独验收。
 
-原生 POSIX ABI 与 Linux ABI 通过加载时绑定的 personality 分流，共用进程、内存、VFS、IPC 和 AI 资源计量；不得凭调用号码猜测 ABI。当前已运行独立 EL0 的静态 musl、X.Org/Openbox，具备每槽 16 MiB 映像额度（含 256 KiB 栈）、8 MiB 匿名额度、FP/SIMD/静态 TLS、部分信号、Unix socket、事件和目录接口。完整桌面仍需通用程序启动/等待、线程、动态库、PTY、持久存储及其余 LXDE 组件，当前实施和客体证据见 [X11 集成记录](docs/implementation/x11-desktop-integration.md)。
+原生 POSIX ABI 与 Linux ABI 通过加载时绑定的 personality 分流，共用进程、内存、VFS、IPC 和 AI 资源计量；不得凭调用号码猜测 ABI。当前已运行独立 EL0 的静态 musl、X.Org/Openbox，具备每槽 16 MiB 映像额度（含 256 KiB 栈）、8 MiB 匿名额度、FP/SIMD/静态 TLS、部分信号、Unix socket、事件和目录接口。完整桌面仍需通用程序启动/等待、线程、动态库、PTY、持久存储及其余 LXDE 组件，当前实施和客体证据见 [X11 集成记录](../../implementation/x11-desktop-integration.md)。
 
-桌面和兼容层不引入独立资源调度器；AI 决定正常 CPU/内存/I/O 竞争，执行层保持协议、输入和文件语义。GPU 在途引用确认结束前不可回收；X11 会话信任边界不等同于内存隔离。D/L 阶段及 GUI-T/LC-T 中各项按当前实现报告独立验收，不能将 X11/Openbox 集成通过视为完整桌面完成。旧 LVGL 24 MiB 预算撤销，当前引导/用户池预算见 [内存实施记录](docs/implementation/desktop-memory-display.md)，须纳入统一物理资源总账。
+桌面和兼容层不引入独立资源调度器；AI 决定正常 CPU/内存/I/O 竞争，执行层保持协议、输入和文件语义。GPU 在途引用确认结束前不可回收；X11 会话信任边界不等同于内存隔离。D/L 阶段及 GUI-T/LC-T 中各项按当前实现报告独立验收，不能将 X11/Openbox 集成通过视为完整桌面完成。旧 LVGL 24 MiB 预算撤销，当前引导/用户池预算见 [内存实施记录](../../implementation/desktop-memory-display.md)，须纳入统一物理资源总账。
 
 ## 4. 内存、地址空间与装载
 
@@ -338,11 +338,11 @@ TX 启动与续行使用同一 `tx_service`：队列从空变为非空时，在�
 
 #### 6.1.1 POSIX 调用与现有 ABI 的关系
 
-§6.1 表是研究控制器 ABI v1 的设计，不是当前实验 POSIX 的实际 syscall 编码。当前内核解释的 POSIX 表由 [实现说明](docs/implementation/posix-compatibility.md) 记录；两者的 1–15 编号存在重叠，尚无通用运行时协商。正式多程序装载前须以映像/SDK 绑定明确 ABI 配置、主版本和必需功能，或提供隔离的 ABI 入口；校验失败不得靠猜测继续执行。
+§6.1 表是研究控制器 ABI v1 的设计，不是当前实验 POSIX 的实际 syscall 编码。当前内核解释的 POSIX 表由 [实现说明](../../implementation/posix-compatibility.md) 记录；两者的 1–15 编号存在重叠，尚无通用运行时协商。正式多程序装载前须以映像/SDK 绑定明确 ABI 配置、主版本和必需功能，或提供隔离的 ABI 入口；校验失败不得靠猜测继续执行。
 
 兼容语义层负责每进程 FD、共享 offset、路径、errno 与进程/线程契约；arch 仅负责寄存器和页表适配。syscall 处理在已提交授予内执行有界机制；需要新资源竞争策略时提出 AI 请求。不能持锁等待模型，也不能为了满足模型输出绕过用户地址、权限、引用和标准语义检查。
 
-进程/FD/映射/等待对象结构、fork/exec 的失败原子性、学习切换要求、所选调度选项与能力边界，以 [POSIX 专项 §3—§5](CyxiaOS-posix-design.md) 为约束。当前已有固定 ELF 的多个独立用户地址空间和原生 IPC/等待切片，见 [D2 基础实现](docs/implementation/desktop-process-foundation.md)。静态用户池仍是实验配置；500 ms 看门狗仅作用于 `posix run` C 测试程序，新增原生服务不继承该寿命限制。
+进程/FD/映射/等待对象结构、fork/exec 的失败原子性、学习切换要求、所选调度选项与能力边界，以 [POSIX 专项 §3—§5](CyxiaOS-posix-design.md) 为约束。当前已有固定 ELF 的多个独立用户地址空间和原生 IPC/等待切片，见 [D2 基础实现](../../implementation/desktop-process-foundation.md)。静态用户池仍是实验配置；500 ms 看门狗仅作用于 `posix run` C 测试程序，新增原生服务不继承该寿命限制。
 
 ### 6.2 序列化规则
 

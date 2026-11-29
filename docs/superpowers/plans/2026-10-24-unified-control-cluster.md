@@ -1,6 +1,6 @@
 # Unified native control and cluster completion
 
-Spec: CyxiaOS_Minimal_Prototype_Design_Final.docx v1.3 (SHA256 01f8c315018d8117c0b43671add6527fe76d0b83caabe865b5d714a99fa135a0); extracted /tmp/cyxia-v13-current.txt. User asks to complete dynamic core allocation, guest TLS, persistent membership/contracts/execution, and one combined native runtime. The current 1.3 Rust revision incorporates the previously approved Rust language choice; the original C11 deviation remains recorded as history. Existing isolated proofs do not satisfy joint completion.
+Spec: docs/design/archive/CyxiaOS_Minimal_Prototype_Design_Final.docx v1.3 (SHA256 01f8c315018d8117c0b43671add6527fe76d0b83caabe865b5d714a99fa135a0); extracted /tmp/cyxia-v13-current.txt. User asks to complete dynamic core allocation, guest TLS, persistent membership/contracts/execution, and one combined native runtime. The current 1.3 Rust revision incorporates the previously approved Rust language choice; the original C11 deviation remains recorded as history. Existing isolated proofs do not satisfy joint completion.
 
 ## Global Constraints
 - Native CyxiaOS, Rust no_std/AArch64; no Linux guest or host protocol/crypto/task proxy. QEMU10.2.2 virt-10.2,cortex-a53,4CPU,1GiB,512MiB distinct disks,MAC/IP/NodeIDs.

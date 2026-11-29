@@ -1,6 +1,6 @@
 # CyxiaOS V0.14 — A01–A16 parallel engineering lanes
 
-Date: 2026-11-05. **Software baseline:** `CyxiaOS-V0.14@c5fb398e21de3b56f7a89ca17c48b62205d671a4`, version `0.14.0-dev`. **Acceptance specification:** design configuration 1.3, not "design v0.14". **Source of truth:** `docs/implementation/v13-requirements.json`, `CyxiaOS_Minimal_Prototype_Design_Final.docx`, and independent runtime verifier. The approved Rust + AArch64 assembly deviation remains recorded in the catalogue; no functional safety or evidence requirement is relaxed.
+Date: 2026-11-05. **Software baseline:** `CyxiaOS-V0.14@c5fb398e21de3b56f7a89ca17c48b62205d671a4`, version `0.14.0-dev`. **Acceptance specification:** design configuration 1.3, not "design v0.14". **Source of truth:** `docs/implementation/v13-requirements.json`, `docs/design/archive/CyxiaOS_Minimal_Prototype_Design_Final.docx`, and independent runtime verifier. The approved Rust + AArch64 assembly deviation remains recorded in the catalogue; no functional safety or evidence requirement is relaxed.
 
 ## Current exact-baseline snapshot
 

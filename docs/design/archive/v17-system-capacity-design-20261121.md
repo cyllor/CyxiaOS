@@ -12,7 +12,7 @@
 
 ## 2. 1 GiB 物理内存预算
 
-容量设计所用的基线 release 镜像 QMP 内存为 1,073,741,824 B，客体发现 RAM 1,073,201,152 B。ELF 装载区间为 `[0x0010_0000, 0x14bd_1000)`，约 330.82 MiB，已经包含内嵌应用目录、静态元数据和设备缓冲。启动代码按固件内存图在其后取得以下四块独立预留。[基线镜像 manifest](../../artifacts/v017-os-kernel-heap-algorithm-1g-v1/build-manifest.json) · [基线启动串口](../../artifacts/v017-kernel-heap-algorithm-1g-v1/native/serial.raw) · [启动预留顺序](../../kernel/src/runtime/os.rs)
+容量设计所用的基线 release 镜像 QMP 内存为 1,073,741,824 B，客体发现 RAM 1,073,201,152 B。ELF 装载区间为 `[0x0010_0000, 0x14bd_1000)`，约 330.82 MiB，已经包含内嵌应用目录、静态元数据和设备缓冲。启动代码按固件内存图在其后取得以下四块独立预留。[基线镜像 manifest](../../../artifacts/v017-os-kernel-heap-algorithm-1g-v1/build-manifest.json) · [基线启动串口](../../../artifacts/v017-kernel-heap-algorithm-1g-v1/native/serial.raw) · [启动预留顺序](../../../kernel/src/runtime/os.rs)
 
 | 启动预留 | 页数（4 KiB） | 物理预算 | 设计约束 |
 | --- | ---: | ---: | --- |
@@ -22,9 +22,9 @@
 | 共享页池 | 4,096 | 16 MiB | 同一 backing 页计一次，映射引用另计 |
 | **合计** | **140,288** | **548 MiB** | 四池按独立地址区间核验 |
 
-最后一池结束于 `0x36fd_1000`，到 1 GiB 地址上界约 144.18 MiB。实际余量按固件 RAM 区间扣除固件、引导、内核及四池区间后计算，并检查最大的连续段。设计采用 **96 MiB 系统余量目标**，其中内核与元数据扩展 32 MiB、回收优先的文件缓存 32 MiB、设备与工作缓冲 16 MiB、回收与关键服务恢复 16 MiB。静态区间已含的对象与缓冲只计一次。按当前镜像地址计算，扣除该目标后最多约 48.18 MiB 可供其他增长。启动验收以完整内存图的区间核算为准。[固件内存图与预留器](../../crates/platform-pc/src/boot.rs)
+最后一池结束于 `0x36fd_1000`，到 1 GiB 地址上界约 144.18 MiB。实际余量按固件 RAM 区间扣除固件、引导、内核及四池区间后计算，并检查最大的连续段。设计采用 **96 MiB 系统余量目标**，其中内核与元数据扩展 32 MiB、回收优先的文件缓存 32 MiB、设备与工作缓冲 16 MiB、回收与关键服务恢复 16 MiB。静态区间已含的对象与缓冲只计一次。按当前镜像地址计算，扣除该目标后最多约 48.18 MiB 可供其他增长。启动验收以完整内存图的区间核算为准。[固件内存图与预留器](../../../crates/platform-pc/src/boot.rs)
 
-**进程地址空间**沿用 `full-os-v3`。ELF 窗口 64 MiB，初始栈 2 MiB，ELF backing 与初始栈合计受 16,384 页结构上限约束。匿名窗口 64 MiB，单进程最多 1,024 项分配记录，单次申请最多 2,048 页（8 MiB），线程新增栈也占匿名预算。共享窗口 16 MiB，每进程最多 32 个共享映射，单个共享对象最多 2,048 页（8 MiB）。五个现行窗口覆盖 74 个 2 MiB 页表叶跨度，再计祖先表，沿用 128 页 arena 的重复映射回归。硬容量同时受可用 VA、物理页和元数据约束。[用户 VA 合同](../../crates/contracts/src/user_layout.rs) · [ELF backing](../../kernel/src/desktop/memory/exec_memory.rs) · [匿名分配](../../kernel/src/desktop/memory/user_heap.rs) · [共享映射](../../crates/posix/src/shared_memory.rs) · [页表容量回归](../../tests/host/page_space_reuse_cases.rs)
+**进程地址空间**沿用 `full-os-v3`。ELF 窗口 64 MiB，初始栈 2 MiB，ELF backing 与初始栈合计受 16,384 页结构上限约束。匿名窗口 64 MiB，单进程最多 1,024 项分配记录，单次申请最多 2,048 页（8 MiB），线程新增栈也占匿名预算。共享窗口 16 MiB，每进程最多 32 个共享映射，单个共享对象最多 2,048 页（8 MiB）。五个现行窗口覆盖 74 个 2 MiB 页表叶跨度，再计祖先表，沿用 128 页 arena 的重复映射回归。硬容量同时受可用 VA、物理页和元数据约束。[用户 VA 合同](../../../crates/contracts/src/user_layout.rs) · [ELF backing](../../../kernel/src/desktop/memory/exec_memory.rs) · [匿名分配](../../../kernel/src/desktop/memory/user_heap.rs) · [共享映射](../../../crates/posix/src/shared_memory.rs) · [页表容量回归](../../../tests/host/page_space_reuse_cases.rs)
 
 ### 会话与新增应用预算
 
@@ -50,7 +50,7 @@
 | `SCM_RIGHTS` | 16 条消息、64 个引用，每次最多 8 个 FD | 维持硬容量。队列暂存和在途引用均计费，接收失败及销毁时归还对应额度 |
 | 共享对象 | 48 对象，4,096 页物理池，每进程 32 个映射 | 建议 **64 元数据对象**，其中 4 个保留，物理页和 VA 窗口维持 |
 
-全局候选值按近几轮的实测高水位留余量。相同观测负载下，OFD 405/640、epoll 56/96、Unix 端点 106/192、连接 52/96、管道 30/64、共享对象 36/64 均低于 70%。达到 80% 时报告对应池和占用最大的组，降到 75% 解除。增加对象表前测量 `size_of` 与 ELF 装载区间差额，验证句柄索引、位图宽度、策略模型输入域和每轮扫描开销。现有 `getrlimit` / `prlimit64` 返回部分固定值并接受无变化的请求。后续可由同一内核限额账本提供软硬值，经授权在硬限额内调整软值。[CPU 及准入策略](../../crates/ai-runtime/src/lib.rs) · [线程与子进程](../../kernel/src/desktop/user/threads.rs) · [退出记录](../../kernel/src/desktop/user/spawn.rs) · [FD 与监视器](../../crates/posix/src/limits.rs) · [Unix 连接](../../crates/posix/src/unix.rs) · [当前 Linux ABI](../../kernel/src/desktop/user/linux.rs)
+全局候选值按近几轮的实测高水位留余量。相同观测负载下，OFD 405/640、epoll 56/96、Unix 端点 106/192、连接 52/96、管道 30/64、共享对象 36/64 均低于 70%。达到 80% 时报告对应池和占用最大的组，降到 75% 解除。增加对象表前测量 `size_of` 与 ELF 装载区间差额，验证句柄索引、位图宽度、策略模型输入域和每轮扫描开销。现有 `getrlimit` / `prlimit64` 返回部分固定值并接受无变化的请求。后续可由同一内核限额账本提供软硬值，经授权在硬限额内调整软值。[CPU 及准入策略](../../../crates/ai-runtime/src/lib.rs) · [线程与子进程](../../../kernel/src/desktop/user/threads.rs) · [退出记录](../../../kernel/src/desktop/user/spawn.rs) · [FD 与监视器](../../../crates/posix/src/limits.rs) · [Unix 连接](../../../crates/posix/src/unix.rs) · [当前 Linux ABI](../../../kernel/src/desktop/user/linux.rs)
 
 ## 4. 文件系统、设备和服务容量
 
@@ -65,11 +65,11 @@
 | 输入与日志 | 键盘与指针各一 VirtIO 输入设备，串口队列 128 KiB | 保持队列和输入优先服务，在压力下合并可合并的移动及限频诊断，分别统计按键、按钮和移动丢弃。记录日志积压与丢弃计数 |
 | IP 网络（随协议栈启用） | 常规镜像无 NIC，用户 socket 支持 Unix 域流 | 初始按 1 NIC、收发各 128 描述符、64 个 IP socket 设计。每 socket 默认收发各 16 KiB、最高各 64 KiB，系统缓冲上限 4 MiB，描述符和 DMA 页另计入设备预算 |
 
-存储卷大小、网络队列和缓存是能力启用后的预算参数。本阶段在同一个 1 GiB 客体内验证。当前边界见 [启动目录构建](../../kernel/build/os.rs) · [RAMFS](../../crates/ai-fs/src/lib.rs) · [checkpoint 格式](../../crates/driver-virtio/src/snapshot.rs) · [GPU 扫描输出](../../crates/driver-virtio/src/gpu.rs) · [实际 VM 设备](../../tools/os_x86.py)。
+存储卷大小、网络队列和缓存是能力启用后的预算参数。本阶段在同一个 1 GiB 客体内验证。当前边界见 [启动目录构建](../../../kernel/build/os.rs) · [RAMFS](../../../crates/ai-fs/src/lib.rs) · [checkpoint 格式](../../../crates/driver-virtio/src/snapshot.rs) · [GPU 扫描输出](../../../crates/driver-virtio/src/gpu.rs) · [实际 VM 设备](../../../tools/os_x86.py)。
 
 ## 5. 实测水位与扩展顺序
 
-取 1 GiB / 4 vCPU 下启动、日历、工作区和平铺，以及上一轮 App Library 的采样最大值。每行独立取值，连续采样覆盖范围与内核记录的匿名高水位不同。ELF 用量是同一份进程快照内活进程 `image_pages` 的总和，已含初始栈。[工作区客体串口](../../artifacts/v017-kernel-heap-algorithm-1g-v1/panel/serial.raw) · [App Library 客体串口](../../artifacts/v017-kernel-dispatch-1g-v1/app-library/serial.raw) · [回归汇总](../../artifacts/v017-kernel-heap-algorithm-1g-v1/verification.json)
+取 1 GiB / 4 vCPU 下启动、日历、工作区和平铺，以及上一轮 App Library 的采样最大值。每行独立取值，连续采样覆盖范围与内核记录的匿名高水位不同。ELF 用量是同一份进程快照内活进程 `image_pages` 的总和，已含初始栈。[工作区客体串口](../../../artifacts/v017-kernel-heap-algorithm-1g-v1/panel/serial.raw) · [App Library 客体串口](../../../artifacts/v017-kernel-dispatch-1g-v1/app-library/serial.raw) · [回归汇总](../../../artifacts/v017-kernel-heap-algorithm-1g-v1/verification.json)
 
 | 资源 | 实测 | 现行容量与水位 |
 | --- | ---: | ---: |
@@ -85,15 +85,15 @@
 
 先降低 ELF 驻留并监测最大连续段，同时验证 §3 的对象候选值。完整 COSMIC 会话的旧组件清单估算最多 33 个常驻进程，进程名额还有空间。新增应用按真实启动顺序记录 ELF、匿名页、线程和 IPC 增量，再核算整组及重启所需余量。轻量应用组的初始对象预算为每进程 32 FD，以及每组 32 OFD、4 epoll、2 inotify、12 个 Unix 端点、6 个连接、4 对管道和 4 个共享对象。以 OFD 为例，`405 + 2 × 32 + 32 = 501`，在建议的 640 对象内。
 
-扩展对象池时，候选硬容量取 `max(ceil(实测峰值 / 0.70), 基线占用 + 新组预算 + 关键服务保留量)` 后按实现粒度取整，并验证其静态成本和处理时延。物理页先满足内存账本，再据剩余空间调整分组额度。[完整会话容量盘点](../superpowers/specs/2026-11-17-cosmic-session-process-capacity.md)
+扩展对象池时，候选硬容量取 `max(ceil(实测峰值 / 0.70), 基线占用 + 新组预算 + 关键服务保留量)` 后按实现粒度取整，并验证其静态成本和处理时延。物理页先满足内存账本，再据剩余空间调整分组额度。[完整会话容量盘点](specs/2026-11-17-cosmic-session-process-capacity.md)
 
-增加 CPU 或物理 RAM 时，把发现的拓扑、内存区间和每核与每槽成本作为输入。每增加一个进程槽，按 `512 KiB 页表预留 + 新进程槽带来的 ELF 静态区间增量` 计费，同时核算新增进程的实际 backing 和对象。当前 PC 生产路径的物理上界为 1 GiB，ACPI 和中断表支持 4 CPU。扩大硬件配置需先扩展内存发现、直接映射及 AP 初始化合同，再独立建立证据。资源组和每进程的 ABI 限额可独立于板级容量演进。[PC 物理上界](../../crates/platform-pc/src/boot.rs) · [CPU 拓扑上界](../../crates/platform-pc/src/acpi.rs) · [中断表上界](../../crates/arch-x86_64/src/interrupts.rs)
+增加 CPU 或物理 RAM 时，把发现的拓扑、内存区间和每核与每槽成本作为输入。每增加一个进程槽，按 `512 KiB 页表预留 + 新进程槽带来的 ELF 静态区间增量` 计费，同时核算新增进程的实际 backing 和对象。当前 PC 生产路径的物理上界为 1 GiB，ACPI 和中断表支持 4 CPU。扩大硬件配置需先扩展内存发现、直接映射及 AP 初始化合同，再独立建立证据。资源组和每进程的 ABI 限额可独立于板级容量演进。[PC 物理上界](../../../crates/platform-pc/src/boot.rs) · [CPU 拓扑上界](../../../crates/platform-pc/src/acpi.rs) · [中断表上界](../../../crates/arch-x86_64/src/interrupts.rs)
 
 ## 6. 启动时计算有效容量
 
-当前 x86_64 实现从固件内存图、已上线 CPU 和实际设备确定生效容量。COSMIC 启动优先试算完整额度，在内存图副本上依次尝试 100%、90% 至 0% 的区间份额。份额表示各资源从下限到上限的取值比例。四个物理池均检查真实连续区间，区间全部可预留并且系统余量至少 96 MiB 后才发布。页表、匿名、ELF 和共享池的缩减下限分别为 24 槽、224 MiB、240 MiB 和 12 MiB。各根页表仍使用 128 页。最低容量无法满足时，串口报告实际可用字节、最低池预算与系统余量要求。[内存图试算](../../crates/platform-pc/src/boot.rs) · [OS 初始化](../../kernel/src/runtime/os.rs)
+当前 x86_64 实现从固件内存图、已上线 CPU 和实际设备确定生效容量。COSMIC 启动优先试算完整额度，在内存图副本上依次尝试 100%、90% 至 0% 的区间份额。份额表示各资源从下限到上限的取值比例。四个物理池均检查真实连续区间，区间全部可预留并且系统余量至少 96 MiB 后才发布。页表、匿名、ELF 和共享池的缩减下限分别为 24 槽、224 MiB、240 MiB 和 12 MiB。各根页表仍使用 128 页。最低容量无法满足时，串口报告实际可用字节、最低池预算与系统余量要求。[内存图试算](../../../crates/platform-pc/src/boot.rs) · [OS 初始化](../../../kernel/src/runtime/os.rs)
 
-同一份额用于选取进程、全局和每进程线程、FD、OFD、epoll、inotify、管道、Unix 域端点与连接以及共享对象的有效额度。`getrlimit(RLIMIT_NOFILE)` 返回进程生效值。静态对象表继续按构建上限分配。CPU0 根据上线 AP 位图派发，支持 1–4 vCPU。单核使用现有同步路径。`SYSTEM_CAPACITY` 报告页池预留后的 RAM、CPU 和设备容量，`ai system` 与 `ai objects` 报告生效的对象池与页池水位。应用组隔离、关键组专用保留量和 §3 的候选对象扩容属于后续设计。[内核准入配置](../../kernel/src/desktop/user/capacity.rs) · [x86 CPU 上线规则](../../kernel/src/arch/x86_64/runtime.rs) · [文件表额度](../../crates/posix/src/open_description.rs)
+同一份额用于选取进程、全局和每进程线程、FD、OFD、epoll、inotify、管道、Unix 域端点与连接以及共享对象的有效额度。`getrlimit(RLIMIT_NOFILE)` 返回进程生效值。静态对象表继续按构建上限分配。CPU0 根据上线 AP 位图派发，支持 1–4 vCPU。单核使用现有同步路径。`SYSTEM_CAPACITY` 报告页池预留后的 RAM、CPU 和设备容量，`ai system` 与 `ai objects` 报告生效的对象池与页池水位。应用组隔离、关键组专用保留量和 §3 的候选对象扩容属于后续设计。[内核准入配置](../../../kernel/src/desktop/user/capacity.rs) · [x86 CPU 上线规则](../../../kernel/src/arch/x86_64/runtime.rs) · [文件表额度](../../../crates/posix/src/open_description.rs)
 
 默认回归使用 1 GiB、4 vCPU。对当前源码生成的同一个镜像，可通过启动参数检查内存和拓扑变化。
 
@@ -101,12 +101,12 @@
 python3 tools/os_x86.py run --build artifacts/v017-os-build --ram-mib 960 --cpus 2
 ```
 
-真实客体上，默认配置保留 548 MiB 四池，1 GiB 的 1 vCPU 和 2 vCPU 配置均运行用户程序。960 MiB、2 vCPU 选择 70% 份额，预留 528.5 MiB，系统保留约 99.54 MiB，并启用 35 个进程槽、217 个全局线程额度和每进程 118 个 FD。896 MiB 的验证客体在预留池发布前报告最低预算无法满足。[容量启动回归记录](../../artifacts/v017-dynamic-capacity-1g-v1/boot-capacity.json)
+真实客体上，默认配置保留 548 MiB 四池，1 GiB 的 1 vCPU 和 2 vCPU 配置均运行用户程序。960 MiB、2 vCPU 选择 70% 份额，预留 528.5 MiB，系统保留约 99.54 MiB，并启用 35 个进程槽、217 个全局线程额度和每进程 118 个 FD。896 MiB 的验证客体在预留池发布前报告最低预算无法满足。[容量启动回归记录](../../../artifacts/v017-dynamic-capacity-1g-v1/boot-capacity.json)
 
-1 GiB、4 vCPU 的原生回归、工作区、平铺和应用库通过。日历两轮打开和关闭分别为 11.828、7.657、8.760、7.652 秒。同一纯色背景指针探测中，旧镜像和容量调整镜像的最慢样本分别为 4.268 和 3.062 秒，均超过 500 ms 门槛。[工作区与日历回归](../../artifacts/v017-dynamic-capacity-1g-v1/workspace-v3/workspace-result.json) · [应用库回归](../../artifacts/v017-dynamic-capacity-1g-v1/app-library/application-library-result.json) · [旧镜像指针测量](../../artifacts/v017-dynamic-capacity-1g-v1/pointer-baseline/pointer-measurements.json) · [容量镜像指针测量](../../artifacts/v017-dynamic-capacity-1g-v1/pointer-candidate/pointer-measurements.json)
+1 GiB、4 vCPU 的原生回归、工作区、平铺和应用库通过。日历两轮打开和关闭分别为 11.828、7.657、8.760、7.652 秒。同一纯色背景指针探测中，旧镜像和容量调整镜像的最慢样本分别为 4.268 和 3.062 秒，均超过 500 ms 门槛。[工作区与日历回归](../../../artifacts/v017-dynamic-capacity-1g-v1/workspace-v3/workspace-result.json) · [应用库回归](../../../artifacts/v017-dynamic-capacity-1g-v1/app-library/application-library-result.json) · [旧镜像指针测量](../../../artifacts/v017-dynamic-capacity-1g-v1/pointer-baseline/pointer-measurements.json) · [容量镜像指针测量](../../../artifacts/v017-dynamic-capacity-1g-v1/pointer-candidate/pointer-measurements.json)
 
 ## 7. 准入与验收
 
 1. **记账与失败原子性。** 内核先检查进程、组、系统和保留额度，再一并提交所需对象。预留中的对象与在途引用参加计数。任一分配失败时归还此前取得的资源。保持已有 ABI 错误语义，并在新接口上区分进程 FD 耗尽（`EMFILE`）、全局文件对象耗尽（`ENFILE`）、线程或进程额度耗尽（`EAGAIN`）、物理页或 VA 耗尽（`ENOMEM`）以及卷空间耗尽（`ENOSPC`）。页表撤销与 TLB 同步完成后归还 backing。
 2. **容量边界。** 对进程、线程、FD、OFD、epoll、Unix、共享对象和存储，分别验证上限前一单位、最后一单位、超限请求及回收后重试。组合验证 FD 传递、子进程收割、权限校验和组件反复启动。采样 `used`、`reserved`、`capacity`、`peak`、拒绝原因，页池额外记录 `largest_free_run`。
-3. **1 GiB 客体回归。** 使用同源、同应用目录的 4 vCPU QEMU TCG 运行冷启动、日历两次开关、工作区、平铺、App Library 和指针压力。维持既有启动首帧 ≤45 s、对应交互 ≤15 s、指针采样 ≤500 ms 的回归门槛。容量场景加入两个轻量应用和一个关键组件重启，核对系统余量、进程存活、峰值和退出后对象池恢复。[启动回归门槛](v17-cosmic-startup-ready-idle-20261121.md) · [现有桌面验收](v17-cosmic-workspace-applets-20261121.md) · [指针与日历实测](../../artifacts/v017-kernel-heap-algorithm-1g-v1/verification.json)
+3. **1 GiB 客体回归。** 使用同源、同应用目录的 4 vCPU QEMU TCG 运行冷启动、日历两次开关、工作区、平铺、App Library 和指针压力。维持既有启动首帧 ≤45 s、对应交互 ≤15 s、指针采样 ≤500 ms 的回归门槛。容量场景加入两个轻量应用和一个关键组件重启，核对系统余量、进程存活、峰值和退出后对象池恢复。[启动回归门槛](../../implementation/v17-cosmic-startup-ready-idle-20261121.md) · [现有桌面验收](../../implementation/v17-cosmic-workspace-applets-20261121.md) · [指针与日历实测](../../../artifacts/v017-kernel-heap-algorithm-1g-v1/verification.json)

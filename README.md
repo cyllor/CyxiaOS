@@ -1,5 +1,7 @@
 # CyxiaOS
 
+[文档总目录](docs/README.md) · [V0.30.1 模块化设计（草案）](docs/design/v0.30.1/README_设计文档索引.md)
+
 ## V0.20 开发中（G4-QEMU 待验收）
 
 `CyxiaOS-V0.20` 分支的版本号为 `0.20.0-dev`。控制面固定在 CPU0，普通业务只在 CPU1–3 运行。CPU0 失效时停止新的控制发布，业务核不接任控制核。
@@ -45,7 +47,7 @@ x86-64 正式运行时、COSMIC 移植、启动容量探测及内核热路径优
 AArch64 保留兼容验证。默认 x86 客体配置为 **1 GiB、4 vCPU**。
 
 [版本说明](docs/releases/v0.18.md) 汇总主要改动和逐项验证状态。
-[V0.17 平台设计](CyxiaOS-v0.17-platform-design.md) 记录平台选择，
+[V0.17 平台设计](docs/design/archive/CyxiaOS-v0.17-platform-design.md) 记录平台选择，
 [系统与桌面集成记录](docs/implementation/v17-os-cosmic-20261115.md)
 和 [V0.17 开发记录](docs/implementation/v17-development.md) 保存历史验证。
 
@@ -76,7 +78,7 @@ Linux x86-64 可显式选择 `run --accel kvm`。macOS ARM 可用 TCG 功能回�
 
 ## 原生轻量桌面
 
-正在移植 **COSMIC**，当前进度及明确缺口见 [COSMIC 移植记录](docs/implementation/cosmic-port.md)，后续阶段与验收见 [COSMIC 移植计划](CyxiaOS-COSMIC-port-plan.md)。已验证全局文件描述、跨进程 FD 传递和真实共享页，[上游 wl_shm](docs/implementation/wayland-shm.md) 已通过独立客户端图像与键盘映射传输测试；[Mesa 软件 EGL/GLES](docs/implementation/mesa-softpipe-port.md) 已通过离屏与 Xorg 窗口像素验证。现有桌面启动器仍启动下述 Xorg/Openbox/LXPanel 组合，尚不能启动 COSMIC 会话。
+正在移植 **COSMIC**，当前进度及明确缺口见 [COSMIC 移植记录](docs/implementation/cosmic-port.md)，后续阶段与验收见 [COSMIC 移植计划](docs/implementation/CyxiaOS-COSMIC-port-plan.md)。已验证全局文件描述、跨进程 FD 传递和真实共享页，[上游 wl_shm](docs/implementation/wayland-shm.md) 已通过独立客户端图像与键盘映射传输测试；[Mesa 软件 EGL/GLES](docs/implementation/mesa-softpipe-port.md) 已通过离屏与 Xorg 窗口像素验证。现有桌面启动器仍启动下述 Xorg/Openbox/LXPanel 组合，尚不能启动 COSMIC 会话。
 
 2026-10-22 最新增量：[Smithay 锚定缩放与抓取清理](docs/implementation/smithay-resize-native.md) 已通过三次独立 ARM 启动：左上角及左边缘缩放在确认配置并提交匹配缓冲后同时更新位置和尺寸，普通重绘保留新原点；按钮仍按住时关闭窗口后，正确清理焦点并处理背景上的实际释放。通用几何模块实现并单测八个缩放方向，客体验收覆盖左上角和左边缘。36 个实际显示场景累计校验 442,368 个像素，全部资源归还；本地 AI 模型与限额未改变。[本轮证据汇总](artifacts/cosmic-port-20261022-r5/summary.json) 同时记录原桌面 21 组回归及上一轮移动/右下角缩放三次回归。动态客户端接入、通用窗口管理与完整 COSMIC 会话尚未实现。
 
@@ -139,7 +141,7 @@ posix run preempt
 
 目标为 **LXDE 轻量桌面 + X.Org/X11 + Linux 应用兼容层 + GTK/Qt 运行库**，后续扩展 Wayland/Xwayland。兼容层保留自研内核与本地 AI 调度；当前已运行指定静态移植程序，发行版原二进制与广泛应用兼容仍待逐项验收。`python3 tools/graphics.py` 保留真实客体彩条和原始输入诊断，见 [实现与验证](docs/implementation/graphics-bringup.md)；原生 X11 集成使用独立桌面启动入口。
 
-详见 [桌面移植设计](CyxiaOS-gui-design.md)和 [Linux 应用兼容设计](CyxiaOS-linux-compatibility-design.md)。原 LVGL 工作台路线已被替代；现有 POSIX/Linux ABI 子集及 X11 集成不能视为完整 Linux 应用环境。
+详见 [桌面移植设计](docs/design/archive/CyxiaOS-gui-design.md)和 [Linux 应用兼容设计](docs/design/archive/CyxiaOS-linux-compatibility-design.md)。原 LVGL 工作台路线已被替代；现有 POSIX/Linux ABI 子集及 X11 集成不能视为完整 Linux 应用环境。
 
 桌面上游版本和真实剩余依赖见 [移植清单](docs/implementation/desktop-port-inventory.md)。源码身份、构建和运行验收分别记录；获取到上游源码不代表已经移植成功。
 
@@ -196,15 +198,11 @@ python3 tools/run_qemu.py --elf target/aarch64-unknown-none-softfloat/release/cy
 
 ## 设计与实施
 
-- [轻量桌面与图形环境移植](CyxiaOS-gui-design.md)
-- [Linux 应用兼容架构](CyxiaOS-linux-compatibility-design.md)
-- [POSIX 兼容需求与架构](CyxiaOS-posix-design.md)
-- [完整系统路线](CyxiaOS-code-implementation-plan.md)
-- [M1 任务计划](CyxiaOS-code-m1-plan.md)
+- [历史设计与专项规格](docs/design/README.md#历史设计与专项规格)
+- [V0.17 历史实施路线](docs/implementation/CyxiaOS-code-implementation-plan.md)
 - [M1 接口与边界](docs/implementation/m1-interfaces.md)
 - [M1 实测环境](docs/implementation/m1-environment.md)
-- [实现状态](docs/implementation/m1-status.md)
-- [AI 决策契约](CyxiaOS-ai-decision-contract.md)
+- [M1 实现与验证结果](docs/implementation/m1-status.md)
 
 源码按 contracts / kernel-core / arch / platform / drivers / kernel 分层。上述桌面路径使用单核 QEMU；独立原生配置另验证四个虚拟核心和双节点，未验证实体硬件。
 
