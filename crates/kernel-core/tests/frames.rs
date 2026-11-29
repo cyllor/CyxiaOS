@@ -402,3 +402,186 @@ fn legacy_and_zeroed_allocations_share_capacity_and_preserve_first_fit() {
         }
     );
 }
+
+// Exercise the actual accounting bridge, not a mock inventory. The buffer
+// models a zero operation that changes only half a page before failing.
+fn partial_zero_failure_bridge(indexed: bool, revoked: bool, background: bool) {
+    use cyxia_kernel_core::frame_meta_v0199::{FrameMeta as LedgerRow, Ledger, PoolBridge};
+
+    struct PartialZero {
+        bytes: [u8; 4096],
+        fail: bool,
+    }
+    impl PageZeroer for PartialZero {
+        fn zero(&mut self, page: PhysAddr) -> Result<(), FrameError> {
+            assert_eq!(page, PhysAddr(0x1000));
+            self.bytes[..2048].fill(0);
+            if self.fail {
+                return Err(FrameError::ZeroFailed);
+            }
+            self.bytes[2048..].fill(0);
+            Ok(())
+        }
+    }
+    let ram = [region(0x1000, 1)];
+    let mut rows = [LedgerRow::ZERO; 1];
+    let bridge =
+        PoolBridge::new(Ledger::initialize_pool(&mut rows, 0x1000, &ram, &[]).unwrap()).unwrap();
+    let mut meta = [FrameMeta::EMPTY; 1];
+    let mut index = FreeFrameIndex::EMPTY;
+    let mut pool = FramePool::from_memory(&ram, &[], &mut meta).unwrap();
+    if indexed {
+        pool.attach_free_index(&mut index).unwrap();
+    }
+    pool.attach_recorder(&bridge);
+    let mut zero = PartialZero {
+        bytes: [0xa5; 4096],
+        fail: false,
+    };
+    let previous = if revoked {
+        let handle = pool.alloc_zeroed(owner(), &mut zero).unwrap();
+        zero.bytes.fill(0xa5);
+        pool.begin_revoke(handle, owner()).unwrap();
+        pool.finish_revoke(handle, unsafe { RevokeComplete::after_unmap(handle) })
+            .unwrap();
+        Some(handle)
+    } else {
+        None
+    };
+    zero.fail = true;
+    let before = pool.snapshot();
+    for _ in 0..2 {
+        if background {
+            assert_eq!(pool.clean_one(&mut zero), Err(FrameError::ZeroFailed));
+        } else {
+            assert_eq!(
+                pool.alloc_zeroed(owner(), &mut zero),
+                Err(FrameError::ZeroFailed)
+            );
+        }
+        assert_eq!(pool.snapshot(), before);
+        assert_eq!(pool.alloc_clean(owner()), Err(FrameError::Again));
+        assert!(zero.bytes[..2048].iter().all(|&byte| byte == 0));
+        assert!(zero.bytes[2048..].iter().all(|&byte| byte == 0xa5));
+        let inv = bridge.inventory().unwrap();
+        assert_eq!((inv.free, inv.allocated, inv.quarantined), (0, 0, 1));
+        bridge.conservation(pool.snapshot()).unwrap();
+    }
+    zero.fail = false;
+    assert_eq!(pool.clean_one(&mut zero), Ok(true));
+    let inv = bridge.inventory().unwrap();
+    assert_eq!((inv.free, inv.allocated, inv.quarantined), (1, 0, 0));
+    let next_owner = TaskId::new(2).unwrap();
+    let next = pool.alloc_clean(next_owner).unwrap();
+    assert_eq!(next.address(), PhysAddr(0x1000));
+    assert!(zero.bytes.iter().all(|&byte| byte == 0));
+    pool.check_owned(next, next_owner).unwrap();
+    if let Some(previous) = previous {
+        assert_ne!(next, previous);
+        assert_eq!(pool.check_owned(previous, owner()), Err(FrameError::Stale));
+    }
+    let inv = bridge.inventory().unwrap();
+    assert_eq!((inv.free, inv.allocated, inv.quarantined), (0, 1, 0));
+    bridge.conservation(pool.snapshot()).unwrap();
+}
+
+#[test]
+fn initial_dirty_background_zero_failure_quarantines_linear() {
+    partial_zero_failure_bridge(false, false, true);
+}
+
+#[test]
+fn initial_dirty_background_zero_failure_quarantines_indexed() {
+    partial_zero_failure_bridge(true, false, true);
+}
+
+#[test]
+fn revoked_background_zero_failure_preserves_quarantine() {
+    for indexed in [false, true] {
+        partial_zero_failure_bridge(indexed, true, true);
+    }
+}
+
+#[test]
+fn foreground_zero_failure_matches_bridge_quarantine() {
+    for indexed in [false, true] {
+        for revoked in [false, true] {
+            partial_zero_failure_bridge(indexed, revoked, false);
+        }
+    }
+}
+
+#[test]
+fn background_zero_failure_recorder_rejection_retains_dirty_cursor() {
+    use cyxia_kernel_core::frame_meta_v0199::{FrameMeta as LedgerRow, Ledger, PoolBridge};
+    use std::cell::Cell;
+    struct RejectOnce<'a> {
+        bridge: PoolBridge<'a>,
+        reject: Cell<bool>,
+    }
+    impl FrameRecorder for RejectOnce<'_> {
+        fn alloc(
+            &self,
+            address: PhysAddr,
+            owner: TaskId,
+            generation: u64,
+        ) -> Result<(), FrameError> {
+            self.bridge.alloc(address, owner, generation)
+        }
+        fn zero_failed(&self, address: PhysAddr) -> Result<(), FrameError> {
+            if self.reject.get() {
+                return Err(FrameError::Ledger);
+            }
+            self.bridge.zero_failed(address)
+        }
+        fn begin_revoke(
+            &self,
+            address: PhysAddr,
+            owner: TaskId,
+            generation: u64,
+        ) -> Result<(), FrameError> {
+            self.bridge.begin_revoke(address, owner, generation)
+        }
+        fn finish_revoke(&self, address: PhysAddr) -> Result<(), FrameError> {
+            self.bridge.finish_revoke(address)
+        }
+        fn cleaned(&self, address: PhysAddr) -> Result<(), FrameError> {
+            self.bridge.cleaned(address)
+        }
+        fn retired(&self, address: PhysAddr) -> Result<(), FrameError> {
+            self.bridge.retired(address)
+        }
+    }
+    let ram = [region(0x1000, 1)];
+    let mut rows = [LedgerRow::ZERO; 1];
+    let recorder = RejectOnce {
+        bridge: PoolBridge::new(Ledger::initialize_pool(&mut rows, 0x1000, &ram, &[]).unwrap())
+            .unwrap(),
+        reject: Cell::new(true),
+    };
+    let mut metadata = [FrameMeta::EMPTY; 1];
+    let mut pool = FramePool::from_memory(&ram, &[], &mut metadata).unwrap();
+    pool.attach_recorder(&recorder);
+    let before = pool.snapshot();
+    let mut zero = TrackedZero {
+        base: 0x1000,
+        contents: vec![0xa5],
+        calls: 0,
+        fail: true,
+    };
+    assert_eq!(pool.clean_one(&mut zero), Err(FrameError::Ledger));
+    assert_eq!(pool.snapshot(), before);
+    assert_eq!(pool.alloc_clean(owner()), Err(FrameError::Again));
+    assert_eq!(recorder.bridge.inventory().unwrap().allocated, 0);
+    recorder.reject.set(false);
+    assert_eq!(pool.clean_one(&mut zero), Err(FrameError::ZeroFailed));
+    assert_eq!(recorder.bridge.inventory().unwrap().quarantined, 1);
+    zero.fail = false;
+    assert_eq!(pool.clean_one(&mut zero), Ok(true));
+    assert_eq!(
+        pool.alloc_clean(owner()).unwrap().address(),
+        PhysAddr(0x1000)
+    );
+    assert_eq!(zero.contents, [0]);
+    assert_eq!(recorder.bridge.inventory().unwrap().allocated, 1);
+}

@@ -565,8 +565,15 @@ impl<'a> FramePool<'a> {
         while self.next_dirty < self.meta.len() {
             let m = &mut self.meta[self.next_dirty];
             if m.state == State::Dirty {
-                // On failure this page remains dirty and the cursor stays here.
-                zeroer.zero(m.address)?;
+                // Mirror a failed clear just as alloc_zeroed does. The page
+                // remains dirty and unowned, with the cursor unchanged, even
+                // if the recorder rejects the quarantine transition.
+                if let Err(e) = zeroer.zero(m.address) {
+                    if let Some(r) = self.recorder {
+                        r.zero_failed(m.address)?;
+                    }
+                    return Err(e);
+                }
                 if let Some(r) = self.recorder {
                     r.cleaned(m.address)?;
                 }
