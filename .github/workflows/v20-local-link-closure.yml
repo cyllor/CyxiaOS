@@ -3,7 +3,7 @@ on:
   push:
     branches: [work/v020-gap-local-link-closure]
   pull_request:
-    branches: [fix/v020-v0199-contract-gaps]
+    branches: [fix/v020-v0199-contract-gaps, CyxiaOS-V0.30]
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,6 +37,8 @@ jobs:
           python3 -B tools/verify_v0199_local_link_graph.py \
             artifacts/local-link-${{ matrix.target }}/resolved-tree.txt \
             --output artifacts/local-link-${{ matrix.target }}/verdict.json
+          git rev-parse HEAD > artifacts/local-link-${{ matrix.target }}/commit.txt
+          git rev-parse HEAD^{tree} > artifacts/local-link-${{ matrix.target }}/git-tree.txt
           sha256sum artifacts/local-link-${{ matrix.target }}/resolved-tree.txt \
             > artifacts/local-link-${{ matrix.target }}/tree.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
