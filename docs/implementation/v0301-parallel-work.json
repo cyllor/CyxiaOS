@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "e71e3669deab67d46dc4a0d04dc26be560ab9a8f",
+  "base_sha": "4a3ab9a776e97fce67620f6959753619752c2c8b",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R22 ledger-only commit parent is the exact tested combined candidate tree; recheck current HEAD and blob identities before new assignment. DRAFT, no G1 freeze.",
+  "head_binding": "R23: exact R22 base, independently tested AI and counter candidates; target PR111 tree independently verified, synchronized without duplicate code. Check current HEAD/blob identities before editing; no G1 freeze.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -30,7 +30,9 @@
     "tools/test_v020_tls_peer.py",
     "tools/v020_production_modes.py",
     "tools/v0301_runtime_coverage.py",
-    "tools/test_v0301_runtime_coverage.py"
+    "tools/test_v0301_runtime_coverage.py",
+    "tools/verify_v020_signed_resident.py",
+    "tools/test_verify_v020_signed_resident.py"
   ],
   "packages": [
     {
@@ -871,13 +873,21 @@
       ],
       "shared_interface_version": "Exact R16 existing code only; no new ABI/schema/G1 freeze; recheck current HEAD/blobs before editing",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Approved bounded candidate after original F11/SAD-00 review and exact R16 blob recheck. New FindingCustody registration must not mutate current high-water from stale security/boot epoch; preserve legitimate historical exact replay, settlement, audit ACK and reap without new admission or loss of custody. No F13/native authority, publication, execution or advice ledger changes; reread exact relevant clauses; if conflict request main review. Add tests within same file; RED/GREEN and adjacent regression.",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Approved bounded candidate after original F11/SAD-00 review and exact R16 blob recheck. New FindingCustody registration must not mutate current high-water from stale security/boot epoch; preserve legitimate historical exact replay, settlement, audit ACK and reap without new admission or loss of custody. No F13/native authority, publication, execution or advice ledger changes; reread exact relevant clauses; if conflict request main review. Add tests within same file; RED/GREEN and adjacent regression. R23 original patch independently replayed and integrated; no competing edits; subsequent work read-only unless main assigns another package.",
       "delivery": {
-        "state": "NOT_RUN",
+        "state": "INTEGRATED_CANDIDATE_ONLY",
         "observed_base_blobs": {
           "crates/kernel-core/src/control_plane/security_finding.rs": "ad708e58495b7bf22ed9bacc9764daa974f48d41"
-        }
+        },
+        "actual_test_base": "4a3ab9a776e97fce67620f6959753619752c2c8b",
+        "code_commit": "a9eaf3e7effb0bdcc77a857094098a7b6e8c8802",
+        "code_tree": "cf59a892f6cc2dc874d3355d8610fc106fcf6bc0",
+        "patch_sha256": "f93e9c683604200cffc4bd9c37d72bb1c8e667711a969d3dc1eadb3a3c94618b",
+        "red": "12 pass / 1 fail, exit 101",
+        "green": "737 full + 71 adjacent pass, 0 ignored, stack 32 MiB; initial default-stack full run overflow recorded",
+        "cross_isa": "ARM/x86 kernel-core release builds PASS; full native boot and production linkage NOT_RUN",
+        "formal_closures": 0
       }
     },
     {
@@ -1273,15 +1283,20 @@
       "from": "R13-FS-FIXTURE-01",
       "to": "R21-FS-CHECKPOINT-CONSUMER-01",
       "condition": "prior fixture integrated; exclusive host-only consistency candidate"
+    },
+    {
+      "from": "R16-AI-FINDING-EPOCH-01",
+      "to": "MAIN-NATIVE-REGISTRATION",
+      "condition": "Current-epoch admission component regression passed; actual native control registration and authority boundary not yet proved."
     }
   ],
   "previous_round": {
-    "head": "e01715431d9ae6252b60ded9fc8adaa3d6281330",
-    "ci_run": 46287970219,
-    "ci": "7/7 success on previous exact HEAD; not R22 proof",
+    "head": "4a3ab9a776e97fce67620f6959753619752c2c8b",
+    "ci_run": 46293888526,
+    "ci": "7/7 success on exact R22 HEAD; not R23 proof",
     "integrated_candidates": [
-      "R21-FS-CHECKPOINT-CONSUMER-01",
-      "R16-CPU-MINIMUM-01"
+      "R16-AI-FINDING-EPOCH-01",
+      "R23-MAIN-F14-COUNTER-DELTA-01"
     ],
     "formal_closures": 0,
     "retained_candidates": [
@@ -1429,6 +1444,28 @@
       "sync_commit": "b020ef4acf332e8b5fcbeb58aecfb36be2fbcb95",
       "target_head": "c78becdd1f15b20e7839dd08b75cbdcb54e48958",
       "formal_closures": 0
+    },
+    {
+      "round": "R23",
+      "package_id": "R16-AI-FINDING-EPOCH-01",
+      "scope": "Reject stale first admission without blocking historical exact replay/settlement/audit; no AI authority changes.",
+      "code_commit": "a9eaf3e7effb0bdcc77a857094098a7b6e8c8802",
+      "formal_closures": 0
+    },
+    {
+      "round": "R23",
+      "package_id": "R23-MAIN-F14-COUNTER-DELTA-01",
+      "scope": "Host evidence validator: adjacent idle delta cannot exceed observed delta. Existing constraints retained. RED 4 invalid subcases; GREEN 154 tests. Development workflow includes regression.",
+      "code_commit": "812cbec774a29e3bbcff8128cc22bfbab1c29fd6",
+      "patch_sha256": "bccfe0d0d373bc8b703b6050ddb2fcd556de8a07fdf5ad1282bb4a771e349ecd",
+      "formal_closures": 0
+    },
+    {
+      "round": "R23",
+      "package_id": "R23-MAIN-F14-COUNTER-DELTA-01",
+      "scope": "Target engineering-only acceptance, PR111 three jobs and three artifacts verified, preview and final target tree equal; no performance or formal gate claim.",
+      "target_head": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
+      "formal_closures": 0
     }
   ],
   "gates": {
@@ -1494,6 +1531,39 @@
         "crates/prototype/tests/domain_tasks.rs"
       ],
       "blocker": "Target source blobs match prior base, but native service workload and applicable performance/production integration evidence remain missing."
+    },
+    {
+      "package_id": "R23-MAIN-F14-COUNTER-DELTA-01",
+      "state": "MERGED_TARGET_ENGINEERING_ONLY",
+      "source_commit": "812cbec774a29e3bbcff8128cc22bfbab1c29fd6",
+      "target_base": "c78becdd1f15b20e7839dd08b75cbdcb54e48958",
+      "target_candidate": "d6f6201c3c8b9ef2b1c0e8a201bc4436f9f206ed",
+      "tested_preview": "b4f268e2692544f30ee65011963230454481fc7d",
+      "tested_tree": "afa33bf8d7929a783e45d157585e838f69320402",
+      "ci_run": 46298479001,
+      "artifact_ids": [
+        15325405130,
+        15324772612,
+        15324094567
+      ],
+      "target_head": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
+      "pr": 111,
+      "rollback_boundary": [
+        "tools/verify_v020_signed_resident.py",
+        "tools/test_verify_v020_signed_resident.py",
+        ".github/workflows/v20-local-link-closure.yml"
+      ],
+      "formal_closures": 0
+    },
+    {
+      "package_id": "R16-AI-FINDING-EPOCH-01",
+      "state": "VERIFIED_DEV_ONLY_PENDING_TARGET_REVIEW",
+      "source_commit": "a9eaf3e7effb0bdcc77a857094098a7b6e8c8802",
+      "target_base": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
+      "rollback_boundary": [
+        "crates/kernel-core/src/control_plane/security_finding.rs"
+      ],
+      "blocker": "Native control integration and applicable runtime evidence missing; no target merge."
     }
   ]
 }

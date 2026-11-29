@@ -70,7 +70,7 @@ jobs:
             2>&1 | tee artifacts/local-network/guard-unit.log
           git rev-parse HEAD > artifacts/local-network/commit.txt
           git rev-parse HEAD^{tree} > artifacts/local-network/git-tree.txt
-          PYTHONPATH=tools python3 -B -m unittest -v tools.test_v020_tls_peer tools.test_verify_v020_signed_echo_load tools.test_verify_v020_production \
+          PYTHONPATH=tools python3 -B -m unittest -v tools.test_v020_tls_peer tools.test_verify_v020_signed_echo_load tools.test_verify_v020_production tools.test_verify_v020_signed_resident \
             2>&1 | tee artifacts/local-network/tls-peer-tests.log
           cargo test --locked --offline -p cyxia-net-transport \
             2>&1 | tee artifacts/local-network/transport-test.log
