@@ -3,7 +3,10 @@
 //! ACL/receipt/resource projection and transaction evidence. This component
 //! cannot mount a snapshot or clear an UNKNOWN journal obligation. No AI
 //! role or ordinary FileCap can construct recovery authority.
-use super::{Error, file_index_v0199::validate_snapshot_restore_system_projection};
+use super::{
+    Error, file_index_v0199::validate_snapshot_restore_system_projection,
+    file_media_unified_v1::SNAPSHOT_SLOTS,
+};
 use crate::control_plane::Identity;
 use sha2::{Digest, Sha256};
 fn hash(b: &[u8]) -> [u8; 32] {
@@ -207,6 +210,7 @@ impl RestoreGate {
             || p.key.request_seq == 0
             || p.snapshot.fs_uuid != p.prior.fs_uuid
             || p.snapshot.snapshot_id == 0
+            || u32::from(p.snapshot.slot) >= SNAPSHOT_SLOTS
             || p.snapshot.generation == 0
             || p.snapshot.root_hash == [0; 32]
             || p.request_hash == [0; 32]
@@ -315,6 +319,7 @@ impl RestoreGate {
             || key.request_seq == 0
             || snapshot.fs_uuid != self.view.fs_uuid
             || snapshot.snapshot_id == 0
+            || u32::from(snapshot.slot) >= SNAPSHOT_SLOTS
             || snapshot.generation == 0
             || snapshot.root_hash == [0; 32]
             || request_hash == [0; 32]

@@ -255,6 +255,10 @@ impl EvidenceLedger {
         let digest_new = digest(disposition);
         if row.has_terminal {
             return if row.disposition_hash == digest_new {
+                // Like an exact Advice retry, a successful terminal query
+                // observes trusted monotonic time without rewriting evidence.
+                // Otherwise a later admission could accept an older clock.
+                self.last_ns = now_ns;
                 Ok(AdviceResult::Finalized)
             } else {
                 Err(Error::Denied)

@@ -12,7 +12,11 @@ use super::{
 pub const MAX_THREADS: usize = 64;
 pub const MAX_PENDING: usize = 64;
 const WINDOW: u64 = 100_000_000;
-const GROUPS: usize = 64;
+// This owner admits ordinary business creation, not independent recovery.
+// Local bounds are necessary, not a proof of the global registry or of
+// threads created outside this owner. Those remain native loader obligations.
+const GROUPS: usize = 16;
+const MAX_GROUP_THREADS: usize = 8;
 const RECEIPTS: usize = 128; // bounded boot-local custody; no silent eviction
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Request {
@@ -373,7 +377,14 @@ impl Owner {
         authorize: impl FnOnce(&Request) -> Result<(), Error>,
     ) -> Result<Option<Started>, Error> {
         self.ready(now)?;
-        let occupied = self.rows.iter().flatten().filter(|r| r.occupied).count();
+        // Derive occupancy from the existing receipts (including UNKNOWN),
+        // not a second counter that can be released ahead of completion proof.
+        let mut occupied = 0;
+        let mut group_occupied = [0usize; GROUPS];
+        for row in self.rows.iter().flatten().filter(|r| r.occupied) {
+            occupied += 1;
+            group_occupied[self.group(row.req.group)?] += 1;
+        }
         if other_live.checked_add(occupied).ok_or(Error::Exhausted)? >= MAX_THREADS {
             return Ok(None);
         }
@@ -387,7 +398,11 @@ impl Owner {
             if r.state != State::Queued {
                 continue;
             }
-            let g = self.groups[self.group(r.req.group)?].unwrap();
+            let gi = self.group(r.req.group)?;
+            if group_occupied[gi] >= MAX_GROUP_THREADS {
+                continue;
+            }
+            let g = self.groups[gi].unwrap();
             let used = if g.window == now / WINDOW { g.used } else { 0 };
             if used >= Self::limit(g, now) {
                 continue;

@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Offline review of the two bounded V0.30.1 CI fixtures; never issue a Verdict.
+
+Run only on independently SHA-256-verified CI archives and an exact source
+snapshot. Replaying captured evidence cannot establish a fresh native run,
+formal run identity, or physical hardware behavior. The resident serial-only
+lane is intentionally outside this reviewer.
+"""
+import argparse
+import base64
+import hashlib
+import json
+from pathlib import Path
+
+from transport import FrameDecoder
+import verify_smp as smp
+import verify_v020_production as prod
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def sha(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def strict_json(raw):
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            require(key not in result, 'duplicate JSON key: ' + key)
+            result[key] = value
+        return result
+    return json.loads(raw, object_pairs_hook=pairs)
+
+
+def check_files(root, manifest, required):
+    require(isinstance(manifest, dict) and set(manifest) == required,
+            'incomplete or unexpected evidence manifest')
+    root = root.resolve()
+    for name, digest in manifest.items():
+        rel = Path(name)
+        path = root / rel
+        require(not rel.is_absolute() and '..' not in rel.parts and path.is_file()
+                and path.resolve().is_relative_to(root) and not path.is_symlink(),
+                'unsafe or missing evidence: ' + name)
+        require(sha(path) == digest, 'hash mismatch: ' + name)
+
+
+def replay_qmp(raw):
+    """Check ordered QMP request/reply correlation, UART and stopped readbacks."""
+    pending = None
+    seen = set()
+    cpu = None
+    serial = bytearray()
+    pages = {}
+    stopped = quit_seen = greeting = False
+    for line in raw.splitlines():
+        row = strict_json(line)
+        m = row['message']
+        direction = row['direction']
+        require(direction in ('send', 'receive'), 'invalid QMP direction')
+        if direction == 'receive' and 'QMP' in m:
+            require(not greeting and not seen and m['QMP']['version']['qemu'] ==
+                    {'major': 10, 'minor': 2, 'micro': 2}, 'wrong QMP greeting')
+            greeting = True
+            continue
+        require(greeting, 'missing QMP greeting')
+        if direction == 'receive' and 'event' in m:
+            require('id' not in m, 'event has response identity')
+            continue
+        require(not quit_seen, 'command after quit')
+        if direction == 'send':
+            ident = m.get('id')
+            require(pending is None and type(ident) is int and ident not in seen,
+                    'duplicate or overlapping QMP request')
+            seen.add(ident)
+            pending = m
+            continue
+        require(pending is not None and m.get('id') == pending['id'] and
+                'return' in m and 'error' not in m, 'unmatched or failed QMP response')
+        cmd, args, ret = pending['execute'], pending.get('arguments', {}), m['return']
+        pending = None
+        if cmd == 'query-cpus-fast':
+            require(not stopped and cpu is None and isinstance(ret, list) and len(ret) == 4
+                    and all(type(c.get('cpu-index')) is int and c.get('target') == 'aarch64'
+                            and c.get('qom-type') == 'cortex-a53-arm-cpu' for c in ret)
+                    and {c['cpu-index'] for c in ret} == {0,1,2,3}, 'wrong CPU roster')
+            cpu = ret
+        elif cmd == 'ringbuf-read':
+            require(not stopped and cpu is not None and args ==
+                    {'device': 'cyxlog', 'format': 'base64', 'size': 1048576}, 'wrong UART request')
+            serial.extend(base64.b64decode(ret, validate=True))
+            require(len(serial) <= 2*1024*1024, 'UART budget exceeded')
+        elif cmd == 'stop':
+            require(not stopped and cpu is not None and bool(serial), 'invalid stop order')
+            stopped = True
+        elif cmd == 'pmemsave':
+            name = Path(args['filename']).name
+            require(stopped and name not in pages and args['size'] == 4096 and
+                    type(args['val']) is int and args['val'] >= 0 and args['val'] % 4096 == 0,
+                    'invalid or duplicate stopped readback')
+            pages[name] = (args['val'], args['size'])
+        elif cmd == 'quit':
+            require(stopped and pages, 'quit before readback')
+            quit_seen = True
+        elif cmd == 'qmp_capabilities':
+            require(cpu is None and not stopped, 'late QMP capabilities')
+        else:
+            raise ValueError('unsupported QMP command: ' + cmd)
+    require(pending is None and greeting and quit_seen and cpu is not None,
+            'incomplete QMP transcript')
+    return cpu, bytes(serial), pages
+
+
+def report_scope(kind):
+    require(kind in ('smp', 'diagnostic'), 'not a supported bounded fixture')
+    return {'scope': 'offline-bounded-fixture-review', 'fixture': kind,
+            'formal_proofs_issued': 0, 'new_native_run': False,
+            'G4-QEMU': 'NOT_EVALUATED', 'G5-ARCH': 'NOT_EVALUATED'}
+
+
+def review(kind, evidence, source, elf, qemu):
+    report = report_scope(kind)
+    s = strict_json((evidence/'summary.json').read_text())
+    expected_scope = {'smp': 'native-execution-fixture',
+                      'diagnostic': 'native-v020-production-skeleton'}[kind]
+    require(s['status'] == 'PASS' and s['scope'] == expected_scope and
+            s['model_driven'] is False and s['qemu_exit'] == 0, 'wrong fixture outcome/scope')
+    if kind == 'diagnostic':
+        for key in ('full_authority', 'real_models', 'authenticated_net_mode',
+                    'media_staging_enabled', 'live_control_mode', 'tls_echo_turn_verified'):
+            require(s[key] is False, 'unsupported diagnostic promotion: ' + key)
+    else:
+        for key in ('runtime_truth_attested', 'production_isolation_verified',
+                    'host_physical_isolation_verified', 'native_cluster_verified'):
+            require(s[key] is False, 'unsupported SMP promotion: ' + key)
+    files = {'serial.bin','serial.txt','native-page.bin','source-manifest.json','qmp.jsonl','qemu-stderr.log'}
+    if kind == 'diagnostic':
+        files |= {'copy-primary-l1.bin','copy-secondary-l1.bin','copy-l2.bin','copy-l3.bin'}
+    check_files(evidence, s['evidence_sha256'], files)
+    require(sha(elf) == s['elf_sha256'] and sha(qemu) == s['qemu_sha256'], 'ELF/QEMU identity mismatch')
+    manifest_path = evidence/'source-manifest.json'
+    require(sha(manifest_path) == s['source_manifest_sha256'], 'source manifest identity mismatch')
+    manifest = strict_json(manifest_path.read_text())
+    expected = set(prod.PRODUCTION_SOURCES) if kind == 'diagnostic' else set(smp.working_tree_names(source))
+    check_files(source, manifest, expected)
+    cpu, serial, pages = replay_qmp((evidence/'qmp.jsonl').read_text())
+    require(cpu == s['qmp_cpus'] and serial == (evidence/'serial.bin').read_bytes(), 'QMP/summary or UART mismatch')
+    decoder = FrameDecoder()
+    decoded = b''.join(decoder.feed(serial))
+    require(not decoder.buffer and decoder.loss == decoder.corrupt == 0 and
+            decoded == (evidence/'serial.txt').read_bytes() and
+            s['transport'] == {'frames':decoder.frames, 'lost':0, 'corrupt':0}, 'UART decode mismatch')
+    image = elf.read_bytes()
+    location = smp.profile(image)
+    require(pages.get('native-page.bin') == (location['pa'],4096), 'native page address not bound to ELF')
+    page = (evidence/'native-page.bin').read_bytes()
+    observations = (smp.validate if kind == 'smp' else prod.Production().validate)(decoded,page,len(cpu))
+    require(json.loads(json.dumps(observations)) == s['observations'], 'raw observations differ from summary')
+    expected_pages = {'native-page.bin'}
+    if kind == 'diagnostic':
+        class Readback:
+            def execute(self, cmd, args):
+                name = Path(args['filename']).name
+                require(cmd == 'pmemsave' and pages.get(name) == (args['val'],args['size'])
+                        and name not in expected_pages, 'copy readback not bound to ELF/QMP')
+                expected_pages.add(name)
+        copy = prod.supervisor_copy_windows(image, Readback(), evidence,
+                                            decoded.decode('ascii').splitlines(), syscall_copy=True)
+        require(copy['syscall_copy_window'] == s['syscall_copy_window'], 'copy-window summary mismatch')
+    require(set(pages) == expected_pages, 'unexpected stopped readback')
+    report.update(review_status='CONSISTENT_FIXTURE_ONLY', source_files=len(manifest),
+                  uart_frames=decoder.frames, stopped_pages=len(pages), observations=observations)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('kind', choices=('smp','diagnostic'))
+    for arg in ('evidence','source','elf','qemu'):
+        parser.add_argument('--'+arg, required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        result = review(args.kind,args.evidence,args.source,args.elf,args.qemu)
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        print(json.dumps(dict(report_scope(args.kind), review_status='REJECTED', error=str(exc))))
+        return 1
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
