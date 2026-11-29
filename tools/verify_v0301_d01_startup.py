@@ -75,6 +75,8 @@ def budget_prefix(raw, generations, ordinary_start=None):
     limit = count if sealed else SIGNED_EARLY_CAPACITY
     prefix = list(SIGNED_ROW.iter_unpack(raw[start:start + limit * SIGNED_ROW.size]))
     decisions = {2: [], 8: []}
+    decision_spent = {}
+    decision_violations = []
     complete = 0
     for end, tick, quota, deadline, scope, lower, actor, generation in prefix:
         slot = (scope >> 8) & 255
@@ -87,10 +89,29 @@ def budget_prefix(raw, generations, ordinary_start=None):
         actual = tick - counter
         ordinary = (0 < quota <= NATIVE_DECISION_TURN if ordinary_start is None
                     else 0 < ordinary_start <= wall)
-        if actor in decisions and ordinary:
-            require(generations.get(actor, generation) == generation, "wrong Decision role generation")
-            decisions[actor].append(dict(actual_ns=actual, quota_ns=quota, finished_ns=end,
-                                         returns=scope >> 32))
+        if actor in decisions:
+            # D01's controller and Publisher consume the same prepaid domain
+            # credit. Keep cold-start charges in the window when ordinary
+            # execution opens; do not turn per-role maxima into a shared proof.
+            window = wall // WINDOW_NS
+            spent = decision_spent.get(window, 0)
+            returns = scope >> 32
+            if not ((scope & 255) == 3 and ((scope >> 16) & 0xffff) == 1
+                    and generations.get(actor) == generation
+                    and 0 < quota <= DECISION_DOMAIN_QUOTA - spent
+                    and actual <= quota <= (window + 1) * WINDOW_NS - wall
+                    and wall < end <= deadline <= min((window + 1) * WINDOW_NS, wall + 50_000_000)
+                    and (end - 1) // WINDOW_NS == window
+                    and (not ordinary or (quota <= NATIVE_DECISION_TURN and returns <= 4
+                                          and (returns == 0 or actual > 0)))):
+                decision_violations.append(dict(row=complete, actor=actor, window=window,
+                                                spent_ns=spent, actual_ns=actual, quota_ns=quota,
+                                                scope=scope, finished_ns=end, deadline_ns=deadline))
+            # Retain actual measured debit and raw evidence even when invalid.
+            decision_spent[window] = spent + actual
+            if ordinary:
+                decisions[actor].append(dict(actual_ns=actual, quota_ns=quota, finished_ns=end,
+                                             returns=returns))
         wall, counter, before = end, tick, lower
         complete += 1
     if sealed:
@@ -98,7 +119,7 @@ def budget_prefix(raw, generations, ordinary_start=None):
     else:
         require(not any(map(any, prefix[complete + 1:])), "hole in native budget trace prefix")
     return dict(sealed=sealed, complete_rows=complete, ordinary_start_ns=ordinary_start,
-                decision_turns=decisions)
+                decision_turns=decisions, decision_violations=decision_violations)
 
 
 def read_decision_totals(raw):
@@ -165,7 +186,8 @@ def completed_single_plan(controller, publisher):
 
 
 def verify_positive(lines, probes, control, lock, trace, rounds):
-    require(not any(line.startswith((*FATAL, LOCK_CLOSED)) for line in lines), "control fenced before readback")
+    require(not any(line.startswith((*FATAL, LOCK_CLOSED, CONTROL_UNREADY)) for line in lines),
+            "control fenced or unready before readback")
     ready = rows(lines, CONTROL_READY)
     require(len(ready) == 1, "missing deterministic startup decision")
     boot, controller, initial = ready[0]
@@ -174,7 +196,11 @@ def verify_positive(lines, probes, control, lock, trace, rounds):
             and lines.index(next(line for line in lines if line.startswith(CONTROL_READY + " ")))
             < lines.index(next(line for line in lines if line.startswith(BUSINESS_READY + " "))),
             "business did not open after the same-boot controller")
-    require(any(min(values) > 0 for values in rows(lines, BUSINESS)), "missing business CPU progress")
+    opened = lines.index(next(line for line in lines if line.startswith(BUSINESS_READY + " ")))
+    require(all(index > opened for index, line in enumerate(lines) if line.startswith(BUSINESS + " "))
+            and any(min(values) > 0 for values in rows(lines, BUSINESS)),
+            "missing business CPU progress or progress before business open")
+    require(not trace["decision_violations"], "invalid shared D01 Decision budget prefix")
     require(lock["status"] == "WITHIN_LOCAL_LIMITS"
             and not lock["admission_closed"]
             and {sample["operation"] for sample in lock["samples"]} == {"replace", "copy"},
@@ -396,7 +422,11 @@ def capture(args, output, report):
                 report["observed_receipts"] = [receipt for _, receipt in partial]
                 if totals is not None and partial:
                     verify_decision_totals(totals, partial[-1][1]["completed_ns"])
-                    report["observed_budget_verified"] = True
+                    # A lifetime maximum does not replace prefix window accounting.
+                    report["observed_budget_verified"] = (
+                        not report["budget"]["decision_violations"]
+                        and all(report["budget"]["decision_turns"][role] for role in (2, 8)))
+                    report["observed_budget_scope"] = "bounded_prefix_and_lifetime_maxima_only"
                 receipts = verify_positive(lines, probes, control, report["policy_lock"], report["budget"], args.rounds)
                 require(all(report[field] is not None for field, _, sym in init_paths if sym is not None),
                         "missing private policy-lock initialization in the signed fixture")

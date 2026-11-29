@@ -15,6 +15,84 @@ def report(plan, version):
 
 
 class D01VerifierTests(unittest.TestCase):
+    def test_ordinary_decision_prefix_checks_shared_credit_and_scope(self):
+        # Both roles draw on the same D01 window, including cold-start debit.
+        def trace_for(turns):
+            raw = bytearray(SIGNED_EARLY_TRACE_BYTES)
+            start, tick = 1000, 50
+            SIGNED_HEADER.pack_into(raw, 0, 0, 0, 0, start, tick, 900, *([0] * 14))
+            at = SIGNED_HEADER.size + SIGNED_FRAME_SPAN.size
+            for i, (actor, actual, grant, end, deadline, category, domain) in enumerate(turns):
+                slot = verify_v0301_d01_startup.ROLES.index(actor) + 1
+                scope = category | (slot << 8) | (domain << 16) | (1 << 32)
+                tick += actual
+                SIGNED_ROW.pack_into(raw, at + i * SIGNED_ROW.size, end, tick, grant,
+                                     deadline, scope, end - 1, actor, 1)
+            return raw
+
+        first = (2, 300000, 400000, 400000, 50001000, 3, 1)
+        second = (8, 200000, 200000, 700000, 50400000, 3, 1)
+        lines = ["V020_SIGNED_CONTROL_READY a=2 b=1 c=8", "V020_SIGNED_BUSINESS_READY a=2 b=14 c=0",
+                 "V020_SIGNED_BUSINESS_PROGRESS a=3 b=1 c=2"]
+        probes = {role: [DECISION_MAGIC | role, 0, 2, 2, 4, 0, 10, 0, 9, 10] for role in (2, 8)}
+        lock = {"status": "WITHIN_LOCAL_LIMITS", "admission_closed": False,
+                "samples": [{"operation": "replace"}, {"operation": "copy"}]}
+        control = report(9, 1) + report(10, 2)
+
+        def accept(turns, ordinary_start=1000):
+            trace = budget_prefix(trace_for(turns), {2: 1, 8: 1}, ordinary_start)
+            return verify_positive(lines, probes, control, lock, trace, 2)
+
+        self.assertEqual(len(accept([first, second])), 2)
+        under = (8, 150000, 200000, 700000, 50400000, 3, 1)
+        self.assertEqual(len(accept([first, under])), 2)
+        cases = {
+            "cumulative overrun": (8, 300000, 400000, 800000, 50400000, 3, 1),
+            "overcommit only": (8, 100000, 400000, 700000, 50400000, 3, 1),
+            "expired grant": (8, 200000, 200000, 700000, 699999, 3, 1),
+            "wrong class": (8, 200000, 200000, 700000, 50400000, 4, 1),
+            "wrong domain": (8, 200000, 200000, 700000, 50400000, 3, 2),
+            "single overrun": (8, 210000, 200000, 700000, 50400000, 3, 1),
+        }
+        for name, invalid in cases.items():
+            with self.subTest(case=name), self.assertRaises(ValueError):
+                accept([first, invalid])
+        # Cold-start usage remains charged when ordinary work opens in the same window.
+        cold = (8, 150000, 500000, 200000, 50001000, 3, 1)
+        ordinary = (2, 200000, 350000, 500000, 50200000, 3, 1)
+        extra = (8, 200000, 200000, 800000, 50500000, 3, 1)
+        with self.assertRaises(ValueError):
+            accept([cold, ordinary, extra], 200000)
+        # A real window reset is not an overcommit: a gap establishes the next start.
+        new_window = (8, 300000, 400000, WINDOW_NS + 500000, WINDOW_NS + 50000000, 3, 1)
+        raw = trace_for([first])
+        at = SIGNED_HEADER.size + SIGNED_FRAME_SPAN.size
+        SIGNED_ROW.pack_into(raw, at + SIGNED_ROW.size, WINDOW_NS + 1000, 300050,
+                             0, 0, 0, WINDOW_NS + 999, 0, 0)
+        slot = verify_v0301_d01_startup.ROLES.index(8) + 1
+        SIGNED_ROW.pack_into(raw, at + 2 * SIGNED_ROW.size, new_window[3], 600050,
+                             new_window[2], new_window[4], 3 | (slot << 8) | (1 << 16) | (1 << 32),
+                             new_window[3] - 1, 8, 1)
+        trace = budget_prefix(raw, {2: 1, 8: 1}, 1000)
+        self.assertEqual(len(verify_positive(lines, probes, control, lock, trace, 2)), 2)
+
+    def test_positive_startup_rejects_contradictory_readiness_and_early_progress(self):
+        ready = "V020_SIGNED_CONTROL_READY a=2 b=1 c=8"
+        opened = "V020_SIGNED_BUSINESS_READY a=2 b=14 c=0"
+        progress = "V020_SIGNED_BUSINESS_PROGRESS a=3 b=1 c=2"
+        probes = {role: [DECISION_MAGIC | role, 0, 2, 2, 4, 0, 10, 0, 9, 10] for role in (2, 8)}
+        lock = {"status": "WITHIN_LOCAL_LIMITS", "admission_closed": False,
+                "samples": [{"operation": "replace"}, {"operation": "copy"}]}
+        trace = {"decision_violations": [], "decision_turns": {
+            role: [{"returns": 1, "actual_ns": 20, "quota_ns": 30}] for role in (2, 8)}}
+        control = report(9, 1) + report(10, 2)
+        self.assertEqual(len(verify_positive([ready, opened, progress], probes, control, lock, trace, 2)), 2)
+        for lines in ([ready, opened, progress, "V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0"],
+                      [progress, ready, opened], [ready, progress, opened],
+                      [progress, ready, opened, progress]):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                verify_positive(lines, probes, control, lock, trace, 2)
+
     def test_startup_publisher_phases_are_distinct_prepaid_staged_settlements(self):
         trace = bytearray(SIGNED_EARLY_TRACE_BYTES)
         start, tick = 1000, 50
@@ -86,7 +164,7 @@ class D01VerifierTests(unittest.TestCase):
         probes = {role: [DECISION_MAGIC | role, 0, 2, 2, 4, 0, 10, 0, 9, 10] for role in (2, 8)}
         lock = {"status": "WITHIN_LOCAL_LIMITS", "admission_closed": False,
                 "samples": [{"operation": "replace"}, {"operation": "copy"}]}
-        trace = {"decision_turns": {role: [{"returns": 1, "actual_ns": 20, "quota_ns": 30}]
+        trace = {"decision_violations": [], "decision_turns": {role: [{"returns": 1, "actual_ns": 20, "quota_ns": 30}]
                                     for role in (2, 8)}}
         control = report(9, 1) + report(10, 2)
         result = verify_positive(lines, probes, control, lock, trace, 2)

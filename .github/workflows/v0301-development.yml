@@ -89,7 +89,7 @@ jobs:
           set -euo pipefail
           git rev-parse HEAD > artifacts/v0301-host/python-commit.txt
           git rev-parse HEAD^{tree} > artifacts/v0301-host/python-tree.txt
-          PYTHONPATH=tools python3 -B -m unittest -v tools.test_v020_tls_peer tools.test_verify_v020_signed_echo_load tools.test_verify_v020_production tools.test_v0301_runtime_coverage tools.test_verify_v020_signed_resident \
+          PYTHONPATH=tools python3 -B -m unittest -v tools.test_v020_tls_peer tools.test_verify_v020_signed_echo_load tools.test_verify_v020_production tools.test_v0301_runtime_coverage tools.test_verify_v020_signed_resident tools.test_verify_v0301_d01_startup \
             2>&1 | tee artifacts/v0301-host/python-evidence-regression.log
       - name: Existing source guards and formatting
         if: always()
