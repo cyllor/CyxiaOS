@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "4a3ab9a776e97fce67620f6959753619752c2c8b",
+  "base_sha": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R23: exact R22 base, independently tested AI and counter candidates; target PR111 tree independently verified, synchronized without duplicate code. Check current HEAD/blob identities before editing; no G1 freeze.",
+  "head_binding": "R24: preserve independently arrived 58a5f719 VM atomic-admission/D01 service phases commit, exact CI 46301801099 verified 7/7. Main code tree 4d925803 adds only CPU fairness and default local-store tests; candidate evidence, not G1 freeze. Re-read live HEAD and blobs before any work; old overlapping candidate bytes cannot be applied blindly.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -60,13 +60,18 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce root-capacity/duplicate-token failures; design and test bounded registration candidate. No second authority; paired page API and native registration require main review. R13: recover original exact patch/evidence first; no duplicate candidate. R15 retain paired admission priority; exact complete original candidate and independent evidence required before integration, not another redundant patch.",
+      "scope": "Reproduce root-capacity/duplicate-token failures; design and test bounded registration candidate. No second authority; paired page API and native registration require main review. R13: recover original exact patch/evidence first; no duplicate candidate. R15 retain paired admission priority; exact complete original candidate and independent evidence required before integration, not another redundant patch. R24: incoming 58a5f719 changes overlapping authority/source; previous candidate is retained for provenance only and must NOT be applied. READ-ONLY exact-head reconciliation and independent negative tests until main assigns a replacement; report residual defect, exact current blobs, contract and dependency. No parallel authority or shared API edit.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
         "note": "No R13 verified original candidate bytes. Recover exact original patch and evidence; do not duplicate or infer integration."
       },
-      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+      "reconciliation": {
+        "state": "READ_ONLY_REBASE_REQUIRED",
+        "observed_head": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
+        "prior_delivery_retained": true
+      }
     },
     {
       "package_id": "R11-F13-01",
@@ -93,13 +98,18 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Separate same-object attenuation and creation grants; prove stale/revoking rejection. No new independent production family registry or changes to quota/page APIs. R13: recover original exact patch/evidence first; no duplicate candidate. R15 retain family-gate priority; exact complete original candidate and independent evidence required before integration.",
+      "scope": "Separate same-object attenuation and creation grants; prove stale/revoking rejection. No new independent production family registry or changes to quota/page APIs. R13: recover original exact patch/evidence first; no duplicate candidate. R15 retain family-gate priority; exact complete original candidate and independent evidence required before integration. R24: incoming 58a5f719 changes overlapping authority/source; previous candidate is retained for provenance only and must NOT be applied. READ-ONLY exact-head reconciliation and independent negative tests until main assigns a replacement; report residual defect, exact current blobs, contract and dependency. No parallel authority or shared API edit.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
         "note": "No R13 verified original candidate bytes. Recover exact original patch and evidence; do not duplicate or infer integration."
       },
-      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+      "reconciliation": {
+        "state": "READ_ONLY_REBASE_REQUIRED",
+        "observed_head": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
+        "prior_delivery_retained": true
+      }
     },
     {
       "package_id": "R11-CPU-01",
@@ -161,14 +171,19 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce startup order and failure unwinding; service sequencing only. signed_business and signed_control/native are main-owned; propose needed interface changes rather than editing them. R13 reported partial-open failure; main owns signed_business authority and actual readiness. No new shared authority edits until main assigns. R15 fresh Resident fixture still missing_startup_authority, do not treat emulator restoration as control readiness.",
+      "scope": "Reproduce startup order and failure unwinding; service sequencing only. signed_business and signed_control/native are main-owned; propose needed interface changes rather than editing them. R13 reported partial-open failure; main owns signed_business authority and actual readiness. No new shared authority edits until main assigns. R15 fresh Resident fixture still missing_startup_authority, do not treat emulator restoration as control readiness. R24: incoming 58a5f719 changes overlapping authority/source; previous candidate is retained for provenance only and must NOT be applied. READ-ONLY exact-head reconciliation and independent negative tests until main assigns a replacement; report residual defect, exact current blobs, contract and dependency. No parallel authority or shared API edit.",
       "delivery": {
         "state": "VERIFIED_LOCAL_PENDING_NATIVE_AND_CONTROL_READY",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
         "patch_sha256": "91e84feea905355e37ad96256107b1330ed6a079bfb467a5b7401aa872cad1d0",
         "note": "R13 applied in five-package trial; four source checks passed; excluded from final tree because actual deterministic controller readiness is not proved by install_control success. No signed native retest."
       },
-      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+      "reconciliation": {
+        "state": "READ_ONLY_REBASE_REQUIRED",
+        "observed_head": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
+        "prior_delivery_retained": true
+      }
     },
     {
       "package_id": "R11-SINGLE-01",
@@ -327,14 +342,19 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce cross-ledger identity and allocator collision; implement only within owner boundary, preserve UNKNOWN/retirement. Any change to paired quota interface or handle ABI requires main decision before edit. R13 reported retry blocked by quarantine-first wrapper; retain UNKNOWN custody. Main must coordinate task_vm and credit pair; do not bypass or add second root.",
+      "scope": "Reproduce cross-ledger identity and allocator collision; implement only within owner boundary, preserve UNKNOWN/retirement. Any change to paired quota interface or handle ABI requires main decision before edit. R13 reported retry blocked by quarantine-first wrapper; retain UNKNOWN custody. Main must coordinate task_vm and credit pair; do not bypass or add second root. R24: incoming 58a5f719 changes overlapping authority/source; previous candidate is retained for provenance only and must NOT be applied. READ-ONLY exact-head reconciliation and independent negative tests until main assigns a replacement; report residual defect, exact current blobs, contract and dependency. No parallel authority or shared API edit.",
       "delivery": {
         "state": "VERIFIED_BYTES_BLOCKED_SHARED_AUTHORITY",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
         "patch_sha256": "0489d4a712b9832fec260e9784c5d9b153d6cdf52c6f7efc060535cc0451f8b8",
         "note": "R13 byte/ZIP and apply-check verified, not integrated; retain UNKNOWN custody, reserve_exact admission and cross-root identity counterexamples for MAIN-PAIRED-ADMISSION."
       },
-      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+      "reconciliation": {
+        "state": "READ_ONLY_REBASE_REQUIRED",
+        "observed_head": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
+        "prior_delivery_retained": true
+      }
     },
     {
       "package_id": "R11-HAL-01",
@@ -364,14 +384,15 @@
       ],
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "First diagnose READ POLL failure with real device traces; separately test DTB identity rejection. No file journal semantics, composition or shared IRQ registration changes. R14: use original R13 push artifacts, not PR-only query. Obtain exact completion length/status/token before any native fix. Request ownership of any extra driver/queue files from main before modifying; no repeat original candidate. R15 main recovered libfdt/libslirp: existing runtime dependencies archive 15278310146 (SHA256 0090bd5fc6328d121d20a66ceebb28ea67ea2f69575a15d690fad81f91c4e501), both QEMU 10.2.2 variants executable. Reuse pinned offline toolchain run 46181405652, independent outputs. First replay existing scratch device READ/POLL on actual guest, collect exact device completion length/status/token and reset/FLUSH if available. Ordinary stock/diagnostic/resident fixture success is not scratch or signed-production success. Preserve original candidate, GIC mapping acceptance diagnostics must be reconciled within same fdt ownership; do not edit shared boot or quota. R17 independently replayed R16-HAL-SCRATCH-HOST-IO-03 raw A/B traces (R15 guest same recorded hashes/initial disk, cache=none, OverlayFS EIO x2, tmpfs 17243 successes); no physical persistence/full token proof. Keep DTB candidate pending native GREEN. Preflight isolated host direct I/O, no guest check weakening.",
+      "state": "SUPERSEDED_BY_R24_HAL_DTB",
+      "scope": "First diagnose READ POLL failure with real device traces; separately test DTB identity rejection. No file journal semantics, composition or shared IRQ registration changes. R14: use original R13 push artifacts, not PR-only query. Obtain exact completion length/status/token before any native fix. Request ownership of any extra driver/queue files from main before modifying; no repeat original candidate. R15 main recovered libfdt/libslirp: existing runtime dependencies archive 15278310146 (SHA256 0090bd5fc6328d121d20a66ceebb28ea67ea2f69575a15d690fad81f91c4e501), both QEMU 10.2.2 variants executable. Reuse pinned offline toolchain run 46181405652, independent outputs. First replay existing scratch device READ/POLL on actual guest, collect exact device completion length/status/token and reset/FLUSH if available. Ordinary stock/diagnostic/resident fixture success is not scratch or signed-production success. Preserve original candidate, GIC mapping acceptance diagnostics must be reconciled within same fdt ownership; do not edit shared boot or quota. R17 independently replayed R16-HAL-SCRATCH-HOST-IO-03 raw A/B traces (R15 guest same recorded hashes/initial disk, cache=none, OverlayFS EIO x2, tmpfs 17243 successes); no physical persistence/full token proof. Keep DTB candidate pending native GREEN. Preflight isolated host direct I/O, no guest check weakening. R24 retires the old write assignment (candidate not integrated, original bytes unavailable to main); retain all previous evidence and scratch I/O diagnosis read-only. No replay of old patch. Fresh DTB-only candidate authorized below, scratch/IRQ shared interfaces remain main-coordinated.",
       "delivery": {
         "state": "VERIFIED_LOCAL_PENDING_NATIVE",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
         "note": "Patch/evidence verified, local FDT tests passed; native candidate boot NOT_RUN. Keep pending."
       },
-      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+      "superseded_by": "R24-HAL-DTB-IDENTITY-01"
     },
     {
       "package_id": "R11-FS-01",
@@ -912,14 +933,15 @@
       ],
       "shared_interface_version": "R18 exact existing blob dd02d0d92c3eb44a43557a862e51bdecab9a3390 checked by main; re-read current HEAD/blobs before edit; no ABI change",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Main approved SAD/F05/F06/F07 original DOCX and exact source identity. Extract proven local-only tests to native_local_store.rs with no cluster feature; retain historical Engine-specific test and every local assertion. Demonstrate default and historical feature coverage, real broker path, failure behavior, no duplicated or weakened tests. Only these two test files. No production source, Cargo, media schema, TLS or old ABI edits.",
+      "state": "SUPERSEDED_BY_R24_MAIN",
+      "scope": "Main approved SAD/F05/F06/F07 original DOCX and exact source identity. Extract proven local-only tests to native_local_store.rs with no cluster feature; retain historical Engine-specific test and every local assertion. Demonstrate default and historical feature coverage, real broker path, failure behavior, no duplicated or weakened tests. Only these two test files. No production source, Cargo, media schema, TLS or old ABI edits. R24 main supersedes old unreceived candidate with independent exact-HEAD RED/GREEN migration; no duplicate candidate. See R24-MAIN-SINGLE-LOCAL-STORE-DEFAULT-01.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
           "crates/prototype/tests/native_unified_store.rs": "dd02d0d92c3eb44a43557a862e51bdecab9a3390"
         }
-      }
+      },
+      "superseded_by": "R24-MAIN-SINGLE-LOCAL-STORE-DEFAULT-01"
     },
     {
       "package_id": "R16-PHYS-ZERO-FAILURE-01",
@@ -1161,6 +1183,104 @@
         "main_checks": "Independent exact-base RED: 29 tests, 16 failing subtests; GREEN: 217 tests, 42/42 read-only media matrix; combined Python 238. Host-only; no signing, native recovery or schema change.",
         "formal_closures": 0
       }
+    },
+    {
+      "base_sha": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "shared_interface_version": "R24 exact base; DRAFT, no ABI/schema/budget change",
+      "dependencies": [],
+      "package_id": "R24-MAIN-CPU-WAIT-AGE-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "主线集成/CPU 并发机制",
+      "design_refs": "F02 主§8.1–8.2",
+      "authority_objects": [
+        "Scheduler runnable fairness age; no budget or ABI changes"
+      ],
+      "existing_files": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs"
+      ],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Main exact-HEAD RED/GREEN; preserve runnable wait age on zero/failed workload turns and charge actual overhead. Follow-up native fairness workload read-only until new ownership.",
+      "delivery": {
+        "state": "VERIFIED_LOCAL_CANDIDATE",
+        "source_commit": "e6cca08f2dedb0ad18c0c40f67ad8ee467419945",
+        "source_tree": "4d925803f711f371f28e14293cbbdeef3e97595a",
+        "patch_sha256": "f1dd4025bd4fcdf50a96f10f05e8b55ef27d867d8c390b90ed170c205a718436",
+        "red": "70 passed, 1 failed, exit 101",
+        "green": "71 passed; adjacent 27 passed; ARM and x86 prototype+kernel-core release builds passed; native signed workload NOT_RUN",
+        "formal_closures": 0
+      }
+    },
+    {
+      "base_sha": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "shared_interface_version": "R24 exact base; DRAFT, no ABI/schema/budget change",
+      "dependencies": [],
+      "package_id": "R24-MAIN-SINGLE-LOCAL-STORE-DEFAULT-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "主线集成/单机化开发",
+      "design_refs": "SAD-00 1.1/1.3/1.4; F05/F06/F07",
+      "authority_objects": [
+        "Host local-only STORE broker regression; preserve media identity and legacy history fixture"
+      ],
+      "existing_files": [
+        "crates/prototype/tests/native_unified_store.rs"
+      ],
+      "new_files": [
+        "crates/prototype/tests/native_local_store.rs"
+      ],
+      "file_whitelist": [
+        "crates/prototype/tests/native_unified_store.rs",
+        "crates/prototype/tests/native_local_store.rs"
+      ],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Replace old unreceived R16 assignment. Default 5 local cases; legacy 6 cases, retaining original historical Engine replay. No production STORE ABI, schema, feature or native change. Audit remaining old executable paths read-only.",
+      "delivery": {
+        "state": "VERIFIED_LOCAL_CANDIDATE",
+        "source_commit": "e6cca08f2dedb0ad18c0c40f67ad8ee467419945",
+        "source_tree": "4d925803f711f371f28e14293cbbdeef3e97595a",
+        "patch_sha256": "0be368be3fa8e784e1480bbaa7288a42e082dca27c7ddd10ae03516e2b018f26",
+        "red": "default 0 tests; old legacy 5 passed",
+        "green": "default 5 passed, legacy 6 passed; no historical assertions removed",
+        "formal_closures": 0
+      }
+    },
+    {
+      "base_sha": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "shared_interface_version": "R24 exact base; DRAFT, no ABI/schema/budget change",
+      "dependencies": [],
+      "package_id": "R24-HAL-DTB-IDENTITY-01",
+      "task_id": "Automation_6a41cedaa3ac819182d01eff740f8d9b",
+      "role": "HAL 引导适配",
+      "design_refs": "F01 主§2.1.2、F08 安§5",
+      "authority_objects": [
+        "DTB parser and tests only, not shared IRQ authority"
+      ],
+      "existing_files": [
+        "crates/platform-virt/src/fdt.rs",
+        "crates/platform-virt/tests/fdt.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/platform-virt/src/fdt.rs",
+        "crates/platform-virt/tests/fdt.rs"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "New exclusive assignment replacing R11-HAL-01 stale delivery. Re-read exact HEAD and original F01/F08 sections, reproduce four reported malformed DTB acceptance cases, first verify actual negative inputs, then implement bounded fail-closed parser + tests preserving valid DTB; collect RED/GREEN and native mutation rerun when available. No scratch/IO, shared IRQ ownership, budget, G1 or ABI edits. Retain original patch provenance but do not apply missing/stale candidate. Report readable full patch+hash and original logs.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/platform-virt/src/fdt.rs": "d682fafb8282e16c0b3bcf92a711bc0be08592e8",
+          "crates/platform-virt/tests/fdt.rs": "b3b4342eb794bcf926f7113ccaac01f2ce7b7de7"
+        }
+      }
     }
   ],
   "dependency_dag": [
@@ -1288,15 +1408,25 @@
       "from": "R16-AI-FINDING-EPOCH-01",
       "to": "MAIN-NATIVE-REGISTRATION",
       "condition": "Current-epoch admission component regression passed; actual native control registration and authority boundary not yet proved."
+    },
+    {
+      "from": "R24-MAIN-SINGLE-LOCAL-STORE-DEFAULT-01",
+      "to": "MAIN-CLUSTER-DELETE",
+      "condition": "Default local test coverage independently verified; retain historical replay until versioned offline migration and complete no-cluster link/entry audit."
+    },
+    {
+      "from": "R24-HAL-DTB-IDENTITY-01",
+      "to": "R15-FS-NATIVE-REOPEN-01",
+      "condition": "New parser candidate must pass exact native valid/invalid DTB; does not establish scratch block completion."
     }
   ],
   "previous_round": {
-    "head": "4a3ab9a776e97fce67620f6959753619752c2c8b",
-    "ci_run": 46293888526,
-    "ci": "7/7 success on exact R22 HEAD; not R23 proof",
+    "head": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
+    "ci_run": 46301801099,
+    "ci": "7/7 success on incoming exact base, not R24 candidate CI",
     "integrated_candidates": [
-      "R16-AI-FINDING-EPOCH-01",
-      "R23-MAIN-F14-COUNTER-DELTA-01"
+      "R24-MAIN-CPU-WAIT-AGE-01",
+      "R24-MAIN-SINGLE-LOCAL-STORE-DEFAULT-01"
     ],
     "formal_closures": 0,
     "retained_candidates": [
@@ -1309,7 +1439,8 @@
       "R11-F14-01",
       "R14-AI-EXPIRY-01",
       "R15-MODEL-WSP-01"
-    ]
+    ],
+    "external_commit_reconciled": "58a5f719955344851ea5fb8a7eb570f352cca3c1"
   },
   "main_changes": [
     {
@@ -1466,6 +1597,34 @@
       "scope": "Target engineering-only acceptance, PR111 three jobs and three artifacts verified, preview and final target tree equal; no performance or formal gate claim.",
       "target_head": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
       "formal_closures": 0
+    },
+    {
+      "round": "R24",
+      "package_id": "INCOMING-58a5f719",
+      "scope": "Existing remote commit received before R24. Native VM page atomic quota/authorization binding and phased D01 budget work; exact CI 7/7, local atomic admission 4/4 and D01 evidence parser 8/8. Author-reported four-round recovery remains unresolved; not a main-generated patch or formal acceptance.",
+      "code_commit": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
+      "ci_run": 46301801099,
+      "formal_closures": 0
+    },
+    {
+      "round": "R24",
+      "package_id": "R24-MAIN-CPU-WAIT-AGE-01",
+      "base_sha": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
+      "code_commit": "e6cca08f2dedb0ad18c0c40f67ad8ee467419945",
+      "code_tree": "4d925803f711f371f28e14293cbbdeef3e97595a",
+      "patch_sha256": "f1dd4025bd4fcdf50a96f10f05e8b55ef27d867d8c390b90ed170c205a718436",
+      "scope": "71 passed; adjacent 27 passed; ARM and x86 prototype+kernel-core release builds passed; native signed workload NOT_RUN",
+      "formal_closures": 0
+    },
+    {
+      "round": "R24",
+      "package_id": "R24-MAIN-SINGLE-LOCAL-STORE-DEFAULT-01",
+      "base_sha": "58a5f719955344851ea5fb8a7eb570f352cca3c1",
+      "code_commit": "e6cca08f2dedb0ad18c0c40f67ad8ee467419945",
+      "code_tree": "4d925803f711f371f28e14293cbbdeef3e97595a",
+      "patch_sha256": "0be368be3fa8e784e1480bbaa7288a42e082dca27c7ddd10ae03516e2b018f26",
+      "scope": "default 5 passed, legacy 6 passed; no historical assertions removed",
+      "formal_closures": 0
     }
   ],
   "gates": {
@@ -1564,6 +1723,30 @@
         "crates/kernel-core/src/control_plane/security_finding.rs"
       ],
       "blocker": "Native control integration and applicable runtime evidence missing; no target merge."
+    },
+    {
+      "package_id": "R24-MAIN-CPU-WAIT-AGE-01",
+      "state": "VERIFIED_DEV_ONLY_PENDING_TARGET_REVIEW",
+      "source_commit": "e6cca08f2dedb0ad18c0c40f67ad8ee467419945",
+      "target_base": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
+      "rollback_boundary": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs"
+      ],
+      "blocker": "Target scheduler and test blobs differ; dependency review and native service evidence required.",
+      "formal_closures": 0
+    },
+    {
+      "package_id": "R24-MAIN-SINGLE-LOCAL-STORE-DEFAULT-01",
+      "state": "VERIFIED_DEV_ONLY_PENDING_TARGET_REVIEW",
+      "source_commit": "e6cca08f2dedb0ad18c0c40f67ad8ee467419945",
+      "target_base": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
+      "rollback_boundary": [
+        "crates/prototype/tests/native_unified_store.rs",
+        "crates/prototype/tests/native_local_store.rs"
+      ],
+      "blocker": "Target test and volume blobs differ; runtime/local_store.rs and identity.rs absent on target; exact dependency-closed migration and target CI required.",
+      "formal_closures": 0
     }
   ]
 }
