@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+  "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "This file and docs/implementation/v0301-r11.md are committed together in a documentation-only direct child of base_sha. Workers must read actual current HEAD, verify its parent and that exactly those two paths changed (no source or interfaces changed), and use the actual HEAD SHA in every candidate. Any later HEAD requires main rebinding or exact compatibility review; do not silently accept stale scope.",
+  "head_binding": "R12 code commit plus this two-document-only child. Pending R11 candidates based on 5d248be898231cfe8681f789313a0e493e6144dd remain eligible ONLY after main verifies exact bytes, file ownership, disjointness from R12 relocation, interface compatibility and reruns tests on current HEAD. No automatic rebase or approval. Do not recreate pending packages; report prior complete patch and accessible delivery first. Workers confirm exact HEAD and active assignment each run.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -32,7 +32,7 @@
       "package_id": "R11-F12-01",
       "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
       "role": "F12 额度信用",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F12 主§7.5.1–7.5.6",
       "authority_objects": [
@@ -54,13 +54,14 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Reproduce root-capacity/duplicate-token failures; design and test bounded registration candidate. No second authority; paired page API and native registration require main review.",
-      "delivery": null
+      "delivery": null,
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
       "package_id": "R11-F13-01",
       "task_id": "Automation_18d70ddff7e0819185d1f55b7485c3ba",
       "role": "F13 安全授权",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F13 主§2.5.1、安§0.7",
       "authority_objects": [
@@ -82,13 +83,18 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Separate same-object attenuation and creation grants; prove stale/revoking rejection. No new independent production family registry or changes to quota/page APIs.",
-      "delivery": null
+      "delivery": {
+        "state": "REPORTED_PENDING_READABLE_BYTES",
+        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "note": "Do not integrate report alone; retrieve exact patch and logs and retest."
+      },
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
       "package_id": "R11-CPU-01",
       "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
       "role": "CPU 并发机制",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F02 主§8.1–8.2、安§1",
       "authority_objects": [
@@ -108,13 +114,14 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Test and correct bounded task group owner behavior, compare configured 16-group global design with actual owner scope. Do not impose global policy on private/recovery owners without verifying semantics. No IRQ or quota edits.",
-      "delivery": null
+      "delivery": null,
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
       "package_id": "R11-SVC-01",
       "task_id": "Automation_ed2d4ae10c3481918f7078ff6564c189",
       "role": "服务生命周期",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F01 主§2.1、F11 主§6.1",
       "authority_objects": [
@@ -134,7 +141,8 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Reproduce startup order and failure unwinding; service sequencing only. signed_business and signed_control/native are main-owned; propose needed interface changes rather than editing them.",
-      "delivery": null
+      "delivery": null,
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
       "package_id": "R11-SINGLE-01",
@@ -174,15 +182,23 @@
       ],
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Move local primitives without semantic/layout changes, update only exact references, retain legacy cluster profile until serial cleanup. Verify default and still-supported consumers; report ABI migration and later deletions separately. Composition edits path-only; no HAL or startup behavior edits.",
-      "delivery": null
+      "delivery": {
+        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "commit": "d198bb9138f9385379683a2a59ac50ba4b10c152",
+        "tree_sha": "43d1a5ec04941877ac3ed0bbff3eb87e448a5aa7",
+        "patch_sha256": "f5445b3355a4230e312e6d44abc9857782288cd2207ae8d4162934e4a7fb5919",
+        "evidence_sha256": "4dbd23e3375150b2cd5d798c9b5e13cce43b027e300a33c180b2b3af6bf3e831",
+        "main_exact_tree_host_tests": "11 passed; native candidate runtime NOT_RUN",
+        "next_scope": "read-only audit shared ABI consumers; request new exclusive assignment before further edits"
+      }
     },
     {
       "package_id": "R11-F14-01",
       "task_id": "Automation_ad9c6b0a2e388191a9adc6e3a6d34784",
       "role": "F14 性能验证",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F14 主§8.14/10、F15 主§11.6",
       "authority_objects": [
@@ -206,13 +222,18 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Separate bridge call duration from target lock work and IRQ-off accounting. Reproduce budget violations; capture environment, inputs and samples. No production or budget changes.",
-      "delivery": null
+      "delivery": {
+        "state": "VERIFIED_LOCAL_PENDING_REMOTE_TRANSFER",
+        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "note": "Patch/evidence hashes checked, locally replayed and regression tested; not committed. Preserve candidate, no duplicate work."
+      },
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
       "package_id": "R11-F15-01",
       "task_id": "Automation_589b698a2f0481918a63a3d47063cfdc",
       "role": "F15 验收取证",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F15 主§11–12、安§7.4",
       "authority_objects": [
@@ -234,13 +255,18 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Check fresh 289 inherited proof pairs and independently reproduce missing real workload evidence. No inventory/verdict aggregator, static/model producer or production edits.",
-      "delivery": null
+      "delivery": {
+        "state": "VERIFIED_LOCAL_PENDING_REMOTE_TRANSFER",
+        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "note": "Patch/evidence hashes checked, locally replayed and regression tested; not committed. Preserve candidate, no duplicate work."
+      },
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
       "package_id": "R11-PHYS-01",
       "task_id": "Automation_cfbfd23e5914819188ef9a2d75fc62e3",
       "role": "物理页与回收",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F03 主§9、安§3；F08 安§5；F12 主§7.5.2",
       "authority_objects": [
@@ -270,13 +296,18 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Reproduce cross-ledger identity and allocator collision; implement only within owner boundary, preserve UNKNOWN/retirement. Any change to paired quota interface or handle ABI requires main decision before edit.",
-      "delivery": null
+      "delivery": {
+        "state": "VERIFIED_LOCAL_PENDING_REMOTE_TRANSFER",
+        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "note": "Patch/evidence hashes checked, locally replayed and regression tested; not committed. Preserve candidate, no duplicate work."
+      },
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
       "package_id": "R11-HAL-01",
       "task_id": "Automation_6a41cedaa3ac819182d01eff740f8d9b",
       "role": "HAL 引导适配",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F01 主§2.1.2、F08 安§5",
       "authority_objects": [
@@ -302,13 +333,18 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "First diagnose READ POLL failure with real device traces; separately test DTB identity rejection. No file journal semantics, composition or shared IRQ registration changes.",
-      "delivery": null
+      "delivery": {
+        "state": "VERIFIED_LOCAL_PENDING_NATIVE",
+        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "note": "Patch/evidence verified, local FDT tests passed; native candidate boot NOT_RUN. Keep pending."
+      },
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
       "package_id": "R11-FS-01",
       "task_id": "Automation_c1574819ec688191962a21ef76cab01f",
       "role": "文件快照恢复",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F05 主§9.3–9.7、F06 主§9.8–9.10.2",
       "authority_objects": [
@@ -332,13 +368,18 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Inspect native recovery failure before journal; independently test snapshot restore candidate boundaries, do not relax existing rejection or change media/schema pre-G1. Re-run real cold recovery after HAL fix. Local store relocation belongs SINGLE.",
-      "delivery": null
+      "delivery": {
+        "state": "VERIFIED_LOCAL_PENDING_REMOTE_TRANSFER",
+        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "note": "Patch/evidence hashes checked, locally replayed and regression tested; not committed. Preserve candidate, no duplicate work."
+      },
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
       "package_id": "R11-IPC-01",
       "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
       "role": "IPC 通知机制",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F04 主§2.2.2/8.5/8.8、安§6",
       "authority_objects": [
@@ -366,13 +407,18 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Reproduce failed wake and sequence gap behavior; bounded retry, no fake delivery. Native startup failure diagnostic only until HAL/FS dependencies resolve. No credit/authorization edits.",
-      "delivery": null
+      "delivery": {
+        "state": "REPORTED_PENDING_READABLE_BYTES",
+        "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+        "note": "Do not integrate report alone; retrieve exact patch and logs and retest."
+      },
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
       "package_id": "R11-NET-01",
       "task_id": "Automation_75d530b4eaa88191a23e3b3fd85629f4",
       "role": "本机网络",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F07 主§2.4.1/8.10/8.12、安§4",
       "authority_objects": [
@@ -398,13 +444,14 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Reproduce early SYN state and directional buffer excess; preserve authenticated local Echo, no legacy cluster re-enable. D12 credit/authority migration and ALPN removal wait for serial interface/deletion review.",
-      "delivery": null
+      "delivery": null,
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
       "package_id": "R11-AI-01",
       "task_id": "Automation_c3e231a7a9a881918c39deeff3ffa2dd",
       "role": "AI 控制隔离",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F11 主§5.4/6.1、SAD-00 主§4/8",
       "authority_objects": [
@@ -426,13 +473,14 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Test domain identity/redaction, stale/overload and role isolation; no direct authorization, publication or execution, no model wait. Native signed_control registration remains main-owned.",
-      "delivery": null
+      "delivery": null,
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     },
     {
       "package_id": "R11-MODEL-01",
       "task_id": "Automation_42a2145b73108191946e20b927ad7fe3",
       "role": "静态模型证明",
-      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "base_sha": "d198bb9138f9385379683a2a59ac50ba4b10c152",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F15 安§7.4、F11/F13 applicable clauses",
       "authority_objects": [
@@ -454,7 +502,8 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Review H04 exact normative invariants, demonstrate counterexample/coverage and identity; no formal ledger change, no ordinary unit test renamed model proof.",
-      "delivery": null
+      "delivery": null,
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
     }
   ],
   "dependency_dag": [
@@ -515,18 +564,26 @@
     }
   ],
   "previous_round": {
-    "head": "24e6da8b098ab81eaeeb146f9618a4fa1aea0dcf",
-    "ci_run": 46223488155,
-    "ci": "7/7 jobs success (diagnostic/build only)",
+    "head": "5d248be898231cfe8681f789313a0e493e6144dd",
+    "ci_run": 46232365687,
+    "ci": "7/7 baseline success; not R12 proof",
     "completed_candidate_patches": 0,
-    "integrated_worker_patches": 0,
+    "integrated_worker_patches": 1,
     "reviewed_attachment_count": 10,
-    "notes": "Readonly worker reports received; F12/F13/CPU attachment bytes not mounted in this run, and static/model last run in progress at inspection. Do not infer pass or integration from report alone. Earlier completed F12 result separate from newer in-progress run."
+    "notes": "Readonly worker reports received; F12/F13/CPU attachment bytes not mounted in this run, and static/model last run in progress at inspection. Do not infer pass or integration from report alone. Earlier completed F12 result separate from newer in-progress run.",
+    "completed_candidate_patches_reported": 8,
+    "verified_worker_patch_zip_pairs": 6,
+    "formal_closures": 0
   },
   "main_changes": [
     {
       "commit": "55c28a93df085dc74eea465e11a748a06adeb569",
       "scope": "M14 ARCH_A53 additive requirement and DMA test injection",
+      "formal_closures": 0
+    },
+    {
+      "commit": "d198bb9138f9385379683a2a59ac50ba4b10c152",
+      "scope": "R11-SINGLE-01 exact relocation candidate; independently replayed exact tree; 11 exact-tree host tests passed",
       "formal_closures": 0
     }
   ],
