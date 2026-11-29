@@ -603,7 +603,12 @@ impl FindingCustody {
                 Err(Error::Denied)
             };
         }
-        if finding.finding_seq <= self.high_water {
+        // Historical exact replay above is not new admission. Only the
+        // current epoch may consume a fresh sequence and advance its watermark.
+        if finding.boot_epoch != self.boot_epoch
+            || finding.security_epoch != self.security_epoch
+            || finding.finding_seq <= self.high_water
+        {
             return Err(Error::Stale);
         }
         row.finding = Some(finding);
@@ -1115,6 +1120,67 @@ mod tests {
             Ok(1)
         );
         assert_eq!(custody.occupied(), 1);
+    }
+
+    #[test]
+    fn old_epoch_first_submission_cannot_poison_current_sequence() {
+        let mut q = FindingCustody::new(ROLE7, ROLE11, 1, 2).unwrap();
+        let original = registered();
+        q.reserve(ROLE7, original, FindingMode::Shadow).unwrap();
+        q.submit(ROLE7, &wire(), 150).unwrap();
+        let mut pending = original;
+        pending.scope.snapshot_seq = 5;
+        q.reserve(ROLE7, pending, FindingMode::Shadow).unwrap();
+        let mut late = wire();
+        late[24..32].copy_from_slice(&99u64.to_le_bytes());
+        late[32..40].copy_from_slice(&5u64.to_le_bytes());
+        let successor = Identity {
+            generation: 2,
+            ..ROLE7
+        };
+        q.suspend_role(Role::Security, ROLE7).unwrap();
+        q.restore_role(Role::Security, ROLE7, successor, 1).unwrap();
+        assert_eq!(q.submit(ROLE7, &late, 151), Err(Error::Denied));
+        assert_eq!(q.submit(successor, &wire(), 151), Ok(()));
+        assert_eq!(q.high_water, 0);
+        assert_eq!(q.submit(successor, &late, 151), Err(Error::Stale));
+        assert_eq!((q.high_water, q.occupied(), q.evaluations), (0, 2, 2));
+        let mut current = original;
+        current.scope.security_epoch = 3;
+        current.scope.now_ns = 151;
+        q.reserve(successor, current, FindingMode::Shadow).unwrap();
+        let mut fresh = wire();
+        fresh[16..24].copy_from_slice(&3u64.to_le_bytes());
+        fresh[24..32].copy_from_slice(&1u64.to_le_bytes());
+        q.submit(successor, &fresh, 151).unwrap();
+        assert_eq!(q.submit(successor, &late, 152), Err(Error::Stale));
+        assert_eq!((q.high_water, q.occupied(), q.evaluations), (1, 3, 3));
+        assert_eq!(
+            q.consume(ROLE11, 3, original, FindingMode::Shadow, false),
+            Err(Error::Invalid)
+        );
+        let key = SecurityFinding::decode(&wire()).unwrap().key();
+        let receipt = q
+            .finalize_for_key(ROLE11, key, FindingResolution::Expired, 190)
+            .unwrap();
+        assert_eq!(q.query_disposition_for_key(ROLE11, key), Ok(receipt));
+        assert_eq!(q.reap_expired(ROLE11, 100 + MAX_FINDING_AGE_NS), Ok(1));
+        assert_eq!(q.occupied(), 2);
+        assert_eq!(
+            q.acknowledge_disposition_for_key(ROLE11, key, [0; 32], 100 + MAX_FINDING_AGE_NS),
+            Err(Error::Denied)
+        );
+        q.acknowledge_disposition_for_key(
+            ROLE11,
+            key,
+            finding_sha256(&receipt.encode().unwrap()),
+            100 + MAX_FINDING_AGE_NS,
+        )
+        .unwrap();
+        assert_eq!(q.reap_expired(ROLE11, 100 + MAX_FINDING_AGE_NS), Ok(1));
+        assert_eq!(q.occupied(), 1);
+        assert_eq!(q.query_disposition_for_key(ROLE11, key), Err(Error::Stale));
+        assert!(q.query_disposition(ROLE11, 1).is_ok());
     }
 
     #[test]
