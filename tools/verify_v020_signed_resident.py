@@ -53,6 +53,9 @@ def verify_resident_budget(lines: list, progress: list) -> list:
     require(all(right[0] > left[0] and right[2] > left[2]
                 for left, right in zip(samples, samples[1:])),
             "continuous CPU0 accounting did not survive aligned windows")
+    require(all(right[2] - left[2] <= right[0] - left[0]
+                for left, right in zip(samples, samples[1:])),
+            "CPU0 idle delta exceeds the observed interval")
     return samples
 
 
