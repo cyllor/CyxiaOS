@@ -11,7 +11,8 @@ import v0301_runtime_coverage as r
 class TranscriptTests(unittest.TestCase):
     def setUp(self):
         self.cpus = [{'cpu-index': i, 'target': 'aarch64',
-                      'qom-type': 'cortex-a53-arm-cpu'} for i in range(4)]
+                      'qom-type': 'cortex-a53-arm-cpu', 'thread-id': 10+i,
+                      'props': {'core-id': i}} for i in range(4)]
         self.records = [
             {'direction': 'receive', 'message': {'QMP': {'version': {'qemu':
                 {'major': 10, 'minor': 2, 'micro': 2}}}}},
@@ -27,11 +28,19 @@ class TranscriptTests(unittest.TestCase):
             self.records.extend([{'direction': 'send', 'message': {'id': i, 'execute': cmd,
                 'arguments': args}}, {'direction': 'receive', 'message': {'id': i, 'return': ret}}])
 
-    def replay(self):
-        return r.replay_qmp('\n'.join(json.dumps(x) for x in self.records))
+    def replay(self, capabilities=True):
+        prefix = [
+            {'direction': 'send', 'message': {'id': 100, 'execute': 'qmp_capabilities'}},
+            {'direction': 'receive', 'message': {'id': 100, 'return': {}}},
+        ] if capabilities else []
+        records = self.records[:1] + prefix + self.records[1:]
+        return r.replay_qmp('\n'.join(json.dumps(x) for x in records))
 
     def event(self, name):
-        return {'direction': 'receive', 'message': {'event': name}}
+        message = {'event': name}
+        if name == 'SHUTDOWN':
+            message['data'] = {'guest': False, 'reason': 'host-qmp-quit'}
+        return {'direction': 'receive', 'message': message}
 
     def stopped_replay(self, after_reply=False):
         self.records.insert(7 if after_reply else 6, self.event('STOP'))
@@ -102,6 +111,45 @@ class TranscriptTests(unittest.TestCase):
         self.cpus[3]['cpu-index'] = 2
         with self.assertRaises(ValueError): self.replay()
 
+    def test_missing_capabilities(self):
+        with self.assertRaisesRegex(ValueError, 'capabilities'):
+            self.replay(capabilities=False)
+
+    def test_duplicate_capabilities(self):
+        self.records[1:1] = [
+            {'direction': 'send', 'message': {'id': 101, 'execute': 'qmp_capabilities'}},
+            {'direction': 'receive', 'message': {'id': 101, 'return': {}}},
+        ]
+        with self.assertRaisesRegex(ValueError, 'capabilities'):
+            self.replay()
+
+    def test_boolean_response_id(self):
+        self.records[2]['message']['id'] = True
+        with self.assertRaisesRegex(ValueError, 'response'):
+            self.replay()
+
+    def test_duplicate_core_and_thread(self):
+        for field in ('props', 'thread-id'):
+            with self.subTest(field=field):
+                old = self.cpus[3][field]
+                self.cpus[3][field] = self.cpus[0][field]
+                with self.assertRaisesRegex(ValueError, 'CPU roster'):
+                    self.replay()
+                self.cpus[3][field] = old
+
+    def test_invalid_stop_return(self):
+        self.records[6]['message']['return'] = {'unexpected': True}
+        with self.assertRaisesRegex(ValueError, 'command return'):
+            self.stopped_replay()
+
+    def test_guest_shutdown(self):
+        self.records.insert(6, self.event('STOP'))
+        event = self.event('SHUTDOWN')
+        event['message']['data'] = {'guest': True, 'reason': 'guest-shutdown'}
+        self.records.insert(11, event)
+        with self.assertRaisesRegex(ValueError, 'SHUTDOWN origin'):
+            self.replay()
+
     def test_missing_response(self):
         self.records.pop()
         with self.assertRaisesRegex(ValueError, 'incomplete'): self.stopped_replay()
@@ -109,20 +157,27 @@ class TranscriptTests(unittest.TestCase):
 
 class DiagnosticPromotionTests(unittest.TestCase):
     def test_unsupported_diagnostic_promotions(self):
-        summary = dict(status='PASS', scope='native-v020-production-skeleton',
-                       model_driven=False, qemu_exit=0)
-        for key in ('full_authority', 'real_models', 'authenticated_net_mode',
-                    'media_staging_enabled', 'live_control_mode', 'tls_echo_turn_verified',
-                    'real_control_services', 'durable_audit_consumer_takeover'):
-            summary[key] = False
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for key in ('real_control_services', 'durable_audit_consumer_takeover'):
-                for value in (True, 0, None):
-                    with self.subTest(key=key, value=value):
-                        (root/'summary.json').write_text(json.dumps(dict(summary, **{key:value})))
-                        with self.assertRaisesRegex(ValueError, key):
-                            r.review('diagnostic', root, root, root, root)
+        producer = r.prod.Production()
+        summary = producer.metadata()
+        summary.update(producer.success(), status='PASS', model_driven=False, qemu_exit=0)
+        r.check_outcome('diagnostic', summary)
+        for key, value in summary.items():
+            if type(value) is bool:
+                for wrong in (not value, int(value), None):
+                    with self.subTest(key=key, value=wrong), self.assertRaises(ValueError):
+                        r.check_outcome('diagnostic', dict(summary, **{key:wrong}))
+
+    def test_smp_outcome(self):
+        summary = dict(status='PASS', scope='native-execution-fixture', model_driven=False,
+                       qemu_exit=0, native_smp_mechanism_verified=True, fixture_contract='fixed-cpu0',
+                       runtime_truth_attested=False, production_isolation_verified=False,
+                       host_physical_isolation_verified=False, native_cluster_verified=False,
+                       full_cosmic_port=False)
+        r.check_outcome('smp', summary)
+        for key, value in [('qemu_exit', False), ('native_smp_mechanism_verified', False),
+                           ('fixture_contract', 'legacy-coreset'), ('full_cosmic_port', True)]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                r.check_outcome('smp', dict(summary, **{key:value}))
 
 
 class ConfigDeclarationTests(unittest.TestCase):

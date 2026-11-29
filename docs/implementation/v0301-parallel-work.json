@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "593d1a1f5c0ad690e89a2dd2614d136b692ea201",
+  "base_sha": "4351a6ee19c80c2ede3375672987644cb45b777d",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R17 containing commit has exact parent 593d1a1f5c0ad690e89a2dd2614d136b692ea201 and independently tested code-only tree 2d0c7ceb4c2fc1a3e10a76482dcfdda835324e17; current HEAD/blob recheck required for active packages. DRAFT no G1 freeze.",
+  "head_binding": "R18 containing commit parent 4351a6ee19c80c2ede3375672987644cb45b777d; independently tested code-only tree 18c6f7297a1a7086d6bb94862d9af494cbb7b39c; verify current HEAD and exact blobs before using whitelist; DRAFT not a G1 freeze.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -926,6 +926,75 @@
         "native": "NOT_RUN",
         "formal_closed": 0
       }
+    },
+    {
+      "package_id": "R18-MAIN-F15-DECLARATION-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "主线集成",
+      "base_sha": "4351a6ee19c80c2ede3375672987644cb45b777d",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F15 主§11.4–11.5",
+      "authority_objects": [
+        "offline evidence reviewer only"
+      ],
+      "existing_files": [
+        "tools/v0301_runtime_coverage.py",
+        "tools/test_v0301_runtime_coverage.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [],
+      "shared_interface_version": "R18 tested code tree 18c6f7297a1a7086d6bb94862d9af494cbb7b39c",
+      "dependencies": [
+        "R14-F15-QMP-01"
+      ],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Do not repeat. No launch attestation, production or formal proof.",
+      "delivery": {
+        "state": "VERIFIED_LOCAL",
+        "patch_sha256": "a2d17c1f0484cdc32616eae28d36a663994fd25ac849bd2c31841e5d0d1de0fd",
+        "evidence_sha256": "aa08fe666a72de79a5cb9ae30c74c520bcca058b8d7af93efad9892604506384",
+        "code_tree": "18c6f7297a1a7086d6bb94862d9af494cbb7b39c",
+        "red": "17/36 expected, exit 1",
+        "green": "36/36 expected, exit 0",
+        "regression": "170 passed, strict coverage exit 0",
+        "fresh_native": "NOT_RUN",
+        "formal_closures": 0
+      }
+    },
+    {
+      "package_id": "R18-F15-DENSE-OWNER-01",
+      "task_id": "Automation_589b698a2f0481918a63a3d47063cfdc",
+      "role": "F15 验收取证",
+      "base_sha": "4351a6ee19c80c2ede3375672987644cb45b777d",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F03 主§9.1; F15 主§11.4–11.5",
+      "authority_objects": [
+        "dense-frame fixture evidence reviewer only"
+      ],
+      "existing_files": [
+        "tools/verify_v020_production.py",
+        "tools/test_verify_v020_production.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tools/verify_v020_production.py",
+        "tools/test_verify_v020_production.py"
+      ],
+      "shared_interface_version": "Existing files unchanged from R17, recheck blobs and containing R18 HEAD before editing; no ABI or G1 freeze",
+      "dependencies": [
+        "R18-MAIN-F15-DECLARATION-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Correct false rejection of Dense FrameMeta supervisor owner using protected identity evidence, not UART startup clock-call counts. Prove actual role table layout and provenance against exact ELF and stopped readback; reject missing, stale, fabricated or mismatched owner/role identity and preserve all prior checks. Never trust worker summary as authority. Replay the 3 original dense archives plus legacy positive and negative mutations. Fresh isolated native run if feasible; no physical claims. If needed identity capture requires a change outside whitelist or unfrozen interface, stop and ask main for serial coordination; no production, ABI, frame ledger, proof inventory or formal verdict change.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tools/verify_v020_production.py": "b8bef532e2a39eaac111b036ed97db55f64956aa",
+          "tools/test_verify_v020_production.py": "08cd4e0dc07efd4c7c4f07f357314601ae8779ec"
+        },
+        "reference_archive": "R17-PHYS-DENSE-READBACK-01",
+        "reference_archive_sha256": "036c4d312b45b43911b0296f7aeb9ebc9f186217187d529c9684444bf347bf4c"
+      }
     }
   ],
   "dependency_dag": [
@@ -1023,19 +1092,22 @@
       "from": "R15-PHYS-FINAL-GEN-01",
       "to": "MAIN-PAIRED-ADMISSION",
       "condition": "if shared Recorder authority changes required, main serial review only"
+    },
+    {
+      "from": "R18-MAIN-F15-DECLARATION-01",
+      "to": "R18-F15-DENSE-OWNER-01",
+      "condition": "review exact archive identities and no overlapping edits; independent fixture checker only"
     }
   ],
   "previous_round": {
-    "head": "593d1a1f5c0ad690e89a2dd2614d136b692ea201",
-    "ci_run": 46261638109,
-    "ci": "7/7 success, independently queried push run and jobs",
+    "head": "4351a6ee19c80c2ede3375672987644cb45b777d",
+    "ci_run": 46266482771,
+    "ci": "7/7 success (push job query)",
     "integrated_candidates": [
-      "R16-PHYS-ZERO-FAILURE-01"
-    ],
-    "main_changes": [
-      "R17 worker candidate replay and bounded assignment"
+      "R18-MAIN-F15-DECLARATION-01"
     ],
     "formal_closures": 0,
+    "main_retest_code_patch_sha256": "a2d17c1f0484cdc32616eae28d36a663994fd25ac849bd2c31841e5d0d1de0fd",
     "retained_candidates": [
       "R15-MODEL-WSP-01",
       "R11-SVC-01",
@@ -1043,8 +1115,7 @@
       "R11-HAL-01",
       "R11-F14-01",
       "R14-AI-EXPIRY-01"
-    ],
-    "main_retest_code_patch_sha256": "f115fe24cea94ea91f7dbc91d36feda93ad7f3a4d62d0dbf1e80502fc963f7bf"
+    ]
   },
   "main_changes": [
     {
@@ -1102,6 +1173,16 @@
       "patch_sha256": "f115fe24cea94ea91f7dbc91d36feda93ad7f3a4d62d0dbf1e80502fc963f7bf",
       "evidence_sha256": "9a1efa238f625e5a11255a444dccf614bfab7b7813f3a605b771e022c62ecbf6",
       "scope": "Exact PHYS worker patch integrated candidate-only. Independent 3 RED failures, 56 GREEN, fmt/diff/strict coverage pass; full lib compile timeout; no fresh candidate native run. Six worker archive hashes and 302 internal digests matched; offline D05 2 boots and HAL A/B trace independently replayed. AI finding epoch narrow whitelist approved; CPU proposal held due connector blob discrepancy; no shared authority edits.",
+      "formal_closures": 0
+    },
+    {
+      "round": "R18",
+      "commit": "containing commit",
+      "base_sha": "4351a6ee19c80c2ede3375672987644cb45b777d",
+      "code_tree": "18c6f7297a1a7086d6bb94862d9af494cbb7b39c",
+      "patch_sha256": "a2d17c1f0484cdc32616eae28d36a663994fd25ac849bd2c31841e5d0d1de0fd",
+      "evidence_sha256": "aa08fe666a72de79a5cb9ae30c74c520bcca058b8d7af93efad9892604506384",
+      "scope": "F15 offline reviewer only: strict typed fixture outcomes and QMP greeting/capability handshake, request/response correlation, shutdown reason, positive unique vCPU thread/core identity. R17 archived artifacts: RED 17/36 matching (19 erroneous accepts), GREEN 36/36 including 2 originals. 170 Python regressions and strict coverage pass. Nine worker archives (642 internal hashes); independent HAL five-input, PHYS four-run and F14 six-window offline replays. No new native execution, proof or production authority. Dense-owner verifier follow-up assigned to F15.",
       "formal_closures": 0
     }
   ],

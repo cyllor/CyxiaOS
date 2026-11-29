@@ -59,7 +59,7 @@ def replay_qmp(raw):
     cpu = None
     serial = bytearray()
     pages = {}
-    stop_ack = stop_event = quit_seen = shutdown_seen = greeting = False
+    stop_ack = stop_event = quit_seen = shutdown_seen = greeting = capabilities = False
     for line in raw.splitlines():
         row = strict_json(line)
         m = row['message']
@@ -86,6 +86,9 @@ def replay_qmp(raw):
             elif event == 'SHUTDOWN':
                 require(not shutdown_seen and (active == 'quit' or quit_seen),
                         'unexpected or duplicate SHUTDOWN event')
+                data = m.get('data')
+                require(isinstance(data, dict) and data.get('guest') is False and
+                        data.get('reason') == 'host-qmp-quit', 'unexpected SHUTDOWN origin')
                 shutdown_seen = True
             else:
                 # The bounded fixture never resumes. Fail closed on any
@@ -101,15 +104,25 @@ def replay_qmp(raw):
             seen.add(ident)
             pending = m
             continue
-        require(pending is not None and m.get('id') == pending['id'] and
+        require(pending is not None and type(m.get('id')) is int and
+                m['id'] == pending['id'] and
                 'return' in m and 'error' not in m, 'unmatched or failed QMP response')
         cmd, args, ret = pending['execute'], pending.get('arguments', {}), m['return']
         pending = None
+        require(capabilities or cmd == 'qmp_capabilities', 'missing QMP capabilities')
+        if cmd in ('qmp_capabilities', 'stop', 'pmemsave', 'quit'):
+            require(ret == {}, 'unexpected QMP command return: ' + cmd)
         if cmd == 'query-cpus-fast':
             require(not stop_ack and cpu is None and isinstance(ret, list) and len(ret) == 4
-                    and all(type(c.get('cpu-index')) is int and c.get('target') == 'aarch64'
-                            and c.get('qom-type') == 'cortex-a53-arm-cpu' for c in ret)
-                    and {c['cpu-index'] for c in ret} == {0,1,2,3}, 'wrong CPU roster')
+                    and all(isinstance(c, dict) and type(c.get('cpu-index')) is int
+                            and c.get('target') == 'aarch64'
+                            and c.get('qom-type') == 'cortex-a53-arm-cpu'
+                            and type(c.get('thread-id')) is int and c['thread-id'] > 0
+                            and isinstance(c.get('props'), dict)
+                            and type(c['props'].get('core-id')) is int
+                            and c['props']['core-id'] == c['cpu-index'] for c in ret)
+                    and {c['cpu-index'] for c in ret} == {0,1,2,3}
+                    and len({c['thread-id'] for c in ret}) == 4, 'wrong CPU roster')
             cpu = ret
         elif cmd == 'ringbuf-read':
             require(not stop_ack and cpu is not None and args ==
@@ -129,10 +142,12 @@ def replay_qmp(raw):
             require(stop_ack and stop_event and pages, 'quit before readback')
             quit_seen = True
         elif cmd == 'qmp_capabilities':
-            require(cpu is None and not stop_ack, 'late QMP capabilities')
+            require(not capabilities and cpu is None and not stop_ack and args == {},
+                    'late or duplicate QMP capabilities')
+            capabilities = True
         else:
             raise ValueError('unsupported QMP command: ' + cmd)
-    require(pending is None and greeting and quit_seen and cpu is not None,
+    require(pending is None and greeting and capabilities and quit_seen and cpu is not None,
             'incomplete QMP transcript')
     return cpu, bytes(serial), pages
 
@@ -206,22 +221,36 @@ def report_scope(kind):
             'G4-QEMU': 'NOT_EVALUATED', 'G5-ARCH': 'NOT_EVALUATED'}
 
 
+def check_outcome(kind, s):
+    expected_scope = {'smp': 'native-execution-fixture',
+                      'diagnostic': 'native-v020-production-skeleton'}[kind]
+    require(s.get('status') == 'PASS' and s.get('scope') == expected_scope and
+            s.get('model_driven') is False and type(s.get('qemu_exit')) is int and
+            s['qemu_exit'] == 0, 'wrong fixture outcome/scope')
+    if kind == 'diagnostic':
+        # These are the declarations of the *bounded* diagnostic producer,
+        # not proof of the declared production capabilities. Reject promotion
+        # and contradictions, including bool/int aliasing in Python equality.
+        producer = prod.Production()
+        expected = producer.metadata()
+        expected.update(producer.success())
+        for key, value in expected.items():
+            actual = s.get(key)
+            require(type(actual) is type(value) and actual == value,
+                    'unsupported diagnostic declaration: ' + key)
+    else:
+        for key in ('runtime_truth_attested', 'production_isolation_verified',
+                    'host_physical_isolation_verified', 'native_cluster_verified',
+                    'full_cosmic_port'):
+            require(s.get(key) is False, 'unsupported SMP promotion: ' + key)
+        require(s.get('native_smp_mechanism_verified') is True and
+                s.get('fixture_contract') == 'fixed-cpu0', 'wrong SMP mechanism/contract')
+
+
 def review(kind, evidence, source, elf, qemu):
     report = report_scope(kind)
     s = strict_json((evidence/'summary.json').read_text())
-    expected_scope = {'smp': 'native-execution-fixture',
-                      'diagnostic': 'native-v020-production-skeleton'}[kind]
-    require(s['status'] == 'PASS' and s['scope'] == expected_scope and
-            s['model_driven'] is False and s['qemu_exit'] == 0, 'wrong fixture outcome/scope')
-    if kind == 'diagnostic':
-        for key in ('full_authority', 'real_models', 'authenticated_net_mode',
-                    'media_staging_enabled', 'live_control_mode', 'tls_echo_turn_verified',
-                    'real_control_services', 'durable_audit_consumer_takeover'):
-            require(s.get(key) is False, 'unsupported diagnostic promotion: ' + key)
-    else:
-        for key in ('runtime_truth_attested', 'production_isolation_verified',
-                    'host_physical_isolation_verified', 'native_cluster_verified'):
-            require(s[key] is False, 'unsupported SMP promotion: ' + key)
+    check_outcome(kind, s)
     files = {'serial.bin','serial.txt','native-page.bin','source-manifest.json','qmp.jsonl','qemu-stderr.log'}
     if kind == 'diagnostic':
         files |= {'copy-primary-l1.bin','copy-secondary-l1.bin','copy-l2.bin','copy-l3.bin'}
