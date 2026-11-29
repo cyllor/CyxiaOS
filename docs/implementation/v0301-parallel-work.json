@@ -1,0 +1,539 @@
+{
+  "schema": "cyxia-v0301-parallel-work/v1",
+  "status": "DRAFT scheduling record; not an acceptance ledger or G1 freeze",
+  "repository": "cyllor/CyxiaOS",
+  "branch": "work/v0301-refactor-r01",
+  "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
+  "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+  "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+  "main_task_id": "6b0b307e819c8191af851dec7a234717",
+  "head_binding": "This file and docs/implementation/v0301-r11.md are committed together in a documentation-only direct child of base_sha. Workers must read actual current HEAD, verify its parent and that exactly those two paths changed (no source or interfaces changed), and use the actual HEAD SHA in every candidate. Any later HEAD requires main rebinding or exact compatibility review; do not silently accept stale scope.",
+  "global_prohibitions": [
+    "No remote write or duplicate CI by workers",
+    "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
+    "No change to safety budgets, fixed CPU0, authority separation, or single-machine scope",
+    "No two mutable authorities; UNKNOWN retained and no early reclaim",
+    "New/unfrozen interfaces candidate-only; main reviews cross-package atomic boundaries before changes",
+    "No design files or secrets in delivery; complete private readable patch/log hashes required"
+  ],
+  "main_reserved": [
+    "docs/implementation/v0301-parallel-work.json",
+    "all Cargo.toml and Cargo.lock files",
+    "all .github/workflows files",
+    "tools/v0199-required-proof-inventory.json",
+    "tools/verify_v0199_verdicts.py",
+    "tools/test_v020_frame_meta.py",
+    "kernel/src/arch/aarch64/production/signed_business.rs",
+    "kernel/src/arch/aarch64/production/signed_control/native.rs",
+    "all unlisted shared interfaces and formal acceptance ledgers"
+  ],
+  "packages": [
+    {
+      "package_id": "R11-F12-01",
+      "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
+      "role": "F12 额度信用",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F12 主§7.5.1–7.5.6",
+      "authority_objects": [
+        "quota/group/credit candidate accounting only"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs",
+        "crates/kernel-core/tests/v0301_candidate.rs"
+      ],
+      "new_files": [
+        "crates/kernel-core/tests/v0301_quota_registry.rs"
+      ],
+      "file_whitelist": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs",
+        "crates/kernel-core/tests/v0301_candidate.rs",
+        "crates/kernel-core/tests/v0301_quota_registry.rs"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Reproduce root-capacity/duplicate-token failures; design and test bounded registration candidate. No second authority; paired page API and native registration require main review.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-F13-01",
+      "task_id": "Automation_18d70ddff7e0819185d1f55b7485c3ba",
+      "role": "F13 安全授权",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F13 主§2.5.1、安§0.7",
+      "authority_objects": [
+        "family relation candidate and authorization negative cases"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/v0301_candidate/capability.rs",
+        "crates/kernel-core/tests/v0301_capability.rs"
+      ],
+      "new_files": [
+        "crates/kernel-core/tests/v0301_family_gate.rs"
+      ],
+      "file_whitelist": [
+        "crates/kernel-core/src/v0301_candidate/capability.rs",
+        "crates/kernel-core/tests/v0301_capability.rs",
+        "crates/kernel-core/tests/v0301_family_gate.rs"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Separate same-object attenuation and creation grants; prove stale/revoking rejection. No new independent production family registry or changes to quota/page APIs.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-CPU-01",
+      "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
+      "role": "CPU 并发机制",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F02 主§8.1–8.2、安§1",
+      "authority_objects": [
+        "D02 task group owner candidate"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/d02_owner_v0199.rs"
+      ],
+      "new_files": [
+        "crates/kernel-core/tests/v0301_d02_owner.rs"
+      ],
+      "file_whitelist": [
+        "crates/kernel-core/src/control_plane/d02_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_d02_owner.rs"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Test and correct bounded task group owner behavior, compare configured 16-group global design with actual owner scope. Do not impose global policy on private/recovery owners without verifying semantics. No IRQ or quota edits.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-SVC-01",
+      "task_id": "Automation_ed2d4ae10c3481918f7078ff6564c189",
+      "role": "服务生命周期",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F01 主§2.1、F11 主§6.1",
+      "authority_objects": [
+        "signed resident startup sequencing"
+      ],
+      "existing_files": [
+        "kernel/src/arch/aarch64/production/signed_resident.rs"
+      ],
+      "new_files": [
+        "tools/test_v0301_service_start_order.py"
+      ],
+      "file_whitelist": [
+        "kernel/src/arch/aarch64/production/signed_resident.rs",
+        "tools/test_v0301_service_start_order.py"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Reproduce startup order and failure unwinding; service sequencing only. signed_business and signed_control/native are main-owned; propose needed interface changes rather than editing them.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-SINGLE-01",
+      "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
+      "role": "单机化开发",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "SAD-00 主§1.1/1.3/1.4、F07 主§2.4",
+      "authority_objects": [
+        "local journal broker and identity relocation (path-only)"
+      ],
+      "existing_files": [
+        "kernel/src/runtime/cluster/unified_store.rs",
+        "kernel/src/runtime/cluster/unified_store/identity.rs",
+        "crates/kernel-core/tests/native_store.rs",
+        "crates/prototype/tests/domain_store_identity.rs",
+        "crates/prototype/tests/native_unified_store.rs",
+        "kernel/src/composition/aarch64.rs",
+        "kernel/layout-migration.json",
+        "user/prototype-cluster/tests/driver_host.rs"
+      ],
+      "new_files": [
+        "kernel/src/runtime/local_store.rs",
+        "kernel/src/runtime/local_store/identity.rs"
+      ],
+      "file_whitelist": [
+        "kernel/src/runtime/cluster/unified_store.rs",
+        "kernel/src/runtime/cluster/unified_store/identity.rs",
+        "crates/kernel-core/tests/native_store.rs",
+        "crates/prototype/tests/domain_store_identity.rs",
+        "crates/prototype/tests/native_unified_store.rs",
+        "kernel/src/composition/aarch64.rs",
+        "kernel/layout-migration.json",
+        "user/prototype-cluster/tests/driver_host.rs",
+        "kernel/src/runtime/local_store.rs",
+        "kernel/src/runtime/local_store/identity.rs"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Move local primitives without semantic/layout changes, update only exact references, retain legacy cluster profile until serial cleanup. Verify default and still-supported consumers; report ABI migration and later deletions separately. Composition edits path-only; no HAL or startup behavior edits.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-F14-01",
+      "task_id": "Automation_ad9c6b0a2e388191a9adc6e3a6d34784",
+      "role": "F14 性能验证",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F14 主§8.14/10、F15 主§11.6",
+      "authority_objects": [
+        "measurement harness only"
+      ],
+      "existing_files": [
+        "tools/v0199_budget_trace.py",
+        "tools/test_v0199_budget_trace.py"
+      ],
+      "new_files": [
+        "tools/v0301_perf_scope_probe.py",
+        "tools/test_v0301_perf_scope_probe.py"
+      ],
+      "file_whitelist": [
+        "tools/v0199_budget_trace.py",
+        "tools/test_v0199_budget_trace.py",
+        "tools/v0301_perf_scope_probe.py",
+        "tools/test_v0301_perf_scope_probe.py"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Separate bridge call duration from target lock work and IRQ-off accounting. Reproduce budget violations; capture environment, inputs and samples. No production or budget changes.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-F15-01",
+      "task_id": "Automation_589b698a2f0481918a63a3d47063cfdc",
+      "role": "F15 验收取证",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F15 主§11–12、安§7.4",
+      "authority_objects": [
+        "runtime verifier regression and independent evidence coverage"
+      ],
+      "existing_files": [
+        "tools/test_verify_v020_production.py"
+      ],
+      "new_files": [
+        "tools/test_v0301_runtime_coverage.py",
+        "tools/v0301_runtime_coverage.py"
+      ],
+      "file_whitelist": [
+        "tools/test_verify_v020_production.py",
+        "tools/test_v0301_runtime_coverage.py",
+        "tools/v0301_runtime_coverage.py"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Check fresh 289 inherited proof pairs and independently reproduce missing real workload evidence. No inventory/verdict aggregator, static/model producer or production edits.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-PHYS-01",
+      "task_id": "Automation_cfbfd23e5914819188ef9a2d75fc62e3",
+      "role": "物理页与回收",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F03 主§9、安§3；F08 安§5；F12 主§7.5.2",
+      "authority_objects": [
+        "physical frame and exact page custody candidate"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/frame_meta_v0199.rs",
+        "crates/kernel-core/src/frame_meta_v0199/dma.rs",
+        "crates/kernel-core/src/frame_meta_v0199/runtime_pool.rs",
+        "crates/kernel-core/src/v0301_candidate/page_transfer.rs",
+        "crates/kernel-core/src/v0301_candidate/pages.rs",
+        "crates/kernel-core/tests/v0301_page_transfer.rs"
+      ],
+      "new_files": [
+        "crates/kernel-core/tests/v0301_frame_identity.rs"
+      ],
+      "file_whitelist": [
+        "crates/kernel-core/src/frame_meta_v0199.rs",
+        "crates/kernel-core/src/frame_meta_v0199/dma.rs",
+        "crates/kernel-core/src/frame_meta_v0199/runtime_pool.rs",
+        "crates/kernel-core/src/v0301_candidate/page_transfer.rs",
+        "crates/kernel-core/src/v0301_candidate/pages.rs",
+        "crates/kernel-core/tests/v0301_page_transfer.rs",
+        "crates/kernel-core/tests/v0301_frame_identity.rs"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Reproduce cross-ledger identity and allocator collision; implement only within owner boundary, preserve UNKNOWN/retirement. Any change to paired quota interface or handle ABI requires main decision before edit.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-HAL-01",
+      "task_id": "Automation_6a41cedaa3ac819182d01eff740f8d9b",
+      "role": "HAL 引导适配",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F01 主§2.1.2、F08 安§5",
+      "authority_objects": [
+        "DTB interrupt identity and native scratch block transport"
+      ],
+      "existing_files": [
+        "crates/platform-virt/src/fdt.rs",
+        "crates/platform-virt/tests/fdt.rs",
+        "kernel/src/arch/aarch64/scratch_blk.rs",
+        "kernel/src/arch/aarch64/scratch_blk/g1_shared_io.rs"
+      ],
+      "new_files": [
+        "tools/test_v0301_block_transport.py"
+      ],
+      "file_whitelist": [
+        "crates/platform-virt/src/fdt.rs",
+        "crates/platform-virt/tests/fdt.rs",
+        "kernel/src/arch/aarch64/scratch_blk.rs",
+        "kernel/src/arch/aarch64/scratch_blk/g1_shared_io.rs",
+        "tools/test_v0301_block_transport.py"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "First diagnose READ POLL failure with real device traces; separately test DTB identity rejection. No file journal semantics, composition or shared IRQ registration changes.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-FS-01",
+      "task_id": "Automation_c1574819ec688191962a21ef76cab01f",
+      "role": "文件快照恢复",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F05 主§9.3–9.7、F06 主§9.8–9.10.2",
+      "authority_objects": [
+        "snapshot restore candidate and native recovery coverage"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/security/snapshot_restore_native_v1.rs",
+        "crates/kernel-core/src/security/snapshot_restore_gate.rs"
+      ],
+      "new_files": [
+        "crates/kernel-core/tests/v0301_snapshot_restore.rs",
+        "tools/test_v0301_media_reopen.py"
+      ],
+      "file_whitelist": [
+        "crates/kernel-core/src/security/snapshot_restore_native_v1.rs",
+        "crates/kernel-core/src/security/snapshot_restore_gate.rs",
+        "crates/kernel-core/tests/v0301_snapshot_restore.rs",
+        "tools/test_v0301_media_reopen.py"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Inspect native recovery failure before journal; independently test snapshot restore candidate boundaries, do not relax existing rejection or change media/schema pre-G1. Re-run real cold recovery after HAL fix. Local store relocation belongs SINGLE.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-IPC-01",
+      "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+      "role": "IPC 通知机制",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F04 主§2.2.2/8.5/8.8、安§6",
+      "authority_objects": [
+        "IPC v3 queue/notify and D05 candidate"
+      ],
+      "existing_files": [
+        "crates/prototype/src/domains/tasks/ipc/receive_v3.rs",
+        "crates/prototype/src/domains/tasks/ipc.rs",
+        "crates/prototype/tests/domain_ipc_receive_v3.rs",
+        "crates/kernel-core/src/security/ipc_receive_v3.rs",
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs"
+      ],
+      "new_files": [
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "file_whitelist": [
+        "crates/prototype/src/domains/tasks/ipc/receive_v3.rs",
+        "crates/prototype/src/domains/tasks/ipc.rs",
+        "crates/prototype/tests/domain_ipc_receive_v3.rs",
+        "crates/kernel-core/src/security/ipc_receive_v3.rs",
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Reproduce failed wake and sequence gap behavior; bounded retry, no fake delivery. Native startup failure diagnostic only until HAL/FS dependencies resolve. No credit/authorization edits.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-NET-01",
+      "task_id": "Automation_75d530b4eaa88191a23e3b3fd85629f4",
+      "role": "本机网络",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F07 主§2.4.1/8.10/8.12、安§4",
+      "authority_objects": [
+        "native local TCP and ingress candidate"
+      ],
+      "existing_files": [
+        "crates/net-transport/src/tcp.rs",
+        "crates/net-transport/src/ingress.rs",
+        "crates/net-transport/src/local_echo_tcp.rs",
+        "kernel/src/arch/aarch64/production/net_resident.rs"
+      ],
+      "new_files": [
+        "crates/net-transport/tests/v0301_local_tcp.rs"
+      ],
+      "file_whitelist": [
+        "crates/net-transport/src/tcp.rs",
+        "crates/net-transport/src/ingress.rs",
+        "crates/net-transport/src/local_echo_tcp.rs",
+        "kernel/src/arch/aarch64/production/net_resident.rs",
+        "crates/net-transport/tests/v0301_local_tcp.rs"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Reproduce early SYN state and directional buffer excess; preserve authenticated local Echo, no legacy cluster re-enable. D12 credit/authority migration and ALPN removal wait for serial interface/deletion review.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-AI-01",
+      "task_id": "Automation_c3e231a7a9a881918c39deeff3ffa2dd",
+      "role": "AI 控制隔离",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F11 主§5.4/6.1、SAD-00 主§4/8",
+      "authority_objects": [
+        "observation/advice components only"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/snapshot_store_v3.rs",
+        "crates/kernel-core/src/control_plane/advice_ledger_v0199.rs"
+      ],
+      "new_files": [
+        "crates/kernel-core/tests/v0301_ai_observation.rs"
+      ],
+      "file_whitelist": [
+        "crates/kernel-core/src/control_plane/snapshot_store_v3.rs",
+        "crates/kernel-core/src/control_plane/advice_ledger_v0199.rs",
+        "crates/kernel-core/tests/v0301_ai_observation.rs"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Test domain identity/redaction, stale/overload and role isolation; no direct authorization, publication or execution, no model wait. Native signed_control registration remains main-owned.",
+      "delivery": null
+    },
+    {
+      "package_id": "R11-MODEL-01",
+      "task_id": "Automation_42a2145b73108191946e20b927ad7fe3",
+      "role": "静态模型证明",
+      "base_sha": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F15 安§7.4、F11/F13 applicable clauses",
+      "authority_objects": [
+        "H04 model checker and evidence binding"
+      ],
+      "existing_files": [
+        "tools/check_v0199_h04_model.py",
+        "crates/kernel-core/examples/v0199_h04_model_check.rs"
+      ],
+      "new_files": [
+        "tools/test_v0301_h04_model.py"
+      ],
+      "file_whitelist": [
+        "tools/check_v0199_h04_model.py",
+        "crates/kernel-core/examples/v0199_h04_model_check.rs",
+        "tools/test_v0301_h04_model.py"
+      ],
+      "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Review H04 exact normative invariants, demonstrate counterexample/coverage and identity; no formal ledger change, no ordinary unit test renamed model proof.",
+      "delivery": null
+    }
+  ],
+  "dependency_dag": [
+    {
+      "from": "R11-HAL-01",
+      "to": "R11-FS-01",
+      "condition": "native cold-reopen retest only; FS host candidate can proceed independently"
+    },
+    {
+      "from": "R11-HAL-01",
+      "to": "R11-IPC-01",
+      "condition": "native epoch startup diagnosis; IPC component tests independent"
+    },
+    {
+      "from": "R11-SINGLE-01",
+      "to": "MAIN-CLUSTER-DELETE",
+      "condition": "relocated local store consumers verified first"
+    },
+    {
+      "from": "R11-F12-01",
+      "to": "MAIN-PAIRED-ADMISSION",
+      "condition": "root/shard and credit candidate"
+    },
+    {
+      "from": "R11-PHYS-01",
+      "to": "MAIN-PAIRED-ADMISSION",
+      "condition": "physical identity and completion candidate"
+    },
+    {
+      "from": "R11-F13-01",
+      "to": "MAIN-PAIRED-ADMISSION",
+      "condition": "live family gate and grants candidate"
+    },
+    {
+      "from": "MAIN-PAIRED-ADMISSION",
+      "to": "MAIN-NATIVE-REGISTRATION",
+      "condition": "reviewed atomic interface"
+    },
+    {
+      "from": "R11-SVC-01",
+      "to": "MAIN-NATIVE-REGISTRATION",
+      "condition": "startup ordering candidate"
+    },
+    {
+      "from": "R11-AI-01",
+      "to": "MAIN-NATIVE-REGISTRATION",
+      "condition": "observation/advice candidate"
+    },
+    {
+      "from": "R11-NET-01",
+      "to": "MAIN-NATIVE-REGISTRATION",
+      "condition": "local TCP candidate"
+    },
+    {
+      "from": "R11-MODEL-01",
+      "to": "R11-F15-01",
+      "condition": "independent proof applicability review only"
+    }
+  ],
+  "previous_round": {
+    "head": "24e6da8b098ab81eaeeb146f9618a4fa1aea0dcf",
+    "ci_run": 46223488155,
+    "ci": "7/7 jobs success (diagnostic/build only)",
+    "completed_candidate_patches": 0,
+    "integrated_worker_patches": 0,
+    "reviewed_attachment_count": 10,
+    "notes": "Readonly worker reports received; F12/F13/CPU attachment bytes not mounted in this run, and static/model last run in progress at inspection. Do not infer pass or integration from report alone. Earlier completed F12 result separate from newer in-progress run."
+  },
+  "main_changes": [
+    {
+      "commit": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "scope": "M14 ARCH_A53 additive requirement and DMA test injection",
+      "formal_closures": 0
+    }
+  ],
+  "gates": {
+    "G0": "PENDING_REVIEW",
+    "G1": "NOT_READY",
+    "G4-QEMU": "NOT_RUN",
+    "G5-ARCH": "NOT_RUN"
+  }
+}
