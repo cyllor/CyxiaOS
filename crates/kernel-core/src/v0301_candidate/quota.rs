@@ -4,7 +4,9 @@
 //! registered instance. The real family, shard, object and completion-slot
 //! gates must enclose use; this component does not establish any of them.
 //! A token identifies a reserved existing request/credit slot, not an EL0 grant.
-use super::page_transfer::{FreePool, LocalPage};
+use super::page_transfer::{
+    Batch, Custody, FreePool, LocalPage, PoolIdentity, Receipt, State as TransferState,
+};
 use crate::{
     control_plane::Error,
     frame_meta_v0199::{Handle, Ledger, Owner as FrameOwner},
@@ -275,6 +277,111 @@ impl LocalQuota {
             return Err(Error::NotReady);
         }
         Ok(())
+    }
+
+    /// Candidate root/source gate: debit only free physical capacity on a
+    /// fresh export. Existing retained receipts are replayed without a second
+    /// debit. The caller holds the real root and source gates and ensures
+    /// unique pool/accounting registration; never mix raw and paired writes.
+    pub fn export_pages<const R: usize, const N: usize>(
+        &mut self,
+        book: &mut Custody<R>,
+        ledger: &Ledger<'_>,
+        id: u64,
+        pool: &mut FreePool<N>,
+        target: PoolIdentity,
+        batch: Batch,
+    ) -> Result<Receipt, PrepareError<FrameError>> {
+        self.check_page_pool(pool).map_err(PrepareError::Quota)?;
+        if book.query(id).is_ok() {
+            return book
+                .export(ledger, id, pool, target, batch)
+                .map_err(PrepareError::Resource);
+        }
+        let n = batch.ids().len() as u32;
+        let free = self
+            .physical_free
+            .checked_sub(n)
+            .ok_or(PrepareError::Quota(Error::Exhausted))?;
+        let limit = self
+            .physical_limit
+            .checked_sub(n)
+            .ok_or(PrepareError::Quota(Error::Exhausted))?;
+        let receipt = book
+            .export(ledger, id, pool, target, batch)
+            .map_err(PrepareError::Resource)?;
+        self.physical_free = free;
+        self.physical_limit = limit;
+        Ok(receipt)
+    }
+
+    /// Candidate root/target gate. Physical inventory is transferred, not
+    /// subject allowance; the caller must separately authorize the transfer.
+    pub fn import_pages<const R: usize, const N: usize>(
+        &mut self,
+        book: &mut Custody<R>,
+        ledger: &Ledger<'_>,
+        id: u64,
+        pool: &mut FreePool<N>,
+    ) -> Result<Receipt, PrepareError<FrameError>> {
+        self.land_pages(book, id, pool, |book, pool| book.import(ledger, id, pool))
+    }
+
+    /// Return an uncommitted export to its business source under the real gates.
+    pub fn cancel_pages<const R: usize, const N: usize>(
+        &mut self,
+        book: &mut Custody<R>,
+        ledger: &Ledger<'_>,
+        id: u64,
+        pool: &mut FreePool<N>,
+    ) -> Result<Receipt, PrepareError<FrameError>> {
+        self.land_pages(book, id, pool, |book, pool| book.cancel(ledger, id, pool))
+    }
+
+    /// UNKNOWN may land only after the existing root proof gate accepts it.
+    pub fn reconcile_cancel_pages<const R: usize, const N: usize>(
+        &mut self,
+        book: &mut Custody<R>,
+        ledger: &Ledger<'_>,
+        id: u64,
+        pool: &mut FreePool<N>,
+        verify: impl FnOnce() -> Result<(), FrameError>,
+    ) -> Result<Receipt, PrepareError<FrameError>> {
+        self.land_pages(book, id, pool, |book, pool| {
+            book.reconcile_cancel(ledger, id, pool, verify)
+        })
+    }
+
+    fn land_pages<const R: usize, const N: usize>(
+        &mut self,
+        book: &mut Custody<R>,
+        id: u64,
+        pool: &mut FreePool<N>,
+        land: impl FnOnce(&mut Custody<R>, &mut FreePool<N>) -> Result<Receipt, FrameError>,
+    ) -> Result<Receipt, PrepareError<FrameError>> {
+        self.check_page_pool(pool).map_err(PrepareError::Quota)?;
+        let before = book.query(id).map_err(PrepareError::Resource)?;
+        if matches!(
+            before.state(),
+            TransferState::Imported | TransferState::Cancelled
+        ) {
+            return land(book, pool).map_err(PrepareError::Resource);
+        }
+        let n = before.batch().ids().len() as u32;
+        let free = self
+            .physical_free
+            .checked_add(n)
+            .ok_or(PrepareError::Quota(Error::Exhausted))?;
+        let limit = self
+            .physical_limit
+            .checked_add(n)
+            .ok_or(PrepareError::Quota(Error::Exhausted))?;
+        // The root book checks destination capacity, identity and exact IDs
+        // before mutation. All accounting changes after that are infallible.
+        let receipt = land(book, pool).map_err(PrepareError::Resource)?;
+        self.physical_free = free;
+        self.physical_limit = limit;
+        Ok(receipt)
     }
 
     /// Exact one-page candidate reservation. Requires unique registration,

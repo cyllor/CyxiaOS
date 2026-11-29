@@ -659,3 +659,238 @@ mod bound_quota {
         assert!(page.handle().is_some());
     }
 }
+
+#[test]
+fn paired_root_transfer_updates_only_physical_capacity_and_is_replay_safe() {
+    use cyxia_kernel_core::v0301_candidate::quota::{LocalQuota, Resource};
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let mut l = ledger(&mut rows);
+    let mut book = Custody::<4>::new(1).unwrap();
+    let mut root = book.register::<8>(&l, Owner::Root, 1, &IDS).unwrap();
+    let mut cpu = book.register::<8>(&l, Owner::Cpu1, 1, &[]).unwrap();
+    let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
+    q.bind_group(0, 1, 4).unwrap();
+    let batch = root.tail(3).unwrap();
+    book.export(&l, 1, &mut root, cpu.identity(), batch)
+        .unwrap();
+    let imported = q.import_pages(&mut book, &l, 1, &mut cpu).unwrap();
+    assert_eq!(q.import_pages(&mut book, &l, 1, &mut cpu), Ok(imported));
+    assert_eq!(
+        (cpu.free(), q.physical_free(), q.group_free(0, 1)),
+        (3, 3, Ok(4))
+    );
+    let mut page = q.reserve_page(0, 0, 1, &mut cpu, &mut l, ACTOR).unwrap();
+    let batch = cpu.tail(2).unwrap();
+    let exported = q
+        .export_pages(&mut book, &l, 2, &mut cpu, root.identity(), batch)
+        .unwrap();
+    assert_eq!(
+        q.export_pages(&mut book, &l, 2, &mut cpu, root.identity(), batch),
+        Ok(exported)
+    );
+    assert_eq!(
+        (
+            cpu.free(),
+            cpu.owned(),
+            q.physical_free(),
+            q.group_free(0, 1)
+        ),
+        (0, 1, 0, Ok(3))
+    );
+    book.import(&l, 2, &mut root).unwrap();
+    assert_eq!(
+        q.export_pages(&mut book, &l, 2, &mut cpu, root.identity(), batch)
+            .unwrap()
+            .state(),
+        State::Imported
+    );
+    l.quarantine(page.handle().unwrap()).unwrap();
+    q.cancel_page(&mut page, &mut cpu, &mut l, |_| Ok(()))
+        .unwrap();
+    assert_eq!(
+        (cpu.free(), q.physical_free(), q.group_free(0, 1)),
+        (1, 1, Ok(4))
+    );
+}
+
+#[test]
+fn paired_unknown_transfer_requires_proof_before_restoring_capacity() {
+    use cyxia_kernel_core::v0301_candidate::quota::{LocalQuota, Resource};
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let l = ledger(&mut rows);
+    let mut book = Custody::<4>::new(1).unwrap();
+    let mut root = book.register::<8>(&l, Owner::Root, 1, &IDS).unwrap();
+    let mut cpu = book.register::<8>(&l, Owner::Cpu1, 1, &[]).unwrap();
+    let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
+    q.bind_group(0, 1, 4).unwrap();
+    let batch = root.tail(2).unwrap();
+    book.export(&l, 1, &mut root, cpu.identity(), batch)
+        .unwrap();
+    q.import_pages(&mut book, &l, 1, &mut cpu).unwrap();
+    q.export_pages(&mut book, &l, 2, &mut cpu, root.identity(), batch)
+        .unwrap();
+    book.mark_unknown(2).unwrap();
+    assert!(q.cancel_pages(&mut book, &l, 2, &mut cpu).is_err());
+    assert!(
+        q.reconcile_cancel_pages(&mut book, &l, 2, &mut cpu, || Err(Error::Unknown))
+            .is_err()
+    );
+    assert_eq!(
+        (cpu.free(), q.physical_free(), q.group_free(0, 1)),
+        (0, 0, Ok(4))
+    );
+    let cancelled = q
+        .reconcile_cancel_pages(&mut book, &l, 2, &mut cpu, || Ok(()))
+        .unwrap();
+    assert_eq!(cancelled.state(), State::Cancelled);
+    assert_eq!(
+        q.reconcile_cancel_pages(&mut book, &l, 2, &mut cpu, || panic!()),
+        Ok(cancelled)
+    );
+    assert_eq!(
+        (cpu.free(), q.physical_free(), q.group_free(0, 1)),
+        (2, 2, Ok(4))
+    );
+}
+
+#[test]
+fn paired_import_rejects_wrong_inventory_without_root_mutation() {
+    use cyxia_kernel_core::control_plane::Error as QError;
+    use cyxia_kernel_core::v0301_candidate::quota::{LocalQuota, PrepareError, Resource};
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let l = ledger(&mut rows);
+    let mut book = Custody::<4>::new(1).unwrap();
+    let mut root = book.register::<8>(&l, Owner::Root, 1, &IDS).unwrap();
+    let mut cpu = book.register::<8>(&l, Owner::Cpu1, 1, &[]).unwrap();
+    let batch = root.tail(2).unwrap();
+    book.export(&l, 1, &mut root, cpu.identity(), batch)
+        .unwrap();
+    let before = book.generation();
+    for (boot, core, resource, physical, error) in [
+        (2, 1, Resource::Page, 0, QError::Denied),
+        (1, 2, Resource::Page, 0, QError::Denied),
+        (1, 1, Resource::Credit, 0, QError::Denied),
+        (1, 1, Resource::Page, 1, QError::NotReady),
+    ] {
+        let mut q = LocalQuota::new(boot, core, resource, physical).unwrap();
+        assert_eq!(
+            q.import_pages(&mut book, &l, 1, &mut cpu),
+            Err(PrepareError::Quota(error))
+        );
+        assert_eq!(q.physical_free(), physical);
+        assert_eq!(book.generation(), before);
+        assert_eq!(cpu.free(), 0);
+        assert_eq!(book.query(1).unwrap().state(), State::Pending);
+    }
+}
+
+#[test]
+fn paired_cross_shard_transfer_failure_and_retry_preserve_both_inventories() {
+    use cyxia_kernel_core::v0301_candidate::quota::{LocalQuota, PrepareError, Resource};
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let l = ledger(&mut rows);
+    let mut book = Custody::<4>::new(1).unwrap();
+    let mut root = book.register::<8>(&l, Owner::Root, 1, &IDS).unwrap();
+    let mut cpu1 = book.register::<8>(&l, Owner::Cpu1, 1, &[]).unwrap();
+    let mut cpu2 = book.register::<1>(&l, Owner::Cpu2, 1, &[]).unwrap();
+    let mut q1 = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
+    let mut q2 = LocalQuota::new(1, 2, Resource::Page, 0).unwrap();
+    q1.bind_group(0, 1, 4).unwrap();
+    q2.bind_group(0, 1, 1).unwrap();
+    let batch = root.tail(2).unwrap();
+    book.export(&l, 1, &mut root, cpu1.identity(), batch)
+        .unwrap();
+    q1.import_pages(&mut book, &l, 1, &mut cpu1).unwrap();
+    q1.export_pages(&mut book, &l, 2, &mut cpu1, cpu2.identity(), batch)
+        .unwrap();
+    let version = book.generation();
+    assert_eq!(
+        q2.import_pages(&mut book, &l, 2, &mut cpu2),
+        Err(PrepareError::Resource(Error::Capacity))
+    );
+    assert_eq!(
+        q1.import_pages(&mut book, &l, 2, &mut cpu1),
+        Err(PrepareError::Resource(Error::Unauthorized))
+    );
+    assert_eq!(book.generation(), version);
+    assert_eq!((q1.physical_free(), q2.physical_free()), (0, 0));
+    let cancelled = q1.cancel_pages(&mut book, &l, 2, &mut cpu1).unwrap();
+    assert_eq!(q1.cancel_pages(&mut book, &l, 2, &mut cpu1), Ok(cancelled));
+    assert_eq!((q1.physical_free(), q2.physical_free()), (2, 0));
+    let one = cpu1.tail(1).unwrap();
+    q1.export_pages(&mut book, &l, 3, &mut cpu1, cpu2.identity(), one)
+        .unwrap();
+    q2.import_pages(&mut book, &l, 3, &mut cpu2).unwrap();
+    assert_eq!((q1.physical_free(), q2.physical_free()), (1, 1));
+    assert_eq!((q1.group_free(0, 1), q2.group_free(0, 1)), (Ok(4), Ok(1)));
+    assert_eq!(book.owner(one.ids()[0]), Ok(Owner::Cpu2));
+}
+
+#[test]
+fn paired_transfer_ack_replay_cannot_restore_or_debit_capacity() {
+    use cyxia_kernel_core::v0301_candidate::quota::{LocalQuota, PrepareError, Resource};
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let l = ledger(&mut rows);
+    let mut book = Custody::<2>::new(1).unwrap();
+    let mut root = book.register::<8>(&l, Owner::Root, 1, &IDS).unwrap();
+    let mut cpu = book.register::<8>(&l, Owner::Cpu1, 1, &[]).unwrap();
+    let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
+    let batch = root.tail(2).unwrap();
+    book.export(&l, 1, &mut root, cpu.identity(), batch)
+        .unwrap();
+    q.import_pages(&mut book, &l, 1, &mut cpu).unwrap();
+    book.ack(1).unwrap();
+    assert_eq!(
+        q.import_pages(&mut book, &l, 1, &mut cpu),
+        Err(PrepareError::Resource(Error::Stale))
+    );
+    q.export_pages(&mut book, &l, 2, &mut cpu, root.identity(), batch)
+        .unwrap();
+    q.cancel_pages(&mut book, &l, 2, &mut cpu).unwrap();
+    book.ack(2).unwrap();
+    assert_eq!(
+        q.export_pages(&mut book, &l, 2, &mut cpu, root.identity(), batch),
+        Err(PrepareError::Resource(Error::Stale))
+    );
+    assert_eq!(
+        q.cancel_pages(&mut book, &l, 2, &mut cpu),
+        Err(PrepareError::Resource(Error::Stale))
+    );
+    assert_eq!((cpu.free(), q.physical_free()), (2, 2));
+}
+
+#[test]
+fn paired_export_rejects_non_tail_and_conflicting_receipt_without_debit() {
+    use cyxia_kernel_core::v0301_candidate::quota::{LocalQuota, PrepareError, Resource};
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let l = ledger(&mut rows);
+    let mut book = Custody::<4>::new(1).unwrap();
+    let mut root = book.register::<8>(&l, Owner::Root, 1, &IDS).unwrap();
+    let mut cpu = book.register::<8>(&l, Owner::Cpu1, 1, &[]).unwrap();
+    let other = book.register::<8>(&l, Owner::Cpu2, 1, &[]).unwrap();
+    let mut q = LocalQuota::new(1, 1, Resource::Page, 0).unwrap();
+    let batch = root.tail(4).unwrap();
+    book.export(&l, 1, &mut root, cpu.identity(), batch)
+        .unwrap();
+    q.import_pages(&mut book, &l, 1, &mut cpu).unwrap();
+    assert_eq!(
+        q.export_pages(
+            &mut book,
+            &l,
+            2,
+            &mut cpu,
+            root.identity(),
+            Batch::new(&[START]).unwrap()
+        ),
+        Err(PrepareError::Resource(Error::Conflict))
+    );
+    assert_eq!((cpu.free(), q.physical_free()), (4, 4));
+    let two = cpu.tail(2).unwrap();
+    q.export_pages(&mut book, &l, 2, &mut cpu, root.identity(), two)
+        .unwrap();
+    assert_eq!(
+        q.export_pages(&mut book, &l, 2, &mut cpu, other.identity(), two),
+        Err(PrepareError::Resource(Error::Conflict))
+    );
+    assert_eq!((cpu.free(), q.physical_free()), (2, 2));
+}
