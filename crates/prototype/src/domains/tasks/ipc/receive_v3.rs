@@ -188,8 +188,10 @@ impl<const B: usize> IpcV3<B> {
         if let Some(r) = slot.record {
             return if r.ticket.recv_seq == recv_seq {
                 Ok(ReceivePrepared::Existing(r.ticket))
-            } else {
+            } else if slot.high.checked_add(1) == Some(recv_seq) {
                 Err(Error::Busy)
+            } else {
+                Err(Error::Again)
             };
         }
         if slot.high.checked_add(1).ok_or(Error::Overflow)? != recv_seq {

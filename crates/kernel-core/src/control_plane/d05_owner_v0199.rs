@@ -381,13 +381,18 @@ impl Owner {
         self.ready(now)?;
         let a = self.active(key)?;
         authorize()?;
-        if a.inflight.is_some_and(|(old, _, _)| old != seq) {
+        if a.inflight.is_some_and(|(old, _, _)| seq > old) {
             return Err(Error::Stale);
         }
+        // The endpoint owns retired-sequence validation. A delayed ACK of
+        // its latest retired sequence must not clear a different in-flight
+        // receive or invoke a second completion-credit release.
         self.queue
             .ack(receiver, self.target.generation, seq, release_credit)
             .map_err(rpc)?;
-        self.active.as_mut().unwrap().inflight = None;
+        if a.inflight.is_some_and(|(old, _, _)| old == seq) {
+            self.active.as_mut().unwrap().inflight = None;
+        }
         self.last = now;
         Ok(())
     }
