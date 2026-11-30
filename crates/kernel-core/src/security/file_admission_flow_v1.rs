@@ -254,18 +254,7 @@ impl FileAdmissionFlowV1 {
             }
             // Already admitted (or later): a retry must replay the original
             // admission. No new registration and no new linearization step.
-            _ => {
-                let outcome = ledger.register(&self.ctx, &self.request, facts)?;
-                match outcome {
-                    RegisterOutcome::Replay { admission_id, .. } => {
-                        if admission_id != self.admission_id {
-                            return Err(Error::Conflict);
-                        }
-                        Ok(outcome)
-                    }
-                    _ => Err(Error::Conflict),
-                }
-            }
+            _ => ledger.replay_registered(&self.ctx, &self.request, facts, self.admission_id),
         }
     }
 
@@ -688,6 +677,64 @@ mod tests {
             flow.admit(&mut led, &facts(1, Verdict::Admitted)),
             Ok(RegisterOutcome::Replay { admission_id, .. }) if admission_id == id
         ));
+    }
+
+    #[test]
+    fn retired_flow_retry_cannot_allocate_another_admission() {
+        use super::super::file_auth_context_v1::LedgerKey;
+        let (mut iss, mut flow) = begin(9, b"payload");
+        let mut led = ledger();
+        let id = match flow.admit(&mut led, &facts(1, Verdict::Admitted)).unwrap() {
+            RegisterOutcome::Admitted { admission_id, .. } => admission_id,
+            _ => panic!("fresh admission expected"),
+        };
+        let key = LedgerKey {
+            auth_context_id: flow.ctx().auth_context_id,
+            request_seq: 9,
+        };
+        assert_eq!(led.retire_terminal(id, key, [0x3c; 32]), Err(Error::Busy));
+        flow.complete(
+            &mut led,
+            FILE_SERVICE_ROLE,
+            false,
+            TerminalState::Done,
+            [0x3c; 32],
+        )
+        .unwrap();
+        assert_eq!(led.retire_terminal(id, key, [0; 32]), Err(Error::Conflict));
+        assert!(
+            matches!(flow.admit(&mut led, &facts(1, Verdict::Admitted)), Ok(RegisterOutcome::Replay { admission_id, .. }) if admission_id == id)
+        );
+        led.retire_terminal(id, key, [0x3c; 32]).unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                flow.admit(&mut led, &facts(1, Verdict::Admitted)),
+                Err(Error::Conflict)
+            );
+            assert_eq!(led.len(), 0);
+            assert_eq!(led.inflight_count(), 0);
+            assert_eq!(flow.admission_id(), id);
+        }
+        assert_eq!(
+            flow.admit(&mut led, &facts(2, Verdict::Admitted)),
+            Err(Error::Stale)
+        );
+        assert_eq!(led.len(), 0);
+        let mut new = FileAdmissionFlowV1::begin(
+            &mut iss,
+            PRINCIPAL,
+            FILE_SERVICE_ROLE,
+            &user_frame(),
+            CAP_SELECTOR,
+            proposal(10),
+            2,
+            b"next",
+        )
+        .unwrap();
+        assert!(
+            matches!(new.admit(&mut led, &facts(2, Verdict::Admitted)), Ok(RegisterOutcome::Admitted { admission_id, .. }) if admission_id == id + 1)
+        );
+        assert_eq!(led.inflight_count(), 1);
     }
 
     #[test]
