@@ -182,11 +182,30 @@ def verify_decision_totals(totals, completed_ns, trace=None):
                 f"invalid ordinary Decision lifetime totals for role {role}")
         if trace is not None:
             turns = trace["decision_turns"][role]
-            require(row["turns"] >= len(turns) and row["returns"] >= sum(t["returns"] for t in turns)
+            observed_returns = sum(t["returns"] for t in turns)
+            require(row["turns"] >= len(turns) and row["returns"] >= observed_returns
                     and all(row["actual_max_ns"] >= t["actual_ns"]
                             and row["largest_grant_ns"] >= t["quota_ns"]
                             and row["last_finished_ns"] >= t["finished_ns"] for t in turns),
                     f"ordinary Decision lifetime totals understate complete prefix for role {role}")
+            remaining = row["turns"] - len(turns)
+            require(row["returns"] - observed_returns <= 4 * remaining,
+                    f"ordinary Decision lifetime totals exceed remaining return capacity for role {role}")
+            if turns:
+                # The native recorder updates grant_at_max only on a strictly
+                # larger actual debit. max() retains the first tie in the prefix.
+                peak = max(turns, key=lambda t: t["actual_ns"])
+                if row["actual_max_ns"] == peak["actual_ns"]:
+                    require(row["grant_at_max_ns"] == peak["quota_ns"],
+                            f"ordinary Decision lifetime totals misbind peak grant for role {role}")
+                if remaining == 0:
+                    require(row["actual_max_ns"] == peak["actual_ns"]
+                            and row["largest_grant_ns"] == max(t["quota_ns"] for t in turns)
+                            and row["last_finished_ns"] == turns[-1]["finished_ns"],
+                            f"ordinary Decision lifetime totals disagree with complete prefix for role {role}")
+                else:
+                    require(row["last_finished_ns"] > turns[-1]["finished_ns"],
+                            f"ordinary Decision lifetime totals lack later settlement for role {role}")
     require(totals[8]["last_finished_ns"] >= completed_ns, "Publisher totals predate the latest APPLIED")
 
 

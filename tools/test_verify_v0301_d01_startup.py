@@ -286,9 +286,35 @@ class D01VerifierTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "lifetime totals"):
                 verify_decision_totals(modified, 1200)
 
+    def test_lifetime_totals_reconcile_complete_and_partial_prefix(self):
+        trace = {"decision_turns": {
+            2: [dict(actual_ns=20, quota_ns=40, finished_ns=2000, returns=1),
+                dict(actual_ns=30, quota_ns=60, finished_ns=4000, returns=2)],
+            8: [dict(actual_ns=20, quota_ns=50, finished_ns=3000, returns=2),
+                dict(actual_ns=30, quota_ns=70, finished_ns=5000, returns=1)]}}
+        totals = read_decision_totals(struct.pack("<14Q", 2, 3, 30, 60, 60, 0, 4000,
+                                                  2, 3, 30, 70, 70, 0, 5000))
+        verify_decision_totals(totals, 5000, trace)
+        def changed(**fields):
+            return {**totals, 2: {**totals[2], **fields}}
+        for fields in (dict(returns=4), dict(actual_max_ns=31), dict(grant_at_max_ns=40),
+                       dict(largest_grant_ns=61), dict(last_finished_ns=4001),
+                       dict(turns=3, returns=8, last_finished_ns=4500),
+                       dict(turns=3, grant_at_max_ns=55, last_finished_ns=4500),
+                       dict(turns=3, last_finished_ns=4000)):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                verify_decision_totals(changed(**fields), 5000, trace)
+        # A finite prefix may have subsequent real turns, but ties do not
+        # overwrite the first grant at the observed maximum.
+        verify_decision_totals(changed(turns=3, returns=7, largest_grant_ns=80,
+                                       last_finished_ns=4500), 5000, trace)
+        verify_decision_totals(changed(turns=3, returns=3, actual_max_ns=50,
+                                       grant_at_max_ns=80, largest_grant_ns=80,
+                                       last_finished_ns=4500), 5000, trace)
+
     def test_lifetime_budget_cannot_understate_complete_ordinary_prefix(self):
-        totals = read_decision_totals(struct.pack("<14Q", 12, 15, 330000, 360000, 400000, 0, 1400,
-                                                  11, 22, 300000, 350000, 400000, 0, 1500))
+        totals = read_decision_totals(struct.pack("<14Q", 13, 15, 330000, 360000, 400000, 0, 1400,
+                                                  11, 22, 300000, 400000, 400000, 0, 1600))
         trace = {"decision_turns": {
             2: [dict(actual_ns=200000, quota_ns=400000, finished_ns=i+1, returns=1) for i in range(12)],
             8: [dict(actual_ns=300000, quota_ns=400000, finished_ns=1500, returns=4)]}}
