@@ -63,6 +63,14 @@ jobs:
           set -euo pipefail
           cargo test --locked --offline -p cyxia-kernel-core 2>&1 | tee artifacts/v0301-host/kernel-core.log
           cargo test --locked --offline 2>&1 | tee artifacts/v0301-host/default-workspace.log
+      - name: Local TLS security and feature-enabled network regression
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p cyxia-net-transport --features tls --test tls_local_security -- --list \
+            2>&1 | tee artifacts/v0301-host/local-tls-list.log
+          test "$(grep -c ': test$' artifacts/v0301-host/local-tls-list.log)" -ge 11
+          cargo test --locked --offline -p cyxia-net-transport --features tls \
+            2>&1 | tee artifacts/v0301-host/local-tls-regression.log
       - name: Candidate contracts (when present)
         if: always()
         run: |
