@@ -228,20 +228,44 @@ class D01VerifierTests(unittest.TestCase):
     def test_negative_probe_does_not_accept_a_business_publication(self):
         degraded = ["V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status",
                     "V020_RESIDENT_STATUS a=15 b=0 c=102"]
-        silent = degraded + ["V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0",
-                             "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0"]
+        silent = ["V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0",
+                  "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0"] + degraded
         verify_negative(silent, "silent")
-        verify_negative(degraded + ["V020_SIGNED_RESIDENT_FAULT a=4 b=0 c=0"], "incomplete")
+        verify_negative(["V020_SIGNED_RESIDENT_FAULT a=4 b=0 c=0"] + degraded, "incomplete")
         with self.assertRaisesRegex(ValueError, "opened"):
             verify_negative(silent + ["V020_SIGNED_BUSINESS_READY a=2 b=14 c=0"], "silent")
         with self.assertRaisesRegex(ValueError, "silent-authorizer"):
             verify_negative(silent + ["V020_SIGNED_RESIDENT_OVERRUN a=2 b=600000 c=500000"], "silent")
-        for index, alternative in ((0, "V020_STARTUP state=SECURE_DEGRADED reason=catalog_budget command=status"),
-                                   (1, "V020_RESIDENT_STATUS a=15 b=2 c=102")):
+        for index, alternative in ((2, "V020_STARTUP state=SECURE_DEGRADED reason=catalog_budget command=status"),
+                                   (3, "V020_RESIDENT_STATUS a=15 b=2 c=102")):
             wrong = silent.copy()
             wrong[index] = alternative
             with self.subTest(alternative=alternative), self.assertRaisesRegex(ValueError, "degraded status"):
                 verify_negative(wrong, "silent")
+
+    def test_negative_startup_requires_ordered_unique_causal_witness(self):
+        unready = "V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0"
+        fault = "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0"
+        incomplete = "V020_SIGNED_RESIDENT_FAULT a=4 b=0 c=0"
+        banner = "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+        status = "V020_RESIDENT_STATUS a=15 b=0 c=102"
+        silent = [unready, fault, banner, status]
+        verify_negative(silent + [status], "silent")
+        verify_negative([incomplete, banner, status], "incomplete")
+        for name, mode, lines in (
+            ("early status", "silent", [status, unready, fault, banner]),
+            ("late fault", "silent", [unready, banner, fault, status]),
+            ("late readiness refusal", "silent", [fault, unready, banner, status]),
+            ("contradictory startup", "silent", [banner.replace("signed_roles_fenced", "catalog_budget")] + silent),
+            ("duplicate startup", "silent", silent + [banner]),
+            ("other terminal", "silent", ["V020_SIGNED_RESIDENT_EXIT a=6 b=1 c=0"] + silent),
+            ("lock closure", "silent", ["V020_SIGNED_D01_LOCK_CLOSED a=1 b=2 c=3"] + silent),
+            ("incomplete late fault", "incomplete", [banner, incomplete, status]),
+            ("incomplete other terminal", "incomplete",
+             ["V020_SIGNED_RESIDENT_DEADLINE a=1 b=2 c=3", incomplete, banner, status]),
+        ):
+            with self.subTest(case=name), self.assertRaises(ValueError):
+                verify_negative(lines, mode)
 
     def test_lifetime_budget_binds_latest_report_and_rejects_invalid_totals(self):
         raw = struct.pack("<14Q", 12, 15, 330000, 360000, 400000, 0, 1000,

@@ -270,21 +270,32 @@ def read_verified_prefix(lines, probes, control):
 
 
 def verify_negative(lines, expectation):
+    require(expectation in ("silent", "incomplete"), "unknown negative startup expectation")
     require(not rows(lines, CONTROL_READY) and not rows(lines, BUSINESS_READY)
             and not rows(lines, BUSINESS), "business or control opened with incomplete authority")
+    banner = f"{STARTUP_FENCED} reason=signed_roles_fenced command=status"
+    startup = [(index, line) for index, line in enumerate(lines) if line.startswith("V020_STARTUP ")]
     status = rows(lines, "V020_RESIDENT_STATUS")
-    require(f"{STARTUP_FENCED} reason=signed_roles_fenced command=status" in lines
-            and status and all(online == 15 and unavailable == 0 for online, unavailable, _ in status),
-            "missing read-only degraded status for the signed role fence")
+    require(len(startup) == 1 and startup[0][1] == banner and status
+            and all(online == 15 and unavailable == 0 for online, unavailable, _ in status)
+            and all(index > startup[0][0] for index, line in enumerate(lines)
+                    if line.startswith("V020_RESIDENT_STATUS ")),
+            "missing or out-of-order read-only degraded status for the signed role fence")
+    fault_name = "V020_SIGNED_RESIDENT_FAULT"
+    fault = rows(lines, fault_name)
+    unready = rows(lines, CONTROL_UNREADY)
+    witness = [index for index, line in enumerate(lines) if line.startswith(fault_name + " ")]
+    forbidden = tuple(prefix for prefix in FATAL if prefix not in (fault_name + " ", STARTUP_FENCED))
+    consistent = (len(witness) == 1 and witness[0] < startup[0][0]
+                  and not any(line.startswith((*forbidden, LOCK_CLOSED)) for line in lines))
     if expectation == "silent":
-        unready = rows(lines, CONTROL_UNREADY)
-        require(len(unready) == 1 and unready[0][0] > 0 and unready[0][1:] == (0, 0)
-                and rows(lines, "V020_SIGNED_RESIDENT_FAULT") == [(6, 0, 0)]
-                and not rows(lines, "V020_SIGNED_RESIDENT_OVERRUN"),
-                "missing silent-authorizer readiness refusal")
+        unready_at = [index for index, line in enumerate(lines) if line.startswith(CONTROL_UNREADY + " ")]
+        require(consistent and len(unready) == 1 and unready[0][0] > 0 and unready[0][1:] == (0, 0)
+                and fault == [(6, 0, 0)] and unready_at[0] < witness[0],
+                "missing or out-of-order silent-authorizer readiness refusal")
     else:
-        require(rows(lines, "V020_SIGNED_RESIDENT_FAULT") == [(4, 0, 0)]
-                and not rows(lines, CONTROL_UNREADY), "unexpected incomplete-grant failure path")
+        require(consistent and fault == [(4, 0, 0)] and not unready,
+                "unexpected incomplete-grant failure path")
 
 
 def read_policy_path_init(raw):
