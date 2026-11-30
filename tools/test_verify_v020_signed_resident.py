@@ -37,3 +37,46 @@ class ResidentBudgetTests(unittest.TestCase):
         ):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 samples(*rows)
+
+
+class TlsCheckpointRosterTests(unittest.TestCase):
+    def test_tls_checkpoint_binds_role_slot_identity_and_generation(self):
+        from hashlib import sha256
+        import struct
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from v020_g1_genesis import BOOT, SECURITY, BUILTIN_CONFIG, _security_state, _seal
+        from v020_snapshot_envelopes import BLOCK_BYTES, crc32c_zeroed
+        from verify_v020_role_recovery import ROLES, verify_boot_policy
+
+        policy = BUILTIN_CONFIG.read_bytes()
+        epoch = 2
+        configuration, _, _, keys = struct.unpack_from("<4Q", policy, 32)
+        lines = [f"V020_SEC_N_POLICY_COMMITTED a={configuration} b={keys} c=1"]
+        state = bytearray(_security_state(policy))
+        struct.pack_into("<Q", state, 64, epoch)
+        struct.pack_into("<I", state, 72, crc32c_zeroed(state, 72))
+        boot = _seal(struct.pack("<IHH16sQ", 0x43594245, 1, 40, policy[16:32], epoch),
+                     BLOCK_BYTES, 32)
+        roles = list(zip(range(len(ROLES)), ROLES, [1] * len(ROLES)))
+        cases = {
+            "wrong role id": [(0, 99, 1), *roles[1:]],
+            "duplicate role id": [(0, ROLES[1], 1), *roles[1:]],
+            "wrong slot": [(1, ROLES[0], 1), *roles[1:]],
+            "swapped roles": [roles[1], roles[0], *roles[2:]],
+            "wrong generation": [(0, ROLES[0], 2), *roles[1:]],
+            "missing role": roles[:-1],
+            "extra role": [*roles, (8, 99, 1)],
+        }
+        with TemporaryDirectory() as temp:
+            disk = Path(temp) / "checkpoint.raw"
+            with disk.open("wb") as out:
+                out.truncate(512 * 1024 * 1024)
+                for offset, data in ((SECURITY * BLOCK_BYTES, state), (BOOT * BLOCK_BYTES, boot),
+                                     (3 * BLOCK_BYTES + 64, state), (5 * BLOCK_BYTES + 64, boot)):
+                    out.seek(offset)
+                    out.write(data)
+            self.assertEqual(verify_boot_policy(disk, epoch, roles, policy, lines), sha256(policy).hexdigest())
+            for name, invalid in cases.items():
+                with self.subTest(case=name), self.assertRaises(ValueError):
+                    verify_boot_policy(disk, epoch, invalid, policy, lines)
