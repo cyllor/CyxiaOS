@@ -85,7 +85,7 @@ use super::file_auth_context_v1::{
 };
 use super::file_auth_v3::{
     AdmitRequestV3, CompleteOutcome, CompleteRequestV1, StepThree, TerminalState, Verdict,
-    admit_role_gate,
+    admit_role_gate, complete_role_gate,
 };
 use super::file_service_v4;
 
@@ -254,8 +254,37 @@ impl FileAdmissionFlowV1 {
             }
             // Already admitted (or later): a retry must replay the original
             // admission. No new registration and no new linearization step.
-            _ => ledger.replay_registered(&self.ctx, &self.request, facts, self.admission_id),
+            _ => ledger.replay_registered(
+                &self.ctx,
+                &self.request,
+                facts,
+                self.admission_id,
+                self.accepted_local_ns,
+            ),
         }
+    }
+
+    // Admission numbers are only local to the existing authoritative ledger.
+    // Revalidate the original frozen registration before changing the flow
+    // phase or releasing another request's in-flight reference. This is not
+    // a new authorization source; the native owner must still supply the
+    // sole protected ledger and its real completion evidence.
+    fn require_bound_registration(&self, ledger: &AdmissionLedgerV1) -> Result<(), Error> {
+        if ledger.boot_epoch() != self.ctx.boot_epoch {
+            return Err(Error::Stale);
+        }
+        let entry = ledger
+            .entry_by_admission(self.admission_id)
+            .ok_or(Error::Invalid)?;
+        if entry.key.auth_context_id != self.ctx.auth_context_id
+            || entry.key.request_seq != self.request.request_seq
+            || entry.proposal_digest != self.request.operation_digest
+            || entry.accepted_local_ns != self.accepted_local_ns
+            || entry.verdict != Verdict::Admitted
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(())
     }
 
     /// Guard to call before ANY irreversible user effect. Only an ADMITTED
@@ -285,6 +314,7 @@ impl FileAdmissionFlowV1 {
         let next = self
             .state
             .reverify(local_prepared_version, frozen, provable_no_effect)?;
+        self.require_bound_registration(ledger)?;
         let step = ledger.reverify(
             self.admission_id,
             local_prepared_version,
@@ -312,6 +342,8 @@ impl FileAdmissionFlowV1 {
         if self.admission_id == 0 {
             return Err(Error::Conflict);
         }
+        complete_role_gate(caller_role, protected_recovery_successor)?;
+        self.require_bound_registration(ledger)?;
         let report = CompleteRequestV1 {
             admission_id: self.admission_id,
             terminal_state,
@@ -1069,6 +1101,130 @@ mod tests {
             led.entry_by_admission(id).unwrap().completion.is_terminal(),
             true
         );
+    }
+
+    #[test]
+    fn colliding_admission_number_cannot_execute_or_complete_other_registration() {
+        // Separate fixture ledgers can issue the same local admission number.
+        // Each mismatch is a different protected registration, not a retry.
+        for (other_boot, other_seq, other_data, other_time) in [
+            (BOOT + 1, 9, b"payload".as_slice(), 1_000),
+            (BOOT, 10, b"payload".as_slice(), 1_000),
+            (BOOT, 9, b"different".as_slice(), 1_000),
+            (BOOT, 9, b"payload".as_slice(), 1_001),
+        ] {
+            let (_iss, mut flow) = begin(9, b"payload");
+            let mut original = ledger();
+            flow.admit(&mut original, &facts(1, Verdict::Admitted))
+                .unwrap();
+            let mut other_issuer = AuthContextIssuerV1::new(other_boot).unwrap();
+            let mut other_flow = FileAdmissionFlowV1::begin(
+                &mut other_issuer,
+                PRINCIPAL,
+                FILE_SERVICE_ROLE,
+                &user_frame(),
+                CAP_SELECTOR,
+                proposal(other_seq),
+                2,
+                other_data,
+            )
+            .unwrap();
+            let mut other = AdmissionLedgerV1::new(other_boot).unwrap();
+            let mut other_facts = facts(1, Verdict::Admitted);
+            other_facts.accepted_local_ns = other_time;
+            other_flow.admit(&mut other, &other_facts).unwrap();
+            assert_eq!(flow.admission_id(), other_flow.admission_id());
+            let before = *other.entry_by_admission(flow.admission_id()).unwrap();
+            let phase = flow.state();
+            assert!(flow.execute(&mut other, 3, false).is_err());
+            assert_eq!(flow.state(), phase);
+            assert!(
+                flow.complete(
+                    &mut other,
+                    FILE_SERVICE_ROLE,
+                    false,
+                    TerminalState::Done,
+                    [0x3c; 32]
+                )
+                .is_err()
+            );
+            assert_eq!(
+                *other.entry_by_admission(flow.admission_id()).unwrap(),
+                before
+            );
+            assert_eq!(other.inflight_count(), 1);
+            // Genuine bound registration still permits execution and completion.
+            assert_eq!(
+                flow.execute(&mut original, 3, false),
+                Ok(StepThree::Execute)
+            );
+            flow.complete(
+                &mut original,
+                FILE_SERVICE_ROLE,
+                false,
+                TerminalState::Done,
+                [0x3c; 32],
+            )
+            .unwrap();
+            assert_eq!(original.inflight_count(), 0);
+        }
+    }
+
+    #[test]
+    fn colliding_admission_number_cannot_release_other_inflight_reference() {
+        let (_iss, mut flow) = begin(9, b"payload");
+        let mut original = ledger();
+        flow.admit(&mut original, &facts(1, Verdict::Admitted))
+            .unwrap();
+        let (_other_issuer, mut other_flow) = begin(10, b"different");
+        let mut other = ledger();
+        other_flow
+            .admit(&mut other, &facts(1, Verdict::Admitted))
+            .unwrap();
+        let before = *other.entry_by_admission(flow.admission_id()).unwrap();
+        assert_eq!(
+            flow.complete(
+                &mut other,
+                FILE_SERVICE_ROLE,
+                false,
+                TerminalState::Done,
+                [0x3c; 32]
+            ),
+            Err(Error::Conflict)
+        );
+        assert_eq!(
+            *other.entry_by_admission(flow.admission_id()).unwrap(),
+            before
+        );
+        assert_eq!(other.inflight_count(), 1);
+        assert_eq!(original.inflight_count(), 1);
+    }
+
+    #[test]
+    fn replay_rejects_colliding_registration_with_different_acceptance_time() {
+        let (_iss, mut flow) = begin(9, b"payload");
+        let mut original = ledger();
+        flow.admit(&mut original, &facts(1, Verdict::Admitted))
+            .unwrap();
+        let (_iss2, mut other_flow) = begin(9, b"payload");
+        let mut other = ledger();
+        let mut other_facts = facts(1, Verdict::Admitted);
+        other_facts.accepted_local_ns += 1;
+        other_flow.admit(&mut other, &other_facts).unwrap();
+        assert_eq!(flow.admission_id(), other_flow.admission_id());
+        let before = *other.entry_by_admission(flow.admission_id()).unwrap();
+        assert_eq!(flow.admit(&mut other, &other_facts), Err(Error::Conflict));
+        assert_eq!(
+            *other.entry_by_admission(flow.admission_id()).unwrap(),
+            before
+        );
+        assert!(matches!(
+            flow.admit(&mut original, &facts(1, Verdict::Admitted)),
+            Ok(RegisterOutcome::Replay {
+                accepted_local_ns: 1_000,
+                ..
+            })
+        ));
     }
 
     #[test]

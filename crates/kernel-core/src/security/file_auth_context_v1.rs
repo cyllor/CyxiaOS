@@ -560,16 +560,21 @@ impl AdmissionLedgerV1 {
         request: &AdmitRequestV3,
         facts: &AuthorityFacts,
         expected_admission: u64,
+        expected_accepted_local_ns: u64,
     ) -> Result<RegisterOutcome, Error> {
         let (_, decision) = self.checked_admission(ctx, request, facts)?;
         match decision {
             AdmitDecision::Replay {
                 admission_id,
                 accepted_local_ns,
-            } if admission_id == expected_admission => Ok(RegisterOutcome::Replay {
-                admission_id,
-                accepted_local_ns,
-            }),
+            } if admission_id == expected_admission
+                && accepted_local_ns == expected_accepted_local_ns =>
+            {
+                Ok(RegisterOutcome::Replay {
+                    admission_id,
+                    accepted_local_ns,
+                })
+            }
             AdmitDecision::Fresh if !self.gate_open => Err(Error::Busy),
             _ => Err(Error::Conflict),
         }
