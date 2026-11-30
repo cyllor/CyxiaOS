@@ -317,7 +317,7 @@ def verify_boot_policy(disk, epoch, roles, policy, lines):
             and struct.unpack_from("<Q", state, 64)[0] == epoch and state[88:120] == digest
             and struct.unpack_from("<3Q", state, 32) == (rules, security, keys)
             and struct.unpack_from("<Q", state, 80)[0] == configuration
-            and struct.unpack_from("<8Q", state, 120) == tuple(gen for _, _, gen in roles),
+            and roles == list(zip(range(len(ROLES)), ROLES, struct.unpack_from("<8Q", state, 120))),
             "the checkpointed TLS policy and signed boot-pair evidence differ")
     require(home == boot_redo and home[:8] == b"EBYC\x01\x00\x28\x00" and home[8:24] == policy[16:32]
             and struct.unpack_from("<Q", home, 24)[0] == epoch
