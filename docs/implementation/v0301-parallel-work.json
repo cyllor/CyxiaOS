@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "172df882dd7098a568c1197b9d53e342790681ea",
+  "base_sha": "d0a1db4e3cf1142ad3c6204a7c4ba70f7c3386e9",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R27: exact R26 CI 46316552055 7/7; exact verified D08 component and real vector-transport host fixture code tree eed08fd8b4d6e533db26cf2990d6a12b639bcb5e. No active single-device production D08 or formal closure; re-read live HEAD and blobs.",
+  "head_binding": "R28: exact R27 CI 46321584284 7/7; source archive and recreated tree bound to ac0ece19. F15 strict JSON and D01 causal negative verification code tree c6f192862d5f24cba330a0e67f542b47e45eaece locally verified; new CI not yet run. No formal closure; re-read live HEAD and blobs.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -1390,7 +1390,15 @@
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
       "scope": "Migrate the duplex tests using legacy Pairing::new to authorized local Echo TLS; adapt test cryptographic algorithm to actually negotiated local cipher; preserve all record/KeyUpdate/close/fragmentation assertions and negative security semantics; verify old baseline and new test coverage. Do not edit tls.rs/public constructor, manifests or network worker files. If constraints prevent migration, provide exact counterexample and proposed main-only interface change. Full patch and raw RED/GREEN/commands evidence must be readable, inline compressed if durable private handoff unavailable.",
-      "delivery": null
+      "delivery": {
+        "patch_sha256": "3acc0f6bacfc80ce319f5c23d4430d460fc313d0fce2f8de2a8669fe965be429",
+        "patch_bytes": 5585,
+        "candidate_blob": "0ba7777a788052a6514fb1d4189087c9b90fdc36",
+        "main_verification_base": "ac0ece19b02a1101cb99a596b63a8bc44f7ec21e",
+        "main_green": "71 Rust tests, 65 source/dependency tests, fmt PASS",
+        "original_worker_evidence": "BLOCKED_FILE_NOT_VISIBLE",
+        "integration": "NOT_INTEGRATED; recover original raw archive and validate, no duplicated candidate"
+      }
     }
   ],
   "dependency_dag": [
@@ -1546,19 +1554,21 @@
     }
   ],
   "previous_round": {
-    "head": "89e78307d6f711fd8ee689430d3d2c59df463c3c",
-    "ci_run": 46316552055,
-    "ci": "7/7 on exact R26",
+    "head": "ac0ece19b02a1101cb99a596b63a8bc44f7ec21e",
+    "ci_run": 46321584284,
+    "ci": "7/7 on exact R27",
     "integrated_candidates": [
-      "R27-MAIN-D08-BOUNDED-PROGRESS-01"
+      "R28-MAIN-F15-TYPED-EVIDENCE-01",
+      "R28-MAIN-D01-CAUSAL-NEGATIVE-01"
     ],
     "formal_closures": 0,
     "retained_candidates": [
       "R24-HAL-DTB-IDENTITY-01",
       "R25-F12-CREDIT-SLOT-01",
-      "R11-IPC-01"
+      "R11-IPC-01",
+      "R27-SINGLE-TLS-FIXTURE-MIGRATION-01"
     ],
-    "coordination": "HAL/F12 original patches recovered and independently tested previously but full original worker evidence remains unreadable; no forced integration. Request full original raw logs and manifest via readable private archive or lossless compressed inline with hashes, not competing reconstruction. CPU network advance/settle needs common explicit outcome across active R11-NET-01 net_resident and two main scheduler paths; no double-write. F13/physical/IPC paired receipt identity remains main-only."
+    "coordination": "TLS original patch recovered, 71 Rust and 65 source/dependency guard tests passed independently; original worker raw archive inaccessible, retain candidate and deliver full original commands/logs via readable private archive or lossless compressed inline, no competing patch. HAL/F12 raw archives still inaccessible. Next CPU/NET production batch: coordinate explicit workload outcome from net_resident::step through network_worker::advance and both scheduler settlement callers; retain deadlines and account overhead without marking skipped workloads executed. R11-NET-01 retains net_resident.rs exclusive scope; only interface proposal/diagnosis until main serial authorization, no concurrent writes. F13 ancestry, quota shrink, physical completion receipt and IPC paired authority remain unresolved. Prioritize exact active production paths, not additional evidence counters."
   },
   "main_changes": [
     {
@@ -1763,6 +1773,26 @@
       "patch_sha256": "3253d33dacc65835a190ece271d99555be0762ae97c400c7f0994cf40f1d68a3",
       "scope": "F04 main 8.8 / SEC-S07: private per-vector rotation after retryable transport refusal, unchanged deadline and authorization, one batch per step. RED 2 component + 1 host real transport failure; GREEN 75/75 incl 71 adjacent. ARM diagnostic builds but does not exercise legacy unified-runtime D08. No active production wiring closure.",
       "formal_closures": 0
+    },
+    {
+      "round": "R28",
+      "base_sha": "ac0ece19b02a1101cb99a596b63a8bc44f7ec21e",
+      "package_id": "R28-MAIN-F15-TYPED-EVIDENCE-01",
+      "code_commit": "dc81591116db98a9dafafe0abd5f4350debe8cec",
+      "code_tree": "6eaa842aec905047f1a77795c42d0c72dfdea69b",
+      "patch_sha256": "61315e4382cb0b7a24809c77ae0990a6083a9cced33c3d520916e9da0efaf640",
+      "scope": "F15 11.4/11.5: recursive exact JSON type comparison. Actual R27 fixtures and adversarial mutations RED 4/10, GREEN 10/10 correct; 36 unit tests passed. No production authority or formal proof changed.",
+      "formal_closures": 0
+    },
+    {
+      "round": "R28",
+      "base_sha": "ac0ece19b02a1101cb99a596b63a8bc44f7ec21e",
+      "package_id": "R28-MAIN-D01-CAUSAL-NEGATIVE-01",
+      "code_commit": "d0a1db4e3cf1142ad3c6204a7c4ba70f7c3386e9",
+      "code_tree": "c6f192862d5f24cba330a0e67f542b47e45eaece",
+      "patch_sha256": "99dd5cec3087654ac972ae3d4521c6ef07b3a20e07189d6430b0a25edea02087",
+      "scope": "F01 startup/F14 failure/F15 evidence: enforce causal refusal order, unique degraded banner, no conflicting terminal or premature status. RED 7/16, GREEN 16/16 correct; 12 unit tests passed. Combined Python regression 204/204. New native guest negative run NOT_RUN.",
+      "formal_closures": 0
     }
   ],
   "gates": {
@@ -1910,6 +1940,30 @@
         "crates/prototype/tests/v0301_service_vector.rs"
       ],
       "blocker": "Target service, retry fixture, vector transport, execution and prototype manifest blobs equal prepatch development; target composition and kernel manifest differ. Current vector production path depends on retired-to-be unified-runtime. Need exact target dependency closure and active native workload with bounded progress before independent merge."
+    },
+    {
+      "package_id": "R28-MAIN-F15-TYPED-EVIDENCE-01",
+      "state": "BLOCKED_TARGET_DEPENDENCY",
+      "source_commit": "dc81591116db98a9dafafe0abd5f4350debe8cec",
+      "target_base": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
+      "rollback_boundary": [
+        "tools/v0301_runtime_coverage.py",
+        "tools/test_v0301_runtime_coverage.py"
+      ],
+      "blocker": "Exact target returns 404 for both verifier and test; dependency-closed independent migration and exact target CI required. No broad branch merge.",
+      "formal_closures": 0
+    },
+    {
+      "package_id": "R28-MAIN-D01-CAUSAL-NEGATIVE-01",
+      "state": "BLOCKED_TARGET_DEPENDENCY",
+      "source_commit": "d0a1db4e3cf1142ad3c6204a7c4ba70f7c3386e9",
+      "target_base": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
+      "rollback_boundary": [
+        "tools/verify_v0301_d01_startup.py",
+        "tools/test_verify_v0301_d01_startup.py"
+      ],
+      "blocker": "Exact target returns 404 for both verifier and test; dependency-closed independent migration and exact target CI required. No broad branch merge.",
+      "formal_closures": 0
     }
   ]
 }
