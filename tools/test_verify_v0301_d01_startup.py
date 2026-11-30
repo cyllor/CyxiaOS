@@ -210,6 +210,23 @@ class D01VerifierTests(unittest.TestCase):
         probes[2][6] = 10
         self.assertEqual(read_verified_prefix(lines, probes, report(9, 1)), [])
 
+    def test_historical_receipts_preserve_only_strictly_ordered_prefix(self):
+        lines = ["V020_SIGNED_CONTROL_READY a=2 b=1 c=8"]
+        def timed(plan, version, clock):
+            raw = bytearray(report(plan, version))
+            struct.pack_into("<Q", raw, 72, clock)
+            return bytes(raw)
+        t = 11 * WINDOW_NS
+        for phase4 in (False, True):
+            probes = {role: [DECISION_MAGIC | role, 0, 2, 2, 4, 0, 10, 0, 9,
+                             0 if phase4 else 10, 0, 0] for role in (2, 8)}
+            for second in (t - 1, t, t + 1):
+                with self.subTest(phase4=phase4, second=second):
+                    receipts = read_verified_prefix(lines, probes,
+                                                    timed(9, 1, t) + timed(10, 2, second))
+                    self.assertEqual([r[1]["plan_seq"] for r in receipts],
+                                     [9, 10] if second > t else [9])
+
     def test_partial_budget_row_is_excluded_and_later_rows_cannot_be_skipped(self):
         trace = bytearray(SIGNED_EARLY_TRACE_BYTES)
         SIGNED_HEADER.pack_into(trace, 0, 0, 0, 0, 2000, 100, 1990, *([0] * 14))
@@ -307,13 +324,30 @@ class D01VerifierTests(unittest.TestCase):
         # A finite prefix may have subsequent real turns, but ties do not
         # overwrite the first grant at the observed maximum.
         verify_decision_totals(changed(turns=3, returns=7, largest_grant_ns=80,
-                                       last_finished_ns=4500), 5000, trace)
+                                       last_finished_ns=6000), 5000, trace)
         verify_decision_totals(changed(turns=3, returns=3, actual_max_ns=50,
                                        grant_at_max_ns=80, largest_grant_ns=80,
-                                       last_finished_ns=4500), 5000, trace)
+                                       last_finished_ns=6000), 5000, trace)
+
+    def test_partial_totals_cannot_invent_peak_or_precede_global_prefix(self):
+        trace = {"decision_turns": {
+            2: [dict(actual_ns=20, quota_ns=40, finished_ns=2000, returns=1),
+                dict(actual_ns=30, quota_ns=60, finished_ns=4000, returns=2)],
+            8: [dict(actual_ns=20, quota_ns=50, finished_ns=3000, returns=2),
+                dict(actual_ns=30, quota_ns=70, finished_ns=5000, returns=1)]}}
+        def totals(role2):
+            return read_decision_totals(struct.pack("<14Q", *role2, 2, 3, 30, 70, 70, 0, 5000))
+        for row in ((3, 3, 50, 80, 90, 0, 6000), (3, 3, 30, 60, 60, 0, 4500)):
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                verify_decision_totals(totals(row), 5000, trace)
+        verify_decision_totals(totals((3, 3, 50, 80, 80, 0, 6000)), 5000, trace)
+        verify_decision_totals(totals((3, 3, 30, 60, 90, 0, 6000)), 5000, trace)
+        with self.assertRaises(ValueError):
+            verify_decision_totals(totals((3, 3, 50, 80, 80, 0, 6000)), 5000,
+                                   {**trace, "prefix_finished_ns": 6500})
 
     def test_lifetime_budget_cannot_understate_complete_ordinary_prefix(self):
-        totals = read_decision_totals(struct.pack("<14Q", 13, 15, 330000, 360000, 400000, 0, 1400,
+        totals = read_decision_totals(struct.pack("<14Q", 13, 15, 330000, 360000, 400000, 0, 1550,
                                                   11, 22, 300000, 400000, 400000, 0, 1600))
         trace = {"decision_turns": {
             2: [dict(actual_ns=200000, quota_ns=400000, finished_ns=i+1, returns=1) for i in range(12)],

@@ -124,6 +124,7 @@ def budget_prefix(raw, generations, ordinary_start=None):
     else:
         require(not any(map(any, prefix[complete + 1:])), "hole in native budget trace prefix")
     return dict(sealed=sealed, complete_rows=complete, ordinary_start_ns=ordinary_start,
+                prefix_finished_ns=wall if complete else 0,
                 decision_turns=decisions, decision_violations=decision_violations)
 
 
@@ -175,6 +176,13 @@ def verify_decision_totals(totals, completed_ns, trace=None):
     if completed_ns is None:
         require(not any(any(row.values()) for row in totals.values()), "ordinary Decision work before open")
         return
+    # The physically complete prefix is shared by both CPU0 roles and all
+    # other intervals; omitted settlements cannot occur inside that prefix.
+    prefix_end = 0
+    if trace is not None:
+        prefix_end = max(trace.get("prefix_finished_ns", 0),
+                         max((t["finished_ns"] for turns in trace["decision_turns"].values()
+                              for t in turns), default=0))
     for role, row in totals.items():
         require(row["turns"] > 0 and 0 < row["returns"] <= 4 * row["turns"] and row["overruns"] == 0
                 and 0 < row["actual_max_ns"] <= row["grant_at_max_ns"] <= row["largest_grant_ns"]
@@ -203,9 +211,15 @@ def verify_decision_totals(totals, completed_ns, trace=None):
                             and row["largest_grant_ns"] == max(t["quota_ns"] for t in turns)
                             and row["last_finished_ns"] == turns[-1]["finished_ns"],
                             f"ordinary Decision lifetime totals disagree with complete prefix for role {role}")
-                else:
-                    require(row["last_finished_ns"] > turns[-1]["finished_ns"],
-                            f"ordinary Decision lifetime totals lack later settlement for role {role}")
+                elif remaining == 1 and row["actual_max_ns"] > peak["actual_ns"]:
+                    # Only the sole unobserved turn can raise the actual peak;
+                    # its grant and the observed grants determine the largest grant.
+                    require(row["largest_grant_ns"] == max(row["grant_at_max_ns"],
+                                                            max(t["quota_ns"] for t in turns)),
+                            f"ordinary Decision lifetime totals invent a peak grant for role {role}")
+            if remaining:
+                require(row["last_finished_ns"] > prefix_end,
+                        f"ordinary Decision lifetime totals lack later settlement for role {role}")
     require(totals[8]["last_finished_ns"] >= completed_ns, "Publisher totals predate the latest APPLIED")
 
 
@@ -274,15 +288,21 @@ def read_verified_prefix(lines, probes, control):
         if a != b or a <= previous:
             break
         try:
-            receipts.append(decode_applied(control, boot, controller, a, version))
+            receipt = decode_applied(control, boot, controller, a, version)
         except ValueError:
             break
+        if receipts and receipt[1]["completed_ns"] <= receipts[-1][1]["completed_ns"]:
+            # Retain only the already verified prefix; never bridge a contradiction.
+            return receipts
+        receipts.append(receipt)
         previous = a
     # A later safety fence can interrupt the probe's replay assertions. The
     # real Publisher query had already checked identity/version before stage 4.
     if publisher[4] == 4 and publisher[3] == len(receipts) + 1 and decision[6] == publisher[6] > previous:
         try:
-            receipts.append(decode_applied(control, boot, controller, publisher[6], publisher[3]))
+            receipt = decode_applied(control, boot, controller, publisher[6], publisher[3])
+            if not receipts or receipt[1]["completed_ns"] > receipts[-1][1]["completed_ns"]:
+                receipts.append(receipt)
         except ValueError:
             pass
     return receipts
