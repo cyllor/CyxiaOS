@@ -478,32 +478,13 @@ impl AdmissionLedgerV1 {
         request: &AdmitRequestV3,
         facts: &AuthorityFacts,
     ) -> Result<RegisterOutcome, Error> {
-        ctx.validate()?;
-        // The carried id must be the encapsulated context id, never a
-        // self-reported different identity.
-        if request.auth_context_id != ctx.auth_context_id {
-            return Err(Error::Invalid);
-        }
-        ctx.file_auth_gate()?;
-        if ctx.boot_epoch != self.boot_epoch {
-            return Err(Error::Stale);
-        }
-        if ctx.generation != facts.current_generation {
-            return Err(Error::Stale);
-        }
-        let key = LedgerKey {
-            auth_context_id: request.auth_context_id,
-            request_seq: request.request_seq,
-        };
-        let prior = self.entry(key).map(|e| e.registered());
-        match admit_idempotency(request, prior.as_ref())? {
+        let (key, decision) = self.checked_admission(ctx, request, facts)?;
+        match decision {
             AdmitDecision::Replay {
                 admission_id,
                 accepted_local_ns,
             } => {
-                // Returning an existing ADMIT is not a new authorization:
-                // it works even while the gate is closed and even after the
-                // admission reached a terminal state (idempotent query).
+                // A historical exact replay does not reopen the admission gate.
                 return Ok(RegisterOutcome::Replay {
                     admission_id,
                     accepted_local_ns,
@@ -544,6 +525,54 @@ impl AdmissionLedgerV1 {
             admission_id,
             accepted_local_ns: facts.accepted_local_ns,
         })
+    }
+
+    // Share exactly the same identity, generation and frozen-request checks
+    // between initial registration and a replay-only lookup.
+    fn checked_admission(
+        &self,
+        ctx: &AuthContextV1,
+        request: &AdmitRequestV3,
+        facts: &AuthorityFacts,
+    ) -> Result<(LedgerKey, AdmitDecision), Error> {
+        ctx.validate()?;
+        if request.auth_context_id != ctx.auth_context_id {
+            return Err(Error::Invalid);
+        }
+        ctx.file_auth_gate()?;
+        if ctx.boot_epoch != self.boot_epoch || ctx.generation != facts.current_generation {
+            return Err(Error::Stale);
+        }
+        let key = LedgerKey {
+            auth_context_id: request.auth_context_id,
+            request_seq: request.request_seq,
+        };
+        let prior = self.entry(key).map(|e| e.registered());
+        Ok((key, admit_idempotency(request, prior.as_ref())?))
+    }
+
+    /// An admitted flow may query only its original registration. Missing or
+    /// retired keys never fall through to the fresh registration path. The
+    /// shared borrow also prevents this lookup from changing any obligation.
+    pub(super) fn replay_registered(
+        &self,
+        ctx: &AuthContextV1,
+        request: &AdmitRequestV3,
+        facts: &AuthorityFacts,
+        expected_admission: u64,
+    ) -> Result<RegisterOutcome, Error> {
+        let (_, decision) = self.checked_admission(ctx, request, facts)?;
+        match decision {
+            AdmitDecision::Replay {
+                admission_id,
+                accepted_local_ns,
+            } if admission_id == expected_admission => Ok(RegisterOutcome::Replay {
+                admission_id,
+                accepted_local_ns,
+            }),
+            AdmitDecision::Fresh if !self.gate_open => Err(Error::Busy),
+            _ => Err(Error::Conflict),
+        }
     }
 
     /// COMPLETE v1 state rules over a real registered admission. The caller
