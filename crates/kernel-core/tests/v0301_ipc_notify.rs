@@ -114,3 +114,79 @@ fn d05_retired_ack_while_next_reserved_should_be_idempotent() {
     assert_eq!(releases.get(), 2);
     assert_eq!(got, Ok(()));
 }
+
+fn owner_sequence_gap(done: bool) {
+    let mut o = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+    o.send(S, 1, b"x", 1, || Ok(())).unwrap();
+    o.send(S, 2, b"y", 2, || Ok(())).unwrap();
+    let batch = o.start_batch(3).unwrap().unwrap();
+    let ticket = o.reserve(batch, R, 1, 4, || Ok(()), || Ok(())).unwrap();
+    if done {
+        o.finish_copy(batch, ticket, 5, |_| Ok(())).unwrap();
+    }
+    let before = o.pending();
+    assert_eq!(
+        o.reserve(batch, R, 1, 6, || Ok(()), || panic!("repeat credit")),
+        Ok(ticket)
+    );
+    assert_eq!(
+        o.reserve(batch, R, 2, 7, || Ok(()), || panic!("next credit")),
+        Err(OwnerError::Busy)
+    );
+    let result = o.reserve(batch, R, 3, 8, || Ok(()), || panic!("gap credit"));
+    assert_eq!(o.pending(), before);
+    assert_eq!(result, Err(OwnerError::NotReady));
+}
+
+#[test]
+fn d05_owner_reserved_gap_is_not_ready() {
+    owner_sequence_gap(false);
+}
+
+#[test]
+fn d05_owner_done_gap_is_not_ready() {
+    owner_sequence_gap(true);
+}
+
+#[test]
+fn d05_owner_retired_receive_is_stale_while_next_reserved() {
+    let mut o = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+    o.send(S, 1, b"x", 1, || Ok(())).unwrap();
+    o.send(S, 2, b"y", 2, || Ok(())).unwrap();
+    let batch = o.start_batch(3).unwrap().unwrap();
+    let first = o.reserve(batch, R, 1, 4, || Ok(()), || Ok(())).unwrap();
+    o.finish_copy(batch, first, 5, |_| Ok(())).unwrap();
+    o.ack(batch, R, 1, 6, || Ok(()), || Ok(())).unwrap();
+    let second = o.reserve(batch, R, 2, 7, || Ok(()), || Ok(())).unwrap();
+    let result = o.reserve(batch, R, 1, 8, || Ok(()), || panic!("old credit"));
+    assert_eq!(o.pending(), 1);
+    assert_eq!(
+        o.reserve(batch, R, 2, 9, || Ok(()), || panic!("repeat credit")),
+        Ok(second)
+    );
+    assert_eq!(result, Err(OwnerError::Stale));
+}
+
+#[test]
+fn d05_owner_inflight_gap_still_requires_holder_authorization() {
+    let mut o = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+    o.send(S, 1, b"x", 1, || Ok(())).unwrap();
+    let batch = o.start_batch(2).unwrap().unwrap();
+    let first = o.reserve(batch, R, 1, 3, || Ok(()), || Ok(())).unwrap();
+    let wrong = o.reserve(batch, S, 3, 4, || Ok(()), || panic!("wrong holder"));
+    let denied = o.reserve(
+        batch,
+        R,
+        3,
+        4,
+        || Err(OwnerError::Denied),
+        || panic!("denied credit"),
+    );
+    assert_eq!(o.pending(), 1);
+    assert_eq!(
+        o.reserve(batch, R, 1, 5, || Ok(()), || panic!("repeat credit")),
+        Ok(first)
+    );
+    assert_eq!(wrong, Err(OwnerError::Denied));
+    assert_eq!(denied, Err(OwnerError::Denied));
+}
