@@ -377,7 +377,23 @@ fn scheduler_installs_already_published_weight_after_snapshot_admission_expires(
         .dispatch(0, layout(1), applying, 1_000_000)
         .unwrap()
         .unwrap();
-    let finished = applying + 5;
+    // The overdue thread first receives deterministic fairness recovery;
+    // this is not evidence that the installed weight actually ran.
+    assert_eq!(dispatch.reason, DispatchReason::FairRecovery);
+    let fair_finished = applying + 5;
+    scheduler
+        .complete(dispatch, 5, RunState::Runnable, fair_finished)
+        .unwrap();
+    assert_eq!(
+        scheduler.verify_weight_effect(key(1), 1, 2, fair_finished),
+        Err(Error::NotReady)
+    );
+    let dispatch = scheduler
+        .dispatch(0, layout(1), fair_finished, 1_000_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(dispatch.reason, DispatchReason::Weighted);
+    let finished = fair_finished + 5;
     scheduler
         .complete(dispatch, 5, RunState::Runnable, finished)
         .unwrap();
@@ -2188,4 +2204,44 @@ fn service_completion_starts_fresh_runnable_episode() {
         .unwrap();
     let d = s.dispatch(1, layout(1), now, 10).unwrap().unwrap();
     assert_eq!((d.reason, d.waited_ns), (DispatchReason::Weighted, 0));
+}
+
+#[test]
+fn deterministic_minimum_and_fair_recovery_do_not_acknowledge_weight_policy() {
+    for (minimum, start, reason) in [
+        (10, 0, DispatchReason::Minimum),
+        (0, FAIR_WAIT_NS + 1, DispatchReason::FairRecovery),
+    ] {
+        let mut s = Scheduler::new();
+        s.register_group(key(1)).unwrap();
+        s.admit(spec(10, 1, 1, minimum, 10_000_000), layout(1), 0)
+            .unwrap();
+        s.install_weight(key(1), 8, stamp(1, start, start), start)
+            .unwrap();
+        let d = s.dispatch(1, layout(1), start, 10).unwrap().unwrap();
+        assert_eq!(d.reason, reason);
+        assert_eq!(d.policy_version, 0);
+        s.complete(d, 10, RunState::Runnable, start + 10).unwrap();
+        assert_eq!(s.thread_cpu_ns(key(10)), Ok(10));
+        assert_eq!(s.policy_receipt(key(1)), Ok(0), "{reason:?}");
+        assert_eq!(
+            s.verify_weight_effect(key(1), 1, 8, start + 10),
+            Err(Error::NotReady)
+        );
+        let d = s.dispatch(1, layout(1), start + 10, 10).unwrap().unwrap();
+        assert_eq!(d.reason, DispatchReason::Weighted);
+        s.settle_dispatch(d, 1, RunState::Runnable, start + 11, false)
+            .unwrap();
+        assert_eq!(s.policy_receipt(key(1)), Ok(0));
+        let d = s.dispatch(1, layout(1), start + 11, 10).unwrap().unwrap();
+        assert_eq!(d.reason, DispatchReason::Weighted);
+        assert_eq!(d.policy_version, 1);
+        s.complete(d, 1, RunState::Runnable, start + 12).unwrap();
+        assert_eq!(s.policy_receipt(key(1)), Ok(1));
+        assert_eq!(
+            s.verify_weight_effect(key(1), 1, 8, start + 12),
+            Ok(start + 12)
+        );
+        assert_eq!(s.thread_cpu_ns(key(10)), Ok(12));
+    }
 }

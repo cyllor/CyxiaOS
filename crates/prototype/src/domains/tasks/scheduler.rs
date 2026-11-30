@@ -747,9 +747,14 @@ impl Scheduler {
                 DispatchReason::Weighted
             },
             waited_ns: now.saturating_sub(t.ready_since),
-            policy_version: self.groups[t.group]
-                .filter(|g| g.stamp.live(now))
-                .map_or(0, |g| g.stamp.version),
+            // Only the weighted surplus tier actually selects by group weight.
+            policy_version: if rank == 2 {
+                self.groups[t.group]
+                    .filter(|g| g.stamp.live(now))
+                    .map_or(0, |g| g.stamp.version)
+            } else {
+                0
+            },
         };
         self.stats.maximum_wait_ns = self.stats.maximum_wait_ns.max(dispatch.waited_ns);
         let old_extra = t.spent.saturating_sub(t.spec.minimum_ns);
@@ -1068,7 +1073,9 @@ impl Scheduler {
             self.stats.quarantine_mask |= 1u64 << cpu;
             return Err(Error::Budget);
         }
-        if ran_workload && actual_ns != 0 {
+        // Mandatory minimums and deterministic fairness recovery are not
+        // applications of a group-weight policy. Still charge their CPU time.
+        if ran_workload && actual_ns != 0 && d.reason == DispatchReason::Weighted {
             let g = self.groups[group].as_mut().ok_or(Error::Stale)?;
             if d.policy_version > g.applied_version {
                 g.applied_version = d.policy_version;

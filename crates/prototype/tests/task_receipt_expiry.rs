@@ -3,7 +3,7 @@ mod receipts;
 use cyxia_prototype::{
     domains::{
         Error, ObjectKey, PolicyStamp,
-        tasks::{CpuLayout, RunState, Scheduler, ThreadSpec},
+        tasks::{CpuLayout, DispatchReason, RunState, Scheduler, ThreadSpec},
     },
     policy::ExecutionState,
 };
@@ -38,10 +38,15 @@ fn a_late_reconciler_preserves_the_actual_dispatch_receipt_after_policy_expiry()
         .install_weight(key(1), 2, stamp, 1_000_000)
         .unwrap();
     let start = stamp.installed_until_ns - 100_000;
+    // Start a fresh runnable episode, so the dispatch tests an actual
+    // weighted turn rather than deterministic overdue-thread recovery.
+    scheduler.set_runnable(key(10), false, start - 1).unwrap();
+    scheduler.set_runnable(key(10), true, start).unwrap();
     let dispatch = scheduler
         .dispatch(0, layout, start, 500_000)
         .unwrap()
         .unwrap();
+    assert_eq!(dispatch.reason, DispatchReason::Weighted);
     let finished = start + 200_000;
     assert_eq!(
         receipts::reconcile(
