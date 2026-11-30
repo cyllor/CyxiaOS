@@ -194,7 +194,7 @@ fn checked_prepare_rejects_stale_group_and_physical_capacity_before_owner_call()
     q.bind_group(0, 1, 4).unwrap();
     for (generation, physical, expected) in [
         (2, 1, Error::Stale),
-        (1, 2, Error::Exhausted),
+        (1, 2, Error::Invalid),
         (1, 0, Error::Invalid),
     ] {
         let r = q.prepare_with(0, 0, generation, physical, 1, || -> Result<(), ()> {
@@ -203,6 +203,16 @@ fn checked_prepare_rejects_stale_group_and_physical_capacity_before_owner_call()
         assert_eq!(r.err(), Some(PrepareError::Quota(expected)));
         assert_eq!((q.physical_free(), q.group_free(0, 1)), (1, Ok(4)));
     }
+    // Keep the original capacity-before-callback assertion, using a valid
+    // one-credit request when the only physical credit is already charged.
+    let token = q.prepare(0, 0, 1, 1, 1).unwrap();
+    let r = q.prepare_with(1, 0, 1, 1, 1, || -> Result<(), ()> {
+        panic!("exhausted physical capacity reached resource owner")
+    });
+    assert_eq!(r.err(), Some(PrepareError::Quota(Error::Exhausted)));
+    assert_eq!((q.physical_free(), q.group_free(0, 1)), (0, Ok(3)));
+    q.rollback(token).unwrap();
+    assert_eq!((q.physical_free(), q.group_free(0, 1)), (1, Ok(4)));
 }
 
 #[test]
