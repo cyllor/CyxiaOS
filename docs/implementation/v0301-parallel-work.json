@@ -1326,7 +1326,7 @@
       ],
       "shared_interface_version": "R25 exact code base, DRAFT; do not change public paired API, ABI, schema, budget or authority ownership",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Independently reproduce single ordinary credit slot carrying multiple physical credits. Reconcile the exact F12 one-slot cardinality contract and current tests; add negative RED/GREEN for multi-credit request and unchanged accounting/callback state, valid one-slot exhaustion and preserved aggregated page reservation. Preserve all original security assertions (replace a contradictory positive expectation only with equivalent valid boundary coverage and explicit rationale). No competing root registry, native registration, FrameMeta or paired commit edits; main owns cross-shard and paired completion identity contract. Recover original design and exact blobs; return readable patch, hash, raw test logs and limitations. No remote writes or duplicate CI.",
       "delivery": {
         "state": "NOT_RUN",
@@ -1336,6 +1336,11 @@
           "crates/kernel-core/tests/v0301_iteration_01.rs": "56673220651a01efa2f61328eeb1af58cd1dcf59",
           "crates/kernel-core/tests/v0301_atomic_admission.rs": "59541b70129c1c2d3ea91865daac286fbf929346"
         }
+      },
+      "integration_r48": {
+        "pr": 119,
+        "merge_commit": "f5a63dc72d75582db931c1bf2458adc26deb9edf",
+        "scope": "L1 only; preserve prior delivery records; formal evidence outstanding"
       }
     },
     {
@@ -1637,7 +1642,7 @@
       ],
       "shared_interface_version": "Existing ABI and exact credit authority unchanged; no new authoritative object",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Explicit fresh replacement, NOT reconstruction of old unreadable R11 patch. Independently reproduce five R30 RED assertions (gap returns Again when RESERVED/DONE; retired ACK idempotent with next in-flight). Preserve exact replay, batch/object identity, one credit release, queue content and stale/overflow fail-closed. Do not change notification retry scheduling, quota/credit/authorization, IPC public ABI or shared interfaces. Re-read latest HEAD; complete bounded TDD candidate, raw logs and full patch SHA256; no remote writes. Native proof remains separate. R32 exact patch recovered and replay tree verified; independent tests run. No duplicate code: return compressed inline original primary RED/GREEN logs, exit records and hashes only, bind exact patch/tree. Pending integration. R33 worker supplied inline original log archive in completed result; R32 patch bytes not readable in current main session. Recover original patch as separate small lossless payload and retain log archive; no duplicate implementation or integration until both independently verified against latest base.",
       "delivery": {
         "state": "WORKER_LOG_PAYLOAD_REPORTED_ORIGINAL_PATCH_NOT_READABLE_THIS_RUN",
@@ -1646,6 +1651,11 @@
         "worker_tree": "75414d107a6702fd902d970b446b7a47d1ef7217",
         "main_checks": "RED 2 prototype + 3 core failed as expected, GREEN 4 prototype + 3 core IPC; mixed candidate cross-ISA kernel builds PASS",
         "raw_logs": "Complete worker report received; payload not independently decoded in this main run. Recover exact original patch separately; no integration."
+      },
+      "integration_r48": {
+        "pr": 117,
+        "merge_commit": "8fc53ae7456db4a65e34e976ef3bec71f62c9d64",
+        "scope": "L1 only; preserve prior delivery records; formal evidence outstanding"
       }
     },
     {
@@ -1926,8 +1936,148 @@
       "dependencies": [
         "R27-SINGLE-TLS-FIXTURE-MIGRATION-01"
       ],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Activate only after this ledger merges and exact current HEAD is reconciled. Port applicable 11 generic TLS security tests from crates/cluster-transport/tests/tls.rs to the existing local Echo constructor and local test fixtures. Use cfg(feature=\"tls\") and explicit --features tls test invocation. Preserve strict current handshake cap and negative conditions; keep legacy source tests and proof inventory unchanged pending serial main retirement audit. No change to production tls.rs, manifests, historical protocol or network authority. Supply complete source patch, exact commands, test enumeration and proof-ID mapping; report any remaining nonportable cases.",
+      "integration_r48": {
+        "pr": 120,
+        "merge_commit": "afe945f988adc757e8ccde7092403ca8cd1fc194",
+        "scope": "L1 only; preserve prior delivery records; formal evidence outstanding"
+      }
+    },
+    {
+      "package_id": "R48-F12-FINAL-GEN-RETIREMENT-01",
+      "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
+      "role": "F12 额度信用",
+      "base_sha": "afe945f988adc757e8ccde7092403ca8cd1fc194",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F12 主§7.5.1–7.5.6",
+      "authority_objects": [
+        "ordinary slot retirement cardinality"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs"
+      ],
+      "shared_interface_version": "Unchanged DRAFT; no ABI/schema or authority migration",
+      "dependencies": [
+        "R25-F12-CREDIT-SLOT-01"
+      ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Activate only after this ledger merges and exact current HEAD is reconciled. Port applicable 11 generic TLS security tests from crates/cluster-transport/tests/tls.rs to the existing local Echo constructor and local test fixtures. Use cfg(feature=\"tls\") and explicit --features tls test invocation. Preserve strict current handshake cap and negative conditions; keep legacy source tests and proof inventory unchanged pending serial main retirement audit. No change to production tls.rs, manifests, historical protocol or network authority. Supply complete source patch, exact commands, test enumeration and proof-ID mapping; report any remaining nonportable cases."
+      "scope": "Activate only after this ledger merges; reconcile current HEAD and preimages; suspend older competing assignment before starting. Reproduce final-generation retirement ledger 2 vs physically available 1. Inline boundary tests; exact retired ordinary slot count, no early UNKNOWN release, conservation and permanent retirement. No public API, FrameMeta, registry or root authority changes. Escalate cross-shard contract to main. Read fixed original OOXML, return full patch, hashes, raw RED/GREEN commands/exit logs and limits. Private handoff only; no public writes or duplicate CI.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/v0301_candidate/quota.rs": "857ad5add166ac80aa90e28155c59858f8ae7ac1"
+        }
+      }
+    },
+    {
+      "package_id": "R48-CPU-D01-BUDGET-CONSERVATION-01",
+      "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
+      "role": "CPU 并发机制",
+      "base_sha": "afe945f988adc757e8ccde7092403ca8cd1fc194",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F02 主§8.1–8.2; SAD-00 主§4.1–4.2",
+      "authority_objects": [
+        "existing scheduler accounting and migration admission"
+      ],
+      "existing_files": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs"
+      ],
+      "shared_interface_version": "Unchanged DRAFT; no ABI/schema or authority migration",
+      "dependencies": [
+        "R31-MAIN-CPU-FAIR-PEER-PROGRESS-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after this ledger merges; reconcile current HEAD and preimages; suspend older competing assignment before starting. Reproduce settlement overrun crossing budget window and migration admission conservation. Retain actual elapsed cost, 90ms cap, CPU0 isolation, fairness; no shared interface changes. Fresh bounded TDD based on current source, not reconstruction of unreadable historical patch. Read fixed original OOXML, return full patch, hashes, raw RED/GREEN commands/exit logs and limits. Private handoff only; no public writes or duplicate CI.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/prototype/src/domains/tasks/scheduler.rs": "1dd90322922458da2178239ce88a048126718c99",
+          "crates/prototype/tests/domain_tasks.rs": "51b98ee1fc3489430aac8d99d43e04603bbf0584"
+        }
+      }
+    },
+    {
+      "package_id": "R48-IPC-ACK-WAKE-PROGRESS-01",
+      "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+      "role": "IPC 通知机制",
+      "base_sha": "afe945f988adc757e8ccde7092403ca8cd1fc194",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F04 主§2.2.2/8.5、安§6; F12/F13 unchanged",
+      "authority_objects": [
+        "existing ACK and notification progression"
+      ],
+      "existing_files": [
+        "crates/prototype/src/domains/tasks/ipc/receive_v3.rs",
+        "crates/prototype/tests/domain_ipc_receive_v3.rs",
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/prototype/src/domains/tasks/ipc/receive_v3.rs",
+        "crates/prototype/tests/domain_ipc_receive_v3.rs",
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "shared_interface_version": "Unchanged DRAFT; no ABI/schema or authority migration",
+      "dependencies": [
+        "R31-IPC-RECEIVE-ACK-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after this ledger merges; reconcile current HEAD and preimages; suspend older competing assignment before starting. First verify real persistent level/recheck and reproduce causal ACK/wake interleaving. Only repair proven progress defect; no blind duplicate wake; preserve replay identity, exact credit release, authority and ABI. Native proof separate. Read fixed original OOXML, return full patch, hashes, raw RED/GREEN commands/exit logs and limits. Private handoff only; no public writes or duplicate CI.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/prototype/src/domains/tasks/ipc/receive_v3.rs": "03618deb9af05221fd0b8434b264571d6b6dfef1",
+          "crates/prototype/tests/domain_ipc_receive_v3.rs": "e45ccdc1981a108ef939acbaf2adabe637a33c34",
+          "crates/kernel-core/src/control_plane/d05_owner_v0199.rs": "9b998c72d8ad6fc7c304b9faeaa1818b1ffb5a8e",
+          "crates/kernel-core/tests/v0301_ipc_notify.rs": "9e527f9e330ba3b7ebad0adda9412c3200777b6d"
+        }
+      }
+    },
+    {
+      "package_id": "R48-SINGLE-TCP-CHECKPOINT-PORT-01",
+      "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
+      "role": "单机化开发",
+      "base_sha": "afe945f988adc757e8ccde7092403ca8cd1fc194",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "SAD-00 主§1.1/1.3/1.4; F07 主§2.4/2.4.1、安§4",
+      "authority_objects": [
+        "local TCP test coverage only"
+      ],
+      "existing_files": [
+        "tests/host/test_network_piece_trace.py",
+        "crates/net-transport/tests/tcp_contract.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tests/host/test_network_piece_trace.py",
+        "crates/net-transport/tests/tcp_contract.rs"
+      ],
+      "shared_interface_version": "Unchanged DRAFT; no ABI/schema or authority migration",
+      "dependencies": [
+        "R44-SINGLE-TLS-SECURITY-MIGRATION-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after this ledger merges; reconcile current HEAD and preimages; suspend older competing assignment before starting. Reproduce broken host scaffold references and port applicable two historical TCP checkpoint assertions into local fixture. Read legacy tests only. No legacy retirement, protocol change, Cargo/CI/proof inventory or production code edits. Preserve negatives and actual test enumeration. Read fixed original OOXML, return full patch, hashes, raw RED/GREEN commands/exit logs and limits. Private handoff only; no public writes or duplicate CI.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tests/host/test_network_piece_trace.py": "da10622931f8896dc18f915737507d8e134184a9",
+          "crates/net-transport/tests/tcp_contract.rs": "13eef387657c2757aafe4868b86fae71dd86be47"
+        }
+      }
     }
   ],
   "dependency_dag": [
@@ -2140,6 +2290,26 @@
       "from": "R27-SINGLE-TLS-FIXTURE-MIGRATION-01",
       "to": "R44-SINGLE-TLS-SECURITY-MIGRATION-01",
       "condition": "Existing local TLS fixture migration retained; generic test retirement not permitted until coverage and proof mapping verified."
+    },
+    {
+      "from": "R25-F12-CREDIT-SLOT-01",
+      "to": "R48-F12-FINAL-GEN-RETIREMENT-01",
+      "condition": "Verified predecessor L1 merge and current exact preimages; no formal closure implied."
+    },
+    {
+      "from": "R31-MAIN-CPU-FAIR-PEER-PROGRESS-01",
+      "to": "R48-CPU-D01-BUDGET-CONSERVATION-01",
+      "condition": "Verified predecessor L1 merge and current exact preimages; no formal closure implied."
+    },
+    {
+      "from": "R31-IPC-RECEIVE-ACK-01",
+      "to": "R48-IPC-ACK-WAKE-PROGRESS-01",
+      "condition": "Verified predecessor L1 merge and current exact preimages; no formal closure implied."
+    },
+    {
+      "from": "R44-SINGLE-TLS-SECURITY-MIGRATION-01",
+      "to": "R48-SINGLE-TCP-CHECKPOINT-PORT-01",
+      "condition": "Verified predecessor L1 merge and current exact preimages; no formal closure implied."
     }
   ],
   "previous_round": {
@@ -2896,5 +3066,30 @@
       }
     ],
     "historical_assignments": "Preserve all old entries and evidence; no automatic reactivation or deletion. Workers must finish or suspend older package before taking new work."
+  },
+  "r48_dispatch_checkpoint": {
+    "source_head": "afe945f988adc757e8ccde7092403ca8cd1fc194",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "new_packages": [
+      "R48-F12-FINAL-GEN-RETIREMENT-01",
+      "R48-CPU-D01-BUDGET-CONSERVATION-01",
+      "R48-IPC-ACK-WAKE-PROGRESS-01",
+      "R48-SINGLE-TCP-CHECKPOINT-PORT-01"
+    ],
+    "previous_merges": [
+      {
+        "pr": 117,
+        "merge_commit": "8fc53ae7456db4a65e34e976ef3bec71f62c9d64"
+      },
+      {
+        "pr": 119,
+        "merge_commit": "f5a63dc72d75582db931c1bf2458adc26deb9edf"
+      },
+      {
+        "pr": 120,
+        "merge_commit": "afe945f988adc757e8ccde7092403ca8cd1fc194"
+      }
+    ],
+    "activation": "Only after actual ledger merge, exact current HEAD reconciliation, and applicable CI. No additional writers."
   }
 }
