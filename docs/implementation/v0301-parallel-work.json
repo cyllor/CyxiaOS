@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "c38bb8a03dc55ffa38281b176175123c768a20a7",
+  "base_sha": "b10455fa51394e8cc1bb83f3bb38241bd6fb1ade",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R32 verified R31 exact archive 15343739169, base tree bcecbc8773da2b22ef9757eec9139d41030797a5; final tested combined tree d9abdb3cf36386cb8a0ab555eafb9968dcb26bae; 747 core lib, 75 domain_tasks, 2 receipt tests; independent 13 F13 tests; both cross-ISA core builds; no new native run. CI pending.",
+  "head_binding": "R33: R32 source archive 15346253307 verified SHA256 547cd3f79676b30b72d31ee47c645253469b773878975fee54a7fc36143ebdcf, exact base tree 2128beb73f85f08710e8971da6907356a47fa597; combined tested tree 113d7814ccd59fa40268bf221146107e09c8371b; all modified remote blobs and code trees match local. Previous CI 46352197360 7/7 success. New native runtime NOT_RUN; G gates unchanged.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -1638,14 +1638,14 @@
       "shared_interface_version": "Existing ABI and exact credit authority unchanged; no new authoritative object",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Explicit fresh replacement, NOT reconstruction of old unreadable R11 patch. Independently reproduce five R30 RED assertions (gap returns Again when RESERVED/DONE; retired ACK idempotent with next in-flight). Preserve exact replay, batch/object identity, one credit release, queue content and stale/overflow fail-closed. Do not change notification retry scheduling, quota/credit/authorization, IPC public ABI or shared interfaces. Re-read latest HEAD; complete bounded TDD candidate, raw logs and full patch SHA256; no remote writes. Native proof remains separate. R32 exact patch recovered and replay tree verified; independent tests run. No duplicate code: return compressed inline original primary RED/GREEN logs, exit records and hashes only, bind exact patch/tree. Pending integration.",
+      "scope": "Explicit fresh replacement, NOT reconstruction of old unreadable R11 patch. Independently reproduce five R30 RED assertions (gap returns Again when RESERVED/DONE; retired ACK idempotent with next in-flight). Preserve exact replay, batch/object identity, one credit release, queue content and stale/overflow fail-closed. Do not change notification retry scheduling, quota/credit/authorization, IPC public ABI or shared interfaces. Re-read latest HEAD; complete bounded TDD candidate, raw logs and full patch SHA256; no remote writes. Native proof remains separate. R32 exact patch recovered and replay tree verified; independent tests run. No duplicate code: return compressed inline original primary RED/GREEN logs, exit records and hashes only, bind exact patch/tree. Pending integration. R33 worker supplied inline original log archive in completed result; R32 patch bytes not readable in current main session. Recover original patch as separate small lossless payload and retain log archive; no duplicate implementation or integration until both independently verified against latest base.",
       "delivery": {
-        "state": "PATCH_BYTES_AND_INDEPENDENT_RETEST_VERIFIED_PENDING_ORIGINAL_RAW_LOGS",
+        "state": "WORKER_LOG_PAYLOAD_REPORTED_ORIGINAL_PATCH_NOT_READABLE_THIS_RUN",
         "base_sha": "ef63b7611c322db8026b883d04b92e28eada449f",
         "patch_sha256": "a9f8c6f76796fe8e14122cffe261a54947a20754a875e4673f20b6cd85890476",
         "worker_tree": "75414d107a6702fd902d970b446b7a47d1ef7217",
         "main_checks": "RED 2 prototype + 3 core failed as expected, GREEN 4 prototype + 3 core IPC; mixed candidate cross-ISA kernel builds PASS",
-        "raw_logs": "Required original logs/exit records not recovered; cross-run file access unavailable, no integration. Return complete lossless inline primary RED/GREEN logs with SHA256 and exit status; do not redo candidate."
+        "raw_logs": "Complete worker report received; payload not independently decoded in this main run. Recover exact original patch separately; no integration."
       }
     },
     {
@@ -1672,14 +1672,14 @@
         "R11-AI-01"
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Fresh independent bounded replacement of historical unreadable candidate. Re-read fixed design and latest exact source; reproduce controller premature EXPIRED and valid SHADOW afterward; implement only due-time check preserving terminal replay, monotonicity, custody, both role isolation and all unchanged authorization. Actual RED/GREEN, full relevant logs, patch bytes plus SHA; no remote write and no claim original candidate recovered. R32 exact patch recovered and replay tree verified; independent tests run. No duplicate code: return compressed inline original primary RED/GREEN logs, exit records and hashes only, bind exact patch/tree. Pending integration.",
+      "scope": "Fresh independent bounded replacement of historical unreadable candidate. Re-read fixed design and latest exact source; reproduce controller premature EXPIRED and valid SHADOW afterward; implement only due-time check preserving terminal replay, monotonicity, custody, both role isolation and all unchanged authorization. Actual RED/GREEN, full relevant logs, patch bytes plus SHA; no remote write and no claim original candidate recovered. R32 exact patch recovered and replay tree verified; independent tests run. No duplicate code: return compressed inline original primary RED/GREEN logs, exit records and hashes only, bind exact patch/tree. Pending integration. R33 worker supplied inline original log archive in completed result; R32 patch bytes not readable in current main session. Recover original patch as separate small lossless payload and retain log archive; no duplicate implementation or integration until both independently verified against latest base.",
       "delivery": {
-        "state": "PATCH_BYTES_AND_INDEPENDENT_RETEST_VERIFIED_PENDING_ORIGINAL_RAW_LOGS",
+        "state": "WORKER_LOG_PAYLOAD_REPORTED_ORIGINAL_PATCH_NOT_READABLE_THIS_RUN",
         "base_sha": "ef63b7611c322db8026b883d04b92e28eada449f",
         "patch_sha256": "45b8c7ce5d7b99757531a01df48584682365246599ef1b133cf11859806ea6e6",
         "worker_tree": "52bc601548e570e989b0faa40d01b82d543fcf26",
         "main_checks": "RED 5 pass 1 fail, GREEN 6/6 AI observations and adjacent control regression; mixed candidate cross-ISA builds PASS",
-        "raw_logs": "Required original logs/exit records not recovered; cross-run file access unavailable, no integration. Return complete lossless inline primary RED/GREEN logs with SHA256 and exit status; do not redo candidate."
+        "raw_logs": "Complete worker report received; payload not independently decoded in this main run. Recover exact original patch separately; no integration."
       }
     },
     {
@@ -1764,7 +1764,83 @@
       "shared_interface_version": "Existing FrameSnapshot, FrameRecorder, owner and page ABI unchanged",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Fresh non-overlap diagnostic candidate based on R32 independently reported real stale snapshot counterexamples, not a reconstruction of old blocked page transfer. First re-read current exact rows and FramePool snapshot semantics. Reject inconsistent snapshot capacity/used/free and differentiate unowned quarantined (zero failed/completed revocation) vs owned revoking rows. Demonstrate all correct transition states and RED/GREEN stale snapshot cases, no mutation on check, preserve permanent retirement and UNKNOWN; no changes to allocation/zero/revoke behavior or paired interface. If invariant impossible under actual snapshot semantics, provide counterexample and stop. Inline lossless patch + primary logs and hashes; no remote writes."
+      "scope": "Fresh non-overlap diagnostic candidate based on R32 independently reported real stale snapshot counterexamples, not a reconstruction of old blocked page transfer. First re-read current exact rows and FramePool snapshot semantics. Reject inconsistent snapshot capacity/used/free and differentiate unowned quarantined (zero failed/completed revocation) vs owned revoking rows. Demonstrate all correct transition states and RED/GREEN stale snapshot cases, no mutation on check, preserve permanent retirement and UNKNOWN; no changes to allocation/zero/revoke behavior or paired interface. If invariant impossible under actual snapshot semantics, provide counterexample and stop. Inline lossless patch + primary logs and hashes; no remote writes. R33 candidate report: 73/176 invalid snapshots originally accepted; 176/176 after fix; 748 lib plus 55 integration tests reported. Result inline XZ truncated at 12000 chars; deliver complete archive in individually bounded verified segments, no repeat implementation.",
+      "delivery": {
+        "state": "REPORTED_PENDING_COMPLETE_PAYLOAD",
+        "base_sha": "c38bb8a03dc55ffa38281b176175123c768a20a7",
+        "patch_sha256": "cea4367618bcd78d20647220761d3954bd094c91864f195abb0a3e89ff097cb2",
+        "patch_bytes": 5483,
+        "archive_sha256": "99d48152e67bfb87929df88f12506950a194448059c10cebaeb0563cd0448662",
+        "archive_bytes": 4348,
+        "blocker": "Automation result truncated; candidate and primary logs not independently recovered."
+      }
+    },
+    {
+      "package_id": "R33-MAIN-F13-REGISTRATION-BINDING-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "MAIN_SERIAL",
+      "base_sha": "a0f33594b71b218c470d45bb812bd2115d7a9bf2",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F13 主§2.5/2.5.1; F05 主§9.6.1; F12 ownership",
+      "authority_objects": [
+        "existing sole AdmissionLedgerV1 registration identity only"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/security/file_admission_flow_v1.rs",
+        "crates/kernel-core/src/security/file_auth_context_v1.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/security/file_admission_flow_v1.rs",
+        "crates/kernel-core/src/security/file_auth_context_v1.rs"
+      ],
+      "shared_interface_version": "DRAFT unchanged ABI/schema",
+      "dependencies": [
+        "R32-MAIN-F13-RETIRED-REPLAY-01"
+      ],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "F13 2.5/2.5.1 and F05 9.6.1 original registration: bind execute/complete/replay to boot, key, digest, acceptance time, admitted verdict. RED 13 pass 3 fail; GREEN 16/16, 750 candidate lib, 4 file integration pass 1 ignored; ARM softfloat and x86 release component builds. Initial host default stack overflow and wrong ARM target attempt logged; retry with host test stack 16 MiB and declared softfloat target passed. Sole native ledger ownership, identical cloned ledger and family gate proof still pending; no new production native run.",
+      "delivery": {
+        "code_commit": "6430b9fc27f639d9aa6b43e1374c147f93691392",
+        "code_tree": "90e3569ccaf6d2ed0b7726b5b57cc8a26c4c8777",
+        "patch_sha256": "348a754102dabf33f5421cfed7000559ec43af211d07e062ebec2aab2d1ae761",
+        "native": "NOT_RUN",
+        "formal_closures": 0
+      }
+    },
+    {
+      "package_id": "R33-MAIN-SINGLE-TCP-TEST-MIGRATION-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "MAIN_SERIAL",
+      "base_sha": "6430b9fc27f639d9aa6b43e1374c147f93691392",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "SAD-00 主§1.1/1.3/1.4; F07 主§2.4/8.10",
+      "authority_objects": [
+        "test coverage only; no product authority"
+      ],
+      "existing_files": [
+        "crates/cluster-transport/tests/network.rs",
+        "crates/net-transport/Cargo.toml"
+      ],
+      "new_files": [
+        "crates/net-transport/tests/tcp_contract.rs"
+      ],
+      "file_whitelist": [
+        "crates/cluster-transport/tests/network.rs",
+        "crates/net-transport/Cargo.toml",
+        "crates/net-transport/tests/tcp_contract.rs"
+      ],
+      "shared_interface_version": "DRAFT unchanged ABI/schema",
+      "dependencies": [],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "SAD-00 1.1/1.3/1.4 and F07 2.4/8.10; independent engineering-only migration of all 9 generic TCP tests from excluded legacy facade to native transport, retain all 5 wire-specific tests. Baseline 14 pass, 73 native transport tests (9 migrated) plus 5 old wire pass. Both default kernel link closure guards pass. Target relevant manifest and lock hashes verified, target network closure 73+5 pass; PR113 exact target CI pending. No runtime change or cluster removal closure.",
+      "delivery": {
+        "code_commit": "b10455fa51394e8cc1bb83f3bb38241bd6fb1ade",
+        "code_tree": "113d7814ccd59fa40268bf221146107e09c8371b",
+        "patch_sha256": "fad745c47603f875398dbbc5de93b63da4cd6a40158567f0387fa6cc1dddb2d4",
+        "native": "NOT_RUN",
+        "formal_closures": 0
+      }
     }
   ],
   "dependency_dag": [
@@ -1957,25 +2033,25 @@
       "from": "R32-PHYS-BRIDGE-CONSERVATION-01",
       "to": "MAIN-PAIRED-ADMISSION",
       "condition": "Diagnostic consistency only; not physical completion proof or authority expansion."
+    },
+    {
+      "from": "R32-MAIN-F13-RETIRED-REPLAY-01",
+      "to": "R33-MAIN-F13-REGISTRATION-BINDING-01",
+      "condition": "Existing replay-only path and unique registration identity; native sole ledger ownership and family gate evidence required before formal closure."
     }
   ],
   "previous_round": {
-    "head": "ef63b7611c322db8026b883d04b92e28eada449f",
-    "ci_run": 46345935842,
-    "ci": "7/7 success exact R31",
+    "head": "a0f33594b71b218c470d45bb812bd2115d7a9bf2",
+    "ci_run": 46352197360,
+    "ci": "7/7 success exact R32",
     "integrated_candidates": [
-      "R32-MAIN-CPU-MINIMUM-PEER-PROGRESS-01",
-      "R32-MAIN-F13-RETIRED-REPLAY-01"
+      "R33-MAIN-F13-REGISTRATION-BINDING-01",
+      "R33-MAIN-SINGLE-TCP-TEST-MIGRATION-01"
     ],
     "target_merge": null,
+    "open_target_pr": 113,
     "formal_closures": 0,
-    "retained_candidates": [
-      "R24-HAL-DTB-IDENTITY-01",
-      "R25-F12-CREDIT-SLOT-01",
-      "R31-IPC-RECEIVE-ACK-01",
-      "R31-AI-EXPIRY-01"
-    ],
-    "coordination": "15 task status read, 12 matching specialist results at initial collection; F12 subsequently completed R32 diagnosis. Two complete original candidate patches restored, exact trees replayed and independent RED/GREEN; no integration without original necessary logs. Physical bridge diagnostic newly assigned; no new quota/page authority. Main keeps paired admission, actual workload receipt, cluster deletion interface. F12 restore R25 primary raw log bundle before new code; F13 read-only review original Family Gate native linearization."
+    "coordination": "15 task status read; 12 matching completed specialist reports at initial collection; network/static in progress. F14 1 ms control budget over in all 4 R32 worker runs; F15 normal reopens fail in overlay, file specialist tmpfs cold boots pass; environmental and full production recovery unresolved. F12 cross-shard snapshot, F13 original family gate native, HAL core archive, IPC/AI patch handoff and physical complete segmented delivery remain pending. No new overlapping authority."
   },
   "main_changes": [
     {
@@ -2290,6 +2366,26 @@
       "patch_sha256": "23fd91736d7d8e8ebd21e196b687325af06feee075107309db7f17cd921afe01",
       "scope": "RED 12 pass 1 fail: retired admitted Flow creates new inflight obligation before returning Conflict. GREEN 13/13 focused; exact final candidate library 747/747; shared-borrow replay-only lookup, retains generation/digest/gate checks; no new registry or early reclaim. ARM/x86 core release builds pass. Native reentry not demonstrated or run.",
       "formal_closures": 0
+    },
+    {
+      "round": "R33",
+      "package_id": "R33-MAIN-F13-REGISTRATION-BINDING-01",
+      "base_sha": "a0f33594b71b218c470d45bb812bd2115d7a9bf2",
+      "code_commit": "6430b9fc27f639d9aa6b43e1374c147f93691392",
+      "code_tree": "90e3569ccaf6d2ed0b7726b5b57cc8a26c4c8777",
+      "patch_sha256": "348a754102dabf33f5421cfed7000559ec43af211d07e062ebec2aab2d1ae761",
+      "scope": "F13 2.5/2.5.1 and F05 9.6.1 original registration: bind execute/complete/replay to boot, key, digest, acceptance time, admitted verdict. RED 13 pass 3 fail; GREEN 16/16, 750 candidate lib, 4 file integration pass 1 ignored; ARM softfloat and x86 release component builds. Initial host default stack overflow and wrong ARM target attempt logged; retry with host test stack 16 MiB and declared softfloat target passed. Sole native ledger ownership, identical cloned ledger and family gate proof still pending; no new production native run.",
+      "formal_closures": 0
+    },
+    {
+      "round": "R33",
+      "package_id": "R33-MAIN-SINGLE-TCP-TEST-MIGRATION-01",
+      "base_sha": "6430b9fc27f639d9aa6b43e1374c147f93691392",
+      "code_commit": "b10455fa51394e8cc1bb83f3bb38241bd6fb1ade",
+      "code_tree": "113d7814ccd59fa40268bf221146107e09c8371b",
+      "patch_sha256": "fad745c47603f875398dbbc5de93b63da4cd6a40158567f0387fa6cc1dddb2d4",
+      "scope": "SAD-00 1.1/1.3/1.4 and F07 2.4/8.10; independent engineering-only migration of all 9 generic TCP tests from excluded legacy facade to native transport, retain all 5 wire-specific tests. Baseline 14 pass, 73 native transport tests (9 migrated) plus 5 old wire pass. Both default kernel link closure guards pass. Target relevant manifest and lock hashes verified, target network closure 73+5 pass; PR113 exact target CI pending. No runtime change or cluster removal closure.",
+      "formal_closures": 0
     }
   ],
   "gates": {
@@ -2576,6 +2672,36 @@
         "crates/kernel-core/src/security/file_admission_flow_v1.rs"
       ],
       "blocker": "Both old target source blobs equal R31; full target dependency tree, independent target CI and native production applicability still needed.",
+      "formal_closures": 0
+    },
+    {
+      "package_id": "R33-MAIN-F13-REGISTRATION-BINDING-01",
+      "state": "VERIFIED_DEV_ONLY_PENDING_TARGET_REVIEW",
+      "source_commit": "6430b9fc27f639d9aa6b43e1374c147f93691392",
+      "target_base": "88e4d9ee8e07d5fdbd2563783afc6e708f775007",
+      "rollback_boundary": [
+        "crates/kernel-core/src/security/file_admission_flow_v1.rs",
+        "crates/kernel-core/src/security/file_auth_context_v1.rs"
+      ],
+      "blocker": "Depends on unmerged R32 replay fix; native original admission authority and target CI pending.",
+      "formal_closures": 0
+    },
+    {
+      "package_id": "R33-MAIN-SINGLE-TCP-TEST-MIGRATION-01",
+      "state": "PR_OPEN_PENDING_TARGET_CI_AND_REVIEW",
+      "source_commit": "b10455fa51394e8cc1bb83f3bb38241bd6fb1ade",
+      "target_base": "88e4d9ee8e07d5fdbd2563783afc6e708f775007",
+      "pr": 113,
+      "pr_head": "5fd0db6ce5aade7d136eabe4860f2b814989b5ce",
+      "pr_tree": "97db6b34d10f28edeaa192f9c6d30866beaf77fc",
+      "ci_run": 46358251949,
+      "ci_status_at_query": "in_progress",
+      "rollback_boundary": [
+        "crates/cluster-transport/tests/network.rs",
+        "crates/net-transport/Cargo.toml",
+        "crates/net-transport/tests/tcp_contract.rs"
+      ],
+      "test_identity": "Target four differing manifest/lock blobs reconstructed and matched; network dependency source closure unchanged in base compare; 73 local transport and 5 legacy wire tests pass; no full target local checkout.",
       "formal_closures": 0
     }
   ]
