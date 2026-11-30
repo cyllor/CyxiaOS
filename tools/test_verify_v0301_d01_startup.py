@@ -227,6 +227,36 @@ class D01VerifierTests(unittest.TestCase):
                     self.assertEqual([r[1]["plan_seq"] for r in receipts],
                                      [9, 10] if second > t else [9])
 
+    def test_partial_receipt_cannot_bridge_contradictory_history(self):
+        lines = ["V020_SIGNED_CONTROL_READY a=2 b=1 c=8"]
+
+        def read(decided, published, current, control, phase=4, version=2):
+            probes = {
+                2: [DECISION_MAGIC | 2, 3, 2, 0, 0, 0, current, 0, *decided],
+                8: [DECISION_MAGIC | 8, 3, 2, version, phase, 0, current, 0, *published],
+            }
+            return [r[1]["plan_seq"] for r in read_verified_prefix(lines, probes, control)]
+
+        first = report(9, 1)
+        later = report(12, 2)
+        for name, a, b in (
+            ("two conflicting nonzero keys", [9, 10, 0, 0], [9, 11, 0, 0]),
+            ("agreed history lacks matching receipt", [9, 10, 0, 0], [9, 10, 0, 0]),
+            ("historical key regresses", [9, 8, 0, 0], [9, 8, 0, 0]),
+            ("publisher key contradicts latest query", [9, 0, 0, 0], [9, 11, 0, 0]),
+            ("controller key contradicts latest query", [9, 10, 0, 0], [9, 0, 0, 0]),
+            ("nonempty slot after missing history", [9, 0, 13, 0], [9, 0, 0, 0]),
+        ):
+            with self.subTest(case=name):
+                self.assertEqual(read(a, b, 12, first + later), [9])
+        for a, b in (([9, 12, 0, 0], [9, 0, 0, 0]),
+                     ([9, 0, 0, 0], [9, 12, 0, 0]),
+                     ([9, 0, 0, 0], [9, 0, 0, 0])):
+            with self.subTest(decided=a, published=b):
+                self.assertEqual(read(a, b, 12, first + later), [9, 12])
+        self.assertEqual(read([9, 12, 0, 0], [9, 0, 0, 0], 12, first + later, phase=3), [9])
+        self.assertEqual(read([9, 12, 0, 0], [9, 0, 0, 0], 12, first), [9])
+
     def test_partial_budget_row_is_excluded_and_later_rows_cannot_be_skipped(self):
         trace = bytearray(SIGNED_EARLY_TRACE_BYTES)
         SIGNED_HEADER.pack_into(trace, 0, 0, 0, 0, 2000, 100, 1990, *([0] * 14))
