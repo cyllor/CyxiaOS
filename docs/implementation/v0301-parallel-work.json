@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "831a357e5e13b54c170fb4668ba9920540ebed74",
+  "base_sha": "e5a1984975dd51c0cdab707764ef86ef252e04b2",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R30 exact R29 source archive 15338807097; base tree 07e09531ee868bddaf76051750eac9b1780aa506; exact tested combined code tree be7f23db5a4d64b95d9027b6970f1f1a09aec7a7; new CI pending. Local full prototype build timed out before final results; targeted regressions passed.",
+  "head_binding": "R31 exact R30 source artifact 15342230085; base tree 7fd5fa7f9123cf4aff243524bca09712527bf24e; locally tested combined code tree 889b9b349f945a7fa0c236923cf86539c2cb2e76; new target ancestry sync e5a1984975dd51c0cdab707764ef86ef252e04b2 without content change. New CI pending.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -470,14 +470,18 @@
       ],
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "state": "SUPERSEDED_BY_R31_IPC_RECEIVE_ACK",
       "scope": "Reproduce failed wake and sequence gap behavior; bounded retry, no fake delivery. Native startup failure diagnostic only until HAL/FS dependencies resolve. No credit/authorization edits. R13: recover original exact patch/evidence first; no duplicate candidate. R14 verified archive for closed custody diagnostics; recover original candidate bytes and preserve nonempty queue, exact ACK and credit authority. No direct queue clear or new credit. R17 verified R16 D05 archive and independently replayed both boots against raw recorded source/ELF/serial/receipt evidence (28 messages, linked disk hash). Fixture only; ACK history open; recover original patch before further edits; no new credit/authority.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
         "note": "No R13 verified original candidate bytes. Recover exact original patch and evidence; do not duplicate or infer integration."
       },
-      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+      "reconciliation": {
+        "state": "RETAINED_HISTORICAL_UNREADABLE_DO_NOT_APPLY",
+        "note": "Prior candidate delivery remained unreadable after repeated attempts. Preserve provenance, do not claim recovery or reconstruct old candidate. New independent candidate authorized on exact latest base from R30 actual five RED probes."
+      }
     },
     {
       "package_id": "R11-NET-01",
@@ -717,7 +721,7 @@
       "dependencies": [
         "R11-AI-01"
       ],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "state": "SUPERSEDED_BY_R31_AI_EXPIRY",
       "scope": "Exact R13 worker probe independently reproduced controller early EXPIRED at 150 with expiry 200, blocking valid SHADOW at 151. Reject premature expiry for both roles; preserve monotonicity, valid due expiry, immutable terminal replay, and custody. Do not modify registered decision, F13, native control or model checker authority. RED/GREEN and full adjacent regressions; model proof must be rebound after integration.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
@@ -725,6 +729,10 @@
         "patch_sha256": "6f818f718593bc1ff6e7fc64f22183514ae05c671bb894c80a402f7ff9ec52d7",
         "evidence_sha256": "3cb27e115be15732d143083768cfb83c61e39ecd493c83ff9ccbc3f91bb3273a",
         "note": "Worker reports 168 tests and 90/90 diagnostic cases. Completed result read; exact files not accessible to main. Recover original bytes, do not remake patch or imply main verified. For small patch include complete base64 or exact text and SHA in completed result, and provide readable full logs. No production edit by other tasks."
+      },
+      "reconciliation": {
+        "state": "RETAINED_HISTORICAL_UNREADABLE_DO_NOT_APPLY",
+        "note": "Original unreadable bytes remain not integrated; no reconstruction."
       }
     },
     {
@@ -1401,7 +1409,14 @@
         "compressed_sha256": "63aa0170d552c5c8de2ac7b8e2fa785d93f11c8e1e2f04f34426c9787f5dc0f4",
         "raw_sha256": "81c01910250cdd1b762d858e4b271e6a139417b3bc85f6ba9ec4730823c9c73f",
         "code_commit": "831a357e5e13b54c170fb4668ba9920540ebed74",
-        "code_tree": "be7f23db5a4d64b95d9027b6970f1f1a09aec7a7"
+        "code_tree": "be7f23db5a4d64b95d9027b6970f1f1a09aec7a7",
+        "target_merge": {
+          "pr": 112,
+          "commit": "88e4d9ee8e07d5fdbd2563783afc6e708f775007",
+          "ci_run": 46345004933,
+          "tree": "f8bb642119d2df5773821f1af46ed72abb6f2a8c",
+          "sync": "e5a1984975dd51c0cdab707764ef86ef252e04b2"
+        }
       }
     },
     {
@@ -1529,6 +1544,128 @@
         "code_tree": "393ec4848bb91119e13e3400a27e1574ca338d4e",
         "patch_sha256": "a3e643ea7e30326af6be640077a2bf60e09d381ab53a3d35fed1866ded213db6"
       }
+    },
+    {
+      "package_id": "R31-MAIN-CPU-FAIR-PEER-PROGRESS-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "MAIN_SERIAL",
+      "base_sha": "c308bad2db8a4c598b7bcd99f5db586562176881",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F02 主§8.1; F11 主§6.2; SAD-00 fixed CPU0",
+      "authority_objects": [
+        "existing main-owned scheduler or evidence verifier; no new authority"
+      ],
+      "existing_files": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs"
+      ],
+      "shared_interface_version": "unchanged DRAFT; no ABI/schema/G1 freeze",
+      "dependencies": [
+        "R24-MAIN-CPU-WAIT-AGE-01",
+        "R30-MAIN-D01-RECEIPT-TIME-01"
+      ],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Rotate overdue runnable peers by last dispatch first, preserve ready age after cancellation or no-work settlement, leave minimum priority and fixed budgets unchanged. RED exit101, [256,0] vs [128,128]; GREEN both 256-turn scenarios; 103 Rust focused tests; ARM/x86 prototype release PASS. Production native workload not run.",
+      "delivery": {
+        "code_commit": "0731eaec2d134a44c6496e8be338f31e73643b62",
+        "code_tree": "0b4f07476846eabea61ed2429cef2a759709ed2c",
+        "patch_sha256": "6620ec7dc9425675aad1fe55df7291cb3c13fd94c4601c944503060dbcd07d0d",
+        "native": "NOT_RUN"
+      }
+    },
+    {
+      "package_id": "R31-MAIN-D01-PREFIX-RECONCILE-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "MAIN_SERIAL",
+      "base_sha": "0731eaec2d134a44c6496e8be338f31e73643b62",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F02 主§8.1; F11 主§6.2; F14/F15 evidence identity",
+      "authority_objects": [
+        "existing main-owned scheduler or evidence verifier; no new authority"
+      ],
+      "existing_files": [
+        "tools/verify_v0301_d01_startup.py",
+        "tools/test_verify_v0301_d01_startup.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tools/verify_v0301_d01_startup.py",
+        "tools/test_verify_v0301_d01_startup.py"
+      ],
+      "shared_interface_version": "unchanged DRAFT; no ABI/schema/G1 freeze",
+      "dependencies": [
+        "R30-MAIN-D01-TOTALS-RECONCILE-01"
+      ],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Reject non-monotonic historical completion timestamps, preserve legal prefix, enforce exact one-unseen-turn peak grant and global continuous-prefix end. RED seven subcases, GREEN 177 Python tests after correcting initially nonexistent test module names. Verification-only; no production claim.",
+      "delivery": {
+        "code_commit": "fb867229cebf9679c31fb50391a574d0e1782be9",
+        "code_tree": "889b9b349f945a7fa0c236923cf86539c2cb2e76",
+        "patch_sha256": "23ec7522f7bac47f4493061236647386875839385263a2087ddc302a498eb69e",
+        "native": "NOT_RUN"
+      }
+    },
+    {
+      "package_id": "R31-IPC-RECEIVE-ACK-01",
+      "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+      "role": "IPC 通知机制",
+      "base_sha": "e5a1984975dd51c0cdab707764ef86ef252e04b2",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F04 主§2.2.2/8.5、安§6; F12/F13 completion ownership unchanged",
+      "authority_objects": [
+        "existing receive sequence validation and D05 owner ACK forwarding only"
+      ],
+      "existing_files": [
+        "crates/prototype/src/domains/tasks/ipc/receive_v3.rs",
+        "crates/prototype/tests/domain_ipc_receive_v3.rs",
+        "crates/kernel-core/src/security/ipc_receive_v3.rs",
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs"
+      ],
+      "new_files": [
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "file_whitelist": [
+        "crates/prototype/src/domains/tasks/ipc/receive_v3.rs",
+        "crates/prototype/tests/domain_ipc_receive_v3.rs",
+        "crates/kernel-core/src/security/ipc_receive_v3.rs",
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "shared_interface_version": "Existing ABI and exact credit authority unchanged; no new authoritative object",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Explicit fresh replacement, NOT reconstruction of old unreadable R11 patch. Independently reproduce five R30 RED assertions (gap returns Again when RESERVED/DONE; retired ACK idempotent with next in-flight). Preserve exact replay, batch/object identity, one credit release, queue content and stale/overflow fail-closed. Do not change notification retry scheduling, quota/credit/authorization, IPC public ABI or shared interfaces. Re-read latest HEAD; complete bounded TDD candidate, raw logs and full patch SHA256; no remote writes. Native proof remains separate."
+    },
+    {
+      "package_id": "R31-AI-EXPIRY-01",
+      "task_id": "Automation_c3e231a7a9a881918c39deeff3ffa2dd",
+      "role": "AI 控制隔离",
+      "base_sha": "e5a1984975dd51c0cdab707764ef86ef252e04b2",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F11 主§6.1、SAD-00 主§4/8",
+      "authority_objects": [
+        "advice evidence terminal time consistency only"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/advice_ledger_v0199.rs",
+        "crates/kernel-core/tests/v0301_ai_observation.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/control_plane/advice_ledger_v0199.rs",
+        "crates/kernel-core/tests/v0301_ai_observation.rs"
+      ],
+      "shared_interface_version": "Existing terminal ledger semantics, no authority expansion",
+      "dependencies": [
+        "R11-AI-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Fresh independent bounded replacement of historical unreadable candidate. Re-read fixed design and latest exact source; reproduce controller premature EXPIRED and valid SHADOW afterward; implement only due-time check preserving terminal replay, monotonicity, custody, both role isolation and all unchanged authorization. Actual RED/GREEN, full relevant logs, patch bytes plus SHA; no remote write and no claim original candidate recovered."
     }
   ],
   "dependency_dag": [
@@ -1696,24 +1833,42 @@
       "from": "R29-MAIN-D08-ITEM-ROUND-01",
       "to": "MAIN-NATIVE-REGISTRATION",
       "condition": "Model and F15 independently review exact item-round implementation; active single-device D08 must preserve original credit and per-item authority; no change to acceptance gate."
+    },
+    {
+      "from": "R24-MAIN-CPU-WAIT-AGE-01",
+      "to": "R31-MAIN-CPU-FAIR-PEER-PROGRESS-01",
+      "condition": "predecessor retained; exact current tree verified; full native obligations remain"
+    },
+    {
+      "from": "R30-MAIN-D01-RECEIPT-TIME-01",
+      "to": "R31-MAIN-CPU-FAIR-PEER-PROGRESS-01",
+      "condition": "predecessor retained; exact current tree verified; full native obligations remain"
+    },
+    {
+      "from": "R30-MAIN-D01-TOTALS-RECONCILE-01",
+      "to": "R31-MAIN-D01-PREFIX-RECONCILE-01",
+      "condition": "predecessor retained; exact current tree verified; full native obligations remain"
     }
   ],
   "previous_round": {
-    "head": "90bef206bc415350a4ac6b0b29634c00875d2f85",
-    "ci_run": 46333414190,
-    "ci": "7/7 success exact R29",
+    "head": "c308bad2db8a4c598b7bcd99f5db586562176881",
+    "ci_run": 46339933757,
+    "ci": "7/7 success R30",
     "integrated_candidates": [
-      "R30-MAIN-D01-RECEIPT-TIME-01",
-      "R30-MAIN-D01-TOTALS-RECONCILE-01",
-      "R27-SINGLE-TLS-FIXTURE-MIGRATION-01"
+      "R31-MAIN-CPU-FAIR-PEER-PROGRESS-01",
+      "R31-MAIN-D01-PREFIX-RECONCILE-01"
     ],
+    "target_merge": {
+      "pr": 112,
+      "commit": "88e4d9ee8e07d5fdbd2563783afc6e708f775007",
+      "ci_run": 46345004933
+    },
     "formal_closures": 0,
     "retained_candidates": [
       "R24-HAL-DTB-IDENTITY-01",
-      "R25-F12-CREDIT-SLOT-01",
-      "R11-IPC-01"
+      "R25-F12-CREDIT-SLOT-01"
     ],
-    "coordination": "13 completed matching specialist results; static-model new run pending. Original TLS raw logs restored and candidate integrated. Prioritize TLS constructor removal consumer audit, native network actual workload receipt, F06 inode restore identity and references as a coordinated candidate, paired quota/page/family gate; no unassigned production edits. HAL and F12 raw evidence still needed."
+    "coordination": "12 completed matching specialist reports; F12 and model new runs pending at collection snapshot. Reassign IPC receive/ACK and AI expiry fresh candidates with old unreadable artifacts explicitly superseded and preserved. No duplicate work. Main retains native network actual-workload receipt, paired quota/page/family gate and cluster deletion interface. F06 identity/reference reconciliation requires separate owner decision."
   },
   "main_changes": [
     {
@@ -1988,6 +2143,26 @@
       "patch_sha256": "3acc0f6bacfc80ce319f5c23d4430d460fc313d0fce2f8de2a8669fe965be429",
       "scope": "Recovered original worker ten raw logs plus exact patch, all 11 original file hashes matched; initial migration RED 2 failures, original GREEN 17 duplex and 71 combined. Main independently ran 71 Rust + 65 guards, fmt/diff passed. Test-only migration, legacy constructor still exists.",
       "formal_closures": 0
+    },
+    {
+      "round": "R31",
+      "package_id": "R31-MAIN-CPU-FAIR-PEER-PROGRESS-01",
+      "base_sha": "c308bad2db8a4c598b7bcd99f5db586562176881",
+      "code_commit": "0731eaec2d134a44c6496e8be338f31e73643b62",
+      "code_tree": "0b4f07476846eabea61ed2429cef2a759709ed2c",
+      "patch_sha256": "6620ec7dc9425675aad1fe55df7291cb3c13fd94c4601c944503060dbcd07d0d",
+      "scope": "Rotate overdue runnable peers by last dispatch first, preserve ready age after cancellation or no-work settlement, leave minimum priority and fixed budgets unchanged. RED exit101, [256,0] vs [128,128]; GREEN both 256-turn scenarios; 103 Rust focused tests; ARM/x86 prototype release PASS. Production native workload not run.",
+      "formal_closures": 0
+    },
+    {
+      "round": "R31",
+      "package_id": "R31-MAIN-D01-PREFIX-RECONCILE-01",
+      "base_sha": "0731eaec2d134a44c6496e8be338f31e73643b62",
+      "code_commit": "fb867229cebf9679c31fb50391a574d0e1782be9",
+      "code_tree": "889b9b349f945a7fa0c236923cf86539c2cb2e76",
+      "patch_sha256": "23ec7522f7bac47f4493061236647386875839385263a2087ddc302a498eb69e",
+      "scope": "Reject non-monotonic historical completion timestamps, preserve legal prefix, enforce exact one-unseen-turn peak grant and global continuous-prefix end. RED seven subcases, GREEN 177 Python tests after correcting initially nonexistent test module names. Verification-only; no production claim.",
+      "formal_closures": 0
     }
   ],
   "gates": {
@@ -2211,13 +2386,45 @@
     },
     {
       "package_id": "R27-SINGLE-TLS-FIXTURE-MIGRATION-01",
-      "state": "VERIFIED_DEV_ONLY_PENDING_TARGET_REVIEW",
+      "state": "MERGED",
       "source_commit": "831a357e5e13b54c170fb4668ba9920540ebed74",
       "target_base": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
       "rollback_boundary": [
         "crates/net-transport/src/tls_duplex_tests.rs"
       ],
-      "blocker": "Target test blob matches but exact target dependency closure and CI not yet run.",
+      "formal_closures": 0,
+      "target_candidate": "77ce85a5e46f2a1195067000fedff81dd157dd34",
+      "pr": 112,
+      "ci_run": 46345004933,
+      "ci_test_commit": "0ba44d36047612c8ad5fbeea4b38dc2928d89cfe",
+      "ci_tree": "f8bb642119d2df5773821f1af46ed72abb6f2a8c",
+      "target_head": "88e4d9ee8e07d5fdbd2563783afc6e708f775007",
+      "merge_commit": "88e4d9ee8e07d5fdbd2563783afc6e708f775007",
+      "sync_commit": "e5a1984975dd51c0cdab707764ef86ef252e04b2",
+      "verification": "Three CI jobs success, three exact archive digests verified, CI tree equals merged target tree, all target package manifests/lock and TLS transitive source closure independently matched; local 64 TLS-feature tests including 17 duplex PASS. Exact target full-tree CI; local TLS closure not entire target checkout. Test-only merge; no production de-clustering or formal closure."
+    },
+    {
+      "package_id": "R31-MAIN-CPU-FAIR-PEER-PROGRESS-01",
+      "state": "VERIFIED_DEV_ONLY_PENDING_TARGET_REVIEW",
+      "source_commit": "0731eaec2d134a44c6496e8be338f31e73643b62",
+      "target_base": "88e4d9ee8e07d5fdbd2563783afc6e708f775007",
+      "rollback_boundary": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs"
+      ],
+      "blocker": "Target scheduler predecessor closure and actual signed native workload required.",
+      "formal_closures": 0
+    },
+    {
+      "package_id": "R31-MAIN-D01-PREFIX-RECONCILE-01",
+      "state": "VERIFIED_DEV_ONLY_PENDING_TARGET_REVIEW",
+      "source_commit": "fb867229cebf9679c31fb50391a574d0e1782be9",
+      "target_base": "88e4d9ee8e07d5fdbd2563783afc6e708f775007",
+      "rollback_boundary": [
+        "tools/verify_v0301_d01_startup.py",
+        "tools/test_verify_v0301_d01_startup.py"
+      ],
+      "blocker": "Both target verifier and tests absent; dependency-closed independent migration required.",
       "formal_closures": 0
     }
   ]
