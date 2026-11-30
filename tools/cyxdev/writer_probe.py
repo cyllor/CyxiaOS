@@ -65,7 +65,11 @@ class LocalGit:
 
     def git(self, *args, data=None, index=None, checked=True):
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", GIT_TERMINAL_PROMPT="0")
+        # Object identity and ancestry must be those of the stored Git objects,
+        # not the mutable replacement or legacy graft view of local history.
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null",
+                   GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1",
+                   GIT_GRAFT_FILE="/dev/null")
         if index is not None:
             env["GIT_INDEX_FILE"] = str(index)
         p = subprocess.run(["git", "-C", str(self.repo), "-c", "core.hooksPath=/dev/null", *args],

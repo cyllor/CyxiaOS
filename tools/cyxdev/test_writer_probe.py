@@ -183,6 +183,46 @@ class WriterTests(unittest.TestCase):
         with self.assertRaises(Blocked): self.q.validate("A",self.backend)
         self.assertEqual(self.q.state("A"),"rejected")
 
+    def test_replace_ref_cannot_substitute_tested_tree(self):
+        a, _, _ = self.a
+        b, patch, evidence = self.b
+        self.git("replace", a["commit"], b["commit"])
+        forged = dict(b, commit=a["commit"])
+        self.q.submit(forged, patch, evidence)
+        with self.assertRaises(Blocked):
+            self.q.validate("B", self.backend)
+        self.assertEqual(self.q.state("B"), "rejected")
+        self.assertEqual(self.backend.head("development"), self.base)
+
+    def test_replace_ref_cannot_forge_recovery_ancestry(self):
+        self.ready(self.a)
+        self.q.claim("A")
+        self.backend.cas("development", self.b[0]["commit"], self.base)
+        # B is a sibling of A. A replacement object pretends B descends from A.
+        self.git("replace", "--graft", self.b[0]["commit"], self.a[0]["commit"])
+        self.assertEqual(self.q.recover("A", self.backend), "blocked")
+        self.assertEqual(self.backend.head("development"), self.b[0]["commit"])
+
+    def test_legacy_graft_cannot_forge_commit_parent(self):
+        a, _, _ = self.a
+        b, _, _ = self.b
+        # An actual child of A cannot pass the required exact single-parent check as a child of base.
+        self.git("checkout", "--detach", "-q", a["commit"])
+        (self.repo / "test.txt").write_text("child of A\n")
+        self.git("add", "test.txt")
+        self.git("commit", "-qm", "child")
+        child = self.git("rev-parse", "HEAD").strip().decode()
+        tree = self.git("rev-parse", "HEAD^{tree}").strip().decode()
+        patch = self.git("diff", "--binary", self.base, child)
+        evidence = b"fixture-only evidence graft"
+        (self.repo / ".git/info/grafts").write_text(child + " " + self.base + "\n")
+        forged = dict(b, commit=child, tree=tree, test_tree=tree,
+                      patch_sha256=sha256(patch), evidence_sha256=sha256(evidence))
+        self.q.submit(forged, patch, evidence)
+        with self.assertRaises(Blocked):
+            self.q.validate("B", self.backend)
+        self.assertEqual(self.q.state("B"), "rejected")
+
     def test_request_id_collision(self):
         self.q.submit(*self.a)
         m,p,e=self.b
