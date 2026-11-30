@@ -308,11 +308,10 @@ impl Owner {
         if a.delivered >= key.limit && a.inflight.is_none() {
             return Err(Error::Busy);
         }
-        if let Some((old, _, _)) = a.inflight {
-            if old != seq {
-                return Err(Error::Busy);
-            }
-        } else if key.version != 0 && now >= self.until {
+        // The endpoint owns receive sequence classification, including gaps,
+        // retired requests, and the active holder. Preserve the batch deadline
+        // for new requests without bypassing authorization on retries.
+        if a.inflight.is_none() && key.version != 0 && now >= self.until {
             return Err(Error::Expired);
         }
         authorize()?;
