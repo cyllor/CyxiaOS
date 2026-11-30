@@ -2308,3 +2308,35 @@ fn overdue_peer_progress_survives_unexecuted_and_cancelled_dispatches() {
         assert_eq!(s.thread_cpu_ns(key(20)), Ok(0));
     }
 }
+
+#[test]
+fn minimum_peers_progress_when_earlier_thread_does_not_execute() {
+    for cancel in [false, true] {
+        let mut s = Scheduler::new();
+        for group in 1..=2 {
+            s.register_group(key(group)).unwrap();
+        }
+        s.admit(spec(10, 1, 1, 5_000_000, 10_000_000), layout(1), 0)
+            .unwrap();
+        s.admit(spec(20, 2, 1, 5_000_000, 10_000_000), layout(1), 1)
+            .unwrap();
+        let mut count = [0; 2];
+        for i in 0..256 {
+            let now = 2 + i * 1000;
+            let d = s.dispatch(1, layout(1), now, 10).unwrap().unwrap();
+            assert_eq!(d.reason, DispatchReason::Minimum);
+            assert_eq!(d.policy_version, 0);
+            count[usize::from(d.thread == key(20))] += 1;
+            assert_eq!(d.waited_ns, now - u64::from(d.thread == key(20)));
+            if cancel || d.thread == key(20) {
+                s.cancel_unstarted(d, now).unwrap();
+            } else {
+                s.settle_dispatch(d, 1, RunState::Runnable, now + 1, false)
+                    .unwrap();
+            }
+        }
+        assert_eq!(count, [128, 128], "cancel={cancel}");
+        assert_eq!(s.thread_cpu_ns(key(10)), Ok(if cancel { 0 } else { 128 }));
+        assert_eq!(s.thread_cpu_ns(key(20)), Ok(0));
+    }
+}

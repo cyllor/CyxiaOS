@@ -693,13 +693,12 @@ impl Scheduler {
             let p = self.threads[previous].as_ref().ok_or(Error::Stale)?;
             let prefer = if rank != previous_rank {
                 rank < previous_rank
-            } else if rank == 0 {
-                (t.ready_since, t.last_dispatch, t.spec.key.id)
-                    < (p.ready_since, p.last_dispatch, p.spec.key.id)
-            } else if rank == 1 {
-                // Every overdue runnable peer gets a dispatch opportunity before
-                // retrying one already selected. Keep ready_since unchanged on
-                // cancellation or no-work settlement: it still measures real wait.
+            } else if rank <= 1 {
+                // Within either deterministic tier, give each runnable peer
+                // an opportunity before retrying one already selected. Keep
+                // ready_since unchanged on cancellation or no-work settlement:
+                // it still measures real wait. Minimums still precede recovery
+                // and both precede weighted surplus.
                 (t.last_dispatch, t.ready_since, t.spec.key.id)
                     < (p.last_dispatch, p.ready_since, p.spec.key.id)
             } else {
