@@ -275,7 +275,8 @@ impl EvidenceLedger {
         if disp.processed_ns != now_ns || now_ns < row.received_ns {
             return Err(Error::Clock);
         }
-        if actor == self.supervisor && now_ns < advice.expires_ns {
+        // Neither authorized role may freeze EXPIRED before the advice is due.
+        if disp.state == 4 && now_ns < advice.expires_ns {
             return Err(Error::Denied);
         }
         // Expiry has precedence over observation/adoption. The only causal

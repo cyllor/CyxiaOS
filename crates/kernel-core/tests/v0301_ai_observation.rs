@@ -468,3 +468,112 @@ fn advice_overload_never_overwrites_evidence_or_grants_security_brain_advice_rol
     );
     assert_eq!(l.pending(), ADVICE_SLOTS);
 }
+
+fn expired(a: &[u8], now: u64) -> [u8; DISPOSITION_BYTES] {
+    let mut d = shadow(a, 1, now);
+    put16(&mut d, 92, 4);
+    put16(&mut d, 94, 4);
+    d
+}
+
+#[test]
+fn premature_expiry_cannot_freeze_or_release_advice() {
+    let key = AdviceKey {
+        boot_epoch: 1,
+        advisor_epoch: 1,
+        advice_seq: 1,
+    };
+    for actor in [CTL, SUP] {
+        for (now, shadow_ns) in [(150, 151), (199, 199)] {
+            let mut l = EvidenceLedger::new(OPS, CTL, SUP, 1, 1).unwrap();
+            let a = advice(1);
+            l.record(OPS, &a, &scope(150)).unwrap();
+            assert_eq!(
+                l.finalize(actor, &expired(&a, now), None, now),
+                Err(Error::Denied)
+            );
+            assert_eq!(l.pending(), 1);
+            assert_eq!(
+                l.consume_verified(SUP, key, |_, _, _| panic!("premature custody")),
+                Err(Error::NotReady)
+            );
+            let d = shadow(&a, 1, shadow_ns);
+            assert_eq!(
+                l.finalize(CTL, &d, None, shadow_ns),
+                Ok(AdviceResult::Finalized)
+            );
+            // Existing terminal bytes remain queryable even after expiry.
+            assert_eq!(l.finalize(CTL, &d, None, 201), Ok(AdviceResult::Finalized));
+            assert_eq!(
+                l.finalize(actor, &expired(&a, 201), None, 201),
+                Err(Error::Denied)
+            );
+            l.consume_verified(SUP, key, |e, a0, d0| {
+                assert_eq!(e.state, 5);
+                assert_eq!(a0, &a);
+                assert_eq!(d0, &d);
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(l.pending(), 0);
+        }
+    }
+}
+
+#[test]
+fn due_expiry_preserves_role_binding_replay_and_custody() {
+    let key = AdviceKey {
+        boot_epoch: 1,
+        advisor_epoch: 1,
+        advice_seq: 1,
+    };
+    for actor in [CTL, SUP] {
+        for now in [200, 201] {
+            let mut l = EvidenceLedger::new(OPS, CTL, SUP, 1, 1).unwrap();
+            let a = advice(1);
+            l.record(OPS, &a, &scope(150)).unwrap();
+            let d = expired(&a, now);
+            for unauthorized in [
+                OPS,
+                SEC,
+                Identity {
+                    generation: 2,
+                    ..actor
+                },
+            ] {
+                assert_eq!(l.finalize(unauthorized, &d, None, now), Err(Error::Denied));
+            }
+            assert_eq!(
+                l.finalize(CTL, &shadow(&a, 1, now), None, now),
+                Err(Error::Expired)
+            );
+            assert_eq!(
+                l.finalize(actor, &d, None, now),
+                Ok(AdviceResult::Finalized)
+            );
+            assert_eq!(
+                l.finalize(actor, &d, None, now + 2),
+                Ok(AdviceResult::Finalized)
+            );
+            assert_eq!(l.finalize(actor, &d, None, now + 1), Err(Error::Clock));
+            assert_eq!(
+                l.finalize(actor, &expired(&a, now + 2), None, now + 2),
+                Err(Error::Denied)
+            );
+            assert_eq!(
+                l.consume_verified(SUP, key, |_, _, _| Err(Error::NotReady)),
+                Err(Error::NotReady)
+            );
+            assert_eq!(l.pending(), 1);
+            l.consume_verified(SUP, key, |e, a0, d0| {
+                assert_eq!(e.state, 4);
+                assert_eq!(a0, &a);
+                assert_eq!(d0, &d);
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(l.pending(), 0);
+            assert_eq!(l.record(OPS, &a, &scope(now + 2)), Err(Error::Stale));
+        }
+    }
+}
