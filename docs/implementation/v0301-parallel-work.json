@@ -7,7 +7,7 @@
   "base_sha": "b10455fa51394e8cc1bb83f3bb38241bd6fb1ade",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R33: R32 source archive 15346253307 verified SHA256 547cd3f79676b30b72d31ee47c645253469b773878975fee54a7fc36143ebdcf, exact base tree 2128beb73f85f08710e8971da6907356a47fa597; combined tested tree 113d7814ccd59fa40268bf221146107e09c8371b; all modified remote blobs and code trees match local. Previous CI 46352197360 7/7 success. New native runtime NOT_RUN; G gates unchanged.",
+  "head_binding": "R33: R32 source archive 15346253307 verified SHA256 547cd3f79676b30b72d31ee47c645253469b773878975fee54a7fc36143ebdcf, exact base tree 2128beb73f85f08710e8971da6907356a47fa597; combined tested tree 113d7814ccd59fa40268bf221146107e09c8371b; all modified remote blobs and code trees match local. Previous CI 46352197360 7/7 success. New native runtime NOT_RUN; G gates unchanged. Target PR113 merged at 21f1c6653ebff60327f086ebb11296415f122813; verified matching three source blobs, ancestry-only sync plus ledger update.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -2048,10 +2048,10 @@
       "R33-MAIN-F13-REGISTRATION-BINDING-01",
       "R33-MAIN-SINGLE-TCP-TEST-MIGRATION-01"
     ],
-    "target_merge": null,
-    "open_target_pr": 113,
+    "target_merge": "21f1c6653ebff60327f086ebb11296415f122813",
+    "open_target_pr": null,
     "formal_closures": 0,
-    "coordination": "15 task status read; 12 matching completed specialist reports at initial collection; network/static in progress. F14 1 ms control budget over in all 4 R32 worker runs; F15 normal reopens fail in overlay, file specialist tmpfs cold boots pass; environmental and full production recovery unresolved. F12 cross-shard snapshot, F13 original family gate native, HAL core archive, IPC/AI patch handoff and physical complete segmented delivery remain pending. No new overlapping authority."
+    "coordination": "15 task status read; 12 matching completed specialist reports at initial collection; network/static in progress. F14 1 ms control budget over in all 4 R32 worker runs; F15 normal reopens fail in overlay, file specialist tmpfs cold boots pass; environmental and full production recovery unresolved. F12 cross-shard snapshot, F13 original family gate native, HAL core archive, IPC/AI patch handoff and physical complete segmented delivery remain pending. No new overlapping authority. PR113 engineering-only target merge verified; no duplicate test change on development; sync ancestry using two parents. Explicit feature-enabled CI coverage follow-up remains."
   },
   "main_changes": [
     {
@@ -2688,7 +2688,7 @@
     },
     {
       "package_id": "R33-MAIN-SINGLE-TCP-TEST-MIGRATION-01",
-      "state": "PR_OPEN_PENDING_TARGET_CI_AND_REVIEW",
+      "state": "MERGED_ENGINEERING_ONLY",
       "source_commit": "b10455fa51394e8cc1bb83f3bb38241bd6fb1ade",
       "target_base": "88e4d9ee8e07d5fdbd2563783afc6e708f775007",
       "pr": 113,
@@ -2702,7 +2702,14 @@
         "crates/net-transport/tests/tcp_contract.rs"
       ],
       "test_identity": "Target four differing manifest/lock blobs reconstructed and matched; network dependency source closure unchanged in base compare; 73 local transport and 5 legacy wire tests pass; no full target local checkout.",
-      "formal_closures": 0
+      "formal_closures": 0,
+      "merge_commit": "21f1c6653ebff60327f086ebb11296415f122813",
+      "verified_ci_merge": "68752955a09a4fe435fb42cb804de1a647e8fdda",
+      "ci": "3/3 success; all three SHA256 and exact merge-tree identity verified",
+      "target_tree": "97db6b34d10f28edeaa192f9c6d30866beaf77fc",
+      "post_merge_target": "21f1c6653ebff60327f086ebb11296415f122813",
+      "approval": "GitHub standard merge accepted; no review recorded, no force or protection bypass.",
+      "limitation": "PR CI default feature test ran 7 cases; migrated 9 tests executed locally in exact target dependency closure, not by this PR CI. Add explicit smoltcp/tls test coverage to active workflow as separate verified engineering task."
     }
   ]
 }
