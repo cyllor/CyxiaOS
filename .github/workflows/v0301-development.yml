@@ -63,6 +63,202 @@ jobs:
           set -euo pipefail
           cargo test --locked --offline -p cyxia-kernel-core 2>&1 | tee artifacts/v0301-host/kernel-core.log
           cargo test --locked --offline 2>&1 | tee artifacts/v0301-host/default-workspace.log
+      - name: Local TLS security and feature-enabled network regression
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p cyxia-net-transport --features tls --test tls_local_security -- --list \
+            2>&1 | tee artifacts/v0301-host/local-tls-list.log
+          test "$(grep -c ': test        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/v0301-host
+          if grep -Eq '^v0301-candidate[[:space:]]*=' crates/kernel-core/Cargo.toml; then
+            cargo test --locked --offline -p cyxia-kernel-core --features v0301-candidate 2>&1 | tee artifacts/v0301-host/candidate.log
+          else
+            printf '%s\n' 'NOT_RUN: v0301-candidate feature absent' | tee artifacts/v0301-host/candidate.log
+          fi
+      - name: Default native package and feature closure (both targets)
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest tools.test_v0199_local_link_graph -v \
+            2>&1 | tee artifacts/v0301-host/local-link-guard.log
+          for target in aarch64-unknown-none-softfloat x86_64-unknown-none; do
+            cargo tree --locked --offline -p cyxia-kernel --target "$target" \
+              --prefix none --format '{p} [{f}]' \
+              > "artifacts/v0301-host/local-link-$target.txt"
+            python3 -B tools/verify_v0199_local_link_graph.py \
+              "artifacts/v0301-host/local-link-$target.txt" \
+              --output "artifacts/v0301-host/local-link-$target.json"
+          done
+      - name: TLS fixture peer and bounded QMP reviewer regression
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD > artifacts/v0301-host/python-commit.txt
+          git rev-parse HEAD^{tree} > artifacts/v0301-host/python-tree.txt
+          PYTHONPATH=tools python3 -B -m unittest -v tools.test_v020_tls_peer tools.test_verify_v020_signed_echo_load tools.test_verify_v020_production tools.test_v0301_runtime_coverage tools.test_verify_v020_signed_resident tools.test_verify_v0301_d01_startup \
+            2>&1 | tee artifacts/v0301-host/python-evidence-regression.log
+      - name: Existing source guards and formatting
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/v0301-host
+          python3 -B -m unittest tools.test_v19_native_security_source -v 2>&1 | tee artifacts/v0301-host/source-guards.log
+          cargo fmt --all -- --check 2>&1 | tee artifacts/v0301-host/format.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0301-host-${{ github.sha }}
+          path: artifacts/v0301-host/
+          retention-days: 7
+  arm-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile existing ARM fixture and production profiles
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/v0301-arm
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat --target aarch64-unknown-none
+          cargo fetch --locked
+          git rev-parse HEAD > artifacts/v0301-arm/commit.txt
+          rustc -vV > artifacts/v0301-arm/rust.txt
+          cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --no-default-features --features smp-selftest 2>&1 | tee artifacts/v0301-arm/smp-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/v0301-arm/smp.elf
+          cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat 2>&1 | tee artifacts/v0301-arm/resident-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/v0301-arm/resident.elf
+          python3 -B -c 'import sys; sys.path.insert(0, "tools"); import verify_v0199_sec_n as s; s.build_guest(isolated_signer=True)' 2>&1 | tee artifacts/v0301-arm/guest-build.log
+          cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v020-production-diagnostic 2>&1 | tee artifacts/v0301-arm/diagnostic-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/v0301-arm/diagnostic.elf
+          (cd artifacts/v0301-arm; sha256sum smp.elf resident.elf diagnostic.elf > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0301-arm-${{ github.sha }}
+          path: artifacts/v0301-arm/
+          retention-days: 7
+  x86-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build existing x86-64 platform fixture (not a boot verdict)
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/v0301-x86
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --component llvm-tools-preview --target x86_64-unknown-none
+          cargo fetch --locked
+          rustc -vV > artifacts/v0301-x86/rust.txt
+          python3 -B tools/build.py --output artifacts/v0301-x86/image 2>&1 | tee artifacts/v0301-x86/build.log
+          test -s artifacts/v0301-x86/image/kernel.elf
+          readelf -h artifacts/v0301-x86/image/kernel.elf > artifacts/v0301-x86/elf.txt
+          sha256sum artifacts/v0301-x86/image/kernel.elf > artifacts/v0301-x86/kernel.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0301-x86-${{ github.sha }}
+          path: artifacts/v0301-x86/
+          retention-days: 7
+  native-qemu:
+    needs: arm-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        emulator: [stock, cyxia-patched]
+    env:
+      EMULATOR: ${{ matrix.emulator }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v0301-arm-${{ github.sha }}
+          path: artifacts/v0301-arm
+      - name: Build pinned QEMU and record provenance
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/v0301-qemu
+          test "$(cat artifacts/v0301-arm/commit.txt)" = "$GITHUB_SHA"
+          (cd artifacts/v0301-arm; sha256sum -c SHA256SUMS)
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv
+          qsrc="$RUNNER_TEMP/qemu-source"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qsrc"
+          test "$(git -C "$qsrc" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$qsrc" rev-parse HEAD > artifacts/v0301-qemu/upstream.txt
+          if [ "$EMULATOR" = cyxia-patched ]; then
+            sha256sum tools/qemu/cyxia-per-vcpu-pmu.patch tools/qemu/cyxia-mttcg-cntpct.patch > artifacts/v0301-qemu/patch.sha256
+            git -C "$qsrc" apply "$GITHUB_WORKSPACE/tools/qemu/cyxia-per-vcpu-pmu.patch"
+            git -C "$qsrc" apply "$GITHUB_WORKSPACE/tools/qemu/cyxia-mttcg-cntpct.patch"
+            git -C "$qsrc" diff --check
+          fi
+          git -C "$qsrc" diff --binary > artifacts/v0301-qemu/applied.patch
+          (
+            cd "$qsrc"
+            ./configure --target-list=aarch64-softmmu --enable-slirp --disable-docs --disable-gtk --disable-sdl --disable-opengl --disable-werror 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/v0301-qemu/configure.log"
+            ninja -C build qemu-system-aarch64 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/v0301-qemu/build.log"
+          )
+          binary="$qsrc/build/qemu-system-aarch64"
+          "$binary" --version > artifacts/v0301-qemu/version.txt
+          sha256sum "$binary" > artifacts/v0301-qemu/binary.sha256
+          cp "$binary" artifacts/v0301-qemu/qemu-system-aarch64
+          echo "$qsrc/build" >> "$GITHUB_PATH"
+      - name: Run existing native verifiers (fixture evidence only)
+        run: |
+          set -euo pipefail
+          sha256sum -c artifacts/v0301-qemu/binary.sha256
+          if [ "$EMULATOR" = stock ]; then
+            python3 -B tools/verify_smp.py --elf artifacts/v0301-arm/smp.elf --output artifacts/v0301-qemu/smp --timeout 60
+          else
+            sha256sum -c artifacts/v0301-qemu/patch.sha256
+            read -r CYXIA_V020_QEMU_SHA256 qemu_path < artifacts/v0301-qemu/binary.sha256
+            export CYXIA_V020_QEMU_SHA256
+            python3 -B tools/verify_v020_resident.py --elf artifacts/v0301-arm/resident.elf --output artifacts/v0301-qemu/resident --timeout 120
+            python3 -B tools/verify_v020_production.py --elf artifacts/v0301-arm/diagnostic.elf --output artifacts/v0301-qemu/diagnostic --timeout 120
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0301-qemu-${{ matrix.emulator }}-${{ github.sha }}
+          path: artifacts/v0301-qemu/
+          retention-days: 7
+  evidence-summary:
+    needs: [exact-source, host-tests, arm-build, x86-build, native-qemu]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      SOURCE: ${{ needs.exact-source.result }}
+      HOST: ${{ needs.host-tests.result }}
+      ARM: ${{ needs.arm-build.result }}
+      X86: ${{ needs.x86-build.result }}
+      QEMU: ${{ needs.native-qemu.result }}
+    steps:
+      - name: Summarize without upgrading acceptance gates
+        run: |
+          set -euo pipefail
+          {
+            printf 'Development evidence for %s\n\n' "$GITHUB_SHA"
+            printf 'Source=%s Host=%s ARM=%s X86=%s QEMU=%s\n' "$SOURCE" "$HOST" "$ARM" "$X86" "$QEMU"
+            printf '\nNot formal G1/G4-QEMU/G5-ARCH acceptance.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$SOURCE" = success
+          test "$HOST" = success
+          test "$ARM" = success
+          test "$X86" = success
+          test "$QEMU" = success
+ artifacts/v0301-host/local-tls-list.log)" -ge 11
+          cargo test --locked --offline -p cyxia-net-transport --features tls \
+            2>&1 | tee artifacts/v0301-host/local-tls-regression.log
       - name: Candidate contracts (when present)
         if: always()
         run: |
