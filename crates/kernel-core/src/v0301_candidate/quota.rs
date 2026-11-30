@@ -391,7 +391,9 @@ impl LocalQuota {
         quota: u32,
         reserve: impl FnOnce() -> Result<T, E>,
     ) -> Result<(Token, T), PrepareError<E>> {
-        if quota == 0 || (self.owner.resource == Resource::Credit && physical == 0) {
+        // A registered ordinary completion slot represents exactly one physical
+        // credit. Page accounting may still aggregate pages or charge only quota.
+        if quota == 0 || (self.owner.resource == Resource::Credit && physical != 1) {
             return Err(PrepareError::Quota(Error::Invalid));
         }
         let g = self

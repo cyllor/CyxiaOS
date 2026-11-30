@@ -1,7 +1,5 @@
 #![cfg(feature = "tls")]
-use cyxia_net_transport::tls::{
-    Buffers, Error, HANDSHAKE_TIMEOUT_MS, Pairing, Session, node_id,
-};
+use cyxia_net_transport::tls::{Buffers, Error, HANDSHAKE_TIMEOUT_MS, Pairing, Session, node_id};
 use rustls::{
     pki_types::{CertificateDer, PrivatePkcs8KeyDer, UnixTime},
     time_provider::TimeProvider,
@@ -302,12 +300,15 @@ fn oversized_fragmented_handshake_fails_instead_of_deadlocking() {
             assert_eq!(session.receive_tls(&bytes[..split]).unwrap(), split);
             session.receive_tls(&bytes[split..])
         };
-        assert!(matches!(
-            result,
-            Err(Error::Protocol(rustls::Error::InvalidMessage(
-                rustls::InvalidMessage::HandshakePayloadTooLarge
-            )))
-        ), "split {split}: {result:?}");
+        assert!(
+            matches!(
+                result,
+                Err(Error::Protocol(rustls::Error::InvalidMessage(
+                    rustls::InvalidMessage::HandshakePayloadTooLarge
+                )))
+            ),
+            "split {split}: {result:?}"
+        );
         assert_eq!(session.authenticated_peer(), None);
         assert!(session.plaintext().is_empty());
         assert!(session.pending_tls().is_empty());
