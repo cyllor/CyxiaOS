@@ -2270,3 +2270,41 @@ fn deterministic_minimum_and_fair_recovery_do_not_acknowledge_weight_policy() {
         assert_eq!(s.thread_cpu_ns(key(10)), Ok(12));
     }
 }
+
+#[test]
+fn overdue_peer_progress_survives_unexecuted_and_cancelled_dispatches() {
+    for cancel in [false, true] {
+        let mut s = Scheduler::new();
+        for group in 1..=2 {
+            s.register_group(key(group)).unwrap();
+        }
+        s.admit(spec(10, 1, 1, 0, 10_000_000), layout(1), 0)
+            .unwrap();
+        s.admit(spec(20, 2, 1, 0, 10_000_000), layout(1), 1)
+            .unwrap();
+        let mut count = [0; 2];
+        for i in 0..256 {
+            let now = FAIR_WAIT_NS + 2 + i * 1_000_000;
+            let d = s.dispatch(1, layout(1), now, 1).unwrap().unwrap();
+            assert_eq!(d.reason, DispatchReason::FairRecovery);
+            assert_eq!(d.policy_version, 0);
+            count[usize::from(d.thread == key(20))] += 1;
+            if d.thread == key(10) {
+                assert_eq!(d.waited_ns, now);
+                if cancel {
+                    s.cancel_unstarted(d, now).unwrap();
+                } else {
+                    s.settle_dispatch(d, 1, RunState::Runnable, now + 1, false)
+                        .unwrap();
+                }
+            } else {
+                // Keep the peer overdue as well; successful execution is tested separately.
+                assert_eq!(d.waited_ns, now - 1);
+                s.cancel_unstarted(d, now).unwrap();
+            }
+        }
+        assert_eq!(count, [128, 128], "cancel={cancel}");
+        assert_eq!(s.thread_cpu_ns(key(10)), Ok(if cancel { 0 } else { 128 }));
+        assert_eq!(s.thread_cpu_ns(key(20)), Ok(0));
+    }
+}
