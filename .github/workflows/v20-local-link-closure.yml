@@ -74,6 +74,10 @@ jobs:
             2>&1 | tee artifacts/local-network/tls-peer-tests.log
           cargo test --locked --offline -p cyxia-net-transport \
             2>&1 | tee artifacts/local-network/transport-test.log
+          # The relocated TCP contract tests require smoltcp, which tls enables.
+          # The default suite alone does not execute them or the TLS suite.
+          cargo test --locked --offline -p cyxia-net-transport --features tls \
+            2>&1 | tee artifacts/local-network/transport-tls-test.log
           cargo check --locked --offline -p cyxia-net-transport --features tls \
             2>&1 | tee artifacts/local-network/tls-build.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
