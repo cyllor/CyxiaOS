@@ -39,6 +39,19 @@ def strict_json(raw):
     return json.loads(raw, object_pairs_hook=pairs)
 
 
+
+def same_json_value(left, right):
+    """Compare JSON values without Python bool/int/float coercion, at every depth."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            same_json_value(value, right[key]) for key, value in left.items())
+    if isinstance(left, list):
+        return len(left) == len(right) and all(
+            same_json_value(a, b) for a, b in zip(left, right))
+    return left == right
+
 def check_files(root, manifest, required):
     require(isinstance(manifest, dict) and set(manifest) == required,
             'incomplete or unexpected evidence manifest')
@@ -244,7 +257,7 @@ def check_outcome(kind, s):
         expected.update(producer.success())
         for key, value in expected.items():
             actual = s.get(key)
-            require(type(actual) is type(value) and actual == value,
+            require(same_json_value(actual, value),
                     'unsupported diagnostic declaration: ' + key)
     else:
         for key in ('runtime_truth_attested', 'production_isolation_verified',
@@ -272,18 +285,18 @@ def review(kind, evidence, source, elf, qemu):
     transcript = (evidence/'qmp.jsonl').read_text()
     cpu, serial, pages = replay_qmp(transcript)
     check_declared_config(kind, s, transcript)
-    require(cpu == s['qmp_cpus'] and serial == (evidence/'serial.bin').read_bytes(), 'QMP/summary or UART mismatch')
+    require(same_json_value(cpu, s['qmp_cpus']) and serial == (evidence/'serial.bin').read_bytes(), 'QMP/summary or UART mismatch')
     decoder = FrameDecoder()
     decoded = b''.join(decoder.feed(serial))
     require(not decoder.buffer and decoder.loss == decoder.corrupt == 0 and
             decoded == (evidence/'serial.txt').read_bytes() and
-            s['transport'] == {'frames':decoder.frames, 'lost':0, 'corrupt':0}, 'UART decode mismatch')
+            same_json_value(s['transport'], {'frames':decoder.frames, 'lost':0, 'corrupt':0}), 'UART decode mismatch')
     image = elf.read_bytes()
     location = smp.profile(image)
     require(pages.get('native-page.bin') == (location['pa'],4096), 'native page address not bound to ELF')
     page = (evidence/'native-page.bin').read_bytes()
     observations = (smp.validate if kind == 'smp' else prod.Production().validate)(decoded,page,len(cpu))
-    require(json.loads(json.dumps(observations)) == s['observations'], 'raw observations differ from summary')
+    require(same_json_value(json.loads(json.dumps(observations)), s['observations']), 'raw observations differ from summary')
     expected_pages = {'native-page.bin'}
     if kind == 'diagnostic':
         check_peer_declaration(s, observations)
@@ -295,7 +308,7 @@ def review(kind, evidence, source, elf, qemu):
                 expected_pages.add(name)
         copy = prod.supervisor_copy_windows(image, Readback(), evidence,
                                             decoded.decode('ascii').splitlines(), syscall_copy=True)
-        require(copy['syscall_copy_window'] == s['syscall_copy_window'], 'copy-window summary mismatch')
+        require(same_json_value(copy['syscall_copy_window'], s['syscall_copy_window']), 'copy-window summary mismatch')
     require(set(pages) == expected_pages, 'unexpected stopped readback')
     report.update(review_status='CONSISTENT_FIXTURE_ONLY', source_files=len(manifest),
                   uart_frames=decoder.frames, stopped_pages=len(pages), observations=observations,

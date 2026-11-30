@@ -8,6 +8,27 @@ from pathlib import Path
 import v0301_runtime_coverage as r
 
 
+class StrictSummaryValueTests(unittest.TestCase):
+    def test_nested_types_must_match(self):
+        expected = {"cpu": [{"index": 0, "core": 1}], "frames": 15,
+                    "observations": {"full_authority": False, "real_models": False}}
+        self.assertTrue(r.same_json_value(expected, json.loads(json.dumps(expected))))
+        for field, value in (("index", False), ("core", 1.0)):
+            with self.subTest(field=field):
+                changed = json.loads(json.dumps(expected))
+                changed["cpu"][0][field] = value
+                self.assertFalse(r.same_json_value(expected, changed))
+        for field, value in (("full_authority", 0), ("real_models", 0)):
+            with self.subTest(field=field):
+                changed = json.loads(json.dumps(expected))
+                changed["observations"][field] = value
+                self.assertFalse(r.same_json_value(expected, changed))
+        self.assertFalse(r.same_json_value(expected, dict(expected, frames=15.0)))
+        self.assertFalse(r.same_json_value(expected, dict(expected, cpu=[])))
+        self.assertFalse(r.same_json_value(expected, dict(expected, extra=None)))
+        self.assertFalse(r.same_json_value([1, 2], [2, 1]))
+
+
 class TranscriptTests(unittest.TestCase):
     def setUp(self):
         self.cpus = [{'cpu-index': i, 'target': 'aarch64',
