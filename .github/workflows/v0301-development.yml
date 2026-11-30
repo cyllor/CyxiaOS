@@ -2,6 +2,8 @@
 # Forked from the V0.20 native-hardening, SMP and production workflows.
 name: V0.30.1 parallel development evidence
 on:
+  pull_request:
+    branches: ['work/v0301-refactor-r01']
   push:
     branches: ['work/v0301-*']
   workflow_dispatch:
