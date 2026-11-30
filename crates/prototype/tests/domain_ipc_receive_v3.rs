@@ -199,3 +199,41 @@ fn closed_holder_cannot_erase_reserved_or_done_custody() {
         }
     }
 }
+
+fn assert_active_sequence_gap(done: bool) {
+    let mut q = Box::new(IpcV3::<8>::new());
+    let mut b = Backend::default();
+    let ep = q.open(key(1)).unwrap();
+    enqueue(&mut q, ep, 1, b"x", &mut b);
+    enqueue(&mut q, ep, 2, b"y", &mut b);
+    let ticket = q
+        .prepare(key(1), ep, 1, 552, 0, &mut b, || Ok(7))
+        .unwrap()
+        .ticket();
+    if done {
+        let lease = q.stage(ticket, &mut [0; 552], &mut b).unwrap();
+        q.commit_copied(lease, 41, 0, &mut b).unwrap();
+    }
+    let before = q.stats(ep).unwrap();
+    assert_eq!(
+        q.prepare(key(1), ep, 1, 552, 0, &mut b, || panic!("repeat credit")),
+        Ok(ReceivePrepared::Existing(ticket))
+    );
+    assert_eq!(
+        q.prepare(key(1), ep, 2, 552, 0, &mut b, || panic!("next credit")),
+        Err(Error::Busy)
+    );
+    let result = q.prepare(key(1), ep, 3, 552, 0, &mut b, || panic!("gap credit"));
+    assert_eq!(q.stats(ep).unwrap(), before);
+    assert_eq!(result, Err(Error::Again));
+}
+
+#[test]
+fn gap_while_reserved_should_again() {
+    assert_active_sequence_gap(false);
+}
+
+#[test]
+fn gap_while_done_should_again() {
+    assert_active_sequence_gap(true);
+}

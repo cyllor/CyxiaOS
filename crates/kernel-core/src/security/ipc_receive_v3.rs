@@ -296,8 +296,10 @@ impl<const N: usize> DirectionalEndpoint<N> {
                 Ok(r.ticket)
             } else if seq <= self.retired || seq < r.ticket.seq {
                 Err(Error::Stale)
-            } else {
+            } else if self.hi.checked_add(1) == Some(seq) {
                 Err(Error::Busy)
+            } else {
+                Err(Error::Again)
             };
         }
         if seq <= self.retired {
