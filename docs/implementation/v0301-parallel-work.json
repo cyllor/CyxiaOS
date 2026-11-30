@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0301-refactor-r01",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "d0a1db4e3cf1142ad3c6204a7c4ba70f7c3386e9",
+  "base_sha": "989841b320366be76473b53825afbc8fb6486e10",
   "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R28: exact R27 CI 46321584284 7/7; source archive and recreated tree bound to ac0ece19. F15 strict JSON and D01 causal negative verification code tree c6f192862d5f24cba330a0e67f542b47e45eaece locally verified; new CI not yet run. No formal closure; re-read live HEAD and blobs.",
+  "head_binding": "R29 exact R28 archive 15335854477 / 9339da0d; CI 46327037367 7/7. Combined code tree 6aefda05 independently tested (798 full prototype, 81 focused, dual ISA release component builds). New CI pending; no formal closure.",
   "global_prohibitions": [
     "No remote write or duplicate CI by workers",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -1399,6 +1399,74 @@
         "original_worker_evidence": "BLOCKED_FILE_NOT_VISIBLE",
         "integration": "NOT_INTEGRATED; recover original raw archive and validate, no duplicated candidate"
       }
+    },
+    {
+      "package_id": "R29-MAIN-D01-WEIGHT-RECEIPT-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "主线集成",
+      "base_sha": "9a9018cd6a2c42af6e09116812e006414b0b69b1",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F02 主§8.1; F11 主§6.2 causal feedback",
+      "authority_objects": [
+        "existing Scheduler weight receipt only, mandatory and fair recovery remain deterministic"
+      ],
+      "existing_files": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs",
+        "crates/prototype/tests/task_receipt_expiry.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs",
+        "crates/prototype/tests/task_receipt_expiry.rs"
+      ],
+      "shared_interface_version": "existing internal component; no ABI/schema/G1 freeze",
+      "dependencies": [
+        "R24-MAIN-CPU-WAIT-AGE-01"
+      ],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Minimum/FairRecovery dispatches carry no group-weight version and never acknowledge it; actual CPU accounting and original budgets unchanged. Prior expiry tests strengthened to require weighted execution. RED minimum false receipt; later full test exposed prior fair-recovery false assumption, now explicitly rejects it before actual weighted turn. Full prototype 798 pass on combined tree; signed native D01 and network ran_workload call sites still require proof.",
+      "delivery": {
+        "code_commit": "7ca6c69bf78dfd890ffe05d965ef7938d8007797",
+        "code_tree": "a35b701d32d4077b4584f3c6a5c156fe2526fae6",
+        "patch_sha256": "52a0275a950edc27a22767d8e9554463767ea14586c542945cb040fdcb6f59ea",
+        "green": "combined exact tree 798/798 full prototype; 81/81 focused; ARM/x86 component release PASS",
+        "native": "NOT_RUN"
+      }
+    },
+    {
+      "package_id": "R29-MAIN-D08-ITEM-ROUND-01",
+      "task_id": "6b0b307e819c8191af851dec7a234717",
+      "role": "主线集成",
+      "base_sha": "7ca6c69bf78dfd890ffe05d965ef7938d8007797",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F04 主§8.8、安§6 SEC-S07",
+      "authority_objects": [
+        "private per-vector considered mask; no new authorization or credit authority"
+      ],
+      "existing_files": [
+        "crates/prototype/src/domains/tasks/service.rs",
+        "crates/prototype/tests/v0301_service_vector.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/prototype/src/domains/tasks/service.rs",
+        "crates/prototype/tests/v0301_service_vector.rs"
+      ],
+      "shared_interface_version": "existing internal component; no ABI/schema/G1 freeze",
+      "dependencies": [
+        "R27-MAIN-D08-BOUNDED-PROGRESS-01"
+      ],
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Independent new TDD from model counterexample: two retrying services must not starve a ready same-service item. One bounded considered round, re-resolve capabilities each step, same deadline and one batch per step. 12 batch/status scenarios and 256 full-vector position/pattern scenarios passed. Full prototype 798 pass on combined tree; prior transport and cancellation regressions preserved.",
+      "delivery": {
+        "code_commit": "989841b320366be76473b53825afbc8fb6486e10",
+        "code_tree": "6aefda052db0a66e0ed8145b06c5bd15953e84a7",
+        "patch_sha256": "0394b9cb4957b7eca322294f94392dcb1160686fe945d0c7a6b9d8acb7611e4a",
+        "green": "combined exact tree 798/798 full prototype; 81/81 focused; ARM/x86 component release PASS",
+        "native": "NOT_RUN"
+      }
     }
   ],
   "dependency_dag": [
@@ -1551,15 +1619,30 @@
       "from": "R27-MAIN-D08-BOUNDED-PROGRESS-01",
       "to": "MAIN-NATIVE-REGISTRATION",
       "condition": "Migrate the retained local vector owner to the active single-device native service path without carrying legacy unified-runtime/cluster; obtain actual D08 bounded load and deadline evidence."
+    },
+    {
+      "from": "R24-MAIN-CPU-WAIT-AGE-01",
+      "to": "R29-MAIN-D01-WEIGHT-RECEIPT-01",
+      "condition": "main serial follow-up tested exact source; retain predecessor and all formal proof obligations"
+    },
+    {
+      "from": "R27-MAIN-D08-BOUNDED-PROGRESS-01",
+      "to": "R29-MAIN-D08-ITEM-ROUND-01",
+      "condition": "main serial follow-up tested exact source; retain predecessor and all formal proof obligations"
+    },
+    {
+      "from": "R29-MAIN-D08-ITEM-ROUND-01",
+      "to": "MAIN-NATIVE-REGISTRATION",
+      "condition": "Model and F15 independently review exact item-round implementation; active single-device D08 must preserve original credit and per-item authority; no change to acceptance gate."
     }
   ],
   "previous_round": {
-    "head": "ac0ece19b02a1101cb99a596b63a8bc44f7ec21e",
-    "ci_run": 46321584284,
-    "ci": "7/7 on exact R27",
+    "head": "9a9018cd6a2c42af6e09116812e006414b0b69b1",
+    "ci_run": 46327037367,
+    "ci": "7/7 on exact R28",
     "integrated_candidates": [
-      "R28-MAIN-F15-TYPED-EVIDENCE-01",
-      "R28-MAIN-D01-CAUSAL-NEGATIVE-01"
+      "R29-MAIN-D01-WEIGHT-RECEIPT-01",
+      "R29-MAIN-D08-ITEM-ROUND-01"
     ],
     "formal_closures": 0,
     "retained_candidates": [
@@ -1568,7 +1651,7 @@
       "R11-IPC-01",
       "R27-SINGLE-TLS-FIXTURE-MIGRATION-01"
     ],
-    "coordination": "TLS original patch recovered, 71 Rust and 65 source/dependency guard tests passed independently; original worker raw archive inaccessible, retain candidate and deliver full original commands/logs via readable private archive or lossless compressed inline, no competing patch. HAL/F12 raw archives still inaccessible. Next CPU/NET production batch: coordinate explicit workload outcome from net_resident::step through network_worker::advance and both scheduler settlement callers; retain deadlines and account overhead without marking skipped workloads executed. R11-NET-01 retains net_resident.rs exclusive scope; only interface proposal/diagnosis until main serial authorization, no concurrent writes. F13 ancestry, quota shrink, physical completion receipt and IPC paired authority remain unresolved. Prioritize exact active production paths, not additional evidence counters."
+    "coordination": "12 matching completed specialist reports, F12 and static-model newest runs unfinished at collection. TLS worker restored original locally but cross-task archive file not visible; inline logs truncated. No integration of those candidates. CPU and D08 next exact-head read-only native review; no competing edits. CPU/NET shared workload-result and settlement interfaces still main serial review, R11-NET-01 owns net_resident until new explicit assignment. F13 grant ancestry, paired completion owner, quota shrink and cluster deletion remain priorities."
   },
   "main_changes": [
     {
@@ -1793,6 +1876,26 @@
       "patch_sha256": "99dd5cec3087654ac972ae3d4521c6ef07b3a20e07189d6430b0a25edea02087",
       "scope": "F01 startup/F14 failure/F15 evidence: enforce causal refusal order, unique degraded banner, no conflicting terminal or premature status. RED 7/16, GREEN 16/16 correct; 12 unit tests passed. Combined Python regression 204/204. New native guest negative run NOT_RUN.",
       "formal_closures": 0
+    },
+    {
+      "round": "R29",
+      "package_id": "R29-MAIN-D01-WEIGHT-RECEIPT-01",
+      "base_sha": "9a9018cd6a2c42af6e09116812e006414b0b69b1",
+      "code_commit": "7ca6c69bf78dfd890ffe05d965ef7938d8007797",
+      "code_tree": "a35b701d32d4077b4584f3c6a5c156fe2526fae6",
+      "patch_sha256": "52a0275a950edc27a22767d8e9554463767ea14586c542945cb040fdcb6f59ea",
+      "scope": "Minimum/FairRecovery dispatches carry no group-weight version and never acknowledge it; actual CPU accounting and original budgets unchanged. Prior expiry tests strengthened to require weighted execution. RED minimum false receipt; later full test exposed prior fair-recovery false assumption, now explicitly rejects it before actual weighted turn. Full prototype 798 pass on combined tree; signed native D01 and network ran_workload call sites still require proof.",
+      "formal_closures": 0
+    },
+    {
+      "round": "R29",
+      "package_id": "R29-MAIN-D08-ITEM-ROUND-01",
+      "base_sha": "7ca6c69bf78dfd890ffe05d965ef7938d8007797",
+      "code_commit": "989841b320366be76473b53825afbc8fb6486e10",
+      "code_tree": "6aefda052db0a66e0ed8145b06c5bd15953e84a7",
+      "patch_sha256": "0394b9cb4957b7eca322294f94392dcb1160686fe945d0c7a6b9d8acb7611e4a",
+      "scope": "Independent new TDD from model counterexample: two retrying services must not starve a ready same-service item. One bounded considered round, re-resolve capabilities each step, same deadline and one batch per step. 12 batch/status scenarios and 256 full-vector position/pattern scenarios passed. Full prototype 798 pass on combined tree; prior transport and cancellation regressions preserved.",
+      "formal_closures": 0
     }
   ],
   "gates": {
@@ -1963,6 +2066,31 @@
         "tools/test_verify_v0301_d01_startup.py"
       ],
       "blocker": "Exact target returns 404 for both verifier and test; dependency-closed independent migration and exact target CI required. No broad branch merge.",
+      "formal_closures": 0
+    },
+    {
+      "package_id": "R29-MAIN-D01-WEIGHT-RECEIPT-01",
+      "state": "VERIFIED_DEV_ONLY_PENDING_TARGET_REVIEW",
+      "source_commit": "7ca6c69bf78dfd890ffe05d965ef7938d8007797",
+      "target_base": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
+      "rollback_boundary": [
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/tests/domain_tasks.rs",
+        "crates/prototype/tests/task_receipt_expiry.rs"
+      ],
+      "blocker": "Need exact target dependency-closed transplant and signed native workload; R22/R24 scheduler predecessor changes not assumed present.",
+      "formal_closures": 0
+    },
+    {
+      "package_id": "R29-MAIN-D08-ITEM-ROUND-01",
+      "state": "VERIFIED_DEV_ONLY_PENDING_TARGET_REVIEW",
+      "source_commit": "989841b320366be76473b53825afbc8fb6486e10",
+      "target_base": "a02292fe2882bdb4840ef64b8af4b4ad8c6439b9",
+      "rollback_boundary": [
+        "crates/prototype/src/domains/tasks/service.rs",
+        "crates/prototype/tests/v0301_service_vector.rs"
+      ],
+      "blocker": "Requires R27 dependency and migration of retained D08 owner out of unified-runtime; actual native fault workload and exact target CI not run.",
       "formal_closures": 0
     }
   ]
