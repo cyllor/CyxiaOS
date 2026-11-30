@@ -17,6 +17,10 @@ smoltcp = ["dep:smoltcp", "dep:cyxia-driver-virtio"]
 name = "virtio_custody"
 required-features = ["smoltcp"]
 
+[[test]]
+name = "tcp_contract"
+required-features = ["smoltcp"]
+
 [dependencies]
 cyxia-contracts = { path = "../contracts", optional = true }
 cyxia-driver-virtio = { path = "../driver-virtio", optional = true }
