@@ -40,6 +40,10 @@ struct Node<'a> {
     method: &'a [u8],
     cpu_child: bool,
     seen: u16,
+    irq_parent: u32,
+    phandle: u32,
+    linux_phandle: u32,
+    irq_cells: u32,
     ac: u32,
     sc: u32,
     pac: u32,
@@ -60,6 +64,10 @@ impl Node<'_> {
         method: &[],
         cpu_child: false,
         seen: 0,
+        irq_parent: 0,
+        phandle: 0,
+        linux_phandle: 0,
+        irq_cells: 0,
         ac: 2,
         sc: 1,
         pac: 2,
@@ -126,7 +134,7 @@ fn push(
     *count += 1;
     Ok(())
 }
-fn finish(n: Node<'_>, info: &mut BootInfo) -> Result<(), FdtError> {
+fn finish(n: Node<'_>, info: &mut BootInfo, irq_root: u32) -> Result<(), FdtError> {
     if !n.enabled {
         return Ok(());
     }
@@ -226,7 +234,14 @@ fn finish(n: Node<'_>, info: &mut BootInfo) -> Result<(), FdtError> {
             Ok(())
         })?;
     } else if has(n.compat, b"arm,cortex-a15-gic") {
-        if !n.direct {
+        // The fixed GICv2 profile accepts only the actual root interrupt
+        // controller, not an unrelated node with matching register ranges.
+        if !n.direct
+            || irq_root == 0
+            || (n.phandle != irq_root && n.linux_phandle != irq_root)
+            || n.seen & 4096 == 0
+            || n.irq_cells != 3
+        {
             return Err(FdtError::Unsupported);
         }
         if info.gic.is_some() {
@@ -254,6 +269,8 @@ fn finish(n: Node<'_>, info: &mut BootInfo) -> Result<(), FdtError> {
     } else if has(n.compat, b"virtio,mmio") {
         // This board profile supports root-level resources only: no silent bus translation.
         if !n.direct
+            || irq_root == 0
+            || n.irq_parent != irq_root
             || n.seen & 512 != 0
             || n.irq.len() != 12
             || word(n.irq, 0)? != 0
@@ -281,6 +298,8 @@ fn finish(n: Node<'_>, info: &mut BootInfo) -> Result<(), FdtError> {
         info.virtio_count += 1;
     } else if has(n.compat, b"arm,armv8-timer") {
         if !n.direct
+            || irq_root == 0
+            || n.irq_parent != irq_root
             || n.seen & 512 != 0
             || info.timer_irq.is_some()
             || n.irq.len() < 24
@@ -296,6 +315,36 @@ fn finish(n: Node<'_>, info: &mut BootInfo) -> Result<(), FdtError> {
     }
     Ok(())
 }
+// A small immutable lookup table keeps the property scan bounded. Keep the
+// direct-call proof of the linked EL1 image separate from Rust source shape:
+// a slice-pattern match can be lowered to an indirect jump table.
+#[inline(never)]
+fn property_bit(name: &[u8]) -> u16 {
+    const PROPERTIES: &[(&[u8], u16)] = &[
+        (b"reg", 1),
+        (b"compatible", 2),
+        (b"device_type", 4),
+        (b"enable-method", 8),
+        (b"method", 16),
+        (b"#address-cells", 32),
+        (b"#size-cells", 64),
+        (b"status", 128),
+        (b"interrupts", 256),
+        (b"interrupts-extended", 512),
+        (b"interrupt-parent", 1024),
+        (b"phandle", 2048),
+        (b"interrupt-controller", 4096),
+        (b"#interrupt-cells", 8192),
+        (b"linux,phandle", 16384),
+    ];
+    for &(property, bit) in PROPERTIES {
+        if name == property {
+            return bit;
+        }
+    }
+    0
+}
+
 pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
     if blob.len() < 40
         || word(blob, 0)? != 0xd00dfeed
@@ -360,6 +409,8 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
     let mut p = 0;
     let mut root_seen = false;
     let mut ended = false;
+    let mut irq_root = 0;
+    let mut controller_seen = false;
     while p < s.len() {
         let token = word(s, p)?;
         p += 4;
@@ -380,6 +431,7 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                     let parent = &mut stack[depth - 1];
                     parent.child_seen = true;
                     let node = Node {
+                        irq_parent: parent.irq_parent,
                         pac: parent.ac,
                         psc: parent.sc,
                         reserved: parent.reserved || parent.name == b"reserved-memory",
@@ -398,7 +450,19 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                     return Err(FdtError::Structure);
                 }
                 depth -= 1;
-                finish(stack[depth], &mut info)?;
+                let n = stack[depth];
+                if n.phandle != 0 && n.linux_phandle != 0 && n.phandle != n.linux_phandle {
+                    return Err(FdtError::Unsupported);
+                }
+                // Phandles identify nodes, even disabled ones. Only one node
+                // may own the referenced controller identity. No unbounded map.
+                if irq_root != 0 && (n.phandle == irq_root || n.linux_phandle == irq_root) {
+                    if controller_seen {
+                        return Err(FdtError::Overlap);
+                    }
+                    controller_seen = true;
+                }
+                finish(n, &mut info, irq_root)?;
             }
             3 => {
                 if depth == 0 {
@@ -415,61 +479,70 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                 if n.child_seen {
                     return Err(FdtError::Structure);
                 }
-                let bit = match name {
-                    b"reg" => 1,
-                    b"compatible" => 2,
-                    b"device_type" => 4,
-                    b"enable-method" => 8,
-                    b"method" => 16,
-                    b"#address-cells" => 32,
-                    b"#size-cells" => 64,
-                    b"status" => 128,
-                    b"interrupts" => 256,
-                    b"interrupts-extended" => 512,
-                    _ => 0,
-                };
+                let bit = property_bit(name);
                 if bit != 0 && n.seen & bit != 0 {
                     return Err(FdtError::Structure);
                 }
                 n.seen |= bit;
-                match name {
-                    b"#address-cells" => {
-                        if len != 4 {
-                            return Err(FdtError::Cells);
-                        }
-                        n.ac = word(v, 0)?;
+                if bit == 32 {
+                    if len != 4 {
+                        return Err(FdtError::Cells);
                     }
-                    b"#size-cells" => {
-                        if len != 4 {
-                            return Err(FdtError::Cells);
-                        }
-                        n.sc = word(v, 0)?;
+                    n.ac = word(v, 0)?;
+                } else if bit == 64 {
+                    if len != 4 {
+                        return Err(FdtError::Cells);
                     }
-                    b"compatible" => {
-                        if v.last() != Some(&0) {
-                            return Err(FdtError::String);
-                        }
-                        n.compat = v;
+                    n.sc = word(v, 0)?;
+                } else if bit == 2 {
+                    if v.last() != Some(&0) {
+                        return Err(FdtError::String);
                     }
-                    b"device_type" | b"enable-method" | b"method" => {
-                        if v.last() != Some(&0) || v[..v.len() - 1].contains(&0) {
-                            return Err(FdtError::String);
-                        }
-                        match name {
-                            b"device_type" => n.device_type = v,
-                            b"enable-method" => n.enable_method = v,
-                            _ => n.method = v,
-                        }
+                    n.compat = v;
+                } else if bit & (4 | 8 | 16) != 0 {
+                    if v.last() != Some(&0) || v[..v.len() - 1].contains(&0) {
+                        return Err(FdtError::String);
                     }
-                    b"reg" => n.reg = v,
-                    b"interrupts" => n.irq = v,
-                    b"status" => {
-                        if v.last() != Some(&0) {
-                            return Err(FdtError::String);
-                        }
-                        n.enabled &= v == b"okay\0" || v == b"ok\0";
+                    if bit == 4 {
+                        n.device_type = v;
+                    } else if bit == 8 {
+                        n.enable_method = v;
+                    } else {
+                        n.method = v;
                     }
-                    _ => {}
+                } else if bit == 1 {
+                    n.reg = v;
+                } else if bit == 256 {
+                    n.irq = v;
+                } else if bit & (1024 | 2048 | 16384 | 8192) != 0 {
+                    if len != 4 {
+                        return Err(FdtError::Cells);
+                    }
+                    let value = word(v, 0)?;
+                    if bit != 8192 && matches!(value, 0 | u32::MAX) {
+                        return Err(FdtError::Unsupported);
+                    }
+                    if bit == 1024 {
+                        n.irq_parent = value;
+                        if depth == 1 {
+                            irq_root = value;
+                        }
+                    } else if bit == 2048 {
+                        n.phandle = value;
+                    } else if bit == 16384 {
+                        n.linux_phandle = value;
+                    } else {
+                        n.irq_cells = value;
+                    }
+                } else if bit == 4096 {
+                    if len != 0 {
+                        return Err(FdtError::Cells);
+                    }
+                } else if bit == 128 {
+                    if v.last() != Some(&0) {
+                        return Err(FdtError::String);
+                    }
+                    n.enabled &= v == b"okay\0" || v == b"ok\0";
                 }
             }
             4 => {}
@@ -484,6 +557,7 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
         }
     }
     if !ended
+        || !controller_seen
         || info.ram_count == 0
         || info.uart.is_none()
         || info.gic.is_none()
@@ -554,11 +628,12 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                 })
             })
             || info.virtio[..index].iter().any(|x| {
-                r.overlaps(MemoryRegion {
-                    start: x.base,
-                    len: x.len,
-                    kind: RegionKind::Device,
-                })
+                x.irq == v.irq
+                    || r.overlaps(MemoryRegion {
+                        start: x.base,
+                        len: x.len,
+                        kind: RegionKind::Device,
+                    })
             })
         {
             return Err(FdtError::Overlap);

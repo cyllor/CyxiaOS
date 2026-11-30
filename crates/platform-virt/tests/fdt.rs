@@ -205,6 +205,12 @@ fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant
     begin(&mut s, b"");
     property(&mut s, &mut strings, b"#address-cells", &2u32.to_be_bytes());
     property(&mut s, &mut strings, b"#size-cells", &2u32.to_be_bytes());
+    property(
+        &mut s,
+        &mut strings,
+        b"interrupt-parent",
+        &1u32.to_be_bytes(),
+    );
     resource(
         &mut s,
         &mut strings,
@@ -231,6 +237,23 @@ fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant
         &[0x08000000, 0x1000, 0x08010000, 0x1000],
         &[],
     );
+    // Variants 7/8 exercise the standard phandle alias, and 11 alias-only.
+    if variant != 11 {
+        property(&mut s, &mut strings, b"phandle", &1u32.to_be_bytes());
+    }
+    if matches!(variant, 7 | 8 | 11) {
+        let alias = if variant == 8 { 2u32 } else { 1u32 };
+        property(&mut s, &mut strings, b"linux,phandle", &alias.to_be_bytes());
+    }
+    property(
+        &mut s,
+        &mut strings,
+        b"#interrupt-cells",
+        &3u32.to_be_bytes(),
+    );
+    if variant != 9 {
+        property(&mut s, &mut strings, b"interrupt-controller", &[]);
+    }
     w(&mut s, 2);
     resource(
         &mut s,
@@ -267,7 +290,7 @@ fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant
             b"virtio",
             b"virtio,mmio\0",
             &[0x0a000000 + i as u64 * 0x200, 0x200],
-            &[0, irq, 1],
+            &[0, irq + i as u32, 1],
         );
         if variant == 1 {
             let data: Vec<u8> = [0u32, irq + 1, 1]
@@ -278,6 +301,23 @@ fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant
         }
         if variant == 2 {
             property(&mut s, &mut strings, b"interrupts-extended", &[0; 16]);
+        }
+        if matches!(variant, 5 | 6 | 10) {
+            let parent = if variant == 5 { 2u32 } else { 1u32 };
+            property(
+                &mut s,
+                &mut strings,
+                b"interrupt-parent",
+                &parent.to_be_bytes(),
+            );
+            if variant == 10 {
+                property(
+                    &mut s,
+                    &mut strings,
+                    b"interrupt-parent",
+                    &parent.to_be_bytes(),
+                );
+            }
         }
         if disabled {
             property(&mut s, &mut strings, b"status", b"disabled\0");
@@ -478,4 +518,139 @@ fn reserved_memory_name_cannot_reintroduce_reserved_pages_as_ram_or_mmio() {
         parse_fdt(&devices_variant(0, false, false, 16, 4)),
         Err(FdtError::Overlap)
     );
+}
+
+// Locate the exact property in a named node, not an incidental byte pattern.
+fn property_offset(blob: &[u8], path: &[&[u8]], key: &[u8]) -> (usize, usize) {
+    let read = |p: usize| u32::from_be_bytes(blob[p..p + 4].try_into().unwrap()) as usize;
+    let mut p = read(8);
+    let strings = read(12);
+    let mut stack = Vec::new();
+    loop {
+        let token = read(p);
+        p += 4;
+        match token {
+            1 => {
+                let end = p + blob[p..].iter().position(|b| *b == 0).unwrap();
+                stack.push(&blob[p..end]);
+                p = (end + 4) & !3;
+            }
+            2 => {
+                stack.pop();
+            }
+            3 => {
+                let len = read(p);
+                let name = strings + read(p + 4);
+                p += 8;
+                let end = name + blob[name..].iter().position(|b| *b == 0).unwrap();
+                if stack == path && &blob[name..end] == key {
+                    return (p, len);
+                }
+                p = (p + len + 3) & !3;
+            }
+            4 => {}
+            _ => panic!("missing fixture property"),
+        }
+    }
+}
+fn mutate_cell(path: &[&[u8]], property: &[u8], cell: usize, value: u32) -> Vec<u8> {
+    let (offset, len) = property_offset(DTB, path, property);
+    assert!((cell + 1) * 4 <= len);
+    let mut b = DTB.to_vec();
+    set(&mut b, offset + cell * 4, value);
+    b
+}
+#[test]
+fn dangling_root_interrupt_parent_rejected() {
+    assert!(parse_fdt(&mutate_cell(&[b""], b"interrupt-parent", 0, 0x7fffffff)).is_err());
+}
+#[test]
+fn gic_phandle_mismatch_rejected() {
+    assert!(
+        parse_fdt(&mutate_cell(
+            &[b"", b"intc@8000000"],
+            b"phandle",
+            0,
+            0x7ffffffe
+        ))
+        .is_err()
+    );
+}
+#[test]
+fn gic_interrupt_cells_mismatch_rejected() {
+    assert!(
+        parse_fdt(&mutate_cell(
+            &[b"", b"intc@8000000"],
+            b"#interrupt-cells",
+            0,
+            2
+        ))
+        .is_err()
+    );
+}
+#[test]
+fn duplicate_virtio_spi_rejected() {
+    assert!(
+        parse_fdt(&mutate_cell(
+            &[b"", b"virtio_mmio@a000200"],
+            b"interrupts",
+            1,
+            16
+        ))
+        .is_err()
+    );
+}
+#[test]
+fn non_gic_node_cannot_alias_controller_identity() {
+    let (offset, _) = property_offset(DTB, &[b""], b"interrupt-parent");
+    let parent = u32::from_be_bytes(DTB[offset..offset + 4].try_into().unwrap());
+    assert!(
+        parse_fdt(&mutate_cell(
+            &[b"", b"pl061@9030000"],
+            b"phandle",
+            0,
+            parent
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn explicit_virtio_parent_must_resolve_to_same_gic() {
+    assert_eq!(
+        parse_fdt(&devices_variant(1, false, false, 16, 5)),
+        Err(FdtError::Unsupported)
+    );
+    assert_eq!(
+        parse_fdt(&devices_variant(1, false, false, 16, 6))
+            .unwrap()
+            .virtio_count,
+        1
+    );
+    assert_eq!(
+        parse_fdt(&devices_variant(1, false, false, 16, 10)),
+        Err(FdtError::Structure)
+    );
+}
+#[test]
+fn controller_aliases_must_agree_and_marker_must_exist() {
+    assert!(parse_fdt(&devices_variant(1, false, false, 16, 7)).is_ok());
+    assert_eq!(
+        parse_fdt(&devices_variant(1, false, false, 16, 8)),
+        Err(FdtError::Unsupported)
+    );
+    assert_eq!(
+        parse_fdt(&devices_variant(1, false, false, 16, 9)),
+        Err(FdtError::Unsupported)
+    );
+    assert!(parse_fdt(&devices_variant(1, false, false, 16, 11)).is_ok());
+}
+#[test]
+fn reserved_root_parent_id_is_rejected() {
+    for value in [0, u32::MAX] {
+        assert_eq!(
+            parse_fdt(&mutate_cell(&[b""], b"interrupt-parent", 0, value)),
+            Err(FdtError::Unsupported)
+        );
+    }
 }
