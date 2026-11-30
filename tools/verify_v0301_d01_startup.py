@@ -284,27 +284,35 @@ def read_verified_prefix(lines, probes, control):
         return []
     receipts = []
     previous = initial - 1
-    for version, (a, b) in enumerate(zip(decision[8:12], publisher[8:12], strict=True), 1):
+    history = list(zip(decision[8:12], publisher[8:12], strict=True))
+    for version, (a, b) in enumerate(history, 1):
+        if not a or not b:
+            # A fence may interrupt the replay checks before either role
+            # writes its history slot. Only a genuine incomplete suffix may
+            # use the protected current query; existing keys must agree.
+            current = publisher[6]
+            if (any(x or y for x, y in history[version:])
+                    or publisher[4] != 4 or publisher[3] != version
+                    or decision[6] != current or current <= previous
+                    or a not in (0, current) or b not in (0, current)):
+                return receipts
+            a = b = current
+            incomplete = True
+        else:
+            incomplete = False
         if a != b or a <= previous:
-            break
+            return receipts
         try:
             receipt = decode_applied(control, boot, controller, a, version)
         except ValueError:
-            break
+            return receipts
         if receipts and receipt[1]["completed_ns"] <= receipts[-1][1]["completed_ns"]:
             # Retain only the already verified prefix; never bridge a contradiction.
             return receipts
         receipts.append(receipt)
         previous = a
-    # A later safety fence can interrupt the probe's replay assertions. The
-    # real Publisher query had already checked identity/version before stage 4.
-    if publisher[4] == 4 and publisher[3] == len(receipts) + 1 and decision[6] == publisher[6] > previous:
-        try:
-            receipt = decode_applied(control, boot, controller, publisher[6], publisher[3])
-            if not receipts or receipt[1]["completed_ns"] > receipts[-1][1]["completed_ns"]:
-                receipts.append(receipt)
-        except ValueError:
-            pass
+        if incomplete:
+            return receipts
     return receipts
 
 
