@@ -349,6 +349,31 @@ fn scheduler_policy_receipt_binds_completed_credit_to_its_dispatch_version() {
 }
 
 #[test]
+fn scheduler_weight_receipt_cannot_predate_actual_completion() {
+    let mut scheduler = Scheduler::new();
+    scheduler.register_group(key(1)).unwrap();
+    scheduler
+        .admit(spec(10, 1, 0, 0, 20_000_000), layout(1), 0)
+        .unwrap();
+    scheduler
+        .install_weight(key(1), 2, stamp(1, 0, 0), 0)
+        .unwrap();
+    let dispatch = scheduler.dispatch(0, layout(1), 100, 100).unwrap().unwrap();
+    assert_eq!(dispatch.reason, DispatchReason::Weighted);
+    scheduler
+        .complete(dispatch, 10, RunState::Runnable, 110)
+        .unwrap();
+    assert_eq!(
+        scheduler.verify_weight_effect(key(1), 1, 2, 109),
+        Err(Error::NotReady)
+    );
+    assert_eq!(scheduler.verify_weight_effect(key(1), 1, 2, 110), Ok(110));
+    assert_eq!(scheduler.verify_weight_effect(key(1), 1, 2, 111), Ok(110));
+    assert_eq!(scheduler.policy_receipt(key(1)), Ok(1));
+    assert_eq!(scheduler.thread_cpu_ns(key(10)), Ok(10));
+}
+
+#[test]
 fn scheduler_installs_already_published_weight_after_snapshot_admission_expires() {
     let mut scheduler = Scheduler::new();
     scheduler.register_group(key(1)).unwrap();

@@ -1255,7 +1255,8 @@ impl Scheduler {
         if !group.stamp.live(now) {
             return Err(Error::Expired);
         }
-        if group.applied_version != version {
+        // An observed completion must not be in the verifier's future.
+        if group.applied_version != version || group.applied_ns > now {
             return Err(Error::NotReady);
         }
         Ok(group.applied_ns)
