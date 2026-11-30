@@ -1,0 +1,31 @@
+# ISOLATED PROTOCOL TEST ONLY. No production writer or remote credential.
+name: CyxDev integration writer isolated probe
+on:
+  push:
+    branches: [infra/v0301-writer-probe-r39]
+    paths:
+      - .github/workflows/v0301-integration-writer.yml
+      - tools/v0301_writer_probe.py
+      - tools/test_v0301_writer_probe.py
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cyxiaos-v0301-integration-writer
+  cancel-in-progress: false
+jobs:
+  protocol-fixture:
+    if: github.ref == 'refs/heads/infra/v0301-writer-probe-r39'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact fixture identity and local-only protocol tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD^{tree}
+          sha256sum tools/v0301_writer_probe.py tools/test_v0301_writer_probe.py
+          python3 -B -m unittest discover -s tools -p test_v0301_writer_probe.py -v
