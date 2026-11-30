@@ -65,7 +65,7 @@ class NetworkPieceTrace(unittest.TestCase):
             self.assertIn('2 passed; 0 failed', result.stdout)
 
     def test_real_tcp_stages_keep_original_idle_and_clock_error_boundaries(self):
-        source = (ROOT / 'crates/cluster-transport/tests/network.rs').read_text()
+        source = (ROOT / 'crates/net-transport/tests/tcp_contract.rs').read_text()
         source = source.replace('struct Link {', 'struct Link {\n    trace: Vec<u64>,', 1)
         if 'fn diagnostic_stage(' in (ROOT / 'crates/net-transport/src/device.rs').read_text():
             source = source.replace('impl Port for TestPort {', 'impl Port for TestPort {\nfn diagnostic_stage(&self,n:u64){self.link.borrow_mut().trace.push(n);}', 1)
@@ -82,7 +82,7 @@ class NetworkPieceTrace(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             (directory / 'network.rs').write_text(source)
-            (directory / 'Cargo.toml').write_text('[package]\nname="network-stage-tcp"\nversion="0.1.0"\nedition="2024"\n[[test]]\nname="network"\npath="network.rs"\n[dependencies]\ncyxia-cluster-transport={path=' + json.dumps(str(ROOT / 'crates/cluster-transport')) + '}\n[workspace]\n')
+            (directory / 'Cargo.toml').write_text('[package]\nname="network-stage-tcp"\nversion="0.1.0"\nedition="2024"\n[[test]]\nname="network"\npath="network.rs"\n[dependencies]\ncyxia-net-transport={path=' + json.dumps(str(ROOT / 'crates/net-transport')) + ',features=["smoltcp"]}\n[workspace]\n')
             result = subprocess.run([str(RUST_BIN / 'cargo'), 'test', '--offline', '--manifest-path',
                 str(directory / 'Cargo.toml'), '--target-dir', str(ROOT / 'target/host-network-stage-tcp'),
                 'trace_fixed_', '--', '--test-threads=1'], cwd=ROOT, env=env(), capture_output=True,
