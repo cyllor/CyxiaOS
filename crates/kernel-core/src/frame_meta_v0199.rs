@@ -1282,15 +1282,15 @@ impl<'a> PoolBridge<'a> {
     ///   exclusions, window gaps and retired frames are the only permanent
     ///   rows; implied by the inventory partition, kept as an explicit
     ///   guard);
-    /// - allocated <= used <= allocated + quarantined: revoking frames stay
-    ///   used in the pool while the mirror already quarantines them, and
-    ///   unowned quarantined rows (failed zeroing, or completed revocation
-    ///   awaiting its zero proof) count as pool free capacity.
+    /// - used == allocated + owned quarantined: revoking frames stay used;
+    /// - snapshot.free + used == capacity: unowned quarantined rows count
+    ///   toward pool free capacity, but still require a zero proof for reuse.
     ///
     /// Any violation rejects with [`Error::Conflict`] without mutation.
     pub fn conservation(&self, snapshot: FrameSnapshot) -> Result<(), Error> {
-        let inv = self.inventory()?;
-        let window = self.ledger.borrow().rows.len() as u64;
+        let ledger = self.ledger.borrow();
+        let inv = ledger.inventory()?;
+        let window = ledger.rows.len() as u64;
         let capacity = snapshot.capacity as u64;
         let used = snapshot.used as u64;
         let free = inv.free as u64;
@@ -1304,7 +1304,14 @@ impl<'a> PoolBridge<'a> {
         if permanent + capacity != window {
             return Err(Error::Conflict);
         }
-        if used < allocated || used > allocated + quarantined {
+        let owned_quarantined = ledger
+            .rows
+            .iter()
+            .filter(|r| r.flags & STATE == QUARANTINED && r.owner_slot != NONE)
+            .count() as u64;
+        if used != allocated + owned_quarantined
+            || snapshot.free.checked_add(snapshot.used) != Some(snapshot.capacity)
+        {
             return Err(Error::Conflict);
         }
         Ok(())
@@ -2871,6 +2878,71 @@ mod tests {
         assert_eq!(bridge.inventory().unwrap().allocated, 3);
     }
     #[test]
+    fn pool_bridge_conservation_checks_free_and_owned_quarantine() {
+        let ram = [pool_ram(0x40000000, 2)];
+        let mut metadata = [crate::frames::FrameMeta::EMPTY; 2];
+        let mut rows = [FrameMeta::ZERO; 2];
+        let bridge =
+            PoolBridge::new(Ledger::initialize_pool(&mut rows, 0x40000000, &ram, &[]).unwrap())
+                .unwrap();
+        let mut pool = FramePool::from_memory(&ram, &[], &mut metadata).unwrap();
+        pool.attach_recorder(&bridge);
+        let owner = TaskId::new(7).unwrap();
+        let check = |snapshot: FrameSnapshot| {
+            let before = [
+                bridge.ledger.borrow().rows[0],
+                bridge.ledger.borrow().rows[1],
+            ];
+            for used in [0, 1, 2, usize::MAX] {
+                for free in [0, 1, 2, usize::MAX] {
+                    let candidate = FrameSnapshot {
+                        used,
+                        free,
+                        ..snapshot
+                    };
+                    assert_eq!(
+                        bridge.conservation(candidate),
+                        if candidate == snapshot {
+                            Ok(())
+                        } else {
+                            Err(Error::Conflict)
+                        },
+                        "snapshot {snapshot:?}, candidate {candidate:?}"
+                    );
+                }
+            }
+            assert_eq!(&bridge.ledger.borrow().rows[..], &before);
+        };
+        check(pool.snapshot());
+        assert_eq!(pool.clean_one(&mut FailZero), Err(FrameError::ZeroFailed));
+        check(pool.snapshot());
+        let a = pool.alloc_zeroed(owner, &mut OkZero).unwrap();
+        check(pool.snapshot());
+        let b = pool.alloc_zeroed(owner, &mut OkZero).unwrap();
+        check(pool.snapshot());
+        pool.begin_revoke(a, owner).unwrap();
+        check(pool.snapshot());
+        pool.begin_revoke(b, owner).unwrap();
+        check(pool.snapshot());
+        assert_eq!(
+            pool.alloc_zeroed(owner, &mut OkZero),
+            Err(FrameError::Again)
+        );
+        // Host-only simulated completion; no actual mapping or DMA exists.
+        pool.finish_revoke(a, unsafe { RevokeComplete::after_unmap(a) })
+            .unwrap();
+        check(pool.snapshot());
+        assert_eq!(pool.clean_one(&mut FailZero), Err(FrameError::ZeroFailed));
+        check(pool.snapshot());
+        assert!(pool.clean_one(&mut OkZero).unwrap());
+        check(pool.snapshot());
+        pool.finish_revoke(b, unsafe { RevokeComplete::after_unmap(b) })
+            .unwrap();
+        check(pool.snapshot());
+        assert!(pool.clean_one(&mut OkZero).unwrap());
+        check(pool.snapshot());
+    }
+    #[test]
     fn pool_bridge_conservation_rejects_divergent_snapshots() {
         let ram = [pool_ram(0x40000000, 2)];
         let mut metadata = std::vec![crate::frames::FrameMeta::EMPTY; 2];
@@ -2899,7 +2971,7 @@ mod tests {
             }),
             Err(Error::Conflict)
         );
-        // Used must stay within [allocated, allocated + quarantined].
+        // Used must equal allocated plus owned quarantined rows.
         assert_eq!(
             bridge.conservation(FrameSnapshot { used: 0, ..good }),
             Err(Error::Conflict)
