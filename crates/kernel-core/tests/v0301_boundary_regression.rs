@@ -24,9 +24,13 @@ fn credit_slot_replay_cannot_reset_live_group_or_release_other_resource() {
     let mut page = LocalQuota::new(9, 2, Resource::Page, 4).unwrap();
     credit.bind_group(3, 5, 4).unwrap();
     page.bind_group(3, 5, 4).unwrap();
-    let c = credit.prepare(1, 3, 5, 2, 2).unwrap();
+    // Ordinary credit slots are individual physical obligations; retain the
+    // original two-credit charge using two distinct slots.
+    let c = credit.prepare(1, 3, 5, 1, 1).unwrap();
+    let c2 = credit.prepare(2, 3, 5, 1, 1).unwrap();
     let p = page.prepare(1, 3, 5, 2, 2).unwrap();
     credit.activate(c).unwrap();
+    credit.activate(c2).unwrap();
     credit.bind_group(3, 5, 4).unwrap();
     assert_eq!(credit.bind_group(3, 6, 4), Err(Error::Busy));
     assert_eq!(credit.bind_group(3, 5, 8), Err(Error::Busy));
@@ -34,9 +38,18 @@ fn credit_slot_replay_cannot_reset_live_group_or_release_other_resource() {
     assert_eq!(credit.rollback(p), Err(Error::Stale));
     assert_eq!(credit.prepare(2, 3, 5, 0, 1), Err(Error::Invalid));
     credit.mark_unknown(c).unwrap();
+    credit.mark_unknown(c2).unwrap();
     assert_eq!(credit.physical_free(), 2);
     credit.complete_after_proof(c, || Ok(())).unwrap();
-    assert_eq!(credit.physical_free(), 4);
+    assert_eq!(
+        (credit.physical_free(), credit.group_free(3, 5)),
+        (3, Ok(3))
+    );
+    credit.complete_after_proof(c2, || Ok(())).unwrap();
+    assert_eq!(
+        (credit.physical_free(), credit.group_free(3, 5)),
+        (4, Ok(4))
+    );
     assert_eq!(page.physical_free(), 2);
     page.rollback(p).unwrap();
 }

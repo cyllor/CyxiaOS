@@ -298,6 +298,61 @@ fn boot_root_partitions_real_credit_slots_and_group_limits_across_shards() {
 }
 
 #[test]
+fn registered_ordinary_credit_slots_reject_nonunit_physical_charges_before_callback() {
+    use core::cell::Cell;
+
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let (_ledger, pool, mut pages, mut credits) = delegated_page(&mut rows);
+    let calls = Cell::new(0);
+    for physical in [0, 2, u32::MAX] {
+        let result = credits.prepare_with(0, 0, 1, physical, 1, || {
+            calls.set(calls.get() + 1);
+            Ok::<(), ()>(())
+        });
+        assert_eq!(result, Err(PrepareError::Quota(Error::Invalid)));
+        assert_eq!(calls.get(), 0);
+        assert_eq!(
+            (credits.physical_free(), credits.group_free(0, 1)),
+            (2, Ok(2))
+        );
+    }
+    assert_eq!(credits.prepare(0, 0, 1, 2, 1), Err(Error::Invalid));
+    // Two actual registered slots can still be charged one at a time.
+    let (first, ()) = credits
+        .prepare_with(0, 0, 1, 1, 1, || {
+            calls.set(calls.get() + 1);
+            Ok::<(), ()>(())
+        })
+        .unwrap();
+    // A rejected prepare must not have advanced the slot generation.
+    assert_eq!(first.generation(), 1);
+    let second = credits.prepare(1, 0, 1, 1, 1).unwrap();
+    assert_eq!(calls.get(), 1);
+    assert_eq!(
+        (credits.physical_free(), credits.group_free(0, 1)),
+        (0, Ok(0))
+    );
+    assert_eq!(credits.prepare(0, 0, 1, 1, 1), Err(Error::Busy));
+    assert_eq!(credits.prepare(2, 0, 1, 1, 1), Err(Error::Denied));
+    credits.rollback(first).unwrap();
+    credits.rollback(second).unwrap();
+    assert_eq!(
+        (credits.physical_free(), credits.group_free(0, 1)),
+        (2, Ok(2))
+    );
+    // The generic accounting preflight must not apply the credit-only rule
+    // to aggregate page reservations. This is an accounting-only probe;
+    // no physical frame reservation is published by it.
+    let page = pages.prepare(0, 0, 1, 2, 2).unwrap();
+    assert_eq!((pages.physical_free(), pages.group_free(0, 1)), (0, Ok(0)));
+    pages.rollback(page).unwrap();
+    assert_eq!(
+        (pages.physical_free(), pages.group_free(0, 1), pool.free()),
+        (2, Ok(2), 2)
+    );
+}
+
+#[test]
 fn close_racing_the_root_batch_keeps_every_frame_available() {
     let mut rows = vec![FrameMeta::ZERO; COUNT];
     let mut ledger = memory_ledger(&mut rows);
