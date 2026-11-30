@@ -1881,6 +1881,53 @@
         "source_commit": "c430498ee80dea5d0808ca3eb188f1c995bf698e",
         "formal_closures": 0
       }
+    },
+    {
+      "package_id": "R44-F13-NATIVE-FILE-GRANT-AUDIT-01",
+      "task_id": "Automation_18d70ddff7e0819185d1f55b7485c3ba",
+      "role": "F13 安全授权",
+      "base_sha": "908c6d1b230e73c0da524da33626bc5096503e17",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": [
+        "F13 主§2.5.1",
+        "F13 主§13.11–13.12.1"
+      ],
+      "authority_objects": [
+        "existing file-owner capability grant admission and publication only"
+      ],
+      "file_whitelist": [
+        "kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs",
+        "kernel/src/arch/aarch64/production/signed_business/file_owner/client_namespace.rs",
+        "tools/test_v0301_cap_grant_admission.py"
+      ],
+      "dependencies": [
+        "R33-MAIN-F13-REGISTRATION-BINDING-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only when this ledger is actually merged and current HEAD/preimages remain compatible. RED/GREEN for OPEN and MKDIR CAP_GRANT critical audit admission before new authority publication. Reuse the existing sole audit authority; preserve revocation/completion, replay and lineage. If a shared authority/API or additional file is required, stop modifications and submit a contract request; no independent audit ledger, no ABI/schema or budget change. Prior R11-F13-01 is provenance/read-only; this is a distinct native grant path, not recovery of that old patch. Native signed positive/negative evidence and exact logs required."
+    },
+    {
+      "package_id": "R44-SINGLE-TLS-SECURITY-MIGRATION-01",
+      "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
+      "role": "单机化开发",
+      "base_sha": "908c6d1b230e73c0da524da33626bc5096503e17",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": [
+        "SAD-00 主§1.1/1.3/1.4",
+        "F07 主§2.4/2.4.1",
+        "F07 安§4"
+      ],
+      "authority_objects": [
+        "local TLS test coverage only; no protocol/production authority"
+      ],
+      "file_whitelist": [
+        "crates/net-transport/tests/tls_local_security.rs"
+      ],
+      "dependencies": [
+        "R27-SINGLE-TLS-FIXTURE-MIGRATION-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after this ledger merges and exact current HEAD is reconciled. Port applicable 11 generic TLS security tests from crates/cluster-transport/tests/tls.rs to the existing local Echo constructor and local test fixtures. Use cfg(feature=\"tls\") and explicit --features tls test invocation. Preserve strict current handshake cap and negative conditions; keep legacy source tests and proof inventory unchanged pending serial main retirement audit. No change to production tls.rs, manifests, historical protocol or network authority. Supply complete source patch, exact commands, test enumeration and proof-ID mapping; report any remaining nonportable cases."
     }
   ],
   "dependency_dag": [
@@ -2083,6 +2130,16 @@
       "from": "R33-MAIN-SINGLE-TCP-TEST-MIGRATION-01",
       "to": "R34-MAIN-SINGLE-TCP-CI-COVERAGE-01",
       "condition": "PR113 merged; verify exact target workflow run"
+    },
+    {
+      "from": "R33-MAIN-F13-REGISTRATION-BINDING-01",
+      "to": "R44-F13-NATIVE-FILE-GRANT-AUDIT-01",
+      "condition": "Existing registered file admission predecessor retained; sole audit authority, exact preimages and native grant evidence required."
+    },
+    {
+      "from": "R27-SINGLE-TLS-FIXTURE-MIGRATION-01",
+      "to": "R44-SINGLE-TLS-SECURITY-MIGRATION-01",
+      "condition": "Existing local TLS fixture migration retained; generic test retirement not permitted until coverage and proof mapping verified."
     }
   ],
   "previous_round": {
@@ -2821,5 +2878,23 @@
       "blocker": "Exact target workflow CI and standard PR approval/merge pending",
       "formal_closures": 0
     }
-  ]
+  ],
+  "r44_dispatch_checkpoint": {
+    "source_head": "908c6d1b230e73c0da524da33626bc5096503e17",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "active_after": "This ledger must be merged to work/v0301-refactor-r01, then check current HEAD and exact preimages; no activation from draft PR.",
+    "pending_prs": [
+      {
+        "number": 116,
+        "head": "42cac0e4c9106af1770724a06bf40c2f466f848b",
+        "status": "draft, CI success; directed native pending"
+      },
+      {
+        "number": 117,
+        "head": "0d338a85b41b80a33511af6d65f0081e0e9dd672",
+        "status": "draft, CI success; directed native pending"
+      }
+    ],
+    "historical_assignments": "Preserve all old entries and evidence; no automatic reactivation or deletion. Workers must finish or suspend older package before taking new work."
+  }
 }
