@@ -87,6 +87,9 @@ pub struct SubmitVector {
     count: usize,
     // Private per-vector scan position; never part of the wire ABI.
     cursor: usize,
+    // Pending items considered in this bounded round; no item is retried
+    // before its pending peers have had an opportunity.
+    considered: u16,
     deadline_ns: u64,
     submitted_ns: u64,
 }
@@ -299,6 +302,7 @@ impl ServiceBatch {
             results: [ItemCompletion::EMPTY; MAX_VECTOR],
             count: items.len(),
             cursor: 0,
+            considered: 0,
             deadline_ns,
             submitted_ns: now,
         };
@@ -361,6 +365,20 @@ impl ServiceBatch {
                 remaining: 0,
             });
         }
+        let pending = vector
+            .results()
+            .iter()
+            .enumerate()
+            .fold(0u16, |mask, (i, r)| {
+                mask | if r.status == ItemStatus::Pending {
+                    1u16 << i
+                } else {
+                    0
+                }
+            });
+        if pending & !vector.considered == 0 {
+            vector.considered = 0;
+        }
         let limit = if self.stamp.live(now) { self.batch } else { 1 };
         let mut service = None;
         let mut resolved = [ResolvedItem::EMPTY; 8];
@@ -383,6 +401,11 @@ impl ServiceBatch {
                     continue;
                 }
             };
+            // Revalidate even previously considered items so revocation is
+            // observed promptly, but defer their retry to the next round.
+            if vector.considered & (1u16 << i) != 0 {
+                continue;
+            }
             if service.is_some_and(|s| s != cap.service) {
                 if next_service.is_none() {
                     next_service = Some(i);
@@ -392,6 +415,7 @@ impl ServiceBatch {
             if count == limit {
                 continue;
             }
+            vector.considered |= 1u16 << i;
             if let Err(e) = backend.validate_object(cap.object, item.op) {
                 // A contended owner observation is not an object failure.
                 // No read has completed; retry with fresh capability and

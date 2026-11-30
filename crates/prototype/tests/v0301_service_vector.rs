@@ -186,3 +186,124 @@ fn rotation_is_per_vector_and_never_spends_more_than_one_batch_per_step() {
         assert!(backend.calls.last().unwrap().1.len() <= 2);
     }
 }
+
+struct SelectiveRetryBackend {
+    ready_tag: u64,
+    retry: Error,
+    calls: usize,
+}
+impl ServiceBackend for SelectiveRetryBackend {
+    fn validate_object(&mut self, _: ObjectKey, _: u16) -> Result<(), Error> {
+        Ok(())
+    }
+    fn call_batch(
+        &mut self,
+        _: ObjectKey,
+        items: &[ResolvedItem],
+        results: &mut [Option<Result<u64, Error>>],
+    ) -> Result<(), Error> {
+        self.calls += 1;
+        for (item, result) in items.iter().zip(results) {
+            *result = Some(if item.tag == self.ready_tag {
+                Ok(item.object.id)
+            } else {
+                Err(self.retry)
+            });
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn two_retrying_services_cannot_starve_a_ready_item_in_either_service() {
+    for batch in [1u8, 2, 4, 8] {
+        for retry in [Error::Busy, Error::Again, Error::NotReady] {
+            let mut owners = vec![50; usize::from(batch) + 1];
+            owners.push(51);
+            let (mut service, items) = setup(batch, &owners);
+            let mut backend = SelectiveRetryBackend {
+                ready_tag: 900 + u64::from(batch),
+                retry,
+                calls: 0,
+            };
+            let mut vector = service.submit(key(1), &items, 5, 0).unwrap();
+            for now in 1..=3 {
+                assert_eq!(
+                    service
+                        .step(&mut vector, now, &mut backend)
+                        .unwrap()
+                        .ipc_calls,
+                    1
+                );
+            }
+            assert_eq!(
+                vector.results()[usize::from(batch)].status,
+                ItemStatus::Value(100 + u64::from(batch)),
+                "batch={batch}, retry={retry:?}"
+            );
+            assert_eq!(backend.calls, 3);
+            service.step(&mut vector, 5, &mut backend).unwrap();
+            assert!(vector.complete());
+            assert_eq!(backend.calls, 3);
+        }
+    }
+}
+
+#[test]
+fn every_ready_tag_has_an_attempt_within_one_full_vector_round() {
+    // In each case exactly one request is ready; all other valid requests
+    // remain retryable, including neighbours using its same service.
+    for batch in [1u8, 2, 4, 8] {
+        for pattern in 0..4 {
+            let owners: Vec<_> = (0..MAX_VECTOR)
+                .map(|i| match pattern {
+                    0 => 50 + (i % 2) as u64,
+                    1 => {
+                        if i < 9 {
+                            50
+                        } else {
+                            51
+                        }
+                    }
+                    2 => {
+                        if i == 0 {
+                            51
+                        } else {
+                            50
+                        }
+                    }
+                    _ => 50 + (i % 3) as u64,
+                })
+                .collect();
+            for ready in 0..MAX_VECTOR {
+                let (mut service, items) = setup(batch, &owners);
+                let mut backend = SelectiveRetryBackend {
+                    ready_tag: 900 + ready as u64,
+                    retry: Error::Again,
+                    calls: 0,
+                };
+                let mut vector = service.submit(key(1), &items, 100, 0).unwrap();
+                for now in 1..=MAX_VECTOR as u64 {
+                    let before = backend.calls;
+                    let step = service.step(&mut vector, now, &mut backend).unwrap();
+                    assert!(step.ipc_calls <= 1);
+                    assert_eq!(backend.calls - before, step.ipc_calls);
+                    if vector.results()[ready].status != ItemStatus::Pending {
+                        break;
+                    }
+                }
+                assert_eq!(
+                    vector.results()[ready].status,
+                    ItemStatus::Value(100 + ready as u64),
+                    "batch={batch} pattern={pattern} ready={ready}"
+                );
+                service.step(&mut vector, 100, &mut backend).unwrap();
+                assert_eq!(
+                    vector.results()[ready].status,
+                    ItemStatus::Value(100 + ready as u64)
+                );
+                assert!(vector.complete());
+            }
+        }
+    }
+}
