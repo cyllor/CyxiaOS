@@ -36,7 +36,7 @@ fn pairings(secret: Arc<TestSecret>) -> [Pairing; 2] {
     ];
     fixtures.sort_by_key(|(cert, _)| node_id(&CertificateDer::from(*cert)).unwrap());
     core::array::from_fn(|i| {
-        let mut p = Pairing::new(
+        let mut p = Pairing::new_local_echo(
             CertificateDer::from(fixtures[i].0),
             PrivatePkcs8KeyDer::from(fixtures[i].1).into(),
             node_id(&CertificateDer::from(fixtures[1 - i].0)).unwrap(),
@@ -62,6 +62,19 @@ fn handshake(a: &mut Session<'_>, b: &mut Session<'_>) {
             && a.pending_tls().is_empty()
             && b.pending_tls().is_empty()
         {
+            let Connection::Client(client) = &a.connection else {
+                panic!("fixture initiator must be a TLS client");
+            };
+            let Connection::Server(server) = &b.connection else {
+                panic!("fixture responder must be a TLS server");
+            };
+            assert_eq!(client.alpn_protocol(), Some(LOCAL_ECHO_ALPN));
+            assert_eq!(server.alpn_protocol(), Some(LOCAL_ECHO_ALPN));
+            // The bounded local cipher delegates to ring AES-128-GCM/SHA256.
+            // Verify the negotiated suite before deriving or sealing test records.
+            let suite = rustls::CipherSuite::TLS13_AES_128_GCM_SHA256;
+            assert_eq!(client.negotiated_cipher_suite().unwrap().suite(), suite);
+            assert_eq!(server.negotiated_cipher_suite().unwrap().suite(), suite);
             return;
         }
     }
@@ -202,19 +215,28 @@ fn full_admitted_backlog_drains_before_more_input_or_owned_transmit() {
     assert_eq!(b.receive_capacity(), 0);
     assert!(matches!(b.receive_tls(&[0]), Err(Error::WouldBlock)));
     b.send_plaintext(b"after backlog").unwrap();
-    for value in 1..=8 {
+    for value in (1..=8).step_by(2) {
         b.pump(0).unwrap();
-        assert_eq!(b.plaintext(), vec![value; 4000]);
+        let mut expected = vec![value; 4000];
+        assert_eq!(b.plaintext(), expected);
         assert_eq!(
             b.receive_capacity(),
             0,
             "productive input cannot replenish admitted backlog"
         );
         assert!(b.has_pending_plaintext() && b.pending_tls().is_empty());
-        // Exposed receive backpressure is not a needs-input witness either.
+        // Local Echo preserves unconsumed plaintext while appending the next
+        // authenticated record. Neither progress nor retained plaintext is
+        // a needs-input witness, and neither may release the owned reply.
         b.pump(0).unwrap();
+        expected.extend_from_slice(&vec![value + 1; 4000]);
+        assert_eq!(b.plaintext(), expected);
         assert_eq!(b.receive_capacity(), 0);
+        assert!(b.has_pending_plaintext() && b.pending_tls().is_empty());
         b.consume_plaintext(4000).unwrap();
+        assert_eq!(b.plaintext(), &expected[4000..]);
+        b.consume_plaintext(4000).unwrap();
+        assert!(b.plaintext().is_empty());
     }
     b.pump(0).unwrap();
     assert!(b.receive_capacity() >= wire.len() - RECORD_BUFFER);
@@ -348,13 +370,38 @@ fn local_echo_requires_pinned_handshake_and_distinct_alpn() {
     let mut bad = raw;
     bad[2] = 19;
     assert!(matches!(b.accept_local_echo(&bad), Err(Error::Buffer)));
-    let [legacy_small, legacy_large] = pairings(Arc::new(TestSecret::default()));
-    let mut legacy_a_buf = Buffers::new();
-    let mut legacy_b_buf = Buffers::new();
-    let mut la = legacy_small.client(&mut legacy_a_buf, 0).unwrap();
-    let mut lb = legacy_large.server(&mut legacy_b_buf, 0).unwrap();
-    handshake(&mut la, &mut lb);
-    assert!(matches!(lb.accept_local_echo(&raw), Err(Error::Direction)));
+    // Do not construct a legacy application session. Change only the
+    // test peer's advertised ALPN, keeping valid pins and the same cipher.
+    // Either role advertising only the retired protocol must fail closed.
+    for legacy_client in [true, false] {
+        let [mut small, mut large] = v019_local_pairings();
+        if legacy_client {
+            Arc::get_mut(&mut small.client).unwrap().alpn_protocols =
+                vec![b"cyxia-cluster/1".to_vec()];
+        } else {
+            Arc::get_mut(&mut large.server).unwrap().alpn_protocols =
+                vec![b"cyxia-cluster/1".to_vec()];
+        }
+        let mut client_buf = Buffers::new();
+        let mut server_buf = Buffers::new();
+        let mut client = small.client(&mut client_buf, 0).unwrap();
+        let mut server = large.server(&mut server_buf, 0).unwrap();
+        client.pump(0).unwrap();
+        assert!(!client.pending_tls().is_empty());
+        transfer(&mut client, &mut server);
+        assert!(matches!(
+            server.pump(0),
+            Err(Error::Protocol(TlsError::NoApplicationProtocol))
+        ));
+        assert!(server.authenticated_peer().is_none());
+        assert!(client.authenticated_peer().is_none());
+        assert!(server.local_echo_proof().is_none());
+        assert!(client.local_echo_proof().is_none());
+        assert!(server.accept_local_echo(&raw).is_err());
+        assert_eq!(server.receive_capacity(), 0);
+        assert!(server.pending_tls().is_empty());
+        assert!(matches!(server.pump(1), Err(Error::Closed)));
+    }
 }
 
 fn v019_local_pairings() -> [Pairing; 2] {
