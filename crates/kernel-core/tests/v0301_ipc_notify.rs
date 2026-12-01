@@ -190,3 +190,239 @@ fn d05_owner_inflight_gap_still_requires_holder_authorization() {
     assert_eq!(wrong, Err(OwnerError::Denied));
     assert_eq!(denied, Err(OwnerError::Denied));
 }
+
+fn retire_first(o: &mut Owner) -> cyxia_kernel_core::control_plane::d05_owner_v0199::Batch {
+    o.send(S, 1, b"first", 1, || Ok(())).unwrap();
+    let batch = o.start_batch(2).unwrap().unwrap();
+    let t = o.reserve(batch, R, 1, 3, || Ok(()), || Ok(())).unwrap();
+    o.finish_copy(batch, t, 4, |_| Ok(())).unwrap();
+    o.ack(batch, R, 1, 5, || Ok(()), || Ok(())).unwrap();
+    o.end_batch(batch, 6).unwrap();
+    batch
+}
+
+#[test]
+fn d05_retired_ack_after_empty_batch_is_idempotent() {
+    let mut o = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+    let old = retire_first(&mut o);
+    assert_eq!(o.start_batch(7), Ok(None));
+    let checks = Cell::new(0);
+    for now in 8..40 {
+        assert_eq!(
+            o.ack(
+                old,
+                R,
+                1,
+                now,
+                || {
+                    checks.set(checks.get() + 1);
+                    Ok(())
+                },
+                || panic!("duplicate credit release"),
+            ),
+            Ok(())
+        );
+    }
+    assert_eq!(checks.get(), 32);
+    assert_eq!(o.pending(), 0);
+    assert_eq!(o.start_batch(40), Ok(None));
+    assert_eq!(
+        o.ack(old, R, 1, 38, || Ok(()), || panic!("backwards time")),
+        Err(OwnerError::Clock)
+    );
+}
+
+#[test]
+fn d05_old_batch_ack_does_not_clear_next_reserved_or_done() {
+    let mut o = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+    let old = retire_first(&mut o);
+    o.send(S, 2, b"second", 7, || Ok(())).unwrap();
+    let current = o.start_batch(8).unwrap().unwrap();
+    let t = o.reserve(current, R, 2, 9, || Ok(()), || Ok(())).unwrap();
+    assert_eq!(
+        o.ack(old, R, 1, 10, || Ok(()), || panic!("old credit")),
+        Ok(())
+    );
+    assert_eq!(o.pending(), 1);
+    assert_eq!(o.end_batch(current, 11), Err(OwnerError::Busy));
+    assert_eq!(
+        o.ack(old, R, 2, 11, || Ok(()), || panic!("wrong batch")),
+        Err(OwnerError::Stale)
+    );
+    assert_eq!(o.finish_copy(current, t, 12, |_| Ok(())), Ok(46));
+    assert_eq!(
+        o.ack(old, R, 1, 13, || Ok(()), || panic!("old credit")),
+        Ok(())
+    );
+    assert_eq!(
+        o.ack(old, R, 2, 14, || Ok(()), || panic!("wrong batch")),
+        Err(OwnerError::Stale)
+    );
+    assert_eq!(o.end_batch(current, 14), Err(OwnerError::Busy));
+    let releases = Cell::new(0);
+    o.ack(
+        current,
+        R,
+        2,
+        15,
+        || Ok(()),
+        || {
+            releases.set(releases.get() + 1);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(o.end_batch(current, 16), Ok(1));
+    assert_eq!(
+        o.ack(old, R, 1, 17, || Ok(()), || panic!("older sequence")),
+        Err(OwnerError::Stale)
+    );
+    assert_eq!(
+        o.ack(current, R, 2, 18, || Ok(()), || panic!("duplicate credit")),
+        Ok(())
+    );
+    assert_eq!(releases.get(), 1);
+    assert_eq!(o.pending(), 0);
+}
+
+#[test]
+fn d05_retired_ack_without_batch_still_checks_authority_and_clock() {
+    let mut o = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+    let old = retire_first(&mut o);
+    let wrong_generation = Identity {
+        id: R.id,
+        generation: R.generation + 1,
+    };
+    for (actor, seq, expect) in [
+        (S, 1, OwnerError::Denied),
+        (wrong_generation, 1, OwnerError::Stale),
+        (R, 0, OwnerError::Stale),
+        (R, 2, OwnerError::Stale),
+    ] {
+        assert_eq!(
+            o.ack(old, actor, seq, 7, || Ok(()), || panic!("invalid release")),
+            Err(expect)
+        );
+    }
+    assert_eq!(
+        o.ack(
+            old,
+            R,
+            1,
+            7,
+            || Err(OwnerError::Denied),
+            || panic!("denied release")
+        ),
+        Err(OwnerError::Denied)
+    );
+    for now in [0, 5] {
+        assert_eq!(
+            o.ack(
+                old,
+                R,
+                1,
+                now,
+                || panic!("invalid clock authorization"),
+                || panic!("invalid clock release")
+            ),
+            Err(OwnerError::Clock)
+        );
+    }
+    assert_eq!(
+        o.ack(old, R, 1, 8, || Ok(()), || panic!("duplicate release")),
+        Ok(())
+    );
+    o.fence();
+    assert_eq!(
+        o.ack(
+            old,
+            R,
+            1,
+            9,
+            || panic!("fenced authorization"),
+            || panic!("fenced release")
+        ),
+        Err(OwnerError::NotReady)
+    );
+}
+
+#[test]
+fn d05_zero_watermark_is_not_a_retired_ack() {
+    let mut o = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+    o.send(S, 1, b"pending", 1, || Ok(())).unwrap();
+    let old = o.start_batch(2).unwrap().unwrap();
+    assert_eq!(o.end_batch(old, 3), Ok(0));
+    for seq in [0, 1] {
+        assert_eq!(
+            o.ack(old, R, seq, 4, || Ok(()), || panic!("unretired credit")),
+            Err(OwnerError::Stale)
+        );
+    }
+    assert_eq!(o.pending(), 1);
+}
+
+#[test]
+fn d05_retired_ack_after_policy_expiry_does_not_renew_or_change_report() {
+    use cyxia_kernel_core::control_plane::{
+        apply_report_v1::{MAX_APPLY_REPORT_BYTES, PlanKey},
+        apply_work_v1::ApplyWorkV1,
+    };
+    let mut o = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+    for id in 1..=5 {
+        o.send(S, id, &[id as u8], 1, || Ok(())).unwrap();
+    }
+    let work = ApplyWorkV1 {
+        key: PlanKey {
+            boot_epoch: 1,
+            controller_epoch: 1,
+            plan_seq: 1,
+        },
+        action_index: 0,
+        domain: 5,
+        target: Identity {
+            id: EP.id,
+            generation: EP.generation,
+        },
+        executor_generation: 1,
+        plan_version: 1,
+        payload: &[8, 0, 1],
+    };
+    o.accept(&work, 0, 20, 2, || Ok(())).unwrap();
+    let old = o.start_batch(3).unwrap().unwrap();
+    let t = o.reserve(old, R, 1, 4, || Ok(()), || Ok(())).unwrap();
+    o.finish_copy(old, t, 5, |_| Ok(())).unwrap();
+    o.ack(old, R, 1, 6, || Ok(()), || Ok(())).unwrap();
+    assert_eq!(o.end_batch(old, 7), Ok(1));
+    let mut before = [0; MAX_APPLY_REPORT_BYTES];
+    let n = o.report(&mut before).unwrap();
+    assert_eq!(
+        o.ack(
+            old,
+            R,
+            1,
+            20,
+            || Ok(()),
+            || panic!("expired duplicate release")
+        ),
+        Ok(())
+    );
+    let mut after = [0; MAX_APPLY_REPORT_BYTES];
+    assert_eq!(o.report(&mut after), Ok(n));
+    assert_eq!(before, after);
+    // Expiry still restores the baseline batch of four, not the expired one.
+    let current = o.start_batch(21).unwrap().unwrap();
+    for seq in 2..=5 {
+        let now = 22 + 3 * (seq - 2);
+        let t = o
+            .reserve(current, R, seq, now, || Ok(()), || Ok(()))
+            .unwrap();
+        assert_eq!(t.message().request_id(), seq);
+        o.finish_copy(current, t, now + 1, |_| Ok(())).unwrap();
+        o.ack(current, R, seq, now + 2, || Ok(()), || Ok(()))
+            .unwrap();
+    }
+    assert_eq!(o.end_batch(current, 34), Ok(4));
+    assert_eq!(o.pending(), 0);
+    assert_eq!(o.report(&mut after), Ok(n));
+    assert_eq!(before, after);
+}
