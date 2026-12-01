@@ -2395,34 +2395,38 @@
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F12 主§7.5.3–7.5.3.1",
       "authority_objects": [
-        "existing candidate LocalQuota mutation version and complete related-shard credit/page facts only"
+        "existing candidate LocalQuota mutation version and complete related-shard credit/page facts only",
+        "existing candidate Custody and FreePool remaining recovery-version obligations (no FrameMeta authority)"
       ],
       "existing_files": [
         "crates/kernel-core/src/v0301_candidate/quota.rs",
         "crates/kernel-core/src/v0301_candidate/versions.rs",
         "crates/kernel-core/tests/v0301_page_transfer.rs",
-        "crates/kernel-core/tests/v0301_candidate.rs"
+        "crates/kernel-core/tests/v0301_candidate.rs",
+        "crates/kernel-core/src/v0301_candidate/page_transfer.rs"
       ],
       "new_files": [],
       "file_whitelist": [
         "crates/kernel-core/src/v0301_candidate/quota.rs",
         "crates/kernel-core/src/v0301_candidate/versions.rs",
         "crates/kernel-core/tests/v0301_page_transfer.rs",
-        "crates/kernel-core/tests/v0301_candidate.rs"
+        "crates/kernel-core/tests/v0301_candidate.rs",
+        "crates/kernel-core/src/v0301_candidate/page_transfer.rs"
       ],
       "shared_interface_version": "DRAFT additive candidate-internal or existing owner interface only; no ABI/schema/G1 freeze",
       "dependencies": [
         "R53-F12-ROOT-VERSION-CUSTODY-01"
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Activate only after actual ledger merge, exact current HEAD/preimages and predecessor merge reconciliation. Independently reproduce credit-only mutation invalidating a combined observation while physical page sequence is unchanged. Use existing LocalQuota identity and checked monotonic local semantic sequence; additive candidate-internal exact version tuple for all relevant facts, not scalar compression/hash or second ledger. All affected version exhaustion checks precede resource callbacks and irreversible changes, including paired page/credit prepare, completion, rollback, unknown and regrant paths. No false return or duplicate counting on UNKNOWN, no increment for rejected or unchanged semantic operation; preserve root-vs-local distinction, two attempts, no multi-gate capture, existing lock/time budgets and old page-only observation coverage. Existing page_transfer.rs and all native owners read-only; if correct composition needs another authority/interface or G1 change, stop and request main review. No external ABI/schema or native activation. Real RED/GREEN, paired saturation/failure/old-identity and unrelated-shard regression, full raw private delivery. R66 extension, only after this ledger PR merges and exact preimages/dependencies are rechecked: the reported candidate has new version-exhaustion recovery-liveness counterexamples. Do not integrate it merely on prior GREEN. Determine and model a checked bounded remaining-version obligation under the existing sole local authority for every admitted/nonterminal page and credit operation, including unrelated changes, paired transitions, retry and idempotence. Demonstrate that new admission/optional mutation cannot consume the headroom needed by all retained obligations; completion/revocation/recovery must not require ordinary admission. Preserve checked monotonic identity, no wrap/reset, no invented proof or UNKNOWN reclaim, no second authority or budget changes. Prove a finite bound and test near-MAX schedules with multiple obligations and failed/duplicate callbacks. If the bound cannot be established within these four files, or needs a shared authority/G1 decision, stop and return the exact proposed contract; do not freeze it or add a bypass. Preserve original candidate bytes, failures and prior regression evidence.",
+      "scope": "Activate only after actual ledger merge, exact current HEAD/preimages and predecessor merge reconciliation. Independently reproduce credit-only mutation invalidating a combined observation while physical page sequence is unchanged. Use existing LocalQuota identity and checked monotonic local semantic sequence; additive candidate-internal exact version tuple for all relevant facts, not scalar compression/hash or second ledger. All affected version exhaustion checks precede resource callbacks and irreversible changes, including paired page/credit prepare, completion, rollback, unknown and regrant paths. No false return or duplicate counting on UNKNOWN, no increment for rejected or unchanged semantic operation; preserve root-vs-local distinction, two attempts, no multi-gate capture, existing lock/time budgets and old page-only observation coverage. Existing page_transfer.rs and all native owners read-only; if correct composition needs another authority/interface or G1 change, stop and request main review. No external ABI/schema or native activation. Real RED/GREEN, paired saturation/failure/old-identity and unrelated-shard regression, full raw private delivery. R66 extension, only after this ledger PR merges and exact preimages/dependencies are rechecked: the reported candidate has new version-exhaustion recovery-liveness counterexamples. Do not integrate it merely on prior GREEN. Determine and model a checked bounded remaining-version obligation under the existing sole local authority for every admitted/nonterminal page and credit operation, including unrelated changes, paired transitions, retry and idempotence. Demonstrate that new admission/optional mutation cannot consume the headroom needed by all retained obligations; completion/revocation/recovery must not require ordinary admission. Preserve checked monotonic identity, no wrap/reset, no invented proof or UNKNOWN reclaim, no second authority or budget changes. Prove a finite bound and test near-MAX schedules with multiple obligations and failed/duplicate callbacks. If the bound cannot be established within these four files, or needs a shared authority/G1 decision, stop and return the exact proposed contract; do not freeze it or add a bypass. Preserve original candidate bytes, failures and prior regression evidence. R69 extension: after actual ledger merge and exact preimage/dependency reconciliation, the existing page_transfer.rs candidate authority is assigned to this same F12 package. Reproduce direct reserve/reclaim/export/import/cancel/reconcile/ACK near exhaustion. Evaluate the existing legal root cancellation route (F12 7.5.2) with checked, bounded recovery headroom for every admitted/nonterminal obligation, including multiple sources/targets and root-pool unrelated mutations. Derive and test finite bounds; do not assume the proposed numerical formula is proved. All participating authority checks precede irreversible effects. No new ledger, lock-order violation, native activation, ABI/schema freeze, FrameMeta or physical proof edits. UNKNOWN retains real custody until reliable proof. Coordinate any remaining interface beyond five-file whitelist with main. Prior candidate remains HOLD, not a merge-ready replacement.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
           "crates/kernel-core/src/v0301_candidate/quota.rs": "0a01f1a52d3ce18f2b5b8de47f2a1a2e5bd2f21f",
           "crates/kernel-core/src/v0301_candidate/versions.rs": "70214628d5701b3b6fd200cb68470550eebb0bc4",
           "crates/kernel-core/tests/v0301_page_transfer.rs": "48293dd225ecbe3fcd9aed6bb24035cc550bcbd6",
-          "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8"
+          "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8",
+          "crates/kernel-core/src/v0301_candidate/page_transfer.rs": "1382e0a7e8949f745de60af2fa382986a7b8b4e9"
         }
       }
     },
@@ -2495,6 +2499,73 @@
           "crates/kernel-core/src/control_plane/d05_owner_v0199.rs": "9b998c72d8ad6fc7c304b9faeaa1818b1ffb5a8e",
           "crates/kernel-core/src/security/ipc_receive_v3.rs": "2490fa6f1052f75761fab869ca5df90b5ae11b99",
           "crates/kernel-core/tests/v0301_ipc_notify.rs": "9e527f9e330ba3b7ebad0adda9412c3200777b6d"
+        }
+      }
+    },
+    {
+      "package_id": "R69-HAL-FDT-RESERVED-MEMORY-01",
+      "task_id": "Automation_6a41cedaa3ac819182d01eff740f8d9b",
+      "role": "HAL 引导适配",
+      "base_sha": "37123dc2ea693cfb44a7be42e639de48996e9e51",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F01 主§2.1–2.1.2; F03 主§9.1; SEC-M14",
+      "authority_objects": [
+        "bounded fixed-profile FDT reserved-memory validation only"
+      ],
+      "existing_files": [
+        "crates/platform-virt/src/fdt.rs",
+        "crates/platform-virt/tests/fdt.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/platform-virt/src/fdt.rs",
+        "crates/platform-virt/tests/fdt.rs"
+      ],
+      "shared_interface_version": "DRAFT existing candidate/production internal boundary; no ABI/schema/G1 freeze",
+      "dependencies": [
+        "R53-HAL-PLATFORM-IDENTITY-BOUNDARY-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "After actual ledger merge, exact preimages and predecessor reconciliation, prioritize this safety correction over further D15 UART candidate edits; preserve D15 candidate and evidence for later independent integration. Reproduce enabled dynamic reserved-memory size without reg and nonempty ranges silent acceptance. Reject unsupported enabled descriptions before PLATFORM_OK; preserve valid static reservations and disabled nodes, all existing bounds and native profile. No dynamic allocator/translation feature, new physical authority, ABI, stack budget or IRQ change. Run local RED/GREEN, valid/invalid dual-QEMU boot controls, ARM/x86 CI and existing FDT regressions; if an external file is required, stop for main coordination. Private handoff only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/platform-virt/src/fdt.rs": "f2924b125d56a762387d409db28c98110bd35aed",
+          "crates/platform-virt/tests/fdt.rs": "c671707500bf5076832897c23370dbab5d0f1c29"
+        }
+      }
+    },
+    {
+      "package_id": "R69-F13-FILE-AUTH-EXPORT-BINDING-01",
+      "task_id": "Automation_18d70ddff7e0819185d1f55b7485c3ba",
+      "role": "F13 安全授权",
+      "base_sha": "37123dc2ea693cfb44a7be42e639de48996e9e51",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F13 主§2.5–2.5.1; F05 主§9.6.1",
+      "authority_objects": [
+        "existing FileAdmissionFlowV1 protected registration binding at execution credential export"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/security/file_fsync_v1.rs",
+        "crates/kernel-core/src/security/file_admission_flow_v1.rs",
+        "crates/kernel-core/tests/file_transactions_v1.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/security/file_fsync_v1.rs",
+        "crates/kernel-core/src/security/file_admission_flow_v1.rs",
+        "crates/kernel-core/tests/file_transactions_v1.rs"
+      ],
+      "shared_interface_version": "DRAFT existing candidate/production internal boundary; no ABI/schema/G1 freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "After actual ledger merge and exact preimages, prioritize this narrow candidate while R11 family-gate and R44 native audit candidates remain read-only pending review. Reproduce exact accepted_local_ns mismatch using actual product flow and FSYNC/CREATE/MKDIR exports. Reuse complete protected registration binding if feasible without weakening Execute/InFlight checks or changing native callers. Include admitted verdict, identity, digest, stale, UNKNOWN, terminal and correct controls. Preserve original errors at public boundaries, no second ledger, new authority, native ABI/schema or budget change. Namespace reuses the FSYNC check; do not edit it or client_read outside whitelist. Record raw RED/GREEN and related file transaction and native applicability evidence. Private handoff only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/security/file_fsync_v1.rs": "dd8cf855bfe9703f60f4e5314504653c52822991",
+          "crates/kernel-core/src/security/file_admission_flow_v1.rs": "152201fb464980ac94097da344f96cc87340ec84",
+          "crates/kernel-core/tests/file_transactions_v1.rs": "50f5d1f66d1e9cc84392a1cec314681d9e757c63"
         }
       }
     }
@@ -2764,6 +2835,11 @@
       "from": "R48-IPC-ACK-WAKE-PROGRESS-01",
       "to": "R65-IPC-RETIRED-ACK-AFTER-BATCH-01",
       "condition": "Actual PR131 L1 merge and exact current preimages; no formal acceptance."
+    },
+    {
+      "from": "R53-HAL-PLATFORM-IDENTITY-BOUNDARY-01",
+      "to": "R69-HAL-FDT-RESERVED-MEMORY-01",
+      "condition": "predecessor actually integrated; exact current source preimages and ownership verified"
     }
   ],
   "previous_round": {
@@ -3680,5 +3756,16 @@
     },
     "f12_status": "BLOCKED_LIVENESS_REVIEW; original candidate remains unmerged. No contract freeze.",
     "activation": "Only after actual ledger merge and current exact HEAD/preimages/dependency reconciliation; no new file owner or formal acceptance."
+  },
+  "r69_dispatch_checkpoint": {
+    "source_head": "37123dc2ea693cfb44a7be42e639de48996e9e51",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "updated_packages": [
+      "R59-F12-CREDIT-SNAPSHOT-VERSION-01",
+      "R69-HAL-FDT-RESERVED-MEMORY-01",
+      "R69-F13-FILE-AUTH-EXPORT-BINDING-01"
+    ],
+    "scope": "F12 existing candidate recovery authority extension; two independent safety correction assignments. D15 and earlier F13 packages retained, no simultaneous edits. No design freeze or formal closure.",
+    "activation": "Only after actual ledger merge and current exact source identity/dependency reconciliation."
   }
 }
