@@ -143,6 +143,13 @@ impl Custody {
         if slot.bytes[96..] != *digest {
             return Err(Error::Conflict);
         }
+        // The three recovery records have fixed contiguous sequences. Only
+        // the next unacknowledged record may retire; `released` is both the
+        // count and the contiguous watermark under the serialized CPU0 owner.
+        // Check at admission and again at release, before clearing any slot.
+        if self.released.checked_add(1) != Some(seq) {
+            return Err(Error::Conflict);
+        }
         Ok(i)
     }
 
