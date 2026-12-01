@@ -10,7 +10,7 @@ from subprocess import TimeoutExpired
 from zipfile import BadZipFile, ZipFile
 
 from check_v2_filesystem import BLOCK, COUNT, FIRST_BUSINESS_BLOCK, SYSTEM_ROOT, checksum
-from verify_unified_disk import signature
+from verify_ed25519 import signature
 from verify_v0199_verdicts import strict_json
 from verify_smp import require
 
