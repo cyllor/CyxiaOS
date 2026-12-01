@@ -35,7 +35,6 @@
     "tools/test_verify_v020_signed_resident.py",
     "tools/verify_v0301_d01_startup.py",
     "tools/test_verify_v0301_d01_startup.py",
-    "crates/net-transport/src/tls.rs",
     "kernel/src/arch/aarch64/production/network_worker.rs"
   ],
   "packages": [
@@ -511,7 +510,7 @@
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce early SYN state and directional buffer excess; preserve authenticated local Echo, no legacy cluster re-enable. D12 credit/authority migration and ALPN removal wait for serial interface/deletion review. R13: recover original exact patch/evidence first; no duplicate candidate. R14 completed worker reports RTO above 3000ms, pending readable diagnostic and original patch. Rebind and resolve original candidate before new changes to same TCP file. R17 R16 NET archive verified; reported unsolicited ARP expiry refresh; proposed request-matched cache lifetime lane needs F07/vendor/local owner boundary review, no extra write grant; recover old TCP patch first.",
+      "scope": "Reproduce early SYN state and directional buffer excess; preserve authenticated local Echo, no legacy cluster re-enable. D12 credit/authority migration and ALPN removal wait for serial interface/deletion review. R13: recover original exact patch/evidence first; no duplicate candidate. R14 completed worker reports RTO above 3000ms, pending readable diagnostic and original patch. Rebind and resolve original candidate before new changes to same TCP file. R17 R16 NET archive verified; reported unsolicited ARP expiry refresh; proposed request-matched cache lifetime lane needs F07/vendor/local owner boundary review, no extra write grant; recover old TCP patch first. R55: HOLD READ-ONLY. Retain original TCP candidate provenance; no apply or duplicate construction while the independent TLS key-usage package is active. Main must explicitly reactivate.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
@@ -2246,6 +2245,74 @@
         },
         "diagnostic_ref": "388eae814bd8442340d9513ebea401914f432467"
       }
+    },
+    {
+      "package_id": "R55-NET-TLS-KEY-USAGE-01",
+      "task_id": "Automation_75d530b4eaa88191a23e3b3fd85629f4",
+      "role": "本机网络",
+      "base_sha": "eef390c8a47eac50de309d5eb8a62d8fe3b818f3",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F07 主§2.4/2.4.1; 安§4 SEC-N12, TLS key usage normative paragraph",
+      "authority_objects": [
+        "existing local TLS sender key usage and update/close obligation only"
+      ],
+      "existing_files": [
+        "crates/net-transport/src/tls_handshake_bound.rs",
+        "crates/net-transport/src/tls.rs",
+        "crates/net-transport/tests/tls_local_security.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/net-transport/src/tls_handshake_bound.rs",
+        "crates/net-transport/src/tls.rs",
+        "crates/net-transport/tests/tls_local_security.rs"
+      ],
+      "shared_interface_version": "Existing DRAFT interfaces; no ABI/schema/G1 freeze or new authority",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after actual ledger merge and current HEAD/preimage reconciliation. Independently reproduce reported 1048577 protected records under one key; account every protected record and AEAD plaintext byte incl padding/type per actual directional traffic key. Hard limits 2^20 records and 2^34 bytes; application reserve one record/16385 bytes for KeyUpdate, legal update or safe close before exhaustion, handshake close if cannot update, >=1s spacing <=32 updates, reset only on real directional key switch. Do not change receiver limits, crypto provider/vendor, ABI/schema, budgets, authentication, existing recovery/custody or legacy cluster paths. No production counter injection. Test-only fixture may inject legitimate near-limit state as F07 permits; use real production limits, explicit tls feature, RED/GREEN boundary and negative replay/failed update tests, local network regression, native proof or explicit NOT_RUN. tls.rs is exclusively granted to this package for this narrow scope; other main-reserved paths unchanged. If actual key switch observation requires shared interface/provider change, stop and request serial contract review. Older TCP package is read-only. Private complete patch and raw evidence only; no public remote writes or duplicate CI.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/net-transport/src/tls_handshake_bound.rs": "c102eb10857ce9a71ba3b5e6540ce0adf2a12679",
+          "crates/net-transport/src/tls.rs": "42d02b638a85699168b37ca5069745d159e91376",
+          "crates/net-transport/tests/tls_local_security.rs": "d2c5e448727d79f7a66fd42a075bf12d670ef8ca"
+        }
+      }
+    },
+    {
+      "package_id": "R55-CPU-D02-GROUP-INVENTORY-01",
+      "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
+      "role": "CPU 并发机制",
+      "base_sha": "eef390c8a47eac50de309d5eb8a62d8fe3b818f3",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F02 主§8.2; 安§1 SEC-P01/P03; F13 SecurityProfile v3",
+      "authority_objects": [
+        "existing D02 group live/reserved thread inventory and signed task admission; no new registry"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/d02_owner_v0199.rs",
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_services.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/control_plane/d02_owner_v0199.rs",
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_services.rs"
+      ],
+      "shared_interface_version": "Existing DRAFT interfaces; no ABI/schema/G1 freeze or new authority",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after actual ledger merge and current HEAD/preimage reconciliation. Reproduce duplicate and omitted thread counts in D02 observation/admission against existing scheduler and signed task owner, use existing sole protected identities and generation; preserve 64 global threads, <=8 per group, 16 groups, pending cap, exact request id, 100ms nonaccumulating tokens, unknown/completion custody and existing D01 budget. No new registry or authorization authority, CAP_GRANT/audit/shared interface changes, ABI/schema/budgets or CPU0 isolation changes. Keep three file whitelist only; if new shared authority/interface or another test file needed, stop and request main allocation. Add bounded in-file tests where appropriate, raw RED/GREEN and local/native/cross ISA evidence or explicit NOT_RUN. Private complete patch and raw evidence only; no public remote writes or duplicate CI.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/control_plane/d02_owner_v0199.rs": "e5e846db5954f052a80988b9d1b129dbc44b8e26",
+          "crates/prototype/src/domains/tasks/scheduler.rs": "668f8b932923ff001d7c217b74cd7b2b8cd4a0c5",
+          "kernel/src/arch/aarch64/production/signed_business/task_services.rs": "48f72da7564b418067dcc5665c8f7e2ce36d8877"
+        }
+      }
     }
   ],
   "dependency_dag": [
@@ -3322,6 +3389,15 @@
     "state": "PROPOSED_UNTIL_MERGED",
     "new_packages": [
       "R54-F13-RECOVERY-AUDIT-WATERMARK-01"
+    ],
+    "activation": "Only after actual ledger merge and exact HEAD/preimages/dependency reconciliation; no formal closure."
+  },
+  "r55_dispatch_checkpoint": {
+    "source_head": "eef390c8a47eac50de309d5eb8a62d8fe3b818f3",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "new_packages": [
+      "R55-NET-TLS-KEY-USAGE-01",
+      "R55-CPU-D02-GROUP-INVENTORY-01"
     ],
     "activation": "Only after actual ledger merge and exact HEAD/preimages/dependency reconciliation; no formal closure."
   }
