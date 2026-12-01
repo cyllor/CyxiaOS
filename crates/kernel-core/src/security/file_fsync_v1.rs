@@ -81,16 +81,16 @@ impl FsyncAuthorization {
     ) -> Result<Self, Error> {
         let context = admission.ctx();
         let proposal = admission.request();
-        let registered = ledger
-            .entry_by_admission(admission.admission_id())
-            .ok_or(Error::Unauthorized)?;
-        if admission.state() != Linearization::Execute
-            || registered.completion != Completion::InFlight
-            || registered.key.auth_context_id != context.auth_context_id
-            || registered.key.request_seq != proposal.request_seq
-            || registered.proposal_digest != proposal.operation_digest
-            || ledger.boot_epoch() != context.boot_epoch
-        {
+        if admission.state() != Linearization::Execute {
+            return Err(Error::Unauthorized);
+        }
+        // Export only the same protected registration used by execute and
+        // complete, including the original acceptance time and verdict.
+        // The public export boundary retains its Unauthorized error contract.
+        let registered = admission
+            .require_bound_registration(ledger)
+            .map_err(|_| Error::Unauthorized)?;
+        if registered.completion != Completion::InFlight {
             return Err(Error::Unauthorized);
         }
         Ok(Self { context, proposal })
