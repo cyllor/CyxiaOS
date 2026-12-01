@@ -48,6 +48,8 @@ on:
       - 'tools/verify_v020_sec_f.py'
       - 'tools/verify_v020_signed_resident.py'
       - 'tools/verify_unified.py'
+      - 'tools/verify_qemu_attestation.py'
+      - 'tools/test_v0301_local_qemu_attestation.py'
       - 'tools/v020_production_modes.py'
       - 'tools/v020_production_qemu.py'
       - 'tools/run_qemu.py'
@@ -137,6 +139,7 @@ jobs:
             tools/v020_production_media.py tools/v020_production_modes.py \
             tools/v020_production_qemu.py tools/v020_snapshot_envelopes.py \
             tools/verify_smp.py tools/verify_unified.py tools/verify_v020_sec_f.py \
+            tools/verify_qemu_attestation.py tools/test_v0301_local_qemu_attestation.py \
             tools/verify_v020_signed_resident.py tools/qemu/cyxia-per-vcpu-pmu.patch \
             docs/design/v0.20-g0-baseline-lock.json \
             docs/design/baselines/v0.19.9-implementation-spec.txt \
@@ -145,7 +148,7 @@ jobs:
           PYTHONPATH=tools python3 -B -m unittest -v \
             test_v0199_formal_run test_issue_v0199_verdict \
             test_check_v0199_d08_verdict test_verify_v0199_d08_flush \
-            test_verify_v0199_a53_handoff \
+            test_verify_v0199_a53_handoff test_v0301_local_qemu_attestation \
             2>&1 | tee "$dir/verdict-tooling.log" || rc=$?
           sha256sum -c "$dir/verdict-tooling-inputs.sha256"
           git diff --exit-code HEAD

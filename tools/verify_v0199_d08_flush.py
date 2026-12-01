@@ -19,7 +19,7 @@ from transport import FrameDecoder
 from v020_production_modes import rows
 from v020_production_qemu import SCRATCH_BYTES, create_scratch, qemu_args, sha, shutdown
 from verify_smp import boot_ram_mib, require
-from verify_unified import attest_qemu
+from verify_qemu_attestation import attest_qemu
 from verify_v020_signed_resident import ROLES, STARTUP, boot, verify_disk
 
 

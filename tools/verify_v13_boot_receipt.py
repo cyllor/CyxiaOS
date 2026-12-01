@@ -28,7 +28,7 @@ TOOL_FILES = (
     'run_v13_boot_recovery.py', 'run_v13_boot_evidence.py',
     'verify_v13_boot_recovery.py', 'verify_v13_boot_receipt.py',
     'run_qemu.py', 'run_v13_a02.py', 'verify_v13_a02.py',
-    'verify_unified.py', 'build_unified.py', 'check_elf.py',
+    'verify_unified.py', 'verify_qemu_attestation.py', 'build_unified.py', 'check_elf.py',
     'verify_v13_model.py', 'check_prototype_evidence.py', 'transport.py',
     'boot_reboot_contract.py', 'check_v13_disk.py',
     'check_v13_boot_disk.py', 'check_v13_filesystem.py',
