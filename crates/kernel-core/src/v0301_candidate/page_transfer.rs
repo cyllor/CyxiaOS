@@ -354,12 +354,17 @@ impl<const R: usize> Custody<R> {
         if self.table == 0 {
             return Err(QuotaError::NotReady);
         }
+        // Root hard-quota changes invalidate all snapshots. Check exhaustion
+        // before mutating the sole root, then publish the version on success.
+        let version = next(self.generation).map_err(|_| QuotaError::Exhausted)?;
         self.quotas.bind_group(GroupDelegation {
             group,
             generation,
             pages,
             credits,
-        })
+        })?;
+        self.generation = version;
+        Ok(())
     }
 
     /// Grant a shard its boot-time allowances and a subset of the actual
@@ -373,14 +378,19 @@ impl<const R: usize> Custody<R> {
     ) -> Result<(LocalQuota, LocalQuota), QuotaError> {
         let id = pool.identity();
         self.check_pool(id).map_err(|_| QuotaError::Stale)?;
-        self.quotas.register(
+        // The delegation changes root group allowances and registered slots.
+        // No root mutation may occur if its next semantic version is exhausted.
+        let version = next(self.generation).map_err(|_| QuotaError::Exhausted)?;
+        let quotas = self.quotas.register(
             self.boot,
             self.table,
             id.owner as u8,
             pool,
             completion_slots,
             grants,
-        )
+        )?;
+        self.generation = version;
+        Ok(quotas)
     }
 
     pub fn generation(&self) -> u64 {
@@ -608,5 +618,135 @@ impl<const R: usize> Custody<R> {
         self.records[slot] = None;
         self.generation = generation;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod root_version_tests {
+    use super::*;
+    use crate::frame_meta_v0199::{COUNT, FrameMeta, PAGE, POOL_BYTES, RAM_BYTES, TABLE_BYTES};
+    use cyxia_contracts::{MemoryRegion, PhysAddr, RegionKind};
+    extern crate std;
+    use std::vec;
+
+    fn region(start: u64, len: u64, kind: RegionKind) -> MemoryRegion {
+        MemoryRegion {
+            start: PhysAddr(start),
+            len,
+            kind,
+        }
+    }
+
+    fn ledger(rows: &mut [FrameMeta]) -> Ledger<'_> {
+        Ledger::initialize(
+            rows,
+            region(0, RAM_BYTES, RegionKind::Ram),
+            [
+                region(0, 64 * 1024 * 1024, RegionKind::Reserved),
+                region(64 * 1024 * 1024, TABLE_BYTES as u64, RegionKind::Reserved),
+                region(74 * 1024 * 1024, POOL_BYTES, RegionKind::Reserved),
+                region(82 * 1024 * 1024, POOL_BYTES, RegionKind::Reserved),
+            ],
+            &[],
+        )
+        .unwrap()
+    }
+
+    fn registered(ledger: &Ledger<'_>) -> (Custody<4>, FreePool<8>) {
+        let mut book = Custody::<4>::new(1).unwrap();
+        let ids = [(90 * 1024 * 1024 / PAGE) as u32];
+        let _root = book.register::<8>(ledger, Owner::Root, 1, &ids).unwrap();
+        let cpu = book.register::<8>(ledger, Owner::Cpu1, 1, &[]).unwrap();
+        (book, cpu)
+    }
+
+    #[test]
+    fn root_version_group_saturation_precedes_mutation() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let l = ledger(&mut rows);
+        let (mut book, _) = registered(&l);
+        // Fixture-only injection; no production API can reset a version.
+        book.generation = u64::MAX;
+        assert_eq!(
+            book.bind_group_quota(0, 1, 1, 1),
+            Err(QuotaError::Exhausted)
+        );
+        assert_eq!(book.generation(), u64::MAX);
+        book.generation = u64::MAX - 1;
+        book.bind_group_quota(0, 1, 1, 1).unwrap();
+        assert_eq!(book.generation(), u64::MAX);
+    }
+
+    #[test]
+    fn root_version_shard_saturation_precedes_mutation() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let l = ledger(&mut rows);
+        let (mut book, cpu) = registered(&l);
+        book.bind_group_quota(0, 1, 1, 1).unwrap();
+        let grant = GroupDelegation {
+            group: 0,
+            generation: 1,
+            pages: 1,
+            credits: 1,
+        };
+        book.generation = u64::MAX;
+        assert_eq!(
+            book.register_shard_quotas(&cpu, 1, &[grant]).err(),
+            Some(QuotaError::Exhausted)
+        );
+        assert_eq!(book.generation(), u64::MAX);
+        // After test-only reset, the exact same grant must still be possible.
+        book.generation = u64::MAX - 1;
+        let (pages, credits) = book.register_shard_quotas(&cpu, 1, &[grant]).unwrap();
+        assert_eq!(
+            (pages.group_free(0, 1), credits.group_free(0, 1)),
+            (Ok(1), Ok(1))
+        );
+        assert_eq!(book.generation(), u64::MAX);
+    }
+
+    #[test]
+    fn root_version_exhaustion_keeps_unknown_and_local_progress_separate() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let mut l = ledger(&mut rows);
+        let mut book = Custody::<4>::new(1).unwrap();
+        let first = (90 * 1024 * 1024 / PAGE) as u32;
+        let mut root = book
+            .register::<8>(&l, Owner::Root, 1, &[first, first + 1])
+            .unwrap();
+        let mut cpu = book.register::<8>(&l, Owner::Cpu1, 1, &[]).unwrap();
+        let batch = root.tail(1).unwrap();
+        book.export(&l, 1, &mut root, cpu.identity(), batch)
+            .unwrap();
+        book.import(&l, 1, &mut cpu).unwrap();
+        // Fixture-only jump to the final root versions.
+        book.generation = u64::MAX - 2;
+        let last = root.tail(1).unwrap();
+        book.export(&l, 2, &mut root, cpu.identity(), last).unwrap();
+        book.mark_unknown(2).unwrap();
+        assert_eq!(book.generation(), u64::MAX);
+        let seq = root.sequence();
+        assert_eq!(
+            book.reconcile_cancel(&l, 2, &mut root, || panic!()),
+            Err(Error::Exhausted)
+        );
+        assert_eq!(book.ack(1), Err(Error::Exhausted));
+        assert_eq!(book.query(2).unwrap().state(), State::Unknown);
+        assert_eq!(book.query(1).unwrap().state(), State::Imported);
+        assert_eq!((root.free(), root.sequence()), (0, seq));
+        // Already delegated local work does not need a fresh root version.
+        let local_seq = cpu.sequence();
+        let actor = FrameOwner {
+            slot: 1,
+            generation: 1,
+        };
+        let mut page = Some(cpu.reserve(&mut l, actor).unwrap());
+        l.quarantine(page.as_ref().unwrap().handle()).unwrap();
+        cpu.reclaim(&mut l, &mut page, |_| Ok(())).unwrap();
+        assert_eq!(
+            (book.generation(), cpu.sequence(), cpu.free()),
+            (u64::MAX, local_seq + 2, 1)
+        );
+        assert_eq!(book.query(2).unwrap().state(), State::Unknown);
     }
 }

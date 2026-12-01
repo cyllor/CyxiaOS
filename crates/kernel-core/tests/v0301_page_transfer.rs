@@ -1229,3 +1229,166 @@ mod registration_binding {
         );
     }
 }
+
+// F12 §7.5.3: root versions cover hard quota and delegation facts, not just
+// page transfers. A reader of an older root must not validate after either.
+#[test]
+fn root_version_group_binding_invalidates_snapshot() {
+    use cyxia_kernel_core::{control_plane::Error as QError, v0301_candidate::versions};
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let l = ledger(&mut rows);
+    let mut book = Custody::<4>::new(1).unwrap();
+    let _root = book.register::<8>(&l, Owner::Root, 1, &IDS).unwrap();
+    let cpu = book.register::<8>(&l, Owner::Cpu1, 1, &[]).unwrap();
+    let before = book.generation();
+    let snapshot = versions::capture(
+        1,
+        || Ok(book.generation()),
+        |_| Ok((cpu.sequence(), cpu.free())),
+        |_| Ok(cpu.sequence()),
+    )
+    .unwrap();
+    assert_eq!(book.bind_group_quota(0, 0, 4, 4), Err(QError::Invalid));
+    assert_eq!(book.generation(), before);
+    book.bind_group_quota(0, 1, 4, 4).unwrap();
+    println!("hard quota: root {before} -> {}", book.generation());
+    assert_eq!(
+        snapshot.revalidate(book.generation(), [cpu.sequence(), 0, 0]),
+        Err(QError::Stale)
+    );
+    assert_eq!(book.generation(), before + 1);
+    assert_eq!(book.bind_group_quota(0, 1, 4, 4), Err(QError::Busy));
+    assert_eq!(book.generation(), before + 1);
+}
+
+#[test]
+fn root_version_shard_grant_invalidates_snapshot_once() {
+    use cyxia_kernel_core::{
+        control_plane::Error as QError,
+        v0301_candidate::{quota::GroupDelegation, versions},
+    };
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let l = ledger(&mut rows);
+    let mut book = Custody::<4>::new(1).unwrap();
+    let mut root = book.register::<8>(&l, Owner::Root, 1, &IDS).unwrap();
+    let mut cpu = book.register::<8>(&l, Owner::Cpu1, 1, &[]).unwrap();
+    let cpu2 = book.register::<8>(&l, Owner::Cpu2, 1, &[]).unwrap();
+    let batch = root.tail(2).unwrap();
+    book.export(&l, 1, &mut root, cpu.identity(), batch)
+        .unwrap();
+    book.import(&l, 1, &mut cpu).unwrap();
+    book.bind_group_quota(0, 1, 4, 4).unwrap();
+    let before = book.generation();
+    let sequence = cpu.sequence();
+    let snapshot = versions::capture(
+        1,
+        || Ok(book.generation()),
+        |_| Ok((cpu.sequence(), cpu.free())),
+        |_| Ok(cpu.sequence()),
+    )
+    .unwrap();
+    let mut grant = GroupDelegation {
+        group: 0,
+        generation: 1,
+        pages: 5,
+        credits: 2,
+    };
+    assert_eq!(
+        book.register_shard_quotas(&cpu, 3, &[grant]).err(),
+        Some(QError::Exhausted)
+    );
+    assert_eq!(book.generation(), before);
+    grant.pages = 2;
+    let (pages, credits) = book.register_shard_quotas(&cpu, 3, &[grant]).unwrap();
+    assert_eq!((pages.physical_free(), credits.physical_free()), (2, 2));
+    println!("delegation: root {before} -> {}", book.generation());
+    assert_eq!(
+        snapshot.revalidate(book.generation(), [sequence, 0, 0]),
+        Err(QError::Stale)
+    );
+    assert_eq!(book.generation(), before + 1);
+    assert_eq!(cpu.sequence(), sequence);
+    assert_eq!(
+        book.register_shard_quotas(&cpu, 3, &[grant]).err(),
+        Some(QError::Busy)
+    );
+    assert_eq!(
+        book.register_shard_quotas(&cpu2, 3, &[grant]).err(),
+        Some(QError::Busy)
+    );
+    assert_eq!(book.generation(), before + 1);
+    assert!(book.register_shard_quotas(&cpu2, 12, &[grant]).is_ok());
+    assert_eq!(book.generation(), before + 2);
+}
+
+#[test]
+fn root_version_unknown_reconcile_ack_and_local_progress() {
+    use cyxia_kernel_core::{control_plane::Error as QError, v0301_candidate::versions};
+    let mut rows = vec![FrameMeta::ZERO; COUNT];
+    let mut l = ledger(&mut rows);
+    let mut book = Custody::<4>::new(1).unwrap();
+    let mut root = book.register::<8>(&l, Owner::Root, 1, &IDS).unwrap();
+    let mut cpu = book.register::<8>(&l, Owner::Cpu1, 1, &[]).unwrap();
+    let before = book.generation();
+    let batch = root.tail(2).unwrap();
+    book.export(&l, 1, &mut root, cpu.identity(), batch)
+        .unwrap();
+    assert_eq!(book.generation(), before + 1);
+    book.mark_unknown(1).unwrap();
+    book.mark_unknown(1).unwrap();
+    assert_eq!(book.generation(), before + 2);
+    let src = root.sequence();
+    assert_eq!(book.ack(1), Err(Error::Busy));
+    assert_eq!(
+        book.reconcile_cancel(&l, 1, &mut root, || Err(Error::Unknown)),
+        Err(Error::Unknown)
+    );
+    assert_eq!(
+        (book.generation(), root.sequence(), root.free()),
+        (before + 2, src, 2)
+    );
+    let cancelled = book.reconcile_cancel(&l, 1, &mut root, || Ok(())).unwrap();
+    assert_eq!(
+        book.reconcile_cancel(&l, 1, &mut root, || panic!()),
+        Ok(cancelled)
+    );
+    assert_eq!(
+        (book.generation(), root.sequence(), root.free()),
+        (before + 3, src + 1, 4)
+    );
+    book.ack(1).unwrap();
+    assert_eq!(book.ack(1), Err(Error::Stale));
+    assert_eq!(book.generation(), before + 4);
+    book.export(&l, 2, &mut root, cpu.identity(), batch)
+        .unwrap();
+    book.import(&l, 2, &mut cpu).unwrap();
+    let current = book.generation();
+    let snapshot = versions::capture(
+        1,
+        || Ok(book.generation()),
+        |_| Ok((cpu.sequence(), cpu.free())),
+        |_| Ok(cpu.sequence()),
+    )
+    .unwrap();
+    let mut page = Some(cpu.reserve(&mut l, ACTOR).unwrap());
+    assert_eq!(book.generation(), current);
+    assert_eq!(
+        snapshot.revalidate(current, [cpu.sequence(), 0, 0]),
+        Err(QError::Stale)
+    );
+    l.quarantine(page.as_ref().unwrap().handle()).unwrap();
+    let seq = cpu.sequence();
+    assert_eq!(
+        cpu.reclaim(&mut l, &mut page, |_| Err(Error::Unknown)),
+        Err(Error::Unknown)
+    );
+    assert_eq!(
+        (book.generation(), cpu.sequence(), cpu.free()),
+        (current, seq, 1)
+    );
+    cpu.reclaim(&mut l, &mut page, |_| Ok(())).unwrap();
+    assert_eq!(
+        (book.generation(), cpu.sequence(), cpu.free()),
+        (current, seq + 1, 2)
+    );
+}
