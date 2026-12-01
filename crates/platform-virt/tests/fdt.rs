@@ -226,7 +226,7 @@ fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant
         b"uart",
         b"arm,pl011\0",
         &[0x09000000, 0x1000],
-        &[],
+        &[0, 1, 4],
     );
     w(&mut s, 2);
     resource(
@@ -653,4 +653,69 @@ fn reserved_root_parent_id_is_rejected() {
             Err(FdtError::Unsupported)
         );
     }
+}
+
+#[test]
+fn physical_timer_identity_is_not_just_a_valid_ppi_number() {
+    for irq in [13, 15] {
+        assert_eq!(
+            parse_fdt(&mutate_cell(&[b"", b"timer"], b"interrupts", 4, irq)),
+            Err(FdtError::Unsupported)
+        );
+    }
+}
+#[test]
+fn timer_descriptors_reject_reserved_flags_and_invalid_unused_type() {
+    assert_eq!(
+        parse_fdt(&mutate_cell(&[b"", b"timer"], b"interrupts", 5, 0x10104)),
+        Err(FdtError::Unsupported)
+    );
+    assert_eq!(
+        parse_fdt(&mutate_cell(&[b"", b"timer"], b"interrupts", 6, 2)),
+        Err(FdtError::Unsupported)
+    );
+}
+#[test]
+fn uart_and_rtc_descriptors_reject_invalid_spi() {
+    for node in [b"pl011@9000000".as_slice(), b"pl031@9010000".as_slice()] {
+        for (cell, value) in [(0, 2), (1, 988), (2, 0)] {
+            assert_eq!(
+                parse_fdt(&mutate_cell(&[b"", node], b"interrupts", cell, value)),
+                Err(FdtError::Unsupported)
+            );
+        }
+    }
+}
+#[test]
+fn virtio_spi_cannot_alias_uart_or_rtc() {
+    for spi in [1, 2] {
+        assert_eq!(
+            parse_fdt(&mutate_cell(
+                &[b"", b"virtio_mmio@a003e00"],
+                b"interrupts",
+                1,
+                spi
+            )),
+            Err(FdtError::Overlap)
+        );
+    }
+}
+#[test]
+fn virtio_region_must_fit_existing_platform_aperture() {
+    for addr in [0x09ff_fe00, 0x0a20_0000, 0x0b00_0000] {
+        assert_eq!(
+            parse_fdt(&mutate_cell(
+                &[b"", b"virtio_mmio@a003e00"],
+                b"reg",
+                1,
+                addr
+            )),
+            Err(FdtError::Unsupported)
+        );
+    }
+    let mut b = mutate_cell(&[b"", b"virtio_mmio@a003e00"], b"reg", 1, 0x0a1f_fe00);
+    assert!(parse_fdt(&b).is_ok());
+    let (at, _) = property_offset(&b, &[b"", b"virtio_mmio@a003e00"], b"reg");
+    set(&mut b, at + 12, 0x400);
+    assert_eq!(parse_fdt(&b), Err(FdtError::Unsupported));
 }
