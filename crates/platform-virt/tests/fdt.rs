@@ -719,3 +719,59 @@ fn virtio_region_must_fit_existing_platform_aperture() {
     set(&mut b, at + 12, 0x400);
     assert_eq!(parse_fdt(&b), Err(FdtError::Unsupported));
 }
+
+#[test]
+fn uart_base_must_match_immutable_boot_mapping() {
+    for base in [0x0900_1000, 0x0b00_0000] {
+        assert_eq!(
+            parse_fdt(&mutate_cell(&[b"", b"pl011@9000000"], b"reg", 1, base)),
+            Err(FdtError::Unsupported)
+        );
+    }
+}
+
+#[test]
+fn rtc_must_fit_existing_platform_aperture() {
+    for base in [0x0920_0000, 0x0b00_0000] {
+        assert_eq!(
+            parse_fdt(&mutate_cell(&[b"", b"pl031@9010000"], b"reg", 1, base)),
+            Err(FdtError::Unsupported)
+        );
+    }
+}
+
+#[test]
+fn rtc_end_boundary_checked_without_rejecting_exact_fit() {
+    let mut blob = mutate_cell(&[b"", b"pl031@9010000"], b"reg", 1, 0x091f_f000);
+    assert!(parse_fdt(&blob).is_ok());
+    let (at, _) = property_offset(&blob, &[b"", b"pl031@9010000"], b"reg");
+    set(&mut blob, at + 12, 0x2000);
+    assert_eq!(parse_fdt(&blob), Err(FdtError::Unsupported));
+}
+
+#[test]
+fn gic_distributor_identity_matches_boot_mapping() {
+    assert_eq!(
+        parse_fdt(&mutate_cell(&[b"", b"intc@8000000"], b"reg", 1, 0x0810_0000)),
+        Err(FdtError::Unsupported)
+    );
+}
+
+#[test]
+fn gic_cpu_interface_identity_matches_boot_mapping() {
+    for base in [0x0802_0000, 0x0b00_0000] {
+        assert_eq!(
+            parse_fdt(&mutate_cell(&[b"", b"intc@8000000"], b"reg", 5, base)),
+            Err(FdtError::Unsupported)
+        );
+    }
+}
+
+#[test]
+fn gic_cpu_interface_end_boundary_checked_without_rejecting_exact_fit() {
+    let mut blob = mutate_cell(&[b"", b"intc@8000000"], b"reg", 7, 0x1f_0000);
+    assert!(parse_fdt(&blob).is_ok());
+    let (at, _) = property_offset(&blob, &[b"", b"intc@8000000"], b"reg");
+    set(&mut blob, at + 28, 0x1f_1000);
+    assert_eq!(parse_fdt(&blob), Err(FdtError::Unsupported));
+}

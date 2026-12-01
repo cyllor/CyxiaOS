@@ -682,5 +682,20 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
             return Err(FdtError::Unsupported);
         }
     }
+    // Bootstrap maps fixed device apertures and the native UART/GIC drivers
+    // require these identities. Validate the entire DTB span before use.
+    let fits = |base: u64, len: u64, start: u64, end: u64| {
+        base >= start && base.checked_add(len).is_some_and(|limit| limit <= end)
+    };
+    if u.base.0 != 0x0900_0000
+        || !fits(u.base.0, u.len, 0x0900_0000, 0x0920_0000)
+        || g.distributor.0 != 0x0800_0000
+        || !fits(g.distributor.0, g.distributor_len, 0x0800_0000, 0x0820_0000)
+        || g.cpu.0 != 0x0801_0000
+        || !fits(g.cpu.0, g.cpu_len, 0x0800_0000, 0x0820_0000)
+        || info.rtc.is_some_and(|r| !fits(r.base.0, r.len, 0x0900_0000, 0x0920_0000))
+    {
+        return Err(FdtError::Unsupported);
+    }
     Ok(info)
 }
