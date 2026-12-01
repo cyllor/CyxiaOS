@@ -145,6 +145,20 @@ class RecoveryIdentityTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.check(lines, a, b, receipts)
 
+    def test_initial_brain_fixture_wait_witness(self):
+        # These are the diagnostic producer's waits, not system recovery SLOs.
+        for role, delay in ((6, 1_300_000_000), (7, 4_400_000_000)):
+            for phase in (1, 2):
+                for offset in (-delay, -delay + 1, -delay // 2, -100, -2, -1, 0, 1):
+                    with self.subTest(role=role, phase=phase, offset=offset):
+                        lines, a, b, receipts = witness()
+                        change(a, role, s4=phase, s7=a[role][6] + delay + offset)
+                        if offset < 0:
+                            with self.assertRaises(ValueError):
+                                self.check(lines, a, b, receipts)
+                        else:
+                            self.check(lines, a, b, receipts)
+
     def test_existing_receipt_and_recovery_checks(self):
         for name, role, slots in (("old generation", 6, dict(s2=1)),
                                   ("failed replacement", 7, dict(s15=1)),

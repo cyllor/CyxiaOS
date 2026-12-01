@@ -277,6 +277,13 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
                 and b[6] <= b[7],
                 f"role {role} recovery phase or timestamp contradicts its lifecycle")
         if role != 11:
+            # sec_ps_recovery.rs publishes the initial brain's observation
+            # only after its fixture-specific wait. Phase 1 may be sampled
+            # before that store; a nonzero witness must still meet the wait.
+            # These constants describe this diagnostic, not a recovery SLO.
+            delay = 1_300_000_000 if role == 6 else 4_400_000_000
+            require(a[7] == 0 or a[7] - a[6] >= delay,
+                    f"role {role} initial observation precedes the fixture wait")
             require(b[4] == 3 and b[5] > 0 and b[13] in (2**64 - 1, 2**64 - 4),
                     f"role {role} did not reject the retired snapshot selector and read its new view")
             require(progress and (progress[0][0] + 1) * WINDOW_NS <= receipts[i + 1]["completed_ns"] < b[6],
