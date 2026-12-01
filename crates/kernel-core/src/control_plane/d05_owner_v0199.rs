@@ -378,7 +378,17 @@ impl Owner {
         release_credit: impl FnOnce() -> Result<(), RpcError>,
     ) -> Result<(), Error> {
         self.ready(now)?;
-        let a = self.active(key)?;
+        // A lost ACK reply can outlive its dequeue batch. In that case
+        // only the endpoint's read-only retired ACK check is permitted;
+        // the normal path below still requires the exact active batch.
+        let Ok(a) = self.active(key) else {
+            authorize()?;
+            self.queue
+                .ack_retired(receiver, self.target.generation, seq)
+                .map_err(rpc)?;
+            self.last = now;
+            return Ok(());
+        };
         authorize()?;
         if a.inflight.is_some_and(|(old, _, _)| seq > old) {
             return Err(Error::Stale);

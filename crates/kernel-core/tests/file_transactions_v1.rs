@@ -1175,12 +1175,20 @@ fn authorization_export_requires_execute_and_inflight() {
         let mut flow = export_fixture(op, 7, 1, 41, 7, b"frozen");
         let mut ledger = AdmissionLedgerV1::new(7).unwrap();
         assert_eq!(export_status(op, &flow, &ledger), Err(Error::Unauthorized));
-        for verdict in [Verdict::Deny, Verdict::Revoked, Verdict::Stale, Verdict::Retry] {
+        for verdict in [
+            Verdict::Deny,
+            Verdict::Revoked,
+            Verdict::Stale,
+            Verdict::Retry,
+        ] {
             let mut denied = export_fixture(op, 7, 1, 41, 7, b"frozen");
             denied
                 .admit(&mut ledger, &export_facts(1000, verdict))
                 .unwrap();
-            assert_eq!(export_status(op, &denied, &ledger), Err(Error::Unauthorized));
+            assert_eq!(
+                export_status(op, &denied, &ledger),
+                Err(Error::Unauthorized)
+            );
             assert_eq!(ledger.len(), 0);
         }
         flow.admit(&mut ledger, &export_facts(1000, Verdict::Admitted))
