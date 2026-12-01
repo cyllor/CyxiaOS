@@ -101,6 +101,24 @@ class RecoveryBudgetTests(unittest.TestCase):
             with self.subTest(case=label), self.assertRaises(ValueError):
                 verify_recovery_budget(lines)
 
+    def test_reject_recovery_cost_not_covered_by_cpu0_accounting(self):
+        from verify_v020_role_recovery import verify_recovery_budget, RECOVERY
+        valid = self.trace(self.valid)
+        debit = f"{RECOVERY} a=1 b=100 c=8000000"
+        self.assertEqual(verify_recovery_budget(valid), self.valid)
+        for label, lines in (
+            ("cost exceeds all CPU", [line.replace(debit, f"{RECOVERY} a=100 b=800000000 c=8000000") for line in valid]),
+            ("cost exceeds nonidle CPU", [line.replace(debit, f"{RECOVERY} a=1 b=500 c=8000000") for line in valid]),
+            ("no subsequent sample", [line for line in valid if line != debit] + [debit] * 3),
+            ("missing debit", [line for line in valid if line != debit]),
+            ("unsigned count overflow", [line.replace(debit, f"{RECOVERY} a={2**64} b=100 c=8000000") for line in valid]),
+            ("zero used", [line.replace(debit, f"{RECOVERY} a=1 b=0 c=8000000") for line in valid]),
+            ("per-batch overrun", [line.replace(debit, f"{RECOVERY} a=1 b=8000001 c=8000000") for line in valid]),
+            ("wrong reserve", [line.replace(debit, f"{RECOVERY} a=1 b=100 c=9000000") for line in valid]),
+        ):
+            with self.subTest(case=label), self.assertRaises(ValueError):
+                verify_recovery_budget(lines)
+
     def test_reject_inconsistent_recovery_idle_deltas(self):
         for label, row in (("overrun", (1100, 1100, 900)),
                            ("regression", (1100, 1100, 99)),
