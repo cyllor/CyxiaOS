@@ -49,6 +49,7 @@ struct Node<'a> {
     pac: u32,
     psc: u32,
     reserved: bool,
+    nonempty_ranges: bool,
     child_seen: bool,
     enabled: bool,
     direct: bool,
@@ -73,6 +74,7 @@ impl Node<'_> {
         pac: 2,
         psc: 1,
         reserved: false,
+        nonempty_ranges: false,
         child_seen: false,
         enabled: true,
         direct: false,
@@ -159,20 +161,28 @@ fn finish(
     if !n.enabled {
         return Ok(());
     }
+    // This fixed platform interprets reservations as physical addresses; it
+    // does not implement address translation for reserved-memory buses.
+    if n.nonempty_ranges {
+        return Err(FdtError::Unsupported);
+    }
     // Reserved-memory children must never be interpreted as allocatable RAM
     // or registered MMIO devices just because of their node name/compatible.
     if n.reserved {
-        if !n.reg.is_empty() {
-            regions(n, |a, l| {
-                push(
-                    &mut info.reserved,
-                    &mut info.reserved_count,
-                    a,
-                    l,
-                    RegionKind::Reserved,
-                )
-            })?;
+        // No dynamic reservation allocator is supported. An enabled child
+        // without a nonempty static reg must not silently become free RAM.
+        if n.reg.is_empty() {
+            return Err(FdtError::Unsupported);
         }
+        regions(n, |a, l| {
+            push(
+                &mut info.reserved,
+                &mut info.reserved_count,
+                a,
+                l,
+                RegionKind::Reserved,
+            )
+        })?;
         return Ok(());
     }
     if n.device_type == b"cpu\0" || (n.cpu_child && n.name.starts_with(b"cpu@")) {
@@ -507,6 +517,16 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                 let n = &mut stack[depth - 1];
                 if n.child_seen {
                     return Err(FdtError::Structure);
+                }
+                // Track ranges only for reservation descriptions. Keep the
+                // existing interpretation of unrelated unknown bus nodes.
+                if name == b"ranges" && (n.reserved || n.name == b"reserved-memory") {
+                    if n.seen & 32768 != 0 {
+                        return Err(FdtError::Structure);
+                    }
+                    n.seen |= 32768;
+                    n.nonempty_ranges = !v.is_empty();
+                    continue;
                 }
                 let bit = property_bit(name);
                 if bit != 0 && n.seen & bit != 0 {
