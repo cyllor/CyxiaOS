@@ -183,6 +183,33 @@ def verify_recovery_budget(lines: list) -> list:
     pmu = rows(lines, "V020_SIGNED_RESIDENT_CPU")
     require(len(pmu) >= 8, "missing continuous CPU0 accounting during role recovery")
     verify_cpu0_budget_samples(pmu)
+    # Bind accounting to each observed recovery episode. UART reporting order
+    # is necessary evidence here, not a substitute for guest window timestamps.
+    events = [(index, line) for index, line in enumerate(lines)
+              if line.startswith((STOP + " ", RESTART + " "))]
+    require(len(events) == 2 * len(RESTARTS),
+            "missing or extra recovery transitions in CPU0 accounting trace")
+    for i, (role, reason) in enumerate(RESTARTS):
+        (stop, stop_line), (restart, restart_line) = events[2 * i:2 * i + 2]
+        restarted = rows([restart_line], RESTART)
+        require(rows([stop_line], STOP) == [(role, 1, reason)] and stop < restart
+                and len(restarted) == 1 and restarted[0][:2] == (role, 2),
+                f"invalid recovery accounting interval for role {role}")
+        require(bool(rows(lines[stop + 1:restart], "V020_SIGNED_RESIDENT_CPU")),
+                f"missing CPU0 accounting inside observed recovery of role {role}")
+    # Recovery reports are charged batches from the same continuous CPU0
+    # ledger. The final observed sample must cover the reported work; UART
+    # order alone cannot prove actual per-window CPU timing.
+    debit = rows(lines, RECOVERY)
+    require(len(debit) >= 3 and all(0 < count < 2**64 and 0 < used < 2**64
+                                   and used <= count * limit and limit == 8_000_000
+                                   for count, used, limit in debit), "incomplete metered role retirement")
+    last_debit = max(i for i, line in enumerate(lines) if line.startswith(RECOVERY + " "))
+    require(bool(rows(lines[last_debit + 1:], "V020_SIGNED_RESIDENT_CPU")),
+            "missing CPU0 accounting after the final recovery debit")
+    observed, _, idle = pmu[-1]
+    require(sum(used for _, used, _ in debit) <= observed - idle,
+            "recovery debits exceed cumulative nonidle CPU0 accounting")
     return pmu
 
 
@@ -246,8 +273,6 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
             "missing real controller work across the takeover")
     pmu = verify_recovery_budget(lines)
     debit = rows(lines, RECOVERY)
-    require(len(debit) >= 3 and all(count > 0 and 0 < used <= count * limit and limit == 8_000_000
-                                   for count, used, limit in debit), "incomplete metered role retirement")
     return roles, dict(result, transitions=events, pmu_samples=pmu, recovery_debits=debit)
 
 
