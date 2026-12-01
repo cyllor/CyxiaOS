@@ -1,0 +1,174 @@
+"""Synthetic witnesses for the actual signed recovery checker, not guest proof.
+
+The production fixture writes the start time before its first phase, then
+writes the observation time before publishing a completed phase. The
+allocator retains the BootEpoch and consumes fresh u16 slots; gaps are valid.
+"""
+import unittest
+
+from verify_v020_role_recovery import (
+    BUSINESS, BUSINESS_READY, CONTROL_READY, NET_READY, PROBE_MAGIC, PROGRESS,
+    RECOVERY, RESTART, RESTARTS, ROLES, STOP, WINDOW_NS, check_transitions,
+)
+
+EPOCH = 2
+U64_MAX = (1 << 64) - 1
+CPU = "V020_SIGNED_RESIDENT_CPU"
+ORDER = tuple(role for role, _ in RESTARTS)
+
+
+def row(name, a, b, c):
+    return f"{name} a={a} b={b} c={c}"
+
+
+def cap(slot, epoch=EPOCH):
+    return (epoch << 16) | slot
+
+
+def witness(epoch=EPOCH):
+    lines = [row("SMP_BOOT_OK", 4, 15, 0), row("V020_W11_MEDIA_STEP", 4, 1, epoch),
+             row(CONTROL_READY, epoch, 1, 9), row(BUSINESS_READY, epoch, 14, 0),
+             row(NET_READY, epoch, 1, 443), row("V020_SIGNED_RESIDENT_BOOT", epoch, 8, 0)]
+    lines += [row("V020_SIGNED_RESIDENT_ROLE", i, r, 1) for i, r in enumerate(ROLES)]
+    initial, final = {}, {}
+    receipts = [dict(seq=s, completed_ns=t * WINDOW_NS + 1)
+                for s, t in ((9, 10), (15, 15), (46, 46), (81, 81))]
+    lines.append(row(CPU, 1000, 1000, 100))
+    for i, (role, reason) in enumerate(RESTARTS):
+        j = ROLES.index(role)
+        a, b = [0] * 16, [0] * 16
+        a[:4] = [PROBE_MAGIC | role, epoch, 1, cap(0xC000 + j, epoch)]
+        b[:4] = [PROBE_MAGIC | role, epoch, 2, cap(0xC000 + len(ROLES) + i, epoch)]
+        a[4], a[6] = 2, 50_000_000
+        b[6] = (1_600_000_000, 4_700_000_000, 8_000_000_000)[i]
+        a[7] = (1_350_000_000, 4_450_000_000, 100_000_000)[i]
+        b[7] = b[6] + 20_000_000
+        if role != 11:
+            a[5] = b[5] = 1
+            b[4], b[13] = 3, U64_MAX
+        else:
+            b[4] = 4
+            a[8] = b[8] = 1
+            b[13] = b[14] = U64_MAX
+        initial[role], final[role] = tuple(a), tuple(b)
+        lines += [row(STOP, role, 1, reason), row(CPU, 1100 + 200*i, 1100 + 200*i, 150 + 100*i),
+                  row(PROGRESS, (13, 44, 76)[i], (255 ^ (1 << j)) << 8, 0),
+                  row(BUSINESS, 10 + 3*i, 10 + 3*i, 10 + 3*i),
+                  row(BUSINESS, 11 + 3*i, 11 + 3*i, 11 + 3*i),
+                  row(CPU, 1200 + 200*i, 1200 + 200*i, 200 + 100*i),
+                  row(RESTART, role, 2, 0x50 + i), row(RECOVERY, 1, 100, 8_000_000)]
+    lines.append(row(CPU, 1700, 1700, 450))
+    return lines, initial, final, receipts
+
+
+def change(probes, role, **slots):
+    words = list(probes[role])
+    for key, value in slots.items():
+        words[int(key[1:])] = value
+    probes[role] = tuple(words)
+
+
+class RecoveryIdentityTests(unittest.TestCase):
+    def check(self, lines, initial, final, receipts, epoch=EPOCH):
+        return check_transitions(lines, epoch, initial, final, receipts, require_control_ready=True)
+
+    def test_fresh_selectors(self):
+        for name, slots in (("normal", (0xC008, 0xC009, 0xC00A)),
+                            ("gaps", (0xC009, 0xC00C, 0xC011)),
+                            ("last legal slot", (0xC008, 0xC009, 0xFFFF))):
+            with self.subTest(case=name):
+                lines, a, b, receipts = witness()
+                for role, slot in zip(ORDER, slots, strict=True):
+                    change(b, role, s3=cap(slot))
+                self.check(lines, a, b, receipts)
+
+    def test_reject_invalid_selectors(self):
+        _, a, b, _ = witness()
+        normal = tuple(b[r][3] for r in ORDER)
+        cases = (
+            ("own retired", (a[6][3], normal[1], normal[2])),
+            ("zero", (0, normal[1], normal[2])),
+            ("previous boot", (cap(0xC008, 1), normal[1], normal[2])),
+            ("future boot", (normal[0], cap(0xC009, 3), normal[2])),
+            ("sibling retired", (a[7][3], normal[1], normal[2])),
+            ("unrestarted role", (cap(0xC002), normal[1], normal[2])),
+            ("below initial slots", (cap(0xBFFF), normal[1], normal[2])),
+            ("duplicate", (normal[0], normal[0], normal[2])),
+            ("regression", (cap(0xC00C), cap(0xC00B), cap(0xC00D))),
+            ("supervisor uses retired brain", (normal[0], normal[1], a[6][3])),
+            ("supervisor wrong boot", (normal[0], normal[1], cap(0xC00A, 3))),
+        )
+        for name, selectors in cases:
+            with self.subTest(case=name):
+                lines, a, b, receipts = witness()
+                for role, selector in zip(ORDER, selectors, strict=True):
+                    change(b, role, s3=selector)
+                with self.assertRaises(ValueError):
+                    self.check(lines, a, b, receipts)
+
+    def test_legal_phase_and_time_boundaries(self):
+        cases = [("normal", "initial", 6, {}),
+                 ("old ops phase 1", "initial", 6, dict(s4=1, s7=0)),
+                 ("old security phase 1", "initial", 7, dict(s4=1, s7=0)),
+                 ("old ops phase 1 with timestamp", "initial", 6, dict(s4=1)),
+                 ("old security phase 1 with timestamp", "initial", 7, dict(s4=1))]
+        _, a, b, _ = witness()
+        cases += [(f"replacement {role} equal tick", "final", role, dict(s7=b[role][6]))
+                  for role in ORDER]
+        for name, which, role, slots in cases:
+            with self.subTest(case=name):
+                lines, a, b, receipts = witness()
+                change(a if which == "initial" else b, role, **slots)
+                self.check(lines, a, b, receipts)
+
+    def test_reject_contradictory_phases_and_times(self):
+        _, a, b, _ = witness()
+        cases = [
+            ("old ops phase 3", "initial", 6, dict(s4=3)),
+            ("old security phase 4", "initial", 7, dict(s4=4)),
+            ("old ops phase 2 zero timestamp", "initial", 6, dict(s7=0)),
+            ("old security phase 2 early timestamp", "initial", 7, dict(s7=a[7][6]-1)),
+            ("new ops phase 3 zero timestamp", "final", 6, dict(s7=0)),
+            ("new security phase 3 early timestamp", "final", 7, dict(s7=b[7][6]-1)),
+            ("new supervisor phase 4 early timestamp", "final", 11, dict(s7=b[11][6]-1)),
+            ("new ops incomplete", "final", 6, dict(s4=2)),
+            ("new supervisor incomplete", "final", 11, dict(s4=3)),
+            ("old ops phase 1 early timestamp", "initial", 6, dict(s4=1, s7=a[6][6]-1)),
+            ("old security phase 1 early timestamp", "initial", 7, dict(s4=1, s7=a[7][6]-1)),
+        ]
+        cases += [(f"retired {role} timestamp after replacement start", "initial", role,
+                   dict(s7=b[role][6]+1)) for role in ORDER]
+        for name, which, role, slots in cases:
+            with self.subTest(case=name):
+                lines, a, b, receipts = witness()
+                change(a if which == "initial" else b, role, **slots)
+                with self.assertRaises(ValueError):
+                    self.check(lines, a, b, receipts)
+
+    def test_existing_receipt_and_recovery_checks(self):
+        for name, role, slots in (("old generation", 6, dict(s2=1)),
+                                  ("failed replacement", 7, dict(s15=1)),
+                                  ("old snapshot accepted", 6, dict(s13=0)),
+                                  ("missing new snapshot", 7, dict(s5=0)),
+                                  ("audit sequence changed", 11, dict(s8=2)),
+                                  ("old audit ACK accepted", 11, dict(s14=0))):
+            with self.subTest(case=name):
+                lines, a, b, receipts = witness()
+                change(b, role, **slots)
+                with self.assertRaises(ValueError):
+                    self.check(lines, a, b, receipts)
+        for name in ("no control ready", "no business progress", "no recovery debit", "receipt outside outage"):
+            with self.subTest(case=name):
+                lines, a, b, receipts = witness()
+                if name == "receipt outside outage":
+                    receipts[1]["completed_ns"] = b[6][6]
+                else:
+                    prefix = {"no control ready": CONTROL_READY, "no business progress": BUSINESS,
+                              "no recovery debit": RECOVERY}[name]
+                    lines = [line for line in lines if not line.startswith(prefix + " ")]
+                with self.assertRaises(ValueError):
+                    self.check(lines, a, b, receipts)
+
+
+if __name__ == "__main__":
+    unittest.main()

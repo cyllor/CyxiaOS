@@ -238,6 +238,12 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
     events = [line for line in lines if line.startswith((STOP + " ", RESTART + " "))]
     require(len(events) == 2 * len(RESTARTS), "wrong number of scoped retirements or replacements")
     prior_stop, asid_seen = -1, set(range(0xA0, 0xA0 + len(ROLES)))
+    # The signed allocator keeps BootEpoch in the upper bits, reserves every
+    # initial role slot, and consumes fresh u16 slots. The required serial
+    # STOP/RESTART pairs below establish allocation order in this fixture;
+    # gaps are valid (a failed allocation attempt may consume a slot).
+    require(0 < epoch < 2**48, "invalid recovery selector BootEpoch")
+    last_selector = (epoch << 16) | (0xC000 + len(ROLES) - 1)
     for i, (role, reason) in enumerate(RESTARTS):
         stop, restart = (lines.index(events[2 * i + offset]) for offset in (0, 1))
         (new_role, generation, asid), = rows([lines[restart]], RESTART)
@@ -256,9 +262,20 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
                 f"business cores did not advance during role {role} recovery")
         a, b = initial[role], final[role]
         require(a[:4] == (PROBE_MAGIC | role, epoch, 1, (epoch << 16) | (0xC000 + ROLES.index(role)))
-                and b[:3] == (PROBE_MAGIC | role, epoch, 2) and b[3] != a[3]
+                and b[:3] == (PROBE_MAGIC | role, epoch, 2)
                 and a[15] == b[15] == 0 and 0 < a[6] < b[6],
                 f"role {role} did not obtain fresh signed private state and a new selector")
+        require(b[3] >> 16 == epoch and b[3] > last_selector,
+                f"role {role} replacement selector is not fresh in this BootEpoch")
+        last_selector = b[3]
+        # Initial brain probes are sampled live: slot 7 may still be zero
+        # in phase 1, or already written before the phase-2 store. Completed
+        # phases must carry a clock witness. Compare only the same role's
+        # generations, allowing equal clock ticks at observation boundaries.
+        require((a[4] in (1, 2) if role != 11 else a[4] == 2)
+                and ((a[4] == 1 and a[7] == 0) or a[6] <= a[7] <= b[6])
+                and b[6] <= b[7],
+                f"role {role} recovery phase or timestamp contradicts its lifecycle")
         if role != 11:
             require(b[4] == 3 and b[5] > 0 and b[13] in (2**64 - 1, 2**64 - 4),
                     f"role {role} did not reject the retired snapshot selector and read its new view")
