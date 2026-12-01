@@ -21,7 +21,9 @@ class A12Dispatch(unittest.TestCase):
         self.root = Path(self.directory.name).resolve()
         self.document = json.loads(checker.DEFAULT.read_text())
         spec = self.document['spec']['path']
-        (self.root / spec).write_bytes((checker.ROOT / spec).read_bytes())
+        target = self.root / spec
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((checker.ROOT / spec).read_bytes())
         self.receipt = self.root / 'run' / 'summary.json'
         self.receipt.parent.mkdir()
         self.receipt.write_text('{"source_root":"/untrusted/archive"}\n')
