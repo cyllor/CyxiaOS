@@ -280,6 +280,59 @@ fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant
         w(&mut s, 2);
         w(&mut s, 2);
     }
+    if (12..=23).contains(&variant) {
+        begin(&mut s, b"reserved-memory");
+        property(&mut s, &mut strings, b"#address-cells", &2u32.to_be_bytes());
+        property(&mut s, &mut strings, b"#size-cells", &2u32.to_be_bytes());
+        if matches!(variant, 16 | 20) {
+            property(&mut s, &mut strings, b"status", b"disabled\0");
+        }
+        let translation: Vec<u8> = [0x45000000u64, 0x44000000, 0x1000]
+            .iter()
+            .flat_map(|x| x.to_be_bytes())
+            .collect();
+        let ranges: &[u8] = if matches!(variant, 14 | 19 | 20) {
+            &translation
+        } else {
+            &[]
+        };
+        property(&mut s, &mut strings, b"ranges", ranges);
+        if variant == 23 {
+            property(&mut s, &mut strings, b"ranges", &[]);
+        }
+        begin(&mut s, b"region");
+        if matches!(variant, 15 | 19) {
+            property(&mut s, &mut strings, b"status", b"disabled\0");
+        }
+        if matches!(variant, 14 | 16 | 17 | 19 | 20 | 23) {
+            let addr = if matches!(variant, 14 | 19 | 20) {
+                0x45000000u64
+            } else {
+                0x44000000u64
+            };
+            let reg: Vec<u8> = [addr, 0x1000]
+                .iter()
+                .flat_map(|x| x.to_be_bytes())
+                .collect();
+            property(&mut s, &mut strings, b"reg", &reg);
+        } else if matches!(variant, 13 | 22) {
+            property(&mut s, &mut strings, b"reg", &[]);
+        }
+        if matches!(variant, 12 | 13 | 15 | 17) {
+            property(&mut s, &mut strings, b"size", &0x1000u64.to_be_bytes());
+            property(&mut s, &mut strings, b"alignment", &0x1000u64.to_be_bytes());
+            let allowed: Vec<u8> = [0x44000000u64, 0x1000]
+                .iter()
+                .flat_map(|x| x.to_be_bytes())
+                .collect();
+            property(&mut s, &mut strings, b"alloc-ranges", &allowed);
+        }
+        if variant == 21 {
+            property(&mut s, &mut strings, b"reg", &[0; 8]);
+        }
+        w(&mut s, 2);
+        w(&mut s, 2);
+    }
     if nested {
         begin(&mut s, b"bus");
     }
@@ -790,4 +843,63 @@ fn rtc_identity_must_match_fixed_virt_device_not_just_the_aperture() {
         );
     }
     assert_eq!(parse_fdt(DTB).unwrap().rtc.unwrap().base.0, 0x0901_0000);
+}
+
+fn reserved_variant(variant: u8) -> Vec<u8> {
+    devices_variant(0, false, false, 16, variant)
+}
+
+#[test]
+fn enabled_dynamic_reservation_requires_static_reg() {
+    assert_eq!(parse_fdt(&reserved_variant(12)), Err(FdtError::Unsupported));
+}
+#[test]
+fn enabled_empty_reg_cannot_hide_dynamic_reservation() {
+    assert_eq!(parse_fdt(&reserved_variant(13)), Err(FdtError::Unsupported));
+}
+#[test]
+fn enabled_reserved_child_without_description_is_rejected() {
+    assert_eq!(parse_fdt(&reserved_variant(18)), Err(FdtError::Unsupported));
+    assert_eq!(parse_fdt(&reserved_variant(22)), Err(FdtError::Unsupported));
+}
+#[test]
+fn nonempty_reserved_ranges_cannot_misregister_physical_addresses() {
+    assert_eq!(parse_fdt(&reserved_variant(14)), Err(FdtError::Unsupported));
+    assert_eq!(parse_fdt(&reserved_variant(19)), Err(FdtError::Unsupported));
+}
+#[test]
+fn disabled_reserved_descriptions_do_not_allocate_or_reserve() {
+    for variant in [15, 16, 20] {
+        let mut info = parse_fdt(&reserved_variant(variant)).unwrap();
+        assert_eq!(info.reserved_count, 0);
+        assert_eq!(
+            cyxia_platform_virt::reserve_user_pool(&mut info, 4096)
+                .unwrap()
+                .start
+                .0,
+            0x44000000
+        );
+    }
+}
+#[test]
+fn static_reg_takes_precedence_and_reservation_is_excluded_from_pool() {
+    let mut info = parse_fdt(&reserved_variant(17)).unwrap();
+    assert_eq!(info.reserved_count, 1);
+    assert_eq!(info.reserved[0].start.0, 0x44000000);
+    assert_eq!(info.reserved[0].len, 4096);
+    assert_eq!(
+        cyxia_platform_virt::reserve_user_pool(&mut info, 4096)
+            .unwrap()
+            .start
+            .0,
+        0x44001000
+    );
+}
+#[test]
+fn malformed_reserved_reg_still_rejected() {
+    assert_eq!(parse_fdt(&reserved_variant(21)), Err(FdtError::Cells));
+}
+#[test]
+fn duplicate_reserved_ranges_is_rejected() {
+    assert_eq!(parse_fdt(&reserved_variant(23)), Err(FdtError::Structure));
 }
