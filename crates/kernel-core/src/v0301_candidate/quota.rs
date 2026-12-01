@@ -843,6 +843,12 @@ impl LocalQuota {
         Ok(())
     }
 
+    // A terminal ordinary completion slot cannot be reused. Page accounting
+    // record generations, by contrast, do not determine FrameMeta retirement.
+    fn retires_credit(&self, s: Slot) -> bool {
+        self.owner.resource == Resource::Credit && s.generation == u64::MAX
+    }
+
     fn returned(&self, s: Slot) -> Result<(u32, u32), Error> {
         let g = self.group(s.group, s.group_generation)?;
         let f = self
@@ -853,10 +859,29 @@ impl LocalQuota {
         if f > self.physical_limit || u > g.limit {
             return Err(Error::Invalid);
         }
+        if self.retires_credit(s) {
+            // Preflight both capacity changes before any completion proof or
+            // paired resource mutation. Keep subject allowance independent.
+            if s.physical != 1 {
+                return Err(Error::Invalid);
+            }
+            let limit = self.physical_limit.checked_sub(1).ok_or(Error::Invalid)?;
+            let free = f.checked_sub(1).ok_or(Error::Invalid)?;
+            if free > limit {
+                return Err(Error::Invalid);
+            }
+            return Ok((free, u));
+        }
         Ok((f, u))
     }
 
     fn release(&mut self, slot: usize, s: Slot, f: u32, u: u32) {
+        // returned() has already checked this decrement. Retain the registered
+        // slot ID and terminal generation so neither it nor its old token can
+        // be reused; only the local usable physical capacity decreases.
+        if self.retires_credit(s) {
+            self.physical_limit -= 1;
+        }
         self.physical_free = f;
         self.groups[s.group].free = u;
         self.slots[slot] = Slot {
@@ -894,5 +919,517 @@ impl LocalQuota {
         verify()?;
         self.release(token.slot, s, f, u);
         Ok(())
+    }
+}
+
+// Test-only fixture. Inject the last reusable generation without changing
+// any production transition. No hardware or native completion-owner proof.
+#[cfg(test)]
+mod final_gen_retirement_local_tests {
+    use super::*;
+    use core::cell::Cell;
+    extern crate std;
+    use std::println;
+
+    fn credit_fixture() -> LocalQuota {
+        // All 64 IDs are available in this standalone component fixture;
+        // this is not a claim about native registration or hardware inventory.
+        let mut q = LocalQuota::new(1, 1, Resource::Credit, 64).unwrap();
+        q.bind_group(0, 1, 64).unwrap();
+        q.slots[0].generation = u64::MAX - 1;
+        q
+    }
+
+    fn assert_terminal_credit(q: &mut LocalQuota, old: Token) {
+        assert_eq!(q.group_free(0, 1), Ok(64));
+        assert_eq!(q.rollback(old), Err(Error::Stale));
+        assert_eq!(
+            q.complete_after_proof(old, || panic!("old token called proof")),
+            Err(Error::Stale)
+        );
+        let rejected = q.prepare_with(0, 0, 1, 1, 1, || -> Result<(), Error> {
+            panic!("retired slot called reserve")
+        });
+        assert!(matches!(
+            rejected,
+            Err(PrepareError::Quota(Error::Exhausted))
+        ));
+        let remaining = (0..64)
+            .filter(|&i| {
+                q.completion_slots & (1u64 << i) != 0
+                    && q.slots[i].state == State::Free
+                    && q.slots[i].generation != u64::MAX
+            })
+            .count();
+        assert_eq!(remaining, 63);
+        let count_before = q.physical_free();
+        // Every other slot remains independently usable. Consuming them all
+        // demonstrates that any leftover accounting credit is not a real slot.
+        let mut live = std::vec::Vec::new();
+        for i in 1..64 {
+            live.push(q.prepare(i, 0, 1, 1, 1).unwrap());
+        }
+        assert_eq!(q.group_free(0, 1), Ok(1));
+        let count_after = q.physical_free();
+        for t in live {
+            q.rollback(t).unwrap();
+        }
+        println!(
+            "terminal: reported_before={count_before}, reusable={remaining}, reported_after_consuming_all_reusable={count_after}, subject_restored={:?}",
+            q.group_free(0, 1)
+        );
+        assert_eq!(q.group_free(0, 1), Ok(64));
+        assert_eq!(
+            (count_before as usize, count_after),
+            (remaining, 0),
+            "retired slot must not contribute reusable physical credit on any release path"
+        );
+        assert_eq!(q.physical_limit, 63);
+        assert_eq!(q.physical_free(), 63);
+    }
+
+    #[test]
+    fn unused_final_generation_rollback() {
+        let mut q = credit_fixture();
+        let t = q.prepare(0, 0, 1, 1, 1).unwrap();
+        assert_eq!(t.generation(), u64::MAX);
+        assert_eq!((q.physical_free(), q.group_free(0, 1)), (63, Ok(63)));
+        q.rollback(t).unwrap();
+        assert_terminal_credit(&mut q, t);
+    }
+
+    #[test]
+    fn active_final_generation_completion() {
+        let mut q = credit_fixture();
+        let t = q.prepare(0, 0, 1, 1, 1).unwrap();
+        q.activate(t).unwrap();
+        assert_eq!(q.rollback(t), Err(Error::Busy));
+        let calls = Cell::new(0);
+        q.complete_after_proof(t, || {
+            calls.set(calls.get() + 1);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(calls.get(), 1);
+        assert_terminal_credit(&mut q, t);
+    }
+
+    #[test]
+    fn unknown_final_generation_completion() {
+        let mut q = credit_fixture();
+        let t = q.prepare(0, 0, 1, 1, 1).unwrap();
+        q.activate(t).unwrap();
+        q.mark_unknown(t).unwrap();
+        assert_eq!(q.rollback(t), Err(Error::Busy));
+        let calls = Cell::new(0);
+        assert_eq!(
+            q.complete_after_proof(t, || {
+                calls.set(calls.get() + 1);
+                Err(Error::Busy)
+            }),
+            Err(Error::Busy)
+        );
+        assert_eq!(
+            (
+                q.physical_free(),
+                q.group_free(0, 1),
+                q.lookup(t).unwrap().state
+            ),
+            (63, Ok(63), State::Unknown)
+        );
+        q.complete_after_proof(t, || {
+            calls.set(calls.get() + 1);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(calls.get(), 2);
+        assert_terminal_credit(&mut q, t);
+    }
+
+    #[test]
+    fn ordinary_credit_release_control() {
+        let mut q = credit_fixture();
+        let t = q.prepare(1, 0, 1, 1, 1).unwrap();
+        q.rollback(t).unwrap();
+        let t2 = q.prepare(1, 0, 1, 1, 1).unwrap();
+        assert_eq!(t2.generation(), 2);
+        q.activate(t2).unwrap();
+        q.complete_after_proof(t2, || Ok(())).unwrap();
+        assert_eq!((q.physical_free(), q.group_free(0, 1)), (64, Ok(64)));
+    }
+
+    #[test]
+    fn page_accounting_slot_generation_is_not_physical_frame_generation() {
+        let mut q = LocalQuota::new(1, 1, Resource::Page, 8).unwrap();
+        q.bind_group(0, 1, 8).unwrap();
+        q.slots[0].generation = u64::MAX - 1;
+        let t = q.prepare(0, 0, 1, 3, 4).unwrap();
+        assert_eq!(t.generation(), u64::MAX);
+        q.rollback(t).unwrap();
+        // An accounting record is not a FrameMeta identity: this is a mock
+        // unused aggregated reservation. No physical frame is retired here.
+        assert_eq!((q.physical_free(), q.group_free(0, 1)), (8, Ok(8)));
+        let t2 = q.prepare(1, 0, 1, 8, 8).unwrap();
+        q.rollback(t2).unwrap();
+        println!(
+            "page accounting control: 8 physical and 8 subject units restored, other accounting slot remains usable"
+        );
+    }
+}
+
+#[cfg(test)]
+mod final_gen_retirement_paired_tests {
+
+    extern crate std;
+    use crate::{
+        control_plane::{Error, Identity},
+        frame_meta_v0199::{COUNT, FrameMeta, Ledger, PAGE, POOL_BYTES, RAM_BYTES, TABLE_BYTES},
+        security::{Error as FrameError, cap_record_v3::CapRecordV3},
+        v0301_candidate::{
+            capability::{AdmissionScope, FamilyRecord, ObjectAuthority, check_admission},
+            page_transfer::{Custody, FreePool},
+            pages::Owner,
+            quota::{GroupDelegation, LocalQuota, PageAdmissionRequest, PrepareError},
+        },
+    };
+    use cyxia_contracts::{MemoryRegion, PhysAddr, RegionKind};
+    use std::{println, vec};
+
+    const ID: u32 = (90 * 1024 * 1024 / PAGE) as u32;
+    const HOLDER: Identity = Identity {
+        id: 1,
+        generation: 2,
+    };
+    const TARGET: Identity = Identity {
+        id: 3,
+        generation: 4,
+    };
+    const SCOPE: AdmissionScope = AdmissionScope {
+        holder: HOLDER,
+        family_id: 1,
+        cap_id: 2,
+        record_generation: 3,
+        target: TARGET,
+        object_kind: 9,
+        owner_group: 0,
+        acl_generation: 1,
+        rights: 0,
+    };
+    const OBJECT: ObjectAuthority = ObjectAuthority {
+        target: TARGET,
+        object_kind: 9,
+        acl_generation: 1,
+        rights: 0,
+        open: true,
+        owner: Some(HOLDER),
+    };
+    const FAMILY: FamilyRecord = FamilyRecord {
+        family_id: SCOPE.family_id,
+        record: CapRecordV3 {
+            cap_id: SCOPE.cap_id,
+            holder: HOLDER,
+            target: TARGET,
+            parent_cap_id: 0,
+            parent_generation: 0,
+            deny_generation: 1,
+            rights: 0,
+            object_kind: 9,
+            state: 1,
+            depth: 0,
+            source_role: 5,
+            owner_group: 0,
+            record_generation: SCOPE.record_generation,
+        },
+    };
+    const REQUEST: PageAdmissionRequest = PageAdmissionRequest {
+        target: TARGET,
+        request_id: 1,
+        group_generation: 1,
+        page_slot: 0,
+        completion_slot: 0,
+    };
+
+    fn memory(start: u64, len: u64, kind: RegionKind) -> MemoryRegion {
+        MemoryRegion {
+            start: PhysAddr(start),
+            len,
+            kind,
+        }
+    }
+
+    fn memory_ledger(rows: &mut [FrameMeta]) -> Ledger<'_> {
+        Ledger::initialize(
+            rows,
+            memory(0, RAM_BYTES, RegionKind::Ram),
+            [
+                memory(0, 64 * 1024 * 1024, RegionKind::Reserved),
+                memory(64 * 1024 * 1024, TABLE_BYTES as u64, RegionKind::Reserved),
+                memory(74 * 1024 * 1024, POOL_BYTES, RegionKind::Reserved),
+                memory(82 * 1024 * 1024, POOL_BYTES, RegionKind::Reserved),
+            ],
+            &[],
+        )
+        .unwrap()
+    }
+
+    fn delegated_page(rows: &mut [FrameMeta]) -> (Ledger<'_>, FreePool<2>, LocalQuota, LocalQuota) {
+        let ledger = memory_ledger(rows);
+        let mut custody = Custody::<4>::new(1).unwrap();
+        let mut root = custody
+            .register::<2>(&ledger, Owner::Root, 1, &[ID, ID + 1])
+            .unwrap();
+        let mut cpu = custody.register::<2>(&ledger, Owner::Cpu2, 1, &[]).unwrap();
+        let batch = root.tail(2).unwrap();
+        custody
+            .export(&ledger, 1, &mut root, cpu.identity(), batch)
+            .unwrap();
+        custody.import(&ledger, 1, &mut cpu).unwrap();
+        custody.bind_group_quota(0, 1, 2, 2).unwrap();
+        let (pages, credits) = custody
+            .register_shard_quotas(
+                &cpu,
+                0b11,
+                &[GroupDelegation {
+                    group: 0,
+                    generation: 1,
+                    pages: 2,
+                    credits: 2,
+                }],
+            )
+            .unwrap();
+        (ledger, cpu, pages, credits)
+    }
+
+    use super::State;
+    use core::cell::Cell;
+
+    #[test]
+    fn paired_final_credit_generation_retains_unknown_and_retires_slot() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let (mut ledger, mut pool, mut pages, mut credits) = delegated_page(&mut rows);
+        credits.slots[0].generation = u64::MAX - 1; // only fixture injection, no actual transition replaced
+        let family = [FAMILY];
+        let mut accepted = pages
+            .admit_page_with_credit(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                check_admission(&family, SCOPE, &OBJECT).unwrap(),
+                REQUEST,
+            )
+            .unwrap();
+        let frame = accepted.handle().unwrap();
+        assert_eq!(accepted.credit.generation(), u64::MAX);
+        assert_ne!(frame.generation(), u64::MAX);
+        assert_eq!(
+            (
+                pool.free(),
+                pages.physical_free(),
+                credits.physical_free(),
+                credits.group_free(0, 1)
+            ),
+            (1, 1, 1, Ok(1))
+        );
+        pages
+            .mark_admission_unknown(&mut credits, &accepted)
+            .unwrap();
+        ledger.quarantine(frame).unwrap();
+        let calls = Cell::new(0);
+        assert_eq!(
+            pages.reclaim_admission(&mut credits, &mut pool, &mut ledger, &mut accepted, |_| {
+                calls.set(calls.get() + 1);
+                Err(FrameError::Unknown)
+            }),
+            Err(PrepareError::Resource(FrameError::Unknown))
+        );
+        assert_eq!(calls.get(), 1);
+        assert_eq!(accepted.handle(), Some(frame));
+        assert_eq!(
+            (
+                pool.free(),
+                pages.physical_free(),
+                pages.group_free(0, 1),
+                credits.physical_free(),
+                credits.group_free(0, 1)
+            ),
+            (1, 1, Ok(1), 1, Ok(1))
+        );
+        assert_eq!(credits.slots[0].state, State::Unknown);
+        pages
+            .reclaim_admission(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                &mut accepted,
+                |address| {
+                    assert_eq!(address, u64::from(frame.index()) * PAGE);
+                    calls.set(calls.get() + 1);
+                    Ok(()) // mock physical completion
+                },
+            )
+            .unwrap();
+        assert_eq!(calls.get(), 2);
+        assert_eq!(accepted.handle(), None);
+        assert_eq!(pool.free(), 2);
+        assert_eq!(pages.physical_free(), 2);
+        assert_eq!(pages.group_free(0, 1), Ok(2));
+        assert_eq!(credits.group_free(0, 1), Ok(2));
+        // F12 cardinality conformance: retired ordinary slots are not reusable.
+        let reusable = (0..64)
+            .filter(|&slot| {
+                credits.completion_slots & (1u64 << slot) != 0
+                    && credits.slots[slot].state == State::Free
+                    && credits.slots[slot].generation != u64::MAX
+            })
+            .count();
+        assert_eq!(reusable, 1);
+        assert_eq!(
+            credits.physical_free() as usize,
+            reusable,
+            "retired registered credit must not count as physically reusable"
+        );
+        assert_eq!(credits.physical_limit, 1);
+        println!(
+            "paired final credit: page free={}, credit free={}, subject free={:?}, reusable registered credit slots={}; rejected proof retained both charges",
+            pool.free(),
+            credits.physical_free(),
+            credits.group_free(0, 1),
+            reusable
+        );
+        let next = PageAdmissionRequest {
+            request_id: 2,
+            ..REQUEST
+        };
+        assert_eq!(
+            pages
+                .admit_page_with_credit(
+                    &mut credits,
+                    &mut pool,
+                    &mut ledger,
+                    check_admission(&family, SCOPE, &OBJECT).unwrap(),
+                    next
+                )
+                .err(),
+            Some(PrepareError::Quota(Error::Exhausted))
+        );
+        assert_eq!(pool.free(), 2);
+        let next = PageAdmissionRequest {
+            completion_slot: 1,
+            ..next
+        };
+        let mut live = pages
+            .admit_page_with_credit(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                check_admission(&family, SCOPE, &OBJECT).unwrap(),
+                next,
+            )
+            .unwrap();
+        let before = (
+            pool.free(),
+            credits.physical_free(),
+            credits.group_free(0, 1),
+        );
+        assert_eq!(before, (1, 0, Ok(1)));
+        assert_eq!(
+            pages.reclaim_admission(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                &mut accepted,
+                |_| panic!("stale replay invoked proof")
+            ),
+            Err(PrepareError::Quota(Error::Stale))
+        );
+        assert_eq!(
+            (
+                pool.free(),
+                credits.physical_free(),
+                credits.group_free(0, 1)
+            ),
+            before
+        );
+        ledger.quarantine(live.handle().unwrap()).unwrap();
+        pages
+            .reclaim_admission(&mut credits, &mut pool, &mut ledger, &mut live, |_| Ok(()))
+            .unwrap();
+        assert_eq!(
+            (
+                pool.free(),
+                credits.physical_free(),
+                credits.group_free(0, 1)
+            ),
+            (2, 1, Ok(2))
+        );
+        println!(
+            "exhausted slot denied before page reserve, other slot still works, old paired handle rejected without callback"
+        );
+    }
+
+    #[test]
+    fn paired_ordinary_generation_reuses_same_registered_slot() {
+        let mut rows = vec![FrameMeta::ZERO; COUNT];
+        let (mut ledger, mut pool, mut pages, mut credits) = delegated_page(&mut rows);
+        let family = [FAMILY];
+        let mut first = pages
+            .admit_page_with_credit(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                check_admission(&family, SCOPE, &OBJECT).unwrap(),
+                REQUEST,
+            )
+            .unwrap();
+        ledger.quarantine(first.handle().unwrap()).unwrap();
+        pages
+            .reclaim_admission(&mut credits, &mut pool, &mut ledger, &mut first, |_| Ok(()))
+            .unwrap();
+        assert_eq!(
+            (
+                pool.free(),
+                credits.physical_free(),
+                credits.group_free(0, 1)
+            ),
+            (2, 2, Ok(2))
+        );
+        let mut next = pages
+            .admit_page_with_credit(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                check_admission(&family, SCOPE, &OBJECT).unwrap(),
+                PageAdmissionRequest {
+                    request_id: 2,
+                    ..REQUEST
+                },
+            )
+            .unwrap();
+        assert_eq!(next.credit.generation(), 2);
+        assert_eq!(
+            pages.reclaim_admission(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                &mut first,
+                |_| panic!("stale proof")
+            ),
+            Err(PrepareError::Quota(Error::Stale))
+        );
+        ledger.quarantine(next.handle().unwrap()).unwrap();
+        pages
+            .reclaim_admission(&mut credits, &mut pool, &mut ledger, &mut next, |_| Ok(()))
+            .unwrap();
+        assert_eq!(
+            (
+                pool.free(),
+                credits.physical_free(),
+                credits.group_free(0, 1)
+            ),
+            (2, 2, Ok(2))
+        );
+        println!(
+            "ordinary paired generation control: slot reused at generation 2, stale proof not invoked, both charges restored"
+        );
     }
 }
