@@ -693,9 +693,9 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
         || !fits(g.distributor.0, g.distributor_len, 0x0800_0000, 0x0820_0000)
         || g.cpu.0 != 0x0801_0000
         || !fits(g.cpu.0, g.cpu_len, 0x0800_0000, 0x0820_0000)
-        || info
-            .rtc
-            .is_some_and(|r| !fits(r.base.0, r.len, 0x0900_0000, 0x0920_0000))
+        || info.rtc.is_some_and(|r| {
+            r.base.0 != 0x0901_0000 || !fits(r.base.0, r.len, 0x0900_0000, 0x0920_0000)
+        })
     {
         return Err(FdtError::Unsupported);
     }

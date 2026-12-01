@@ -742,10 +742,10 @@ fn rtc_must_fit_existing_platform_aperture() {
 
 #[test]
 fn rtc_end_boundary_checked_without_rejecting_exact_fit() {
-    let mut blob = mutate_cell(&[b"", b"pl031@9010000"], b"reg", 1, 0x091f_f000);
+    let mut blob = mutate_cell(&[b"", b"pl031@9010000"], b"reg", 3, 0x1f_0000);
     assert!(parse_fdt(&blob).is_ok());
     let (at, _) = property_offset(&blob, &[b"", b"pl031@9010000"], b"reg");
-    set(&mut blob, at + 12, 0x2000);
+    set(&mut blob, at + 12, 0x1f_1000);
     assert_eq!(parse_fdt(&blob), Err(FdtError::Unsupported));
 }
 
@@ -779,4 +779,15 @@ fn gic_cpu_interface_end_boundary_checked_without_rejecting_exact_fit() {
     let (at, _) = property_offset(&blob, &[b"", b"intc@8000000"], b"reg");
     set(&mut blob, at + 28, 0x1f_1000);
     assert_eq!(parse_fdt(&blob), Err(FdtError::Unsupported));
+}
+
+#[test]
+fn rtc_identity_must_match_fixed_virt_device_not_just_the_aperture() {
+    for base in [0x0900_1000, 0x0902_0000, 0x091f_f000] {
+        assert_eq!(
+            parse_fdt(&mutate_cell(&[b"", b"pl031@9010000"], b"reg", 1, base)),
+            Err(FdtError::Unsupported)
+        );
+    }
+    assert_eq!(parse_fdt(DTB).unwrap().rtc.unwrap().base.0, 0x0901_0000);
 }

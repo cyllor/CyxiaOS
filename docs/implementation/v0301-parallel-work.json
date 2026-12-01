@@ -2220,7 +2220,7 @@
       "dependencies": [
         "R48-F12-FINAL-GEN-RETIREMENT-01"
       ],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Activate only after actual ledger merge and exact HEAD/preimages/dependency reconciliation. Exercise actual root and shard version evolution across registration/export/import/cancel/unknown/ACK and local consume/reclaim, identity and saturation; only root semantic changes advance root version, local progress advances shard sequence. Reproduce concrete failures before modifying existing candidate logic. No second root/physical ledger, no new native registry/API, no FrameMeta/quota mutation or production activation. Identify exact existing native credit owners and propose main-owned composition contract separately; preserve UNKNOWN and source/target physical identity. Read fixed original OOXML and record RED/GREEN raw commands, exits, regressions, remaining native proof, complete patch and SHA256. Private handoff only; no remote public writes or duplicate CI.",
       "delivery": {
         "state": "NOT_RUN",
@@ -2237,6 +2237,12 @@
         "tree": "db4d5d0cd5b1110862ca71b55b40a0c1a9337fdd",
         "state": "DRAFT_REVIEW_HOLD",
         "reason": "Original member-level evidence validation and fresh CI pending; no L1 integration yet."
+      },
+      "integration_r59": {
+        "pr": 138,
+        "merge_commit": "b5f44e7c3ad27dc683a58734e2fcdb0290e47087",
+        "ci_run": 46597659036,
+        "scope": "Actual remote merge and post-merge 7/7 observed; historical raw-member review not independently repeated this round; L2/L3 and native ownership remain open."
       }
     },
     {
@@ -2371,6 +2377,81 @@
         "observed_base_blobs": {
           "crates/kernel-core/src/frames.rs": "801a9d71c14c5ec17fc32ff3745aa2634e6bc132",
           "crates/kernel-core/src/frame_meta_v0199.rs": "77f4eb93e8bfe025f9c45ca0bdc4658553152375"
+        }
+      }
+    },
+    {
+      "package_id": "R59-F12-CREDIT-SNAPSHOT-VERSION-01",
+      "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
+      "role": "F12 额度信用",
+      "base_sha": "b5f44e7c3ad27dc683a58734e2fcdb0290e47087",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F12 主§7.5.3–7.5.3.1",
+      "authority_objects": [
+        "existing candidate LocalQuota mutation version and complete related-shard credit/page facts only"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs",
+        "crates/kernel-core/src/v0301_candidate/versions.rs",
+        "crates/kernel-core/tests/v0301_page_transfer.rs",
+        "crates/kernel-core/tests/v0301_candidate.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs",
+        "crates/kernel-core/src/v0301_candidate/versions.rs",
+        "crates/kernel-core/tests/v0301_page_transfer.rs",
+        "crates/kernel-core/tests/v0301_candidate.rs"
+      ],
+      "shared_interface_version": "DRAFT additive candidate-internal or existing owner interface only; no ABI/schema/G1 freeze",
+      "dependencies": [
+        "R53-F12-ROOT-VERSION-CUSTODY-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after actual ledger merge, exact current HEAD/preimages and predecessor merge reconciliation. Independently reproduce credit-only mutation invalidating a combined observation while physical page sequence is unchanged. Use existing LocalQuota identity and checked monotonic local semantic sequence; additive candidate-internal exact version tuple for all relevant facts, not scalar compression/hash or second ledger. All affected version exhaustion checks precede resource callbacks and irreversible changes, including paired page/credit prepare, completion, rollback, unknown and regrant paths. No false return or duplicate counting on UNKNOWN, no increment for rejected or unchanged semantic operation; preserve root-vs-local distinction, two attempts, no multi-gate capture, existing lock/time budgets and old page-only observation coverage. Existing page_transfer.rs and all native owners read-only; if correct composition needs another authority/interface or G1 change, stop and request main review. No external ABI/schema or native activation. Real RED/GREEN, paired saturation/failure/old-identity and unrelated-shard regression, full raw private delivery.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/v0301_candidate/quota.rs": "0a01f1a52d3ce18f2b5b8de47f2a1a2e5bd2f21f",
+          "crates/kernel-core/src/v0301_candidate/versions.rs": "70214628d5701b3b6fd200cb68470550eebb0bc4",
+          "crates/kernel-core/tests/v0301_page_transfer.rs": "48293dd225ecbe3fcd9aed6bb24035cc550bcbd6",
+          "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8"
+        }
+      }
+    },
+    {
+      "package_id": "R59-HAL-D15-UART-FRAME-ORDER-01",
+      "task_id": "Automation_6a41cedaa3ac819182d01eff740f8d9b",
+      "role": "HAL 引导适配",
+      "base_sha": "b5f44e7c3ad27dc683a58734e2fcdb0290e47087",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F01 主§8.15/D15、§13.13–13.13.1; F14 主§8.14/10",
+      "authority_objects": [
+        "existing CPU0 ordinary UART frame stream and retained suffix; emergency owner unchanged"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/console.rs",
+        "kernel/src/arch/aarch64/console.rs",
+        "kernel/src/arch/aarch64/production/resident.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/console.rs",
+        "kernel/src/arch/aarch64/console.rs",
+        "kernel/src/arch/aarch64/production/resident.rs"
+      ],
+      "shared_interface_version": "DRAFT additive candidate-internal or existing owner interface only; no ABI/schema/G1 freeze",
+      "dependencies": [
+        "R53-HAL-PLATFORM-IDENTITY-BOUNDARY-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after ledger merge and preimage/dependency reconciliation. Reproduce F14 exact historical 156-byte interleave under real existing queue and direct writer; preserve complete stream order or explicit true loss, no prefix replay or fabricated sequence, single existing ordinary CPU0 writer and bounded per-turn TX budget. Do not wait/busy-loop on IRQ or introduce second queue/authority; preserve emergency elected owner/quiescent precondition and protected audit records. Existing signed_resident.rs, signed_business and signed_control are other-owner read-only; if safe routing requires their modification, return exact cross-package contract for main serial review rather than bypassing queue or silently suppressing logs. Directed short write/Again/queue-full/wrap/deadline and normal native tests; preserve F14 failures and record actual raw byte and timing evidence. No budget or ABI/schema change, no duplicate CI; private complete candidate only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/console.rs": "0d7fe4a75cb0654da522668e72b2feed6b4c42f9",
+          "kernel/src/arch/aarch64/console.rs": "19f5b5d0fdab1f686bbfdd991c79a5f3446faa3f",
+          "kernel/src/arch/aarch64/production/resident.rs": "78f6544baa7257d48a5c50de0321d0cafde11d1f"
         }
       }
     }
@@ -2625,6 +2706,16 @@
       "from": "R53-PHYS-RUNTIME-POOL-CUSTODY-01",
       "to": "R57-PHYS-FINAL-GEN-CLEAN-RETIRE-01",
       "condition": "Actual predecessor L1 merge; exact current preimages; formal acceptance remains open."
+    },
+    {
+      "from": "R53-F12-ROOT-VERSION-CUSTODY-01",
+      "to": "R59-F12-CREDIT-SNAPSHOT-VERSION-01",
+      "condition": "Actual predecessor L1 merge and exact compatible preimages; no formal proof closure."
+    },
+    {
+      "from": "R53-HAL-PLATFORM-IDENTITY-BOUNDARY-01",
+      "to": "R59-HAL-D15-UART-FRAME-ORDER-01",
+      "condition": "Actual predecessor L1 merge and exact compatible preimages; no formal proof closure."
     }
   ],
   "previous_round": {
@@ -3477,5 +3568,22 @@
       "R14-SINGLE-NET-TEST-AUDIT-01"
     ],
     "activation": "Only after actual ledger merge and exact HEAD/preimages/dependency reconciliation; no formal closure."
+  },
+  "r59_dispatch_checkpoint": {
+    "source_head": "b5f44e7c3ad27dc683a58734e2fcdb0290e47087",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "new_packages": [
+      "R59-F12-CREDIT-SNAPSHOT-VERSION-01",
+      "R59-HAL-D15-UART-FRAME-ORDER-01"
+    ],
+    "updated_packages": [
+      "R53-F12-ROOT-VERSION-CUSTODY-01"
+    ],
+    "hal_main_candidate": {
+      "pr": 141,
+      "head": "8b1a35944716e0180376eef5111b81ae7e7ec4bd",
+      "scope": "FDT parser only; main-owned pending CI, disjoint from D15."
+    },
+    "activation": "Only after actual ledger merge and current exact HEAD/preimages. Single-machine ALPN follow-up remains conditional on TLS package and test-consumer migration; no overlapping TLS write."
   }
 }
