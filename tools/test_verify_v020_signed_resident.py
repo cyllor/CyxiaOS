@@ -39,6 +39,39 @@ class ResidentBudgetTests(unittest.TestCase):
                 samples(*rows)
 
 
+class RecoveryBudgetTests(unittest.TestCase):
+    @staticmethod
+    def verify(rows):
+        from verify_v020_role_recovery import verify_recovery_budget
+        return verify_recovery_budget([
+            f"V020_SIGNED_RESIDENT_CPU a={observed} b={ledger} c={idle}"
+            for observed, ledger, idle in rows
+        ])
+
+    def setUp(self):
+        self.valid = [(1000 + 100 * i, 1000 + 100 * i, 100 + 50 * i) for i in range(8)]
+
+    def test_valid_recovery_samples_and_fully_idle_interval(self):
+        self.assertEqual(self.verify(self.valid), self.valid)
+        fully_idle = [(1000 + 100 * i, 1000 + 100 * i, 100 + 100 * i) for i in range(8)]
+        self.assertEqual(self.verify(fully_idle), fully_idle)
+
+    def test_reject_inconsistent_recovery_idle_deltas(self):
+        for label, row in (("overrun", (1100, 1100, 900)),
+                           ("regression", (1100, 1100, 99)),
+                           ("stalled", (1100, 1100, 100))):
+            with self.subTest(case=label), self.assertRaises(ValueError):
+                self.verify([self.valid[0], row, *self.valid[2:]])
+
+    def test_retain_count_and_counter_checks(self):
+        for label, rows in (("too few", self.valid[:-1]),
+                            ("ledger mismatch", [*self.valid[:-1], (1700, 1699, 450)]),
+                            ("observed regression", [*self.valid[:-1], (1600, 1600, 450)]),
+                            ("unsigned overflow", [*self.valid[:-1], (2**64, 2**64, 450)])):
+            with self.subTest(case=label), self.assertRaises(ValueError):
+                self.verify(rows)
+
+
 class TlsCheckpointRosterTests(unittest.TestCase):
     def test_tls_checkpoint_binds_role_slot_identity_and_generation(self):
         from hashlib import sha256
