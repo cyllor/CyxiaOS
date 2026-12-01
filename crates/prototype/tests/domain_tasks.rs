@@ -2340,3 +2340,301 @@ fn minimum_peers_progress_when_earlier_thread_does_not_execute() {
         assert_eq!(s.thread_cpu_ns(key(20)), Ok(0));
     }
 }
+
+// R48 D01: a late fault must retain its actual cost, and a move must
+// reserve the full destination obligation without displacing existing promises.
+fn conservation_thread(id: u64, cpu: u16, minimum: u64, budget: u64) -> ThreadSpec {
+    ThreadSpec {
+        allowed_mask: 0b1110,
+        ..spec(id, 1, cpu, minimum, budget)
+    }
+}
+
+#[test]
+fn conservation_late_delegated_overrun_keeps_broker_and_home_debits() {
+    let l = minimum_commitment_layout();
+    for (actual, late) in [(MS, true), (2 * MS, true), (MS, false)] {
+        let mut s = Scheduler::new();
+        s.register_group(key(1)).unwrap();
+        s.admit(conservation_thread(10, 1, 0, 20 * MS), l, 0)
+            .unwrap();
+        s.set_runnable(key(10), false, 0).unwrap();
+        let d = s
+            .dispatch_service_exact(key(10), 2, l, WINDOW_NS - MS, MS)
+            .unwrap()
+            .unwrap();
+        let finish = WINDOW_NS + if late { MS } else { 0 };
+        let result = if actual > MS {
+            Err(Error::Budget)
+        } else {
+            Ok(())
+        };
+        assert_eq!(s.complete(d, actual, RunState::Blocked, finish), result);
+        assert_eq!(
+            s.complete(d, actual, RunState::Blocked, finish),
+            Err(Error::Stale)
+        );
+        assert_eq!(s.thread_cpu_ns(key(10)), Ok(actual));
+        assert_eq!(s.stats().actual_ns, actual);
+        assert_eq!(s.stats().overruns, u64::from(actual > MS));
+        assert_eq!(s.quarantine_mask(), if actual > MS { 4 } else { 0 });
+        assert_eq!(
+            s.cpu_window_usage(2, finish),
+            Ok((if late { actual } else { 0 }, 0))
+        );
+        assert_eq!(s.cpu_window_usage(1, finish), Ok((0, 0)));
+        assert_eq!(s.dispatch(0, l, finish, 1), Err(Error::Auth));
+        s.set_runnable(key(10), true, finish).unwrap();
+        let next = s.dispatch(1, l, finish, 20 * MS).unwrap().unwrap();
+        assert_eq!(next.reserved_ns, 20 * MS - if late { actual } else { 0 });
+        s.cancel_unstarted(next, finish).unwrap();
+        assert_eq!(s.thread_cpu_ns(key(10)), Ok(actual));
+    }
+}
+
+#[test]
+fn conservation_late_local_overrun_preserves_cost_and_rejects_weight_receipt() {
+    let l = minimum_commitment_layout();
+    for actual in [MS, 2 * MS] {
+        let mut s = Scheduler::new();
+        s.register_group(key(1)).unwrap();
+        s.install_weight(key(1), 2, stamp(1, 0, 0), 0).unwrap();
+        s.admit(conservation_thread(10, 1, 0, 20 * MS), l, 0)
+            .unwrap();
+        let d = s.dispatch(1, l, WINDOW_NS - MS, MS).unwrap().unwrap();
+        assert_eq!(d.reason, DispatchReason::Weighted);
+        let finish = WINDOW_NS + MS;
+        assert_eq!(
+            s.complete(d, actual, RunState::Runnable, finish),
+            if actual > MS {
+                Err(Error::Budget)
+            } else {
+                Ok(())
+            }
+        );
+        assert_eq!(
+            s.policy_receipt(key(1)),
+            Ok(if actual > MS { 0 } else { 1 })
+        );
+        assert_eq!(s.thread_cpu_ns(key(10)), Ok(actual));
+        assert_eq!(s.cpu_window_usage(1, finish), Ok((actual, 0)));
+        assert_eq!(s.quarantine_mask(), if actual > MS { 2 } else { 0 });
+        s.relocate(key(10), 2, l, finish).unwrap();
+        assert_eq!(s.cpu_window_usage(1, finish), Ok((actual, 0)));
+        assert_eq!(s.cpu_window_usage(2, finish), Ok((actual, 0)));
+        let next = s.dispatch(2, l, finish, 20 * MS).unwrap().unwrap();
+        assert_eq!(next.reserved_ns, 20 * MS - actual);
+    }
+}
+
+#[test]
+fn conservation_late_fault_and_peer_receipts_are_order_independent() {
+    let l = minimum_commitment_layout();
+    for fault_first in [true, false] {
+        let mut s = Scheduler::new();
+        s.register_group(key(1)).unwrap();
+        for id in [10, 20] {
+            s.admit(conservation_thread(id, 1, 0, 20 * MS), l, 0)
+                .unwrap();
+            s.set_runnable(key(id), false, 0).unwrap();
+        }
+        let a = s
+            .dispatch_service_exact(key(10), 2, l, WINDOW_NS - MS, MS)
+            .unwrap()
+            .unwrap();
+        let b = s
+            .dispatch_service_exact(key(20), 3, l, WINDOW_NS - MS, MS)
+            .unwrap()
+            .unwrap();
+        let ta = WINDOW_NS + MS;
+        let tb = WINDOW_NS + 2 * MS;
+        if fault_first {
+            assert_eq!(
+                s.complete(a, 2 * MS, RunState::Blocked, ta),
+                Err(Error::Budget)
+            );
+            assert_eq!(s.active(3), Some(b));
+            assert_eq!(s.dispatch(1, l, ta, 1), Err(Error::Busy));
+            s.complete(b, 750_000, RunState::Blocked, tb).unwrap();
+        } else {
+            s.complete(b, 750_000, RunState::Blocked, tb).unwrap();
+            assert_eq!(s.active(2), Some(a));
+            assert_eq!(s.dispatch(1, l, tb, 1), Err(Error::Busy));
+            assert_eq!(
+                s.complete(a, 2 * MS, RunState::Blocked, ta),
+                Err(Error::Budget)
+            );
+        }
+        assert_eq!(s.stats().actual_ns, 2_750_000);
+        assert_eq!(s.stats().overruns, 1);
+        assert_eq!(s.quarantine_mask(), 4);
+        assert_eq!(
+            s.complete(a, 2 * MS, RunState::Blocked, ta),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            s.complete(b, 750_000, RunState::Blocked, tb),
+            Err(Error::Stale)
+        );
+        assert_eq!(s.cpu_window_usage(3, tb), Ok((750_000, 0)));
+        let peer = s
+            .dispatch_service(key(20), 3, l, tb, 20 * MS)
+            .unwrap()
+            .unwrap();
+        assert_eq!(peer.reserved_ns, 19_250_000);
+        s.cancel_unstarted(peer, tb).unwrap();
+        s.set_runnable(key(10), true, tb).unwrap();
+        let home = s.dispatch(1, l, tb, 20 * MS).unwrap().unwrap();
+        assert_eq!(home.reserved_ns, 18 * MS, "fault_first={fault_first}");
+    }
+}
+
+#[test]
+fn conservation_large_late_fault_cannot_move_its_debt_to_a_healthy_cpu() {
+    let l = minimum_commitment_layout();
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    s.admit(conservation_thread(10, 1, 0, 20 * MS), l, 0)
+        .unwrap();
+    let d = s.dispatch(1, l, WINDOW_NS - MS, MS).unwrap().unwrap();
+    let finish = WINDOW_NS + 94 * MS;
+    assert_eq!(
+        s.complete(d, 95 * MS, RunState::Runnable, finish),
+        Err(Error::Budget)
+    );
+    assert_eq!(s.cpu_window_usage(1, finish), Ok((95 * MS, 0)));
+    assert_eq!(s.relocate(key(10), 2, l, finish), Err(Error::Budget));
+    assert_eq!(s.committed_ns(1), 20 * MS);
+    assert_eq!(s.cpu_window_usage(2, finish), Ok((0, 0)));
+    s.relocate(key(10), 2, l, 2 * WINDOW_NS).unwrap();
+    assert_eq!(s.thread_cpu_ns(key(10)), Ok(95 * MS));
+    assert_eq!(s.quarantine_mask(), 2);
+}
+
+// Seed the destination with 20 ms real cost and a separate outstanding
+// minimum. The optional delegated credit is fully refundable until settled.
+fn conservation_migration_setup(
+    src: u16,
+    dst: u16,
+    actual: u64,
+    peer: u64,
+    delegated: bool,
+) -> (Scheduler, Option<Dispatch>) {
+    let l = minimum_commitment_layout();
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    s.admit(conservation_thread(10, src, 0, 10 * MS), l, 0)
+        .unwrap();
+    s.admit(conservation_thread(20, dst, 0, 20 * MS), l, 0)
+        .unwrap();
+    let a = s
+        .dispatch(usize::from(src), l, 0, 10 * MS)
+        .unwrap()
+        .unwrap();
+    let b = s
+        .dispatch(usize::from(dst), l, 0, 20 * MS)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        s.complete(a, actual * MS, RunState::Runnable, actual * MS),
+        if actual > 10 {
+            Err(Error::Budget)
+        } else {
+            Ok(())
+        }
+    );
+    s.complete(b, 20 * MS, RunState::Exited, 20 * MS).unwrap();
+    s.remove(key(20)).unwrap();
+    s.admit(
+        conservation_thread(21, dst, peer * MS, peer * MS),
+        l,
+        20 * MS,
+    )
+    .unwrap();
+    let remote = if delegated {
+        s.set_runnable(key(21), false, 20 * MS).unwrap();
+        let broker = (1..=3).find(|cpu| *cpu != src && *cpu != dst).unwrap();
+        Some(
+            s.dispatch_service_exact(key(21), usize::from(broker), l, 20 * MS, 30 * MS)
+                .unwrap()
+                .unwrap(),
+        )
+    } else {
+        None
+    };
+    assert_eq!(s.admission_observation(usize::from(dst)).0, peer * MS);
+    (s, remote)
+}
+
+#[test]
+fn conservation_migration_preserves_minimum_at_exact_cap_on_all_business_cpus() {
+    let l = minimum_commitment_layout();
+    for (src, dst) in [(1, 2), (2, 3), (3, 1)] {
+        for (actual, peer) in [(10, 60), (12, 58), (12, 60)] {
+            let (mut s, _) = conservation_migration_setup(src, dst, actual, peer, false);
+            let dst = usize::from(dst);
+            let src = usize::from(src);
+            let admitted = 20 + actual + peer <= 90;
+            assert_eq!(
+                s.relocate(key(10), dst, l, 20 * MS),
+                if admitted { Ok(()) } else { Err(Error::Budget) }
+            );
+            assert_eq!(s.committed_ns(src), if admitted { 0 } else { 10 * MS });
+            assert_eq!(s.cpu_window_usage(src, 20 * MS), Ok((actual * MS, 0)));
+            assert_eq!(
+                s.cpu_window_usage(dst, 20 * MS),
+                Ok(((20 + if admitted { actual } else { 0 }) * MS, 0))
+            );
+            assert_eq!(s.thread_cpu_ns(key(10)), Ok(actual * MS));
+            let d = s.dispatch(dst, l, 20 * MS, peer * MS).unwrap().unwrap();
+            assert_eq!(
+                (d.thread, d.reason, d.reserved_ns),
+                (key(21), DispatchReason::Minimum, peer * MS)
+            );
+        }
+    }
+}
+
+#[test]
+fn conservation_pending_refund_remains_reserved_before_migration() {
+    let l = minimum_commitment_layout();
+    for (actual, peer) in [(10, 60), (12, 58), (12, 60)] {
+        let (mut s, remote) = conservation_migration_setup(3, 1, actual, peer, true);
+        let remote = remote.unwrap();
+        let admitted = 20 + actual + peer <= 90;
+        assert_eq!(
+            s.relocate(key(10), 1, l, 20 * MS),
+            if admitted { Ok(()) } else { Err(Error::Budget) }
+        );
+        assert_eq!(s.active(2), Some(remote));
+        assert_eq!(s.admission_observation(1).0, peer * MS);
+        s.cancel_unstarted(remote, 20 * MS).unwrap();
+        assert_eq!(s.cancel_unstarted(remote, 20 * MS), Err(Error::Stale));
+        assert_eq!(s.cpu_window_usage(2, 20 * MS), Ok((0, 0)));
+        s.set_runnable(key(21), true, 20 * MS).unwrap();
+        let d = s.dispatch(1, l, 20 * MS, peer * MS).unwrap().unwrap();
+        assert_eq!((d.thread, d.reserved_ns), (key(21), peer * MS));
+    }
+}
+
+#[test]
+fn conservation_migration_retries_only_after_real_receipt_releases_room() {
+    let l = minimum_commitment_layout();
+    let (mut s, remote) = conservation_migration_setup(3, 1, 12, 60, true);
+    let remote = remote.unwrap();
+    assert_eq!(s.relocate(key(10), 1, l, 20 * MS), Err(Error::Budget));
+    assert_eq!(s.committed_ns(3), 10 * MS);
+    assert_eq!(s.committed_ns(1), 60 * MS);
+    assert_eq!(s.cpu_window_usage(1, 20 * MS), Ok((20 * MS, 0)));
+    assert_eq!(s.active(2), Some(remote));
+    s.complete(remote, 10 * MS, RunState::Blocked, 30 * MS)
+        .unwrap();
+    s.relocate(key(10), 1, l, 30 * MS).unwrap();
+    assert_eq!(s.committed_ns(3), 0);
+    assert_eq!(s.cpu_window_usage(1, 30 * MS), Ok((32 * MS, 0)));
+    assert_eq!(s.admission_observation(1).0, 50 * MS);
+    assert_eq!(s.cpu_window_usage(3, 30 * MS), Ok((12 * MS, 0)));
+    assert_eq!(s.cpu_window_usage(2, 30 * MS), Ok((10 * MS, 0)));
+    assert_eq!(s.thread_cpu_ns(key(10)), Ok(12 * MS));
+    assert_eq!(s.quarantine_mask(), 8);
+}
