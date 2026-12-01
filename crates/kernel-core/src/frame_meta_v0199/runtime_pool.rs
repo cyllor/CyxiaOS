@@ -70,6 +70,11 @@ impl<'a> RuntimePool<'a> {
         if row.owner_slot != owner.slot || row.owner_generation != owner.generation {
             return Err(Error::Stale);
         }
+        // An owned row must have an issued, nonzero frame generation.
+        // Do not issue a pin or invoke a revocation proof on corrupt identity.
+        if row.frame_generation == 0 {
+            return Err(Error::Conflict);
+        }
         if row.flags != ALLOCATED || row.refcnt != 1 {
             return Err(Error::Busy);
         }
@@ -119,6 +124,11 @@ impl<'a> RuntimePool<'a> {
         if row.owner_slot != owner.slot || row.owner_generation != owner.generation {
             return Err(Error::Stale);
         }
+        // An owned row must have an issued, nonzero frame generation.
+        // Do not issue a pin or invoke a revocation proof on corrupt identity.
+        if row.frame_generation == 0 {
+            return Err(Error::Conflict);
+        }
         if !matches!(row.flags, ALLOCATED | QUARANTINED) || !row.only_mapping_refs(1) {
             return Err(Error::Busy);
         }
@@ -132,6 +142,98 @@ impl<'a> RuntimePool<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custody_zero_frame_generation_cannot_issue_pin() {
+        let base = 0x4400_0000;
+        let address = base + PAGE;
+        let mut rows = [FrameMeta::ZERO; 2];
+        let mut pool = RuntimePool::initialize(&mut rows, base, 1).unwrap();
+        let owner = Owner {
+            slot: 7,
+            generation: 1,
+        };
+        pool.map_zeroed(address, owner, || {}).unwrap();
+        pool.0.pool_row(address).unwrap().frame_generation = 0;
+        let before = *pool.0.pool_row(address).unwrap();
+        assert_eq!(pool.pin(address, owner).err(), Some(Error::Conflict));
+        assert_eq!(*pool.0.pool_row(address).unwrap(), before);
+    }
+
+    #[test]
+    fn custody_zero_frame_generation_cannot_revoke() {
+        let base = 0x4400_0000;
+        let address = base + PAGE;
+        let mut rows = [FrameMeta::ZERO; 2];
+        let mut pool = RuntimePool::initialize(&mut rows, base, 1).unwrap();
+        let owner = Owner {
+            slot: 7,
+            generation: 1,
+        };
+        pool.map_zeroed(address, owner, || {}).unwrap();
+        pool.0.pool_row(address).unwrap().frame_generation = 0;
+        let before = *pool.0.pool_row(address).unwrap();
+        let mut called = false;
+        assert_eq!(
+            pool.revoke(address, owner, |_| {
+                called = true;
+                Ok(())
+            }),
+            Err(Error::Conflict)
+        );
+        assert!(!called);
+        assert_eq!(*pool.0.pool_row(address).unwrap(), before);
+    }
+
+    #[test]
+    fn custody_last_generation_unmap_is_not_a_zero_proof() {
+        let base = 0x4400_0000;
+        let address = base + PAGE;
+        let mut rows = [FrameMeta::ZERO; 3];
+        let mut pool = RuntimePool::initialize(&mut rows, base, 1).unwrap();
+        let owner = Owner {
+            slot: 7,
+            generation: 1,
+        };
+        pool.0.pool_row(address).unwrap().frame_generation = u64::MAX - 1;
+        pool.map_zeroed(address, owner, || {}).unwrap();
+        let pin = pool.pin(address, owner).unwrap();
+        assert_eq!(pool.revoke(address, owner, |_| panic!()), Err(Error::Busy));
+        pool.unpin(pin).unwrap();
+        assert_eq!(
+            pool.revoke(address, owner, |_| Err(Error::Unknown)),
+            Err(Error::Unknown)
+        );
+        let held = *pool.0.pool_row(address).unwrap();
+        assert_eq!(
+            (
+                held.frame_generation,
+                held.refcnt,
+                held.owner_generation,
+                held.flags
+            ),
+            (u64::MAX, 1, 1, QUARANTINED)
+        );
+        assert_eq!(
+            pool.revoke(address, owner, |_| Err(Error::Unknown)),
+            Err(Error::Unknown)
+        );
+        assert_eq!(*pool.0.pool_row(address).unwrap(), held);
+        pool.revoke(address, owner, |owned| {
+            assert!(owned);
+            Ok(())
+        })
+        .unwrap();
+        let dirty = FrameMeta::unowned(QUARANTINED | DIRTY, u64::MAX);
+        assert_eq!(*pool.0.pool_row(address).unwrap(), dirty);
+        assert_eq!(
+            pool.map_zeroed(address, owner, || panic!()),
+            Err(Error::Capacity)
+        );
+        assert_eq!(*pool.0.pool_row(address).unwrap(), dirty);
+        let inv = pool.0.inventory().unwrap();
+        assert_eq!((inv.free, inv.quarantined), (1, 1));
+    }
 
     #[test]
     fn exact_pin_blocks_revoke_and_cannot_release_a_reused_page() {

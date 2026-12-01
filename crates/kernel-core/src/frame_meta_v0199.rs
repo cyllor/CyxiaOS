@@ -677,6 +677,15 @@ impl<'a> Ledger<'a> {
                 if r.flags & !(STATE | DIRTY | SECRET) != 0 || state > PERMANENT {
                     return Err(Error::Conflict);
                 }
+                // Reservations have no published references and have not
+                // supplied a zero proof yet. An exhausted FREE row is not
+                // allocatable: reject the inventory rather than inflating it
+                // or retiring a row behind the allocator's back.
+                if (state == RESERVED && (r.flags != RESERVED | DIRTY || !r.empty_refs()))
+                    || (state == FREE && r.frame_generation == u64::MAX)
+                {
+                    return Err(Error::Conflict);
+                }
                 // Pool-mode quarantine mirrors the pool's unowned dirty pages
                 // (failed zeroing or completed revocation): fenced from reuse
                 // until a zero proof, with no owner and possibly generation 0.
@@ -1164,6 +1173,7 @@ impl<'a> Ledger<'a> {
         let r = self.pool_row(address)?;
         if !(r.flags == (FREE | DIRTY) || r.flags == (QUARANTINED | DIRTY))
             || r.owner_slot != NONE
+            || r.owner_generation != 0
             || !r.empty_refs()
         {
             return Err(Error::Busy);
@@ -1209,6 +1219,7 @@ impl<'a> Ledger<'a> {
         let r = self.pool_row(address)?;
         if !(r.flags == (FREE | DIRTY) || r.flags == (QUARANTINED | DIRTY))
             || r.owner_slot != NONE
+            || r.owner_generation != 0
             || !r.empty_refs()
         {
             return Err(Error::Busy);
@@ -1220,7 +1231,10 @@ impl<'a> Ledger<'a> {
     /// exhaustion in the pool). Retirement is monotone and keeps history.
     fn record_retired(&mut self, address: u64) -> Result<(), Error> {
         let r = self.pool_row(address)?;
-        if !matches!(r.flags & STATE, FREE | QUARANTINED) || r.owner_slot != NONE || !r.empty_refs()
+        if !matches!(r.flags & STATE, FREE | QUARANTINED)
+            || r.owner_slot != NONE
+            || r.owner_generation != 0
+            || !r.empty_refs()
         {
             return Err(Error::Busy);
         }
@@ -1400,6 +1414,77 @@ mod tests {
             &[],
         )
         .unwrap()
+    }
+
+    #[test]
+    fn custody_inventory_rejects_reserved_references_and_noncanonical_flags() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let h = ledger
+            .reserve(Owner {
+                slot: 7,
+                generation: 2,
+            })
+            .unwrap();
+        let i = h.index() as usize;
+        let valid = ledger.rows[i];
+        let mut invalid = [valid; 6];
+        invalid[0].refcnt = 1;
+        invalid[1].pin_count = 1;
+        invalid[2].dma_inflight = 1;
+        invalid[3].share_count = 1;
+        invalid[4].flags = RESERVED;
+        invalid[5].flags |= SECRET;
+        for r in invalid {
+            ledger.rows[i] = r;
+            assert_eq!(ledger.inventory(), Err(Error::Conflict), "{r:?}");
+            assert_eq!(ledger.rows[i], r);
+        }
+        ledger.rows[i] = valid;
+        assert_eq!(ledger.inventory().unwrap().reserved, 1);
+    }
+
+    #[test]
+    fn custody_inventory_does_not_count_exhausted_free_rows() {
+        let base = 0x4000_0000;
+        let ram = [pool_ram(base, 3)];
+        let mut rows = [FrameMeta::ZERO; 3];
+        let l = Ledger::initialize_pool(&mut rows, base, &ram, &[]).unwrap();
+        for flags in [FREE, FREE | DIRTY] {
+            let r = FrameMeta::unowned(flags, u64::MAX);
+            l.rows[0] = r;
+            assert_eq!(l.inventory(), Err(Error::Conflict));
+            assert_eq!(l.rows[0], r);
+        }
+        l.rows[0] = FrameMeta::unowned(QUARANTINED | DIRTY, u64::MAX);
+        let inv = l.inventory().unwrap();
+        assert_eq!((inv.free, inv.quarantined), (2, 1));
+        l.rows[0] = FrameMeta::unowned(PERMANENT, u64::MAX);
+        let inv = l.inventory().unwrap();
+        assert_eq!((inv.free, inv.permanent), (2, 1));
+    }
+
+    #[test]
+    fn custody_recorder_cannot_erase_inconsistent_owner_generation() {
+        let base = 0x4000_0000;
+        let ram = [pool_ram(base, 2)];
+        let mut rows = [FrameMeta::ZERO; 2];
+        let mut l = Ledger::initialize_pool(&mut rows, base, &ram, &[]).unwrap();
+        for flags in [FREE | DIRTY, QUARANTINED | DIRTY] {
+            let r = FrameMeta {
+                owner_generation: 7,
+                ..FrameMeta::unowned(flags, 2)
+            };
+            for transition in [
+                Ledger::record_zero_failed,
+                Ledger::record_cleaned,
+                Ledger::record_retired,
+            ] {
+                l.rows[0] = r;
+                assert_eq!(transition(&mut l, base), Err(Error::Busy));
+                assert_eq!(l.rows[0], r);
+            }
+        }
     }
 
     #[test]
