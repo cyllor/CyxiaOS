@@ -54,7 +54,7 @@ TOOL_NAMES = ('run_v13_a10.py', 'verify_v13_a10.py', 'run_v13_a02.py',
     'build_unified.py', 'check_elf.py', 'verify_v13_model.py', 'run_qemu.py',
     'transport.py', 'verify_smp.py', 'doctor.py', 'check_prototype_evidence.py',
     'v13_a10_budget.py', 'v13_a10_fault_scope.py',
-    'verify_unified.py')
+    'verify_unified.py', 'verify_qemu_attestation.py')
 
 
 def config_bytes(binding: dict) -> bytes:

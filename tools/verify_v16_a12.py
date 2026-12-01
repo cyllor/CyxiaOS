@@ -56,6 +56,7 @@ VERIFIER_FILES = (
     'tools/verify_domains.py',
     'tools/verify_smp.py',
     'tools/verify_unified.py',
+    'tools/verify_qemu_attestation.py',
     'tools/verify_unified_capture.py',
     'tools/verify_unified_disk.py',
     'tools/verify_ed25519.py',
@@ -201,7 +202,7 @@ def verify_capture(capture, *, source_root, build_manifest, formatter, qemu_sour
             'capture native source differs')
     # These fixed tools actually produced/decoded the native capture. New A12
     # receipt/catalogue entrypoints were not executed during that earlier run.
-    capture_tools = ('verify_unified.py', 'verify_domains.py', 'build_unified.py',
+    capture_tools = ('verify_unified.py', 'verify_qemu_attestation.py', 'verify_domains.py', 'build_unified.py',
                      'check_elf.py', 'transport.py', 'check_v13_boot_disk.py',
                      'check_v13_disk.py', 'check_v13_filesystem.py',
                      'cluster_native_journal.py', 'verify_unified_capture.py',

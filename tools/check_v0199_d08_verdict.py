@@ -16,7 +16,7 @@ from v020_production_media import BLOCK_BYTES, REDO_HEADER_BYTES, SECURITY_HOME
 from v020_production_modes import rows
 from v020_production_qemu import SCRATCH_BYTES
 from v020_snapshot_envelopes import DATA_START, crc32c_zeroed
-from verify_unified import PINNED_QEMU_COMMIT, PINNED_QEMU_PATCH_SHA256, PATCHED_QEMU_SOURCE_SHA256
+from verify_qemu_attestation import PINNED_QEMU_COMMIT, PINNED_QEMU_PATCH_SHA256, PATCHED_QEMU_SOURCE_SHA256
 from verify_v0199_d08_flush import (
     COUNTERS, FLUSH, ROLES, check_device, check_reopen, reopen_argv, replay_reopen_qmp, verify_disk,
 )
@@ -37,7 +37,7 @@ SUPPORT_SOURCES = (
     "check_elf.py", "check_prototype_evidence.py", "check_v13_disk.py", "elf64.py",
     "issue_v0199_verdict.py", "qmp_stdio.py", "run_qemu.py", "transport.py", "v0199_formal_run.py",
     "v020_production_media.py", "v020_production_modes.py", "v020_production_qemu.py",
-    "v020_snapshot_envelopes.py", "verify_smp.py", "verify_unified.py", "verify_v0199_a53_handoff.py",
+    "v020_snapshot_envelopes.py", "verify_smp.py", "verify_qemu_attestation.py", "verify_v0199_a53_handoff.py",
     "verify_v0199_d08_flush.py", "verify_v0199_verdicts.py", "verify_v020_g0_freeze.py",
     "verify_v020_sec_f.py", "verify_v020_signed_resident.py",
 )

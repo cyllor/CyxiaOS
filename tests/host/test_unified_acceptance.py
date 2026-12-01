@@ -341,7 +341,7 @@ class Acceptance(unittest.TestCase):
                 if command[-1]=='--version':return 'QEMU emulator version 10.2.2 (v10.2.2-dirty)\n'
                 return 'f8ed81651e61d9c2166df6121ce2af0f44f06b3e\n'
             status=''.join(f' M {name}\n' for name in files)
-            with patch('verify_unified.PATCHED_QEMU_SOURCE_SHA256',hashes), \
+            with patch('verify_qemu_attestation.PATCHED_QEMU_SOURCE_SHA256',hashes), \
                  patch('verify_unified.subprocess.check_output',side_effect=output), \
                  patch('verify_unified.subprocess.run') as run:
                 run.return_value.stdout=status;run.return_value.returncode=0
