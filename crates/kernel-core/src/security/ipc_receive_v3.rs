@@ -351,6 +351,24 @@ impl<const N: usize> DirectionalEndpoint<N> {
         }
         Ok(ticket.message.bytes().len())
     }
+    fn is_retired_ack(&self, seq: u64) -> bool {
+        seq != 0 && seq == self.retired
+    }
+    /// Only the exact latest retired ACK may succeed without an active
+    /// dequeue batch. This query cannot retire a new DONE or release credit.
+    pub(crate) fn ack_retired(
+        &self,
+        actor: Identity,
+        generation: u64,
+        seq: u64,
+    ) -> Result<(), Error> {
+        self.auth_receive(actor, generation)?;
+        if self.is_retired_ack(seq) {
+            Ok(())
+        } else {
+            Err(Error::Stale)
+        }
+    }
     pub fn ack(
         &mut self,
         actor: Identity,
@@ -359,7 +377,7 @@ impl<const N: usize> DirectionalEndpoint<N> {
         release_credit: impl FnOnce() -> Result<(), Error>,
     ) -> Result<(), Error> {
         self.auth_receive(actor, generation)?;
-        if seq == self.retired && seq != 0 {
+        if self.is_retired_ack(seq) {
             return Ok(());
         }
         let r = self.receive_slot.reservation.ok_or(Error::Stale)?;
