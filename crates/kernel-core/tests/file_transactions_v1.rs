@@ -4,9 +4,11 @@ use cyxia_kernel_core::security::{
     epoch_redo_v0199::EpochBlockIo,
     file_admission_flow_v1::FileAdmissionFlowV1,
     file_auth_context_v1::{AdmissionLedgerV1, AuthContextIssuerV1, AuthContextV1, AuthorityFacts},
-    file_auth_v3::{AdmitRequestV3, FILE_SERVICE_ROLE, Verdict},
+    file_auth_v3::{AdmitRequestV3, FILE_SERVICE_ROLE, StepThree, TerminalState, Verdict},
     file_format_v1::{self, FormatManifest, FormatWorkspace},
-    file_fsync_v1::{FsyncJob, FsyncProgress, FsyncWorkspace, commit_segment_with_floor},
+    file_fsync_v1::{
+        FsyncAuthorization, FsyncJob, FsyncProgress, FsyncWorkspace, commit_segment_with_floor,
+    },
     file_media_unified_v1::{
         ACL_INODE, BOOT_INODE, CANONICAL_BUSINESS_START, RECEIPTS_INODE, SECURITY_INODE,
         UnifiedSystemObject,
@@ -987,6 +989,232 @@ fn namespace_frame(op: u16, key: ReceiptKey, name: &[u8], rights: Option<u32>) -
     }
     payload.extend_from_slice(&[0; 4]);
     frame(op, key.request_id().unwrap(), &payload)
+}
+
+// Independent fixture ledgers deliberately reuse a local admission number.
+// They exercise exact registration binding, not a second native authority.
+fn export_fixture(
+    op: u16,
+    boot: u64,
+    context_id: u64,
+    seq: u64,
+    target_generation: u64,
+    data: &[u8],
+) -> FileAdmissionFlowV1 {
+    let key = ReceiptKey {
+        fs_uuid: [1; 16],
+        issued_boot_epoch: boot,
+        group_id: 0,
+        group_generation: 1,
+        stream_slot: 0,
+        stream_generation: 1,
+        request_seq: seq,
+    };
+    let (wire, rights) = match op {
+        5 => (
+            frame(op, key.request_id().unwrap(), &1u64.to_le_bytes()),
+            1 << 13,
+        ),
+        1 => (
+            namespace_frame(op, key, data, Some(FILE_RIGHTS)),
+            CREATE | TRAVERSE,
+        ),
+        7 => (
+            namespace_frame(op, key, data, Some(DIR_RIGHTS)),
+            CREATE | TRAVERSE,
+        ),
+        9 => (namespace_frame(op, key, data, None), REMOVE | TRAVERSE),
+        _ => panic!("unexpected fixture operation"),
+    };
+    FileAdmissionFlowV1::freeze(
+        AuthContextV1::new(context_id, 9, FILE_SERVICE_ROLE, 1, boot).unwrap(),
+        &wire,
+        CAP,
+        AdmitRequestV3 {
+            auth_context_id: 0,
+            target_id: 42,
+            target_generation,
+            required_rights: rights,
+            request_seq: seq,
+            prepared_version: 0,
+            acl_generation: 5,
+            frozen_data_digest: [0; 32],
+            operation_digest: [0; 32],
+        },
+        2,
+        if op == 5 { data } else { &[] },
+    )
+    .unwrap()
+}
+
+fn export_facts(time: u64, verdict: Verdict) -> AuthorityFacts {
+    AuthorityFacts {
+        current_generation: 1,
+        verdict,
+        deny_generation: 0,
+        accepted_local_ns: time,
+    }
+}
+
+fn register_export_fixture(flow: &mut FileAdmissionFlowV1, time: u64) -> AdmissionLedgerV1 {
+    let mut ledger = AdmissionLedgerV1::new(flow.ctx().boot_epoch).unwrap();
+    flow.admit(&mut ledger, &export_facts(time, Verdict::Admitted))
+        .unwrap();
+    assert_eq!(flow.admission_id(), 1);
+    ledger
+}
+
+fn export_status(
+    op: u16,
+    flow: &FileAdmissionFlowV1,
+    ledger: &AdmissionLedgerV1,
+) -> Result<(), Error> {
+    if op == 5 {
+        FsyncAuthorization::from_execution(flow, ledger).map(|_| ())
+    } else {
+        NamespaceAuthorization::from_execution(flow, ledger).map(|_| ())
+    }
+}
+
+fn check_export_acceptance_time(op: u16) {
+    let mut original = export_fixture(op, 7, 1, 41, 7, b"frozen");
+    let mut ledger = register_export_fixture(&mut original, 1000);
+    let mut other = export_fixture(op, 7, 1, 41, 7, b"frozen");
+    let mut alternate = register_export_fixture(&mut other, 1001);
+    assert_eq!(original.request(), other.request());
+    let before = *alternate.entry_by_admission(1).unwrap();
+    assert_eq!(
+        original.execute(&mut alternate, 3, false),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        original.execute(&mut ledger, 3, false),
+        Ok(StepThree::Execute)
+    );
+    assert_eq!(
+        original.admit(&mut alternate, &export_facts(1001, Verdict::Admitted)),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        original.complete(
+            &mut alternate,
+            FILE_SERVICE_ROLE,
+            false,
+            TerminalState::Done,
+            [3; 32],
+        ),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        export_status(op, &original, &alternate),
+        Err(Error::Unauthorized)
+    );
+    assert_eq!(*alternate.entry_by_admission(1).unwrap(), before);
+    assert_eq!(alternate.inflight_count(), 1);
+    assert_eq!(export_status(op, &original, &ledger), Ok(()));
+    assert_eq!(ledger.inflight_count(), 1);
+}
+
+#[test]
+fn authorization_export_fsync_binds_acceptance_time() {
+    check_export_acceptance_time(5);
+}
+
+#[test]
+fn authorization_export_create_binds_acceptance_time() {
+    check_export_acceptance_time(1);
+}
+
+#[test]
+fn authorization_export_mkdir_binds_acceptance_time() {
+    check_export_acceptance_time(7);
+}
+
+#[test]
+fn authorization_export_unlink_binds_acceptance_time() {
+    check_export_acceptance_time(9);
+}
+
+#[test]
+fn authorization_export_rejects_other_registration_bindings() {
+    for op in [5, 1, 7, 9] {
+        let mut original = export_fixture(op, 7, 1, 41, 7, b"frozen");
+        let mut ledger = register_export_fixture(&mut original, 1000);
+        assert_eq!(
+            original.execute(&mut ledger, 3, false),
+            Ok(StepThree::Execute)
+        );
+        for (boot, context_id, seq, generation, data) in [
+            (8, 1, 41, 7, b"frozen".as_slice()),
+            (7, 2, 41, 7, b"frozen".as_slice()),
+            (7, 1, 42, 7, b"frozen".as_slice()),
+            (7, 1, 41, 8, b"frozen".as_slice()),
+            (7, 1, 41, 7, b"changed".as_slice()),
+        ] {
+            let mut other = export_fixture(op, boot, context_id, seq, generation, data);
+            let alternate = register_export_fixture(&mut other, 1000);
+            let before = *alternate.entry_by_admission(1).unwrap();
+            assert_eq!(
+                export_status(op, &original, &alternate),
+                Err(Error::Unauthorized)
+            );
+            assert_eq!(*alternate.entry_by_admission(1).unwrap(), before);
+            assert_eq!(alternate.inflight_count(), 1);
+        }
+        assert_eq!(
+            export_status(op, &original, &AdmissionLedgerV1::new(7).unwrap()),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(export_status(op, &original, &ledger), Ok(()));
+    }
+}
+
+#[test]
+fn authorization_export_requires_execute_and_inflight() {
+    for op in [5, 1, 7, 9] {
+        let mut flow = export_fixture(op, 7, 1, 41, 7, b"frozen");
+        let mut ledger = AdmissionLedgerV1::new(7).unwrap();
+        assert_eq!(export_status(op, &flow, &ledger), Err(Error::Unauthorized));
+        for verdict in [Verdict::Deny, Verdict::Revoked, Verdict::Stale, Verdict::Retry] {
+            let mut denied = export_fixture(op, 7, 1, 41, 7, b"frozen");
+            denied
+                .admit(&mut ledger, &export_facts(1000, verdict))
+                .unwrap();
+            assert_eq!(export_status(op, &denied, &ledger), Err(Error::Unauthorized));
+            assert_eq!(ledger.len(), 0);
+        }
+        flow.admit(&mut ledger, &export_facts(1000, Verdict::Admitted))
+            .unwrap();
+        assert_eq!(export_status(op, &flow, &ledger), Err(Error::Unauthorized));
+        assert_eq!(flow.execute(&mut ledger, 3, false), Ok(StepThree::Execute));
+        assert_eq!(export_status(op, &flow, &ledger), Ok(()));
+        // Closing new admission must not cancel an exact already admitted obligation.
+        ledger.close_gate();
+        let mut stale = export_facts(1000, Verdict::Admitted);
+        stale.current_generation = 2;
+        assert_eq!(flow.admit(&mut ledger, &stale), Err(Error::Stale));
+        assert_eq!(export_status(op, &flow, &ledger), Ok(()));
+        flow.complete(
+            &mut ledger,
+            FILE_SERVICE_ROLE,
+            false,
+            TerminalState::Unknown,
+            [1; 32],
+        )
+        .unwrap();
+        assert_eq!(export_status(op, &flow, &ledger), Err(Error::Unauthorized));
+        assert_eq!(ledger.inflight_count(), 1);
+        flow.complete(
+            &mut ledger,
+            FILE_SERVICE_ROLE,
+            false,
+            TerminalState::Done,
+            [2; 32],
+        )
+        .unwrap();
+        assert_eq!(export_status(op, &flow, &ledger), Err(Error::Unauthorized));
+        assert_eq!(ledger.inflight_count(), 0);
+    }
 }
 
 #[test]

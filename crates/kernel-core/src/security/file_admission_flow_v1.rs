@@ -80,8 +80,8 @@
 
 use super::Error;
 use super::file_auth_context_v1::{
-    AdmissionLedgerV1, AuthContextIssuerV1, AuthContextV1, AuthorityFacts, Linearization,
-    RegisterOutcome, freeze_local_digest,
+    AdmissionLedgerV1, AuthContextIssuerV1, AuthContextV1, AuthorityFacts, LedgerEntry,
+    Linearization, RegisterOutcome, freeze_local_digest,
 };
 use super::file_auth_v3::{
     AdmitRequestV3, CompleteOutcome, CompleteRequestV1, StepThree, TerminalState, Verdict,
@@ -269,7 +269,10 @@ impl FileAdmissionFlowV1 {
     // phase or releasing another request's in-flight reference. This is not
     // a new authorization source; the native owner must still supply the
     // sole protected ledger and its real completion evidence.
-    fn require_bound_registration(&self, ledger: &AdmissionLedgerV1) -> Result<(), Error> {
+    pub(super) fn require_bound_registration<'a>(
+        &self,
+        ledger: &'a AdmissionLedgerV1,
+    ) -> Result<&'a LedgerEntry, Error> {
         if ledger.boot_epoch() != self.ctx.boot_epoch {
             return Err(Error::Stale);
         }
@@ -284,7 +287,7 @@ impl FileAdmissionFlowV1 {
         {
             return Err(Error::Conflict);
         }
-        Ok(())
+        Ok(entry)
     }
 
     /// Guard to call before ANY irreversible user effect. Only an ADMITTED
