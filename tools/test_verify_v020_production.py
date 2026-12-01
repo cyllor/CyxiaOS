@@ -1533,5 +1533,75 @@ class MediaWorkflowPartition(unittest.TestCase):
             self.assertIn("if: always()", job)
 
 
+class DenseGenerationTests(unittest.TestCase):
+    """Synthetic 1 GiB table; isolate retirement, not owner identity or live DMA."""
+
+    MAX = (1 << 64) - 1
+    BASE = 0x40000000
+    TABLE = 0x44000000
+    COUNT = 262144
+    POOL = 8 * 1024 * 1024
+    CONTROL = TABLE + COUNT * v.FRAME_ROW.size
+    PROGRESS = CONTROL + POOL
+    FRAME = PROGRESS + POOL
+    FIXED = (FRAME - BASE) // 4096
+
+    def replay(self, flags, generation, *, probe=False, overcount=False):
+        row = v.FRAME_ROW
+        permanent = row.pack(0xFFFFFFFF, 4, 0, 0, 0, 0, 0, 0)
+        free = row.pack(0xFFFFFFFF, 0, 0, 0, 0, 0, 0, 0)
+        raw = bytearray(permanent * self.FIXED + free * (self.COUNT - self.FIXED))
+        row.pack_into(raw, self.FIXED * row.size, 0xFFFFFFFF, 0, 0, 2, 0, 0, 0, 0)
+        index = self.FIXED + (not probe)
+        row.pack_into(raw, index * row.size, 0xFFFFFFFF, flags, 0, generation, 0, 0, 0, 0)
+        reserved = self.FIXED + int(flags == 4 and not overcount)
+        actor = v.PIE_ROLE_IDS[-1]
+        successor = generation if probe else 2
+        lines = [
+            f"V020_SEC_M_DENSE_FRAME_TABLE a={self.TABLE} b={self.COUNT} c={len(raw)}",
+            f"V020_SEC_M_DENSE_FRAME_POOLS a={self.CONTROL} b={self.PROGRESS} c={self.POOL}",
+            f"V020_SEC_M_DENSE_FRAME_ROWS a={reserved} b={self.COUNT-reserved} c=0",
+            f"V020_SEC_M_DENSE_FRAME_OWNER a=7 b={actor} c=1",
+            f"V020_PROD_PIE_ROLE a={actor} b=1 c=1",
+            f"V020_SEC_M_DENSE_FRAME_REVOKE a={self.FRAME} b={successor-1} c={successor}",
+        ]
+
+        class Readback:
+            def execute(inner, command, args):
+                self.assertEqual(command, "pmemsave")
+                sample = raw if args["val"] == self.TABLE else bytes(4096)
+                self.assertIn(args["val"], (self.TABLE, self.FRAME))
+                self.assertEqual(args["size"], len(sample))
+                Path(args["filename"]).write_bytes(sample)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(v, "queue_dma_rows", return_value=({}, {})):
+            return v.dense_frame_meta(Readback(), Path(tmp), lines, reserved, b"", set())
+
+    def test_exhausted_free_and_dirty_free_rejected(self):
+        for flags in (0, 8):
+            with self.subTest(flags=flags), self.assertRaisesRegex(ValueError, "exhausted FREE"):
+                self.replay(flags, self.MAX)
+
+    def test_max_minus_one_still_free(self):
+        for flags in (0, 8):
+            with self.subTest(flags=flags):
+                self.assertEqual(self.replay(flags, self.MAX - 1)["free_rows"], self.COUNT - self.FIXED)
+
+    def test_permanent_retirement_removes_capacity(self):
+        result = self.replay(4, self.MAX)
+        self.assertEqual(result["permanent_rows"], self.FIXED + 1)
+        self.assertEqual(result["free_rows"], self.COUNT - self.FIXED - 1)
+        self.assertEqual(self.replay(4, 0)["permanent_rows"], self.FIXED + 1)
+        with self.assertRaisesRegex(ValueError, "inventory differs"):
+            self.replay(4, self.MAX, overcount=True)
+
+    def test_exhausted_probe_not_a_successful_reuse(self):
+        with self.assertRaisesRegex(ValueError, "exhausted FREE"):
+            self.replay(0, self.MAX, probe=True)
+        # The current native probe promises reuse and return to FREE, not retirement.
+        with self.assertRaisesRegex(ValueError, "reclaimed frame row differs"):
+            self.replay(4, self.MAX, probe=True)
+
+
 if __name__ == "__main__":
     unittest.main()
