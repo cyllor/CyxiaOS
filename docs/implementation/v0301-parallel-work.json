@@ -1057,7 +1057,7 @@
         "R18-MAIN-F15-DECLARATION-01"
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Correct false rejection of Dense FrameMeta supervisor owner using protected identity evidence, not UART startup clock-call counts. Prove actual role table layout and provenance against exact ELF and stopped readback; reject missing, stale, fabricated or mismatched owner/role identity and preserve all prior checks. Never trust worker summary as authority. Replay the 3 original dense archives plus legacy positive and negative mutations. Fresh isolated native run if feasible; no physical claims. If needed identity capture requires a change outside whitelist or unfrozen interface, stop and ask main for serial coordination; no production, ABI, frame ledger, proof inventory or formal verdict change.",
+      "scope": "Correct false rejection of Dense FrameMeta supervisor owner using protected identity evidence, not UART startup clock-call counts. Prove actual role table layout and provenance against exact ELF and stopped readback; reject missing, stale, fabricated or mismatched owner/role identity and preserve all prior checks. Never trust worker summary as authority. Replay the 3 original dense archives plus legacy positive and negative mutations. Fresh isolated native run if feasible; no physical claims. If needed identity capture requires a change outside whitelist or unfrozen interface, stop and ask main for serial coordination; no production, ABI, frame ledger, proof inventory or formal verdict change. R66 extension, only after this ledger PR merges and exact preimages/dependencies are rechecked: independently reproduce and reject FREE (including DIRTY) at exhausted frame_generation and exhausted reclaim-probe rows reported as free. Verify exact permanent retirement and conserved free inventory without assuming all ordinary permanent rows are invalid. Preserve the legal MAX-1 case, all existing owner identity, fixed reservations, scrub, DMA and reference checks. Synthetic full-table replay is host-only. Keep the original owner-identity candidate/archives separate; recover or explicitly retire that candidate before combining, and do not require it to close before a disjoint verifier hunk can be reviewed. No production/FrameMeta/schema changes; if the exhausted native probe is not yet observable, do not fabricate evidence or change the probe contract. Return private RED/GREEN and exact complete patch/logs.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "observed_base_blobs": {
@@ -2415,7 +2415,7 @@
         "R53-F12-ROOT-VERSION-CUSTODY-01"
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Activate only after actual ledger merge, exact current HEAD/preimages and predecessor merge reconciliation. Independently reproduce credit-only mutation invalidating a combined observation while physical page sequence is unchanged. Use existing LocalQuota identity and checked monotonic local semantic sequence; additive candidate-internal exact version tuple for all relevant facts, not scalar compression/hash or second ledger. All affected version exhaustion checks precede resource callbacks and irreversible changes, including paired page/credit prepare, completion, rollback, unknown and regrant paths. No false return or duplicate counting on UNKNOWN, no increment for rejected or unchanged semantic operation; preserve root-vs-local distinction, two attempts, no multi-gate capture, existing lock/time budgets and old page-only observation coverage. Existing page_transfer.rs and all native owners read-only; if correct composition needs another authority/interface or G1 change, stop and request main review. No external ABI/schema or native activation. Real RED/GREEN, paired saturation/failure/old-identity and unrelated-shard regression, full raw private delivery.",
+      "scope": "Activate only after actual ledger merge, exact current HEAD/preimages and predecessor merge reconciliation. Independently reproduce credit-only mutation invalidating a combined observation while physical page sequence is unchanged. Use existing LocalQuota identity and checked monotonic local semantic sequence; additive candidate-internal exact version tuple for all relevant facts, not scalar compression/hash or second ledger. All affected version exhaustion checks precede resource callbacks and irreversible changes, including paired page/credit prepare, completion, rollback, unknown and regrant paths. No false return or duplicate counting on UNKNOWN, no increment for rejected or unchanged semantic operation; preserve root-vs-local distinction, two attempts, no multi-gate capture, existing lock/time budgets and old page-only observation coverage. Existing page_transfer.rs and all native owners read-only; if correct composition needs another authority/interface or G1 change, stop and request main review. No external ABI/schema or native activation. Real RED/GREEN, paired saturation/failure/old-identity and unrelated-shard regression, full raw private delivery. R66 extension, only after this ledger PR merges and exact preimages/dependencies are rechecked: the reported candidate has new version-exhaustion recovery-liveness counterexamples. Do not integrate it merely on prior GREEN. Determine and model a checked bounded remaining-version obligation under the existing sole local authority for every admitted/nonterminal page and credit operation, including unrelated changes, paired transitions, retry and idempotence. Demonstrate that new admission/optional mutation cannot consume the headroom needed by all retained obligations; completion/revocation/recovery must not require ordinary admission. Preserve checked monotonic identity, no wrap/reset, no invented proof or UNKNOWN reclaim, no second authority or budget changes. Prove a finite bound and test near-MAX schedules with multiple obligations and failed/duplicate callbacks. If the bound cannot be established within these four files, or needs a shared authority/G1 decision, stop and return the exact proposed contract; do not freeze it or add a bypass. Preserve original candidate bytes, failures and prior regression evidence.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -3659,5 +3659,26 @@
       "F13: CAP_GRANT/general audit or trusted takeover needs separate main authority contract and file boundary."
     ],
     "activation": "Only after actual ledger merge and current exact HEAD/preimages. Conditional reviews are not file write authorizations."
+  },
+  "r66_dispatch_checkpoint": {
+    "source_head": "70899b6886e57fb622674eaa492f79878cbd4ca8",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "updated_packages": [
+      "R18-F15-DENSE-OWNER-01",
+      "R59-F12-CREDIT-SNAPSHOT-VERSION-01"
+    ],
+    "ipc_integration": {
+      "pr": 147,
+      "merge_commit": "70899b6886e57fb622674eaa492f79878cbd4ca8",
+      "scope": "L1 dispatch only; D05 production fix remains open."
+    },
+    "f15_dense_replay": {
+      "synthetic_rows_per_case": 262144,
+      "controls_matching": 5,
+      "false_accepts": 3,
+      "scope": "Host-only diagnostic; original verifier files unchanged."
+    },
+    "f12_status": "BLOCKED_LIVENESS_REVIEW; original candidate remains unmerged. No contract freeze.",
+    "activation": "Only after actual ledger merge and current exact HEAD/preimages/dependency reconciliation; no new file owner or formal acceptance."
   }
 }
