@@ -2269,7 +2269,7 @@
       ],
       "shared_interface_version": "DRAFT existing Custody and Caller interfaces; no ABI/schema/G1 change",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Activate only after actual ledger merge and exact HEAD/preimage reconciliation. Reproduce authentic caller/digest ACK of seq2 before seq1; reject out-of-order ACK without clearing any record or advancing release state; preserve ordered ACK, exact RPC replay, wrong digest/caller/stale rejection and all existing recovery behavior. Compile actual audit_record.rs in bounded host harness; check native consumer and RPC read-only and report original logs and any remaining proof. This is existing three recovery records, NOT the general 64-slot audit ledger. No generation takeover without trusted stop/old permission close and protected watermark contract; no CAP_GRANT or ordinary audit authority, no change to caller, RPC, role registry, ABI, capacity or budgets. New test files only; no edits beyond whitelist. Private patch plus complete original evidence; no public remote writes or duplicate CI. R11 is read-only provenance and R44 stays read-only pending main shared authority contract; do not run multiple writable F13 packages.",
       "delivery": {
         "state": "NOT_RUN",
@@ -2277,6 +2277,13 @@
           "kernel/src/arch/aarch64/production/observations/audit_record.rs": "35de22fb483dfe0af4b7c75f7a99abd25548f273"
         },
         "diagnostic_ref": "388eae814bd8442340d9513ebea401914f432467"
+      },
+      "integration_r65": {
+        "pr": 140,
+        "merge_commit": "9f65b663bb2e0b535eb924311bafbcccacf87ffc",
+        "regression_pr": 144,
+        "regression_merge": "390ee6032884494c0d9b38fe41171a6b23f0acb9",
+        "scope": "L1 contiguous volatile recovery-record ACK only; ordinary audit, CAP_GRANT and consumer takeover still open; no formal closure."
       }
     },
     {
@@ -2452,6 +2459,42 @@
           "crates/kernel-core/src/console.rs": "0d7fe4a75cb0654da522668e72b2feed6b4c42f9",
           "kernel/src/arch/aarch64/console.rs": "19f5b5d0fdab1f686bbfdd991c79a5f3446faa3f",
           "kernel/src/arch/aarch64/production/resident.rs": "78f6544baa7257d48a5c50de0321d0cafde11d1f"
+        }
+      }
+    },
+    {
+      "package_id": "R65-IPC-RETIRED-ACK-AFTER-BATCH-01",
+      "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+      "role": "IPC 通知机制",
+      "base_sha": "9fd5259859097a77f474c921a5291872d042ac3e",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F04 主§2.2.2/8.5、安§6; F12/F13 unchanged",
+      "authority_objects": [
+        "existing D05 owner forwarding and exact endpoint retired ACK identity only"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/src/security/ipc_receive_v3.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/src/security/ipc_receive_v3.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "shared_interface_version": "DRAFT existing owner and endpoint internal interfaces; no ABI/schema/G1 change",
+      "dependencies": [
+        "R48-IPC-ACK-WAKE-PROGRESS-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after actual ledger merge and compatible current HEAD/preimages. Independently RED test exact latest retired ACK after end_batch, empty queue, and next active batch; require authorization, exact holder/generation and valid nonzero retired seq, never release credit again or clear next inflight. Reject wrong holder/generation/older/future seq, fenced endpoint, rejected authorization and invalid time. Existing endpoint retired state is sole sequence authority; no shadow watermark, no newly accepted DONE outside valid batch, no new credit/authorization/ABI or deadline renewal. Preserve all existing receive, duplicate ACK and wake tests. If safe exact retry requires shared native adapter/contract change, report and stop at candidate boundary; native signed IPC proof remains separate. Return complete original patch, logs, exits, tree/blob hashes, limits privately; no public writes/duplicate CI.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/control_plane/d05_owner_v0199.rs": "9b998c72d8ad6fc7c304b9faeaa1818b1ffb5a8e",
+          "crates/kernel-core/src/security/ipc_receive_v3.rs": "2490fa6f1052f75761fab869ca5df90b5ae11b99",
+          "crates/kernel-core/tests/v0301_ipc_notify.rs": "9e527f9e330ba3b7ebad0adda9412c3200777b6d"
         }
       }
     }
@@ -2716,6 +2759,11 @@
       "from": "R53-HAL-PLATFORM-IDENTITY-BOUNDARY-01",
       "to": "R59-HAL-D15-UART-FRAME-ORDER-01",
       "condition": "Actual predecessor L1 merge and exact compatible preimages; no formal proof closure."
+    },
+    {
+      "from": "R48-IPC-ACK-WAKE-PROGRESS-01",
+      "to": "R65-IPC-RETIRED-ACK-AFTER-BATCH-01",
+      "condition": "Actual PR131 L1 merge and exact current preimages; no formal acceptance."
     }
   ],
   "previous_round": {
@@ -3585,5 +3633,31 @@
       "scope": "FDT parser only; main-owned pending CI, disjoint from D15."
     },
     "activation": "Only after actual ledger merge and current exact HEAD/preimages. Single-machine ALPN follow-up remains conditional on TLS package and test-consumer migration; no overlapping TLS write."
+  },
+  "r65_dispatch_checkpoint": {
+    "source_head": "9fd5259859097a77f474c921a5291872d042ac3e",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "new_packages": [
+      "R65-IPC-RETIRED-ACK-AFTER-BATCH-01"
+    ],
+    "updated_packages": [
+      "R54-F13-RECOVERY-AUDIT-WATERMARK-01"
+    ],
+    "b3_integration": {
+      "pr": 145,
+      "merge_commit": "9fd5259859097a77f474c921a5291872d042ac3e",
+      "scope": "L1 evidence verifier only; signed native B3 and physical proof open."
+    },
+    "single_machine_candidate": {
+      "pr": 146,
+      "head": "45647672d094381d200122951cd1e45025032349",
+      "scope": "main-owned offline Ed25519 extraction; pending CI and preexisting historical test debt. No assignment overlap."
+    },
+    "next_conditional_review": [
+      "Single-machine delivery backend: R14 dependency audit must resolve local equivalents, then allocate build/run-single/test/report entrypoint and local identity/source provenance; do not use legacy two-node identity or 18-family proof; preserve existing proof, G1 review required.",
+      "F12: preserve R65 worker exact rerun and original historical missing evidence; do not integrate pending independent replacement evidence and current-tree checks.",
+      "F13: CAP_GRANT/general audit or trusted takeover needs separate main authority contract and file boundary."
+    ],
+    "activation": "Only after actual ledger merge and current exact HEAD/preimages. Conditional reviews are not file write authorizations."
   }
 }
