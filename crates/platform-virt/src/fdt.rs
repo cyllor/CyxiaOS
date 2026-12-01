@@ -134,7 +134,28 @@ fn push(
     *count += 1;
     Ok(())
 }
-fn finish(n: Node<'_>, info: &mut BootInfo, irq_root: u32) -> Result<(), FdtError> {
+// Only root-controller SPI descriptors are supported on this board. Keep the
+// polling-device identities local to validation; this does not register IRQs.
+fn spi_irq(n: Node<'_>, irq_root: u32) -> Result<u32, FdtError> {
+    if !n.direct
+        || irq_root == 0
+        || n.irq_parent != irq_root
+        || n.seen & 512 != 0
+        || n.irq.len() != 12
+        || word(n.irq, 0)? != 0
+        || word(n.irq, 4)? > 987
+        || !matches!(word(n.irq, 8)?, 1 | 4)
+    {
+        return Err(FdtError::Unsupported);
+    }
+    Ok(word(n.irq, 4)? + 32)
+}
+fn finish(
+    n: Node<'_>,
+    info: &mut BootInfo,
+    irq_root: u32,
+    peripheral_irqs: &mut [Option<u32>; 2],
+) -> Result<(), FdtError> {
     if !n.enabled {
         return Ok(());
     }
@@ -207,6 +228,7 @@ fn finish(n: Node<'_>, info: &mut BootInfo, irq_root: u32) -> Result<(), FdtErro
         if info.uart.is_some() {
             return Err(FdtError::Overlap);
         }
+        peripheral_irqs[0] = Some(spi_irq(n, irq_root)?);
         let mut count = 0;
         regions(n, |a, l| {
             count += 1;
@@ -223,6 +245,7 @@ fn finish(n: Node<'_>, info: &mut BootInfo, irq_root: u32) -> Result<(), FdtErro
         if info.rtc.is_some() || !n.direct {
             return Err(FdtError::Unsupported);
         }
+        peripheral_irqs[1] = Some(spi_irq(n, irq_root)?);
         regions(n, |a, len| {
             if info.rtc.is_some() || len < 4096 || !a.is_multiple_of(4096) {
                 return Err(FdtError::Unsupported);
@@ -268,17 +291,7 @@ fn finish(n: Node<'_>, info: &mut BootInfo, irq_root: u32) -> Result<(), FdtErro
         });
     } else if has(n.compat, b"virtio,mmio") {
         // This board profile supports root-level resources only: no silent bus translation.
-        if !n.direct
-            || irq_root == 0
-            || n.irq_parent != irq_root
-            || n.seen & 512 != 0
-            || n.irq.len() != 12
-            || word(n.irq, 0)? != 0
-            || word(n.irq, 4)? > 987
-            || !matches!(word(n.irq, 8)?, 1 | 4)
-        {
-            return Err(FdtError::Unsupported);
-        }
+        let irq = spi_irq(n, irq_root)?;
         let mut resource = None;
         regions(n, |a, len| {
             if resource.is_some() || len < 0x200 || !a.is_multiple_of(0x200) {
@@ -287,7 +300,7 @@ fn finish(n: Node<'_>, info: &mut BootInfo, irq_root: u32) -> Result<(), FdtErro
             resource = Some(VirtioMmioResource {
                 base: PhysAddr(a),
                 len,
-                irq: word(n.irq, 4)? + 32,
+                irq,
             });
             Ok(())
         })?;
@@ -308,10 +321,25 @@ fn finish(n: Node<'_>, info: &mut BootInfo, irq_root: u32) -> Result<(), FdtErro
             return Err(FdtError::Unsupported);
         }
         // GIC binding order: secure physical, non-secure physical, virtual, hypervisor.
-        if word(n.irq, 12)? != 1 || word(n.irq, 16)? > 15 || word(n.irq, 20)? & 15 != 4 {
+        // CNTP is the non-secure physical timer, wired to PPI 14 (INTID 30)
+        // on this fixed virt/GICv2 profile. A different in-range PPI is not it.
+        if word(n.irq, 16)? != 14 || word(n.irq, 20)? & 15 != 4 {
             return Err(FdtError::Unsupported);
         }
-        info.timer_irq = Some(word(n.irq, 16)? + 16);
+        // Validate all supplied descriptors, including the ones not consumed.
+        // Keep the binding's CPU mask bits; their platform policy is separate.
+        for descriptor in n.irq.chunks_exact(12) {
+            let flags = word(descriptor, 8)?;
+            let sense = flags & 15;
+            if word(descriptor, 0)? != 1
+                || word(descriptor, 4)? > 15
+                || flags & !0xff0f != 0
+                || !matches!(sense, 1 | 2 | 4 | 8)
+            {
+                return Err(FdtError::Unsupported);
+            }
+        }
+        info.timer_irq = Some(30);
     }
     Ok(())
 }
@@ -411,6 +439,7 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
     let mut ended = false;
     let mut irq_root = 0;
     let mut controller_seen = false;
+    let mut peripheral_irqs = [None; 2];
     while p < s.len() {
         let token = word(s, p)?;
         p += 4;
@@ -462,7 +491,7 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                     }
                     controller_seen = true;
                 }
-                finish(n, &mut info, irq_root)?;
+                finish(n, &mut info, irq_root, &mut peripheral_irqs)?;
             }
             3 => {
                 if depth == 0 {
@@ -610,6 +639,9 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
             }
         }
     }
+    if peripheral_irqs[0].is_some() && peripheral_irqs[0] == peripheral_irqs[1] {
+        return Err(FdtError::Overlap);
+    }
     for (index, v) in info.virtio[..info.virtio_count].iter().enumerate() {
         let r = MemoryRegion {
             start: v.base,
@@ -627,6 +659,7 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                     kind: RegionKind::Device,
                 })
             })
+            || peripheral_irqs.contains(&Some(v.irq))
             || info.virtio[..index].iter().any(|x| {
                 x.irq == v.irq
                     || r.overlaps(MemoryRegion {
@@ -637,6 +670,16 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
             })
         {
             return Err(FdtError::Overlap);
+        }
+        // Match the existing virtio_platform::VIRTIO_MMIO mapping window.
+        // Retain overlap classification before rejecting out-of-window spans.
+        if v.base.0 < 0x0a00_0000
+            || v.base
+                .0
+                .checked_add(v.len)
+                .is_none_or(|end| end > 0x0a20_0000)
+        {
+            return Err(FdtError::Unsupported);
         }
     }
     Ok(info)
