@@ -41,12 +41,30 @@ class ResidentBudgetTests(unittest.TestCase):
 
 class RecoveryBudgetTests(unittest.TestCase):
     @staticmethod
-    def verify(rows):
+    def trace(rows, counts=(1, 2, 0, 2, 0, 2, 1)):
+        # Retain monotone accounting even when all records are emitted outside
+        # a role outage. The three STOP/RESTART pairs represent the actual
+        # recovery fixture, not synthetic guest timestamps.
+        from verify_v020_role_recovery import RESTARTS, STOP, RESTART, RECOVERY
+        samples = [f"V020_SIGNED_RESIDENT_CPU a={a} b={b} c={c}" for a, b, c in rows]
+        lines, cursor = [], 0
+        for i, (role, reason) in enumerate(RESTARTS):
+            count = counts[2 * i]
+            lines.extend(samples[cursor:cursor + count])
+            cursor += count
+            lines.append(f"{STOP} a={role} b=1 c={reason}")
+            count = counts[2 * i + 1]
+            lines.extend(samples[cursor:cursor + count])
+            cursor += count
+            lines.append(f"{RECOVERY} a=1 b=100 c=8000000")
+            lines.append(f"{RESTART} a={role} b=2 c={32 + i}")
+        lines.extend(samples[cursor:])
+        return lines
+
+    @classmethod
+    def verify(cls, rows):
         from verify_v020_role_recovery import verify_recovery_budget
-        return verify_recovery_budget([
-            f"V020_SIGNED_RESIDENT_CPU a={observed} b={ledger} c={idle}"
-            for observed, ledger, idle in rows
-        ])
+        return verify_recovery_budget(cls.trace(rows))
 
     def setUp(self):
         self.valid = [(1000 + 100 * i, 1000 + 100 * i, 100 + 50 * i) for i in range(8)]
@@ -55,6 +73,33 @@ class RecoveryBudgetTests(unittest.TestCase):
         self.assertEqual(self.verify(self.valid), self.valid)
         fully_idle = [(1000 + 100 * i, 1000 + 100 * i, 100 + 100 * i) for i in range(8)]
         self.assertEqual(self.verify(fully_idle), fully_idle)
+
+    def test_reject_accounting_outside_any_role_outage(self):
+        from verify_v020_role_recovery import verify_recovery_budget
+        for label, counts in (
+            ("all before", (8, 0, 0, 0, 0, 0, 0)),
+            ("all after", (0, 0, 0, 0, 0, 0, 8)),
+            ("before and after", (4, 0, 0, 0, 0, 0, 4)),
+            ("role 6 missing", (2, 0, 0, 2, 0, 2, 2)),
+            ("role 7 missing", (2, 2, 0, 0, 0, 2, 2)),
+            ("role 11 missing", (2, 2, 0, 2, 0, 0, 2)),
+        ):
+            with self.subTest(case=label), self.assertRaises(ValueError):
+                verify_recovery_budget(self.trace(self.valid, counts))
+
+    def test_reject_wrong_or_missing_recovery_pair(self):
+        from verify_v020_role_recovery import verify_recovery_budget, STOP, RESTART
+        valid = self.trace(self.valid)
+        stop = next(i for i, line in enumerate(valid) if line.startswith(STOP + " "))
+        restart = next(i for i, line in enumerate(valid) if line.startswith(RESTART + " "))
+        for label, lines in (
+            ("missing stop", valid[:stop] + valid[stop + 1:]),
+            ("missing restart", valid[:restart] + valid[restart + 1:]),
+            ("wrong role", valid[:restart] + [f"{RESTART} a=7 b=2 c=32"] + valid[restart + 1:]),
+            ("duplicate stop", valid[:stop] + [valid[stop]] + valid[stop:]),
+        ):
+            with self.subTest(case=label), self.assertRaises(ValueError):
+                verify_recovery_budget(lines)
 
     def test_reject_inconsistent_recovery_idle_deltas(self):
         for label, row in (("overrun", (1100, 1100, 900)),

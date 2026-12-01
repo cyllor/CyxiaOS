@@ -183,6 +183,20 @@ def verify_recovery_budget(lines: list) -> list:
     pmu = rows(lines, "V020_SIGNED_RESIDENT_CPU")
     require(len(pmu) >= 8, "missing continuous CPU0 accounting during role recovery")
     verify_cpu0_budget_samples(pmu)
+    # Bind accounting to each observed recovery episode. UART reporting order
+    # is necessary evidence here, not a substitute for guest window timestamps.
+    events = [(index, line) for index, line in enumerate(lines)
+              if line.startswith((STOP + " ", RESTART + " "))]
+    require(len(events) == 2 * len(RESTARTS),
+            "missing or extra recovery transitions in CPU0 accounting trace")
+    for i, (role, reason) in enumerate(RESTARTS):
+        (stop, stop_line), (restart, restart_line) = events[2 * i:2 * i + 2]
+        restarted = rows([restart_line], RESTART)
+        require(rows([stop_line], STOP) == [(role, 1, reason)] and stop < restart
+                and len(restarted) == 1 and restarted[0][:2] == (role, 2),
+                f"invalid recovery accounting interval for role {role}")
+        require(bool(rows(lines[stop + 1:restart], "V020_SIGNED_RESIDENT_CPU")),
+                f"missing CPU0 accounting inside observed recovery of role {role}")
     return pmu
 
 
