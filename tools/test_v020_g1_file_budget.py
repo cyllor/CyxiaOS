@@ -11,7 +11,7 @@ def evidence(rows, owner_limit=12_000_000, omitted=0):
 def sustained():
     rows = []
     for i in range(CAPACITY):
-        actor, generation = (12, 7) if i % 2 == 0 else (19, 2)
+        actor, generation = (12, 7) if i % 2 == 0 else (259, 2)
         now = 100_000_000 + i * 40_000
         rows.append((i + 1, actor, generation, 1, now, now + 20_000, 2_000_000, 5_000, 1))
     first = (1, 1, 128, 64, 64, 320_000, 320_000, 0, 0, 2_315_000, 2_315_000, 2_635_000, 0, 0, 0, 0, 0)
@@ -30,7 +30,7 @@ def summary(header, closed, open_window):
 class FileOwnerBudget(unittest.TestCase):
     def test_charges_both_windows_when_the_scheduler_carries_completion(self):
         rows = [(4, 12, 7, 1, 199_000_000, 200_700_000, 2_000_000, 1_100_000, 1),
-                (6, 19, 3, 2, 200_700_000, 201_000_000, 2_000_000, 300_000, 1),
+                (6, 259, 2, 2, 200_700_000, 201_000_000, 2_000_000, 300_000, 1),
                 (9, 12, 7, 2, 201_000_000, 202_000_000, 2_000_000, 500_000, 1)]
         report = replay(evidence(rows), 2, 7, 12_000_000)
         self.assertEqual(report['measured_cpu_ns'], [1_600_000, 300_000])
@@ -38,7 +38,7 @@ class FileOwnerBudget(unittest.TestCase):
         self.assertEqual(report['peak_core_window_ns'], 1_900_000)
 
     def test_rejects_unsettled_or_excess_reservation_and_wrong_generation(self):
-        peer = (2, 19, 3, 1, 100_000_000, 101_000_000, 2_000_000, 200_000, 1)
+        peer = (2, 259, 2, 1, 100_000_000, 101_000_000, 2_000_000, 200_000, 1)
         owner = (3, 12, 7, 1, 101_000_000, 102_000_000, 2_000_000, 1_500_000, 1)
         replay(evidence([peer, owner]), 2, 7, 12_000_000)
         with self.assertRaisesRegex(ValueError, 'settlement'):
@@ -91,9 +91,145 @@ class FileOwnerBudget(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "omission count"):
             replay(prefix, 2, 7, 12_000_000, summary(header, closed, active), 2)
 
+    def test_exact_prefix_binds_peer_identity_and_window_endpoints(self):
+        # Two actual B3 identities; sequence gaps are legitimate because
+        # other cores can consume scheduler sequence numbers.
+        owner = (4, 12, 7, 1, 100_000_000, 100_020_000, 2_000_000, 5_000, 1)
+        peer = (9, 259, 2, 1, 100_040_000, 100_060_000, 2_000_000, 5_000, 1)
+        header = [4, 2, 7, 0, 0, 0, 1, 1, 9, peer[5], 0, 0, 0, 0, 1, 0]
+        row = (1, 4, 9, 1, 1, 5_000, 5_000, 0, 0,
+               2_000_000, 2_000_000, 2_005_000, 0, 0, 0, 0, 0)
+        replay(evidence([owner, peer]), 2, 7, 12_000_000,
+               summary(header, [], row))
+        cases = []
+        for field, value in ((1, 260), (2, 1), (2, 3)):
+            bad_peer = list(peer)
+            bad_peer[field] = value
+            cases.append((f"peer field {field}={value}", bad_peer, header, row))
+        late_finish = header.copy()
+        late_finish[9] += 1_000
+        cases.append(("incorrect finish", peer, late_finish, row))
+        late_seq = header.copy()
+        late_seq[8] += 1
+        cases.append(("incorrect final sequence", peer, late_seq,
+                      (*row[:2], 10, *row[3:])))
+        cases.append(("incorrect first sequence", peer, header,
+                      (row[0], 5, *row[2:])))
+        for name, changed_peer, changed_header, changed_row in cases:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                replay(evidence([owner, changed_peer]), 2, 7, 12_000_000,
+                       summary(changed_header, [], changed_row))
+
+    def test_truncated_prefix_requires_monotonic_lifetime_and_exact_first(self):
+        prefix, header, closed, active = sustained()
+        bad_closed = [(closed[0][0], 2, *closed[0][2:]), *closed[1:]]
+        with self.subTest("closed prefix first"), self.assertRaises(ValueError):
+            replay(prefix, 2, 7, 12_000_000, summary(header, bad_closed, active))
+        # Non-zero omitted rows do not authorize earlier final sequence/time.
+        raw_rows = list(ROW.iter_unpack(prefix[HEADER.size:]))
+        # Two further dispatches are omitted in the same open window.
+        # Their lifetime cannot end before the last captured dispatch.
+        p = evidence(raw_rows, omitted=2)
+        h = [260, 2, 7, 0, 0, 0, 65, 65, 130, raw_rows[-1][5] + 80_000,
+             0, 0, 0, 0, 1, 0]
+        r = (1, 1, 130, 65, 65, 325_000, 325_000, 0, 0,
+             2_320_000, 2_320_000, 2_645_000, 0, 0, 0, 0, 0)
+        replay(p, 2, 7, 12_000_000, summary(h, [], r))
+        h[9] = raw_rows[-1][5] - 1
+        with self.subTest("backward lifetime time"), self.assertRaises(ValueError):
+            replay(p, 2, 7, 12_000_000, summary(h, [], r))
+
+    def test_full_prefix_cross_window_carry_without_new_dispatch(self):
+        rows = [(4, 259, 2, 1, 198_000_000, 199_000_000, 2_000_000, 100_000, 1),
+                (9, 12, 7, 1, 199_000_000, 200_700_000, 2_000_000, 1_100_000, 1)]
+        header = [4, 2, 7, 1, 0, 0, 1, 1, 9, 200_700_000, 0, 0, 0, 0, 1, 0]
+        closed = (1, 4, 9, 1, 1, 1_100_000, 100_000, 0, 0,
+                  2_000_000, 2_000_000, 2_100_000, 0, 0, 0, 0, 0)
+        active = (2, 0, 0, 0, 0, 1_100_000, 0, 1_100_000, 0,
+                  0, 0, 0, 0, 0, 0, 0, 0)
+        report = replay(evidence(rows), 2, 7, 12_000_000,
+                        summary(header, [closed], active))
+        self.assertEqual(report["whole_windows"]["open_window"], 2)
+        self.assertEqual(report["peak_owner_window_ns"], 1_100_000)
+
+    def test_complete_prefix_binds_side_totals_even_with_omitted_windows(self):
+        rows, windows = [], []
+        for window in range(1, 19):
+            first = 4 * window
+            now = window * 100_000_000
+            rows.extend([(first, 12, 7, window, now, now + 20_000, 2_000_000, 5_000, 1),
+                         (first + 2, 259, 2, window, now + 40_000, now + 60_000, 2_000_000, 5_000, 1)])
+            windows.append((window, first, first + 2, 1, 1, 5_000, 5_000, 0, 0,
+                            2_000_000, 2_000_000, 2_005_000, 0, 0, 0, 0, 0))
+        # One closed window is omitted, but all per-dispatch rows remain.
+        header = [72, 2, 7, 16, 1, 0, 18, 18, rows[-1][0], rows[-1][5],
+                  0, 0, 0, 0, 1, 0]
+        raw = evidence(rows)
+        replay(raw, 2, 7, 12_000_000, summary(header, windows[:16], windows[-1]))
+        for owner, peer in ((19, 17), (17, 19)):
+            changed = header.copy()
+            changed[6:8] = [owner, peer]
+            with self.subTest(owner=owner, peer=peer), self.assertRaises(ValueError):
+                replay(raw, 2, 7, 12_000_000, summary(changed, windows[:16], windows[-1]))
+
+    def test_gapped_closed_prefix_binds_first_dispatch(self):
+        prefix, header, closed, active = sustained()
+        retained = [list(row) for row in ROW.iter_unpack(prefix[HEADER.size:])]
+        for row in retained:
+            row[0] *= 2
+        prefix = evidence(retained, omitted=10)
+        closed = [list(row) for row in closed]
+        active = list(active)
+        for row in closed + [active]:
+            row[1] *= 2
+            row[2] *= 2
+        header[8] *= 2
+        replay(prefix, 2, 7, 12_000_000, summary(header, closed, active))
+        wrong_first = [closed[0].copy(), *closed[1:]]
+        wrong_first[0][1] += 1
+        with self.assertRaises(ValueError):
+            replay(prefix, 2, 7, 12_000_000, summary(header, wrong_first, active))
+
+    def test_truncated_prefix_rejects_impossible_window_conservation(self):
+        prefix, header, closed, active = sustained()
+        # The first 128 turns are retained; these rows describe later turns.
+        # No side can charge more than its turns times MAX_SLICE plus a
+        # single possible carry; held_* are peaks, not unlimited grants.
+        for label, changes in (
+            ("two turns charged five ms", {5: 5_000_000, 9: 5_000_000, 11: 5_000_100}),
+            ("two sides carry across one boundary", {7: 50, 8: 50}),
+            ("carry above one slice", {5: 2_000_001, 7: 2_000_001, 9: 2_000_001, 11: 2_000_101}),
+            ("one turn reserves three ms", {9: 3_000_000, 11: 3_000_050}),
+            ("core peak exceeds two slices", {11: 4_000_001}),
+        ):
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                rows = list(closed)
+                target = list(rows[1] if label != "one turn reserves three ms" and label != "core peak exceeds two slices" else active)
+                for field, value in changes.items():
+                    target[field] = value
+                if label in ("one turn reserves three ms", "core peak exceeds two slices"):
+                    replay(prefix, 2, 7, 12_000_000, summary(header, rows, target), 2)
+                else:
+                    rows[1] = target
+                    replay(prefix, 2, 7, 12_000_000, summary(header, rows, active), 2)
+
+    def test_truncated_prefix_accepts_one_carry_with_later_turns(self):
+        prefix, header, closed, active = sustained()
+        # A positive carry may arrive from the final turn of the prior row.
+        # The existing prefix has no such crossing; use the first omitted
+        # row as the origin and the next omitted row as the destination.
+        rows = list(closed)
+        row = list(rows[2])
+        row[5] += 50
+        row[7] = 50
+        row[9] += 50
+        row[11] += 50
+        rows[2] = row
+        replay(prefix, 2, 7, 12_000_000, summary(header, rows, active), 2)
+
     def test_equal_deadline_does_not_carry_to_the_next_window(self):
         rows = [(4, 12, 7, 1, 199_000_000, 200_000_000, 2_000_000, 1_100_000, 1),
-                (6, 19, 2, 2, 200_000_000, 201_000_000, 2_000_000, 300_000, 1)]
+                (6, 259, 2, 2, 200_000_000, 201_000_000, 2_000_000, 300_000, 1)]
         report = replay(evidence(rows), 2, 7, 12_000_000)
         self.assertEqual(report["peak_core_window_ns"], 1_100_000)
 
