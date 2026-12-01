@@ -154,6 +154,21 @@ def replay_windows(raw, epoch, generation, limits, observed, prefix, sequences,
                 and max(held_a, held_b) <= held_core
                 and paid_a + paid_b <= max(held_core, carry_a + carry_b),
                 "B3 whole-window reservation projection exceeds its limit")
+        # The producer settles one dispatch at a time on B3, in timestamp
+        # order. At most one earlier dispatch can finish in this window;
+        # its carried charge is bounded by that dispatch's reservation.
+        require(not (carry_a and carry_b) and carry_a + carry_b <= MAX_CREDIT_NS,
+                "B3 whole-window carry exceeds one dispatch")
+        # Each local turn reserves at most MAX_CREDIT_NS and settles at
+        # most that much. A peak reservation includes already settled
+        # charges, including carry, but requires an actual local turn.
+        bounds = (carry_a + a * MAX_CREDIT_NS, carry_b + b * MAX_CREDIT_NS)
+        require(paid_a <= bounds[0] and paid_b <= bounds[1],
+                "B3 whole-window charge exceeds possible turn credit")
+        require(held_a <= (bounds[0] if a else 0)
+                and held_b <= (bounds[1] if b else 0)
+                and held_core <= (sum(bounds) if a or b else 0),
+                "B3 whole-window peak exceeds possible turn reservation")
         require(work[1] + work[2] <= a and work[0] + work[3] <= b and straddled <= sum(work),
                 "whole-window file-operation count exceeds its role turns")
         if index in prefix:

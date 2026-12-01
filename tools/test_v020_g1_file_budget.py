@@ -190,6 +190,43 @@ class FileOwnerBudget(unittest.TestCase):
         with self.assertRaises(ValueError):
             replay(prefix, 2, 7, 12_000_000, summary(header, wrong_first, active))
 
+    def test_truncated_prefix_rejects_impossible_window_conservation(self):
+        prefix, header, closed, active = sustained()
+        # The first 128 turns are retained; these rows describe later turns.
+        # No side can charge more than its turns times MAX_SLICE plus a
+        # single possible carry; held_* are peaks, not unlimited grants.
+        for label, changes in (
+            ("two turns charged five ms", {5: 5_000_000, 9: 5_000_000, 11: 5_000_100}),
+            ("two sides carry across one boundary", {7: 50, 8: 50}),
+            ("carry above one slice", {5: 2_000_001, 7: 2_000_001, 9: 2_000_001, 11: 2_000_101}),
+            ("one turn reserves three ms", {9: 3_000_000, 11: 3_000_050}),
+            ("core peak exceeds two slices", {11: 4_000_001}),
+        ):
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                rows = list(closed)
+                target = list(rows[1] if label != "one turn reserves three ms" and label != "core peak exceeds two slices" else active)
+                for field, value in changes.items():
+                    target[field] = value
+                if label in ("one turn reserves three ms", "core peak exceeds two slices"):
+                    replay(prefix, 2, 7, 12_000_000, summary(header, rows, target), 2)
+                else:
+                    rows[1] = target
+                    replay(prefix, 2, 7, 12_000_000, summary(header, rows, active), 2)
+
+    def test_truncated_prefix_accepts_one_carry_with_later_turns(self):
+        prefix, header, closed, active = sustained()
+        # A positive carry may arrive from the final turn of the prior row.
+        # The existing prefix has no such crossing; use the first omitted
+        # row as the origin and the next omitted row as the destination.
+        rows = list(closed)
+        row = list(rows[2])
+        row[5] += 50
+        row[7] = 50
+        row[9] += 50
+        row[11] += 50
+        rows[2] = row
+        replay(prefix, 2, 7, 12_000_000, summary(header, rows, active), 2)
+
     def test_equal_deadline_does_not_carry_to_the_next_window(self):
         rows = [(4, 12, 7, 1, 199_000_000, 200_000_000, 2_000_000, 1_100_000, 1),
                 (6, 259, 2, 2, 200_000_000, 201_000_000, 2_000_000, 300_000, 1)]
