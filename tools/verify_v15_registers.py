@@ -15,7 +15,7 @@ EVENT=112
 WORDS=64+6*ROW
 TOOL_FILES=('run_v15_registers.py','verify_v15_registers.py','build_v15_registers.py',
             'run_qemu.py','build_unified.py','check_elf.py','verify_v13_boot_receipt.py',
-            'verify_v13_a02.py','verify_unified.py','verify_v13_model.py',
+            'verify_v13_a02.py','verify_unified.py', 'verify_qemu_attestation.py','verify_v13_model.py',
             'check_prototype_evidence.py','transport.py','boot_reboot_contract.py','doctor.py',
             'verify_v13_a10_native_receipt.py')
 
