@@ -1920,7 +1920,7 @@
         "R33-MAIN-F13-REGISTRATION-BINDING-01"
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Activate only when this ledger is actually merged and current HEAD/preimages remain compatible. RED/GREEN for OPEN and MKDIR CAP_GRANT critical audit admission before new authority publication. Reuse the existing sole audit authority; preserve revocation/completion, replay and lineage. If a shared authority/API or additional file is required, stop modifications and submit a contract request; no independent audit ledger, no ABI/schema or budget change. Prior R11-F13-01 is provenance/read-only; this is a distinct native grant path, not recovery of that old patch. Native signed positive/negative evidence and exact logs required."
+      "scope": "Activate only when this ledger is actually merged and current HEAD/preimages remain compatible. RED/GREEN for OPEN and MKDIR CAP_GRANT critical audit admission before new authority publication. Reuse the existing sole audit authority; preserve revocation/completion, replay and lineage. If a shared authority/API or additional file is required, stop modifications and submit a contract request; no independent audit ledger, no ABI/schema or budget change. Prior R11-F13-01 is provenance/read-only; this is a distinct native grant path, not recovery of that old patch. Native signed positive/negative evidence and exact logs required. R54: HOLD READ-ONLY; shared audit authority contract unresolved. Do not modify or deliver this package while recovery watermark work is active; main must explicitly reactivate."
     },
     {
       "package_id": "R44-SINGLE-TLS-SECURITY-MIGRATION-01",
@@ -2211,6 +2211,40 @@
           "crates/kernel-core/tests/v0301_page_transfer.rs": "c3cfcc8bbb8499e1c5ffcfaa105c0e90c3e0fac0",
           "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8"
         }
+      }
+    },
+    {
+      "package_id": "R54-F13-RECOVERY-AUDIT-WATERMARK-01",
+      "task_id": "Automation_18d70ddff7e0819185d1f55b7485c3ba",
+      "role": "F13 安全授权",
+      "base_sha": "88cdd4b4e2cb1c332b0a57d7c38fd736b7fa5cc9",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F13 主§13.12–13.12.1; 安§0.9",
+      "authority_objects": [
+        "existing three stopped-writer recovery-class audit custody, contiguous ACK watermark only"
+      ],
+      "existing_files": [
+        "kernel/src/arch/aarch64/production/observations/audit_record.rs"
+      ],
+      "new_files": [
+        "tools/v0301_volatile_audit_custody_probe.rs",
+        "tools/test_v0301_volatile_audit_custody.py"
+      ],
+      "file_whitelist": [
+        "kernel/src/arch/aarch64/production/observations/audit_record.rs",
+        "tools/v0301_volatile_audit_custody_probe.rs",
+        "tools/test_v0301_volatile_audit_custody.py"
+      ],
+      "shared_interface_version": "DRAFT existing Custody and Caller interfaces; no ABI/schema/G1 change",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after actual ledger merge and exact HEAD/preimage reconciliation. Reproduce authentic caller/digest ACK of seq2 before seq1; reject out-of-order ACK without clearing any record or advancing release state; preserve ordered ACK, exact RPC replay, wrong digest/caller/stale rejection and all existing recovery behavior. Compile actual audit_record.rs in bounded host harness; check native consumer and RPC read-only and report original logs and any remaining proof. This is existing three recovery records, NOT the general 64-slot audit ledger. No generation takeover without trusted stop/old permission close and protected watermark contract; no CAP_GRANT or ordinary audit authority, no change to caller, RPC, role registry, ABI, capacity or budgets. New test files only; no edits beyond whitelist. Private patch plus complete original evidence; no public remote writes or duplicate CI. R11 is read-only provenance and R44 stays read-only pending main shared authority contract; do not run multiple writable F13 packages.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "kernel/src/arch/aarch64/production/observations/audit_record.rs": "35de22fb483dfe0af4b7c75f7a99abd25548f273"
+        },
+        "diagnostic_ref": "388eae814bd8442340d9513ebea401914f432467"
       }
     }
   ],
@@ -3282,5 +3316,13 @@
       "scope": "test engineering only"
     },
     "activation": "Only after actual ledger merge and exact HEAD reconciliation. No additional writers, no formal closure."
+  },
+  "r54_dispatch_checkpoint": {
+    "source_head": "88cdd4b4e2cb1c332b0a57d7c38fd736b7fa5cc9",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "new_packages": [
+      "R54-F13-RECOVERY-AUDIT-WATERMARK-01"
+    ],
+    "activation": "Only after actual ledger merge and exact HEAD/preimages/dependency reconciliation; no formal closure."
   }
 }
