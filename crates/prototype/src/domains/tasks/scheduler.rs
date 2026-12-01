@@ -1050,7 +1050,17 @@ impl Scheduler {
         t.state = state;
         self.cpus[cpu].active = None;
         self.stats.actual_ns = self.stats.actual_ns.saturating_add(actual_ns);
-        if actual_ns > d.reserved_ns {
+        // A late fault still incurred real CPU cost. Retain the same
+        // conservative completion-window debit as a normal late receipt
+        // before returning the budget error, including a delegated caller's
+        // home-thread carry. Never acknowledge a failed weight application.
+        let group = t.group;
+        let overrun = actual_ns > d.reserved_ns;
+        let carry_failed = finished_ns > end
+            && self
+                .carry_business_completion(cpu, i, actual_ns, finished_ns)
+                .is_err();
+        if overrun || carry_failed {
             self.cpus[cpu].quarantine_generation = d.core_generation;
             self.cpus[cpu].recovery_after =
                 if finished_ns > end && !finished_ns.is_multiple_of(WINDOW_NS) {
@@ -1058,22 +1068,6 @@ impl Scheduler {
                 } else {
                     finished_ns
                 };
-            self.stats.overruns = self.stats.overruns.saturating_add(1);
-            self.stats.quarantine_mask |= 1u64 << cpu;
-            return Err(Error::Budget);
-        }
-        let group = t.group;
-        if finished_ns > end
-            && self
-                .carry_business_completion(cpu, i, actual_ns, finished_ns)
-                .is_err()
-        {
-            self.cpus[cpu].quarantine_generation = d.core_generation;
-            self.cpus[cpu].recovery_after = if finished_ns.is_multiple_of(WINDOW_NS) {
-                finished_ns
-            } else {
-                finished_ns.saturating_add(WINDOW_NS - finished_ns % WINDOW_NS)
-            };
             self.stats.overruns = self.stats.overruns.saturating_add(1);
             self.stats.quarantine_mask |= 1u64 << cpu;
             return Err(Error::Budget);
@@ -1187,10 +1181,14 @@ impl Scheduler {
             return Err(Error::Capacity);
         }
         let (outstanding, destination_minimum) = self.remaining_promises(cpu, None);
+        // The destination retains spent time plus the incoming unspent
+        // promise. A faulted thread may have spent more than its budget;
+        // checking only the original promise would displace existing ones.
+        let incoming = t.spec.budget_ns.max(t.spent);
         if self.cpus[cpu]
             .spent
             .saturating_add(outstanding)
-            .saturating_add(t.spec.budget_ns)
+            .saturating_add(incoming)
             > CPU_BUDGET_NS
         {
             return Err(Error::Budget);
