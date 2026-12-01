@@ -737,7 +737,7 @@
       "package_id": "R14-SINGLE-NET-TEST-AUDIT-01",
       "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
       "role": "单机化开发",
-      "base_sha": "6118fe7aa111ebb52d5a36ffdd09269ec05b2bb4",
+      "base_sha": "ec76c3b6fef574b5dade90c6d2f1df08ca761030",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "SAD-00 主§1.1/1.3/1.4、F07 主§2.4",
       "authority_objects": [
@@ -745,24 +745,34 @@
       ],
       "existing_files": [
         "crates/prototype/tests/domain_network_placement.rs",
-        "crates/prototype/tests/domain_network_quote_stop.rs"
+        "crates/prototype/tests/domain_network_quote_stop.rs",
+        "crates/prototype/tests/domain_network_requests.rs",
+        "crates/prototype/tests/application_request_diagnostic.rs"
       ],
       "new_files": [],
       "file_whitelist": [
         "crates/prototype/tests/domain_network_placement.rs",
-        "crates/prototype/tests/domain_network_quote_stop.rs"
+        "crates/prototype/tests/domain_network_quote_stop.rs",
+        "crates/prototype/tests/domain_network_requests.rs",
+        "crates/prototype/tests/application_request_diagnostic.rs"
       ],
       "shared_interface_version": "R13 exact base; R14 containing commit changes only other files; recheck actual HEAD/blob before editing; DRAFT no G1/ABI/schema freeze",
       "dependencies": [
         "R13-SINGLE-ECHO-ABI-01"
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Classify the two exact remaining old ABI test consumers. Read original tests and actual production imports; preserve local safety semantics with independent negative coverage, not remote placement functionality. Only submit patch if existing local-only equivalent semantics established and tests pass without old source. If quote-stop/placement purely legacy or requiring shared source/ABI change, return read-only classification and dependency proposal, not deletion or weakened tests.",
+      "scope": "Classify the two exact remaining old ABI test consumers. Read original tests and actual production imports; preserve local safety semantics with independent negative coverage, not remote placement functionality. Only submit patch if existing local-only equivalent semantics established and tests pass without old source. If quote-stop/placement purely legacy or requiring shared source/ABI change, return read-only classification and dependency proposal, not deletion or weakened tests. R57 extends independent audit/migration to two additional default test targets that include historical requests.rs transitively importing prototype-cluster application.rs. Preserve real local bounded queue, request identity, copy, UNKNOWN, terminal evidence and no timeout renewal invariants. Use only existing single-machine modules and test-local fixtures; verify actual equivalent negative coverage before retiring a historical consumer. Do not clone legacy cluster protocol, fabricate local executor behavior, delete uncovered tests, edit production requests.rs, Cargo, ABI, or shared source. If no equivalent current local authority, return exact blocking dependency and no deletion.",
       "delivery": {
-        "state": "REVIEWED_READ_ONLY_BLOCKED_EQUIVALENCE",
+        "state": "R57_EXPANDED_AUDIT_PENDING_LEDGER_MERGE",
         "base_sha": "536fa77a4bc9d2586e2e8be8ec749c60b3181a4f",
         "evidence_sha256": "639819b0656d8fad31e6cba68f8cce5d540c1bf12f137bf1e122853b1c51e5d5",
-        "note": "Actual archive hashes verified; historical tests still directly depend on old ABI. Keep local safety meanings and reject remote capability; no deletion until exact negative equivalence verified. No new patch."
+        "note": "Actual archive hashes verified; historical tests still directly depend on old ABI. Keep local safety meanings and reject remote capability; no deletion until exact negative equivalence verified. No new patch.",
+        "observed_base_blobs": {
+          "crates/prototype/tests/domain_network_placement.rs": "c8240d8cfcf9f55627b40a4549a74741fa8a4607",
+          "crates/prototype/tests/domain_network_quote_stop.rs": "be3942b14629b01df43f2944130355a6eed648d5",
+          "crates/prototype/tests/domain_network_requests.rs": "292803f604a1d03f0a7e3487323c78dfc316ddd8",
+          "crates/prototype/tests/application_request_diagnostic.rs": "4c76b184dff8445c4bbd482fc29aefaae068184c"
+        }
       }
     },
     {
@@ -2127,7 +2137,7 @@
       "dependencies": [
         "R24-HAL-DTB-IDENTITY-01"
       ],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Activate only after actual ledger merge and exact HEAD/preimages/dependency reconciliation. Reproduce R50–R53 timer PPI/PL011 descriptor, cross-device IRQ collision and VirtIO platform MMIO boundary counterexamples. Use actual existing profile bounds, checked range/identity and parser structural invariants. Preserve supported valid DTB, no new arbitrary fixed platform assumptions. First smallest independent corrections; include native stock/patched negative rerun and EL1 stack check when available. Stop and request main approval for shared IRQ registration, timer interface or hardware profile change. Read fixed original OOXML and record RED/GREEN raw commands, exits, regressions, remaining native proof, complete patch and SHA256. Private handoff only; no remote public writes or duplicate CI.",
       "delivery": {
         "state": "NOT_RUN",
@@ -2135,6 +2145,11 @@
           "crates/platform-virt/src/fdt.rs": "6603207d5e86072b817225a7f676e7cc711b5411",
           "crates/platform-virt/tests/fdt.rs": "130d545bb022aa1b803f013634c63df4bc09e4b5"
         }
+      },
+      "integration_r57": {
+        "pr": 134,
+        "merge_commit": "477c8128",
+        "scope": "L1 actual merge only; native coverage debt and formal proof remain open."
       }
     },
     {
@@ -2163,7 +2178,7 @@
       "dependencies": [
         "R32-PHYS-BRIDGE-CONSERVATION-01"
       ],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Activate only after actual ledger merge and exact HEAD/preimages/dependency reconciliation. Reproduce COMMIT_RESERVE and cache custody divergence with exact existing row identity and test final generation/dirty/reference/proof boundaries. Correct only independently verifiable row-local behavior without changing shared public interface or inventing a second physical truth. Document required owner-side binding and exact call/lock ordering if existing API insufficient; do not add new externally consumable reservation methods or mutate Memory/allocators/quotas/credit/native callers before main contract. No release on UNKNOWN; physical hardware NOT_RUN if unavailable. Read fixed original OOXML and record RED/GREEN raw commands, exits, regressions, remaining native proof, complete patch and SHA256. Private handoff only; no remote public writes or duplicate CI.",
       "delivery": {
         "state": "NOT_RUN",
@@ -2171,6 +2186,11 @@
           "crates/kernel-core/src/frame_meta_v0199.rs": "d75dbcaba60e1c4b8e5c6713a49c122e794967d5",
           "crates/kernel-core/src/frame_meta_v0199/runtime_pool.rs": "1a8100c7d0a4ad653d91c54d881e0373436f0a6b"
         }
+      },
+      "integration_r57": {
+        "pr": 137,
+        "merge_commit": "ec76c3b6fef574b5dade90c6d2f1df08ca761030",
+        "scope": "L1 actual merge only; native coverage debt and formal proof remain open."
       }
     },
     {
@@ -2210,6 +2230,13 @@
           "crates/kernel-core/tests/v0301_page_transfer.rs": "c3cfcc8bbb8499e1c5ffcfaa105c0e90c3e0fac0",
           "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8"
         }
+      },
+      "delivery_r57": {
+        "pr": 138,
+        "head": "4b56491809cbf61d21c6dd9af0e0620963e5eece",
+        "tree": "db4d5d0cd5b1110862ca71b55b40a0c1a9337fdd",
+        "state": "DRAFT_REVIEW_HOLD",
+        "reason": "Original member-level evidence validation and fresh CI pending; no L1 integration yet."
       }
     },
     {
@@ -2284,7 +2311,7 @@
       "package_id": "R55-CPU-D02-GROUP-INVENTORY-01",
       "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
       "role": "CPU 并发机制",
-      "base_sha": "eef390c8a47eac50de309d5eb8a62d8fe3b818f3",
+      "base_sha": "ec76c3b6fef574b5dade90c6d2f1df08ca761030",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F02 主§8.2; 安§1 SEC-P01/P03; F13 SecurityProfile v3",
       "authority_objects": [
@@ -2304,13 +2331,46 @@
       "shared_interface_version": "Existing DRAFT interfaces; no ABI/schema/G1 freeze or new authority",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Activate only after actual ledger merge and current HEAD/preimage reconciliation. Reproduce duplicate and omitted thread counts in D02 observation/admission against existing scheduler and signed task owner, use existing sole protected identities and generation; preserve 64 global threads, <=8 per group, 16 groups, pending cap, exact request id, 100ms nonaccumulating tokens, unknown/completion custody and existing D01 budget. No new registry or authorization authority, CAP_GRANT/audit/shared interface changes, ABI/schema/budgets or CPU0 isolation changes. Keep three file whitelist only; if new shared authority/interface or another test file needed, stop and request main allocation. Add bounded in-file tests where appropriate, raw RED/GREEN and local/native/cross ISA evidence or explicit NOT_RUN. Private complete patch and raw evidence only; no public remote writes or duplicate CI.",
+      "scope": "Activate only after actual ledger merge and current HEAD/preimage reconciliation. Reproduce duplicate and omitted thread counts in D02 observation/admission against existing scheduler and signed task owner, use existing sole protected identities and generation; preserve 64 global threads, <=8 per group, 16 groups, pending cap, exact request id, 100ms nonaccumulating tokens, unknown/completion custody and existing D01 budget. No new registry or authorization authority, CAP_GRANT/audit/shared interface changes, ABI/schema/budgets or CPU0 isolation changes. Keep three file whitelist only; if new shared authority/interface or another test file needed, stop and request main allocation. Add bounded in-file tests where appropriate, raw RED/GREEN and local/native/cross ISA evidence or explicit NOT_RUN. Private complete patch and raw evidence only; no public remote writes or duplicate CI. R57 main interface decision: within these same three files, bounded read-only enumeration or exact membership query of existing scheduler live thread identities and protected group identities is authorized for a single reconciled admission/observation snapshot. Match existing D02 receipts to actual registered thread and group generation, count UNKNOWN/pending reservations exactly once without assuming completion. No new registry, mutable authority, public ABI, external interface, or changes outside these files. If exact boot/task/group identity cannot be established, reject safely and report; no scalar guess or widened limits. Reproduce overlap and per-group undercount separately, include stale identity negatives.",
       "delivery": {
-        "state": "NOT_RUN",
+        "state": "R57_SCOPE_RECONCILIATION_PENDING_LEDGER_MERGE",
         "observed_base_blobs": {
           "crates/kernel-core/src/control_plane/d02_owner_v0199.rs": "e5e846db5954f052a80988b9d1b129dbc44b8e26",
           "crates/prototype/src/domains/tasks/scheduler.rs": "668f8b932923ff001d7c217b74cd7b2b8cd4a0c5",
           "kernel/src/arch/aarch64/production/signed_business/task_services.rs": "48f72da7564b418067dcc5665c8f7e2ce36d8877"
+        }
+      }
+    },
+    {
+      "package_id": "R57-PHYS-FINAL-GEN-CLEAN-RETIRE-01",
+      "task_id": "Automation_cfbfd23e5914819188ef9a2d75fc62e3",
+      "role": "物理页与回收",
+      "base_sha": "ec76c3b6fef574b5dade90c6d2f1df08ca761030",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F03 主§9.1, SEC-M03/M07/M14; F08 SEC-D14; F12 主§7.5.1/7.5.2/7.5.6",
+      "authority_objects": [
+        "existing FramePool free/capacity/index/cursors and FrameMeta PoolBridge physical row retirement; no quota/credit ownership"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/frames.rs",
+        "crates/kernel-core/src/frame_meta_v0199.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/frames.rs",
+        "crates/kernel-core/src/frame_meta_v0199.rs"
+      ],
+      "shared_interface_version": "DRAFT existing FrameRecorder interface; main authorizes coordinated behavior of existing callbacks only, no new method or ABI",
+      "dependencies": [
+        "R53-PHYS-RUNTIME-POOL-CUSTODY-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after this dispatch PR merges, recheck exact current HEAD/preimages and prior L1. Reproduce F15 final-generation clean_one mismatch in both linear and indexed allocator. Resolve final-generation retirement at exact proof boundary without double-counting or temporary false FREE; preserve dirty/zero failure, recorder failure and UNKNOWN custody. Validate both paths, cursor/index/cardinality, no premature capacity return, no reallocation at exhausted generation, initial and ordinary cleanup, rollback and attached/unattached pool. No quota/credit, other native caller, public ABI or new shared authority changes. Inline tests permitted. Main review if existing recorder contract insufficient. Fixed OOXML, RED/GREEN commands/logs, full regression, native/cross-ISA/physical evidence or explicit NOT_RUN, complete private patch and raw evidence only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/frames.rs": "801a9d71c14c5ec17fc32ff3745aa2634e6bc132",
+          "crates/kernel-core/src/frame_meta_v0199.rs": "77f4eb93e8bfe025f9c45ca0bdc4658553152375"
         }
       }
     }
@@ -2560,6 +2620,11 @@
       "from": "R48-F12-FINAL-GEN-RETIREMENT-01",
       "to": "R53-F12-ROOT-VERSION-CUSTODY-01",
       "condition": "L1 integration and exact compatible file identity; not formal proof closure"
+    },
+    {
+      "from": "R53-PHYS-RUNTIME-POOL-CUSTODY-01",
+      "to": "R57-PHYS-FINAL-GEN-CLEAN-RETIRE-01",
+      "condition": "Actual predecessor L1 merge; exact current preimages; formal acceptance remains open."
     }
   ],
   "previous_round": {
@@ -3398,6 +3463,18 @@
     "new_packages": [
       "R55-NET-TLS-KEY-USAGE-01",
       "R55-CPU-D02-GROUP-INVENTORY-01"
+    ],
+    "activation": "Only after actual ledger merge and exact HEAD/preimages/dependency reconciliation; no formal closure."
+  },
+  "r57_dispatch_checkpoint": {
+    "source_head": "ec76c3b6fef574b5dade90c6d2f1df08ca761030",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "new_packages": [
+      "R57-PHYS-FINAL-GEN-CLEAN-RETIRE-01"
+    ],
+    "updated_packages": [
+      "R55-CPU-D02-GROUP-INVENTORY-01",
+      "R14-SINGLE-NET-TEST-AUDIT-01"
     ],
     "activation": "Only after actual ledger merge and exact HEAD/preimages/dependency reconciliation; no formal closure."
   }
