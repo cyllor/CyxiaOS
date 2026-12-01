@@ -57,8 +57,9 @@ def superblock(data):
 
 
 @contextmanager
-def committed_volume(path):
-    with _committed_volume(path, superblock_decoder=superblock, redo_end=FIRST_BUSINESS_BLOCK) as volume:
+def committed_volume(path, *, require_epoch_custody=False):
+    with _committed_volume(path, superblock_decoder=superblock, redo_end=FIRST_BUSINESS_BLOCK,
+                           require_epoch_custody=require_epoch_custody) as volume:
         yield volume
 
 

@@ -150,7 +150,7 @@ def export_volume(source, destination, *, authority_dir=None, trusted_old_key=No
         staged = Path(temporary) / "export.zip"
         selected = staged
         with staged.open("xb") as out:
-            with legacy.committed_volume(source) as (current, volume):
+            with legacy.committed_volume(source, require_epoch_custody=True) as (current, volume):
                 with ZipFile(out, "w", compression=ZIP_DEFLATED, compresslevel=1) as archive:
                     manifest, objects = export_committed(archive, current, volume, digest, superblocks)
                     manifest_wire = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()

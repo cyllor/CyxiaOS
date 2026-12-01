@@ -237,6 +237,54 @@ class SnapshotVolume(unittest.TestCase):
             export_volume(self.path, output)
         self.assertFalse(output.exists())
 
+    def test_g1_export_rejects_verified_newer_epoch_anywhere_in_redo(self):
+        from v020_g1_export_v2 import export_volume
+
+        self.checkpointed_history()
+        image = self.read(4102)
+        digest = hashlib.sha256(struct.pack('<Q', 4102) + image).digest()
+        cases = ((1, 5, struct.pack('<IIQ', 1, 0, BLOCK), 0, 0, 0),
+                 (2, 6, image, 4102, 0, 1),
+                 (3, 7, struct.pack('<QQQII', 1, 5, 6, 1, 0) + digest, 0, 0, 0))
+        for at in (2, 4095):
+            for kind, lsn, payload, home, index, count in cases:
+                with self.subTest(block=at, kind=kind):
+                    record = self.record(kind, lsn, payload, home, index, count)
+                    struct.pack_into('<Q', record, 32, 3)
+                    record[56:60] = bytes(4)
+                    struct.pack_into('<I', record, 56, crc32c(record[:64]))
+                    self.write(at, record)
+                    before = self.path.stat()
+                    output = self.path.with_name(f'export-{at}-{kind}.zip')
+                    try:
+                        with self.assertRaisesRegex(ValueError, 'newer log epoch'):
+                            export_volume(self.path, output)
+                        self.assertFalse(output.exists())
+                        self.assertEqual(self.path.stat().st_mtime_ns, before.st_mtime_ns)
+                        self.assertEqual(self.read(at), record[:BLOCK])
+                    finally:
+                        self.write(at, bytes(len(record)))
+
+    def test_g1_export_rejects_ambiguous_newer_epoch_but_keeps_older_residue(self):
+        from v020_g1_export_v2 import export_volume
+
+        self.checkpointed_history()
+        residue = self.record(1, 1, struct.pack('<IIQ', 1, 0, BLOCK))
+        self.write(2, residue)
+        good = self.path.with_name('old-residue.zip')
+        self.assertEqual(export_volume(self.path, good)['status'], 'EXPORTED')
+        suspect = bytearray(residue)
+        struct.pack_into('<Q', suspect, 32, 3)
+        suspect[56:60] = bytes(4)
+        struct.pack_into('<I', suspect, 56, crc32c(suspect[:64]))
+        suspect[64] ^= 1  # Header remains valid; payload CRC is now wrong.
+        self.write(4097, suspect)
+        refused = self.path.with_name('ambiguous.zip')
+        with self.assertRaisesRegex(ValueError, 'ambiguous newer log epoch'):
+            export_volume(self.path, refused)
+        self.assertFalse(refused.exists())
+        self.assertEqual(self.read(4097), suspect)
+
     @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
     def test_g1_export_authenticates_old_state_and_each_active_acl_view(self):
         from test_v020_signed_scratch_vector import sign_scratch_fixture, signed_vector

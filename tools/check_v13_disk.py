@@ -29,7 +29,8 @@ def superblock(data: bytes) -> dict:
     return dict(uuid=data[16:32],generation=generation,checkpoint=checkpoint,epoch=epoch)
 
 @contextmanager
-def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUNT):
+def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUNT,
+                     require_epoch_custody=False):
     """Read the highest valid committed prefix without modifying the image."""
     require(path.stat().st_size==BLOCK*COUNT, 'wrong boot volume size')
     with path.open('rb') as disk:
@@ -49,15 +50,38 @@ def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUN
             require(old['generation']!=new['generation'] or old==new,'equal generation disagreement')
             require(old['generation']==new['generation'] or old['epoch']<new['epoch'],'checkpoint epoch did not advance')
         sb=copies[-1]; cursor=2; lsn=sb['checkpoint']+1; txid=0; overlays={}; commits=0; discarded_tail=False
-        def record(block):
+        def record_envelope(block):
             head=read(block); checksum(head[:64],56)
             magic,version,kind,length,payload_crc,r_txid,r_lsn,epoch,home,index,count=struct.unpack_from('<IHHIIQQQQII',head)
             require(magic==0x43594c47 and version==1 and kind in (1,2,3) and head[60:64]==bytes(4),'invalid log header')
             expected={1:16,2:4096,3:64}[kind]
             require(length==64+expected,'invalid log record length')
+            require(kind != 2 or block+1 < 4098, 'REDO outside journal')
             data=head+(read(block+1) if kind==2 else b'')
             body=data[64:64+expected]
             require(crc32c(body)==payload_crc and not any(data[64+expected:]),'invalid redo body/padding')
+            return kind,r_txid,r_lsn,epoch,home,index,count,body
+
+        # Migration must not silently export an older checkpoint when any
+        # aligned journal record suggests a newer epoch. Keep historical
+        # diagnostic replay behavior unchanged unless strict custody is asked.
+        if require_epoch_custody:
+            for block in range(2, 4098):
+                head = read(block)
+                if head[:6] != struct.pack('<IH', 0x43594c47, 1):
+                    continue
+                if struct.unpack_from('<H', head, 6)[0] not in (1, 2, 3):
+                    continue
+                if struct.unpack_from('<Q', head, 32)[0] <= sb['epoch']:
+                    continue
+                try:
+                    record_envelope(block)
+                except ValueError as error:
+                    raise ValueError(f'ambiguous newer log epoch at journal block {block}: {error}') from error
+                raise ValueError(f'verified newer log epoch at journal block {block}')
+
+        def record(block):
+            kind,r_txid,r_lsn,epoch,home,index,count,body=record_envelope(block)
             require(epoch==sb['epoch'] and r_txid>0 and r_lsn>0,'stale record identity')
             if kind==1:
                 redos,reserved,total=struct.unpack('<IIQ',body)
