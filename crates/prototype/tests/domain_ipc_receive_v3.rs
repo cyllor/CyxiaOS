@@ -5,12 +5,18 @@ fn key(id: u64) -> ObjectKey {
 #[derive(Default)]
 struct Backend {
     deny: bool,
+    fail_notify: bool,
+    notices: Vec<ObjectKey>,
 }
 impl<const B: usize> IpcBackend<B> for Backend {
     fn authorize(&mut self, _: ObjectKey, _: ObjectKey, _: IpcOperation) -> Result<(), Error> {
         if self.deny { Err(Error::Auth) } else { Ok(()) }
     }
-    fn notify(&mut self, _: ObjectKey, _: ObjectKey) -> Result<(), Error> {
+    fn notify(&mut self, _: ObjectKey, endpoint: ObjectKey) -> Result<(), Error> {
+        if self.fail_notify {
+            return Err(Error::Busy);
+        }
+        self.notices.push(endpoint);
         Ok(())
     }
     fn deliver(&mut self, _: ObjectKey, _: ObjectKey, _: &Message<B>) -> Result<(), Error> {
@@ -236,4 +242,280 @@ fn gap_while_reserved_should_again() {
 #[test]
 fn gap_while_done_should_again() {
     assert_active_sequence_gap(true);
+}
+
+fn commit_head(
+    q: &mut IpcV3<8>,
+    ep: ObjectKey,
+    holder: ObjectKey,
+    seq: u64,
+    credit: u64,
+    b: &mut Backend,
+) -> u8 {
+    let ticket = q
+        .prepare(holder, ep, seq, 552, 0, b, || Ok(credit))
+        .unwrap()
+        .ticket();
+    let mut frame = [0; 552];
+    let lease = q.stage(ticket, &mut frame, b).unwrap();
+    q.commit_copied(lease, lease.len(), 0, b).unwrap();
+    frame[40]
+}
+
+#[test]
+fn ack_rearms_only_after_tail_is_admissible() {
+    let mut q = Box::new(IpcV3::<8>::new());
+    let mut b = Backend::default();
+    let ep = q.open(key(1)).unwrap();
+    enqueue(&mut q, ep, 1, b"a", &mut b);
+    enqueue(&mut q, ep, 2, b"b", &mut b);
+    assert_eq!(b.notices, [ep]);
+    b.notices.clear();
+    assert_eq!(commit_head(&mut q, ep, key(1), 1, 7, &mut b), b'a');
+    // Consume any premature edge while the next sequence is still Busy.
+    let premature = b.notices.len();
+    b.notices.clear();
+    assert_eq!(
+        q.prepare(key(1), ep, 2, 552, 0, &mut b, || panic!("not admitted")),
+        Err(Error::Busy)
+    );
+    assert_eq!(
+        q.ack(key(3), ep, 1, &mut b, |_| panic!("wrong holder")),
+        Err(Error::Auth)
+    );
+    assert_eq!(
+        q.ack(key(1), ep, 1, &mut b, |_| Err(Error::Busy)),
+        Err(Error::Busy)
+    );
+    assert!(b.notices.is_empty());
+    q.ack(key(1), ep, 1, &mut b, |credit| {
+        assert_eq!(credit, 7);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        b.notices,
+        [ep],
+        "ACK made the tail admissible but no wake reached the consumer"
+    );
+    assert_eq!(
+        premature, 0,
+        "do not notify a tail at copy commit while it is still Busy"
+    );
+    q.ack(key(1), ep, 1, &mut b, |_| panic!("duplicate release"))
+        .unwrap();
+    assert_eq!(b.notices, [ep]);
+    b.notices.clear();
+    assert_eq!(commit_head(&mut q, ep, key(1), 2, 8, &mut b), b'b');
+    q.ack(key(1), ep, 2, &mut b, |credit| {
+        assert_eq!(credit, 8);
+        Ok(())
+    })
+    .unwrap();
+    assert!(b.notices.is_empty());
+    assert_eq!(q.stats(ep).unwrap().depth, 0);
+    assert_eq!(q.stats(ep).unwrap().delivered, 2);
+}
+
+#[test]
+fn ack_rearms_when_new_send_woke_receiver_during_done() {
+    let mut q = Box::new(IpcV3::<8>::new());
+    let mut b = Backend::default();
+    let ep = q.open(key(1)).unwrap();
+    enqueue(&mut q, ep, 1, b"a", &mut b);
+    assert_eq!(commit_head(&mut q, ep, key(1), 1, 7, &mut b), b'a');
+    b.notices.clear();
+    enqueue(&mut q, ep, 2, b"b", &mut b);
+    assert_eq!(b.notices, [ep]);
+    b.notices.clear();
+    assert_eq!(
+        q.prepare(key(1), ep, 2, 552, 0, &mut b, || panic!("not admitted")),
+        Err(Error::Busy)
+    );
+    q.ack(key(1), ep, 1, &mut b, |credit| {
+        assert_eq!(credit, 7);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        b.notices,
+        [ep],
+        "send edge was consumed while DONE; ACK must enable a new opportunity"
+    );
+    assert_eq!(q.stats(ep).unwrap().depth, 1);
+    assert_eq!(commit_head(&mut q, ep, key(1), 2, 8, &mut b), b'b');
+    q.ack(key(1), ep, 2, &mut b, |_| Ok(())).unwrap();
+    assert_eq!(q.stats(ep).unwrap().delivered, 2);
+}
+
+#[test]
+fn failed_ack_notification_is_not_a_failed_ack() {
+    let mut q = Box::new(IpcV3::<8>::new());
+    let mut b = Backend::default();
+    let ep = q.open(key(1)).unwrap();
+    enqueue(&mut q, ep, 1, b"a", &mut b);
+    enqueue(&mut q, ep, 2, b"b", &mut b);
+    assert_eq!(commit_head(&mut q, ep, key(1), 1, 7, &mut b), b'a');
+    let before = q.stats(ep).unwrap();
+    b.fail_notify = true;
+    q.ack(key(1), ep, 1, &mut b, |credit| {
+        assert_eq!(credit, 7);
+        Ok(())
+    })
+    .unwrap();
+    let after = q.stats(ep).unwrap();
+    assert_eq!(after.depth, 1);
+    assert_eq!(after.delivered, 1);
+    assert_eq!(
+        after.notification_failures,
+        before.notification_failures + 1
+    );
+    q.ack(key(1), ep, 1, &mut b, |_| panic!("duplicate release"))
+        .unwrap();
+    assert_eq!(q.stats(ep).unwrap(), after);
+}
+
+#[test]
+fn independent_flush_retries_each_pending_open_ready_endpoint_once() {
+    let mut q = Box::new(IpcV3::<8>::new());
+    let mut b = Backend::default();
+    let a = q.open(key(1)).unwrap();
+    let peer = q.open(key(2)).unwrap();
+    let closed = q.open(key(3)).unwrap();
+    b.fail_notify = true;
+    enqueue(&mut q, a, 1, b"a", &mut b);
+    enqueue(&mut q, peer, 1, b"b", &mut b);
+    enqueue(&mut q, closed, 1, b"c", &mut b);
+    q.close_admission(key(3), closed).unwrap();
+    for n in 1..=32 {
+        q.flush_notifications(&mut b);
+        assert_eq!(q.stats(a).unwrap().notification_failures, 1 + n);
+        assert_eq!(q.stats(peer).unwrap().notification_failures, 1 + n);
+        assert_eq!(q.stats(closed).unwrap().notification_failures, 1);
+        assert!(b.notices.is_empty());
+    }
+    b.fail_notify = false;
+    q.flush_notifications(&mut b);
+    assert_eq!(b.notices, [a, peer]);
+    for _ in 0..32 {
+        q.flush_notifications(&mut b);
+    }
+    assert_eq!(b.notices, [a, peer]);
+    for ep in [a, peer, closed] {
+        assert_eq!(q.stats(ep).unwrap().depth, 1);
+        assert_eq!(q.stats(ep).unwrap().delivered, 0);
+    }
+    assert_eq!(commit_head(&mut q, a, key(1), 1, 7, &mut b), b'a');
+    q.ack(key(1), a, 1, &mut b, |_| Ok(())).unwrap();
+    assert_eq!(commit_head(&mut q, peer, key(2), 1, 8, &mut b), b'b');
+    q.ack(key(2), peer, 1, &mut b, |_| Ok(())).unwrap();
+    q.flush_notifications(&mut b);
+    assert_eq!(b.notices, [a, peer]);
+    assert_eq!(q.stats(closed).unwrap().depth, 1);
+}
+
+#[test]
+fn flush_after_ack_failure_never_releases_or_dequeues_and_skips_active_receive() {
+    let mut q = Box::new(IpcV3::<8>::new());
+    let mut b = Backend::default();
+    let ep = q.open(key(1)).unwrap();
+    b.fail_notify = true;
+    enqueue(&mut q, ep, 1, b"a", &mut b);
+    enqueue(&mut q, ep, 2, b"b", &mut b);
+    let ticket = q
+        .prepare(key(1), ep, 1, 552, 0, &mut b, || Ok(7))
+        .unwrap()
+        .ticket();
+    let before = q.stats(ep).unwrap();
+    b.fail_notify = false;
+    q.flush_notifications(&mut b);
+    assert_eq!(q.stats(ep).unwrap(), before);
+    let lease = q.stage(ticket, &mut [0; 552], &mut b).unwrap();
+    q.commit_copied(lease, lease.len(), 0, &mut b).unwrap();
+    q.flush_notifications(&mut b);
+    assert!(b.notices.is_empty());
+    b.fail_notify = true;
+    q.ack(key(1), ep, 1, &mut b, |credit| {
+        assert_eq!(credit, 7);
+        Ok(())
+    })
+    .unwrap();
+    let after = q.stats(ep).unwrap();
+    assert_eq!(after.depth, 1);
+    assert_eq!(after.delivered, 1);
+    b.fail_notify = false;
+    q.flush_notifications(&mut b);
+    assert_eq!(b.notices, [ep]);
+    assert_eq!(q.stats(ep).unwrap().delivered, 1);
+    q.ack(key(1), ep, 1, &mut b, |_| panic!("duplicate release"))
+        .unwrap();
+    q.flush_notifications(&mut b);
+    assert_eq!(b.notices, [ep]);
+    assert_eq!(commit_head(&mut q, ep, key(1), 2, 8, &mut b), b'b');
+    q.ack(key(1), ep, 2, &mut b, |credit| {
+        assert_eq!(credit, 8);
+        Ok(())
+    })
+    .unwrap();
+    q.flush_notifications(&mut b);
+    assert_eq!(q.stats(ep).unwrap().depth, 0);
+    assert_eq!(q.stats(ep).unwrap().delivered, 2);
+    assert_eq!(b.notices, [ep]);
+}
+
+#[test]
+fn bounded_flush_covers_full_endpoint_table() {
+    let mut q = Box::new(IpcV3::<8>::new());
+    let mut b = Backend::default();
+    let mut endpoints = Vec::new();
+    b.fail_notify = true;
+    for id in 1..=32 {
+        let ep = q.open(key(id)).unwrap();
+        enqueue(&mut q, ep, 1, b"x", &mut b);
+        endpoints.push(ep);
+    }
+    assert_eq!(q.open(key(33)), Err(Error::Capacity));
+    q.flush_notifications(&mut b);
+    for &ep in &endpoints {
+        let stats = q.stats(ep).unwrap();
+        assert_eq!(stats.notification_failures, 2);
+        assert_eq!(stats.depth, 1);
+        assert_eq!(stats.delivered, 0);
+    }
+    b.fail_notify = false;
+    q.flush_notifications(&mut b);
+    assert_eq!(b.notices, endpoints);
+    q.flush_notifications(&mut b);
+    assert_eq!(b.notices, endpoints);
+}
+
+#[test]
+fn drained_failed_wake_does_not_follow_reused_endpoint_generation() {
+    let mut q = Box::new(IpcV3::<8>::new());
+    let mut b = Backend::default();
+    let ep = q.open(key(1)).unwrap();
+    b.fail_notify = true;
+    enqueue(&mut q, ep, 1, b"a", &mut b);
+    assert_eq!(commit_head(&mut q, ep, key(1), 1, 7, &mut b), b'a');
+    q.ack(key(1), ep, 1, &mut b, |credit| {
+        assert_eq!(credit, 7);
+        Ok(())
+    })
+    .unwrap();
+    b.fail_notify = false;
+    q.flush_notifications(&mut b);
+    assert!(b.notices.is_empty());
+    q.close_admission(key(1), ep).unwrap();
+    q.close_empty(key(1), ep, &mut b).unwrap();
+    let new = q.open(key(3)).unwrap();
+    assert_eq!(new.id, ep.id);
+    assert_ne!(new.generation, ep.generation);
+    q.flush_notifications(&mut b);
+    assert!(b.notices.is_empty());
+    assert_eq!(
+        q.ack(key(1), ep, 1, &mut b, |_| panic!("stale release")),
+        Err(Error::Stale)
+    );
+    enqueue(&mut q, new, 1, b"b", &mut b);
+    assert_eq!(b.notices, [new]);
 }

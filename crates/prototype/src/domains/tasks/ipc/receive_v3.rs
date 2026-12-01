@@ -351,14 +351,13 @@ impl<const B: usize> IpcV3<B> {
         if e.stamp.live(now) {
             e.applied_version = e.applied_version.max(e.stamp.version);
         }
-        if e.len != 0 {
-            e.wake = true;
-        }
+        // A consumed head is now DONE, not admission for the next sequence.
+        // Any old pending wake is superseded by this receive. A nonempty tail
+        // becomes eligible only when its exact DONE receipt is ACKed.
+        e.wake = false;
         let r = self.receivers[at].record.as_mut().unwrap();
         r.done = true;
         r.active_copy = 0;
-        // Independent notification failure never undoes the committed receive.
-        self.fifo.notify_endpoint(at, backend);
         Ok(len)
     }
     /// Credit release is a protected, serialized callback. It must return
@@ -390,10 +389,33 @@ impl<const B: usize> IpcV3<B> {
         if !r.done || r.active_copy != 0 {
             return Err(Error::Busy);
         }
+        let e = self.fifo.endpoints[at].as_mut().ok_or(Error::Stale)?;
         release(r.ticket.completion_credit)?;
         slot.retired = recv_seq;
         slot.record = None;
+        // Only the first successful ACK makes a pending tail admissible.
+        // Even an enqueue wake consumed during DONE cannot replace this edge.
+        // Notification failure is not ACK failure: retain the wake obligation
+        // for independent bounded progress, without touching credit again.
+        e.wake = e.len != 0 && recv_seq != u64::MAX;
+        self.fifo.notify_endpoint(at, backend);
         Ok(())
+    }
+    /// A protected owner may run one bounded notification pass independently
+    /// of sends, receives and policy evaluation. Reuse the FIFO's existing
+    /// pending bit and failure accounting; never copy/dequeue or release credit.
+    /// An active receipt still owns exact-retry progress, not a new receive.
+    pub fn flush_notifications(&mut self, backend: &mut impl IpcBackend<B>) {
+        for at in 0..MAX_ENDPOINTS {
+            let slot = &self.receivers[at];
+            if !slot.closed
+                && slot.record.is_none()
+                && slot.high != u64::MAX
+                && self.fifo.endpoints[at].as_ref().is_some_and(|e| e.len != 0)
+            {
+                self.fifo.notify_endpoint(at, backend);
+            }
+        }
     }
     /// Protected lifecycle owner closes the receive/send admission gate.
     /// Existing grants/records remain owned; no caller can reuse the slot.
