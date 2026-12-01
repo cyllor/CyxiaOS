@@ -30,7 +30,7 @@ from verify_smp import require
 from verify_v020_sec_f import clone_raw
 from verify_v020_sec_s import recovery_pages
 from verify_v020_signed_resident import (PMU_PATCH, ROLES, capture_role_syscall_abi,
-                                         verify_disk, verify_role_mappings)
+                                         verify_cpu0_budget_samples, verify_disk, verify_role_mappings)
 
 
 WINDOW_NS = 100_000_000
@@ -179,6 +179,13 @@ def plan_receipts(elf, image, qmp, output, epoch, probes):
     return results
 
 
+def verify_recovery_budget(lines: list) -> list:
+    pmu = rows(lines, "V020_SIGNED_RESIDENT_CPU")
+    require(len(pmu) >= 8, "missing continuous CPU0 accounting during role recovery")
+    verify_cpu0_budget_samples(pmu)
+    return pmu
+
+
 def check_transitions(lines, epoch, initial, final, receipts, *, require_control_ready=False):
     roles = rows(lines, "V020_SIGNED_RESIDENT_ROLE")
     require(roles == [(index, role, 1) for index, role in enumerate(ROLES)]
@@ -237,10 +244,8 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
             "Supervisor takeover did not redeliver the exact unconfirmed audit record and revoke old READ/ACK")
     require(receipts[0]["completed_ns"] < final[6][6] and receipts[3]["completed_ns"] > new[6],
             "missing real controller work across the takeover")
-    pmu = rows(lines, "V020_SIGNED_RESIDENT_CPU")
+    pmu = verify_recovery_budget(lines)
     debit = rows(lines, RECOVERY)
-    require(len(pmu) >= 8 and all(0 < idle < measured == charged for measured, charged, idle in pmu)
-            and all(a[0] < b[0] for a, b in zip(pmu, pmu[1:])), "CPU0 PMU and ledger differ")
     require(len(debit) >= 3 and all(count > 0 and 0 < used <= count * limit and limit == 8_000_000
                                    for count, used, limit in debit), "incomplete metered role retirement")
     return roles, dict(result, transitions=events, pmu_samples=pmu, recovery_debits=debit)

@@ -44,10 +44,8 @@ FRAME_TABLE_FILE = "dense-frame-meta.bin"
 PAGE = 4096
 
 
-def verify_resident_budget(lines: list, progress: list) -> list:
-    samples = rows(lines, "V020_SIGNED_RESIDENT_CPU")
-    require(len(progress) - 1 <= len(samples) <= len(progress),
-            "missing continuous CPU0 accounting for signed role progress")
+def verify_cpu0_budget_samples(samples: list) -> None:
+    """Validate the same cumulative CPU0 accounting in resident and recovery traces."""
     require(all(0 < idle < observed == ledger < 2**64 for observed, ledger, idle in samples),
             "native PMU delta, idle work and continuous CPU0 ledger disagree")
     require(all(right[0] > left[0] and right[2] > left[2]
@@ -56,6 +54,13 @@ def verify_resident_budget(lines: list, progress: list) -> list:
     require(all(right[2] - left[2] <= right[0] - left[0]
                 for left, right in zip(samples, samples[1:])),
             "CPU0 idle delta exceeds the observed interval")
+
+
+def verify_resident_budget(lines: list, progress: list) -> list:
+    samples = rows(lines, "V020_SIGNED_RESIDENT_CPU")
+    require(len(progress) - 1 <= len(samples) <= len(progress),
+            "missing continuous CPU0 accounting for signed role progress")
+    verify_cpu0_budget_samples(samples)
     return samples
 
 
