@@ -752,7 +752,12 @@ fn rtc_end_boundary_checked_without_rejecting_exact_fit() {
 #[test]
 fn gic_distributor_identity_matches_boot_mapping() {
     assert_eq!(
-        parse_fdt(&mutate_cell(&[b"", b"intc@8000000"], b"reg", 1, 0x0810_0000)),
+        parse_fdt(&mutate_cell(
+            &[b"", b"intc@8000000"],
+            b"reg",
+            1,
+            0x0810_0000
+        )),
         Err(FdtError::Unsupported)
     );
 }
