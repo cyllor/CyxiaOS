@@ -18,6 +18,8 @@ WINDOW_ROW = struct.Struct("<17Q")
 WINDOW_NS = 100_000_000
 CORE_CREDIT_NS = 90_000_000
 MAX_CREDIT_NS = 2_000_000
+# Existing signed business thread namespace; CPU3 is the FILE_SERVICE peer.
+B3_PEER_ID = 0x100 + 3
 
 
 def replay(raw, epoch, generation, owner_limit, windows=None, read_windows=0, custody=None):
@@ -29,7 +31,7 @@ def replay(raw, epoch, generation, owner_limit, windows=None, read_windows=0, cu
             and 0 < count <= CAPACITY and (omitted == 0 or count == CAPACITY),
             "B3 budget witness does not match the signed grant and accounting policy")
     charges, turns, peers = {}, [0, 0], set()
-    prefix_turns, carries, peaks = {}, {}, {}
+    prefix_turns, carries, peaks, sequences = {}, {}, {}, {}
     spent = [0, 0]
     limits = (granted, core - granted)
     prior_seq, prior_finish = 0, 0
@@ -42,6 +44,8 @@ def replay(raw, epoch, generation, owner_limit, windows=None, read_windows=0, cu
                 "unsuccessful or inconsistent B3 dispatch settlement")
         index = int(actor != owner)
         if index:
+            require((actor, gen) == (B3_PEER_ID, epoch),
+                    "B3 peer identity or boot generation mismatch")
             peers.add((actor, gen))
         else:
             require(gen == generation, "role12 budget charge used a stale generation")
@@ -51,6 +55,7 @@ def replay(raw, epoch, generation, owner_limit, windows=None, read_windows=0, cu
         require(side_reservation <= limits[index] and core_reservation <= core,
                 "B3 dispatch was reserved beyond its available window credit")
         prefix_turns.setdefault(window, [0, 0])[index] += 1
+        sequences.setdefault(window, [seq, seq])[1] = seq
         peak = peaks.setdefault(window, [0, 0, 0])
         peak[index] = max(peak[index], side_reservation)
         peak[2] = max(peak[2], core_reservation)
@@ -86,12 +91,14 @@ def replay(raw, epoch, generation, owner_limit, windows=None, read_windows=0, cu
         }
         report["whole_windows"] = replay_windows(
             windows, epoch, generation, limits, count + omitted,
-            prefix, (last_window, prior_seq), read_windows, custody,
+            prefix, sequences, (last_window, prior_seq, prior_finish), omitted,
+            read_windows, custody, prefix_turns=turns,
         )
     return report
 
 
-def replay_windows(raw, epoch, generation, limits, observed, prefix, end_prefix, read_windows, custody):
+def replay_windows(raw, epoch, generation, limits, observed, prefix, sequences,
+                   end_prefix, prefix_omitted, read_windows, custody, *, prefix_turns):
     require(len(raw) == WINDOW_HEADER.size + (WINDOW_CAPACITY + 1) * WINDOW_ROW.size,
             "wrong whole-window witness length")
     (revision, boot, gen, closed, omitted, errors, owner_turns, peer_turns, last_seq, last_finish,
@@ -102,6 +109,20 @@ def replay_windows(raw, epoch, generation, limits, observed, prefix, end_prefix,
             "unsealed B3 whole-window witness")
     require(errors == 0 and owner_turns + peer_turns == observed and last_seq >= observed,
             "B3 whole-window observation failed")
+    prefix_window, prefix_sequence, prefix_finish = end_prefix
+    # The lifetime header and retained prefix are captured at the same stop.
+    # A full prefix fixes the exact final sequence and time; an incomplete
+    # prefix can only be extended by strictly later dispatch identities.
+    require((last_seq == prefix_sequence and last_finish == prefix_finish)
+            if prefix_omitted == 0 else
+            (last_seq - prefix_sequence >= prefix_omitted and last_finish >= prefix_finish),
+            "whole-window lifetime contradicts retained dispatch prefix")
+    # Closed-window omission is independent of per-dispatch prefix omission.
+    # A full prefix fixes both actor totals even if a closed row was dropped.
+    require((owner_turns, peer_turns) == tuple(prefix_turns)
+            if prefix_omitted == 0 else
+            (owner_turns >= prefix_turns[0] and peer_turns >= prefix_turns[1]),
+            "whole-window actor totals contradict retained dispatch prefix")
     captured = list(WINDOW_ROW.iter_unpack(raw[WINDOW_HEADER.size:]))
     require(not any(any(row) for row in captured[closed:WINDOW_CAPACITY]),
             "unwritten whole-window rows are not zero")
@@ -117,7 +138,6 @@ def replay_windows(raw, epoch, generation, limits, observed, prefix, end_prefix,
     counts, read_counts, peaks = [0, 0], [0] * 4, [0] * 3
     read_coverage = []
     samples = []
-    prefix_window, prefix_sequence = end_prefix
     for i, row in enumerate(windows):
         index, first, last, a, b, paid_a, paid_b, carry_a, carry_b, held_a, held_b, held_core, *rest = row
         work, straddled = rest[:4], rest[4]
@@ -134,14 +154,46 @@ def replay_windows(raw, epoch, generation, limits, observed, prefix, end_prefix,
                 and max(held_a, held_b) <= held_core
                 and paid_a + paid_b <= max(held_core, carry_a + carry_b),
                 "B3 whole-window reservation projection exceeds its limit")
+        # The producer settles one dispatch at a time on B3, in timestamp
+        # order. At most one earlier dispatch can finish in this window;
+        # its carried charge is bounded by that dispatch's reservation.
+        require(not (carry_a and carry_b) and carry_a + carry_b <= MAX_CREDIT_NS,
+                "B3 whole-window carry exceeds one dispatch")
+        # Each local turn reserves at most MAX_CREDIT_NS and settles at
+        # most that much. A peak reservation includes already settled
+        # charges, including carry, but requires an actual local turn.
+        bounds = (carry_a + a * MAX_CREDIT_NS, carry_b + b * MAX_CREDIT_NS)
+        require(paid_a <= bounds[0] and paid_b <= bounds[1],
+                "B3 whole-window charge exceeds possible turn credit")
+        require(held_a <= (bounds[0] if a else 0)
+                and held_b <= (bounds[1] if b else 0)
+                and held_core <= (sum(bounds) if a or b else 0),
+                "B3 whole-window peak exceeds possible turn reservation")
         require(work[1] + work[2] <= a and work[0] + work[3] <= b and straddled <= sum(work),
                 "whole-window file-operation count exceeds its role turns")
         if index in prefix:
             projection = row[3:12]
-            exact = index < prefix_window or (index == prefix_window and last == prefix_sequence)
+            expected_first, expected_last = sequences.get(index, (0, 0))
+            exact = (prefix_omitted == 0 or index < prefix_window
+                     or (expected_last != 0 and last == expected_last))
+            if exact:
+                require((first, last) == (expected_first, expected_last),
+                        "whole-window dispatch endpoints disagree with exact prefix")
+            elif expected_first:
+                require(first == expected_first and last >= expected_last,
+                        "whole-window dispatch endpoints contradict retained prefix")
+            elif first:
+                # A carry-only prefix row has no dispatch endpoints. Any
+                # additional dispatch in this row must follow the prefix.
+                require(first > prefix_sequence,
+                        "whole-window dispatch predates retained prefix")
             require(projection == prefix[index] if exact
-                    else all(full >= exact for full, exact in zip(projection, prefix[index])),
+                    else all(full >= known for full, known in zip(projection, prefix[index])),
                     "whole-window sums disagree with exact per-turn prefix")
+        else:
+            require(prefix_omitted != 0 and index >= prefix_window
+                    and (not first or first > prefix_sequence),
+                    "whole-window row is outside the retained dispatch history")
         counts = [x + y for x, y in zip(counts, (a, b))]
         read_counts = [x + y for x, y in zip(read_counts, work)]
         peaks = [max(x, y) for x, y in zip(peaks, (paid_a, paid_b, paid_a + paid_b))]
