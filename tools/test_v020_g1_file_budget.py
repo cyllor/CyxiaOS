@@ -152,6 +152,44 @@ class FileOwnerBudget(unittest.TestCase):
         self.assertEqual(report["whole_windows"]["open_window"], 2)
         self.assertEqual(report["peak_owner_window_ns"], 1_100_000)
 
+    def test_complete_prefix_binds_side_totals_even_with_omitted_windows(self):
+        rows, windows = [], []
+        for window in range(1, 19):
+            first = 4 * window
+            now = window * 100_000_000
+            rows.extend([(first, 12, 7, window, now, now + 20_000, 2_000_000, 5_000, 1),
+                         (first + 2, 259, 2, window, now + 40_000, now + 60_000, 2_000_000, 5_000, 1)])
+            windows.append((window, first, first + 2, 1, 1, 5_000, 5_000, 0, 0,
+                            2_000_000, 2_000_000, 2_005_000, 0, 0, 0, 0, 0))
+        # One closed window is omitted, but all per-dispatch rows remain.
+        header = [72, 2, 7, 16, 1, 0, 18, 18, rows[-1][0], rows[-1][5],
+                  0, 0, 0, 0, 1, 0]
+        raw = evidence(rows)
+        replay(raw, 2, 7, 12_000_000, summary(header, windows[:16], windows[-1]))
+        for owner, peer in ((19, 17), (17, 19)):
+            changed = header.copy()
+            changed[6:8] = [owner, peer]
+            with self.subTest(owner=owner, peer=peer), self.assertRaises(ValueError):
+                replay(raw, 2, 7, 12_000_000, summary(changed, windows[:16], windows[-1]))
+
+    def test_gapped_closed_prefix_binds_first_dispatch(self):
+        prefix, header, closed, active = sustained()
+        retained = [list(row) for row in ROW.iter_unpack(prefix[HEADER.size:])]
+        for row in retained:
+            row[0] *= 2
+        prefix = evidence(retained, omitted=10)
+        closed = [list(row) for row in closed]
+        active = list(active)
+        for row in closed + [active]:
+            row[1] *= 2
+            row[2] *= 2
+        header[8] *= 2
+        replay(prefix, 2, 7, 12_000_000, summary(header, closed, active))
+        wrong_first = [closed[0].copy(), *closed[1:]]
+        wrong_first[0][1] += 1
+        with self.assertRaises(ValueError):
+            replay(prefix, 2, 7, 12_000_000, summary(header, wrong_first, active))
+
     def test_equal_deadline_does_not_carry_to_the_next_window(self):
         rows = [(4, 12, 7, 1, 199_000_000, 200_000_000, 2_000_000, 1_100_000, 1),
                 (6, 259, 2, 2, 200_000_000, 201_000_000, 2_000_000, 300_000, 1)]

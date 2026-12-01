@@ -92,13 +92,13 @@ def replay(raw, epoch, generation, owner_limit, windows=None, read_windows=0, cu
         report["whole_windows"] = replay_windows(
             windows, epoch, generation, limits, count + omitted,
             prefix, sequences, (last_window, prior_seq, prior_finish), omitted,
-            read_windows, custody,
+            read_windows, custody, prefix_turns=turns,
         )
     return report
 
 
 def replay_windows(raw, epoch, generation, limits, observed, prefix, sequences,
-                   end_prefix, prefix_omitted, read_windows, custody):
+                   end_prefix, prefix_omitted, read_windows, custody, *, prefix_turns):
     require(len(raw) == WINDOW_HEADER.size + (WINDOW_CAPACITY + 1) * WINDOW_ROW.size,
             "wrong whole-window witness length")
     (revision, boot, gen, closed, omitted, errors, owner_turns, peer_turns, last_seq, last_finish,
@@ -117,6 +117,12 @@ def replay_windows(raw, epoch, generation, limits, observed, prefix, sequences,
             if prefix_omitted == 0 else
             (last_seq - prefix_sequence >= prefix_omitted and last_finish >= prefix_finish),
             "whole-window lifetime contradicts retained dispatch prefix")
+    # Closed-window omission is independent of per-dispatch prefix omission.
+    # A full prefix fixes both actor totals even if a closed row was dropped.
+    require((owner_turns, peer_turns) == tuple(prefix_turns)
+            if prefix_omitted == 0 else
+            (owner_turns >= prefix_turns[0] and peer_turns >= prefix_turns[1]),
+            "whole-window actor totals contradict retained dispatch prefix")
     captured = list(WINDOW_ROW.iter_unpack(raw[WINDOW_HEADER.size:]))
     require(not any(any(row) for row in captured[closed:WINDOW_CAPACITY]),
             "unwritten whole-window rows are not zero")
