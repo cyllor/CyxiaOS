@@ -509,14 +509,18 @@
       ],
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "state": "SUPERSEDED_BY_R72_NET_TIME_WAIT",
       "scope": "Reproduce early SYN state and directional buffer excess; preserve authenticated local Echo, no legacy cluster re-enable. D12 credit/authority migration and ALPN removal wait for serial interface/deletion review. R13: recover original exact patch/evidence first; no duplicate candidate. R14 completed worker reports RTO above 3000ms, pending readable diagnostic and original patch. Rebind and resolve original candidate before new changes to same TCP file. R17 R16 NET archive verified; reported unsolicited ARP expiry refresh; proposed request-matched cache lifetime lane needs F07/vendor/local owner boundary review, no extra write grant; recover old TCP patch first. R55: HOLD READ-ONLY. Retain original TCP candidate provenance; no apply or duplicate construction while the independent TLS key-usage package is active. Main must explicitly reactivate.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
         "note": "No R13 verified original candidate bytes. Recover exact original patch and evidence; do not duplicate or infer integration."
       },
-      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd"
+      "previous_candidate_base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
+      "reconciliation_r72": {
+        "state": "OLD_CANDIDATE_RETIRED_NOT_REQUIREMENT_CLOSED",
+        "reason": "Original R13 bytes still unavailable; 118 visible private branches inspected, only R55 network branch located. Preserve prior delivery and do not apply or claim reconstruction. Remaining SYN/MSS/RTO/WS/SACK, ingress and buffer requirements pending separate review."
+      }
     },
     {
       "package_id": "R11-AI-01",
@@ -2491,7 +2495,7 @@
       "dependencies": [
         "R48-IPC-ACK-WAKE-PROGRESS-01"
       ],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Activate only after actual ledger merge and compatible current HEAD/preimages. Independently RED test exact latest retired ACK after end_batch, empty queue, and next active batch; require authorization, exact holder/generation and valid nonzero retired seq, never release credit again or clear next inflight. Reject wrong holder/generation/older/future seq, fenced endpoint, rejected authorization and invalid time. Existing endpoint retired state is sole sequence authority; no shadow watermark, no newly accepted DONE outside valid batch, no new credit/authorization/ABI or deadline renewal. Preserve all existing receive, duplicate ACK and wake tests. If safe exact retry requires shared native adapter/contract change, report and stop at candidate boundary; native signed IPC proof remains separate. Return complete original patch, logs, exits, tree/blob hashes, limits privately; no public writes/duplicate CI.",
       "delivery": {
         "state": "NOT_RUN",
@@ -2500,6 +2504,11 @@
           "crates/kernel-core/src/security/ipc_receive_v3.rs": "2490fa6f1052f75761fab869ca5df90b5ae11b99",
           "crates/kernel-core/tests/v0301_ipc_notify.rs": "9e527f9e330ba3b7ebad0adda9412c3200777b6d"
         }
+      },
+      "integration_r72": {
+        "pr": 152,
+        "merge_commit": "d85024dd8399427db92634caebfd9870af03a571",
+        "scope": "L1 only; signed EL0 IPC, formal proof and L2 pending."
       }
     },
     {
@@ -2558,7 +2567,7 @@
       ],
       "shared_interface_version": "DRAFT existing candidate/production internal boundary; no ABI/schema/G1 freeze",
       "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "After actual ledger merge and exact preimages, prioritize this narrow candidate while R11 family-gate and R44 native audit candidates remain read-only pending review. Reproduce exact accepted_local_ns mismatch using actual product flow and FSYNC/CREATE/MKDIR exports. Reuse complete protected registration binding if feasible without weakening Execute/InFlight checks or changing native callers. Include admitted verdict, identity, digest, stale, UNKNOWN, terminal and correct controls. Preserve original errors at public boundaries, no second ledger, new authority, native ABI/schema or budget change. Namespace reuses the FSYNC check; do not edit it or client_read outside whitelist. Record raw RED/GREEN and related file transaction and native applicability evidence. Private handoff only.",
       "delivery": {
         "state": "NOT_RUN",
@@ -2566,6 +2575,81 @@
           "crates/kernel-core/src/security/file_fsync_v1.rs": "dd8cf855bfe9703f60f4e5314504653c52822991",
           "crates/kernel-core/src/security/file_admission_flow_v1.rs": "152201fb464980ac94097da344f96cc87340ec84",
           "crates/kernel-core/tests/file_transactions_v1.rs": "50f5d1f66d1e9cc84392a1cec314681d9e757c63"
+        }
+      },
+      "integration_r72": {
+        "pr": 153,
+        "merge_commit": "60bdbd1ca317ca303ae3aa57ee663cd7f0e20bdf",
+        "scope": "L1 only; signed end-to-end file execution and formal proof pending."
+      }
+    },
+    {
+      "package_id": "R72-NET-TCP-TIME-WAIT-01",
+      "task_id": "Automation_75d530b4eaa88191a23e3b3fd85629f4",
+      "role": "本机网络",
+      "base_sha": "60bdbd1ca317ca303ae3aa57ee663cd7f0e20bdf",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F07 主§2.4.1/8.12、安§4; SEC-N10/N11",
+      "authority_objects": [
+        "single local TCP tuple retirement/custody and close-reason boundary"
+      ],
+      "existing_files": [
+        "crates/net-transport/src/tcp.rs",
+        "crates/net-transport/src/local_echo_tcp.rs",
+        "crates/net-transport/tests/tcp_contract.rs",
+        "kernel/src/arch/aarch64/production/net_resident.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/net-transport/src/tcp.rs",
+        "crates/net-transport/src/local_echo_tcp.rs",
+        "crates/net-transport/tests/tcp_contract.rs",
+        "kernel/src/arch/aarch64/production/net_resident.rs"
+      ],
+      "shared_interface_version": "DRAFT existing interfaces only; no ABI/schema/G1 freeze",
+      "dependencies": [
+        "R48-SINGLE-TCP-CHECKPOINT-PORT-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after ledger merge and exact current preimages. Prior R11 candidate retired; new independent TDD, not recovered bytes. Prioritize this over R55, whose candidate/evidence is held; no simultaneous edits. Reproduce 10s retention gap, enforce 30s TIME_WAIT, at most 16 slots, full pool retains old tuples and refuses new admission, no early reuse on reset/unknown. Preserve actual passive close, authenticated local Echo, DMA/real completion and existing negatives. One tuple authority, no shadow ledger. No vendor/Cargo/shared network_worker/ABI/schema change; stop for main review if required. RED/GREEN, adjacent regression, ARM/x86 and directed native evidence or explicit NOT_RUN. Private handoff only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/net-transport/src/tcp.rs": "6e84509ca203a070b78b22a8e86b94372b4dcd7a",
+          "crates/net-transport/src/local_echo_tcp.rs": "b2cbcc16c1c85c065469cbc90572612882ba9a7e",
+          "crates/net-transport/tests/tcp_contract.rs": "d76a662fd5c3e96da1b92536ee84dd412a15e331",
+          "kernel/src/arch/aarch64/production/net_resident.rs": "d48f7d7365df55b2f199b62101502177d5f52c51"
+        }
+      }
+    },
+    {
+      "package_id": "R72-SVC-ROLE-RECOVERY-WITNESS-01",
+      "task_id": "Automation_ed2d4ae10c3481918f7078ff6564c189",
+      "role": "服务生命周期",
+      "base_sha": "60bdbd1ca317ca303ae3aa57ee663cd7f0e20bdf",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F01 主§2.1; F11 主§6.1; F14 D14; F15",
+      "authority_objects": [
+        "role recovery verifier evidence identity only"
+      ],
+      "existing_files": [
+        "tools/verify_v020_role_recovery.py"
+      ],
+      "new_files": [
+        "tools/test_v0301_role_recovery_identity.py"
+      ],
+      "file_whitelist": [
+        "tools/verify_v020_role_recovery.py",
+        "tools/test_v0301_role_recovery_identity.py"
+      ],
+      "shared_interface_version": "DRAFT existing interfaces only; no ABI/schema/G1 freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "Activate only after ledger merge and exact current preimages. R11-SVC remains read-only; no production file writes. Reproduce selector identity and recovery phase/timestamp inconsistencies using actual checker and producer semantics. Validate boot binding, unique fresh selector slot, retired selector exclusion and actual producer ordering; distinguish synthetic negative tests from native evidence. Preserve prior recovery/debit/receipt checks, no weakening or guessed chronology. Return raw RED/GREEN, applicable regression and explicit native NOT_RUN if unavailable. Private handoff only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tools/verify_v020_role_recovery.py": "eef19b8f0f94ed66c641ccb1af2031739377d222"
         }
       }
     }
@@ -2840,6 +2924,11 @@
       "from": "R53-HAL-PLATFORM-IDENTITY-BOUNDARY-01",
       "to": "R69-HAL-FDT-RESERVED-MEMORY-01",
       "condition": "predecessor actually integrated; exact current source preimages and ownership verified"
+    },
+    {
+      "from": "R48-SINGLE-TCP-CHECKPOINT-PORT-01",
+      "to": "R72-NET-TCP-TIME-WAIT-01",
+      "condition": "predecessor integrated; exact current source and ownership verified"
     }
   ],
   "previous_round": {
@@ -3766,6 +3855,19 @@
       "R69-F13-FILE-AUTH-EXPORT-BINDING-01"
     ],
     "scope": "F12 existing candidate recovery authority extension; two independent safety correction assignments. D15 and earlier F13 packages retained, no simultaneous edits. No design freeze or formal closure.",
+    "activation": "Only after actual ledger merge and current exact source identity/dependency reconciliation."
+  },
+  "r72_dispatch_checkpoint": {
+    "source_head": "60bdbd1ca317ca303ae3aa57ee663cd7f0e20bdf",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "updated_packages": [
+      "R65-IPC-RETIRED-ACK-AFTER-BATCH-01",
+      "R69-F13-FILE-AUTH-EXPORT-BINDING-01",
+      "R11-NET-01",
+      "R72-NET-TCP-TIME-WAIT-01",
+      "R72-SVC-ROLE-RECOVERY-WITNESS-01"
+    ],
+    "scope": "Record two actual L1 merges; retire inaccessible old TCP candidate without closing its requirements; two disjoint narrow packages. R55 held, R11-SVC read-only. No formal closure.",
     "activation": "Only after actual ledger merge and current exact source identity/dependency reconciliation."
   }
 }
