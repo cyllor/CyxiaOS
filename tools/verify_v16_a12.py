@@ -58,6 +58,7 @@ VERIFIER_FILES = (
     'tools/verify_unified.py',
     'tools/verify_unified_capture.py',
     'tools/verify_unified_disk.py',
+    'tools/verify_ed25519.py',
     'tools/verify_v13_tcp.py',
     'tools/verify_v16_a12.py',
 )
@@ -205,7 +206,7 @@ def verify_capture(capture, *, source_root, build_manifest, formatter, qemu_sour
                      'check_v13_disk.py', 'check_v13_filesystem.py',
                      'cluster_native_journal.py', 'verify_unified_capture.py',
                      'verify_v13_tcp.py', 'decode_discovery.py', 'discovery_capture.py',
-                     'verify_unified_disk.py', 'verify_smp.py')
+                     'verify_unified_disk.py', 'verify_ed25519.py', 'verify_smp.py')
     for name in capture_tools:
         require(captured_sources.get('tools/' + name) == sha256(source_root / 'tools' / name),
                 'bound capture tool changed: ' + name)

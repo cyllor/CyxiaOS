@@ -5,8 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
-import subprocess
-import tempfile
+from verify_ed25519 import signature
 from check_v13_boot_disk import inspect
 
 
@@ -17,17 +16,6 @@ def require(value, message):
 
 def sha(data):
     return hashlib.sha256(data).digest()
-
-
-def signature(public, message, signed):
-    require(len(public)==32 and len(signed)==64,'invalid Ed25519 signature shape')
-    with tempfile.TemporaryDirectory(prefix='cyx-proof-') as temp:
-        root=Path(temp)
-        (root/'public.der').write_bytes(bytes.fromhex('302a300506032b6570032100')+public)
-        (root/'message').write_bytes(message)
-        (root/'signature').write_bytes(signed)
-        result=subprocess.run(['openssl','pkeyutl','-verify','-pubin','-keyform','DER','-inkey',str(root/'public.der'),'-rawin','-in',str(root/'message'),'-sigfile',str(root/'signature')],capture_output=True,timeout=5)
-        require(result.returncode==0,'Ed25519 proof signature verification failed')
 
 
 def config(data,*,schema_version=1):
