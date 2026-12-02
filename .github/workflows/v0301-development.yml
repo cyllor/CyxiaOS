@@ -114,7 +114,7 @@ jobs:
       - name: Root vendor source and build custody regression
         run: |
           set -euo pipefail
-          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v test_build_unified tools.test_verify_domains tools.test_x86_64 \
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v test_build_unified tools.test_verify_domains tools.test_x86_64 tools.test_v16_learning_pair.FrozenProducerProvenance \
             2>&1 | tee artifacts/v0301-host/vendor-source-custody.log
       - name: Existing source guards and formatting
         if: always()
