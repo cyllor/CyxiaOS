@@ -115,3 +115,9 @@ pub mod candidate_registry_v0199;
 
 pub mod learning_data_v0199;
 pub mod model_lifecycle_v0199;
+
+pub mod ai_mode_v1;
+pub mod audit_congestion_v1;
+pub mod backpressure_v1;
+pub mod dual_brain_v1;
+pub mod security_brain_config_v2;
