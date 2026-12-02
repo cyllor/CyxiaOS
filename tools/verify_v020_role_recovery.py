@@ -235,16 +235,37 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
     require(not any(line.startswith(("V020_STARTUP state=SECURE_DEGRADED", "V020_SIGNED_ROLE_ISOLATED",
                                      "V020_SIGNED_RECOVERY_REPORT_LOSS")) for line in lines),
             "the local fault path fenced, isolated, or lost its recovery trace")
+    # Bind each cumulative progress witness to the signed producer's
+    # actual cadence and representation. Equality is legal for business
+    # samples; each fault interval still requires strict local progress.
+    all_progress = rows(lines, PROGRESS)
+    require(all(0 <= b < 1 << 16 and 0 <= c < 1 << 16 for _, b, c in all_progress),
+            "role activity exceeds the two eight-role masks")
+    require(all(b[0] - a[0] >= 4 for a, b in zip(all_progress, all_progress[1:])),
+            "role progress witnesses violate the four-window producer cadence")
+    all_business = rows(lines, BUSINESS)
+    require(all(0 <= count < 1 << 64 for sample in all_business for count in sample)
+            and all(all(x <= y for x, y in zip(a, b, strict=True))
+                    for a, b in zip(all_business, all_business[1:])),
+            "cumulative business progress regressed or exceeded u64")
     events = [line for line in lines if line.startswith((STOP + " ", RESTART + " "))]
     require(len(events) == 2 * len(RESTARTS), "wrong number of scoped retirements or replacements")
-    prior_stop, asid_seen = -1, set(range(0xA0, 0xA0 + len(ROLES)))
+    prior_stop, last_asid = -1, 0x4F
+    # The signed allocator keeps BootEpoch in the upper bits, reserves every
+    # initial role slot, and consumes fresh u16 slots. The required serial
+    # STOP/RESTART pairs below establish allocation order in this fixture;
+    # gaps are valid (a failed allocation attempt may consume a slot).
+    require(0 < epoch < 2**48, "invalid recovery selector BootEpoch")
+    last_selector = (epoch << 16) | (0xC000 + len(ROLES) - 1)
     for i, (role, reason) in enumerate(RESTARTS):
         stop, restart = (lines.index(events[2 * i + offset]) for offset in (0, 1))
         (new_role, generation, asid), = rows([lines[restart]], RESTART)
         require(rows([lines[stop]], STOP) == [(role, 1, reason)] and prior_stop < stop < restart
-                and new_role == role and generation == 2 and 0 < asid < 256 and asid not in asid_seen,
+                and new_role == role and generation == 2 and last_asid < asid < 0x80,
                 f"the stopped role {role} did not advance in its own CPU0 slot")
-        asid_seen.add(asid)
+        # role_loader allocates from 0x50..0x7f on CPU0; the serial
+        # fixture transitions above allow gaps but never reuse or reversal.
+        last_asid = asid
         prior_stop = restart
         other = 255 ^ (1 << ROLES.index(role))
         during = lines[stop + 1:restart]
@@ -255,11 +276,34 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
         require(len(business) >= 2 and all(a < b for a, b in zip(business[0], business[-1], strict=True)),
                 f"business cores did not advance during role {role} recovery")
         a, b = initial[role], final[role]
+        # The signed diagnostic clock() checks its i64 syscall result is
+        # positive before casting to u64. Only an incomplete initial
+        # observation may be zero (enforced by the phase check below).
+        require(all(0 <= value < 2**63 for value in (a[6], a[7], b[6], b[7])),
+                f"role {role} timestamp is outside the signed clock return range")
         require(a[:4] == (PROBE_MAGIC | role, epoch, 1, (epoch << 16) | (0xC000 + ROLES.index(role)))
-                and b[:3] == (PROBE_MAGIC | role, epoch, 2) and b[3] != a[3]
+                and b[:3] == (PROBE_MAGIC | role, epoch, 2)
                 and a[15] == b[15] == 0 and 0 < a[6] < b[6],
                 f"role {role} did not obtain fresh signed private state and a new selector")
+        require(b[3] >> 16 == epoch and b[3] > last_selector,
+                f"role {role} replacement selector is not fresh in this BootEpoch")
+        last_selector = b[3]
+        # Initial brain probes are sampled live: slot 7 may still be zero
+        # in phase 1, or already written before the phase-2 store. Completed
+        # phases must carry a clock witness. Compare only the same role's
+        # generations, allowing equal clock ticks at observation boundaries.
+        require((a[4] in (1, 2) if role != 11 else a[4] == 2)
+                and ((a[4] == 1 and a[7] == 0) or a[6] <= a[7] <= b[6])
+                and b[6] <= b[7],
+                f"role {role} recovery phase or timestamp contradicts its lifecycle")
         if role != 11:
+            # sec_ps_recovery.rs publishes the initial brain's observation
+            # only after its fixture-specific wait. Phase 1 may be sampled
+            # before that store; a nonzero witness must still meet the wait.
+            # These constants describe this diagnostic, not a recovery SLO.
+            delay = 1_300_000_000 if role == 6 else 4_400_000_000
+            require(a[7] == 0 or a[7] - a[6] >= delay,
+                    f"role {role} initial observation precedes the fixture wait")
             require(b[4] == 3 and b[5] > 0 and b[13] in (2**64 - 1, 2**64 - 4),
                     f"role {role} did not reject the retired snapshot selector and read its new view")
             require(progress and (progress[0][0] + 1) * WINDOW_NS <= receipts[i + 1]["completed_ns"] < b[6],
