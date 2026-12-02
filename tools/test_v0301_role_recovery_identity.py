@@ -56,7 +56,7 @@ def witness(epoch=EPOCH):
                   row(BUSINESS, 10 + 3*i, 10 + 3*i, 10 + 3*i),
                   row(BUSINESS, 11 + 3*i, 11 + 3*i, 11 + 3*i),
                   row(CPU, 1200 + 200*i, 1200 + 200*i, 200 + 100*i),
-                  row(RESTART, role, 2, 0x50 + i), row(RECOVERY, 1, 100, 8_000_000)]
+                  row(RECOVERY, 1, 100, 8_000_000), row(RESTART, role, 2, 0x50 + i)]
     lines.append(row(CPU, 1700, 1700, 450))
     return lines, initial, final, receipts
 
@@ -244,6 +244,13 @@ class RecoveryIdentityTests(unittest.TestCase):
             dict(windows=(13, 13, 13)),
             dict(windows=(13, 12, 11)),
             dict(windows=(13, 14, 15)),
+            # The producer derives each index from a u64 nanosecond clock.
+            # Exercise the Supervisor interval, which has no D01 timestamp
+            # comparison to mask an otherwise accepted impossible index.
+            dict(windows=(13, 44, U64_MAX // WINDOW_NS), valid=True),
+            dict(windows=(13, 44, U64_MAX // WINDOW_NS + 1)),
+            dict(windows=(13, 44, U64_MAX)),
+            dict(windows=(13, 44, U64_MAX + 1)),
             dict(business=[(n,) * 3 for n in (10, 11, 1, 2, 3, 4)]),
             dict(business=[(10, 10, 10), (11, 11, 11), (13, 1, 13),
                            (14, 2, 14), (16, 16, 16), (17, 17, 17)]),
@@ -255,6 +262,41 @@ class RecoveryIdentityTests(unittest.TestCase):
         for case in cases:
             with self.subTest(case=case):
                 check_case(**case)
+
+    def test_business_ready_precedes_runtime_witnesses(self):
+        for prefix in (NET_READY, PROGRESS, BUSINESS, STOP, RESTART):
+            with self.subTest(prefix=prefix):
+                lines, a, b, receipts = witness()
+                ready = lines.pop(lines.index(row(BUSINESS_READY, EPOCH, 14, 0)))
+                index = next(i for i, line in enumerate(lines) if line.startswith(prefix + " "))
+                lines.insert(index + 1, ready)
+                with self.assertRaises(ValueError):
+                    self.check(lines, a, b, receipts)
+
+    def test_recovery_debit_presence_per_observed_interval(self):
+        # This verifies only temporal presence of a generic recovery debit,
+        # not role identity or actual guest CPU-window attribution.
+        for label, slots in (("before", (-1, -1, -1)), ("after", (3, 3, 3)),
+                             ("first", (0, 0, 0)), ("last", (2, 2, 2)),
+                             ("middle missing", (0, 0, 2)), ("first missing", (1, 2, 2)),
+                             ("each interval", (0, 1, 2)), ("extra legal debit", (-1, 0, 1, 2, 3))):
+            with self.subTest(case=label):
+                lines, a, b, receipts = witness()
+                debit = row(RECOVERY, 1, 100, 8_000_000)
+                lines = [line for line in lines if line != debit]
+                for slot in slots:
+                    if slot == -1:
+                        index = next(i for i, line in enumerate(lines) if line.startswith(STOP + " "))
+                    elif slot == 3:
+                        index = len(lines) - 1
+                    else:
+                        index = lines.index(row(RESTART, ORDER[slot], 2, 0x50 + slot))
+                    lines.insert(index, debit)
+                if label in ("each interval", "extra legal debit"):
+                    self.check(lines, a, b, receipts)
+                else:
+                    with self.assertRaises(ValueError):
+                        self.check(lines, a, b, receipts)
 
     def test_existing_receipt_and_recovery_checks(self):
         for name, role, slots in (("old generation", 6, dict(s2=1)),
