@@ -235,6 +235,19 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
     require(not any(line.startswith(("V020_STARTUP state=SECURE_DEGRADED", "V020_SIGNED_ROLE_ISOLATED",
                                      "V020_SIGNED_RECOVERY_REPORT_LOSS")) for line in lines),
             "the local fault path fenced, isolated, or lost its recovery trace")
+    # Bind each cumulative progress witness to the signed producer's
+    # actual cadence and representation. Equality is legal for business
+    # samples; each fault interval still requires strict local progress.
+    all_progress = rows(lines, PROGRESS)
+    require(all(0 <= b < 1 << 16 and 0 <= c < 1 << 16 for _, b, c in all_progress),
+            "role activity exceeds the two eight-role masks")
+    require(all(b[0] - a[0] >= 4 for a, b in zip(all_progress, all_progress[1:])),
+            "role progress witnesses violate the four-window producer cadence")
+    all_business = rows(lines, BUSINESS)
+    require(all(0 <= count < 1 << 64 for sample in all_business for count in sample)
+            and all(all(x <= y for x, y in zip(a, b, strict=True))
+                    for a, b in zip(all_business, all_business[1:])),
+            "cumulative business progress regressed or exceeded u64")
     events = [line for line in lines if line.startswith((STOP + " ", RESTART + " "))]
     require(len(events) == 2 * len(RESTARTS), "wrong number of scoped retirements or replacements")
     prior_stop, last_asid = -1, 0x4F

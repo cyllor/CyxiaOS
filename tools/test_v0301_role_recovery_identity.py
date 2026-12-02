@@ -217,6 +217,45 @@ class RecoveryIdentityTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         self.check(lines, a, b, receipts)
 
+    def test_progress_evidence_is_consistent_across_recoveries(self):
+        def check_case(windows=None, business=None, high_field=None, valid=False):
+            lines, initial, final, receipts = witness()
+            progress_indices = [i for i, line in enumerate(lines) if line.startswith(PROGRESS + " ")]
+            business_indices = [i for i, line in enumerate(lines) if line.startswith(BUSINESS + " ")]
+            for n, i in enumerate(progress_indices):
+                a, b, c = (int(part.split("=")[1]) for part in lines[i].split()[1:])
+                if windows is not None:
+                    a = windows[n]
+                if high_field == "b":
+                    b |= 1 << 16
+                if high_field == "c":
+                    c |= 1 << 16
+                lines[i] = row(PROGRESS, a, b, c)
+            if business is not None:
+                for i, sample in zip(business_indices, business, strict=True):
+                    lines[i] = row(BUSINESS, *sample)
+            if valid:
+                self.check(lines, initial, final, receipts)
+            else:
+                with self.assertRaises(ValueError):
+                    self.check(lines, initial, final, receipts)
+
+        cases = (
+            dict(windows=(13, 13, 13)),
+            dict(windows=(13, 12, 11)),
+            dict(windows=(13, 14, 15)),
+            dict(business=[(n,) * 3 for n in (10, 11, 1, 2, 3, 4)]),
+            dict(business=[(10, 10, 10), (11, 11, 11), (13, 1, 13),
+                           (14, 2, 14), (16, 16, 16), (17, 17, 17)]),
+            dict(high_field="b"),
+            dict(high_field="c"),
+            dict(windows=(13, 17, 21), valid=True),
+            dict(business=[(n,) * 3 for n in (10, 11, 11, 12, 12, 13)], valid=True),
+        )
+        for case in cases:
+            with self.subTest(case=case):
+                check_case(**case)
+
     def test_existing_receipt_and_recovery_checks(self):
         for name, role, slots in (("old generation", 6, dict(s2=1)),
                                   ("failed replacement", 7, dict(s15=1)),
