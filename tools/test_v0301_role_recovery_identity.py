@@ -273,6 +273,50 @@ class RecoveryIdentityTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.check(lines, a, b, receipts)
 
+    def test_boot_roster_publication_order(self):
+        boot = row("V020_SIGNED_RESIDENT_BOOT", EPOCH, len(ROLES), 0)
+        role_rows = [row("V020_SIGNED_RESIDENT_ROLE", i, r, 1) for i, r in enumerate(ROLES)]
+        for case in ("normal", "unrelated interleave", "boot after roles",
+                     "roster before business ready", "roster after all runtime",
+                     "roles after first stop", "progress before final role",
+                     "network ready after boot", "missing boot", "reverse roles"):
+            with self.subTest(case=case):
+                lines, a, b, receipts = witness()
+                roster = [boot, *role_rows]
+                if case == "unrelated interleave":
+                    lines.insert(lines.index(role_rows[3]), "OTHER_DIAGNOSTIC a=0 b=0 c=0")
+                elif case == "boot after roles":
+                    lines.remove(boot)
+                    lines.insert(lines.index(role_rows[-1]) + 1, boot)
+                elif case == "roster before business ready":
+                    lines = [line for line in lines if line not in roster]
+                    i = lines.index(row(BUSINESS_READY, EPOCH, 14, 0))
+                    lines[i:i] = roster
+                elif case == "roster after all runtime":
+                    lines = [line for line in lines if line not in roster] + roster
+                elif case == "roles after first stop":
+                    lines = [line for line in lines if line not in role_rows]
+                    i = next(i for i, line in enumerate(lines) if line.startswith(STOP + " "))
+                    lines[i + 1:i + 1] = role_rows
+                elif case == "progress before final role":
+                    progress = next(line for line in lines if line.startswith(PROGRESS + " "))
+                    lines.remove(progress)
+                    lines.insert(lines.index(role_rows[-1]), progress)
+                elif case == "network ready after boot":
+                    net = next(line for line in lines if line.startswith(NET_READY + " "))
+                    lines.remove(net)
+                    lines.insert(lines.index(boot) + 1, net)
+                elif case == "missing boot":
+                    lines.remove(boot)
+                elif case == "reverse roles":
+                    i = lines.index(role_rows[0])
+                    lines[i:i + len(role_rows)] = reversed(role_rows)
+                if case in ("normal", "unrelated interleave"):
+                    self.check(lines, a, b, receipts)
+                else:
+                    with self.assertRaises(ValueError):
+                        self.check(lines, a, b, receipts)
+
     def test_recovery_debit_presence_per_observed_interval(self):
         # This verifies only temporal presence of a generic recovery debit,
         # not role identity or actual guest CPU-window attribution.
