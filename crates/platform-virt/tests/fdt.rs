@@ -434,10 +434,23 @@ fn devices_with_reservation(
             &mut s,
             &mut strings,
             b"virtio",
-            b"virtio,mmio\0",
+            match variant {
+                28 => b"virtio,mmio\0arm,armv8-timer\0",
+                29 => b"arm,armv8-timer\0virtio,mmio\0",
+                30 => b"virtio,mmio\0vendor,unknown-fallback\0",
+                _ => b"virtio,mmio\0",
+            },
             &[0x0a000000 + i as u64 * 0x200, 0x200],
             &[0, irq + i as u32, 1],
         );
+        if matches!(variant, 28 | 29) {
+            property(
+                &mut s,
+                &mut strings,
+                b"clock-frequency",
+                &1_000_000u32.to_be_bytes(),
+            );
+        }
         if variant == 1 {
             let data: Vec<u8> = [0u32, irq + 1, 1]
                 .iter()
@@ -1242,4 +1255,31 @@ fn timer_clock_production_admission_uses_hardware_frequency() {
             Err(FdtError::Unsupported)
         );
     }
+}
+
+#[test]
+fn conflicting_device_classes_rejected_in_both_orders() {
+    for variant in [28, 29] {
+        let blob = devices_variant(1, false, false, 16, variant);
+        assert_eq!(
+            parse_fdt_with_timer_frequency(&blob, 62_500_000),
+            Err(FdtError::Unsupported)
+        );
+    }
+}
+
+#[test]
+fn unknown_compatible_fallback_and_disabled_device_preserve_scope() {
+    assert_eq!(
+        parse_fdt_with_timer_frequency(&devices_variant(1, false, false, 16, 30), 62_500_000)
+            .unwrap()
+            .virtio_count,
+        1
+    );
+    assert_eq!(
+        parse_fdt_with_timer_frequency(&devices_variant(1, true, false, 16, 28), 62_500_000)
+            .unwrap()
+            .virtio_count,
+        0
+    );
 }

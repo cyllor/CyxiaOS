@@ -188,6 +188,20 @@ fn finish(
         })?;
         return Ok(());
     }
+    // One enabled node cannot identify two distinct supported resource classes.
+    // Aliases within one class and unknown compatibility fallbacks remain valid.
+    let claims =
+        u8::from(n.device_type == b"cpu\0" || (n.cpu_child && n.name.starts_with(b"cpu@")))
+            + u8::from(has(n.compat, b"arm,psci-0.2") || has(n.compat, b"arm,psci-1.0"))
+            + u8::from(n.name.starts_with(b"memory@"))
+            + u8::from(has(n.compat, b"arm,pl011"))
+            + u8::from(has(n.compat, b"arm,pl031"))
+            + u8::from(has(n.compat, b"arm,cortex-a15-gic"))
+            + u8::from(has(n.compat, b"virtio,mmio"))
+            + u8::from(has(n.compat, b"arm,armv8-timer"));
+    if claims > 1 {
+        return Err(FdtError::Unsupported);
+    }
     if n.device_type == b"cpu\0" || (n.cpu_child && n.name.starts_with(b"cpu@")) {
         if !n.cpu_child
             || n.device_type != b"cpu\0"
