@@ -349,6 +349,19 @@ pub(super) fn dispatch(
     if !authenticated_call(caller, capabilities, selector, call) {
         return RpcError::Auth as i64;
     }
+    // SubmitPlan returns status to EL0. QueryPlan carries the accepted version,
+    // including on an exact retry of a group publication.
+    #[cfg(all(
+        cyxia_business_package,
+        feature = "v0301-sharded-tickets",
+        cyxia_startup_catalog
+    ))]
+    if call.operation == Syscall::SubmitPlan && (1..=16).contains(&call.args[3]) {
+        return match native::publish_group_dispatch(caller, selector, call.args) {
+            Ok(_) => 0,
+            Err(error) => error as i64,
+        };
+    }
     let result = match call.operation {
         #[cfg(cyxia_business_package)]
         Syscall::ReadSnapshot => native::read_snapshot(caller, selector, call.args),

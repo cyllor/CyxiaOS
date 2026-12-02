@@ -39,7 +39,15 @@ impl NativeControl {
             return Err(Error::Stale);
         }
         let action = if matches!(plan.stage, Stage::Published) {
-            let copied = policy_lock::copy(&self.policy_root)?.ok_or(Error::Stale)?;
+            #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+            let root = if plan.group_lease.is_some() {
+                super::group_publish::group_root()?
+            } else {
+                policy_lock::copy(&self.policy_root)?
+            };
+            #[cfg(not(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog)))]
+            let root = policy_lock::copy(&self.policy_root)?;
+            let copied = root.ok_or(Error::Stale)?;
             if copied != action {
                 return Err(Error::Stale);
             }
@@ -205,6 +213,21 @@ impl NativeControl {
         )?;
         if effect_verified && report.action != plan.weight_before.to_le_bytes() {
             self.last_weight_change_ns = Some(report.completed_ns);
+        }
+        #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+        if let Some(lease) = &plan.group_lease {
+            let binding = lease.binding();
+            let item = lease.reservation();
+            use cyxia_kernel_core::v0301_candidate::group_resources::Return;
+            self.group_slot.return_after_proof(
+                &mut plan.group_lease,
+                binding,
+                item,
+                Return::Terminal {
+                    plan_version: Some(report.plan_version),
+                },
+                || super::group_publish::retire_committed(item),
+            )?;
         }
         self.plan = None;
         Ok(())

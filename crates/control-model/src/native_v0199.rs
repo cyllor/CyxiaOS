@@ -89,6 +89,20 @@ fn put32(b: &mut [u8], at: usize, x: u32) {
 fn put64(b: &mut [u8], at: usize, x: u64) {
     b[at..at + 8].copy_from_slice(&x.to_le_bytes());
 }
+
+const fn snapshot_field_offset(index: usize) -> usize {
+    72 + index * 16
+}
+
+/// Add the live age to a copy of an already encoded, authorized full view.
+/// The caller supplies the freshness check and preserves the captured row.
+#[inline]
+pub fn write_encoded_snapshot_age(b: &mut [u8; SNAPSHOT_BYTES], age_us: u64) {
+    let at = snapshot_field_offset(6);
+    b[at + 2] = 1;
+    put64(b, at + 8, age_us);
+}
+
 impl SnapshotReplyV3 {
     fn valid(&self) -> bool {
         if !(1..=15).contains(&self.domain)
@@ -132,7 +146,7 @@ impl SnapshotReplyV3 {
         put16(&mut b, 64, self.domain);
         put16(&mut b, 66, 12);
         for (i, v) in self.fields.iter().enumerate() {
-            let at = 72 + i * 16;
+            let at = snapshot_field_offset(i);
             put16(&mut b, at, (16 + i) as u16);
             if let Some(v) = v {
                 b[at + 2] = 1;
@@ -153,7 +167,7 @@ impl SnapshotReplyV3 {
         }
         let mut fields = [None; 12];
         for (i, field) in fields.iter_mut().enumerate() {
-            let at = 72 + i * 16;
+            let at = snapshot_field_offset(i);
             let value = u64at(b, at + 8);
             if u16at(b, at) != (16 + i) as u16 || b[at + 3..at + 8].iter().any(|v| *v != 0) {
                 return Err(Error::Format);

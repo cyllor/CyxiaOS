@@ -570,6 +570,7 @@ impl Services {
         policy: &ConfirmedBootPolicy<'_>,
         (verified_config_wire, digest): (&[u8], [u8; 32]),
         members: &[NativeRole; ROLE_COUNT],
+        #[cfg(cyxia_group_grants)] group_grants: cyxia_kernel_core::security::startup_catalog_v0199::group_grants::VerifiedGroupGrants,
     ) -> Result<bool, Fault> {
         use cyxia_kernel_core::control_plane::role_manifest_v0199::SNAPSHOT;
         if !signed_control::requires_deterministic_control(self.grants)
@@ -593,6 +594,8 @@ impl Services {
                 core::array::from_fn(|index| self.selector(index)),
                 digest,
                 rules,
+                #[cfg(cyxia_group_grants)]
+                (group_grants, policy),
             )
         })?
         .map_err(|_| Error::Denied.into())
@@ -1278,7 +1281,28 @@ impl Task {
                         Err(code) => code,
                     }
                 } else {
-                    services.dispatch(&caller, call, policy)
+                    let mut dispatch = || services.dispatch(&caller, call, policy);
+                    #[cfg(cyxia_group_grants)]
+                    let result = if call.operation == Syscall::SubmitPlan
+                        && member.role == Role::Publisher
+                        && (1..=16).contains(&call.args[3])
+                        && signed_business::is_live_epoch(policy.boot_epoch())
+                    {
+                        if !self.decision_svc.is_some_and(|stopped| {
+                            stopped.actor == member.actor
+                                && stopped.root_asid == captured_ttbr0
+                                && stopped.phase == DecisionServicePhase::Ingress
+                        }) {
+                            return Err(Error::Denied);
+                        }
+                        let _irqs = StoppedPublisherIrqs::open()?;
+                        dispatch()
+                    } else {
+                        dispatch()
+                    };
+                    #[cfg(not(cyxia_group_grants))]
+                    let result = dispatch();
+                    result
                 };
                 #[cfg(all(cyxia_startup_catalog, not(cyxia_business_package)))]
                 let result = services.dispatch(&caller, call, policy);
@@ -1299,6 +1323,52 @@ impl Task {
             }
         }
         Ok(TaskAction::Resume)
+    }
+}
+
+/// The captured publisher is dispatched from CPU0's paid foreground, after
+/// exception return and retirement of its EL0 timer. The hard IRQ handler
+/// services the banked timer and returns to EL1h without entering the gate.
+#[cfg(cyxia_group_grants)]
+struct StoppedPublisherIrqs(u64);
+
+#[cfg(cyxia_group_grants)]
+impl StoppedPublisherIrqs {
+    fn open() -> Result<Self, Error> {
+        use core::arch::asm;
+
+        if ACTIVE_ROLE_TTBR0.load(Ordering::Acquire) != 0
+            || !crate::machine::copy_window::cpu0_foreground_closed()
+        {
+            return Err(Error::Denied);
+        }
+        let (daif, timer_control): (u64, u64);
+        // SAFETY: These reads check the current CPU's foreground and timer state.
+        unsafe {
+            asm!("mrs {}, daif", "mrs {}, cntp_ctl_el0", out(reg) daif, out(reg) timer_control,
+                 options(nostack, preserves_flags));
+        }
+        if daif & (1 << 7) == 0 || timer_control & 1 != 0 {
+            return Err(Error::Denied);
+        }
+        // SAFETY: Only CPU0 owns the stopped context and retired timer. The
+        // current-EL vector checks closed PAN before using its own stack. A
+        // temporary copy leaf remains masked until its required revocation.
+        unsafe { asm!("msr daifclr, #2", "isb", options(nostack, preserves_flags)) };
+        Ok(Self(daif))
+    }
+}
+
+#[cfg(cyxia_group_grants)]
+impl Drop for StoppedPublisherIrqs {
+    fn drop(&mut self) {
+        // SAFETY: The foreground dispatch has released its gate borrows.
+        // Restore the saved masks before reclaiming the initially stopped
+        // timer, which a pending banked PPI could have rearmed in EL1h.
+        unsafe {
+            core::arch::asm!("msr daif, {}", "isb", in(reg) self.0, options(nostack, preserves_flags));
+            cpu::disable_timer();
+        }
     }
 }
 
@@ -2983,6 +3053,8 @@ pub(super) fn run(info: &BootInfo) -> ! {
     };
     #[cfg(cyxia_business_package)]
     let control_config = (startup.config.wire(), startup.config.digest());
+    #[cfg(cyxia_group_grants)]
+    let mut group_grants = None;
     #[cfg(cyxia_startup_catalog)]
     let (deployment, grants, snapshot_authority, mut staged) = {
         budget
@@ -3007,6 +3079,15 @@ pub(super) fn run(info: &BootInfo) -> ! {
                 })?;
             let grants = qualify_role_services(&mut media, &startup.config)
                 .map_err(|error| (ROLE_SERVICES_REJECTED, "V020_SEC_S_CATALOG_REJECTED", error))?;
+            #[cfg(cyxia_group_grants)]
+            {
+                let rejected =
+                    |error| (ROLE_SERVICES_REJECTED, "V0301_GROUP_GRANTS_REJECTED", error);
+                media.checkpoint().map_err(rejected)?;
+                group_grants =
+                    Some(startup_catalog::group_grants(&startup.config, grants).map_err(rejected)?);
+                media.checkpoint().map_err(rejected)?;
+            }
             let snapshot_authority =
                 startup_catalog::snapshot_authority(&startup.config, &mut || media.checkpoint())
                     .map_err(|error| {
@@ -3217,12 +3298,17 @@ pub(super) fn run(info: &BootInfo) -> ! {
     }
     #[cfg(cyxia_business_package)]
     {
-        let requires_control =
-            match services.install_control(&mut budget, &policy, control_config, &manifest.members)
-            {
-                Ok(required) => required,
-                Err(fault) => fence(info, budget, OutputQueue::new(), fault),
-            };
+        let requires_control = match services.install_control(
+            &mut budget,
+            &policy,
+            control_config,
+            &manifest.members,
+            #[cfg(cyxia_group_grants)]
+            group_grants.expect("group grants verified before media admission"),
+        ) {
+            Ok(required) => required,
+            Err(fault) => fence(info, budget, OutputQueue::new(), fault),
+        };
         let control_readiness = if requires_control {
             let live = manifest
                 .validated_lifecycle()

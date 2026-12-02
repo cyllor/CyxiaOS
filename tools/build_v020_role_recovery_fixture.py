@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 from package_v020_recovery_store import prepare as prepare_carrier
 from package_v020_role_services import ROLES, prepare as prepare_grants
+from package_v0301_group_grants import SCOPE_FIELDS, parse_scope, prepare as prepare_group_grants
 from test_v020_signed_scratch_vector import sign_scratch_fixture
 from v020_g1_genesis import ACL, ROOT
 from v020_snapshot_envelopes import (BITMAP_START, BLOCK_BYTES, BLOCK_COUNT, INODE_BYTES,
@@ -281,7 +282,16 @@ def build(args) -> None:
         grants, message = prepare_grants(roster, ["6:1", "7:1", "2:0x11", "8:0x60", "11:0x42000"], [], [])
         (catalog / "role-services.bin").write_bytes(grants)
         (catalog / "role-services.sig").write_bytes(sign(message))
-        build_kernel(output / "kernel-build.log", environment, features_net)
+        features = ()
+        if args.group_grant:
+            wire, message = prepare_group_grants(roster, args.group_grant, args.group_max_actions,
+                                                 args.group_last_boot_epoch)
+            (catalog / "group-grants.bin").write_bytes(wire)
+            (catalog / "group-grants.sig").write_bytes(sign(message))
+            (output / "lifecycle-packages-to-sign.bin").write_bytes(roster)
+            (output / "group-grants-to-sign.bin").write_bytes(message)
+            features = ("v0301-signed-group-grants",)
+        build_kernel(output / "kernel-build.log", environment, features_net, features=features)
     shutil.copyfile(target / TARGET / "release/cyxia-kernel", output / "kernel.elf")
 
 
@@ -291,9 +301,17 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--network-catalog", type=Path, help="disposable deployed TLS fixture assets")
     parser.add_argument("--tls-test-key", type=Path, help="private path for the disposable TLS fixture only")
+    parser.add_argument("--group-grant", type=parse_scope, metavar=SCOPE_FIELDS, action="append",
+                        help="opt in to signing group grants with the public RFC 8032 test key")
+    parser.add_argument("--group-max-actions", type=int)
+    parser.add_argument("--group-last-boot-epoch", type=int)
     args = parser.parse_args()
     if (args.network_catalog is None) != (args.tls_test_key is None):
         parser.error("network fixture requires both the public catalog and its test signer key")
+    group_options = (args.group_grant, args.group_max_actions, args.group_last_boot_epoch)
+    present = sum(option is not None for option in group_options)
+    if present not in (0, len(group_options)):
+        parser.error("group fixture requires scopes, an action cap and an inclusive last boot epoch")
     try:
         build(args)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

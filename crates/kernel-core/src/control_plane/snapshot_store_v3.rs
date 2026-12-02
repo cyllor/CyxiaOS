@@ -7,10 +7,13 @@ use super::{
     Error, Identity,
     role_manifest_v0199::{NativeRoleManifest, SnapshotView},
 };
-use cyxia_control_model::native_v0199::{MAX_AGE_NS, SNAPSHOT_BYTES, SnapshotReplyV3};
+use cyxia_control_model::native_v0199::{
+    MAX_AGE_NS, SNAPSHOT_BYTES, SnapshotReplyV3, write_encoded_snapshot_age,
+};
 pub const TARGETS: usize = 96;
 pub const VIEWS: usize = 96;
 const _: () = assert!(TARGETS <= u8::MAX as usize + 1);
+// All v3 fields except the canonical absent field 23.
 const FIELD_MASK: u16 = 0x0f7f;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Target {
@@ -41,6 +44,12 @@ struct Row {
     target: Target,
     snapshot: Option<SnapshotReplyV3>,
     active: bool,
+}
+
+struct PublishedWire {
+    seq: u64,
+    target: Target,
+    bytes: [u8; SNAPSHOT_BYTES],
 }
 
 /// An observed owner row preflighted against the current protected registry.
@@ -98,6 +107,8 @@ pub struct SnapshotStore {
     last_cores: u64,
     targets: [Option<Row>; TARGETS],
     grants: [Option<ViewGrant>; VIEWS],
+    // One canonical wire from the latest successful staged publication.
+    single_capture_wire: Option<PublishedWire>,
 }
 impl SnapshotStore {
     pub const fn empty() -> Self {
@@ -109,6 +120,7 @@ impl SnapshotStore {
             last_cores: 0,
             targets: [None; TARGETS],
             grants: [None; VIEWS],
+            single_capture_wire: None,
         }
     }
     pub fn new(boot: u64) -> Result<Self, Error> {
@@ -242,9 +254,7 @@ impl SnapshotStore {
             return Ok(());
         }
         verify_transition(ledger, cores)?;
-        for r in self.targets.iter_mut().flatten() {
-            r.snapshot = None;
-        }
+        self.clear_capture();
         self.last_ledger = ledger;
         self.last_cores = cores;
         Ok(())
@@ -338,10 +348,16 @@ impl SnapshotStore {
         self.last_sample_ns = row.sampled_ns;
         self.last_ledger = row.ledger_generation;
         self.last_cores = row.core_generation;
+        self.single_capture_wire = Some(PublishedWire {
+            seq: row.snapshot_seq,
+            target: prepared.target,
+            bytes: prepared.wire,
+        });
         Ok(row.snapshot_seq)
     }
 
     fn clear_capture(&mut self) {
+        self.single_capture_wire = None;
         for r in self.targets.iter_mut().flatten() {
             r.snapshot = None;
         }
@@ -492,18 +508,28 @@ impl SnapshotStore {
             .flatten()
             .find(|r| r.active && r.target.domain == domain && r.target.object == grant.target)
             .ok_or(Error::Stale)?;
-        let mut snap = r
+        let snap = r
             .snapshot
+            .as_ref()
             .filter(|snapshot| snapshot.snapshot_seq == self.sequence)
             .ok_or(Error::NotReady)?;
-        if snap.ledger_generation != ledger
-            || snap.core_generation != cores
-            || now_ns < snap.sampled_ns
-            || now_ns - snap.sampled_ns >= MAX_AGE_NS
+        let age_ns = now_ns.checked_sub(snap.sampled_ns).ok_or(Error::Stale)?;
+        if snap.ledger_generation != ledger || snap.core_generation != cores || age_ns >= MAX_AGE_NS
         {
             return Err(Error::Stale);
         }
-        snap.fields[6] = Some((now_ns - snap.sampled_ns) / 1000);
+        let age_us = age_ns / 1000;
+        if grant.allowed_fields == FIELD_MASK
+            && let Some(wire) = &self.single_capture_wire
+            && wire.seq == snap.snapshot_seq
+            && wire.target == r.target
+        {
+            let mut bytes = wire.bytes;
+            write_encoded_snapshot_age(&mut bytes, age_us);
+            return Ok(bytes);
+        }
+        let mut snap = *snap;
+        snap.fields[6] = Some(age_us);
         for (i, v) in snap.fields.iter_mut().enumerate() {
             if grant.allowed_fields & (1 << i) == 0 {
                 *v = None;
@@ -521,7 +547,11 @@ impl SnapshotStore {
                 found = true;
             }
         }
-        if found { Ok(()) } else { Err(Error::Denied) }
+        if !found {
+            return Err(Error::Denied);
+        }
+        self.single_capture_wire = None;
+        Ok(())
     }
     pub fn retire_target(
         &mut self,
@@ -537,6 +567,13 @@ impl SnapshotStore {
         verify_native_stop(target)?;
         row.active = false;
         row.snapshot = None;
+        if self
+            .single_capture_wire
+            .as_ref()
+            .is_some_and(|wire| wire.target == target)
+        {
+            self.single_capture_wire = None;
+        }
         for grant in &mut self.grants {
             if grant
                 .as_ref()
@@ -691,6 +728,7 @@ mod tests {
             .prepare_single_capture(2, 3, 101, [None; 8], &o, |_| Ok(()))
             .unwrap();
         assert_eq!((draft.row().snapshot_seq, draft.row().sampled_ns), (2, 101));
+        assert!(store.single_capture_wire.is_none());
         assert_eq!(
             store
                 .frozen_for_owner(target, 2, 3, 101, |_| Ok(()))
@@ -702,8 +740,10 @@ mod tests {
             .prepare_single_capture(2, 3, 102, [None; 8], &o, |_| Ok(()))
             .unwrap();
         let published = *current.row();
+        let encoded = *current.encoded_row();
         assert_eq!(store.publish_single_capture(current), Ok(2));
         assert_eq!(store.publish_single_capture(draft), Err(Error::Stale));
+        assert_eq!(store.single_capture_wire.as_ref().unwrap().bytes, encoded);
         assert_eq!(
             store.frozen_for_owner(target, 2, 3, 103, |_| Ok(())),
             Ok(published)
@@ -726,6 +766,108 @@ mod tests {
             ),
             Err(Error::NotReady)
         );
+        assert_eq!(
+            store.capture(2, 3, 104, [None; 8], &[o, omitted], |_| Ok(())),
+            Ok(3)
+        );
+        assert!(store.single_capture_wire.is_none());
+    }
+
+    #[test]
+    fn cached_full_view_keeps_exact_wire_freshness_and_live_authorization() {
+        let mut store = SnapshotStore::new(7).unwrap();
+        let observation = DomainObservation {
+            target: Target {
+                domain: 1,
+                object: Identity {
+                    id: 2,
+                    generation: 3,
+                },
+                owner: Identity {
+                    id: 1,
+                    generation: 1,
+                },
+            },
+            fields: [Some(3), Some(100), None, Some(7)],
+        };
+        let target = observation.target;
+        let full = ViewGrant {
+            cap: 4,
+            holder: target.owner,
+            endpoint: 5,
+            view: SnapshotView::ControllerRawEvidence,
+            selector: target.object.id,
+            domain: target.domain,
+            target: target.object,
+            allowed_fields: FIELD_MASK,
+        };
+        let redacted = ViewGrant {
+            cap: 6,
+            view: SnapshotView::RedactedSecurity,
+            allowed_fields: 1 << 6,
+            ..full
+        };
+        store.register_target(target, |_| Ok(())).unwrap();
+        for grant in [full, redacted] {
+            store.register_protected_view(grant, |_| Ok(())).unwrap();
+        }
+        let captured_at = 1_000;
+        let mut common = [None; 8];
+        common[0] = Some(42);
+        let prepared = store
+            .prepare_single_capture(2, 3, captured_at, common, &observation, |_| Ok(()))
+            .unwrap();
+        let raw = *prepared.row();
+        assert_eq!(store.publish_single_capture(prepared), Ok(1));
+        let read = |store: &SnapshotStore, grant: ViewGrant, now, auth| {
+            store.read_protected(
+                grant.holder,
+                0,
+                grant.cap,
+                grant.domain,
+                grant.selector,
+                2,
+                3,
+                now,
+                |live| {
+                    assert_eq!(live, grant);
+                    auth
+                },
+            )
+        };
+        for elapsed in [0, 1_234, MAX_AGE_NS - 1] {
+            let mut expected = raw;
+            expected.fields[6] = Some(elapsed / 1_000);
+            let wire = read(&store, full, captured_at + elapsed, Ok(())).unwrap();
+            assert_eq!(wire, expected.encode().unwrap());
+            assert_eq!(SnapshotReplyV3::decode(&wire), Ok(expected));
+        }
+        assert_eq!(
+            read(&store, full, captured_at + MAX_AGE_NS, Ok(())),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            read(&store, full, captured_at - 1, Ok(())),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            read(&store, full, captured_at, Err(Error::Denied)),
+            Err(Error::Denied)
+        );
+        let mut filtered = raw;
+        filtered.fields = [None; 12];
+        filtered.fields[6] = Some(1);
+        assert_eq!(
+            read(&store, redacted, captured_at + 1_000, Ok(())),
+            Ok(filtered.encode().unwrap())
+        );
+        assert_eq!(
+            store.single_capture_wire.as_ref().unwrap().bytes,
+            raw.encode().unwrap()
+        );
+        store.revoke_view(full.holder, full.cap).unwrap();
+        assert!(store.single_capture_wire.is_none());
+        assert_eq!(read(&store, full, captured_at, Ok(())), Err(Error::Denied));
     }
 
     #[test]
@@ -747,7 +889,10 @@ mod tests {
             target,
             fields: [None, Some(1), None, Some(2)],
         };
-        assert_eq!(s.capture(2, 3, 100, [None; 8], &[o], |_| Ok(())), Ok(1));
+        let prepared = s
+            .prepare_single_capture(2, 3, 100, [None; 8], &o, |_| Ok(()))
+            .unwrap();
+        assert_eq!(s.publish_single_capture(prepared), Ok(1));
         assert_eq!(
             s.capture(1, 4, 101, [None; 8], &[o], |_| panic!()),
             Err(Error::Stale)
@@ -766,6 +911,7 @@ mod tests {
             s.advance_resources(3, 4, |_, _| Err(Error::NotReady)),
             Err(Error::NotReady)
         );
+        assert!(s.single_capture_wire.is_some());
         assert_eq!(
             s.frozen_for_owner(target, 2, 3, 102, |_| Ok(()))
                 .unwrap()
@@ -777,6 +923,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
+        assert!(s.single_capture_wire.is_none());
         assert!(matches!(
             s.frozen_for_owner(target, 2, 3, 102, |_| panic!()),
             Err(Error::NotReady)
@@ -813,7 +960,10 @@ mod tests {
             target,
             fields: [Some(17), None, None, None],
         };
-        s.capture(2, 3, 100, [None; 8], &[o], |_| Ok(())).unwrap();
+        let prepared = s
+            .prepare_single_capture(2, 3, 100, [None; 8], &o, |_| Ok(()))
+            .unwrap();
+        s.publish_single_capture(prepared).unwrap();
         let v = s.frozen_for_owner(target, 2, 3, 101, |_| Ok(())).unwrap();
         assert_eq!(v.boot_epoch, 7);
         assert_eq!(v.snapshot_seq, 1);
@@ -839,6 +989,7 @@ mod tests {
             Err(Error::Denied)
         ));
         s.retire_target(target, |_| Ok(())).unwrap();
+        assert!(s.single_capture_wire.is_none());
         assert!(matches!(
             s.frozen_for_owner(target, 2, 3, 101, |_| panic!()),
             Err(Error::Stale)

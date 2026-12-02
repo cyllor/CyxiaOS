@@ -530,6 +530,44 @@ impl SvcV3Bridge<'_, '_> {
         verified_user_copy: &[u8],
         frozen: &FrozenNativePlan<'_>,
     ) -> Result<Registration, Error> {
+        let plan = self.rule_only_registration_plan(caller, args, verified_user_copy, frozen)?;
+        self.gate.register_rule_only_decoded(
+            caller.identity,
+            &plan,
+            frozen.sidecars,
+            frozen.rules,
+            frozen.actions,
+            frozen.context,
+        )
+    }
+
+    /// Recheck a retained native slot without registering or changing gate state.
+    #[cfg(feature = "v0301-candidate")]
+    pub fn check_frozen_rule_only_retry(
+        &self,
+        caller: VerifiedNativeCaller,
+        args: [u64; 6],
+        verified_user_copy: &[u8],
+        frozen: &FrozenNativePlan<'_>,
+    ) -> Result<(), Error> {
+        let plan = self.rule_only_registration_plan(caller, args, verified_user_copy, frozen)?;
+        self.gate.check_frozen_rule_only_retry_decoded(
+            caller.identity,
+            &plan,
+            frozen.sidecars,
+            frozen.rules,
+            frozen.actions,
+            frozen.context,
+        )
+    }
+
+    fn rule_only_registration_plan<'plan>(
+        &self,
+        caller: VerifiedNativeCaller,
+        args: [u64; 6],
+        verified_user_copy: &[u8],
+        frozen: &FrozenNativePlan<'plan>,
+    ) -> Result<PlanV2<'plan>, Error> {
         decode_v3(caller.package_abi, 0x50, args).map_err(|_| Error::Invalid)?;
         if caller.cpu!=0
             || !caller.identity.valid()
@@ -549,14 +587,7 @@ impl SvcV3Bridge<'_, '_> {
         if plan.header.action_count != 1 {
             return Err(Error::NotReady);
         }
-        self.gate.register_rule_only_decoded(
-            caller.identity,
-            &plan,
-            frozen.sidecars,
-            frozen.rules,
-            frozen.actions,
-            frozen.context,
-        )
+        Ok(plan)
     }
 
     /// Exact 496B assisted registration (DecisionRecord + Disposition).
