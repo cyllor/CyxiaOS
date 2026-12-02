@@ -76,6 +76,9 @@ class HostPeer(threading.Thread):
         self.listening = threading.Event()
         self.stopping = threading.Event()
         self.result: dict = {"sent": 0, "received": 0}
+        # Publish the immutable (length, digest) only after the actual sendall
+        # returns. This witnesses the host socket input, not delivery to EL0.
+        self.fixed_send_witness: tuple[int, str] | None = None
 
     def run(self) -> None:
         while not self.listening.wait(0.05):
@@ -90,8 +93,10 @@ class HostPeer(threading.Thread):
                 return
             with socket.create_connection(("127.0.0.1", self.port),
                                           timeout=PEER_WAIT_SECONDS) as conn:
-                conn.sendall(PEER_SAMPLE)
-                self.result["sent"] = len(PEER_SAMPLE)
+                payload = bytes(PEER_SAMPLE)
+                conn.sendall(payload)
+                self.result["sent"] = len(payload)
+                self.fixed_send_witness = (len(payload), hashlib.sha256(payload).hexdigest())
                 self.result["closed_by_guest"] = self.drain(conn)
         except (OSError, EOFError, ValueError, RuntimeError) as error:
             self.result["error"] = type(error).__name__ + ": " + str(error)
