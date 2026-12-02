@@ -298,6 +298,32 @@ fn devices_with_reservation(
         &[],
         &[1, 13, 4, 1, 14, 4],
     );
+    match variant {
+        24 => property(
+            &mut s,
+            &mut strings,
+            b"clock-frequency",
+            &0u32.to_be_bytes(),
+        ),
+        25 => property(&mut s, &mut strings, b"clock-frequency", &[1, 2, 3]),
+        26 => {
+            for _ in 0..2 {
+                property(
+                    &mut s,
+                    &mut strings,
+                    b"clock-frequency",
+                    &62_500_000u32.to_be_bytes(),
+                );
+            }
+        }
+        27 => property(
+            &mut s,
+            &mut strings,
+            b"clock-frequency",
+            &62_500_000u32.to_be_bytes(),
+        ),
+        _ => {}
+    }
     w(&mut s, 2);
     if variant == 3 || variant == 4 {
         begin(&mut s, b"reserved-memory");
@@ -1175,5 +1201,45 @@ fn structure_end_must_be_final_token() {
             Err(FdtError::Structure)
         );
         structure.truncate(structure.len() - 4);
+    }
+}
+
+#[test]
+fn timer_clock_description_rejects_zero_malformed_and_duplicate() {
+    for variant in [24, 25, 26] {
+        assert_eq!(
+            parse_fdt(&devices_variant(0, false, false, 16, variant)),
+            Err(FdtError::Unsupported)
+        );
+    }
+    assert!(parse_fdt(&devices_variant(0, false, false, 16, 27)).is_ok());
+}
+
+#[test]
+fn timer_clock_production_admission_uses_hardware_frequency() {
+    let absent = devices_variant(0, false, false, 16, 0);
+    let declared = devices_variant(0, false, false, 16, 27);
+    assert!(parse_fdt_with_timer_frequency(&absent, 62_500_000).is_ok());
+    assert!(parse_fdt_with_timer_frequency(&declared, 62_500_000).is_ok());
+    assert_eq!(
+        parse_fdt_with_timer_frequency(&declared, 62_500_001),
+        Err(FdtError::Unsupported)
+    );
+    assert_eq!(
+        parse_fdt_with_timer_frequency(&absent, 0),
+        Err(FdtError::Unsupported)
+    );
+    assert_eq!(
+        parse_fdt_with_timer_frequency(&declared, 0),
+        Err(FdtError::Unsupported)
+    );
+    for variant in [24, 25, 26] {
+        assert_eq!(
+            parse_fdt_with_timer_frequency(
+                &devices_variant(0, false, false, 16, variant),
+                62_500_000
+            ),
+            Err(FdtError::Unsupported)
+        );
     }
 }
