@@ -235,6 +235,25 @@ def check_peer_declaration(summary, observations):
     # closed_by_guest and host receive count are not independently captured.
 
 
+def check_fixed_peer_declaration(summary, *, required=False):
+    """Check declaration consistency, never attest send time or guest payload.
+
+    The runtime source manifest does not bind the host-side producer revision.
+    An absent field is therefore not proof of legacy origin. A caller reviewing
+    a separately version-bound current producer can require the declaration.
+    """
+    if 'fixed_peer_input' not in summary:
+        require(not required, 'missing required fixed peer declaration')
+        return 'ABSENT_LEGACY_OR_UNBOUND'
+    digest = hashlib.sha256(bytes((i * 7 + 3) & 0xFF for i in range(512))).hexdigest()
+    expected = dict(scope='host-sendall-only; not wire or guest payload attestation',
+                    expected_bytes=512, expected_sha256=digest,
+                    before_stop=[512, digest], after_join=[512, digest])
+    require(same_json_value(summary['fixed_peer_input'], expected),
+            'inconsistent fixed peer declaration')
+    return 'CONSISTENT_DECLARATION_ONLY'
+
+
 def report_scope(kind):
     require(kind in ('smp', 'diagnostic'), 'not a supported bounded fixture')
     return {'scope': 'offline-bounded-fixture-review', 'fixture': kind,
@@ -268,8 +287,9 @@ def check_outcome(kind, s):
                 s.get('fixture_contract') == 'fixed-cpu0', 'wrong SMP mechanism/contract')
 
 
-def review(kind, evidence, source, elf, qemu):
+def review(kind, evidence, source, elf, qemu, *, require_fixed_peer=False):
     report = report_scope(kind)
+    require(not require_fixed_peer or kind == 'diagnostic', 'fixed peer declaration requires diagnostic lane')
     s = strict_json((evidence/'summary.json').read_text())
     check_outcome(kind, s)
     files = {'serial.bin','serial.txt','native-page.bin','source-manifest.json','qmp.jsonl','qemu-stderr.log'}
@@ -300,6 +320,7 @@ def review(kind, evidence, source, elf, qemu):
     expected_pages = {'native-page.bin'}
     if kind == 'diagnostic':
         check_peer_declaration(s, observations)
+        report['fixed_peer_declaration'] = check_fixed_peer_declaration(s, required=require_fixed_peer)
         class Readback:
             def execute(self, cmd, args):
                 name = Path(args['filename']).name
@@ -321,9 +342,12 @@ def main():
     parser.add_argument('kind', choices=('smp','diagnostic'))
     for arg in ('evidence','source','elf','qemu'):
         parser.add_argument('--'+arg, required=True, type=Path)
+    parser.add_argument('--require-fixed-peer-declaration', action='store_true',
+                        help='require current host witness declaration; caller must bind producer revision')
     args = parser.parse_args()
     try:
-        result = review(args.kind,args.evidence,args.source,args.elf,args.qemu)
+        result = review(args.kind,args.evidence,args.source,args.elf,args.qemu,
+                        require_fixed_peer=args.require_fixed_peer_declaration)
     except (ValueError, OSError, KeyError, TypeError) as exc:
         print(json.dumps(dict(report_scope(args.kind), review_status='REJECTED', error=str(exc))))
         return 1
