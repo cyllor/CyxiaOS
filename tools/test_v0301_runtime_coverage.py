@@ -295,6 +295,41 @@ class ConfigDeclarationTests(unittest.TestCase):
             r.check_peer_declaration({'host_peer':good}, {'echo_bytes_relayed':511})
 
 
+class FixedPeerDeclarationTests(unittest.TestCase):
+    def setUp(self):
+        self.digest = 'c9d8e3352f9f790d8b0be13cb1c18ed7963009888be04acc065ee5efbd934076'
+        self.witness = dict(scope='host-sendall-only; not wire or guest payload attestation',
+                            expected_bytes=512, expected_sha256=self.digest,
+                            before_stop=[512, self.digest], after_join=[512, self.digest])
+
+    def test_present_canonical_declaration(self):
+        self.assertEqual(r.check_fixed_peer_declaration({'fixed_peer_input': self.witness}),
+                         'CONSISTENT_DECLARATION_ONLY')
+        self.assertEqual(r.check_fixed_peer_declaration({'fixed_peer_input': self.witness}, required=True),
+                         'CONSISTENT_DECLARATION_ONLY')
+
+    def test_legacy_absent_does_not_claim_content(self):
+        self.assertEqual(r.check_fixed_peer_declaration({}), 'ABSENT_LEGACY_OR_UNBOUND')
+        with self.assertRaises(ValueError):
+            r.check_fixed_peer_declaration({}, required=True)
+
+    def test_mutated_declarations_rejected(self):
+        for key, value in (
+            ('scope', 'guest payload attested'), ('expected_bytes', 512.0),
+            ('expected_sha256', '0'*64), ('before_stop', [511, self.digest]),
+            ('before_stop', [512, '0'*64]), ('after_join', [512, '0'*64]),
+            ('after_join', [512.0, self.digest]), ('after_join', None),
+        ):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                r.check_fixed_peer_declaration({'fixed_peer_input': dict(self.witness, **{key:value})})
+        for key in self.witness:
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                r.check_fixed_peer_declaration({'fixed_peer_input': {k:v for k,v in self.witness.items() if k != key}})
+        for wrong in (None, [], True, dict(self.witness, proof='PASS')):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                r.check_fixed_peer_declaration({'fixed_peer_input': wrong})
+
+
 class FileTests(unittest.TestCase):
     def test_hash_and_escape(self):
         with tempfile.TemporaryDirectory() as tmp:
