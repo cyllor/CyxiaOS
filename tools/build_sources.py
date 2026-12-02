@@ -5,9 +5,10 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-CODE_ROOTS = {'kernel', 'crates', 'user', 'ports', '.cargo'}
+CODE_ROOTS = {'kernel', 'crates', 'user', 'ports', '.cargo', 'vendor'}
 ROOT_BUILD_FILES = {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rust-toolchain'}
-EXCLUDED_COMPONENTS = {'tests', 'docs', 'target', '__pycache__', '.git'}
+MUTABLE_COMPONENTS = {'target', '__pycache__', '.git'}
+EXCLUDED_COMPONENTS = MUTABLE_COMPONENTS | {'tests', 'docs'}
 
 
 def require(ok, message):
@@ -65,7 +66,10 @@ def code_source_map(source_root=None, *, required_sources=('Cargo.lock',)):
     source_root = Path(source_root or ROOT).resolve(strict=True)
     names = sorted(set(name for name in working_tree_names(source_root) if name
                        and (name in ROOT_BUILD_FILES or Path(name).parts[0] in CODE_ROOTS)
-                       and not any(part in EXCLUDED_COMPONENTS for part in Path(name).parts)))
+                       # Vendored crate layouts may include compiled sources and
+                       # assets under tests/docs; bind them conservatively.
+                       and not any(part in (MUTABLE_COMPONENTS if Path(name).parts[0] == 'vendor'
+                                            else EXCLUDED_COMPONENTS) for part in Path(name).parts)))
     require(set(required_sources) <= set(names), 'incomplete native source checkout')
     files = [source_root / name for name in names]
     require(all(p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(source_root) for p in files),

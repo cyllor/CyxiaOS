@@ -111,6 +111,11 @@ jobs:
           set -euo pipefail
           PYTHONPATH=tools python3 -B -m unittest -v tools.test_v0301_local_qemu_attestation tools.test_check_v0199_d08_verdict tools.test_verify_v0199_d08_flush \
             2>&1 | tee artifacts/v0301-host/local-qemu-provenance.log
+      - name: Root vendor source and build custody regression
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v test_build_unified tools.test_verify_domains tools.test_x86_64 \
+            2>&1 | tee artifacts/v0301-host/vendor-source-custody.log
       - name: Existing source guards and formatting
         if: always()
         run: |
