@@ -1,4 +1,4 @@
-//! Host regression for receive sequence and D05 ACK forwarding only.
+//! Host regression for receive sequence, D05 ACK forwarding and admission evidence.
 use cyxia_kernel_core::{
     control_plane::{
         Error as OwnerError, Identity, control_rpc_v1::Error as RpcError, d05_owner_v0199::Owner,
@@ -425,4 +425,219 @@ fn d05_retired_ack_after_policy_expiry_does_not_renew_or_change_report() {
     assert_eq!(o.pending(), 0);
     assert_eq!(o.report(&mut after), Ok(n));
     assert_eq!(before, after);
+}
+
+fn admission_work(
+    seq: u64,
+    payload: &[u8],
+) -> cyxia_kernel_core::control_plane::apply_work_v1::ApplyWorkV1<'_> {
+    use cyxia_kernel_core::control_plane::{apply_report_v1::PlanKey, apply_work_v1::ApplyWorkV1};
+    ApplyWorkV1 {
+        key: PlanKey {
+            boot_epoch: 1,
+            controller_epoch: 7,
+            plan_seq: seq,
+        },
+        action_index: 2,
+        domain: 5,
+        target: Identity {
+            id: EP.id,
+            generation: EP.generation,
+        },
+        executor_generation: 1,
+        plan_version: seq,
+        payload,
+    }
+}
+
+fn fill_admission_baseline(o: &mut Owner, now: u64) {
+    for i in 1..=32u64 {
+        o.send(S, i, &i.to_le_bytes(), now, || Ok(())).unwrap();
+    }
+}
+
+#[test]
+fn d05_admission_only_effect_survives_expiry_and_drain() {
+    use cyxia_kernel_core::control_plane::apply_report_v1::{
+        ActionStatus, ApplyReportV1, MAX_APPLY_REPORT_BYTES,
+    };
+    let mut o = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+    fill_admission_baseline(&mut o, 10);
+    assert_eq!(
+        o.send(S, 33, &33u64.to_le_bytes(), 10, || Ok(())),
+        Err(OwnerError::NotReady)
+    );
+    let work = admission_work(1, &[64, 0, 8]);
+    o.accept(&work, 0, 100, 11, || Ok(())).unwrap();
+    let mut raw = [0; MAX_APPLY_REPORT_BYTES];
+    assert_eq!(o.report(&mut raw), Err(OwnerError::NotReady));
+    o.send(S, 32, &32u64.to_le_bytes(), 12, || Ok(())).unwrap();
+    assert_eq!(o.report(&mut raw), Err(OwnerError::NotReady));
+    o.send(S, 33, &33u64.to_le_bytes(), 13, || Ok(())).unwrap();
+    assert_eq!(o.pending(), 33);
+    let n = o
+        .report(&mut raw)
+        .expect("real above-baseline admission needs a receipt");
+    let receipt = ApplyReportV1::decode(&raw[..n]).unwrap();
+    assert_eq!(
+        receipt,
+        ApplyReportV1 {
+            key: work.key,
+            action_index: work.action_index,
+            domain_id: 5,
+            state: ActionStatus::Applied,
+            target: work.target,
+            executor_generation: work.executor_generation,
+            plan_version: work.plan_version,
+            result: 0,
+            completed_ns: 13,
+            action: work.payload,
+        }
+    );
+    o.send(S, 33, &33u64.to_le_bytes(), 14, || Ok(())).unwrap();
+    assert_eq!(o.pending(), 33);
+    assert_eq!(
+        o.expire(100, || panic!("cannot cancel actual effect")),
+        Err(OwnerError::Busy)
+    );
+    assert_eq!(
+        o.send(S, 34, b"new", 101, || Ok(())),
+        Err(OwnerError::NotReady)
+    );
+    o.send(S, 33, &33u64.to_le_bytes(), 101, || Ok(())).unwrap();
+    let mut now = 102;
+    let mut seq = 1;
+    let mut releases = 0;
+    let mut batches = 0;
+    while o.pending() != 0 {
+        let k = o.start_batch(now).unwrap().unwrap();
+        now += 1;
+        let mut count = 0;
+        for _ in 0..4 {
+            if o.pending() == 0 {
+                break;
+            }
+            let t = o.reserve(k, R, seq, now, || Ok(()), || Ok(())).unwrap();
+            now += 1;
+            o.finish_copy(k, t, now, |m| {
+                assert_eq!(m.request_id(), seq);
+                Ok(())
+            })
+            .unwrap();
+            now += 1;
+            o.ack(
+                k,
+                R,
+                seq,
+                now,
+                || Ok(()),
+                || {
+                    releases += 1;
+                    Ok(())
+                },
+            )
+            .unwrap();
+            now += 1;
+            seq += 1;
+            count += 1;
+        }
+        assert_eq!(o.end_batch(k, now), Ok(count));
+        now += 1;
+        batches += 1;
+    }
+    assert_eq!((seq, releases, batches, o.pending()), (34, 33, 9, 0));
+    let mut after = [0; MAX_APPLY_REPORT_BYTES];
+    assert_eq!(o.report(&mut after), Ok(n));
+    assert_eq!(after, raw);
+    assert_eq!(
+        o.retire(&receipt, || Err(OwnerError::Denied)),
+        Err(OwnerError::Denied)
+    );
+    assert_eq!(o.report(&mut after), Ok(n));
+    assert_eq!(after, raw);
+    let next = admission_work(2, &[32, 0, 4]);
+    assert_eq!(
+        o.accept(&next, 1, now + 100, now, || panic!("not retired")),
+        Err(OwnerError::Busy)
+    );
+    o.retire(&receipt, || Ok(())).unwrap();
+    assert_eq!(o.report(&mut after), Err(OwnerError::Stale));
+    o.accept(&next, 1, now + 100, now, || Ok(())).unwrap();
+}
+
+#[test]
+fn d05_admission_replay_full_denied_and_expired_are_not_effects() {
+    use cyxia_kernel_core::control_plane::apply_report_v1::{
+        ActionStatus, ApplyReportV1, MAX_APPLY_REPORT_BYTES,
+    };
+    let mut o = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+    let mut raw = [0; MAX_APPLY_REPORT_BYTES];
+    o.accept(&admission_work(1, &[64, 0, 8]), 0, 100, 10, || Ok(()))
+        .unwrap();
+    fill_admission_baseline(&mut o, 11);
+    assert_eq!(o.report(&mut raw), Err(OwnerError::NotReady));
+    assert_eq!(
+        o.send(S, 33, b"denied", 12, || Err(OwnerError::Denied)),
+        Err(OwnerError::Denied)
+    );
+    assert!(o.send(R, 33, b"wrong holder", 12, || Ok(())).is_err());
+    assert!(o.send(S, 32, b"conflicting replay", 12, || Ok(())).is_err());
+    assert_eq!(o.pending(), 32);
+    assert_eq!(o.report(&mut raw), Err(OwnerError::NotReady));
+    o.send(S, 33, &33u64.to_le_bytes(), 13, || Ok(())).unwrap();
+    for i in 34..=64u64 {
+        o.send(S, i, &i.to_le_bytes(), 14, || Ok(())).unwrap();
+    }
+    let n = o.report(&mut raw).unwrap();
+    let r = ApplyReportV1::decode(&raw[..n]).unwrap();
+    assert_eq!((r.state, r.completed_ns), (ActionStatus::Applied, 13));
+    o.retire(&r, || Ok(())).unwrap();
+    // Renew identical parameters while the queue is still full; replays do not
+    // create evidence for the new apply identity, even above baseline depth.
+    o.accept(&admission_work(2, &[64, 0, 8]), 1, 200, 15, || Ok(()))
+        .unwrap();
+    o.send(S, 64, &64u64.to_le_bytes(), 16, || Ok(())).unwrap();
+    o.send(S, 33, &33u64.to_le_bytes(), 17, || Ok(())).unwrap();
+    assert_eq!(
+        o.send(S, 65, b"full", 18, || Ok(())),
+        Err(OwnerError::NotReady)
+    );
+    assert!(o.send(S, 64, b"conflict", 19, || Ok(())).is_err());
+    assert_eq!(o.pending(), 64);
+    assert_eq!(o.report(&mut raw), Err(OwnerError::NotReady));
+    assert_eq!(
+        o.send(S, 65, b"expired", 200, || Ok(())),
+        Err(OwnerError::NotReady)
+    );
+    assert_eq!(o.report(&mut raw), Err(OwnerError::NotReady));
+    o.expire(200, || Ok(())).unwrap();
+    let n = o.report(&mut raw).unwrap();
+    let r = ApplyReportV1::decode(&raw[..n]).unwrap();
+    assert_eq!(
+        (r.key.plan_seq, r.state, r.completed_ns),
+        (2, ActionStatus::Cancelled, 200)
+    );
+    assert_eq!(o.pending(), 64);
+}
+
+#[test]
+fn d05_admission_at_exact_lease_end_never_uses_expired_budget() {
+    use cyxia_kernel_core::control_plane::apply_report_v1::MAX_APPLY_REPORT_BYTES;
+    let mut o = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+    fill_admission_baseline(&mut o, 10);
+    o.accept(&admission_work(1, &[64, 0, 8]), 0, 100, 11, || Ok(()))
+        .unwrap();
+    assert_eq!(
+        o.send(S, 33, b"expired", 100, || Ok(())),
+        Err(OwnerError::NotReady)
+    );
+    o.send(S, 32, &32u64.to_le_bytes(), 100, || Ok(())).unwrap();
+    let mut raw = [0; MAX_APPLY_REPORT_BYTES];
+    assert_eq!(o.report(&mut raw), Err(OwnerError::NotReady));
+    assert_eq!(o.pending(), 32);
+    assert_eq!(
+        o.expire(100, || Err(OwnerError::Denied)),
+        Err(OwnerError::Denied)
+    );
+    assert_eq!(o.report(&mut raw), Err(OwnerError::NotReady));
 }
