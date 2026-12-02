@@ -414,7 +414,8 @@ class EvidenceParserTests(unittest.TestCase):
         root = Path(temporary.name)
         subprocess.run(["git", "init", "--quiet", str(root)], check=True)
         for name in ("kernel/src/arch/aarch64/smp.rs", "crates/arch-aarch64/src/user.rs", "Cargo.lock", "tools/build_unified.py",
-                     "ports/control-service/core-head.bin", "ports/control-service/model-sha256.rs"):
+                     "ports/control-service/core-head.bin", "ports/control-service/model-sha256.rs",
+                     "vendor/ring/build.rs"):
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("source fixture\n")
@@ -678,6 +679,24 @@ class EvidenceParserTests(unittest.TestCase):
         self.assertIn(name, data["code_source_map"])
         self.assertIn("ports/control-service/model-sha256.rs", data["code_source_map"])
         (root / name).write_bytes(b"\x00\xffchanged model parameters\x00")
+        with self.assertRaisesRegex(ValueError, "source changed"):
+            verify_source_build(path, root, ["a" * 64, "b" * 64])
+
+    def test_root_vendor_mutation_invalidates_existing_build_manifest(self):
+        path, root, data = self.source_build()
+        verify_source_build(path, root, ["a" * 64, "b" * 64])
+        (root / "vendor/ring/build.rs").write_text("changed vendored build script\n")
+        with self.assertRaisesRegex(ValueError, "source changed"):
+            verify_source_build(path, root, ["a" * 64, "b" * 64])
+
+    def test_manifest_omitting_root_vendor_cannot_verify_current_source(self):
+        path, root, data = self.source_build()
+        # Simulate a legacy producer that omitted the root vendor tree. An
+        # internally consistent hash does not make the incomplete map valid.
+        data["code_source_map"].pop("vendor/ring/build.rs", None)
+        data["code_source_sha256"] = hashlib.sha256(json.dumps(
+            data["code_source_map"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        path.write_text(json.dumps(data))
         with self.assertRaisesRegex(ValueError, "source changed"):
             verify_source_build(path, root, ["a" * 64, "b" * 64])
 
