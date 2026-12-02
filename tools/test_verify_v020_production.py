@@ -1603,5 +1603,91 @@ class DenseGenerationTests(unittest.TestCase):
             self.replay(4, self.MAX, probe=True)
 
 
+
+class FixedPeerWitness(unittest.TestCase):
+    """Exercise run() at the capture boundary with synthetic QMP and peer state."""
+
+    def capture(self, relay=512, sent_before=512, sent_after=None,
+                alive=False, peer_error=None):
+        from contextlib import ExitStack
+        from unittest.mock import Mock
+        import base64
+
+        words = w11_words(False)
+        words[141] = relay
+        lines = [line.replace('c=512', f'c={relay}')
+                 if line.startswith('V020_W11_NET_RELAY ') else line
+                 for line in w11_lines(False)]
+        serial, page = encode(words, lines)
+        peer = Mock()
+        peer.result = {'sent': sent_before, 'received': 0, 'closed_by_guest': True}
+        peer.is_alive.return_value = alive
+        if peer_error:
+            peer.result['error'] = peer_error
+        proc = Mock(returncode=0)
+        proc.poll.return_value = None
+        decoder = Mock(loss=0, corrupt=0, buffer=b'', frames=1)
+        decoder.feed.return_value = [serial]
+        qmp = Mock(transcript=[])
+        qmp.receive.return_value = {'QMP': {'version': {'qemu': {
+            'major': 10, 'minor': 2, 'micro': 2}}}}
+        cpus = [{'cpu-index': i, 'target': 'aarch64',
+                 'qom-type': 'cortex-a53-arm-cpu'} for i in range(4)]
+
+        def execute(command, args=None):
+            if command == 'query-cpus-fast':
+                return cpus
+            if command == 'ringbuf-read':
+                return base64.b64encode(serial).decode('ascii')
+            if command == 'stop' and sent_after is not None:
+                peer.result['sent'] = sent_after
+            if command == 'pmemsave':
+                Path(args['filename']).write_bytes(page)
+            return {}
+
+        qmp.execute.side_effect = execute
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            root = Path(directory)
+            elf = root / 'fixture.elf'
+            binary = root / 'qemu-system-aarch64'
+            elf.write_bytes(b'fixture ELF')
+            binary.write_bytes(b'fixture QEMU')
+            for target, name, result in (
+                (v.Production, 'profile', {'pa': 4096}),
+                (v, 'source_manifest', {}),
+                (v.shutil, 'which', str(binary)),
+                (v.subprocess, 'check_output', 'QEMU emulator version 10.2.2'),
+                (v.subprocess, 'Popen', proc),
+                (v, 'HostPeer', peer),
+                (v, 'PipeTransport', Mock()),
+                (v, 'Qmp', qmp),
+                (v, 'FrameDecoder', decoder),
+                (v, 'supervisor_copy_windows', {}),
+                (v, 'shutdown', None),
+            ):
+                stack.enter_context(patch.object(target, name, return_value=result))
+            return v.run(elf, root / 'evidence', timeout=10, qmp_stdio=True)
+
+    def test_full_sample(self):
+        self.assertEqual(self.capture()['status'], 'PASS')
+
+    def test_short_sample_even_when_counts_agree(self):
+        for size in (1, 64, 128, 511):
+            with self.subTest(size=size):
+                self.assertEqual(self.capture(relay=size, sent_before=size)['status'], 'FAIL')
+
+    def test_late_send_publication_after_stop(self):
+        for before in (0, 128):
+            with self.subTest(before=before):
+                self.assertEqual(self.capture(sent_before=before, sent_after=512)['status'], 'FAIL')
+
+    def test_unfinished_or_failed_peer(self):
+        for kwargs in ({'alive': True}, {'peer_error': 'send/receive failure'}):
+            with self.subTest(**kwargs):
+                self.assertEqual(self.capture(**kwargs)['status'], 'FAIL')
+
+    def test_guest_host_disagreement(self):
+        self.assertEqual(self.capture(relay=128)['status'], 'FAIL')
+
 if __name__ == "__main__":
     unittest.main()
