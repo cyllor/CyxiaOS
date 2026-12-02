@@ -38,6 +38,7 @@ struct Node<'a> {
     device_type: &'a [u8],
     enable_method: &'a [u8],
     method: &'a [u8],
+    timer_clock: Option<u32>,
     cpu_child: bool,
     seen: u16,
     irq_parent: u32,
@@ -63,6 +64,7 @@ impl Node<'_> {
         device_type: &[],
         enable_method: &[],
         method: &[],
+        timer_clock: None,
         cpu_child: false,
         seen: 0,
         irq_parent: 0,
@@ -157,6 +159,7 @@ fn finish(
     info: &mut BootInfo,
     irq_root: u32,
     peripheral_irqs: &mut [Option<u32>; 2],
+    actual_timer_hz: Option<u64>,
 ) -> Result<(), FdtError> {
     if !n.enabled {
         return Ok(());
@@ -343,6 +346,13 @@ fn finish(
         info.virtio[info.virtio_count] = resource.ok_or(FdtError::Missing)?;
         info.virtio_count += 1;
     } else if has(n.compat, b"arm,armv8-timer") {
+        // The optional DTB frequency describes the hardware, not a second clock authority.
+        if let Some(declared) = n.timer_clock
+            && (declared == 0
+                || actual_timer_hz.is_some_and(|actual| actual != u64::from(declared)))
+        {
+            return Err(FdtError::Unsupported);
+        }
         if !n.direct
             || irq_root == 0
             || n.irq_parent != irq_root
@@ -407,6 +417,22 @@ fn property_bit(name: &[u8]) -> u16 {
 }
 
 pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
+    parse_fdt_inner(blob, None)
+}
+
+/// Production admission: require a nonzero hardware clock and agreement with
+/// the optional architectural timer frequency description, if supplied.
+pub fn parse_fdt_with_timer_frequency(
+    blob: &[u8],
+    actual_timer_hz: u64,
+) -> Result<BootInfo, FdtError> {
+    if actual_timer_hz == 0 {
+        return Err(FdtError::Unsupported);
+    }
+    parse_fdt_inner(blob, Some(actual_timer_hz))
+}
+
+fn parse_fdt_inner(blob: &[u8], actual_timer_hz: Option<u64>) -> Result<BootInfo, FdtError> {
     if blob.len() < 40
         || word(blob, 0)? != 0xd00dfeed
         || word(blob, 20)? != 17
@@ -537,7 +563,13 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                     }
                     controller_seen = true;
                 }
-                finish(n, &mut info, irq_root, &mut peripheral_irqs)?;
+                finish(
+                    n,
+                    &mut info,
+                    irq_root,
+                    &mut peripheral_irqs,
+                    actual_timer_hz,
+                )?;
             }
             3 => {
                 if depth == 0 {
@@ -562,6 +594,16 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                     }
                     n.seen |= 32768;
                     n.nonempty_ranges = !v.is_empty();
+                    continue;
+                }
+                // Defer interpretation to the timer node's finish step. Other
+                // device clock properties are outside this parser's authority.
+                if name == b"clock-frequency" {
+                    n.timer_clock = Some(if n.timer_clock.is_none() && len == 4 {
+                        word(v, 0)?
+                    } else {
+                        0
+                    });
                     continue;
                 }
                 let bit = property_bit(name);
