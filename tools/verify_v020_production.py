@@ -1190,6 +1190,12 @@ def run(elf: Path, output: Path, timeout: float = 120, staging: bool = False,
                 if acceptance.completion in decoded:
                     if host_samples is not None:
                         host_samples.observe(len(decoded), phase="completion")
+                    # HostPeer publishes sent only after sendall returns. Capture
+                    # that witness before requesting STOP; a later publication
+                    # cannot retroactively prove this stopped guest capture.
+                    fixed_sent_before_stop = (peer.result.get("sent")
+                                              if peer is not None and not modes.authenticated_net
+                                              else None)
                     qmp.execute("stop")
                     qmp.execute("pmemsave", {"val": location["pa"], "size": 4096,
                                             "filename": str(output / "native-page.bin")})
@@ -1230,9 +1236,25 @@ def run(elf: Path, output: Path, timeout: float = 120, staging: bool = False,
                         require(peer is not None, "missing authenticated host peer")
                         peer.join(timeout=min(max(end - time.monotonic(), 0), PEER_WAIT_SECONDS))
                         authenticated_echo(peer.result, relay_bytes, modes.orderly_close)
-                    else:
-                        require(peer is None or relay_bytes == peer.result["sent"],
+                    elif peer is not None:
+                        require(type(fixed_sent_before_stop) is int
+                                and fixed_sent_before_stop == len(PEER_SAMPLE) == 512,
+                                "fixed 512-byte host send was not observed complete before STOP")
+                        require(relay_bytes == fixed_sent_before_stop,
                                 "relayed bytes (word 141) differ from the bytes the host peer sent")
+                        # The stopped capture has already been taken. Wait only
+                        # within the existing deadline for final peer evidence;
+                        # do not accept a mutable or failed observation as PASS.
+                        peer.join(timeout=min(max(end - time.monotonic(), 0), PEER_WAIT_SECONDS))
+                        require(not peer.is_alive(), "fixed host peer observation did not finish")
+                        final_peer = peer.result
+                        require(set(final_peer) == {"sent", "received", "closed_by_guest"}
+                                and type(final_peer["sent"]) is int
+                                and final_peer["sent"] == fixed_sent_before_stop
+                                and type(final_peer["received"]) is int
+                                and final_peer["received"] == 0
+                                and type(final_peer["closed_by_guest"]) is bool,
+                                "fixed host peer observation changed or failed")
                     require(sha(elf) == report["elf_sha256"], "ELF changed during guest run")
                     require(sha(binary_path) == report["qemu_sha256"],
                             "QEMU executable changed during guest run")
