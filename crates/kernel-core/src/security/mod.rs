@@ -50,10 +50,13 @@ pub mod startup_catalog_v0199;
 pub mod cap_record_v3;
 
 pub mod snapshot_cow_gate;
+pub mod snapshot_gc_cursor_v1;
 pub mod snapshot_gc_gate;
 pub mod snapshot_list_v4;
+pub mod snapshot_migration_wire_v1;
 pub mod snapshot_online_age_v1;
 pub mod snapshot_protection_tx_v1;
+pub mod snapshot_recovery_manifest_v1;
 pub mod snapshot_read_v4;
 pub mod snapshot_restore_gate;
 pub mod snapshot_restore_native_v1;
@@ -74,3 +77,5 @@ pub mod file_format_v1;
 pub mod file_media_unified_v1;
 pub mod file_mount_v1;
 pub mod file_read_v4;
+
+pub mod media_independent_validator_v1;
