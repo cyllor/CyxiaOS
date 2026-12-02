@@ -2729,6 +2729,72 @@
           "crates/kernel-core/src/control_plane/security_finding.rs": "8bc9749cca284cf36c02067424bf8e70f1901637"
         }
       }
+    },
+    {
+      "package_id": "R78-F13-UNKNOWN-EXECUTION-BOUNDARY-01",
+      "task_id": "Automation_18d70ddff7e0819185d1f55b7485c3ba",
+      "role": "F13 安全授权",
+      "base_sha": "d8f7269939fe66855aeb904e2abf0a11b9ba0000",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F13 主§2.5/2.5.1; 安§0.4/0.7; F05 主§9.6.1 COMPLETE",
+      "authority_objects": [
+        "existing admission completion and re-execution phase gate only"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/security/file_auth_context_v1.rs",
+        "crates/kernel-core/src/security/file_admission_flow_v1.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/security/file_auth_context_v1.rs",
+        "crates/kernel-core/src/security/file_admission_flow_v1.rs"
+      ],
+      "shared_interface_version": "DRAFT existing internal component; no ABI/schema/G1 freeze",
+      "dependencies": [
+        "R69-F13-FILE-AUTH-EXPORT-BINDING-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "After ledger merge and exact preimages, reproduce UNKNOWN ledger reverify with matching version and contradictory immediate COMPLETE claims. Distinguish fresh execution from protected reconciliation of the original admission. No fresh side effect or release on UNKNOWN or unproved mismatch; preserve legal exact terminal idempotency, legitimate protected completion and original digest/identity. Validate retired and stale contexts without creating a second request or retirement ledger. Inline tests only in these two files; if proof type or production caller changes are necessary, stop for main interface review. RED/GREEN, component and adjacent regressions, explicit native applicability; private handoff only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/security/file_auth_context_v1.rs": "6cfcb1d56d92202d78d826176714b070a2ac372d",
+          "crates/kernel-core/src/security/file_admission_flow_v1.rs": "0ffd8d6bc56c2c4af8913ccf22e3b7020497dbb4"
+        }
+      }
+    },
+    {
+      "package_id": "R78-FS-CURRENT-RECEIPT-HISTORY-PROOF-01",
+      "task_id": "Automation_c1574819ec688191962a21ef76cab01f",
+      "role": "文件快照恢复",
+      "base_sha": "d8f7269939fe66855aeb904e2abf0a11b9ba0000",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F05 主§9.4/9.6.1; F06 主§9.10; F13 安§0.4",
+      "authority_objects": [
+        "existing mounted receipt reconciliation and exact transaction proof consumption only"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/security/file_receipt_store_v0199/reconcile.rs",
+        "crates/kernel-core/src/security/file_receipt_store_v0199/reconcile_tests.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/security/file_receipt_store_v0199/reconcile.rs",
+        "crates/kernel-core/src/security/file_receipt_store_v0199/reconcile_tests.rs"
+      ],
+      "shared_interface_version": "DRAFT existing internal component; no ABI/schema/G1 freeze",
+      "dependencies": [
+        "R19-MAIN-FS-LOG-MAGIC-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "After ledger merge and exact preimages, reproduce retained current receipt when later independent transactions change shared receipt/index home blocks. Use existing same-writer verify_receipt_commit only after exact current mounted key, digest, security and boot checks. No historical BOUND may impersonate current DONE, no missing COMMIT, incomplete tail, wrong slot/txid/epoch or UNKNOWN may be upgraded. Cover straddling receipts, independent stream changes, checkpoint case and no writes on failed proof. Keep protected effect callback and resource reservation mandatory; no second journal or shared interface changes, no native ACK or cross-boot retirement changes. RED/GREEN and adjacent recovery regression; private handoff only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/security/file_receipt_store_v0199/reconcile.rs": "159d6ff9613c62571fcbd1435f8a99af5f623a38",
+          "crates/kernel-core/src/security/file_receipt_store_v0199/reconcile_tests.rs": "b118081c6f9fe19a8bedb9dd84afade2a4431a93"
+        }
+      }
     }
   ],
   "dependency_dag": [
@@ -3016,6 +3082,16 @@
       "from": "R16-AI-FINDING-EPOCH-01",
       "to": "R76-AI-FINDING-REVIEW-KEY-01",
       "condition": "L1 prerequisite integrated; activate after R76 ledger merge and exact preimages"
+    },
+    {
+      "from": "R69-F13-FILE-AUTH-EXPORT-BINDING-01",
+      "to": "R78-F13-UNKNOWN-EXECUTION-BOUNDARY-01",
+      "condition": "L1 prerequisite integrated; activate after R78 ledger merge and exact preimages"
+    },
+    {
+      "from": "R19-MAIN-FS-LOG-MAGIC-01",
+      "to": "R78-FS-CURRENT-RECEIPT-HISTORY-PROOF-01",
+      "condition": "L1 prerequisite integrated; activate after R78 ledger merge and exact preimages"
     }
   ],
   "previous_round": {
@@ -3977,5 +4053,15 @@
     ],
     "scope": "Unblock narrow IPC effect and AI finding review identity component fixes; preserve previous work and unresolved D16/HAL/G1 cross-owner obligations.",
     "activation": "Only after actual ledger merge and exact current preimages/dependencies; no production or formal acceptance closure."
+  },
+  "r78_dispatch_checkpoint": {
+    "source_head": "d8f7269939fe66855aeb904e2abf0a11b9ba0000",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "new_packages": [
+      "R78-F13-UNKNOWN-EXECUTION-BOUNDARY-01",
+      "R78-FS-CURRENT-RECEIPT-HISTORY-PROOF-01"
+    ],
+    "scope": "Unblock narrow UNKNOWN execution gate and current receipt historical proof consumer; no second authority, shared interface or formal closure.",
+    "activation": "Only after actual ledger merge and exact current preimages/dependencies; do not extend old read-only native assignments."
   }
 }
