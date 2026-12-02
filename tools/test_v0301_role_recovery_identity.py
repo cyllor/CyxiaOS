@@ -244,6 +244,13 @@ class RecoveryIdentityTests(unittest.TestCase):
             dict(windows=(13, 13, 13)),
             dict(windows=(13, 12, 11)),
             dict(windows=(13, 14, 15)),
+            # The producer derives each index from a u64 nanosecond clock.
+            # Exercise the Supervisor interval, which has no D01 timestamp
+            # comparison to mask an otherwise accepted impossible index.
+            dict(windows=(13, 44, U64_MAX // WINDOW_NS), valid=True),
+            dict(windows=(13, 44, U64_MAX // WINDOW_NS + 1)),
+            dict(windows=(13, 44, U64_MAX)),
+            dict(windows=(13, 44, U64_MAX + 1)),
             dict(business=[(n,) * 3 for n in (10, 11, 1, 2, 3, 4)]),
             dict(business=[(10, 10, 10), (11, 11, 11), (13, 1, 13),
                            (14, 2, 14), (16, 16, 16), (17, 17, 17)]),

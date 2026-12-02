@@ -252,6 +252,9 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
     # actual cadence and representation. Equality is legal for business
     # samples; each fault interval still requires strict local progress.
     all_progress = rows(lines, PROGRESS)
+    require(all(0 <= window <= ((1 << 64) - 1) // WINDOW_NS
+                for window, _, _ in all_progress),
+            "role progress window is outside the u64 nanosecond clock range")
     require(all(0 <= b < 1 << 16 and 0 <= c < 1 << 16 for _, b, c in all_progress),
             "role activity exceeds the two eight-role masks")
     require(all(b[0] - a[0] >= 4 for a, b in zip(all_progress, all_progress[1:])),
