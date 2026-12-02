@@ -2,6 +2,14 @@
 //! The native business scheduler owns observations and policy effects.
 
 mod apply;
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+mod chain_locks;
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+mod group_dispatch;
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+mod group_publish;
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+mod multi_lock_interval;
 mod policy_lock;
 
 use super::super::{
@@ -176,7 +184,38 @@ impl NativeControl {
 }
 
 pub(super) const PROTECTED_BYTES: usize =
-    core::mem::size_of::<NativeControl>() + policy_lock::PROTECTED_BYTES;
+    core::mem::size_of::<NativeControl>() + policy_lock::PROTECTED_BYTES + group_protected_bytes();
+
+// CI-004: the opt-in group publication path adds private initialized storage
+// (group visibility root, PREPARE ledger, released batch) to the protected
+// control pool. Zero in a default build; charged only when the opt-in module
+// is actually compiled, so the pool accounting matches the linked storage.
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+const fn group_protected_bytes() -> usize {
+    group_publish::GROUP_PROTECTED_BYTES
+        + chain_locks::CHAIN_PROTECTED_BYTES
+        + multi_lock_interval::INTERVAL_PROTECTED_BYTES
+        + group_dispatch::GROUP_DISPATCH_PROTECTED_BYTES
+}
+#[cfg(not(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog)))]
+const fn group_protected_bytes() -> usize {
+    0
+}
+
+// CI-004 INT: opt-in group dispatch bridge. `group_dispatch` is a private child
+// module and its entry is `pub(super)`, so the parent `signed_control::dispatch`
+// can only reach it through a `pub(super)` item of `native`. This thin forwarder
+// is that bridge; the cfg-gated `mod` declarations above are unchanged. It does
+// not exist in a default build, and the default single-action `publish` below is
+// neither modified nor shadowed.
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+pub(super) fn publish_group_dispatch(
+    caller: &SignedCaller,
+    selector: u64,
+    args: [u64; 6],
+) -> Result<u64, RpcError> {
+    group_dispatch::publish_group_dispatch(caller, selector, args)
+}
 
 // The initialized kernel data segment contains the table enum sentinels.
 // This storage has no EL0 alias and is charged to the control pool above.
