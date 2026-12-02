@@ -1061,7 +1061,7 @@
         "R18-MAIN-F15-DECLARATION-01"
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Correct false rejection of Dense FrameMeta supervisor owner using protected identity evidence, not UART startup clock-call counts. Prove actual role table layout and provenance against exact ELF and stopped readback; reject missing, stale, fabricated or mismatched owner/role identity and preserve all prior checks. Never trust worker summary as authority. Replay the 3 original dense archives plus legacy positive and negative mutations. Fresh isolated native run if feasible; no physical claims. If needed identity capture requires a change outside whitelist or unfrozen interface, stop and ask main for serial coordination; no production, ABI, frame ledger, proof inventory or formal verdict change. R66 extension, only after this ledger PR merges and exact preimages/dependencies are rechecked: independently reproduce and reject FREE (including DIRTY) at exhausted frame_generation and exhausted reclaim-probe rows reported as free. Verify exact permanent retirement and conserved free inventory without assuming all ordinary permanent rows are invalid. Preserve the legal MAX-1 case, all existing owner identity, fixed reservations, scrub, DMA and reference checks. Synthetic full-table replay is host-only. Keep the original owner-identity candidate/archives separate; recover or explicitly retire that candidate before combining, and do not require it to close before a disjoint verifier hunk can be reviewed. No production/FrameMeta/schema changes; if the exhausted native probe is not yet observable, do not fabricate evidence or change the probe contract. Return private RED/GREEN and exact complete patch/logs.",
+      "scope": "Correct false rejection of Dense FrameMeta supervisor owner using protected identity evidence, not UART startup clock-call counts. Prove actual role table layout and provenance against exact ELF and stopped readback; reject missing, stale, fabricated or mismatched owner/role identity and preserve all prior checks. Never trust worker summary as authority. Replay the 3 original dense archives plus legacy positive and negative mutations. Fresh isolated native run if feasible; no physical claims. If needed identity capture requires a change outside whitelist or unfrozen interface, stop and ask main for serial coordination; no production, ABI, frame ledger, proof inventory or formal verdict change. R66 extension, only after this ledger PR merges and exact preimages/dependencies are rechecked: independently reproduce and reject FREE (including DIRTY) at exhausted frame_generation and exhausted reclaim-probe rows reported as free. Verify exact permanent retirement and conserved free inventory without assuming all ordinary permanent rows are invalid. Preserve the legal MAX-1 case, all existing owner identity, fixed reservations, scrub, DMA and reference checks. Synthetic full-table replay is host-only. Keep the original owner-identity candidate/archives separate; recover or explicitly retire that candidate before combining, and do not require it to close before a disjoint verifier hunk can be reviewed. No production/FrameMeta/schema changes; if the exhausted native probe is not yet observable, do not fabricate evidence or change the probe contract. Return private RED/GREEN and exact complete patch/logs. R75 extension, only after this ledger merges: separately fix the non-authenticated fixed 512-byte diagnostic witness in verify_v020_production.py. Require a stable completed host send observation and exact fixed sample length before PASS, reject short input and late send after stopped guest capture, preserve the no-peer and authenticated branches. Use F14 historical raw evidence for independent negative replay; F14 remains measurement-only on these files. No changes to TLS, guest code, production network authority, budget or formal verdict. If HostPeer or another shared file must change, request main serial review. Keep dense-owner history and unresolved evidence separate.",
       "delivery": {
         "state": "REPORTED_PENDING_READABLE_BYTES",
         "observed_base_blobs": {
@@ -1073,7 +1073,15 @@
         "reported_base_sha": "98de2bf395a21b138db1c2eadf0b114ee8af99bd",
         "reported_patch_sha256": "e7cde798c13360b9b727db371934d03f243b10e3eb245c5d0f35dd7eba1b0063",
         "reported_evidence_sha256": "0da7cfa2a72cc35a1a7dc0a354ed913e9de0d249aac59f9f0ba00552fb69cab1",
-        "note": "Completed report read; original patch and archive failed visibility/materialization. Do not recreate or integrate from summary. Recover complete original bytes with digest and actual logs; historical clock_calls=2 run lacks protected role table."
+        "note": "Completed report read; original patch and archive failed visibility/materialization. Do not recreate or integrate from summary. Recover complete original bytes with digest and actual logs; historical clock_calls=2 run lacks protected role table.",
+        "r75_network_witness_base": {
+          "base_sha": "81eac2041fb95659ffe21cacb6ba9dff060e382b",
+          "files": {
+            "tools/verify_v020_production.py": "d861293e819fcdf4ea1e48941c6b478d30cb774b",
+            "tools/test_verify_v020_production.py": "1452174e47381b3fd935402bc92153c5b7241c8f"
+          },
+          "state": "PENDING_LEDGER_MERGE"
+        }
       }
     },
     {
@@ -2460,7 +2468,7 @@
         "R53-HAL-PLATFORM-IDENTITY-BOUNDARY-01"
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Activate only after ledger merge and preimage/dependency reconciliation. Reproduce F14 exact historical 156-byte interleave under real existing queue and direct writer; preserve complete stream order or explicit true loss, no prefix replay or fabricated sequence, single existing ordinary CPU0 writer and bounded per-turn TX budget. Do not wait/busy-loop on IRQ or introduce second queue/authority; preserve emergency elected owner/quiescent precondition and protected audit records. Existing signed_resident.rs, signed_business and signed_control are other-owner read-only; if safe routing requires their modification, return exact cross-package contract for main serial review rather than bypassing queue or silently suppressing logs. Directed short write/Again/queue-full/wrap/deadline and normal native tests; preserve F14 failures and record actual raw byte and timing evidence. No budget or ABI/schema change, no duplicate CI; private complete candidate only.",
+      "scope": "Activate only after ledger merge and preimage/dependency reconciliation. Reproduce F14 exact historical 156-byte interleave under real existing queue and direct writer; preserve complete stream order or explicit true loss, no prefix replay or fabricated sequence, single existing ordinary CPU0 writer and bounded per-turn TX budget. Do not wait/busy-loop on IRQ or introduce second queue/authority; preserve emergency elected owner/quiescent precondition and protected audit records. Existing signed_resident.rs, signed_business and signed_control are other-owner read-only; if safe routing requires their modification, return exact cross-package contract for main serial review rather than bypassing queue or silently suppressing logs. Directed short write/Again/queue-full/wrap/deadline and normal native tests; preserve F14 failures and record actual raw byte and timing evidence. No budget or ABI/schema change, no duplicate CI; private complete candidate only. R75 follow-up after the FDT package L1 merge: independently reproduce full-acceptance direct-writer interruption as well as short writes; a FIFO-full-only fix is insufficient. Preserve the R66 candidate and all counterexamples; verify complete-frame serialization or explicit real loss with full and partial acceptance, no second stream authority, no new IRQ waits, no altered budget. If cross-owner direct writers require changes, return exact contract to main instead of editing beyond the existing whitelist.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -2534,14 +2542,20 @@
       "dependencies": [
         "R53-HAL-PLATFORM-IDENTITY-BOUNDARY-01"
       ],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "After actual ledger merge, exact preimages and predecessor reconciliation, prioritize this safety correction over further D15 UART candidate edits; preserve D15 candidate and evidence for later independent integration. Reproduce enabled dynamic reserved-memory size without reg and nonempty ranges silent acceptance. Reject unsupported enabled descriptions before PLATFORM_OK; preserve valid static reservations and disabled nodes, all existing bounds and native profile. No dynamic allocator/translation feature, new physical authority, ABI, stack budget or IRQ change. Run local RED/GREEN, valid/invalid dual-QEMU boot controls, ARM/x86 CI and existing FDT regressions; if an external file is required, stop for main coordination. Private handoff only.",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "After actual ledger merge, exact preimages and predecessor reconciliation, prioritize this safety correction over further D15 UART candidate edits; preserve D15 candidate and evidence for later independent integration. Reproduce enabled dynamic reserved-memory size without reg and nonempty ranges silent acceptance. Reject unsupported enabled descriptions before PLATFORM_OK; preserve valid static reservations and disabled nodes, all existing bounds and native profile. No dynamic allocator/translation feature, new physical authority, ABI, stack budget or IRQ change. Run local RED/GREEN, valid/invalid dual-QEMU boot controls, ARM/x86 CI and existing FDT regressions; if an external file is required, stop for main coordination. Private handoff only. R74 actual L1 merge confirmed; no duplicate patch, production signed startup and physical proof remain open.",
       "delivery": {
-        "state": "NOT_RUN",
+        "state": "INTEGRATED_CANDIDATE_ONLY",
         "observed_base_blobs": {
           "crates/platform-virt/src/fdt.rs": "f2924b125d56a762387d409db28c98110bd35aed",
           "crates/platform-virt/tests/fdt.rs": "c671707500bf5076832897c23370dbab5d0f1c29"
-        }
+        },
+        "code_commit": "81eac2041fb95659ffe21cacb6ba9dff060e382b",
+        "code_tree": "13a49f005f55babbdbcb56b03ca3ebaf4d94dccf",
+        "pr": 154,
+        "main_checks": "R74 71/71 host and six directed QEMU experiments; postmerge CI 46756373451 7/7",
+        "native": "Directed QEMU diagnostic only; full signed startup and ARCH_A53 NOT_RUN",
+        "formal_closed": 0
       }
     },
     {
@@ -3869,5 +3883,16 @@
     ],
     "scope": "Record two actual L1 merges; retire inaccessible old TCP candidate without closing its requirements; two disjoint narrow packages. R55 held, R11-SVC read-only. No formal closure.",
     "activation": "Only after actual ledger merge and current exact source identity/dependency reconciliation."
+  },
+  "r75_dispatch_checkpoint": {
+    "source_head": "81eac2041fb95659ffe21cacb6ba9dff060e382b",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "updated_packages": [
+      "R18-F15-DENSE-OWNER-01",
+      "R69-HAL-FDT-RESERVED-MEMORY-01",
+      "R59-HAL-D15-UART-FRAME-ORDER-01"
+    ],
+    "scope": "Reconcile HAL L1 merge; F15 existing-file network witness extension; D15 follow-up on full-acceptance interleave. No new owner, contract freeze, or formal closure.",
+    "activation": "Only after actual ledger merge and current exact source identities/dependencies; historical candidates remain distinct."
   }
 }

@@ -261,6 +261,11 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
         require(len(business) >= 2 and all(a < b for a, b in zip(business[0], business[-1], strict=True)),
                 f"business cores did not advance during role {role} recovery")
         a, b = initial[role], final[role]
+        # The signed diagnostic clock() checks its i64 syscall result is
+        # positive before casting to u64. Only an incomplete initial
+        # observation may be zero (enforced by the phase check below).
+        require(all(0 <= value < 2**63 for value in (a[6], a[7], b[6], b[7])),
+                f"role {role} timestamp is outside the signed clock return range")
         require(a[:4] == (PROBE_MAGIC | role, epoch, 1, (epoch << 16) | (0xC000 + ROLES.index(role)))
                 and b[:3] == (PROBE_MAGIC | role, epoch, 2)
                 and a[15] == b[15] == 0 and 0 < a[6] < b[6],

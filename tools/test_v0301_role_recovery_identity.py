@@ -159,6 +159,34 @@ class RecoveryIdentityTests(unittest.TestCase):
                         else:
                             self.check(lines, a, b, receipts)
 
+    def test_signed_clock_representation(self):
+        # clock() succeeds only for positive i64; slot 7 may be zero
+        # in an incomplete initial brain probe. Do not impose a new SLO.
+        for role in ORDER:
+            for value in ((1 << 63) - 1, 1 << 63, U64_MAX):
+                with self.subTest(role=role, value=value):
+                    lines, a, b, receipts = witness()
+                    change(b, role, s7=value)
+                    if value < 1 << 63:
+                        self.check(lines, a, b, receipts)
+                    else:
+                        with self.assertRaises(ValueError):
+                            self.check(lines, a, b, receipts)
+
+        # Keep ordering intact while mutating each of the four clock slots.
+        for role in ORDER:
+            for slot in (6, 7):
+                with self.subTest(role=role, initial_slot=slot):
+                    lines, a, b, receipts = witness()
+                    high = 1 << 63
+                    change(b, role, s6=high + 10_000_000_000, s7=high + 10_000_000_001)
+                    change(a, role, **({"s6": high, "s7": high + 4_400_000_000}
+                                      if slot == 6 else {"s7": high}))
+                    if role == 11:
+                        receipts[3]["completed_ns"] = high + 10_000_000_002
+                    with self.assertRaises(ValueError):
+                        self.check(lines, a, b, receipts)
+
     def test_existing_receipt_and_recovery_checks(self):
         for name, role, slots in (("old generation", 6, dict(s2=1)),
                                   ("failed replacement", 7, dict(s15=1)),
