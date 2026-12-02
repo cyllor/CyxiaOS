@@ -1107,21 +1107,70 @@ impl<'a> Ledger<'a> {
         if self.pool_mode {
             return Err(Error::Busy);
         }
-        let base = self.base;
+        self.check_reclaim(h)?;
+        verify_and_zero(self.address(h))?;
+        self.publish_reclaim(h);
+        Ok(())
+    }
+
+    /// Reclaim a bounded set of exact root-allocator reservations in one
+    /// transaction. Every row must already be quarantined without references.
+    /// The caller holds the actual ledger gate and verifies and clears each
+    /// page privately. That proof must tolerate a repeat if a later page
+    /// fails. An error publishes no free row or allocator-cursor change.
+    pub fn reclaim_batch(
+        &mut self,
+        handles: &[Option<Handle>],
+        mut verify_and_zero: impl FnMut(u64) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        if self.pool_mode {
+            return Err(Error::Busy);
+        }
+        #[cfg(feature = "v0301-candidate")]
+        if self.allocation.get() == AllocationMode::Delegated {
+            return Err(Error::Busy);
+        }
+        if handles.len() > RESERVATION_BATCH_MAX {
+            return Err(Error::Invalid);
+        }
+        for (i, &handle) in handles.iter().enumerate() {
+            let Some(handle) = handle else { continue };
+            if handles[..i]
+                .iter()
+                .flatten()
+                .any(|prior| prior.index == handle.index)
+            {
+                return Err(Error::Invalid);
+            }
+            self.check_reclaim(handle)?;
+        }
+        for &handle in handles.iter().flatten() {
+            verify_and_zero(self.address(handle))?;
+        }
+        for &handle in handles.iter().flatten() {
+            self.publish_reclaim(handle);
+        }
+        Ok(())
+    }
+
+    fn check_reclaim(&mut self, h: Handle) -> Result<(), Error> {
         let r = self.row(h)?;
         if r.flags & STATE != QUARANTINED || !r.empty_refs() {
             return Err(Error::Busy);
         }
-        verify_and_zero(base + u64::from(h.index) * PAGE)?;
+        Ok(())
+    }
+
+    fn publish_reclaim(&mut self, h: Handle) {
+        let row = &mut self.rows[h.index as usize];
         // After the last possible generation, retirement must not publish
         // an unusable ID to a delegated free pool or the reference allocator.
         if h.generation == u64::MAX {
-            *r = FrameMeta::unowned(PERMANENT, h.generation);
+            *row = FrameMeta::unowned(PERMANENT, h.generation);
         } else {
-            *r = FrameMeta::unowned(FREE, h.generation);
+            *row = FrameMeta::unowned(FREE, h.generation);
             self.next_free = self.next_free.min(h.index as usize);
         }
-        Ok(())
     }
 
     /// Address-indexed row access for the bounded pool-accounting bridge.
@@ -1414,6 +1463,105 @@ mod tests {
             &[],
         )
         .unwrap()
+    }
+
+    #[test]
+    fn reclaim_batch_keeps_every_page_charged_after_a_middle_proof_failure() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 7,
+            generation: 2,
+        };
+        let handles = ledger.reserve_batch::<3>(3, owner).unwrap();
+        for handle in handles.into_iter().flatten() {
+            ledger.quarantine(handle).unwrap();
+        }
+        let held = ledger.inventory().unwrap();
+        let cursor = ledger.next_free;
+        let mut attempts = 0;
+        let middle = ledger.address(handles[1].unwrap());
+        assert_eq!(
+            ledger.reclaim_batch(&handles, |address| {
+                attempts += 1;
+                if address == middle {
+                    Err(Error::Unknown)
+                } else {
+                    Ok(())
+                }
+            }),
+            Err(Error::Unknown)
+        );
+        assert_eq!(attempts, 2);
+        assert_eq!(ledger.inventory().unwrap(), held);
+        assert_eq!(ledger.next_free, cursor);
+        for handle in handles.into_iter().flatten() {
+            let row = ledger.rows[handle.index() as usize];
+            assert_eq!(row.flags & STATE, QUARANTINED);
+            assert_eq!(row.owner_slot, owner.slot);
+            assert_eq!(row.frame_generation, handle.generation());
+        }
+
+        ledger
+            .reclaim_batch(&handles, |_| {
+                attempts += 1;
+                Ok(())
+            })
+            .unwrap();
+        let settled = ledger.inventory().unwrap();
+        assert_eq!(attempts, 5);
+        assert_eq!(settled.free, held.free + 3);
+        assert_eq!(settled.quarantined, held.quarantined - 3);
+        assert_eq!(ledger.next_free, handles[0].unwrap().index() as usize);
+        assert_eq!(
+            ledger.reclaim_batch(&handles, |_| panic!("stale batch entered proof")),
+            Err(Error::Stale)
+        );
+    }
+
+    #[test]
+    fn reclaim_batch_preflights_duplicates_stale_generations_and_references() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 7,
+            generation: 2,
+        };
+        let [Some(first), Some(second)] = ledger.reserve_batch::<2>(2, owner).unwrap() else {
+            panic!("two physical reservations");
+        };
+        ledger.quarantine(first).unwrap();
+        ledger.commit(second, false, |_| Ok(())).unwrap();
+        ledger.retain(second, Reference::Pin, |_| Ok(())).unwrap();
+        ledger.quarantine(second).unwrap();
+        let held = ledger.inventory().unwrap();
+        let no_proof = |_| panic!("invalid batch entered proof");
+        assert_eq!(
+            ledger.reclaim_batch(&[Some(first), None, Some(first)], no_proof),
+            Err(Error::Invalid)
+        );
+        let stale = Handle {
+            generation: second.generation() - 1,
+            ..second
+        };
+        assert_eq!(
+            ledger.reclaim_batch(&[Some(first), Some(stale)], no_proof),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            ledger.reclaim_batch(&[Some(first), Some(second)], no_proof),
+            Err(Error::Busy)
+        );
+        assert_eq!(ledger.inventory().unwrap(), held);
+
+        // The ordinary one-page path shares the same proof and authority.
+        assert_eq!(
+            ledger.reclaim(first, |_| Err(Error::Unknown)),
+            Err(Error::Unknown)
+        );
+        ledger.reclaim(first, |_| Ok(())).unwrap();
+        assert_eq!(ledger.inventory().unwrap().free, held.free + 1);
+        assert_eq!(ledger.reclaim(second, no_proof), Err(Error::Busy));
     }
 
     #[test]
