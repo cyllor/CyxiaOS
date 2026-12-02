@@ -2666,6 +2666,69 @@
           "tools/verify_v020_role_recovery.py": "eef19b8f0f94ed66c641ccb1af2031739377d222"
         }
       }
+    },
+    {
+      "package_id": "R76-IPC-D05-ADMISSION-EFFECT-01",
+      "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+      "role": "IPC 通知机制",
+      "base_sha": "9cda4df1e37e7bdc506d630e971ec6dbc10ca27c",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F04 主§2.2.2/8.5; F11 execution feedback and actual APPLIED",
+      "authority_objects": [
+        "existing D05 Owner Work effect and queue admission evidence"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "shared_interface_version": "DRAFT existing internal component; no ABI/schema/G1 freeze",
+      "dependencies": [
+        "R65-IPC-RETIRED-ACK-AFTER-BATCH-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "After this ledger actually merges and preimages match, reproduce a real new send above baseline admission during a live D05 action, no dequeue before lease expiry, subsequent drain and next action. Bind any APPLIED to the original apply identity and actual effect, not installation or replay, denied or failed send; preserve exact duplicate semantics, capacity, credit, receive/ACK and UNKNOWN custody. No second authority, ABI/schema, budget, shared queue or native file changes. If existing send result cannot distinguish fresh admission, stop for main interface review; do not guess. Directed RED/GREEN and regression, report native applicability and actual raw results. Private handoff only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/control_plane/d05_owner_v0199.rs": "67d1daba1dee85214817ec4eac595a40c9170649",
+          "crates/kernel-core/tests/v0301_ipc_notify.rs": "2a6a8f7f30ca1bb5c76c02d3b873e3bcfd22d57d"
+        }
+      }
+    },
+    {
+      "package_id": "R76-AI-FINDING-REVIEW-KEY-01",
+      "task_id": "Automation_c3e231a7a9a881918c39deeff3ffa2dd",
+      "role": "AI 控制隔离",
+      "base_sha": "9cda4df1e37e7bdc506d630e971ec6dbc10ca27c",
+      "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
+      "design_refs": "F11 FindingDisposition v2 and FindingKey identity; F13 independent deterministic review",
+      "authority_objects": [
+        "existing security finding review target and protected final disposition key association"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/security_finding.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/control_plane/security_finding.rs"
+      ],
+      "shared_interface_version": "DRAFT existing internal component; no ABI/schema/G1 freeze",
+      "dependencies": [
+        "R16-AI-FINDING-EPOCH-01"
+      ],
+      "state": "ASSIGNED_CANDIDATE_ONLY",
+      "scope": "After this ledger actually merges and preimages match, reproduce delayed review for equal finding_seq across security epochs. Carry exact boot_epoch/security_epoch/finding_seq through protected review and reuse existing exact-key finalization. Validate stale/forged key, wrong actor, duplicate and historical disposition, no cross-epoch completion or loss of held obligations. Preserve role11 deterministic independent review, no model authorization, no new authority, no wire ABI/schema/budget or F13 gate changes. Scope is internal component only; if other callers or shared interface need edits, stop for main review. Directed RED/GREEN, regression and explicit native applicability. Private handoff only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/control_plane/security_finding.rs": "8bc9749cca284cf36c02067424bf8e70f1901637"
+        }
+      }
     }
   ],
   "dependency_dag": [
@@ -2943,6 +3006,16 @@
       "from": "R48-SINGLE-TCP-CHECKPOINT-PORT-01",
       "to": "R72-NET-TCP-TIME-WAIT-01",
       "condition": "predecessor integrated; exact current source and ownership verified"
+    },
+    {
+      "from": "R65-IPC-RETIRED-ACK-AFTER-BATCH-01",
+      "to": "R76-IPC-D05-ADMISSION-EFFECT-01",
+      "condition": "L1 prerequisite integrated; activate after R76 ledger merge and exact preimages"
+    },
+    {
+      "from": "R16-AI-FINDING-EPOCH-01",
+      "to": "R76-AI-FINDING-REVIEW-KEY-01",
+      "condition": "L1 prerequisite integrated; activate after R76 ledger merge and exact preimages"
     }
   ],
   "previous_round": {
@@ -3894,5 +3967,15 @@
     ],
     "scope": "Reconcile HAL L1 merge; F15 existing-file network witness extension; D15 follow-up on full-acceptance interleave. No new owner, contract freeze, or formal closure.",
     "activation": "Only after actual ledger merge and current exact source identities/dependencies; historical candidates remain distinct."
+  },
+  "r76_dispatch_checkpoint": {
+    "source_head": "9cda4df1e37e7bdc506d630e971ec6dbc10ca27c",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "new_packages": [
+      "R76-IPC-D05-ADMISSION-EFFECT-01",
+      "R76-AI-FINDING-REVIEW-KEY-01"
+    ],
+    "scope": "Unblock narrow IPC effect and AI finding review identity component fixes; preserve previous work and unresolved D16/HAL/G1 cross-owner obligations.",
+    "activation": "Only after actual ledger merge and exact current preimages/dependencies; no production or formal acceptance closure."
   }
 }
