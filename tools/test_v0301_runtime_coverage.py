@@ -330,6 +330,19 @@ class FixedPeerDeclarationTests(unittest.TestCase):
                 r.check_fixed_peer_declaration({'fixed_peer_input': wrong})
 
 
+class CurrentCiWitnessTests(unittest.TestCase):
+    def test_patched_qemu_requires_strict_offline_declaration(self):
+        workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/v0301-development.yml').read_text()
+        step = workflow.split('      - name: Run existing native verifiers (fixture evidence only)\n', 1)[1].split('      - uses:', 1)[0]
+        self.assertIn('set -euo pipefail', step)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', step)
+        patched = step.split('          else\n', 1)[1].split('          fi\n', 1)[0]
+        producer = 'python3 -B tools/verify_v020_production.py --elf artifacts/v0301-arm/diagnostic.elf --output artifacts/v0301-qemu/diagnostic --timeout 120'
+        review = 'python3 -B tools/v0301_runtime_coverage.py diagnostic --evidence artifacts/v0301-qemu/diagnostic --source "$GITHUB_WORKSPACE" --elf artifacts/v0301-arm/diagnostic.elf --qemu "$qemu_path" --require-fixed-peer-declaration | tee artifacts/v0301-qemu/diagnostic-offline-review.json'
+        self.assertLess(patched.index(producer), patched.index(review))
+        self.assertNotIn('v0301_runtime_coverage.py', step.split('          else\n', 1)[0])
+
+
 class FileTests(unittest.TestCase):
     def test_hash_and_escape(self):
         with tempfile.TemporaryDirectory() as tmp:
