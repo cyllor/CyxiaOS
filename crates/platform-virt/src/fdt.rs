@@ -224,11 +224,34 @@ fn finish(
             b"smc\0" => PsciConduit::Smc,
             _ => return Err(FdtError::Unsupported),
         });
-    } else if n.name.starts_with(b"memory@") {
-        if !n.direct {
+    } else if let Some(unit) = n.name.strip_prefix(b"memory@") {
+        if !n.direct || n.device_type != b"memory\0" || unit.is_empty() {
             return Err(FdtError::Unsupported);
         }
+        // The unit address identifies the first physical reg tuple. Never
+        // admit a different range based on an ambiguous node identity.
+        let mut address = 0u64;
+        for &byte in unit {
+            let digit = if byte.is_ascii_digit() {
+                byte - b'0'
+            } else if (b'a'..=b'f').contains(&byte) {
+                byte - b'a' + 10
+            } else if (b'A'..=b'F').contains(&byte) {
+                byte - b'A' + 10
+            } else {
+                return Err(FdtError::Unsupported);
+            };
+            address = address
+                .checked_mul(16)
+                .and_then(|v| v.checked_add(u64::from(digit)))
+                .ok_or(FdtError::Unsupported)?;
+        }
+        let mut first = true;
         regions(n, |a, l| {
+            if first && a != address {
+                return Err(FdtError::Unsupported);
+            }
+            first = false;
             push(&mut info.ram, &mut info.ram_count, a, l, RegionKind::Ram)
         })?;
     } else if has(n.compat, b"arm,pl011") {
@@ -617,7 +640,7 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
             }
             4 => {}
             9 => {
-                if depth != 0 || !root_seen {
+                if depth != 0 || !root_seen || p != s.len() {
                     return Err(FdtError::Structure);
                 }
                 ended = true;

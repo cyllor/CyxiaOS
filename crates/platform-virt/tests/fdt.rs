@@ -122,16 +122,20 @@ fn wrong_cell_width() {
     w(&mut s, 0);
     w(&mut s, 3);
     w(&mut s, 1);
-    s.extend(b"memory@0\0\0\0\0");
+    s.extend(b"memory@40000000\0");
+    w(&mut s, 3);
+    w(&mut s, 7);
+    w(&mut s, 20);
+    s.extend(b"memory\0\0");
     w(&mut s, 3);
     w(&mut s, 12);
-    w(&mut s, 15);
+    w(&mut s, 16);
     for v in [0, 0x40000000, 4096] {
         w(&mut s, v)
     }
     w(&mut s, 2);
     assert_eq!(
-        parse_fdt(&mini(&s, b"#address-cells\0\0reg\0", &[])),
+        parse_fdt(&mini(&s, b"#address-cells\0\0reg\0device_type\0", &[])),
         Err(FdtError::Cells)
     );
 }
@@ -249,6 +253,7 @@ fn devices_with_reservation(
         &[0x40000000, 0x10000000],
         &[],
     );
+    property(&mut s, &mut strings, b"device_type", b"memory\0");
     w(&mut s, 2);
     resource(
         &mut s,
@@ -1116,5 +1121,59 @@ fn canonical_status_controls_preserve_actual_pool_exclusion() {
                 0x44000000 + if enabled { 4096 } else { 0 }
             );
         }
+    }
+}
+
+#[test]
+fn ram_requires_exact_device_type() {
+    let (offset, len) = property_offset(DTB, &[b"", b"memory@40000000"], b"device_type");
+    assert_eq!(&DTB[offset..offset + len], b"memory\0");
+    let mut wrong = DTB.to_vec();
+    wrong[offset..offset + len].copy_from_slice(b"device\0");
+    assert_eq!(parse_fdt(&wrong), Err(FdtError::Unsupported));
+}
+#[test]
+fn ram_missing_device_type_rejected() {
+    let (offset, len) = property_offset(DTB, &[b"", b"memory@40000000"], b"device_type");
+    let mut missing = DTB.to_vec();
+    for at in (offset - 12..offset + ((len + 3) & !3)).step_by(4) {
+        set(&mut missing, at, 4); // Replace the entire property with FDT_NOPs.
+    }
+    assert_eq!(parse_fdt(&missing), Err(FdtError::Unsupported));
+}
+#[test]
+fn ram_unit_address_must_match_first_register() {
+    let at = DTB
+        .windows(16)
+        .position(|x| x == b"memory@40000000\0")
+        .unwrap();
+    let mut wrong = DTB.to_vec();
+    wrong[at + 7] = b'5';
+    assert_eq!(parse_fdt(&wrong), Err(FdtError::Unsupported));
+}
+#[test]
+fn ram_unit_address_must_be_hexadecimal() {
+    let at = DTB
+        .windows(16)
+        .position(|x| x == b"memory@40000000\0")
+        .unwrap();
+    let mut wrong = DTB.to_vec();
+    wrong[at + 7] = b'g';
+    assert_eq!(parse_fdt(&wrong), Err(FdtError::Unsupported));
+}
+#[test]
+fn structure_end_must_be_final_token() {
+    let read = |p: usize| u32::from_be_bytes(DTB[p..p + 4].try_into().unwrap()) as usize;
+    let mut structure = DTB[read(8)..read(8) + read(36)].to_vec();
+    let strings = &DTB[read(12)..read(12) + read(32)];
+    assert!(parse_fdt(&mini(&structure, strings, &[])).is_ok());
+    assert_eq!(&structure[structure.len() - 4..], &9u32.to_be_bytes());
+    for token in [0, 4, 9, 0xdeadbeef] {
+        w(&mut structure, token);
+        assert_eq!(
+            parse_fdt(&mini(&structure, strings, &[])),
+            Err(FdtError::Structure)
+        );
+        structure.truncate(structure.len() - 4);
     }
 }
