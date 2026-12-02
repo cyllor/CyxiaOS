@@ -729,10 +729,36 @@ fn mutate(map: &BlockMap, b: u32, f: impl FnOnce(&mut [u8; SUPER_BYTES])) -> Blo
     next
 }
 
+fn reseal_envelope(block: &mut [u8; SUPER_BYTES]) {
+    let crc = crc32c_zeroed(block, 32).unwrap();
+    put32(block, 32, crc);
+}
+
 fn reseal_inode(bytes: &mut [u8; SUPER_BYTES], slot_offset: usize) {
     let slot = &mut bytes[slot_offset..slot_offset + INODE_BYTES];
     let crc = crc32c_zeroed(slot, 252).unwrap();
     slot[252..256].copy_from_slice(&crc.to_le_bytes());
+}
+
+fn mutate_request(
+    map: &BlockMap,
+    index: usize,
+    reseal_result: bool,
+    edit: impl FnOnce(&mut [u8]),
+) -> BlockMap {
+    let (home, range) = record_location(index).unwrap();
+    mutate(map, home, |page| {
+        let row = &mut page[range];
+        edit(row);
+        if reseal_result {
+            row[184..216].fill(0);
+            row[508..512].fill(0);
+            let digest = Sha256::digest(&*row);
+            row[184..216].copy_from_slice(&digest);
+        }
+        let crc = crc32c_zeroed(row, 508).unwrap();
+        put32(row, 508, crc);
+    })
 }
 
 fn put32(bytes: &mut [u8], at: usize, value: u32) {
@@ -866,11 +892,53 @@ fn negative_mutations_rejected_by_both() {
         (
             "nonzero_tail",
             Box::new(|m| {
-                // Nonzero byte in the Protection object's reserved zero tail
-                // (beyond USED_BYTES=208). The production codec rejects the
-                // nonzero reserved tail; the independent validator rejects it
-                // because the envelope CRC covers the whole 4 KiB block.
-                mutate(m, SNAPSHOT_PROTECTION_BLOCK, |b| b[SUPER_BYTES - 1] = 1)
+                mutate(m, SNAPSHOT_PROTECTION_BLOCK, |b| {
+                    b[SUPER_BYTES - 1] = 1;
+                    reseal_envelope(b);
+                })
+            }),
+        ),
+        (
+            "open_without_proof",
+            Box::new(|m| {
+                mutate(m, SNAPSHOT_PROTECTION_BLOCK, |b| {
+                    b[136] = 1;
+                    b[144..176].fill(0);
+                    reseal_envelope(b);
+                })
+            }),
+        ),
+        (
+            "request_partition_geometry",
+            Box::new(|m| {
+                mutate(m, SNAPSHOT_REQUEST_START, |b| {
+                    b[50] ^= 1;
+                    reseal_envelope(b);
+                })
+            }),
+        ),
+        (
+            "watermark_slot_resealed",
+            Box::new(|m| {
+                mutate(m, SNAPSHOT_REQUEST_START, |b| {
+                    let row = &mut b[512..640];
+                    row[8] = 1;
+                    let crc = crc32c_zeroed(row, 124).unwrap();
+                    row[124..].copy_from_slice(&crc.to_le_bytes());
+                    reseal_envelope(b);
+                })
+            }),
+        ),
+        (
+            "orphan_request_tail_page",
+            Box::new(|m| mutate(m, SNAPSHOT_REQUEST_START + 15, |b| b[0] = 1)),
+        ),
+        (
+            "duplicate_request_record",
+            Box::new(|m| {
+                mutate(m, SNAPSHOT_REQUEST_START + 1, |b| {
+                    b.copy_within(0..512, 512);
+                })
             }),
         ),
         (
@@ -910,6 +978,107 @@ fn negative_mutations_rejected_by_both() {
             "{name}: independent validator must reject"
         );
     }
+}
+
+#[test]
+fn resealed_pending_and_unknown_requests_bind_original_bytes() {
+    let golden = build_golden();
+    let mut buffer = Vec::new();
+    for (label, index, offset, value) in [
+        ("pending retention", 0, 220, 64_801),
+        ("unknown live view", 2, 128, LIVE_VIEW_EPOCH + 1),
+        ("restore snapshot in row", 56, 104, 2),
+    ] {
+        let bad = mutate_request(&golden, index, false, |row| {
+            row[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+        });
+        assert!(production_validate(&bad).is_err(), "{label}");
+        assert_eq!(
+            independent_validate(&bad, &mut buffer),
+            Err(ValidationError::SnapshotPayload),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn resealed_terminal_requests_require_consistent_results() {
+    let golden = build_golden();
+    let mut buffer = Vec::new();
+    for (label, index, offset, value) in [
+        ("created snapshot in result", 1, 236, 2u64),
+        ("delete root-drop LSN", 48, 260, 12),
+        ("failed freeze carries output", 49, 216, 1),
+    ] {
+        let bad = mutate_request(&golden, index, true, |row| {
+            row[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+        });
+        assert!(production_validate(&bad).is_err(), "{label}");
+        assert_eq!(
+            independent_validate(&bad, &mut buffer),
+            Err(ValidationError::SnapshotPayload),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn unprotected_snapshot_homes_allow_only_empty_slot_and_request_payloads() {
+    let golden = build_golden();
+    let mut unprotected = golden.clone();
+    for first in [
+        SNAPSHOT_CATALOG_BLOCK,
+        SNAPSHOT_PROTECTION_BLOCK,
+        SNAPSHOT_SLOT_START,
+    ] {
+        unprotected = mutate(&unprotected, first, |page| {
+            page[unified::ENVELOPE_BYTES..].fill(0);
+            reseal_envelope(page);
+        });
+    }
+    for page in
+        SNAPSHOT_SLOT_START + 1..SNAPSHOT_SLOT_START + UnifiedSystemKind::SnapshotSlot.blocks()
+    {
+        unprotected.remove(&page);
+    }
+    let requests_only = unprotected.clone();
+    // A materialized request header with no occupied records is legitimate.
+    for page in SNAPSHOT_REQUEST_START + 1
+        ..SNAPSHOT_REQUEST_START + UnifiedSystemKind::SnapshotRequest.blocks()
+    {
+        unprotected.remove(&page);
+    }
+    let mut buffer = Vec::new();
+    assert!(production_validate(&unprotected).is_ok());
+    assert!(independent_validate(&unprotected, &mut buffer).is_ok());
+
+    let slot_bytes_only = mutate(&unprotected, SNAPSHOT_SLOT_START + 1, |page| page[3] = 1);
+    let protection_without_catalog = mutate(&golden, SNAPSHOT_CATALOG_BLOCK, |page| {
+        page[unified::ENVELOPE_BYTES..].fill(0);
+        reseal_envelope(page);
+    });
+    for (label, map) in [
+        ("unprotected retained request", requests_only),
+        ("unprotected slot bytes", slot_bytes_only),
+        (
+            "protection with uninitialized catalog",
+            protection_without_catalog,
+        ),
+    ] {
+        assert!(production_validate(&map).is_err(), "{label}");
+        assert_eq!(
+            independent_validate(&map, &mut buffer),
+            Err(ValidationError::SnapshotPayload),
+            "{label}"
+        );
+    }
+
+    // With protection initialized, an unbound FREE slot can retain old
+    // storage while referenced active and deleting slots are checked.
+    let free_slot = SNAPSHOT_SLOT_START + 2 * SNAPSHOT_STRIDE;
+    let retained_bytes = mutate(&golden, free_slot, |page| page[40] = 1);
+    assert!(production_validate(&retained_bytes).is_ok());
+    assert!(independent_validate(&retained_bytes, &mut buffer).is_ok());
 }
 
 #[test]

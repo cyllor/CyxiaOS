@@ -92,3 +92,7 @@ T4 黄金镜像 fixture 路径 `tools/fixtures/v0301-unified-golden.sha256`（AS
 - L05-002 恢复投影选型（同身份变体 vs 非根 max+1）：设计对齐项。
 - 生产快照/统一可写挂载保持封闭（decode_object_envelope 全零强制未变，T6 断言）。
 - 掉电/撕裂注入、真实 FLUSH 次序、真实 QEMU 快照端到端：G4（VO-L05-1..7），不声明运行 PASS。
+
+## 2026-12-02 整盘只读复核
+
+驻留挂载器与独立校验器都能读取八对象已填充的固定黄金镜像。通用待定信封仍要求全零载荷。此次补齐独立校验器对请求与结果摘要、分区水位、保护标志、未初始化快照区及尾部填充的校验。回归重新封装篡改后的 CRC，并验证两条读取路径都拒绝该镜像。黄金镜像测试 12/12 通过，固定介质向量 61 项一致。主机读取不授予写权限，实体设备 FLUSH 与掉电验收仍待执行。[独立请求校验](../crates/kernel-core/src/security/media_independent_validator_v1/request_store.rs) · [黄金镜像回归](../crates/kernel-core/tests/snapshot_golden_image.rs) · [本机证据](../artifacts/v0301-runtime-rounds-20261202/d7-independent/summary.json)

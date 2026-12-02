@@ -56,10 +56,11 @@
 //!   transaction semantics need external stable records and are NOT checked
 //!   here; only per-record structure, CRC, padding, epoch bound and the
 //!   kind-2 opaque-block "later header" ambiguity are re-implemented.
-//! - New-object payloads: only the Catalog payload is parsed (to derive the
-//!   retained history roots). Slot / Request / Protection payload codecs own
-//!   their own field-level validation (D7 golden-vector-pending); this pass
-//!   checks their envelope header and accounts their blocks in the closure.
+//! - New-object payloads: catalog and slot bindings establish retained history.
+//!   Request records are checked against their physical partition, high-water
+//!   marks and checkpoint. Protection flags must match their proof digests.
+//!   The resident mount also validates operation-specific effects and durable
+//!   reopen evidence before authorizing writes.
 //!   Envelope generation must equal the owning system inode generation (the
 //!   frozen golden-image invariant); the resident mount's separate
 //!   slot_store_generation context binding is out of scope.
@@ -73,15 +74,17 @@
 
 use super::file_media_unified_v1::{
     BUSINESS_INODES, ENVELOPE_BYTES, ENVELOPE_VERSION, PERIODIC_SLOTS, RESERVED_INODE_START,
-    SLOT_MIRROR_BLOCKS, SNAP_SLOT_MAGIC, SNAPSHOT_CATALOG_BLOCK, SNAPSHOT_SLOT_START,
-    SNAPSHOT_SLOTS, SNAPSHOT_STRIDE, SNAPSHOT_SYSTEM_BLOCKS, UNIFIED_SYSTEM_BLOCKS,
-    UNIFIED_SYSTEM_OBJECTS, UnifiedSystemKind,
+    SLOT_MIRROR_BLOCKS, SNAP_SLOT_MAGIC, SNAPSHOT_CATALOG_BLOCK, SNAPSHOT_PROTECTION_BLOCK,
+    SNAPSHOT_SLOT_START, SNAPSHOT_SLOTS, SNAPSHOT_STRIDE, SNAPSHOT_SYSTEM_BLOCKS,
+    UNIFIED_SYSTEM_BLOCKS, UNIFIED_SYSTEM_OBJECTS, UnifiedSystemKind,
 };
 use super::file_media_v0199::{
     BITMAP_START, BLOCK_COUNT, DATA_START, INODE_START, SUPER_BYTES, SUPER_MAGIC, SUPER_VERSION,
 };
 use super::file_structure_v1::{BLOCK, INODE_BYTES, INODES, MAX_FILE};
 use sha2::{Digest, Sha256};
+
+mod request_store;
 
 /// Exact unified v1 image size: 131072 x 4096 = 512 MiB.
 pub const IMAGE_BYTES: usize = BLOCK_COUNT as usize * BLOCK;
@@ -148,6 +151,8 @@ pub enum ValidationError {
     /// New-object envelope magic / version / header_len / uuid / generation /
     /// reserved / CRC violation.
     Envelope,
+    /// A snapshot request store or protection payload is inconsistent.
+    SnapshotPayload,
     /// Reserved inode 232..255 is not the empty format (generation 0).
     Reserved,
     /// A data-area block outside the closure is not all zero.
@@ -220,6 +225,7 @@ fn inode_row(image: &[u8], id: usize) -> &[u8] {
 struct Super {
     fs_uuid: [u8; 16],
     log_epoch: u64,
+    checkpoint_lsn: u64,
 }
 
 fn decode_super(b: &[u8]) -> Result<Super, ValidationError> {
@@ -244,7 +250,11 @@ fn decode_super(b: &[u8]) -> Result<Super, ValidationError> {
     if fs_uuid == [0; 16] || generation == 0 || log_epoch == 0 {
         return Err(ValidationError::Superblock);
     }
-    Ok(Super { fs_uuid, log_epoch })
+    Ok(Super {
+        fs_uuid,
+        log_epoch,
+        checkpoint_lsn: u64at(b, 40),
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -502,6 +512,57 @@ fn check_envelope(image: &[u8], o: &SysObj, sb: &Super, magic: u32) -> Result<()
     let generation = u64at(b, 24);
     if uuid != sb.fs_uuid || generation == 0 || generation != o.generation {
         return Err(ValidationError::Envelope);
+    }
+    Ok(())
+}
+
+fn check_protection(raw: &[u8]) -> Result<(), ValidationError> {
+    if raw[ENVELOPE_BYTES..].iter().all(|&b| b == 0) {
+        return Ok(());
+    }
+    let idle = raw[137] == 0;
+    let has_reopen_proof = raw[144..176].iter().any(|&b| b != 0);
+    let has_restore_obligation = raw[176..208].iter().any(|&b| b != 0);
+    if u16at(raw, 40) != 1
+        || u16at(raw, 42) != 168
+        || u32at(raw, 44) != 0
+        || u64at(raw, 48) == 0
+        || u64at(raw, 56) == 0
+        || raw[136] > 1
+        || raw[137] > 2
+        || raw[138] > 1
+        || raw[139..144] != [0; 5]
+        || raw[208..].iter().any(|&b| b != 0)
+        || (raw[136] == 1) != has_reopen_proof
+        || (!idle && has_reopen_proof)
+        || idle == has_restore_obligation
+    {
+        return Err(ValidationError::SnapshotPayload);
+    }
+    Ok(())
+}
+
+fn check_snapshot_home_presence(
+    image: &[u8],
+    requests_occupied: bool,
+) -> Result<(), ValidationError> {
+    let empty = |first| {
+        block(image, first)[ENVELOPE_BYTES..]
+            .iter()
+            .all(|&b| b == 0)
+    };
+    let protection_empty = empty(SNAPSHOT_PROTECTION_BLOCK);
+    if protection_empty != empty(SNAPSHOT_CATALOG_BLOCK) {
+        return Err(ValidationError::SnapshotPayload);
+    }
+    if protection_empty {
+        // At genesis the SlotStore only has its shared envelope. An initialized
+        // catalog governs its unbound slots in later, protected checkpoints.
+        let start = SNAPSHOT_SLOT_START as usize * BLOCK + ENVELOPE_BYTES;
+        let end = (SNAPSHOT_SLOT_START + UnifiedSystemKind::SnapshotSlot.blocks()) as usize * BLOCK;
+        if requests_occupied || image[start..end].iter().any(|&b| b != 0) {
+            return Err(ValidationError::SnapshotPayload);
+        }
     }
     Ok(())
 }
@@ -1040,12 +1101,23 @@ pub fn validate_image(image: &[u8]) -> Result<ImageReport, ValidationError> {
     // 5. Eight-object system map re-derived from the inode table.
     let sys = system_map(&s)?;
 
-    // 6. New-object envelope headers.
+    // 6. New-object envelope headers and snapshot initialization boundary.
+    let mut requests_occupied = false;
     for o in &sys {
         if let Some(magic) = o.kind.envelope_magic() {
             check_envelope(image, o, &sb, magic)?;
+            match o.kind {
+                UnifiedSystemKind::SnapshotProtection => {
+                    check_protection(block(image, o.first_block))?
+                }
+                UnifiedSystemKind::SnapshotRequest => {
+                    requests_occupied = request_store::check(image, o, &sb)?
+                }
+                _ => {}
+            }
         }
     }
+    check_snapshot_home_presence(image, requests_occupied)?;
 
     // 7. Live closure: metadata region + every live inode extent (unique).
     for b in 0..DATA_START {
@@ -1122,11 +1194,12 @@ mod tests {
             ACL_INODE, BOOT_INODE, CANONICAL_BUSINESS_START, RECEIPTS_INODE, SECURITY_INODE,
             UnifiedSystemObject,
             catalog_candidate::{CatalogBinding, CatalogEntry, CatalogRecord},
+            protection_candidate::{ProtectionRecord, RestorePhase},
             slot_candidate::{SlotDescriptor, SlotIdentity},
             unified_superblock_pair,
         },
         file_media_v0199::SuperblockV1,
-        file_mount_v1::{Workspace as MountWorkspace, validate_unified},
+        file_mount_v1::{Workspace as MountWorkspace, validate_unified, validate_unified_resident},
         file_structure_v1::{SystemKind, SystemObject},
         offline_config_v1::Principal,
     };
@@ -1573,9 +1646,53 @@ mod tests {
         catalog.encode(&mut cat_raw).unwrap();
         io.blocks.insert(SNAPSHOT_CATALOG_BLOCK, cat_raw);
 
+        // Materialize the same closed, retained snapshot that the resident
+        // decoder can mount at its committed checkpoint.
+        let mut retention_deadlines = [0; SNAPSHOT_SLOTS as usize];
+        retention_deadlines[identity.slot as usize] = 20;
+        let mut protection_raw = [0; SUPER_BYTES];
+        ProtectionRecord {
+            fs_uuid: identity.fs_uuid,
+            object_generation: 1,
+            protection_generation: 1,
+            live_view_epoch: identity.captured_live_view_epoch,
+            online_age_ns: identity.created_online_age_ns,
+            retention_deadlines,
+            writes_open: false,
+            restore_phase: RestorePhase::Idle,
+            cleanup_frozen: false,
+            reopen_proof_digest: [0; 32],
+            restore_obligation_digest: [0; 32],
+        }
+        .encode(&mut protection_raw)
+        .unwrap();
+        io.blocks.insert(SNAPSHOT_PROTECTION_BLOCK, protection_raw);
+        let mut sb_raw = io.blocks[&0];
+        put64(&mut sb_raw, 40, identity.capture_commit_lsn);
+        seal(&mut sb_raw, 76);
+        io.blocks.insert(0, sb_raw);
+        io.blocks.insert(1, sb_raw);
+
         let img = materialize(&io);
+        let sb = unified_superblock_pair(block(&img, 0), block(&img, 1)).unwrap();
+        let m = manifest();
+        let mounted = validate_unified_resident(
+            &mut SliceIo { image: &img },
+            sb,
+            &m.system,
+            &snapshots(),
+            &m.principals,
+            &mut MountWorkspace::new(),
+            |_, _, _| Ok(()),
+        )
+        .unwrap();
         let report = validate_image(&img).unwrap();
         assert_eq!(report.live_blocks, DATA_START + 151 + 2);
         assert_eq!(report.history_blocks, 1); // only the historical root block is history-only
+        assert!(!mounted.writes_open());
+        assert_eq!(
+            mounted.snapshot.unwrap().historical_only_blocks,
+            report.history_blocks
+        );
     }
 }
