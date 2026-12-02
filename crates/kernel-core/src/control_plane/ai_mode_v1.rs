@@ -116,6 +116,17 @@ impl OpsModeGate {
         self.current
     }
 
+    /// Offline authorization digest bound at construction (audit observability).
+    pub fn config_digest(&self) -> [u8; 32] {
+        self.config_digest
+    }
+
+    /// Last fault digest recorded by `tighten`; retained across `restore` so
+    /// recovery cannot hide fault evidence (audit observability).
+    pub fn last_fault(&self) -> [u8; 32] {
+        self.last_fault
+    }
+
     /// Derived `assisted` flag for future `fixed.rs` wiring (L08-004): true ONLY
     /// when the live mode is `Assisted`. `AiDisabled` (no model loaded) and
     /// `Shadow` (record only) both derive false. This replaces the caller-supplied
