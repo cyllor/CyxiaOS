@@ -918,6 +918,21 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertIn("authorize_business_core(", worker)
         self.assertIn("network_worker::worker(slot)", source(arm / "smp.rs"))
 
+    def test_network_dispatch_skips_do_not_acknowledge_work(self):
+        production = ROOT / "kernel/src/arch/aarch64/production"
+        worker = source(production / "network_worker.rs")
+        advance = worker.split("pub(super) fn advance(", 1)[1].split("pub(super) fn retire_owned(", 1)[0]
+        self.assertIn("if remaining == 0 {\n        return (RunState::Runnable, false);", advance)
+        self.assertEqual(advance.count("return (RunState::Exited, false);"), 3)
+        self.assertIn("(RunState::Runnable, true)", advance)
+        worker_run = worker.split("fn run(epoch:", 1)[1]
+        self.assertIn("let (state, step_succeeded) = advance(grant, start);", worker_run)
+        self.assertRegex(worker_run, r"scheduler\.settle_dispatch\(\s*grant,\s*timer::cpu_elapsed_ns\(start\),\s*state,\s*now_ns\(\),\s*step_succeeded,?\s*\)")
+        business = source(production / "signed_business.rs")
+        network = business.split("if dispatch.thread == network_worker::thread(epoch) {", 1)[1].split("drop(permit);", 1)[0]
+        self.assertIn("let (state, step_succeeded) = network_worker::advance(dispatch, started);", network)
+        self.assertRegex(network, r"scheduler\.settle_dispatch\(\s*dispatch,\s*timer::cpu_elapsed_ns\(started\),\s*state,\s*now_ns\(\),\s*step_succeeded,?\s*\)")
+
     def test_resident_ingress_retains_one_frame_across_preemption(self):
         arm = ROOT / "kernel/src/arch/aarch64"
         parser = source(arm / "sec_n_broker/ingress.rs")
