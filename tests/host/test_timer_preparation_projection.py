@@ -59,15 +59,36 @@ class TimerPreparationProjection(unittest.TestCase):
         registration = function(platform, "pub fn register_control(")
         self.assertIn("legal: control_legal", registration)
         self.assertIn("control_legal(action, key, now_ns())?", registration)
-        executor = control[control.index("impl<S: PublicationScope> policy::Executor"):]
+        self.assert_live_validation(control, policy)
+
+    def assert_live_validation(self, control: str, policy: str):
+        # The implementation now accepts a generic PlanView. Anchor the
+        # concrete native Executor implementation, not its helper impl.
+        executor = control[
+            control.index("impl<S: PublicationScope, P: PlanView> policy::Executor<P> for Executor<'_, S> {"):
+        ]
         check = executor[executor.index("    fn check("):executor.index("    fn prepare(")]
         revalidate = executor[
             executor.index("    fn revalidate("):executor.index("    fn publish(")
         ]
+        validate = policy[
+            policy.index("    fn validate<P: PlanView, E: Executor<P>>("):
+            policy.index("    pub fn submit<E: Executor, C: Clock>(")
+        ]
+        self.assertIn("executor.check(d, set, now)?;", validate)
+        self.assertIn("for (index, d) in plan.iter().enumerate()", validate)
+        self.assertEqual(policy.count("self.validate(plan,"), 2)
+        first = "self.validate(plan, first.wall_ns, &mut registered, executor)?;"
+        prepare = "executor.prepare(plan, next_version)?;"
+        second = "self.validate(plan, now.wall_ns, &mut registered, executor)?;"
+        callback = "executor.revalidate(plan, now.wall_ns)?;"
+        publish = "executor.publish(plan, next_version, commit_ns.wall_ns)?;"
+        for step in (first, prepare, second, callback, publish):
+            self.assertEqual(policy.count(step), 1)
         self.assertEqual(
-            policy.count("self.validate(&plan"),
-            2,
-            "Registry no longer performs live validation before and after prepare",
+            [policy.index(step) for step in (first, prepare, second, callback, publish)],
+            sorted(policy.index(step) for step in (first, prepare, second, callback, publish)),
+            "Registry lost the ordered live validation before and after prepare",
         )
         self.assertIn(
             "self.scope.legal(f, d.action, d.envelope.target, now)?;",
@@ -76,6 +97,27 @@ class TimerPreparationProjection(unittest.TestCase):
         )
         self.assertNotIn("self.scope.legal(", revalidate)
         self.assertIn("strict superset of the old body here", revalidate)
+
+    def test_rejects_missing_or_reordered_live_checks(self):
+        control = (ROOT / "kernel/src/runtime/control/domain_control.rs").read_text()
+        policy = (ROOT / "crates/prototype/src/policy.rs").read_text()
+        self.assert_live_validation(control, policy)
+        first = "self.validate(plan, first.wall_ns, &mut registered, executor)?;"
+        second = "self.validate(plan, now.wall_ns, &mut registered, executor)?;"
+        prepare = "executor.prepare(plan, next_version)?;"
+        for mutant_control, mutant_policy in (
+            (control, policy.replace(first, "", 1)),
+            (control, policy.replace(second, "", 1)),
+            (control, policy.replace(second, first, 1)),
+            (control, policy.replace(prepare, "__PREPARE__", 1).replace(second, prepare, 1).replace("__PREPARE__", second, 1)),
+            (control, policy.replace("executor.check(d, set, now)?;", "", 1)),
+            (control.replace("self.scope.legal(f, d.action, d.envelope.target, now)?;", "", 1), policy),
+        ):
+            with self.subTest(mutant=mutant_policy != policy):
+                self.assertNotEqual((mutant_control, mutant_policy), (control, policy))
+                with self.assertRaises(AssertionError):
+                    self.assert_live_validation(mutant_control, mutant_policy)
+
 
 
 if __name__ == "__main__":
