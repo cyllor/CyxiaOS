@@ -197,6 +197,11 @@ def verify_recovery_budget(lines: list) -> list:
                 f"invalid recovery accounting interval for role {role}")
         require(bool(rows(lines[stop + 1:restart], "V020_SIGNED_RESIDENT_CPU")),
                 f"missing CPU0 accounting inside observed recovery of role {role}")
+        # Both the role debit and restart are queued by the same CPU0 FIFO.
+        # A generic debit inside this interval is necessary, but not enough
+        # to prove its role identity: audit recovery shares the label.
+        require(bool(rows(lines[stop + 1:restart], RECOVERY)),
+                f"missing recovery debit inside observed recovery of role {role}")
     # Recovery reports are charged batches from the same continuous CPU0
     # ledger. The final observed sample must cover the reported work; UART
     # order alone cannot prove actual per-window CPU timing.
@@ -220,6 +225,14 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
             and rows(lines, "SMP_BOOT_OK") == [(4, 15, 0)]
             and rows(lines, BUSINESS_READY) == [(epoch, 14, 0)],
             "the native CPU0/CPU1-3 topology or boot identity changed")
+    # The signed business open publishes readiness before NET_READY and
+    # before entering run_tasks, which generates these runtime witnesses.
+    # This is a producer-order check, not a wall-clock/SLO assertion.
+    business_ready = lines.index(f"{BUSINESS_READY} a={epoch} b=14 c=0")
+    runtime_prefixes = tuple(label + " " for label in (NET_READY, PROGRESS, BUSINESS, STOP, RESTART))
+    require(all(business_ready < i for i, line in enumerate(lines)
+                if line.startswith(runtime_prefixes)),
+            "runtime evidence precedes signed business readiness")
     result = {}
     control = rows(lines, CONTROL_READY)
     if require_control_ready or control:
