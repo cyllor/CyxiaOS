@@ -1607,8 +1607,14 @@ class DenseGenerationTests(unittest.TestCase):
 class FixedPeerWitness(unittest.TestCase):
     """Exercise run() at the capture boundary with synthetic QMP and peer state."""
 
+    CANONICAL_DIGEST = "c9d8e3352f9f790d8b0be13cb1c18ed7963009888be04acc065ee5efbd934076"
+    MUTANT_DIGEST = "20011842dc8ca5a3792b8a663841d5f8b5b37ac6bb19c82615df1d08c9a0e783"
+    DEFAULT_WITNESS = (512, CANONICAL_DIGEST)
+    UNCHANGED = object()
+
     def capture(self, relay=512, sent_before=512, sent_after=None,
-                alive=False, peer_error=None):
+                alive=False, peer_error=None, witness_before=DEFAULT_WITNESS,
+                witness_after=UNCHANGED):
         from contextlib import ExitStack
         from unittest.mock import Mock
         import base64
@@ -1621,6 +1627,7 @@ class FixedPeerWitness(unittest.TestCase):
         serial, page = encode(words, lines)
         peer = Mock()
         peer.result = {'sent': sent_before, 'received': 0, 'closed_by_guest': True}
+        peer.fixed_send_witness = witness_before
         peer.is_alive.return_value = alive
         if peer_error:
             peer.result['error'] = peer_error
@@ -1639,8 +1646,11 @@ class FixedPeerWitness(unittest.TestCase):
                 return cpus
             if command == 'ringbuf-read':
                 return base64.b64encode(serial).decode('ascii')
-            if command == 'stop' and sent_after is not None:
-                peer.result['sent'] = sent_after
+            if command == 'stop':
+                if sent_after is not None:
+                    peer.result['sent'] = sent_after
+                if witness_after is not self.UNCHANGED:
+                    peer.fixed_send_witness = witness_after
             if command == 'pmemsave':
                 Path(args['filename']).write_bytes(page)
             return {}
@@ -1688,6 +1698,49 @@ class FixedPeerWitness(unittest.TestCase):
 
     def test_guest_host_disagreement(self):
         self.assertEqual(self.capture(relay=128)['status'], 'FAIL')
+
+    def test_equal_length_mutant_or_missing_witness(self):
+        for witness in (None, (512, self.MUTANT_DIGEST), (511, self.CANONICAL_DIGEST),
+                        (512, None), (512, self.CANONICAL_DIGEST.upper()),
+                        [512, self.CANONICAL_DIGEST]):
+            with self.subTest(witness=witness):
+                self.assertEqual(self.capture(witness_before=witness)['status'], 'FAIL')
+
+    def test_late_or_changed_digest(self):
+        for before, after in ((None, self.DEFAULT_WITNESS),
+                              ((512, self.MUTANT_DIGEST), self.DEFAULT_WITNESS),
+                              (self.DEFAULT_WITNESS, (512, self.MUTANT_DIGEST)),
+                              (self.DEFAULT_WITNESS, None)):
+            with self.subTest(before=before, after=after):
+                self.assertEqual(self.capture(witness_before=before,
+                                              witness_after=after)['status'], 'FAIL')
+
+    def test_completed_host_send_witness_uses_actual_payload(self):
+        import v020_production_qemu as q
+        from unittest.mock import MagicMock
+        sample = q.PEER_SAMPLE[:-1] + bytes([q.PEER_SAMPLE[-1] ^ 1])
+        peer = q.HostPeer(1)
+        peer.listening.set()
+        conn = MagicMock()
+        conn.__enter__.return_value = conn
+        conn.recv.return_value = b''
+        with patch.object(q, 'PEER_SAMPLE', sample), patch.object(q.socket, 'create_connection', return_value=conn):
+            peer.run()
+        conn.sendall.assert_called_once_with(sample)
+        self.assertEqual(peer.fixed_send_witness, (512, self.MUTANT_DIGEST))
+
+    def test_failed_send_does_not_publish_witness(self):
+        import v020_production_qemu as q
+        from unittest.mock import MagicMock
+        peer = q.HostPeer(1)
+        peer.listening.set()
+        conn = MagicMock()
+        conn.__enter__.return_value = conn
+        conn.sendall.side_effect = OSError('incomplete send')
+        with patch.object(q.socket, 'create_connection', return_value=conn):
+            peer.run()
+        self.assertIn('error', peer.result)
+        self.assertIsNone(peer.fixed_send_witness)
 
 if __name__ == "__main__":
     unittest.main()
