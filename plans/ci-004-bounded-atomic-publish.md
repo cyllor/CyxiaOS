@@ -165,3 +165,20 @@ a1 可行性评估：现有 policy_lock 是单锁单根 transfer；policy_lock_v
 - 候选选型 G1 未冻结：实现落 opt-in，不声明 G1 冻结/验收 PASS；登记为候选实施证据。
 - Step 3 unsafe 接线风险最高：单独步骤 + 对抗复核；失败回退仅影响 opt-in，默认路径不动。
 - 回退：删除 publish.rs + mod.rs 行 + 测试文件即恢复（opt-in，无默认依赖）。
+
+## G4 真实夹具运行验收尝试（2026-12-02，② agent 完成 + 协调者抽查）
+
+**已完成并抽查核实：**
+- **真实签名 opt-in 内核构建成功**：复用 `artifacts/v0301-d01-20261129` 真实签名目录（公开 RFC8032 测试锚；config/business/task-services 签名经 openssl 独立验签通过），`build_v020_role_recovery_fixture` driver 追加 `v0301-sharded-tickets` 与 business-task-services 对，exit 0。kernel.elf 2,209,232B；`V0301_SIGNED_MULTI_LOCK_INTERVAL` 恰好嵌入一次（协调者 strings 抽查=1）；8 角色 ELF+全部签名嵌入。注意：scratch config 资产哈希绑定 20/23B 内容，不满足 build 脚本尺寸（rule≥32/security=256），不能用于构建。
+- **QEMU 10.2.2 stock 冒烟＝部分启动后静默 fail-closed**（设计 argv：virt-10.2/gicv2/cortex-a53/smp4/1G/virtio-blk+rng）：BOOT_ENTRY→PLATFORM_OK→HIGH_VA_OK→WALL_CLOCK_READY→SMP_BOOT_OK(4,15,0)→V020_SIGNED_RESIDENT_RECOVERY a=0（1.76–1.89ms≤8ms）后无输出；resident_roles=0、business_ready 空、multi_lock_lines 空、status 无响应。summary 自述 `SMOKE_ONLY_NOT_ACCEPTANCE`、`qemu_pmu_patched=false`。icount 对照同样 9 行静默。
+- **根因（agent 痕迹分析 + 协调者代码佐证）**：stock PMCCNTR 为全局虚拟时钟，把兄弟 vCPU/空闲/翻译计入 CPU0 账本 → 单窗口 debit ≈93.9ms≫8ms quota（budget-trace.bin，agent 解码，协调者未独立重解码）→ console turn Exhausted 永久静默。QMP 示 guest 存活、PC 停 `serve_with_queue` WFI、IRQS=17816 正常计数。代码自身明确要求 pinned PMU 后端（signed_resident.rs:6/2915、v0199_control_bringup.rs:6、domain_control.rs:112），补丁在仓：`tools/qemu/cyxia-per-vcpu-pmu.patch` + `cyxia-mttcg-cntpct.patch`。**非夹具/签名/新代码缺陷。**
+- **阻塞**：磁盘 97%（余 6.0Gi）；从源码构建 pinned QEMU（upstream v10.2.2 f8ed8165 + 两补丁，thread=multi，哈希钉死）超出仓库现有工具，未蛮干。一次性磁盘副本已清理；内核/种子/目录/日志/痕迹保留 `.qwen/tmp/ci004-g4/`（未提交）。
+
+**结论：真实签名构建 PASS（编译/链接/嵌入证据）；运行验收 NOT_RUN，不判 PASS。** 实测 IRQ-off≤50μs 全链证明（G4）仍需：
+1. pinned QEMU 构建后重跑 `verify_v020_signed_resident`/`verify_v0301_d01_startup` 完整生命周期冒烟；
+2. 新 EL0 Publisher guest 夹具：16 动作 Plan v2 + 16 decision sidecar、SubmitPlan args[3]=16，及 >8 锁/stale/replay 负例（现有 sec_s_control 仅 1 动作 212B plan，args[3]=1 在 opt-in 进 group dispatch 但恒被拒）；
+3. G1 权威事实实例化：`supply_group_registration` 现供 EMPTY_FACTS→fail-closed Auth，需 shard/family/PREPARE 预扣/frozen-candidate 账本；
+4. 权威 F→P 退还门消费（现仅 retain）+ opt-in apply turn（`group_root` 仍 dead_code）；
+5. IRQ-off 实测读回 `V0301_SIGNED_MULTI_LOCK_INTERVAL`@0x40823000 + 串口证据 + G1 冻结可达锁集合。
+
+**仍不声明 G1 冻结或运行 PASS。**
