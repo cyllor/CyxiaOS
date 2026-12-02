@@ -233,6 +233,18 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
     require(all(business_ready < i for i, line in enumerate(lines)
                 if line.startswith(runtime_prefixes)),
             "runtime evidence precedes signed business readiness")
+    # run_tasks emits the authenticated boot roster via queue_ready before
+    # queue_activity can publish progress or drain normal recovery reports.
+    # Roles may execute earlier when control is open: this checks publication
+    # order only, not actual task execution order or a timing guarantee.
+    boot = lines.index(f"V020_SIGNED_RESIDENT_BOOT a={epoch} b={len(ROLES)} c=0")
+    first_role = lines.index(f"V020_SIGNED_RESIDENT_ROLE a=0 b={ROLES[0]} c=1")
+    last_role = lines.index(f"V020_SIGNED_RESIDENT_ROLE a={len(ROLES)-1} b={ROLES[-1]} c=1")
+    require(business_ready < boot < first_role <= last_role
+            and all(i < boot for i, line in enumerate(lines) if line.startswith(NET_READY + " "))
+            and all(last_role < i for i, line in enumerate(lines)
+                    if line.startswith(tuple(label + " " for label in (PROGRESS, BUSINESS, STOP, RESTART)))),
+            "runtime witness publication contradicts the signed initial role roster")
     result = {}
     control = rows(lines, CONTROL_READY)
     if require_control_ready or control:
