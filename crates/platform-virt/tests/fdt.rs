@@ -160,6 +160,36 @@ fn devices(count: usize, disabled: bool, nested: bool, irq: u32) -> Vec<u8> {
     devices_variant(count, disabled, nested, irq, 0)
 }
 fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant: u8) -> Vec<u8> {
+    devices_with_reservation(count, disabled, nested, irq, variant, None)
+}
+
+#[derive(Clone, Copy)]
+struct Reservation<'a> {
+    name: &'a [u8],
+    parent_status: Option<&'a [u8]>,
+    child_status: Option<&'a [u8]>,
+    dynamic: bool,
+    nested: bool,
+    duplicate: bool,
+}
+
+const STATIC_RESERVATION: Reservation<'static> = Reservation {
+    name: b"reserved-memory",
+    parent_status: None,
+    child_status: None,
+    dynamic: false,
+    nested: false,
+    duplicate: false,
+};
+
+fn devices_with_reservation(
+    count: usize,
+    disabled: bool,
+    nested: bool,
+    irq: u32,
+    variant: u8,
+    reservation: Option<Reservation<'_>>,
+) -> Vec<u8> {
     fn begin(out: &mut Vec<u8>, name: &[u8]) {
         w(out, 1);
         out.extend(name);
@@ -332,6 +362,38 @@ fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant
         }
         w(&mut s, 2);
         w(&mut s, 2);
+    }
+    if let Some(r) = reservation {
+        if r.nested {
+            begin(&mut s, b"bus");
+        }
+        for i in 0..if r.duplicate { 2 } else { 1 } {
+            begin(&mut s, r.name);
+            property(&mut s, &mut strings, b"#address-cells", &2u32.to_be_bytes());
+            property(&mut s, &mut strings, b"#size-cells", &2u32.to_be_bytes());
+            property(&mut s, &mut strings, b"ranges", &[]);
+            if let Some(status) = r.parent_status {
+                property(&mut s, &mut strings, b"status", status);
+            }
+            begin(&mut s, b"region");
+            if let Some(status) = r.child_status {
+                property(&mut s, &mut strings, b"status", status);
+            }
+            if r.dynamic {
+                property(&mut s, &mut strings, b"size", &0x1000u64.to_be_bytes());
+            } else {
+                let reg: Vec<u8> = [0x44000000u64 + i * 4096, 4096]
+                    .iter()
+                    .flat_map(|x| x.to_be_bytes())
+                    .collect();
+                property(&mut s, &mut strings, b"reg", &reg);
+            }
+            w(&mut s, 2);
+            w(&mut s, 2);
+        }
+        if r.nested {
+            w(&mut s, 2);
+        }
     }
     if nested {
         begin(&mut s, b"bus");
@@ -902,4 +964,157 @@ fn malformed_reserved_reg_still_rejected() {
 #[test]
 fn duplicate_reserved_ranges_is_rejected() {
     assert_eq!(parse_fdt(&reserved_variant(23)), Err(FdtError::Structure));
+}
+
+fn reservation_fixture(r: Reservation<'_>) -> Vec<u8> {
+    devices_with_reservation(0, false, false, 16, 0, Some(r))
+}
+
+#[test]
+fn malformed_parent_status_cannot_hide_static_or_dynamic_reservation() {
+    for status in [
+        b"okay\0disabled\0".as_slice(),
+        b"\0",
+        b"\xff\0",
+        b"okay",
+        b"",
+        b"okay\0\0",
+    ] {
+        for dynamic in [false, true] {
+            assert_eq!(
+                parse_fdt(&reservation_fixture(Reservation {
+                    parent_status: Some(status),
+                    dynamic,
+                    ..STATIC_RESERVATION
+                })),
+                Err(FdtError::String),
+                "parent status {status:?}, dynamic {dynamic}"
+            );
+        }
+    }
+}
+
+#[test]
+fn malformed_child_status_cannot_hide_static_or_dynamic_reservation() {
+    for status in [
+        b"disabled\0okay\0".as_slice(),
+        b"\0",
+        b"\xff\0",
+        b"okay",
+        b"",
+        b"okay\0\0",
+    ] {
+        for dynamic in [false, true] {
+            assert_eq!(
+                parse_fdt(&reservation_fixture(Reservation {
+                    child_status: Some(status),
+                    dynamic,
+                    ..STATIC_RESERVATION
+                })),
+                Err(FdtError::String),
+                "child status {status:?}, dynamic {dynamic}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unknown_reservation_status_is_not_implicit_disable() {
+    for status in [
+        b"okay \0".as_slice(),
+        b"unknown\0",
+        b"reserved\0",
+        b"fail\0",
+        b"fail-sss\0",
+    ] {
+        for (parent_status, child_status) in [(Some(status), None), (None, Some(status))] {
+            assert_eq!(
+                parse_fdt(&reservation_fixture(Reservation {
+                    parent_status,
+                    child_status,
+                    ..STATIC_RESERVATION
+                })),
+                Err(FdtError::Unsupported)
+            );
+        }
+    }
+}
+
+#[test]
+fn disabled_parent_does_not_excuse_malformed_child_status() {
+    assert_eq!(
+        parse_fdt(&reservation_fixture(Reservation {
+            parent_status: Some(b"disabled\0"),
+            child_status: Some(b"okay\0\0"),
+            ..STATIC_RESERVATION
+        })),
+        Err(FdtError::String)
+    );
+}
+
+#[test]
+fn noncanonical_reservation_container_is_rejected() {
+    for name in [b"reserved-memory@0".as_slice(), b"reserved-memory@"] {
+        assert_eq!(
+            parse_fdt(&reservation_fixture(Reservation {
+                name,
+                ..STATIC_RESERVATION
+            })),
+            Err(FdtError::Structure)
+        );
+    }
+}
+
+#[test]
+fn duplicate_or_nested_reservation_container_is_rejected() {
+    for r in [
+        Reservation {
+            duplicate: true,
+            ..STATIC_RESERVATION
+        },
+        Reservation {
+            nested: true,
+            ..STATIC_RESERVATION
+        },
+    ] {
+        assert_eq!(parse_fdt(&reservation_fixture(r)), Err(FdtError::Structure));
+    }
+}
+
+#[test]
+fn canonical_status_controls_preserve_actual_pool_exclusion() {
+    for parent_status in [
+        None,
+        Some(b"okay\0".as_slice()),
+        Some(b"ok\0"),
+        Some(b"disabled\0"),
+    ] {
+        for child_status in [
+            None,
+            Some(b"okay\0".as_slice()),
+            Some(b"ok\0"),
+            Some(b"disabled\0"),
+        ] {
+            let mut info = parse_fdt(&reservation_fixture(Reservation {
+                parent_status,
+                child_status,
+                ..STATIC_RESERVATION
+            }))
+            .unwrap();
+            let enabled =
+                parent_status != Some(b"disabled\0") && child_status != Some(b"disabled\0");
+            assert_eq!(info.reserved_count, usize::from(enabled));
+            if enabled {
+                assert_eq!(info.reserved[0].start.0, 0x44000000);
+                assert_eq!(info.reserved[0].len, 4096);
+            }
+            assert_eq!(
+                cyxia_platform_virt::reserve_user_pool(&mut info, 4096)
+                    .unwrap()
+                    .start
+                    .0,
+                0x44000000 + if enabled { 4096 } else { 0 }
+            );
+        }
+    }
 }
