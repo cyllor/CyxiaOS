@@ -446,6 +446,7 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
     let mut depth = 0usize;
     let mut p = 0;
     let mut root_seen = false;
+    let mut reserved_container_seen = false;
     let mut ended = false;
     let mut irq_root = 0;
     let mut controller_seen = false;
@@ -460,6 +461,18 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                 }
                 let (name, next) = zstr(s, p)?;
                 p = align(next)?;
+                // The fixed profile has at most one root reserved-memory
+                // container. Reject ambiguous identities instead of treating
+                // their children as unrelated nodes and losing reservations.
+                if name.starts_with(b"reserved-memory@") {
+                    return Err(FdtError::Structure);
+                }
+                if name == b"reserved-memory" {
+                    if depth != 1 || reserved_container_seen {
+                        return Err(FdtError::Structure);
+                    }
+                    reserved_container_seen = true;
+                }
                 if depth == 0 {
                     if root_seen || !name.is_empty() {
                         return Err(FdtError::Structure);
@@ -588,10 +601,18 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                         return Err(FdtError::Cells);
                     }
                 } else if bit == 128 {
-                    if v.last() != Some(&0) {
+                    // status is one nonempty string, not a string-list.
+                    // Validate even below disabled ancestors; malformed or
+                    // unsupported descriptions must not silently free RAM.
+                    let status = v.strip_suffix(&[0]).ok_or(FdtError::String)?;
+                    if status.is_empty() || status.contains(&0) || !status.is_ascii() {
                         return Err(FdtError::String);
                     }
-                    n.enabled &= v == b"okay\0" || v == b"ok\0";
+                    match status {
+                        b"okay" | b"ok" => {}
+                        b"disabled" => n.enabled = false,
+                        _ => return Err(FdtError::Unsupported),
+                    }
                 }
             }
             4 => {}
