@@ -55,6 +55,13 @@ pub struct EchoProof {
     session: u64,
     peer: [u8; 32],
 }
+impl EchoProof {
+    /// Identity quota uses the authenticated public-key pin, while exact
+    /// session authorization continues to use the entire generation-bound proof.
+    pub(crate) fn same_peer(self, other: Self) -> bool {
+        self.peer == other.peer
+    }
+}
 
 pub const LEGACY_CLUSTER_ALPN: &[u8] = b"cyxia-cluster/1";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
