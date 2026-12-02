@@ -106,6 +106,36 @@ class RecoveryIdentityTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.check(lines, a, b, receipts)
 
+    def test_restart_asid_allocator_range_and_order(self):
+        # The signed recovery loader reserves 0x50..0x7f for restarts.
+        # Failed loads can consume ASIDs, so gaps are legal. This fixture
+        # requires serial STOP/RESTART pairs, not concurrent allocations.
+        cases = (
+            ((0x50, 0x51, 0x52), True),
+            ((0x51, 0x60, 0x7F), True),
+            ((0x7D, 0x7E, 0x7F), True),
+            ((0x4F, 0x51, 0x52), False),
+            ((0x01, 0x51, 0x52), False),
+            ((0x50, 0x80, 0x81), False),
+            ((0x50, 0x51, 0xFF), False),
+            ((0x52, 0x51, 0x53), False),
+            ((0x50, 0x52, 0x51), False),
+            ((0x50, 0x50, 0x52), False),
+            ((0x50, 0x51, 0xA0), False),
+            ((0, 0x51, 0x52), False),
+        )
+        for asids, valid in cases:
+            with self.subTest(asids=asids):
+                lines, a, b, receipts = witness()
+                for i, role in enumerate(ORDER):
+                    index = lines.index(row(RESTART, role, 2, 0x50 + i))
+                    lines[index] = row(RESTART, role, 2, asids[i])
+                if valid:
+                    self.check(lines, a, b, receipts)
+                else:
+                    with self.assertRaises(ValueError):
+                        self.check(lines, a, b, receipts)
+
     def test_legal_phase_and_time_boundaries(self):
         cases = [("normal", "initial", 6, {}),
                  ("old ops phase 1", "initial", 6, dict(s4=1, s7=0)),

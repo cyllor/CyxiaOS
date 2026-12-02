@@ -237,7 +237,7 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
             "the local fault path fenced, isolated, or lost its recovery trace")
     events = [line for line in lines if line.startswith((STOP + " ", RESTART + " "))]
     require(len(events) == 2 * len(RESTARTS), "wrong number of scoped retirements or replacements")
-    prior_stop, asid_seen = -1, set(range(0xA0, 0xA0 + len(ROLES)))
+    prior_stop, last_asid = -1, 0x4F
     # The signed allocator keeps BootEpoch in the upper bits, reserves every
     # initial role slot, and consumes fresh u16 slots. The required serial
     # STOP/RESTART pairs below establish allocation order in this fixture;
@@ -248,9 +248,11 @@ def check_transitions(lines, epoch, initial, final, receipts, *, require_control
         stop, restart = (lines.index(events[2 * i + offset]) for offset in (0, 1))
         (new_role, generation, asid), = rows([lines[restart]], RESTART)
         require(rows([lines[stop]], STOP) == [(role, 1, reason)] and prior_stop < stop < restart
-                and new_role == role and generation == 2 and 0 < asid < 256 and asid not in asid_seen,
+                and new_role == role and generation == 2 and last_asid < asid < 0x80,
                 f"the stopped role {role} did not advance in its own CPU0 slot")
-        asid_seen.add(asid)
+        # role_loader allocates from 0x50..0x7f on CPU0; the serial
+        # fixture transitions above allow gaps but never reuse or reversal.
+        last_asid = asid
         prior_stop = restart
         other = 255 ^ (1 << ROLES.index(role))
         during = lines[stop + 1:restart]
