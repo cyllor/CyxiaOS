@@ -253,7 +253,8 @@ impl Owner {
     ) -> Result<(), Error> {
         self.ready(now)?;
         authorize()?;
-        let (budget, _, _) = self.current(now);
+        let (budget, _, version) = self.current(now);
+        let before = self.pending();
         self.queue
             .send_limited(
                 actor,
@@ -263,6 +264,20 @@ impl Owner {
                 usize::from(budget),
             )
             .map_err(rpc)?;
+        // A successful send may be an exact replay. Only a new queue entry
+        // admitted above the baseline witnesses use of the expanded budget.
+        // This owner holds exclusive access throughout the send and the
+        // observation; no separate counter or credit authority is needed.
+        if before >= 32
+            && self.pending() == before + 1
+            && let Some(w) = self.work.as_mut()
+            && w.effect.is_none()
+            && version == w.version
+            && now >= w.accepted
+            && now < w.until
+        {
+            w.effect = Some((ActionStatus::Applied, now));
+        }
         self.last = now;
         Ok(())
     }

@@ -111,6 +111,11 @@ jobs:
           set -euo pipefail
           PYTHONPATH=tools python3 -B -m unittest -v tools.test_v0301_local_qemu_attestation tools.test_check_v0199_d08_verdict tools.test_verify_v0199_d08_flush \
             2>&1 | tee artifacts/v0301-host/local-qemu-provenance.log
+      - name: Root vendor source and build custody regression
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v test_build_unified tools.test_verify_domains tools.test_x86_64 tools.test_v16_learning_pair.FrozenProducerProvenance \
+            2>&1 | tee artifacts/v0301-host/vendor-source-custody.log
       - name: Existing source guards and formatting
         if: always()
         run: |
@@ -229,6 +234,7 @@ jobs:
       - name: Run existing native verifiers (fixture evidence only)
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sha256sum -c artifacts/v0301-qemu/binary.sha256
           if [ "$EMULATOR" = stock ]; then
             python3 -B tools/verify_smp.py --elf artifacts/v0301-arm/smp.elf --output artifacts/v0301-qemu/smp --timeout 60
@@ -238,6 +244,7 @@ jobs:
             export CYXIA_V020_QEMU_SHA256
             python3 -B tools/verify_v020_resident.py --elf artifacts/v0301-arm/resident.elf --output artifacts/v0301-qemu/resident --timeout 120
             python3 -B tools/verify_v020_production.py --elf artifacts/v0301-arm/diagnostic.elf --output artifacts/v0301-qemu/diagnostic --timeout 120
+            python3 -B tools/v0301_runtime_coverage.py diagnostic --evidence artifacts/v0301-qemu/diagnostic --source "$GITHUB_WORKSPACE" --elf artifacts/v0301-arm/diagnostic.elf --qemu "$qemu_path" --require-fixed-peer-declaration | tee artifacts/v0301-qemu/diagnostic-offline-review.json
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
