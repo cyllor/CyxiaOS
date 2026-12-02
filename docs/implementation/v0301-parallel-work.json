@@ -1956,10 +1956,11 @@
         "tools/test_v0301_cap_grant_admission.py"
       ],
       "dependencies": [
-        "R33-MAIN-F13-REGISTRATION-BINDING-01"
+        "R33-MAIN-F13-REGISTRATION-BINDING-01",
+        "R91-FS-D7-FREEZE-CUSTODY-01"
       ],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Activate only when this ledger is actually merged and current HEAD/preimages remain compatible. RED/GREEN for OPEN and MKDIR CAP_GRANT critical audit admission before new authority publication. Reuse the existing sole audit authority; preserve revocation/completion, replay and lineage. If a shared authority/API or additional file is required, stop modifications and submit a contract request; no independent audit ledger, no ABI/schema or budget change. Prior R11-F13-01 is provenance/read-only; this is a distinct native grant path, not recovery of that old patch. Native signed positive/negative evidence and exact logs required. R54: HOLD READ-ONLY; shared audit authority contract unresolved. Do not modify or deliver this package while recovery watermark work is active; main must explicitly reactivate."
+      "state": "PARKED_PENDING_R91_FS_D7_SHARED_GATE",
+      "scope": "Activate only when this ledger is actually merged and current HEAD/preimages remain compatible. RED/GREEN for OPEN and MKDIR CAP_GRANT critical audit admission before new authority publication. Reuse the existing sole audit authority; preserve revocation/completion, replay and lineage. If a shared authority/API or additional file is required, stop modifications and submit a contract request; no independent audit ledger, no ABI/schema or budget change. Prior R11-F13-01 is provenance/read-only; this is a distinct native grant path, not recovery of that old patch. Native signed positive/negative evidence and exact logs required. R54: HOLD READ-ONLY; shared audit authority contract unresolved. Do not modify or deliver this package while recovery watermark work is active; main must explicitly reactivate. R94: explicitly park all changes until R91 shared FILE_AUTH gate repair is independently integrated and main reassigns current preimages; retain original grant/audit obligations, no competing client_read edits."
     },
     {
       "package_id": "R44-SINGLE-TLS-SECURITY-MIGRATION-01",
@@ -2643,13 +2644,16 @@
         "R48-SINGLE-TCP-CHECKPOINT-PORT-01"
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Activate only after ledger merge and exact current preimages. Prior R11 candidate retired; new independent TDD, not recovered bytes. Prioritize this over R55, whose candidate/evidence is held; no simultaneous edits. Reproduce 10s retention gap, enforce 30s TIME_WAIT, at most 16 slots, full pool retains old tuples and refuses new admission, no early reuse on reset/unknown. Preserve actual passive close, authenticated local Echo, DMA/real completion and existing negatives. One tuple authority, no shadow ledger. No vendor/Cargo/shared network_worker/ABI/schema change; stop for main review if required. RED/GREEN, adjacent regression, ARM/x86 and directed native evidence or explicit NOT_RUN. Private handoff only. R89: read-only until main releases identity-cap work and revalidates preimages. Preserve all candidates and evidence. R91: #175 merged; activate only after this ledger PR merges and current preimages reconcile. R55 remains parked.",
+      "scope": "Activate only after ledger merge and exact current preimages. Prior R11 candidate retired; new independent TDD, not recovered bytes. Prioritize this over R55, whose candidate/evidence is held; no simultaneous edits. Reproduce 10s retention gap, enforce 30s TIME_WAIT, at most 16 slots, full pool retains old tuples and refuses new admission, no early reuse on reset/unknown. Preserve actual passive close, authenticated local Echo, DMA/real completion and existing negatives. One tuple authority, no shadow ledger. No vendor/Cargo/shared network_worker/ABI/schema change; stop for main review if required. RED/GREEN, adjacent regression, ARM/x86 and directed native evidence or explicit NOT_RUN. Private handoff only. R89: read-only until main releases identity-cap work and revalidates preimages. Preserve all candidates and evidence. R91: #175 merged; activate only after this ledger PR merges and current preimages reconcile. R55 remains parked. R94: retain original TCP retirement scope and candidate independently. In a separate candidate limited to net_resident.rs within existing ownership, diagnose and propose explicit internal turn outcome for D01; distinguish no entry/deadline/entropy skip, actual progress, partial or uncertain effect, stopping and scrub. Do not treat Ok(()) or polling alone as policy effect. Preserve actual CPU accounting and pending custody, signed network role and original budgets. Main owns network_worker.rs and signed_business.rs and PR 178; coordinate type/consumer integration before any combined test, do not edit either main file. Do not merge the two candidates mechanically. No new wire or ABI contract.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
           "crates/net-transport/src/tcp.rs": "6e84509ca203a070b78b22a8e86b94372b4dcd7a",
           "crates/net-transport/src/local_echo_tcp.rs": "b2cbcc16c1c85c065469cbc90572612882ba9a7e",
           "crates/net-transport/tests/tcp_contract.rs": "d76a662fd5c3e96da1b92536ee84dd412a15e331",
+          "kernel/src/arch/aarch64/production/net_resident.rs": "d48f7d7365df55b2f199b62101502177d5f52c51"
+        },
+        "r94_outcome_preimage": {
           "kernel/src/arch/aarch64/production/net_resident.rs": "d48f7d7365df55b2f199b62101502177d5f52c51"
         }
       }
@@ -3128,19 +3132,21 @@
         "crates/kernel-core/src/security/snapshot_protection_tx_v1.rs",
         "crates/kernel-core/src/security/snapshot_mount_v1.rs",
         "crates/kernel-core/src/security/file_mount_v1.rs",
-        "kernel/src/arch/aarch64/production/signed_resident/snapshots.rs"
+        "kernel/src/arch/aarch64/production/signed_resident/snapshots.rs",
+        "kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs"
       ],
       "new_files": [],
       "file_whitelist": [
         "crates/kernel-core/src/security/snapshot_protection_tx_v1.rs",
         "crates/kernel-core/src/security/snapshot_mount_v1.rs",
         "crates/kernel-core/src/security/file_mount_v1.rs",
-        "kernel/src/arch/aarch64/production/signed_resident/snapshots.rs"
+        "kernel/src/arch/aarch64/production/signed_resident/snapshots.rs",
+        "kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs"
       ],
       "shared_interface_version": "DRAFT existing owner interfaces only; no ABI/schema/G1 freeze",
       "dependencies": [],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Activate only after actual ledger PR merge and exact current preimages. Independently reproduce capacity exhaustion, reserve refusal, preappend read failure and first write failure. For authenticated current FREEZE_SET close before capacity/IO can fail; preserve rejection semantics for unauthenticated/stale input. Prior OPEN must not requalify gate after newer accepted close attempt; UNKNOWN stays closed and retained. Existing FILE_AUTH/protection linearization only; no second authority or fabricated receipt. If shared authority/atomic transition needs unlisted file or G1/ABI/media change, stop for main serial review. RED/GREEN including old OPEN replay, failure closure, legitimate new independent OPEN, adjacent tests, native fault evidence or explicit NOT_RUN. Private complete patch and raw evidence; no public writes/duplicate CI.",
+      "scope": "Activate only after actual ledger PR merge and exact current preimages. Independently reproduce capacity exhaustion, reserve refusal, preappend read failure and first write failure. For authenticated current FREEZE_SET close before capacity/IO can fail; preserve rejection semantics for unauthenticated/stale input. Prior OPEN must not requalify gate after newer accepted close attempt; UNKNOWN stays closed and retained. Existing FILE_AUTH/protection linearization only; no second authority or fabricated receipt. If shared authority/atomic transition needs unlisted file or G1/ABI/media change, stop for main serial review. RED/GREEN including old OPEN replay, failure closure, legitimate new independent OPEN, adjacent tests, native fault evidence or explicit NOT_RUN. Private complete patch and raw evidence; no public writes/duplicate CI. R94: after this PR merges and exact preimages match, sole active owner of client_read.rs for this bounded protection repair; R44 parked. Use the existing LIVE_VIEW/FILE_AUTH authority, not a second write gate. Prove accepted current close excludes new writes under BORROWED, MAINTENANCE, REBIND, CAS conflict and deferred OPEN; in-flight obligations retain custody, and maintenance release must not restore stale OPEN. Reject unauthorized/stale close without changing live authority; require fresh independent OPEN and matching durable proof after accepted close. No spin or enlarged budget. Shared API changes outside the five files require main review; no change to grant/audit authority, ABI or media.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -3148,6 +3154,9 @@
           "crates/kernel-core/src/security/snapshot_mount_v1.rs": "2d392d547db9737745882ebc52e8f1c082d53b47",
           "crates/kernel-core/src/security/file_mount_v1.rs": "5390ad34a1837c9b9cefe793dbeb805c17ec1876",
           "kernel/src/arch/aarch64/production/signed_resident/snapshots.rs": "4d134c6fcc184b00fd86509ad01daf20fa6ec794"
+        },
+        "r94_preimages": {
+          "kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs": "35aed3e7ecce7b7d77075d2f55c18caa8b0ce5f5"
         }
       }
     }
@@ -3457,6 +3466,11 @@
       "from": "R76-IPC-D05-ADMISSION-EFFECT-01",
       "to": "R82-IPC-D05-TRANSITION-EFFECT-01",
       "condition": "L1 prerequisite integrated; activate only after R82 ledger merge and exact preimages"
+    },
+    {
+      "from": "R91-FS-D7-FREEZE-CUSTODY-01",
+      "to": "R44-F13-NATIVE-FILE-GRANT-AUDIT-01",
+      "condition": "R94 shared FILE_AUTH gate repair integrated and current preimages independently reassigned before grant-audit candidate resumes."
     }
   ],
   "previous_round": {
@@ -4508,5 +4522,18 @@
       175
     ],
     "activation": "Only after actual ledger merge and exact current preimages; preserve all evidence and formal gates."
+  },
+  "r94_dispatch_checkpoint": {
+    "source_head": "4c3fab29554e774bc851469741e3a80957e3b026",
+    "source_tree": "164d5c5c5af306a93f62298745746bfa2d5f0307",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "parked_packages": [
+      "R44-F13-NATIVE-FILE-GRANT-AUDIT-01"
+    ],
+    "extended_packages": [
+      "R91-FS-D7-FREEZE-CUSTODY-01",
+      "R72-NET-TCP-TIME-WAIT-01"
+    ],
+    "activation": "Only after actual ledger merge and current preimages/dependencies; PR 178 remains HOLD pending explicit combined outcome evidence. No production, ABI/schema or formal gate change."
   }
 }
