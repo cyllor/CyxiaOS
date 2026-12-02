@@ -94,6 +94,20 @@ def role_rows(qmp, output: Path, backing):
             for index, role in enumerate(ROLES)}
 
 
+def irq_off_upper_bounds(acquired, hz, before, start, end, after):
+    """Convert the native four-counter interval and add its rounding slack."""
+    if hz == 0 or not before <= start <= end <= after:
+        return None
+    work, total = end - start, after - before
+    wall = tuple((ticks * 1_000_000_000 + hz - 1) // hz for ticks in (work, total - work, total))
+    maximum = (1 << 64) - 1
+    if max(wall) > maximum:
+        return None
+    slack = (1_000_000_000 + hz - 1) // hz
+    allowances = (acquired * slack, (1 + acquired) * slack, slack)
+    return tuple(min(maximum, value + extra) for value, extra in zip(wall, allowances, strict=True))
+
+
 def decode_policy_lock(raw, closed):
     require(len(raw) == POLICY_ROW.size * (POLICY_SAMPLES + 2), "unexpected D01 lock evidence size")
     header, first_failure, *records = POLICY_ROW.iter_unpack(raw)
@@ -109,19 +123,11 @@ def decode_policy_lock(raw, closed):
         require(took_lock or before == start == end, "busy D01 sample attributed effective work")
         busy += not took_lock
         masked += bool(daif & IRQ_MASK)
-        wall = ()
-        if hz and before <= start <= end <= after:
-            work, total = end - start, after - before
-            wall = tuple((ticks * 1_000_000_000 + hz - 1) // hz for ticks in (work, total - work, total))
-        maximum = (1 << 64) - 1
-        timing = None
-        if not wall or max(wall) > maximum:
+        timing = irq_off_upper_bounds(took_lock, hz, before, start, end, after)
+        if timing is None:
             invalid += 1
             failed = True
         else:
-            slack = (1_000_000_000 + hz - 1) // hz
-            allowances = (took_lock * slack, (1 + took_lock) * slack, slack)
-            timing = tuple(min(maximum, value + extra) for value, extra in zip(wall, allowances, strict=True))
             maxima = tuple(map(max, zip(maxima, timing, strict=True)))
             failed = any(actual > limit for actual, limit in zip(timing, POLICY_LIMITS_NS, strict=True))
             overruns += failed
@@ -143,7 +149,7 @@ def read_policy_lock(elf, image, qmp, output):
     raw = dump(qmp, output / "policy-lock.bin", trace["pa"], trace["size"])
     names = subprocess.check_output([toolchain_bin() / "llvm-nm", "-P", "--defined-only", elf],
                                     text=True).splitlines()
-    latch_names = [line.split()[0] for line in names if "ADMISSIONS_CLOSED" in line]
+    latch_names = [line.split()[0] for line in names if "native11policy_lock17ADMISSIONS_CLOSED" in line]
     require(len(latch_names) == 1, "missing D01 admission latch")
     latch = symbol(image, latch_names[0])
     state = dump(qmp, output / "policy-lock-latch.bin", latch["pa"], latch["size"])

@@ -73,7 +73,9 @@ v020-production = ["smp-selftest", "dep:sha2", "dep:zeroize", "cyxia-arch-aarch6
 # The resident boot relocation profile uses PIC/small code generation.
 v020-el1-kaslr = ["v020-production", "prototype-memory"]
 # V0.30.1 R01: explicit signed-task metadata queue candidate; reference is default.
-v0301-sharded-tickets = []
+# CI-004: also enables the candidate bounded-atomic-group-publication library.
+v0301-sharded-tickets = ["cyxia-kernel-core/v0301-candidate"]
+v0301-signed-group-grants = ["v0301-sharded-tickets"]
 v020-panic-stop-selftest = ["v020-production"]
 v020-panic-stop-late-selftest = ["v020-panic-stop-selftest"]
 v020-panic-stop-dma-selftest = ["v020-panic-stop-selftest", "prototype-memory"]

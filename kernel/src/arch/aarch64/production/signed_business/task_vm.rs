@@ -177,6 +177,7 @@ struct PendingUnmap {
     first: usize,
     end: usize,
     tickets: [Option<TransitionKey>; MAX_PAGES],
+    reclaim_prepared: bool,
 }
 
 pub(super) struct Vm {
@@ -256,16 +257,19 @@ fn commit_frame(ledger: &mut Ledger<'_>, frame: Frame) -> Result<(), SvcError> {
 
 fn reclaim(ledger: &mut Ledger<'_>, frame: Frame) -> Result<(), SvcError> {
     ledger.quarantine(frame.handle)?;
-    ledger.reclaim(frame.handle, |pa| {
-        let alias = direct_leaf(pa)?;
-        // SAFETY: no mapping, pin, DMA or share is left and its unmap TLBI
-        // has completed before the ledger lets us restore the direct map.
-        if unsafe { alias.read_volatile() } == 0 {
-            unsafe { alias.write_volatile(pa | DIRECT_FLAGS) };
-            invalidate_direct_alias(pa);
-        }
-        zero(pa)
-    })
+    ledger.reclaim(frame.handle, restore_alias_and_zero)
+}
+
+fn restore_alias_and_zero(pa: u64) -> Result<(), SvcError> {
+    let alias = direct_leaf(pa)?;
+    // SAFETY: the acknowledged unmap and FrameMeta quarantine exclude all
+    // user, DMA, or shared pins. A previous attempt may already have restored
+    // this exact alias and completed its invalidation. zero checks it again.
+    if unsafe { alias.read_volatile() } == 0 {
+        unsafe { alias.write_volatile(pa | DIRECT_FLAGS) };
+        invalidate_direct_alias(pa);
+    }
+    zero(pa)
 }
 
 fn page_entry(index: usize) -> *mut u64 {
@@ -492,6 +496,9 @@ impl Vm {
             flags,
         };
         let previous = self.retry(id, operation)?;
+        if capacity < REPLY_BYTES as u64 {
+            return Err(Errno::Fault);
+        }
         visit_span(space, Some(self), reply, capacity, true, |_, _, _| Ok(()))?;
         let slot = if let Some(slot) = previous {
             slot
@@ -708,6 +715,7 @@ impl Vm {
             first: range.start,
             end: range.end,
             tickets,
+            reclaim_prepared: false,
         });
         self.advance_unmap()
     }
@@ -739,51 +747,90 @@ impl Vm {
         let mut region = self.regions[index].unwrap();
         managed(with_business_ledger(|ledger| {
             with_transitions(|transitions| {
+                let mut returning = [None; MAX_PAGES];
+                let mut acknowledged = [None; MAX_PAGES];
                 for i in pending.first..pending.end {
                     let state = region.state[i];
-                    let entry = page_entry(region.start + i);
-                    if let (Some(ticket), Some(mapping)) = (pending.tickets[i], state.mapping) {
-                        let request = self.unmap_request(&region, i)?.ok_or(SvcError::Conflict)?;
-                        transitions
-                            .verify_invalid(ticket, request, unsafe { entry.read_volatile() })?;
-                        ledger.release_ref(mapping.frame.handle, Reference::Mapping, |pa| {
-                            if pa != mapping.frame.address {
-                                return Err(SvcError::Stale);
-                            }
-                            Ok(())
-                        })?;
-                        ledger.release_ref(mapping.frame.handle, Reference::Pin, |_| Ok(()))?;
-                        if !mapping.owned {
-                            reclaim(ledger, mapping.frame)?;
+                    if let (Some(reserved), Some(mapping)) = (state.reserved, state.mapping) {
+                        // An eager reservation may back a VA temporarily mapped
+                        // to a distinct, boot-owned frame. Keep that frame owned.
+                        if !mapping.owned || reserved.handle == mapping.frame.handle {
+                            return Err(SvcError::Conflict);
                         }
-                        transitions.finish(ticket, request, unsafe { entry.read_volatile() })?;
-                    } else if pending.tickets[i].is_some()
-                        || state.mapping.is_some()
-                        || unsafe { entry.read_volatile() } != 0
-                    {
-                        return Err(SvcError::Conflict);
                     }
-                    if let Some(frame) = state.reserved {
-                        reclaim(ledger, frame)?;
+                    let observed = unsafe { page_entry(region.start + i).read_volatile() };
+                    match (pending.tickets[i], self.unmap_request(&region, i)?) {
+                        (Some(ticket), Some(request)) => {
+                            transitions.verify_invalid(ticket, request, observed)?;
+                            acknowledged[i] = Some((ticket, request, observed));
+                        }
+                        (None, None) if observed == 0 => (),
+                        _ => return Err(SvcError::Conflict),
+                    }
+                    returning[i] = state
+                        .reserved
+                        .map(|frame| frame.handle)
+                        .or_else(|| state.mapping.filter(|m| !m.owned).map(|m| m.frame.handle));
+                }
+                if !pending.reclaim_prepared {
+                    for i in pending.first..pending.end {
+                        if let Some(mapping) = region.state[i].mapping {
+                            ledger
+                                .release_ref(mapping.frame.handle, Reference::Mapping, |pa| {
+                                    if pa == mapping.frame.address {
+                                        Ok(())
+                                    } else {
+                                        Err(SvcError::Stale)
+                                    }
+                                })
+                                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                            ledger
+                                .release_ref(mapping.frame.handle, Reference::Pin, |_| Ok(()))
+                                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                        }
+                        if let Some(handle) = returning[i] {
+                            ledger
+                                .quarantine(handle)
+                                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                        }
+                    }
+                    // Retries keep the original BBM tickets and quota charge.
+                    // A completed reference drop is applied only once.
+                    self.pending_unmap.as_mut().unwrap().reclaim_prepared = true;
+                }
+                ledger
+                    .reclaim_batch(&returning, restore_alias_and_zero)
+                    .map_err(|error| {
+                        if error == SvcError::Unknown {
+                            SvcError::Busy
+                        } else {
+                            error
+                        }
+                    })?;
+                for i in pending.first..pending.end {
+                    if let Some((ticket, request, observed)) = acknowledged[i] {
+                        // All of these tickets and their zero PTEs were verified
+                        // above with the same stopped root and CPU2-only table.
+                        transitions
+                            .finish(ticket, request, observed)
+                            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     }
                     region.state[i] = PageState::default();
                     region.present &= !(1 << i);
                 }
                 Ok(())
-            })
-            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            })?;
+            self.regions[index] = Some(region);
+            self.pending_unmap = None;
+            self.owned_mapped = self.regions.iter().flatten().any(|region| {
+                region
+                    .state
+                    .iter()
+                    .any(|state| state.mapping.is_some_and(|m| m.owned))
+            });
+            self.record(pending.receipt.id, pending.receipt.operation, index);
             Ok(())
-        }))?;
-        self.regions[index] = Some(region);
-        self.pending_unmap = None;
-        self.owned_mapped = self.regions.iter().flatten().any(|region| {
-            region
-                .state
-                .iter()
-                .any(|state| state.mapping.is_some_and(|m| m.owned))
-        });
-        self.record(pending.receipt.id, pending.receipt.operation, index);
-        Ok(())
+        }))
     }
 
     fn drop_page(ledger: &mut Ledger<'_>, region: &mut Region, i: usize) -> Result<(), SvcError> {

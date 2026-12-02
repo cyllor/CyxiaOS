@@ -633,6 +633,25 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         self.register_checked_rule_only(plan, records, rule_profile, actions, context)
     }
 
+    /// A native Prepared slot may only replay against its still-frozen gate row.
+    #[cfg(feature = "v0301-candidate")]
+    pub(super) fn check_frozen_rule_only_retry_decoded(
+        &self,
+        actor: Identity,
+        plan: &PlanV2<'_>,
+        records: &[[u8; DECISION_BYTES]],
+        rule_profile: &Profile<'_>,
+        actions: &[FrozenAction<'_>],
+        context: TrustedRegistrationScope,
+    ) -> Result<(), Error> {
+        self.authorize_request(actor, self.controller, &context)?;
+        let pending = self.lookup(plan.header.plan_seq).ok_or(Error::Stale)?;
+        if pending.status != PendingStatus::Frozen {
+            return Err(Error::NotReady);
+        }
+        self.check_rule_only_retry(pending, plan, records, rule_profile, actions, context)
+    }
+
     fn register_checked_rule_only(
         &mut self,
         plan: &PlanV2<'_>,
@@ -645,34 +664,8 @@ impl<'pool> RegisteredDecisionGate<'pool> {
             .lookup(plan.header.plan_seq)
             .or_else(|| self.frozen_or_legacy_busy())
         {
-            if pending.assisted.is_some() || pending.trial.is_some() {
-                return Err(Error::Busy);
-            }
-            if plan.header.plan_seq != pending.plan_seq {
-                return Err(Error::Busy);
-            }
-            let digest = sha256(plan.canonical_bytes());
-            if digest != pending.plan_digest || records != pending.decisions() {
-                return Err(Error::Denied);
-            }
-            return match pending.status {
-                // A still-frozen retry rechecks current rules and scope.
-                PendingStatus::Frozen => {
-                    self.validate_rule_only(
-                        plan,
-                        Some(digest),
-                        records,
-                        rule_profile,
-                        actions,
-                        context,
-                        false,
-                    )?;
-                    Ok(Registration::ExactRetry)
-                }
-                // Only immutable identity may be queried once accepted.
-                PendingStatus::AdapterAccepted => Ok(Registration::ExactRetry),
-                PendingStatus::AdapterUnknown => Err(Error::NotReady),
-            };
+            self.check_rule_only_retry(pending, plan, records, rule_profile, actions, context)?;
+            return Ok(Registration::ExactRetry);
         }
         self.check_registration_slot()?;
         let validated =
@@ -697,6 +690,44 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         self.last_plan_seq = plan.header.plan_seq;
         self.last_decision_seq = validated.last_decision_seq;
         Ok(Registration::Frozen)
+    }
+
+    fn check_rule_only_retry(
+        &self,
+        pending: &Pending,
+        plan: &PlanV2<'_>,
+        records: &[[u8; DECISION_BYTES]],
+        rule_profile: &Profile<'_>,
+        actions: &[FrozenAction<'_>],
+        context: TrustedRegistrationScope,
+    ) -> Result<(), Error> {
+        if pending.assisted.is_some()
+            || pending.trial.is_some()
+            || plan.header.plan_seq != pending.plan_seq
+        {
+            return Err(Error::Busy);
+        }
+        let digest = sha256(plan.canonical_bytes());
+        if digest != pending.plan_digest || records != pending.decisions() {
+            return Err(Error::Denied);
+        }
+        match pending.status {
+            // A still-frozen retry rechecks current rules and scope.
+            PendingStatus::Frozen => self
+                .validate_rule_only(
+                    plan,
+                    Some(digest),
+                    records,
+                    rule_profile,
+                    actions,
+                    context,
+                    false,
+                )
+                .map(|_| ()),
+            // Only immutable identity may be queried once accepted.
+            PendingStatus::AdapterAccepted => Ok(()),
+            PendingStatus::AdapterUnknown => Err(Error::NotReady),
+        }
     }
 
     // Stable wide EL1 gate API; regrouping arguments would change the public contract.
@@ -845,37 +876,9 @@ impl<'pool> RegisteredDecisionGate<'pool> {
     ) -> Result<Publication, Error> {
         self.authorize_request(actor, self.publisher, &context)?;
         let plan = PlanV2::decode(plan_wire)?;
-        let pending = self
-            .lookup(plan.header.plan_seq)
-            .or_else(|| self.frozen_or_legacy_busy())
-            .ok_or(Error::Stale)?;
-        if pending.assisted.is_some() || pending.trial.is_some() {
-            return Err(Error::Denied);
+        if !self.check_rule_only_pending(&plan, records, profile, actions, context)? {
+            return Ok(Publication::ReplayNoEffect);
         }
-        if plan.header.plan_seq != pending.plan_seq {
-            return Err(Error::Denied);
-        }
-        let digest = sha256(plan_wire);
-        if digest != pending.plan_digest || records != pending.decisions() {
-            return Err(Error::Denied);
-        }
-        match pending.status {
-            PendingStatus::AdapterAccepted => return Ok(Publication::ReplayNoEffect),
-            // A failed adapter call may have committed a partial side
-            // effect. Never return success or invoke it again without an
-            // independent native reconciliation/terminal proof.
-            PendingStatus::AdapterUnknown => return Err(Error::NotReady),
-            PendingStatus::Frozen => {}
-        }
-        self.validate_rule_only(
-            &plan,
-            Some(digest),
-            records,
-            profile,
-            actions,
-            context,
-            false,
-        )?;
         // Mark before the potentially side-effecting callback; failures
         // cannot safely be interpreted as "nothing happened".
         self.begin_publish(plan.header.plan_seq)?;
@@ -888,6 +891,67 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         } else {
             result.map(|_| Publication::AdapterAccepted)
         }
+    }
+
+    /// Read-only CHECK of already registered decisions before group PREPARE.
+    /// `true` permits a fresh attempt and `false` identifies an accepted
+    /// replay without a new reservation. The publication gate checks the
+    /// current registration again at its own transition.
+    #[cfg(feature = "v0301-candidate")]
+    pub fn check_rule_only_publication(
+        &self,
+        actor: Identity,
+        plan: &PlanV2<'_>,
+        records: &[[u8; DECISION_BYTES]],
+        profile: &Profile<'_>,
+        actions: &[FrozenAction<'_>],
+        context: TrustedRegistrationScope,
+    ) -> Result<bool, Error> {
+        self.authorize_request(actor, self.publisher, &context)?;
+        self.check_rule_only_pending(plan, records, profile, actions, context)
+    }
+
+    #[inline]
+    fn check_rule_only_pending(
+        &self,
+        plan: &PlanV2<'_>,
+        records: &[[u8; DECISION_BYTES]],
+        profile: &Profile<'_>,
+        actions: &[FrozenAction<'_>],
+        context: TrustedRegistrationScope,
+    ) -> Result<bool, Error> {
+        let pending = self
+            .lookup(plan.header.plan_seq)
+            .or_else(|| self.frozen_or_legacy_busy())
+            .ok_or(Error::Stale)?;
+        if pending.assisted.is_some() || pending.trial.is_some() {
+            return Err(Error::Denied);
+        }
+        if plan.header.plan_seq != pending.plan_seq {
+            return Err(Error::Denied);
+        }
+        let digest = sha256(plan.canonical_bytes());
+        if digest != pending.plan_digest || records != pending.decisions() {
+            return Err(Error::Denied);
+        }
+        match pending.status {
+            PendingStatus::AdapterAccepted => return Ok(false),
+            // A failed adapter call may have committed a partial side
+            // effect. Never return success or invoke it again without an
+            // independent native reconciliation/terminal proof.
+            PendingStatus::AdapterUnknown => return Err(Error::NotReady),
+            PendingStatus::Frozen => {}
+        }
+        self.validate_rule_only(
+            plan,
+            Some(digest),
+            records,
+            profile,
+            actions,
+            context,
+            false,
+        )?;
+        Ok(true)
     }
 
     // Stable wide EL1 gate API; regrouping arguments would change the public contract.
@@ -2163,6 +2227,12 @@ fn rule_profile_mismatch(profile: &Profile<'_>, ctx: TrustedRegistrationScope) -
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "v0301-candidate")]
+    use super::super::{
+        action_schema_v2::ActionV2,
+        candidate_registry_v0199::{CatalogEntry, FrozenCandidates, PreparedCandidates},
+        snapshot_store_v3::{DomainObservation, PreparedSnapshot, SnapshotStore, Target},
+    };
     use super::*;
 
     const CONTROLLER: Identity = Identity {
@@ -2287,6 +2357,718 @@ mod tests {
             action_payload: payload,
         }]
     }
+
+    #[cfg(feature = "v0301-candidate")]
+    fn d01_observation() -> DomainObservation {
+        DomainObservation {
+            target: Target {
+                domain: 1,
+                object: verified_binding().target,
+                owner: Identity {
+                    id: 1,
+                    generation: 1,
+                },
+            },
+            fields: [Some(1), None, None, None],
+        }
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    fn prepare_test_d01_capture(
+        store: &SnapshotStore,
+        observed: &DomainObservation,
+        context: TrustedRegistrationScope,
+    ) -> (PreparedSnapshot, FrozenCandidates) {
+        let prepared = store
+            .prepare_single_capture(
+                context.ledger_generation,
+                context.core_generation,
+                context.sampled_ns,
+                [None; 8],
+                observed,
+                |_| Ok(()),
+            )
+            .unwrap();
+        let catalog = [1, 2, 4, 8].map(|weight| CatalogEntry {
+            ordinal: weight,
+            value: ActionV2::GroupWeight(weight),
+        });
+        PreparedCandidates::derive(
+            prepared,
+            &catalog,
+            [4; 32],
+            ActionV2::GroupWeight(2),
+            None,
+            Some(true),
+            false,
+            |rows, digest| {
+                assert_eq!((rows, digest), (&catalog[..], [4; 32]));
+                Ok(())
+            },
+            |action| Ok(matches!(action, ActionV2::GroupWeight(2 | 4))),
+        )
+        .unwrap()
+        .finish()
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    fn plan_for_test_d01_capture(candidates: &FrozenCandidates) -> [u8; 212] {
+        let mut plan = plan_bytes();
+        let seq = candidates.snapshot().snapshot_seq.to_le_bytes();
+        plan[48..56].copy_from_slice(&seq);
+        plan[96..104].copy_from_slice(&seq);
+        plan[176..208].copy_from_slice(&candidates.digest());
+        plan
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    fn decision_for_test_d01_plan(wire: &[u8; 212], rules: &[u8]) -> [u8; DECISION_BYTES] {
+        let mut record = decision(wire, rules);
+        record[40..48].copy_from_slice(&wire[48..56]);
+        record[48..64].copy_from_slice(&wire[104..120]);
+        record[224..256].copy_from_slice(&wire[176..208]);
+        record
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    #[test]
+    fn group_registration_checks_the_live_d01_snapshot_and_exact_candidate() {
+        use cyxia_control_model::native_v0199::MAX_AGE_NS;
+
+        let observed = d01_observation();
+        let target = observed.target;
+        let rules = profile_bytes();
+        let mut context = trusted(&rules);
+        let mut store = SnapshotStore::new(context.boot_epoch).unwrap();
+        store.register_target(target, |_| Ok(())).unwrap();
+        let read = |ctx, candidates| {
+            FrozenCandidates::resolve_group_registration(
+                &store,
+                target,
+                candidates,
+                ctx,
+                |_| Ok(()),
+            )
+        };
+        assert!(matches!(read(context, None), Err(Error::NotReady)));
+
+        let (prepared, candidates) = prepare_test_d01_capture(&store, &observed, context);
+        context.snapshot_seq = store.publish_single_capture(prepared).unwrap();
+        let resolve = |ctx, candidates| {
+            FrozenCandidates::resolve_group_registration(
+                &store,
+                target,
+                candidates,
+                ctx,
+                |_| Ok(()),
+            )
+        };
+        assert!(matches!(resolve(context, None), Err(Error::NotReady)));
+        assert!(matches!(
+            resolve(
+                TrustedRegistrationScope {
+                    now_ns: 100 + MAX_AGE_NS,
+                    ..context
+                },
+                Some(&candidates)
+            ),
+            Err(Error::Stale)
+        ));
+        assert!(matches!(
+            resolve(
+                TrustedRegistrationScope {
+                    snapshot_seq: context.snapshot_seq + 1,
+                    ..context
+                },
+                Some(&candidates)
+            ),
+            Err(Error::Stale)
+        ));
+        assert!(matches!(
+            FrozenCandidates::resolve_group_registration(
+                &store,
+                target,
+                Some(&candidates),
+                context,
+                |_| Err(Error::Denied)
+            ),
+            Err(Error::Denied)
+        ));
+
+        let plan = plan_for_test_d01_capture(&candidates);
+        let sidecar = |wire: &[u8; 212]| decision_for_test_d01_plan(wire, &rules);
+        let freeze = resolve(context, Some(&candidates)).unwrap();
+        let decoded = PlanV2::decode(&plan).unwrap();
+        let record = sidecar(&plan);
+        assert_eq!(
+            freeze.check_group_selection(&decoded, 0, &record, context),
+            Ok(())
+        );
+        assert_eq!(
+            freeze.check_group_selection(
+                &decoded,
+                0,
+                &record,
+                TrustedRegistrationScope {
+                    now_ns: 200,
+                    ..context
+                }
+            ),
+            Err(Error::Expired)
+        );
+        for (offset, replacement, expected) in [
+            (104, 18, Error::Denied),
+            (112, 2, Error::Stale),
+            (176, plan[176] ^ 1, Error::Denied),
+            (210, 4, Error::Denied),
+        ] {
+            let mut forged = plan;
+            forged[offset] = replacement;
+            let decoded = PlanV2::decode(&forged).unwrap();
+            let consistent_sidecar = sidecar(&forged);
+            assert!(
+                decoded
+                    .matches_untrusted_sidecars(&[consistent_sidecar])
+                    .is_ok()
+            );
+            assert_eq!(
+                freeze.check_group_selection(&decoded, 0, &consistent_sidecar, context),
+                Err(expected)
+            );
+        }
+        assert_eq!(
+            freeze.check_group_selection(&PlanV2::decode(&plan).unwrap(), 0, &record, context),
+            Ok(())
+        );
+        let next = store
+            .prepare_single_capture(5, 6, 101, [None; 8], &observed, |_| Ok(()))
+            .unwrap();
+        let current = TrustedRegistrationScope {
+            snapshot_seq: store.publish_single_capture(next).unwrap(),
+            sampled_ns: 101,
+            ..context
+        };
+        assert!(matches!(
+            FrozenCandidates::resolve_group_registration(
+                &store,
+                target,
+                Some(&candidates),
+                current,
+                |_| Ok(())
+            ),
+            Err(Error::Stale)
+        ));
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    #[test]
+    fn d01_registered_plan_retires_exact_predebit_only_after_verified_terminal() {
+        use super::super::{
+            apply_report_v1::{ActionStatus, MAX_APPLY_REPORT_BYTES, PlanKey, ReportOrigin},
+            apply_work_v1::ApplyWorkV1,
+            desired_plan_v0199::{DesiredBank, PublishedAction},
+            svc_bridge_v3::{FrozenNativePlan, SvcV3Bridge, VerifiedNativeCaller},
+        };
+        use crate::{
+            security::syscall_v3::ABI_VERSION,
+            v0301_candidate::{
+                group_resources::{
+                    PUBLICATION_REFERENCE, PlanBinding, PlanLease, PlanSlot, Prepared, Return,
+                    State,
+                },
+                reservation::{Reservations, State as ReservationState},
+            },
+        };
+
+        struct RegisteredPlan {
+            lease: Option<PlanLease>,
+        }
+
+        let rules = profile_bytes();
+        let profile = Profile::parse(&rules).unwrap();
+        let observed = d01_observation();
+        let target = observed.target;
+        let mut context = trusted(&rules);
+        let mut snapshots = SnapshotStore::new(context.boot_epoch).unwrap();
+        snapshots.register_target(target, |_| Ok(())).unwrap();
+        let (prepared, candidates) = prepare_test_d01_capture(&snapshots, &observed, context);
+        context.snapshot_seq = snapshots.publish_single_capture(prepared).unwrap();
+        let candidates = FrozenCandidates::resolve_group_registration(
+            &snapshots,
+            target,
+            Some(&candidates),
+            context,
+            |live| {
+                assert_eq!(live, target);
+                Ok(())
+            },
+        )
+        .unwrap();
+        let plan = plan_for_test_d01_capture(candidates);
+        let decoded = PlanV2::decode(&plan).unwrap();
+        let records = [decision_for_test_d01_plan(&plan, &rules)];
+        candidates
+            .check_group_selection(&decoded, 0, &records[0], context)
+            .unwrap();
+        let view = candidates.view();
+        let actions = [view.selected(0).unwrap()];
+        let frozen = FrozenNativePlan {
+            bytes: &plan,
+            sidecars: &records,
+            rules: &profile,
+            actions: &actions,
+            context,
+        };
+        let key = PlanKey {
+            boot_epoch: context.boot_epoch,
+            controller_epoch: context.controller_epoch,
+            plan_seq: decoded.header.plan_seq,
+        };
+        let binding = PlanBinding {
+            key,
+            controller: CONTROLLER,
+            holder: PUBLISHER,
+            owner: target.owner,
+            target: target.object,
+            plan_digest: DecisionRecordV3::decode(&records[0]).unwrap().plan_digest,
+            decisions_digest: sha256(&records[0]),
+        };
+
+        let mut gate = RegisteredDecisionGate::new_with_terminal_owner(
+            CONTROLLER,
+            PUBLISHER,
+            SUPERVISOR,
+            key.boot_epoch,
+            key.controller_epoch,
+        )
+        .unwrap();
+        let controller = VerifiedNativeCaller {
+            identity: CONTROLLER,
+            package_abi: ABI_VERSION,
+            endpoint_cap: 77,
+            cpu: 0,
+        };
+        let publisher = VerifiedNativeCaller {
+            identity: PUBLISHER,
+            endpoint_cap: 88,
+            ..controller
+        };
+        let mut bridge = SvcV3Bridge {
+            gate: &mut gate,
+            decision_endpoint_cap: controller.endpoint_cap,
+            publisher_cap: publisher.endpoint_cap,
+        };
+        let register_args = [
+            controller.endpoint_cap,
+            0x1000,
+            DECISION_BYTES as u64,
+            0,
+            0x2000,
+            8,
+        ];
+        let mut slot = PlanSlot::new();
+        slot.install_limit(key.boot_epoch, key.controller_epoch, 1)
+            .unwrap();
+        let mut retained: Option<RegisteredPlan> = None;
+        let mut install = |identity, lease, input: &FrozenNativePlan<'_>| {
+            assert_eq!(
+                bridge.register_rule_only(
+                    VerifiedNativeCaller {
+                        identity,
+                        ..controller
+                    },
+                    register_args,
+                    &input.sidecars[0],
+                    input,
+                )?,
+                Registration::Frozen
+            );
+            Ok(RegisteredPlan { lease: Some(lease) })
+        };
+        assert_eq!(
+            slot.prepare(
+                &mut retained,
+                binding,
+                |p| p.lease.as_ref(),
+                |lease| install(PUBLISHER, lease, &frozen)
+            ),
+            Err(Error::Denied)
+        );
+        assert!(retained.is_none());
+        let mut forged = records;
+        forged[0][192] ^= 1; // Claimed plan digest in the canonical DecisionRecord.
+        let forged_binding = PlanBinding {
+            plan_digest: DecisionRecordV3::decode(&forged[0]).unwrap().plan_digest,
+            decisions_digest: sha256(&forged[0]),
+            ..binding
+        };
+        let forged_input = FrozenNativePlan {
+            sidecars: &forged,
+            ..frozen
+        };
+        assert_eq!(
+            slot.prepare(
+                &mut retained,
+                forged_binding,
+                |p| p.lease.as_ref(),
+                |lease| install(CONTROLLER, lease, &forged_input),
+            ),
+            Err(Error::Denied)
+        );
+        assert!(retained.is_none());
+        let Prepared::Fresh(debit) = slot
+            .prepare(
+                &mut retained,
+                binding,
+                |p| p.lease.as_ref(),
+                |lease| install(CONTROLLER, lease, &frozen),
+            )
+            .unwrap()
+        else {
+            panic!("first valid registration must be fresh")
+        };
+        assert_eq!(
+            (debit.id, debit.kind, debit.amount),
+            (1, PUBLICATION_REFERENCE, 1)
+        );
+        assert!(bridge.gate.has_unpublished());
+        assert_eq!(
+            slot.prepare(
+                &mut retained,
+                binding,
+                |p| p.lease.as_ref(),
+                |_| panic!("repeat registration")
+            ),
+            Ok(Prepared::ExactRetry(debit))
+        );
+
+        let lease = &mut retained.as_mut().unwrap().lease;
+        slot.validate_prepared(lease.as_ref().unwrap(), binding, debit)
+            .unwrap();
+        let retry = |bridge: &SvcV3Bridge<'_, '_>, caller, input: &FrozenNativePlan<'_>| {
+            bridge.check_frozen_rule_only_retry(caller, register_args, &input.sidecars[0], input)
+        };
+        assert_eq!(retry(&bridge, controller, &frozen), Ok(()));
+        assert_eq!(
+            retry(
+                &bridge,
+                VerifiedNativeCaller {
+                    identity: PUBLISHER,
+                    ..controller
+                },
+                &frozen
+            ),
+            Err(Error::Denied)
+        );
+        let wrong_rules = FrozenNativePlan {
+            context: TrustedRegistrationScope {
+                rules_hash: [9; 32],
+                ..context
+            },
+            ..frozen
+        };
+        assert_eq!(retry(&bridge, controller, &wrong_rules), Err(Error::Stale));
+        {
+            let mut missing = RegisteredDecisionGate::new(
+                CONTROLLER,
+                PUBLISHER,
+                key.boot_epoch,
+                key.controller_epoch,
+            )
+            .unwrap();
+            let missing_bridge = SvcV3Bridge {
+                gate: &mut missing,
+                ..bridge
+            };
+            assert_eq!(
+                retry(&missing_bridge, controller, &frozen),
+                Err(Error::Stale)
+            );
+            assert!(!missing_bridge.gate.has_unpublished());
+        }
+        assert_eq!(lease.as_ref().unwrap().reservation(), debit);
+        let mut reservations = Reservations::new();
+        reservations.prepare(&[debit]).unwrap();
+        let mut desired = DesiredBank::empty();
+        let executor = verified_binding();
+        desired
+            .bind_boot(key.boot_epoch, key.controller_epoch, PUBLISHER, || Ok(()))
+            .unwrap();
+        desired.register_target(executor, |_| Ok(())).unwrap();
+        let publish_args = [0x1000, plan.len() as u64, 0x2000, 1, 0, 0];
+        let check_rows = |rows: &[Option<PublishedAction>]| {
+            let [Some(action)] = rows else {
+                return Err(Error::Invalid);
+            };
+            assert_eq!(
+                (action.key, action.binding, action.plan_digest),
+                (key, executor, binding.plan_digest)
+            );
+            Ok(())
+        };
+        assert_eq!(
+            bridge.publish_plan(publisher, publish_args, &plan, &records, &frozen, || {
+                desired
+                    .publish_registered(publisher.identity, publisher.cpu, &plan, context, |rows| {
+                        check_rows(rows)?;
+                        slot.validate_prepared(lease.as_ref().unwrap(), binding, debit)
+                    })
+                    .map(|_| ())
+            }),
+            Ok(Publication::AdapterAccepted)
+        );
+        let version = desired.version();
+        assert_eq!(version, 1);
+        slot.mark_unknown(lease.as_mut().unwrap(), binding, debit)
+            .unwrap();
+        reservations.commit_all();
+        slot.commit_after_proof(lease.as_mut().unwrap(), binding, debit, version, || {
+            desired.verify_committed_publication(&decoded, binding.plan_digest, version, check_rows)
+        })
+        .unwrap();
+        assert_eq!(
+            bridge.publish_plan(
+                publisher,
+                publish_args,
+                &plan,
+                &records,
+                &frozen,
+                || panic!("repeat publication")
+            ),
+            Ok(Publication::ReplayNoEffect)
+        );
+        assert_eq!(desired.version(), version);
+        assert_eq!(retry(&bridge, controller, &frozen), Err(Error::NotReady));
+
+        let claimed_at = 160;
+        let origin = ReportOrigin::Kernel;
+        let scope = TrustedApplyScope {
+            boot_epoch: key.boot_epoch,
+            plan_version: version,
+            now_ns: claimed_at,
+        };
+        let mut accepted_by_executor = None;
+        let frame = bridge
+            .gate
+            .claim_apply_work(&plan, 0, scope, executor, origin, |work| {
+                desired.accept(work, origin, claimed_at, |action| {
+                    accepted_by_executor = Some(action);
+                    Ok(())
+                })
+            })
+            .unwrap();
+        let accepted = desired
+            .pending(target.domain, target.object)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (accepted.key, accepted.version, accepted.accepted_ns),
+            (key, version, Some(claimed_at))
+        );
+        let work = ApplyWorkV1::decode(frame.bytes()).unwrap();
+        let completed_at = 180;
+        let report = ApplyReportV1 {
+            key: work.key,
+            action_index: work.action_index,
+            domain_id: work.domain,
+            target: work.target,
+            executor_generation: work.executor_generation,
+            plan_version: work.plan_version,
+            state: ActionStatus::Applied,
+            result: 0,
+            completed_ns: completed_at,
+            action: work.payload,
+        };
+        let mut wire = [0; MAX_APPLY_REPORT_BYTES];
+        let len = report.encode(&mut wire).unwrap();
+        let reports = [BoundReport {
+            bytes: &wire[..len],
+            origin,
+        }];
+        let settle = |gate: &mut RegisteredDecisionGate<'_>,
+                      desired: &mut DesiredBank,
+                      completion: Option<u64>| {
+            gate.settle_verified_apply_reports_with_feedback(
+                SUPERVISOR,
+                &plan,
+                &reports,
+                &[executor],
+                TrustedApplyScope {
+                    now_ns: 190,
+                    ..scope
+                },
+                None,
+                |index, actual| {
+                    let completed = completion.ok_or(Error::NotReady)?;
+                    let executor_action = accepted_by_executor.unwrap();
+                    assert_eq!(
+                        (
+                            index,
+                            actual.key,
+                            actual.plan_version,
+                            actual.target,
+                            actual.completed_ns
+                        ),
+                        (
+                            0,
+                            executor_action.key,
+                            executor_action.version,
+                            executor_action.binding.target,
+                            completed
+                        )
+                    );
+                    Ok(())
+                },
+                |batch| {
+                    assert_eq!((batch.plan_wire(), batch.count()), (&plan[..], 1));
+                    desired.finish(&report, origin, 190, |value| {
+                        assert_eq!(value, accepted);
+                        Ok(())
+                    })
+                },
+            )
+        };
+        let reclaim = |gate: &RegisteredDecisionGate<'_>,
+                       desired: &DesiredBank,
+                       lease: &mut Option<PlanLease>,
+                       reservations: &mut Reservations| {
+            slot.return_after_proof(
+                lease,
+                binding,
+                debit,
+                Return::Terminal {
+                    plan_version: Some(version),
+                },
+                || {
+                    let terminal = gate
+                        .terminal_summary(SUPERVISOR, key.plan_seq)?
+                        .ok_or(Error::NotReady)?;
+                    assert_eq!(
+                        (
+                            terminal.boot_epoch,
+                            terminal.controller_epoch,
+                            terminal.plan_seq,
+                            terminal.plan_digest
+                        ),
+                        (
+                            key.boot_epoch,
+                            key.controller_epoch,
+                            key.plan_seq,
+                            binding.plan_digest
+                        )
+                    );
+                    assert_eq!(desired.pending(target.domain, target.object)?, None);
+                    reservations.retire_committed(debit)
+                },
+            )
+        };
+        assert_eq!(
+            settle(bridge.gate, &mut desired, None),
+            Err(Error::NotReady)
+        );
+        assert_eq!(
+            reclaim(bridge.gate, &desired, lease, &mut reservations),
+            Err(Error::NotReady)
+        );
+        assert_eq!(bridge.gate.published_count(), 1);
+        assert_eq!(
+            desired.pending(target.domain, target.object),
+            Ok(Some(accepted))
+        );
+        assert_eq!(
+            lease.as_ref().unwrap().state(),
+            State::Committed {
+                plan_version: version
+            }
+        );
+        assert_eq!(
+            reservations.find(debit.id),
+            Some((debit, ReservationState::Committed))
+        );
+
+        let terminal = settle(bridge.gate, &mut desired, Some(completed_at)).unwrap();
+        assert_eq!(terminal.action_count, 1);
+        assert_eq!(
+            bridge.gate.terminal_summary(PUBLISHER, key.plan_seq),
+            Ok(Some(terminal))
+        );
+        reclaim(bridge.gate, &desired, lease, &mut reservations).unwrap();
+        assert!(lease.is_none());
+        assert_eq!(
+            reclaim(bridge.gate, &desired, lease, &mut reservations),
+            Err(Error::Stale)
+        );
+        assert!(reservations.is_empty());
+        assert_eq!(bridge.gate.published_count(), 0);
+        retained.take().unwrap();
+        assert_eq!(
+            slot.prepare(
+                &mut retained,
+                binding,
+                |p| p.lease.as_ref(),
+                |lease| {
+                    bridge.register_rule_only(controller, register_args, &records[0], &frozen)?;
+                    Ok(RegisteredPlan { lease: Some(lease) })
+                },
+            ),
+            Err(Error::Stale)
+        );
+        assert!(retained.is_none());
+    }
+
+    #[cfg(feature = "v0301-candidate")]
+    #[test]
+    fn group_publication_check_cannot_register_or_consume_decisions() {
+        let rules = profile_bytes();
+        let profile = Profile::parse(&rules).unwrap();
+        let context = trusted(&rules);
+        let wire = plan_bytes();
+        let plan = PlanV2::decode(&wire).unwrap();
+        let records = [decision(&wire, &rules)];
+        let actions = frozen(&[2, 4], &[2, 0]);
+        let mut gate = RegisteredDecisionGate::new(CONTROLLER, PUBLISHER, 1, 2).unwrap();
+        let check = |gate: &RegisteredDecisionGate<'_>, actor, sidecars, scope| {
+            gate.check_rule_only_publication(actor, &plan, sidecars, &profile, &actions, scope)
+        };
+        assert_eq!(
+            check(&gate, PUBLISHER, &records, context),
+            Err(Error::Stale)
+        );
+        assert!(!gate.has_unpublished());
+        gate.register_rule_only(CONTROLLER, &wire, &records, &profile, &actions, context)
+            .unwrap();
+        assert_eq!(
+            check(&gate, CONTROLLER, &records, context),
+            Err(Error::Denied)
+        );
+        let mut forged = records;
+        forged[0][192] ^= 1;
+        assert_eq!(
+            check(&gate, PUBLISHER, &forged, context),
+            Err(Error::Denied)
+        );
+        assert_eq!(check(&gate, PUBLISHER, &records, context), Ok(true));
+        assert_eq!(check(&gate, PUBLISHER, &records, context), Ok(true));
+        assert_eq!(gate.published_count(), 0);
+        assert!(gate.has_unpublished());
+        gate.publish_once(
+            PUBLISHER,
+            &wire,
+            &records,
+            &profile,
+            &actions,
+            context,
+            || Ok(()),
+        )
+        .unwrap();
+        let expired = TrustedRegistrationScope {
+            now_ns: 200,
+            ..context
+        };
+        assert_eq!(check(&gate, PUBLISHER, &records, expired), Ok(false));
+        assert_eq!(gate.published_count(), 1);
+    }
+
     #[test]
     fn selected_candidate_index_must_bind_exact_payload_even_if_value_is_legal() {
         let mut a = frozen(&[2, 4], &[2, 0]);

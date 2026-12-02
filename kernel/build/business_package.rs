@@ -6,6 +6,7 @@ const MAX_ELF_BYTES: usize = 128 * 1024;
 pub(super) fn build(default_catalog: bool) {
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_package)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_task_services)");
+    println!("cargo:rustc-check-cfg=cfg(cyxia_group_grants)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_file_owner_package)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_file_read_client)");
     if !default_catalog {
@@ -13,6 +14,18 @@ pub(super) fn build(default_catalog: bool) {
     }
     let input = env::var_os("CYXIA_STARTUP_CATALOG_DIR").expect("startup catalog directory");
     let input = Path::new(&input);
+    let group_grants = env::var_os("CARGO_FEATURE_V0301_SIGNED_GROUP_GRANTS").is_some() && {
+        let wire = input
+            .join("group-grants.bin")
+            .try_exists()
+            .expect("group grants");
+        let sig = input
+            .join("group-grants.sig")
+            .try_exists()
+            .expect("group signature");
+        assert_eq!(wire, sig, "incomplete group-grants signature pair");
+        wire
+    };
     let package = input.join("business-package.elf");
     let signature = input.join("business-package.sig");
     let grants = input.join("business-task-services.bin");
@@ -54,7 +67,7 @@ pub(super) fn build(default_catalog: bool) {
         ),
     };
     match (package.try_exists(), signature.try_exists()) {
-        (Ok(false), Ok(false)) if !has_grants && owner_inputs == 0 => return,
+        (Ok(false), Ok(false)) if !has_grants && !group_grants && owner_inputs == 0 => return,
         (Ok(true), Ok(true)) => (),
         _ => panic!("business-package.elf and business-package.sig must be supplied together"),
     }
@@ -67,6 +80,17 @@ pub(super) fn build(default_catalog: bool) {
         fs::write(out.join(name), load(input, name, min, max)).expect(name);
     }
     println!("cargo:rustc-cfg=cyxia_business_package");
+    if group_grants {
+        assert!(
+            input.join("role-services.sig").is_file()
+                && input.join("lifecycle-packages.sig").is_file(),
+            "group grants require signed role services and lifecycle packages"
+        );
+        for (name, min, max) in [("group-grants.bin", 72, 792), ("group-grants.sig", 64, 64)] {
+            fs::write(out.join(name), load(input, name, min, max)).expect(name);
+        }
+        println!("cargo:rustc-cfg=cyxia_group_grants");
+    }
     if owner_inputs != 0 {
         assert!(
             env::var_os("CARGO_FEATURE_PROTOTYPE_MEMORY").is_some(),

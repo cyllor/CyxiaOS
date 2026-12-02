@@ -151,6 +151,11 @@ static IDLE_ARMED: [AtomicBool; BUSINESS_CORES] =
 static TURNS: [AtomicU64; BUSINESS_CORES] = [const { AtomicU64::new(0) }; BUSINESS_CORES];
 static SCHEDULER_HELD: AtomicBool = AtomicBool::new(false);
 static mut SCHEDULER: Scheduler = Scheduler::new();
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+#[unsafe(link_section = ".bss.sec_n")]
+static ORDINARY_GROUP_EPOCH: AtomicU64 = AtomicU64::new(0);
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+pub(super) const ORDINARY_GROUP_PROTECTED_BYTES: usize = core::mem::size_of::<AtomicU64>();
 
 pub(super) fn is_live_epoch(epoch: u64) -> bool {
     epoch != 0 && epoch != CLOSED && EPOCH.load(Ordering::Acquire) == epoch
@@ -431,6 +436,22 @@ fn thread(cpu: usize, epoch: u64) -> ObjectKey {
     }
 }
 
+pub(super) const fn ordinary_group(epoch: u64) -> ObjectKey {
+    ObjectKey {
+        id: BUSINESS_THREAD_ID_BASE,
+        generation: epoch,
+    }
+}
+
+/// Read under the scheduler guard while proving the same live group row.
+/// Only successful boot registration and admission publish this marker.
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+pub(super) fn ordinary_group_registered(group: ObjectKey) -> bool {
+    group.generation != 0
+        && group == ordinary_group(group.generation)
+        && ORDINARY_GROUP_EPOCH.load(Ordering::Acquire) == group.generation
+}
+
 pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
     if SCHEDULER_HELD
         .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
@@ -514,10 +535,7 @@ pub(super) fn prepare(
             &context,
         )?;
     }
-    let ordinary_group = ObjectKey {
-        id: BUSINESS_THREAD_ID_BASE,
-        generation: epoch,
-    };
+    let ordinary_group = ordinary_group(epoch);
     let group = ordinary_group;
     #[cfg(cyxia_business_task_services)]
     let group = if slot == GROUP_CPU {
@@ -548,13 +566,14 @@ pub(super) fn prepare(
         budget_ns
     };
     try_scheduler(|scheduler| {
-        if PREPARED.load(Ordering::Relaxed) == 0 {
+        let registering_ordinary = PREPARED.load(Ordering::Relaxed) == 0;
+        if registering_ordinary {
             scheduler.register_group(ordinary_group)?;
         }
         if group != ordinary_group {
             scheduler.register_group(group)?;
         }
-        scheduler.admit(
+        let admitted = scheduler.admit(
             ThreadSpec {
                 key: thread(slot, epoch),
                 group,
@@ -565,7 +584,12 @@ pub(super) fn prepare(
             },
             placement,
             now_ns(),
-        )
+        );
+        #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+        if registering_ordinary && admitted.is_ok() {
+            ORDINARY_GROUP_EPOCH.store(ordinary_group.generation, Ordering::Release);
+        }
+        admitted
     })
     .ok_or(Error::Busy)?
     .map_err(|_| Error::Denied)?;

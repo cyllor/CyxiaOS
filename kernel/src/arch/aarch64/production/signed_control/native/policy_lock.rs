@@ -156,6 +156,12 @@ fn daif() -> u64 {
     value
 }
 
+/// The ordered group chain and single-lock transfers share this Policy gate.
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+pub(super) fn chain_gate() -> &'static AtomicBool {
+    &POLICY_LOCK
+}
+
 /// Bring the bounded native path into use before the first live publication.
 /// A private occupied lock must reject the copy and retain its ownership.
 /// Exercise both linked mask variants, including their contention paths.
