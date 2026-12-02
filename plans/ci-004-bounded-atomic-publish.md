@@ -182,3 +182,29 @@ a1 可行性评估：现有 policy_lock 是单锁单根 transfer；policy_lock_v
 5. IRQ-off 实测读回 `V0301_SIGNED_MULTI_LOCK_INTERVAL`@0x40823000 + 串口证据 + G1 冻结可达锁集合。
 
 **仍不声明 G1 冻结或运行 PASS。**
+
+## D01 签名组授权候选与冷启动复测
+
+2026-12-02，本地候选新增默认关闭的 `v0301-signed-group-grants`。启动包把组授权签入已验证的部署配置和八角色 roster。当前原生所有者支持一个 D01 普通组动作、CPU0 根上的一个发布引用。真实调度目标、冻结候选、授权家族和实际计划槽的预扣全部齐备后，Publisher 才可尝试取得组锁。完全相同的重试复用原版本，执行结果未知时保留引用，独立终态证据可归还对应占用。CPU2 页代际与 VM 额度仍由 FrameMeta 和 CPU2 地址空间所有者核验。[签名格式](../crates/kernel-core/src/security/startup_catalog_v0199/group_grants.rs) · [登记与资源核对](../kernel/src/arch/aarch64/production/signed_control/native/group_dispatch.rs)
+
+固定 QEMU、签名 roster、磁盘种子和镜像 `56a1e360…` 做了 12 次独立冷启动。11 次通过介质恢复，3 次 Controller 就绪且三个业务核有进度。2 次从 IRQ 开启状态尝试取得四锁，均在持锁工作开始前关闭准入，开销和总时长均为 54.016 µs。另一次独立冒烟为 61.008 µs。12 次中没有 APPLIED 回执，完整 G4 运行验收仍待通过。普通 D01 的 PMU 回合在这组运行中最高为 Controller 153.251 µs、Publisher 276.568 µs，预算为 400 µs。启动阶段还观察到已签快照在跨窗登记时超过 100 ms 有效期。[本机 12 次冷启动记录](../artifacts/v0301-runtime-rounds-20261202/group-snapshot-cold12/aggregate.json) · [独立冒烟](../artifacts/v0301-runtime-rounds-20261202/group-snapshot-smoke/summary.json)
+
+诊断镜像 `b04906aa…` 第 4 次启动保留了首次拒绝的 40 字节原始记录。CPU0 已取得四锁中的第一把家族锁。62.5 MHz 计数器从屏蔽前到取得该锁后的读数经过 1,750 ticks（28.000 µs），超过累计获取上限 312 ticks。反序释放并恢复 DAIF 到最后一次读数又经过 1,750 ticks，含一个计数节拍余量的总上界为 56.016 µs。持锁工作未执行，准入闩关闭。[原始拒绝记录复算](../artifacts/v0301-runtime-rounds-20261202/group-refusal-repro/boot-04/multi-lock-replay.json)
+
+登记重试使用实际持有者、规则、快照和仍冻结的登记记录，沿用原有预扣。主机整链测试覆盖首次登记、重试、发布、执行、独立终态核验和精确归还。单锁或组锁超限都关闭新的 D01 登记与发布，已受理操作仍能查询终态。中途回退后又恢复的物理时钟使该区间记为未测量，原始计数保留。主机默认配置通过 1,218 项、候选配置通过 1,490 项，各有一项显式忽略的夹具导出测试。Python 回归通过 176 项。[登记整链回归](../crates/kernel-core/src/control_plane/registered_gate_v3.rs) · [主机默认结果](../artifacts/v0301-runtime-rounds-20261202/host-regression/default.log) · [候选结果](../artifacts/v0301-runtime-rounds-20261202/host-regression/candidate-final.log) · [Python 结果](../artifacts/v0301-runtime-rounds-20261202/host-regression/python-final.log)
+
+最终签名镜像 `8c3f8eb4…` 在屏蔽前解析锁地址，按进入时的 DAIF 选择临界区。固定原 QEMU、签名 roster 和磁盘种子，再做 12 次独立冷启动并从停止后的 QMP 与串口复算。12 次介质恢复与 Publisher 启动均成功，6 次控制与业务就绪。第 1、2、12 次从 IRQ 开启状态尝试四锁，均在取得第一把家族锁后触及获取预算。逐次证据如下。[12 次原始读回复算汇总](../artifacts/v0301-runtime-rounds-20261202/group-final-cold12/aggregate.json) · [最终 ELF 临界区指令](../artifacts/v0301-runtime-rounds-20261202/group-final-pinned-build/multi-lock-boundaries.md)
+
+| 冷启动 | 屏蔽前至取得首锁后的计数 | 拒绝、释放及恢复至末次计数 | 含计数余量的开销与总时长 |
+| --- | ---: | ---: | ---: |
+| 1 | 16.000 µs | 19.008 µs | 35.024 µs |
+| 2 | 16.000 µs | 18.992 µs | 35.008 µs |
+| 12 | 15.008 µs | 20.000 µs | 35.024 µs |
+
+三个样本的开销均超过 5 µs，三个准入闩均关闭，整链获取和持锁工作次数均为零。其余九次无组锁区间。12 次均未取得 APPLIED，完整 G4 运行验收仍为 `NOT_RUN`。普通 D01 的 PMU 实扣累计覆盖 Controller 819 个回合、峰值 158.415 µs，Publisher 1,101 个回合、峰值 278.036 µs，均为零次超支。单独的普通签名对照曾观测到 Publisher 对已冻结计划返回过期，未取得该次提交的精确时间。[原生拒绝读回](../artifacts/v0301-runtime-rounds-20261202/group-final-cold12/boot-12/multi-lock-replay.json) · [普通过期对照](../artifacts/v0301-runtime-rounds-20261202/ordinary-role2-expiry-proof.json)
+
+六次控制未就绪的启动都保留了 Controller 登记返回的 `Stale`。其中第 3、5、7、9 次的受保护调度记录还覆盖了原决策过期后的执行回合；第 8、10 次缺少这段调度记录。[逐次决策与调度读回](../artifacts/v0301-runtime-rounds-20261202/group-final-cold12/controller-readiness.json)
+
+同一份内核源码关闭组授权，用普通签名输入构建出 `8d9ab6d3…`。一次冷启动通过标准四轮 `applied` 验收。计划序号 204、223、302、320 各有一份来自执行者的 APPLIED，对应的计划版本依次为 1 至 4。Controller 和 Publisher 的 PMU 峰值分别为 119.546、151.588 µs，均为零次超支。该镜像的八个普通单锁样本均继承进入时已屏蔽的 IRQ。四锁组发布的验收记录见上表。[默认签名镜像四轮完整回执](../artifacts/v0301-runtime-rounds-20261202/ordinary-final-smoke/summary.json)
+
+可用 `tools/package_v0301_group_grants.py` 从部署 roster 生成规范授权内容及待签消息，用 `tools/verify_v0301_d01_startup.py` 的 `group-observation` 模式保存停止后的 QMP 物理读回，用 `tools/verify_v0301_multi_lock.py` 再核对原始计数、UART、锁获取结果与准入闩。

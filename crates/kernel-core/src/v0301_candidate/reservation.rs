@@ -145,7 +145,9 @@ impl Reservations {
             let mut sum = item.amount;
             for j in 0..self.len {
                 if self.items[j].kind == item.kind {
-                    sum = sum.checked_add(self.items[j].amount).ok_or(Error::Exhausted)?;
+                    sum = sum
+                        .checked_add(self.items[j].amount)
+                        .ok_or(Error::Exhausted)?;
                 }
             }
             for prev in &items[..i] {
@@ -173,6 +175,28 @@ impl Reservations {
                 *state = State::Committed;
             }
         }
+    }
+
+    /// Retire the exact committed bookkeeping row after its authoritative
+    /// owner has settled the terminal evidence and released the obligation.
+    /// Prepared and UNKNOWN rows retain their own distinct return paths.
+    pub fn retire_committed(&mut self, item: Reservation) -> Result<(), Error> {
+        let at = self.items[..self.len]
+            .iter()
+            .position(|current| current.id == item.id)
+            .ok_or(Error::Stale)?;
+        if self.items[at] != item {
+            return Err(Error::Stale);
+        }
+        if self.states[at] != State::Committed {
+            return Err(Error::Busy);
+        }
+        self.items.copy_within(at + 1..self.len, at);
+        self.states.copy_within(at + 1..self.len, at);
+        self.len -= 1;
+        self.items[self.len] = EMPTY;
+        self.states[self.len] = State::Prepared;
+        Ok(())
     }
 
     /// Record that a prepared reservation's outcome is UNKNOWN / in flight
@@ -258,10 +282,53 @@ mod reservation_tests {
     }
 
     #[test]
+    fn terminal_retirement_only_returns_the_exact_committed_slot() {
+        let mut ledger = Reservations::new();
+        let items: [Reservation; MAX_RESERVATIONS] =
+            core::array::from_fn(|i| r(i as u64 + 1, 1, 2));
+        let last = items.len() - 1;
+        ledger.prepare(&items[..last]).unwrap();
+        ledger.mark_inflight(items[0].id).unwrap();
+        ledger.commit_all();
+        ledger.prepare(&items[last..]).unwrap();
+        let retired = items[2];
+        let before = ledger;
+
+        assert_eq!(ledger.retire_committed(items[0]), Err(Error::Busy));
+        assert_eq!(ledger.retire_committed(items[last]), Err(Error::Busy));
+        assert_eq!(
+            ledger.retire_committed(Reservation {
+                amount: 3,
+                ..retired
+            }),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            ledger.retire_committed(Reservation { kind: 2, ..retired }),
+            Err(Error::Stale)
+        );
+        assert!(ledger.iter().eq(before.iter()));
+        assert_eq!(ledger.prepare(&[r(99, 1, 2)]), Err(Error::Exhausted));
+
+        ledger.retire_committed(retired).unwrap();
+        assert!(
+            ledger
+                .iter()
+                .eq(before.iter().filter(|(item, _)| *item != retired))
+        );
+        assert_eq!(ledger.retire_committed(retired), Err(Error::Stale));
+        ledger.prepare(&[r(99, 1, 2)]).unwrap();
+        assert_eq!(ledger.len(), MAX_RESERVATIONS);
+        assert_eq!(ledger.get(last), Some((r(99, 1, 2), State::Prepared)));
+    }
+
+    #[test]
     fn prepare_registers_each_item_as_prepared() {
         let mut ledger = Reservations::new();
         assert!(ledger.is_empty());
-        ledger.prepare(&[r(1, 1, 10), r(2, 2, 20), r(3, 1, 30)]).unwrap();
+        ledger
+            .prepare(&[r(1, 1, 10), r(2, 2, 20), r(3, 1, 30)])
+            .unwrap();
         assert_eq!(ledger.len(), 3);
         assert_eq!(ledger.get(0), Some((r(1, 1, 10), State::Prepared)));
         assert_eq!(ledger.get(1), Some((r(2, 2, 20), State::Prepared)));
@@ -288,21 +355,33 @@ mod reservation_tests {
         // batch must NOT be registered.
         let mut ledger = Reservations::new();
         ledger.prepare(&[r(1, 1, 10)]).unwrap();
-        assert_eq!(ledger.prepare(&[r(2, 1, 10), r(1, 1, 10)]), Err(Error::Invalid));
+        assert_eq!(
+            ledger.prepare(&[r(2, 1, 10), r(1, 1, 10)]),
+            Err(Error::Invalid)
+        );
         assert_eq!(ledger.len(), 1);
         assert!(ledger.find(2).is_none());
         // Collision inside the batch itself.
         let mut fresh = Reservations::new();
-        assert_eq!(fresh.prepare(&[r(3, 1, 5), r(3, 2, 5)]), Err(Error::Invalid));
+        assert_eq!(
+            fresh.prepare(&[r(3, 1, 5), r(3, 2, 5)]),
+            Err(Error::Invalid)
+        );
         assert!(fresh.is_empty());
     }
 
     #[test]
     fn invalid_fields_reject_the_whole_batch() {
         let mut ledger = Reservations::new();
-        assert_eq!(ledger.prepare(&[r(1, 1, 10), r(0, 1, 10)]), Err(Error::Invalid));
+        assert_eq!(
+            ledger.prepare(&[r(1, 1, 10), r(0, 1, 10)]),
+            Err(Error::Invalid)
+        );
         assert!(ledger.is_empty());
-        assert_eq!(ledger.prepare(&[r(1, 1, 10), r(2, 1, 0)]), Err(Error::Invalid));
+        assert_eq!(
+            ledger.prepare(&[r(1, 1, 10), r(2, 1, 0)]),
+            Err(Error::Invalid)
+        );
         assert!(ledger.is_empty());
     }
 
@@ -361,7 +440,9 @@ mod reservation_tests {
         let mut ledger = Reservations::new();
         ledger.prepare(&[r(1, 1, 10), r(2, 1, 20)]).unwrap();
         ledger.commit_all();
-        ledger.prepare(&[r(3, 2, 30), r(4, 2, 40), r(5, 3, 50)]).unwrap();
+        ledger
+            .prepare(&[r(3, 2, 30), r(4, 2, 40), r(5, 3, 50)])
+            .unwrap();
         ledger.mark_inflight(4).unwrap();
         let released = ledger.release_unused();
         assert_eq!(released.len(), 2);

@@ -10,15 +10,19 @@ import struct
 ROLES = (6, 7, 2, 8, 9, 3, 10, 11)
 ROSTER_LABEL = b"CYX/STARTUP-LIFECYCLE-PACKAGES/v1"
 GRANT_LABEL = b"CYX/STARTUP-ROLE-SERVICES/v1"
+ROSTER_BYTES = len(ROSTER_LABEL) + 32 + len(ROLES) * 66
 
 
-def prepare(roster, control, query, ipc):
+def validate_roster(roster):
     start = len(ROSTER_LABEL) + 32
-    if (len(roster) != start + len(ROLES) * 66 or not roster.startswith(ROSTER_LABEL)
+    if (len(roster) != ROSTER_BYTES or not roster.startswith(ROSTER_LABEL)
             or tuple(struct.unpack_from("<H", roster, start + i * 66)[0]
                      for i in range(len(ROLES))) != ROLES):
         raise ValueError("expected the exact lifecycle-packages-to-sign.bin")
 
+
+def prepare(roster, control, query, ipc):
+    validate_roster(roster)
     caps = [0] * len(ROLES)
     for item in control:
         role, mask = item.split(":")
@@ -57,7 +61,7 @@ def main():
     args = parser.parse_args()
     try:
         with args.lifecycle_message.open("rb") as source:
-            roster = source.read(len(ROSTER_LABEL) + 32 + len(ROLES) * 66 + 1)
+            roster = source.read(ROSTER_BYTES + 1)
         wire, message = prepare(roster, args.control, args.query_self, args.ipc)
         args.output.mkdir()
         (args.output / "role-services.bin").write_bytes(wire)

@@ -165,6 +165,51 @@ fn check_dependencies(actions: &[Action<'_>]) -> Result<(), Reject> {
     Ok(())
 }
 
+/// Validate the immutable action and dependency set before acquiring locks.
+/// The returned set is the exact ordered chain to acquire for live revalidation.
+pub fn preflight_group(
+    actions: &[Action<'_>],
+    overhead_ns: u64,
+    work_ns: u64,
+) -> Result<LockSet, Reject> {
+    let locks = group_lock_set(actions, overhead_ns, work_ns)?;
+    check_dependencies(actions)?;
+    Ok(locks)
+}
+
+/// Counter-tick equivalents of the observed local time and exclusive expiry.
+/// The counter clock supplies floor(ticks * 1e9 / frequency) nanoseconds.
+pub struct CommitWindow {
+    observed: u64,
+    expires: u64,
+}
+
+impl CommitWindow {
+    pub fn from_ns(observed: u64, expires: u64, frequency: u64) -> Result<Self, Reject> {
+        if frequency == 0 {
+            return Err(Reject::Invalid);
+        }
+        let first_tick = |ns| {
+            u64::try_from((u128::from(ns) * u128::from(frequency)).div_ceil(1_000_000_000))
+                .map_err(|_| Reject::Invalid)
+        };
+        Ok(Self {
+            observed: first_tick(observed)?,
+            expires: first_tick(expires)?,
+        })
+    }
+
+    pub fn check(&self, tick: u64) -> Result<(), Reject> {
+        if tick < self.observed {
+            return Err(Reject::Stale);
+        }
+        if tick >= self.expires {
+            return Err(Reject::Expired);
+        }
+        Ok(())
+    }
+}
+
 /// Atomic whole-group publication. Preflight first; only after it passes do
 /// the callbacks run inside the real ordered lock chain:
 /// - `revalidate`: re-check rules/mode/deadline/base_plan_version/dependency
@@ -204,17 +249,13 @@ pub fn publish_group(
     }
     let reservations = &reservations[..count];
 
-    let locks = match group_lock_set(actions, overhead_ns, work_ns) {
+    let locks = match preflight_group(actions, overhead_ns, work_ns) {
         Ok(locks) => locks,
         Err(reject) => {
             release(reservations);
             return Err(reject);
         }
     };
-    if let Err(reject) = check_dependencies(actions) {
-        release(reservations);
-        return Err(reject);
-    }
     let root = match revalidate(&locks) {
         Ok(root) => root,
         Err(reject) => {
@@ -285,6 +326,26 @@ mod publish_tests {
             group_lock_set(&no_keys, OVERHEAD, WORK),
             Err(Reject::Invalid)
         ));
+    }
+
+    #[test]
+    fn commit_time_uses_the_clock_after_acquisition() {
+        for hz in [62_500_000, 99_999_937, 1_000_000_000, 2_500_000_000] {
+            let window = CommitWindow::from_ns(17, 129, hz).unwrap();
+            for ticks in 0..400 {
+                let ns = u128::from(ticks) * 1_000_000_000 / u128::from(hz);
+                let expected = if ns < 17 {
+                    Err(Reject::Stale)
+                } else if ns >= 129 {
+                    Err(Reject::Expired)
+                } else {
+                    Ok(())
+                };
+                assert_eq!(window.check(ticks), expected);
+            }
+        }
+        assert!(CommitWindow::from_ns(1, 2, 0).is_err());
+        assert!(CommitWindow::from_ns(1, u64::MAX, u64::MAX).is_err());
     }
 
     #[test]

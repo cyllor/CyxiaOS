@@ -34,8 +34,9 @@
 //!   §7.5.3.1 L133 — tests must include old-root reclamation.
 //!
 //! Mock callbacks with Cell/RefCell counters prove acquisition order, reverse
-//! release, budget fail-closed, the 4-attempt yield, and the old-root
-//! reclamation contract. No real lock acquisition or IRQ masking happens here.
+//! release, budget fail-closed, the 4-attempt yield, and old-root reclamation.
+//! The resolved-gate tests acquire actual atomics with a test clock.
+//! Physical timing and IRQ masking belong to the native adapter.
 //!
 //! NOTE on case ④ (empty LockSet): `LockSet::preflight` rejects empty input
 //! (locks.rs returns Error::Invalid), and it is the only public constructor, so
@@ -44,8 +45,12 @@
 //! empty-input rejection is asserted at the constructor. If a1 later exposes an
 //! empty constructor, extend `minimum_lock_set_acquires_cleanly` accordingly.
 
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    sync::atomic::{AtomicBool, Ordering},
+};
 
+use cyxia_kernel_core::v0301_candidate::multi_lock::AcquisitionStop;
 use cyxia_kernel_core::{
     control_plane::{
         Error,
@@ -56,7 +61,10 @@ use cyxia_kernel_core::{
     },
     v0301_candidate::{
         locks::{Class, Key, LockSet},
-        multi_lock::{AttemptLoop, IntervalBudget, acquire_ordered},
+        multi_lock::{
+            AttemptLoop, IntervalBudget, acquire_ordered, acquire_resolved, acquisition_tick_limit,
+            release_resolved,
+        },
         publish::{Action, Reject, Reservation, publish_group},
     },
 };
@@ -98,6 +106,141 @@ fn lock_set(input: &[Key]) -> LockSet {
 /// Policy(0). Root/Policy ids must be 0 (preflight enforces).
 fn scrambled_five() -> [Key; 5] {
     [shard(2, 5), ROOT, family(3), shard(1, 2), POLICY]
+}
+
+#[test]
+fn resolved_tick_limit_floors_without_overflow() {
+    assert_eq!(acquisition_tick_limit(0), Err(Error::Clock));
+    assert_eq!(acquisition_tick_limit(199_999), Ok(0));
+    assert_eq!(acquisition_tick_limit(200_000), Ok(1));
+    assert_eq!(acquisition_tick_limit(62_500_000), Ok(312));
+    assert_eq!(
+        acquisition_tick_limit(1_000_000_000),
+        Ok(ACQUISITION_BUDGET_NS)
+    );
+    assert_eq!(acquisition_tick_limit(u64::MAX), Ok(u64::MAX / 200_000));
+}
+
+#[test]
+fn resolved_accepts_one_to_eight_gates_only_and_returns_exact_last_tick() {
+    let gates = [const { AtomicBool::new(false) }; MAX_LOCKS_PER_IRQ_OFF + 1];
+    let refs = gates.each_ref();
+    for count in 1..=MAX_LOCKS_PER_IRQ_OFF {
+        let before = 1000;
+        let budget = 312;
+        let mut acquired = 0;
+        let last = acquire_resolved(&refs[..count], before, budget, || {
+            acquired += 1;
+            assert!(
+                gates[..acquired]
+                    .iter()
+                    .all(|gate| gate.load(Ordering::Acquire))
+            );
+            assert!(
+                gates[acquired..]
+                    .iter()
+                    .all(|gate| !gate.load(Ordering::Acquire))
+            );
+            before + budget * acquired as u64 / count as u64
+        });
+        assert_eq!(last, Ok(before + budget));
+        assert_eq!(acquired, count);
+        release_resolved(&refs[..count]);
+        assert!(gates.iter().all(|gate| !gate.load(Ordering::Acquire)));
+    }
+    assert_eq!(
+        acquire_resolved(&[], 0, 1, || panic!()),
+        Err(AcquisitionStop {
+            reason: Error::Invalid,
+            held: 0,
+            tick: 0
+        })
+    );
+    assert_eq!(
+        acquire_resolved(&refs, 0, 1, || panic!()),
+        Err(AcquisitionStop {
+            reason: Error::Invalid,
+            held: 0,
+            tick: 0
+        })
+    );
+    assert!(gates.iter().all(|gate| !gate.load(Ordering::Acquire)));
+}
+
+#[test]
+fn resolved_releases_current_and_prior_gates_on_budget_or_regressing_clock() {
+    let first = AtomicBool::new(false);
+    let second = AtomicBool::new(false);
+    let untouched = AtomicBool::new(true);
+    let gates = [&first, &second, &untouched];
+    for (ticks, expected) in [
+        ([502, 813], Error::Exhausted), // exact cap is tick 812
+        ([501, 500], Error::Clock),     // later read falls even though it is >= before
+        ([499, 813], Error::Clock),     // first sample is before the interval
+    ] {
+        let mut values = ticks.into_iter();
+        assert_eq!(
+            acquire_resolved(&gates, 500, 312, || values.next().unwrap()),
+            Err(AcquisitionStop {
+                reason: expected,
+                held: if ticks[0] < 500 { 1 } else { 2 },
+                tick: if ticks[0] < 500 { ticks[0] } else { ticks[1] }
+            })
+        );
+        assert!(!first.load(Ordering::Acquire));
+        assert!(!second.load(Ordering::Acquire));
+        assert!(untouched.load(Ordering::Acquire));
+        assert_eq!(values.len(), usize::from(ticks[0] < 500));
+    }
+    assert_eq!(
+        acquire_resolved(&gates[..1], u64::MAX, 0, || 0),
+        Err(AcquisitionStop {
+            reason: Error::Clock,
+            held: 1,
+            tick: 0
+        })
+    );
+    assert!(!first.load(Ordering::Acquire));
+    assert_eq!(
+        acquire_resolved(&gates[..1], u64::MAX, 0, || u64::MAX),
+        Ok(u64::MAX)
+    );
+    release_resolved(&gates[..1]);
+}
+
+#[test]
+fn resolved_contention_never_releases_the_held_gate_or_checks_later_gates() {
+    let available = AtomicBool::new(false);
+    let occupied = AtomicBool::new(true);
+    let later = AtomicBool::new(false);
+    let mut samples = 0;
+    assert_eq!(
+        acquire_resolved(&[&available, &occupied, &later], 33, 1, || {
+            samples += 1;
+            assert!(available.load(Ordering::Acquire));
+            assert!(occupied.load(Ordering::Acquire));
+            assert!(!later.load(Ordering::Acquire));
+            34
+        }),
+        Err(AcquisitionStop {
+            reason: Error::Busy,
+            held: 1,
+            tick: 34
+        })
+    );
+    assert_eq!(samples, 1);
+    assert!(!available.load(Ordering::Acquire));
+    assert!(occupied.load(Ordering::Acquire));
+    assert!(!later.load(Ordering::Acquire));
+    assert_eq!(
+        acquire_resolved(&[&occupied, &later], 0, 1, || panic!()),
+        Err(AcquisitionStop {
+            reason: Error::Busy,
+            held: 0,
+            tick: 0
+        })
+    );
+    assert!(occupied.load(Ordering::Acquire));
 }
 
 // ---------------------------------------------------------------------------

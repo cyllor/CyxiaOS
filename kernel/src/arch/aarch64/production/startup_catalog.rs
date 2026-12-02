@@ -15,6 +15,10 @@ use cyxia_kernel_core::security::offline_config_v1::{
 use cyxia_kernel_core::security::recovery_proof_store::RecoveryLocator;
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::security::startup_catalog_v0199::file_volume::UnifiedFileVolume;
+#[cfg(cyxia_group_grants)]
+use cyxia_kernel_core::security::startup_catalog_v0199::{
+    group_grants::VerifiedGroupGrants, role_services::RoleServices,
+};
 use cyxia_kernel_core::security::{Error, startup_catalog_v0199::PinnedStartupCatalog};
 
 const CATALOG: PinnedStartupCatalog<'static> = PinnedStartupCatalog {
@@ -341,6 +345,27 @@ pub(super) fn verify_lifecycle_packages(config: &VerifiedOfflineConfig<'_>) -> R
         include_bytes!(concat!(
             env!("OUT_DIR"),
             "/startup-catalog/lifecycle-packages.sig"
+        )),
+    )
+}
+
+#[cfg(cyxia_group_grants)]
+pub(super) fn group_grants(
+    config: &VerifiedOfflineConfig<'_>,
+    services: RoleServices,
+) -> Result<VerifiedGroupGrants, Error> {
+    VerifiedGroupGrants::verify(
+        &CATALOG,
+        config,
+        super::role_loader::lifecycle_package_digests(),
+        services,
+        include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/startup-catalog/group-grants.bin"
+        )),
+        include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/startup-catalog/group-grants.sig"
         )),
     )
 }

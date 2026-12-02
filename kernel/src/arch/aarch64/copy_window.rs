@@ -79,6 +79,27 @@ pub(crate) fn cpu0_closed() -> bool {
     unsafe { entry.read_volatile() == 0 }
 }
 
+#[cfg(cyxia_group_grants)]
+pub(crate) fn cpu0_foreground_closed() -> bool {
+    if cpu::registered_slot() != Some(0) {
+        return false;
+    }
+    let (root, entry) = slot_path(0).expect("CPU0 copy slot");
+    let (root0, root1, tcr): (u64, u64, u64);
+    // SAFETY: CPU0 checks its own translations and descriptor between copies.
+    unsafe {
+        asm!("mrs {}, ttbr0_el1", "mrs {}, ttbr1_el1", "mrs {}, tcr_el1",
+             out(reg) root0, out(reg) root1, out(reg) tcr,
+             options(nostack, preserves_flags));
+        root0 == ptr::addr_of!(empty_l1) as u64
+            && root1 == root
+            // With software PAN, the empty TTBR0 closes user translations.
+            // TCR.EPD0 is an audit observation and is clear on this path.
+            && tcr & TCR_A1 != 0
+            && entry.read_volatile() == 0
+    }
+}
+
 struct MaskDaif(u64);
 
 impl MaskDaif {

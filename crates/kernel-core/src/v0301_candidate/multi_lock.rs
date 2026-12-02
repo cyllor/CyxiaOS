@@ -3,11 +3,11 @@
 //!
 //! SCOPE — this module is the ORDERING/ACCOUNTING logic the G1 lock-chain
 //! freeze will bind to. It is NOT the freeze and does NOT claim it:
-//! - It performs no lock acquisition, no DAIF mask/restore, no unsafe and no
-//!   allocation. The real ordered try_lock machinery, the physical-counter
-//!   metering and the frozen worst-case lock-chain call graph remain G1
-//!   deliverables, supplied by the production callbacks (a1-prod), under the
-//!   same caller-supplied-monotonic-ns trust model as
+//! - The native owner resolves the actual gates and supplies the monotonic
+//!   physical clock. This module handles their bounded atomic acquisition
+//!   and rollback without masking DAIF, allocating or using unsafe code.
+//!   Whole-interval metering and the frozen worst-case lock-chain call graph
+//!   remain native G1 obligations under the same trust model as
 //!   [`crate::control_plane::policy_lock_v0199`] and [`super::versions`].
 //! - Durations are reported by the callbacks; this module never invents a
 //!   duration and does not certify the design 5μs as a measured guarantee
@@ -37,10 +37,89 @@ use crate::control_plane::{
         WORK_BUDGET_NS,
     },
 };
+use core::sync::atomic::{AtomicBool, Ordering};
 
 // 45+5≤50 is mandatory metering (spec L5031); the split budgets sum to the
 // total cap exactly, so the per-bucket caps below already bound the total.
 const _: () = assert!(ACQUISITION_BUDGET_NS + WORK_BUDGET_NS == IRQ_OFF_BUDGET_NS);
+
+/// Compute the inclusive acquisition limit before entering the measured interval.
+/// Round down so a fractional tick cannot increase the budget.
+pub fn acquisition_tick_limit(frequency: u64) -> Result<u64, Error> {
+    if frequency == 0 {
+        return Err(Error::Clock);
+    }
+    let ticks = u128::from(ACQUISITION_BUDGET_NS) * u128::from(frequency) / 1_000_000_000;
+    u64::try_from(ticks).map_err(|_| Error::Clock)
+}
+
+/// The last physical sample available when acquisition stopped. All
+/// `held` gates have already been released when this is returned.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AcquisitionStop {
+    pub reason: Error,
+    pub held: usize,
+    pub tick: u64,
+}
+
+/// Try each protected, pre-resolved gate exactly once in the supplied order.
+/// The native owner must supply the canonical ordered gates and an ordered
+/// physical counter, and measure the ending release and IRQ restore itself.
+/// Success keeps all gates held and returns the last physical sample.
+#[inline]
+pub fn acquire_resolved(
+    gates: &[&AtomicBool],
+    before: u64,
+    limit: u64,
+    mut clock: impl FnMut() -> u64,
+) -> Result<u64, AcquisitionStop> {
+    if gates.is_empty() || gates.len() > MAX_LOCKS_PER_IRQ_OFF {
+        return Err(AcquisitionStop {
+            reason: Error::Invalid,
+            held: 0,
+            tick: before,
+        });
+    }
+    let mut previous = before;
+    for (index, gate) in gates.iter().enumerate() {
+        if gate
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            release_resolved(&gates[..index]);
+            return Err(AcquisitionStop {
+                reason: Error::Busy,
+                held: index,
+                tick: previous,
+            });
+        }
+        let tick = clock();
+        let error = if tick < previous {
+            Error::Clock
+        } else if tick - before > limit {
+            Error::Exhausted
+        } else {
+            previous = tick;
+            continue;
+        };
+        // The current gate was acquired, so it belongs to our held prefix.
+        release_resolved(&gates[..=index]);
+        return Err(AcquisitionStop {
+            reason: error,
+            held: index + 1,
+            tick,
+        });
+    }
+    Ok(previous)
+}
+
+/// Release a held list in reverse. The caller owns every gate in the slice.
+#[inline]
+pub fn release_resolved(gates: &[&AtomicBool]) {
+    for gate in gates.iter().rev() {
+        gate.store(false, Ordering::Release);
+    }
+}
 
 /// Shared budget of ONE continuous IRQ-off interval. Accumulates caller-
 /// reported nanoseconds; single and multiple locks charge the same instance.

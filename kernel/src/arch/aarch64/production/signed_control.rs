@@ -349,15 +349,8 @@ pub(super) fn dispatch(
     if !authenticated_call(caller, capabilities, selector, call) {
         return RpcError::Auth as i64;
     }
-    // CI-004 INT (strictly opt-in): route a group publication — SubmitPlan with
-    // an action count of 1..=16 — to the candidate single-IRQ-off-interval group
-    // path (`native::publish_group_dispatch`, a thin bridge to
-    // `group_dispatch::publish_group_dispatch`). Compiled only with the
-    // sharded-tickets feature AND a signed startup catalog AND the business
-    // package that owns `native`. The default single-action `native::publish`
-    // arm below is unchanged, and this branch does not exist in a default build.
-    // Success returns the group's global plan_version; errors map exactly as the
-    // default path.
+    // SubmitPlan returns status to EL0. QueryPlan carries the accepted version,
+    // including on an exact retry of a group publication.
     #[cfg(all(
         cyxia_business_package,
         feature = "v0301-sharded-tickets",
@@ -365,7 +358,7 @@ pub(super) fn dispatch(
     ))]
     if call.operation == Syscall::SubmitPlan && (1..=16).contains(&call.args[3]) {
         return match native::publish_group_dispatch(caller, selector, call.args) {
-            Ok(version) => version as i64,
+            Ok(_) => 0,
             Err(error) => error as i64,
         };
     }

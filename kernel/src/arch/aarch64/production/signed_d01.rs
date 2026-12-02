@@ -6,7 +6,7 @@ use cyxia_kernel_core::control_plane::{
     Error, Identity,
     action_schema_v2::ActionV2,
     apply_work_v1::ApplyWorkV1,
-    cpu0_v0199::{BUSINESS_MASK, BUSINESS_THREAD_ID_BASE, ONLINE},
+    cpu0_v0199::{BUSINESS_MASK, ONLINE},
     snapshot_store_v3::{DomainObservation, Target},
 };
 use cyxia_prototype::domains::{Error as SchedulerError, ObjectKey, PolicyStamp, tasks::Scheduler};
@@ -18,27 +18,48 @@ pub(super) struct D01Observation {
     pub sampled_ns: u64,
     pub ledger_generation: u64,
     pub core_generation: u64,
+    #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+    ordinary: Option<OrdinaryD01>,
+}
+
+/// The actual D01 target registered as the ordinary boot-admitted group.
+/// Only the native scheduler's CPU0 observation can provide this proof.
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct OrdinaryD01 {
+    object: Identity,
+}
+
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+impl OrdinaryD01 {
+    pub(super) const fn matches(self, target: Identity) -> bool {
+        self.object.id == target.id && self.object.generation == target.generation
+    }
+}
+
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+impl D01Observation {
+    pub(super) fn ordinary_for(self, resolved: Target) -> Result<OrdinaryD01, Error> {
+        self.ordinary
+            .filter(|proof| {
+                proof.matches(resolved.object) && target(proof.object.generation) == resolved
+            })
+            .ok_or(Error::Stale)
+    }
 }
 
 pub(super) const fn target(epoch: u64) -> Target {
+    let key = signed_business::ordinary_group(epoch);
     Target {
         domain: 1,
         object: Identity {
-            id: BUSINESS_THREAD_ID_BASE,
-            generation: epoch,
+            id: key.id,
+            generation: key.generation,
         },
         owner: Identity {
             id: 1,
             generation: epoch,
         },
-    }
-}
-
-fn group(epoch: u64) -> ObjectKey {
-    let object = target(epoch).object;
-    ObjectKey {
-        id: object.id,
-        generation: object.generation,
     }
 }
 
@@ -55,7 +76,7 @@ fn inspect<T>(
         {
             return Err(Error::Stale);
         }
-        access(scheduler, group(epoch))
+        access(scheduler, signed_business::ordinary_group(epoch))
     })
     .ok_or(Error::Busy)?
 }
@@ -89,10 +110,11 @@ pub(super) fn observe(epoch: u64, _now_ns: u64) -> Result<D01Observation, Error>
         if threads == 0 {
             return Err(Error::Stale);
         }
+        let registered = target(epoch);
         let sampled_ns = now_ns();
         Ok(D01Observation {
             domain: DomainObservation {
-                target: target(epoch),
+                target: registered,
                 fields: [Some(runnable as u64), None, None, None],
             },
             current_weight: scheduler
@@ -103,6 +125,12 @@ pub(super) fn observe(epoch: u64, _now_ns: u64) -> Result<D01Observation, Error>
             // Any loss of the fixed scheduler layout closes access above.
             ledger_generation: epoch,
             core_generation: epoch,
+            #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+            ordinary: (cyxia_arch_aarch64::cpu::slot() == 0
+                && signed_business::ordinary_group_registered(object))
+            .then_some(OrdinaryD01 {
+                object: registered.object,
+            }),
         })
     })
 }

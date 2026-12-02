@@ -196,20 +196,37 @@ const fn hex(s: &str) -> [u8; 32] {
 }
 
 #[cfg(control_role = "2")]
-fn candidate_digest(mut snapshot: [u8; 264], base: u64) -> [u8; 32] {
+fn candidate_digest(snapshot: &[u8; 264], base: u64) -> [u8; 32] {
+    const LABEL: &[u8; 31] = b"CYX/REGISTERED-CANDIDATES/v0199";
     const CONFIG: [u8; 32] = hex(env!("CYX_CONTROL_CATALOG_DIGEST_HEX"));
-    snapshot[72 + 6 * 16 + 2..72 + 7 * 16].fill(0);
-    let label = b"CYX/REGISTERED-CANDIDATES/v0199";
+    // SnapshotReply v3 starts with the LE magic 0x4359534e. The signed
+    // candidate label, deployment hash and this first byte fill one block.
+    const FIRST_BLOCK: [u8; 64] = {
+        let mut bytes = [0; 64];
+        let mut i = 0;
+        while i < LABEL.len() {
+            bytes[i] = LABEL[i];
+            i += 1;
+        }
+        let mut j = 0;
+        while j < CONFIG.len() {
+            bytes[i + j] = CONFIG[j];
+            j += 1;
+        }
+        bytes[63] = 0x4e;
+        bytes
+    };
+    const PREFIX: audit_hash::Sha256Prefix = audit_hash::Sha256Prefix::new(&FIRST_BLOCK);
+
     let mut bytes = [0; 408];
-    bytes[..31].copy_from_slice(label);
-    bytes[31..63].copy_from_slice(&CONFIG);
-    bytes[63..327].copy_from_slice(&snapshot);
+    bytes[63..327].copy_from_slice(snapshot);
+    bytes[63 + 72 + 6 * 16 + 2..63 + 72 + 7 * 16].fill(0);
     let mut at = 328;
     // Fields 1..4 are native D01 measurements. Fields 5, 6 and 7 are
     // the live weight ordinal, absent usage and healthy business layout.
     for i in 0..4 {
         let present = snapshot[72 + (8 + i) * 16 + 2];
-        let value = get64(&snapshot, 72 + (8 + i) * 16 + 8);
+        let value = get64(snapshot, 72 + (8 + i) * 16 + 8);
         bytes[at] = present;
         put(&mut bytes, at + 1, value.to_le_bytes());
         at += 9;
@@ -218,16 +235,23 @@ fn candidate_digest(mut snapshot: [u8; 264], base: u64) -> [u8; 32] {
     bytes[at + 1] = u8::from(base != 0);
     bytes[at + 18] = 1;
     bytes[at + 19] = 1;
-    if base == 0 {
+    let len = if base == 0 {
         put(&mut bytes, 391, 2u16.to_le_bytes());
         bytes[393..403].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0]);
-        audit_hash::sha256(&bytes[..403])
+        403
     } else {
         // Recovery rounds occur after the one-window weight hold. Weight
         // 4 is now a legal adjacent candidate but outside this signed rule.
         put(&mut bytes, 391, 3u16.to_le_bytes());
         bytes[393..].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0, 2, 0, 2, 4, 0]);
-        audit_hash::sha256(&bytes)
+        408
+    };
+    if bytes[63] == FIRST_BLOCK[63] {
+        PREFIX.digest(&bytes[64..len])
+    } else {
+        // Preserve the digest of the actual bytes on any unexpected header.
+        bytes[..63].copy_from_slice(&FIRST_BLOCK[..63]);
+        audit_hash::sha256(&bytes[..len])
     }
 }
 
@@ -295,7 +319,7 @@ fn controller(cap: u64, boot: u64, base: u64) -> u64 {
         put(&mut r, 108, 3u32.to_le_bytes());
         put(&mut r, 152, 3u32.to_le_bytes());
         put(&mut r, 160, hex(env!("CYX_CONTROL_RULE_HASH_HEX")));
-        put(&mut r, 224, candidate_digest(snapshot, base));
+        put(&mut r, 224, candidate_digest(&snapshot, base));
         wire = plan(&r, sampled, base);
         put(&mut r, 192, audit_hash::sha256(&wire));
         let result = service(cap, &r, &mut output);

@@ -1,12 +1,226 @@
+from hashlib import sha256
+from pathlib import Path
+import shutil
 import struct
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import verify_v0301_d01_startup
+import verify_v020_role_recovery as recovery
+from package_v020_role_services import ROLES, ROSTER_LABEL
+from package_v0301_group_grants import prepare as prepare_group_grants
+from test_v020_signed_scratch_vector import FIXTURE, sign_scratch_fixture
+from transport import FrameDecoder
 from verify_v0301_d01_startup import (DECISION_MAGIC, NATIVE_DECISION_TURN,
                                       SIGNED_EARLY_TRACE_BYTES, SIGNED_FRAME_SPAN,
                                       SIGNED_HEADER, SIGNED_ROW, WINDOW_NS, budget_prefix,
-                                      decode_applied, read_decision_totals, read_verified_prefix,
+                                      decode_applied, group_grant_inputs, group_startup_evidence,
+                                      read_decision_totals, read_verified_prefix,
                                       verify_decision_totals, verify_negative, verify_positive)
+from verify_v0301_multi_lock import (MULTI_LOCK_CLOCK, MULTI_LOCK_CLOSED, RECORDS, REFUSAL_ROW, ROW, UART_HEADER,
+                                     decode_multi_lock, stopped_uart_tail, verify_stopped_readback)
+
+
+class GroupGrantPackagingTests(unittest.TestCase):
+    def setUp(self):
+        pairs = b"".join(struct.pack("<H", role) + bytes([role]) * 32 + bytes([role + 16]) * 32
+                         for role in ROLES)
+        self.roster = ROSTER_LABEL + sha256(FIXTURE.read_bytes()).digest() + pairs
+        self.scope = (1, 0x100, 1, 0xfee0, 1)
+
+    @unittest.skipUnless(shutil.which("openssl"), "OpenSSL required for independent group signing")
+    def test_group_wire_and_detached_signature_match_rust_decoder_vector(self):
+        wire, message = prepare_group_grants(self.roster, [self.scope], 1, 9)
+        self.assertEqual(wire.hex(), "4359584752503031010001000000000009000000000000000100010002000800"
+                         "000100000000000001000000000000000100000000000000e0fe0000000000000101000000000000")
+        self.assertEqual(sha256(message).hexdigest(), "9c5ef6472e138e9cd1f7cf113e1fd00b0fd4893aee722cae6fd8d1ae9b6c827c")
+        with TemporaryDirectory() as directory:
+            self.assertEqual(sign_scratch_fixture(Path(directory), message).hex(),
+                             "937438d60a19ee9fcfde6f8975018ca61c5b06e8d2c6bc1fb45afef8f62cd642e1"
+                             "47fba4b9bd984edcd0b5a34d0b772748b53dd99ac118ae50bde66f35df2f08")
+
+    def test_canonical_sort_and_kernel_bounds(self):
+        upper = (15, 0xffff_ffff_ffff_ffff, 1, 2, 15)
+        wire, _ = prepare_group_grants(self.roster, [upper, self.scope], 2, 9)
+        self.assertEqual(wire, prepare_group_grants(self.roster, [self.scope, upper], 2, 9)[0])
+        wrong_role = bytearray(self.roster)
+        wrong_role[len(ROSTER_LABEL) + 32] ^= 1
+        lower = self.scope
+        for roster, scopes, actions, boot in (
+            (self.roster + b"\0", [lower], 1, 9), (wrong_role, [lower], 1, 9),
+            (self.roster, [], 1, 9), (self.roster, [lower] * 17, 1, 9),
+            (self.roster, [lower], 2, 9), (self.roster, [lower], 0, 9),
+            (self.roster, [lower], 1, 0), (self.roster, [lower], 1, (1 << 64) - 1),
+            (self.roster, [lower, (*lower[:2], 2, *lower[3:])], 2, 9),
+            (self.roster, [(16, *lower[1:])], 1, 9), (self.roster, [(1, 0, *lower[2:])], 1, 9),
+            (self.roster, [(*lower[:2], 0, *lower[3:])], 1, 9),
+            (self.roster, [(*lower[:3], 0, 1)], 1, 9), (self.roster, [(*lower[:4], 16)], 1, 9),
+        ):
+            with self.subTest(scopes=scopes, actions=actions, boot=boot), self.assertRaises(ValueError):
+                prepare_group_grants(roster, scopes, actions, boot)
+
+    def test_observer_binds_wire_and_signature_to_elf(self):
+        wire, _ = prepare_group_grants(self.roster, [self.scope], 1, 9)
+        signature = bytes(range(64))
+        with TemporaryDirectory() as directory:
+            catalog = Path(directory)
+            self.assertIsNone(group_grant_inputs(wire + signature, catalog))
+            (catalog / "group-grants.bin").write_bytes(wire)
+            with self.assertRaisesRegex(ValueError, "must be paired"):
+                group_grant_inputs(wire, catalog)
+            (catalog / "group-grants.sig").write_bytes(signature)
+            self.assertEqual(group_grant_inputs(wire + signature, catalog)["group-grants.bin"],
+                             sha256(wire).hexdigest())
+            for image in (wire, wire + wire + signature):
+                with self.subTest(size=len(image)), self.assertRaisesRegex(ValueError, "exact linked group input"):
+                    group_grant_inputs(image, catalog)
+
+
+class MultiLockReadbackTests(unittest.TestCase):
+    def bank(self, header, rows, failure=(0,) * 8):
+        return b"".join(map(lambda row: ROW.pack(*row), (header, failure, *rows))) + bytes(
+            (RECORDS - len(rows)) * ROW.size)
+
+    def test_opt_in_has_distinct_d01_and_multi_lock_latches(self):
+        d01 = "_ZN12cyxia_kernel3smp10production14signed_control6native11policy_lock17ADMISSIONS_CLOSED17h1E"
+        group = "_ZN12cyxia_kernel3smp10production14signed_control6native19multi_lock_interval17ADMISSIONS_CLOSED17h2E"
+        sym = {"V020_SIGNED_POLICY_LOCK": {"pa": 4096, "size": 2176}, d01: {"pa": 8192, "size": 1}}
+        nm = f"{group} b c000 1\n{d01} b 2000 1\n"
+        with patch.object(recovery, "toolchain_bin", return_value=Path(".")), \
+                patch.object(recovery.subprocess, "check_output", return_value=nm), \
+                patch.object(recovery, "symbol", side_effect=lambda image, name: sym[name]), \
+                patch.object(recovery, "dump", side_effect=[bytes(2176), b"\0"]) as dump:
+            self.assertEqual(recovery.read_policy_lock("elf", b"", None, Path("."))["status"], "NOT_RUN")
+        self.assertEqual(dump.call_args.args[2:], (8192, 1))
+
+    def test_empty_or_already_masked_is_not_top_level_interval_evidence(self):
+        empty = self.bank((0,) * 8, [])
+        self.assertEqual(decode_multi_lock(empty, b"\0", [])["status"], "NOT_RUN")
+        self.assertEqual(decode_multi_lock(empty, b"\1", [MULTI_LOCK_CLOCK + " a=0 b=0 c=0"])["status"],
+                         "CLOCK_UNMEASURED")
+        sample = (0x3c0, 1, 8, 62_500_000, 100, 150, 180, 220)
+        raw = self.bank((1, 0, 1, 0, 0, 496, 1472, 1936), [sample])
+        status = decode_multi_lock(raw, b"\0", [])
+        self.assertEqual((status["status"], status["formal_status"], status["max_acquired_lock_count"]),
+                         ("ENTERED_WITH_IRQ_MASKED", "NOT_RUN", 8))
+        busy = (0x340, 0, 8, 62_500_000, 100, 100, 100, 180)
+        raw = self.bank((1, 1, 0, 0, 0, 0, 1296, 1296), [busy])
+        self.assertEqual(decode_multi_lock(raw, b"\0", [])["status"], "ONLY_NON_ACQUIRED_ATTEMPTS")
+
+    def test_single_interval_includes_release_overhead_and_sticky_failure(self):
+        # Pure parser vectors. Add one tick of total and two ticks of overhead
+        # to acquired samples just as the native meter does.
+        first = (0x340, 1, 8, 62_500_000, 100, 150, 180, 220)
+        failure = (0x340, 0, 8, 62_500_000, 300, 300, 300, 613)
+        header = (2, 1, 0, 0, 1, 496, 5024, 5024)
+        rows = [first, failure]
+        marker = MULTI_LOCK_CLOSED + " a=8 b=313 c=62500000"
+        raw = self.bank(header, rows, failure)
+        decoded = decode_multi_lock(raw, b"\1", [marker])
+        self.assertEqual(decoded["status"], "LIMIT_EXCEEDED")
+        self.assertEqual(decoded["samples"][1]["timing_ns"], (0, 5024, 5024))
+        for bad, latch, markers in (
+            (raw, b"\0", [marker]), (raw, b"\1", []),
+            (self.bank(header, rows, first), b"\1", [marker]),
+            (self.bank((3, *header[1:]), [*rows, first], failure), b"\1", [marker]),
+            (raw[:-1], b"\1", [marker]),
+        ):
+            with self.subTest(extent=len(bad), latch=latch, markers=markers), self.assertRaises(ValueError):
+                decode_multi_lock(bad, latch, markers)
+
+    def test_acquisition_refusal_binds_to_the_same_first_failed_interval(self):
+        sample = (0x340, 0, 4, 62_500_000, 1000, 1000, 1000, 4500)
+        raw = self.bank((1, 1, 0, 0, 1, 0, 56016, 56016), [sample], sample)
+        marker = MULTI_LOCK_CLOSED + " a=4 b=3500 c=62500000"
+        refusal = (2, 1, 1500, 1000, 4500)
+        measured = decode_multi_lock(raw, b"\1", [marker], REFUSAL_ROW.pack(*refusal))
+        self.assertEqual(measured["first_acquisition_refusal"]["reason"], "ACQUISITION_BUDGET_EXHAUSTED")
+        clock = decode_multi_lock(raw, b"\1", [marker], REFUSAL_ROW.pack(3, 1, 999, 1000, 4500))
+        self.assertEqual(clock["status"], "CLOCK_UNMEASURED")
+        self.assertIsNone(clock["samples"][0]["timing_ns"])
+        self.assertEqual(clock["total_max_ns"], 0)
+        for invalid in ((0,) * 5, (2, 0, 1500, 1000, 4500), (2, 5, 1500, 1000, 4500),
+                        (2, 1, 1312, 1000, 4500), (2, 1, 1500, 1000, 4501), (9, *refusal[1:])):
+            with self.subTest(refusal=invalid), self.assertRaises(ValueError):
+                decode_multi_lock(raw, b"\1", [marker], REFUSAL_ROW.pack(*invalid))
+
+    def test_recovered_intermediate_clock_excludes_only_its_interval(self):
+        first = (0x340, 1, 4, 62_500_000, 100, 110, 120, 130)
+        stopped = (0x340, 0, 4, 62_500_000, 1000, 1000, 1000, 1150)
+        header = (2, 1, 0, 1, 0, 176, 352, 496)
+        raw = self.bank(header, [first, stopped], stopped)
+        marker = MULTI_LOCK_CLOSED + " a=4 b=150 c=62500000"
+        refusal = REFUSAL_ROW.pack(3, 1, 999, 1000, 1150)
+        result = decode_multi_lock(raw, b"\1", [marker], refusal)
+        self.assertEqual(result["status"], "CLOCK_UNMEASURED")
+        self.assertEqual(result["invalid_clock"], 1)
+        self.assertEqual(result["samples"][0]["timing_ns"], (176, 352, 496))
+        self.assertIsNone(result["samples"][1]["timing_ns"])
+        self.assertEqual(result["samples"][1]["counter_ticks"], [1000, 1000, 1000, 1150])
+        self.assertEqual(result["total_max_ns"], 496)
+        with self.assertRaises(ValueError):
+            decode_multi_lock(raw, b"\1", [marker], REFUSAL_ROW.pack(0, 0, 0, 0, 0))
+
+    def test_legacy_unbound_clock_keeps_last_refusal_ticks_unmeasured(self):
+        stopped = (0x340, 0, 4, 62_500_000, 1000, 1000, 1000, 1150)
+        raw = self.bank((1, 1, 0, 0, 0, 0, 2416, 2416), [stopped])
+        marker = "V0301_SIGNED_MULTI_LOCK_CLOCK a=0 b=0 c=0"
+        result = decode_multi_lock(raw, b"\1", [marker])
+        self.assertEqual(result["status"], "CLOCK_UNMEASURED")
+        self.assertIsNone(result["samples"][0]["timing_ns"])
+        self.assertEqual(result["samples"][0]["counter_ticks"], [1000, 1000, 1000, 1150])
+        self.assertEqual(result["total_max_ns"], 0)
+
+    def test_offline_replay_requires_a_stopped_readback_of_the_linked_regions(self):
+        def command(index, operation, arguments=None):
+            return {"direction": "send", "message": {"execute": operation, "id": index,
+                                                        "arguments": arguments or {}}}
+
+        def reply(index, value):
+            return {"direction": "receive", "message": {"return": value, "id": index}}
+
+        regions = {"multi-lock.bin": {"pa": 1000, "size": 2176},
+                   "multi-lock-latch.bin": {"pa": 3200, "size": 1}}
+        stopped = [command(1, "stop"), reply(1, {}), command(2, "query-status"),
+                   reply(2, {"status": "paused", "running": False})]
+        ordinary = [command(3, "pmemsave", {"val": 1000, "size": 2176, "filename": "/raw/multi-lock.bin"}),
+                    reply(3, {})]
+        latch = [command(4, "pmemsave", {"val": 3200, "size": 1, "filename": "/raw/multi-lock-latch.bin"}),
+                 reply(4, {})]
+        verify_stopped_readback(stopped + ordinary + latch, regions)
+        for events in (stopped[2:] + ordinary + latch, stopped + [command(5, "cont")] + ordinary + latch,
+                       stopped + latch, stopped + ordinary + latch[:-1]):
+            with self.subTest(events=events), self.assertRaises(ValueError):
+                verify_stopped_readback(events, regions)
+
+    def test_group_stage_summary_distinguishes_startup_from_lock_and_applied(self):
+        lines = ["SMP_BOOT_OK a=4 b=15 c=0", "V020_SEC_D_BOOT_RECONCILE a=1 b=1 c=0",
+                 "V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0"]
+        lock = decode_multi_lock(self.bank((0,) * 8, []), b"\0", [])
+        status = group_startup_evidence(lines, {8: []}, {"group-grants.bin": "hash"},
+                                        [{}] * 3, lock, [])
+        self.assertEqual(status["formal_status"], "NOT_RUN")
+        self.assertEqual(status["stages"], dict(smp="PASSED", media_reconcile="RECONCILED",
+                         group_grant_inputs="EXACT_LINKED_PAIR", group_grant_authentication="NO_DIRECT_WITNESS",
+                         publisher_startup="SETTLED", controller="UNREADY", business="NOT_OBSERVED",
+                         retained_applied_receipt="NOT_OBSERVED", multi_lock="NOT_RUN"))
+        with self.assertRaisesRegex(ValueError, "same-boot control"):
+            group_startup_evidence([*lines, "V020_SIGNED_BUSINESS_READY a=2 b=14 c=0"], {8: []},
+                                   None, [], lock, [])
+
+    def test_stopped_uart_can_cut_only_the_next_frame(self):
+        decoder = FrameDecoder()
+        decoder.frames = decoder.last = 19
+        decoder.session = 3
+        prefix = UART_HEADER.pack(b"CYX1", 1, 0, 4, 3, 20) + b"mes"
+        for length in range(len(prefix) + 1):
+            decoder.buffer = prefix[:length]
+            self.assertEqual(stopped_uart_tail(decoder), length)
+        for invalid in (b"CYB", prefix[:16] + b"\x15" + prefix[17:], prefix + b"s" + bytes(4)):
+            decoder.buffer = invalid
+            with self.assertRaisesRegex(ValueError, "invalid partial frame"):
+                stopped_uart_tail(decoder)
 
 
 def report(plan, version):
@@ -44,6 +258,12 @@ class D01VerifierTests(unittest.TestCase):
             return verify_positive(lines, probes, control, lock, trace, 2)
 
         self.assertEqual(len(accept([first, second])), 2)
+        unbound = budget_prefix(trace_for([first, second]), {}, 1000)
+        self.assertEqual(unbound["decision_violations"], [])
+        self.assertEqual([(r["actor"], r["generation"]) for r in unbound["decision_unbound_rows"]],
+                         [(2, 1), (8, 1)])
+        with self.assertRaisesRegex(ValueError, "unbound"):
+            verify_positive(lines, probes, control, lock, unbound, 2)
         under = (8, 150000, 200000, 700000, 50400000, 3, 1)
         self.assertEqual(len(accept([first, under])), 2)
         cases = {

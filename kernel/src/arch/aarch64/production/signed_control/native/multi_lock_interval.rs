@@ -1,101 +1,17 @@
-//! F12 §3.2 / §7.5.3.1 — opt-in SINGLE continuous IRQ-off interval for the
-//! whole ordered short-lock chain (aarch64 production, CI-004 a1-prod).
-//!
-//! STRICTLY OPT-IN: compiled only with `v0301-sharded-tickets` AND
-//! `cyxia_startup_catalog`. The default D01 single-action path is neither
-//! modified, called nor shadowed here. The coordinator owns the cfg-gated
-//! `mod multi_lock_interval;` declaration and the protected-pool charge
-//! ([`INTERVAL_PROTECTED_BYTES`]); nothing here is reachable from a default
-//! build.
-//!
-//! # The gap this closes (vs. the existing single-lock `policy_lock`)
-//! `policy_lock::transfer_bounded` masks DAIF around ONE lock and ONE bounded
-//! copy: each metered transfer is its OWN continuous IRQ-off interval holding a
-//! single real lock. `group_publish`'s scaffold therefore ran the family / root
-//! / shard / object gates as separate per-transfer intervals (or not at all),
-//! which does NOT satisfy §7.5.3.1 / §3.2: the whole deduplicated ordered chain
-//! of ≤8 real locks must be acquired, held for the effective work, and released
-//! inside ONE continuous IRQ-off interval sharing ONE 50μs budget.
-//!
-//! This wrapper provides exactly that single interval. DAIF is masked ONCE and
-//! restored ONCE, bracketing the ENTIRE acquisition + work + release:
-//!
-//! ```text
-//! read outer DAIF
-//! isb; mrs cntpct_el0 -> before            (read BEFORE the mask, per reference)
-//! [if IRQ not already masked] msr daif, outer|I; isb
-//!   acquire_ordered(locks, budget,         (a1-core: stable order, ≤8 locks)
-//!       try_acquire = counter-bracketed chain_locks::try_lock,
-//!       release     = chain_locks::release)   (failure: reverse-release prefix)
-//!   [on success] mrs cntpct -> work_start; work(); mrs cntpct -> work_end
-//!   [on success] reverse-release ALL held locks (counter-bracketed)
-//!   charge work + release overhead to the shared IntervalBudget; check_total
-//! [if we masked] msr daif, outer            (restore the exact incoming DAIF)
-//! isb; mrs cntpct_el0 -> after
-//! IrqOffTiming::from_ticks(before, work_start, work_end, after, freq)
-//!   -> total ≤50μs / work ≤45μs / acquisition ≤5μs, else fail-closed
-//! ```
-//!
-//! The per-lock `try_acquire` counter reads and the work/release brackets add
-//! only `isb`/`mrs` — they NEVER touch DAIF. So the mask/restore pair is the
-//! only DAIF write of the whole interval, exactly as the reference protocol
-//! requires (single mask, single restore, one shared budget).
-//!
-//! # Metering and fail-closed (spec L1542/L1546/L1548/L1552)
-//! The physical-counter [`IrqOffTiming`] over `before..after` is the BINDING
-//! measured verdict: it brackets the entire mask→restore interval (including
-//! the mask/restore instructions, barriers and every counter read), so it
-//! cannot undercount. A conservative one-tick slack is added per bucket exactly
-//! as `policy_lock::Sample::upper_bound` does. The a1-core [`IntervalBudget`]
-//! is the in-interval accounting `acquire_ordered` requires: it charges each
-//! measured `try_lock` cost (early-aborting the acquisition if the 5μs
-//! acquisition bucket alone would overflow, BEFORE any work runs), then this
-//! wrapper charges effective work and reverse-release overhead and calls
-//! `check_total` before restoring IRQ. An overrun (or an invalid clock) latches
-//! a STICKY fault, closes new admission ([`admission_closed`]) and emits one
-//! recovery report. No lock is ever force-released: the held chain is always
-//! released in reverse and DAIF always restored, even on overrun.
-//!
-//! A COMPLETED critical section keeps its original status even when metering
-//! latched a fault — only the NEXT interval is fenced. This mirrors
-//! `policy_lock::transfer` and `group_publish::commit`: once `work` ran and
-//! returned `Ok`, the side effect is real, so reporting `Err` would mislead the
-//! caller into refunding / re-publishing an already-committed group. Acquisition
-//! failure (work never ran) is a clean `Err` and, for `Busy` contention only,
-//! retries up to [`MAX_TRY_INTERVALS`] independent intervals before yielding
-//! `Busy` (a1-core [`AttemptLoop`]).
-//!
-//! # Custody and safety
-//! Every call runs on CPU0 foreground (`run_interval` asserts `cpu::slot() == 0`,
-//! mirroring `with_control` / `chain_locks::with_chain`). No IRQ handler,
-//! secondary CPU or EL0 path references the private evidence or the chain
-//! registry. `work` is the caller's bounded critical section: it must perform no
-//! allocation, IPC, waiting or device operation and must itself be ≤45μs; this
-//! wrapper measures it and fail-closes on overrun but cannot bound an
-//! uncooperative caller. `chain_locks::try_lock` is non-blocking, so it is safe
-//! under IRQ-off and while holding other locks (§3.2).
-//!
-//! # Dependencies (fixed APIs, landed)
-//! - `cyxia_kernel_core::v0301_candidate::multi_lock` (a1-core): ordering /
-//!   shared-budget / attempt accounting, `#![forbid(unsafe_code)]`, host-tested.
-//! - `super::chain_locks` (a1-prod registry): one real `AtomicBool` per
-//!   registered `Key`; `try_lock`/`release`. The coordinator must mount BOTH
-//!   `mod chain_locks;` and `mod multi_lock_interval;` and register the derived
-//!   id-bearing keys (`chain_locks::register`) before acquisition; an
-//!   unregistered key is `Invalid` (terminal, never retried).
-//!
-//! # G1 status
-//! Candidate implementation evidence only. G1 is NOT frozen and no runtime PASS
-//! is claimed: the reachable lock-set freeze and the measured single IRQ-off
-//! full-chain proof remain G1 deliverables supplied by this production meter on
-//! a real signed fixture. The design 5μs is NOT a measured guarantee (L1558).
+//! Measure one ordered CPU0 lock chain under F12 §3.2. The caller resolves
+//! registered lock addresses and their order outside the measured interval.
+//! During acquisition the raw counter bounds cumulative elapsed time. After
+//! restoring DAIF the four physical timestamps are independently converted to
+//! the 45/5/50 µs limits, including every acquisition, unwind and barrier.
+//! The first clock fault or overrun closes new admission for this boot.
 
-// Belt-and-braces opt-in: even if the coordinator mounts this module without
-// both gates, the whole file stays inert in a default build.
 #![cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
 
+mod boundary;
+
 use super::super::super::signed_resident::report_recovery;
-use super::chain_locks;
+use super::chain_locks::BoundChain;
+use boundary::{Acquisition, Gates};
 use core::{
     arch::asm,
     mem::size_of,
@@ -105,10 +21,7 @@ use core::{
 use cyxia_arch_aarch64::{cpu, timer};
 use cyxia_kernel_core::{
     control_plane::{Error, policy_lock_v0199::IrqOffTiming},
-    v0301_candidate::{
-        locks::LockSet,
-        multi_lock::{AttemptLoop, IntervalBudget, acquire_ordered},
-    },
+    v0301_candidate::multi_lock::{AcquisitionStop, AttemptLoop, acquisition_tick_limit},
 };
 
 /// DAIF I (IRQ) bit, identical to `policy_lock::IRQ_MASK`. Only this bit is
@@ -203,8 +116,15 @@ impl Evidence {
     /// Record one attempt; returns whether it FAILED (overrun or invalid clock).
     /// Diagnostic counts use `saturating_add` (spec L5826/L7424); no verdict or
     /// admission decision reads them, so saturation cannot mask an overrun.
-    fn record(&mut self, sample: Sample) -> bool {
-        let failure = match sample.upper_bound() {
+    fn record(&mut self, sample: Sample, intermediate_clock_failed: bool) -> bool {
+        // Four ordered endpoints cannot validate a regression observed while
+        // acquiring the prefix, even when the counter recovers before restore.
+        let timing = if intermediate_clock_failed {
+            Err(Error::Clock)
+        } else {
+            sample.upper_bound()
+        };
+        let failure = match timing {
             Ok(timing) => {
                 self.work_max_ns = self.work_max_ns.max(timing.work_ns);
                 self.overhead_max_ns = self.overhead_max_ns.max(timing.overhead_ns);
@@ -247,7 +167,14 @@ static mut V0301_SIGNED_MULTI_LOCK_INTERVAL: Evidence = Evidence::EMPTY;
 /// coordinator charges it alongside `policy_lock::PROTECTED_BYTES`,
 /// `chain_locks::CHAIN_PROTECTED_BYTES` and `group_publish::GROUP_PROTECTED_BYTES`
 /// in `native::PROTECTED_BYTES`; zero in a default build.
-pub(super) const INTERVAL_PROTECTED_BYTES: usize = size_of::<Evidence>() + size_of::<AtomicBool>();
+/// First metered refusal before work ran. The stopped reader binds these
+/// five words to the same raw before/after sample in the normal lock ring.
+#[used]
+#[unsafe(no_mangle)]
+static mut V0301_SIGNED_MULTI_LOCK_REFUSAL: [u64; 5] = [0; 5];
+
+pub(super) const INTERVAL_PROTECTED_BYTES: usize =
+    size_of::<Evidence>() + size_of::<AtomicBool>() + size_of::<[u64; 5]>();
 
 /// Whether a metering fault has closed new interval admission (fail-closed).
 pub(super) fn admission_closed() -> bool {
@@ -262,53 +189,47 @@ fn daif() -> u64 {
     value
 }
 
-/// Mask IRQ for the single continuous interval.
-///
-/// # Safety
-/// The caller holds CPU0 exclusive custody (asserted in `run_interval`).
-/// `inside` must be the incoming DAIF with at most the I bit added, so no other
-/// mask bit changes. This writes only this CPU's interrupt masks.
-unsafe fn mask_irq(inside: u64) {
-    // SAFETY: writes only this CPU's DAIF; the trailing `isb` makes the mask
-    // effective before any lock acquisition. `options(nostack, preserves_flags)`
-    // WITHOUT `nomem` makes this a compiler memory barrier, so the surrounding
-    // lock acquire/release memory operations cannot be reordered across the mask.
-    unsafe { asm!("msr daif, {}", "isb", in(reg) inside, options(nostack, preserves_flags)) };
-}
-
-/// Restore the exact incoming DAIF, clearing only the I bit we added.
-///
-/// # Safety
-/// The caller holds CPU0 exclusive custody. `restore` must be the DAIF value
-/// captured before masking. This writes only this CPU's interrupt masks.
-unsafe fn restore_daif(restore: u64) {
-    // SAFETY: writes only this CPU's DAIF back to the incoming value. As with
-    // `mask_irq`, omitting `nomem` keeps this a compiler memory barrier so the
-    // preceding releases cannot be reordered past the restore. The following
-    // counter read's `isb` orders the restore before the `after` sample.
-    unsafe { asm!("msr daif, {}", in(reg) restore, options(nostack, preserves_flags)) };
-}
-
-/// Convert a physical-counter tick delta to nanoseconds, rounding UP
-/// (`div_ceil`, the same conversion as `IrqOffTiming::from_ticks`) so a partial
-/// tick is never under-charged. A zero frequency or an absurd delta saturates to
-/// `u64::MAX`, which the budget refuses and the meter flags — fail-closed.
-fn ticks_to_ns(ticks: u64, frequency: u64) -> u64 {
-    if frequency == 0 {
-        return u64::MAX;
+/// Sequence surrounding memory transfers as well as the physical counter.
+/// The default asm memory clobber keeps the compiler on the same boundary.
+#[inline(always)]
+pub(super) fn ordered_ticks() -> u64 {
+    let tick;
+    // SAFETY: Reads the EL1 physical counter on the current CPU.
+    unsafe {
+        asm!("isb", "mrs {}, cntpct_el0", out(reg) tick, options(nostack, preserves_flags));
     }
-    let ns = (u128::from(ticks) * 1_000_000_000).div_ceil(u128::from(frequency));
-    u64::try_from(ns).unwrap_or(u64::MAX)
+    tick
 }
 
 /// Record one attempt's evidence and latch the sticky fault + one recovery
 /// report on the FIRST failure. Returns whether the attempt failed.
-fn record_sample(sample: Sample) -> bool {
+fn record_sample(sample: Sample, stop: Option<AcquisitionStop>) -> bool {
     // SAFETY: CPU0 foreground exclusive custody (`run_interval` asserted
     // `cpu::slot() == 0`). No IRQ handler, secondary CPU or EL0 path writes this
     // private evidence; the diagnostic reader inspects the stopped guest.
-    let failed = unsafe { &mut *addr_of_mut!(V0301_SIGNED_MULTI_LOCK_INTERVAL) }.record(sample);
+    let clock_failed = stop.is_some_and(|stop| stop.reason == Error::Clock);
+    let failed = unsafe { &mut *addr_of_mut!(V0301_SIGNED_MULTI_LOCK_INTERVAL) }
+        .record(sample, clock_failed);
     if failed && !ADMISSIONS_CLOSED.swap(true, Ordering::AcqRel) {
+        if let Some(stop) = stop {
+            let reason = match stop.reason {
+                Error::Busy => 1,
+                Error::Exhausted => 2,
+                Error::Clock => 3,
+                _ => 4,
+            };
+            // SAFETY: CPU0 is the sole writer. All five stores occur after
+            // DAIF restoration, the final counter read and the sticky fence.
+            unsafe {
+                addr_of_mut!(V0301_SIGNED_MULTI_LOCK_REFUSAL).write([
+                    reason,
+                    stop.held as u64,
+                    stop.tick,
+                    sample.before,
+                    sample.after,
+                ]);
+            }
+        }
         report_recovery(
             "V0301_SIGNED_MULTI_LOCK_CLOSED",
             sample.lock_count,
@@ -323,7 +244,13 @@ fn record_sample(sample: Sample) -> bool {
 /// did acquisition fail before `work` was ever consumed?
 enum Outcome {
     Ran(Result<u64, Error>),
-    NotRun(Error),
+    NotRun(AcquisitionStop),
+}
+
+fn close_clock() {
+    if !ADMISSIONS_CLOSED.swap(true, Ordering::AcqRel) {
+        report_recovery("V0301_SIGNED_MULTI_LOCK_CLOCK", 0, 0, 0);
+    }
 }
 
 /// Whether the retry loop should stop (`Final`) or attempt another independent
@@ -344,13 +271,11 @@ enum Attempt {
 /// full mask→acquire→work→release→restore protocol and SAFETY contract.
 ///
 /// # Caller contract
-/// Must run on CPU0 foreground (asserted). `locks` must be a preflighted
-/// `LockSet` whose id-bearing keys are already registered via
-/// `chain_locks::register`. `work` runs exactly once, with all locks held and IRQ
+/// Must run on CPU0 foreground with a chain resolved by the protected registry. `work` runs exactly once, with all locks held and IRQ
 /// masked; it must be bounded (≤45μs), non-blocking, and perform no allocation,
 /// IPC, waiting or device operation.
 pub fn run_interval(
-    locks: &LockSet,
+    locks: &BoundChain,
     work: impl FnOnce() -> Result<u64, Error>,
 ) -> Result<u64, Error> {
     // CPU0 exclusive custody is the foundation of every SAFETY claim below.
@@ -359,14 +284,8 @@ pub fn run_interval(
         return Err(Error::Denied);
     }
     let frequency = timer::frequency();
-    if frequency == 0 {
-        // A broken physical-counter frequency cannot be metered: fail-closed
-        // BEFORE any interval, so DAIF is never touched. Latch the sticky fault.
-        if !ADMISSIONS_CLOSED.swap(true, Ordering::AcqRel) {
-            report_recovery("V0301_SIGNED_MULTI_LOCK_CLOCK", 0, 0, 0);
-        }
-        return Err(Error::Clock);
-    }
+    let limit = acquisition_tick_limit(frequency).inspect_err(|_| close_clock())?;
+    let gates = Gates::from_chain(locks)?;
 
     // `work` is FnOnce: it is consumed only on a successful acquisition. The
     // Option lets the retry loop re-attempt acquisition without touching `work`
@@ -377,7 +296,7 @@ pub fn run_interval(
         if admission_closed() {
             return Err(Error::Denied);
         }
-        match attempt_once(locks, frequency, &mut work) {
+        match attempt_once(&gates, frequency, limit, &mut work) {
             Attempt::Final(result) => return result,
             Attempt::Retry => {
                 // ≤4 independent failed attempt intervals, then yield Busy
@@ -400,114 +319,29 @@ pub fn run_interval(
 /// reordered across attempts (mirrors `policy_lock::transfer_bounded`).
 #[inline(never)]
 fn attempt_once<W: FnOnce() -> Result<u64, Error>>(
-    locks: &LockSet,
+    gates: &Gates<'_>,
     frequency: u64,
+    limit: u64,
     work: &mut Option<W>,
 ) -> Attempt {
     let outer_daif = daif();
-    let update_mask = outer_daif & IRQ_MASK == 0;
-
-    // `before` is read BEFORE the mask write, exactly as the reference protocol
-    // (isb; mrs cntpct; msr daif; isb), so the measured total includes the mask.
-    let before = timer::ticks();
-    if update_mask {
-        // SAFETY: CPU0 exclusive custody; `outer_daif | IRQ_MASK` adds only the
-        // I bit. This is the SINGLE mask of the whole acquire+work+release chain.
-        unsafe { mask_irq(outer_daif | IRQ_MASK) };
-    }
-
-    // a1-core ordered acquisition over the ONE shared interval budget. Each
-    // try_acquire is counter-bracketed so its measured cost is charged to the
-    // acquisition bucket; on any failure acquire_ordered reverse-releases the
-    // held prefix via the release callback (the failed lock was never held).
-    let mut budget = IntervalBudget::new();
-    let acquired = acquire_ordered(
-        locks,
-        &mut budget,
-        |key| {
-            let start = timer::ticks();
-            chain_locks::try_lock(key)?;
-            let end = timer::ticks();
-            Ok(ticks_to_ns(end.saturating_sub(start), frequency))
-        },
-        |key| chain_locks::release(key),
-    );
-    let acquired_ok = acquired.is_ok();
-
-    let (work_start, work_end, outcome) = match acquired {
-        Ok(()) => {
-            let ws = timer::ticks();
-            // SAFETY contract: `work` is the caller's bounded critical section.
-            // It is consumed EXACTLY ONCE here, with all ≤8 locks held and IRQ
-            // masked. The invariant guarantees the Option is Some: acquisition
-            // succeeds at most once (the loop returns Final immediately after).
-            let f = work
-                .take()
-                .expect("work runs once on successful acquisition");
-            let result = f();
-            let we = timer::ticks();
-            (ws, we, Outcome::Ran(result))
-        }
-        // Acquisition failed: work never ran. All elapsed time is acquisition
-        // overhead, so collapse the work bracket onto `before` (busy convention).
-        Err(e) => (before, before, Outcome::NotRun(e)),
-    };
-
-    // Reverse release of the held chain. On SUCCESS acquire_ordered left all
-    // locks held, so release them here in reverse order (counter-bracketed to
-    // charge the release overhead). On FAILURE acquire_ordered already released
-    // the held prefix via the release callback — never double-release.
-    let release_ns = if acquired_ok {
-        let rs = timer::ticks();
-        for &key in locks.keys().iter().rev() {
-            chain_locks::release(key);
-        }
-        let re = timer::ticks();
-        ticks_to_ns(re.saturating_sub(rs), frequency)
+    let (sample, outcome) = if outer_daif & IRQ_MASK == 0 {
+        measure::<true, _>(gates, outer_daif, frequency, limit, work)
     } else {
-        0
+        measure::<false, _>(gates, outer_daif, frequency, limit, work)
     };
-
-    // Shared-interval accounting (a1-core contract): charge effective work and
-    // reverse-release overhead, then gate the total BEFORE restoring IRQ. These
-    // charges are the in-interval early gate; the BINDING measured verdict is the
-    // physical-counter IrqOffTiming below, which brackets the entire mask→restore
-    // interval (mask/restore instructions, barriers, every counter read) and is
-    // strictly more conservative, so a refused charge here can never hide an
-    // overrun there. Results are intentionally observed via the final meter.
-    if acquired_ok {
-        let _ = budget.charge_work(ticks_to_ns(work_end.saturating_sub(work_start), frequency));
-        let _ = budget.charge_acquisition(release_ns);
-        let _ = budget.check_total();
-    }
-
-    if update_mask {
-        // SAFETY: restore the exact incoming DAIF captured before masking; only
-        // the I bit we added is cleared. This is the SINGLE restore of the whole
-        // interval. CPU0 exclusive custody; no other participant.
-        unsafe { restore_daif(outer_daif) };
-    }
-    // `after` is read AFTER the restore (msr daif; isb; mrs cntpct), per reference.
-    let after = timer::ticks();
-
-    let sample = Sample {
-        outer_daif,
-        acquired: u64::from(acquired_ok),
-        lock_count: locks.keys().len() as u64,
-        frequency,
-        before,
-        work_start,
-        work_end,
-        after,
+    let stop = match outcome {
+        Outcome::NotRun(stop) => Some(stop),
+        Outcome::Ran(_) => None,
     };
-    let failed = record_sample(sample);
-
+    let failed = record_sample(sample, stop);
     match outcome {
         // A completed critical section keeps its status even when the meter
         // latched a fault; `admission_closed` fences the NEXT interval only
         // (same convention as policy_lock::transfer / group_publish::commit).
         Outcome::Ran(result) => Attempt::Final(result),
-        Outcome::NotRun(e) => {
+        Outcome::NotRun(stop) => {
+            let e = stop.reason;
             // Only pure contention retries, and only while no fault latched.
             // Invalid (unregistered key), Exhausted (budget), Clock and any
             // other error are terminal; a latched fault closes admission.
@@ -518,4 +352,64 @@ fn attempt_once<W: FnOnce() -> Result<u64, Error>>(
             }
         }
     }
+}
+
+/// Select the masking mode before the first counter read. The refusal path
+/// has already restored DAIF and sampled `after` before inspecting its status.
+fn measure<const UPDATE_MASK: bool, W: FnOnce() -> Result<u64, Error>>(
+    gates: &Gates<'_>,
+    outer_daif: u64,
+    frequency: u64,
+    limit: u64,
+    work: &mut Option<W>,
+) -> (Sample, Outcome) {
+    // SAFETY: run_interval verified CPU0. attempt_once selected this mode
+    // from the same incoming DAIF. The held path below releases every gate.
+    let (before, acquisition) = unsafe { gates.acquire::<UPDATE_MASK>(outer_daif, limit) };
+    let (work_start, work_end, outcome, after) = match acquisition {
+        Acquisition::Refused { stop, after } => (before, before, Outcome::NotRun(stop), after),
+        Acquisition::Held { last_tick } => {
+            let ws = ordered_ticks();
+            let (start, end, outcome) = if ws < last_tick || ws - before > limit {
+                let reason = if ws < last_tick {
+                    Error::Clock
+                } else {
+                    Error::Exhausted
+                };
+                let stop = AcquisitionStop {
+                    reason,
+                    held: gates.len(),
+                    tick: ws,
+                };
+                (before, before, Outcome::NotRun(stop))
+            } else {
+                let (result, end) = measured_work(work);
+                (ws, end, Outcome::Ran(result))
+            };
+            // SAFETY: acquire returned Held. Work and the late budget check
+            // leave that ownership intact. Release also restores the same DAIF.
+            let after = unsafe { gates.release::<UPDATE_MASK>(outer_daif) };
+            (start, end, outcome, after)
+        }
+    };
+    let sample = Sample {
+        outer_daif,
+        acquired: u64::from(matches!(outcome, Outcome::Ran(_))),
+        lock_count: gates.len() as u64,
+        frequency,
+        before,
+        work_start,
+        work_end,
+        after,
+    };
+    (sample, outcome)
+}
+
+/// Both masking modes execute the same native work and end timestamp.
+#[inline(never)]
+fn measured_work<W: FnOnce() -> Result<u64, Error>>(
+    work: &mut Option<W>,
+) -> (Result<u64, Error>, u64) {
+    let result = work.take().expect("one lock-chain acquisition")();
+    (result, ordered_ticks())
 }

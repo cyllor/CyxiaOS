@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 mod business_package;
 pub mod file_owner;
 pub mod file_volume;
+#[cfg(feature = "v0301-candidate")]
+pub mod group_grants;
 mod lifecycle_packages;
 mod profile;
 pub mod role_services;

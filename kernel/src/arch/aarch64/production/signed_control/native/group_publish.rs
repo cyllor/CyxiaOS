@@ -1,79 +1,20 @@
-//! F12 §7.5.3.1 — opt-in bounded atomic GROUP publication (aarch64 production).
+//! F12 §7.5.3.1 bounded atomic group publication on CPU0.
 //!
-//! STRICTLY OPT-IN: compiled only with `v0301-sharded-tickets`. The default
-//! D01 single-action path (`super::publish`) is neither modified, called nor
-//! shadowed here. Mounting is one cfg-gated `mod` line plus an opt-in dispatch
-//! branch owned by the coordinator; nothing here is reachable from a default
-//! build.
-//!
-//! # Authority and §7.5.5 (no new/old dual write of one resource)
-//! The authoritative desired state of a group is the EXISTING `DesiredBank`:
-//! `publish_registered` stages all ≤16 actions and commits every slot only
-//! after the last fallible preflight (`verify_all`) succeeds, with no fallible
-//! work afterwards. This module is not a second resource authority — it runs
-//! the candidate orchestrator *inside* that preflight and performs the metered
-//! root swap there, exactly where the default path performs its own.
-//!
-//! The opt-in visibility root is a PRIVATE cell (`GROUP_POLICY_ROOT`), never
-//! `NativeControl::policy_root`. The default D01 apply turn reads only
-//! `policy_root`, so the two paths never write the same resource. They are
-//! additionally mutually exclusive: a group publication is refused with
-//! `E_BUSY` while any default D01 plan is retained (`state.plan`).
-//!
-//! # Real ordered short lock chain and IRQ-off metering (a1, single interval)
-//! The chain head is the CPU0 foreground serializer (`with_control` asserts
-//! `cpu::slot() == 0`), which already owns the registered gate and the desired
-//! bank. The acceptance preflight derives the deduplicated ordered `LockSet`
-//! (≤8 real locks) and registers each key's real lock in `chain_locks`. The
-//! orchestrator's revalidate/commit then run inside ONE continuous IRQ-off
-//! interval via `multi_lock_interval::run_interval`: DAIF is masked once, the
-//! whole ordered chain is acquired in order, the work runs, the chain is
-//! released in reverse, DAIF is restored once, and the physical counter meters
-//! the shared 5μs acquisition / 45μs work / 50μs total budget, fail-closing new
-//! admission on an overrun. No lock is ever force-released.
-//!
-//! The root read (revalidate) and root swap (commit) are DIRECT accesses under
-//! that held chain — NOT nested `policy_lock::copy`/`replace` transfers, which
-//! would each add a 9th lock (8 chain locks + POLICY_LOCK) and violate §3.2 ≤8.
-//! Atomicity and metering of the root access are carried by the single interval.
-//!
-//! HONEST SCOPE: the whole revalidate+commit critical section is one IRQ-off
-//! interval charged to the shared 45μs work budget by the real meter. The
-//! orchestrator's ≤8-lock / budget preflight bounds the group's *derived lock
-//! demand* before acceptance; the measured single-interval 45/5/50μs guarantee
-//! is enforced by `run_interval`'s physical-counter metering, not by this file.
-//!
-//! # G1 status
-//! Candidate implementation evidence only. G1 is NOT frozen and no runtime
-//! PASS is claimed: `GROUP_OVERHEAD_NS`/`GROUP_WORK_NS` are the spec budget
-//! ceilings used as the declared worst-path estimate, not a measured
-//! guarantee (see `locks::preflight`). The measured IRQ-off proof must come
-//! from the production meter on a real signed fixture.
-//!
-//! # Helper wiring (Lane 3/4/5, landed)
-//! - `action_keys::derive_for_plan_action(action, shard, root_change, family_id)`
-//!   derives one action's real lock keys. `shard`/`root_change`/`family_id` are
-//!   REGISTRATION facts, deliberately not wire fields, so the owner supplies
-//!   them through [`GroupActionFacts`]; no EL0 byte can select a lock.
-//! - `dependency::{REGISTERED_EDGES, validate_edges}` is the fixed domain-edge
-//!   registry. Edges are derived only for registered pairs whose BOTH domains
-//!   appear in this group, then validated (this is what refuses a split D05
-//!   atomic set). Each consumer's `Action::dependency` names the prerequisite
-//!   action's target, as the orchestrator's fixed API requires.
-//! - `reservation::Reservations` is the bounded PREPARE ledger. `prepare` is
-//!   all-or-nothing; `release_unused` hands back ONLY prepared (never
-//!   committed, never UNKNOWN in-flight) entries; `commit_all` marks success.
-//!   The real F→P / Ui→Pi credit return stays with the authoritative gate:
-//!   the released batch is retained in `GROUP_RELEASED` for it to consume.
+//! A signed D01 publication reference occupies the controller's real plan
+//! slot. After checking the retained bytes and the gate's frozen evidence,
+//! PREPARE records the exact debit and the native owner stages its desired bank.
+//! Under one ordered lock chain the owner verifies the lease, registered
+//! dependencies, root version and exclusive deadline, then swaps the group
+//! root. The native executor reads that root and settles the lease on receipt.
+//! The physical counter meter enforces the IRQ-off budget for this interval.
 
-// Belt-and-braces opt-in: even if the coordinator mounts this module without
-// the feature gate, the whole file stays inert in a default build.
 #![cfg(feature = "v0301-sharded-tickets")]
 
 use super::super::super::signed_business;
 use super::super::{RpcError, SignedCaller, recovery};
 use super::{
-    chain_locks, multi_lock_interval, native_caller, policy_lock, rpc_error, with_control,
+    MAX_AGE_NS, chain_locks, multi_lock_interval, native_caller, policy_lock, rpc_error,
+    with_control,
 };
 use core::{
     mem::size_of,
@@ -152,6 +93,7 @@ pub(super) struct GroupActionFacts {
     pub root_change: bool,
     pub family_id: u64,
     pub reservation: Reservation,
+    pub ordinary_d01: Option<super::super::super::signed_d01::OrdinaryD01>,
 }
 
 /// One already-copied, already-frozen ≤16-action group plan. Every byte here
@@ -191,9 +133,11 @@ pub(super) fn publish_group_opt_in(
         if !signed_business::is_live_epoch(setup.boot_epoch) {
             return Err(RpcError::Again);
         }
-        // Mutual exclusion with the default D01 path: one retained plan at a
-        // time on this serializer, so old and new never publish concurrently.
-        if state.plan.is_some() {
+        // Only the plan registered and charged to this exact CPU0 grant may
+        // publish through the group root. The ordinary policy root stays separate.
+        let retained = state.plan.as_mut().ok_or(RpcError::Again)?;
+        let lease = retained.group_lease.as_mut().ok_or(RpcError::Auth)?;
+        if !matches!(retained.stage, super::Stage::Prepared) {
             return Err(RpcError::Busy);
         }
         let count = plan.sidecars.len();
@@ -207,8 +151,24 @@ pub(super) fn publish_group_opt_in(
         if args[1] != plan.wire.len() as u64 || args[3] != count as u64 {
             return Err(RpcError::Format);
         }
+        let [registered_fact] = plan.facts else {
+            return Err(RpcError::Again);
+        };
+        let lease_binding = lease.binding();
+        if retained.wire.as_slice() != plan.wire
+            || plan.sidecars != [retained.decision]
+            || lease_binding.key != retained.key
+            || lease_binding.holder != caller.member.actor
+        {
+            return Err(RpcError::Conflict);
+        }
+        let debit = registered_fact.reservation;
+        state
+            .group_slot
+            .validate_prepared(lease, lease_binding, debit)
+            .map_err(rpc_error)?;
         // Audit backpressure and a latched metering fault fence publication.
-        if recovery::audit_degraded() || policy_lock::admission_closed() {
+        if recovery::audit_degraded() || super::irq_budget_closed() {
             return Err(RpcError::Again);
         }
         if policy_lock::held() {
@@ -223,13 +183,36 @@ pub(super) fn publish_group_opt_in(
         {
             return Err(RpcError::Stale);
         }
+        if !state
+            .gate
+            .check_rule_only_publication(
+                caller.member.actor,
+                &decoded,
+                plan.sidecars,
+                &setup.rules,
+                plan.actions,
+                plan.context,
+            )
+            .map_err(rpc_error)?
+        {
+            // The dispatch ring already handles byte-identical terminal replays.
+            return Err(RpcError::Conflict);
+        }
 
         // Derive keys, registered dependency edges and reservation items
         // outside every lock. Nothing here mutates a root or a bank slot.
         let inputs = build_inputs(&decoded, plan.facts, count)?;
-
-        // PREPARE: all-or-nothing. A failing item registers nothing.
-        with_ledger(|ledger| ledger.prepare(&inputs.items[..count])).map_err(rpc_error)?;
+        let sample_deadline = plan
+            .context
+            .sampled_ns
+            .checked_add(MAX_AGE_NS)
+            .ok_or(RpcError::Stale)?;
+        let window = publish::CommitWindow::from_ns(
+            plan.context.now_ns,
+            inputs.deadline.min(sample_deadline),
+            cyxia_arch_aarch64::timer::frequency(),
+        )
+        .map_err(reject_rpc)?;
 
         let actions: [Action<'_>; MAX_ACTIONS] = core::array::from_fn(|i| Action {
             keys: inputs.lists[i]
@@ -247,27 +230,16 @@ pub(super) fn publish_group_opt_in(
         // refused with the old root preserved and zero orchestrator callbacks.
         // Capture the deduplicated ordered LockSet so the SAME set is acquired
         // by the single IRQ-off interval below (a1).
-        let locks = match publish::group_lock_set(actions, GROUP_OVERHEAD_NS, GROUP_WORK_NS) {
-            Ok(locks) => locks,
-            Err(reject) => {
-                release_unused();
-                return Err(reject_rpc(reject));
-            }
-        };
-
-        // Register every derived key's real lock before acquisition (登记制).
-        // Structural gates (Root/Policy/Shard) are pre-registered and `register`
-        // is idempotent; id-bearing family/object keys are appended here from
-        // the protected registration facts, never from wire bytes. A malformed
-        // key or a full registry fail-closes and refunds the still-unused batch.
-        for action in actions {
-            for &key in action.keys {
-                if let Err(error) = chain_locks::register(key) {
-                    release_unused();
-                    return Err(rpc_error(error));
-                }
-            }
+        let locks = publish::preflight_group(actions, GROUP_OVERHEAD_NS, GROUP_WORK_NS)
+            .map_err(reject_rpc)?;
+        // CPU0 alone owns the refund handoff. Preserve any outstanding batch
+        // until its owner acknowledges it, before taking on another obligation.
+        if super::group_dispatch::refund_pending() {
+            return Err(RpcError::Busy);
         }
+
+        let bound_locks = chain_locks::resolve(&locks).map_err(rpc_error)?;
+        with_ledger(|ledger| ledger.prepare(&inputs.items[..count])).map_err(rpc_error)?;
 
         let rules = setup.rules;
         let frozen = FrozenNativePlan {
@@ -282,9 +254,9 @@ pub(super) fn publish_group_opt_in(
             decision_endpoint_cap: owners.controller.cap,
             publisher_cap: owners.publisher.cap,
         };
-        let base_version = state.desired.version();
         let mut rejected: Option<Reject> = None;
         let mut published: Option<u64> = None;
+        let mut entered_owner = false;
         let result = bridge.publish_plan(
             native_caller(caller, selector),
             args,
@@ -292,6 +264,7 @@ pub(super) fn publish_group_opt_in(
             plan.sidecars,
             &frozen,
             || {
+                entered_owner = true;
                 state
                     .desired
                     .publish_registered(
@@ -308,36 +281,24 @@ pub(super) fn publish_group_opt_in(
                             // (`run_interval` masks DAIF once, acquires in order,
                             // runs the work, releases in reverse, restores DAIF
                             // once, and meters the shared 5/45/50μs budget).
-                            match multi_lock_interval::run_interval(&locks, || {
-                                publish::publish_group(
-                                    actions,
-                                    base_version,
-                                    GROUP_OVERHEAD_NS,
-                                    GROUP_WORK_NS,
-                                    |chain| {
-                                        revalidate(
-                                            chain,
-                                            staged,
-                                            &decoded,
-                                            &inputs.items[..count],
-                                            &rules,
-                                            plan.context,
-                                        )
-                                    },
-                                    |root| commit(root, staged),
-                                    // The orchestrator hands back the group's
-                                    // prepared items, but only the ledger knows
-                                    // which are still unused: committed and
-                                    // UNKNOWN in-flight entries must stay occupied.
-                                    |_| release_unused(),
-                                )
-                                .map_err(|reject| {
-                                    // Preserve the precise Capacity/Budget/etc.
-                                    // verdict on the `rejected` side-channel; the
-                                    // interval work itself only carries `Error`.
-                                    rejected = Some(reject);
-                                    reject_error(reject)
-                                })
+                            match multi_lock_interval::run_interval(&bound_locks, || {
+                                state
+                                    .group_slot
+                                    .validate_prepared(lease, lease_binding, debit)?;
+                                revalidate(&locks, staged, &decoded, &inputs, &rules, plan.context)
+                                    .and_then(|root| {
+                                        // Re-read the clock at the visibility boundary, after
+                                        // all lock acquisition and owner checks have finished.
+                                        window.check(multi_lock_interval::ordered_ticks())?;
+                                        commit(root, staged)
+                                    })
+                                    .map_err(|reject| {
+                                        // Preserve the precise Capacity/Budget/etc.
+                                        // verdict on the `rejected` side-channel; the
+                                        // interval work itself only carries `Error`.
+                                        rejected = Some(reject);
+                                        reject_error(reject)
+                                    })
                             }) {
                                 Ok(version) => {
                                     published = Some(version);
@@ -363,38 +324,52 @@ pub(super) fn publish_group_opt_in(
         match result {
             Ok(Publication::AdapterAccepted) => {
                 let version = published.ok_or(RpcError::Io)?;
-                // Success: prepared entries become committed and are never
-                // refunded by `release_unused` again.
+                // Both the gate and the bank confirmed the same swap. Keep
+                // custody until the native executor's verified terminal receipt.
+                retained.stage = super::Stage::Unknown;
+                state
+                    .group_slot
+                    .mark_unknown(lease, lease_binding, debit)
+                    .map_err(rpc_error)?;
+                // From this point the publication may have taken effect. A
+                // failed proof keeps the debit occupied for reconciliation.
                 with_ledger(|ledger| ledger.commit_all());
+                state
+                    .group_slot
+                    .commit_after_proof(lease, lease_binding, debit, version, || {
+                        if state.desired.version() == version {
+                            Ok(())
+                        } else {
+                            Err(Error::Stale)
+                        }
+                    })
+                    .map_err(rpc_error)?;
+                retained.stage = super::Stage::Published;
                 Ok(version)
             }
-            // Group replay reconciliation is not wired yet: this opt-in path
-            // retains no group terminal history, so it cannot honestly produce
-            // the replayed plan_version. Refuse rather than report a fresh
-            // success or borrow a later group's version.
-            Ok(Publication::ReplayNoEffect) => Err(RpcError::Conflict),
+            // An exact replay still in dispatch history returned before PREPARE.
+            // After eviction the gate alone cannot recover the original version.
+            Ok(Publication::ReplayNoEffect) => {
+                release_unused();
+                Err(RpcError::Conflict)
+            }
             Err(error) => {
-                if published.is_some() {
-                    // The orchestrator committed the root swap and the bank
-                    // staged its slots, but the gate failed AFTER the callback
-                    // (`publish_once` does a fallible `lookup_mut` once
-                    // `native_accept` returns Ok). UNKNOWN terminal custody:
-                    // the group may have committed, so its reservations are
-                    // real occupation and must NEVER be refunded (F12 §7.2 /
-                    // §7.5.3.1). Keep them committed and report UNKNOWN for
-                    // independent reconciliation — not a fresh success, not a
-                    // refund, and never a later group's version.
-                    with_ledger(|ledger| ledger.commit_all());
-                    Err(RpcError::Io)
-                } else if let Some(reject) = rejected {
-                    // The orchestrator ran and failed; its release callback
-                    // already refunded the unused entries.
-                    Err(reject_rpc(reject))
+                if entered_owner {
+                    // publish_once has moved the gate to AdapterUnknown.
+                    // Its slot and reference remain occupied until reconciliation.
+                    retained.stage = super::Stage::Unknown;
+                    state
+                        .group_slot
+                        .mark_unknown(lease, lease_binding, debit)
+                        .map_err(rpc_error)?;
+                    with_ledger(|ledger| ledger.mark_inflight(debit.id)).map_err(rpc_error)?;
                 } else {
-                    // The gate refused before the orchestrator ran, so the
-                    // prepared batch is still wholly unused.
                     release_unused();
-                    Err(rpc_error(error))
+                }
+                if published.is_some() {
+                    Err(RpcError::Io)
+                } else {
+                    Err(rejected.map(reject_rpc).unwrap_or_else(|| rpc_error(error)))
                 }
             }
         }
@@ -411,6 +386,8 @@ struct GroupInputs {
     domains: [u16; MAX_ACTIONS],
     deps: [Option<u64>; MAX_ACTIONS],
     items: [Reservation; MAX_ACTIONS],
+    deadline: u64,
+    ordinary: [Option<super::super::super::signed_d01::OrdinaryD01>; MAX_ACTIONS],
 }
 
 /// Derive the ≤16 `Action` inputs from the decoded Plan v2 plus the owner's
@@ -427,6 +404,8 @@ fn build_inputs(
         domains: [0; MAX_ACTIONS],
         deps: [None; MAX_ACTIONS],
         items: [EMPTY_RESERVATION; MAX_ACTIONS],
+        deadline: decoded.header.active_until_local_ns,
+        ordinary: [None; MAX_ACTIONS],
     };
     for i in 0..count {
         let action = decoded.action(i).map_err(rpc_error)?;
@@ -435,6 +414,8 @@ fn build_inputs(
         inputs.generations[i] = action.target_generation;
         inputs.domains[i] = action.domain_id;
         inputs.items[i] = fact.reservation;
+        inputs.ordinary[i] = fact.ordinary_d01;
+        inputs.deadline = inputs.deadline.min(action.expires_local_ns);
         let list = action_keys::derive_for_plan_action(
             &action,
             fact.shard,
@@ -481,7 +462,12 @@ fn build_inputs(
     for (i, dep) in deps.iter_mut().enumerate().take(count) {
         *dep = edges[..edge_len]
             .iter()
-            .find(|edge| edge.to_domain == inputs.domains[i])
+            .find(|edge| {
+                edge.to_domain == inputs.domains[i]
+                    && !(edge.from_domain == 13
+                        && edge.to_domain == 1
+                        && inputs.ordinary[i].is_some())
+            })
             .and_then(|edge| {
                 target_of_domain(
                     &inputs.domains[..count],
@@ -515,17 +501,13 @@ fn target_of_domain(domains: &[u16], targets: &[u64], domain: u16) -> Option<u64
 /// an in-group consumer co-published, with desired-version consistency and a
 /// real non-zero pre-debit), and prepared-reservation liveness/amount equality.
 ///
-/// G1 / signed-fixture pending (NOT faked here): the prerequisite's true
-/// APPLIED terminal evidence, the semantic-value↔reservation-amount
-/// ResourceSchema binding, and each relevant shard's RAW capacity conservation
-/// (§7.5.1) all require authoritative ledger callbacks that the fixed
-/// orchestrator signature does not carry. They are marked at their sites below
-/// and must be wired before a G1 freeze; no capacity number is invented.
+/// The caller checks the live plan slot under this same chain, then takes the
+/// final time sample immediately before the visibility root changes.
 fn revalidate(
     locks: &LockSet,
     staged: &[Option<PublishedAction>],
     decoded: &PlanV2<'_>,
-    items: &[Reservation],
+    inputs: &GroupInputs,
     rules: &Profile<'static>,
     context: TrustedRegistrationScope,
 ) -> Result<u64, Reject> {
@@ -535,21 +517,16 @@ fn revalidate(
     if locks.keys().len() > MAX_LOCKS_PER_IRQ_OFF {
         return Err(Reject::Capacity);
     }
-    // Chain head: the whole ordered chain (including the Policy gate) is already
-    // held by `run_interval` with IRQ masked for this entire revalidation, and
-    // admission was checked before the interval. Read the old root directly
-    // under that held chain — a nested `policy_lock::copy` would acquire a 9th
-    // lock (8 chain locks + POLICY_LOCK), violating §3.2 ≤8, and is unnecessary:
-    // the single interval already provides the mutual exclusion and metering.
-    // SAFETY: CPU0 foreground is the sole owner of this private opt-in cell
-    // (`with_control` asserted cpu::slot() == 0). `run_interval` holds the
-    // ordered chain's Policy lock and masks IRQ for the whole read, so no IRQ
-    // handler, secondary CPU or EL0 path can observe or race it. The default
-    // D01 path reads a DIFFERENT cell (`state.policy_root`) and is mutually
-    // exclusive (retained-plan / `held()` pre-checks), so §7.5.5 dual write is
-    // impossible. The bounded `Option<PublishedAction>` copy is atomic under
-    // the single IRQ-off interval.
-    let _old_root = unsafe { *addr_of!(GROUP_POLICY_ROOT) };
+    // SAFETY: CPU0 holds the Policy lock of the ordered chain; it is the
+    // sole writer. The first publication has an empty root and base zero.
+    let old_version = unsafe {
+        (&*addr_of!(GROUP_POLICY_ROOT))
+            .as_ref()
+            .map_or(0, |root| root.version)
+    };
+    if old_version != context.base_plan_version {
+        return Err(Reject::Stale);
+    }
 
     // rules / mode: the frozen local profile must still be the registered one,
     // and this candidate path is rule-only (no flags, no assisted/trial mode).
@@ -564,8 +541,8 @@ fn revalidate(
     if decoded.header.base_plan_version != context.base_plan_version {
         return Err(Reject::Stale);
     }
-    // deadline: the sample must be fresh and every action still unexpired.
-    if context.now_ns < context.sampled_ns || context.now_ns - context.sampled_ns >= 100_000_000 {
+    let items = &inputs.items[..staged.len()];
+    if context.now_ns < context.sampled_ns {
         return Err(Reject::Expired);
     }
     // The immutable new root: every action of the group carries the same
@@ -573,17 +550,13 @@ fn revalidate(
     let first = staged[0].ok_or(Reject::Invalid)?;
     for (index, slot) in staged.iter().enumerate() {
         let action = slot.ok_or(Reject::Invalid)?;
-        let wire = decoded.action(index).map_err(|_| Reject::Invalid)?;
-        if wire.expires_local_ns <= context.now_ns {
-            return Err(Reject::Expired);
-        }
         // Object health: the bank's registered binding must still be active and
         // name exactly the registered target identity and generation. The
         // executor generation is the owner's, not the object's, and is already
         // bound by the bank's own slot registration.
         if !action.binding.active
-            || action.binding.target.id != wire.target_id
-            || action.binding.target.generation != wire.target_generation
+            || action.binding.target.id != inputs.targets[index]
+            || action.binding.target.generation != inputs.generations[index]
         {
             return Err(Reject::Stale);
         }
@@ -597,7 +570,7 @@ fn revalidate(
         // re-asserts registered ownership under the lock; the live
         // holder-vs-work-registry comparison stays the registration gate's
         // `verify_live`, not a second authority read here.
-        if action.binding.domain != wire.domain_id
+        if action.binding.domain != inputs.domains[index]
             || action.binding.executor_generation == 0
             || action.key.boot_epoch != context.boot_epoch
             || action.key.controller_epoch != context.controller_epoch
@@ -636,15 +609,22 @@ fn revalidate(
     // registry, NOT the single `Action::dependency` name. For every consumer
     // action published in this group, EACH registered prerequisite domain must
     // itself be co-published in this same atomic group: D04 needs BOTH D03 and
-    // D09, D08/D10 need D05, D01 needs D13. A multi-prerequisite set is never
+    // D09, D08/D10 need D05, and optional D01 work needs D13. A multi-prerequisite set is never
     // split. The prerequisite's staged binding must be active, carry the group's
     // shared desired version, strictly supersede the executor-accepted version,
     // and hold a real non-zero pre-debit in this batch.
     for (index, slot) in staged.iter().enumerate() {
         let action = slot.ok_or(Reject::Invalid)?;
-        let wire = decoded.action(index).map_err(|_| Reject::Invalid)?;
         for &(from_domain, to_domain) in dependency::REGISTERED_EDGES.iter() {
-            if to_domain != wire.domain_id {
+            if to_domain != action.binding.domain {
+                continue;
+            }
+            // D13 is the cap for explicitly OPTIONAL work. The signed scheduler
+            // owner marked this exact boot-admitted ordinary group at creation.
+            if (from_domain, to_domain) == (13, 1)
+                && inputs.ordinary[index]
+                    .is_some_and(|ordinary| ordinary.matches(action.binding.target))
+            {
                 continue;
             }
             // First staged action of the prerequisite domain (matches
@@ -692,11 +672,8 @@ fn revalidate(
     // one the PREPARE batch pre-debited for. Committed entries of earlier groups
     // persist and are deliberately not inspected here.
     //
-    // G1 / fixture pending (NOT faked): binding the reservation amount/kind to
-    // the action's SEMANTIC value (`staged.value: ActionV2`) requires the frozen
-    // ResourceSchema, which does not exist yet; no value↔amount mapping is
-    // invented here. The authoritative demand at this layer is the owner's
-    // frozen registration fact, checked by exact equality above.
+    // A signed native D01 debit is one publication reference in the CPU0
+    // plan slot. Each additional resource kind needs its own live owner.
     with_ledger(|ledger| {
         for item in items {
             if item.id == 0 || item.amount == 0 {
@@ -710,13 +687,6 @@ fn revalidate(
         }
         Ok(())
     })?;
-    // G1 / fixture pending (NOT faked): §7.5.3.1 requires revalidating each
-    // relevant shard's RAW capacity (the §7.5.1 C_r / Q(g,q) conservation over
-    // F/P/A/Q/X) under the ordered chain. That lives in the authoritative shard
-    // ledgers, which the fixed orchestrator callback signature cannot reach from
-    // here. It must be wired through a real shard-ledger callback before a G1
-    // freeze; this module deliberately invents no capacity number and adds no
-    // new unsafe access to fake one.
     Ok(first.version)
 }
 
@@ -780,6 +750,11 @@ pub(super) fn take_released() -> Option<Released> {
     // SAFETY: CPU0 foreground custody of this private cell; `replace` is a
     // bounded value move with no aliasing participant.
     unsafe { addr_of_mut!(GROUP_RELEASED).replace(None) }
+}
+
+/// Called only after the registered gate and DesiredBank confirm the terminal receipt.
+pub(super) fn retire_committed(item: Reservation) -> Result<(), Error> {
+    with_ledger(|ledger| ledger.retire_committed(item))
 }
 
 /// Precise ABI rejection. `Reject::Capacity` and `Reject::Budget` must stay

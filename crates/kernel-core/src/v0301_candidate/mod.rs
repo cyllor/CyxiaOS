@@ -7,6 +7,7 @@ pub mod action_keys;
 pub mod batch;
 pub mod budget;
 pub mod dependency;
+pub mod group_resources;
 pub mod locks;
 pub mod multi_lock;
 pub mod pages;

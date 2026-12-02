@@ -1,74 +1,27 @@
-//! F12 §7.5.3.1 / §7.3 — opt-in GROUP publication integration (aarch64).
+//! CPU0 integration for signed group publication under F12 §7.3 and §7.5.3.1.
 //!
-//! STRICTLY OPT-IN: compiled only with `v0301-sharded-tickets` AND
-//! `cyxia_startup_catalog`. The default D01 single-action path
-//! (`super::publish`) is neither modified, called nor shadowed here. The
-//! coordinator owns the cfg-gated `mod` declaration, the opt-in dispatch
-//! branch and the protected-pool charge; nothing here is reachable from a
-//! default build.
-//!
-//! # What this file wires (CI-004 remaining task a2)
-//! 1. Dispatch entry [`publish_group_dispatch`]: copies the ≤16-action plan
-//!    and its decision sidecars from the SVC arguments through the same
-//!    `copy_window::VerifiedSpan::verify_signed` + `copy_in` pattern the
-//!    default `publish` uses, builds a [`GroupPublication`] and calls
-//!    `group_publish::publish_group_opt_in`. Identity / selector / epoch
-//!    checks match the default path exactly.
-//! 2. [`GroupActionFacts`] supply: every lock-selection fact (capability
-//!    family, owning shard, root-ledger change, authoritative PREPARE
-//!    pre-debit) comes ONLY from the protected EL1 registration table
-//!    [`register_group`]. The EL0 plan bytes merely SELECT which registered
-//!    entry applies (domain + target identity + generation match); no wire
-//!    byte can ever choose a lock, a shard or a reservation.
-//! 3. [`drain_group_refund`]: consumes `group_publish::take_released()` and
-//!    hands the unused batch toward the authoritative F→P / Ui→Pi return.
-//!    PENDING WIRING: the real authoritative resource-ledger refund callback
-//!    is not reachable in production today (the candidate `LocalQuota` /
-//!    `GroupDelegation` ledgers are not instantiated in the kernel), so the
-//!    batch is RETAINED, never dropped and never falsely refunded; see the
-//!    explicit marker on [`drain_group_refund`].
-//! 4. Group replay terminal history: a bounded fixed ring records every
-//!    accepted group's (PlanKey, plan digest, decisions digest, plan_version).
-//!    A replay with the same key AND the same digests idempotently returns
-//!    the ORIGINAL plan_version (§7.3 replay discipline); a different digest
-//!    under the same key is `Conflict`. This lets the gate's
-//!    `ReplayNoEffect` outcome be answered honestly at the dispatch layer
-//!    instead of the unconditional `Conflict` the scaffold must use when no
-//!    history exists. If the bounded ring has evicted the entry, the
-//!    dispatch lookup misses and `publish_group_opt_in` still fail-closes
-//!    with `Conflict` — never a fabricated or borrowed version.
-//!
-//! # Custody and §7.5.5
-//! All storage below is CPU0-foreground exclusive (the registered control
-//! serializer), has no EL0 alias and is charged to the protected control
-//! pool through [`GROUP_DISPATCH_PROTECTED_BYTES`], which the coordinator
-//! must add alongside `group_publish::GROUP_PROTECTED_BYTES`. The group
-//! visibility root stays the PRIVATE `group_publish` cell; the default
-//! `policy_root` is never read or written here, so old and new paths never
-//! dual-write one resource.
-//!
-//! # G1 status
-//! Candidate implementation evidence only. G1 is NOT frozen and no runtime
-//! PASS is claimed. [`GROUP_CANDIDATES`] is a documented engineering bound
-//! of this opt-in registration (the general gate allows up to 32 candidates
-//! per action); a combination needing more is refused at registration,
-//! fail-closed. The single IRQ-off full ordered lock chain (a1), live
-//! authority/occupation revalidation (a4) and measured IRQ-off proof (c3/G4)
-//! remain separate pending work.
+//! EL0 supplies plan and decision bytes. The native scheduler, frozen
+//! candidates, startup grant and occupied plan slot supply the authority.
+//! The current native owner supports one ordinary D01 action. A new request
+//! must reconstruct its registration before it can read the private table.
+//! Exact replays return the original group version from bounded EL1 history.
+//! An unused publication attempt returns to the same live plan owner.
 
-// Belt-and-braces opt-in: even if the coordinator mounts this module without
-// both gates, the whole file stays inert in a default build.
 #![cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
 
 use super::super::super::signed_business;
 use super::super::{RpcError, SignedCaller, VerifiedSpan, now_ns};
 use super::group_publish::{self, GroupActionFacts, GroupPublication};
-use super::{rpc_error, sha, with_control};
+use super::{NativeControl, group_authority, rpc_error, sha, with_control};
 use core::{
     mem::size_of,
     ptr::{addr_of, addr_of_mut},
 };
 use cyxia_arch_aarch64::cpu;
+use cyxia_kernel_core::{
+    control_plane::snapshot_store_v3::Target,
+    security::startup_catalog_v0199::group_grants::VerifiedGroupGrant,
+};
 use cyxia_kernel_core::{
     control_plane::{
         Error, Identity,
@@ -113,6 +66,7 @@ const EMPTY_FACTS: GroupActionFacts = GroupActionFacts {
         kind: 0,
         amount: 0,
     },
+    ordinary_d01: None,
 };
 
 /// One protected EL1 registration entry. `facts` are REGISTRATION facts
@@ -148,7 +102,7 @@ const EMPTY_REGISTERED: RegisteredGroupAction = RegisteredGroupAction {
 };
 
 /// CPU0-owned protected group registration table. Replaced wholesale by each
-/// all-or-nothing [`register_group`] call; never written from an SVC path.
+/// all-or-nothing [`register_group`] call after protected owner checks.
 struct GroupRegistry {
     len: usize,
     entries: [RegisteredGroupAction; GROUP_REG_CAPACITY],
@@ -182,6 +136,12 @@ static mut GROUP_TERMINAL_NEXT: usize = 0;
 /// Unused reservation batch retained for the authoritative refund gate.
 /// Never refunded by this module itself (see [`drain_group_refund`]).
 static mut GROUP_PENDING_REFUND: Option<Released> = None;
+
+pub(super) fn refund_pending() -> bool {
+    assert_eq!(cpu::slot(), 0);
+    // SAFETY: only the CPU0 foreground serializer accesses the refund cell.
+    unsafe { (&*addr_of!(GROUP_PENDING_REFUND)).is_some() }
+}
 
 /// Storage this opt-in integration adds to the protected control pool. The
 /// coordinator must charge it alongside `group_publish::GROUP_PROTECTED_BYTES`
@@ -220,6 +180,10 @@ pub(super) fn register_group(entries: &[GroupRegistration<'_>]) -> Result<(), Er
     // Validation pass: reads only.
     for (i, entry) in entries.iter().enumerate() {
         if entry.target.id == 0
+            || !entry.target.valid()
+            || entry.facts.family_id == 0
+            || entry.facts.shard > 3
+            || entry.candidate_set_hash == [0; 32]
             || entry.facts.reservation.id == 0
             || entry.facts.reservation.amount == 0
         {
@@ -291,14 +255,13 @@ pub(super) fn publish_group_dispatch(
     let wire_len = args[1] as usize;
     let count = args[3] as usize;
     let mut wire = [0u8; MAX_PLAN_BYTES];
-    let mut decision_flat = [0u8; MAX_ACTIONS * DECISION_BYTES];
     let mut sidecars = [[0u8; DECISION_BYTES]; MAX_ACTIONS];
 
     // Phase 1: identity / epoch / format fences and the verified copies,
     // under the CPU0 foreground serializer, exactly as the default publish.
     // The trusted context is derived ONLY from protected local state (setup,
     // checked sample, monotonic clock) — never from wire bytes.
-    let (boot_epoch, controller_epoch, context) = with_control(|state| {
+    let (boot_epoch, controller_epoch) = with_control(|state| {
         let setup = state.setup.ok_or(RpcError::Again)?;
         let owners = state.owners.ok_or(RpcError::Again)?;
         if caller.member.actor != owners.publisher.holder || selector != owners.publisher.cap {
@@ -316,41 +279,14 @@ pub(super) fn publish_group_dispatch(
         }
         for (address, dest) in [
             (args[0], &mut wire[..wire_len]),
-            (args[2], &mut decision_flat[..count * DECISION_BYTES]),
+            (args[2], sidecars[..count].as_flattened_mut()),
         ] {
             VerifiedSpan::verify_signed(caller, address, dest.len(), false)
                 .and_then(|span| span.copy_in(dest))
                 .map_err(|_| RpcError::Fault)?;
         }
-        // Incremental-merge base must be the bank's current version; the
-        // checked protected sample supplies the global generations and the
-        // snapshot sequence the gate will re-verify.
-        let sample = state.sample.ok_or(RpcError::Again)?;
-        if sample.base_version != state.desired.version() {
-            return Err(RpcError::Stale);
-        }
-        let now = now_ns();
-        let context = TrustedRegistrationScope {
-            boot_epoch: setup.boot_epoch,
-            controller_epoch: setup.controller_epoch,
-            rules_generation: setup.rules.generation,
-            rules_hash: setup.rules.digest(),
-            base_plan_version: sample.base_version,
-            ledger_generation: sample.observation.ledger_generation,
-            core_generation: sample.observation.core_generation,
-            snapshot_seq: sample.seq,
-            sampled_ns: sample.at,
-            now_ns: now,
-        };
-        Ok((setup.boot_epoch, setup.controller_epoch, context))
+        Ok((setup.boot_epoch, setup.controller_epoch))
     })?;
-
-    for (i, chunk) in decision_flat[..count * DECISION_BYTES]
-        .chunks_exact(DECISION_BYTES)
-        .enumerate()
-    {
-        sidecars[i].copy_from_slice(chunk);
-    }
 
     // Phase 2: canonical decode and epoch/identity cross-checks. The gate
     // re-verifies every sidecar against the wire again inside publish_once.
@@ -362,7 +298,7 @@ pub(super) fn publish_group_dispatch(
         return Err(RpcError::Stale);
     }
     let plan_digest = sha(&wire[..wire_len]);
-    let decisions_digest = sha(&decision_flat[..count * DECISION_BYTES]);
+    let decisions_digest = sha(sidecars[..count].as_flattened());
     let key = PlanKey {
         boot_epoch,
         controller_epoch,
@@ -393,13 +329,21 @@ pub(super) fn publish_group_dispatch(
         };
     }
 
-    // CI-004 a2: protected registration supply (opt-in 登记入口). Every
-    // lock-selection fact comes ONLY from protected EL1 registration evidence,
-    // never from EL0 plan bytes (the wire only SELECTS a registered entry).
-    // The authoritative shard/family/reservation + frozen-candidate supply
-    // awaits G1; until then this fail-closes and the registry stays empty, so
-    // publication below remains fail-closed Auth (see supply_group_registration).
-    let _ = supply_group_registration();
+    // Replay is resolved before requiring a new sample or borrowing a slot.
+    let context = with_control(|state| {
+        let setup = state.setup.ok_or(Error::NotReady)?;
+        let sample = state.sample.ok_or(Error::NotReady)?;
+        let context = sample.context(setup, now_ns());
+        supply_group_registration(
+            state,
+            &decoded,
+            &wire[..wire_len],
+            &sidecars[..count],
+            context,
+        )?;
+        Ok(context)
+    })
+    .map_err(rpc_error)?;
     // Facts supply: match each wire action to its PROTECTED registration by
     // domain + target identity + generation. The wire only selects; every
     // lock-selection fact is copied out of the protected table. An
@@ -445,22 +389,36 @@ pub(super) fn publish_group_dispatch(
     // Build the frozen per-action evidence from the protected registration.
     // `action_payload` is the REGISTERED selection; the gate proves the wire
     // bytes and sidecars match it exactly (never the other way around).
-    let refs: [[&[u8]; GROUP_CANDIDATES]; MAX_ACTIONS] = core::array::from_fn(|i| {
-        let entry = &registry.entries[slots[i]];
-        core::array::from_fn(|j| &entry.payloads[j][..entry.payload_lens[j]])
-    });
-    let actions: [FrozenAction<'_>; MAX_ACTIONS] = core::array::from_fn(|i| {
-        let entry = &registry.entries[slots[i]];
+    let mut refs = [[&[][..]; GROUP_CANDIDATES]; MAX_ACTIONS];
+    let mut actions = [const {
         FrozenAction {
+            domain_id: 0,
+            target: Identity {
+                id: 0,
+                generation: 0,
+            },
+            candidate_set_hash: [0; 32],
+            static_ordinals: &[],
+            candidate_payloads: &[],
+            raw_fields: [None; 7],
+            action_payload: &[],
+        }
+    }; MAX_ACTIONS];
+    for (i, payloads) in refs[..count].iter_mut().enumerate() {
+        let entry = &registry.entries[slots[i]];
+        for (j, payload) in payloads[..entry.candidate_len].iter_mut().enumerate() {
+            *payload = &entry.payloads[j][..entry.payload_lens[j]];
+        }
+        actions[i] = FrozenAction {
             domain_id: entry.domain_id,
             target: entry.target,
             candidate_set_hash: entry.candidate_set_hash,
             static_ordinals: &entry.ordinals[..entry.candidate_len],
-            candidate_payloads: &refs[i][..entry.candidate_len],
+            candidate_payloads: &payloads[..entry.candidate_len],
             raw_fields: entry.raw_fields,
-            action_payload: refs[i][usize::from(selected[i])],
-        }
-    });
+            action_payload: payloads[usize::from(selected[i])],
+        };
+    }
 
     let publication = GroupPublication {
         wire: &wire[..wire_len],
@@ -474,18 +432,10 @@ pub(super) fn publish_group_dispatch(
     // toward the authoritative refund gate; committed / in-flight entries
     // were never released by the ledger and are not in this batch.
     drain_group_refund();
-    // CI-004 a2: authoritative F→P / Ui→Pi refund read point. Consumes the
-    // retained batch via `take_pending_group_refund`; the real credit return
-    // awaits the G1 resource-ledger gate (see the PENDING marker on
-    // `consume_group_refund_authoritative`). No refund is fabricated.
+    // Return an unused attempt to the still-registered plan owner.
     consume_group_refund_authoritative();
     if let Ok(version) = result {
         record_group_terminal(key, plan_digest, decisions_digest, version);
-        // CI-004 a2: opt-in apply/reconciliation metered read of the committed
-        // group root. No opt-in apply turn exists yet (G1), so this protected
-        // read entry is the reconciliation hook the apply path will consume.
-        // The group already committed; the read-back never alters that outcome.
-        let _ = reconcile_group_root(version);
     }
     result
 }
@@ -514,25 +464,8 @@ fn record_group_terminal(
     }
 }
 
-/// Consume the retained unused reservations and hand them toward the
-/// authoritative F→P / Ui→Pi return (§7.5.1.1 / §7.5.2).
-///
-/// PENDING WIRING (CI-004 a2, honest stub — DO NOT fake a refund):
-/// the real authoritative resource-ledger refund callback is NOT reachable
-/// in production today: the candidate `v0301_candidate::quota::{LocalQuota,
-/// GroupDelegation}` ledgers that own `rollback` / F→P / Ui→Pi are not
-/// instantiated anywhere in the kernel, and no production gate exposes a
-/// credit-return entry. Until that gate is wired, this function takes the
-/// released batch out of `group_publish` and RETAINS it in
-/// `GROUP_PENDING_REFUND` for [`take_pending_group_refund`]; it performs NO
-/// credit return and drops nothing (§7.2: unknown occupation keeps counting;
-/// a lost refund batch would silently free capacity that was never proven
-/// unused at the authoritative gate).
-///
-/// Single-slot retention mirrors the upstream `GROUP_RELEASED` scaffold: if
-/// a previous batch is still pending, a new batch is NOT taken (it stays in
-/// `GROUP_RELEASED`), so nothing is overwritten here. The authoritative gate
-/// must drain promptly; the dispatch calls this after every publish outcome.
+/// Transfer an unused PREPARE batch to its owner for acknowledgment.
+/// An older unmatched batch keeps both handoff slots occupied until settled.
 pub(super) fn drain_group_refund() {
     // SAFETY: CPU0 foreground exclusive custody of these private cells (the
     // dispatch's with_control assert proved cpu::slot() == 0; the coordinator
@@ -546,9 +479,6 @@ pub(super) fn drain_group_refund() {
     let Some(released) = group_publish::take_released() else {
         return;
     };
-    // PENDING WIRING: replace this retain with the real authoritative
-    // F→P / Ui→Pi return once the production resource-ledger gate exists.
-    // Never synthesize a credit return here.
     // SAFETY: CPU0 foreground custody, as above; a plain bounded value store
     // into a private cell with no EL0 alias and no aliasing participant.
     unsafe { *addr_of_mut!(GROUP_PENDING_REFUND) = Some(released) };
@@ -563,94 +493,130 @@ pub(super) fn take_pending_group_refund() -> Option<Released> {
     unsafe { addr_of_mut!(GROUP_PENDING_REFUND).replace(None) }
 }
 
-/// CI-004 a2 — protected registration supply entry (opt-in 登记入口).
-///
-/// Builds the protected EL1 registration entry and hands it to
-/// [`register_group`]. Every lock-selection fact MUST come from protected
-/// registration evidence, never from EL0 plan bytes (the wire only SELECTS a
-/// registered entry). Invoked by the opt-in group dispatch as a protected
-/// pre-step under CPU0 foreground custody; `register_group` re-asserts
-/// `cpu::slot() == 0` and is all-or-nothing, so a refused supply leaves any
-/// previous registration exactly as it was.
-///
-/// G1 PENDING (honest, NOT faked): the authoritative per-action fact source —
-/// the shard ledger (`shard`), capability-family registry (`family_id`), the
-/// root-ledger change flag and the authoritative PREPARE pre-debit
-/// (`reservation`), plus the frozen candidate evidence (`candidate_set_hash`,
-/// `ordinals`, `payloads`) — is NOT instantiated in the kernel today (the
-/// `v0301_candidate::quota::{LocalQuota, GroupDelegation}` and shard ledgers
-/// are G1 deliverables). This entry therefore supplies only the protected
-/// target identity and fail-closes through `register_group`'s validation rather
-/// than inventing a shard, family, reservation or candidate. No registration is
-/// fabricated; publication stays fail-closed (Auth) until the authoritative
-/// supply is wired at G1.
-pub(super) fn supply_group_registration() -> Result<(), Error> {
-    with_control(|state| {
-        let Some(setup) = state.setup else {
-            return Err(Error::NotReady);
+/// Resolve the authenticated policy against live EL1 owners and a physical slot.
+pub(super) fn lookup_grant(
+    state: &NativeControl,
+    target: Target,
+    action_kind: u16,
+    shard: u16,
+    units: u64,
+    count: usize,
+) -> Result<VerifiedGroupGrant, Error> {
+    #[cfg(cyxia_group_grants)]
+    {
+        use cyxia_kernel_core::security::startup_catalog_v0199::group_grants::GroupGrantScope;
+        let setup = state.setup.ok_or(Error::NotReady)?;
+        let owners = state.owners.ok_or(Error::NotReady)?;
+        let scope = GroupGrantScope {
+            boot_epoch: setup.boot_epoch,
+            controller_epoch: setup.controller_epoch,
+            config_digest: setup.catalog_digest,
+            controller: owners.controller.holder,
+            publisher: owners.publisher.holder,
         };
-        // Protected identity only; the authoritative facts are G1-pending
-        // (empty), so `register_group` refuses the incomplete entry fail-closed
-        // instead of this module synthesizing registration authority.
-        let entry = GroupRegistration {
-            domain_id: setup.target.domain,
-            target: setup.target.object,
-            facts: EMPTY_FACTS,
-            candidate_set_hash: [0; 32],
-            raw_fields: [None; 7],
-            ordinals: &[],
-            payloads: &[],
-        };
-        register_group(&[entry])
-    })
+        state
+            .group_grants
+            .as_ref()
+            .ok_or(Error::Denied)?
+            .lookup(scope, target, action_kind, shard, units, count)
+            .map_err(super::capability_error)
+    }
+    #[cfg(not(cyxia_group_grants))]
+    {
+        let _ = (state, target, action_kind, shard, units, count);
+        Err(Error::Denied)
+    }
 }
 
-/// CI-004 a2 — authoritative F→P / Ui→Pi refund read point (§7.5.1.1 / §7.5.2).
-///
-/// Consumes the retained unused batch via [`take_pending_group_refund`],
-/// transferring the refund obligation to the authoritative gate. Called by the
-/// opt-in group dispatch after every publish outcome (after `drain_group_refund`
-/// has moved `take_released` → `GROUP_PENDING_REFUND`).
-///
-/// G1 PENDING (honest stub — DO NOT fake a refund): the real authoritative
-/// resource-ledger return (`v0301_candidate::quota::{LocalQuota, GroupDelegation}`
-/// `rollback` / F→P / Ui→Pi) is NOT instantiated in the kernel, and no
-/// production gate exposes a credit-return entry. Until that gate is wired,
-/// this read point takes the batch and, because it cannot discharge the
-/// obligation, RETAINS it (puts it back) — it performs NO credit return and
-/// drops nothing non-empty (§7.2: unknown occupation keeps counting; a lost
-/// batch would silently free capacity never proven unused at the authoritative
-/// gate). An empty batch carries no obligation and is simply consumed.
+/// Refresh the table exclusively from the current publisher grant, exact held
+/// plan row and owner-frozen candidates. A rejected refresh never authorizes
+/// reading a table left by a previous request.
+fn supply_group_registration(
+    state: &NativeControl,
+    plan: &PlanV2<'_>,
+    wire: &[u8],
+    sidecars: &[[u8; DECISION_BYTES]],
+    context: TrustedRegistrationScope,
+) -> Result<(), Error> {
+    let (target, candidates, ordinary) =
+        group_authority::preflight_group_registration(state, plan, sidecars, context)?;
+    let retained = state.plan.as_ref().ok_or(Error::NotReady)?;
+    let lease = retained.group_lease.as_ref().ok_or(Error::Denied)?;
+    let [sidecar] = sidecars else {
+        return Err(Error::NotReady);
+    };
+    if retained.wire.as_slice() != wire || retained.decision != *sidecar {
+        return Err(Error::Denied);
+    }
+    let action = plan.action(0)?;
+    let reservation = lease.reservation();
+    let grant = lookup_grant(
+        state,
+        target,
+        action.action_kind,
+        lease.shard(),
+        reservation.amount,
+        sidecars.len(),
+    )?;
+    let binding = lease.binding();
+    let owners = state.owners.ok_or(Error::NotReady)?;
+    if binding.key != retained.key
+        || binding.owner != target.owner
+        || binding.target != target.object
+        || binding.controller != owners.controller.holder
+        || binding.holder != owners.publisher.holder
+    {
+        return Err(Error::Stale);
+    }
+    state
+        .group_slot
+        .validate_prepared(lease, binding, reservation)?;
+    let view = candidates.view();
+    let frozen = view.selected(action.candidate_index)?;
+    register_group(&[GroupRegistration {
+        domain_id: target.domain,
+        target: target.object,
+        facts: GroupActionFacts {
+            shard: lease.shard(),
+            root_change: true,
+            family_id: grant.family_id(),
+            reservation,
+            ordinary_d01: Some(ordinary),
+        },
+        candidate_set_hash: frozen.candidate_set_hash,
+        raw_fields: frozen.raw_fields,
+        ordinals: frozen.static_ordinals,
+        payloads: frozen.candidate_payloads,
+    }])
+}
+
+/// A refused publication hands the unused attempt back to the same
+/// controller registration. Its plan still owns the physical slot until
+/// expiration or verified terminal settlement. An unmatched return stays
+/// charged and fences a subsequent PREPARE.
 pub(super) fn consume_group_refund_authoritative() {
     let Some(batch) = take_pending_group_refund() else {
         return;
     };
-    if batch.is_empty() {
-        return;
-    }
-    // G1 PENDING: replace this retain with the real authoritative F→P / Ui→Pi
-    // return once the production resource-ledger gate exists. Never synthesize
-    // a credit return here.
-    // SAFETY: CPU0 foreground exclusive custody of this private cell (the
-    // dispatch's with_control assert proved cpu::slot() == 0). No IRQ handler,
-    // secondary CPU or EL0 path references it; a plain bounded value store with
-    // no EL0 alias and no aliasing participant (see drain_group_refund).
-    unsafe { *addr_of_mut!(GROUP_PENDING_REFUND) = Some(batch) };
-}
-
-/// CI-004 a2 — opt-in apply/reconciliation metered read of the group root.
-///
-/// There is no opt-in apply turn yet (the default D01 apply turn reads only
-/// `policy_root`); this protected read entry is the reconciliation hook the
-/// opt-in apply path will consume at G1. It calls [`group_publish::group_root`]
-/// (a metered `policy_lock::copy` read) and NEVER reads the default D01 root, so
-/// §7.5.5 dual write/read of one resource is impossible. The group has already
-/// committed when this runs, so the read-back is reconciliation evidence and
-/// does not alter the committed outcome.
-fn reconcile_group_root(version: u64) -> Result<(), Error> {
-    let root = group_publish::group_root()?;
-    match root {
-        Some(anchor) if anchor.version == version => Ok(()),
-        _ => Err(Error::Stale),
+    let acknowledged = match batch.as_slice() {
+        [] => true,
+        [item] => with_control(|state| {
+            let Some(plan) = &state.plan else {
+                return false;
+            };
+            let Some(lease) = &plan.group_lease else {
+                return false;
+            };
+            matches!(plan.stage, super::Stage::Prepared)
+                && state
+                    .group_slot
+                    .validate_prepared(lease, lease.binding(), *item)
+                    .is_ok()
+        }),
+        _ => false,
+    };
+    if !acknowledged {
+        // SAFETY: same CPU0 serializer that took this exact batch above.
+        unsafe { *addr_of_mut!(GROUP_PENDING_REFUND) = Some(batch) };
     }
 }

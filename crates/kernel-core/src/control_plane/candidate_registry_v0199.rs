@@ -6,6 +6,15 @@ use super::{
     Error, Identity, action_schema_v2::ActionV2, registered_gate_v3::FrozenAction,
     snapshot_store_v3::PreparedSnapshot,
 };
+#[cfg(feature = "v0301-candidate")]
+use super::{
+    decision_record_v3::{DECISION_BYTES, DecisionRecordV3, DecisionSource},
+    plan_wire_v2::PlanV2,
+    registered_gate_v3::TrustedRegistrationScope,
+    snapshot_store_v3::{SnapshotStore, Target},
+};
+#[cfg(feature = "v0301-candidate")]
+use cyxia_control_model::native_v0199::MAX_AGE_NS;
 use cyxia_control_model::native_v0199::{SNAPSHOT_BYTES, SnapshotReplyV3};
 use sha2::{Digest, Sha256};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -224,6 +233,91 @@ impl FrozenCandidates {
             set: self,
             refs: core::array::from_fn(|i| self.rows.payloads[i].as_slice()),
         }
+    }
+
+    /// Borrow the owner’s frozen candidate set only for its exact current
+    /// observed row. The native caller obtains `candidates` from protected
+    /// storage and verifies the real target owner before registration.
+    #[cfg(feature = "v0301-candidate")]
+    pub fn resolve_group_registration<'a>(
+        snapshots: &SnapshotStore,
+        target: Target,
+        candidates: Option<&'a Self>,
+        context: TrustedRegistrationScope,
+        verify_owner: impl FnOnce(Target) -> Result<(), Error>,
+    ) -> Result<&'a Self, Error> {
+        let snapshot = snapshots.frozen_for_owner(
+            target,
+            context.ledger_generation,
+            context.core_generation,
+            context.now_ns,
+            verify_owner,
+        )?;
+        if snapshot.boot_epoch != context.boot_epoch
+            || snapshot.snapshot_seq != context.snapshot_seq
+            || snapshot.sampled_ns != context.sampled_ns
+        {
+            return Err(Error::Stale);
+        }
+        let candidates = candidates.ok_or(Error::NotReady)?;
+        if candidates.snapshot != snapshot {
+            return Err(Error::Stale);
+        }
+        Ok(candidates)
+    }
+
+    /// Compare the copied policy and sidecar against the protected selection.
+    /// The RuleProfile and exact registered decision are checked separately
+    /// by the registered gate before publication.
+    #[cfg(feature = "v0301-candidate")]
+    pub fn check_group_selection(
+        &self,
+        plan: &PlanV2<'_>,
+        index: usize,
+        record: &[u8; DECISION_BYTES],
+        context: TrustedRegistrationScope,
+    ) -> Result<(), Error> {
+        let record = DecisionRecordV3::decode(record)?;
+        let action = plan.action(index)?;
+        plan.check_sidecar(index, &record, &action)?;
+        let snapshot = self.snapshot;
+        if action.domain_id != snapshot.domain
+            || action.target_id != snapshot.target_id
+            || plan.header.flags != 0
+            || record.source != DecisionSource::RuleOnly
+        {
+            return Err(Error::Denied);
+        }
+        if action.target_generation != snapshot.target_generation
+            || plan.header.controller_epoch != context.controller_epoch
+            || plan.header.base_plan_version != context.base_plan_version
+            || plan.header.snapshot_seq != snapshot.snapshot_seq
+            || plan.ledger_generation != snapshot.ledger_generation
+            || plan.core_generation != snapshot.core_generation
+            || record.boot_epoch != snapshot.boot_epoch
+            || record.rules_generation != context.rules_generation
+            || record.rules_hash != context.rules_hash
+        {
+            return Err(Error::Stale);
+        }
+        let expires = snapshot
+            .sampled_ns
+            .checked_add(MAX_AGE_NS)
+            .ok_or(Error::Clock)?;
+        if record.decision_expires_ns <= context.now_ns || record.decision_expires_ns > expires {
+            return Err(Error::Expired);
+        }
+        if record.candidate_set_hash != self.digest
+            || !record.matches_candidate_count(self.rows.len)
+        {
+            return Err(Error::Denied);
+        }
+        if action.action_payload
+            != self.rows.payloads[usize::from(record.selected_index)].as_slice()
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
     }
 }
 

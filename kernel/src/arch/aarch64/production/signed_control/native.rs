@@ -5,6 +5,8 @@ mod apply;
 #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
 mod chain_locks;
 #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+mod group_authority;
+#[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
 mod group_dispatch;
 #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
 mod group_publish;
@@ -128,6 +130,8 @@ struct Plan {
     expires_ns: u64,
     weight_before: u16,
     stage: Stage,
+    #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+    group_lease: Option<cyxia_kernel_core::v0301_candidate::group_resources::PlanLease>,
 }
 
 #[derive(Clone, Copy)]
@@ -142,6 +146,11 @@ struct Terminal {
 struct NativeControl {
     setup: Option<Setup>,
     owners: Option<Owners>,
+    #[cfg(cyxia_group_grants)]
+    group_grants:
+        Option<cyxia_kernel_core::security::startup_catalog_v0199::group_grants::BoundGroupGrants>,
+    #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+    group_slot: cyxia_kernel_core::v0301_candidate::group_resources::PlanSlot,
     startup_publisher: bool,
     startup_decision: Option<u64>,
     supervisor_closed: bool,
@@ -164,6 +173,10 @@ impl NativeControl {
         Self {
             setup: None,
             owners: None,
+            #[cfg(cyxia_group_grants)]
+            group_grants: None,
+            #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+            group_slot: cyxia_kernel_core::v0301_candidate::group_resources::PlanSlot::new(),
             startup_publisher: false,
             startup_decision: None,
             supervisor_closed: false,
@@ -196,6 +209,7 @@ const fn group_protected_bytes() -> usize {
         + chain_locks::CHAIN_PROTECTED_BYTES
         + multi_lock_interval::INTERVAL_PROTECTED_BYTES
         + group_dispatch::GROUP_DISPATCH_PROTECTED_BYTES
+        + signed_business::ORDINARY_GROUP_PROTECTED_BYTES
 }
 #[cfg(not(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog)))]
 const fn group_protected_bytes() -> usize {
@@ -224,6 +238,16 @@ static PUBLICATIONS_FENCED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn publications_fenced() -> bool {
     PUBLICATIONS_FENCED.load(Ordering::Acquire)
+}
+
+/// Both IRQ-off meters fence new D01 admissions. Already accepted work and
+/// terminal queries continue to use their existing custody and expiry rules.
+fn irq_budget_closed() -> bool {
+    #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+    if multi_lock_interval::admission_closed() {
+        return true;
+    }
+    policy_lock::admission_closed()
 }
 
 fn with_control<T>(f: impl FnOnce(&mut NativeControl) -> T) -> T {
@@ -321,6 +345,10 @@ pub(crate) fn install_native(
     selectors: [u64; ROLE_COUNT],
     catalog_digest: [u8; 32],
     rules: Profile<'static>,
+    #[cfg(cyxia_group_grants)] group_authorization: (
+        cyxia_kernel_core::security::startup_catalog_v0199::group_grants::VerifiedGroupGrants,
+        &cyxia_kernel_core::security::durable_role_epoch_v0199::ConfirmedBootPolicy<'_>,
+    ),
 ) -> Result<bool, SecurityError> {
     let deterministic = requires_deterministic_control(grants);
     if !deterministic && !(0..ROLE_COUNT).any(|index| grants.control_caps(index) & SNAPSHOT != 0) {
@@ -375,6 +403,18 @@ pub(crate) fn install_native(
             )?;
         }
         if let Some(owners) = owners {
+            #[cfg(cyxia_group_grants)]
+            let bound_grants = {
+                let (grant, policy) = group_authorization;
+                grant
+                    .bind(
+                        policy,
+                        controller_epoch,
+                        owners.controller.holder,
+                        owners.publisher.holder,
+                    )
+                    .map_err(capability_error)?
+            };
             policy_lock::prepare()?;
             state.gate.bind_terminal_owner(
                 owners.controller.holder,
@@ -391,6 +431,15 @@ pub(crate) fn install_native(
             )?;
             state.desired.register_target(binding(target), |_| Ok(()))?;
             with_rpc(|table| table.bind(owners.publisher, false)).map_err(|_| Error::Denied)?;
+            #[cfg(cyxia_group_grants)]
+            {
+                // Configure the existing CPU0 slot once. Each request
+                // still needs the matching live signed reference grant.
+                state
+                    .group_slot
+                    .install_limit(boot_epoch, controller_epoch, 1)?;
+                state.group_grants = Some(bound_grants);
+            }
             state.owners = Some(owners);
         }
         state.setup = Some(Setup {
@@ -462,6 +511,10 @@ pub(super) fn retire_role(
                 // old bank and gate retain their original keys for EL1
                 // reconciliation until a trusted restart can bind both.
                 setup.controller_epoch = next_epoch;
+                #[cfg(cyxia_group_grants)]
+                {
+                    state.group_grants = None;
+                }
                 // Secondaries preserve established work while this latch
                 // disables new admissions until a trusted handoff.
                 PUBLICATIONS_FENCED.store(true, Ordering::Release);
@@ -547,7 +600,7 @@ pub(crate) fn startup_ready(boot_epoch: u64, now: u64) -> Result<Option<(u64, u6
             || state.owners.is_none()
             || state.supervisor_closed
             || publications_fenced()
-            || policy_lock::admission_closed()
+            || irq_budget_closed()
             || !signed_business::is_staged_epoch(boot_epoch)
         {
             return Err(Error::Denied);
@@ -962,6 +1015,23 @@ pub(super) fn register(
                 .expire_unpublished(owners.controller.holder, now)
                 .map_err(rpc_error)?
         {
+            #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+            if let Some(plan) = state.plan.as_mut()
+                && let Some(lease) = plan.group_lease.as_ref()
+            {
+                let binding = lease.binding();
+                let item = lease.reservation();
+                state
+                    .group_slot
+                    .return_after_proof(
+                        &mut plan.group_lease,
+                        binding,
+                        item,
+                        cyxia_kernel_core::v0301_candidate::group_resources::Return::Unused,
+                        || Ok(()),
+                    )
+                    .map_err(rpc_error)?;
+            }
             state.plan = None;
         }
         if let Some(t) = state
@@ -989,7 +1059,7 @@ pub(super) fn register(
                 _ => return Ok(()),
             }
         }
-        if recovery::audit_degraded() || policy_lock::admission_closed() {
+        if recovery::audit_degraded() || irq_budget_closed() {
             return Err(RpcError::Again);
         }
         register_prepared(
@@ -1103,13 +1173,41 @@ fn register_prepared(
         actions: &[local],
         context,
     };
+    #[cfg(cyxia_group_grants)]
+    let registration = {
+        use cyxia_kernel_core::v0301_candidate::group_resources::PlanBinding;
+
+        let grant = group_dispatch::lookup_grant(state, setup.target, 1, 0, 1, 1)?;
+        if grant.max_units() != 1 {
+            return Err(Error::Invalid);
+        }
+        PlanBinding {
+            key,
+            controller: owners.controller.holder,
+            holder: owners.publisher.holder,
+            owner: setup.target.owner,
+            target: setup.target.object,
+            // Provisional until the gate hashes these exact plan bytes and
+            // matches the digest in the same copied decision.
+            plan_digest: record.plan_digest,
+            decisions_digest: sha(decision),
+        }
+    };
     let mut bridge = SvcV3Bridge {
         gate: &mut state.gate,
         decision_endpoint_cap: owners.controller.cap,
         publisher_cap: owners.publisher.cap,
     };
-    bridge.register_rule_only(native_caller(caller, args[0]), args, decision, &frozen)?;
-    state.plan = Some(Plan {
+    let caller = native_caller(caller, args[0]);
+    #[cfg(cyxia_group_grants)]
+    if let Some(retained) = &state.plan {
+        let lease = retained.group_lease.as_ref().ok_or(Error::Busy)?;
+        state
+            .group_slot
+            .validate_prepared(lease, registration, lease.reservation())?;
+        return bridge.check_frozen_rule_only_retry(caller, args, decision, &frozen);
+    }
+    let plan = Plan {
         wire,
         decision: *decision,
         key,
@@ -1118,8 +1216,38 @@ fn register_prepared(
         expires_ns: record.decision_expires_ns,
         weight_before: sample.observation.current_weight,
         stage: Stage::Prepared,
-    });
-    Ok(())
+        #[cfg(all(feature = "v0301-sharded-tickets", cyxia_startup_catalog))]
+        group_lease: None,
+    };
+    #[cfg(cyxia_group_grants)]
+    {
+        use cyxia_kernel_core::control_plane::registered_gate_v3::Registration;
+
+        state
+            .group_slot
+            .prepare(
+                &mut state.plan,
+                registration,
+                |p| p.group_lease.as_ref(),
+                |lease| {
+                    if bridge.register_rule_only(caller, args, decision, &frozen)?
+                        != Registration::Frozen
+                    {
+                        return Err(Error::Stale);
+                    }
+                    let mut registered = plan;
+                    registered.group_lease = Some(lease);
+                    Ok(registered)
+                },
+            )
+            .map(|_| ())
+    }
+    #[cfg(not(cyxia_group_grants))]
+    {
+        bridge.register_rule_only(caller, args, decision, &frozen)?;
+        state.plan = Some(plan);
+        Ok(())
+    }
 }
 
 pub(super) fn read_decision(
@@ -1283,7 +1411,7 @@ pub(super) fn publish(
         }
         // Audit backpressure fences the first publication. Retained
         // results and the foreground's accepted work remain reachable.
-        if recovery::audit_degraded() || policy_lock::admission_closed() {
+        if recovery::audit_degraded() || irq_budget_closed() {
             return Err(RpcError::Again);
         }
         if policy_lock::held() {

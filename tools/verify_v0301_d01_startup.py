@@ -2,6 +2,7 @@
 """Read back startup and actual D01 completions from a disposable signed QEMU fixture."""
 
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,7 @@ from v020_production_modes import rows
 from v020_production_qemu import connect_qmp, sha, shutdown
 from v020_task_vm_fixture import toolchain_bin
 from verify_smp import require
+from verify_v0301_multi_lock import MULTI_LOCK_CLOSED, MULTI_LOCK_TRACE, read_multi_lock, stopped_uart_tail
 from verify_v020_role_recovery import (BUSINESS, BUSINESS_READY, CONTROL_READY, DECISION_MAGIC,
                                       PMU_PATCH, PROBE_OFFSET, ROLE_BYTES, ROLES, WINDOW_NS, dump, qemu_command,
                                       read_policy_lock, role_rows, verify_boot_policy)
@@ -42,6 +44,9 @@ WEIGHT = 2
 POLICY_PATH_INIT = struct.Struct("<10Q")
 PUBLISHER_PHASE_ROW = struct.Struct("<5Q")
 PUBLISHER_PHASES = ("ingress", "resolve", "copyout")
+GROUP_OBSERVATION = "group-observation"
+GROUP_GRANTS_REJECTED = "V0301_GROUP_GRANTS_REJECTED"
+MEDIA_RECONCILE = "V020_SEC_D_BOOT_RECONCILE"
 TOTALS_ROW = struct.Struct("<7Q")
 TOTAL_FIELDS = ("turns", "returns", "actual_max_ns", "grant_at_max_ns", "largest_grant_ns",
                 "overruns", "last_finished_ns")
@@ -79,6 +84,7 @@ def budget_prefix(raw, generations, ordinary_start=None):
     decisions = {2: [], 8: []}
     decision_spent = {}
     decision_violations = []
+    decision_unbound_rows = []
     complete = 0
     for end, tick, quota, deadline, scope, lower, actor, generation in prefix:
         slot = (scope >> 8) & 255
@@ -101,8 +107,14 @@ def budget_prefix(raw, generations, ordinary_start=None):
             window = wall // WINDOW_NS
             spent = decision_spent.get(window, 0)
             returns = scope >> 32
+            bound_generation = generations.get(actor)
+            if bound_generation is None:
+                # A fenced startup may retain charged turns before publishing
+                # any lifecycle identity rows. Their arithmetic can be checked,
+                # while their role-generation binding is still unproven.
+                decision_unbound_rows.append(dict(row=complete, actor=actor, generation=generation))
             if not ((scope & 255) == 3 and ((scope >> 16) & 0xffff) == 1
-                    and generations.get(actor) == generation
+                    and (bound_generation is None or bound_generation == generation)
                     and 0 < quota <= DECISION_DOMAIN_QUOTA - spent
                     and actual <= quota <= (window + 1) * WINDOW_NS - wall
                     and wall < end <= deadline <= min((window + 1) * WINDOW_NS, wall + 50_000_000)
@@ -125,7 +137,8 @@ def budget_prefix(raw, generations, ordinary_start=None):
         require(not any(map(any, prefix[complete + 1:])), "hole in native budget trace prefix")
     return dict(sealed=sealed, complete_rows=complete, ordinary_start_ns=ordinary_start,
                 prefix_finished_ns=wall if complete else 0,
-                decision_turns=decisions, decision_violations=decision_violations)
+                decision_turns=decisions, decision_violations=decision_violations,
+                decision_unbound_rows=decision_unbound_rows)
 
 
 def read_decision_totals(raw):
@@ -245,7 +258,8 @@ def verify_positive(lines, probes, control, lock, trace, rounds):
     require(all(index > opened for index, line in enumerate(lines) if line.startswith(BUSINESS + " "))
             and any(min(values) > 0 for values in rows(lines, BUSINESS)),
             "missing business CPU progress or progress before business open")
-    require(not trace["decision_violations"], "invalid shared D01 Decision budget prefix")
+    require(not trace["decision_violations"] and not trace.get("decision_unbound_rows"),
+            "invalid or unbound shared D01 Decision budget prefix")
     require(lock["status"] == "WITHIN_LOCAL_LIMITS"
             and not lock["admission_closed"]
             and {sample["operation"] for sample in lock["samples"]} == {"replace", "copy"},
@@ -367,6 +381,70 @@ def optional_symbol(image, name):
         return None
 
 
+def group_grant_inputs(image, catalog):
+    assets = ((catalog / "group-grants.bin", 792), (catalog / "group-grants.sig", 64))
+    present = [path.is_file() for path, _ in assets]
+    if not any(present):
+        return None
+    require(all(present), "group grant wire and signature must be paired")
+    hashes = {}
+    for path, limit in assets:
+        with path.open("rb") as source:
+            data = source.read(limit + 1)
+        has_expected_size = (72 <= len(data) <= limit and (len(data) - 24) % 48 == 0
+                             if path.suffix == ".bin" else len(data) == limit)
+        require(has_expected_size and image.count(data) == 1,
+                f"{path.name} differs from the exact linked group input")
+        hashes[path.name] = sha256(data).hexdigest()
+    return hashes
+
+
+def group_startup_evidence(lines, probes, grants, phases, lock, receipts):
+    smp = rows(lines, "SMP_BOOT_OK")
+    boot = rows(lines, "V020_SIGNED_RESIDENT_BOOT")
+    reconcile = rows(lines, MEDIA_RECONCILE)
+    reconcile_refused = rows(lines, MEDIA_RECONCILE + "_REFUSED")
+    grant_refused = rows(lines, GROUP_GRANTS_REJECTED)
+    ready = rows(lines, CONTROL_READY)
+    unready = rows(lines, CONTROL_UNREADY)
+    business = rows(lines, BUSINESS_READY)
+    progress = rows(lines, BUSINESS)
+    require(not (reconcile and reconcile_refused) and not (ready and unready),
+            "contradictory signed group startup markers")
+    valid_ready = (len(ready) == 1 and ready[0][0] > 0 and ready[0][1] == 1 and ready[0][2] > 0)
+    valid_business = (valid_ready and business == [(ready[0][0], 14, 0)]
+                      and lines.index(next(line for line in lines if line.startswith(CONTROL_READY + " ")))
+                      < lines.index(next(line for line in lines if line.startswith(BUSINESS_READY + " "))))
+    require(not business or valid_business, "business opened without preceding same-boot control")
+    if progress:
+        require(valid_business and max(i for i, line in enumerate(lines) if line.startswith(BUSINESS_READY + " "))
+                < min(i for i, line in enumerate(lines) if line.startswith(BUSINESS + " ")),
+                "business progress preceded authenticated open")
+
+    return dict(
+        formal_status="NOT_RUN",
+        stages=dict(
+            smp="PASSED" if smp == [(4, 15, 0)] else "NOT_OBSERVED",
+            media_reconcile="RECONCILED" if reconcile else ("REFUSED" if reconcile_refused else "NOT_OBSERVED"),
+            group_grant_inputs="EXACT_LINKED_PAIR" if grants else "ABSENT",
+            group_grant_authentication="REFUSED" if grant_refused else "NO_DIRECT_WITNESS",
+            publisher_startup="SETTLED" if len(phases) == len(PUBLISHER_PHASES)
+            else ("PARTIAL" if phases else "NOT_OBSERVED"),
+            controller="READY" if valid_ready else ("UNREADY" if unready else "NOT_OBSERVED"),
+            business="PROGRESS" if progress else ("OPEN" if valid_business else "NOT_OBSERVED"),
+            retained_applied_receipt="OBSERVED" if receipts else "NOT_OBSERVED",
+            multi_lock=lock["status"],
+        ),
+        group_grant_sha256=grants, group_grant_refusals=grant_refused,
+        media_reconcile=reconcile, media_reconcile_refusals=reconcile_refused,
+        smp=smp, boot=boot, roles=rows(lines, "V020_SIGNED_RESIDENT_ROLE"),
+        control_ready=ready, control_unready=unready, business_ready=business, business_progress=progress,
+        publisher_replies=probes[8], status=rows(lines, "V020_RESIDENT_STATUS"),
+        publisher_phases=len(phases), retained_applied_count=len(receipts), multi_lock_intervals=lock["interval_count"],
+        multi_lock_max_acquired=lock["max_acquired_lock_count"],
+    )
+
+
 def capture(args, output, report):
     args.tls_server = None
     image = args.elf.read_bytes()
@@ -379,6 +457,11 @@ def capture(args, output, report):
     owner = symbol(image, owners[0])
     ordinary_start = optional_symbol(image, "V0301_SIGNED_ORDINARY_START_NS")
     decision_totals = optional_symbol(image, "V0301_SIGNED_DECISION_TOTALS")
+    multi_lock = optional_symbol(image, MULTI_LOCK_TRACE)
+    group_inputs = None
+    if args.expect == GROUP_OBSERVATION:
+        require(multi_lock is not None, "group observation requires the linked multi-lock interval")
+        group_inputs = group_grant_inputs(image, args.catalog)
     init_paths = (("policy_path_init", "policy-path-init.bin",
                    optional_symbol(image, "V0301_SIGNED_POLICY_PATH_INIT")),
                   ("policy_mask_path_init", "policy-mask-path-init.bin",
@@ -391,6 +474,9 @@ def capture(args, output, report):
     report["seed_sha256"] = sha(disk)
     report["elf_sha256"] = sha(args.elf)
     report["qemu_sha256"] = sha(args.qemu)
+    expected_qemu = getattr(args, "qemu_sha256", None)
+    if expected_qemu is not None:
+        require(report["qemu_sha256"] == expected_qemu, "QEMU hash differs from the pinned binary")
     report["pmu_patch_sha256"] = sha(PMU_PATCH)
     lines, stream = [], bytearray()
     decoder = FrameDecoder()
@@ -419,10 +505,16 @@ def capture(args, output, report):
             lock_deadline = None
             probe_at = 0.0
             while time.monotonic() < deadline and receive(0.1):
-                if args.expect == "applied":
-                    if any(line.startswith(FATAL) for line in lines):
+                if args.expect == GROUP_OBSERVATION and any(line.startswith(STARTUP_FENCED) for line in lines):
+                    if rows(lines, "V020_RESIDENT_STATUS"):
                         break
-                    if lock_deadline is None and any(line.startswith(LOCK_CLOSED) for line in lines):
+                    child.stdin.write(b"status\n")
+                    child.stdin.flush()
+                elif args.expect in ("applied", GROUP_OBSERVATION):
+                    if args.expect == "applied" and any(line.startswith(FATAL) for line in lines):
+                        break
+                    closure = LOCK_CLOSED if args.expect == "applied" else MULTI_LOCK_CLOSED + " "
+                    if lock_deadline is None and any(line.startswith(closure) for line in lines):
                         lock_deadline = time.monotonic() + 2
                     if lock_deadline is not None and time.monotonic() >= lock_deadline:
                         break
@@ -461,6 +553,8 @@ def capture(args, output, report):
                     initial = dump(machine, output / filename, policy_init["pa"], policy_init["size"])
                     report[field] = read_policy_path_init(initial)
             report["policy_lock"] = read_policy_lock(args.elf, image, machine, output)
+            if multi_lock is not None:
+                report["group_multi_lock"] = read_multi_lock(image, names, multi_lock, machine, output, lines)
             role_events = rows(lines, "V020_SIGNED_RESIDENT_ROLE")
             start = None
             if ordinary_start is not None:
@@ -481,7 +575,9 @@ def capture(args, output, report):
                 report["decision_totals"] = totals
             report["transport"] = dict(frames=decoder.frames, lost=decoder.loss, corrupt=decoder.corrupt)
             require(not decoder.loss and not decoder.corrupt, "lost or corrupt framed UART")
-            if args.expect == "applied":
+            if args.expect == GROUP_OBSERVATION:
+                report["transport"]["trailing_partial_bytes"] = stopped_uart_tail(decoder)
+            if args.expect in ("applied", GROUP_OBSERVATION):
                 partial = read_verified_prefix(lines, probes, control)
                 if partial:
                     policy = (args.catalog / "offline-config.bin").read_bytes()
@@ -490,13 +586,15 @@ def capture(args, output, report):
                 for raw, receipt in partial:
                     (output / f"d01-applied-{receipt['plan_version']}.bin").write_bytes(raw)
                 report["observed_receipts"] = [receipt for _, receipt in partial]
-                if totals is not None and partial:
+                if args.expect == "applied" and totals is not None and partial:
                     verify_decision_totals(totals, partial[-1][1]["completed_ns"], report["budget"])
                     # A lifetime maximum does not replace prefix window accounting.
                     report["observed_budget_verified"] = (
                         not report["budget"]["decision_violations"]
+                        and not report["budget"]["decision_unbound_rows"]
                         and all(report["budget"]["decision_turns"][role] for role in (2, 8)))
                     report["observed_budget_scope"] = "bounded_prefix_and_lifetime_maxima_only"
+            if args.expect == "applied":
                 receipts = verify_positive(lines, probes, control, report["policy_lock"], report["budget"], args.rounds)
                 require(all(report[field] is not None for field, _, sym in init_paths if sym is not None),
                         "missing private policy-lock initialization in the signed fixture")
@@ -506,6 +604,11 @@ def capture(args, output, report):
                 require(report["observed_receipts"][:args.rounds] == [receipt for _, receipt in receipts],
                         "successful receipts differ from the durable readback")
                 report["receipts"] = [receipt for _, receipt in receipts]
+            elif args.expect == GROUP_OBSERVATION:
+                report["group_startup"] = group_startup_evidence(
+                    lines, probes, group_inputs, report.get("publisher_startup_phases", []),
+                    report["group_multi_lock"], report["observed_receipts"],
+                )
             else:
                 verify_negative(lines, args.expect)
                 require(start in (None, 0), "ordinary execution opened in the protected owner")
@@ -528,13 +631,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("qemu", "elf", "catalog", "seed", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--expect", choices=("applied", "silent", "incomplete"), default="applied")
+    parser.add_argument("--expect", choices=("applied", "silent", "incomplete", GROUP_OBSERVATION), default="applied")
+    parser.add_argument("--qemu-sha256", help="SHA-256 of the pinned per-vCPU PMU QEMU executable")
     parser.add_argument("--rounds", type=int, choices=range(1, 5), default=1)
     parser.add_argument("--timeout", type=int, default=90)
     args = parser.parse_args()
     report = {"expect": args.expect, "formal_status": "NOT_RUN", "status": "FAILED"}
     try:
         require(0 < args.timeout <= 300, "timeout must be in the range 1–300 seconds")
+        require(args.expect != GROUP_OBSERVATION or args.qemu_sha256 is not None,
+                "group observation requires --qemu-sha256")
         require((args.catalog / "offline-ed25519-pubkey.bin").read_bytes() == TEST_TRUST_ANCHOR,
                 "ordinary deployment keys cannot be used in this disposable fixture")
         args.output = args.output.resolve()
@@ -543,7 +649,7 @@ def main():
         parser.exit(1, f"{error}\n")
     try:
         capture(args, args.output, report)
-        report["status"] = "VERIFIED_FIXTURE"
+        report["status"] = "OBSERVED_GROUP_FIXTURE" if args.expect == GROUP_OBSERVATION else "VERIFIED_FIXTURE"
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         report["error"] = str(error)
         parser.exit(1, f"{error}; see {args.output / 'summary.json'}\n")
