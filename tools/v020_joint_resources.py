@@ -93,6 +93,7 @@ def verify_joint_io(raw, seed, epoch, *, required=("open_writes", "file_fsync", 
     replayed = {row["window"] for row in windows}
     activity = {}
     extra_chains = 0
+    latest_owner = start
     for i, owner in enumerate(OWNERS):
         at = HEADER_WORDS + ordinary * CHAIN_WORDS + i * OWNER_WORDS
         reads, writes, flushes, first, finish, active, durable = words[at:at + OWNER_WORDS]
@@ -112,6 +113,15 @@ def verify_joint_io(raw, seed, epoch, *, required=("open_writes", "file_fsync", 
                 (1 << last_bit) if last_bit < 64 else 0)
             require(not active & ~allowed and active & endpoints == endpoints,
                     f"inconsistent protected operation windows for {owner}")
+            # A non-FLUSH window requires a read/write; any later unrecorded
+            # completion also needs its own operation. A stopped half-published
+            # record cannot establish a complete witness.
+            require((active & ~durable).bit_count() <= reads + writes
+                    and (last_bit >= 64 or not flushes or bool(durable))
+                    and active.bit_count() + int(last_bit >= 64) <= count
+                    and (count != 1 or first == finish),
+                    f"inconsistent protected operation kinds or endpoints for {owner}")
+            latest_owner = max(latest_owner, finish)
         if owner == "open_writes" and requalified_open:
             require(reads > 0 and writes == flushes == 0,
                     "OPEN requalification did not remain read-only under pressure")
@@ -126,6 +136,7 @@ def verify_joint_io(raw, seed, epoch, *, required=("open_writes", "file_fsync", 
             "replayed_windows_with_io": sorted(windows_with_io & replayed),
         }
         extra_chains += RECOVERY_CHAINS * (reads + writes) + flushes
+    require(last == latest_owner, "global LAST differs from latest owner completion")
     require(published - before_published == ordinary + extra_chains,
             "driver submitted or discarded a chain outside the protected accounting")
     return {
