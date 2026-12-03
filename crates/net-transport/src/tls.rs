@@ -1,6 +1,10 @@
 //! Real rustls TLS 1.3 with mutually pinned Ed25519 public keys. This optional
 //! module needs a quota-backed allocator and a platform CSPRNG. The isolated
 //! native EL0 network service supplies these with a narrow EL1 broker.
+//! The retired membership signer must not be constructible from this API.
+//! ```compile_fail
+//! use cyxia_net_transport::tls::IdentitySigner;
+//! ```
 extern crate alloc;
 
 use crate::IDLE_TIMEOUT_SECS;
@@ -973,8 +977,8 @@ mod tests {
     /// through telemetry/logs must find no critical secret in any log or
     /// AI-readable snapshot. Pin that production `Pairing` wires rustls' no-op
     /// `NoKeyLog` in both roles and that no private key byte reaches any
-    /// diagnostic surface. `Pairing`, `Session` and `IdentitySigner` hold the
-    /// secret material and deliberately implement no `Debug` at all; the
+    /// diagnostic surface. `Pairing` and `Session` hold the secret
+    /// material and deliberately implement no `Debug` at all; the
     /// duplex suite's `TestSecret` KeyLog is a test-only capture injected
     /// after construction, never production wiring.
     #[test]
@@ -1153,36 +1157,4 @@ pub fn public_key(certificate: &CertificateDer<'_>) -> Result<[u8; 32], Error> {
         return Err(Error::Identity);
     }
     Ok(core::array::from_fn(|i| bytes[i + 12]))
-}
-/// Own key only; peer verification takes a public key and its NodeID pin.
-pub struct IdentitySigner(ring::signature::Ed25519KeyPair);
-impl IdentitySigner {
-    pub fn new(key: &[u8], public: [u8; 32]) -> Result<Self, Error> {
-        use ring::signature::KeyPair;
-        let key = ring::signature::Ed25519KeyPair::from_pkcs8_maybe_unchecked(key)
-            .map_err(|_| Error::Identity)?;
-        if key.public_key().as_ref() != public {
-            return Err(Error::Identity);
-        }
-        Ok(Self(key))
-    }
-    pub fn public_key(&self) -> [u8; 32] {
-        use ring::signature::KeyPair;
-        core::array::from_fn(|i| self.0.public_key().as_ref()[i])
-    }
-    pub fn sign(&self, message: &[u8]) -> [u8; 64] {
-        let signature = self.0.sign(message);
-        core::array::from_fn(|i| signature.as_ref()[i])
-    }
-    pub fn verify(
-        public: &[u8; 32],
-        node: &[u8; 32],
-        message: &[u8],
-        signature: &[u8; 64],
-    ) -> bool {
-        digest::digest(&digest::SHA256, public).as_ref() == node
-            && ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, public)
-                .verify(message, signature)
-                .is_ok()
-    }
 }
