@@ -59,10 +59,29 @@ class NativeLocalClosureTests(unittest.TestCase):
         self.assertEqual(inspect_tree(text)["status"], "PASS")
         self.assertEqual(inspect_tree(text.replace("hardware-sha256", "cluster-engine"))["status"], "FAIL")
 
-    def test_history_comments_are_not_active_package_entries(self):
-        report = inspect_tree(BASE + "# historical cyxia-cluster-transport v0.1.0\n"
-                                   + "/src/cyxia-peer-billing v0.1.0\n")
-        self.assertEqual(report["status"], "PASS")
+    def test_unparsed_nonempty_rows_are_not_closure_evidence(self):
+        # A cargo tree transcript contains package rows, not comments, indented
+        # trees, warning text or paths. Do not silently discard malformed rows.
+        for row in (
+            " cyxia-cluster-transport v0.1.0 []",
+            "cyxia-peer-billing v0.1 []",
+            "cyxia-prototype-cluster v0.1.0 invalid []",
+            "# historical cyxia-cluster-transport v0.1.0",
+            "/src/cyxia-peer-billing v0.1.0",
+            "cyxia-prototype-cluster v0.1.0 [] garbage",
+            "cyxia-prototype v0.1.0 unexpected [hardware-sha256]",
+            "cyxia-prototype v0.1.0 (/workspace) [legacy-cluster] (extra) []",
+            "garbage",
+        ):
+            with self.subTest(row=row):
+                report = inspect_tree(BASE + row + "\n")
+                self.assertEqual(report["status"], "FAIL")
+                self.assertFalse(report["native_network_independent"])
+
+    def test_blank_lines_and_supported_package_sources(self):
+        text = BASE + "\nserde v1.2.3-alpha.1+build []\n"
+        text += "local v0.1.0 (/workspace/dir with spaces) [] (*)\n"
+        self.assertEqual(inspect_tree(text)["status"], "PASS")
 
 
 if __name__ == "__main__":
