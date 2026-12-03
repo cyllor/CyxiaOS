@@ -3132,12 +3132,13 @@
       "package_id": "R91-FS-D7-FREEZE-CUSTODY-01",
       "task_id": "Automation_c1574819ec688191962a21ef76cab01f",
       "role": "文件快照恢复",
-      "base_sha": "6a44a49e9ff070e3d89c39ab098f295b25459a87",
+      "base_sha": "548f3783253964ab44d8ecdcb87753a0162d1be1",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F06 主§9.10.1/9.10.2; F05 SEC-F11 and F13 custody cross-reference",
       "authority_objects": [
         "existing authenticated D7 protection transition, volatile write-gate and retained OPEN proof eligibility only",
-        "existing D7 request record/watermark and restore/mount custody within the same durable authority; no new ledger"
+        "existing D7 request record/watermark and restore/mount custody within the same durable authority; no new ledger",
+        "existing admitted durable FSYNC and namespace execution custody; current service/recovery identity distinct from the preserved original obligation; no new FILE_AUTH, receipt or writer"
       ],
       "existing_files": [
         "crates/kernel-core/src/security/snapshot_protection_tx_v1.rs",
@@ -3147,7 +3148,10 @@
         "kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs",
         "crates/kernel-core/src/security/snapshot_request_store_v1.rs",
         "crates/kernel-core/src/security/snapshot_restore_native_v1.rs",
-        "kernel/src/arch/aarch64/production/media_staging.rs"
+        "kernel/src/arch/aarch64/production/media_staging.rs",
+        "crates/kernel-core/src/security/file_fsync_v1.rs",
+        "kernel/src/arch/aarch64/production/signed_business/file_owner/durable.rs",
+        "crates/kernel-core/src/security/file_service_v4/namespace.rs"
       ],
       "new_files": [],
       "file_whitelist": [
@@ -3158,12 +3162,18 @@
         "kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs",
         "crates/kernel-core/src/security/snapshot_request_store_v1.rs",
         "crates/kernel-core/src/security/snapshot_restore_native_v1.rs",
-        "kernel/src/arch/aarch64/production/media_staging.rs"
+        "kernel/src/arch/aarch64/production/media_staging.rs",
+        "crates/kernel-core/src/security/file_fsync_v1.rs",
+        "kernel/src/arch/aarch64/production/signed_business/file_owner/durable.rs",
+        "crates/kernel-core/src/security/file_service_v4/namespace.rs"
       ],
       "shared_interface_version": "DRAFT existing owner interfaces only; no ABI/schema/G1 freeze",
-      "dependencies": [],
+      "dependencies": [
+        "R69-F13-FILE-AUTH-EXPORT-BINDING-01",
+        "R78-F13-UNKNOWN-EXECUTION-BOUNDARY-01"
+      ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Activate only after actual ledger PR merge and exact current preimages. Independently reproduce capacity exhaustion, reserve refusal, preappend read failure and first write failure. For authenticated current FREEZE_SET close before capacity/IO can fail; preserve rejection semantics for unauthenticated/stale input. Prior OPEN must not requalify gate after newer accepted close attempt; UNKNOWN stays closed and retained. Existing FILE_AUTH/protection linearization only; no second authority or fabricated receipt. If shared authority/atomic transition needs unlisted file or G1/ABI/media change, stop for main serial review. RED/GREEN including old OPEN replay, failure closure, legitimate new independent OPEN, adjacent tests, native fault evidence or explicit NOT_RUN. Private complete patch and raw evidence; no public writes/duplicate CI. R94: after this PR merges and exact preimages match, sole active owner of client_read.rs for this bounded protection repair; R44 parked. Use the existing LIVE_VIEW/FILE_AUTH authority, not a second write gate. Prove accepted current close excludes new writes under BORROWED, MAINTENANCE, REBIND, CAS conflict and deferred OPEN; in-flight obligations retain custody, and maintenance release must not restore stale OPEN. Reject unauthorized/stale close without changing live authority; require fresh independent OPEN and matching durable proof after accepted close. No spin or enlarged budget. Shared API changes outside the five files require main review; no change to grant/audit authority, ABI or media. R100: extend only after this ledger PR actually merges and all eight preimages match. Reconcile FREEZE_SET, RESTORE and OPEN_WRITES against the same retained request key/digest, durable watermark and mount evidence. Unauthorized or stale requests must not mutate authority; accepted close remains closed on failure/UNKNOWN; no ACK, reuse or replay of unresolved obligations; RESTORE cannot consume a different protection request identity; reopen only through independent current proof. Preserve all prior R91/R94 tests and normal successful paths. No new disk fields, ABI, budget, grant/audit authority, or modifications outside the eight files; stop for main review if required. Retain existing R98 candidate as HOLD until full combination RED/GREEN and native fault tests.",
+      "scope": "Activate only after actual ledger PR merge and exact current preimages. Independently reproduce capacity exhaustion, reserve refusal, preappend read failure and first write failure. For authenticated current FREEZE_SET close before capacity/IO can fail; preserve rejection semantics for unauthenticated/stale input. Prior OPEN must not requalify gate after newer accepted close attempt; UNKNOWN stays closed and retained. Existing FILE_AUTH/protection linearization only; no second authority or fabricated receipt. If shared authority/atomic transition needs unlisted file or G1/ABI/media change, stop for main serial review. RED/GREEN including old OPEN replay, failure closure, legitimate new independent OPEN, adjacent tests, native fault evidence or explicit NOT_RUN. Private complete patch and raw evidence; no public writes/duplicate CI. R94: after this PR merges and exact preimages match, sole active owner of client_read.rs for this bounded protection repair; R44 parked. Use the existing LIVE_VIEW/FILE_AUTH authority, not a second write gate. Prove accepted current close excludes new writes under BORROWED, MAINTENANCE, REBIND, CAS conflict and deferred OPEN; in-flight obligations retain custody, and maintenance release must not restore stale OPEN. Reject unauthorized/stale close without changing live authority; require fresh independent OPEN and matching durable proof after accepted close. No spin or enlarged budget. Shared API changes outside the five files require main review; no change to grant/audit authority, ABI or media. R100: extend only after this ledger PR actually merges and all eight preimages match. Reconcile FREEZE_SET, RESTORE and OPEN_WRITES against the same retained request key/digest, durable watermark and mount evidence. Unauthorized or stale requests must not mutate authority; accepted close remains closed on failure/UNKNOWN; no ACK, reuse or replay of unresolved obligations; RESTORE cannot consume a different protection request identity; reopen only through independent current proof. Preserve all prior R91/R94 tests and normal successful paths. No new disk fields, ABI, budget, grant/audit authority, or modifications outside the eight files; stop for main review if required. Retain existing R98 candidate as HOLD until full combination RED/GREEN and native fault tests. R108: extend to eleven files only after this ledger PR actually merges and all eleven exact preimages match. Reconcile authenticated FILE_AUTH close with exact admitted durable FSYNC/namespace custody, including ADMITTED and BOUND with a committed prefix, BORROWED/MAINTENANCE/REBIND/CAS and deferred OPEN. Use the existing single Writer and existing protected registration, digest, receipt and current service/recovery identities; no fresh execution of UNKNOWN, no legacy service identity authorization, no generic bypass of writes_open, no new admission after accepted close. Verify stale service generation, persistent isolation, exact boot/object/ACL/operation identity, committed-prefix recovery and protected terminal proof before release. Preserve every R69/R78 protected admission/UNKNOWN guard, R91/R94/R100 obligation and R44 parked state. No ABI/schema/media changes or new grant authority, no modification outside eleven files; additional shared interface or file requires main review. Preserve R106/R107 diagnostic and candidate history; RED/GREEN, exact negative regression, signed native fault/restart and applicable physical proof or explicit NOT_RUN. Private candidate only; no duplicate public PR or CI.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -3184,6 +3194,19 @@
           "crates/kernel-core/src/security/snapshot_request_store_v1.rs": "bd5d30b6aea258a6116f92658951f1b3729f3a5d",
           "crates/kernel-core/src/security/snapshot_restore_native_v1.rs": "4f6abb65d0b1d57cc1be76e8aeac7b04283b9518",
           "kernel/src/arch/aarch64/production/media_staging.rs": "210800b1ad30dce628ab26cd5b458a985e60dbe8"
+        },
+        "r108_preimages": {
+          "crates/kernel-core/src/security/snapshot_protection_tx_v1.rs": "9a8a16dd9bdaed48bd36e5153ee6323915425526",
+          "crates/kernel-core/src/security/snapshot_mount_v1.rs": "2d392d547db9737745882ebc52e8f1c082d53b47",
+          "crates/kernel-core/src/security/file_mount_v1.rs": "5390ad34a1837c9b9cefe793dbeb805c17ec1876",
+          "kernel/src/arch/aarch64/production/signed_resident/snapshots.rs": "4d134c6fcc184b00fd86509ad01daf20fa6ec794",
+          "kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs": "35aed3e7ecce7b7d77075d2f55c18caa8b0ce5f5",
+          "crates/kernel-core/src/security/snapshot_request_store_v1.rs": "bd5d30b6aea258a6116f92658951f1b3729f3a5d",
+          "crates/kernel-core/src/security/snapshot_restore_native_v1.rs": "4f6abb65d0b1d57cc1be76e8aeac7b04283b9518",
+          "kernel/src/arch/aarch64/production/media_staging.rs": "210800b1ad30dce628ab26cd5b458a985e60dbe8",
+          "crates/kernel-core/src/security/file_fsync_v1.rs": "15b2bc06300b530ab194b454d768cce3d2614bc1",
+          "kernel/src/arch/aarch64/production/signed_business/file_owner/durable.rs": "e8dec51b41f2ef47f448c25a9c25752aeedb7d8e",
+          "crates/kernel-core/src/security/file_service_v4/namespace.rs": "c2a225bf5478c5833282e9a261232da6b4fc6818"
         }
       }
     }
@@ -3503,6 +3526,16 @@
       "from": "R59-HAL-D15-UART-FRAME-ORDER-01",
       "to": "R11-SVC-01",
       "condition": "D15 candidate actually integrated; startup sequencing revalidated and main explicitly reactivates with new exact preimages. No simultaneous signed_resident writes."
+    },
+    {
+      "from": "R69-F13-FILE-AUTH-EXPORT-BINDING-01",
+      "to": "R91-FS-D7-FREEZE-CUSTODY-01",
+      "condition": "Preserve integrated admission and UNKNOWN phase boundaries; exact current identity and durable custody verified before R91 candidate integration."
+    },
+    {
+      "from": "R78-F13-UNKNOWN-EXECUTION-BOUNDARY-01",
+      "to": "R91-FS-D7-FREEZE-CUSTODY-01",
+      "condition": "Preserve integrated admission and UNKNOWN phase boundaries; exact current identity and durable custody verified before R91 candidate integration."
     }
   ],
   "previous_round": {
@@ -4588,5 +4621,17 @@
       "R11-SVC-01"
     ],
     "activation": "Only after actual ledger merge, all four preimages match, current service candidate preserved, and no competing active file ownership; no change to production code or formal gates."
+  },
+  "r108_dispatch_checkpoint": {
+    "source_head": "548f3783253964ab44d8ecdcb87753a0162d1be1",
+    "source_tree": "c3f7adf4e7f92c393a9eb35e8ee942924a10e2b8",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "extended_packages": [
+      "R91-FS-D7-FREEZE-CUSTODY-01"
+    ],
+    "retained_parked_packages": [
+      "R44-F13-NATIVE-FILE-GRANT-AUDIT-01"
+    ],
+    "activation": "Only after actual ledger merge, all eleven preimages match, R69/R78 guards preserved and no competing active file ownership; no production code or formal gate change."
   }
 }
