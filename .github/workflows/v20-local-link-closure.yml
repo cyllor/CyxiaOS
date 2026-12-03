@@ -74,6 +74,8 @@ jobs:
             2>&1 | tee artifacts/local-network/tls-peer-tests.log
           PYTHONPATH=tools python3 -B -m unittest -v tools.test_v0301_joint_io_windows \
             2>&1 | tee artifacts/local-network/joint-io-window-regression.log
+          PYTHONPATH=tools python3 -B -m unittest -v tools.test_v0301_cpu0_role_page_custody \
+            2>&1 | tee artifacts/local-network/cpu0-role-page-custody-regression.log
           cargo test --locked --offline -p cyxia-net-transport \
             2>&1 | tee artifacts/local-network/transport-test.log
           # The relocated TCP contract tests require smoltcp, which tls enables.
