@@ -1,5 +1,6 @@
 import struct
 import unittest
+import zlib
 
 import verify_v0301_d01_startup
 from verify_v0301_d01_startup import (DECISION_MAGIC, NATIVE_DECISION_TURN,
@@ -15,6 +16,39 @@ def report(plan, version):
 
 
 class D01VerifierTests(unittest.TestCase):
+    def test_final_transport_rejects_truncated_suffix_after_complete_witness(self):
+        from transport import FrameDecoder
+
+        def frame(seq, payload):
+            body = struct.pack("<4sBBHQQ", b"CYX1", 1, 0, len(payload), 1, seq) + payload
+            return body + struct.pack("<I", zlib.crc32(body))
+
+        first = frame(1, b"V020_SIGNED_CONTROL_READY a=2 b=1 c=8")
+        second = frame(2, b"V020_SIGNED_RESIDENT_FAULT a=1 b=2 c=3")
+        for cut in range(1, len(second)):
+            decoder = FrameDecoder()
+            self.assertEqual(len(decoder.feed(first + second[:cut])), 1)
+            self.assertEqual((decoder.loss, decoder.corrupt), (0, 0))
+            result = {}
+            with self.subTest(cut=cut), self.assertRaisesRegex(ValueError, "incomplete"):
+                verify_v0301_d01_startup.verify_final_transport(result, decoder)
+            self.assertEqual(result["transport"]["pending_bytes"], cut)
+        # The same frame is valid when fully received, including across reads.
+        for cut in range(len(second) + 1):
+            decoder = FrameDecoder()
+            decoder.feed(first + second[:cut])
+            decoder.feed(second[cut:])
+            result = {}
+            verify_v0301_d01_startup.verify_final_transport(result, decoder)
+            self.assertEqual(result["transport"]["frames"], 2)
+            self.assertEqual(result["transport"]["pending_bytes"], 0)
+        # A non-magic short suffix also cannot disappear from the evidence.
+        for suffix in (b"x", b"xx", b"xxx"):
+            decoder = FrameDecoder()
+            decoder.feed(first + suffix)
+            with self.assertRaises(ValueError):
+                verify_v0301_d01_startup.verify_final_transport({}, decoder)
+
     def test_ordinary_decision_prefix_checks_shared_credit_and_scope(self):
         # Both roles draw on the same D01 window, including cold-start debit.
         def trace_for(turns):
