@@ -87,7 +87,50 @@ def verify_mapping(root, package, mapping, manifest):
     return modules
 
 
-def verify_matrix(text, mapping, f15):
+def stable_test_cells(path, expected_ids):
+    """Read each stable test's actual OOXML table cells, not nearby prose."""
+    expected_ids = set(expected_ids)
+    rows = {}
+    with zipfile.ZipFile(path) as z:
+        body = ET.fromstring(z.read("word/document.xml")).find("w:body", NS)
+        require(body is not None, "missing stable test body")
+        for tr in body.findall(".//w:tr", NS):
+            cells = [" ".join("".join(t.text or "" for t in p.findall(".//w:t", NS))
+                              for p in cell.findall(".//w:p", NS)).strip()
+                     for cell in tr.findall("w:tc", NS)]
+            if cells and cells[0] in expected_ids:
+                require(cells[0] not in rows and len(cells) >= 3,
+                        "duplicate or incomplete stable test definition")
+                rows[cells[0]] = cells[1:]
+    require(set(rows) == expected_ids, "missing stable test definition")
+    return rows
+
+
+def stable_matrix_rows(root, package, mapping):
+    """Project verified current and historical table rows into review metadata.
+
+    This is a design review check; it neither freezes semantic_revision nor
+    assigns runtime verdicts. Call after verify_mapping has checked custody.
+    """
+    rows = {}
+    for d in mapping["documents"]:
+        ids = d["stable_test_ids"]
+        if not ids:
+            continue
+        current = stable_test_cells(package / d["docx_path"], ids)
+        previous = stable_test_cells(root / d["source_path"], ids)
+        module = d["module"]
+        for test_id, cells in current.items():
+            require(test_id not in rows, "duplicate stable test owner")
+            revision = "修订断言" if cells != previous[test_id] else "保留断言"
+            link = f'[{module} 正文](../{d["markdown_path"]})'
+            rows[test_id] = [module, revision, "NOT_RUN", "；".join(cells), link]
+    require(set(rows) == set(mapping["original_stable_test_ids"]),
+            "stable test projection mismatch")
+    return rows
+
+
+def verify_matrix(text, mapping, f15, expected_stable):
     stable, added = {}, {}
     proof_counts = Counter()
     conditional = []
@@ -100,6 +143,8 @@ def verify_matrix(text, mapping, f15):
             require(len(row) == 6 and row[3] == "NOT_RUN"
                     and row[2] in {"修订断言", "保留断言"}, "invalid stable test row")
             require(test_id not in stable, "duplicate stable test ID")
+            require(row[1:] == expected_stable.get(test_id),
+                    f"{test_id}: stable matrix row mismatch")
             stable[test_id] = row[2]
         elif re.fullmatch(r"V302-(?:UT|IT|CT|VM|SEC)\d{2}", test_id):
             require(len(row) == 4 and row[2] == "NOT_RUN", "invalid V302 row")
@@ -154,7 +199,8 @@ def review(root):
     modules = verify_mapping(root, package, mapping, manifest)
     require(len(manifest) == 37, "design payload count mismatch")
     catalog = verify_matrix((package / ATTACH / "验收矩阵.md").read_text(encoding="utf-8"),
-                            mapping, modules["F15"][0])
+                            mapping, modules["F15"][0],
+                            stable_matrix_rows(root, package, mapping))
     return {"design_commit": DESIGN_COMMIT, "manifest_sha256": MANIFEST_SHA256,
             "design_custody": "VERIFIED", "G0": "REVIEW_PENDING", "G1": "NOT_READY",
             "documents": len(modules), "files": len(manifest),

@@ -49,12 +49,36 @@ class DesignCustody(unittest.TestCase):
         matrix = (package / v.ATTACH / "验收矩阵.md").read_text(encoding="utf-8")
         d = next(d for d in mapping["documents"] if d["module"] == "F15")
         f15, _, _ = v.docx_paragraphs((package / d["docx_path"]).read_bytes())
+        expected = v.stable_matrix_rows(ROOT, package, mapping)
         row = next(line for line in matrix.splitlines() if line.startswith("| V302-UT01 |"))
         for altered, reason in ((matrix + "\n" + row, "duplicate V302 test ID"),
                                 (matrix.replace(row, row.replace("S、M、Q", "S、Q")),
                                  "F15 V302 assertion mismatch")):
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
-                v.verify_matrix(altered, mapping, f15)
+                v.verify_matrix(altered, mapping, f15, expected)
+
+    def test_stable_matrix_fields_are_independently_checked(self):
+        package = ROOT / v.DESIGN
+        mapping = json.loads((package / v.ATTACH / "文档映射.json").read_bytes())
+        matrix = (package / v.ATTACH / "验收矩阵.md").read_text(encoding="utf-8")
+        manifest = v.parse_manifest((package / v.MANIFEST).read_bytes())
+        modules = v.verify_mapping(ROOT, package, mapping, manifest)
+        f15 = modules["F15"][0]
+        expected = v.stable_matrix_rows(ROOT, package, mapping)
+        rows = [line for line in matrix.splitlines()
+                if line.startswith("| ") and line.split("|")[1].strip() in expected]
+        self.assertEqual(len(rows), 127)
+        v.verify_matrix(matrix, mapping, f15, expected)
+        for row in rows:
+            cells = row.split("|")
+            for index in (2, 3, 5, 6):
+                with self.subTest(test_id=cells[1].strip(), field=index):
+                    changed = cells.copy()
+                    changed[index] = (" 保留断言 " if cells[index].strip() == "修订断言"
+                                      else " 修订断言 ") if index == 3 else " altered "
+                    altered = matrix.replace(row, "|".join(changed), 1)
+                    with self.assertRaisesRegex(ValueError, "stable matrix row mismatch"):
+                        v.verify_matrix(altered, mapping, f15, expected)
 
     def test_extra_payload_is_rejected(self):
         with tempfile.TemporaryDirectory() as d:
