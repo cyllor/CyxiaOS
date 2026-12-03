@@ -176,3 +176,87 @@ class TlsCheckpointRosterTests(unittest.TestCase):
             for name, invalid in cases.items():
                 with self.subTest(case=name), self.assertRaises(ValueError):
                     verify_boot_policy(disk, epoch, invalid, policy, lines)
+
+
+class FailedLifecycleCaptureTests(unittest.TestCase):
+    """Use real UART decoding with a simulated process and diagnostic backend."""
+
+    @staticmethod
+    def run_failure(lines, *, budget_trace=True, capture_error=None, epoch=2):
+        import io
+        import struct
+        import zlib
+        from contextlib import ExitStack
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock, patch
+        import verify_v020_signed_resident as resident
+
+        def frame(seq, line):
+            payload = (line + "\n").encode("ascii")
+            header = struct.pack("<4sBBHQQ", b"CYX1", 1, 0, len(payload), 7, seq)
+            packet = header + payload
+            return packet + struct.pack("<I", zlib.crc32(packet))
+
+        chunks = [frame(i, line) for i, line in enumerate(lines, 1)]
+        proc = Mock()
+        proc.stdin = io.BytesIO()
+        proc.stdout = Mock()
+        proc.stdout.fileno.return_value = 7
+        proc.poll.return_value = None
+        events = []
+        proc.terminate.side_effect = lambda: events.append("terminate")
+
+        def capture(*args, **kwargs):
+            events.append("capture")
+            if capture_error:
+                raise capture_error
+            return {"status": "CAPTURED", "capture_sha256": {}}
+
+        with TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            elf = root / "test.elf"
+            elf.write_bytes(b"synthetic ELF for control-flow test")
+            stack.enter_context(patch.object(resident, "boot_ram_mib", return_value=256))
+            stack.enter_context(patch.object(resident, "symbol", return_value={"size": resident.SIGNED_TRACE_BYTES}))
+            stack.enter_context(patch.object(resident.subprocess, "Popen", return_value=proc))
+            stack.enter_context(patch.object(resident.select, "select", side_effect=lambda *args: ([proc.stdout] if chunks else [], [], [])))
+            stack.enter_context(patch.object(resident.os, "read", side_effect=lambda *args: chunks.pop(0)))
+            diagnostic = stack.enter_context(patch.object(resident, "retain_failed_progress_trace", side_effect=capture))
+            result = resident.boot("mock-qemu", elf, root / "result", 10, None, epoch, budget_trace=budget_trace)
+            return result, diagnostic.call_count, events
+
+    def test_failed_positive_lifecycle_captures_before_termination(self):
+        prefix = ["V020_W11_MEDIA_STEP a=4 b=1 c=2", "V020_SIGNED_RESIDENT_BOOT a=2 b=8 c=0"]
+        progress = [f"V020_SIGNED_RESIDENT_PROGRESS a={4*i} b=65535 c=34680" for i in range(1, 6)]
+        status = ["V020_RESIDENT_STATUS a=15 b=0 c=1", "V020_RESIDENT_STATUS a=15 b=0 c=2"]
+        cases = (
+            (["V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"], "did not enter startup"),
+            (prefix + progress, "timed out"),
+            (prefix + progress + status, "timed out"),
+            (prefix + progress + status + ["V020_SIGNED_RESIDENT_PROGRESS a=24 b=0 c=0"], "did not sustain authorized lifecycle progress"),
+        )
+        for lines, cause in cases:
+            with self.subTest(cause=cause, records=len(lines)):
+                result, count, events = self.run_failure(lines)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn(cause, result["error"])
+                self.assertEqual(count, 1)
+                self.assertEqual(events, ["capture", "terminate"])
+                self.assertEqual(result["failed_progress_budget"]["status"], "CAPTURED")
+
+    def test_diagnostic_failure_does_not_replace_primary_error(self):
+        result, count, events = self.run_failure([], capture_error=RuntimeError("diagnostic failure"))
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("timed out", result["error"])
+        self.assertEqual(count, 1)
+        self.assertEqual(events, ["capture", "terminate"])
+        self.assertEqual(result["failed_progress_budget"]["status"], "CAPTURE_ERROR")
+
+    def test_no_capture_without_qmp_or_for_negative_startup(self):
+        for kw in ({"budget_trace": False}, {"epoch": None}):
+            with self.subTest(kw=kw):
+                result, count, events = self.run_failure([], **kw)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertEqual(count, 0)
+                self.assertEqual(events, ["terminate"])
