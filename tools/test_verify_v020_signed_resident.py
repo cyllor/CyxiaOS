@@ -176,3 +176,176 @@ class TlsCheckpointRosterTests(unittest.TestCase):
             for name, invalid in cases.items():
                 with self.subTest(case=name), self.assertRaises(ValueError):
                     verify_boot_policy(disk, epoch, invalid, policy, lines)
+
+
+class FailedLifecycleCaptureTests(unittest.TestCase):
+    """Use real UART decoding with a simulated process and diagnostic backend."""
+
+    @staticmethod
+    def run_failure(lines, *, budget_trace=True, capture_error=None, epoch=2):
+        import io
+        import struct
+        import zlib
+        from contextlib import ExitStack
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock, patch
+        import verify_v020_signed_resident as resident
+
+        def frame(seq, line):
+            payload = (line + "\n").encode("ascii")
+            header = struct.pack("<4sBBHQQ", b"CYX1", 1, 0, len(payload), 7, seq)
+            packet = header + payload
+            return packet + struct.pack("<I", zlib.crc32(packet))
+
+        chunks = [frame(i, line) for i, line in enumerate(lines, 1)]
+        proc = Mock()
+        proc.stdin = io.BytesIO()
+        proc.stdout = Mock()
+        proc.stdout.fileno.return_value = 7
+        proc.poll.return_value = None
+        events = []
+        proc.terminate.side_effect = lambda: events.append("terminate")
+
+        def capture(*args, **kwargs):
+            events.append("capture")
+            if capture_error:
+                raise capture_error
+            return {"status": "CAPTURED", "capture_sha256": {}}
+
+        with TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            elf = root / "test.elf"
+            elf.write_bytes(b"synthetic ELF for control-flow test")
+            stack.enter_context(patch.object(resident, "boot_ram_mib", return_value=256))
+            stack.enter_context(patch.object(resident, "symbol", return_value={"size": resident.SIGNED_TRACE_BYTES}))
+            stack.enter_context(patch.object(resident.subprocess, "Popen", return_value=proc))
+            stack.enter_context(patch.object(resident.select, "select", side_effect=lambda *args: ([proc.stdout] if chunks else [], [], [])))
+            stack.enter_context(patch.object(resident.os, "read", side_effect=lambda *args: chunks.pop(0)))
+            diagnostic = stack.enter_context(patch.object(resident, "retain_failed_progress_trace", side_effect=capture))
+            result = resident.boot("mock-qemu", elf, root / "result", 10, None, epoch, budget_trace=budget_trace)
+            return result, diagnostic.call_count, events
+
+    def test_failed_positive_lifecycle_captures_before_termination(self):
+        prefix = ["V020_W11_MEDIA_STEP a=4 b=1 c=2", "V020_SIGNED_RESIDENT_BOOT a=2 b=8 c=0"]
+        progress = [f"V020_SIGNED_RESIDENT_PROGRESS a={4*i} b=65535 c=34680" for i in range(1, 6)]
+        status = ["V020_RESIDENT_STATUS a=15 b=0 c=1", "V020_RESIDENT_STATUS a=15 b=0 c=2"]
+        cases = (
+            (["V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"], "did not enter startup"),
+            (prefix + progress, "timed out"),
+            (prefix + progress + status, "timed out"),
+            (prefix + progress + status + ["V020_SIGNED_RESIDENT_PROGRESS a=24 b=0 c=0"], "did not sustain authorized lifecycle progress"),
+        )
+        for lines, cause in cases:
+            with self.subTest(cause=cause, records=len(lines)):
+                result, count, events = self.run_failure(lines)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn(cause, result["error"])
+                self.assertEqual(count, 1)
+                self.assertEqual(events, ["capture", "terminate"])
+                self.assertEqual(result["failed_progress_budget"]["status"], "CAPTURED")
+
+    def test_diagnostic_failure_does_not_replace_primary_error(self):
+        result, count, events = self.run_failure([], capture_error=RuntimeError("diagnostic failure"))
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("timed out", result["error"])
+        self.assertEqual(count, 1)
+        self.assertEqual(events, ["capture", "terminate"])
+        self.assertEqual(result["failed_progress_budget"]["status"], "CAPTURE_ERROR")
+
+    def test_no_capture_without_qmp_or_for_negative_startup(self):
+        for kw in ({"budget_trace": False}, {"epoch": None}):
+            with self.subTest(kw=kw):
+                result, count, events = self.run_failure([], **kw)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertEqual(count, 0)
+                self.assertEqual(events, ["terminate"])
+
+
+class CaptureDeadlineTests(unittest.TestCase):
+    def test_capture_does_not_send_after_absolute_deadline(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch, MagicMock
+        import verify_v020_signed_resident as resident
+        clock = [10.0]
+        sent = []
+        sock = MagicMock()
+        sock.__enter__.return_value = sock
+        replies = [b'{"QMP":{}}\n', b'{"id":1,"return":{}}\n']
+        def send(raw):
+            sent.append(json.loads(raw)["execute"])
+            if len(sent) > 1:
+                raise AssertionError("sent after capture deadline")
+        def recv(_):
+            response = replies.pop(0)
+            if not replies:
+                clock[0] = 15.1
+            return response
+        sock.sendall.side_effect = send
+        sock.recv.side_effect = recv
+        with TemporaryDirectory() as tmp, patch.object(resident.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(resident.socket, "socket", return_value=sock), \
+                patch.object(resident, "symbol", return_value={"pa":4096,"size":resident.SIGNED_TRACE_BYTES}):
+            root = Path(tmp)
+            elf = root / "test.elf"
+            elf.write_bytes(b"fixture")
+            with self.assertRaises(TimeoutError):
+                resident.capture_budget_trace(root / "q", elf, root, 15.0)
+            self.assertEqual(sent, ["qmp_capabilities"])
+            self.assertTrue((root / "budget-qmp.jsonl").is_file())
+
+    def test_expired_capture_never_connects(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import verify_v020_signed_resident as resident
+        with TemporaryDirectory() as tmp, patch.object(resident.time, "monotonic", return_value=10.0), \
+                patch.object(resident.socket, "socket") as factory, \
+                patch.object(resident, "symbol", return_value={"pa":4096,"size":resident.SIGNED_TRACE_BYTES}):
+            root = Path(tmp)
+            elf = root / "test.elf"
+            elf.write_bytes(b"fixture")
+            with self.assertRaises(TimeoutError):
+                resident.capture_budget_trace(root / "q", elf, root, 10.0)
+            factory.assert_not_called()
+
+    def test_qmp_real_socket_obeys_shared_deadline(self):
+        import json
+        import socket
+        import threading
+        import time
+        from run_qemu import Qmp
+        client, server = socket.socketpair()
+        stop = threading.Event()
+        failures = []
+        def responder():
+            try:
+                with server.makefile("rb") as stream:
+                    request = json.loads(stream.readline())
+                    server.sendall(json.dumps({"id": request["id"], "return": {}}).encode() + b"\n")
+                    json.loads(stream.readline())
+                    stop.wait(3)
+            except (OSError, ValueError) as error:
+                failures.append(str(error))
+        thread = threading.Thread(target=responder, daemon=True)
+        thread.start()
+        try:
+            with client:
+                started = time.monotonic()
+                qmp = Qmp(client, deadline=started + 0.25)
+                self.assertEqual(qmp.execute("qmp_capabilities"), {})
+                with self.assertRaises(TimeoutError):
+                    qmp.execute("query-status")
+                self.assertLess(time.monotonic() - started, 2.0)
+                with self.assertRaises(TimeoutError):
+                    qmp.execute("stop")
+                self.assertEqual([entry["message"]["execute"] for entry in qmp.transcript
+                                  if entry["direction"] == "send"], ["qmp_capabilities", "query-status"])
+        finally:
+            stop.set()
+            thread.join(4)
+            server.close()
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(failures, [])
