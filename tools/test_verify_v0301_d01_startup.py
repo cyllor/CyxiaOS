@@ -290,6 +290,34 @@ class D01VerifierTests(unittest.TestCase):
             with self.subTest(alternative=alternative), self.assertRaisesRegex(ValueError, "degraded status"):
                 verify_negative(wrong, "silent")
 
+    def test_negative_startup_rejects_all_post_open_publications(self):
+        unready = "V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0"
+        fault = "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0"
+        incomplete = "V020_SIGNED_RESIDENT_FAULT a=4 b=0 c=0"
+        banner = "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+        status = "V020_RESIDENT_STATUS a=15 b=0 c=102"
+        publications = (
+            "V020_SIGNED_RESIDENT_BOOT a=2 b=8 c=0",
+            "V020_SIGNED_RESIDENT_ROLE a=0 b=6 c=2",
+            "V020_SIGNED_RESIDENT_PROGRESS a=1 b=255 c=255",
+            "V020_SIGNED_NET_READY a=2 b=1 c=443",
+        )
+        for mode, base in (("silent", [unready, fault, banner, status]),
+                           ("incomplete", [incomplete, banner, status])):
+            verify_negative(base, mode)
+            for publication in publications:
+                for index in (0, len(base)):
+                    with self.subTest(mode=mode, publication=publication, index=index):
+                        with self.assertRaisesRegex(ValueError, "opened"):
+                            verify_negative(base[:index] + [publication] + base[index:], mode)
+            # A malformed record with the exact publication label is also contradictory.
+            for publication in publications:
+                with self.subTest(mode=mode, malformed=publication):
+                    with self.assertRaises(ValueError):
+                        verify_negative(base + [publication.split()[0]], mode)
+            # A differently named diagnostic is not a successful-open witness.
+            verify_negative(base + ["V020_SIGNED_RESIDENT_BOOT_DIAGNOSTIC a=0 b=0 c=0"], mode)
+
     def test_negative_startup_requires_ordered_unique_causal_witness(self):
         unready = "V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0"
         fault = "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0"
