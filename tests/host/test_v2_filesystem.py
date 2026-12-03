@@ -237,6 +237,36 @@ class SnapshotVolume(unittest.TestCase):
             export_volume(self.path, output)
         self.assertFalse(output.exists())
 
+    def test_g1_export_rejects_discontinuous_superblock_lineage(self):
+        from v020_g1_export_v2 import export_volume
+
+        self.checkpointed_history()
+        good = self.read(1)
+        older = self.read(0)
+        output = self.path.with_name('lineage.zip')
+        # Valid CRCs and adjacent generation are insufficient when the
+        # journal epoch skips a value. Check both physical copy orderings.
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                broken = bytearray(good)
+                struct.pack_into('<Q', broken, 48, 3)
+                broken = seal(broken, 108)
+                self.write(int(reverse), older)
+                self.write(1 - int(reverse), broken)
+                before = self.path.stat()
+                try:
+                    with self.assertRaisesRegex(ValueError, 'v2 superblock pair'):
+                        export_volume(self.path, output)
+                    self.assertFalse(output.exists())
+                    self.assertEqual(self.path.stat().st_mtime_ns, before.st_mtime_ns)
+                    self.assertEqual(self.read(int(reverse)), older)
+                    self.assertEqual(self.read(1-int(reverse)), broken)
+                finally:
+                    output.unlink(missing_ok=True)
+        self.write(0, older)
+        self.write(1, good)
+        self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
+
     def test_g1_export_rejects_verified_newer_epoch_anywhere_in_redo(self):
         from v020_g1_export_v2 import export_volume
 
