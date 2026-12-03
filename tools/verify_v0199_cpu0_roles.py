@@ -101,6 +101,8 @@ class NativeRoles:
                                "role did not complete genuine bounded EL0 svc turn")
             roots.add(root)
             private.add(private_page)
+        verify_smp.require(roots.isdisjoint(private),
+                           "TTBR0 root overlaps private data")
         # Verify genuine EL0 trap syndromes and saved register-derived result;
         # this is not a full syscall dispatch or user-memory access test.
         svc_rows=rows("V0199_SVC_PREFLIGHT")
