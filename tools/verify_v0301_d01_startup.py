@@ -47,6 +47,14 @@ TOTAL_FIELDS = ("turns", "returns", "actual_max_ns", "grant_at_max_ns", "largest
                 "overruns", "last_finished_ns")
 
 
+def verify_final_transport(report, decoder):
+    """Retain the counters before rejecting malformed final UART evidence."""
+    report["transport"] = dict(frames=decoder.frames, lost=decoder.loss,
+                               corrupt=decoder.corrupt, pending_bytes=len(decoder.buffer))
+    require(not decoder.loss and not decoder.corrupt and not decoder.buffer,
+            "lost, corrupt or incomplete framed UART")
+
+
 def decode_applied(control, boot, controller, plan, version):
     # Match the entire frozen header through result and action length in the
     # actual protected terminal owner. The completion clock follows it.
@@ -505,8 +513,7 @@ def capture(args, output, report):
                 raw = dump(machine, output / "decision-totals.bin", decision_totals["pa"], decision_totals["size"])
                 totals = read_decision_totals(raw)
                 report["decision_totals"] = totals
-            report["transport"] = dict(frames=decoder.frames, lost=decoder.loss, corrupt=decoder.corrupt)
-            require(not decoder.loss and not decoder.corrupt, "lost or corrupt framed UART")
+            verify_final_transport(report, decoder)
             if args.expect == "applied":
                 partial = read_verified_prefix(lines, probes, control)
                 if partial:

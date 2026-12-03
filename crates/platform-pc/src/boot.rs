@@ -94,10 +94,11 @@ impl PcBootInfo {
         header_pa: u64,
         mmap_pa: u64,
         mmap_len: usize,
+        ebda_segment: u16,
     ) -> Result<(), BootError> {
         if low < PAGE_SIZE
             || low >= end
-            || end > LOW_MEMORY_END
+            || end > 0xa0000
             || !low.is_multiple_of(PAGE_SIZE)
             || !end.is_multiple_of(PAGE_SIZE)
             || !self
@@ -112,6 +113,18 @@ impl PcBootInfo {
         let mmap_end = bounded_range(mmap_pa, mmap_len as u64, MAX_RUNTIME_PHYSICAL_MEMORY)?;
         if overlap(low, end, header_pa, header_end) || overlap(low, end, mmap_pa, mmap_end) {
             return Err(BootError::Overlap);
+        }
+        // A BIOS data area segment alone does not establish the EBDA size.
+        // Conservatively reserve the conventional-memory tail, not just the
+        // first KiB scanned for ACPI. Zero denotes no reported EBDA.
+        if ebda_segment != 0 {
+            let ebda = u64::from(ebda_segment) << 4;
+            if !(PAGE_SIZE..0xa0000).contains(&ebda) {
+                return Err(BootError::AddressRange);
+            }
+            if overlap(low, end, ebda, 0xa0000) {
+                return Err(BootError::Overlap);
+            }
         }
         Ok(())
     }
