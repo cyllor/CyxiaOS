@@ -173,9 +173,11 @@
         "tools/test_v0301_service_start_order.py"
       ],
       "shared_interface_version": "existing code at base_sha; DRAFT, no G1/ABI/schema freeze",
-      "dependencies": [],
-      "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Reproduce startup order and failure unwinding; service sequencing only. signed_business and signed_control/native are main-owned; propose needed interface changes rather than editing them. R13 reported partial-open failure; main owns signed_business authority and actual readiness. No new shared authority edits until main assigns. R15 fresh Resident fixture still missing_startup_authority, do not treat emulator restoration as control readiness. R24: incoming 58a5f719 changes overlapping authority/source; previous candidate is retained for provenance only and must NOT be applied. READ-ONLY exact-head reconciliation and independent negative tests until main assigns a replacement; report residual defect, exact current blobs, contract and dependency. No parallel authority or shared API edit. R86 replacement scope after ledger merge and exact preimages: retain old R13/R24 candidate as history only, investigate and implement narrowly scoped cold-start recovery scheduling of a stopped trusted supervisor using existing recovery policy and bounded CPU0 work. Preserve closed ordinary admission until actual deterministic readiness; no guessed recovery or readiness, no broadened restart authority, no bypass of audit, no changes to signed_business or signed_control/native, fixed budget and unknown obligations preserved. If existing trusted recovery contract cannot support startup, stop and report exact interface and G1 question. Directed source RED/GREEN plus actual signed negative and legal recovery tests; private candidate only.",
+      "dependencies": [
+        "R59-HAL-D15-UART-FRAME-ORDER-01"
+      ],
+      "state": "PARKED_PENDING_R59_HAL_D15_SIGNED_CUSTODY",
+      "scope": "Reproduce startup order and failure unwinding; service sequencing only. signed_business and signed_control/native are main-owned; propose needed interface changes rather than editing them. R13 reported partial-open failure; main owns signed_business authority and actual readiness. No new shared authority edits until main assigns. R15 fresh Resident fixture still missing_startup_authority, do not treat emulator restoration as control readiness. R24: incoming 58a5f719 changes overlapping authority/source; previous candidate is retained for provenance only and must NOT be applied. READ-ONLY exact-head reconciliation and independent negative tests until main assigns a replacement; report residual defect, exact current blobs, contract and dependency. No parallel authority or shared API edit. R86 replacement scope after ledger merge and exact preimages: retain old R13/R24 candidate as history only, investigate and implement narrowly scoped cold-start recovery scheduling of a stopped trusted supervisor using existing recovery policy and bounded CPU0 work. Preserve closed ordinary admission until actual deterministic readiness; no guessed recovery or readiness, no broadened restart authority, no bypass of audit, no changes to signed_business or signed_control/native, fixed budget and unknown obligations preserved. If existing trusted recovery contract cannot support startup, stop and report exact interface and G1 question. Directed source RED/GREEN plus actual signed negative and legal recovery tests; private candidate only. R104: park production edits and retain all previous candidates and logs. No signed_resident.rs or startup-test edits under this package until actual D15 candidate integration, revalidation of startup ordering and main reactivation. Other separately assigned service witness work unaffected.",
       "delivery": {
         "state": "VERIFIED_LOCAL_PENDING_NATIVE_AND_CONTROL_READY",
         "base_sha": "5d248be898231cfe8681f789313a0e493e6144dd",
@@ -2465,7 +2467,7 @@
       "package_id": "R59-HAL-D15-UART-FRAME-ORDER-01",
       "task_id": "Automation_6a41cedaa3ac819182d01eff740f8d9b",
       "role": "HAL 引导适配",
-      "base_sha": "b5f44e7c3ad27dc683a58734e2fcdb0290e47087",
+      "base_sha": "cbdc5aabe4f0e29c56024d0734fa0ce5ebe33a86",
       "design_commit": "37599d65c8f9a9deb98c39bc001d4713a56d094d",
       "design_refs": "F01 主§8.15/D15、§13.13–13.13.1; F14 主§8.14/10",
       "authority_objects": [
@@ -2474,26 +2476,34 @@
       "existing_files": [
         "crates/kernel-core/src/console.rs",
         "kernel/src/arch/aarch64/console.rs",
-        "kernel/src/arch/aarch64/production/resident.rs"
+        "kernel/src/arch/aarch64/production/resident.rs",
+        "kernel/src/arch/aarch64/production/signed_resident.rs"
       ],
       "new_files": [],
       "file_whitelist": [
         "crates/kernel-core/src/console.rs",
         "kernel/src/arch/aarch64/console.rs",
-        "kernel/src/arch/aarch64/production/resident.rs"
+        "kernel/src/arch/aarch64/production/resident.rs",
+        "kernel/src/arch/aarch64/production/signed_resident.rs"
       ],
       "shared_interface_version": "DRAFT additive candidate-internal or existing owner interface only; no ABI/schema/G1 freeze",
       "dependencies": [
         "R53-HAL-PLATFORM-IDENTITY-BOUNDARY-01"
       ],
       "state": "ASSIGNED_CANDIDATE_ONLY",
-      "scope": "Activate only after ledger merge and preimage/dependency reconciliation. Reproduce F14 exact historical 156-byte interleave under real existing queue and direct writer; preserve complete stream order or explicit true loss, no prefix replay or fabricated sequence, single existing ordinary CPU0 writer and bounded per-turn TX budget. Do not wait/busy-loop on IRQ or introduce second queue/authority; preserve emergency elected owner/quiescent precondition and protected audit records. Existing signed_resident.rs, signed_business and signed_control are other-owner read-only; if safe routing requires their modification, return exact cross-package contract for main serial review rather than bypassing queue or silently suppressing logs. Directed short write/Again/queue-full/wrap/deadline and normal native tests; preserve F14 failures and record actual raw byte and timing evidence. No budget or ABI/schema change, no duplicate CI; private complete candidate only. R75 follow-up after the FDT package L1 merge: independently reproduce full-acceptance direct-writer interruption as well as short writes; a FIFO-full-only fix is insufficient. Preserve the R66 candidate and all counterexamples; verify complete-frame serialization or explicit real loss with full and partial acceptance, no second stream authority, no new IRQ waits, no altered budget. If cross-owner direct writers require changes, return exact contract to main instead of editing beyond the existing whitelist.",
+      "scope": "Activate only after ledger merge and preimage/dependency reconciliation. Reproduce F14 exact historical 156-byte interleave under real existing queue and direct writer; preserve complete stream order or explicit true loss, no prefix replay or fabricated sequence, single existing ordinary CPU0 writer and bounded per-turn TX budget. Do not wait/busy-loop on IRQ or introduce second queue/authority; preserve emergency elected owner/quiescent precondition and protected audit records. Existing signed_resident.rs, signed_business and signed_control are other-owner read-only; if safe routing requires their modification, return exact cross-package contract for main serial review rather than bypassing queue or silently suppressing logs. Directed short write/Again/queue-full/wrap/deadline and normal native tests; preserve F14 failures and record actual raw byte and timing evidence. No budget or ABI/schema change, no duplicate CI; private complete candidate only. R75 follow-up after the FDT package L1 merge: independently reproduce full-acceptance direct-writer interruption as well as short writes; a FIFO-full-only fix is insufficient. Preserve the R66 candidate and all counterexamples; verify complete-frame serialization or explicit real loss with full and partial acceptance, no second stream authority, no new IRQ waits, no altered budget. If cross-owner direct writers require changes, return exact contract to main instead of editing beyond the existing whitelist. R104 serial override of earlier signed_resident.rs read-only restriction ONLY after actual ledger PR merge, current four preimages and active ownership rechecked; R11-SVC-01 parked. Own signed ordinary UART routing/retained suffix/fence transfer only. Reuse existing D15 owner and 4096 capacity, pump choices and 100us retry; prove full/short/zero writes, wrap, ordered retirement reports and fence with retained suffix, no fabricated trace/loss or suppression of protected audit, preserve emergency owner. Do not change service readiness, recovery authority, budget seal conditions, ABI/schema, IRQ wait or other files. If shared smp report or other interface needs edits, return exact contract to main. Require real directed RED/GREEN, signed normal/retirement/negative QEMU with raw bytes and bounded timing, cross-ISA checks. Retain R66/R103 evidence and unresolved startup candidate; no duplicate authority. Private candidate only.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
           "crates/kernel-core/src/console.rs": "0d7fe4a75cb0654da522668e72b2feed6b4c42f9",
           "kernel/src/arch/aarch64/console.rs": "19f5b5d0fdab1f686bbfdd991c79a5f3446faa3f",
           "kernel/src/arch/aarch64/production/resident.rs": "78f6544baa7257d48a5c50de0321d0cafde11d1f"
+        },
+        "r104_preimages": {
+          "crates/kernel-core/src/console.rs": "0d7fe4a75cb0654da522668e72b2feed6b4c42f9",
+          "kernel/src/arch/aarch64/console.rs": "19f5b5d0fdab1f686bbfdd991c79a5f3446faa3f",
+          "kernel/src/arch/aarch64/production/resident.rs": "78f6544baa7257d48a5c50de0321d0cafde11d1f",
+          "kernel/src/arch/aarch64/production/signed_resident.rs": "5b487f56be46d78049ca349d40ea15061da2b8e3"
         }
       }
     },
@@ -3488,6 +3498,11 @@
       "from": "R91-FS-D7-FREEZE-CUSTODY-01",
       "to": "R44-F13-NATIVE-FILE-GRANT-AUDIT-01",
       "condition": "R94 shared FILE_AUTH gate repair integrated and current preimages independently reassigned before grant-audit candidate resumes."
+    },
+    {
+      "from": "R59-HAL-D15-UART-FRAME-ORDER-01",
+      "to": "R11-SVC-01",
+      "condition": "D15 candidate actually integrated; startup sequencing revalidated and main explicitly reactivates with new exact preimages. No simultaneous signed_resident writes."
     }
   ],
   "previous_round": {
@@ -4561,5 +4576,17 @@
       "R91-FS-D7-FREEZE-CUSTODY-01"
     ],
     "activation": "Only after actual ledger merge and all eight preimages match; no production or formal gate change."
+  },
+  "r104_dispatch_checkpoint": {
+    "source_head": "cbdc5aabe4f0e29c56024d0734fa0ce5ebe33a86",
+    "source_tree": "5f8e50f7d38d6c9f762b1316cb650b39d35dc0b0",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "extended_packages": [
+      "R59-HAL-D15-UART-FRAME-ORDER-01"
+    ],
+    "parked_packages": [
+      "R11-SVC-01"
+    ],
+    "activation": "Only after actual ledger merge, all four preimages match, current service candidate preserved, and no competing active file ownership; no change to production code or formal gates."
   }
 }
