@@ -50,6 +50,36 @@ class Loader(unittest.TestCase):
             raw=bytearray(fixture_elf());struct.pack_into('<I' if offset==68 else '<Q',raw,offset,value)
             with self.subTest(offset=offset,value=value),self.assertRaises(ValueError):self.f.boot_image(bytes(raw))
 
+    def test_disjoint_segments_cannot_share_writable_executable_physical_page(self):
+        for offset in (0x100, 0x800, 0xfff):
+            for bss_only in (False, True):
+                for reverse in (False, True):
+                    raw=bytearray(fixture_elf())
+                    pa=0x100000+offset
+                    struct.pack_into('<IIQQQQQQ',raw,120,1,6,0x2000,pa,pa,
+                                     0 if bss_only else 0x100,0x2000,1)
+                    if reverse:
+                        raw[64:176]=raw[120:176]+raw[64:120]
+                    with self.subTest(offset=offset,bss_only=bss_only,reverse=reverse):
+                        with self.assertRaisesRegex(ValueError,'writable executable physical page'):
+                            self.f.inspect_elf(bytes(raw))
+
+    def test_runtime_high_half_cannot_share_bootstrap_executable_page(self):
+        raw=bytearray(fixture_elf())
+        high=0xffff800000000000
+        struct.pack_into('<H',raw,56,3)
+        struct.pack_into('<IIQQQQQQ',raw,120,1,6,0x2000,high+0x100800,0x100800,0x100,0x2000,1)
+        struct.pack_into('<IIQQQQQQ',raw,176,1,5,0x1000,high+0x104000,0x104000,0x100,0x100,1)
+        with self.assertRaisesRegex(ValueError,'writable executable physical page'):
+            self.f.inspect_elf(bytes(raw),runtime=True)
+
+    def test_nonconflicting_disjoint_segments_remain_valid(self):
+        self.assertEqual(len(self.f.inspect_elf(fixture_elf())['loads']),2)
+        for flags in (4,5):
+            raw=bytearray(fixture_elf())
+            struct.pack_into('<IIQQQQQQ',raw,120,1,flags,0x2000,0x100800,0x100800,0x100,0x2000,1)
+            self.assertEqual(len(self.f.inspect_elf(bytes(raw))['loads']),2)
+
     def test_truncated_and_out_of_file_segments_are_rejected(self):
         for size in (0,63,120,0x2050):
             with self.subTest(size=size),self.assertRaises(ValueError):self.f.boot_image(fixture_elf()[:size])

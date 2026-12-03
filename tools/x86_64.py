@@ -136,6 +136,12 @@ def inspect_elf(raw, *, runtime=False, max_file_bytes=None):
         for old in loads:
             require(not (pa < old['pa'] + old['mem'] and old['pa'] < pa + ms), 'physical overlap')
             require(not (va < old['va'] + old['mem'] and old['va'] < va + ms), 'virtual overlap')
+            # Permissions apply to physical pages, including zero-filled memory,
+            # not merely the disjoint byte intervals declared by PT_LOAD.
+            shared_page = (pa // 4096 <= (old['pa'] + old['mem'] - 1) // 4096
+                           and old['pa'] // 4096 <= (pa + ms - 1) // 4096)
+            require(not (shared_page and ((fl | old['flags']) & 3) == 3),
+                    'writable executable physical page overlap')
         loads.append({k: s[k] for k in ('pa', 'va', 'mem', 'size', 'offset', 'flags')})
     loads.sort(key=lambda s: s['pa'])
     require(loads and loads[0]['pa'] == LOAD_BASE, 'incorrect load base')
