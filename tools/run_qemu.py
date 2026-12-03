@@ -54,8 +54,9 @@ class JsonLines:
     out.append(value)
   return out
 class Qmp:
- def __init__(self,sock):self.sock=sock;self.lines=JsonLines();self.pending=[];self.seq=0;self.transcript=[]
+ def __init__(self,sock,*,deadline=None):self.sock=sock;self.lines=JsonLines();self.pending=[];self.seq=0;self.transcript=[];self.deadline=deadline
  def receive(self,deadline):
+  if self.deadline is not None:deadline=min(deadline,self.deadline)
   while not self.pending:
    left=deadline-time.monotonic()
    if left<=0:raise TimeoutError('QMP response timeout')
@@ -66,8 +67,13 @@ class Qmp:
    messages=self.lines.feed(data)
    self.transcript.extend({'direction':'receive','message':m} for m in messages)
    self.pending+=messages
+  if self.deadline is not None and time.monotonic()>=deadline:raise TimeoutError('QMP response timeout')
   return self.pending.pop(0)
  def execute(self,command,args=None):
+  if self.deadline is not None:
+   left=self.deadline-time.monotonic()
+   if left<=0:raise TimeoutError('QMP capture deadline')
+   self.sock.settimeout(min(5,left))
   self.seq+=1;ident=self.seq;msg={'execute':command,'id':ident}
   if args is not None:msg['arguments']=args
   self.transcript.append({'direction':'send','message':msg})
