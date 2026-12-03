@@ -13,8 +13,11 @@ from native_session import native_lease, idle_native_host, DEFAULT_NATIVE_LOCK
 
 ROOT = pc.ROOT
 VERSION = 2
+# The high-half image needs the large code model, but encoded flags replace
+# Cargo's tracked target rustflags, including its required serial crypto backend.
 RUSTFLAGS = ['-C', 'relocation-model=static', '-C', 'code-model=large',
-             '-C', 'no-redzone=yes', '-C', 'lto=off']
+             '-C', 'no-redzone=yes', '-C', 'lto=off',
+             '--cfg', 'curve25519_dalek_backend="serial"']
 WALLPAPER_FEATURES = frozenset(('cosmic-bg-v1', 'cosmic-app-library-v1'))
 NOTIFICATIONS_OBJECT_FEATURES = WALLPAPER_FEATURES | {applet_objects.NOTIFICATIONS_FEATURE}
 APPLET_OBJECT_FEATURES = NOTIFICATIONS_OBJECT_FEATURES | {'cosmic-workspace-applets-v1'}
