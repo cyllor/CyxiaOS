@@ -31,8 +31,14 @@ def check_source(path):
             old, new = sorted(map(legacy.superblock, pages), key=lambda row: row["generation"])
         except ValueError as error:
             raise ValueError(f"invalid v2 superblock pair ({error})") from error
-        require(old["uuid"] == new["uuid"] and new["generation"] - old["generation"] <= 1,
-                "v2 superblock pair has conflicting identities or discontinuous generations")
+        # Match the independently checked lineage at source_projection:
+        # each completed checkpoint advances generation and log epoch together.
+        # Never publish a normal export for an unproven checkpoint relation.
+        require(old["uuid"] == new["uuid"] and (old == new or (
+                new["generation"] == old["generation"] + 1
+                and new["epoch"] == old["epoch"] + 1
+                and new["checkpoint"] >= old["checkpoint"])),
+                "v2 superblock pair has conflicting identities or discontinuous lineage")
         digest.update(b"".join(pages))
         while chunk := source.read(1024 * 1024):
             digest.update(chunk)
