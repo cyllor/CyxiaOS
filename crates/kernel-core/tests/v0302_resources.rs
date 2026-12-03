@@ -6,7 +6,10 @@ use cyxia_kernel_core::{
     control_plane::Identity,
     security::{Error, recovery_proof_v2::CompletionAuthority as Source},
     v0302::{
-        budget::{BudgetLedger, Cadence, Error as BudgetError, GrantKey, Interval, Limit, Shard},
+        budget::{
+            BudgetLedger, Cadence, Error as BudgetError, GrantKey, GrantRegistry, Handoff,
+            Interval, Limit, Pool, Shard,
+        },
         recovery::{
             Evidence, Fault, Impact, Incident, Obligation, Receipt, Requirement, ScopeStatus,
         },
@@ -62,23 +65,277 @@ fn limits(cpu_ns: u64, parallel: usize) -> Limit {
 }
 
 fn ledgers() -> (BudgetLedger<2, 4>, BudgetLedger<0, 1>) {
-    BudgetLedger::split(
+    GrantRegistry::<1>::new(FIRST)
+        .register(
+            key(),
+            FIRST,
+            cadence(),
+            limits(120, 3),
+            limits(20, 1),
+            now(0),
+        )
+        .unwrap()
+}
+
+fn key() -> GrantKey {
+    GrantKey {
+        boot_epoch: FIRST,
+        grant: identity(9),
+        config_epoch: FIRST,
+        authority_epoch: FIRST,
+    }
+}
+
+fn cadence() -> Cadence {
+    Cadence {
+        timebase: FIRST,
+        anchor_ns: 0,
+        period_ns: NonZeroU64::new(100).unwrap(),
+    }
+}
+
+#[test]
+fn authorizing_a_replacement_runtime_preserves_current_consumption() {
+    let mut registry = GrantRegistry::<1>::new(FIRST);
+    let (mut ordinary, recovery) = registry
+        .register::<2, 4, 1>(
+            key(),
+            FIRST,
+            cadence(),
+            limits(120, 3),
+            limits(20, 1),
+            now(0),
+        )
+        .unwrap();
+    let spent = ordinary.reserve(None, CPU0, now(0), 30).unwrap();
+    let other = ordinary.reserve(None, SECOND, now(0), 30).unwrap();
+    ordinary.dispatch(spent, now(0), sample(CPU0, 0)).unwrap();
+    ordinary.dispatch(other, now(0), sample(SECOND, 0)).unwrap();
+    ordinary
+        .settle(spent, CPU0, interval(CPU0, 0, 30, 30), None)
+        .unwrap();
+    ordinary
+        .settle(other, SECOND, interval(SECOND, 0, 30, 30), None)
+        .unwrap();
+
+    let successor = FIRST.checked_add(1).unwrap();
+    let checkpoint = ordinary.checkpoint(FIRST, successor, now(31)).ok().unwrap();
+    assert!(matches!(
+        registry.register::<2, 4, 1>(
+            key(),
+            successor,
+            cadence(),
+            limits(120, 3),
+            limits(20, 1),
+            now(32)
+        ),
+        Err(BudgetError::Conflict),
+    ));
+    let mut replacement = checkpoint
+        .resume(now(32), |handoff| {
+            assert_eq!(
+                handoff,
+                Handoff {
+                    key: key(),
+                    pool: Pool::Ordinary,
+                    previous_owner: FIRST,
+                    next_owner: successor,
+                    checkpointed_at: now(31),
+                }
+            );
+            Ok(())
+        })
+        .ok()
+        .unwrap();
+    assert_eq!(replacement.owner_epoch(), successor);
+    assert_eq!(recovery.owner_epoch(), FIRST);
+    assert_eq!(recovery.account(None).unwrap().available_ns(), 20);
+    assert_eq!(replacement.cancel(spent, CPU0), Err(BudgetError::Stale));
+    assert_eq!(
+        replacement.reserve(None, SECOND, now(31), 1),
+        Err(BudgetError::Clock)
+    );
+    let next = replacement.reserve(None, SECOND, now(32), 100).unwrap();
+    assert_eq!(replacement.lifetime_ns(), 60);
+    assert_eq!(replacement.account(None).unwrap().consumed_ns, 60);
+    assert_eq!(next.reserved_ns(), 40);
+    assert_eq!(next.deadline(), now(72));
+    replacement.cancel(next, SECOND).unwrap();
+    replacement.roll_window(now(100)).unwrap();
+    assert_eq!(replacement.lifetime_ns(), 60);
+    assert_eq!(
+        replacement
+            .reserve(None, THIRD, now(100), 100)
+            .unwrap()
+            .deadline(),
+        now(200)
+    );
+}
+
+#[test]
+fn registration_refuses_reused_logical_grants_and_keeps_failed_slots_free() {
+    let mut registry = GrantRegistry::<1>::new(FIRST);
+    let next = FIRST.checked_add(1).unwrap();
+    let wrong_boot = GrantKey {
+        boot_epoch: next,
+        ..key()
+    };
+    assert!(matches!(
+        registry.register::<2, 4, 1>(
+            wrong_boot,
+            FIRST,
+            cadence(),
+            limits(120, 3),
+            limits(20, 1),
+            now(0),
+        ),
+        Err(BudgetError::Stale),
+    ));
+    assert!(matches!(
+        registry.register::<2, 1, 1>(
+            key(),
+            FIRST,
+            cadence(),
+            limits(120, 3),
+            limits(20, 1),
+            now(0),
+        ),
+        Err(BudgetError::Capacity),
+    ));
+    assert!(
+        registry
+            .register::<2, 4, 1>(
+                key(),
+                FIRST,
+                cadence(),
+                limits(120, 3),
+                limits(20, 1),
+                now(0),
+            )
+            .is_ok()
+    );
+    let changed = [
         GrantKey {
-            boot_epoch: FIRST,
-            grant: identity(9),
-            config_epoch: FIRST,
-            authority_epoch: FIRST,
+            config_epoch: next,
+            ..key()
         },
-        Cadence {
-            timebase: FIRST,
-            anchor_ns: 0,
-            period_ns: NonZeroU64::new(100).unwrap(),
+        GrantKey {
+            authority_epoch: next,
+            ..key()
         },
-        limits(120, 3),
-        limits(20, 1),
-        now(0),
-    )
-    .unwrap()
+        GrantKey {
+            grant: Identity {
+                generation: 2,
+                ..key().grant
+            },
+            ..key()
+        },
+    ];
+    for key in changed {
+        assert!(matches!(
+            registry.register::<2, 4, 1>(
+                key,
+                next,
+                cadence(),
+                limits(120, 3),
+                limits(20, 1),
+                now(1),
+            ),
+            Err(BudgetError::Stale),
+        ));
+    }
+    let different_grant = GrantKey {
+        grant: identity(10),
+        ..key()
+    };
+    assert!(matches!(
+        registry.register::<2, 4, 1>(
+            different_grant,
+            FIRST,
+            cadence(),
+            limits(120, 3),
+            limits(20, 1),
+            now(1),
+        ),
+        Err(BudgetError::Capacity),
+    ));
+}
+
+#[test]
+fn unfinished_turns_hold_checkpoint_custody_until_real_settlement() {
+    let (mut ordinary, mut recovery) = ledgers();
+    let turn = ordinary.reserve(None, CPU0, now(1), 10).unwrap();
+    let prepared = ordinary.reserve(None, SECOND, now(1), 5).unwrap();
+    ordinary.dispatch(turn, now(1), sample(CPU0, 0)).unwrap();
+    let successor = FIRST.checked_add(1).unwrap();
+    let Err((BudgetError::Busy, mut ordinary)) = ordinary.checkpoint(FIRST, successor, now(2))
+    else {
+        panic!("a running or prepared turn was checkpointed");
+    };
+    assert_eq!(ordinary.account(None).unwrap().permits_in_use, 2);
+    assert_eq!(ordinary.account(None).unwrap().held_ns, 15);
+    assert_eq!(
+        ordinary.reserve(None, THIRD, now(2), 1),
+        Err(BudgetError::Busy)
+    );
+    assert_eq!(
+        ordinary.dispatch(prepared, now(2), sample(SECOND, 0)),
+        Err(BudgetError::Busy)
+    );
+    assert!(recovery.reserve(None, THIRD, now(2), 1).is_ok());
+    ordinary.cancel(prepared, SECOND).unwrap();
+    ordinary.mark_unknown(turn, CPU0).unwrap();
+    let Err((BudgetError::Unknown, mut ordinary)) = ordinary.checkpoint(FIRST, successor, now(3))
+    else {
+        panic!("unknown work was checkpointed");
+    };
+    assert_eq!(ordinary.account(None).unwrap().held_ns, 10);
+    assert_eq!(ordinary.cancel(turn, CPU0), Err(BudgetError::Busy));
+    ordinary
+        .settle(turn, CPU0, interval(CPU0, 1, 6, 4), None)
+        .unwrap();
+    assert!(ordinary.admissions_closed());
+    let checkpoint = ordinary.checkpoint(FIRST, successor, now(6)).ok().unwrap();
+    let ordinary = checkpoint.resume(now(7), |_| Ok(())).ok().unwrap();
+    assert_eq!(ordinary.account(None).unwrap().consumed_ns, 4);
+    assert_eq!(ordinary.account(None).unwrap().held_ns, 0);
+    assert!(!ordinary.admissions_closed());
+}
+
+#[test]
+fn withdrawal_rejects_stale_clocks_and_recovery_verifies_the_owner_transition() {
+    let (mut ordinary, _) = ledgers();
+    let turn = ordinary.reserve(None, CPU0, now(9), 5).unwrap();
+    ordinary.cancel(turn, CPU0).unwrap();
+    let successor = FIRST.checked_add(1).unwrap();
+    let Err((BudgetError::Stale, ordinary)) = ordinary.checkpoint(successor, successor, now(10))
+    else {
+        panic!("the present owner epoch was not required");
+    };
+    let Err((BudgetError::Clock, ordinary)) = ordinary.checkpoint(FIRST, successor, now(8)) else {
+        panic!("accepted a checkpoint predating a known reservation");
+    };
+    let checkpoint = ordinary.checkpoint(FIRST, successor, now(10)).ok().unwrap();
+    let wrong_clock = Instant {
+        timebase: successor,
+        ..now(11)
+    };
+    let Err((BudgetError::Clock, checkpoint)) = checkpoint.resume(wrong_clock, |_| panic!()) else {
+        panic!("resumed on a different clock");
+    };
+    let Err((BudgetError::Clock, checkpoint)) = checkpoint.resume(now(9), |_| panic!()) else {
+        panic!("resumed before the handoff");
+    };
+    let Err((BudgetError::Unauthorized, checkpoint)) = checkpoint.resume(now(11), |handoff| {
+        assert_eq!(handoff.next_owner, successor);
+        Err(BudgetError::Unauthorized)
+    }) else {
+        panic!("resumed without verified fencing");
+    };
+    let ordinary = checkpoint.resume(now(12), |_| Ok(())).ok().unwrap();
+    let Err((BudgetError::Stale, _)) = ordinary.checkpoint(FIRST, successor, now(13)) else {
+        panic!("the predecessor started a second handoff");
+    };
 }
 
 #[test]
@@ -168,6 +425,15 @@ fn scope_delegation_handoff_keeps_consumption_and_excludes_recovery_reserve() {
     assert_eq!(moved.reserved_ns(), 25);
     assert_eq!(ordinary.account(Some(current)).unwrap().consumed_ns, 25);
     ordinary.cancel(moved, SECOND).unwrap();
+    let checkpoint = ordinary
+        .checkpoint(FIRST, generation, now(26))
+        .ok()
+        .unwrap();
+    let mut ordinary = checkpoint.resume(now(26), |_| Ok(())).ok().unwrap();
+    let restored = ordinary.account(Some(current)).unwrap();
+    assert_eq!(restored.limit, limits(50, 1));
+    assert_eq!(restored.consumed_ns, 25);
+    assert_eq!(restored.available_ns(), 25);
     ordinary.roll_window(now(100)).unwrap();
     assert_eq!(ordinary.account(Some(current)).unwrap().available_ns(), 50);
     assert_eq!(ordinary.lifetime_ns(), 25);
@@ -276,8 +542,20 @@ fn a_late_turn_requires_a_window_boundary_sample_and_preserves_debt() {
     );
     assert_eq!(ordinary.lifetime_ns(), 7);
     assert_eq!(ordinary.debt_ns(), 2);
-    assert_eq!(ordinary.roll_window(now(100)), Err(BudgetError::Busy));
+    assert_eq!(ordinary.roll_window(now(100)), Err(BudgetError::Clock));
+    assert_eq!(ordinary.roll_window(now(105)), Err(BudgetError::Busy));
     assert_eq!(ordinary.account(None).unwrap().consumed_ns, 5);
+    let successor = FIRST.checked_add(1).unwrap();
+    let checkpoint = ordinary
+        .checkpoint(FIRST, successor, now(105))
+        .ok()
+        .unwrap();
+    let mut ordinary = checkpoint.resume(now(106), |_| Ok(())).ok().unwrap();
+    assert_eq!(ordinary.lifetime_ns(), 7);
+    assert_eq!(ordinary.debt_ns(), 2);
+    assert_eq!(ordinary.account(None).unwrap().consumed_ns, 5);
+    assert!(ordinary.admissions_closed());
+    assert_eq!(ordinary.roll_window(now(106)), Err(BudgetError::Busy));
 }
 
 #[test]

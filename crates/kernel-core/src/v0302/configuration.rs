@@ -9,6 +9,11 @@ use crate::{control_plane::Identity, security::Error};
 
 use super::authority::ReadSet;
 
+mod recovery;
+pub use recovery::{
+    CheckpointId, ConfigurationCheckpoint, RecoveryHead, RecoveryTransaction, RetainedTransaction,
+};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProfileVersion {
     epoch: u64,
@@ -140,9 +145,9 @@ pub struct Configuration<const N: usize> {
 }
 
 impl<const N: usize> Configuration<N> {
-    /// Bootstrap from verified effective state and its durable request
-    /// authenticated request high-water mark. Recovery with in-flight work
-    /// needs the retained transaction and receipts.
+    /// Bootstrap from verified effective state and its durable authenticated
+    /// request high-water mark. Recovery with in-flight work uses the
+    /// retained checkpoint.
     pub const fn new(active: ProfileVersion, last_request: u64) -> Self {
         Self {
             configured: active,

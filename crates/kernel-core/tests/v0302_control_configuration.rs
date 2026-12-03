@@ -11,8 +11,8 @@ use cyxia_kernel_core::{
             Roles, ScopeAuthorities,
         },
         configuration::{
-            ApplyReceipt, ChangeAuthority, CommitEvidence, Configuration, Impact, Phase,
-            ProfileVersion, Proposal, Request,
+            ApplyReceipt, ChangeAuthority, CheckpointId, CommitEvidence, Configuration, Impact,
+            Phase, ProfileVersion, Proposal, RecoveryHead, Request,
         },
         discovery::{Catalog, Snapshot, SnapshotBinding},
         time::Instant,
@@ -862,4 +862,272 @@ fn proved_no_effect_allows_a_commit_retry_under_current_authority() {
         .unwrap();
     assert_eq!(owner.view().configured(), proposal.target);
     assert_eq!(owner.view().effective(), authority.configured);
+}
+
+fn checkpoint_id(generation: u64) -> CheckpointId {
+    CheckpointId {
+        owner: NonZeroU64::new(17).unwrap(),
+        generation: NonZeroU64::new(generation).unwrap(),
+    }
+}
+
+#[test]
+fn recovery_keeps_unknown_commit_custody_before_allowing_a_retry() {
+    let proposal = targeted_proposal(profile(11, 81));
+    let request = proposal.request;
+    let mut owner = prepared(proposal);
+    assert_eq!(
+        owner.commit(
+            request,
+            proposal.approved_by,
+            read_dependency,
+            |_| Ok(()),
+            |_, _| Err(Error::Unknown)
+        ),
+        Err(Error::Unknown)
+    );
+    let mut checkpoint = owner.into_checkpoint(checkpoint_id(3));
+    let recorded = checkpoint.recorded_head().unwrap();
+    assert_eq!(recorded.pending.unwrap().commit, None);
+
+    let stale = checkpoint.resume(|_| {
+        Ok(RecoveryHead {
+            checkpoint: checkpoint_id(2),
+            ..recorded
+        })
+    });
+    assert!(matches!(stale, Err(Error::Stale)));
+    let mut missing = recorded;
+    missing.pending.as_mut().unwrap().reservation = None;
+    assert!(matches!(
+        checkpoint.resume(|_| Ok(missing)),
+        Err(Error::Unknown)
+    ));
+    let mut foreign = recorded;
+    foreign.pending.as_mut().unwrap().proposal.request.digest = [91; 32];
+    assert!(matches!(
+        checkpoint.resume(|_| Ok(foreign)),
+        Err(Error::Conflict)
+    ));
+    let mut wrong_policy = recorded;
+    wrong_policy
+        .pending
+        .as_mut()
+        .unwrap()
+        .proposal
+        .approved_by
+        .configured = proposal.target;
+    assert!(matches!(
+        checkpoint.resume(|_| Ok(wrong_policy)),
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        checkpoint.resume(|_| Err(Error::Unauthorized)),
+        Err(Error::Unauthorized)
+    ));
+
+    let mut recovered = checkpoint
+        .resume(|saved| {
+            let pending = saved.transaction().unwrap();
+            assert_eq!(pending.proposal(), proposal);
+            assert_eq!(pending.dependency_reads(), &ReadSet::new(&[DEP]).unwrap());
+            assert_eq!(pending.reservation(), Some(HOLD));
+            Ok(recorded)
+        })
+        .unwrap();
+    assert!(matches!(checkpoint.resume(|_| panic!()), Err(Error::Stale)));
+    assert!(recovered.view().commit_unknown());
+    assert_eq!(recovered.check_admission(|_| panic!()), Err(Error::Unknown));
+    assert_eq!(
+        recovered.commit(
+            request,
+            proposal.approved_by,
+            read_dependency,
+            |_| panic!(),
+            |_, _| panic!()
+        ),
+        Err(Error::Unknown)
+    );
+    recovered
+        .reconcile_commit(request, |_| Ok(CommitEvidence::NoEffect))
+        .unwrap();
+    let target_rules = ChangeAuthority {
+        configured: proposal.target,
+        ..proposal.approved_by
+    };
+    assert_eq!(
+        recovered.commit(
+            request,
+            target_rules,
+            read_dependency,
+            |_| panic!(),
+            |_, _| panic!()
+        ),
+        Err(Error::Unauthorized)
+    );
+}
+
+#[test]
+fn recovery_discovers_a_confirmed_commit_without_widening_effective() {
+    let proposal = targeted_proposal(profile(11, 81));
+    let request = proposal.request;
+    let mut checkpoint = prepared(proposal).into_checkpoint(checkpoint_id(1));
+    let mut durable = checkpoint.recorded_head().unwrap();
+    durable.configured = proposal.target;
+    durable.pending.as_mut().unwrap().commit = Some(CommitEvidence::Committed);
+    let mut invalid = durable;
+    invalid.effective = proposal.target;
+    assert!(matches!(
+        checkpoint.resume(|_| Ok(invalid)),
+        Err(Error::Stale)
+    ));
+    let mut recovered = checkpoint
+        .resume(|saved| {
+            assert_eq!(
+                saved.transaction().unwrap().proposal().approved_by,
+                proposal.approved_by
+            );
+            Ok(durable)
+        })
+        .unwrap();
+    assert_eq!(recovered.view().phase(), Phase::Committed);
+    assert_eq!(recovered.view().configured(), proposal.target);
+    assert_eq!(
+        recovered.view().effective(),
+        proposal.approved_by.configured
+    );
+    assert_eq!(
+        recovered.commit(
+            request,
+            proposal.approved_by,
+            read_dependency,
+            |_| panic!(),
+            |_, _| panic!()
+        ),
+        Err(Error::Busy)
+    );
+    recovered.begin_draining(request).unwrap();
+}
+
+#[test]
+fn recovery_preserves_partly_applied_receipts_and_original_reservation() {
+    let proposal = targeted_proposal(profile(11, 81));
+    let request = proposal.request;
+    let mut owner = prepared(proposal);
+    owner
+        .commit(
+            request,
+            proposal.approved_by,
+            read_dependency,
+            |_| Ok(()),
+            |_, _| Ok(()),
+        )
+        .unwrap();
+    owner.begin_draining(request).unwrap();
+    let first = ApplyReceipt {
+        request,
+        profile: proposal.target,
+        object: IMPACTS[0].object,
+        evidence_digest: [33; 32],
+    };
+    owner
+        .record_applied(IMPACTS[0].executor, first, |_| Ok(()))
+        .unwrap();
+
+    let mut checkpoint = owner.into_checkpoint(checkpoint_id(4));
+    let durable = checkpoint.recorded_head().unwrap();
+    assert!(matches!(
+        checkpoint.resume(|_| Err(Error::Unknown)),
+        Err(Error::Unknown)
+    ));
+    let mut recovered = checkpoint
+        .resume(|saved| {
+            let pending = saved.transaction().unwrap();
+            assert_eq!(pending.phase(), Phase::Draining);
+            assert_eq!(pending.reservation(), Some(HOLD));
+            assert!(
+                pending
+                    .impacts()
+                    .eq([(IMPACTS[0], Some(first)), (IMPACTS[1], None)])
+            );
+            Ok(durable)
+        })
+        .unwrap();
+    assert_eq!(
+        recovered.view().effective(),
+        proposal.approved_by.configured
+    );
+    assert_eq!(
+        recovered.activate(request, |_, _| panic!()),
+        Err(Error::Busy)
+    );
+    recovered
+        .record_applied(IMPACTS[0].executor, first, |_| panic!())
+        .unwrap();
+    recovered
+        .record_applied(
+            IMPACTS[1].executor,
+            ApplyReceipt {
+                object: IMPACTS[1].object,
+                evidence_digest: [34; 32],
+                ..first
+            },
+            |_| Ok(()),
+        )
+        .unwrap();
+    recovered
+        .activate(request, |seen, hold| {
+            assert_eq!((seen, hold), (proposal, HOLD));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(recovered.view().effective(), proposal.target);
+}
+
+#[test]
+fn recovery_retains_authenticated_terminal_retry_but_discards_a_draft() {
+    let proposal = targeted_proposal(profile(11, 81));
+    let mut owner = prepared(proposal);
+    owner.abort(proposal.request, |_, _| Ok(())).unwrap();
+    let reads = ReadSet::new(&[DEP]).unwrap();
+    let draft = Proposal {
+        request: Request {
+            sequence: u64::MAX,
+            digest: [99; 32],
+        },
+        ..proposal
+    };
+    owner.propose(draft, reads, &IMPACTS).unwrap();
+    let mut checkpoint = owner.into_checkpoint(checkpoint_id(5));
+    let recorded = checkpoint.recorded_head().unwrap();
+    assert_eq!(recorded.last_request, proposal.request.sequence);
+    assert_eq!(
+        recorded.last_terminal,
+        Some((proposal.request, Phase::Aborted))
+    );
+    assert!(recorded.pending.is_none());
+    let missing_terminal = RecoveryHead {
+        last_terminal: None,
+        ..recorded
+    };
+    assert!(matches!(
+        checkpoint.resume(|_| Ok(missing_terminal)),
+        Err(Error::Stale)
+    ));
+    let mut recovered = checkpoint.resume(|_| Ok(recorded)).unwrap();
+    assert_eq!(
+        recovered.propose(proposal, reads, &IMPACTS),
+        Ok(Phase::Aborted)
+    );
+    let next = Proposal {
+        request: Request {
+            sequence: proposal.request.sequence + 1,
+            digest: [100; 32],
+        },
+        ..proposal
+    };
+    assert_eq!(
+        recovered.propose(next, reads, &IMPACTS),
+        Ok(Phase::Proposed)
+    );
 }

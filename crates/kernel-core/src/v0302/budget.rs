@@ -1,11 +1,10 @@
 //! F12 §7.6 CPU-time and dispatch-permit custody for one logical grant.
 //!
-//! The privileged scheduler registers one pair per grant and serializes access
-//! to each ledger. The recovery ledger has disjoint time and permit allocations
-//! and can be owned separately from the ordinary admission path. All caps in
-//! this ledger share one period and phase. Supply and deadline feasibility, the
-//! unique physical executor, and observations of actual CPU time are scheduler
-//! adapter requirements.
+//! The protected boot owner retains one grant registry through service
+//! interruptions and serializes access to each ledger. Recovery has disjoint
+//! time and permit allocations and can be owned separately from ordinary
+//! admission. All caps share one period and phase. Platform adapters establish
+//! supply, deadline feasibility, executor fencing, and actual CPU time.
 use super::{
     time::{ExecutionSample, ExecutionTime, Instant},
     topology::CpuRef,
@@ -78,8 +77,7 @@ impl Cadence {
         }
     }
 
-    fn bounds(self, now: Instant) -> Result<core::ops::Range<u64>, Error> {
-        let now_ns = self.read(now)?;
+    fn bounds(self, now_ns: u64) -> Result<core::ops::Range<u64>, Error> {
         let elapsed = now_ns.checked_sub(self.anchor_ns).ok_or(Error::Stale)?;
         let start = now_ns - elapsed % self.period_ns.get();
         let end = start
@@ -96,9 +94,106 @@ pub struct Shard {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Pool {
+pub enum Pool {
     Ordinary,
     Recovery,
+}
+
+/// Registration is retained for the lifetime of this boot. Advancing an
+/// object's configuration or authority epoch does not create a fresh grant.
+pub struct GrantRegistry<const N: usize> {
+    boot_epoch: NonZeroU64,
+    admitted: [Option<GrantKey>; N],
+}
+
+impl<const N: usize> GrantRegistry<N> {
+    /// The protected bootstrap owner creates and retains this registry for its
+    /// accepted boot identity. Later service instances receive a ledger or
+    /// claim its sealed checkpoint under that protected owner.
+    pub const fn new(boot_epoch: NonZeroU64) -> Self {
+        Self {
+            boot_epoch,
+            admitted: [None; N],
+        }
+    }
+
+    pub fn register<const SHARDS: usize, const TURNS: usize, const RECOVERY_TURNS: usize>(
+        &mut self,
+        key: GrantKey,
+        owner_epoch: NonZeroU64,
+        cadence: Cadence,
+        total: Limit,
+        recovery: Limit,
+        now: Instant,
+    ) -> Result<(BudgetLedger<SHARDS, TURNS>, BudgetLedger<0, RECOVERY_TURNS>), Error> {
+        if key.boot_epoch != self.boot_epoch {
+            return Err(Error::Stale);
+        }
+        if let Some(prior) = self
+            .admitted
+            .iter()
+            .flatten()
+            .find(|prior| prior.grant.id == key.grant.id)
+        {
+            return Err(if *prior == key {
+                Error::Conflict
+            } else {
+                Error::Stale
+            });
+        }
+        let slot = self
+            .admitted
+            .iter_mut()
+            .find(|slot| slot.is_none())
+            .ok_or(Error::Capacity)?;
+        let pair = BudgetLedger::split(key, owner_epoch, cadence, total, recovery, now)?;
+        *slot = Some(key);
+        Ok(pair)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Handoff {
+    pub key: GrantKey,
+    pub pool: Pool,
+    pub previous_owner: NonZeroU64,
+    pub next_owner: NonZeroU64,
+    pub checkpointed_at: Instant,
+}
+
+/// Exclusive, in-memory custody of a quiescent ledger during a service
+/// interruption. The protected owner retains it until an authorized successor
+/// can claim it. It has the ledger's exact cadence, accounts and debt.
+#[must_use]
+pub struct BudgetCheckpoint<const SHARDS: usize, const TURNS: usize> {
+    ledger: BudgetLedger<SHARDS, TURNS>,
+    handoff: Handoff,
+}
+
+impl<const SHARDS: usize, const TURNS: usize> BudgetCheckpoint<SHARDS, TURNS> {
+    /// The verifier checks the exact binding and independent predecessor
+    /// fencing against the scheduler's protected authority and fence records.
+    /// Rejection returns custody for a later verified retry.
+    pub fn resume(
+        mut self,
+        now: Instant,
+        verify_fenced: impl FnOnce(Handoff) -> Result<(), Error>,
+    ) -> Result<BudgetLedger<SHARDS, TURNS>, (Error, Self)> {
+        let checked = self.ledger.check_time(now).and_then(|now_ns| {
+            self.ledger.cadence.bounds(now_ns)?;
+            verify_fenced(self.handoff)?;
+            Ok(now_ns)
+        });
+        match checked {
+            Ok(now_ns) => {
+                self.ledger.owner_epoch = self.handoff.next_owner;
+                self.ledger.clock_high_water_ns = now_ns;
+                self.ledger.quiescing = false;
+                Ok(self.ledger)
+            }
+            Err(error) => Err((error, self)),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -220,6 +315,8 @@ pub struct BudgetLedger<const SHARDS: usize, const TURNS: usize> {
     key: GrantKey,
     cadence: Cadence,
     pool: Pool,
+    owner_epoch: NonZeroU64,
+    clock_high_water_ns: u64,
     window: core::ops::Range<u64>,
     direct: Account,
     shards: [Option<(Shard, Account)>; SHARDS],
@@ -228,13 +325,15 @@ pub struct BudgetLedger<const SHARDS: usize, const TURNS: usize> {
     lifetime_ns: u128,
     debt_ns: u128,
     late: bool,
+    quiescing: bool,
 }
 
 impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
     /// Split the grant once at registration. Recovery does not call through
     /// the ordinary ledger to reserve or settle its work.
-    pub fn split<const RECOVERY_TURNS: usize>(
+    fn split<const RECOVERY_TURNS: usize>(
         key: GrantKey,
+        owner_epoch: NonZeroU64,
         cadence: Cadence,
         total: Limit,
         recovery: Limit,
@@ -247,10 +346,27 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
         {
             return Err(Error::Invalid);
         }
-        let window = cadence.bounds(now)?;
+        let now_ns = cadence.read(now)?;
+        let window = cadence.bounds(now_ns)?;
         Ok((
-            Self::new(key, cadence, Pool::Ordinary, window.clone(), ordinary)?,
-            BudgetLedger::new(key, cadence, Pool::Recovery, window, recovery)?,
+            Self::new(
+                key,
+                cadence,
+                Pool::Ordinary,
+                owner_epoch,
+                now_ns,
+                window.clone(),
+                ordinary,
+            )?,
+            BudgetLedger::new(
+                key,
+                cadence,
+                Pool::Recovery,
+                owner_epoch,
+                now_ns,
+                window,
+                recovery,
+            )?,
         ))
     }
 
@@ -258,6 +374,8 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
         key: GrantKey,
         cadence: Cadence,
         pool: Pool,
+        owner_epoch: NonZeroU64,
+        clock_high_water_ns: u64,
         window: core::ops::Range<u64>,
         limit: Limit,
     ) -> Result<Self, Error> {
@@ -268,6 +386,8 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
             key,
             cadence,
             pool,
+            owner_epoch,
+            clock_high_water_ns,
             window,
             direct: Account::new(limit),
             shards: [None; SHARDS],
@@ -276,10 +396,75 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
             lifetime_ns: 0,
             debt_ns: 0,
             late: false,
+            quiescing: false,
+        })
+    }
+
+    pub const fn owner_epoch(&self) -> NonZeroU64 {
+        self.owner_epoch
+    }
+
+    fn check_time(&self, now: Instant) -> Result<u64, Error> {
+        let now_ns = self.cadence.read(now)?;
+        if now_ns < self.clock_high_water_ns {
+            return Err(Error::Clock);
+        }
+        Ok(now_ns)
+    }
+
+    fn observe_time(&mut self, now: Instant) -> Result<u64, Error> {
+        let now_ns = self.check_time(now)?;
+        self.clock_high_water_ns = now_ns;
+        Ok(now_ns)
+    }
+
+    /// Close admission and move a quiescent ledger while retaining consumed
+    /// credit, shard allocations and debt. Prepared, running and unknown turns
+    /// stay with the returned ledger until settled by their authoritative path.
+    pub fn checkpoint(
+        mut self,
+        previous_owner: NonZeroU64,
+        next_owner: NonZeroU64,
+        at: Instant,
+    ) -> Result<BudgetCheckpoint<SHARDS, TURNS>, (Error, Self)> {
+        if previous_owner != self.owner_epoch || next_owner <= previous_owner {
+            return Err((Error::Stale, self));
+        }
+        if let Err(error) = self.observe_time(at) {
+            return Err((error, self));
+        }
+        self.quiescing = true;
+        if let Err(error) = self.cadence.bounds(self.clock_high_water_ns) {
+            return Err((error, self));
+        }
+        if self
+            .turns
+            .iter()
+            .flatten()
+            .any(|entry| matches!(entry.phase, Phase::Unknown(_)))
+        {
+            return Err((Error::Unknown, self));
+        }
+        if self.turns.iter().any(Option::is_some) {
+            return Err((Error::Busy, self));
+        }
+        let handoff = Handoff {
+            key: self.key,
+            pool: self.pool,
+            previous_owner,
+            next_owner,
+            checkpointed_at: at,
+        };
+        Ok(BudgetCheckpoint {
+            ledger: self,
+            handoff,
         })
     }
 
     pub fn delegate(&mut self, shard: Shard, limit: Limit) -> Result<(), Error> {
+        if self.quiescing {
+            return Err(Error::Busy);
+        }
         if !shard.id.valid()
             || limit.parallel == 0
             || !limit.fits_period(self.cadence.period_ns.get())
@@ -350,6 +535,9 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
         previous: Shard,
         next_owner_epoch: NonZeroU64,
     ) -> Result<Shard, Error> {
+        if self.quiescing {
+            return Err(Error::Busy);
+        }
         if next_owner_epoch <= previous.owner_epoch {
             return Err(Error::Stale);
         }
@@ -370,7 +558,8 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
     /// evidence. A late/over-budget turn latches closure for this grant so a
     /// fresh window cannot erase the resulting debt.
     pub fn admissions_closed(&self) -> bool {
-        self.late
+        self.quiescing
+            || self.late
             || self
                 .turns
                 .iter()
@@ -385,13 +574,9 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
         now: Instant,
         requested_ns: u64,
     ) -> Result<Turn, Error> {
-        let now_ns = self.cadence.read(now)?;
-        if !self.window.contains(&now_ns) {
-            return Err(if now_ns < self.window.start {
-                Error::Stale
-            } else {
-                Error::Expired
-            });
+        let now_ns = self.observe_time(now)?;
+        if now_ns >= self.window.end {
+            return Err(Error::Expired);
         }
         if self.admissions_closed()
             || self
@@ -458,16 +643,13 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
         now: Instant,
         counter: ExecutionSample,
     ) -> Result<(), Error> {
-        let now_ns = self.cadence.read(now)?;
+        let now_ns = self.observe_time(now)?;
         if self.admissions_closed() {
             return Err(Error::Busy);
         }
         let entry = self.entry(turn, counter.cpu)?;
         if entry.phase != Phase::Reserved {
             return Err(Error::Conflict);
-        }
-        if now_ns < turn.reserved_at_ns {
-            return Err(Error::Stale);
         }
         if now_ns >= turn.deadline().time.0 {
             return Err(Error::Expired);
@@ -536,6 +718,8 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
         self.lifetime_ns = lifetime;
         self.debt_ns = debt;
         self.late |= settlement.late;
+        let measured_until = after.map_or(before.end_ns, |later| later.end_ns);
+        self.clock_high_water_ns = self.clock_high_water_ns.max(measured_until);
         Ok(settlement)
     }
 
@@ -550,10 +734,8 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
     }
 
     pub fn roll_window(&mut self, now: Instant) -> Result<(), Error> {
-        let next = self.cadence.bounds(now)?;
-        if next.start < self.window.start {
-            return Err(Error::Stale);
-        }
+        let now_ns = self.observe_time(now)?;
+        let next = self.cadence.bounds(now_ns)?;
         if next == self.window {
             return Ok(());
         }
