@@ -330,22 +330,31 @@ def verify_negative(lines, expectation):
                     for parts in (line.split(maxsplit=1) for line in lines)),
             "business or control opened with incomplete authority")
     banner = f"{STARTUP_FENCED} reason=signed_roles_fenced command=status"
-    startup = [(index, line) for index, line in enumerate(lines) if line.startswith("V020_STARTUP ")]
+    def label(line):
+        parts = line.split(maxsplit=1)
+        return parts[0] if parts else ""
+
+    # A noncanonical record with a known terminal label is evidence, not
+    # an unrelated diagnostic. Count all occurrences before parsing rows.
+    startup = [(index, line) for index, line in enumerate(lines) if label(line) == "V020_STARTUP"]
     status = rows(lines, "V020_RESIDENT_STATUS")
     require(len(startup) == 1 and startup[0][1] == banner and status
             and all(online == 15 and unavailable == 0 for online, unavailable, _ in status)
+            and len(status) == sum(label(line) == "V020_RESIDENT_STATUS" for line in lines)
             and all(index > startup[0][0] for index, line in enumerate(lines)
-                    if line.startswith("V020_RESIDENT_STATUS ")),
+                    if label(line) == "V020_RESIDENT_STATUS"),
             "missing or out-of-order read-only degraded status for the signed role fence")
     fault_name = "V020_SIGNED_RESIDENT_FAULT"
     fault = rows(lines, fault_name)
     unready = rows(lines, CONTROL_UNREADY)
-    witness = [index for index, line in enumerate(lines) if line.startswith(fault_name + " ")]
-    forbidden = tuple(prefix for prefix in FATAL if prefix not in (fault_name + " ", STARTUP_FENCED))
-    consistent = (len(witness) == 1 and witness[0] < startup[0][0]
-                  and not any(line.startswith((*forbidden, LOCK_CLOSED)) for line in lines))
+    witness = [index for index, line in enumerate(lines) if label(line) == fault_name]
+    forbidden = {prefix.split()[0] for prefix in FATAL if prefix not in (fault_name + " ", STARTUP_FENCED)}
+    forbidden.add(LOCK_CLOSED.strip())
+    unready_at = [index for index, line in enumerate(lines) if label(line) == CONTROL_UNREADY]
+    consistent = (len(witness) == len(fault) == 1 and witness[0] < startup[0][0]
+                  and len(unready_at) == len(unready)
+                  and not any(label(line) in forbidden for line in lines))
     if expectation == "silent":
-        unready_at = [index for index, line in enumerate(lines) if line.startswith(CONTROL_UNREADY + " ")]
         require(consistent and len(unready) == 1 and unready[0][0] > 0 and unready[0][1:] == (0, 0)
                 and fault == [(6, 0, 0)] and unready_at[0] < witness[0],
                 "missing or out-of-order silent-authorizer readiness refusal")

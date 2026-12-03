@@ -420,5 +420,26 @@ class D01VerifierTests(unittest.TestCase):
                 verify_decision_totals(modified, 1200, trace)
 
 
+class NegativeStartupLabelTests(unittest.TestCase):
+    def test_reject_bare_or_noncanonical_failure_witnesses(self):
+        banner = "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+        status = "V020_RESIDENT_STATUS a=15 b=0 c=102"
+        silent = ["V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0",
+                  "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0", banner, status]
+        incomplete = ["V020_SIGNED_RESIDENT_FAULT a=4 b=0 c=0", banner, status]
+        for mode, base in (("silent", silent), ("incomplete", incomplete)):
+            verify_negative(base, mode)
+            for label in ("V020_STARTUP", "V020_RESIDENT_STATUS", "V020_SIGNED_CONTROL_UNREADY",
+                          "V020_SIGNED_RESIDENT_FAULT", "V020_SIGNED_RESIDENT_OVERRUN",
+                          "V020_SIGNED_ROLE_ISOLATED", "V020_SIGNED_RESIDENT_DEADLINE",
+                          "V020_SIGNED_RESIDENT_COORD_OVERRUN", "V020_SIGNED_RESIDENT_EXIT",
+                          "V020_SIGNED_RESIDENT_ROLE_FAULT", "V020_SIGNED_RECOVERY_REPORT_LOSS",
+                          "V020_SIGNED_D01_LOCK_CLOSED"):
+                for invalid in (label, label + "\ta=1 b=0 c=0", " " + label + " a=1 b=0 c=0"):
+                    with self.subTest(mode=mode, invalid=invalid), self.assertRaises(ValueError):
+                        verify_negative(base + [invalid], mode)
+            verify_negative(base + ["V020_SIGNED_RESIDENT_FAULT_DIAGNOSTIC a=1 b=0 c=0"], mode)
+
+
 if __name__ == "__main__":
     unittest.main()
