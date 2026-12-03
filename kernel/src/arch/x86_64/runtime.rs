@@ -515,16 +515,10 @@ extern "C" fn x86_runtime_boot_entry(magic: u32, info_pa: u32) -> ! {
     )
     .expect("PC boot");
     let topology = unsafe { firmware() };
-    assert!(
-        info.ram_regions()
-            .iter()
-            .any(|r| r.start.0 <= 0x7000 && 0x9000 <= r.start.0 + r.len),
-        "AP low RAM"
-    );
-    assert!(
-        !(0x7000..0x9000).contains(&info_address)
-            && !(map_address < 0x9000 && 0x7000 < map_address + map_len as u64)
-    );
+    let ap_low = arch::ap_boot::TRAMPOLINE_PHYSICAL;
+    let ap_end = arch::ap_boot::MAILBOX_PHYSICAL + 4096;
+    info.validate_ap_boot_region(ap_low, ap_end, info_address, map_address, map_len)
+        .expect("AP loader reservation collision or invalid low RAM");
     unsafe {
         arch::ap_boot::copy_trampoline();
     }

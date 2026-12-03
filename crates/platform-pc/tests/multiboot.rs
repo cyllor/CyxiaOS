@@ -590,3 +590,75 @@ fn timer_uses_the_programmed_divisor_for_time_conversion() {
         u64::from(PIT_100HZ.input_hz)
     );
 }
+
+#[test]
+fn ap_boot_region_rejects_complete_loader_ranges_not_just_start_addresses() {
+    let map = pc_map();
+    let info = parse(&map).unwrap();
+    const LOW: u64 = 0x7000;
+    const END: u64 = 0x9000;
+    let mut missed = 0;
+    for tail in 1..MB_INFO_BYTES as u64 {
+        let pa = LOW - tail;
+        let actual = info.validate_ap_boot_region(LOW, END, pa, MAP_PA, map.len());
+        if actual != Err(BootError::Overlap) {
+            missed += 1;
+        }
+    }
+    assert_eq!(
+        missed, 0,
+        "partially overlapping Multiboot headers accepted"
+    );
+    for pa in [LOW, LOW + 1, END - 1] {
+        assert_eq!(
+            info.validate_ap_boot_region(LOW, END, pa, MAP_PA, map.len()),
+            Err(BootError::Overlap)
+        );
+    }
+    for pa in [LOW - MB_INFO_BYTES as u64, END, HEADER_PA] {
+        assert_eq!(
+            info.validate_ap_boot_region(LOW, END, pa, MAP_PA, map.len()),
+            Ok(())
+        );
+    }
+    for pa in [LOW - 1, LOW, END - 1] {
+        assert_eq!(
+            info.validate_ap_boot_region(LOW, END, HEADER_PA, pa, map.len()),
+            Err(BootError::Overlap)
+        );
+    }
+    assert_eq!(
+        info.validate_ap_boot_region(LOW, END, u64::MAX - 10, MAP_PA, map.len()),
+        Err(BootError::AddressRange)
+    );
+    assert_eq!(
+        info.validate_ap_boot_region(LOW, END, HEADER_PA, u64::MAX - 1, map.len()),
+        Err(BootError::AddressRange)
+    );
+    assert_eq!(
+        info.validate_ap_boot_region(LOW, END, HEADER_PA, MAP_PA, 0),
+        Err(BootError::AddressRange)
+    );
+    assert_eq!(
+        info.validate_ap_boot_region(0, END, HEADER_PA, MAP_PA, map.len()),
+        Err(BootError::AddressRange)
+    );
+    assert_eq!(
+        info.validate_ap_boot_region(LOW + 1, END, HEADER_PA, MAP_PA, map.len()),
+        Err(BootError::AddressRange)
+    );
+    assert_eq!(
+        info.validate_ap_boot_region(END, LOW, HEADER_PA, MAP_PA, map.len()),
+        Err(BootError::AddressRange)
+    );
+    assert_eq!(
+        info.validate_ap_boot_region(0x9f000, 0xa0000, HEADER_PA, MAP_PA, map.len()),
+        Err(BootError::AddressRange)
+    );
+    for pa in [LOW - map.len() as u64, END] {
+        assert_eq!(
+            info.validate_ap_boot_region(LOW, END, HEADER_PA, pa, map.len()),
+            Ok(())
+        );
+    }
+}

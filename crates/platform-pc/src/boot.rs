@@ -85,6 +85,37 @@ impl PcBootInfo {
         &self.reserved[..self.reserved_count]
     }
 
+    /// Validate the loader reservations against the low AP bootstrap pages.
+    /// Called with the same addresses used by parse_multiboot_with_limit.
+    pub fn validate_ap_boot_region(
+        &self,
+        low: u64,
+        end: u64,
+        header_pa: u64,
+        mmap_pa: u64,
+        mmap_len: usize,
+    ) -> Result<(), BootError> {
+        if low < PAGE_SIZE
+            || low >= end
+            || end > LOW_MEMORY_END
+            || !low.is_multiple_of(PAGE_SIZE)
+            || !end.is_multiple_of(PAGE_SIZE)
+            || !self
+                .ram_regions()
+                .iter()
+                .any(|r| r.start.0 <= low && end <= r.start.0 + r.len)
+        {
+            return Err(BootError::AddressRange);
+        }
+        let header_end =
+            bounded_range(header_pa, MB_INFO_BYTES as u64, MAX_RUNTIME_PHYSICAL_MEMORY)?;
+        let mmap_end = bounded_range(mmap_pa, mmap_len as u64, MAX_RUNTIME_PHYSICAL_MEMORY)?;
+        if overlap(low, end, header_pa, header_end) || overlap(low, end, mmap_pa, mmap_end) {
+            return Err(BootError::Overlap);
+        }
+        Ok(())
+    }
+
     pub fn free_ram_bytes(&self) -> u64 {
         self.ram_regions()
             .iter()
