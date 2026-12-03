@@ -274,10 +274,13 @@ def capture_budget_trace(socket_path: Path, elf: Path, output: Path, deadline: f
             raise
         backing = None
     mappings = {}
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("signed budget QMP capture deadline")
     with socket.socket(socket.AF_UNIX) as sock:
-        sock.settimeout(5)
+        sock.settimeout(min(5, remaining))
         sock.connect(str(socket_path))
-        qmp = Qmp(sock)
+        qmp = Qmp(sock, deadline=deadline)
         try:
             require("QMP" in qmp.receive(deadline), "invalid signed budget QMP greeting")
             qmp.execute("qmp_capabilities")

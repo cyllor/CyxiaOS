@@ -260,3 +260,92 @@ class FailedLifecycleCaptureTests(unittest.TestCase):
                 self.assertEqual(result["status"], "FAIL")
                 self.assertEqual(count, 0)
                 self.assertEqual(events, ["terminate"])
+
+
+class CaptureDeadlineTests(unittest.TestCase):
+    def test_capture_does_not_send_after_absolute_deadline(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch, MagicMock
+        import verify_v020_signed_resident as resident
+        clock = [10.0]
+        sent = []
+        sock = MagicMock()
+        sock.__enter__.return_value = sock
+        replies = [b'{"QMP":{}}\n', b'{"id":1,"return":{}}\n']
+        def send(raw):
+            sent.append(json.loads(raw)["execute"])
+            if len(sent) > 1:
+                raise AssertionError("sent after capture deadline")
+        def recv(_):
+            response = replies.pop(0)
+            if not replies:
+                clock[0] = 15.1
+            return response
+        sock.sendall.side_effect = send
+        sock.recv.side_effect = recv
+        with TemporaryDirectory() as tmp, patch.object(resident.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(resident.socket, "socket", return_value=sock), \
+                patch.object(resident, "symbol", return_value={"pa":4096,"size":resident.SIGNED_TRACE_BYTES}):
+            root = Path(tmp)
+            elf = root / "test.elf"
+            elf.write_bytes(b"fixture")
+            with self.assertRaises(TimeoutError):
+                resident.capture_budget_trace(root / "q", elf, root, 15.0)
+            self.assertEqual(sent, ["qmp_capabilities"])
+            self.assertTrue((root / "budget-qmp.jsonl").is_file())
+
+    def test_expired_capture_never_connects(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import verify_v020_signed_resident as resident
+        with TemporaryDirectory() as tmp, patch.object(resident.time, "monotonic", return_value=10.0), \
+                patch.object(resident.socket, "socket") as factory, \
+                patch.object(resident, "symbol", return_value={"pa":4096,"size":resident.SIGNED_TRACE_BYTES}):
+            root = Path(tmp)
+            elf = root / "test.elf"
+            elf.write_bytes(b"fixture")
+            with self.assertRaises(TimeoutError):
+                resident.capture_budget_trace(root / "q", elf, root, 10.0)
+            factory.assert_not_called()
+
+    def test_qmp_real_socket_obeys_shared_deadline(self):
+        import json
+        import socket
+        import threading
+        import time
+        from run_qemu import Qmp
+        client, server = socket.socketpair()
+        stop = threading.Event()
+        failures = []
+        def responder():
+            try:
+                with server.makefile("rb") as stream:
+                    request = json.loads(stream.readline())
+                    server.sendall(json.dumps({"id": request["id"], "return": {}}).encode() + b"\n")
+                    json.loads(stream.readline())
+                    stop.wait(3)
+            except (OSError, ValueError) as error:
+                failures.append(str(error))
+        thread = threading.Thread(target=responder, daemon=True)
+        thread.start()
+        try:
+            with client:
+                started = time.monotonic()
+                qmp = Qmp(client, deadline=started + 0.25)
+                self.assertEqual(qmp.execute("qmp_capabilities"), {})
+                with self.assertRaises(TimeoutError):
+                    qmp.execute("query-status")
+                self.assertLess(time.monotonic() - started, 2.0)
+                with self.assertRaises(TimeoutError):
+                    qmp.execute("stop")
+                self.assertEqual([entry["message"]["execute"] for entry in qmp.transcript
+                                  if entry["direction"] == "send"], ["qmp_capabilities", "query-status"])
+        finally:
+            stop.set()
+            thread.join(4)
+            server.close()
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(failures, [])
