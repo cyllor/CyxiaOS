@@ -179,6 +179,41 @@ def verify_captured(args, captured, disk, lines, elf, report):
     ]
 
 
+def verify_final_transport(report, decoder):
+    # Record the actual captured extent even on rejection. A zero loss and CRC
+    # count alone does not establish that the last frame was fully received.
+    report["transport"] = dict(frames=decoder.frames, lost=decoder.loss,
+                               corrupt=decoder.corrupt, pending_bytes=len(decoder.buffer))
+    require(not decoder.loss and not decoder.corrupt and not decoder.buffer,
+            "lost, corrupt or incomplete joint UART evidence")
+
+
+def stop_and_drain(qmp, stdout, serial, decoder, lines, deadline):
+    # Stop first so guest execution cannot produce a new suffix while reading
+    # the already available pipe data. Never give the terminal drain a new
+    # wait budget. The captured stream is evidence, not a physical delivery
+    # guarantee for bytes that never reached the host.
+    previous = qmp.deadline
+    qmp.deadline = deadline if previous is None else min(previous, deadline)
+    try:
+        qmp.execute("stop")
+        status = qmp.execute("query-status")
+        require(status.get("running") is False and status.get("status") == "paused",
+                "joint guest not stopped for final UART capture")
+        while True:
+            require(time.monotonic() < deadline, "joint UART final drain timed out")
+            if not select.select([stdout], [], [], 0)[0]:
+                break
+            chunk = os.read(stdout.fileno(), 65536)
+            if not chunk:
+                break
+            require(len(serial) + len(chunk) <= 2 << 20, "invalid joint guest serial extent")
+            serial.extend(chunk)
+            lines.extend(frame.decode("ascii").rstrip("\n") for frame in decoder.feed(chunk))
+    finally:
+        qmp.deadline = previous
+
+
 def run(args, disk, report):
     deadline = time.monotonic() + args.timeout
     lines, serial = [], bytearray()
@@ -202,8 +237,8 @@ def run(args, disk, report):
                 require(chunk and len(serial) + len(chunk) <= 2 << 20, "invalid joint guest serial extent")
                 serial.extend(chunk)
                 lines.extend(frame.decode("ascii").rstrip("\n") for frame in decoder.feed(chunk))
-            require(decoder.loss == decoder.corrupt == 0, "invalid signed serial transport")
-            qmp.execute("stop")
+            stop_and_drain(qmp, proc.stdout, serial, decoder, lines, deadline)
+            verify_final_transport(report, decoder)
             verify_guest(args, disk, lines, elf, qmp, report)
         except (OSError, ValueError, RuntimeError):
             if qmp is not None and not (args.output / TRACE_FILE).exists():
@@ -236,7 +271,7 @@ def replay_capture(args, report):
     require(all(metadata.get(key) == report[key] for key in fingerprints), "captured fixture identity differs")
     decoder = FrameDecoder()
     lines = [frame.decode("ascii").rstrip("\n") for frame in decoder.feed((captured / "serial.bin").read_bytes())]
-    require(decoder.loss == decoder.corrupt == 0, "invalid captured serial transport")
+    verify_final_transport(report, decoder)
     report["replayed_capture"] = str(captured)
     verify_captured(args, captured, captured / "scratch.raw", lines, args.elf.read_bytes(), report)
 

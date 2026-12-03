@@ -1,5 +1,11 @@
 """Joint I/O stopped-witness regression; does not issue native proof."""
 import struct
+import json
+import os
+import zlib
+from types import SimpleNamespace
+from unittest.mock import patch, Mock
+import verify_v020_g1_joint_budget as joint
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -132,6 +138,113 @@ class JointIoWindowTests(unittest.TestCase):
             with self.subTest(case=case):
                 self.owner(*case)
                 self.assertEqual(self.verify()["status"], "PASS")
+
+class JointTransportTests(unittest.TestCase):
+    @staticmethod
+    def frame(seq, text):
+        payload = text.encode("ascii")
+        body = struct.pack("<4sBBHQQ", b"CYX1", 1, 0, len(payload), 1, seq) + payload
+        return body + struct.pack("<I", zlib.crc32(body))
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.elf = self.root / "kernel.elf"
+        self.elf.write_bytes(b"fixture-elf")
+        self.identity = {k: "fixture-" + k for k in (
+            "elf_sha256", "qemu_sha256", "patch_sha256", "signed_policy_sha256")}
+        (self.root / "verification.json").write_text(json.dumps(self.identity))
+        self.prefix = (self.frame(1, "V020_SEC_S_TRACE_FINAL a=1 b=2 c=3")
+                       + self.frame(2, "V020_SIGNED_RESIDENT_EXIT a=11 b=1 c=0"))
+        self.overrun = self.frame(3, "V020_SIGNED_RESIDENT_OVERRUN a=2 b=250001 c=250000")
+
+    def replay(self, raw, downstream):
+        (self.root / "serial.bin").write_bytes(raw)
+        report = dict(self.identity)
+        with patch.object(joint, "verify_captured", downstream):
+            joint.replay_capture(SimpleNamespace(replay=self.root, elf=self.elf), report)
+        return report
+
+    def test_replay_rejects_every_truncated_terminal_fault_and_short_tail(self):
+        for suffix in [self.overrun[:n] for n in range(1, len(self.overrun))] + [b"x", b"xx", b"xxx"]:
+            with self.subTest(length=len(suffix)):
+                downstream = Mock()
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    self.replay(self.prefix + suffix, downstream)
+                downstream.assert_not_called()
+
+    def test_replay_preserves_complete_terminal_fault_for_semantic_validation(self):
+        downstream = Mock()
+        report = self.replay(self.prefix + self.overrun, downstream)
+        self.assertEqual(report["transport"], dict(frames=3, lost=0, corrupt=0, pending_bytes=0))
+        self.assertIn("V020_SIGNED_RESIDENT_OVERRUN a=2 b=250001 c=250000", downstream.call_args.args[3])
+        downstream = Mock()
+        corrupt = self.overrun[:-1] + bytes([self.overrun[-1] ^ 1])
+        for suffix in (corrupt, self.frame(4, "late")):
+            with self.assertRaises(ValueError):
+                self.replay(self.prefix + suffix, downstream)
+        downstream.assert_not_called()
+
+    def online(self, suffix, downstream, *, stopped=True, initial_suffix=b""):
+        # Real host pipe. The mock QMP stop publishes the late bytes, so they
+        # cannot be observed by the initial wait-for-terminal loop.
+        reader, writer = os.pipe()
+        report = {}
+        qmp = Mock()
+        qmp.deadline = None
+        def command(name):
+            if name == "stop":
+                if suffix:
+                    os.write(writer, suffix)
+            elif name == "query-status":
+                return {"running": not stopped, "status": "paused" if stopped else "running"}
+            return {}
+        qmp.execute.side_effect = command
+        qmp.receive.return_value = {"QMP": {}}
+        qmp.transcript = []
+        try:
+            os.write(writer, self.prefix + initial_suffix)
+            with os.fdopen(reader, "rb", buffering=0) as stream:
+                proc = SimpleNamespace(stdout=stream)
+                args = SimpleNamespace(elf=self.elf, output=self.root, timeout=2)
+                with patch.object(joint, "qemu_command", return_value=([], None)), \
+                     patch.object(joint.subprocess, "Popen", return_value=proc), \
+                     patch.object(joint, "connect_qmp", return_value=Mock()), \
+                     patch.object(joint, "Qmp", return_value=qmp), \
+                     patch.object(joint, "shutdown"), \
+                     patch.object(joint, "verify_guest", downstream):
+                    joint.run(args, self.root / "disk.raw", report)
+        finally:
+            os.close(writer)
+        return report
+
+    def test_online_rejects_late_and_initial_partial_frames(self):
+        for cut in range(1, len(self.overrun)):
+            with self.subTest(cut=cut):
+                downstream = Mock()
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    self.online(self.overrun[:cut], downstream)
+                downstream.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.online(b"", Mock(), initial_suffix=self.overrun[:24])
+
+    def test_online_drains_complete_late_frames_before_semantic_validation(self):
+        downstream = Mock()
+        report = self.online(self.overrun, downstream)
+        self.assertEqual(report["transport"]["frames"], 3)
+        self.assertEqual((self.root / "serial.bin").read_bytes(), self.prefix + self.overrun)
+        self.assertIn("V020_SIGNED_RESIDENT_OVERRUN a=2 b=250001 c=250000", downstream.call_args.args[2])
+        # No false rejection when the terminal stream ends on a frame boundary.
+        report = self.online(b"", Mock())
+        self.assertEqual(report["transport"]["frames"], 2)
+
+    def test_online_must_confirm_guest_stopped_before_accepting_capture(self):
+        downstream = Mock()
+        with self.assertRaisesRegex(ValueError, "not stopped"):
+            self.online(b"", downstream, stopped=False)
+        downstream.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
