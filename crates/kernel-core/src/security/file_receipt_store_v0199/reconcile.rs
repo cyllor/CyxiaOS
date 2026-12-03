@@ -148,6 +148,8 @@ pub fn reconcile_receipt<I: EpochBlockIo>(
         writer,
         evidence,
         &current,
+        receipt_home,
+        slot,
         &images[..count],
         &mut work.scratch,
     )? {
@@ -221,6 +223,8 @@ fn confirmed_record<I: EpochBlockIo>(
     writer: &mut RedoWriter<'_, I>,
     evidence: RecoveryEvidence,
     receipt: &FileReceiptV4,
+    receipts_home: u32,
+    slot: usize,
     homes: &[RedoImage<'_>],
     scratch: &mut [u8; BLOCK],
 ) -> Result<bool, Error> {
@@ -238,6 +242,7 @@ fn confirmed_record<I: EpochBlockIo>(
     {
         return Ok(false);
     }
+    let mut superseded = false;
     for image in homes {
         match writer.read_committed_at_transaction(
             image.home,
@@ -247,11 +252,26 @@ fn confirmed_record<I: EpochBlockIo>(
         ) {
             Ok(()) if scratch == image.contents => {}
             Ok(()) => return Err(Error::Conflict),
-            Err(Error::Stale) => return Ok(false),
+            Err(Error::Stale) => superseded = true,
             Err(error) => return Err(error),
         }
     }
-    Ok(true)
+    if !superseded {
+        return Ok(true);
+    }
+    // A later independent request may change a shared receipt/index home.
+    // The caller has already checked the complete current ledger, exact key,
+    // operation digest, security state and boot. Prove those same receipt
+    // bytes (including both halves and the historical index membership) in
+    // their own verified transaction using this exclusive writer's history.
+    // Do not fall back on conflicting exact reads or on a second journal.
+    // The generic writer may not have a resident history index; a missing or
+    // conflicting historical proof must retain the obligation, not confirm it.
+    match writer.verify_receipt_commit(receipts_home, slot, receipt) {
+        Ok(()) => Ok(true),
+        Err(Error::Conflict) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]

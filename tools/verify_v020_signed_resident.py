@@ -274,10 +274,13 @@ def capture_budget_trace(socket_path: Path, elf: Path, output: Path, deadline: f
             raise
         backing = None
     mappings = {}
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("signed budget QMP capture deadline")
     with socket.socket(socket.AF_UNIX) as sock:
-        sock.settimeout(5)
+        sock.settimeout(min(5, remaining))
         sock.connect(str(socket_path))
-        qmp = Qmp(sock)
+        qmp = Qmp(sock, deadline=deadline)
         try:
             require("QMP" in qmp.receive(deadline), "invalid signed budget QMP greeting")
             qmp.execute("qmp_capabilities")
@@ -373,6 +376,7 @@ def boot(binary: str, elf: Path, output: Path, timeout: float, disk: Path | None
             socket_path = Path(socket_dir) / "q"
             argv += ["-qmp", f"unix:{socket_path},server=on,wait=off"]
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr)
+        capture_attempted = False
         try:
             def wait_until(predicate) -> None:
                 while not predicate():
@@ -491,9 +495,6 @@ def boot(binary: str, elf: Path, output: Path, timeout: float, disk: Path | None
                                        for left, right in zip(progress, progress[1:])))
                 if not progress_ok:
                     result["progress"] = progress
-                    if socket_path is not None and proc.poll() is None:
-                        result["failed_progress_budget"] = retain_failed_progress_trace(
-                            socket_path, elf, output, deadline)
                 require(progress_ok, "all eight roles did not sustain authorized lifecycle progress")
                 if expect_business:
                     wait_until(lambda: len(rows(lines, "V020_SIGNED_BUSINESS_PROGRESS")) >= 5
@@ -561,6 +562,7 @@ def boot(binary: str, elf: Path, output: Path, timeout: float, disk: Path | None
             require(proc.poll() is None, "guest stopped after its last response")
             require(decoder.loss == decoder.corrupt == 0, "corrupt resident console trace")
             if socket_path is not None:
+                capture_attempted = True
                 result.update(capture_budget_trace(socket_path, elf, output, deadline,
                                                    frame_table=geometry,
                                                    expect_business=expect_business))
@@ -582,6 +584,20 @@ def boot(binary: str, elf: Path, output: Path, timeout: float, disk: Path | None
             result["status"] = "PASS"
         except (ValueError, OSError, RuntimeError) as error:
             result["error"] = f"{type(error).__name__}: {error}"
+            # A failed positive lifecycle remains FAIL. Preserve the live
+            # guest's budget evidence before termination, even when the
+            # acceptance deadline has expired. Do not re-stop a guest after
+            # normal capture began; its existing partial files are retained.
+            if (epoch is not None and allocator_checkpoint is None and snapshot_boundary is None
+                    and socket_path is not None and not capture_attempted and proc.poll() is None):
+                try:
+                    result["failed_progress_budget"] = retain_failed_progress_trace(
+                        socket_path, elf, output, time.monotonic() + 5)
+                except Exception as capture_error:
+                    result["failed_progress_budget"] = {
+                        "status": "CAPTURE_ERROR", "capture_sha256": {},
+                        "error": f"{type(capture_error).__name__}: {capture_error}",
+                    }
         finally:
             if proc.poll() is None:
                 proc.terminate()

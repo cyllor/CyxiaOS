@@ -295,6 +295,54 @@ class ConfigDeclarationTests(unittest.TestCase):
             r.check_peer_declaration({'host_peer':good}, {'echo_bytes_relayed':511})
 
 
+class FixedPeerDeclarationTests(unittest.TestCase):
+    def setUp(self):
+        self.digest = 'c9d8e3352f9f790d8b0be13cb1c18ed7963009888be04acc065ee5efbd934076'
+        self.witness = dict(scope='host-sendall-only; not wire or guest payload attestation',
+                            expected_bytes=512, expected_sha256=self.digest,
+                            before_stop=[512, self.digest], after_join=[512, self.digest])
+
+    def test_present_canonical_declaration(self):
+        self.assertEqual(r.check_fixed_peer_declaration({'fixed_peer_input': self.witness}),
+                         'CONSISTENT_DECLARATION_ONLY')
+        self.assertEqual(r.check_fixed_peer_declaration({'fixed_peer_input': self.witness}, required=True),
+                         'CONSISTENT_DECLARATION_ONLY')
+
+    def test_legacy_absent_does_not_claim_content(self):
+        self.assertEqual(r.check_fixed_peer_declaration({}), 'ABSENT_LEGACY_OR_UNBOUND')
+        with self.assertRaises(ValueError):
+            r.check_fixed_peer_declaration({}, required=True)
+
+    def test_mutated_declarations_rejected(self):
+        for key, value in (
+            ('scope', 'guest payload attested'), ('expected_bytes', 512.0),
+            ('expected_sha256', '0'*64), ('before_stop', [511, self.digest]),
+            ('before_stop', [512, '0'*64]), ('after_join', [512, '0'*64]),
+            ('after_join', [512.0, self.digest]), ('after_join', None),
+        ):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                r.check_fixed_peer_declaration({'fixed_peer_input': dict(self.witness, **{key:value})})
+        for key in self.witness:
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                r.check_fixed_peer_declaration({'fixed_peer_input': {k:v for k,v in self.witness.items() if k != key}})
+        for wrong in (None, [], True, dict(self.witness, proof='PASS')):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                r.check_fixed_peer_declaration({'fixed_peer_input': wrong})
+
+
+class CurrentCiWitnessTests(unittest.TestCase):
+    def test_patched_qemu_requires_strict_offline_declaration(self):
+        workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/v0301-development.yml').read_text()
+        step = workflow.split('      - name: Run existing native verifiers (fixture evidence only)\n', 1)[1].split('      - uses:', 1)[0]
+        self.assertIn('set -euo pipefail', step)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', step)
+        patched = step.split('          else\n', 1)[1].split('          fi\n', 1)[0]
+        producer = 'python3 -B tools/verify_v020_production.py --elf artifacts/v0301-arm/diagnostic.elf --output artifacts/v0301-qemu/diagnostic --timeout 120'
+        review = 'python3 -B tools/v0301_runtime_coverage.py diagnostic --evidence artifacts/v0301-qemu/diagnostic --source "$GITHUB_WORKSPACE" --elf artifacts/v0301-arm/diagnostic.elf --qemu "$qemu_path" --require-fixed-peer-declaration | tee artifacts/v0301-qemu/diagnostic-offline-review.json'
+        self.assertLess(patched.index(producer), patched.index(review))
+        self.assertNotIn('v0301_runtime_coverage.py', step.split('          else\n', 1)[0])
+
+
 class FileTests(unittest.TestCase):
     def test_hash_and_escape(self):
         with tempfile.TemporaryDirectory() as tmp:

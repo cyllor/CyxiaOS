@@ -73,6 +73,9 @@ from v020_snapshot_envelopes import verify_envelopes
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Independent pin of the existing non-TLS diagnostic input. Do not derive
+# the expected identity from the producer's mutable sample at run time.
+FIXED_PEER_SHA256 = "c9d8e3352f9f790d8b0be13cb1c18ed7963009888be04acc065ee5efbd934076"
 # Profile-scoped source binding (a concurrent remediation wave can transiently
 # break a whole-tree binding by editing another agent's scope). Bind the
 # production skeleton's own stable sources plus the ELF.
@@ -1190,6 +1193,21 @@ def run(elf: Path, output: Path, timeout: float = 120, staging: bool = False,
                 if acceptance.completion in decoded:
                     if host_samples is not None:
                         host_samples.observe(len(decoded), phase="completion")
+                    # HostPeer publishes sent only after sendall returns. Capture
+                    # that witness before requesting STOP; a later publication
+                    # cannot retroactively prove this stopped guest capture.
+                    fixed_sent_before_stop = (peer.result.get("sent")
+                                              if peer is not None and not modes.authenticated_net
+                                              else None)
+                    fixed_witness_before_stop = (peer.fixed_send_witness
+                                                 if peer is not None and not modes.authenticated_net
+                                                 else None)
+                    if peer is not None and not modes.authenticated_net:
+                        report["fixed_peer_input"] = {
+                            "scope": "host-sendall-only; not wire or guest payload attestation",
+                            "expected_bytes": 512, "expected_sha256": FIXED_PEER_SHA256,
+                            "before_stop": fixed_witness_before_stop,
+                        }
                     qmp.execute("stop")
                     qmp.execute("pmemsave", {"val": location["pa"], "size": 4096,
                                             "filename": str(output / "native-page.bin")})
@@ -1230,9 +1248,37 @@ def run(elf: Path, output: Path, timeout: float = 120, staging: bool = False,
                         require(peer is not None, "missing authenticated host peer")
                         peer.join(timeout=min(max(end - time.monotonic(), 0), PEER_WAIT_SECONDS))
                         authenticated_echo(peer.result, relay_bytes, modes.orderly_close)
-                    else:
-                        require(peer is None or relay_bytes == peer.result["sent"],
+                    elif peer is not None:
+                        require(type(fixed_sent_before_stop) is int
+                                and fixed_sent_before_stop == len(PEER_SAMPLE) == 512,
+                                "fixed 512-byte host send was not observed complete before STOP")
+                        require(type(fixed_witness_before_stop) is tuple
+                                and len(fixed_witness_before_stop) == 2
+                                and type(fixed_witness_before_stop[0]) is int
+                                and type(fixed_witness_before_stop[1]) is str
+                                and fixed_witness_before_stop == (512, FIXED_PEER_SHA256),
+                                "fixed host input digest was not observed complete before STOP")
+                        require(relay_bytes == fixed_sent_before_stop,
                                 "relayed bytes (word 141) differ from the bytes the host peer sent")
+                        # The stopped capture has already been taken. Wait only
+                        # within the existing deadline for final peer evidence;
+                        # do not accept a mutable or failed observation as PASS.
+                        peer.join(timeout=min(max(end - time.monotonic(), 0), PEER_WAIT_SECONDS))
+                        require(not peer.is_alive(), "fixed host peer observation did not finish")
+                        final_peer = peer.result
+                        final_witness = peer.fixed_send_witness
+                        report["fixed_peer_input"]["after_join"] = final_witness
+                        require(type(final_witness) is tuple and len(final_witness) == 2
+                                and type(final_witness[0]) is int and type(final_witness[1]) is str
+                                and final_witness == fixed_witness_before_stop,
+                                "fixed host input digest changed after STOP")
+                        require(set(final_peer) == {"sent", "received", "closed_by_guest"}
+                                and type(final_peer["sent"]) is int
+                                and final_peer["sent"] == fixed_sent_before_stop
+                                and type(final_peer["received"]) is int
+                                and final_peer["received"] == 0
+                                and type(final_peer["closed_by_guest"]) is bool,
+                                "fixed host peer observation changed or failed")
                     require(sha(elf) == report["elf_sha256"], "ELF changed during guest run")
                     require(sha(binary_path) == report["qemu_sha256"],
                             "QEMU executable changed during guest run")

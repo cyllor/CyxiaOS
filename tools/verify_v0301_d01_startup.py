@@ -47,6 +47,14 @@ TOTAL_FIELDS = ("turns", "returns", "actual_max_ns", "grant_at_max_ns", "largest
                 "overruns", "last_finished_ns")
 
 
+def verify_final_transport(report, decoder):
+    """Retain the counters before rejecting malformed final UART evidence."""
+    report["transport"] = dict(frames=decoder.frames, lost=decoder.loss,
+                               corrupt=decoder.corrupt, pending_bytes=len(decoder.buffer))
+    require(not decoder.loss and not decoder.corrupt and not decoder.buffer,
+            "lost, corrupt or incomplete framed UART")
+
+
 def decode_applied(control, boot, controller, plan, version):
     # Match the entire frozen header through result and action length in the
     # actual protected terminal owner. The completion clock follows it.
@@ -231,8 +239,16 @@ def completed_single_plan(controller, publisher):
 
 
 def verify_positive(lines, probes, control, lock, trace, rounds):
-    require(not any(line.startswith((*FATAL, LOCK_CLOSED, CONTROL_UNREADY)) for line in lines),
+    # Match exact witness labels even if the record is malformed. A damaged
+    # terminal record cannot be treated as an unrelated diagnostic.
+    terminal = {prefix.split()[0] for prefix in (*FATAL, LOCK_CLOSED, CONTROL_UNREADY)}
+    require(not any(parts and parts[0] in terminal
+                    for parts in (line.split(maxsplit=1) for line in lines)),
             "control fenced or unready before readback")
+    for witness in (CONTROL_READY, BUSINESS_READY, BUSINESS):
+        count = sum(bool(parts) and parts[0] == witness
+                    for parts in (line.split(maxsplit=1) for line in lines))
+        require(count == len(rows(lines, witness)), "noncanonical startup witness")
     ready = rows(lines, CONTROL_READY)
     require(len(ready) == 1, "missing deterministic startup decision")
     boot, controller, initial = ready[0]
@@ -318,25 +334,43 @@ def read_verified_prefix(lines, probes, control):
 
 def verify_negative(lines, expectation):
     require(expectation in ("silent", "incomplete"), "unknown negative startup expectation")
-    require(not rows(lines, CONTROL_READY) and not rows(lines, BUSINESS_READY)
-            and not rows(lines, BUSINESS), "business or control opened with incomplete authority")
+    # Both negative modes use the signed business profile. These witnesses
+    # are produced only after its successful control/business startup gate,
+    # including NET_READY when networking is staged and run_tasks publications.
+    # A bare or malformed record with one of these exact labels is also
+    # contradictory; do not depend on parsing a successful publication row.
+    opened = {CONTROL_READY, BUSINESS_READY, BUSINESS,
+              "V020_SIGNED_NET_READY", "V020_SIGNED_RESIDENT_BOOT",
+              "V020_SIGNED_RESIDENT_ROLE", "V020_SIGNED_RESIDENT_PROGRESS"}
+    require(not any(parts and parts[0] in opened
+                    for parts in (line.split(maxsplit=1) for line in lines)),
+            "business or control opened with incomplete authority")
     banner = f"{STARTUP_FENCED} reason=signed_roles_fenced command=status"
-    startup = [(index, line) for index, line in enumerate(lines) if line.startswith("V020_STARTUP ")]
+    def label(line):
+        parts = line.split(maxsplit=1)
+        return parts[0] if parts else ""
+
+    # A noncanonical record with a known terminal label is evidence, not
+    # an unrelated diagnostic. Count all occurrences before parsing rows.
+    startup = [(index, line) for index, line in enumerate(lines) if label(line) == "V020_STARTUP"]
     status = rows(lines, "V020_RESIDENT_STATUS")
     require(len(startup) == 1 and startup[0][1] == banner and status
             and all(online == 15 and unavailable == 0 for online, unavailable, _ in status)
+            and len(status) == sum(label(line) == "V020_RESIDENT_STATUS" for line in lines)
             and all(index > startup[0][0] for index, line in enumerate(lines)
-                    if line.startswith("V020_RESIDENT_STATUS ")),
+                    if label(line) == "V020_RESIDENT_STATUS"),
             "missing or out-of-order read-only degraded status for the signed role fence")
     fault_name = "V020_SIGNED_RESIDENT_FAULT"
     fault = rows(lines, fault_name)
     unready = rows(lines, CONTROL_UNREADY)
-    witness = [index for index, line in enumerate(lines) if line.startswith(fault_name + " ")]
-    forbidden = tuple(prefix for prefix in FATAL if prefix not in (fault_name + " ", STARTUP_FENCED))
-    consistent = (len(witness) == 1 and witness[0] < startup[0][0]
-                  and not any(line.startswith((*forbidden, LOCK_CLOSED)) for line in lines))
+    witness = [index for index, line in enumerate(lines) if label(line) == fault_name]
+    forbidden = {prefix.split()[0] for prefix in FATAL if prefix not in (fault_name + " ", STARTUP_FENCED)}
+    forbidden.add(LOCK_CLOSED.strip())
+    unready_at = [index for index, line in enumerate(lines) if label(line) == CONTROL_UNREADY]
+    consistent = (len(witness) == len(fault) == 1 and witness[0] < startup[0][0]
+                  and len(unready_at) == len(unready)
+                  and not any(label(line) in forbidden for line in lines))
     if expectation == "silent":
-        unready_at = [index for index, line in enumerate(lines) if line.startswith(CONTROL_UNREADY + " ")]
         require(consistent and len(unready) == 1 and unready[0][0] > 0 and unready[0][1:] == (0, 0)
                 and fault == [(6, 0, 0)] and unready_at[0] < witness[0],
                 "missing or out-of-order silent-authorizer readiness refusal")
@@ -479,8 +513,7 @@ def capture(args, output, report):
                 raw = dump(machine, output / "decision-totals.bin", decision_totals["pa"], decision_totals["size"])
                 totals = read_decision_totals(raw)
                 report["decision_totals"] = totals
-            report["transport"] = dict(frames=decoder.frames, lost=decoder.loss, corrupt=decoder.corrupt)
-            require(not decoder.loss and not decoder.corrupt, "lost or corrupt framed UART")
+            verify_final_transport(report, decoder)
             if args.expect == "applied":
                 partial = read_verified_prefix(lines, probes, control)
                 if partial:

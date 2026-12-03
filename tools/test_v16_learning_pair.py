@@ -470,6 +470,13 @@ class FrozenProducerProvenance(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); source = root / 'source'; source.mkdir()
             (source / 'tools').mkdir(); (source / 'tools' / 'build_unified.py').write_bytes(b'builder')
+            import subprocess
+            subprocess.run(['git', 'init', '-q', str(source)], check=True)
+            (source / 'Cargo.lock').write_bytes(b'lock')
+            for name in ('kernel/src/arch/aarch64/smp.rs', 'crates/arch-aarch64/src/user.rs'):
+                required = source / name
+                required.parent.mkdir(parents=True, exist_ok=True)
+                required.write_bytes(b'fixture source')
             (source / 'crates/prototype/src').mkdir(parents=True)
             (source / 'crates/prototype/src/features.rs').write_bytes(b'features')
             frozen = root / 'frozen'; shutil.copytree(Path(module.__file__).resolve().parent, frozen / 'tools')
@@ -482,7 +489,7 @@ class FrozenProducerProvenance(unittest.TestCase):
                 (build / name).write_bytes(name.encode())
                 artifacts[name] = dict(bytes=len(name), sha256=hashlib.sha256(name.encode()).hexdigest())
             manifest = dict(schema_version=1, status='BUILT_NOT_RUN', profiles={'selftest': True, 'fault': 'normal'},
-                            code_source_map={'kernel': 'digest'}, builder_sha256=hashlib.sha256(b'builder').hexdigest(),
+                            code_source_map=module.code_source_map(source), builder_sha256=hashlib.sha256(b'builder').hexdigest(),
                             artifacts=artifacts, nodes={'a': {'node_id': artifacts['node-a.pub']['sha256']}})
             build_manifest = build / 'build-manifest.json'; build_manifest.write_text(json.dumps(manifest))
             args = dict(source_root=source, build_manifest=build_manifest, formatter=executable,
@@ -490,8 +497,7 @@ class FrozenProducerProvenance(unittest.TestCase):
             def symbol(_image, name):
                 size = next((n for symbol, n in module.BANKS.values() if symbol == name), 16)
                 return {'size': 2772 if name == 'A02_BOOT_MODEL' else size, 'va': 1, 'pa': 1}
-            with patch.object(module, 'code_source_map', return_value={'kernel': 'digest'}), \
-                 patch.object(module, 'inspect_elf'), patch.object(module, 'symbol', side_effect=symbol), \
+            with patch.object(module, 'inspect_elf'), patch.object(module, 'symbol', side_effect=symbol), \
                  patch.object(module, 'boot_profile', return_value=dict(version=1, ram_mib=1024, heap_pages=2048)), \
                  patch.object(module, 'loaded_bytes', return_value=b'M' * 2772), \
                  patch.object(module, 'attest_qemu', return_value={'qemu_pmu_patch_attested': True}):
@@ -499,10 +505,48 @@ class FrozenProducerProvenance(unittest.TestCase):
                 retained = module.trusted_context(**args, producer_tools_root=frozen)
                 self.assertEqual(set(retained['paths']), set(args))
                 self.assertEqual(retained['paths'], current['paths'])
-                self.assertEqual(len(retained['tools']), 44)
+                # Audit the complete current static closure by name, not a
+                # stale cardinality. Frozen producer bytes remain independent.
+                expected_modules = '''boot_reboot_contract build_sources build_unified
+                    check_elf check_prototype_evidence check_v13_boot_disk check_v13_disk
+                    check_v13_filesystem check_v13_preparation_stack cluster_native_journal
+                    decode_application_requests decode_capture_provenance decode_discovery
+                    decode_local_requests decode_replay_quiescing decode_runtime_loop
+                    decode_session_activity decode_session_exits discovery_capture doctor
+                    elf64 memory_v15_client publication_cost qmp_stdio run_qemu run_v13_a02
+                    run_v13_boot_recovery run_v16_learning_pair transport v16_learning_archive
+                    v16_learning_pair verify_domains verify_ed25519 verify_qemu_attestation
+                    verify_smp verify_unified verify_unified_capture verify_unified_disk
+                    verify_v13_a02 verify_v13_boot_reboots verify_v13_boot_receipt
+                    verify_v13_boot_recovery verify_v13_model verify_v13_tcp verify_v15_a01
+                    verify_v15_ownership'''.split()
+                expected_paths = {'tools/' + name + '.py' for name in expected_modules}
+                expected_paths.add('tools/qemu/cyxia-per-vcpu-pmu.patch')
+                self.assertEqual(set(retained['tools']), expected_paths)
+                for name in expected_paths:
+                    self.assertEqual(retained['tools'][name], hashlib.sha256((frozen / name).read_bytes()).hexdigest())
+                # A caller-selected frozen tool root must not select an old
+                # compiled-source rule or bless an incomplete vendor map.
+                vendor = source / 'vendor/ring/build.rs'
+                vendor.parent.mkdir(parents=True)
+                vendor.write_bytes(b'new compiled input')
+                with self.assertRaisesRegex(ValueError, 'source/build mismatch'):
+                    module.trusted_context(**args, producer_tools_root=frozen)
+                original_sources = manifest['code_source_map']
+                manifest['code_source_map'] = module.code_source_map(source)
+                build_manifest.write_text(json.dumps(manifest))
+                self.assertIn('vendor/ring/build.rs', module.trusted_context(
+                    **args, producer_tools_root=frozen)['source_map'])
+                vendor.write_bytes(b'tampered')
+                with self.assertRaisesRegex(ValueError, 'source/build mismatch'):
+                    module.trusted_context(**args, producer_tools_root=frozen)
+                vendor.unlink()
+                manifest['code_source_map'] = original_sources
+                build_manifest.write_text(json.dumps(manifest))
                 self.assertEqual(retained['tools']['tools/v16_learning_pair.py'], hashlib.sha256(producer.read_bytes()).hexdigest())
                 self.assertNotEqual(retained['tools'], current['tools'])
-                for name in ('tools/build_sources.py','tools/elf64.py'):
+                for name in ('tools/build_sources.py', 'tools/elf64.py', 'tools/qmp_stdio.py',
+                             'tools/verify_ed25519.py', 'tools/verify_qemu_attestation.py'):
                     shared=frozen/name;original=shared.read_bytes()
                     with self.subTest(shared_dependency=name):
                         self.assertIn(name,retained['tools'])

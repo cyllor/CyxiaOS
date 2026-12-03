@@ -30,9 +30,11 @@ fn read_boot_info() -> BootInfo {
     if !(40..=0x200000).contains(&len) {
         halt()
     }
-    let info =
-        cyxia_platform_virt::fdt::parse_fdt(unsafe { core::slice::from_raw_parts(ptr, len) })
-            .unwrap();
+    let info = cyxia_platform_virt::fdt::parse_fdt_with_timer_frequency(
+        unsafe { core::slice::from_raw_parts(ptr, len) },
+        cyxia_arch_aarch64::timer::frequency(),
+    )
+    .unwrap();
     let u = info.uart.unwrap();
     assert_eq!(u.base.0, 0x09000000);
     assert_eq!(info.ram_count, 1);

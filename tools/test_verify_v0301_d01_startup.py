@@ -1,5 +1,6 @@
 import struct
 import unittest
+import zlib
 
 import verify_v0301_d01_startup
 from verify_v0301_d01_startup import (DECISION_MAGIC, NATIVE_DECISION_TURN,
@@ -15,6 +16,39 @@ def report(plan, version):
 
 
 class D01VerifierTests(unittest.TestCase):
+    def test_final_transport_rejects_truncated_suffix_after_complete_witness(self):
+        from transport import FrameDecoder
+
+        def frame(seq, payload):
+            body = struct.pack("<4sBBHQQ", b"CYX1", 1, 0, len(payload), 1, seq) + payload
+            return body + struct.pack("<I", zlib.crc32(body))
+
+        first = frame(1, b"V020_SIGNED_CONTROL_READY a=2 b=1 c=8")
+        second = frame(2, b"V020_SIGNED_RESIDENT_FAULT a=1 b=2 c=3")
+        for cut in range(1, len(second)):
+            decoder = FrameDecoder()
+            self.assertEqual(len(decoder.feed(first + second[:cut])), 1)
+            self.assertEqual((decoder.loss, decoder.corrupt), (0, 0))
+            result = {}
+            with self.subTest(cut=cut), self.assertRaisesRegex(ValueError, "incomplete"):
+                verify_v0301_d01_startup.verify_final_transport(result, decoder)
+            self.assertEqual(result["transport"]["pending_bytes"], cut)
+        # The same frame is valid when fully received, including across reads.
+        for cut in range(len(second) + 1):
+            decoder = FrameDecoder()
+            decoder.feed(first + second[:cut])
+            decoder.feed(second[cut:])
+            result = {}
+            verify_v0301_d01_startup.verify_final_transport(result, decoder)
+            self.assertEqual(result["transport"]["frames"], 2)
+            self.assertEqual(result["transport"]["pending_bytes"], 0)
+        # A non-magic short suffix also cannot disappear from the evidence.
+        for suffix in (b"x", b"xx", b"xxx"):
+            decoder = FrameDecoder()
+            decoder.feed(first + suffix)
+            with self.assertRaises(ValueError):
+                verify_v0301_d01_startup.verify_final_transport({}, decoder)
+
     def test_ordinary_decision_prefix_checks_shared_credit_and_scope(self):
         # Both roles draw on the same D01 window, including cold-start debit.
         def trace_for(turns):
@@ -101,6 +135,35 @@ class D01VerifierTests(unittest.TestCase):
                       [progress, ready, opened, progress]):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 verify_positive(lines, probes, control, lock, trace, 2)
+
+    def test_positive_rejects_noncanonical_terminal_labels(self):
+        ready = "V020_SIGNED_CONTROL_READY a=2 b=1 c=8"
+        opened = "V020_SIGNED_BUSINESS_READY a=2 b=14 c=0"
+        progress = "V020_SIGNED_BUSINESS_PROGRESS a=3 b=1 c=2"
+        probes = {role: [DECISION_MAGIC | role, 0, 2, 2, 4, 0, 10, 0, 9, 10] for role in (2, 8)}
+        lock = {"status": "WITHIN_LOCAL_LIMITS", "admission_closed": False,
+                "samples": [{"operation": "replace"}, {"operation": "copy"}]}
+        trace = {"decision_violations": [], "decision_turns": {
+            role: [{"returns": 1, "actual_ns": 20, "quota_ns": 30}] for role in (2, 8)}}
+        control = report(9, 1) + report(10, 2)
+        self.assertEqual(len(verify_positive([ready, opened, progress], probes, control, lock, trace, 2)), 2)
+        labels = tuple(p.split()[0] for p in verify_v0301_d01_startup.FATAL) + (
+            verify_v0301_d01_startup.LOCK_CLOSED.strip(),
+            verify_v0301_d01_startup.CONTROL_UNREADY,
+        )
+        for label in labels:
+            for row in (label, label + "\ta=1 b=0 c=0", " " + label + " a=1 b=0 c=0"):
+                with self.subTest(row=row), self.assertRaises(ValueError):
+                    verify_positive([ready, opened, progress, row], probes, control, lock, trace, 2)
+        for label in (verify_v0301_d01_startup.CONTROL_READY,
+                      verify_v0301_d01_startup.BUSINESS_READY,
+                      verify_v0301_d01_startup.BUSINESS):
+            for row in (label, label + "\ta=1 b=0 c=0", " " + label + " a=1 b=0 c=0"):
+                with self.subTest(row=row), self.assertRaises(ValueError):
+                    verify_positive([ready, opened, progress, row], probes, control, lock, trace, 2)
+        self.assertEqual(len(verify_positive([ready, opened, progress,
+            "V020_SIGNED_RESIDENT_FAULT_DIAGNOSTIC a=1 b=0 c=0"],
+            probes, control, lock, trace, 2)), 2)
 
     def test_startup_publisher_phases_are_distinct_prepaid_staged_settlements(self):
         trace = bytearray(SIGNED_EARLY_TRACE_BYTES)
@@ -290,6 +353,34 @@ class D01VerifierTests(unittest.TestCase):
             with self.subTest(alternative=alternative), self.assertRaisesRegex(ValueError, "degraded status"):
                 verify_negative(wrong, "silent")
 
+    def test_negative_startup_rejects_all_post_open_publications(self):
+        unready = "V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0"
+        fault = "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0"
+        incomplete = "V020_SIGNED_RESIDENT_FAULT a=4 b=0 c=0"
+        banner = "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+        status = "V020_RESIDENT_STATUS a=15 b=0 c=102"
+        publications = (
+            "V020_SIGNED_RESIDENT_BOOT a=2 b=8 c=0",
+            "V020_SIGNED_RESIDENT_ROLE a=0 b=6 c=2",
+            "V020_SIGNED_RESIDENT_PROGRESS a=1 b=255 c=255",
+            "V020_SIGNED_NET_READY a=2 b=1 c=443",
+        )
+        for mode, base in (("silent", [unready, fault, banner, status]),
+                           ("incomplete", [incomplete, banner, status])):
+            verify_negative(base, mode)
+            for publication in publications:
+                for index in (0, len(base)):
+                    with self.subTest(mode=mode, publication=publication, index=index):
+                        with self.assertRaisesRegex(ValueError, "opened"):
+                            verify_negative(base[:index] + [publication] + base[index:], mode)
+            # A malformed record with the exact publication label is also contradictory.
+            for publication in publications:
+                with self.subTest(mode=mode, malformed=publication):
+                    with self.assertRaises(ValueError):
+                        verify_negative(base + [publication.split()[0]], mode)
+            # A differently named diagnostic is not a successful-open witness.
+            verify_negative(base + ["V020_SIGNED_RESIDENT_BOOT_DIAGNOSTIC a=0 b=0 c=0"], mode)
+
     def test_negative_startup_requires_ordered_unique_causal_witness(self):
         unready = "V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0"
         fault = "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0"
@@ -390,6 +481,27 @@ class D01VerifierTests(unittest.TestCase):
             modified[role] = {**totals[role], field: value}
             with self.subTest(role=role, field=field), self.assertRaises(ValueError):
                 verify_decision_totals(modified, 1200, trace)
+
+
+class NegativeStartupLabelTests(unittest.TestCase):
+    def test_reject_bare_or_noncanonical_failure_witnesses(self):
+        banner = "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+        status = "V020_RESIDENT_STATUS a=15 b=0 c=102"
+        silent = ["V020_SIGNED_CONTROL_UNREADY a=2 b=0 c=0",
+                  "V020_SIGNED_RESIDENT_FAULT a=6 b=0 c=0", banner, status]
+        incomplete = ["V020_SIGNED_RESIDENT_FAULT a=4 b=0 c=0", banner, status]
+        for mode, base in (("silent", silent), ("incomplete", incomplete)):
+            verify_negative(base, mode)
+            for label in ("V020_STARTUP", "V020_RESIDENT_STATUS", "V020_SIGNED_CONTROL_UNREADY",
+                          "V020_SIGNED_RESIDENT_FAULT", "V020_SIGNED_RESIDENT_OVERRUN",
+                          "V020_SIGNED_ROLE_ISOLATED", "V020_SIGNED_RESIDENT_DEADLINE",
+                          "V020_SIGNED_RESIDENT_COORD_OVERRUN", "V020_SIGNED_RESIDENT_EXIT",
+                          "V020_SIGNED_RESIDENT_ROLE_FAULT", "V020_SIGNED_RECOVERY_REPORT_LOSS",
+                          "V020_SIGNED_D01_LOCK_CLOSED"):
+                for invalid in (label, label + "\ta=1 b=0 c=0", " " + label + " a=1 b=0 c=0"):
+                    with self.subTest(mode=mode, invalid=invalid), self.assertRaises(ValueError):
+                        verify_negative(base + [invalid], mode)
+            verify_negative(base + ["V020_SIGNED_RESIDENT_FAULT_DIAGNOSTIC a=1 b=0 c=0"], mode)
 
 
 if __name__ == "__main__":

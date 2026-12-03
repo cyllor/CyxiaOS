@@ -42,6 +42,45 @@ class UnifiedBuilder(unittest.TestCase):
         self.assertNotEqual(before,after)
         self.assertNotEqual(before[name], after[name])
 
+    def test_root_vendor_sources_and_nested_test_assets_are_bound(self):
+        entries = {'vendor/ring/build.rs': 'build',
+                   'vendor/ring/crypto/limbs/limbs.inl': 'inline',
+                   'vendor/ring/src/tests/mod.rs': 'test module',
+                   'vendor/ring/tests/vector.bin': 'vector',
+                   'vendor/ring/target/generated.rs': 'mutable output'}
+        root = self.source_tree(entries)
+        sources = build.code_source_map(root)
+        for name in tuple(entries)[:-1]:
+            with self.subTest(name=name):
+                self.assertEqual(sources.get(name), hashlib.sha256((root / name).read_bytes()).hexdigest())
+        self.assertNotIn('vendor/ring/target/generated.rs', sources)
+
+    def test_root_vendor_mutation_changes_cache_namespace(self):
+        name = 'vendor/ring/build.rs'
+        root = self.source_tree({name: 'before'})
+        before = build.code_source_map(root)
+        first = build.build_cache_context(root / 'cache', root, before)
+        (root / name).write_text('after')
+        after = build.code_source_map(root)
+        self.assertNotEqual(before, after)
+        self.assertNotEqual(first['namespace_key'], build.build_cache_context(root / 'cache', root, after)['namespace_key'])
+
+    def test_missing_tracked_root_vendor_source_is_rejected(self):
+        name = 'vendor/ring/build.rs'
+        root = self.source_tree({name: 'build'})
+        subprocess.run(['git', 'add', '.'], cwd=root, check=True)
+        (root / name).unlink()
+        with self.assertRaisesRegex(ValueError, 'missing, linked, or external'):
+            build.code_source_map(root)
+
+    def test_root_vendor_source_symlink_is_rejected(self):
+        name = 'vendor/ring/build.rs'
+        root = self.source_tree({name: 'build'})
+        (root / name).unlink()
+        (root / name).symlink_to(root / 'Cargo.lock')
+        with self.assertRaisesRegex(ValueError, 'missing, linked, or external'):
+            build.code_source_map(root)
+
     def test_missing_excluded_fixture_does_not_hide_missing_compiled_source(self):
         fixture = 'crates/prototype/tests/fixture.bin'
         compiled = 'user/custom/model.weights'

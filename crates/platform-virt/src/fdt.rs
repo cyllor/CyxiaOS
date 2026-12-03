@@ -38,6 +38,7 @@ struct Node<'a> {
     device_type: &'a [u8],
     enable_method: &'a [u8],
     method: &'a [u8],
+    timer_clock: Option<u32>,
     cpu_child: bool,
     seen: u16,
     irq_parent: u32,
@@ -49,6 +50,7 @@ struct Node<'a> {
     pac: u32,
     psc: u32,
     reserved: bool,
+    nonempty_ranges: bool,
     child_seen: bool,
     enabled: bool,
     direct: bool,
@@ -62,6 +64,7 @@ impl Node<'_> {
         device_type: &[],
         enable_method: &[],
         method: &[],
+        timer_clock: None,
         cpu_child: false,
         seen: 0,
         irq_parent: 0,
@@ -73,6 +76,7 @@ impl Node<'_> {
         pac: 2,
         psc: 1,
         reserved: false,
+        nonempty_ranges: false,
         child_seen: false,
         enabled: true,
         direct: false,
@@ -155,25 +159,48 @@ fn finish(
     info: &mut BootInfo,
     irq_root: u32,
     peripheral_irqs: &mut [Option<u32>; 2],
+    actual_timer_hz: Option<u64>,
 ) -> Result<(), FdtError> {
     if !n.enabled {
         return Ok(());
     }
+    // This fixed platform interprets reservations as physical addresses; it
+    // does not implement address translation for reserved-memory buses.
+    if n.nonempty_ranges {
+        return Err(FdtError::Unsupported);
+    }
     // Reserved-memory children must never be interpreted as allocatable RAM
     // or registered MMIO devices just because of their node name/compatible.
     if n.reserved {
-        if !n.reg.is_empty() {
-            regions(n, |a, l| {
-                push(
-                    &mut info.reserved,
-                    &mut info.reserved_count,
-                    a,
-                    l,
-                    RegionKind::Reserved,
-                )
-            })?;
+        // No dynamic reservation allocator is supported. An enabled child
+        // without a nonempty static reg must not silently become free RAM.
+        if n.reg.is_empty() {
+            return Err(FdtError::Unsupported);
         }
+        regions(n, |a, l| {
+            push(
+                &mut info.reserved,
+                &mut info.reserved_count,
+                a,
+                l,
+                RegionKind::Reserved,
+            )
+        })?;
         return Ok(());
+    }
+    // One enabled node cannot identify two distinct supported resource classes.
+    // Aliases within one class and unknown compatibility fallbacks remain valid.
+    let claims =
+        u8::from(n.device_type == b"cpu\0" || (n.cpu_child && n.name.starts_with(b"cpu@")))
+            + u8::from(has(n.compat, b"arm,psci-0.2") || has(n.compat, b"arm,psci-1.0"))
+            + u8::from(n.name.starts_with(b"memory@"))
+            + u8::from(has(n.compat, b"arm,pl011"))
+            + u8::from(has(n.compat, b"arm,pl031"))
+            + u8::from(has(n.compat, b"arm,cortex-a15-gic"))
+            + u8::from(has(n.compat, b"virtio,mmio"))
+            + u8::from(has(n.compat, b"arm,armv8-timer"));
+    if claims > 1 {
+        return Err(FdtError::Unsupported);
     }
     if n.device_type == b"cpu\0" || (n.cpu_child && n.name.starts_with(b"cpu@")) {
         if !n.cpu_child
@@ -214,11 +241,34 @@ fn finish(
             b"smc\0" => PsciConduit::Smc,
             _ => return Err(FdtError::Unsupported),
         });
-    } else if n.name.starts_with(b"memory@") {
-        if !n.direct {
+    } else if let Some(unit) = n.name.strip_prefix(b"memory@") {
+        if !n.direct || n.device_type != b"memory\0" || unit.is_empty() {
             return Err(FdtError::Unsupported);
         }
+        // The unit address identifies the first physical reg tuple. Never
+        // admit a different range based on an ambiguous node identity.
+        let mut address = 0u64;
+        for &byte in unit {
+            let digit = if byte.is_ascii_digit() {
+                byte - b'0'
+            } else if (b'a'..=b'f').contains(&byte) {
+                byte - b'a' + 10
+            } else if (b'A'..=b'F').contains(&byte) {
+                byte - b'A' + 10
+            } else {
+                return Err(FdtError::Unsupported);
+            };
+            address = address
+                .checked_mul(16)
+                .and_then(|v| v.checked_add(u64::from(digit)))
+                .ok_or(FdtError::Unsupported)?;
+        }
+        let mut first = true;
         regions(n, |a, l| {
+            if first && a != address {
+                return Err(FdtError::Unsupported);
+            }
+            first = false;
             push(&mut info.ram, &mut info.ram_count, a, l, RegionKind::Ram)
         })?;
     } else if has(n.compat, b"arm,pl011") {
@@ -310,6 +360,13 @@ fn finish(
         info.virtio[info.virtio_count] = resource.ok_or(FdtError::Missing)?;
         info.virtio_count += 1;
     } else if has(n.compat, b"arm,armv8-timer") {
+        // The optional DTB frequency describes the hardware, not a second clock authority.
+        if let Some(declared) = n.timer_clock
+            && (declared == 0
+                || actual_timer_hz.is_some_and(|actual| actual != u64::from(declared)))
+        {
+            return Err(FdtError::Unsupported);
+        }
         if !n.direct
             || irq_root == 0
             || n.irq_parent != irq_root
@@ -374,6 +431,22 @@ fn property_bit(name: &[u8]) -> u16 {
 }
 
 pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
+    parse_fdt_inner(blob, None)
+}
+
+/// Production admission: require a nonzero hardware clock and agreement with
+/// the optional architectural timer frequency description, if supplied.
+pub fn parse_fdt_with_timer_frequency(
+    blob: &[u8],
+    actual_timer_hz: u64,
+) -> Result<BootInfo, FdtError> {
+    if actual_timer_hz == 0 {
+        return Err(FdtError::Unsupported);
+    }
+    parse_fdt_inner(blob, Some(actual_timer_hz))
+}
+
+fn parse_fdt_inner(blob: &[u8], actual_timer_hz: Option<u64>) -> Result<BootInfo, FdtError> {
     if blob.len() < 40
         || word(blob, 0)? != 0xd00dfeed
         || word(blob, 20)? != 17
@@ -436,6 +509,7 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
     let mut depth = 0usize;
     let mut p = 0;
     let mut root_seen = false;
+    let mut reserved_container_seen = false;
     let mut ended = false;
     let mut irq_root = 0;
     let mut controller_seen = false;
@@ -450,6 +524,18 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                 }
                 let (name, next) = zstr(s, p)?;
                 p = align(next)?;
+                // The fixed profile has at most one root reserved-memory
+                // container. Reject ambiguous identities instead of treating
+                // their children as unrelated nodes and losing reservations.
+                if name.starts_with(b"reserved-memory@") {
+                    return Err(FdtError::Structure);
+                }
+                if name == b"reserved-memory" {
+                    if depth != 1 || reserved_container_seen {
+                        return Err(FdtError::Structure);
+                    }
+                    reserved_container_seen = true;
+                }
                 if depth == 0 {
                     if root_seen || !name.is_empty() {
                         return Err(FdtError::Structure);
@@ -491,7 +577,13 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                     }
                     controller_seen = true;
                 }
-                finish(n, &mut info, irq_root, &mut peripheral_irqs)?;
+                finish(
+                    n,
+                    &mut info,
+                    irq_root,
+                    &mut peripheral_irqs,
+                    actual_timer_hz,
+                )?;
             }
             3 => {
                 if depth == 0 {
@@ -507,6 +599,26 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                 let n = &mut stack[depth - 1];
                 if n.child_seen {
                     return Err(FdtError::Structure);
+                }
+                // Track ranges only for reservation descriptions. Keep the
+                // existing interpretation of unrelated unknown bus nodes.
+                if name == b"ranges" && (n.reserved || n.name == b"reserved-memory") {
+                    if n.seen & 32768 != 0 {
+                        return Err(FdtError::Structure);
+                    }
+                    n.seen |= 32768;
+                    n.nonempty_ranges = !v.is_empty();
+                    continue;
+                }
+                // Defer interpretation to the timer node's finish step. Other
+                // device clock properties are outside this parser's authority.
+                if name == b"clock-frequency" {
+                    n.timer_clock = Some(if n.timer_clock.is_none() && len == 4 {
+                        word(v, 0)?
+                    } else {
+                        0
+                    });
+                    continue;
                 }
                 let bit = property_bit(name);
                 if bit != 0 && n.seen & bit != 0 {
@@ -568,15 +680,23 @@ pub fn parse_fdt(blob: &[u8]) -> Result<BootInfo, FdtError> {
                         return Err(FdtError::Cells);
                     }
                 } else if bit == 128 {
-                    if v.last() != Some(&0) {
+                    // status is one nonempty string, not a string-list.
+                    // Validate even below disabled ancestors; malformed or
+                    // unsupported descriptions must not silently free RAM.
+                    let status = v.strip_suffix(&[0]).ok_or(FdtError::String)?;
+                    if status.is_empty() || status.contains(&0) || !status.is_ascii() {
                         return Err(FdtError::String);
                     }
-                    n.enabled &= v == b"okay\0" || v == b"ok\0";
+                    match status {
+                        b"okay" | b"ok" => {}
+                        b"disabled" => n.enabled = false,
+                        _ => return Err(FdtError::Unsupported),
+                    }
                 }
             }
             4 => {}
             9 => {
-                if depth != 0 || !root_seen {
+                if depth != 0 || !root_seen || p != s.len() {
                     return Err(FdtError::Structure);
                 }
                 ended = true;

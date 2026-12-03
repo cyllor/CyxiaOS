@@ -122,16 +122,20 @@ fn wrong_cell_width() {
     w(&mut s, 0);
     w(&mut s, 3);
     w(&mut s, 1);
-    s.extend(b"memory@0\0\0\0\0");
+    s.extend(b"memory@40000000\0");
+    w(&mut s, 3);
+    w(&mut s, 7);
+    w(&mut s, 20);
+    s.extend(b"memory\0\0");
     w(&mut s, 3);
     w(&mut s, 12);
-    w(&mut s, 15);
+    w(&mut s, 16);
     for v in [0, 0x40000000, 4096] {
         w(&mut s, v)
     }
     w(&mut s, 2);
     assert_eq!(
-        parse_fdt(&mini(&s, b"#address-cells\0\0reg\0", &[])),
+        parse_fdt(&mini(&s, b"#address-cells\0\0reg\0device_type\0", &[])),
         Err(FdtError::Cells)
     );
 }
@@ -160,6 +164,36 @@ fn devices(count: usize, disabled: bool, nested: bool, irq: u32) -> Vec<u8> {
     devices_variant(count, disabled, nested, irq, 0)
 }
 fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant: u8) -> Vec<u8> {
+    devices_with_reservation(count, disabled, nested, irq, variant, None)
+}
+
+#[derive(Clone, Copy)]
+struct Reservation<'a> {
+    name: &'a [u8],
+    parent_status: Option<&'a [u8]>,
+    child_status: Option<&'a [u8]>,
+    dynamic: bool,
+    nested: bool,
+    duplicate: bool,
+}
+
+const STATIC_RESERVATION: Reservation<'static> = Reservation {
+    name: b"reserved-memory",
+    parent_status: None,
+    child_status: None,
+    dynamic: false,
+    nested: false,
+    duplicate: false,
+};
+
+fn devices_with_reservation(
+    count: usize,
+    disabled: bool,
+    nested: bool,
+    irq: u32,
+    variant: u8,
+    reservation: Option<Reservation<'_>>,
+) -> Vec<u8> {
     fn begin(out: &mut Vec<u8>, name: &[u8]) {
         w(out, 1);
         out.extend(name);
@@ -219,6 +253,7 @@ fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant
         &[0x40000000, 0x10000000],
         &[],
     );
+    property(&mut s, &mut strings, b"device_type", b"memory\0");
     w(&mut s, 2);
     resource(
         &mut s,
@@ -263,6 +298,32 @@ fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant
         &[],
         &[1, 13, 4, 1, 14, 4],
     );
+    match variant {
+        24 => property(
+            &mut s,
+            &mut strings,
+            b"clock-frequency",
+            &0u32.to_be_bytes(),
+        ),
+        25 => property(&mut s, &mut strings, b"clock-frequency", &[1, 2, 3]),
+        26 => {
+            for _ in 0..2 {
+                property(
+                    &mut s,
+                    &mut strings,
+                    b"clock-frequency",
+                    &62_500_000u32.to_be_bytes(),
+                );
+            }
+        }
+        27 => property(
+            &mut s,
+            &mut strings,
+            b"clock-frequency",
+            &62_500_000u32.to_be_bytes(),
+        ),
+        _ => {}
+    }
     w(&mut s, 2);
     if variant == 3 || variant == 4 {
         begin(&mut s, b"reserved-memory");
@@ -280,6 +341,91 @@ fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant
         w(&mut s, 2);
         w(&mut s, 2);
     }
+    if (12..=23).contains(&variant) {
+        begin(&mut s, b"reserved-memory");
+        property(&mut s, &mut strings, b"#address-cells", &2u32.to_be_bytes());
+        property(&mut s, &mut strings, b"#size-cells", &2u32.to_be_bytes());
+        if matches!(variant, 16 | 20) {
+            property(&mut s, &mut strings, b"status", b"disabled\0");
+        }
+        let translation: Vec<u8> = [0x45000000u64, 0x44000000, 0x1000]
+            .iter()
+            .flat_map(|x| x.to_be_bytes())
+            .collect();
+        let ranges: &[u8] = if matches!(variant, 14 | 19 | 20) {
+            &translation
+        } else {
+            &[]
+        };
+        property(&mut s, &mut strings, b"ranges", ranges);
+        if variant == 23 {
+            property(&mut s, &mut strings, b"ranges", &[]);
+        }
+        begin(&mut s, b"region");
+        if matches!(variant, 15 | 19) {
+            property(&mut s, &mut strings, b"status", b"disabled\0");
+        }
+        if matches!(variant, 14 | 16 | 17 | 19 | 20 | 23) {
+            let addr = if matches!(variant, 14 | 19 | 20) {
+                0x45000000u64
+            } else {
+                0x44000000u64
+            };
+            let reg: Vec<u8> = [addr, 0x1000]
+                .iter()
+                .flat_map(|x| x.to_be_bytes())
+                .collect();
+            property(&mut s, &mut strings, b"reg", &reg);
+        } else if matches!(variant, 13 | 22) {
+            property(&mut s, &mut strings, b"reg", &[]);
+        }
+        if matches!(variant, 12 | 13 | 15 | 17) {
+            property(&mut s, &mut strings, b"size", &0x1000u64.to_be_bytes());
+            property(&mut s, &mut strings, b"alignment", &0x1000u64.to_be_bytes());
+            let allowed: Vec<u8> = [0x44000000u64, 0x1000]
+                .iter()
+                .flat_map(|x| x.to_be_bytes())
+                .collect();
+            property(&mut s, &mut strings, b"alloc-ranges", &allowed);
+        }
+        if variant == 21 {
+            property(&mut s, &mut strings, b"reg", &[0; 8]);
+        }
+        w(&mut s, 2);
+        w(&mut s, 2);
+    }
+    if let Some(r) = reservation {
+        if r.nested {
+            begin(&mut s, b"bus");
+        }
+        for i in 0..if r.duplicate { 2 } else { 1 } {
+            begin(&mut s, r.name);
+            property(&mut s, &mut strings, b"#address-cells", &2u32.to_be_bytes());
+            property(&mut s, &mut strings, b"#size-cells", &2u32.to_be_bytes());
+            property(&mut s, &mut strings, b"ranges", &[]);
+            if let Some(status) = r.parent_status {
+                property(&mut s, &mut strings, b"status", status);
+            }
+            begin(&mut s, b"region");
+            if let Some(status) = r.child_status {
+                property(&mut s, &mut strings, b"status", status);
+            }
+            if r.dynamic {
+                property(&mut s, &mut strings, b"size", &0x1000u64.to_be_bytes());
+            } else {
+                let reg: Vec<u8> = [0x44000000u64 + i * 4096, 4096]
+                    .iter()
+                    .flat_map(|x| x.to_be_bytes())
+                    .collect();
+                property(&mut s, &mut strings, b"reg", &reg);
+            }
+            w(&mut s, 2);
+            w(&mut s, 2);
+        }
+        if r.nested {
+            w(&mut s, 2);
+        }
+    }
     if nested {
         begin(&mut s, b"bus");
     }
@@ -288,10 +434,23 @@ fn devices_variant(count: usize, disabled: bool, nested: bool, irq: u32, variant
             &mut s,
             &mut strings,
             b"virtio",
-            b"virtio,mmio\0",
+            match variant {
+                28 => b"virtio,mmio\0arm,armv8-timer\0",
+                29 => b"arm,armv8-timer\0virtio,mmio\0",
+                30 => b"virtio,mmio\0vendor,unknown-fallback\0",
+                _ => b"virtio,mmio\0",
+            },
             &[0x0a000000 + i as u64 * 0x200, 0x200],
             &[0, irq + i as u32, 1],
         );
+        if matches!(variant, 28 | 29) {
+            property(
+                &mut s,
+                &mut strings,
+                b"clock-frequency",
+                &1_000_000u32.to_be_bytes(),
+            );
+        }
         if variant == 1 {
             let data: Vec<u8> = [0u32, irq + 1, 1]
                 .iter()
@@ -790,4 +949,337 @@ fn rtc_identity_must_match_fixed_virt_device_not_just_the_aperture() {
         );
     }
     assert_eq!(parse_fdt(DTB).unwrap().rtc.unwrap().base.0, 0x0901_0000);
+}
+
+fn reserved_variant(variant: u8) -> Vec<u8> {
+    devices_variant(0, false, false, 16, variant)
+}
+
+#[test]
+fn enabled_dynamic_reservation_requires_static_reg() {
+    assert_eq!(parse_fdt(&reserved_variant(12)), Err(FdtError::Unsupported));
+}
+#[test]
+fn enabled_empty_reg_cannot_hide_dynamic_reservation() {
+    assert_eq!(parse_fdt(&reserved_variant(13)), Err(FdtError::Unsupported));
+}
+#[test]
+fn enabled_reserved_child_without_description_is_rejected() {
+    assert_eq!(parse_fdt(&reserved_variant(18)), Err(FdtError::Unsupported));
+    assert_eq!(parse_fdt(&reserved_variant(22)), Err(FdtError::Unsupported));
+}
+#[test]
+fn nonempty_reserved_ranges_cannot_misregister_physical_addresses() {
+    assert_eq!(parse_fdt(&reserved_variant(14)), Err(FdtError::Unsupported));
+    assert_eq!(parse_fdt(&reserved_variant(19)), Err(FdtError::Unsupported));
+}
+#[test]
+fn disabled_reserved_descriptions_do_not_allocate_or_reserve() {
+    for variant in [15, 16, 20] {
+        let mut info = parse_fdt(&reserved_variant(variant)).unwrap();
+        assert_eq!(info.reserved_count, 0);
+        assert_eq!(
+            cyxia_platform_virt::reserve_user_pool(&mut info, 4096)
+                .unwrap()
+                .start
+                .0,
+            0x44000000
+        );
+    }
+}
+#[test]
+fn static_reg_takes_precedence_and_reservation_is_excluded_from_pool() {
+    let mut info = parse_fdt(&reserved_variant(17)).unwrap();
+    assert_eq!(info.reserved_count, 1);
+    assert_eq!(info.reserved[0].start.0, 0x44000000);
+    assert_eq!(info.reserved[0].len, 4096);
+    assert_eq!(
+        cyxia_platform_virt::reserve_user_pool(&mut info, 4096)
+            .unwrap()
+            .start
+            .0,
+        0x44001000
+    );
+}
+#[test]
+fn malformed_reserved_reg_still_rejected() {
+    assert_eq!(parse_fdt(&reserved_variant(21)), Err(FdtError::Cells));
+}
+#[test]
+fn duplicate_reserved_ranges_is_rejected() {
+    assert_eq!(parse_fdt(&reserved_variant(23)), Err(FdtError::Structure));
+}
+
+fn reservation_fixture(r: Reservation<'_>) -> Vec<u8> {
+    devices_with_reservation(0, false, false, 16, 0, Some(r))
+}
+
+#[test]
+fn malformed_parent_status_cannot_hide_static_or_dynamic_reservation() {
+    for status in [
+        b"okay\0disabled\0".as_slice(),
+        b"\0",
+        b"\xff\0",
+        b"okay",
+        b"",
+        b"okay\0\0",
+    ] {
+        for dynamic in [false, true] {
+            assert_eq!(
+                parse_fdt(&reservation_fixture(Reservation {
+                    parent_status: Some(status),
+                    dynamic,
+                    ..STATIC_RESERVATION
+                })),
+                Err(FdtError::String),
+                "parent status {status:?}, dynamic {dynamic}"
+            );
+        }
+    }
+}
+
+#[test]
+fn malformed_child_status_cannot_hide_static_or_dynamic_reservation() {
+    for status in [
+        b"disabled\0okay\0".as_slice(),
+        b"\0",
+        b"\xff\0",
+        b"okay",
+        b"",
+        b"okay\0\0",
+    ] {
+        for dynamic in [false, true] {
+            assert_eq!(
+                parse_fdt(&reservation_fixture(Reservation {
+                    child_status: Some(status),
+                    dynamic,
+                    ..STATIC_RESERVATION
+                })),
+                Err(FdtError::String),
+                "child status {status:?}, dynamic {dynamic}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unknown_reservation_status_is_not_implicit_disable() {
+    for status in [
+        b"okay \0".as_slice(),
+        b"unknown\0",
+        b"reserved\0",
+        b"fail\0",
+        b"fail-sss\0",
+    ] {
+        for (parent_status, child_status) in [(Some(status), None), (None, Some(status))] {
+            assert_eq!(
+                parse_fdt(&reservation_fixture(Reservation {
+                    parent_status,
+                    child_status,
+                    ..STATIC_RESERVATION
+                })),
+                Err(FdtError::Unsupported)
+            );
+        }
+    }
+}
+
+#[test]
+fn disabled_parent_does_not_excuse_malformed_child_status() {
+    assert_eq!(
+        parse_fdt(&reservation_fixture(Reservation {
+            parent_status: Some(b"disabled\0"),
+            child_status: Some(b"okay\0\0"),
+            ..STATIC_RESERVATION
+        })),
+        Err(FdtError::String)
+    );
+}
+
+#[test]
+fn noncanonical_reservation_container_is_rejected() {
+    for name in [b"reserved-memory@0".as_slice(), b"reserved-memory@"] {
+        assert_eq!(
+            parse_fdt(&reservation_fixture(Reservation {
+                name,
+                ..STATIC_RESERVATION
+            })),
+            Err(FdtError::Structure)
+        );
+    }
+}
+
+#[test]
+fn duplicate_or_nested_reservation_container_is_rejected() {
+    for r in [
+        Reservation {
+            duplicate: true,
+            ..STATIC_RESERVATION
+        },
+        Reservation {
+            nested: true,
+            ..STATIC_RESERVATION
+        },
+    ] {
+        assert_eq!(parse_fdt(&reservation_fixture(r)), Err(FdtError::Structure));
+    }
+}
+
+#[test]
+fn canonical_status_controls_preserve_actual_pool_exclusion() {
+    for parent_status in [
+        None,
+        Some(b"okay\0".as_slice()),
+        Some(b"ok\0"),
+        Some(b"disabled\0"),
+    ] {
+        for child_status in [
+            None,
+            Some(b"okay\0".as_slice()),
+            Some(b"ok\0"),
+            Some(b"disabled\0"),
+        ] {
+            let mut info = parse_fdt(&reservation_fixture(Reservation {
+                parent_status,
+                child_status,
+                ..STATIC_RESERVATION
+            }))
+            .unwrap();
+            let enabled =
+                parent_status != Some(b"disabled\0") && child_status != Some(b"disabled\0");
+            assert_eq!(info.reserved_count, usize::from(enabled));
+            if enabled {
+                assert_eq!(info.reserved[0].start.0, 0x44000000);
+                assert_eq!(info.reserved[0].len, 4096);
+            }
+            assert_eq!(
+                cyxia_platform_virt::reserve_user_pool(&mut info, 4096)
+                    .unwrap()
+                    .start
+                    .0,
+                0x44000000 + if enabled { 4096 } else { 0 }
+            );
+        }
+    }
+}
+
+#[test]
+fn ram_requires_exact_device_type() {
+    let (offset, len) = property_offset(DTB, &[b"", b"memory@40000000"], b"device_type");
+    assert_eq!(&DTB[offset..offset + len], b"memory\0");
+    let mut wrong = DTB.to_vec();
+    wrong[offset..offset + len].copy_from_slice(b"device\0");
+    assert_eq!(parse_fdt(&wrong), Err(FdtError::Unsupported));
+}
+#[test]
+fn ram_missing_device_type_rejected() {
+    let (offset, len) = property_offset(DTB, &[b"", b"memory@40000000"], b"device_type");
+    let mut missing = DTB.to_vec();
+    for at in (offset - 12..offset + ((len + 3) & !3)).step_by(4) {
+        set(&mut missing, at, 4); // Replace the entire property with FDT_NOPs.
+    }
+    assert_eq!(parse_fdt(&missing), Err(FdtError::Unsupported));
+}
+#[test]
+fn ram_unit_address_must_match_first_register() {
+    let at = DTB
+        .windows(16)
+        .position(|x| x == b"memory@40000000\0")
+        .unwrap();
+    let mut wrong = DTB.to_vec();
+    wrong[at + 7] = b'5';
+    assert_eq!(parse_fdt(&wrong), Err(FdtError::Unsupported));
+}
+#[test]
+fn ram_unit_address_must_be_hexadecimal() {
+    let at = DTB
+        .windows(16)
+        .position(|x| x == b"memory@40000000\0")
+        .unwrap();
+    let mut wrong = DTB.to_vec();
+    wrong[at + 7] = b'g';
+    assert_eq!(parse_fdt(&wrong), Err(FdtError::Unsupported));
+}
+#[test]
+fn structure_end_must_be_final_token() {
+    let read = |p: usize| u32::from_be_bytes(DTB[p..p + 4].try_into().unwrap()) as usize;
+    let mut structure = DTB[read(8)..read(8) + read(36)].to_vec();
+    let strings = &DTB[read(12)..read(12) + read(32)];
+    assert!(parse_fdt(&mini(&structure, strings, &[])).is_ok());
+    assert_eq!(&structure[structure.len() - 4..], &9u32.to_be_bytes());
+    for token in [0, 4, 9, 0xdeadbeef] {
+        w(&mut structure, token);
+        assert_eq!(
+            parse_fdt(&mini(&structure, strings, &[])),
+            Err(FdtError::Structure)
+        );
+        structure.truncate(structure.len() - 4);
+    }
+}
+
+#[test]
+fn timer_clock_description_rejects_zero_malformed_and_duplicate() {
+    for variant in [24, 25, 26] {
+        assert_eq!(
+            parse_fdt(&devices_variant(0, false, false, 16, variant)),
+            Err(FdtError::Unsupported)
+        );
+    }
+    assert!(parse_fdt(&devices_variant(0, false, false, 16, 27)).is_ok());
+}
+
+#[test]
+fn timer_clock_production_admission_uses_hardware_frequency() {
+    let absent = devices_variant(0, false, false, 16, 0);
+    let declared = devices_variant(0, false, false, 16, 27);
+    assert!(parse_fdt_with_timer_frequency(&absent, 62_500_000).is_ok());
+    assert!(parse_fdt_with_timer_frequency(&declared, 62_500_000).is_ok());
+    assert_eq!(
+        parse_fdt_with_timer_frequency(&declared, 62_500_001),
+        Err(FdtError::Unsupported)
+    );
+    assert_eq!(
+        parse_fdt_with_timer_frequency(&absent, 0),
+        Err(FdtError::Unsupported)
+    );
+    assert_eq!(
+        parse_fdt_with_timer_frequency(&declared, 0),
+        Err(FdtError::Unsupported)
+    );
+    for variant in [24, 25, 26] {
+        assert_eq!(
+            parse_fdt_with_timer_frequency(
+                &devices_variant(0, false, false, 16, variant),
+                62_500_000
+            ),
+            Err(FdtError::Unsupported)
+        );
+    }
+}
+
+#[test]
+fn conflicting_device_classes_rejected_in_both_orders() {
+    for variant in [28, 29] {
+        let blob = devices_variant(1, false, false, 16, variant);
+        assert_eq!(
+            parse_fdt_with_timer_frequency(&blob, 62_500_000),
+            Err(FdtError::Unsupported)
+        );
+    }
+}
+
+#[test]
+fn unknown_compatible_fallback_and_disabled_device_preserve_scope() {
+    assert_eq!(
+        parse_fdt_with_timer_frequency(&devices_variant(1, false, false, 16, 30), 62_500_000)
+            .unwrap()
+            .virtio_count,
+        1
+    );
+    assert_eq!(
+        parse_fdt_with_timer_frequency(&devices_variant(1, true, false, 16, 28), 62_500_000)
+            .unwrap()
+            .virtio_count,
+        0
+    );
 }
