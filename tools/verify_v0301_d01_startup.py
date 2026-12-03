@@ -318,8 +318,17 @@ def read_verified_prefix(lines, probes, control):
 
 def verify_negative(lines, expectation):
     require(expectation in ("silent", "incomplete"), "unknown negative startup expectation")
-    require(not rows(lines, CONTROL_READY) and not rows(lines, BUSINESS_READY)
-            and not rows(lines, BUSINESS), "business or control opened with incomplete authority")
+    # Both negative modes use the signed business profile. These witnesses
+    # are produced only after its successful control/business startup gate,
+    # including NET_READY when networking is staged and run_tasks publications.
+    # A bare or malformed record with one of these exact labels is also
+    # contradictory; do not depend on parsing a successful publication row.
+    opened = {CONTROL_READY, BUSINESS_READY, BUSINESS,
+              "V020_SIGNED_NET_READY", "V020_SIGNED_RESIDENT_BOOT",
+              "V020_SIGNED_RESIDENT_ROLE", "V020_SIGNED_RESIDENT_PROGRESS"}
+    require(not any(parts and parts[0] in opened
+                    for parts in (line.split(maxsplit=1) for line in lines)),
+            "business or control opened with incomplete authority")
     banner = f"{STARTUP_FENCED} reason=signed_roles_fenced command=status"
     startup = [(index, line) for index, line in enumerate(lines) if line.startswith("V020_STARTUP ")]
     status = rows(lines, "V020_RESIDENT_STATUS")
