@@ -102,6 +102,35 @@ class D01VerifierTests(unittest.TestCase):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 verify_positive(lines, probes, control, lock, trace, 2)
 
+    def test_positive_rejects_noncanonical_terminal_labels(self):
+        ready = "V020_SIGNED_CONTROL_READY a=2 b=1 c=8"
+        opened = "V020_SIGNED_BUSINESS_READY a=2 b=14 c=0"
+        progress = "V020_SIGNED_BUSINESS_PROGRESS a=3 b=1 c=2"
+        probes = {role: [DECISION_MAGIC | role, 0, 2, 2, 4, 0, 10, 0, 9, 10] for role in (2, 8)}
+        lock = {"status": "WITHIN_LOCAL_LIMITS", "admission_closed": False,
+                "samples": [{"operation": "replace"}, {"operation": "copy"}]}
+        trace = {"decision_violations": [], "decision_turns": {
+            role: [{"returns": 1, "actual_ns": 20, "quota_ns": 30}] for role in (2, 8)}}
+        control = report(9, 1) + report(10, 2)
+        self.assertEqual(len(verify_positive([ready, opened, progress], probes, control, lock, trace, 2)), 2)
+        labels = tuple(p.split()[0] for p in verify_v0301_d01_startup.FATAL) + (
+            verify_v0301_d01_startup.LOCK_CLOSED.strip(),
+            verify_v0301_d01_startup.CONTROL_UNREADY,
+        )
+        for label in labels:
+            for row in (label, label + "\ta=1 b=0 c=0", " " + label + " a=1 b=0 c=0"):
+                with self.subTest(row=row), self.assertRaises(ValueError):
+                    verify_positive([ready, opened, progress, row], probes, control, lock, trace, 2)
+        for label in (verify_v0301_d01_startup.CONTROL_READY,
+                      verify_v0301_d01_startup.BUSINESS_READY,
+                      verify_v0301_d01_startup.BUSINESS):
+            for row in (label, label + "\ta=1 b=0 c=0", " " + label + " a=1 b=0 c=0"):
+                with self.subTest(row=row), self.assertRaises(ValueError):
+                    verify_positive([ready, opened, progress, row], probes, control, lock, trace, 2)
+        self.assertEqual(len(verify_positive([ready, opened, progress,
+            "V020_SIGNED_RESIDENT_FAULT_DIAGNOSTIC a=1 b=0 c=0"],
+            probes, control, lock, trace, 2)), 2)
+
     def test_startup_publisher_phases_are_distinct_prepaid_staged_settlements(self):
         trace = bytearray(SIGNED_EARLY_TRACE_BYTES)
         start, tick = 1000, 50
