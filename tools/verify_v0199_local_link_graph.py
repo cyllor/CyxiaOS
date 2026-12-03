@@ -12,7 +12,15 @@ import json
 import re
 from pathlib import Path
 
-PACKAGE_RE = re.compile(r"^([A-Za-z0-9_-]+) v[0-9]+(?:\.[0-9]+){2}(?:[+-][^ ]+)?(?: |$)", re.M)
+PACKAGE_RE = re.compile(r"^([A-Za-z0-9_-]+) v[0-9]+(?:\.[0-9]+){2}(?:[+-][^ ]+)?(?: |$)")
+# Parse the complete cargo tree row, rather than accepting a package-name
+# prefix and arbitrary intervening text. The optional source is Cargo's
+# parenthesized path or URL; the final (*) denotes a repeated node.
+ROW_RE = re.compile(
+    r"^([A-Za-z0-9_-]+) v[0-9]+(?:\.[0-9]+){2}"
+    r"(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?"
+    r"(?: \([^()\r\n]+\))? \[([^\[\]]*)\](?: \(\*\))?$"
+)
 
 PROHIBITED = frozenset(
     {"cyxia-cluster-transport", "cyxia-peer-billing", "cyxia-prototype-cluster"}
@@ -22,9 +30,6 @@ REQUIRED = frozenset(
 )
 
 
-# Match the explicit feature suffix, including Cargo's duplicate-node marker.
-# An absent suffix is not evidence of an empty feature set.
-FEATURE_RE = re.compile(r" \[([^\[\]]*)\](?: \(\*\))?$")
 FEATURE_NAME_RE = re.compile(r"[\w.+-]+")
 PROHIBITED_FEATURES = {
     "cyxia-kernel": frozenset({"unified-runtime", "tcp-v13-selftest"}),
@@ -37,17 +42,22 @@ def inspect_tree(text: str) -> dict[str, object]:
     packages = set()
     missing_features = set()
     forbidden_features = set()
-    for row in text.splitlines():
+    malformed_rows = []
+    for number, row in enumerate(text.splitlines(), 1):
+        if not row.strip():
+            continue
         package = PACKAGE_RE.match(row)
         if package is None:
+            malformed_rows.append(number)
             continue
         name = package[1]
         packages.add(name)
-        suffix = FEATURE_RE.search(row)
+        suffix = ROW_RE.fullmatch(row)
         if suffix is None:
             missing_features.add(name)
+            malformed_rows.append(number)
             continue
-        features = suffix[1].split(",") if suffix[1] else []
+        features = suffix[2].split(",") if suffix[2] else []
         if any(FEATURE_NAME_RE.fullmatch(f) is None for f in features):
             missing_features.add(name)
             continue
@@ -56,7 +66,7 @@ def inspect_tree(text: str) -> dict[str, object]:
         )
     missing = sorted(REQUIRED - packages)
     forbidden = sorted(packages & PROHIBITED)
-    failed = bool(missing or forbidden or missing_features or forbidden_features)
+    failed = bool(missing or forbidden or missing_features or forbidden_features or malformed_rows)
     return {
         "status": "FAIL" if failed else "PASS",
         "package_count": len(packages),
@@ -64,6 +74,7 @@ def inspect_tree(text: str) -> dict[str, object]:
         "prohibited_active": forbidden,
         "prohibited_features": sorted(forbidden_features),
         "missing_feature_evidence": sorted(missing_features),
+        "malformed_rows": malformed_rows,
         "native_network_independent": not failed,
         "rule": "Inspected active Cargo package/feature closure only; not all profiles, source deletion or hardware validation",
     }
