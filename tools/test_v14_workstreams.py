@@ -21,6 +21,16 @@ class Workstreams(unittest.TestCase):
             self.assertIn('--offline', steps[0][1])
             self.assertNotIn('--', steps[0][1])  # no name filter that runs zero tests
 
+    def test_local_volume_regression_has_neutral_name_and_remains_in_legacy_plan(self):
+        # Keep the exact historical component gate while detaching the local
+        # storage tests from the old cluster source naming.
+        targets = runner.LANES['W5']['rust']
+        self.assertIn('local_volume', targets)
+        self.assertNotIn('cluster_volume', targets)
+        self.assertTrue((runner.ROOT / 'crates/prototype/tests/local_volume.rs').is_file())
+        self.assertFalse((runner.ROOT / 'crates/prototype/tests/cluster_volume.rs').exists())
+        self.assertIn('local_volume', runner.steps_for('W5')[0][1])
+
     def test_missing_or_duplicate_requirement_is_rejected(self):
         for ids in (('A01',), ('A01', 'A01', 'A03', 'A04')):
             lanes = copy.deepcopy(runner.LANES)

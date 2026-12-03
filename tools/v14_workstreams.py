@@ -57,7 +57,7 @@ LANES = {
     },
     'W5': {
         'ids': ('A12', 'A13', 'A14'), 'issue': 15,
-        'rust': ('cluster_engine', 'cluster_volume', 'cluster_wire',
+        'rust': ('cluster_engine', 'local_volume', 'cluster_wire',
                  'domain_network_dependencies', 'domain_network_placement',
                  'domain_network_quote_stop', 'domain_network_requests',
                  'native_task_owner_gate', 'native_task_lifecycle'),
