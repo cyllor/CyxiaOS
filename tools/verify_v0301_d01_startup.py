@@ -231,8 +231,16 @@ def completed_single_plan(controller, publisher):
 
 
 def verify_positive(lines, probes, control, lock, trace, rounds):
-    require(not any(line.startswith((*FATAL, LOCK_CLOSED, CONTROL_UNREADY)) for line in lines),
+    # Match exact witness labels even if the record is malformed. A damaged
+    # terminal record cannot be treated as an unrelated diagnostic.
+    terminal = {prefix.split()[0] for prefix in (*FATAL, LOCK_CLOSED, CONTROL_UNREADY)}
+    require(not any(parts and parts[0] in terminal
+                    for parts in (line.split(maxsplit=1) for line in lines)),
             "control fenced or unready before readback")
+    for witness in (CONTROL_READY, BUSINESS_READY, BUSINESS):
+        count = sum(bool(parts) and parts[0] == witness
+                    for parts in (line.split(maxsplit=1) for line in lines))
+        require(count == len(rows(lines, witness)), "noncanonical startup witness")
     ready = rows(lines, CONTROL_READY)
     require(len(ready) == 1, "missing deterministic startup decision")
     boot, controller, initial = ready[0]
