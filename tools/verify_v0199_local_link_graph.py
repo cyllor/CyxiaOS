@@ -25,9 +25,18 @@ ROW_RE = re.compile(
 PROHIBITED = frozenset(
     {"cyxia-cluster-transport", "cyxia-peer-billing", "cyxia-prototype-cluster"}
 )
-REQUIRED = frozenset(
-    {"cyxia-kernel", "cyxia-kernel-core", "cyxia-prototype"}
-)
+PROFILES = {
+    "kernel": (
+        "cyxia-kernel",
+        {"cyxia-kernel", "cyxia-kernel-core", "cyxia-prototype"},
+        set(),
+    ),
+    "local-echo": (
+        "cyxia-local-echo",
+        {"cyxia-local-echo", "cyxia-net-transport", "cyxia-contracts"},
+        {"cyxia-local-echo/guest", "cyxia-net-transport/tls"},
+    ),
+}
 
 
 FEATURE_NAME_RE = re.compile(r"[\w.+-]+")
@@ -39,8 +48,11 @@ PROHIBITED_FEATURES = {
 }
 
 
-def inspect_tree(text: str) -> dict[str, object]:
+def inspect_tree(text: str, *, profile: str = "kernel") -> dict[str, object]:
+    expected_root, required_packages, required_features = PROFILES[profile]
+    root_package = None
     packages = set()
+    enabled_features = set()
     missing_features = set()
     forbidden_features = set()
     malformed_rows = []
@@ -52,6 +64,8 @@ def inspect_tree(text: str) -> dict[str, object]:
             malformed_rows.append(number)
             continue
         name = package[1]
+        if root_package is None:
+            root_package = name
         packages.add(name)
         suffix = ROW_RE.fullmatch(row)
         if suffix is None:
@@ -62,16 +76,25 @@ def inspect_tree(text: str) -> dict[str, object]:
         if any(FEATURE_NAME_RE.fullmatch(f) is None for f in features):
             missing_features.add(name)
             continue
+        enabled_features.update(f"{name}/{feature}" for feature in features)
         forbidden_features.update(
             f"{name}/{feature}" for feature in set(features) & PROHIBITED_FEATURES.get(name, frozenset())
         )
-    missing = sorted(REQUIRED - packages)
+    missing = sorted(required_packages - packages)
+    missing_required_features = sorted(required_features - enabled_features)
     forbidden = sorted(packages & PROHIBITED)
-    failed = bool(missing or forbidden or missing_features or forbidden_features or malformed_rows)
+    failed = bool(
+        root_package != expected_root or missing or missing_required_features
+        or forbidden or missing_features or forbidden_features or malformed_rows
+    )
     return {
         "status": "FAIL" if failed else "PASS",
+        "profile": profile,
+        "root_package": root_package,
+        "expected_root_package": expected_root,
         "package_count": len(packages),
         "required_missing": missing,
+        "required_features_missing": missing_required_features,
         "prohibited_active": forbidden,
         "prohibited_features": sorted(forbidden_features),
         "missing_feature_evidence": sorted(missing_features),
@@ -84,9 +107,10 @@ def inspect_tree(text: str) -> dict[str, object]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("cargo_tree", type=Path)
+    parser.add_argument("--profile", choices=PROFILES, default="kernel")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    report = inspect_tree(args.cargo_tree.read_text(encoding="utf-8"))
+    report = inspect_tree(args.cargo_tree.read_text(encoding="utf-8"), profile=args.profile)
     body = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

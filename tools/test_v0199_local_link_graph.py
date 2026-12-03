@@ -7,6 +7,10 @@ cyxia-kernel-core v0.1.0 (/workspace/crates/kernel-core) []
 cyxia-prototype v0.1.0 (/workspace/crates/prototype) []
 cyxia-driver-virtio v0.1.0 (/workspace/crates/driver-virtio) []
 """
+ECHO = """cyxia-local-echo v0.1.0 (/workspace/user/local-echo) [guest]
+cyxia-net-transport v0.1.0 (/workspace/crates/net-transport) [smoltcp,tls]
+cyxia-contracts v0.1.0 (/workspace/crates/contracts) []
+"""
 
 
 class NativeLocalClosureTests(unittest.TestCase):
@@ -90,6 +94,29 @@ class NativeLocalClosureTests(unittest.TestCase):
         text = BASE + "\nserde v1.2.3-alpha.1+build []\n"
         text += "local v0.1.0 (/workspace/dir with spaces) [] (*)\n"
         self.assertEqual(inspect_tree(text)["status"], "PASS")
+
+    def test_local_echo_requires_its_own_guest_root_and_tls(self):
+        clean = inspect_tree(ECHO, profile="local-echo")
+        self.assertEqual(clean["status"], "PASS")
+        self.assertEqual(clean["root_package"], "cyxia-local-echo")
+        wrong_root = inspect_tree(BASE + ECHO, profile="local-echo")
+        self.assertEqual(wrong_root["status"], "FAIL")
+        missing_features = inspect_tree(
+            ECHO.replace("[guest]", "[]").replace("smoltcp,tls", "smoltcp"),
+            profile="local-echo",
+        )
+        self.assertEqual(missing_features["status"], "FAIL")
+        self.assertEqual(missing_features["required_features_missing"], [
+            "cyxia-local-echo/guest", "cyxia-net-transport/tls",
+        ])
+
+    def test_local_echo_rejects_a_transitive_cluster_feature(self):
+        report = inspect_tree(
+            ECHO.replace("[smoltcp,tls]", "[legacy-cluster-tls,smoltcp,tls]"),
+            profile="local-echo",
+        )
+        self.assertEqual(report["status"], "FAIL")
+        self.assertEqual(report["prohibited_features"], ["cyxia-net-transport/legacy-cluster-tls"])
 
 
 if __name__ == "__main__":
