@@ -1,6 +1,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 mod audit;
+pub mod cpu;
 mod ids;
 mod image;
 mod platform;

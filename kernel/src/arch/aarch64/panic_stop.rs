@@ -286,17 +286,14 @@ fn collect(stop: &StopRecord, token: u64, began: u64, until: u64) -> u64 {
 #[cfg(feature = "v020-production")]
 fn coordinate(slot: usize, gic: &Gic, stop: &StopRecord, token: u64, began: u64) {
     let frequency = timer::frequency();
-    let mut mask = 0;
-    for (index, row) in stop.cpus.iter().enumerate() {
-        if index != slot {
-            mask |= row.target.load(Ordering::Relaxed) as u8;
-        }
-    }
+    let targets = TARGETS.target_mask((ALL_CORES & !(1 << slot)) as u8);
     stop.expected.store(ALL_CORES, Ordering::Relaxed);
     stop.began.store(began, Ordering::Relaxed);
     stop.frequency.store(frequency, Ordering::Relaxed);
     // No ordinary service is resumed after this request or on timeout.
-    if gic.send_sgi(STOP_SGI, mask).is_ok() {
+    if let Some(mask) = targets
+        && gic.send_sgi(STOP_SGI, mask).is_ok()
+    {
         stop.sent_targets.store(u64::from(mask), Ordering::Relaxed);
     }
     let mut confirmed = 0;

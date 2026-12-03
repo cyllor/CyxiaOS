@@ -111,7 +111,7 @@ mod domain_tasks {
         Ok(())
     }
 }
-#[path = "../../../kernel/src/local_placement.rs"]
+#[path = "../../../kernel/src/runtime/tasks/local_placement.rs"]
 mod local_placement;
 fn submit(key: u64, generation: u64) -> ([u8; 4096], usize) {
     let mut b = [0; 4096];

@@ -1,11 +1,9 @@
-#[path = "../../../user/prototype-cluster/src/abi.rs"]
-#[allow(dead_code)]
-mod abi;
 #[path = "../../../kernel/src/runtime/network/domain_network/quote_stop.rs"]
 #[allow(dead_code)]
 mod quote_stop;
 use cyxia_prototype::{
     domains::{Error, ObjectKey},
+    network_feedback_v4 as abi,
     policy::Snapshot,
 };
 use quote_stop::{Identity, Journal};

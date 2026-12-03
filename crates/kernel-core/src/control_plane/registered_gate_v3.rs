@@ -15,6 +15,7 @@ use super::{
     advice_ledger_v0199::{AdviceKey, EvidenceLedger},
     apply_report_v1::{self, ApplyReportV1, BoundReport, ExecutorBindingV1, TrustedApplyScope},
     decision_record_v3::{DECISION_BYTES, DecisionRecordV3, DecisionSource},
+    distinct_control_roles,
     plan_wire_v2::{MAX_ACTIONS, PlanV2},
     rule_profile_v2::Profile,
 };
@@ -339,14 +340,7 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         if self.boot_epoch != 0 {
             return Err(Error::Busy);
         }
-        if !controller.valid()
-            || !publisher.valid()
-            || controller.id == publisher.id
-            || boot == 0
-            || epoch == 0
-            || terminal_owner.is_some_and(|owner| {
-                !owner.valid() || owner.id == controller.id || owner.id == publisher.id
-            })
+        if boot == 0 || epoch == 0 || !distinct_control_roles(controller, publisher, terminal_owner)
         {
             return Err(Error::Invalid);
         }

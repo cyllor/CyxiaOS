@@ -67,16 +67,19 @@ impl EchoProof {
     }
 }
 
+#[cfg(feature = "legacy-cluster-tls")]
 pub const LEGACY_CLUSTER_ALPN: &[u8] = b"cyxia-cluster/1";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ApplicationProtocol {
     LocalEcho,
+    #[cfg(feature = "legacy-cluster-tls")]
     LegacyCluster,
 }
 impl ApplicationProtocol {
     const fn alpn(self) -> &'static [u8] {
         match self {
             Self::LocalEcho => LOCAL_ECHO_ALPN,
+            #[cfg(feature = "legacy-cluster-tls")]
             Self::LegacyCluster => LEGACY_CLUSTER_ALPN,
         }
     }
@@ -244,18 +247,20 @@ pub struct Pairing {
     time: Arc<dyn TimeProvider>,
 }
 impl Pairing {
+    #[cfg(feature = "legacy-cluster-tls")]
     pub fn new(
         certificate: CertificateDer<'static>,
         key: PrivateKeyDer<'static>,
         peer: [u8; 32],
         time: Arc<dyn TimeProvider>,
     ) -> Result<Self, Error> {
-        Self::configure(
+        Self::configure_application(
             certificate,
             key,
             peer,
             time,
             rustls::crypto::ring::default_provider(),
+            ApplicationProtocol::LegacyCluster,
         )
     }
 
@@ -274,22 +279,6 @@ impl Pairing {
             time,
             rustls::crypto::ring::default_provider(),
             ApplicationProtocol::LocalEcho,
-        )
-    }
-    fn configure(
-        certificate: CertificateDer<'static>,
-        key: PrivateKeyDer<'static>,
-        peer: [u8; 32],
-        time: Arc<dyn TimeProvider>,
-        provider: CryptoProvider,
-    ) -> Result<Self, Error> {
-        Self::configure_application(
-            certificate,
-            key,
-            peer,
-            time,
-            provider,
-            ApplicationProtocol::LegacyCluster,
         )
     }
     fn configure_application(
@@ -388,6 +377,7 @@ fn pinned_provider(
     }
     provider.cipher_suites = vec![match application {
         ApplicationProtocol::LocalEcho => LOCAL_ECHO_CIPHER,
+        #[cfg(feature = "legacy-cluster-tls")]
         ApplicationProtocol::LegacyCluster => {
             rustls::crypto::ring::cipher_suite::TLS13_AES_128_GCM_SHA256
         }
@@ -962,13 +952,14 @@ mod tests {
     fn entropy_failure_prevents_pairing_construction() {
         let mut provider = rustls::crypto::ring::default_provider();
         provider.secure_random = &MissingEntropy;
-        let result = Pairing::configure(
+        let result = Pairing::configure_application(
             CertificateDer::from(&include_bytes!("../tests/fixtures/a-test-cert.der")[..]),
             PrivatePkcs8KeyDer::from(&include_bytes!("../tests/fixtures/a-test-key.der")[..])
                 .into(),
             [1; 32],
             Arc::new(Time),
             provider,
+            ApplicationProtocol::LocalEcho,
         );
         assert!(matches!(result, Err(Error::Entropy)));
     }
@@ -1076,6 +1067,7 @@ mod tests {
         let diagnostics = [
             format!("{:?}", proof),
             format!("{:?}", ApplicationProtocol::LocalEcho),
+            #[cfg(feature = "legacy-cluster-tls")]
             format!("{:?}", ApplicationProtocol::LegacyCluster),
             format!("{:?}", Error::Identity),
             format!("{:?}", Error::Entropy),

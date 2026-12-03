@@ -131,12 +131,19 @@ class UserBuildInputs(unittest.TestCase):
         for options in (dict(graphics=True, extras=['cosmic-core-services-v1']),
                         dict(ported=True, extras=['cosmic-core-services-v1'])):
             with self.assertRaises(ValueError): os_x86.select_features(**options)
+
         self.assertEqual(os_x86.select_features(graphics=True, ported=True,
                          extras=['cosmic-time-applet-v1']),
                          ['os-runtime', 'graphics', 'ported', 'cosmic-time-applet-v1'])
         for options in (dict(graphics=True, extras=['cosmic-time-applet-v1']),
                         dict(ported=True, extras=['cosmic-time-applet-v1'])):
             with self.assertRaises(ValueError): os_x86.select_features(**options)
+
+    def test_v0302_candidate_runtime_can_be_built_without_a_desktop_catalog(self):
+        self.assertEqual(os_x86.select_features(extras=['v0302-candidate']),
+                         ['os-runtime', 'v0302-candidate'])
+        with self.assertRaises(ValueError):
+            os_x86.select_features(extras=['v0302-candidate', 'full-os'])
 
     def test_external_image_and_asset_changes_invalidate_the_cache_identity(self):
         with tempfile.TemporaryDirectory() as directory:

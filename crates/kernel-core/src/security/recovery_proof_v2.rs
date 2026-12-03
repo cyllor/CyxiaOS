@@ -531,16 +531,29 @@ pub enum CompletionAuthority {
     DeviceReset,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CompletionDomain {
+    Journal,
+    Dma,
+    Tlb,
+}
+
+impl CompletionAuthority {
+    pub const fn completion_domain(self) -> Option<CompletionDomain> {
+        match self {
+            Self::CommitChain => Some(CompletionDomain::Journal),
+            Self::ResetProof => Some(CompletionDomain::Dma),
+            Self::TlbAck => Some(CompletionDomain::Tlb),
+            Self::RecoveryProofV2 | Self::ServiceSelfReport | Self::DeviceReset => None,
+        }
+    }
+}
+
 /// Whether the artifact is real completion evidence in ITS OWN domain.
 /// Only [`CompletionAuthority::CommitChain`] can support durable file
 /// success or a write-gate reopen; the gate enforces that separately.
 pub const fn may_substitute_completion(a: CompletionAuthority) -> bool {
-    matches!(
-        a,
-        CompletionAuthority::CommitChain
-            | CompletionAuthority::ResetProof
-            | CompletionAuthority::TlbAck
-    )
+    a.completion_domain().is_some()
 }
 
 // ---------------------------------------------------------------------------
@@ -669,7 +682,7 @@ impl RecoveryGate {
         if self.state == RecoveryState::Verified {
             return Err(Error::Busy);
         }
-        if completion != CompletionAuthority::CommitChain {
+        if completion.completion_domain() != Some(CompletionDomain::Journal) {
             return Err(Error::Invalid);
         }
         if classify_checkpoint_pair(&evidence.rebuilt_pair) != RecoveryState::Verified

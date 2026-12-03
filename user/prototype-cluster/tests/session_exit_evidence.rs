@@ -1,4 +1,4 @@
-#[path = "../../../kernel/src/unified_session_exit.rs"]
+#[path = "../../../kernel/src/runtime/cluster/unified_session_exit.rs"]
 mod evidence;
 
 fn record(generation: u64, connection: u64, auth: bool, now: u64) -> [u64; 24] {

@@ -45,22 +45,17 @@ pub(crate) struct Submission {
     /// retain the ticket, retry wake/drain, and never recover/reuse its frames.
     pub wake: Result<(), CpuError>,
 }
-struct ExitRecord {
-    exit: Result<process_arch::Exit, Errno>,
-    entered: bool,
-    entered_ns: u64,
-    returned_ns: u64,
-    local_syscalls: u64,
-}
-pub(crate) struct Completion {
-    pub ticket: Ticket,
-    pub job: Job,
+pub(crate) struct ExitRecord {
     pub exit: Result<process_arch::Exit, Errno>,
-    /// True only when real resume returned a captured user trap/IRQ/syscall.
+    /// True only after resume returned a captured user trap, IRQ or syscall.
     pub entered: bool,
     pub entered_ns: u64,
     pub returned_ns: u64,
     pub local_syscalls: u64,
+}
+pub(crate) struct Completion {
+    pub job: Job,
+    pub record: ExitRecord,
 }
 pub(crate) struct Drained {
     /// Index = AP logical CPU slot minus one. Every requested job is returned;
@@ -143,15 +138,7 @@ pub(crate) fn try_collect(ticket: Ticket) -> Result<Option<Completion>, Error> {
     else {
         return Ok(None);
     };
-    Ok(Some(Completion {
-        ticket,
-        job,
-        exit: record.exit,
-        entered: record.entered,
-        entered_ns: record.entered_ns,
-        returned_ns: record.returned_ns,
-        local_syscalls: record.local_syscalls,
-    }))
+    Ok(Some(Completion { job, record }))
 }
 
 /// Non-consuming readiness check for the IF-clear sleep boundary. Completion
@@ -208,8 +195,71 @@ pub(crate) fn drain(tickets: &[Ticket], deadline_ns: u64) -> Result<Drained, Err
     Ok(Drained { completions })
 }
 
-/// Register this callback through runtime::release_aps at integration time.
-/// APs touch their owned context/root, private syscall output, and local timers.
+fn execute_turn(job: &mut Job, cancelled: impl Fn() -> bool) -> ExitRecord {
+    let started = runtime::now_ns();
+    #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
+    let mut local_syscalls = 0;
+    #[cfg(not(all(feature = "cosmic-session", not(feature = "abi-trace"))))]
+    let local_syscalls = 0;
+    let exit = if cancelled() || job.deadline_ns <= started {
+        Err(Errno::Again)
+    } else {
+        match job.space.root() {
+            // SAFETY: the phase holds exclusive Context/ProcessSpace custody.
+            // Every mapped frame stays pinned until the phase finishes.
+            Ok(root) => loop {
+                let exit = unsafe { process_arch::enter(&mut job.context, root, job.deadline_ns) };
+                // Bound private clock re-entry by the same deadline as user execution.
+                #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
+                if job.allow_local_clock
+                    && local_syscalls < 8
+                    && matches!(exit, Ok(process_arch::Exit::Syscall))
+                    && !cancelled()
+                    && (local_syscalls == 0 || !CPU0_SERVICE_PENDING.load(Ordering::Acquire))
+                    && unsafe {
+                        process_arch::complete_ap_clock(&mut job.context, root, job.deadline_ns)
+                    }
+                {
+                    local_syscalls += 1;
+                    continue;
+                }
+                break exit;
+            },
+            Err(error) => Err(error),
+        }
+    };
+    // Keep the hint set even if a peer collects this worker early.
+    #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
+    if !matches!(exit, Ok(process_arch::Exit::Preempted) | Err(Errno::Again)) {
+        CPU0_SERVICE_PENDING.store(true, Ordering::Release);
+    }
+    runtime::cancel_timer();
+    let entered = exit.is_ok() || local_syscalls != 0;
+    ExitRecord {
+        entered,
+        entered_ns: if entered { started } else { 0 },
+        returned_ns: runtime::now_ns(),
+        exit,
+        local_syscalls,
+    }
+}
+
+/// The bootstrap CPU executes the same bounded private turn as a worker.
+/// Shared syscalls and other owner work wait for all phase completions.
+#[cfg(feature = "v0302-candidate")]
+pub(crate) fn execute_local(mut job: Job) -> Completion {
+    owner().expect("BSP phase owner");
+    assert_eq!(runtime::online_cpus() & 1, 1);
+    #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
+    {
+        job.allow_local_clock = false;
+    }
+    let record = execute_turn(&mut job, || false);
+    Completion { job, record }
+}
+
+/// Registered through runtime::release_aps. Workers touch their owned
+/// context/root, private syscall output, and local timers.
 pub(crate) extern "C" fn worker(cpu_slot: usize) -> ! {
     assert_eq!(runtime::cpu_slot(), cpu_slot);
     let handoff = slot(cpu_slot).expect("online worker AP");
@@ -218,61 +268,7 @@ pub(crate) extern "C" fn worker(cpu_slot: usize) -> ! {
         // after this check stays pending until user IF=1; it cannot be consumed
         // in a gap before entry and then lost while the user keeps executing.
         cpu::disable_interrupts();
-        let ran = unsafe {
-            handoff.run(|job, cancel| {
-                let started = runtime::now_ns();
-                #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
-                let mut local_syscalls = 0;
-                #[cfg(not(all(feature = "cosmic-session", not(feature = "abi-trace"))))]
-                let local_syscalls = 0;
-                let exit = if cancel.is_requested() || job.deadline_ns <= started {
-                    Err(Errno::Again)
-                } else {
-                    match job.space.root() {
-                        Ok(root) => loop {
-                            let exit = process_arch::enter(&mut job.context, root, job.deadline_ns);
-                            // The original absolute deadline and pending wake
-                            // bound re-entry. Cap local completions so a polling
-                            // job still hands off to CPU0 regularly. Allow the
-                            // first clock read even when a peer has returned.
-                            #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
-                            if job.allow_local_clock
-                                && local_syscalls < 8
-                                && matches!(exit, Ok(process_arch::Exit::Syscall))
-                                && !cancel.is_requested()
-                                && (local_syscalls == 0
-                                    || !CPU0_SERVICE_PENDING.load(Ordering::Acquire))
-                                && process_arch::complete_ap_clock(
-                                    &mut job.context,
-                                    root,
-                                    job.deadline_ns,
-                                )
-                            {
-                                local_syscalls += 1;
-                                continue;
-                            }
-                            break exit;
-                        },
-                        Err(error) => Err(error),
-                    }
-                };
-                // Keep the hint set even if CPU0 collects this worker early.
-                // Peers still leave their roots through the ordinary return.
-                #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
-                if !matches!(exit, Ok(process_arch::Exit::Preempted) | Err(Errno::Again)) {
-                    CPU0_SERVICE_PENDING.store(true, Ordering::Release);
-                }
-                runtime::cancel_timer();
-                let entered = exit.is_ok() || local_syscalls != 0;
-                ExitRecord {
-                    entered,
-                    entered_ns: if entered { started } else { 0 },
-                    returned_ns: runtime::now_ns(),
-                    exit,
-                    local_syscalls,
-                }
-            })
-        };
+        let ran = unsafe { handoff.run(|job, cancel| execute_turn(job, || cancel.is_requested())) };
         unsafe { cpu::enable_interrupts() };
         if ran {
             // Completion is already Release-published, so CPU0 polling/drain

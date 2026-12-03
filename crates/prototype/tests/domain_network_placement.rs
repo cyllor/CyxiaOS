@@ -1,16 +1,11 @@
 //! Exercise the production placement observation and candidate-local legal
 //! predicates. Missing peer telemetry must stay absent through encoding.
-#[allow(dead_code)]
-#[path = "../../../user/prototype-cluster/src/abi.rs"]
-pub mod abi;
-mod unified {
-    pub use crate::abi;
-}
 #[path = "../../../kernel/src/runtime/network/domain_network/placement_legal.rs"]
 mod placement_legal;
 use cyxia_prototype::{
     domains::{Action, Error, ObjectKey},
     features::{self, RawFeatures},
+    network_feedback_v4 as abi,
 };
 
 #[test]

@@ -118,10 +118,13 @@ pub struct MeasuredSegment {
     pub cpu_ns: u64,
 }
 impl MeasuredSegment {
+    pub(crate) fn measured_from(self, cursor: u64) -> bool {
+        self.start_ns == cursor && self.end_ns >= cursor && self.cpu_ns <= self.end_ns - cursor
+    }
+
     fn follows(self, cursor: u64) -> bool {
-        self.start_ns == cursor
+        self.measured_from(cursor)
             && self.end_ns > cursor
-            && self.cpu_ns <= self.end_ns - cursor
             && cursor / WINDOW_NS == (self.end_ns - 1) / WINDOW_NS
     }
 }

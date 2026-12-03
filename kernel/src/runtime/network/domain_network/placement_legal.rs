@@ -1,9 +1,9 @@
 //! Candidate-local placement feasibility. A missing peer excludes REMOTE;
 //! it does not invalidate the fresh request observation for LOCAL or DEFER.
-use crate::unified::abi::DomainFeedback;
 use cyxia_prototype::{
     domains::{Action, Error, ObjectKey},
     features::DomainObservation,
+    network_feedback_v4::{DomainFeedback, PendingPlacementWire},
 };
 
 fn fresh(feedback: &DomainFeedback, now_ms: u64) -> Result<(), Error> {
@@ -13,10 +13,7 @@ fn fresh(feedback: &DomainFeedback, now_ms: u64) -> Result<(), Error> {
     Ok(())
 }
 
-fn request(
-    key: ObjectKey,
-    feedback: &DomainFeedback,
-) -> Result<&crate::unified::abi::PendingPlacementWire, Error> {
+fn request(key: ObjectKey, feedback: &DomainFeedback) -> Result<&PendingPlacementWire, Error> {
     feedback
         .waiting
         .iter()

@@ -8,7 +8,10 @@
 //! In particular 0x50 cannot be trusted based on user-supplied endpoint labels.
 use super::{
     Error,
-    syscall::{Syscall, decode_syscall},
+    ipc_receive_v3::{FRAME_BYTES, PAYLOAD_BYTES},
+    syscall::{
+        ITEM_BYTES, MAX_VECTOR, ReadOperation, Syscall, decode_syscall, validate_readonly_batch,
+    },
 };
 
 pub const ABI_VERSION: u16 = 3;
@@ -101,12 +104,80 @@ pub fn decode_aarch64_lifecycle_svc_v3(
     })
 }
 
-fn vector_shape(input_len: u64, output_cap: u64) -> bool {
-    if !(44..=464).contains(&input_len) || !(input_len - 16).is_multiple_of(28) {
-        return false;
+pub const READ_VECTOR_HEADER_BYTES: usize = 16;
+pub const READ_VECTOR_RESULT_BYTES: usize = 64;
+pub const READ_VECTOR_REQUEST_MAX: usize = READ_VECTOR_HEADER_BYTES + MAX_VECTOR * ITEM_BYTES;
+pub const READ_VECTOR_REPLY_MAX: usize =
+    READ_VECTOR_HEADER_BYTES + MAX_VECTOR * READ_VECTOR_RESULT_BYTES;
+
+fn vector_count(input_len: u64, output_cap: u64) -> Option<usize> {
+    let body = usize::try_from(input_len)
+        .ok()?
+        .checked_sub(READ_VECTOR_HEADER_BYTES)?;
+    let count = body / ITEM_BYTES;
+    if !body.is_multiple_of(ITEM_BYTES)
+        || !(1..=MAX_VECTOR).contains(&count)
+        || output_cap < (READ_VECTOR_HEADER_BYTES + count * READ_VECTOR_RESULT_BYTES) as u64
+    {
+        return None;
     }
-    let count = (input_len - 16) / 28;
-    output_cap >= 16 + 64 * count
+    Some(count)
+}
+
+fn vector_header(count: usize, length: usize) -> [u8; READ_VECTOR_HEADER_BYTES] {
+    let mut header = [0; READ_VECTOR_HEADER_BYTES];
+    header[..4].copy_from_slice(&0x4359_5656u32.to_le_bytes());
+    header[4..6].copy_from_slice(&2u16.to_le_bytes());
+    header[6..8].copy_from_slice(&(READ_VECTOR_HEADER_BYTES as u16).to_le_bytes());
+    header[8..10].copy_from_slice(&(count as u16).to_le_bytes());
+    header[12..16].copy_from_slice(&(length as u32).to_le_bytes());
+    header
+}
+
+/// The v3 trap and the decoder of controlled input bytes use the same frozen
+/// vector bounds. Resource capacity and per-item authorization are separate.
+pub struct ReadVectorRequest<'a> {
+    items: &'a [u8],
+    count: usize,
+}
+
+impl<'a> ReadVectorRequest<'a> {
+    pub fn decode(bytes: &'a [u8], output_cap: u64) -> Result<Self, Error> {
+        let count = vector_count(bytes.len() as u64, output_cap).ok_or(Error::Invalid)?;
+        let (header, items) = bytes.split_at(READ_VECTOR_HEADER_BYTES);
+        if header != vector_header(count, bytes.len()) {
+            return Err(Error::Invalid);
+        }
+        validate_readonly_batch(count, |index| {
+            let item = &items[index * ITEM_BYTES..][..ITEM_BYTES];
+            (
+                u16::from_le_bytes(item[..2].try_into().unwrap()),
+                u16::from_le_bytes(item[2..4].try_into().unwrap()),
+                u64::from_le_bytes(item[20..].try_into().unwrap()),
+            )
+        })?;
+        Ok(Self { items, count })
+    }
+
+    pub const fn reply_len(&self) -> usize {
+        READ_VECTOR_HEADER_BYTES + self.count * READ_VECTOR_RESULT_BYTES
+    }
+
+    pub fn reply_header(&self) -> [u8; READ_VECTOR_HEADER_BYTES] {
+        vector_header(self.count, self.reply_len())
+    }
+
+    pub fn items(&self) -> impl ExactSizeIterator<Item = ReadOperation> + '_ {
+        self.items
+            .chunks_exact(ITEM_BYTES)
+            .map(|item| ReadOperation {
+                op: u16::from_le_bytes(item[..2].try_into().unwrap()),
+                flags: u16::from_le_bytes(item[2..4].try_into().unwrap()),
+                capability: u64::from_le_bytes(item[4..12].try_into().unwrap()),
+                generation: u64::from_le_bytes(item[12..20].try_into().unwrap()),
+                tag: u64::from_le_bytes(item[20..].try_into().unwrap()),
+            })
+    }
 }
 
 /// The package's trusted ABI selection must be checked at every native trap.
@@ -166,7 +237,7 @@ fn validate_arguments(x8: u64, operation: Syscall, args: [u64; 6]) -> Result<Val
         0x30 => {
             args[0] != 0
                 && args[1] != 0
-                && args[2] <= 512
+                && args[2] <= PAYLOAD_BYTES as u64
                 && args[3] != 0
                 && args[5] & !1 == 0
                 && (args[4] != 0 || args[5] & 1 == 1)
@@ -178,7 +249,9 @@ fn validate_arguments(x8: u64, operation: Syscall, args: [u64; 6]) -> Result<Val
                 && (if args[4] & 2 != 0 {
                     args[4] == 2 && args[1] == 0 && args[2] == 0 && args[3] == 0
                 } else {
-                    args[1] != 0 && args[2] >= 552 && (args[3] != 0 || args[4] & 1 != 0)
+                    args[1] != 0
+                        && args[2] >= FRAME_BYTES as u64
+                        && (args[3] != 0 || args[4] & 1 != 0)
                 })
         }
         0x32 => {
@@ -233,7 +306,11 @@ fn validate_arguments(x8: u64, operation: Syscall, args: [u64; 6]) -> Result<Val
         0x22 => args[1].checked_add(args[2]).is_some(),
         0x30 => span(args[1], args[2]),
         0x31 => args[4] == 2 || span(args[1], args[2]),
-        0x32 => vector_shape(args[1], args[3]) && span(args[0], args[1]) && span(args[2], args[3]),
+        0x32 => {
+            vector_count(args[1], args[3]).is_some()
+                && span(args[0], args[1])
+                && span(args[2], args[3])
+        }
         0x40 => span(args[3], args[4]),
         0x41 => {
             span(args[0], args[1])
@@ -370,6 +447,37 @@ mod tests {
             assert!(decode_syscall(n).is_ok());
         }
         assert_eq!(decode_syscall(0x51), Err(Error::Invalid));
+    }
+
+    #[test]
+    fn legacy_vector_uses_one_fixed_shape_at_preflight_and_after_copy() {
+        let mut request = [0; 464];
+        request[..16].copy_from_slice(&[
+            0x56, 0x56, 0x59, 0x43, 2, 0, 16, 0, 16, 0, 0, 0, 0xd0, 1, 0, 0,
+        ]);
+        for (index, item) in request[16..].chunks_exact_mut(28).enumerate() {
+            item[0] = 2;
+            item[20] = index as u8;
+        }
+        assert!(allowed(0x32, [0x1000, 464, 0x2000, 1040, 1, 0]));
+        assert!(!allowed(0x32, [0x1000, 492, 0x2000, 1104, 1, 0]));
+        assert!(!allowed(0x32, [0x1000, 464, 0x2000, 1039, 1, 0]));
+
+        let vector = ReadVectorRequest::decode(&request, 1040).unwrap();
+        assert_eq!(vector.reply_len(), 1040);
+        assert_eq!(
+            vector.reply_header(),
+            [
+                0x56, 0x56, 0x59, 0x43, 2, 0, 16, 0, 16, 0, 0, 0, 0x10, 4, 0, 0
+            ],
+        );
+        assert_eq!(vector.items().last().unwrap().tag, 15);
+        assert!(ReadVectorRequest::decode(&request, 1039).is_err());
+        request[10] = 1;
+        assert!(ReadVectorRequest::decode(&request, 1040).is_err());
+        request[10] = 0;
+        request[16 + 28 + 20] = 0;
+        assert!(ReadVectorRequest::decode(&request, 1040).is_err());
     }
 
     #[test]

@@ -5,7 +5,7 @@ edition = "2024"
 
 [features]
 default = []
-tls = ["dep:rustls", "dep:ring", "dep:getrandom", "cyxia-net-transport/tls"]
+tls = ["dep:rustls", "dep:ring", "dep:getrandom", "cyxia-net-transport/legacy-cluster-tls"]
 
 [dependencies]
 # Legacy cluster diagnostics facade. The CXD1 paired-node cluster discovery

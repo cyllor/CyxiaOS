@@ -10,11 +10,11 @@ use cyxia_kernel_core::{
     security::{
         Error as SecurityError,
         ipc_receive_v3::{DirectionalEndpoint, Endpoint, PAYLOAD_BYTES},
-        syscall::{
-            ITEM_BYTES, MAX_VECTOR, ObjectObservation, ReadOperation, Syscall, TASK_QUERY_BY_CAP,
-            query_admission, validate_readonly_batch,
+        syscall::{ObjectObservation, Syscall, TASK_QUERY_BY_CAP, query_admission},
+        syscall_v3::{
+            ABI_VERSION, READ_VECTOR_HEADER_BYTES, READ_VECTOR_REPLY_MAX, READ_VECTOR_REQUEST_MAX,
+            READ_VECTOR_RESULT_BYTES, ReadVectorRequest, ValidatedCall,
         },
-        syscall_v3::{ABI_VERSION, ValidatedCall},
     },
 };
 
@@ -25,10 +25,6 @@ const IPC_RECV_CAP: u32 = 0x300;
 const SYSTEM_GROUP: u32 = 0xffff;
 const TASK_INFO_BYTES: usize = 48;
 const RUNNING: u16 = 4;
-const VECTOR_MAGIC: u32 = 0x4359_5656;
-const VECTOR_ABI: u16 = 2;
-const VECTOR_HEADER: usize = 16;
-const VECTOR_RESULT: usize = 64;
 const _: () = assert!(ROLE_COUNT == u8::BITS as usize);
 
 /// Supplied only by the verified optional catalog. Bit positions are indices
@@ -340,31 +336,22 @@ impl Objects {
     }
 
     fn vector(&self, caller: &SignedCaller, args: [u64; 6], now: u64) -> Result<i64, i64> {
-        let mut input = [0; VECTOR_HEADER + MAX_VECTOR * ITEM_BYTES];
+        let mut input = [0; READ_VECTOR_REQUEST_MAX];
         let input = &mut input[..args[1] as usize];
         let source = VerifiedSpan::verify_signed(caller, args[0], input.len(), false)?;
         let out = VerifiedSpan::verify_signed(caller, args[2], args[3] as usize, true)?;
         source.copy_in(input)?;
 
-        let count = (input.len() - VECTOR_HEADER) / ITEM_BYTES;
-        if input[..VECTOR_HEADER] != vector_header(count, input.len()) {
-            return Err(Error::Format as i64);
-        }
-        validate_readonly_batch(count, |at| {
-            let item = vector_item(input, at);
-            (item.op, item.flags, item.tag)
-        })
-        .map_err(|_| Error::Format as i64)?;
+        let vector = ReadVectorRequest::decode(input, args[3]).map_err(|_| Error::Format as i64)?;
 
         let until = args[4];
-        let mut output = [0; VECTOR_HEADER + MAX_VECTOR * VECTOR_RESULT];
-        let length = VECTOR_HEADER + count * VECTOR_RESULT;
-        output[..VECTOR_HEADER].copy_from_slice(&vector_header(count, length));
-        for (at, row) in output[VECTOR_HEADER..length]
-            .chunks_exact_mut(VECTOR_RESULT)
-            .enumerate()
+        let mut output = [0; READ_VECTOR_REPLY_MAX];
+        let length = vector.reply_len();
+        output[..READ_VECTOR_HEADER_BYTES].copy_from_slice(&vector.reply_header());
+        for (row, item) in output[READ_VECTOR_HEADER_BYTES..length]
+            .chunks_exact_mut(READ_VECTOR_RESULT_BYTES)
+            .zip(vector.items())
         {
-            let item = vector_item(input, at);
             row[..8].copy_from_slice(&item.tag.to_le_bytes());
             let result = match item.op {
                 TASK_QUERY_BY_CAP => {
@@ -406,28 +393,6 @@ fn task_slot(index: usize) -> u32 {
 
 fn route_number(sender: usize, receiver: usize) -> u32 {
     (sender * ROLE_COUNT + receiver) as u32
-}
-
-fn vector_header(count: usize, length: usize) -> [u8; VECTOR_HEADER] {
-    let mut header = [0; VECTOR_HEADER];
-    header[..4].copy_from_slice(&VECTOR_MAGIC.to_le_bytes());
-    header[4..6].copy_from_slice(&VECTOR_ABI.to_le_bytes());
-    header[6..8].copy_from_slice(&(VECTOR_HEADER as u16).to_le_bytes());
-    header[8..10].copy_from_slice(&(count as u16).to_le_bytes());
-    header[12..16].copy_from_slice(&(length as u32).to_le_bytes());
-    header
-}
-
-fn vector_item(vector: &[u8], index: usize) -> ReadOperation {
-    let offset = VECTOR_HEADER + index * ITEM_BYTES;
-    let item = &vector[offset..offset + ITEM_BYTES];
-    ReadOperation {
-        op: u16::from_le_bytes(item[..2].try_into().unwrap()),
-        flags: u16::from_le_bytes(item[2..4].try_into().unwrap()),
-        capability: u64::from_le_bytes(item[4..12].try_into().unwrap()),
-        generation: u64::from_le_bytes(item[12..20].try_into().unwrap()),
-        tag: u64::from_le_bytes(item[20..28].try_into().unwrap()),
-    }
 }
 
 fn finish_output(out: &VerifiedSpan<'_>, bytes: &[u8], result: i64) -> Result<i64, i64> {

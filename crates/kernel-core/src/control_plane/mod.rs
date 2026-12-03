@@ -53,6 +53,21 @@ impl Identity {
     }
 }
 
+/// The controller, publisher and independent supervisor are distinct
+/// principals even when different generations share an identity slot.
+pub(crate) fn distinct_control_roles(
+    controller: Identity,
+    publisher: Identity,
+    supervisor: Option<Identity>,
+) -> bool {
+    controller.valid()
+        && publisher.valid()
+        && controller.id != publisher.id
+        && supervisor.is_none_or(|owner| {
+            owner.valid() && owner.id != controller.id && owner.id != publisher.id
+        })
+}
+
 /// Every independent invalidation domain must match at publication AND use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Epochs {

@@ -25,12 +25,14 @@ DESKTOP_FEATURES = APPLET_OBJECT_FEATURES | frozenset(('large-memory', 'full-os'
     'mesa-probe', 'smithay-probe', 'smithay-wayland-probe', 'smithay-xdg-probe',
     'smithay-multi-probe', 'smithay-interactive-probe', 'smithay-resize-probe',
     'smithay-dynamic-probe', 'wayland-shm-probe', 'abi-trace'))
+OS_FEATURES = DESKTOP_FEATURES | {'v0302-candidate'}
 
 def select_features(*, graphics=False, ported=False, extras=()):
     extras = sorted(set(extras))
-    pc.require(set(extras) <= DESKTOP_FEATURES, 'unsupported formal OS feature')
-    pc.require(not extras or ported, 'desktop features require the ported catalog')
-    pc.require(not any(f not in ('large-memory', 'full-os') for f in extras) or graphics,
+    desktop = DESKTOP_FEATURES.intersection(extras)
+    pc.require(set(extras) <= OS_FEATURES, 'unsupported OS feature')
+    pc.require(not desktop or ported, 'desktop features require the ported catalog')
+    pc.require(not desktop.difference({'large-memory', 'full-os'}) or graphics,
                'desktop compositor features require graphics')
     return ['os-runtime'] + (['graphics'] if graphics else []) + (['ported'] if ported else []) + extras
 
@@ -227,7 +229,7 @@ def main():
     b.add_argument('--profile', choices=['dev', 'release'], default='dev')
     b.add_argument('--graphics', action='store_true')
     b.add_argument('--ported', action='store_true'); b.add_argument('--sysroot', type=Path)
-    b.add_argument('--feature', choices=sorted(DESKTOP_FEATURES), action='append', default=[])
+    b.add_argument('--feature', choices=sorted(OS_FEATURES), action='append', default=[])
     b.add_argument('--cc', default='clang')
     r = commands.add_parser('run'); r.add_argument('--build', type=Path, required=True)
     r.add_argument('--disk', type=Path); r.add_argument('--qemu', default='qemu-system-x86_64')

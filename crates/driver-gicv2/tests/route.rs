@@ -65,6 +65,10 @@ fn logical_cpu_registration_is_distinct_from_hardware_target_bit() {
     assert_eq!(targets.target(0), Some(4));
     assert_eq!(targets.target(1), Some(1));
     assert_eq!(targets.target(2), None);
+    assert_eq!(targets.target_mask(0b1001), Some(0b10000100));
+    assert_eq!(targets.target_mask(0b1011), Some(0b10000101));
+    assert_eq!(targets.target_mask(0b0101), None);
+    assert_eq!(targets.target_mask(0), None);
     assert!(targets.register(2, 4).is_err());
     assert!(targets.register(1, 2).is_err());
     assert!(targets.register(2, 3).is_err());

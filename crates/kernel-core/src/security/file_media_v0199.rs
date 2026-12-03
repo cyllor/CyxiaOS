@@ -224,6 +224,21 @@ pub fn probe_snapshot_media_pair(first: &[u8], second: &[u8]) -> Result<Snapshot
     Ok(newer)
 }
 
+/// Select the checkpoint only after both exact media headers have passed.
+/// A historical v2 image remains eligible for offline recognition only.
+pub(super) fn baseline_superblock_pair(first: &[u8], second: &[u8]) -> Result<SuperblockV1, Error> {
+    let probe = probe_snapshot_media_pair(first, second)?;
+    if probe.kind != SnapshotMediaKind::BaselineV1 {
+        return Err(Error::Unauthorized);
+    }
+    Ok(SuperblockV1 {
+        fs_uuid: probe.fs_uuid,
+        generation: probe.generation,
+        checkpoint_lsn: probe.checkpoint_lsn,
+        log_epoch: probe.log_epoch,
+    })
+}
+
 /// Read-only §9.4 full aligned redo area preflight. A valid high-epoch
 /// record or an unprovable malformed candidate blocks normal mount.
 /// Never stop at the first empty block: a newer header can be anywhere.
@@ -285,15 +300,7 @@ pub(super) fn preflight_baseline_log(
     mut read_block: impl FnMut(u32, &mut [u8; SUPER_BYTES]) -> Result<(), Error>,
     mut obsolete_record: impl FnMut(u32, u32),
 ) -> Result<(SuperblockV1, u32), Error> {
-    let probe = probe_snapshot_media_pair(first, second)?;
-    if probe.kind != SnapshotMediaKind::BaselineV1 {
-        return Err(Error::Unauthorized);
-    }
-    let selected = if SuperblockV1::decode(first)?.generation == probe.generation {
-        SuperblockV1::decode(first)?
-    } else {
-        SuperblockV1::decode(second)?
-    };
+    let selected = baseline_superblock_pair(first, second)?;
     let mut block = 2;
     let mut last_current = 0;
     while block < BITMAP_START {

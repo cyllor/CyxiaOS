@@ -11,9 +11,9 @@ use super::{
     file_index_v0199::{FileStreamIndexV4, SecurityStateStoreV2},
     file_media_unified_v1::{
         BASELINE_SYSTEM_BLOCKS, BASELINE_SYSTEM_OBJECTS, UNIFIED_SYSTEM_BLOCKS,
-        UNIFIED_SYSTEM_OBJECTS, UnifiedSystemKind, UnifiedSystemObject, decode_object_envelope,
-        mount::verify_snapshot_homes, protection_candidate::ProtectionRecord,
-        unified_map_from_baseline, unified_superblock_pair,
+        UNIFIED_SYSTEM_OBJECTS, UnifiedSystemKind, UnifiedSystemObject,
+        catalog_candidate::CatalogEntry, decode_object_envelope, mount::verify_snapshot_homes,
+        protection_candidate::ProtectionRecord, unified_map_from_baseline, unified_superblock_pair,
     },
     file_media_v0199::{BLOCK_COUNT, SuperblockV1, crc32c_zeroed},
     file_receipt_store_v0199::{self, RECEIPT_STORE_BYTES, ReceiptStoreSummary},
@@ -118,24 +118,29 @@ impl MountEvidence {
     /// checkpoint. The freshly verified homes must retain the exact boot,
     /// recovery receipt and durable open proof; a cold mount stays closed.
     pub fn retain_snapshot_writes(&mut self, running: &Self) -> Result<(), Error> {
+        let selected = self.snapshot.as_mut().ok_or(Error::Unauthorized)?;
+        selected.close_writes();
         if self.boot != running.boot || self.security != running.security {
             return Err(Error::Stale);
         }
         let prior = running.snapshot.as_ref().ok_or(Error::Unauthorized)?;
-        let selected = self.snapshot.as_mut().ok_or(Error::Unauthorized)?;
         if !prior.writes_open() {
             return Ok(());
         }
         let old = prior.protection.ok_or(Error::Conflict)?;
         let new = selected.protection.ok_or(Error::Conflict)?;
+        let old_catalog = prior.catalog.as_ref().ok_or(Error::Conflict)?;
+        let new_catalog = selected.catalog.as_ref().ok_or(Error::Conflict)?;
         if !prior.has_open_proof()
             || !selected.has_open_proof()
             || prior.completed_restore() != selected.completed_restore()
-            || !selected
-                .catalog
-                .is_some_and(|catalog| catalog.has_periodic_coverage())
+            || !new_catalog.has_periodic_coverage()
+            || new_catalog.generation < old_catalog.generation
+            || new_catalog.next_snapshot_id < old_catalog.next_snapshot_id
+            || (new_catalog.generation == old_catalog.generation && new_catalog != old_catalog)
             || new.object_generation < old.object_generation
             || new.online_age_ns < old.online_age_ns
+            || (new.object_generation == old.object_generation && new != old)
             || new
                 != (ProtectionRecord {
                     object_generation: new.object_generation,
@@ -145,6 +150,52 @@ impl MountEvidence {
                 })
         {
             return Err(Error::Stale);
+        }
+        let generation = |entry: CatalogEntry| match entry {
+            CatalogEntry::Free { slot_generation } => slot_generation,
+            CatalogEntry::Active(binding) | CatalogEntry::Deleting { binding, .. } => {
+                binding.identity.slot_generation
+            }
+        };
+        for (slot, (&before, &after)) in old_catalog
+            .entries
+            .iter()
+            .zip(&new_catalog.entries)
+            .enumerate()
+        {
+            let previous_generation = generation(before);
+            let next_generation = generation(after);
+            if next_generation < previous_generation {
+                return Err(Error::Stale);
+            }
+            let next = after.binding();
+            if let Some((binding, _)) = next {
+                if next_generation > previous_generation {
+                    if binding.identity.snapshot_id < old_catalog.next_snapshot_id {
+                        return Err(Error::Stale);
+                    }
+                } else if matches!(before, CatalogEntry::Free { .. }) {
+                    return Err(Error::Stale);
+                }
+            }
+            let Some((retained, _)) = before.binding() else {
+                continue;
+            };
+            let deadline = old.retention_deadlines[slot];
+            if new.online_age_ns < deadline && after != CatalogEntry::Active(retained) {
+                return Err(Error::Stale);
+            }
+            if let Some((binding, _)) = next
+                && next_generation == previous_generation
+                && (binding != retained
+                    || new.retention_deadlines[slot] < deadline
+                    || (matches!(before, CatalogEntry::Deleting { .. })
+                        && (before != after
+                            || (prior.has_committed_deletion(slot)
+                                && !selected.has_committed_deletion(slot)))))
+            {
+                return Err(Error::Stale);
+            }
         }
         selected.requalify_open();
         Ok(())
@@ -1181,6 +1232,41 @@ mod tests {
         });
         protection.retention_deadlines[slot as usize] = 15;
         protection.encode(raw).unwrap();
+    }
+
+    #[test]
+    fn checkpoint_cannot_requalify_writes_with_a_shortened_retention_deadline() {
+        let (mut disk, baseline, snapshots) = unified_fixture();
+        add_snapshot(&mut disk, 0, false, HISTORY_FILE);
+        add_snapshot(&mut disk, 3, false, HISTORY_FILE);
+        let mut running = validate_unified_resident(
+            &mut disk,
+            CHECKPOINT,
+            &baseline,
+            &snapshots,
+            &principals(),
+            &mut Workspace::new(),
+            |_, _, _| Ok(()),
+        )
+        .unwrap();
+        let mounted = running.snapshot.as_mut().unwrap();
+        let mut protected = mounted.protection.unwrap();
+        protected.retention_deadlines[0] = 21;
+        mounted.record_open(protected, &disk.0[&SNAPSHOT_PROTECTION_BLOCK]);
+
+        let mut selected = running;
+        let mounted = selected.snapshot.as_mut().unwrap();
+        mounted.close_writes();
+        protected.object_generation += 1;
+        protected.retention_deadlines[0] = 16;
+        mounted.protection = Some(protected);
+        assert_eq!(selected.retain_snapshot_writes(&running), Err(Error::Stale));
+        assert!(!selected.writes_open());
+
+        protected.retention_deadlines[0] = 22;
+        selected.snapshot.as_mut().unwrap().protection = Some(protected);
+        selected.retain_snapshot_writes(&running).unwrap();
+        assert!(selected.writes_open());
     }
 
     #[test]

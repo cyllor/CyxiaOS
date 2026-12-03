@@ -22,6 +22,13 @@ class NativeLocalClosureTests(unittest.TestCase):
                 self.assertEqual(report["status"], "FAIL")
                 self.assertIn(item, report["prohibited_active"])
 
+    def test_legacy_tls_cannot_enter_through_local_transport_features(self):
+        report = inspect_tree(
+            BASE + "cyxia-net-transport v0.1.0 (/workspace/crates/net-transport) [tls,legacy-cluster-tls]\n"
+        )
+        self.assertEqual(report["status"], "FAIL")
+        self.assertEqual(report["prohibited_features"], ["cyxia-net-transport/legacy-cluster-tls"])
+
     def test_missing_kernel_or_prototype_not_interpreted_as_success(self):
         report = inspect_tree("cyxia-prototype v0.1.0 (/workspace/crates/prototype)\n")
         self.assertEqual(report["status"], "FAIL")
@@ -35,6 +42,7 @@ class NativeLocalClosureTests(unittest.TestCase):
             ("cyxia-prototype", "legacy-d16-decode"),
             ("cyxia-kernel", "unified-runtime"),
             ("cyxia-kernel", "tcp-v13-selftest"),
+            ("cyxia-kernel", "prototype-runtime"),
             ("cyxia-kernel-core", "legacy-cluster"),
         ):
             with self.subTest(package=package, feature=feature):

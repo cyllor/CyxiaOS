@@ -11,6 +11,7 @@ pub mod journal;
 pub mod learning;
 pub mod local_volume;
 pub mod model;
+pub mod network_feedback_v4;
 pub mod snapshot;
 pub mod storage;
 

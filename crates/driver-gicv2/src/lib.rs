@@ -33,6 +33,24 @@ impl CpuTargets {
             return None;
         }
         let bits = self.0.load(core::sync::atomic::Ordering::Acquire);
+        Self::registered_bit(bits, slot)
+    }
+
+    /// Translate a nonempty logical CPU set through one registration snapshot.
+    /// A missing registration rejects the entire route.
+    pub fn target_mask(&self, slots: u8) -> Option<u8> {
+        if slots == 0 {
+            return None;
+        }
+        let bits = self.0.load(core::sync::atomic::Ordering::Acquire);
+        (0..8)
+            .filter(|&slot| slots & (1 << slot) != 0)
+            .try_fold(0, |mask, slot| {
+                Some(mask | Self::registered_bit(bits, slot)?)
+            })
+    }
+
+    fn registered_bit(bits: u64, slot: usize) -> Option<u8> {
         let target = (bits >> (slot * 8)) as u8;
         (target.count_ones() == 1).then_some(target)
     }

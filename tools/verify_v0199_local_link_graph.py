@@ -32,8 +32,9 @@ REQUIRED = frozenset(
 
 FEATURE_NAME_RE = re.compile(r"[\w.+-]+")
 PROHIBITED_FEATURES = {
-    "cyxia-kernel": frozenset({"unified-runtime", "tcp-v13-selftest"}),
+    "cyxia-kernel": frozenset({"unified-runtime", "tcp-v13-selftest", "prototype-runtime"}),
     "cyxia-kernel-core": frozenset({"legacy-cluster"}),
+    "cyxia-net-transport": frozenset({"legacy-cluster-tls"}),
     "cyxia-prototype": frozenset({"legacy-cluster", "cluster-engine", "legacy-d16-decode"}),
 }
 

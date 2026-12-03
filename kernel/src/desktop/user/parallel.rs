@@ -1,11 +1,18 @@
 //! Parallel CPU mechanism for the existing process/thread policy. CPU0 prepares
 //! each root, transfers owned contexts, drains the complete phase, and only then
-//! runs shared syscall/fault/service code. A worker can finish private clock
-//! reads within its own grant. Stopped roots retain stable mappings;
+//! runs shared syscall/fault/service code. The V0.30.2 candidate allows the BSP
+//! to execute a private turn in that same phase. Stopped roots retain stable mappings;
 //! mapping owners revoke affected PTEs before clearing or releasing backing.
 use super::*;
 use crate::machine::{dispatch, runtime};
 use cyxia_ai_runtime::{UserCandidate, UserDispatch};
+
+const FIRST_PHASE_CPU: usize = if cfg!(feature = "v0302-candidate") {
+    0
+} else {
+    1
+};
+const PHASE_SLOTS: usize = cyxia_arch_x86_64::interrupts::MAX_CPUS - FIRST_PHASE_CPU;
 
 #[derive(Clone, Copy)]
 struct CpuReceipt {
@@ -32,18 +39,20 @@ const EMPTY_RECEIPT: CpuReceipt = CpuReceipt {
     entered_ns: 0,
     returned_ns: 0,
 };
-// Every access is by CPU0 outside the drained AP user phase.
-static mut RECEIPTS: [CpuReceipt; 3] = [EMPTY_RECEIPT; 3];
+// Every access is by CPU0, after all worker address spaces have stopped.
+static mut RECEIPTS: [CpuReceipt; PHASE_SLOTS] = [EMPTY_RECEIPT; PHASE_SLOTS];
 pub(super) fn status(out: &mut impl Write) {
     let receipts = unsafe { *core::ptr::addr_of!(RECEIPTS) };
     for (index, receipt) in receipts.into_iter().enumerate() {
-        writeln!(out, "USER_AP cpu={} enters={} cancelled={} preemptions={} syscalls={} faults={} last_pid={} last_tid={} entered_ns={} returned_ns={} local_syscalls={} source=HPET_WALL cpu_billing=false\r",
-            index + 1, receipt.entries, receipt.cancelled, receipt.preemptions,
+        let cpu = index + FIRST_PHASE_CPU;
+        let label = if cpu == 0 { "USER_BSP" } else { "USER_AP" };
+        writeln!(out, "{label} cpu={} enters={} cancelled={} preemptions={} syscalls={} faults={} last_pid={} last_tid={} entered_ns={} returned_ns={} local_syscalls={} source=HPET_WALL cpu_billing=false\r",
+            cpu, receipt.entries, receipt.cancelled, receipt.preemptions,
             receipt.syscalls, receipt.faults, receipt.pid, receipt.tid,
             receipt.entered_ns, receipt.returned_ns, receipt.local_syscalls).unwrap();
     }
 }
-fn receipt(index: usize, pid: u32, tid: u32, done: &dispatch::Completion) {
+fn receipt(index: usize, pid: u32, tid: u32, done: &dispatch::ExitRecord) {
     let record = unsafe { &mut (*core::ptr::addr_of_mut!(RECEIPTS))[index] };
     if !done.entered {
         record.cancelled = record.cancelled.saturating_add(1);
@@ -238,7 +247,7 @@ impl Supervisor {
             .filter(|t| t.state == cyxia_ai_runtime::TaskState::Ready && !t.paused)
             .count()
             + ready.saturating_sub(1);
-        if online & 0b1110 == 0 {
+        if online & 0b1110 == 0 && !cfg!(feature = "v0302-candidate") {
             // Single-CPU machines retain the same existing synchronous backend.
             if let Some(choice) = super::process_dispatch_policy(&candidates) {
                 ai::record(AiDomain::CpuProcess, |c| c.proposal(choice.model));
@@ -254,11 +263,12 @@ impl Supervisor {
             }
             return;
         }
-        let mut jobs: [Option<dispatch::Job>; 3] = core::array::from_fn(|_| None);
-        let mut slices: [Option<Slice>; 3] = core::array::from_fn(|_| None);
-        let mut choices = [None; 3];
-        for index in 0..3 {
-            if online & (1 << (index + 1)) == 0 {
+        let mut jobs: [Option<dispatch::Job>; PHASE_SLOTS] = core::array::from_fn(|_| None);
+        let mut slices: [Option<Slice>; PHASE_SLOTS] = core::array::from_fn(|_| None);
+        let mut choices = [None; PHASE_SLOTS];
+        for index in 0..PHASE_SLOTS {
+            let cpu = index + FIRST_PHASE_CPU;
+            if online & (1 << cpu) == 0 {
                 continue;
             }
             let Some(choice) = super::process_dispatch_policy(&candidates) else {
@@ -281,29 +291,43 @@ impl Supervisor {
             }
         }
         // Publication starts only after every root and signal frame is complete.
-        // From here to full retirement CPU0 accesses NO user bytes or services.
+        // Only exclusively held contexts may run from here to full retirement.
+        // The supervisor performs no shared user-memory or service work.
         #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
         if ready != 0 {
             dispatch::begin_phase();
         }
         let mut tickets = [None; 3];
-        let mut completions: [Option<dispatch::Completion>; 3] = core::array::from_fn(|_| None);
+        let mut completions: [Option<dispatch::Completion>; PHASE_SLOTS] =
+            core::array::from_fn(|_| None);
         let started = now_ns();
-        for index in 0..3 {
-            let Some(mut job) = jobs[index].take() else {
+        for (job, slice) in jobs.iter_mut().zip(&slices) {
+            if let Some(job) = job {
+                job.deadline_ns =
+                    started.saturating_add(slice.as_ref().unwrap().budget_ms * 1_000_000);
+            }
+        }
+        for (index, ticket) in tickets.iter_mut().enumerate() {
+            let cpu = index + 1;
+            let slot = cpu - FIRST_PHASE_CPU;
+            let Some(job) = jobs[slot].take() else {
                 continue;
             };
-            job.deadline_ns =
-                started.saturating_add(slices[index].as_ref().unwrap().budget_ms * 1_000_000);
-            match dispatch::submit(index + 1, job) {
+            match dispatch::submit(cpu, job) {
                 Ok(submission) => {
-                    tickets[index] = Some(submission.ticket);
+                    *ticket = Some(submission.ticket);
                     // Failed IPI delivery does not return ownership. Drain will
                     // retry the stop/wake and require actual completion.
                     let _ = submission.wake;
                 }
-                Err((_error, job)) => jobs[index] = Some(job),
+                Err((_error, job)) => jobs[slot] = Some(job),
             }
+        }
+        #[cfg(feature = "v0302-candidate")]
+        if let Some(job) = jobs[0].take() {
+            // Peers already own their transferred jobs. The BSP uses the
+            // same hardware return path and retains its own private result.
+            completions[0] = Some(dispatch::execute_local(job));
         }
         if tickets.iter().any(Option::is_some) {
             // Session workers keep their already granted, timer-bounded quanta:
@@ -318,7 +342,7 @@ impl Supervisor {
                         if let Some(done) =
                             dispatch::try_collect(ticket).expect("owned dispatch ticket")
                         {
-                            completions[index] = Some(done);
+                            completions[index + 1 - FIRST_PHASE_CPU] = Some(done);
                             tickets[index] = None;
                             if !cfg!(feature = "cosmic-session") {
                                 break 'phase;
@@ -358,7 +382,7 @@ impl Supervisor {
                     .expect("AP drain failed; retain all backing");
                 for (index, done) in drained.completions.into_iter().enumerate() {
                     if done.is_some() {
-                        completions[index] = done;
+                        completions[index + 1 - FIRST_PHASE_CPU] = done;
                     }
                 }
             }
@@ -377,20 +401,25 @@ impl Supervisor {
                 .quiescent()
                 .expect("completed root must be stopped");
         }
-        let mut outcomes = [None; 3];
-        for index in 0..3 {
+        let mut outcomes = [None; PHASE_SLOTS];
+        for index in 0..PHASE_SLOTS {
             let Some(choice) = choices[index] else {
                 continue;
             };
             let (job, exit, entered, elapsed) = if let Some(done) = completions[index].take() {
                 let runner = &mut self.runners[choice.index];
-                receipt(index, runner.status.pid, runner.thread.tid, &done);
-                runner.status.syscalls = runner.status.syscalls.saturating_add(done.local_syscalls);
+                receipt(index, runner.status.pid, runner.thread.tid, &done.record);
+                runner.status.syscalls = runner
+                    .status
+                    .syscalls
+                    .saturating_add(done.record.local_syscalls);
                 (
                     done.job,
-                    done.exit,
-                    done.entered,
-                    done.returned_ns.saturating_sub(done.entered_ns),
+                    done.record.exit,
+                    done.record.entered,
+                    done.record
+                        .returned_ns
+                        .saturating_sub(done.record.entered_ns),
                 )
             } else {
                 (
@@ -407,7 +436,7 @@ impl Supervisor {
             outcomes[index] = Some((exit, entered, elapsed));
         }
         // Restore every runner before a completion can address another process.
-        for index in 0..3 {
+        for index in 0..PHASE_SLOTS {
             let Some(choice) = choices[index] else {
                 continue;
             };

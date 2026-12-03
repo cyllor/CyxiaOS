@@ -15,7 +15,7 @@
 use super::Error;
 use super::boot_epoch_v1::BootEpochStoreV1;
 use super::file_index_v0199::SecurityStateStoreV2;
-use super::file_media_v0199::{SnapshotMediaKind, crc32c_zeroed, probe_snapshot_media_pair};
+use super::file_media_v0199::{baseline_superblock_pair, crc32c_zeroed};
 use super::file_structure_v1::{INODE_BYTES, INODES, SystemKind, SystemObject};
 use super::snapshot_service_v4::PRINCIPALS;
 
@@ -296,15 +296,7 @@ pub fn unified_map_from_baseline(
 /// full redo-area high-epoch preflight before any replay; this gate performs
 /// no redo scan, no mount and no writes.
 pub fn unified_superblock_pair(first: &[u8], second: &[u8]) -> Result<SuperblockV1, Error> {
-    let probe = probe_snapshot_media_pair(first, second)?;
-    if probe.kind != SnapshotMediaKind::BaselineV1 {
-        return Err(Error::Unauthorized);
-    }
-    if SuperblockV1::decode(first)?.generation == probe.generation {
-        SuperblockV1::decode(first)
-    } else {
-        SuperblockV1::decode(second)
-    }
+    baseline_superblock_pair(first, second)
 }
 
 // ---------------------------------------------------------------------------
