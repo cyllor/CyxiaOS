@@ -62,23 +62,40 @@ def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUN
             require(crc32c(body)==payload_crc and not any(data[64+expected:]),'invalid redo body/padding')
             return kind,r_txid,r_lsn,epoch,home,index,count,body
 
-        # Migration must not silently export an older checkpoint when any
-        # aligned journal record suggests a newer epoch. Keep historical
-        # diagnostic replay behavior unchanged unless strict custody is asked.
+        # Strict offline export needs positive custody of every aligned
+        # journal block. A malformed nonempty head cannot prove absence of a
+        # newer epoch. Only a fully checked REDO envelope can account for its
+        # opaque continuation; historical diagnostic replay is unchanged.
         if require_epoch_custody:
-            for block in range(2, 4098):
+            block = 2
+            while block < 4098:
                 head = read(block)
-                if head[:6] != struct.pack('<IH', 0x43594c47, 1):
+                if not any(head):
+                    block += 1
                     continue
-                if struct.unpack_from('<H', head, 6)[0] not in (1, 2, 3):
-                    continue
-                if struct.unpack_from('<Q', head, 32)[0] <= sb['epoch']:
-                    continue
+                recognizable_newer = (head[:6] == struct.pack('<IH', 0x43594c47, 1)
+                                      and struct.unpack_from('<H', head, 6)[0] in (1, 2, 3)
+                                      and struct.unpack_from('<Q', head, 32)[0] > sb['epoch'])
                 try:
-                    record_envelope(block)
+                    kind, found, seq, epoch, home, index, count, _ = record_envelope(block)
+                    require(epoch > 0 and found > 0 and seq > 0, 'invalid log identity')
+                    require((kind == 2 and 4098 <= home < redo_end and 0 <= index < count <= 128)
+                            or (kind != 2 and home == index == count == 0), 'invalid log fields')
                 except ValueError as error:
-                    raise ValueError(f'ambiguous newer log epoch at journal block {block}: {error}') from error
-                raise ValueError(f'verified newer log epoch at journal block {block}')
+                    reason = 'ambiguous newer log epoch' if recognizable_newer else 'unproven redo custody'
+                    raise ValueError(f'{reason} at journal block {block}: {error}') from error
+                if epoch > sb['epoch']:
+                    raise ValueError(f'verified newer log epoch at journal block {block}')
+                if kind == 2:
+                    # Preserve the earlier fail-closed high-epoch check even
+                    # inside a verified envelope if the aligned tail itself
+                    # claims a newer record. This is ambiguous, not replay.
+                    tail = read(block + 1)
+                    if (tail[:6] == struct.pack('<IH', 0x43594c47, 1)
+                            and struct.unpack_from('<H', tail, 6)[0] in (1, 2, 3)
+                            and struct.unpack_from('<Q', tail, 32)[0] > sb['epoch']):
+                        raise ValueError(f'ambiguous newer log epoch in REDO continuation at journal block {block + 1}')
+                block += 2 if kind == 2 else 1
 
         def record(block):
             kind,r_txid,r_lsn,epoch,home,index,count,body=record_envelope(block)
