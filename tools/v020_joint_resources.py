@@ -100,6 +100,18 @@ def verify_joint_io(raw, seed, epoch, *, required=("open_writes", "file_fsync", 
         require(not durable & ~active and active.bit_count() <= count and durable.bit_count() <= flushes
                 and (start <= first <= finish <= last if count else first == finish == active == durable == 0),
                 f"inconsistent protected operation counts for {owner}")
+        # record_transfer derives first/last and both bitmaps from the same
+        # completion timestamp. It records only the first 64 windows after
+        # START, so later operations must not fabricate a represented window.
+        if count:
+            first_bit = first // WINDOW_NS - start_window
+            last_bit = finish // WINDOW_NS - start_window
+            allowed = (((1 << (min(last_bit, 63) + 1)) - 1) ^ ((1 << first_bit) - 1)
+                       if first_bit < 64 else 0)
+            endpoints = ((1 << first_bit) if first_bit < 64 else 0) | (
+                (1 << last_bit) if last_bit < 64 else 0)
+            require(not active & ~allowed and active & endpoints == endpoints,
+                    f"inconsistent protected operation windows for {owner}")
         if owner == "open_writes" and requalified_open:
             require(reads > 0 and writes == flushes == 0,
                     "OPEN requalification did not remain read-only under pressure")

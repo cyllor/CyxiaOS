@@ -1,10 +1,17 @@
 """Independent checker regressions for measured diagnostic CPU0 evidence."""
 
 import struct
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from v0199_budget_trace import (
     HEADER, MAGIC, ROW, SEC_S_ROLE_TURNS, TRACE_BYTES, WINDOW, verify_sustained, verify_trace,
+)
+from v020_joint_resources import (
+    BLOCK_BYTES, CHAIN_WORDS, DMA_CHAINS, HEADER_WORDS, OWNERS, OWNER_WORDS,
+    QUEUE_BYTES, SECTOR, SECTORS, TRACE_WORDS, TRANSFER, WINDOW_NS, verify_joint_io,
 )
 from verify_v020_g1_joint_budget import shared_load_overlap
 from verify_v020_sec_s import loaded_role_windows, saturated_windows
@@ -154,6 +161,86 @@ class BudgetTraceTests(unittest.TestCase):
         self.assertEqual([row["window"] for row in saturated_windows(replay)], list(range(10, 18)))
         d01.remove(20)
         self.assertEqual(shared_load_overlap(loaded, audit, io, d01)["audit_drain_with_d01_and_held_dma"], [])
+
+
+class JointIoWindowTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.seed = Path(tmp.name) / "seed.raw"
+        seed_size = SECTORS[-1] * SECTOR + TRANSFER
+        with self.seed.open("wb") as disk:
+            disk.truncate(seed_size)
+            disk.seek(0)
+            disk.write(b"\x7f")
+        self.queue_pa = 0x100000
+        self.queue = bytearray(QUEUE_BYTES)
+        self.words = [0] * TRACE_WORDS
+        self.start_window = 20
+        self.words[:HEADER_WORDS] = [1, 2, self.ns(0), 8, 6, 2, 12, 0, 0, 1, 16,
+                                     self.ns(70), 0, 0]
+        with self.seed.open("rb") as disk:
+            for slot, sector in enumerate(SECTORS):
+                request = (3 + slot) * BLOCK_BYTES
+                response = (3 + DMA_CHAINS + slot) * BLOCK_BYTES
+                struct.pack_into("<QIHH", self.queue, slot * 32,
+                                 self.queue_pa + request, 16, 1, slot * 2 + 1)
+                struct.pack_into("<QIHH", self.queue, slot * 32 + 16,
+                                 self.queue_pa + response, TRANSFER + 1, 2, 0)
+                struct.pack_into("<IIQ", self.queue, request, 0, 0, sector)
+                disk.seek(sector * SECTOR)
+                data = disk.read(TRANSFER)
+                self.queue[response:response + TRANSFER] = data
+                at = HEADER_WORDS + slot * CHAIN_WORDS
+                self.words[at:at + CHAIN_WORDS] = [sector, slot, 1, *struct.unpack("<4Q", sha256(data).digest())]
+        self.owner("open_writes", 1, 0, 0, 1, 1, 1 << 1, 0)
+        self.owner("file_fsync", 1, 1, 1, 2, 2, 1 << 2, 1 << 2)
+        self.owner("audit", 1, 1, 1, 3, 3, 1 << 3, 1 << 3)
+
+    def ns(self, offset):
+        return (self.start_window + offset) * WINDOW_NS + 1
+
+    def owner(self, name, reads, writes, flushes, first, last, active, durable):
+        at = HEADER_WORDS + len(SECTORS) * CHAIN_WORDS + OWNERS.index(name) * OWNER_WORDS
+        self.words[at:at + OWNER_WORDS] = [reads, writes, flushes, self.ns(first), self.ns(last), active, durable]
+
+    def verify(self):
+        total = len(SECTORS)
+        for i in range(len(OWNERS)):
+            at = HEADER_WORDS + len(SECTORS) * CHAIN_WORDS + i * OWNER_WORDS
+            reads, writes, flushes = self.words[at:at + 3]
+            total += 2 * (reads + writes) + flushes
+        self.words[12:14] = [total, total]
+        for off in (BLOCK_BYTES + 2, 2 * BLOCK_BYTES + 2):
+            struct.pack_into("<H", self.queue, off, total)
+        return verify_joint_io({"trace": struct.pack(f"<{TRACE_WORDS}Q", *self.words),
+                                "queue": self.queue, "pa": self.queue_pa},
+                               self.seed, 2, requalified_open=True)
+
+    def test_valid_windows_and_capacity_boundary(self):
+        self.assertEqual(self.verify()["status"], "PASS")
+        self.owner("other", 2, 0, 0, 63, 64, 1 << 63, 0)
+        self.assertEqual(self.verify()["operations"]["other"]["windows_with_io"], [83])
+        self.owner("other", 1, 0, 0, 64, 64, 0, 0)
+        self.assertEqual(self.verify()["operations"]["other"]["windows_with_io"], [])
+
+    def test_rejects_impossible_or_missing_activity_windows(self):
+        cases = (
+            ("open_writes", 1, 0, 0, 1, 1, 1 << 4, 0),
+            ("file_fsync", 1, 1, 1, 2, 2, 1 << 1, 1 << 1),
+            ("audit", 1, 1, 1, 3, 3, 1 << 6, 1 << 6),
+            ("open_writes", 1, 0, 0, 1, 1, 0, 0),
+            ("other", 2, 0, 0, 1, 3, 1 << 2, 0),
+            ("other", 2, 0, 0, 63, 64, 0, 0),
+            ("other", 1, 0, 0, 64, 64, 1 << 63, 0),
+        )
+        original = self.words.copy()
+        for case in cases:
+            with self.subTest(case=case):
+                self.words[:] = original
+                self.owner(*case)
+                with self.assertRaisesRegex(ValueError, "protected operation windows"):
+                    self.verify()
 
 
 if __name__ == "__main__":
