@@ -315,6 +315,72 @@ class SnapshotVolume(unittest.TestCase):
         self.assertFalse(refused.exists())
         self.assertEqual(self.read(4097), suspect)
 
+    def test_g1_export_rejects_unattributed_damaged_redo_headers(self):
+        from v020_g1_export_v2 import export_volume
+
+        self.checkpointed_history()
+        for at in (2, 4097):
+            for offset in (0, 4, 6):  # magic, version, kind
+                with self.subTest(block=at, identity_offset=offset):
+                    suspect = self.record(1, 5, struct.pack('<IIQ', 1, 0, BLOCK))
+                    struct.pack_into('<Q', suspect, 32, 3)
+                    suspect[56:60] = bytes(4)
+                    struct.pack_into('<I', suspect, 56, crc32c(suspect[:64]))
+                    suspect[offset] ^= 0x80
+                    self.write(at, suspect)
+                    before = self.path.stat()
+                    output = self.path.with_name(f'damaged-{at}-{offset}.zip')
+                    try:
+                        with self.assertRaisesRegex(ValueError, 'unproven redo custody'):
+                            export_volume(self.path, output)
+                        self.assertFalse(output.exists())
+                        self.assertEqual(self.path.stat().st_mtime_ns, before.st_mtime_ns)
+                        self.assertEqual(self.read(at), suspect)
+                    finally:
+                        self.write(at, bytes(BLOCK))
+                        output.unlink(missing_ok=True)
+
+    def test_g1_export_accepts_verified_opaque_redo_continuation(self):
+        from v020_g1_export_v2 import export_volume
+
+        # Old valid REDO occupies two blocks. Its tail is payload, not a
+        # record header, even when the aligned block is nonzero.
+        self.checkpointed_history()
+        image = bytearray(BLOCK)
+        image[-64:] = b'P' * 64
+        record = self.record(2, 2, image, 4102, 0, 1)
+        self.write(4095, record)
+        output = self.path.with_name('opaque-continuation.zip')
+        self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
+        self.assertEqual(self.read(4096), record[BLOCK:])
+
+    def test_g1_export_rejects_unowned_tail_and_conflicting_continuation(self):
+        from v020_g1_export_v2 import export_volume
+
+        self.checkpointed_history()
+        output = self.path.with_name('ambiguous-continuation.zip')
+        # An aligned orphan cannot be dismissed as an opaque REDO tail.
+        orphan = b'P' * 64 + bytes(BLOCK - 64)
+        self.write(4097, orphan)
+        with self.assertRaisesRegex(ValueError, 'unproven redo custody'):
+            export_volume(self.path, output)
+        self.assertFalse(output.exists())
+        self.assertEqual(self.read(4097), orphan)
+        self.write(4097, bytes(BLOCK))
+        # A fully CRC-valid outer record still cannot hide a recognizable
+        # newer header at the start of its aligned continuation.
+        newer = self.record(1, 5, struct.pack('<IIQ', 1, 0, BLOCK))
+        struct.pack_into('<Q', newer, 32, 3)
+        newer[56:60] = bytes(4)
+        struct.pack_into('<I', newer, 56, crc32c(newer[:64]))
+        image = bytes(BLOCK - 64) + newer[:64]
+        enclosing = self.record(2, 2, image, 4102, 0, 1)
+        self.write(4095, enclosing)
+        with self.assertRaisesRegex(ValueError, 'ambiguous newer log epoch'):
+            export_volume(self.path, output)
+        self.assertFalse(output.exists())
+        self.assertEqual(self.read(4096), enclosing[BLOCK:])
+
     @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
     def test_g1_export_authenticates_old_state_and_each_active_acl_view(self):
         from test_v020_signed_scratch_vector import sign_scratch_fixture, signed_vector
