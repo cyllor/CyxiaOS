@@ -204,6 +204,11 @@ impl Gic {
         #[cfg(not(target_arch = "aarch64"))]
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
     }
+    /// Number of implemented GICv2 CPU interfaces, from GICD_TYPER.CPUNumber.
+    pub fn cpu_interface_count(&self) -> u32 {
+        ((unsafe { self.read(self.dist, 4) } >> 5) & 7) + 1
+    }
+
     /// Historical explicit target-bit-index adapter. New topology-aware
     /// callers must use the hardware-registered target mask instead.
     pub fn route_masked_spi(&self, id: u32, cpu: u16) -> Result<(), PlatformError> {
@@ -249,11 +254,20 @@ impl Gic {
     /// Read this CPU interface's banked target bit. Logical CPU indices must
     /// not be assumed to equal a GICv2 target-list bit.
     pub fn local_target_mask(&self) -> Result<u8, PlatformError> {
+        self.discover_local_target()?
+            .ok_or(PlatformError::Unsupported)
+    }
+
+    /// A zero target is meaningful only with one implemented CPU interface.
+    pub fn discover_local_target(&self) -> Result<Option<u8>, PlatformError> {
         let mask = unsafe { core::ptr::read_volatile((self.dist + 0x800) as *const u8) };
-        if mask.count_ones() != 1 {
-            return Err(PlatformError::Unsupported);
+        if mask.count_ones() == 1 {
+            Ok(Some(mask))
+        } else if mask == 0 && self.cpu_interface_count() == 1 {
+            Ok(None)
+        } else {
+            Err(PlatformError::Unsupported)
         }
-        Ok(mask)
     }
     /// Publish an SGI to an explicit, previously registered CPU target list.
     /// The return proves the MMIO notification was issued, never that a remote

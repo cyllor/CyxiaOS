@@ -18,9 +18,9 @@ use cyxia_arch_aarch64::{cpu, timer};
 use cyxia_driver_gicv2::{CpuTargets, Gic, IrqAck};
 
 #[cfg(feature = "v020-production")]
-const CORES: usize = 4;
+pub(crate) const CPU_CAPACITY: usize = 4; // exception scratch and evidence format
 #[cfg(feature = "v020-production")]
-const ALL_CORES: u64 = (1 << CORES) - 1;
+const SUPPORTED_CPU_MASK: u64 = (1 << CPU_CAPACITY) - 1;
 #[cfg(feature = "v020-production")]
 const STOP_SGI: u8 = 15;
 // Exactly one irreversible terminal stop per boot. This generation never
@@ -39,6 +39,8 @@ mod dma_fixture;
 
 #[cfg(feature = "v020-production")]
 static TARGETS: CpuTargets = CpuTargets::new();
+#[cfg(feature = "v020-production")]
+static REGISTERED_CPUS: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(feature = "v020-production")]
 #[repr(C)]
@@ -79,7 +81,7 @@ struct StopRecord {
     ended: AtomicU64,
     frequency: AtomicU64,
     sent_targets: AtomicU64,
-    cpus: [StopCpu; CORES],
+    cpus: [StopCpu; CPU_CAPACITY],
     // The ACK verdict seals independently of this best-effort owner record.
     uart_began: AtomicU64,
     uart_ended: AtomicU64,
@@ -103,7 +105,7 @@ static CYXIA_STOP_EVIDENCE: StopRecord = StopRecord {
     ended: AtomicU64::new(0),
     frequency: AtomicU64::new(0),
     sent_targets: AtomicU64::new(0),
-    cpus: [const { StopCpu::empty() }; CORES],
+    cpus: [const { StopCpu::empty() }; CPU_CAPACITY],
     uart_began: AtomicU64::new(0),
     uart_ended: AtomicU64::new(0),
     uart_sequence: AtomicU64::new(0),
@@ -190,37 +192,52 @@ const _: () = {
 /// A CPU registers its own hardware target and MPIDR after attaching its
 /// banked GIC interface. A failed target registration leaves stop unavailable.
 #[cfg(feature = "v020-production")]
-pub(crate) fn register_cpu(gic: &Gic, slot: usize) {
+pub(crate) fn register_cpu(gic: &Gic, slot: usize, only_cpu: bool) {
     let Some(row) = CYXIA_STOP_EVIDENCE.cpus.get(slot) else {
         return;
     };
     if cpu::registered_slot() != Some(slot) {
         return;
     }
-    let Ok(target) = gic.local_target_mask() else {
-        return;
+    let target = match gic.discover_local_target() {
+        Ok(Some(target)) => {
+            if TARGETS.register(slot, target).is_err() || gic.enable(u32::from(STOP_SGI)).is_err() {
+                return;
+            }
+            target
+        }
+        // A uniprocessor GIC can omit the target registers. With exactly
+        // the boot CPU admitted and one implemented interface, this is local
+        // stop custody and no remote SGI target is required.
+        Ok(None) if only_cpu && slot == 0 => 0,
+        _ => return,
     };
-    if TARGETS.register(slot, target).is_err() || gic.enable(u32::from(STOP_SGI)).is_err() {
-        return;
-    }
     row.affinity.store(cpu::affinity(), Ordering::Relaxed);
-    row.target.store(u64::from(target), Ordering::Release);
+    row.target.store(u64::from(target), Ordering::Relaxed);
+    REGISTERED_CPUS.fetch_or(1 << slot, Ordering::Release);
 }
 
 /// CPU0 calls this only after acquiring the ordinary SMP online word. A
 /// not-yet-registered system still closes admission and parks locally.
 #[cfg(feature = "v020-production")]
-pub(crate) fn publish_ready(online: u64) {
+pub(crate) fn publish_ready(expected: u64, online: u64) -> bool {
     let stop = &CYXIA_STOP_EVIDENCE;
-    if online == ALL_CORES
-        && stop
-            .cpus
-            .iter()
-            .all(|row| row.target.load(Ordering::Acquire) != 0)
+    if expected & 1 == 0
+        || expected & !SUPPORTED_CPU_MASK != 0
+        || online != expected
+        || cpu::exception_admission_closed()
     {
-        stop.magic.store(0x4359_5853_544f_5001, Ordering::Relaxed);
-        stop.ready.store(1, Ordering::Release);
+        return false;
     }
+    if REGISTERED_CPUS.load(Ordering::Acquire) != expected
+        || (expected != 1 && TARGETS.target_mask(expected as u8).is_none())
+    {
+        return false;
+    }
+    stop.expected.store(expected, Ordering::Relaxed);
+    stop.magic.store(0x4359_5853_544f_5001, Ordering::Relaxed);
+    stop.ready.store(1, Ordering::Release);
+    !cpu::exception_admission_closed()
 }
 
 #[cfg(feature = "v020-production")]
@@ -270,10 +287,11 @@ fn publish_ack(row: &StopCpu, token: u64, affinity: u64, irq: u64) {
 }
 
 #[cfg(feature = "v020-production")]
-fn collect(stop: &StopRecord, token: u64, began: u64, until: u64) -> u64 {
+fn collect(stop: &StopRecord, expected: u64, token: u64, began: u64, until: u64) -> u64 {
     let mut mask = 0;
     for (slot, row) in stop.cpus.iter().enumerate() {
-        if row.ack_token.load(Ordering::Acquire) == token
+        if expected & (1 << slot) != 0
+            && row.ack_token.load(Ordering::Acquire) == token
             && row.ack_affinity.load(Ordering::Relaxed) == row.affinity.load(Ordering::Relaxed)
             && (began..=until).contains(&row.ack_ticks.load(Ordering::Relaxed))
         {
@@ -286,8 +304,8 @@ fn collect(stop: &StopRecord, token: u64, began: u64, until: u64) -> u64 {
 #[cfg(feature = "v020-production")]
 fn coordinate(slot: usize, gic: &Gic, stop: &StopRecord, token: u64, began: u64) {
     let frequency = timer::frequency();
-    let targets = TARGETS.target_mask((ALL_CORES & !(1 << slot)) as u8);
-    stop.expected.store(ALL_CORES, Ordering::Relaxed);
+    let expected = stop.expected.load(Ordering::Relaxed);
+    let targets = TARGETS.target_mask((expected & !(1 << slot)) as u8);
     stop.began.store(began, Ordering::Relaxed);
     stop.frequency.store(frequency, Ordering::Relaxed);
     // No ordinary service is resumed after this request or on timeout.
@@ -306,8 +324,8 @@ fn coordinate(slot: usize, gic: &Gic, stop: &StopRecord, token: u64, began: u64)
             if ended < began || ended > until {
                 break;
             }
-            confirmed = collect(stop, token, began, until);
-            if confirmed == ALL_CORES || ended == until {
+            confirmed = collect(stop, expected, token, began, until);
+            if confirmed == expected || ended == until {
                 break;
             }
             core::hint::spin_loop();
@@ -319,13 +337,10 @@ fn coordinate(slot: usize, gic: &Gic, stop: &StopRecord, token: u64, began: u64)
     }
     stop.ended.store(ended, Ordering::Relaxed);
     stop.confirmed.store(confirmed, Ordering::Relaxed);
-    stop.unknown
-        .store(ALL_CORES & !confirmed, Ordering::Relaxed);
-    stop.result.store(
-        if confirmed == ALL_CORES { 1 } else { 2 },
-        Ordering::Release,
-    );
-    stop_dma(token, confirmed == ALL_CORES);
+    stop.unknown.store(expected & !confirmed, Ordering::Relaxed);
+    stop.result
+        .store(if confirmed == expected { 1 } else { 2 }, Ordering::Release);
+    stop_dma(token, confirmed == expected);
     report_stop(slot, stop, token, confirmed, frequency);
 }
 
@@ -410,7 +425,7 @@ fn report_stop(slot: usize, stop: &StopRecord, token: u64, confirmed: u64, frequ
         payload[13] = hex_digit(token >> 8);
         payload[17] = hex_digit(slot as u64);
         payload[21] = hex_digit(confirmed);
-        payload[25] = hex_digit(ALL_CORES & !confirmed);
+        payload[25] = hex_digit(stop.unknown.load(Ordering::Relaxed));
         // A secondary owner cannot race with an unconfirmed CPU0 writer.
         attempt = emergency_stop_write(&payload, began, until, slot == 0 || confirmed & 1 != 0);
     }
@@ -449,6 +464,10 @@ extern "C" fn exception_quiescent_stop(kind: u64) -> ! {
         let Some(row) = stop.cpus.get(slot) else {
             cyxia_stop_park()
         };
+        let expected = stop.expected.load(Ordering::Relaxed);
+        if expected & (1 << slot) == 0 {
+            cyxia_stop_park()
+        }
         let affinity = cpu::affinity();
         if affinity != row.affinity.load(Ordering::Relaxed) {
             cyxia_stop_park()
@@ -465,7 +484,11 @@ extern "C" fn exception_quiescent_stop(kind: u64) -> ! {
         } else {
             elect(candidate)
         };
-        if token >> 8 != GENERATION || !(1..=CORES as u64).contains(&(token & 0xff)) {
+        let owner = token & 0xff;
+        if token >> 8 != GENERATION
+            || !(1..=CPU_CAPACITY as u64).contains(&owner)
+            || expected & (1 << (owner - 1)) == 0
+        {
             cyxia_stop_park()
         }
         let irq = if matches!(kind & !OBSERVED_CLOSURE, 5 | 9) {
@@ -515,7 +538,10 @@ pub(crate) fn stop(reason: u64) -> ! {
     unsafe { cyxia_terminal_stop(reason) }
 }
 
-#[cfg(feature = "v020-panic-stop-selftest")]
+#[cfg(any(
+    feature = "v020-panic-stop-selftest",
+    feature = "v0302-resident-stop-selftest"
+))]
 #[inline(never)]
 #[unsafe(export_name = "cyxia_request_quiescent_stop")]
 pub(crate) fn exercise(info: &cyxia_contracts::BootInfo) -> ! {
@@ -523,7 +549,7 @@ pub(crate) fn exercise(info: &cyxia_contracts::BootInfo) -> ! {
     dma_fixture::stage(info).expect("DMA stop fixture startup");
     #[cfg(not(feature = "v020-panic-stop-dma-selftest"))]
     let _ = info;
-    // Both deliberate software stops run after a normal four-core bring-up.
+    // Deliberate software stops use the same bring-up as their resident lane.
     #[cfg(feature = "v020-panic-stop-late-selftest")]
     panic!("requested terminal stop");
     #[cfg(not(feature = "v020-panic-stop-late-selftest"))]
@@ -532,7 +558,7 @@ pub(crate) fn exercise(info: &cyxia_contracts::BootInfo) -> ! {
 
 #[cfg(feature = "v020-panic-stop-late-selftest")]
 pub(crate) fn hold_healthy_peer_until_result(slot: usize) {
-    if slot != CORES - 1 {
+    if slot != CPU_CAPACITY - 1 {
         return;
     }
     // The healthy last peer explicitly defers its first IRQ enable until

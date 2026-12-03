@@ -42,7 +42,8 @@ jobs:
             --features cyxia-kernel-core/v0301-candidate,cyxia-kernel-core/v0302-candidate,cyxia-net-transport/tls \
             2>&1 | tee artifacts/v0302-host/workspace.log
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
-            tools.test_os_x86 tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
+            tools.test_os_x86 tools.test_verify_v020_resident \
+            tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
             2>&1 | tee artifacts/v0302-host/python.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -97,6 +98,24 @@ jobs:
           sha256sum target/aarch64-unknown-none-softfloat/debug/cyxia-kernel \
             > artifacts/v0302-native/aarch64-elf.sha256
           python3 -B tools/os_x86.py build --feature v0302-candidate --output artifacts/v0302-x86
+      - name: Link the local Echo roles with public fixture identity
+        run: |
+          set -euo pipefail
+          identity="$(mktemp -d)"
+          trap 'rm -f -- "$identity/cert.der" "$identity/peer.pin"; rmdir -- "$identity"' EXIT
+          cp crates/net-transport/tests/fixtures/b-test-cert.der "$identity/cert.der"
+          PYTHONPATH=tools python3 -B -c \
+            'from pathlib import Path; import sys; from verify_v0199_sec_n import PEER_NODE; Path(sys.argv[1]).write_bytes(PEER_NODE)' \
+            "$identity/peer.pin"
+          CYXIA_LOCAL_ECHO_IDENTITY="$identity" \
+          CC_aarch64_unknown_none=clang \
+          CFLAGS_aarch64_unknown_none='--target=aarch64-none-elf -ffreestanding -fno-stack-protector -mno-outline-atomics -DRING_CORE_NOSTDLIBINC' \
+          RUSTFLAGS='-C relocation-model=static -C code-model=large -C strip=debuginfo' \
+            cargo build --locked --offline --release --manifest-path user/local-echo/Cargo.toml \
+              --features guest-resident --target aarch64-unknown-none \
+              2>&1 | tee artifacts/v0302-native/local-echo-build.log
+          sha256sum target/aarch64-unknown-none/release/cyxia-{local-echo,echo-signer,echo-ingress} \
+            > artifacts/v0302-native/local-echo-elf.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

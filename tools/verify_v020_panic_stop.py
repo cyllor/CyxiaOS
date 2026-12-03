@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the explicit healthy four-CPU terminal-stop fixture on Cortex-A53."""
+"""Verify the explicit healthy resident terminal-stop fixture on Cortex-A53."""
 import argparse
 import base64
 import json
@@ -15,14 +15,15 @@ import zlib
 from check_elf import boot_profile, symbol
 from run_qemu import Qmp
 from transport import FrameDecoder
+from v020_production_modes import rows as report_rows
 from v020_production_qemu import connect_qmp, sha, shutdown
 from verify_smp import require
+from verify_v020_resident import RESIDENT_CPU_COUNTS, verify_boot_topology
 
 MAGIC = 0x43595853544F5001
 DMA_MAGIC = 0x435958444D415301
 DMA_DEVICES = ((1, 3), (2, 1), (4, 1))  # (VirtIO device ID, registered queue mask)
 SGI = 15
-ALL = 15
 HEADER = 11
 ROW = 6
 UART = HEADER + ROW * 4
@@ -31,10 +32,12 @@ SCRATCH_FATAL = 400
 SOFTWARE_STOP_KIND = 16
 PAGE = 4096
 RAM_BASE = 0x40000000
+GICD_TYPER = 0x0800_0004
+GICD_ITARGETSR0 = 0x0800_0800
 READONLY_RAM_PAGE = 0x0060000000000783
 
 
-def stopped_cpus(qmp, park):
+def stopped_cpus(qmp, park, cpus=4):
     registers = qmp.execute("human-monitor-command", {"command-line": "info registers -a"})
     blocks = re.split(r"CPU#(\d+)\b", registers)
     rows = {}
@@ -47,27 +50,31 @@ def stopped_cpus(qmp, park):
         require(park["va"] + 4 <= pc <= park["va"] + 8, f"CPU{index} left its terminal wait")
         require(pstate & 0x3DF == 0x3C5, f"CPU{index} is not masked EL1h")
         rows[int(index)] = {"pc": f"{pc:#x}", "pstate": f"{pstate:#x}"}
-    require(set(rows) == set(range(4)), "could not enumerate all four stop PCs")
+    require(set(rows) == set(range(cpus)), "could not enumerate all stop PCs")
     return rows
 
 
-def validate_record(data, late_peer=False):
+def validate_record(data, late_peer=False, cpus=4):
+    require(cpus in RESIDENT_CPU_COUNTS and (cpus == 4 or not late_peer),
+            "unsupported terminal-stop topology")
     require(len(data) == 4096, "incomplete protected stop record")
     words = struct.unpack_from("<" + "Q" * (HEADER + ROW * 4), data)
     magic, ready, token, expected, confirmed, unknown, result, began, ended, hz, sent = words[:HEADER]
     require((magic, ready) == (MAGIC, 1), "stop record was never armed after CPU registration")
     require(token == 0x101, "healthy CPU0 did not retain the first-owner generation")
-    expected_result = (ALL, 7, 8, 2) if late_peer else (ALL, ALL, 0, 1)
+    online = (1 << cpus) - 1
+    expected_result = (15, 7, 8, 2) if late_peer else (online, online, 0, 1)
     require((expected, confirmed, unknown, result) == expected_result,
             "terminal classification differs from the expected ACK set")
     require(hz >= 10 and 0 < began <= ended, "invalid monotonic stop timer")
     cutoff = began + hz // 10
     require(late_peer or ended <= cutoff, "healthy stop exceeded the 100 ms monotonic budget")
     rows = []
-    for slot in range(4):
+    for slot in range(cpus):
         index = HEADER + slot * ROW
         affinity, target, ack, observed, ticks, irq = words[index:index + ROW]
-        require(0 < target <= 128 and target.bit_count() == 1, "invalid discovered GIC target bit")
+        require((cpus == 1 and target == 0) or (0 < target <= 128 and target.bit_count() == 1),
+                "invalid discovered GIC target bit")
         require(ack == token and affinity == observed, f"CPU{slot} acknowledgement has wrong custody")
         if late_peer and slot == 3:
             require(ticks > ended, "deferred peer acknowledged before the result was sealed")
@@ -75,8 +82,10 @@ def validate_record(data, late_peer=False):
             require(began <= ticks <= min(ended, cutoff), f"CPU{slot} ACK missed the deadline")
         rows.append({"slot": slot, "mpidr_affinity": affinity, "target_mask": target,
                      "owner_generation": ack >> 8, "ack_ticks": ticks, "irq_token": irq})
-    require(len({row["target_mask"] for row in rows}) == 4
-            and len({row["mpidr_affinity"] for row in rows}) == 4, "CPU target identities overlap")
+    require(not any(words[HEADER + cpus * ROW:]),
+            "a CPU outside the verified topology carries stop evidence")
+    require(len({row["target_mask"] for row in rows}) == cpus
+            and len({row["mpidr_affinity"] for row in rows}) == cpus, "CPU target identities overlap")
     require(sent == sum(row["target_mask"] for row in rows[1:]), "hardware sends omitted a registered peer")
     require(rows[0]["irq_token"] == 1023, "healthy owner did not originate in its foreground path")
     source = rows[0]["target_mask"].bit_length() - 1
@@ -113,9 +122,13 @@ def validate_uart(data, wire, stop):
     decoder = FrameDecoder()
     frames = decoder.feed(ordinary)
     require(not decoder.buffer and decoder.loss == decoder.corrupt == 0
-            and b"SMP_BOOT_OK a=4 b=15 c=0\n" in frames
             and not any(frame.startswith(b"FAIL") for frame in frames),
-            "healthy four-core startup lacked its original serial proof")
+            "healthy resident startup lacked its original serial proof")
+    lines = [frame.decode("ascii").rstrip("\n") for frame in frames]
+    verify_boot_topology(lines, len(stop["cpus"]))
+    require(report_rows(lines, "SMP_CPU_ON")
+            == [(cpu["slot"], cpu["mpidr_affinity"], 0) for cpu in stop["cpus"][1:]],
+            "terminal stop identities do not match the boot handshakes")
     require(sequence in (0, decoder.last + 1), "emergency UART reused an ordinary frame sequence")
     if status == 1:
         require(decoder.feed(wire[-written:]) == [expected], "complete emergency frame failed decoding")
@@ -133,7 +146,7 @@ def validate_dma_record(data, stop, with_dma):
     require(magic == DMA_MAGIC and token == (stop["generation"] << 8) | (stop["owner"] + 1),
             "DMA stop is not bound to the CPU stop owner")
     requested = (1 << len(DMA_DEVICES)) - 1 if with_dma else 0
-    all_cpus_stopped = stop["confirmed_mask"] == ALL
+    all_cpus_stopped = stop["confirmed_mask"] == stop["expected_mask"]
     expected = (requested, 0, 1) if all_cpus_stopped else (0, requested, 3)
     require(registered == requested and (confirmed, unknown, result) == expected,
             "DMA reset classification disagrees with device registration and CPU ACKs")
@@ -174,7 +187,7 @@ def validate_device_registers(qmp, stop, rows):
         require(value is not None, f"failed to observe device MMIO register at {address:#x}")
         return int(value[1], 16)
 
-    stopped = stop["confirmed_mask"] == ALL
+    stopped = stop["confirmed_mask"] == stop["expected_mask"]
     for row in rows:
         address = row["mmio_pa"]
         device_id, status, ready = read(address + 0x08), read(address + 0x70), read(address + 0x44)
@@ -200,7 +213,11 @@ def check_empty_root(raw, qmp, dump):
     return {"empty_root_pa": f"{empty:#x}", "root_bytes_zero": PAGE, "alias_leaf": f"{descriptor:#x}"}
 
 
-def verify(elf, output, qemu_digest, timeout, late_peer=False, with_dma=False):
+def verify(elf, output, qemu_digest, timeout, late_peer=False, with_dma=False,
+           cpus=4, dtb=None):
+    require(cpus in RESIDENT_CPU_COUNTS, "unsupported resident CPU count")
+    require(cpus == 4 or not (late_peer or with_dma),
+            "late-peer and DMA fixtures require their four-CPU profile")
     require(1 <= timeout <= 120, "invalid test deadline")
     raw = elf.read_bytes()
     symbol(raw, "cyxia_request_quiescent_stop")
@@ -218,8 +235,10 @@ def verify(elf, output, qemu_digest, timeout, late_peer=False, with_dma=False):
     version = subprocess.check_output([binary, "--version"], text=True, timeout=10).splitlines()[0]
     require(version.startswith("QEMU emulator version 10.2.2"), "unsupported QEMU version")
     output.mkdir(parents=True, exist_ok=False)
-    report = {"status": "FAIL", "scope": "terminal-cpu-and-virtio-dma-stop" if with_dma
-              else "healthy-boot-terminal-four-cpu-ack-subcheck",
+    scope = ("terminal-cpu-and-virtio-dma-stop" if with_dma else
+             "healthy-boot-terminal-four-cpu-ack-subcheck" if cpus == 4 else
+             "healthy-boot-terminal-resident-cpu-ack-subcheck")
+    report = {"status": "FAIL", "scope": scope, "vcpu_count": cpus,
               "formal_verdict": False, "elf_sha256": sha(elf), "qemu_sha256": qemu_digest,
               "qemu_version": version, "proof_class": "RUNTIME_QEMU"}
     wire = bytearray()
@@ -227,10 +246,13 @@ def verify(elf, output, qemu_digest, timeout, late_peer=False, with_dma=False):
     with tempfile.TemporaryDirectory(prefix="cyx-stop-") as tmp, (output / "qemu-stderr.log").open("wb") as err:
         path, data = str(Path(tmp) / "q"), Path(tmp) / "evidence"
         argv = [binary, "-machine", "virt-10.2,gic-version=2,secure=off,virtualization=off",
-                "-cpu", "cortex-a53", "-smp", "4", "-m", f"{boot_profile(raw)['ram_mib']}M",
+                "-cpu", "cortex-a53", "-smp", str(cpus), "-m", f"{boot_profile(raw)['ram_mib']}M",
                 "-accel", "tcg,thread=multi", "-display", "none", "-monitor", "none", "-nic", "none",
                 "-chardev", "ringbuf,id=cyxlog,size=65536", "-serial", "chardev:cyxlog",
                 "-qmp", f"unix:{path},server=on,wait=off", "-kernel", str(elf), "-no-reboot"]
+        if dtb is not None:
+            report["dtb_sha256"] = sha(dtb)
+            argv += ["-dtb", str(dtb)]
         if with_dma:
             disk = Path(tmp) / "scratch.raw"
             with disk.open("wb") as scratch_file:
@@ -251,7 +273,7 @@ def verify(elf, output, qemu_digest, timeout, late_peer=False, with_dma=False):
                 qmp = Qmp(sock)
                 require("QMP" in qmp.receive(deadline), "QMP handshake failed")
                 qmp.execute("qmp_capabilities")
-                require(len(qmp.execute("query-cpus-fast")) == 4, "wrong vCPU count")
+                require(len(qmp.execute("query-cpus-fast")) == cpus, "wrong vCPU count")
 
                 def read_record():
                     qmp.execute("pmemsave", {"val": page["pa"], "size": page["size"], "filename": str(data)})
@@ -284,7 +306,16 @@ def verify(elf, output, qemu_digest, timeout, late_peer=False, with_dma=False):
                         record = read_record()
                     require(record[:HEADER * 8] == sealed, "late acknowledgement rewrote owner result")
                 (output / "native-stop-evidence.bin").write_bytes(record)
-                report.update(validate_record(record, late_peer))
+                report.update(validate_record(record, late_peer, cpus))
+                if cpus == 1 and report["cpus"][0]["target_mask"] == 0:
+                    qmp.execute("pmemsave", {"val": GICD_TYPER, "size": 4, "filename": str(data)})
+                    typer, = struct.unpack("<I", data.read_bytes())
+                    qmp.execute("pmemsave", {"val": GICD_ITARGETSR0, "size": 4, "filename": str(data)})
+                    targets, = struct.unpack("<I", data.read_bytes())
+                    require((typer >> 5) & 7 == 0 and targets == 0,
+                            "zero GIC target lacks single-interface evidence")
+                    report["gic_target_routing"] = "single-interface-no-sgi-target"
+                    report["gic_cpu_interfaces"] = 1
                 qmp.execute("pmemsave", {
                     "val": scratch["pa"] + report["owner"] * PAGE + SCRATCH_FATAL,
                     "size": 56, "filename": str(data),
@@ -299,9 +330,9 @@ def verify(elf, output, qemu_digest, timeout, late_peer=False, with_dma=False):
                 require(qmp.execute("query-status")["running"], "VM stopped before guest wait-state proof")
                 # Read live guest state twice with no QMP pause or register edits.
                 time.sleep(0.02)
-                report["terminal_registers_first"] = stopped_cpus(qmp, park)
+                report["terminal_registers_first"] = stopped_cpus(qmp, park, cpus)
                 time.sleep(0.02)
-                report["terminal_registers_second"] = stopped_cpus(qmp, park)
+                report["terminal_registers_second"] = stopped_cpus(qmp, park, cpus)
                 report["software_pan_root"] = check_empty_root(raw, qmp, data)
                 read_uart()
                 report["owner_uart"], serial = validate_uart(record, bytes(wire), report)
@@ -314,6 +345,8 @@ def verify(elf, output, qemu_digest, timeout, late_peer=False, with_dma=False):
                             "the fixture never observed retained chains for all three devices")
                     validate_device_registers(qmp, report, report["dma"]["devices"])
                 require(elf.read_bytes() == raw, "kernel ELF changed during the run")
+                require(dtb is None or sha(dtb) == report["dtb_sha256"],
+                        "DTB changed during the run")
                 report["status"] = "PASS"
                 shutdown(proc, qmp)
         except (OSError, TimeoutError, ValueError, RuntimeError) as error:
@@ -332,11 +365,13 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--qemu-sha256", required=True)
     parser.add_argument("--timeout", type=float, default=20)
+    parser.add_argument("--cpus", type=int, choices=RESIDENT_CPU_COUNTS, default=4)
+    parser.add_argument("--dtb", type=Path)
     parser.add_argument("--expect-late-peer", action="store_true")
     parser.add_argument("--with-dma", action="store_true")
     args = parser.parse_args()
     result = verify(args.elf, args.output, args.qemu_sha256, args.timeout, args.expect_late_peer,
-                    args.with_dma)
+                    args.with_dma, args.cpus, args.dtb)
     print(json.dumps(result, indent=2))
     return int(result["status"] != "PASS")
 

@@ -27,7 +27,7 @@ python3 -B tools/os_x86.py build --feature v0302-candidate --output artifacts/v0
 python3 -B tools/verify_v0302_x86.py --build artifacts/v0302-x86-build --output artifacts/v0302-x86-run
 ```
 
-## 本轮证据
+## 首轮证据
 
 | 检查 | 结果 |
 | --- | --- |
@@ -39,5 +39,14 @@ python3 -B tools/verify_v0302_x86.py --build artifacts/v0302-x86-build --output 
 | AArch64 QEMU 10.2.2 | 常驻诊断启动通过，终止夹具确认 4/4 CPU。签名目录配置已通过目标构建 |
 
 本地证据与散列清单位于 `artifacts/v0302-refactor-20261204/`。
+
+## 第二轮接线
+
+- AArch64 候选常驻诊断路径使用 DTB 中发现的 1 至 4 个 CPU，单核直接使用引导 CPU。终止路径封存本次启动的在线集合，逐个核对已登记 CPU 的停机确认。单核 GIC 的目标寄存器可以读零，内核结合接口数读回确认只需本地停机。 [SMP 启动](../../kernel/src/arch/aarch64/smp.rs) · [终止确认](../../kernel/src/arch/aarch64/panic_stop.rs) · [QEMU 10.2.2 GIC 实现](https://github.com/qemu/qemu/blob/v10.2.2/hw/intc/arm_gic.c#L1001-L1018)
+- 预算注册表拒绝重复创建同一逻辑授权。有在途轮次时关闭新准入并保留原账本，排空后由旧所有者向经核验的新代际移交，保留已耗额度、时间窗口及逾期债务。 [预算交接](../../crates/kernel-core/src/v0302/budget.rs)
+- 配置检查点由单个受保护持有人恢复，核对当前请求高水位、原事务和预留。未决提交、已提交但尚未生效的配置和已验证 APPLY 收据随交接保留。 [配置恢复](../../crates/kernel-core/src/v0302/configuration/recovery.rs)
+- GitHub 开发流水线检测候选工作区、两个原生构建目标及 EL0 Echo 的实际 Cargo 依赖图。EL0 各角色使用公开的测试身份执行链接检查。 [开发流水线](../../.github/workflows/v0302-development.yml)
+
+第二轮在 QEMU 10.2.2 上验证了候选常驻启动和终止确认，覆盖 1、2、3、4 vCPU 以及从 DTB 移除 PSCI 后的单核启动。旧四核终止回归通过，故意延迟的同伴保留为 `UNKNOWN`。发布配置的 AArch64 EL1 栈静态检查通过，Echo、Signer 与 Ingress 三个单机 ELF 通过目标链接。
 
 后续生产切换依赖机器 Schema 与黄金向量、ARM 签名服务的原生统一调度、真实计费和停机证据，以及跨重启的配置与预算保全。容器、VM host 和实体热插拔仍需对应运行时与验收。G0 待复审，G1 为 `NOT_READY`，正式 G2 至 G5 与 32 项 `V302-*` 验收沿用设计矩阵的 `NOT_RUN`。

@@ -251,6 +251,23 @@ const STACK: u64 = 0x30000;
 #[unsafe(link_section = ".cyxia.boot")]
 static CYXIA_SMP_PROFILE: [u64; 6] = [1, 4, 8, 1, 0, 0];
 const REQUIRED: usize = 4; // Test configuration only; never an AI core-count rule.
+#[cfg(feature = "v020-production")]
+const VARIABLE_RESIDENT_CPUS: bool = cfg!(all(
+    feature = "v0302-candidate",
+    not(any(
+        cyxia_startup_catalog,
+        cyxia_signed_resident,
+        feature = "v020-production-diagnostic",
+        feature = "v020-production-resident-net",
+        feature = "v020-el1-kaslr",
+        feature = "v020-panic-stop-selftest",
+    ))
+));
+#[cfg(feature = "v0302-resident-stop-selftest")]
+const _: () = assert!(
+    VARIABLE_RESIDENT_CPUS,
+    "V0.30.2 stop fixture requires unsigned resident boot"
+);
 
 core::arch::global_asm!(
     include_str!("../../../../crates/arch-aarch64/src/secondary.S"),
@@ -799,17 +816,44 @@ unsafe fn init_secondary_stacks() {
 #[cfg(feature = "v020-production")]
 fn bring_up_production(info: &BootInfo) {
     assert_eq!(cpu::slot(), 0);
-    if info.cpu_count != REQUIRED {
+    let supported = if VARIABLE_RESIDENT_CPUS {
+        1..=crate::machine::panic_stop::CPU_CAPACITY
+    } else {
+        REQUIRED..=REQUIRED
+    };
+    if !supported.contains(&info.cpu_count) {
         report(
             "SMP_REJECT_CPU_COUNT",
             info.cpu_count as u64,
-            REQUIRED as u64,
-            0,
+            *supported.start() as u64,
+            if VARIABLE_RESIDENT_CPUS {
+                *supported.end() as u64
+            } else {
+                0
+            },
         );
-        panic!("unsupported CPU count for V0.20");
+        panic!("unsupported CPU count for resident profile");
     }
-    let topo = cyxia_platform_virt::cpu_topology(info, cpu::affinity()).expect("PSCI topology");
-    assert_eq!(topo.count, REQUIRED);
+    let bootstrap = cpu::affinity();
+    let (affinities, count, conduit) = if VARIABLE_RESIDENT_CPUS {
+        let found = cyxia_platform_virt::discover_cpus(info, bootstrap).expect("CPU topology");
+        let (affinities, count) = found.into_parts();
+        let conduit = if count == 1 {
+            None
+        } else {
+            assert!(
+                info.cpus[..info.cpu_count]
+                    .iter()
+                    .all(|cpu| cpu.affinity == bootstrap || cpu.psci),
+                "secondary CPU lacks PSCI start method"
+            );
+            Some(info.psci.expect("secondary PSCI conduit"))
+        };
+        (affinities, count, conduit)
+    } else {
+        let topo = cyxia_platform_virt::cpu_topology(info, bootstrap).expect("PSCI topology");
+        (topo.affinity, topo.count, Some(topo.conduit))
+    };
     let mut resource = info.gic.unwrap();
     resource.distributor.0 += super::HIGH;
     resource.cpu.0 += super::HIGH;
@@ -828,29 +872,30 @@ fn bring_up_production(info: &BootInfo) {
         #[cfg(not(feature = "v020-production-diagnostic"))]
         init_secondary_stacks();
     }
-    for (slot, affinity) in AFFINITIES.iter().enumerate().take(topo.count) {
-        affinity.store(topo.affinity[slot], Ordering::Release);
+    for (slot, &affinity) in affinities[..count].iter().enumerate() {
+        AFFINITIES[slot].store(affinity, Ordering::Release);
     }
-    crate::machine::panic_stop::register_cpu(gic(), 0);
+    crate::machine::panic_stop::register_cpu(gic(), 0, count == 1);
     BOOT_READY.store(true, Ordering::Release);
     unsafe {
         core::arch::asm!("dsb sy", options(nostack));
     }
-    let entry = core::ptr::addr_of!(cyxia_secondary_start) as u64;
-    assert!((cyxia_platform_virt::ENTRY..cyxia_platform_virt::ENTRY + 4096).contains(&entry));
-    for slot in 1..topo.count {
-        // SAFETY: affinity and conduit came from DTB topology. The assembly
-        // entry verifies the slot and enters with its prepared stack.
-        let result = unsafe { cpu::start(topo.conduit, topo.affinity[slot], entry, slot as u64) };
-        report(
-            "SMP_CPU_ON",
-            slot as u64,
-            topo.affinity[slot],
-            result as u64,
-        );
-        assert_eq!(result, 0, "CPU_ON must report success");
+    if let Some(conduit) = conduit {
+        let entry = core::ptr::addr_of!(cyxia_secondary_start) as u64;
+        assert!((cyxia_platform_virt::ENTRY..cyxia_platform_virt::ENTRY + 4096).contains(&entry));
+        for (slot, &affinity) in affinities[..count].iter().enumerate().skip(1) {
+            assert!(
+                !cpu::exception_admission_closed(),
+                "terminal stop during CPU start"
+            );
+            // SAFETY: affinity and conduit came from DTB topology. The assembly
+            // entry verifies the slot and enters with its prepared stack.
+            let result = unsafe { cpu::start(conduit, affinity, entry, slot as u64) };
+            report("SMP_CPU_ON", slot as u64, affinity, result as u64);
+            assert_eq!(result, 0, "CPU_ON must report success");
+        }
     }
-    let online = (1 << REQUIRED) - 1;
+    let online = (1 << count) - 1;
     wait(|| ONLINE.load(Ordering::Acquire) == online);
     // SAFETY: each secondary publishes ONLINE from the high entry after
     // leaving the temporary TTBR0 root. CPU0 is the only writer of that
@@ -867,17 +912,23 @@ fn bring_up_production(info: &BootInfo) {
             options(nostack)
         );
     }
-    crate::machine::panic_stop::publish_ready(online);
-    report("SMP_BOOT_OK", topo.count as u64, online, 0);
-    #[cfg(feature = "v020-panic-stop-selftest")]
+    assert!(
+        crate::machine::panic_stop::publish_ready(online, ONLINE.load(Ordering::Acquire)),
+        "terminal stop requires every booted CPU"
+    );
+    report("SMP_BOOT_OK", count as u64, online, 0);
+    #[cfg(any(
+        feature = "v020-panic-stop-selftest",
+        feature = "v0302-resident-stop-selftest"
+    ))]
     crate::machine::panic_stop::exercise(info);
 }
 
 // SAFETY: called only after the stop coordinator acquires its registered
-// four-CPU ready state. Each CPU published its own GIC interface before that.
+// ready state. Each CPU in the sealed mask published its own GIC interface.
 #[cfg(feature = "v020-production")]
 pub(super) unsafe fn gic_for_terminal_stop(slot: usize) -> Option<&'static Gic> {
-    if slot >= REQUIRED {
+    if slot >= crate::machine::panic_stop::CPU_CAPACITY {
         return None;
     }
     unsafe { (&*core::ptr::addr_of!(GICS).cast::<Option<Gic>>().add(slot)).as_ref() }
@@ -1086,7 +1137,7 @@ extern "C" fn secondary_entry(slot: usize) -> ! {
             .add(slot) = Some(controller);
     }
     #[cfg(feature = "v020-production")]
-    crate::machine::panic_stop::register_cpu(gic(), slot);
+    crate::machine::panic_stop::register_cpu(gic(), slot, false);
     #[cfg(feature = "unified-runtime")]
     {
         crate::domain_platform::register_ipi_cpu(gic(), slot).expect("IPI CPU registration");

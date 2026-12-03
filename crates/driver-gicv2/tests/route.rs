@@ -15,6 +15,9 @@ fn real_route_primitive_writes_only_a_masked_inactive_spi_target_register() {
         cpu_len: 4096,
     };
     let gic = unsafe { Gic::new(resource) }.unwrap();
+    assert_eq!(gic.cpu_interface_count(), 1);
+    assert_eq!(gic.discover_local_target(), Ok(None));
+    assert!(gic.local_target_mask().is_err());
     gic.route_masked_spi(40, 3).unwrap();
     assert_eq!(gic.spi_target_mask(40), Ok(8));
     assert_eq!(dist[(0x800 + 40) / 4] & 255, 8);
@@ -74,7 +77,7 @@ fn logical_cpu_registration_is_distinct_from_hardware_target_bit() {
     assert!(targets.register(2, 3).is_err());
     let mut dist = Box::new([0u32; 1024]);
     let mut interface = Box::new([0u32; 1024]);
-    dist[1] = 3;
+    dist[1] = 3 | (3 << 5);
     dist[0x800 / 4] = 0x04040404;
     let gic = unsafe {
         Gic::new(GicResource {
@@ -85,6 +88,10 @@ fn logical_cpu_registration_is_distinct_from_hardware_target_bit() {
         })
     }
     .unwrap();
+    assert_eq!(gic.cpu_interface_count(), 4);
+    dist[0x800 / 4] = 0;
+    assert!(gic.discover_local_target().is_err());
+    dist[0x800 / 4] = 0x04040404;
     gic.enable(40).unwrap();
     assert_eq!(gic.spi_target_mask(40), Ok(4));
     // The test's plain register pages do not emulate write-one-to-clear.

@@ -1,6 +1,6 @@
 //! Logical slot identity installed by trusted bootstrap, not truncated MPIDR.
 use core::arch::asm;
-use core::sync::atomic::AtomicU64;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 // Written by the stackless exception failure path and read before dispatch
 // and EL0 entry or return. A closed latch is not a remote CPU stop ACK.
@@ -9,6 +9,10 @@ use core::sync::atomic::AtomicU64;
 static EXCEPTION_ADMISSION_CLOSED: AtomicU64 = AtomicU64::new(0);
 
 pub const MAX_CPUS: usize = cyxia_contracts::BOOT_CPUS;
+pub fn exception_admission_closed() -> bool {
+    EXCEPTION_ADMISSION_CLOSED.load(Ordering::Acquire) != 0
+}
+
 pub fn registered_slot() -> Option<usize> {
     let value: u64;
     unsafe {
