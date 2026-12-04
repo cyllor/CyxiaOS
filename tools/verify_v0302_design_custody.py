@@ -134,7 +134,16 @@ def verify_matrix(text, mapping, f15, expected_stable):
     stable, added = {}, {}
     proof_counts = Counter()
     conditional = []
+    test_section = False
+    headers = {
+        ("测试ID", "主题", "状态", "断言与证据要求"),
+        ("测试ID", "分册", "与底稿关系", "状态", "本版场景及判定", "规范入口"),
+    }
     for line in text.splitlines():
+        if line.startswith("## "):
+            test_section = line in {"## 1. 新增32项", "## 2. 原有127个稳定ID"}
+        if line.lstrip().startswith("|"):
+            require(line.rstrip().endswith("|"), "unterminated matrix row")
         row = [x.strip() for x in line.split("|")[1:-1]]
         if not row:
             continue
@@ -149,7 +158,7 @@ def verify_matrix(text, mapping, f15, expected_stable):
         elif re.fullmatch(r"V302-(?:UT|IT|CT|VM|SEC)\d{2}", test_id):
             require(len(row) == 4 and row[2] == "NOT_RUN", "invalid V302 row")
             require(test_id not in added, "duplicate V302 test ID")
-            added[test_id] = row[3]
+            added[test_id] = (row[1], row[3])
             declaration = re.match(r"适用证明：([SQMA、]+)(（能力适用时）)?。", row[3])
             require(declaration is not None, "invalid proof declaration")
             classes = declaration[1].split("、")
@@ -158,6 +167,9 @@ def verify_matrix(text, mapping, f15, expected_stable):
             if declaration[2]:
                 require(classes[-1] == "A", "ambiguous conditional proof")
                 conditional.append(test_id)
+        elif test_section or len(row) in (4, 6):
+            require(tuple(row) in headers or all(cell == "---" for cell in row),
+                    "unrecognized test matrix row")
     owners = [i for d in mapping["documents"] for i in d["stable_test_ids"]]
     require(len(owners) == len(set(owners)) == 127 and set(owners) == set(stable),
             "stable ID owner mapping mismatch")
@@ -172,7 +184,7 @@ def verify_matrix(text, mapping, f15, expected_stable):
         key = paragraph.split(maxsplit=1)[0] if paragraph else ""
         if key in added and paragraph != key:
             require(key not in actual and i + 1 < len(f15), "ambiguous F15 V302 definition")
-            actual[key] = f15[i + 1]
+            actual[key] = (paragraph.split(maxsplit=1)[1], f15[i + 1])
     require(actual == added, "F15 V302 assertion mismatch")
     return {"stable_test_ids": len(stable), "new_test_ids": len(added),
             "stable_revised_rows": sum(v == "修订断言" for v in stable.values()),

@@ -229,12 +229,20 @@ fn polling_does_not_enable_dma_if_msi_disable_was_ignored() {
         // Model a cold, disabled command register before driver enable.
         fake.words[1] &= !7;
         let mut device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
-        if at == 0x90 { device.msix_capability = Some(at as u8); }
-        else { device.msi_capability = Some(at as u8); }
+        if at == 0x90 {
+            device.msix_capability = Some(at as u8);
+        } else {
+            device.msi_capability = Some(at as u8);
+        }
         fake.words[at as usize / 4] = initial;
         fake.ignore_write = Some((at, disabled));
         assert_eq!(pci::enable_polling(&mut fake, &device), Err(Error::Access));
         assert_eq!(fake.words[1] & 7, 0);
-        assert!(!fake.writes.iter().any(|(offset, v)| *offset == 4 && v & 7 != 0));
+        assert!(
+            !fake
+                .writes
+                .iter()
+                .any(|(offset, v)| *offset == 4 && v & 7 != 0)
+        );
     }
 }
