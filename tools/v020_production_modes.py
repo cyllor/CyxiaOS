@@ -188,7 +188,18 @@ def net_signer(lines: list, enabled: bool, signed_boot_epoch: int | None) -> dic
 
 
 def net_reset_proofs(lines: list, *, boot_epoch: int = 1) -> dict:
-    prefix = "V020_SEC_D_NET_RESET_PROOF "
+    family = "V020_SEC_D_NET_RESET"
+    prefix = family + "_PROOF "
+    row_names = {family + suffix for suffix in (
+        "_UNCONFIRMED", "_CUSTODY", "_CHAIN_PRIVATE", "_CHAIN_PUBLISHED", "_CHAIN_COMPLETE",
+    )}
+    # Check the complete producer namespace, including bare/truncated records.
+    # A valid subset must never conceal an extra malformed or unknown witness.
+    for line in lines:
+        if line.startswith(family) and not line.startswith(prefix):
+            name = line.split(" ", 1)[0]
+            require(name in row_names, "native net reset record order or type is invalid")
+            require(len(rows([line], name)) == 1, "malformed " + name)
     encoded = [line.removeprefix(prefix) for line in lines if line.startswith(prefix)]
     unconfirmed = rows(lines, "V020_SEC_D_NET_RESET_UNCONFIRMED")
     require(len(encoded) == 2 and not unconfirmed, "native net reset proof is incomplete")
@@ -239,6 +250,28 @@ def net_reset_proofs(lines: list, *, boot_epoch: int = 1) -> dict:
     require(proof_positions[-1] < custody_position
             and all(i > custody_position for i, _, _ in chain_positions)
             and identities == sorted(identities), "native net reset record order is invalid")
+    # The pinned successful diagnostic producer reports listen, guest end,
+    # admission and relay before terminal_custody(). Its completion markers
+    # are emitted only after the retained chains are reported. Bind the whole
+    # reset sequence to that window, not just its internal relative ordering.
+    net_positions = []
+    for name in ("V020_W11_NET_LISTEN", "V020_W11_NET_GUEST_END",
+                 "V020_W11_NET_ADMISSION", "V020_W11_NET_RELAY"):
+        positions = [i for i, line in enumerate(lines) if line.startswith(name)]
+        require(len(positions) == 1 and len(rows([lines[positions[0]]], name)) == 1,
+                "native net terminal marker missing, duplicated or malformed: " + name)
+        net_positions.append(positions[0])
+    require(rows([lines[net_positions[0]]], "V020_W11_NET_LISTEN") == [(7, 0, 0)],
+            "native net terminal listen marker invalid")
+    completion_positions = []
+    for name in ("V020_PROD_SCOPE", "V020_W11_PRODUCTION", "V020_PRODUCTION_SKELETON_PASS"):
+        positions = [i for i, line in enumerate(lines) if line.startswith(name)]
+        require(len(positions) == 1, "native net terminal completion marker missing or duplicated")
+        completion_positions.append(positions[0])
+    require(net_positions == sorted(net_positions)
+            and net_positions[-1] < proof_positions[0]
+            and chain_positions[-1][0] < min(completion_positions),
+            "native net reset record order is outside the terminal window")
     return {"native_net_reset_queue_ids": [0, 1], "native_net_reset_boot_epoch": boot_epoch,
             "native_net_reset_observed_ns": observations[0],
             "native_net_retained_chains": sorted(retained, key=lambda entry: (entry["queue_id"], entry["slot"]))}

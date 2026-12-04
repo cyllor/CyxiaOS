@@ -330,6 +330,30 @@ class W11Validation(unittest.TestCase):
                 self.rejects("native net retained chain identity|native net reset record order|malformed",
                              lines=prefix + records + tail)
 
+    def test_native_net_reset_binds_terminal_window_and_rejects_truncation(self):
+        lines = w11_lines()
+        reset = "V020_SEC_D_NET_RESET"
+        records = [line for line in lines if line.startswith(reset)]
+        remaining = [line for line in lines if not line.startswith(reset)]
+        self.assertEqual(len(self.check(lines=lines)["native_net_retained_chains"]), 1)
+        cases = {}
+        for marker in ("V020_W11_NET_LISTEN", "V020_W11_NET_GUEST_END",
+                       "V020_W11_NET_ADMISSION", "V020_W11_NET_RELAY"):
+            index = next(i for i, line in enumerate(remaining) if line.startswith(marker))
+            cases["reset before " + marker] = remaining[:index] + records + remaining[index:]
+        for marker in ("V020_W11_PRODUCTION", "V020_PROD_SCOPE",
+                       "V020_PRODUCTION_SKELETON_PASS"):
+            index = next(i for i, line in enumerate(remaining) if line.startswith(marker))
+            cases["reset after " + marker] = remaining[:index + 1] + records + remaining[index + 1:]
+        for suffix in ("", "_PROOF", "_CUSTODY", "_UNCONFIRMED", "_FUTURE a=0 b=0 c=0"):
+            cases["unrecognized or truncated " + suffix] = lines + [reset + suffix]
+        for marker in ("V020_W11_NET_LISTEN", "V020_W11_NET_GUEST_END"):
+            cases["missing " + marker] = [line for line in lines if not line.startswith(marker)]
+            cases["truncated extra " + marker] = lines + [marker]
+        for name, invalid in cases.items():
+            with self.subTest(case=name):
+                self.rejects("native net reset|native net terminal|malformed", lines=invalid)
+
     def test_requires_policy_lock_accounting_consistent(self):
         for at, value in ((135, 0), (137, 3), (136, 1)):
             words = w11_words()
