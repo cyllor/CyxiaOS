@@ -354,6 +354,33 @@ class SnapshotVolume(unittest.TestCase):
         self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
         self.assertEqual(self.read(4096), record[BLOCK:])
 
+    def test_g1_export_retains_crc_valid_current_commit_custody(self):
+        from v020_g1_export_v2 import export_volume
+
+        output = self.path.with_name('ambiguous-current-commit.zip')
+        image = self.read(4102)
+        self.transaction(2, 1, 1, [(4102, image)])
+        good_commit = self.read(5)
+        for field, value in ((0, 2), (28, 1)):
+            with self.subTest(field=field):
+                output.unlink(missing_ok=True)
+                payload = bytearray(good_commit[64:128])
+                struct.pack_into('<Q' if field == 0 else '<I', payload, field, value)
+                bad = self.record(3, 3, payload, txid=1)
+                self.write(5, bad)
+                before = self.path.stat().st_mtime_ns
+                with self.assertRaisesRegex(ValueError, 'unproven current-epoch COMMIT custody'):
+                    export_volume(self.path, output)
+                self.assertFalse(output.exists())
+                self.assertEqual(self.read(5), bad)
+                self.assertEqual(self.path.stat().st_mtime_ns, before)
+        output.unlink(missing_ok=True)
+        self.write(5, good_commit)
+        self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
+        output.unlink()
+        self.write(5, bytes(BLOCK))
+        self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
+
     def test_g1_export_rejects_unowned_tail_and_conflicting_continuation(self):
         from v020_g1_export_v2 import export_volume
 

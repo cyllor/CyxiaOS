@@ -66,6 +66,7 @@ def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUN
         # journal block. A malformed nonempty head cannot prove absence of a
         # newer epoch. Only a fully checked REDO envelope can account for its
         # opaque continuation; historical diagnostic replay is unchanged.
+        latest_commit_envelope_lsn = 0
         if require_epoch_custody:
             block = 2
             while block < 4098:
@@ -86,6 +87,11 @@ def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUN
                     raise ValueError(f'{reason} at journal block {block}: {error}') from error
                 if epoch > sb['epoch']:
                     raise ValueError(f'verified newer log epoch at journal block {block}')
+                if kind == 3 and epoch == sb['epoch']:
+                    # CRC-valid top-level COMMIT envelopes are evidence of an
+                    # unresolved obligation even if their body cannot prove a
+                    # valid transaction. Do not count opaque REDO continuations.
+                    latest_commit_envelope_lsn = max(latest_commit_envelope_lsn, seq)
                 if kind == 2:
                     # Preserve the earlier fail-closed high-epoch check even
                     # inside a verified envelope if the aligned tail itself
@@ -151,6 +157,9 @@ def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUN
                     except ValueError:
                         continue
                     require(candidate[2]<lsn, str(failure)+': valid current-epoch COMMIT after broken chain')
+                if require_epoch_custody:
+                    require(latest_commit_envelope_lsn < lsn,
+                            'unproven current-epoch COMMIT custody after broken chain')
                 first=read(cursor)
                 discarded_tail=any(first) and struct.unpack_from('<Q',first,32)[0]==sb['epoch']
                 break
