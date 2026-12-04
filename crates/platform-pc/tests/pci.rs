@@ -94,6 +94,8 @@ struct FakeConfig {
     probing: [bool; 6],
     fail_probe_read: Option<u16>,
     writes: Vec<(u16, u32)>,
+    ignore_write: Option<(u16, u32)>,
+    fail_write: Option<(u16, u32)>,
 }
 impl FakeConfig {
     fn new() -> Self {
@@ -113,6 +115,8 @@ impl FakeConfig {
             probing: [false; 6],
             fail_probe_read: None,
             writes: Vec::new(),
+            ignore_write: None,
+            fail_write: None,
         }
     }
 }
@@ -132,6 +136,12 @@ impl pci::ConfigAccess for FakeConfig {
     }
     fn write_u32(&mut self, _: Bdf, at: u16, value: u32) -> Result<(), Error> {
         self.writes.push((at, value));
+        if self.fail_write == Some((at, value)) {
+            return Err(Error::Access);
+        }
+        if self.ignore_write == Some((at, value)) {
+            return Ok(());
+        }
         if at == 4 {
             assert_eq!(value >> 16, 0, "PCI status W1C bits must never be echoed");
             self.words[1] = (self.words[1] & 0xffff0000) | (value & 0xffff);
@@ -182,4 +192,49 @@ fn polling_enables_actual_memory_and_dma_but_no_interrupt_delivery() {
     assert_eq!(fake.words[1], 0xffff0406);
     assert_eq!(fake.words[0x90 / 4] & 0xc0000000, 0x40000000);
     assert_eq!(fake.words[0xa0 / 4] & 0x10000, 0);
+}
+
+#[test]
+fn probe_never_sizes_until_decode_and_busmaster_are_observed_disabled() {
+    let mut fake = FakeConfig::new();
+    fake.ignore_write = Some((4, 0));
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    assert_eq!(pci::probe_bars(&mut fake, bdf), Err(Error::Access));
+    assert!(fake.writes.iter().all(|(at, _)| *at == 4));
+}
+
+#[test]
+fn failed_or_ignored_bar_restore_must_not_reenable_decode() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    for (at, value) in [(0x20, 0xfe00000c), (0x24, 0)] {
+        for ignored in [false, true] {
+            let mut fake = FakeConfig::new();
+            if ignored {
+                fake.ignore_write = Some((at, value));
+            } else {
+                fake.fail_write = Some((at, value));
+            }
+            assert_eq!(pci::probe_bars(&mut fake, bdf), Err(Error::Access));
+            assert_eq!(fake.words[1] & 7, 0);
+            assert!(!fake.writes.contains(&(4, 7)));
+        }
+    }
+}
+
+#[test]
+fn polling_does_not_enable_dma_if_msi_disable_was_ignored() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    for (at, initial, disabled) in [(0x90, 0x80000011, 0x40000011), (0xa0, 0x10005, 5)] {
+        let mut fake = FakeConfig::new();
+        // Model a cold, disabled command register before driver enable.
+        fake.words[1] &= !7;
+        let mut device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+        if at == 0x90 { device.msix_capability = Some(at as u8); }
+        else { device.msi_capability = Some(at as u8); }
+        fake.words[at as usize / 4] = initial;
+        fake.ignore_write = Some((at, disabled));
+        assert_eq!(pci::enable_polling(&mut fake, &device), Err(Error::Access));
+        assert_eq!(fake.words[1] & 7, 0);
+        assert!(!fake.writes.iter().any(|(offset, v)| *offset == 4 && v & 7 != 0));
+    }
 }

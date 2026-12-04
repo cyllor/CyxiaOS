@@ -326,7 +326,11 @@ pub fn parse_virtio(
     })
 }
 
-fn probe_disabled(config: &mut impl ConfigAccess, bdf: Bdf) -> Result<[Option<Bar>; 6], Error> {
+fn probe_disabled(
+    config: &mut impl ConfigAccess,
+    bdf: Bdf,
+    restored: &mut bool,
+) -> Result<[Option<Bar>; 6], Error> {
     let mut bars = [None; 6];
     let mut slot = 0;
     while slot < 6 {
@@ -342,6 +346,9 @@ fn probe_disabled(config: &mut impl ConfigAccess, bdf: Bdf) -> Result<[Option<Ba
         } else {
             0
         };
+        // Until both halves have been read back, a failed probe may leave an
+        // unknown address installed. Never reopen decode on that path.
+        *restored = false;
         let measured = (|| {
             config.write_u32(bdf, offset, u32::MAX)?;
             if wide {
@@ -364,6 +371,12 @@ fn probe_disabled(config: &mut impl ConfigAccess, bdf: Bdf) -> Result<[Option<Ba
         let restore_low = config.write_u32(bdf, offset, original);
         restore_high?;
         restore_low?;
+        if config.read_u32(bdf, offset)? != original
+            || (wide && config.read_u32(bdf, offset + 4)? != high)
+        {
+            return Err(Error::Access);
+        }
+        *restored = true;
         let (mask, upper_mask) = measured?;
         let mask_low = mask & if io { !3 } else { !15 };
         if mask_low != 0 || upper_mask != 0 {
@@ -392,17 +405,27 @@ fn probe_disabled(config: &mut impl ConfigAccess, bdf: Bdf) -> Result<[Option<Ba
 }
 
 /// Destructive BAR sizing is permitted only during cold discovery before any
-/// driver owns the function. All BARs and command decode bits are restored,
-/// including failure paths. W1C PCI status bits are never written back as ones.
+/// driver owns the function. Command decode is restored only when all touched
+/// BARs have been verified restored. Unknown restoration leaves decode closed
+/// and returns an error; the caller must not admit the function on error.
+/// W1C PCI status bits are never written back as ones. This is not a DMA drain
+/// or isolation proof.
 pub fn probe_bars(config: &mut impl ConfigAccess, bdf: Bdf) -> Result<[Option<Bar>; 6], Error> {
     bdf.config_address(0)?;
     let command = config.read_u32(bdf, 4)? & 0xffff;
-    if let Err(error) = config.write_u32(bdf, 4, command & !7) {
-        let _ = config.write_u32(bdf, 4, command);
-        return Err(error);
+    config.write_u32(bdf, 4, command & !7)?;
+    if config.read_u32(bdf, 4)? & 7 != 0 {
+        return Err(Error::Access);
     }
-    let result = probe_disabled(config, bdf);
+    let mut restored = true;
+    let result = probe_disabled(config, bdf, &mut restored);
+    if !restored {
+        return Err(Error::Access);
+    }
     config.write_u32(bdf, 4, command)?;
+    if config.read_u32(bdf, 4)? & 7 != command & 7 {
+        return Err(Error::Access);
+    }
     result
 }
 
@@ -494,10 +517,16 @@ pub fn enable_polling(
     if let Some(at) = device.msix_capability {
         let value = config.read_u32(device.bdf, u16::from(at))?;
         config.write_u32(device.bdf, u16::from(at), (value & !(1 << 31)) | (1 << 30))?;
+        if config.read_u32(device.bdf, u16::from(at))? & (3 << 30) != 1 << 30 {
+            return Err(Error::Access);
+        }
     }
     if let Some(at) = device.msi_capability {
         let value = config.read_u32(device.bdf, u16::from(at))?;
         config.write_u32(device.bdf, u16::from(at), value & !(1 << 16))?;
+        if config.read_u32(device.bdf, u16::from(at))? & (1 << 16) != 0 {
+            return Err(Error::Access);
+        }
     }
     let command = config.read_u32(device.bdf, 4)? & 0xffff;
     let command = (command | 6 | (1 << 10)) & !1;
