@@ -530,9 +530,25 @@ pub fn enable_polling(
     }
     let command = config.read_u32(device.bdf, 4)? & 0xffff;
     let command = (command | 6 | (1 << 10)) & !1;
-    config.write_u32(device.bdf, 4, command)?;
-    if config.read_u32(device.bdf, 4)? & 0x407 != command & 0x407 {
-        return Err(Error::Access);
+    let enabled = (|| {
+        config.write_u32(device.bdf, 4, command)?;
+        if config.read_u32(device.bdf, 4)? & 0x407 != command & 0x407 {
+            return Err(Error::Access);
+        }
+        Ok(())
+    })();
+    if let Err(error) = enabled {
+        // A failed write or readback does not prove that the hardware stayed
+        // disabled. Attempt to close the command gate using the last known
+        // command bits; keep W1C status bits zero. The caller retains custody
+        // on every error, including when this cleanup itself is uncertain.
+        // Even a successful command readback is not a DMA-drain proof.
+        let closed = command & !7;
+        config.write_u32(device.bdf, 4, closed)?;
+        if config.read_u32(device.bdf, 4)? & 0x407 != closed & 0x407 {
+            return Err(Error::Access);
+        }
+        return Err(error);
     }
     Ok(())
 }

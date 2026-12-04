@@ -96,6 +96,9 @@ struct FakeConfig {
     writes: Vec<(u16, u32)>,
     ignore_write: Option<(u16, u32)>,
     fail_write: Option<(u16, u32)>,
+    partial_enable: bool,
+    fail_enable_readback: bool,
+    command_read_fault: bool,
 }
 impl FakeConfig {
     fn new() -> Self {
@@ -117,11 +120,18 @@ impl FakeConfig {
             writes: Vec::new(),
             ignore_write: None,
             fail_write: None,
+            partial_enable: false,
+            fail_enable_readback: false,
+            command_read_fault: false,
         }
     }
 }
 impl pci::ConfigAccess for FakeConfig {
     fn read_u32(&mut self, _: Bdf, at: u16) -> Result<u32, Error> {
+        if at == 4 && self.command_read_fault {
+            self.command_read_fault = false;
+            return Err(Error::Access);
+        }
         if (0x10..0x28).contains(&at) {
             let slot = usize::from((at - 0x10) / 4);
             if self.probing[slot] {
@@ -144,7 +154,15 @@ impl pci::ConfigAccess for FakeConfig {
         }
         if at == 4 {
             assert_eq!(value >> 16, 0, "PCI status W1C bits must never be echoed");
-            self.words[1] = (self.words[1] & 0xffff0000) | (value & 0xffff);
+            let applied = if self.partial_enable && value & 6 == 6 {
+                value & !(1 << 10)
+            } else {
+                value
+            };
+            self.words[1] = (self.words[1] & 0xffff0000) | (applied & 0xffff);
+            if self.fail_enable_readback && value & 6 == 6 {
+                self.command_read_fault = true;
+            }
         } else if (0x10..0x28).contains(&at) {
             let slot = usize::from((at - 0x10) / 4);
             self.probing[slot] = value == u32::MAX;
@@ -244,5 +262,43 @@ fn polling_does_not_enable_dma_if_msi_disable_was_ignored() {
                 .iter()
                 .any(|(offset, v)| *offset == 4 && v & 7 != 0)
         );
+    }
+}
+
+#[test]
+fn polling_late_enable_failure_attempts_to_close_decode_and_busmaster() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    for (partial, failed_read) in [(true, false), (false, true)] {
+        let mut fake = FakeConfig::new();
+        // Preserve unrelated command bits, never echo W1C status bits.
+        fake.words[1] = 0xffff0040;
+        fake.partial_enable = partial;
+        fake.fail_enable_readback = failed_read;
+        assert_eq!(pci::enable_polling(&mut fake, &device), Err(Error::Access));
+        assert_eq!(fake.words[1] & 7, 0);
+        assert_eq!(fake.words[1] & 0x440, 0x440);
+        assert!(fake.writes.contains(&(4, 0x440)));
+    }
+}
+
+#[test]
+fn polling_failed_cleanup_never_reports_success_or_reenables() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    for ignore in [false, true] {
+        let mut fake = FakeConfig::new();
+        fake.words[1] = 0xffff0040;
+        fake.fail_enable_readback = true;
+        if ignore {
+            fake.ignore_write = Some((4, 0x440));
+        } else {
+            fake.fail_write = Some((4, 0x440));
+        }
+        assert_eq!(pci::enable_polling(&mut fake, &device), Err(Error::Access));
+        assert_eq!(fake.writes.last(), Some(&(4, 0x440)));
+        // The fault backend deliberately preserves the enabled state. Error
+        // must NOT imply a stopped device or permit reclaim of its DMA pages.
+        assert_eq!(fake.words[1] & 7, 6);
     }
 }
