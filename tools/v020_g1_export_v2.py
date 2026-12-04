@@ -16,32 +16,31 @@ import v020_g1_migration_authority as authority
 from verify_smp import require
 
 
-def source_stamp(path):
-    info = path.stat()
+def source_stamp(info):
     require(stat.S_ISREG(info.st_mode) and info.st_size == legacy.BLOCK * legacy.COUNT,
             "offline source must be a regular 512 MiB volume image")
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def check_source(path):
+def check_source(source):
     digest = sha256()
-    with path.open("rb") as source:
-        pages = [source.read(legacy.BLOCK) for _ in range(2)]
-        try:
-            old, new = sorted(map(legacy.superblock, pages), key=lambda row: row["generation"])
-        except ValueError as error:
-            raise ValueError(f"invalid v2 superblock pair ({error})") from error
-        # Match the independently checked lineage at source_projection:
-        # each completed checkpoint advances generation and log epoch together.
-        # Never publish a normal export for an unproven checkpoint relation.
-        require(old["uuid"] == new["uuid"] and (old == new or (
-                new["generation"] == old["generation"] + 1
-                and new["epoch"] == old["epoch"] + 1
-                and new["checkpoint"] >= old["checkpoint"])),
-                "v2 superblock pair has conflicting identities or discontinuous lineage")
-        digest.update(b"".join(pages))
-        while chunk := source.read(1024 * 1024):
-            digest.update(chunk)
+    source.seek(0)
+    pages = [source.read(legacy.BLOCK) for _ in range(2)]
+    try:
+        old, new = sorted(map(legacy.superblock, pages), key=lambda row: row["generation"])
+    except ValueError as error:
+        raise ValueError(f"invalid v2 superblock pair ({error})") from error
+    # Match the independently checked lineage at source_projection:
+    # each completed checkpoint advances generation and log epoch together.
+    # Never publish a normal export for an unproven checkpoint relation.
+    require(old["uuid"] == new["uuid"] and (old == new or (
+            new["generation"] == old["generation"] + 1
+            and new["epoch"] == old["epoch"] + 1
+            and new["checkpoint"] >= old["checkpoint"])),
+            "v2 superblock pair has conflicting identities or discontinuous lineage")
+    digest.update(b"".join(pages))
+    while chunk := source.read(1024 * 1024):
+        digest.update(chunk)
     return digest.hexdigest(), pages
 
 
@@ -150,13 +149,18 @@ def export_volume(source, destination, *, authority_dir=None, trusted_old_key=No
             "source authority requires both evidence and an external trusted key")
     if os.path.lexists(destination):
         raise FileExistsError(f"export path already exists: {destination}")
-    before = source_stamp(source)
-    digest, superblocks = check_source(source)
-    with TemporaryDirectory(prefix=".cyx-g1-export-", dir=destination.parent) as temporary:
+    before = source_stamp(source.stat())
+    # Bind hashing, superblock validation and redo/payload reads to one open
+    # object. A transient path substitution cannot mix two source identities.
+    with source.open("rb") as disk, TemporaryDirectory(
+            prefix=".cyx-g1-export-", dir=destination.parent) as temporary:
+        require(source_stamp(os.fstat(disk.fileno())) == before,
+                "legacy source changed before export")
+        digest, superblocks = check_source(disk)
         staged = Path(temporary) / "export.zip"
         selected = staged
         with staged.open("xb") as out:
-            with legacy.committed_volume(source, require_epoch_custody=True) as (current, volume):
+            with legacy.committed_volume(source, require_epoch_custody=True, disk=disk) as (current, volume):
                 with ZipFile(out, "w", compression=ZIP_DEFLATED, compresslevel=1) as archive:
                     manifest, objects = export_committed(archive, current, volume, digest, superblocks)
                     manifest_wire = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
@@ -177,9 +181,11 @@ def export_volume(source, destination, *, authority_dir=None, trusted_old_key=No
                         else:
                             report["source_authority"] = authority.attach(
                                 archive, authority_dir, public, signing_message, rows, members)
-            require(source_stamp(source) == before, "legacy source changed during export")
             out.flush()
             os.fsync(out.fileno())
+        require(source_stamp(os.fstat(disk.fileno())) == before
+                and source_stamp(source.stat()) == before,
+                "legacy source changed during export")
         os.link(selected, destination)
     return report
 
