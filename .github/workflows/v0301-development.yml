@@ -108,6 +108,11 @@ jobs:
             2>&1 | tee artifacts/v0301-host/v0302-design-custody-tests.log
           python3 -B tools/verify_v0302_design_custody.py \
             | tee artifacts/v0301-host/v0302-design-custody.json
+      - name: Legacy v2 offline migration custody regression (host only)
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host python3 -B -m unittest -v tests.host.test_v2_filesystem \
+            2>&1 | tee artifacts/v0301-host/legacy-v2-migration-custody.log
       - name: Recovery audit contiguous ACK custody regression
         run: |
           set -euo pipefail

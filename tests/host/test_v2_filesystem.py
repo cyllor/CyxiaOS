@@ -381,6 +381,46 @@ class SnapshotVolume(unittest.TestCase):
         self.write(5, bytes(BLOCK))
         self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
 
+    def test_g1_export_requires_each_current_commit_at_consumed_position(self):
+        from v020_g1_export_v2 import export_volume
+
+        output = self.path.with_name('duplicate-current-commit.zip')
+        image = self.read(4102)
+        self.transaction(2, 1, 1, [(4102, image)])
+        commit = self.read(5)
+        # Exact duplicate, same LSN with different transaction identity,
+        # and a second complete (but conflicting) transaction chain.
+        for case in ('duplicate', 'different-txid', 'fork'):
+            with self.subTest(case=case):
+                if case == 'duplicate':
+                    self.write(9, commit)
+                elif case == 'different-txid':
+                    payload = bytearray(commit[64:128])
+                    struct.pack_into('<Q', payload, 0, 2)
+                    self.write(9, self.record(3, 3, payload, txid=2))
+                else:
+                    other = bytearray(image)
+                    other[-1] ^= 1
+                    self.transaction(6, 1, 2, [(4102, other)])
+                before = self.path.stat().st_mtime_ns
+                blocks = [self.read(i) for i in range(2, 10)]
+                try:
+                    with self.assertRaisesRegex(ValueError, 'unproven current-epoch COMMIT custody'):
+                        export_volume(self.path, output)
+                    self.assertFalse(output.exists())
+                    self.assertEqual(self.path.stat().st_mtime_ns, before)
+                    self.assertEqual([self.read(i) for i in range(2, 10)], blocks)
+                finally:
+                    output.unlink(missing_ok=True)
+                    self.write(6, bytes(4 * BLOCK))
+        # Two distinct serial commits are not duplicates.
+        self.transaction(6, 4, 2, [(4102, image)])
+        self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
+        output.unlink()
+        # A verified prior-epoch residue is not current commit custody.
+        self.checkpointed_history()
+        self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
+
     def test_g1_export_rejects_unowned_tail_and_conflicting_continuation(self):
         from v020_g1_export_v2 import export_volume
 
