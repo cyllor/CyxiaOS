@@ -80,6 +80,30 @@ class DesignCustody(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "stable matrix row mismatch"):
                         v.verify_matrix(altered, mapping, f15, expected)
 
+    def test_new_matrix_topics_and_unknown_rows_are_rejected(self):
+        package = ROOT / v.DESIGN
+        mapping = json.loads((package / v.ATTACH / "文档映射.json").read_bytes())
+        matrix = (package / v.ATTACH / "验收矩阵.md").read_text(encoding="utf-8")
+        d = next(d for d in mapping["documents"] if d["module"] == "F15")
+        f15, _, _ = v.docx_paragraphs((package / d["docx_path"]).read_bytes())
+        expected = v.stable_matrix_rows(ROOT, package, mapping)
+        rows = [line for line in matrix.splitlines() if line.startswith("| V302-")]
+        self.assertEqual(len(rows), 32)
+        for row in rows:
+            cells = row.split("|")
+            cells[2] = " altered topic "
+            with self.subTest(test_id=cells[1].strip()), self.assertRaises(ValueError):
+                v.verify_matrix(matrix.replace(row, "|".join(cells), 1), mapping, f15, expected)
+        stable = next(line for line in matrix.splitlines()
+                      if line.startswith("| SEC-"))
+        for row, invalid_id in [(rows[0], "V302-XX01"), (stable, "SEC-I01"),
+                                (stable, "unknown-id"), (rows[0], "V302-UT001")]:
+            cells = row.split("|")
+            cells[1] = f" {invalid_id} "
+            with self.subTest(test_id=invalid_id), self.assertRaises(ValueError):
+                v.verify_matrix(matrix.replace(row, row + "\n" + "|".join(cells), 1),
+                                mapping, f15, expected)
+
     def test_extra_payload_is_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
