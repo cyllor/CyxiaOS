@@ -13,6 +13,25 @@ class ElfTests(unittest.TestCase):
   with self.assertRaises(ValueError):inspect_elf(fixture()[:80])
  def test_wx(self):
   with self.assertRaises(ValueError):inspect_elf(fixture(flags=7))
+ def test_page_granule_wx_conflict(self):
+  # Disjoint PT_LOAD byte intervals can still share a 4 KiB mapping page.
+  # The AArch64 boot checker must reject either a physical or virtual alias.
+  for pa,va in ((0x40200800,0x40201800),(0x40201800,0x40200800),
+                (0x40200800,0x40200800)):
+   for reverse in (False,True):
+    with self.subTest(pa=pa,va=va,reverse=reverse):
+     b=bytearray(fixture(mem=0x800));struct.pack_into('<H',b,56,2)
+     struct.pack_into('<IIQQQQQQ',b,120,1,6,288,va,pa,16,0x800,1)
+     if reverse:
+      first,second=bytes(b[64:120]),bytes(b[120:176])
+      b[64:176]=second+first
+     with self.assertRaisesRegex(ValueError,r'page-level W\^X'):
+      inspect_elf(b)
+ def test_page_granule_compatible_and_adjacent(self):
+  for pa,va,flags in ((0x40200800,0x40200800,4),(0x40201000,0x40201000,6)):
+   b=bytearray(fixture(mem=0x800));struct.pack_into('<H',b,56,2)
+   struct.pack_into('<IIQQQQQQ',b,120,1,flags,288,va,pa,16,0x800,1)
+   self.assertEqual(len(inspect_elf(b)['loads']),2)
  def test_dtb_cover(self):
   with self.assertRaises(ValueError):inspect_elf(fixture(pa=0x40000000))
  def test_segment_overflow(self):
