@@ -593,6 +593,17 @@ fn native_smp_topology_preserves_full_affinities_and_moves_boot_slot_first() {
     assert_eq!(&topo.affinity[..4], &[0, 0x100, 0x1_00000000, 1]);
     assert_eq!(info.psci, Some(cyxia_contracts::PsciConduit::Hvc));
 }
+
+#[test]
+fn discovery_accepts_a_nonzero_single_cpu_without_psci_start() {
+    let boot = 0x1_0000_0100;
+    let info = parse_fdt(&smp_blob(&[(boot, true)], b"", false, 2)).unwrap();
+    let cpus = cyxia_platform_virt::discover_cpus(&info, boot).unwrap();
+    assert_eq!(cpus.as_slice(), &[boot]);
+    assert_eq!(cpus.slot(boot), Some(0));
+    assert_eq!(cpus.slot(0), None);
+    assert!(cyxia_platform_virt::cpu_topology(&info, boot).is_err());
+}
 #[test]
 fn disabled_cpu_not_started_and_smc_conduit_is_explicit() {
     let b = smp_blob(&[(0, true), (1, false), (2, true)], b"smc\0", false, 1);

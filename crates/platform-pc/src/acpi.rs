@@ -1,4 +1,6 @@
 //! Bounded firmware discovery. No pointer dereferences or allocation here.
+use cyxia_contracts::cpu::{CpuIds, IdError};
+
 pub const MAX_CPUS: usize = 4;
 pub const MAX_TABLE_BYTES: usize = 65536;
 pub const MAX_ROOT_ENTRIES: usize = 256;
@@ -25,6 +27,16 @@ pub struct CpuTopology {
     pub lapic_base: u64,
     pub apic_ids: [u8; MAX_CPUS],
     pub count: usize,
+}
+
+impl From<IdError> for Error {
+    fn from(error: IdError) -> Self {
+        match error {
+            IdError::Duplicate => Self::Duplicate,
+            IdError::Capacity => Self::Capacity,
+            IdError::MissingBoot => Self::MissingBsp,
+        }
+    }
 }
 
 fn u32_at(b: &[u8], at: usize) -> u32 {
@@ -148,11 +160,8 @@ pub fn parse_madt(b: &[u8], bsp_apic_id: u8) -> Result<CpuTopology, Error> {
     if b.len() < 44 {
         return Err(Error::Length);
     }
-    let mut out = CpuTopology {
-        lapic_base: u32_at(b, 36) as u64,
-        apic_ids: [0; MAX_CPUS],
-        count: 0,
-    };
+    let mut lapic_base = u64::from(u32_at(b, 36));
+    let mut ids = CpuIds::<u8, MAX_CPUS>::default();
     let mut at = 44;
     let mut overridden = false;
     while at < b.len() {
@@ -171,17 +180,10 @@ pub fn parse_madt(b: &[u8], bsp_apic_id: u8) -> Result<CpuTopology, Error> {
                 }
                 if u32_at(r, 4) & 1 != 0 {
                     let id = r[3];
-                    if out.apic_ids[..out.count].contains(&id) {
-                        return Err(Error::Duplicate);
-                    }
                     if id == 255 {
                         return Err(Error::Unsupported);
                     }
-                    if out.count == MAX_CPUS {
-                        return Err(Error::Capacity);
-                    }
-                    out.apic_ids[out.count] = id;
-                    out.count += 1;
+                    ids.insert(id)?;
                 }
             }
             5 => {
@@ -192,7 +194,7 @@ pub fn parse_madt(b: &[u8], bsp_apic_id: u8) -> Result<CpuTopology, Error> {
                     return Err(Error::Duplicate);
                 }
                 overridden = true;
-                out.lapic_base = u64_at(r, 4);
+                lapic_base = u64_at(r, 4);
             }
             9 => {
                 if length != 16 {
@@ -206,18 +208,14 @@ pub fn parse_madt(b: &[u8], bsp_apic_id: u8) -> Result<CpuTopology, Error> {
         }
         at += length;
     }
-    if out.lapic_base < 4096 || out.lapic_base >= 1 << 32 || !out.lapic_base.is_multiple_of(4096) {
+    if lapic_base < 4096 || lapic_base >= 1 << 32 || !lapic_base.is_multiple_of(4096) {
         return Err(Error::Address);
     }
-    let bsp = out.apic_ids[..out.count]
-        .iter()
-        .position(|&id| id == bsp_apic_id)
-        .ok_or(Error::MissingBsp)?;
-    // Preserve firmware order for APs; logical slot zero is always the real BSP.
-    let id = out.apic_ids[bsp];
-    for i in (1..=bsp).rev() {
-        out.apic_ids[i] = out.apic_ids[i - 1];
-    }
-    out.apic_ids[0] = id;
-    Ok(out)
+    ids.put_boot_first(bsp_apic_id)?;
+    let (apic_ids, count) = ids.into_parts();
+    Ok(CpuTopology {
+        lapic_base,
+        apic_ids,
+        count,
+    })
 }
