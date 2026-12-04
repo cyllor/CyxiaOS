@@ -8,7 +8,7 @@ use cyxia_prototype::domains::{Error, ObjectKey};
 use sha2::{Digest, Sha256};
 #[path = "requests_diagnostic.rs"]
 pub(crate) mod diagnostic;
-#[path = "../../../../../user/prototype-cluster/src/application.rs"]
+#[path = "../../../../../user/shared/legacy_application_wire.rs"]
 pub(crate) mod wire;
 
 const CAPACITY: usize = 32;
