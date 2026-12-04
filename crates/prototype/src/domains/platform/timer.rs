@@ -140,8 +140,12 @@ impl Timers {
             0
         };
         let programmed = if deadline > now && quantum != 0 {
+            // Reject an unrepresentable slack bound before touching the backend or
+            // replacing an existing arm. Rounding is wide so a representable
+            // slack bound can still clamp a tick beyond u64::MAX.
+            let latest = deadline.checked_add(entry.slack).ok_or(Error::Overflow)?;
             let rounded = u128::from(deadline).div_ceil(u128::from(quantum)) * u128::from(quantum);
-            rounded.min(u128::from(deadline.saturating_add(entry.slack))) as u64
+            u64::try_from(rounded.min(u128::from(latest))).map_err(|_| Error::Overflow)?
         } else {
             deadline
         };

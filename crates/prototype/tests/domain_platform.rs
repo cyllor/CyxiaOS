@@ -380,6 +380,40 @@ fn timers_round_only_new_soft_arms_preserve_hard_and_expired_deadlines() {
     assert_eq!(timers.soft_observation(), (1, 30_000, 1, 1));
 }
 #[test]
+fn timer_coalescing_rejects_overflow_without_replacing_live_arm() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    let timer = key(9000);
+    timers.register(timer, TimerClass::Soft, 100_000).unwrap();
+    timers.install(stamp(1, 0), 50, 0).unwrap();
+    let original = timers.arm(timer, 101_000, 0, &mut clock).unwrap();
+    assert_eq!(original.programmed_ns, 150_000);
+    assert_eq!(
+        timers.arm(timer, u64::MAX - 1, 1, &mut clock),
+        Err(Error::Overflow)
+    );
+    assert_eq!(clock.arms, vec![original]);
+    assert_eq!(timers.unregister(timer), Err(Error::Busy));
+    assert_eq!(timers.poll(original.programmed_ns, 1, &mut clock), Ok(1));
+    assert_eq!(clock.fired, vec![timer]);
+    assert_eq!(timers.poll(original.programmed_ns, 1, &mut clock), Ok(0));
+}
+#[test]
+fn timer_coalescing_accepts_exact_upper_bound_and_zero_slack() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    timers.register(key(9000), TimerClass::Soft, 1).unwrap();
+    timers.register(key(9001), TimerClass::Soft, 0).unwrap();
+    timers.register(key(9002), TimerClass::HardDeadline, 0).unwrap();
+    timers.install(stamp(1, 0), 50, 0).unwrap();
+    let arm = timers.arm(key(9000), u64::MAX - 1, 0, &mut clock).unwrap();
+    assert_eq!(arm.programmed_ns, u64::MAX);
+    for id in [9001, 9002] {
+        let arm = timers.arm(key(id), u64::MAX, 0, &mut clock).unwrap();
+        assert_eq!(arm.programmed_ns, u64::MAX);
+    }
+}
+#[test]
 fn timer_registration_is_bounded_and_keys_are_opaque() {
     let mut timers = Timers::new();
     for id in 1000..1256 {
