@@ -3,6 +3,7 @@ extern crate alloc;
 #[path = "../../shared/calls.rs"]
 pub mod calls;
 pub mod abi;
+#[path = "../../shared/legacy_application_wire.rs"]
 pub mod application;
 pub mod application_journal;
 pub mod arena;
