@@ -168,6 +168,8 @@ def read_publisher_phases(raw, trace, complete, ordinary_start):
         if len(matched) < len(evidence) and actor == 8 and scope == scope_wanted:
             name, entry = evidence[len(matched)]
             if entry == (start, end, grant, actual, generation):
+                require(not ordinary_start or end <= ordinary_start,
+                        f"startup Publisher {name} settlement crosses ordinary-start boundary")
                 require(0 < actual <= grant <= DECISION_DOMAIN_QUOTA - spent.get(window, 0)
                         and start < end <= deadline and (end - 1) // WINDOW_NS == window,
                         f"startup Publisher {name} exceeded its grant or deadline")
