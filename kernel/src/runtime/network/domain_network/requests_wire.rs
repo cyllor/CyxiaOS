@@ -1,5 +1,5 @@
-//! Copied application requests at the kernel/service boundary. No wire field
-//! is a guest pointer, and a placement key retains its original BootEpoch.
+//! Copied application requests at the local kernel/service boundary.
+//! Request identities retain their original BootEpoch.
 use cyxia_prototype::domains::{Error, ObjectKey};
 
 pub const MAX_INPUT: usize = 3984;
@@ -8,7 +8,7 @@ pub const STATUS_BYTES: usize = 40;
 pub const QUEUED: u64 = 0;
 pub const PENDING: u64 = 1;
 pub const LOCAL: u64 = 2;
-pub const REMOTE: u64 = 3;
+// State 3 belonged to remote custody and is reserved in this wire layout.
 pub const REJECTED: u64 = 4;
 pub const UNKNOWN: u64 = 5;
 pub const COMPLETION_BYTES: usize = 64;
@@ -143,19 +143,19 @@ impl<'a> Submission<'a> {
 pub struct Status {
     pub key: ObjectKey,
     pub state: u64,
-    /// LOCAL: actual local task. REMOTE: durable contract with actual STARTED
-    /// custody. REJECTED: nonzero error code in id, generation zero.
+    /// LOCAL: actual local task. REJECTED: nonzero error code in id,
+    /// generation zero.
     pub target: ObjectKey,
 }
 impl Status {
     pub fn terminal(self) -> bool {
-        matches!(self.state, LOCAL | REMOTE | REJECTED)
+        matches!(self.state, LOCAL | REJECTED)
     }
     pub fn validate(self) -> Result<(), Error> {
         if !live(self.key)
             || match self.state {
                 QUEUED | PENDING | UNKNOWN => self.target != ObjectKey::default(),
-                LOCAL | REMOTE => !live(self.target),
+                LOCAL => !live(self.target),
                 REJECTED => self.target.id == 0 || self.target.generation != 0,
                 _ => true,
             }

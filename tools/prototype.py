@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Configuration-1.3 delivery commands backed by the native tools.
-
-Usage: python3 tools/prototype.py {build,run-single,run-pair,test,report} ...
-Native commands accept the options of their underlying builder/verifier.
-Host checks and functional probes do not establish complete acceptance.
-"""
+"""Run local host validation or inspect saved Configuration-1.3 evidence."""
 from __future__ import annotations
 
 import argparse
@@ -23,17 +18,10 @@ from doctor import ROOT, RUST_BIN, TARGET, env
 # Each engineering gate has one lane; native execution remains separate.
 TEST_LANES = {
     'static': ('format', 'governance-format', 'clippy', 'governance-clippy'),
-    'rust': ('rust', 'cluster-engine', 'tls'),
+    'rust': ('rust', 'tls'),
     'host': ('fixtures', 'host'),
     'tools': ('tools',),
 }
-
-NATIVE_COMMANDS = {
-    'build': ('build_unified.py', []),
-    'run-single': ('verify_domains.py', ['--single']),
-    'run-pair': ('verify_unified.py', []),
-}
-
 
 def stop_step(process: subprocess.Popen) -> None:
     """Terminate only this runner's new process group, then reap its leader."""
@@ -112,10 +100,8 @@ def test_steps(fetch: bool, lane: str = "all") -> list[tuple[str, list[str]]]:
         ('governance-format', [cargo, 'fmt', '--manifest-path',
                               str(ROOT / 'user/prototype-governance/Cargo.toml'), '--', '--check']),
         ('rust', [cargo, 'test', '--locked', '--offline', '--workspace', '--exclude', 'cyxia-kernel']),
-        ('cluster-engine', [cargo, 'test', '--locked', '--offline', '-p',
-                            'cyxia-prototype', '--features', 'cluster-engine']),
         ('tls', [cargo, 'test', '--locked', '--offline', '-p',
-                 'cyxia-cluster-transport', '--features', 'tls']),
+                 'cyxia-net-transport', '--features', 'tls']),
         ('host', python + ['-m', 'unittest', 'discover', '-s', 'tests/host', '-p', 'test_*.py']),
         ('tools', python + ['-m', 'unittest', 'discover', '-s', 'tools', '-p', 'test_*.py']),
         ('clippy', [cargo, 'clippy', '--locked', '--offline', '-p', 'cyxia-kernel',
@@ -134,18 +120,8 @@ def test_steps(fetch: bool, lane: str = "all") -> list[tuple[str, list[str]]]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    argv = list(sys.argv[1:] if argv is None else argv)
-    # Delegate parsing directly so backend help, validation and exit codes stay
-    # authoritative. The wrapper never interprets a native producer's PASS.
-    if argv and argv[0] in NATIVE_COMMANDS:
-        script, fixed = NATIVE_COMMANDS[argv[0]]
-        result = subprocess.run([sys.executable, str(ROOT / 'tools' / script),
-                                 *fixed, *argv[1:]], cwd=ROOT, env=env(), check=False)
-        return result.returncode if result.returncode >= 0 else 128 - result.returncode
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
-    for name in NATIVE_COMMANDS:
-        sub.add_parser(name, help='forward to the native builder/verifier')
     test = sub.add_parser('test', help='run host validation; keep per-step logs')
     test.add_argument('--output', type=Path, required=True, help='new evidence directory')
     test.add_argument('--fetch', action='store_true', help='fetch exact pinned host fixtures')

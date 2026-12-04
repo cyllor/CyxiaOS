@@ -457,19 +457,12 @@ fn execution(r: &[u8]) -> Result<ExecutionState, Error> {
 pub struct Authority<'a> {
     seal: Seal,
     trace: Option<&'a crate::learning_evidence::SealedTrace<'a>>,
-    #[cfg(not(test))]
-    partner: Option<crate::peer_replay::PartnerSeal>,
 }
 impl Authority<'static> {
     pub fn new(seal: Seal) -> Result<Self, Error> {
         with(|owner, _| {
             if owner.sealed == Some(seal) {
-                Ok(Self {
-                    seal,
-                    trace: None,
-                    #[cfg(not(test))]
-                    partner: None,
-                })
+                Ok(Self { seal, trace: None })
             } else {
                 Err(Error::Stale)
             }
@@ -484,115 +477,22 @@ impl<'a> Authority<'a> {
                 Ok(Self {
                     seal,
                     trace: Some(trace),
-                    #[cfg(not(test))]
-                    partner: None,
                 })
             } else {
                 Err(Error::Stale)
             }
         })
     }
-    /// The partner identity, raw count, signature and closure come from the
-    /// fixed native peer owner. A caller-supplied CpuCoverage is never enough.
-    #[cfg(not(test))]
-    pub fn from_partner(
-        trace: &'a crate::learning_evidence::SealedTrace<'a>,
-    ) -> Result<Self, Error> {
-        let mut authority = Self::from_trace(trace)?;
-        let peer = crate::peer_replay::partner(trace.seal().key).map_err(Error::Capture)?;
-        let frozen = scope()?;
-        partner_frozen(&frozen, &peer).map_err(Error::Capture)?;
-        if peer.binding.origin.node != trace.coverage().node
-            || trace.staged_intervals().len() != trace.intervals().len() + peer.seal.count as usize
-        {
-            return fail(learning::Error::Evidence);
-        }
-        crate::peer_replay::attest(
-            trace.seal().key,
-            &trace.staged_intervals()[trace.intervals().len()..],
-            peer.seal.coverage,
-        )
-        .map_err(Error::Capture)?;
-        authority.partner = Some(peer);
-        Ok(authority)
-    }
-}
-#[cfg(not(test))]
-pub(crate) fn partner_frozen(
-    scope: &FrozenScope,
-    peer: &crate::peer_replay::PartnerSeal,
-) -> Result<[u8; 32], learning::Error> {
-    let binding = peer.binding;
-    if !matches!(scope.family.domain, 10 | 12 | 16)
-        || binding.run != scope.key
-        || binding.family != scope.family
-        || binding.target != scope.target
-        || binding.group != scope.group
-        || binding.baseline != (scope.kind == TrialKind::Baseline)
-        || binding.frozen_scope_hash != scope.frozen_scope_hash
-        || binding.origin.boot != scope.key.boot_epoch
-        || binding.origin.node == binding.participant.node
-        || peer.seal.coverage.node != binding.participant.node
-        || peer.seal.binding_hash != binding.hash().map_err(|_| learning::Error::Evidence)?
-        || peer.seal.missing_events != 0
-    {
-        return Err(learning::Error::Evidence);
-    }
-    peer.seal
-        .validate()
-        .map_err(|_| learning::Error::Evidence)?;
-    let mut hash = Sha256::new();
-    hash.update(b"CYXIA_NATIVE_PAIRED_NODE_CONFIGURATION_1.3\0");
-    hash.update(binding.origin.node);
-    hash.update(binding.origin.boot.to_le_bytes());
-    hash.update(scope.frozen_other_domains);
-    hash.update(binding.participant.node);
-    hash.update(binding.participant.boot.to_le_bytes());
-    hash.update(peer.seal.frozen_other_domains);
-    Ok(hash.finalize().into())
 }
 impl EvidenceAuthority for Authority<'_> {
     fn attest(&self, trial: &Trial<'_>, digest: [u8; 32]) -> Result<(), learning::Error> {
         if digest == [0; 32] {
             return Err(learning::Error::Evidence);
         }
-        #[cfg(test)]
-        let (extra, warmup, later, proof) = (0usize, 0u64, 0u64, None);
-        #[cfg(not(test))]
-        let (extra, warmup, later, proof) = if let Some(peer) = self.partner {
-            let actual = crate::peer_replay::partner(self.seal.key)?;
-            if actual != peer {
-                return Err(learning::Error::Stale);
-            }
-            (
-                usize::try_from(peer.seal.count).map_err(|_| learning::Error::Capacity)?,
-                peer.seal.ordinary_warmup_ns,
-                peer.seal.later_workload_ns,
-                Some((
-                    peer.seal.coverage,
-                    partner_frozen(&scope().map_err(learn)?, &peer)?,
-                )),
-            )
-        } else {
-            (0, 0, 0, None)
-        };
         let status = if let Some(trace) = self.trace {
-            verify_scope_with_partner(trial, self.seal, trace.coverage(), proof)?;
-            let expected = if proof.is_some() {
-                trace.staged_intervals()
-            } else {
-                trace.intervals()
-            };
-            if trial.cpu != expected || trial.requests != trace.requests() {
+            verify_scope_coverage(trial, self.seal, trace.coverage())?;
+            if trial.cpu != trace.intervals() || trial.requests != trace.requests() {
                 return Err(learning::Error::Evidence);
-            }
-            #[cfg(not(test))]
-            if let Some(peer) = self.partner {
-                crate::peer_replay::attest(
-                    self.seal.key,
-                    &expected[trace.intervals().len()..],
-                    peer.seal.coverage,
-                )?;
             }
             trace.status()
         } else {
@@ -600,18 +500,10 @@ impl EvidenceAuthority for Authority<'_> {
             crate::learning_evidence::status().map_err(learn)?.0
         };
         if status.sealed != Some(self.seal)
-            || trial.cpu.len() != self.seal.intervals as usize + extra
+            || trial.cpu.len() != self.seal.intervals as usize
             || trial.requests.len() != self.seal.requests as usize
-            || trial.ordinary_warmup_cpu_ns
-                != status
-                    .ordinary_warmup_ns
-                    .checked_add(warmup)
-                    .ok_or(learning::Error::Numeric)?
-            || trial.later_workload_cpu_ns
-                != status
-                    .later_workload_ns
-                    .checked_add(later)
-                    .ok_or(learning::Error::Numeric)?
+            || trial.ordinary_warmup_cpu_ns != status.ordinary_warmup_ns
+            || trial.later_workload_cpu_ns != status.later_workload_ns
         {
             return Err(learning::Error::Evidence);
         }

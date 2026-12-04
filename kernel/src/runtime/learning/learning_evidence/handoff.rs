@@ -38,8 +38,8 @@ pub(super) enum Loss {
     Unfinished = 1,
     CollectorBusy,
     ClassifierUnknown,
-    PeerBusy,
-    InvalidCompletion,
+    // Value 4 was used by the retired peer ledger.
+    InvalidCompletion = 5,
     UnknownSource,
     Excluded,
     Detached,
@@ -50,8 +50,8 @@ pub(super) enum Loss {
 /// 4/5 original owner, 6 class, 7 actual core, 8 reason, 9/10 retained
 /// start/end, 11 observed time, 12 measured-present, 13 origin-validated,
 /// 14 attempt mode, 15 ingress word. Words 16..25 count reasons 1..10;
-/// 26 retained, 27 drained, 28 current retained slots, 29/30/31 collector /
-/// classifier / peer temporary replies. Capacity is exactly 16. The first
+/// 26 retained, 27 drained, 28 current retained slots, 29/30 collector and
+/// classifier temporary replies. Word 31 is reserved. Capacity is 16. The first
 /// record is immutable; independent counters may advance after that record.
 #[repr(C, align(64))]
 pub struct Evidence([AtomicU64; 32]);
@@ -70,7 +70,6 @@ pub(super) fn temporary(reason: Retry) {
     counter(match reason {
         Retry::Collector => 29,
         Retry::Classifier => 30,
-        Retry::Peer => 31,
     });
 }
 pub(super) fn loss(reason: Loss, attempt: &OwnerAttempt) {
@@ -135,8 +134,6 @@ pub(super) fn retain(original: &mut OwnerAttempt) -> bool {
             source_checked: original.source_checked,
             mode: original.mode,
             pending: true,
-            #[cfg(not(test))]
-            peer: original.peer.take(),
         };
         original.pending = false;
         unsafe {

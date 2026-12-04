@@ -136,9 +136,18 @@ pub enum Action {
     CpuWeight(u16),
     ControlSet(u64),
     SpawnTokens(u16),
-    Cache { pages: u32, batch: u16 },
-    Filesystem { readahead: u16, flush: u16 },
-    Ipc { budget: u16, batch: u8 },
+    Cache {
+        pages: u32,
+        batch: u16,
+    },
+    Filesystem {
+        readahead: u16,
+        flush: u16,
+    },
+    Ipc {
+        budget: u16,
+        batch: u8,
+    },
     IrqTarget(u16),
     SoftCoalesce(u16),
     ServiceBatch(u8),
@@ -149,14 +158,15 @@ pub enum Action {
     BackgroundBudget(u16),
     RecoveryRecipe(u16),
     ConsoleBatch(u16),
+    /// Historical action identity and zero-offer replay marker.
     OfferCpu(u16),
+    /// Historical request-placement evidence.
     Placement(u16),
 }
 
 impl Action {
-    /// Native V0.19.9 local-only authorization gate. Legacy cluster/CoreSet
-    /// variants remain decodable for offline evidence and old media inspection,
-    /// but MUST NOT reach a new native prepare/apply/publish operation.
+    /// Actions eligible at the native V0.19.9 local owner gate. CoreSet
+    /// and retired D16 identities are retained for historical evidence.
     pub const fn permitted_v0199_local(self) -> bool {
         !matches!(
             self,

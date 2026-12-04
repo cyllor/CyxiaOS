@@ -1,12 +1,8 @@
 //! Shared VirtIO entropy service. Board adapters supply actual transports.
 use super::virtio_platform::Board;
-#[cfg(feature = "unified-runtime")]
-use core::sync::atomic::AtomicU64;
 use core::sync::atomic::{AtomicBool, Ordering};
 use cyxia_driver_virtio::{Transport, queue::BatchMemory as QueueMemory, rng::BatchedRng as Rng};
 static BUSY: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "unified-runtime")]
-static IRQ: AtomicU64 = AtomicU64::new(0);
 struct Guard;
 impl Drop for Guard {
     fn drop(&mut self) {
@@ -26,7 +22,6 @@ fn acquire() -> Result<Guard, Errno> {
     Ok(Guard)
 }
 use cyxia_posix::Errno;
-#[cfg_attr(feature = "unified-runtime", unsafe(link_section = ".bss.sec_n.dma"))]
 static mut MEMORY: QueueMemory = QueueMemory::zeroed();
 static mut RNG: Option<Rng> = None;
 #[cfg(target_arch = "aarch64")]
@@ -74,26 +69,6 @@ fn attach(transport: Transport, _irq: u32, _base: u64) {
         Rng::attach(transport, memory, &Board)
     })();
     if let Ok(mut rng) = result {
-        #[cfg(feature = "unified-runtime")]
-        IRQ.store(u64::from(_irq), Ordering::Release);
-        #[cfg(feature = "unified-runtime")]
-        {
-            if crate::domain_storage::register_notify_device(
-                crate::domain_storage::RNG_NOTIFY,
-                _base,
-                rng.capacity(),
-                _irq,
-            )
-            .is_err()
-            {
-                super::log(b"ENTROPY_ERROR REGISTRY\n");
-                return;
-            }
-            rng.set_notify_hooks(
-                crate::domain_storage::rng_notify_command,
-                crate::domain_storage::rng_notify_feedback,
-            );
-        }
         // Submit at boot; no spin or invented seed. Completion is polled
         // once by a nonblocking consumer or by the bounded blocking fill.
         if rng.prefetch(&Board).is_err() {
@@ -139,47 +114,4 @@ pub fn read(out: &mut [u8], nonblocking: bool) -> Result<usize, Errno> {
         0 => Err(Errno::Again),
         count => Ok(count),
     }
-}
-
-/// Cluster broker fill keeps the independent scheduler progressing while DMA is
-/// pending. It accepts the ABI's bounded 4KiB request as <=256-byte pool reads;
-/// partial entropy is erased on every failure and never returned as success.
-#[cfg(feature = "unified-runtime")]
-pub fn fill_progress(out: &mut [u8], progress: &mut dyn FnMut()) -> Result<(), Errno> {
-    use cyxia_driver_virtio::Platform;
-    let _guard = acquire()?;
-    let rng = unsafe { &mut *core::ptr::addr_of_mut!(RNG) }
-        .as_mut()
-        .ok_or(Errno::Nodev)?;
-    if out.len() > 4096 {
-        return Err(Errno::Inval);
-    }
-    let start = Board.now_ms();
-    let mut done = 0;
-    while done < out.len() {
-        progress();
-        if Board.now_ms().saturating_sub(start) >= 250 {
-            out.fill(0);
-            return Err(Errno::Io);
-        }
-        let end = (done + 256).min(out.len());
-        match rng.try_fill(&mut out[done..end], &Board) {
-            Ok(n) => done += n,
-            Err(_) => {
-                out.fill(0);
-                return Err(Errno::Io);
-            }
-        }
-    }
-    Ok(())
-}
-
-#[cfg(feature = "unified-runtime")]
-pub fn enable_interrupts() -> Result<(), cyxia_prototype::domains::Error> {
-    let _guard = acquire().map_err(|_| cyxia_prototype::domains::Error::Busy)?;
-    let rng = unsafe { &mut *core::ptr::addr_of_mut!(RNG) }
-        .as_mut()
-        .ok_or(cyxia_prototype::domains::Error::NotReady)?;
-    rng.set_completion_interrupts(true, &Board);
-    crate::domain_platform::enable_device_irq(IRQ.load(Ordering::Acquire) as u32)
 }

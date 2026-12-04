@@ -8,11 +8,15 @@ static PROGRESS_CALLS:AtomicU64=AtomicU64::new(0);
 static LOCK_ON_SECOND:AtomicBool=AtomicBool::new(false);
 static LAST_ARM_NOW:AtomicU64=AtomicU64::new(0);
 static LAST_ARM_DEADLINE:AtomicU64=AtomicU64::new(0);
-struct Board;impl Board{fn now_ns(&self)->u64{clock()}}
-mod smp{pub mod prototype_runtime{pub struct Coordinator;impl Coordinator{pub fn poll(&mut self){if super::super::ADVANCE.load(super::super::Ordering::Relaxed){super::super::NOW.fetch_add(1_000_000,super::super::Ordering::Relaxed);}}}}}
-mod actual_mechanism{use super::Board; // PRODUCTION_MECHANISM
- pub fn invoke(){mechanism_progress(&mut crate::smp::prototype_runtime::Coordinator);}}
-fn maintenance_progress(){actual_mechanism::invoke();if PROGRESS_CALLS.fetch_add(1,Ordering::Relaxed)==1&&LOCK_ON_SECOND.load(Ordering::Relaxed){domain_services::set_locked(true);}}
+fn maintenance_progress() {
+    if ADVANCE.load(Ordering::Relaxed) {
+        NOW.fetch_add(1_000_000, Ordering::Relaxed);
+    }
+    let _ = domain_platform::poll(clock());
+    if PROGRESS_CALLS.fetch_add(1, Ordering::Relaxed) == 1 && LOCK_ON_SECOND.load(Ordering::Relaxed) {
+        domain_services::set_locked(true);
+    }
+}
 mod domain_platform {
  use super::*;use cyxia_prototype::domains::platform::{Timers,TimerBackend,TimerArm,TimerClass};
  thread_local!{static TIMERS:RefCell<Timers>=const{RefCell::new(Timers::new())};}

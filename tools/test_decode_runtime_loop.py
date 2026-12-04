@@ -1,6 +1,5 @@
 import struct
 import unittest
-from pathlib import Path
 
 from decode_runtime_loop import decode_runtime_loop
 
@@ -69,17 +68,6 @@ class RuntimeLoopDecoder(unittest.TestCase):
                 struct.pack_into('<Q', data, word * 8, value)
                 with self.assertRaisesRegex(ValueError, message):
                     decode_runtime_loop(bytes(data))
-
-    def test_terminal_publication_follows_authority_and_socket_teardown(self):
-        source = (Path(__file__).parents[1] /
-                  'user/prototype-cluster/src/runtime.rs').read_text()
-        self.assertIn('let mut state = SessionState::new(epoch, ticket);', source)
-        self.assertIn('if let Err(exit) = session_turn(', source)
-        tail = source[source.index('let unauthenticated_exit = state.authenticated.is_none();'):]
-        self.assertLess(tail.index('driver.disconnect();'), tail.index('state.timing.report('))
-        self.assertLess(tail.index('broker::close();'), tail.index('state.timing.report('))
-        self.assertLess(tail.index('ingress.leave_authenticated_at('),
-                        tail.index('state.timing.report('))
 
 
 if __name__ == '__main__':

@@ -1118,7 +1118,7 @@ fn turn(
             user::enter_pinned_until_retired(&mut r.context, root, asid);
             // The dedicated SMP timer IRQ handler has already disabled
             // CNT(P)_CTL before returning kind9. Sync traps still need it.
-            if cfg!(feature = "unified-runtime") || r.context.kind != 9 {
+            if r.context.kind != 9 {
                 cpu::disable_timer();
             }
         }

@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the resolved *active* CyxiaOS single-device Cargo dependency graph.
-
-This is narrower than G0/G4 native acceptance. Historical crates can still
-exist in the repository/lockfile; the inspected graph must not load them or
-activate their implementation through features on otherwise allowed crates.
-Input: cargo tree --prefix none --format '{p} [{f}]'.
-"""
+"""Verify a resolved single-device Cargo profile or the complete workspace."""
 from __future__ import annotations
 import argparse
 import json
@@ -41,7 +35,7 @@ PROFILES = {
 
 FEATURE_NAME_RE = re.compile(r"[\w.+-]+")
 PROHIBITED_FEATURES = {
-    "cyxia-kernel": frozenset({"unified-runtime", "tcp-v13-selftest", "prototype-runtime"}),
+    "cyxia-kernel": frozenset({"unified-runtime", "tcp-v13-selftest"}),
     "cyxia-kernel-core": frozenset({"legacy-cluster"}),
     "cyxia-net-transport": frozenset({"legacy-cluster-tls"}),
     "cyxia-prototype": frozenset({"legacy-cluster", "cluster-engine", "legacy-d16-decode"}),
@@ -100,17 +94,66 @@ def inspect_tree(text: str, *, profile: str = "kernel") -> dict[str, object]:
         "missing_feature_evidence": sorted(missing_features),
         "malformed_rows": malformed_rows,
         "native_network_independent": not failed,
-        "rule": "Inspected active Cargo package/feature closure only; not all profiles, source deletion or hardware validation",
+        "rule": "Resolved package and feature closure for the selected Cargo profile",
+    }
+
+
+def inspect_workspace(metadata: dict) -> dict[str, object]:
+    """Check every manifest edge, including optional dependencies and features."""
+    try:
+        packages = metadata["packages"]
+        ids = {package["id"]: package["name"] for package in packages}
+        members = {ids[member] for member in metadata["workspace_members"]}
+        resolved = {node["id"] for node in metadata["resolve"]["nodes"]}
+        if metadata["version"] != 1 or not resolved or not resolved <= ids.keys():
+            raise ValueError
+        if not set(metadata["workspace_members"]) <= resolved:
+            raise ValueError
+        required = set().union(*(profile[1] for profile in PROFILES.values()))
+        missing = sorted(required - members)
+        forbidden = sorted(set(ids.values()) & PROHIBITED)
+        dependencies = sorted({
+            f"{package['name']}/{dependency['name']}"
+            for package in packages
+            for dependency in package["dependencies"]
+            if dependency["name"] in PROHIBITED
+        })
+        features = sorted({
+            f"{package['name']}/{feature}"
+            for package in packages
+            for feature in package["features"]
+            if feature in PROHIBITED_FEATURES.get(package["name"], ())
+        })
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("expected resolved Cargo workspace metadata") from error
+
+    return {
+        "status": "FAIL" if missing or forbidden or dependencies or features else "PASS",
+        "profile": "workspace",
+        "package_count": len(ids),
+        "required_missing": missing,
+        "prohibited_active": forbidden,
+        "prohibited_dependencies": dependencies,
+        "prohibited_features": features,
+        "rule": "Resolved Cargo workspace and declared package, dependency and feature names",
     }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("cargo_tree", type=Path)
-    parser.add_argument("--profile", choices=PROFILES, default="kernel")
+    parser.add_argument("cargo_graph", type=Path,
+                        help="cargo tree rows, or cargo metadata --all-features JSON for workspace")
+    parser.add_argument("--profile", choices=[*PROFILES, "workspace"], default="kernel")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    report = inspect_tree(args.cargo_tree.read_text(encoding="utf-8"), profile=args.profile)
+    raw = args.cargo_graph.read_text(encoding="utf-8")
+    try:
+        if args.profile == "workspace":
+            report = inspect_workspace(json.loads(raw))
+        else:
+            report = inspect_tree(raw, profile=args.profile)
+    except ValueError as error:
+        parser.error(str(error))
     body = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

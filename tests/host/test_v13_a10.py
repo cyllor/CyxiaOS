@@ -4,7 +4,6 @@ import struct
 import sys
 from pathlib import Path
 import unittest
-from test_governance_billing_priority import function
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools'))
 
@@ -34,17 +33,6 @@ class ProtectedFileReplies(unittest.TestCase):
         self.assertIn('b"/a10/pressure-a"',delivered)
         self.assertIn('domain_storage::set_writeback_baseline',delivered)
         self.assertIn('a10_budget::CACHE_WRITEBACK_PAGES',delivered)
-
-    def test_storage_fault_profile_does_not_start_unrelated_learning_trial(self):
-        root=Path(__file__).resolve().parents[2]
-        owner=(root/'kernel/src/runtime/learning/learning_replay/owner.rs').read_text()
-        dispatch=function(function(owner,'fn service('),'Phase::Prepare =>')
-        self.assertIn('return prepare_step(trace);',dispatch)
-        prepare=function(owner,'fn prepare_step(')
-        self.assertIn('crate::storage_fault_capture::PROFILE',prepare)
-        self.assertIn('PAUSED.load(Ordering::Acquire)',prepare)
-        self.assertLess(prepare.index('crate::storage_fault_capture::PROFILE'),
-                        prepare.index('root::begin_preparation'))
 
     def frame(self,operation,request,*,handle=(0,0),obj=(5,2),seq=0,data=b'',path='',offset=0,
               open_mode=None):

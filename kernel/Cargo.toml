@@ -16,9 +16,7 @@ bench = false
 # --no-default-features --features smp-selftest; the retired CPU0 desktop path
 # requires the explicit legacy-desktop feature.
 default = ["v0199-local-native", "v020-production"]
-# The native single-node V0.19.9 release profile must never silently
-# activate historical D16/peer-billing or cluster transport paths. Without
-# smp-selftest it denotes the retired legacy-desktop reference profile.
+# Without smp-selftest this denotes the legacy-desktop reference profile.
 v0199-local-native = ["legacy-desktop"]
 selftest = ["legacy-desktop"]
 # Retired CPU0 desktop exception/boot path (exception_dispatch_primary +
@@ -129,7 +127,7 @@ ai-control-selftest = ["smp-selftest"]
 # Retired dynamic C/B/T/Q control-core migration mechanism, retained only as
 # an opt-in historical fixture; never part of the fixed-CPU0 default profile.
 legacy-coreset = []
-# Four-core EL1 Ethernet driver bring-up only; no TLS/cluster certification.
+# Four-core EL1 Ethernet driver bring-up.
 net-selftest = ["smp-selftest", "prototype-memory"]
 # SEC-N single-machine native deployment PREP (dependency + glue + guest
 # readiness), not the boot-chain dispatch. Pulls the relocated native smoltcp
@@ -156,11 +154,7 @@ sec-n-native = ["dep:cyxia-net-transport", "cyxia-net-transport/smoltcp"]
 v0199-sec-n-selftest = ["smp-selftest", "sec-n-native", "dep:sha2"]
 model-v13-selftest = ["smp-selftest", "prototype-memory"]
 storage-v13-selftest = ["smp-selftest", "prototype-memory"]
-tcp-v13-selftest = ["smp-selftest", "prototype-memory", "dep:cyxia-cluster-transport"]
 prototype-runtime = ["smp-selftest", "prototype-memory"]
-# Continuous AI core scheduling and protected authenticated cluster service together.
-# The legacy diagnostic path keeps the historical prototype wire codec available.
-unified-runtime = ["prototype-runtime", "dep:cyxia-cluster-transport", "dep:sha2", "dep:cyxia-peer-billing", "cyxia-prototype/legacy-cluster", "cyxia-arch-aarch64/software-pan"]
 prototype-memory = ["cyxia-platform-virt/prototype-memory"]
 graphics = []
 # The historical desktop/ported reference profiles keep the retired CPU0
@@ -201,10 +195,8 @@ cyxia-ai-fs = { path = "../crates/ai-fs" }
 cyxia-driver-virtio = { path = "../crates/driver-virtio" }
 
 [target.'cfg(target_arch = "aarch64")'.dependencies]
-cyxia-peer-billing = { path = "../crates/peer-billing", optional = true }
 sha2 = { version = "=0.10.9", default-features = false, optional = true }
 zeroize = { version = "=1.9.2", default-features = false, optional = true }
-cyxia-cluster-transport = { path = "../crates/cluster-transport", optional = true }
 # Single-machine native transport (relocated smoltcp stack). Optional; only the
 # sec-n-native feature activates it, and only with the `smoltcp` feature so the
 # EL1 soft-float closure never pulls rustls/ring. See sec-n-native above.

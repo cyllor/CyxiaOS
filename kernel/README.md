@@ -25,7 +25,6 @@ kernel/
       services/               共享服务窗口与服务投影
       files/                  文件请求与持久化业务接线
       network/                网络请求与传输接线
-      cluster/                双节点会话、任务、存储、重放
       learning/               采集、历史、预热、回放、模型代次
       recovery/               启动恢复与正式恢复验证
     desktop/                  共享 shell、存储、显示、熵、用户 ABI 与内存适配
@@ -49,8 +48,12 @@ PC 设备实现仍由各自 crate 提供。符号名、陷阱布局、启动检�
 把它们绑定到按职责划分的目录。每份状态只有一个模块实例，没有旧路径的转发源码或符号链接。
 宿主源码测试仍跨越相同接口；迁移不会把测试 fake 或证据 fixture 放进生产共享核心。
 
-`runtime` 的归档不意味着这些集成模块已完全架构无关。ARM unified-runtime 与桌面仍含
-ARM 适配依赖。PC 的 `os-runtime` 已复用真实共享桌面服务与 Linux64 子集；CPU0 准备
+`prototype-runtime` 是独立的 AArch64 单机诊断配置。它由 CPU0 运行模型并统计调度，
+由业务 CPU 运行定额任务。签名驻留配置、原生网络和桌面通过各自的组合入口启动。
+宿主测试继续使用本机任务和学习证据的校验模块。历史会话计时记录的校验器位于
+`src/diagnostics/runtime_loop_evidence.rs`。
+
+PC 的 `os-runtime` 复用共享桌面服务和 Linux64 子集。CPU0 准备
 私有页表、转移用户上下文到 AP，整批退出和页表撤销后再处理文件/设备等共享服务。
 该阶段仍有明确的串行服务边界；完整 COSMIC、网络和更大规模调度继续推进。
 
@@ -68,6 +71,7 @@ ARM 适配依赖。PC 的 `os-runtime` 已复用真实共享桌面服务与 Linu
 python3 -B tools/check_kernel_layout.py
 cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features selftest
 cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features smp-selftest
+cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --no-default-features --features prototype-runtime
 python3 -B tools/build.py --arch x86_64 --output artifacts/x86-layout-build
 python3 tools/os_x86.py build --output artifacts/x86-os-build --graphics
 ```

@@ -57,7 +57,7 @@ LANES = {
     },
     'W5': {
         'ids': ('A12', 'A13', 'A14'), 'issue': 15,
-        'rust': ('cluster_engine', 'local_volume', 'cluster_wire',
+        'rust': ('local_volume',
                  'domain_network_dependencies', 'domain_network_placement',
                  'domain_network_quote_stop', 'domain_network_requests',
                  'native_task_owner_gate', 'native_task_lifecycle'),
@@ -110,7 +110,7 @@ def steps_for(lane: str) -> list[tuple[str, list[str]]]:
     steps = [('rust-components', args)]
     if lane == 'W5':
         steps.append(('tls-components', [cargo, 'test', '--locked', '--offline',
-                      '-p', 'cyxia-cluster-transport', '--features', 'tls']))
+                      '-p', 'cyxia-net-transport', '--features', 'tls']))
     for directory, filename in selected['python']:
         steps.append((Path(filename).stem, [sys.executable, '-B', '-m', 'unittest',
                       'discover', '-s', directory, '-p', filename, '-v']))

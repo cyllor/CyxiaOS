@@ -507,15 +507,11 @@ pub fn snapshot_query(
 pub fn background_flush(now: u64, p: &mut dyn FnMut()) -> Result<Option<FlushReceipt>, Error> {
     ready()?;
     if now >= SNAPSHOT_NEXT_MAINTENANCE.load(Ordering::Acquire) {
-        #[cfg(snapshot_probe)]
-        crate::unified::service_stage(200);
         with_files(|f| {
             storage::try_with_class(Class::Recovery, p, |j, d, s| {
                 f.snapshot_maintenance(now, j, d, s)
             })?
         })?;
-        #[cfg(snapshot_probe)]
-        crate::unified::service_stage(201);
         SNAPSHOT_NEXT_MAINTENANCE.store(
             now.checked_add(cyxia_prototype::snapshot::SECOND_NS)
                 .ok_or(Error::Overflow)?,

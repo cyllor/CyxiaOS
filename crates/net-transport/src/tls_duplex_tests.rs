@@ -52,6 +52,10 @@ fn transfer(a: &mut Session<'_>, b: &mut Session<'_>) {
     a.consume_tls(n).unwrap();
 }
 fn handshake(a: &mut Session<'_>, b: &mut Session<'_>) {
+    handshake_with_alpn(a, b, Some(LOCAL_ECHO_ALPN));
+}
+
+fn handshake_with_alpn(a: &mut Session<'_>, b: &mut Session<'_>, alpn: Option<&[u8]>) {
     for _ in 0..100 {
         a.pump(0).unwrap();
         b.pump(0).unwrap();
@@ -68,8 +72,8 @@ fn handshake(a: &mut Session<'_>, b: &mut Session<'_>) {
             let Connection::Server(server) = &b.connection else {
                 panic!("fixture responder must be a TLS server");
             };
-            assert_eq!(client.alpn_protocol(), Some(LOCAL_ECHO_ALPN));
-            assert_eq!(server.alpn_protocol(), Some(LOCAL_ECHO_ALPN));
+            assert_eq!(client.alpn_protocol(), alpn);
+            assert_eq!(server.alpn_protocol(), alpn);
             // The bounded local cipher delegates to ring AES-128-GCM/SHA256.
             // Verify the negotiated suite before deriving or sealing test records.
             let suite = rustls::CipherSuite::TLS13_AES_128_GCM_SHA256;
@@ -370,9 +374,8 @@ fn local_echo_requires_pinned_handshake_and_distinct_alpn() {
     let mut bad = raw;
     bad[2] = 19;
     assert!(matches!(b.accept_local_echo(&bad), Err(Error::Buffer)));
-    // Do not construct a legacy application session. Change only the
-    // test peer's advertised ALPN, keeping valid pins and the same cipher.
-    // Either role advertising only the retired protocol must fail closed.
+    // Keep the valid pins and cipher while injecting the retired ALPN on
+    // either role. Both directions must refuse the protocol mismatch.
     for legacy_client in [true, false] {
         let [mut small, mut large] = v019_local_pairings();
         if legacy_client {
@@ -401,6 +404,44 @@ fn local_echo_requires_pinned_handshake_and_distinct_alpn() {
         assert_eq!(server.receive_capacity(), 0);
         assert!(server.pending_tls().is_empty());
         assert!(matches!(server.pump(1), Err(Error::Closed)));
+    }
+}
+
+#[test]
+fn pinned_tls_without_negotiated_alpn_cannot_open_echo_admission() {
+    use crate::admission::{Admission, Error as AdmissionError};
+
+    for client_without_alpn in [true, false] {
+        let [mut small, mut large] = v019_local_pairings();
+        if client_without_alpn {
+            Arc::get_mut(&mut small.client)
+                .unwrap()
+                .alpn_protocols
+                .clear();
+        } else {
+            Arc::get_mut(&mut large.server)
+                .unwrap()
+                .alpn_protocols
+                .clear();
+        }
+        let mut a_buf = Buffers::new();
+        let mut b_buf = Buffers::new();
+        let mut client = small.client(&mut a_buf, 0).unwrap();
+        let mut server = large.server(&mut b_buf, 0).unwrap();
+        handshake_with_alpn(&mut client, &mut server, None);
+        assert!(client.authenticated_peer().is_some());
+        assert!(server.authenticated_peer().is_some());
+        assert!(client.local_echo_proof().is_none());
+        assert!(server.local_echo_proof().is_none());
+
+        let mut admission = Admission::new();
+        let ticket = admission.begin_ns(0x0a00_0001, 0, 16).unwrap();
+        assert_eq!(
+            admission.authenticate(ticket, &server),
+            Err(AdmissionError::Unauthenticated)
+        );
+        assert_eq!(admission.pending_count(), 0);
+        assert_eq!(admission.active_count(), 0);
     }
 }
 

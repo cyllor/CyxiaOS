@@ -1,5 +1,4 @@
 // QEMU PC composition root: CPU mechanisms, board devices, and shared policy.
-// This bounded BSP port does not advertise the ARM unified-runtime contract.
 use arch::interrupts::TrapFrame;
 use core::sync::atomic::{AtomicU64, Ordering};
 use cyxia_arch_x86_64 as arch;

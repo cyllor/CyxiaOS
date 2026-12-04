@@ -101,6 +101,8 @@ pub fn payload_len(action: Action) -> usize {
         _ => 4,
     }
 }
+/// Canonical typed bytes used by feature and historical evidence hashing.
+/// Admissible plans are checked separately by `encode_plan` and `decode_plan`.
 pub fn encode_payload(action: Action, index: u16, out: &mut [u8]) -> Result<usize, Error> {
     action.validate()?;
     if index >= 32 {
@@ -138,9 +140,8 @@ pub fn encode_payload(action: Action, index: u16, out: &mut [u8]) -> Result<usiz
     }
     Ok(n)
 }
-/// Decode one action payload. Domain 16 (legacy remote OfferCpu/Placement)
-/// is rejected by default; the compat decode arms exist only behind the
-/// `legacy-d16-decode` feature for offline evidence and old-media inspection.
+/// Decode a selectable action. The stopped-quote marker belongs to the
+/// dedicated replay baseline, outside policy payloads.
 pub fn decode_payload(domain: u16, kind: u16, b: &[u8]) -> Result<(Action, u16), Error> {
     let index = u16_at(b, 0)?;
     if index >= 32 {
@@ -172,10 +173,6 @@ pub fn decode_payload(domain: u16, kind: u16, b: &[u8]) -> Result<(Action, u16),
         (13, 1) => Action::BackgroundBudget(u16_at(b, 2)?),
         (14, 1) => Action::RecoveryRecipe(u16_at(b, 2)?),
         (15, 1) => Action::ConsoleBatch(u16_at(b, 2)?),
-        #[cfg(feature = "legacy-d16-decode")]
-        (16, 1) => Action::OfferCpu(u16_at(b, 2)?),
-        #[cfg(feature = "legacy-d16-decode")]
-        (16, 2) => Action::Placement(u16_at(b, 2)?),
         _ => return Err(Error::Unsupported),
     };
     if b.len() != payload_len(action) {
@@ -198,6 +195,9 @@ fn validate(header: PlanHeader, actions: &[Decision]) -> Result<(), Error> {
     let first = actions[0];
     let mut last_decision = 0;
     for (i, d) in actions.iter().enumerate() {
+        if matches!(d.action, Action::OfferCpu(_) | Action::Placement(_)) {
+            return Err(Error::Unsupported);
+        }
         d.action.validate()?;
         let e = d.envelope;
         if e.controller_epoch != header.controller_epoch

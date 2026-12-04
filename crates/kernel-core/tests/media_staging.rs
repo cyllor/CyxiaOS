@@ -534,13 +534,80 @@ fn signed_boot_recovery_resumes_at_durable_boundaries() {
 
 #[test]
 fn signed_unified_genesis_matches_the_independent_full_image_vector() {
-    use cyxia_kernel_core::security::file_media_v0199::BLOCK_COUNT;
+    use cyxia_kernel_core::security::{
+        file_media_v0199::{BLOCK_COUNT, INODE_START},
+        file_structure_v1::{Extent, INODE_BYTES, INODES, Inode},
+    };
     use sha2::{Digest, Sha256};
 
     let _owner = STAGING_OWNER.lock().unwrap();
     let mut disk = Disk::default();
     let verified = signed::verify(signed::WIRE, &mut [0; 1024]).unwrap();
     let sb = volume::format(&mut disk, Some(&verified), AllocatedEnvelopes).unwrap();
+
+    // F06 §9.8.1 signed reference placement. These expected extents are
+    // specified independently of the formatter and manifest constants.
+    let system = [
+        (224, 4131, 1),   // SnapshotCatalogStore
+        (225, 4118, 1),   // BootEpochStore
+        (226, 4132, 120), // SnapshotSlotStore
+        (227, 4268, 1),   // SnapshotProtectionStore
+        (228, 4252, 16),  // SnapshotRequestStore
+        (229, 4119, 7),   // FileReceiptStore
+        (230, 4126, 4),   // FileAclStore
+        (231, 4130, 1),   // SecurityStateStore
+    ];
+    let root_block = 4269;
+    let inodes_per_block = BLOCK_BYTES / INODE_BYTES;
+    for id in 0..INODES {
+        let block = INODE_START + (id / inodes_per_block) as u32;
+        let offset = (id % inodes_per_block) * INODE_BYTES;
+        let inode = Inode::decode(&disk.blocks[&block][offset..offset + INODE_BYTES]).unwrap();
+        let (kind, size, physical, count) = if id == 0 {
+            (2, 128, root_block, 1)
+        } else if let Some((_, first, blocks)) = system.iter().find(|&&(slot, _, _)| slot == id) {
+            (1, u64::from(*blocks) * BLOCK_BYTES as u64, *first, *blocks)
+        } else {
+            assert_eq!((inode.kind, inode.generation), (0, 0), "unused inode {id}");
+            continue;
+        };
+        assert_eq!(
+            (inode.kind, inode.generation, inode.size, inode.extents),
+            (kind, 1, size, 1)
+        );
+        assert_eq!(
+            inode.runs[0],
+            Extent {
+                logical: 0,
+                physical,
+                count
+            },
+            "inode {id}"
+        );
+    }
+    // Every physical root slot is empty, including the positions where
+    // historical .cyxia-cluster-a and .cyxia-cluster-b could be visible.
+    for slot in disk.blocks[&root_block].chunks_exact(128) {
+        assert_eq!(&slot[..4], &u32::MAX.to_le_bytes());
+        assert!(slot[4..124].iter().all(|&byte| byte == 0));
+        assert_eq!(
+            &slot[124..],
+            &crc32c_zeroed(slot, 124).unwrap().to_le_bytes()
+        );
+    }
+    // The fresh volume charges metadata, 151 system blocks and the root.
+    // Check the whole bitmap so an unreferenced legacy reservation also fails.
+    let bits_per_page = (BLOCK_BYTES * 8) as u32;
+    for block in 0..BLOCK_COUNT {
+        let page = &disk.blocks[&(BITMAP_START + block / bits_per_page)];
+        let allocated = page[((block % bits_per_page) / 8) as usize] & (1 << (block % 8)) != 0;
+        assert_eq!(
+            allocated,
+            block <= root_block,
+            "allocation of block {block}"
+        );
+    }
+
     let mut hash = Sha256::new();
     let zero = [0; BLOCK_BYTES];
     for block in 0..BLOCK_COUNT {

@@ -85,7 +85,7 @@ jobs:
       - name: Independent legacy format and protocol negative tests
         run: |
           set -euo pipefail
-          PYTHONPATH=tools:tests/host python3 -B -m unittest tests.host.test_v2_filesystem tests.host.test_snapshot_file_abi tests.host.test_snapshot_capability_custody tests.host.test_snapshot_probe_budget tools.test_snapshot_probe -v 2>&1 | tee artifacts/snapshot-host/python.log
+          PYTHONPATH=tools:tests/host python3 -B -m unittest tests.host.test_v2_filesystem tests.host.test_snapshot_file_abi tests.host.test_snapshot_capability_custody tools.test_snapshot_probe -v 2>&1 | tee artifacts/snapshot-host/python.log
       - name: Joint real-broker backpressure and maintenance host regressions
         run: |
           set -euo pipefail

@@ -1,4 +1,4 @@
-"""V0.13 source changes must trigger both existing engineering/native workflows."""
+"""Keep the historical engineering workflow after retiring paired replay."""
 from pathlib import Path
 import re
 import unittest
@@ -21,10 +21,8 @@ class V013WorkflowCoverage(unittest.TestCase):
         self.assertIn('CyxiaOS-V0.13', branches)
         self.assertIn('CyxiaOS-V0.12', branches)
 
-    def test_v013_native_replay_is_automatically_triggered(self):
-        branches = push_branches(ROOT / '.github/workflows/native-replay-current.yml')
-        self.assertIn('CyxiaOS-V0.13', branches)
-        self.assertIn('CyxiaOS-V0.12', branches)
+    def test_paired_native_replay_workflow_is_retired(self):
+        self.assertFalse((ROOT / '.github/workflows/native-replay-current.yml').exists())
 
 
 if __name__ == '__main__':

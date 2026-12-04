@@ -869,14 +869,6 @@ pub fn driver_turn() -> Result<bool, DomainError> {
         crate::learning_session::Turn::Waiting => return Ok(false),
         crate::learning_session::Turn::Retry => return Err(DomainError::Again),
     }
-    // The producer borrows the same real scoring input only while the
-    // numerical driver has no current job or loan. It returns the loan before
-    // exposing its frozen source through Provider::next.
-    if with(|s| Ok(s.phase == Phase::Idle && s.input.is_none() && s.binding.is_none()))?
-        && crate::learning_replay::control_step()?
-    {
-        return Ok(true);
-    }
     with(|s| {
         let Some(provider) = s.provider else {
             return Ok(false);

@@ -8,8 +8,6 @@
 //! bring-up and does not run the core-transition proof fixture. No remote
 //! resources, RCU readers or production workers exist in this profile. The
 //! resulting proof provider MUST NOT be used by production.
-#[cfg(feature = "unified-runtime")]
-use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_arch_aarch64::{cpu, mmu, timer, user};
 use cyxia_contracts::{BootInfo, GicResource, PhysAddr};
@@ -84,11 +82,9 @@ pub(crate) mod signed_exec_trap;
         feature = "ai-control-selftest",
         feature = "legacy-coreset",
         feature = "prototype-runtime",
-        feature = "unified-runtime",
         feature = "net-selftest",
         feature = "model-v13-selftest",
-        feature = "storage-v13-selftest",
-        feature = "tcp-v13-selftest",
+        feature = "storage-v13-selftest"
     )
 ))]
 compile_error!("v020-production requires the plain smp-selftest profile");
@@ -105,11 +101,9 @@ mod v0199_role_selftest;
         feature = "ai-control-selftest",
         feature = "legacy-coreset",
         feature = "prototype-runtime",
-        feature = "unified-runtime",
         feature = "net-selftest",
         feature = "model-v13-selftest",
-        feature = "storage-v13-selftest",
-        feature = "tcp-v13-selftest",
+        feature = "storage-v13-selftest"
     )
 ))]
 compile_error!("v0199-advice-e2e-selftest requires the plain smp-selftest profile");
@@ -190,11 +184,9 @@ mod v0199_sec_n_fixture;
         feature = "ai-control-selftest",
         feature = "legacy-coreset",
         feature = "prototype-runtime",
-        feature = "unified-runtime",
         feature = "net-selftest",
         feature = "model-v13-selftest",
-        feature = "storage-v13-selftest",
-        feature = "tcp-v13-selftest",
+        feature = "storage-v13-selftest"
     )
 ))]
 compile_error!("v0199-sec-n-selftest requires the plain smp-selftest profile");
@@ -328,65 +320,6 @@ pub static SMP_EVIDENCE: Evidence = Evidence {
     words: [const { AtomicU64::new(0) }; 512],
 };
 static LAST_FAR: [AtomicU64; C] = [const { AtomicU64::new(0) }; C];
-/// Sticky original fatal context. CPU0's later secondary-failure panic does
-/// not carry the faulting CPU's ELR/FAR, and its UART frame may still be queued.
-#[cfg(feature = "unified-runtime")]
-#[repr(C, align(64))]
-struct FaultEvidence([AtomicU64; 8 + C * 8]);
-#[cfg(feature = "unified-runtime")]
-#[used]
-#[unsafe(no_mangle)]
-static SMP_FAULT_EVIDENCE: FaultEvidence = FaultEvidence([const { AtomicU64::new(0) }; 8 + C * 8]);
-#[cfg(feature = "unified-runtime")]
-static HEARTBEAT: [AtomicBool; C] = [const { AtomicBool::new(false) }; C];
-#[cfg(feature = "unified-runtime")]
-#[repr(C, align(64))]
-struct SliceTiming {
-    words: [AtomicU64; 128],
-}
-#[cfg(feature = "unified-runtime")]
-impl SliceTiming {
-    const fn new() -> Self {
-        let mut words = [const { AtomicU64::new(0) }; 128];
-        words[0] = AtomicU64::new(0x4359_534c_4943_4501);
-        words[1] = AtomicU64::new(1);
-        Self { words }
-    }
-}
-#[cfg(feature = "unified-runtime")]
-#[used]
-#[unsafe(no_mangle)]
-static TASK_SLICE_EVIDENCE: SliceTiming = SliceTiming::new();
-#[cfg(feature = "unified-runtime")]
-static RECORD_SLICE_EXCEPTION: [AtomicBool; C] = [const { AtomicBool::new(false) }; C];
-#[cfg(feature = "unified-runtime")]
-static BUILTIN_CAPTURE_READY: [AtomicBool; C] = [const { AtomicBool::new(false) }; C];
-#[cfg(feature = "unified-runtime")]
-static BUILTIN_CAPTURE_INDEX: [AtomicU64; C] = [const { AtomicU64::new(u64::MAX) }; C];
-#[cfg(feature = "unified-runtime")]
-#[repr(C, align(64))]
-struct BuiltinDetail([UnsafeCell<[u64; 8]>; 4]);
-#[cfg(feature = "unified-runtime")]
-unsafe impl Sync for BuiltinDetail {}
-#[cfg(feature = "unified-runtime")]
-#[used]
-#[unsafe(no_mangle)]
-static BUILTIN_TASK_DETAIL: BuiltinDetail = BuiltinDetail([const { UnsafeCell::new([0; 8]) }; 4]);
-#[cfg(feature = "unified-runtime")]
-fn builtin_detail(slot: usize, phase: usize) {
-    if slot >= 4 || phase >= 8 {
-        return;
-    }
-    let row = BUILTIN_TASK_DETAIL.0[slot].get().cast::<u64>();
-    unsafe {
-        if phase + 1 < 8 {
-            row.add(phase + 1).write_volatile(0);
-        }
-        row.add(phase).write_volatile(timer::cpu_ticks());
-    }
-}
-#[cfg(feature = "unified-runtime")]
-const _: () = assert!(core::mem::size_of::<BuiltinDetail>() == 256);
 unsafe extern "C" {
     static cyxia_secondary_start: u8;
     #[cfg(feature = "v020-production")]
@@ -406,7 +339,7 @@ fn index(slot: usize, plane: Plane) -> usize {
 fn phys(address: u64) -> u64 {
     crate::machine::kernel_address::ram_pa(address, 1).expect("pinned kernel RAM address")
 }
-#[cfg(any(feature = "unified-runtime", feature = "v020-production-diagnostic"))]
+#[cfg(feature = "v020-production-diagnostic")]
 fn builtin_asid(root: u64) -> u8 {
     let first = phys(core::ptr::addr_of!(ROOTS) as u64);
     let stride = core::mem::size_of::<Page>() as u64;
@@ -430,9 +363,7 @@ pub(crate) fn gic() -> &'static Gic {
 fn gic_for_slot(slot: usize) -> &'static Gic {
     // Each slot is initialized on its own CPU before it enables interrupts.
     unsafe {
-        (&*core::ptr::addr_of!(GICS)
-            .cast::<Option<Gic>>()
-            .add(slot))
+        (&*core::ptr::addr_of!(GICS).cast::<Option<Gic>>().add(slot))
             .as_ref()
             .unwrap()
     }
@@ -497,39 +428,7 @@ fn wait(mut condition: impl FnMut() -> bool) {
     }
 }
 pub fn fatal(code: u64) -> ! {
-    #[cfg(feature = "unified-runtime")]
-    record_fault(code, 0, None);
     stop_failed(code)
-}
-#[cfg(feature = "unified-runtime")]
-fn record_fault(code: u64, kind: u64, frame: Option<&super::ExceptionFrame>) {
-    let slot = cpu::slot();
-    if slot >= C {
-        return;
-    }
-    let bank = &SMP_FAULT_EVIDENCE.0;
-    let base = 8 + slot * 8;
-    if bank[base]
-        .compare_exchange(0, u64::MAX, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        return;
-    }
-    // Independent rows have a single writer. Code is the row's release seal;
-    // u64::MAX means an incomplete fatal capture, never a healthy snapshot.
-    let context = frame.map_or([0; 5], |f| {
-        [f.esr, f.far, f.elr, f.spsr, f as *const _ as u64]
-    });
-    bank[base + 1].store(timer::ticks(), Ordering::Relaxed);
-    bank[base + 2].store(kind, Ordering::Relaxed);
-    for (index, value) in context.into_iter().enumerate() {
-        bank[base + 3 + index].store(value, Ordering::Relaxed);
-    }
-    bank[1].store(1, Ordering::Relaxed);
-    bank[2].store(C as u64, Ordering::Relaxed);
-    bank[3].store(8, Ordering::Relaxed);
-    bank[base].store(code, Ordering::Release);
-    bank[0].store(0x4359_534d_5046_4131, Ordering::Release);
 }
 #[cfg(feature = "v020-production")]
 fn stop_failed(code: u64) -> ! {
@@ -551,22 +450,11 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
     if slot != 0 && matches!(kind, 8 | 9) {
         verify_business_trap(slot, frame, kind);
     }
-    #[cfg(feature = "unified-runtime")]
-    if slot < 4 && RECORD_SLICE_EXCEPTION[slot].load(Ordering::Acquire) && matches!(kind, 8 | 9) {
-        let row = 2 + slot * 30;
-        TASK_SLICE_EVIDENCE.words[row + 7].store(timer::ticks(), Ordering::Relaxed);
-        TASK_SLICE_EVIDENCE.words[row + 8].store(kind, Ordering::Relaxed);
-        TASK_SLICE_EVIDENCE.words[row + 9].store(frame.esr, Ordering::Relaxed);
-        TASK_SLICE_EVIDENCE.words[row + 10].store(frame.far, Ordering::Relaxed);
-        TASK_SLICE_EVIDENCE.words[row + 11].store(frame.elr, Ordering::Relaxed);
-    }
     LAST_ESR[slot].store(frame.esr, Ordering::Relaxed);
     LAST_FAR[slot].store(frame.far, Ordering::Relaxed);
     let _timing;
     if let Some(irq) = irq {
         let gic = gic_for_slot(slot);
-        #[cfg(feature = "unified-runtime")]
-        let irq_started = timer::ticks();
         #[cfg(feature = "prototype-runtime")]
         let (ack, before_iar, acknowledged) = {
             // Prototype SPI drain observes this marker even before IAR.
@@ -592,11 +480,6 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
         match ack {
             IrqAck::Active { id, .. } if id == timer_irq => {
                 let period = None;
-                #[cfg(feature = "unified-runtime")]
-                let period = HEARTBEAT[slot]
-                    .load(Ordering::Acquire)
-                    .then(heartbeat_ticks)
-                    .or(period);
                 #[cfg(cyxia_business_package)]
                 let period = if slot != 0 && kind == 5 {
                     production::signed_business::idle_timer_period(slot).or(period)
@@ -619,7 +502,10 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
                 let period = active_poll.or(period);
                 #[cfg(any(
                     feature = "v020-production-signed-resident",
-                    all(feature = "v020-production", not(feature = "v020-production-diagnostic"))
+                    all(
+                        feature = "v020-production",
+                        not(feature = "v020-production-diagnostic")
+                    )
                 ))]
                 let period = (slot == 0 && kind == 5)
                     .then(production::timer_period_ticks)
@@ -634,12 +520,6 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
                         cpu::disable_timer();
                     }
                 }
-                #[cfg(feature = "unified-runtime")]
-                if slot < 4 {
-                    TASK_SLICE_EVIDENCE.words[2 + slot * 30 + 20]
-                        .store(irq_started, Ordering::Relaxed);
-                    TASK_SLICE_EVIDENCE.words[2 + slot * 30 + 21].fetch_add(1, Ordering::Relaxed);
-                }
                 // The interrupted CPU is the only writer of its timer count.
                 let count = &IRQS[slot];
                 count.store(count.load(Ordering::Relaxed) + 1, Ordering::Release);
@@ -651,42 +531,6 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
                     return;
                 }
             }
-            #[cfg(feature = "unified-runtime")]
-            IrqAck::Active { id: 0, .. } => {
-                gic.end(ack);
-                crate::domain_platform::ipi_enter(slot);
-                prototype_runtime::irq_exit(slot);
-            }
-            #[cfg(feature = "unified-runtime")]
-            IrqAck::Active { id, .. } => {
-                let owner = crate::domain_platform::irq_key(id).unwrap_or(
-                    cyxia_prototype::domains::ObjectKey {
-                        id: u64::from(id),
-                        generation: 1,
-                    },
-                );
-                crate::learning_evidence::measure(
-                    owner,
-                    cyxia_prototype::learning::reward::CpuClass::ExecutorWork,
-                    || {
-                        let registered =
-                            crate::domain_platform::irq_enter(gic, id, slot, irq_started);
-                        if !registered {
-                            let _ = gic.mask(id);
-                            crate::domain_platform::unknown_irq();
-                        }
-                        gic.end(ack);
-                        if registered {
-                            crate::domain_platform::irq_complete(id);
-                        }
-                    },
-                );
-                prototype_runtime::irq_exit(slot);
-            }
-            #[cfg(feature = "unified-runtime")]
-            IrqAck::Spurious => {
-                prototype_runtime::irq_exit(slot);
-            }
             #[cfg(any(
                 feature = "v020-production-signed-resident",
                 all(
@@ -695,20 +539,15 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
                 )
             ))]
             IrqAck::Spurious if kind == 5 => {}
-            #[cfg(all(
-                feature = "v020-production-authenticated-net",
-                not(feature = "unified-runtime")
-            ))]
+            #[cfg(feature = "v020-production-authenticated-net")]
             IrqAck::Spurious
                 if slot == 0 && kind == 5 && sec_n_broker::rearm_active_poll_timer() =>
             {
                 return;
             }
-            #[cfg(not(feature = "unified-runtime"))]
             _ => fatal(10 + kind),
         }
         #[cfg(any(
-            feature = "unified-runtime",
             feature = "v020-production-signed-resident",
             all(
                 feature = "v020-production",
@@ -735,8 +574,6 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
         frame.spsr = 0x3c5;
         return;
     }
-    #[cfg(feature = "unified-runtime")]
-    record_fault(40 + kind, kind, Some(frame));
     stop_failed(40 + kind)
 }
 
@@ -940,141 +777,35 @@ fn context(i: usize) -> user::Context {
     ctx.sp = STACK + 4096;
     ctx.regs[0] = cookie(i);
     ctx.regs[1] = DATA;
-    #[cfg(feature = "unified-runtime")]
-    {
-        // Only the production-style unified fixture may return voluntarily.
-        // The SMP self-test keeps mode zero so every completed turn still
-        // proves private-timer preemption; probe contexts overwrite this mode.
-        ctx.regs[2] = 4;
-    }
     ctx.tpidr_el0 = cookie(i);
     for r in 0..32 {
         ctx.simd[r] = [cookie(i), r as u64];
     }
     ctx
 }
-#[cfg(feature = "unified-runtime")]
-fn builtin_capture_task(slot: usize, i: usize) -> crate::a02_capture::Task {
-    crate::a02_capture::Task {
-        id: 0x534d_5000 + i as u64,
-        generation: 1,
-        role: 1,
-        affinity: 1 << slot,
-    }
-}
-#[cfg(feature = "unified-runtime")]
-fn prepare_builtin_capture(slot: usize, i: usize) -> bool {
-    if BUILTIN_CAPTURE_READY[slot].load(Ordering::Acquire) {
-        return true;
-    }
-    let encoded = crate::a02_capture::prepare(builtin_capture_task(slot, i))
-        .and_then(|index| u64::try_from(index).ok())
-        .unwrap_or(u64::MAX);
-    BUILTIN_CAPTURE_INDEX[slot].store(encoded, Ordering::Relaxed);
-    BUILTIN_CAPTURE_READY[slot].store(true, Ordering::Release);
-    false
-}
-#[cfg(feature = "unified-runtime")]
-fn builtin_capture_index(slot: usize) -> Option<usize> {
-    if !BUILTIN_CAPTURE_READY[slot].load(Ordering::Acquire) {
-        return None;
-    }
-    let encoded = BUILTIN_CAPTURE_INDEX[slot].load(Ordering::Relaxed);
-    if encoded == u64::MAX {
-        None
-    } else {
-        usize::try_from(encoded).ok()
-    }
-}
 #[cfg(not(cyxia_startup_catalog))]
 fn execute(ctx: &mut user::Context, i: usize) {
     let root = unsafe { core::ptr::addr_of!(ROOTS).cast::<Page>().add(i) as u64 };
     let quantum = (timer::frequency() / 1000).max(1);
-    #[cfg(feature = "unified-runtime")]
-    let quantum = if matches!(cpu::slot(), 2 | 3) && !matches!(i, 3 | 5) {
-        crate::domain_tasks::active_slice_ticks(cpu::slot())
-            .map_or(quantum, |slice| quantum.min(slice.max(1)))
-    } else {
-        quantum
-    };
     // IRQs stay masked in EL1; only user::enter enables EL0 interrupt delivery.
     // A non-yielding user program must be forcibly returned by the private PPI.
     unsafe {
-        #[cfg(feature = "unified-runtime")]
-        enter_builtin_service(
-            ctx,
-            phys(root),
-            timer::ticks().saturating_add(quantum),
-            crate::a02_capture::Task {
-                role: if i % 2 == 1 { 2 } else { 1 },
-                ..builtin_capture_task(cpu::slot(), i)
-            },
-            builtin_capture_index(cpu::slot()),
-            true,
-            false,
-        );
-        #[cfg(not(feature = "unified-runtime"))]
-        {
-            timer::arm(timer::ticks().saturating_add(quantum));
-            let root = phys(root);
-            #[cfg(feature = "v020-production-diagnostic")]
-            if i < C * 2 {
-                // init_memory installs these immutable, non-global mappings
-                // before CPU_ON. Their tables and frames stay pinned for the boot.
-                user::enter_immutable(ctx, root, builtin_asid(root));
-            } else {
-                user::enter(ctx, root);
-            }
-            #[cfg(not(feature = "v020-production-diagnostic"))]
+        timer::arm(timer::ticks().saturating_add(quantum));
+        let root = phys(root);
+        #[cfg(feature = "v020-production-diagnostic")]
+        if i < C * 2 {
+            // init_memory installs these immutable, non-global mappings
+            // before CPU_ON. Their tables and frames stay pinned for the boot.
+            user::enter_immutable(ctx, root, builtin_asid(root));
+        } else {
             user::enter(ctx, root);
-            cpu::disable_timer();
         }
+        #[cfg(not(feature = "v020-production-diagnostic"))]
+        user::enter(ctx, root);
+        cpu::disable_timer();
     }
 }
-#[cfg(feature = "unified-runtime")]
-fn fixture_yielded(ctx: &user::Context) -> bool {
-    ctx.kind == 9 || ctx.kind == 8 && ctx.esr >> 26 == 0x15 && ctx.esr & 0xffff == 4
-}
-#[cfg(feature = "unified-runtime")]
-fn fixture_context_valid(ctx: &user::Context, i: usize) -> bool {
-    if !fixture_yielded(ctx) || ctx.regs[0] != cookie(i) || ctx.tpidr_el0 != cookie(i) {
-        return false;
-    }
-    let expected = cookie(i);
-    let mut simd = ctx.simd.as_ptr();
-    let valid: u64;
-    // Validate every saved 128-bit Q register with a fixed AArch64 loop. The
-    // generic iterator path adds sizeable translated control flow after the
-    // architectural return even though the evidence shape is fixed at 32.
-    unsafe {
-        core::arch::asm!(
-            "mov x9, #0",
-            "2:",
-            "ldp x10, x11, [{simd}], #16",
-            "cmp x10, {expected}",
-            "b.ne 3f",
-            "cmp x11, x9",
-            "b.ne 3f",
-            "add x9, x9, #1",
-            "cmp x9, #32",
-            "b.ne 2b",
-            "mov {valid}, #1",
-            "b 4f",
-            "3:",
-            "mov {valid}, #0",
-            "4:",
-            simd = inout(reg) simd => _,
-            expected = in(reg) expected,
-            valid = out(reg) valid,
-            out("x9") _,
-            out("x10") _,
-            out("x11") _,
-            options(nostack, readonly),
-        );
-    }
-    valid != 0
-}
-#[cfg(all(not(feature = "unified-runtime"), not(cyxia_signed_resident)))]
+#[cfg(not(cyxia_signed_resident))]
 fn fixture_yielded(ctx: &user::Context) -> bool {
     ctx.kind == 9
 }
@@ -1122,7 +853,7 @@ extern "C" fn secondary_entry(slot: usize) -> ! {
     if cpu::affinity() != AFFINITIES[slot].load(Ordering::Acquire) {
         fatal(2);
     }
-    #[cfg(any(feature = "unified-runtime", feature = "v0199-epoch-disk-selftest"))]
+    #[cfg(feature = "v0199-epoch-disk-selftest")]
     unsafe {
         timer::init_cpu_accounting();
     }
@@ -1138,18 +869,6 @@ extern "C" fn secondary_entry(slot: usize) -> ! {
     }
     #[cfg(feature = "v020-production")]
     crate::machine::panic_stop::register_cpu(gic(), slot, false);
-    #[cfg(feature = "unified-runtime")]
-    {
-        crate::domain_platform::register_ipi_cpu(gic(), slot).expect("IPI CPU registration");
-        // A real fixed hard tick remains armed while EL1 does bounded setup or
-        // waits for work. Timer/IRQ progress cannot depend on an EL0 admission.
-        heartbeat(true);
-        unsafe {
-            timer::enable_irqs();
-        }
-    }
-    #[cfg(feature = "unified-runtime")]
-    crate::boot_recovery::formal::el1();
     ONLINE.fetch_or(1 << slot, Ordering::Release);
     #[cfg(feature = "v020-panic-stop-late-selftest")]
     crate::machine::panic_stop::hold_healthy_peer_until_result(slot);
@@ -1258,7 +977,7 @@ fn secondary_work(slot: usize) -> ! {
         }
         #[cfg(feature = "prototype-runtime")]
         if role == 1 {
-            prototype_runtime::step(&mut runtime_worker);
+            // The standalone advisory worker is an ordinary CPU0 turn.
             drop(permit);
             prototype_runtime::idle_worker();
             continue;
@@ -1273,61 +992,16 @@ fn secondary_work(slot: usize) -> ! {
             drop(permit);
             continue;
         }
-        #[cfg(feature = "unified-runtime")]
-        super::unified_task::expire_idle(slot);
         #[cfg(feature = "prototype-runtime")]
         if !prototype_runtime::business_enter(slot) {
             drop(permit);
             prototype_runtime::idle_worker();
             continue;
         }
-        #[cfg(feature = "unified-runtime")]
-        {
-            let runtime_start = timer::cpu_ticks();
-            let builtin_selected = super::domain_tasks::builtin_selected(slot);
-            if builtin_selected {
-                builtin_detail(slot, 0);
-                let capture_ready = prepare_builtin_capture(slot, i);
-                builtin_detail(slot, 1);
-                if !capture_ready {
-                    prototype_runtime::business_complete(slot, runtime_start);
-                    drop(permit);
-                    prototype_runtime::idle_worker();
-                    continue;
-                }
-            }
-            if super::unified_task::step(slot) {
-                prototype_runtime::business_complete(slot, runtime_start);
-                drop(permit);
-                prototype_runtime::idle_worker();
-                continue;
-            }
-            if builtin_selected {
-                builtin_detail(slot, 2);
-            }
-            // A builtin credit may have waited while this vCPU was
-            // descheduled after selection. It has executed no task body yet;
-            // refund an expired credit instead of carrying it across a window.
-            if !super::domain_tasks::revalidate_builtin(slot) {
-                drop(permit);
-                prototype_runtime::idle_worker();
-                continue;
-            }
-            if builtin_selected {
-                builtin_detail(slot, 3);
-            }
-        }
         let ctx = &mut contexts[role];
-        #[cfg(all(feature = "prototype-runtime", feature = "unified-runtime"))]
-        let runtime_start = timer::cpu_ticks();
-        #[cfg(all(feature = "prototype-runtime", not(feature = "unified-runtime")))]
+        #[cfg(feature = "prototype-runtime")]
         let runtime_start = timer::ticks();
-        #[cfg(feature = "unified-runtime")]
-        builtin_detail(slot, 4);
         execute(ctx, i);
-        #[cfg(feature = "unified-runtime")]
-        let valid = fixture_context_valid(ctx, i);
-        #[cfg(not(feature = "unified-runtime"))]
         let valid = fixture_yielded(ctx)
             && ctx.regs[0] == cookie(i)
             && ctx.tpidr_el0 == cookie(i)
@@ -1457,16 +1131,6 @@ fn transition_request(ownership: &mut Ownership<C>, proposal: ScaleProposal) {
         snapshot.generation,
     );
 }
-#[cfg(feature = "unified-runtime")]
-pub(crate) fn boot_progress() -> [u64; 5] {
-    [
-        ONLINE.load(Ordering::Acquire),
-        PROGRESS[4].load(Ordering::Acquire),
-        PROGRESS[6].load(Ordering::Acquire),
-        IRQS[2].load(Ordering::Acquire),
-        IRQS[3].load(Ordering::Acquire),
-    ]
-}
 // Under v020-production boot.rs routes directly to production::run(info), so the
 // fixture dispatch below is intentionally bypassed (still live for every other
 // smp-selftest profile).
@@ -1475,8 +1139,6 @@ pub fn run(
     info: &BootInfo,
     #[cfg(feature = "v0199-control-bringup")] mut budget: BudgetMeter,
 ) -> ! {
-    #[cfg(feature = "unified-runtime")]
-    crate::boot_recovery::formal::el1();
     if info.cpu_count != REQUIRED {
         report(
             "SMP_REJECT_CPU_COUNT",
@@ -1502,10 +1164,6 @@ pub fn run(
         *core::ptr::addr_of_mut!(GICS).cast::<Option<Gic>>() = Some(Gic::new(resource).unwrap());
         #[cfg(not(feature = "prototype-runtime"))]
         irq_timing::register_iar(gic());
-        #[cfg(feature = "unified-runtime")]
-        crate::domain_platform::register_ipi_cpu(gic(), 0).expect("IPI bootstrap registration");
-        #[cfg(feature = "unified-runtime")]
-        enable_service_timer();
         init_memory();
         #[cfg(feature = "register-v15-selftest")]
         register_evidence::init();
@@ -1519,8 +1177,6 @@ pub fn run(
     for (slot, affinity) in AFFINITIES.iter().enumerate().take(topo.count) {
         affinity.store(topo.affinity[slot], Ordering::Release);
     }
-    #[cfg(feature = "unified-runtime")]
-    crate::a02_capture::init();
     BOOT_READY.store(true, Ordering::Release);
     unsafe {
         core::arch::asm!("dsb sy", options(nostack));
@@ -1569,16 +1225,13 @@ pub fn run(
         })
         .unwrap();
     }
-    #[cfg(feature = "prototype-runtime")]
-    prototype_runtime::wake_workers();
-    #[cfg(feature = "tcp-v13-selftest")]
-    super::cluster_transport::run(info);
     #[cfg(feature = "storage-v13-selftest")]
     super::prototype_storage::run(info);
-    #[cfg(feature = "unified-runtime")]
-    super::unified::run(info);
-    #[cfg(all(feature = "prototype-runtime", not(feature = "unified-runtime")))]
-    prototype_runtime::run(info);
+    #[cfg(feature = "prototype-runtime")]
+    {
+        gic().enable(irq).unwrap();
+        prototype_runtime::run(info);
+    }
     #[cfg(feature = "net-selftest")]
     super::net_selftest::run(info);
     #[cfg(feature = "model-v13-selftest")]
@@ -1624,7 +1277,6 @@ pub fn run(
         feature = "model-v13-selftest",
         feature = "prototype-runtime",
         feature = "storage-v13-selftest",
-        feature = "tcp-v13-selftest",
         feature = "v0199-sec-n-selftest",
         feature = "legacy-coreset"
     )))]
@@ -1645,7 +1297,6 @@ pub fn run(
     feature = "model-v13-selftest",
     feature = "prototype-runtime",
     feature = "storage-v13-selftest",
-    feature = "tcp-v13-selftest",
     feature = "v0199-sec-n-selftest",
     feature = "legacy-coreset"
 )))]
@@ -1890,203 +1541,4 @@ fn fixture(mut ownership: Ownership<C>) -> ! {
     super::log(b"SMP_SCOPE model=fixture production_isolation=false physical_isolation=false\n");
     super::log(b"SMP_SELFTEST_PASS cpus=4\n");
     super::halt()
-}
-
-#[cfg(feature = "unified-runtime")]
-pub(crate) fn enable_service_timer() {
-    assert_eq!(cpu::slot(), 0);
-    gic()
-        .enable(TIMER_IRQ.load(Ordering::Acquire) as u32)
-        .unwrap();
-    // Registered device sources self-mask in the deterministic IRQ handler.
-    // Their original owner alone polls/ACKs and unmasks; no driver is reentered.
-    unsafe {
-        heartbeat(true);
-        timer::enable_irqs();
-    }
-}
-
-#[cfg(feature = "unified-runtime")]
-fn heartbeat_ticks() -> u64 {
-    (timer::frequency() / 4000).max(1)
-}
-#[cfg(feature = "unified-runtime")]
-fn heartbeat(enabled: bool) {
-    let slot = cpu::slot();
-    HEARTBEAT[slot].store(enabled, Ordering::Release);
-    unsafe {
-        if enabled {
-            timer::arm(timer::ticks().saturating_add(heartbeat_ticks()));
-        } else {
-            cpu::disable_timer();
-        }
-    }
-}
-
-#[cfg(feature = "unified-runtime")]
-pub(crate) fn restore_service_heartbeat() {
-    let slot = cpu::slot();
-    if HEARTBEAT[slot].load(Ordering::Acquire) {
-        heartbeat(true);
-    } else {
-        unsafe { cpu::disable_timer() };
-    }
-}
-
-#[cfg(feature = "unified-runtime")]
-/// # Safety
-/// The context and address-space root must satisfy user::enter's contract.
-/// `record_slice_evidence` controls only the auxiliary timing bank; A02 always
-/// records the authoritative task boundary around the architectural entry.
-pub(crate) unsafe fn enter_service(
-    context: &mut user::Context,
-    root: u64,
-    deadline: u64,
-    task: crate::a02_capture::Task,
-    capture_index: Option<usize>,
-    capture_boundary: bool,
-    record_slice_evidence: bool,
-) {
-    unsafe {
-        enter_service_inner(
-            context,
-            root,
-            deadline,
-            task,
-            capture_index,
-            capture_boundary,
-            record_slice_evidence,
-            false,
-        )
-    }
-}
-#[cfg(feature = "unified-runtime")]
-unsafe fn enter_builtin_service(
-    context: &mut user::Context,
-    root: u64,
-    deadline: u64,
-    task: crate::a02_capture::Task,
-    capture_index: Option<usize>,
-    capture_boundary: bool,
-    record_slice_evidence: bool,
-) {
-    unsafe {
-        enter_service_inner(
-            context,
-            root,
-            deadline,
-            task,
-            capture_index,
-            capture_boundary,
-            record_slice_evidence,
-            true,
-        )
-    }
-}
-#[cfg(feature = "unified-runtime")]
-unsafe fn enter_service_inner(
-    context: &mut user::Context,
-    root: u64,
-    deadline: u64,
-    task: crate::a02_capture::Task,
-    capture_index: Option<usize>,
-    capture_boundary: bool,
-    record_slice_evidence: bool,
-    immutable_root: bool,
-) {
-    let slot = cpu::slot();
-    if !capture_boundary {
-        // The only uncaptured caller is the audited mapping probe. Its
-        // integer-only transition already masks/restores DAIF around ACTIVE
-        // and TTBR0 installation, so wrapping it in a second DAIF transition
-        // adds no exclusion. Keep the independent timer backstop armed after
-        // the synchronous return; its caller restores the fixed heartbeat in
-        // a separate paid recovery turn.
-        debug_assert!(!record_slice_evidence && !immutable_root);
-        unsafe {
-            timer::arm(deadline);
-            user::enter_integer_probe(context, root);
-        }
-        return;
-    }
-    let saved_daif: u64;
-    let row = 2 + slot * 30;
-    if record_slice_evidence && slot < 4 {
-        // Header words are immutable static initialization. Each row has one
-        // CPU writer, so its entry count needs no cross-core exclusive RMW.
-        let entries = TASK_SLICE_EVIDENCE.words[row].load(Ordering::Relaxed);
-        TASK_SLICE_EVIDENCE.words[row].store(entries.saturating_add(1), Ordering::Relaxed);
-        TASK_SLICE_EVIDENCE.words[row + 1].store(timer::ticks(), Ordering::Relaxed);
-        TASK_SLICE_EVIDENCE.words[row + 14].store(0, Ordering::Relaxed);
-        TASK_SLICE_EVIDENCE.words[row + 4].store(deadline, Ordering::Relaxed);
-    }
-    unsafe {
-        core::arch::asm!("mrs {}, daif", "msr daifset, #2", "isb", out(reg) saved_daif, options(nostack, preserves_flags));
-        if record_slice_evidence && slot < 4 {
-            TASK_SLICE_EVIDENCE.words[row + 2].store(saved_daif, Ordering::Relaxed);
-            TASK_SLICE_EVIDENCE.words[row + 3].store(timer::ticks(), Ordering::Relaxed);
-        }
-        timer::arm(deadline);
-        if record_slice_evidence && slot < 4 {
-            let ctl: u64;
-            let cval: u64;
-            core::arch::asm!("mrs {}, cntp_ctl_el0", "mrs {}, cntp_cval_el0",out(reg)ctl,out(reg)cval,options(nostack));
-            TASK_SLICE_EVIDENCE.words[row + 15].store(ctl, Ordering::Relaxed);
-            TASK_SLICE_EVIDENCE.words[row + 16].store(cval, Ordering::Relaxed);
-            let armed_at = timer::ticks();
-            TASK_SLICE_EVIDENCE.words[row + 5].store(armed_at, Ordering::Relaxed);
-            TASK_SLICE_EVIDENCE.words[row + 6].store(armed_at, Ordering::Relaxed);
-        }
-        if capture_boundary {
-            if let Some(index) = capture_index {
-                crate::a02_capture::enter_prepared(task, index);
-            } else {
-                crate::a02_capture::enter(task);
-            }
-        }
-        if immutable_root {
-            builtin_detail(slot, 5);
-        }
-        if record_slice_evidence {
-            RECORD_SLICE_EXCEPTION[slot].store(true, Ordering::Release);
-        }
-        if immutable_root {
-            user::enter_immutable(context, root, builtin_asid(root));
-        } else {
-            user::enter(context, root);
-        }
-        #[cfg(target_os = "none")]
-        crate::boot_recovery::formal::el0_return(context, root, task.role);
-        if immutable_root {
-            builtin_detail(slot, 6);
-        }
-        if record_slice_evidence {
-            RECORD_SLICE_EXCEPTION[slot].store(false, Ordering::Release);
-        }
-        if capture_boundary {
-            if let Some(index) = capture_index {
-                crate::a02_capture::returned_prepared(index);
-            } else {
-                crate::a02_capture::returned();
-            }
-        }
-        if immutable_root {
-            builtin_detail(slot, 7);
-        }
-        if record_slice_evidence && slot < 4 {
-            TASK_SLICE_EVIDENCE.words[row + 12].store(timer::ticks(), Ordering::Relaxed);
-        }
-        if HEARTBEAT[slot].load(Ordering::Acquire) {
-            heartbeat(true);
-        } else {
-            cpu::disable_timer();
-        }
-        if record_slice_evidence && slot < 4 {
-            TASK_SLICE_EVIDENCE.words[row + 13].store(timer::ticks(), Ordering::Relaxed);
-        }
-        core::arch::asm!("msr daif, {}", "isb", in(reg) saved_daif, options(nostack, preserves_flags));
-    }
-    if record_slice_evidence && slot < 4 {
-        TASK_SLICE_EVIDENCE.words[row + 14].store(timer::ticks(), Ordering::Release);
-    }
 }

@@ -30,6 +30,9 @@ class Workstreams(unittest.TestCase):
         self.assertTrue((runner.ROOT / 'crates/prototype/tests/local_volume.rs').is_file())
         self.assertFalse((runner.ROOT / 'crates/prototype/tests/cluster_volume.rs').exists())
         self.assertIn('local_volume', runner.steps_for('W5')[0][1])
+        self.assertEqual(dict(runner.steps_for('W5'))['tls-components'][1:],
+                         ['test', '--locked', '--offline', '-p', 'cyxia-net-transport',
+                          '--features', 'tls'])
 
     def test_missing_or_duplicate_requirement_is_rejected(self):
         for ids in (('A01',), ('A01', 'A01', 'A03', 'A04')):

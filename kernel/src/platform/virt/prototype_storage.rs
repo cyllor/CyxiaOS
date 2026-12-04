@@ -50,7 +50,6 @@ struct ControlView {
     notify: u8,
 }
 static CONTROL_VIEW: read_snapshot::ReadSnapshot<ControlView> = read_snapshot::ReadSnapshot::new();
-#[cfg_attr(feature = "unified-runtime", unsafe(link_section = ".bss.sec_n.dma"))]
 static mut QUEUE: BatchMemory = BatchMemory::zeroed();
 static mut DISK: Option<NativeDisk> = None;
 static mut SCHEDULER: Scheduler = Scheduler::new(16, 16);
@@ -428,10 +427,6 @@ impl NativeDisk {
                         }
                     }
                 }
-                #[cfg(feature = "unified-runtime")]
-                if self.irq_enabled {
-                    let _ = crate::domain_platform::device_polled(self.irq);
-                }
                 self.publish(Board.now_ns());
                 if remaining != 0 {
                     progress();
@@ -560,17 +555,9 @@ impl BlockDevice for NativeDisk {
         self.read(b, o, &mut || {})
     }
     fn write_block(&mut self, b: u32, d: &[u8; BLOCK_SIZE]) -> Result<(), Error> {
-        #[cfg(feature = "unified-runtime")]
-        if crate::boot_recovery::inject(1, u64::from(b)) {
-            return Err(Error::Device);
-        }
         self.write(b, d, &mut || {})
     }
     fn flush(&mut self) -> Result<(), Error> {
-        #[cfg(feature = "unified-runtime")]
-        if crate::boot_recovery::inject(2, 0) {
-            return Err(Error::Device);
-        }
         self.barrier(&mut || {})
     }
     fn recovery_enter(&mut self) {
@@ -696,11 +683,7 @@ pub fn try_boot(info: &BootInfo) -> Result<BootIdentity, BootFailure> {
             return Err(BootFailure::Mount);
         }
     };
-    #[cfg(feature = "unified-runtime")]
-    crate::boot_recovery::allocating(true);
     let result = BootSession::new().allocate(journal, &mut disk, scratch, work);
-    #[cfg(feature = "unified-runtime")]
-    crate::boot_recovery::allocating(false);
     let identity = match result {
         Ok(identity) => identity,
         Err(_) => {
@@ -738,7 +721,6 @@ pub fn try_boot(info: &BootInfo) -> Result<BootIdentity, BootFailure> {
     crate::log(b"STORAGE_V13_BOOT_DURABLE\n");
     Ok(identity)
 }
-#[cfg(not(feature = "unified-runtime"))]
 pub fn boot(info: &BootInfo) -> BootIdentity {
     try_boot(info).expect("standalone storage probe requires a durable BootEpoch")
 }
@@ -823,15 +805,7 @@ impl BlockDevice for ProgressDisk<'_> {
     fn cpu_progress(&mut self) {
         // Pure metadata work uses the same paid continuation as device waits.
         // This keeps the existing file/journal/transaction custody intact.
-        #[cfg(snapshot_probe)]
-        let stage = {
-            let stage = crate::unified::current_service_stage();
-            crate::unified::service_stage(stage + 0x10000);
-            stage
-        };
         (self.progress)();
-        #[cfg(snapshot_probe)]
-        crate::unified::service_stage(stage);
     }
     fn recovery_enter(&mut self) {
         self.disk.recovery_enter()
@@ -974,18 +948,6 @@ pub fn install_notify(batch: u8, stamp: PolicyStamp, now: u64) -> Result<(), Dom
             .map_err(|_| DomainError::Capacity)?;
         d.notify_until_ns = stamp.installed_until_ns;
         d.publish(now);
-        Ok(())
-    })?
-}
-#[cfg(feature = "unified-runtime")]
-pub fn enable_block_interrupts() -> Result<(), DomainError> {
-    try_with_journal(|_, d, _| {
-        if d.irq == 0 {
-            return Err(DomainError::NotReady);
-        }
-        d.device.set_completion_interrupts(true, &Board);
-        crate::domain_platform::enable_device_irq(d.irq)?;
-        d.irq_enabled = true;
         Ok(())
     })?
 }

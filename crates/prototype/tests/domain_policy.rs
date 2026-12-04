@@ -647,10 +647,6 @@ fn wire_round_trips_every_family_and_rejects_trailing_bytes() {
         Action::BackgroundBudget(400),
         Action::RecoveryRecipe(2),
         Action::ConsoleBatch(64),
-        #[cfg(feature = "legacy-d16-decode")]
-        Action::OfferCpu(1000),
-        #[cfg(feature = "legacy-d16-decode")]
-        Action::Placement(2),
     ];
     for action in actions {
         let mut bytes = [0; 32];
@@ -664,21 +660,48 @@ fn wire_round_trips_every_family_and_rejects_trailing_bytes() {
             Err(Error::Format)
         );
     }
-    // V0.20 T5: the default decode rejects the legacy D16 remote families
-    // cleanly; the compat round trip above is opt-in via legacy-d16-decode.
-    #[cfg(not(feature = "legacy-d16-decode"))]
-    for action in [Action::OfferCpu(1000), Action::Placement(2)] {
-        let mut bytes = [0; 32];
-        let n = encode_payload(action, 31, &mut bytes).unwrap();
-        assert_eq!(
-            decode_payload(action.domain(), action.kind(), &bytes[..n]),
-            Err(Error::Unsupported)
-        );
-    }
     let mut bytes = frame(&candidates(), 1, 0);
     assert_eq!(decode_plan(&bytes).unwrap().len(), 1);
     bytes.push(0);
     assert!(matches!(decode_plan(&bytes), Err(Error::Format)));
+}
+
+#[test]
+fn retired_d16_evidence_cannot_create_a_selectable_policy() {
+    for action in [
+        Action::OfferCpu(1000),
+        Action::Placement(0),
+        Action::Placement(1),
+        Action::Placement(2),
+    ] {
+        let mut frame = validation_wire(1);
+        let local = decode_plan(&frame).unwrap();
+        let decision = Decision {
+            action,
+            ..local.action(0).unwrap()
+        };
+        let mut header = local.header;
+        if action.one_shot() {
+            header.active_until_local_ns = 0;
+        }
+        let mut out = [0xa5; 512];
+        assert_eq!(
+            encode_plan(header, &[decision], &mut out),
+            Err(Error::Unsupported)
+        );
+        assert_eq!(out, [0xa5; 512]);
+
+        let offset = PLAN_HEADER_BYTES;
+        frame[offset + 8..offset + 10].copy_from_slice(&16u16.to_le_bytes());
+        frame[offset + 10..offset + 12].copy_from_slice(&action.kind().to_le_bytes());
+        let payload = &mut frame[offset + ENVELOPE_BYTES..];
+        assert_eq!(encode_payload(action, 0, payload), Ok(4));
+        assert_eq!(
+            decode_payload(16, action.kind(), payload),
+            Err(Error::Unsupported)
+        );
+        assert!(matches!(decode_plan(&frame), Err(Error::Unsupported)));
+    }
 }
 #[test]
 fn exact_retry_survives_ttl_and_model_change_without_republishing() {

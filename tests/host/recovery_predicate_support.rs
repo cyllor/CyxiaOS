@@ -12,6 +12,12 @@ impl IpcBackend<64> for RecoveryMailbox{
 }
 mod domain_platform{pub fn now_ns()->u64{super::now_ns()}}
 // EVIDENCE_MODULE
+mod domain_tasks {
+    pub use super::{close_admission, readonly_drained, request_stop, stopped, running};
+    pub fn start_generation(old: super::ObjectKey, next: u64, apply: super::ApplyId) -> Result<(), super::Error> {
+        super::construct_recovery_generation(old, next, apply)
+    }
+}
 // ACTUAL_RECOVERY_TASK_BODIES
 // KERNEL_RECOVERY_BACKEND
 fn recovery_identity(key:ObjectKey)->ApplyId{ApplyId{boot_epoch:1,controller_epoch:1,plan_seq:443,action_index:0,target:key}}

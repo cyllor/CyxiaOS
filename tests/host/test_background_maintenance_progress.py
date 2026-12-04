@@ -26,7 +26,6 @@ use std::{cell::RefCell,sync::atomic::{AtomicBool,AtomicU64,Ordering}};
 static NOW:AtomicU64=AtomicU64::new(0);
 fn clock()->u64{NOW.load(Ordering::Relaxed)}
 mod cpu{pub fn slot()->usize{0}}
-mod domain_tasks{pub fn service_baseline_progress(){}}
 static FLUSH_HARD_ERROR:AtomicBool=AtomicBool::new(false);
 static FLUSH_CALLBACK:AtomicBool=AtomicBool::new(false);
 mod domain_storage{
@@ -92,8 +91,6 @@ class BackgroundMaintenance(unittest.TestCase):
         fixture = fixture.replace('// PRODUCTION_SERVICE_BODIES', '\n'.join(pieces))
         period = re.search(r'^const BACKGROUND_PERIOD:.*;$', source, re.M)[0]
         fixture = fixture.replace('// PRODUCTION_BACKGROUND_PERIOD', period)
-        fixture = fixture.replace('// PRODUCTION_MECHANISM', function(
-            (ROOT / 'kernel/src/runtime/cluster/unified.rs').read_text(), 'fn mechanism_progress('))
         minimal = MINIMAL_HEADER + fixture + MINIMAL_MAIN
         full = (ROOT / 'tests/host/a10_write_backpressure_harness.rs').read_text()
         full = full.replace('__BROKER__', str(ROOT / 'kernel/src/runtime/files/domain_file_abi.rs'))
@@ -109,8 +106,6 @@ class BackgroundMaintenance(unittest.TestCase):
             'pub fn background_flush(now:u64,_:&mut dyn FnMut())->Result<Option<FlushReceipt>,Error>{'
             'MAINTENANCE_FLUSH.fetch_add(1,Ordering::Relaxed);with_fs(|f,j,d,s|f.background_flush(now,j,d,s))}'
             'pub fn cache_reclaim_turn()->Result<usize,Error>{Ok(with_fs(|f,_,_,_|f.reclaim_cache()))}')
-        full = full.replace('mod domain_tasks{use super::*;',
-            'mod domain_tasks{use super::*;pub fn service_baseline_progress(){}')
         full = full.replace('FS.with(|s|*s.borrow_mut()=Some(State{fs,journal,disk,scratch}));',
             'FS.with(|s|*s.borrow_mut()=Some(State{fs,journal,disk,scratch}));domain_platform::setup();')
         full += '\n' + fixture

@@ -1,6 +1,6 @@
 """Negative golden vectors for single-node Cargo closure check."""
 import unittest
-from tools.verify_v0199_local_link_graph import inspect_tree
+from tools.verify_v0199_local_link_graph import inspect_tree, inspect_workspace
 
 BASE = """cyxia-kernel v0.1.0 (/workspace/kernel) []
 cyxia-kernel-core v0.1.0 (/workspace/crates/kernel-core) []
@@ -46,7 +46,6 @@ class NativeLocalClosureTests(unittest.TestCase):
             ("cyxia-prototype", "legacy-d16-decode"),
             ("cyxia-kernel", "unified-runtime"),
             ("cyxia-kernel", "tcp-v13-selftest"),
-            ("cyxia-kernel", "prototype-runtime"),
             ("cyxia-kernel-core", "legacy-cluster"),
         ):
             with self.subTest(package=package, feature=feature):
@@ -57,6 +56,10 @@ class NativeLocalClosureTests(unittest.TestCase):
                 result = inspect_tree(text)
                 self.assertEqual(result["status"], "FAIL")
                 self.assertIn(f"{package}/{feature}", result["prohibited_features"])
+
+    def test_local_diagnostic_profile_is_independent_of_retired_runtime(self):
+        result = inspect_tree(BASE.replace("kernel) []", "kernel) [prototype-runtime]"))
+        self.assertEqual(result["status"], "PASS")
 
     def test_missing_or_malformed_features_are_not_a_closure_proof(self):
         for value in ("", "[legacy-cluster,]", "[legacy-cluster] garbage"):
@@ -117,6 +120,47 @@ class NativeLocalClosureTests(unittest.TestCase):
         )
         self.assertEqual(report["status"], "FAIL")
         self.assertEqual(report["prohibited_features"], ["cyxia-net-transport/legacy-cluster-tls"])
+
+
+class WorkspaceClosureTests(unittest.TestCase):
+    def metadata(self):
+        names = [
+            "cyxia-kernel", "cyxia-kernel-core", "cyxia-prototype",
+            "cyxia-net-transport", "cyxia-local-echo", "cyxia-contracts",
+        ]
+        return {
+            "version": 1,
+            "packages": [
+                {"id": name, "name": name, "features": {}, "dependencies": []}
+                for name in names
+            ],
+            "workspace_members": names,
+            "resolve": {"nodes": [{"id": name} for name in names]},
+        }
+
+    def test_full_workspace_has_no_retired_activation_path(self):
+        report = inspect_workspace(self.metadata())
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["required_missing"], [])
+
+    def test_available_feature_and_renamed_optional_dependency_fail(self):
+        metadata = self.metadata()
+        kernel = metadata["packages"][0]
+        kernel["features"]["unified-runtime"] = []
+        kernel["dependencies"].append({
+            "name": "cyxia-cluster-transport", "rename": "backhaul", "optional": True,
+        })
+        report = inspect_workspace(metadata)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertEqual(report["prohibited_features"], ["cyxia-kernel/unified-runtime"])
+        self.assertEqual(report["prohibited_dependencies"],
+                         ["cyxia-kernel/cyxia-cluster-transport"])
+
+    def test_no_deps_metadata_cannot_attest_workspace(self):
+        metadata = self.metadata()
+        metadata["resolve"] = None
+        with self.assertRaisesRegex(ValueError, "resolved Cargo workspace"):
+            inspect_workspace(metadata)
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ class NativeJournal(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         folder=Path(self.temp.name);keys=[];public=[]
         for name in ('a','b'):
-            path=ROOT/f'crates/cluster-transport/tests/fixtures/{name}-test-key.der';keys.append(path)
+            path=ROOT/f'crates/net-transport/tests/fixtures/{name}-test-key.der';keys.append(path)
             public.append(subprocess.check_output(['openssl','pkey','-inform','DER','-in',str(path),'-pubout','-outform','DER'])[-32:])
         order=sorted(range(2),key=lambda i:sha(public[i]));keys=[keys[i] for i in order];self.public=[public[i] for i in order]
         self.nodes=list(map(sha,self.public));self.public_map=dict(zip(self.nodes,self.public))

@@ -124,7 +124,6 @@ struct Owner {
     start_serial: u64,
     start: Option<StartBinding>,
     recorded: [Option<RecordedOwner>; 32],
-    staged_intervals: usize,
 }
 struct Cell(UnsafeCell<Owner>);
 // Every access, including installation, holds GATE; there are no borrowed
@@ -144,7 +143,6 @@ static OWNER: Cell = Cell(UnsafeCell::new(Owner {
     start_serial: 0,
     start: None,
     recorded: [None; 32],
-    staged_intervals: 0,
 }));
 static GATE: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
@@ -603,7 +601,6 @@ fn start_inner(
             requests,
         )?;
         owner.generation = generation;
-        owner.staged_intervals = 0;
         if let Some(binding) = owner.start.as_mut() {
             binding.started = Some(key);
         }
@@ -648,13 +645,11 @@ enum AttemptMode {
     Record,
     Excluded,
     Detached,
-    PeerOnly,
 }
 #[derive(Clone, Copy)]
 enum Retry {
     Collector,
     Classifier,
-    Peer,
 }
 pub struct OwnerAttempt {
     lease: Option<Producer>,
@@ -671,8 +666,6 @@ pub struct OwnerAttempt {
     source_checked: bool,
     mode: AttemptMode,
     pending: bool,
-    #[cfg(not(test))]
-    peer: Option<crate::peer_replay::Attempt>,
 }
 impl OwnerAttempt {
     pub fn pending(&self) -> bool {
@@ -688,7 +681,6 @@ impl OwnerAttempt {
             AttemptMode::Record => lost(self.class, duration),
             AttemptMode::Excluded => add(&DROPPED_NS[self.class as usize], duration),
             AttemptMode::Detached => detached_end(self.class, duration),
-            AttemptMode::PeerOnly => {}
         }
         self.pending = false;
         self.lease.take();
@@ -703,7 +695,6 @@ impl OwnerAttempt {
                 _ => match self.retry {
                     Some(Retry::Collector) => handoff::Loss::CollectorBusy,
                     Some(Retry::Classifier) => handoff::Loss::ClassifierUnknown,
-                    Some(Retry::Peer) => handoff::Loss::PeerBusy,
                     None if self.measured.is_none() => handoff::Loss::Unfinished,
                     None => handoff::Loss::Other,
                 },
@@ -712,11 +703,6 @@ impl OwnerAttempt {
         self.lose_as(reason);
     }
     fn blocked(&mut self, reason: Retry) -> Error {
-        if matches!(reason, Retry::Peer) {
-            // Peer ledger contention happens before the local lookup. Keep
-            // the same exit-time identity proof before its task can retire.
-            self.preserve_exit_hint();
-        }
         self.retry = Some(reason);
         handoff::temporary(reason);
         Error::Busy
@@ -919,36 +905,8 @@ fn attempt_class(
 ) -> Result<Option<OwnerAttempt>, Error> {
     // Existing paid owner entries advance at most one completed receipt.
     handoff::drain(1);
-    let local = ACTIVE.load(Ordering::Acquire);
-    #[cfg(test)]
-    if !local {
+    if !ACTIVE.load(Ordering::Acquire) {
         return Ok(None);
-    }
-    #[cfg(not(test))]
-    if !local {
-        let Some(family) = crate::peer_replay::family() else {
-            return Ok(None);
-        };
-        let class = classify(family);
-        let core = cpu::slot() as u16;
-        let peer = crate::peer_replay::attempt(owner, class, core);
-        return Ok(peer.map(|peer| OwnerAttempt {
-            lease: None,
-            owner,
-            class,
-            generation: 0,
-            core,
-            measured: None,
-            validated: false,
-            invalid: false,
-            retry: None,
-            resolved: None,
-            outside: false,
-            source_checked: false,
-            mode: AttemptMode::PeerOnly,
-            pending: true,
-            peer: Some(peer),
-        }));
     }
     let generation = RUN.load(Ordering::Acquire);
     let first_family = FAMILY.load(Ordering::Acquire) as u16;
@@ -969,18 +927,7 @@ fn attempt_class(
         AttemptMode::Record => {}
         AttemptMode::Excluded => lost(class, 0),
         AttemptMode::Detached => detached_begin(generation, class),
-        AttemptMode::PeerOnly => {}
     }
-    #[cfg(not(test))]
-    let peer = crate::peer_replay::attempt(
-        owner,
-        if class == CpuClass::Optional && crate::peer_replay::family() != Some(13) {
-            CpuClass::ExecutorWork
-        } else {
-            class
-        },
-        cpu::slot() as u16,
-    );
     Ok(Some(OwnerAttempt {
         lease,
         owner,
@@ -996,12 +943,9 @@ fn attempt_class(
         source_checked: false,
         mode,
         pending: true,
-        #[cfg(not(test))]
-        peer,
     }))
 }
 /// Release an untouched producer only with its scheduler cancellation proof.
-/// A busy peer ledger keeps both the proof and local producer in the CPU slot.
 pub(crate) fn cancel_unstarted(
     attempt: &mut OwnerAttempt,
     proof: &crate::domain_tasks::Cancellation,
@@ -1014,20 +958,9 @@ pub(crate) fn cancel_unstarted(
         || attempt.validated
         || attempt.invalid
         || attempt.retry.is_some()
-        || !matches!(attempt.mode, AttemptMode::Record | AttemptMode::PeerOnly)
+        || !matches!(attempt.mode, AttemptMode::Record)
     {
         return Err(Error::Owner);
-    }
-    #[cfg(not(test))]
-    if let Some(peer) = attempt.peer.as_mut() {
-        crate::peer_replay::cancel_unstarted(peer, proof).map_err(|error| {
-            if error == learning::Error::Unknown {
-                Error::Busy
-            } else {
-                Error::Capture(error)
-            }
-        })?;
-        attempt.peer = None;
     }
     attempt.pending = false;
     attempt.lease.take();
@@ -1062,36 +995,6 @@ pub fn finish_attempt(
     }
     attempt.validated = true;
     attempt.retry = None;
-    // Host contention injection uses the same native temporary-reply branch;
-    // it does not provide a peer trace or a completed peer receipt.
-    #[cfg(test)]
-    if test_support::peer_busy() {
-        return Err(attempt.blocked(Retry::Peer));
-    }
-    #[cfg(not(test))]
-    let peer_error = if let Some(peer) = attempt.peer.as_mut() {
-        match crate::peer_replay::finish(peer, first_ns, last_ns) {
-            Ok(()) => {
-                attempt.peer = None;
-                None
-            }
-            Err(learning::Error::Unknown) => return Err(attempt.blocked(Retry::Peer)),
-            Err(error) => {
-                attempt.peer = None;
-                Some(error)
-            }
-        }
-    } else {
-        None
-    };
-    if matches!(attempt.mode, AttemptMode::PeerOnly) {
-        attempt.pending = false;
-        #[cfg(not(test))]
-        if let Some(error) = peer_error {
-            return Err(Error::Capture(error));
-        }
-        return Ok(());
-    }
     if !matches!(attempt.mode, AttemptMode::Record) {
         attempt.lose();
         return Err(Error::Capture(learning::Error::DataIncomplete));
@@ -1159,12 +1062,6 @@ pub fn finish_attempt(
         }
         attempt.pending = false;
         attempt.lease.take();
-    }
-    #[cfg(not(test))]
-    if result.is_ok() {
-        if let Some(error) = peer_error {
-            return Err(Error::Capture(error));
-        }
     }
     result
 }
@@ -1555,7 +1452,6 @@ pub struct SealedTrace<'a> {
     status: Status,
     coverage: CpuCoverage,
     cpu: &'a [CpuInterval],
-    staged: &'a [CpuInterval],
     requests: &'a [WorkRequest],
 }
 impl SealedTrace<'_> {
@@ -1571,9 +1467,6 @@ impl SealedTrace<'_> {
     pub fn intervals(&self) -> &[CpuInterval] {
         self.cpu
     }
-    pub fn staged_intervals(&self) -> &[CpuInterval] {
-        self.staged
-    }
     pub fn requests(&self) -> &[WorkRequest] {
         self.requests
     }
@@ -1582,7 +1475,7 @@ pub fn with_sealed_trace<T>(
     seal: Seal,
     f: impl FnOnce(SealedTrace<'_>) -> Result<T, learning::Error>,
 ) -> Result<T, Error> {
-    with(|capture, owner| {
+    with(|capture, _| {
         if capture.sealed() != Some(seal) {
             return Err(Error::Stale);
         }
@@ -1596,26 +1489,9 @@ pub fn with_sealed_trace<T>(
             status,
             coverage,
             cpu: capture.intervals(),
-            staged: capture.staged_intervals(seal, owner.staged_intervals)?,
             requests: capture.requests(),
         })
         .map_err(Error::Capture)
-    })
-}
-/// Bounded staging is deliberately separate from attestation. Arbitrary rows
-/// here cannot create a valid partner proof; native history checks the exact
-/// protected, signature-verified peer ledger before including this tail.
-pub fn stage_intervals(seal: Seal, offset: usize, values: &[CpuInterval]) -> Result<(), Error> {
-    if cpu::slot() != 1 || values.is_empty() || values.len() > EXPORT_CHUNK {
-        return Err(Error::Owner);
-    }
-    with(|capture, owner| {
-        if offset != owner.staged_intervals {
-            return Err(Error::Stale);
-        }
-        capture.stage_intervals(seal, offset, values)?;
-        owner.staged_intervals = offset.checked_add(values.len()).ok_or(Error::Capacity)?;
-        Ok(())
     })
 }
 pub fn copy_intervals(seal: Seal, offset: usize, out: &mut [CpuInterval]) -> Result<usize, Error> {
@@ -1751,13 +1627,6 @@ pub(crate) mod test_support {
     use super::*;
     pub fn source_snapshot() -> [u64; 128] {
         provenance::snapshot()
-    }
-    static PEER_BUSY: AtomicBool = AtomicBool::new(false);
-    pub fn set_peer_busy(value: bool) {
-        PEER_BUSY.store(value, Ordering::Release);
-    }
-    pub(super) fn peer_busy() -> bool {
-        PEER_BUSY.load(Ordering::Acquire)
     }
     pub fn handoff_status() -> [u64; 32] {
         handoff::snapshot()

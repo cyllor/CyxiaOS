@@ -1,8 +1,4 @@
-//! V0.19 isolated readonly Echo adapter over the existing native smoltcp TCP
-//! implementation. This reuses *only* TCP/TLS transport, never cluster wire,
-//! membership, remote placement, resource grants or cluster discovery.
-//! Relocated from the excluded legacy cluster crate so the active
-//! single-machine network crate owns the native SEC-N adapter.
+//! Native smoltcp TCP adapter for the isolated read-only Echo service.
 use crate::{
     device::Port,
     native_tcp::{NativeSocket, SocketError},

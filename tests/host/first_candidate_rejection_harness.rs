@@ -10,8 +10,12 @@ mod preparation { // ACTUAL_IDENTITY
 }
 mod core_replay {
     #[derive(Clone,Copy)] pub struct WorkId;
-    pub fn evaluated(_:WorkId,_:u64,_:Result<u64,super::Error>,_:[u8;32])->Result<(),super::Error>{
+    pub fn evaluated_cost(_:WorkId,_:u64,_:Result<u64,super::Error>,_:[u8;32],_:u64)->Result<(),super::Error>{
         if super::DELIVERY_BUSY.load(super::Ordering::Acquire){Err(super::Error::Busy)}else{Ok(())}}
+}
+mod a03_demand {
+    pub const PROFILE:bool=false;
+    pub fn ordinary_decision(_:u64,_:u64,_:u64,_:u64,_:usize){}
 }
 mod domain_evidence {
     // Submission provenance is covered by its own real record/accept fixture.
@@ -41,9 +45,9 @@ mod replay {
     struct Lifecycle{closed:bool}
     impl Lifecycle{fn closing(&self)->Option<()>{self.closed.then_some(())}}
     struct Root {first:Option<Snapshot>,initial:Option<ApplyId>,request:Option<Request>,phase:Phase,fault:Option<Error>,
-        first_ready:bool,token:Option<Token>,preparing:Option<Preparing>,spectator:Option<()>,lifecycle:Lifecycle,renew_after:u64}
+        first_ready:bool,token:Option<Token>,preparing:Option<Preparing>,spectator:Option<()>,lifecycle:Lifecycle,renew_after:u64,candidate_window:candidate_window::Window}
     static mut ROOT:Root=Root{first:None,initial:None,request:None,phase:Phase::Complete,fault:None,first_ready:false,
-        token:None,preparing:None,spectator:None,lifecycle:Lifecycle{closed:false},renew_after:0};
+        token:None,preparing:None,spectator:None,lifecycle:Lifecycle{closed:false},renew_after:0,candidate_window:candidate_window::Window::new()};
     fn root()->&'static Root{unsafe{&*core::ptr::addr_of!(ROOT)}}
     fn root_mut()->&'static mut Root{unsafe{&mut *core::ptr::addr_of_mut!(ROOT)}}
     pub struct Prefix;
@@ -53,8 +57,6 @@ mod replay {
         r.request=Some(Request{family:LearningFamily{domain:1,kind:1},target:key(12),kind:TrialKind::Candidate,baseline:Action::CpuWeight(1),not_before_ns:0});
         r.token=Some(Token{id:12,boot_epoch:1,owner:key(7)});r.lifecycle.closed=false;}
     pub fn fault()->Option<Error>{root().fault}
-    pub fn current_token()->Token{root().token.unwrap()}
-    pub fn retained(token:Token)->Result<Option<Error>,Error>{if root().token==Some(token){Ok(root().fault)}else{Err(Error::Stale)}}
     pub fn original()->Option<Snapshot>{root().first}
     pub fn fresh()->Result<Snapshot,Error>{first(Snapshot{sequence:410,taken_ns:now(),..SNAP},1,1,key(12)).map(|x|x.0)}
     pub fn scenario(change:u8){let r=root_mut();match change{
@@ -114,38 +116,6 @@ fn fixture()->(State,Job){
     assert!(s.job.is_none());assert_eq!(EVIDENCE.load(Ordering::Acquire),1);assert_eq!(replay::fault(),None);
 }
 
-mod candidate_owner {
-    use super::Error as DomainError;
-    use super::*;
-    #[derive(Clone,Copy,PartialEq,Eq,Debug)]enum Phase{Start,Activate,Run,Drain,PreparationArchive,PreparationReleaseWork,
-        PreparationReleaseRoot,PreparationReleasePermit,PreparationAbort,Failed}
-    struct OwnerState{token:Option<replay::Token>,scope:Option<()>,phase:Phase,last_error:Option<Error>,preparation:Option<()>,prepare_error:Option<(DomainError,u64)>}
-    static mut OWNER:OwnerState=OwnerState{token:None,scope:None,phase:Phase::Failed,last_error:None,preparation:None,prepare_error:None};
-    fn with<T>(f:impl FnOnce(&mut OwnerState)->Result<T,DomainError>)->Result<T,DomainError>{f(unsafe{&mut *core::ptr::addr_of_mut!(OWNER)})}
-    fn native_error(e:DomainError)->Error{e}
-    mod diagnostic {pub struct Attempt;impl Attempt{pub fn retain(&mut self,_:super::Error,_:Option<super::Error>,_:u64){panic!("no diagnostic attempt in fixture")}}}
-    mod root {
-        pub fn retained_fault(t:super::replay::Token)->Result<Option<super::Error>,super::Error>{super::replay::retained(t)}
-        pub fn abort_preparation(_:(),_:super::Error,_:u64)->Result<(),super::Error>{panic!("preparation custody is outside already-captured owner fixture")}
-    }
-    // ACTUAL_OWNER_RETAIN_ERROR
-    pub fn reset(){with(|s|{s.token=Some(replay::current_token());s.scope=Some(());s.phase=Phase::Activate;s.last_error=None;Ok(())}).unwrap();}
-    pub fn observe(e:DomainError){retain_error(e,None)}
-    pub fn drained()->bool{with(|s|Ok(s.phase==Phase::Drain)).unwrap()}
-    pub fn error()->Option<Error>{with(|s|Ok(s.last_error)).unwrap()}
-}
-mod domain_platform{pub fn now_ns()->u64{super::now()}}
-#[test]fn first_candidate_owner_preserves_terminal_busy_and_drains_original_scope(){
-    let(mut s,job)=fixture();candidate_owner::reset();
-    candidate_owner::observe(Error::Busy);assert!(!candidate_owner::drained());assert_eq!(candidate_owner::error(),None);
-    assert_eq!(finish_job(&mut s,job,None),Err(Error::Busy));
-    candidate_owner::observe(Error::Busy);
-    assert!(candidate_owner::drained(),"retained Root Busy was mistaken for transient owner contention");
-    assert_eq!(candidate_owner::error(),Some(Error::Busy));assert_eq!(replay::original(),Some(SNAP));
-    let(mut s,mut job)=fixture();candidate_owner::reset();job.completion.as_mut().unwrap().result=Err(Error::Auth);
-    assert_eq!(finish_job(&mut s,job,None),Err(Error::Auth));candidate_owner::observe(Error::Busy);
-    assert!(candidate_owner::drained());assert_eq!(candidate_owner::error(),Some(Error::Auth));
-}
 // ACTUAL_LIFECYCLE_MODULE
 #[test]fn first_candidate_unactivated_gate_cannot_close_published_or_entered_custody(){
     use cyxia_prototype::learning::capture::RunKey;

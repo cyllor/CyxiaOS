@@ -76,7 +76,7 @@ fn caller_identity_payload_and_original_clock_survive_lost_handoff_ack() {
     assert_eq!(q.status(ACTOR, key), Ok([wire::UNKNOWN, 0, 0]));
     let terminal = wire::Status {
         key,
-        state: wire::REMOTE,
+        state: wire::LOCAL,
         target: ObjectKey {
             id: 91,
             generation: 12,
@@ -84,10 +84,13 @@ fn caller_identity_payload_and_original_clock_survive_lost_handoff_ack() {
     };
     q.acknowledge(terminal).unwrap();
     q.acknowledge(terminal).unwrap();
-    assert_eq!(q.status(ACTOR, key), Ok([wire::REMOTE, 91, 12]));
+    assert_eq!(q.status(ACTOR, key), Ok([wire::LOCAL, 91, 12]));
     assert_eq!(
         q.acknowledge(wire::Status {
-            state: wire::LOCAL,
+            target: ObjectKey {
+                id: 92,
+                ..terminal.target
+            },
             ..terminal
         }),
         Err(Error::Conflict)
@@ -154,12 +157,44 @@ fn copied_protocol_rejects_truncation_and_unbacked_terminal_identity() {
     assert_eq!(
         q.acknowledge(wire::Status {
             key,
-            state: wire::REMOTE,
+            state: wire::LOCAL,
             target: ObjectKey::default()
         }),
         Err(Error::Format)
     );
     assert_eq!(q.status(ACTOR, key), Ok([wire::QUEUED, 0, 0]));
+}
+
+#[test]
+fn retired_remote_status_cannot_consume_a_local_request() {
+    let mut queue = Queue::<2>::new();
+    queue.initialize(7).unwrap();
+    let key = queue.submit(ACTOR, 1, &[0; 8], 100).unwrap();
+    let remote = wire::Status {
+        key,
+        state: 3,
+        target: ObjectKey {
+            id: 91,
+            generation: 12,
+        },
+    };
+    let mut packet = [0; wire::STATUS_BYTES];
+    for (field, value) in packet.chunks_exact_mut(8).zip([
+        key.id,
+        key.generation,
+        remote.state,
+        remote.target.id,
+        remote.target.generation,
+    ]) {
+        field.copy_from_slice(&value.to_le_bytes());
+    }
+
+    assert_eq!(wire::Status::decode(&packet), Err(Error::Format));
+    assert_eq!(queue.acknowledge(remote), Err(Error::Format));
+    assert_eq!(queue.status(ACTOR, key), Ok([wire::QUEUED, 0, 0]));
+    let mut input = [0; 4096];
+    let used = queue.next(&mut input).unwrap();
+    assert_eq!(wire::Submission::decode(&input[..used]).unwrap().key, key);
 }
 
 #[test]

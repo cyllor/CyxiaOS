@@ -29,17 +29,9 @@ unsafe extern "C" {
     static empty_l1: u8;
     static high_l1: u8;
     static __copy_window_l3: u8;
-    #[cfg(any(
-        feature = "unified-runtime",
-        cyxia_business_task_services,
-        cyxia_file_owner_package
-    ))]
+    #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
     static __copy_secondary_l1: u8;
-    #[cfg(any(
-        feature = "unified-runtime",
-        cyxia_business_task_services,
-        cyxia_file_owner_package
-    ))]
+    #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
     static __copy_secondary_l3: u8;
 }
 
@@ -49,11 +41,7 @@ fn slot_path(slot: usize) -> Option<(u64, *mut u64)> {
             ptr::addr_of!(high_l1) as u64,
             ptr::addr_of!(__copy_window_l3) as u64,
         ),
-        #[cfg(any(
-            feature = "unified-runtime",
-            cyxia_business_task_services,
-            cyxia_file_owner_package
-        ))]
+        #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
         1..=super::SECONDARY_COPY_WINDOWS => {
             let offset = (slot as u64 - 1) * PAGE_SIZE;
             (
@@ -128,26 +116,8 @@ pub(crate) unsafe fn copy_in(
 }
 
 /// # Safety
-/// The caller checked this page's actual writable user mapping and owner
-/// and holds its backing exclusively until return. The input is an
-/// independent EL1 buffer.
-#[cfg(feature = "unified-runtime")]
-pub(crate) unsafe fn copy_out(
-    physical: u64,
-    owner: Identity,
-    user_asid: u8,
-    input: &[u8],
-) -> Result<(), Error> {
-    copy_fragment(physical, owner, user_asid, input.len(), true, |mapped| {
-        // SAFETY: the caller guarantees a disjoint EL1 source and the
-        // fragment check guarantees the whole destination is mapped.
-        unsafe { ptr::copy_nonoverlapping(input.as_ptr(), mapped, input.len()) };
-    })
-}
-
-/// # Safety
-/// Same checked writable span, exclusive custody and disjoint EL1 input as
-/// copy_out. The readback takes place before the window closes.
+/// The caller holds the checked writable span exclusively and supplies a
+/// disjoint EL1 input. The readback takes place before the window closes.
 #[cfg(any(
     cyxia_startup_catalog,
     feature = "v020-production-live-control",

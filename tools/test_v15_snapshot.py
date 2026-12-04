@@ -46,8 +46,7 @@ class SourceSnapshot(unittest.TestCase):
         self.assertEqual(sorted(ids), [f'A{i:02}' for i in range(1, 17)])
 
     def test_engineering_component_and_native_gates_follow_v015(self):
-        for filename in ('validate-prototype.yml', 'v14-a-workstreams.yml',
-                         'v14-native-a02.yml'):
+        for filename in ('validate-prototype.yml', 'v14-a-workstreams.yml'):
             with self.subTest(filename=filename):
                 text = (ROOT / '.github/workflows' / filename).read_text()
                 push = re.search(r'(?ms)^  push:\n(.*?)(?=^  \w|\Z)', text)

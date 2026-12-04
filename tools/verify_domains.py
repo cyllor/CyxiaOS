@@ -1,41 +1,19 @@
 #!/usr/bin/env python3
-"""Native domain functional probe and exact host replay of captured EL0 inputs.
-
-This runner does not replace verify_unified.py or certify physical real-time
-deadlines, a trained model, or two effective policies for all eighteen families.
-Every PASS requires the real EL0 file probe and a captured publication whose
-executor later reported APPLIED; the host verifier checks the original input,
-hashes, candidate set, model evaluation and Plan reply.
-"""
+"""Decode and verify historical native domain observations."""
 from __future__ import annotations
 
-import argparse
 import base64
-from contextlib import ExitStack
 import hashlib
 import json
-import os
 from pathlib import Path
-import secrets
-import shutil
-import socket
 import struct
-import subprocess
-import tempfile
-import time
 
 try:
     from .build_unified import code_source_map
     from .check_elf import boot_profile, inspect_elf, symbol
-    from .doctor import ROOT
-    from .run_qemu import Qmp
-    from .transport import FrameDecoder
 except ImportError:
     from build_unified import code_source_map
     from check_elf import boot_profile, inspect_elf, symbol
-    from doctor import ROOT
-    from run_qemu import Qmp
-    from transport import FrameDecoder
 
 CONTROL_MAGIC = 0x435958444F4D3031
 UNIFIED_MAGIC = 0x435958554E493031
@@ -1242,35 +1220,6 @@ def capture(guests, *, resume):
     return bundles
 
 
-def archive(guest, data, control, force=False):
-    if control is None or control["registered_families"] != ALL_FAMILIES:
-        return
-    objects = set(control["applied_objects"])
-    if not objects or not (force or objects - guest["seen_objects"]):
-        return
-    require(len(guest["captures"]) < 256, "bounded evidence archive exhausted")
-    path = guest["folder"] / f"control-{len(guest['captures']):03d}.bin"
-    path.write_bytes(data)
-    guest["captures"].append(path)
-    guest["seen_objects"].update(objects)
-
-
-def replay(verifier, capture_path, model):
-    command = [str(verifier), str(capture_path)]
-    if model is not None:
-        command.append(str(model))
-    result = subprocess.run(command, capture_output=True, timeout=30)
-    capture_path.with_suffix(".verifier.stdout").write_bytes(result.stdout)
-    capture_path.with_suffix(".verifier.stderr").write_bytes(result.stderr)
-    require(result.returncode == 0, "host replay rejected " + capture_path.name +
-            ": " + result.stderr.decode(errors="replace")[-2000:])
-    proof = json.loads(result.stdout)
-    require(proof.get("status") == "PASS" and proof.get("replayed", 0) > 0
-            and proof.get("accepted", 0) > 0 and proof.get("applied", 0) > 0,
-            "host verifier did not prove a real publication and APPLIED receipt")
-    require(proof.get("physical_realtime_verified") is False,
-            "functional replay cannot claim physical real-time verification")
-    return proof
 
 
 def verify_source_build(manifest_path, source_root, image_hashes):
@@ -1303,255 +1252,6 @@ def verify_source_build(manifest_path, source_root, image_hashes):
     return {"manifest_sha256": sha(manifest_path), "code_source_sha256": source_hash}
 
 
-def run(args):
-    require(1 <= args.timeout <= 600 and 0 <= args.hold <= 60,
-            "invalid functional observation deadline")
-    require(50 <= args.sample_ms <= 2000, "sample interval must be 50..2000 ms")
-    require(args.single != (args.peer_elf is not None),
-            "choose --single or provide --peer-elf")
-    reconnect_requested = bool(getattr(args, "reconnect", False))
-    minimum_pairs = getattr(args, "replay_pairs", 0)
-    require(0 <= minimum_pairs <= 216, "--replay-pairs must be 0..216")
-    require(not reconnect_requested or not args.single, "--reconnect requires --peer-elf")
-    tcg_threads = getattr(args, "tcg_threads", "multi")
-    require(tcg_threads in ("single", "multi"), "invalid TCG thread configuration")
-    require(args.clock_profile != "icount" or tcg_threads == "single",
-            "icount requires single-thread TCG")
-    reconnect = ReconnectProbe() if reconnect_requested else None
-    images = [args.elf.resolve(strict=True)]
-    if not args.single:
-        images.append(args.peer_elf.resolve(strict=True))
-    require(bool(args.build_manifest) == bool(args.source_root),
-            "--build-manifest and --source-root must be provided together")
-    manifest_path = args.build_manifest.resolve(strict=True) if args.build_manifest else None
-    source_root = args.source_root.resolve(strict=True) if args.source_root else None
-    verifier = args.verifier.resolve(strict=True)
-    formatter = args.formatter.resolve(strict=True)
-    model = args.model.resolve(strict=True) if args.model else None
-    binary = Path(args.qemu or shutil.which("qemu-system-aarch64") or "")
-    require(binary.is_file(), "qemu-system-aarch64 is missing")
-    binary = binary.resolve(strict=True)
-    output = args.output.resolve()
-    require(not output.exists(), "refuse to reuse a test output directory")
-    output.mkdir(parents=True, mode=0o700)
-    report = {
-        "schema_version": 1, "status": "FAIL", "scope": "native-replay-functional" if minimum_pairs else "native-domain-functional",
-        "nodes": len(images), "physical_realtime_verified": False,
-        "all_eighteen_families_two_effective_policies_verified": False,
-        "release_acceptance_verified": False, "source_build_attested": False,
-        "reconnect_requested": reconnect_requested, "reconnect_verified": False,
-        "minimum_replay_pairs": minimum_pairs, "native_paired_replay_observed": False,
-        "clock_profile": args.clock_profile, "tcg_threads": tcg_threads,
-        "sampling": "stopped guest snapshots",
-        "elf_sha256": [sha(image) for image in images],
-        "verifier_sha256": sha(verifier), "formatter_sha256": sha(formatter),
-        "qemu_sha256": sha(binary), "output": str(output),
-        "model_sha256": sha(model) if model else None,
-    }
-    guests = []
-    started = time.monotonic()
-    end = started + args.timeout
-    ready_at = None
-    last_progress = 0.0
-    previous_umask = os.umask(0o077)
-    print(json.dumps({"output": str(output), "nodes": len(images)}), flush=True)
-    try:
-        if manifest_path:
-            report["source_build"] = verify_source_build(manifest_path, source_root, report["elf_sha256"])
-        report["qemu_version"] = subprocess.check_output(
-            [str(binary), "--version"], text=True, timeout=10).splitlines()[0]
-        with tempfile.TemporaryDirectory(prefix="cyx-domains-") as temporary, ExitStack() as files:
-            port = None
-            if len(images) == 2:
-                with socket.socket() as listener:
-                    listener.bind(("127.0.0.1", 0))
-                    port = listener.getsockname()[1]
-            try:
-                for ordinal, image in enumerate(images, 1):
-                    folder = output / f"node-{ordinal}"
-                    folder.mkdir(mode=0o700)
-                    disk = folder / "disk.raw"
-                    formatted = subprocess.run([str(formatter), str(disk), secrets.token_hex(16)],
-                                               capture_output=True, check=True, timeout=30)
-                    (folder / "format.log").write_bytes(formatted.stdout + formatted.stderr)
-                    require(disk.stat().st_size == 512 * 1024 * 1024, "test disk must be 512 MiB")
-                    blob, locations = profile(image)
-                    qmp_path = str(Path(temporary) / f"q{ordinal}.sock")
-                    network = ("hubport,id=net0,hubid=0" if port is None else
-                               f"socket,id=net0,{'listen' if ordinal == 1 else 'connect'}=127.0.0.1:{port}")
-                    command = [str(binary), "-machine", "virt-10.2,gic-version=2,secure=off,virtualization=off",
-                               "-cpu", "cortex-a53", "-smp", "4", "-m", "1024M",
-                               "-accel", f"tcg,thread={tcg_threads}", "-S", "-display", "none", "-monitor", "none",
-                               "-global", "virtio-mmio.force-legacy=false",
-                               "-drive", f"if=none,id=disk0,format=raw,file={disk},cache=writeback",
-                               "-device", "virtio-blk-device,drive=disk0", "-netdev", network,
-                               "-device", f"virtio-net-device,id=eth0,netdev=net0,mac=02:00:00:00:00:0{ordinal}",
-                               "-object", f"filter-dump,id=capture,netdev=net0,file={folder / 'ethernet.pcap'}",
-                               "-object", "rng-random,id=rng0,filename=/dev/urandom",
-                               "-device", "virtio-rng-device,rng=rng0",
-                               "-chardev", "ringbuf,id=cyxlog,size=1048576", "-serial", "chardev:cyxlog",
-                               "-qmp", f"unix:{qmp_path},server=on,wait=off", "-kernel", str(image), "-no-reboot"]
-                    if args.clock_profile == "icount":
-                        command += ["-icount", "shift=0,align=on,sleep=on", "-rtc", "clock=vm"]
-                    guest = {"folder": folder, "blob": blob, "locations": locations,
-                             "argv": command, "raw": bytearray(), "serial": bytearray(),
-                             "decoder": FrameDecoder(), "proc": None, "sock": None, "qmp": None,
-                             "captures": [], "seen_objects": set()}
-                    guests.append(guest)
-                    error_log = files.enter_context((folder / "qemu-stderr.log").open("wb"))
-                    guest["proc"] = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=error_log)
-                    guest["sock"] = socket.socket(socket.AF_UNIX)
-                    while True:
-                        require(guest["proc"].poll() is None, "QEMU exited before QMP handshake")
-                        if time.monotonic() >= end:
-                            raise TimeoutError("QMP handshake deadline")
-                        try:
-                            guest["sock"].connect(qmp_path)
-                            break
-                        except (FileNotFoundError, ConnectionRefusedError):
-                            time.sleep(0.01)
-                    guest["qmp"] = Qmp(guest["sock"])
-                    require("QMP" in guest["qmp"].receive(end), "invalid QMP greeting")
-                    guest["qmp"].execute("qmp_capabilities")
-                    require(len(guest["qmp"].execute("query-cpus-fast")) == 4, "four native CPUs required")
-                    memory = guest["qmp"].execute("query-memory-size-summary")
-                    require(memory["base-memory"] == 1024 ** 3, "wrong QEMU RAM size")
-                for guest in guests:
-                    guest["qmp"].execute("cont")
-                while time.monotonic() < end:
-                    if (output / "stop.request").exists():
-                        raise RuntimeError("operator stopped this functional run")
-                    for guest in guests:
-                        require(guest["proc"].poll() is None, "QEMU exited during observation")
-                        drain(guest)
-                    bundles = capture(guests, resume=True)
-                    ready = True
-                    progress = []
-                    for guest, bundle in zip(guests, bundles):
-                        refresh_snapshot(guest, bundle)
-                        unified, control = guest["unified"], guest["control"]
-                        archive(guest, bundle["DOMAIN_CONTROL_EVIDENCE"], control)
-                        observed = (unified is not None and control is not None and
-                                    unified["probe_completed"] and unified["el0_returns"] > 0 and
-                                    guest.get("ipi") is not None and guest["ipi"]["wake_verified"] and
-                                    control["registered_families"] == ALL_FAMILIES and
-                                    control["published"] > 0 and bool(guest["captures"]))
-                        if len(guests) == 2 and unified:
-                            observed = observed and unified["received_bytes"] > 0 and unified["sent_bytes"] > 0 and 3 in unified["events"]
-                        if "LEARNING_V13_EVIDENCE" in bundle:
-                            observed = (observed and guest.get("control_pool") is not None
-                                        and guest.get("learning") is not None
-                                        and guest["learning"]["mechanism_ready"]
-                                        and guest["unified_words"][28] == 1)
-                        if "GOVERNANCE_V13_EVIDENCE" in bundle:
-                            observed = (observed and guest.get("governance") is not None
-                                        and guest.get("governance_runtime") is not None
-                                        and guest["governance_runtime"]["completed"])
-                        if minimum_pairs:
-                            observed = observed and replay_ready(guest.get("replay"), minimum_pairs)
-                        ready = ready and observed
-                        progress.append({"probe_done": bool(unified and unified["probe_completed"]),
-                                         "jobs": control["jobs"] if control else 0,
-                                         "applied": control["applied"] if control else 0,
-                                         "replay": guest.get("replay")})
-                    now = time.monotonic()
-                    if reconnect is not None:
-                        ready = reconnect.step(guests, ready) and ready
-                    if now - last_progress >= 2:
-                        update = {"wall_seconds": round(now - started, 2), "progress": progress}
-                        if reconnect is not None:
-                            update["reconnect_phase"] = reconnect.phase
-                        print(json.dumps(update), flush=True)
-                        last_progress = now
-                    if ready:
-                        ready_at = ready_at or now
-                        if now - ready_at >= args.hold:
-                            report["functional_conditions_observed"] = True
-                            report["native_paired_replay_observed"] = bool(minimum_pairs)
-                            break
-                    else:
-                        ready_at = None
-                    time.sleep(args.sample_ms / 1000)
-                else:
-                    phase = f" (reconnect phase={reconnect.phase})" if reconnect is not None else ""
-                    raise TimeoutError("native file/control functional observation deadline" + phase)
-            finally:
-                if guests and all(g["qmp"] and g["proc"].poll() is None for g in guests):
-                    try:
-                        final = capture(guests, resume=False)
-                        for guest, bundle in zip(guests, final):
-                            try:
-                                refresh_snapshot(guest, bundle, require_governance_runtime=True)
-                                archive(guest, bundle["DOMAIN_CONTROL_EVIDENCE"], guest["control"], force=True)
-                            except ValueError as error:
-                                guest["final_parse_error"] = str(error)
-                            guest["registers"] = guest["qmp"].execute("human-monitor-command", {"command-line": "info registers -a"})
-                            try:
-                                bottom = symbol(guest["blob"], "__stack_bottom")["pa"]
-                                top = symbol(guest["blob"], "__stack_top")["pa"]
-                                guest["qmp"].execute("pmemsave", {"val": bottom, "size": top - bottom,
-                                                       "filename": str(guest["folder"] / "cpu0-stack.bin")})
-                                guest["stack_pa"] = bottom
-                            except (ValueError, RuntimeError, OSError):
-                                pass
-                    except (ValueError, RuntimeError, OSError) as error:
-                        report["final_capture_error"] = str(error)
-                for guest in guests:
-                    process = guest["proc"]
-                    if process is not None and process.poll() is None:
-                        try:
-                            if guest["qmp"]:
-                                guest["qmp"].execute("quit")
-                        except (ValueError, RuntimeError, OSError):
-                            pass
-                        try:
-                            process.wait(timeout=2)
-                        except subprocess.TimeoutExpired:
-                            process.terminate()
-                            try:
-                                process.wait(timeout=2)
-                            except subprocess.TimeoutExpired:
-                                process.kill()
-                                process.wait(timeout=2)
-                    if guest["sock"]:
-                        guest["sock"].close()
-                    (guest["folder"] / "serial.raw").write_bytes(guest["raw"])
-                    (guest["folder"] / "serial.txt").write_bytes(guest["serial"])
-                    if guest["qmp"]:
-                        (guest["folder"] / "qmp.json").write_text(json.dumps(guest["qmp"].transcript, indent=2))
-        require(not report.get("final_capture_error"), report.get("final_capture_error", ""))
-        if reconnect is not None:
-            require(reconnect.phase == "complete", "native link restoration did not reauthenticate both peers")
-            report["reconnect_verified"] = True
-        proofs = []
-        for guest in guests:
-            require(not guest.get("final_parse_error"), guest.get("final_parse_error", ""))
-            require(guest["decoder"].loss == guest["decoder"].corrupt == 0, "corrupt or lost serial frames")
-            require(guest["captures"], "no captured APPLIED input for host replay")
-            checked = [replay(verifier, path, model) for path in guest["captures"]]
-            proofs.append({"captures": len(checked), "replays": checked,
-                           "applied_domains": sorted({d for proof in checked for d in proof["applied_domains"]})})
-        require([sha(image) for image in images] == report["elf_sha256"], "ELF changed during native run")
-        require(sha(verifier) == report["verifier_sha256"], "host verifier changed during native run")
-        if manifest_path:
-            require(verify_source_build(manifest_path, source_root, report["elf_sha256"])
-                    == report["source_build"], "native build record changed during execution")
-            report["source_build_attested"] = True
-        report.update(status="PASS", host_replay=proofs)
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
-        report["error"] = type(error).__name__ + ": " + str(error)
-    except KeyboardInterrupt:
-        report["error"] = "interrupted by operator"
-    finally:
-        report["wall_seconds"] = time.monotonic() - started
-        if reconnect is not None:
-            report["reconnect_evidence"] = reconnect.evidence()
-        report["observations"] = [retained_observation(guest) for guest in guests]
-        (output / "result.json").write_text(json.dumps(report, indent=2) + "\n")
-        os.umask(previous_umask)
-    return report
-
-
 def retained_observation(guest):
     """Only current stopped-snapshot fields; preserve raw banks on parser failure."""
     return {key: guest.get(key) for key in ("argv", "service_stage_word", "unified", "unified_words", "control", "tasks", "ipi", "task_evidence", "file_service_evidence", "task_vector_evidence", "task_spawn_evidence", "baseline_service_evidence", "overrun_evidence", "panic_evidence",
@@ -1577,41 +1277,5 @@ def retained_observation(guest):
                                    "registers", "stack_pa", "diagnostic_errors", "final_parse_error")}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--elf", type=Path, required=True)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--peer-elf", type=Path)
-    mode.add_argument("--single", action="store_true")
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--formatter", type=Path, default=ROOT / "target/debug/examples/prototype-disk")
-    parser.add_argument("--verifier", type=Path, default=ROOT / "target/debug/examples/verify-domain-evidence")
-    parser.add_argument("--model", type=Path, help="raw model package used by the native controller")
-    parser.add_argument("--build-manifest", type=Path, help="frozen native build record to verify")
-    parser.add_argument("--source-root", type=Path, help="exact source checkout used for that build")
-    parser.add_argument("--qemu", help="path to qemu-system-aarch64")
-    parser.add_argument("--timeout", type=float, default=150)
-    parser.add_argument("--hold", type=float, default=2, help="wall seconds after all functional conditions hold")
-    parser.add_argument("--sample-ms", type=int, default=250)
-    parser.add_argument("--clock-profile", choices=("icount", "wallclock"), default="wallclock")
-    parser.add_argument(
-        "--tcg-threads",
-        choices=("single", "multi"),
-        default="multi",
-        help="TCG execution mode; multi is required by the pinned per-vCPU PMU clock",
-    )
-    parser.add_argument("--reconnect", action="store_true",
-                        help="verify two-node link loss, guest-clock progress and fresh mutual authentication")
-    parser.add_argument("--replay-pairs", type=int, default=0,
-                        help="also require this many actual accepted native pairs and durable side archives per node")
-    args = parser.parse_args()
-    try:
-        result = run(args)
-    except (OSError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-    print(json.dumps({key: result.get(key) for key in ("status", "scope", "output", "error", "wall_seconds")}), flush=True)
-    raise SystemExit(0 if result["status"] == "PASS" else 1)
-
-
 if __name__ == "__main__":
-    main()
+    raise SystemExit("The domain QEMU runner belongs to the matching historical checkout.")

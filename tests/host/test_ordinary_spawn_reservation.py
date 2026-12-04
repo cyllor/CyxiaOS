@@ -37,7 +37,8 @@ class OrdinarySpawnReservation(unittest.TestCase):
             (directory / 'Cargo.toml').write_text(
                 '[package]\nname="ordinary-spawn-reservation"\nversion="0.1.0"\nedition="2024"\n'
                 '[lib]\npath="harness.rs"\n[dependencies]\ncyxia-prototype={path='
-                + json.dumps(str(ROOT / 'crates/prototype')) + '}\n[workspace]\n')
+                + json.dumps(str(ROOT / 'crates/prototype')) + '}\ncyxia-kernel-core={path='
+                + json.dumps(str(ROOT / 'crates/kernel-core')) + '}\n[workspace]\n')
             command = [str(RUST_BIN / 'cargo'), 'test', '--offline', '--manifest-path',
                 str(directory / 'Cargo.toml'), '--target-dir', str(ROOT / 'target/host-ordinary-spawn-reservation'),
                 '--', '--test-threads=1']
@@ -45,7 +46,7 @@ class OrdinarySpawnReservation(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('4 passed; 0 failed', result.stdout)
             for old, new, expected in [
-                ('let reservation = if !r.recovery {', 'let reservation = if r.caller == CLUSTER_CALLER {',
+                ('let reservation = if !r.recovery {', 'let reservation = if r.caller == LOCAL_REQUEST_CALLER {',
                  'ordinary creator converted temporary committed capacity into permanent failure'),
                 ('if reservation.is_none() {', 'if true {', 'original spawn did not create after release'),
             ]:

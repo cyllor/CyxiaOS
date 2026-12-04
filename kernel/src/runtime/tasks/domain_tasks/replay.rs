@@ -264,7 +264,7 @@ pub fn claim_local(run: RunKey, spawn_id: u64) -> Result<(), Error> {
         }
         // Existing ordinary local tasks can never be relabelled into a new
         // replay generation. The network owner claims before real admission.
-        if s.admission.query(CLUSTER_CALLER, spawn_id).is_ok() {
+        if s.admission.query(LOCAL_REQUEST_CALLER, spawn_id).is_ok() {
             return Err(Error::Stale);
         }
         r.local_spawn = spawn_id;
@@ -275,7 +275,7 @@ pub(super) fn work_source(parent: ObjectKey, spawn_id: u64, recipe: u16) -> Opti
     let r = state();
     (r.run.is_some()
         && (parent == r.actor
-            || parent == CLUSTER_CALLER && spawn_id != 0 && spawn_id == r.local_spawn
+            || parent == LOCAL_REQUEST_CALLER && spawn_id != 0 && spawn_id == r.local_spawn
             || recipe == 2 && crate::domain_services::replay::owns(2)))
     .then_some(crate::learning_workload::TASK_OWNER)
 }
@@ -302,7 +302,7 @@ pub(super) fn member_created(
     known[0].store(key.generation, Ordering::Release);
     let echo = recipe == 2 && crate::domain_services::replay::owns(2);
     let r = state();
-    let local = parent == CLUSTER_CALLER && spawn_id != 0 && spawn_id == r.local_spawn;
+    let local = parent == LOCAL_REQUEST_CALLER && spawn_id != 0 && spawn_id == r.local_spawn;
     if parent.id != CALLER_ID && !echo && !local {
         return Ok(());
     }
@@ -798,10 +798,10 @@ fn drained_locked(s: &State, r: &Replay) -> Result<bool, Error> {
     }
     if r.local_spawn != 0
         && (s.tasks.iter().any(|t| {
-            t.life != Life::Free && t.parent == CLUSTER_CALLER && t.spawn_id == r.local_spawn
+            t.life != Life::Free && t.parent == LOCAL_REQUEST_CALLER && t.spawn_id == r.local_spawn
         }) || s.launches.iter().any(|l| {
             l.request
-                .is_some_and(|v| v.caller == CLUSTER_CALLER && v.request_id == r.local_spawn)
+                .is_some_and(|v| v.caller == LOCAL_REQUEST_CALLER && v.request_id == r.local_spawn)
         }))
     {
         return Ok(drain_block(r, 5, [r.local_spawn, 0, 0, 0, 0, 0]));

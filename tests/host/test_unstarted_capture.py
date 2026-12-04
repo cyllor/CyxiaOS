@@ -14,7 +14,7 @@ from test_governance_billing_priority import function
 
 
 class UnstartedCapture(unittest.TestCase):
-    def test_non_test_local_peer_and_prewarm_custody_survive_busy_and_refund_failure(self):
+    def test_local_completion_and_prewarm_custody_survive_collector_contention(self):
         source = (ROOT / 'kernel/src/runtime/tasks/domain_tasks.rs').read_text()
         template = (ROOT / 'tests/host/unstarted_custody_harness.rs').read_text()
         pieces = [re.search(r'^static LOCK:.*;$', source, re.M)[0]]
@@ -34,9 +34,6 @@ class UnstartedCapture(unittest.TestCase):
             if signature == 'pub struct Credit':
                 body = '#[derive(Clone, Copy)]\n' + body
             pieces.append(body)
-        for signature in ['pub fn close_cpu(', 'pub fn quiescent(']:
-            if signature in source:
-                pieces.append(function(source, signature))
         capture_start = min(source.index('#[path = "domain_tasks/capture_credit.rs"]'),
                             source.index('#[path = "domain_tasks/cancellation.rs"]'))
         capture = source[capture_start:source.index('fn throttle(')]
@@ -49,38 +46,8 @@ class UnstartedCapture(unittest.TestCase):
 ''')
         modules = '\n'.join('#[path=' + json.dumps(str(ROOT / f'kernel/src/runtime/learning/{name}.rs'))
                             + f'] mod {name};' for name in ['learning_evidence', 'learning_prewarm'])
-        peer = (ROOT / 'crates/peer-billing/tests/native_attempt.rs').read_text()
-        # The same platform fixture executes unchanged production Attempt and
-        # Ledger, now linked to the real non-cfg(test) local OwnerAttempt.
-        peer = peer[peer.index('use core::sync::atomic::'):peer.index('#[test]')]
-        peer = peer.replace('mod ledger;', 'mod ledger;').replace('"../../../kernel/src/',
-            '"' + str(ROOT / 'kernel/src') + '/')
-        peer = peer.replace('    Some(16)', '    Some(14)')
-        peer = peer.replace('fn family()', 'pub(super) fn family()')
-        peer = peer.replace('CpuInterval, OBSERVATION_NS', 'CpuInterval')
-        peer = peer.replace('static LEDGER:', 'pub(super) static LEDGER:')
-        peer = peer.replace('fn reset()', 'pub(super) fn reset()')
-        peer = peer.replace('fn ledger_with<T>', 'pub(super) fn ledger_with<T>')
-        peer += '\npub use owner_attempt::{Attempt, attempt, finish};\n'
-        peer += 'pub(crate) use owner_attempt::cancel_unstarted;\n'
         program = template.replace('// PRODUCTION_BODIES', '\n'.join(pieces)).replace(
-            '// WARM_PLATFORM_FIXTURES', platform).replace('// EVIDENCE_MODULES', modules).replace(
-            '// PEER_FIXTURE', 'mod peer_replay {\n' + peer + '\n}')
-        runtime = (ROOT / 'kernel/src/runtime/control/prototype_runtime.rs').read_text()
-        tail = function(runtime, 'fn stop_action_tail(')
-        tail = tail[:tail.index('    worker.context = None;')] + '''
-    // Hardware timer/GIC/TLB tail is outside this host fixture. Retain the
-    // actual task/retirement prefix and stop_turn that decides entry to it.
-    worker.context = None;
-    STOP_TASK_ACK.store(operation, Ordering::Release);
-    STOP_ACK.store(operation, Ordering::Release);
-}
-'''
-        disabled = function((ROOT / 'kernel/src/arch/aarch64/smp.rs').read_text(), 'if !view.enabled {')
-        program = program.replace('// STOP_BODIES', function(runtime, 'pub(super) fn stop_turn(') + '\n' + tail)
-        program = program.replace('// DISABLED_BRANCH', disabled)
-        program = program.replace('// LOCAL_RETIRE_EXPORT',
-            'pub(crate) use super::retire_cpu_capture;' if 'fn retire_cpu_capture(' in source else '')
+            '// WARM_PLATFORM_FIXTURES', platform).replace('// EVIDENCE_MODULES', modules)
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             evidence_path = directory / 'learning_evidence.rs'
@@ -118,46 +85,20 @@ pub fn host_counts() -> (usize,usize,bool) {
             (directory / 'Cargo.toml').write_text(
                 '[package]\nname="unstarted-custody"\nversion="0.1.0"\nedition="2024"\n'
                 '[[bin]]\nname="custody"\npath="harness.rs"\n[dependencies]\ncyxia-prototype={path='
-                + json.dumps(str(ROOT / 'crates/prototype')) + '}\ncyxia-peer-billing={path='
-                + json.dumps(str(ROOT / 'crates/peer-billing')) + '}\ncyxia-kernel-core={path='
-                + json.dumps(str(ROOT / 'crates/kernel-core')) + '}\nsha2="=0.10.9"\n'
-                '[features]\ndefault=["unified-runtime","prototype-runtime"]\nunified-runtime=[]\nprototype-runtime=[]\n[workspace]\n')
+                + json.dumps(str(ROOT / 'crates/prototype')) + '}\nsha2="=0.10.9"\n[workspace]\n')
             command = [str(RUST_BIN / 'cargo'), 'run', '--offline',
                 '--manifest-path', str(directory / 'Cargo.toml'), '--target-dir',
                 str(ROOT / 'target/host-unstarted-custody'), '--bin', 'custody']
-            result = subprocess.run(command,
-                cwd=ROOT, env=env(), capture_output=True, text=True, timeout=120)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn('all cancellation custodians passed', result.stdout)
-            completed_env = env()
-            completed_env['CYXIA_COMPLETED_TEST'] = '1'
-            completed = subprocess.run(command, cwd=ROOT, env=completed_env,
-                capture_output=True, text=True, timeout=120)
+            completed = subprocess.run(command, cwd=ROOT, env=env(), capture_output=True,
+                text=True, timeout=120)
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
             self.assertIn('completed dispatch custody passed', completed.stdout)
-            stop_env = env()
-            stop_env['CYXIA_COMPLETED_TEST'] = 'stop'
-            stopped = subprocess.run(command, cwd=ROOT, env=stop_env,
-                capture_output=True, text=True, timeout=120)
-            self.assertEqual(stopped.returncode, 0, stopped.stdout + stopped.stderr)
-            self.assertIn('disabled CPU2 completion custody passed', stopped.stdout)
-            stop_guard = '''        if !crate::domain_tasks::retire_cpu_capture(2) {
-            return;
-        }
-'''
-            self.assertEqual(program.count(stop_guard), 1)
-            (directory / 'harness.rs').write_text(program.replace(stop_guard, ''))
-            negative = subprocess.run(command, cwd=ROOT, env=stop_env,
-                capture_output=True, text=True, timeout=120)
-            self.assertNotEqual(negative.returncode, 0, negative.stdout + negative.stderr)
-            self.assertIn('disabled CPU2 acknowledged stop', negative.stdout + negative.stderr)
-            (directory / 'harness.rs').write_text(program)
             capture_text = capture_path.read_text()
             retirement = function(capture_text, 'pub(super) fn retire(')
             guard = 'if !finish_completed(capture, true)'
             self.assertEqual(retirement.count(guard), 1)
             capture_path.write_text(capture_text.replace(retirement, retirement.replace(guard, 'if false')))
-            negative = subprocess.run(command, cwd=ROOT, env=completed_env,
+            negative = subprocess.run(command, cwd=ROOT, env=env(),
                 capture_output=True, text=True, timeout=120)
             self.assertNotEqual(negative.returncode, 0, negative.stdout + negative.stderr)
             self.assertIn('completed token allowed a new grant', negative.stdout + negative.stderr)
@@ -170,31 +111,16 @@ pub fn host_counts() -> (usize,usize,bool) {
             self.assertEqual(original_builtin.count(first_settlement), 1)
             (directory / 'harness.rs').write_text(program.replace(original_builtin,
                 original_builtin.replace(first_settlement, '')))
-            negative = subprocess.run(command, cwd=ROOT, env=completed_env,
+            negative = subprocess.run(command, cwd=ROOT, env=env(),
                 capture_output=True, text=True, timeout=120)
             self.assertNotEqual(negative.returncode, 0, negative.stdout + negative.stderr)
             self.assertIn('capture Busy prevented original Scheduler settlement', negative.stdout + negative.stderr)
             (directory / 'harness.rs').write_text(program)
             capture_path.write_text(capture_text.replace('*binding != capture.binding', 'false'))
-            negative = subprocess.run(command, cwd=ROOT, env=completed_env,
+            negative = subprocess.run(command, cwd=ROOT, env=env(),
                 capture_output=True, text=True, timeout=120)
             self.assertNotEqual(negative.returncode, 0, negative.stdout + negative.stderr)
             self.assertIn('mismatched retained identity', negative.stdout + negative.stderr)
-            capture_path.write_text(capture_text)
-            for signature, failure in [
-                ('pub fn begin_service_segment()', 'service did not retire cancelled custody'),
-                ('pub fn begin_builtin(', 'builtin did not retire cancelled custody'),
-                ('fn begin_file_credit(', 'file did not retire cancelled custody'),
-            ]:
-                body = function(program, signature)
-                mutant, count = re.subn(r'if !capture_credit::retire\((?:0|slot)\)',
-                                        'if false', body)
-                self.assertEqual(count, 1)
-                (directory / 'harness.rs').write_text(program.replace(body, mutant))
-                negative = subprocess.run(command, cwd=ROOT, env=env(),
-                    capture_output=True, text=True, timeout=120)
-                self.assertNotEqual(negative.returncode, 0, negative.stdout + negative.stderr)
-                self.assertIn(failure, negative.stdout + negative.stderr)
 
     def test_cancelled_dispatch_has_no_executed_interval_to_lose(self):
         source = (ROOT / 'kernel/src/runtime/tasks/domain_tasks.rs').read_text()

@@ -9,10 +9,7 @@ use super::*;
 #[cfg(feature = "v020-el1-kaslr")]
 mod kaslr;
 
-#[cfg(all(
-    feature = "v020-el1-kaslr",
-    any(feature = "v020-production-diagnostic", feature = "unified-runtime")
-))]
+#[cfg(all(feature = "v020-el1-kaslr", feature = "v020-production-diagnostic"))]
 compile_error!("the EL1 relocation profile requires the resident startup path");
 
 // The V0.20 aarch64 boot is either an SMP/production profile (the default
@@ -101,10 +98,6 @@ fn boot_loaded(
     assert_eq!(vbar, core::ptr::addr_of!(exception_vectors) as u64);
     log(b"HIGH_VA_OK BOOTSTRAP\n");
     clock::init(&info);
-    #[cfg(feature = "unified-runtime")]
-    unsafe {
-        timer::init_cpu_accounting();
-    }
     // Default V0.20 enters the resident startup path. The ABI3, network and
     // scratch-media evidence build selects the diagnostic entry explicitly.
     #[cfg(all(feature = "smp-selftest", feature = "v020-production"))]

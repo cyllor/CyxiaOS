@@ -1,17 +1,13 @@
-//! Bounded, prepaid boot self-test hosted on business CPU1 (historical
-//! unified-runtime fixture; the fixed control authority is CPU0).
-//! No DecisionKey, candidate set, policy root or cluster identity is created.
+//! Historical bounded, prepaid boot self-test hosted on business CPU1.
 //!
 //! RETIRED (V0.20 CPU0 cutover): this worker fundamentally requires the
 //! pre-cutover CPU1 control host. Its EL0 image is mapped into CPU1's user root
 //! by prototype_runtime::init, and the fixed authority admits control credit
 //! only on CONTROL_CPU (CPU0), so begin_control below rejects this CPU1 host
 //! with Auth and no model turn can ever be prepaid. The native boot path is
-//! already fail-closed: boot_model_test() bounds the wait, cancels, and the
-//! unified boot falls into boot_recovery SAFE_EXEC rather than proceeding. This
-//! file is retained unchanged for the host ordering harness
-//! (tests/host/boot_model_harness.rs), which replays the CPU1 interleavings with
-//! a mocked scheduler; it is not a live control topology.
+//! fail-closed in that fixture: boot_model_test() bounds the wait and cancels.
+//! The host ordering harness (tests/host/boot_model_harness.rs) replays the
+//! CPU1 interleavings with a mocked scheduler.
 use super::*;
 use cyxia_prototype::domains::{Error, tasks::ControlCredit};
 

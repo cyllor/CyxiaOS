@@ -1,10 +1,5 @@
-//! A single statically provisioned TCP stream over native Ethernet/ARP/IPv4.
-//! Its plaintext bytes must be consumed only by the TLS engine.
-//!
-//! This stream is discovery-free: the peer is pinned by `Config` at
-//! construction. The legacy CXD1 paired-node cluster discovery machinery was
-//! relocated to the excluded cluster-transport crate, which drives this
-//! stream through the public open-peer/phase/accessor API below.
+//! A single TCP stream over native Ethernet/ARP/IPv4. The provisioned
+//! endpoint and ingress authorization bind the peer before TLS starts.
 use crate::device::{Ethernet, Port};
 use cyxia_driver_virtio::DiagnosticStage as Stage;
 mod observe;
@@ -20,9 +15,7 @@ use smoltcp::{
 pub use smoltcp::iface::SocketStorage as Storage;
 pub use smoltcp::socket::tcp::State;
 pub const BUFFER_SIZE: usize = 32768;
-/// The application heartbeat detects a failed member much earlier; this bound
-/// only prevents an otherwise healthy native TLS/control session from being
-/// recycled while TCG is servicing other exact-credit roles.
+/// Idle bound for the native stream while the platform services other work.
 pub const IDLE_TIMEOUT_SECS: u64 = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,12 +82,9 @@ impl<'a, P: Port> Tcp<'a, P> {
         Self::new_inner(port, config, now_ms, rx, tx, storage, false)
     }
 
-    /// Construct with the peer left open: `config.peer` must be all-zero and
-    /// `config.peer_port` zero, and the caller pins the real endpoint later
-    /// via [`Self::select_peer`]. The legacy cluster facade uses this for its
-    /// hint-selected stream; the single-machine profile always uses
-    /// [`Self::new`] with a fixed peer. The caller owns enough socket storage
-    /// for every socket it adds through [`Self::sockets_mut`].
+    /// Construct a passive stream with an initially open peer. Set both peer
+    /// fields to zero in `config`, then bind the ingress-validated endpoint
+    /// with [`Self::select_peer`].
     pub fn new_with_open_peer(
         port: P,
         config: Config,
@@ -209,14 +199,6 @@ impl<'a, P: Port> Tcp<'a, P> {
         }
     }
 
-    /// The socket set of this stream's bounded device turn. The legacy
-    /// cluster facade adds its auxiliary UDP socket here; a single-machine
-    /// stream only ever holds the one TCP socket created at construction.
-    /// The caller must have reserved enough storage for every added socket.
-    pub fn sockets_mut(&mut self) -> &mut SocketSet<'a> {
-        &mut self.sockets
-    }
-
     /// Re-pin the peer endpoint after construction with an open peer. The
     /// caller owns endpoint validation; [`Self::poll`] still verifies the
     /// live remote endpoint against the pinned peer and aborts on mismatch.
@@ -238,8 +220,7 @@ impl<'a, P: Port> Tcp<'a, P> {
         }
     }
 
-    /// Read-only access to the caller-owned port beneath the observation
-    /// layer. The legacy cluster facade reads its wire counters here.
+    /// Read-only access to the caller-owned port beneath the observation layer.
     pub fn port(&self) -> &P {
         self.device.port().inner()
     }

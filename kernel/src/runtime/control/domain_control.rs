@@ -806,7 +806,6 @@ pub fn publish_context(context: Context) -> Result<(), Error> {
     with(|s| {
         if context.core_generation == 0
             || context.ledger_generation == 0
-            || (cfg!(feature = "unified-runtime") && context.control_mask != 0b0001)
             || context.control_mask & context.business_mask != 0
         {
             return Err(Error::Conflict);
@@ -954,14 +953,9 @@ fn tiers(current: Action) -> ([Option<Action>; 32], usize) {
             }
         }
         Action::ControlSet(mask) => {
-            if cfg!(feature = "unified-runtime") {
-                // V0.20: the only legal control identity is unchanged CPU0.
-                add(Action::ControlSet(0b0001));
-            } else {
-                // Archived dynamic transition self-tests retain old fixtures.
-                add(Action::ControlSet(mask));
-                add(Action::ControlSet(mask ^ 4));
-            }
+            // Archived dynamic transition self-tests retain both old fixtures.
+            add(Action::ControlSet(mask));
+            add(Action::ControlSet(mask ^ 4));
         }
         Action::SpawnTokens(_) => {
             for v in [1, 2, 4, 8] {
@@ -1115,13 +1109,6 @@ fn validate_selection_with_at(
     if guard.family() != (action.domain(), action.kind()) || guard.target() != target {
         return Err(Error::Stale);
     }
-    // V0.20 native refuses every model suggestion to expand or move the
-    // control CPU. Keeping the old action encoding is ABI compatibility only.
-    if cfg!(feature = "unified-runtime")
-        && matches!(action, Action::ControlSet(mask) if mask != 0b0001)
-    {
-        return Err(Error::Auth);
-    }
     let current = current()?;
     if action == current {
         return Ok(());
@@ -1152,7 +1139,7 @@ fn read_target_batch(
     match source {
         TargetSource::Tasks => crate::domain_tasks::queued_targets(queries, output),
         TargetSource::Services => crate::domain_services::queued_targets(queries, output),
-        TargetSource::Network => crate::domain_network::queued_targets(queries, output),
+        TargetSource::Network => target_batch::resolve(queries, output, |_| None),
         TargetSource::Storage => crate::domain_storage::queued_targets(queries, output),
         TargetSource::Platform => crate::domain_platform::queued_targets(queries, output),
     }

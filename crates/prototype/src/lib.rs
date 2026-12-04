@@ -15,7 +15,6 @@ pub mod network_feedback_v4;
 pub mod snapshot;
 pub mod storage;
 
-pub mod cluster;
 pub mod domains;
 pub mod features;
 pub mod policy;

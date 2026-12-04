@@ -26,19 +26,22 @@ class PrototypeEntrypoints(unittest.TestCase):
         self.assertFalse(report['functional_acceptance_complete'])
         self.assertFalse(report['filesystem_fault_matrix_complete'])
 
-    def test_native_entrypoints_forward_to_the_real_backend_help(self):
-        for entry, option in [('build', '--identity-a'),
-                              ('run-single', '--replay-pairs'),
-                              ('run-pair', '--qemu-source')]:
+    def test_retired_prototype_run_modes_are_unavailable(self):
+        for entry in ('build', 'run-single', 'run-pair'):
             with self.subTest(entry=entry):
                 result = self.cli(entry, '--help')
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn(option, result.stdout)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn('invalid choice', result.stderr)
 
-    def test_unknown_native_argument_preserves_backend_failure(self):
-        result = self.cli('build', '--definitely-unknown')
-        self.assertEqual(result.returncode, 2)
-        self.assertIn('usage: build_unified.py', result.stderr)
+    def test_direct_legacy_launchers_require_the_historical_checkout(self):
+        for script in ('build_unified.py', 'verify_domains.py', 'verify_unified.py'):
+            with self.subTest(script=script):
+                result = subprocess.run(
+                    [sys.executable, str(ROOT / 'tools' / script), '--help'],
+                    cwd=ROOT, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn('matching historical checkout', result.stderr)
 
     def test_failed_step_keeps_output_and_runs_the_following_independent_check(self):
         from prototype import run_steps

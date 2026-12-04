@@ -9,8 +9,7 @@ from verify_domains import refresh_snapshot
 
 class SessionActivityDecoder(unittest.TestCase):
     def bank(self):
-        # Mirrors the actual Authority/phase-9 sequence tested in
-        # tests/host/test_session_activity_observation.py, with snapshot boot7.
+        # Historical Authority/phase-9 sequence from boot 7.
         words = [0] * decoder.WORDS
         words[:8] = [decoder.MAGIC, 1, 104, 24, 5, 3, 2, 1]
         rows = [

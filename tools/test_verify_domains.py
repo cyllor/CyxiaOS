@@ -4,12 +4,11 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from verify_domains import ALL_FAMILIES, CONTROL_MAGIC, CONTROL_WORDS, CONTROL_CREDIT_MAGIC, CONTROL_POOL_MAGIC, GOVERNANCE_MAGIC, GOVERNANCE_RUNTIME_MAGIC, LEARNING_MAGIC, IPI_MAGIC, RUNTIME_MAGIC, UNIFIED_MAGIC, code_source_map, diagnostics, parse_control, parse_control_credit, parse_control_pool, parse_governance, parse_governance_runtime, parse_learning, parse_ipi, parse_preparation_skips, parse_runtime, parse_tasks, parse_unified, sha, verify_source_build
-from verify_domains import RECONNECT_OUTAGE_NS, ReconnectProbe, run
+from verify_domains import RECONNECT_OUTAGE_NS, ReconnectProbe
 from verify_domains import REPLAY_MAGIC, capture, parse_replay, refresh_snapshot, replay_ready
 
 
@@ -165,12 +164,6 @@ class EvidenceParserTests(unittest.TestCase):
         refresh_snapshot(guest, self.snapshot())
         self.assertIsNone(guest['smp_fault_evidence'])
 
-    def test_multithread_tcg_rejects_instruction_count_clock_before_launch(self):
-        args = SimpleNamespace(timeout=30, hold=0, sample_ms=250, single=True,
-                               peer_elf=None, replay_pairs=0, reconnect=False,
-                               clock_profile='icount', tcg_threads='multi')
-        with self.assertRaisesRegex(ValueError, 'icount requires single-thread TCG'):
-            run(args)
 
     def test_preparation_timing_survives_credit_failure_and_clears_when_absent(self):
         guest = {}
@@ -933,7 +926,7 @@ class ReconnectProbeTests(unittest.TestCase):
         guests, probe = self.down()
         for guest, milliseconds in zip(guests, (3100, 3099)):
             self.update(guest, milliseconds, inferences=16, business=26, events=[4])
-        with patch("verify_domains.time.monotonic", return_value=1_000_000):
+        with patch("time.monotonic", return_value=1_000_000):
             self.assertFalse(probe.step(guests, True))
         self.assertEqual(probe.phase, "down")
         self.assertTrue(all(len(guest["qmp"].calls) == 1 for guest in guests))
@@ -1012,10 +1005,8 @@ class ReconnectProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "history regressed"):
             probe.step(guests, True)
 
-    def test_single_guest_reconnect_is_rejected_before_any_process_or_file_work(self):
-        with self.assertRaisesRegex(ValueError, "requires --peer-elf"):
-            run(SimpleNamespace(timeout=60, hold=0, sample_ms=250,
-                                single=True, peer_elf=None, reconnect=True))
+
+    def test_legacy_reconnect_report_requires_two_guest_records(self):
         with self.assertRaisesRegex(ValueError, "two native guests"):
             ReconnectProbe().step(self.guests()[:1], True)
 

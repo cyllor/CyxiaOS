@@ -7,7 +7,7 @@ use std::sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering}};
 const LAYOUT: CpuLayout = CpuLayout { business_mask: 13, healthy_mask: 15, generation: 1 };
 const OWNER: ObjectKey = ObjectKey { id: 4096, generation: 4 };
 const GROUP: ObjectKey = ObjectKey { id: 4, generation: 1 };
-const CLUSTER_CALLER: ObjectKey = ObjectKey { id: u64::MAX - 9, generation: 1 };
+const LOCAL_REQUEST_CALLER: ObjectKey = ObjectKey { id: u64::MAX - 9, generation: 1 };
 const REMOTE_ID: u64 = u64::MAX - 10;
 static READY: AtomicBool = AtomicBool::new(true);
 static NOW: AtomicU64 = AtomicU64::new(1_000_000);

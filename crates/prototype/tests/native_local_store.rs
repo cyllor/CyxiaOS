@@ -1,7 +1,6 @@
 //! Host regression for the production CPU0 STORE broker. Journal and Volume
 //! are real; only the block device, CPU slot and progress hook are host
-//! substitutes. Historical Engine replay is an explicitly gated compatibility
-//! fixture, not a dependency of the local tests or native boot evidence.
+//! substitutes. The fixture uses the v2 disk identity and local record stream.
 
 extern crate self as cyxia_arch_aarch64;
 pub mod cpu {
@@ -10,19 +9,12 @@ pub mod cpu {
     }
 }
 
-#[cfg(feature = "cluster-engine")]
-use cyxia_prototype::cluster::{
-    wire::{Config, Proof},
-    *,
-};
 use cyxia_prototype::{
     boot::BootSession,
     journal::{self, BlockDevice, Journal},
     local_volume::{Cursor, MAX_EFFECT, START, Volume, VolumeScratch},
     storage::TOTAL_BLOCKS,
 };
-#[cfg(feature = "cluster-engine")]
-use sha2::{Digest, Sha256};
 use std::{cell::RefCell, collections::BTreeMap, sync::Mutex};
 
 // The production broker is CPU0-owned static state. Serialize every test that
@@ -162,104 +154,20 @@ fn read(key: u64, offset: usize, len: usize) -> ((u64, usize, u64), Vec<u8>) {
     (result, payload[..result.1].to_vec())
 }
 
-// Same deterministic signature fixture as cluster_engine.rs. We test legal
-// journal histories and IO work, not cryptographic security.
-#[cfg(feature = "cluster-engine")]
-struct TestCrypto([u8; 32]);
-#[cfg(feature = "cluster-engine")]
-fn signature(node: [u8; 32], body: &[u8]) -> [u8; 64] {
-    let mut hash = Sha256::new();
-    hash.update(node);
-    hash.update(body);
-    let digest = hash.finalize();
-    let mut out = [0; 64];
-    out[..32].copy_from_slice(&digest);
-    out[32..].copy_from_slice(&digest);
-    out
-}
-#[cfg(feature = "cluster-engine")]
-impl Crypto for TestCrypto {
-    fn sha256(&self, body: &[u8]) -> [u8; 32] {
-        Sha256::digest(body).into()
-    }
-    fn sign(&self, body: &[u8]) -> [u8; 64] {
-        signature(self.0, body)
-    }
-    fn verify(&self, node: &[u8; 32], body: &[u8], sig: &[u8; 64]) -> bool {
-        signature(*node, body) == *sig
-    }
-}
-#[cfg(feature = "cluster-engine")]
-fn commit(engine: &mut Engine<TestCrypto>, effect: Effect) -> Vec<u8> {
-    let bytes = effect.bytes.clone();
-    engine.complete(effect.id, Durability::Committed).unwrap();
-    bytes
-}
-#[cfg(feature = "cluster-engine")]
-fn history(cycles: usize) -> Vec<Vec<u8>> {
-    let mut a = Engine::new([1; 32], [2; 32], 1, TestCrypto([1; 32])).unwrap();
-    let mut b = Engine::new([2; 32], [1; 32], 1, TestCrypto([2; 32])).unwrap();
-    let mut log = vec![identity(1)];
-    let effect = a.begin_formation([3; 32]).unwrap();
-    log.push(commit(&mut a, effect));
-    let effect = b.begin_formation([4; 32]).unwrap();
-    commit(&mut b, effect);
-    let config = Config {
-        trust_domain: [5; 32],
-        nodes: [[1; 32], [2; 32]],
-        counters: [1, 1],
-        nonces: [[3; 32], [4; 32]],
-        schema: [6; 32],
-        policy: [7; 32],
-        epoch: 1,
-    };
-    let effect = a.confirm(config, 0).unwrap();
-    log.push(commit(&mut a, effect));
-    let effect = b.confirm(config, 0).unwrap();
-    commit(&mut b, effect);
-    let proof = Proof {
-        config,
-        formation: a.formation_for(&config),
-        signatures: [a.signature().unwrap(), b.signature().unwrap()],
-    };
-    let effect = a.bind(proof).unwrap();
-    log.push(commit(&mut a, effect));
-    let effect = b.bind(proof).unwrap();
-    commit(&mut b, effect);
-    for engine in [&mut a, &mut b] {
-        engine.hello(1, [8; 32]).unwrap();
-        engine.reconcile(&[]).unwrap();
-        engine.send_ready().unwrap();
-        engine.peer_ready(1, [8; 32], engine.cluster()).unwrap();
-    }
-    for index in 0..cycles {
-        let terms = Terms {
-            id: (index as u128 + 1).to_le_bytes(),
-            cpu_milli: 100,
-            memory_pages: 8,
-            runtime_ms: 100,
-            package_hash: [10; 32],
-            input_hash: a.crypto.sha256(b"input"),
-        };
-        let hash = a.request_hash_for(&terms, a.local, a.peer);
-        let effect = a.record_request(terms, hash).unwrap();
-        log.push(commit(&mut a, effect));
-        let effect = a.cancel_request(terms.id).unwrap();
-        log.push(commit(&mut a, effect));
-    }
-    let mut recovered = Engine::new([1; 32], [2; 32], 2, TestCrypto([1; 32])).unwrap();
-    for record in &log[1..] {
-        recovered.recover_event(record).unwrap();
-    }
-    log
-}
-
-fn assert_linear_recovery(mut history: impl FnMut(usize) -> Vec<Vec<u8>>) {
+#[test]
+fn local_sequential_recovery_preserves_records_with_linear_disk_reads() {
     let _cpu = CPU0.lock().unwrap_or_else(|e| e.into_inner());
     let mut previous = None;
     for cycles in [16, 32, 64] {
         initialize();
-        let log = history(cycles);
+        let mut log = vec![identity(1)];
+        for index in 0..(2 * cycles + 3) {
+            let len = 128 + index % 233;
+            let record = (0..len)
+                .map(|byte| ((index * 31 + byte * 17) % 251) as u8)
+                .collect();
+            log.push(record);
+        }
         for (index, record) in log.iter().enumerate() {
             assert_eq!(append(index as u64, record).0, 0);
         }
@@ -313,33 +221,6 @@ fn assert_linear_recovery(mut history: impl FnMut(usize) -> Vec<Vec<u8>>) {
         }
         previous = Some(broker_reads);
     }
-}
-
-// The broker treats nonzero-key bodies as immutable bounded records, not
-// executable messages. Retain the existing v2 identity solely for on-media
-// compatibility; the local history below does not form a cluster or run a
-// remote task. The original short-record IO limits still apply.
-#[test]
-fn local_sequential_recovery_preserves_records_with_linear_disk_reads() {
-    assert_linear_recovery(|cycles| {
-        let mut log = vec![identity(1)];
-        for index in 0..(2 * cycles + 3) {
-            let len = 128 + index % 233;
-            let record = (0..len)
-                .map(|byte| ((index * 31 + byte * 17) % 251) as u8)
-                .collect();
-            log.push(record);
-        }
-        log
-    });
-}
-
-#[cfg(feature = "cluster-engine")]
-#[test]
-fn sequential_recovery_preserves_records_with_linear_disk_reads() {
-    // Keep the original legal historical Engine replay and all IO assertions
-    // until the versioned offline migration contract is approved.
-    assert_linear_recovery(history);
 }
 
 #[test]

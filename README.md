@@ -2,6 +2,16 @@
 
 [文档总目录](docs/README.md) · [V0.30.1 模块化设计（草案）](docs/design/v0.30.1/README_设计文档索引.md)
 
+## V0.30.2 单机开发候选
+
+当前开发分支支持单核与多核启动。本机网络提供认证只读 Echo，集群节点、传输、计费及远端任务入口已从可构建配置中退役。旧介质按原格式做离线识别，新统一卷使用八个本机系统对象。 [V0.30.2 实现与验证](docs/implementation/v0302-refactor.md)
+
+```sh
+cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v0302-candidate
+python3 -B tools/os_x86.py build --feature v0302-candidate --output artifacts/v0302-x86-build
+python3 -B tools/verify_v0302_x86.py --build artifacts/v0302-x86-build --output artifacts/v0302-x86-run
+```
+
 ## V0.20 开发中（G4-QEMU 待验收）
 
 `CyxiaOS-V0.20` 分支的版本号为 `0.20.0-dev`。控制面固定在 CPU0，普通业务只在 CPU1–3 运行。CPU0 失效时停止新的控制发布，业务核不接任控制核。
@@ -145,27 +155,22 @@ posix run preempt
 
 桌面上游版本和真实剩余依赖见 [移植清单](docs/implementation/desktop-port-inventory.md)。源码身份、构建和运行验收分别记录；获取到上游源码不代表已经移植成功。
 
-## 最小原型规范与安全核心
+## 配置 1.3 历史记录
 
-`unified-runtime` 已将独立 EL0 控制服务、动态核心分配、客体 TLS、持久成员和合同任务执行接入同一原生启动路径。四核双节点的构建、联合验收及故障边界见 [控制面与集群联合实现](docs/implementation/unified-native-control-cluster.md)。该显式配置与默认桌面分开，不代表完整 COSMIC、全部 1.3 条款或物理硬实时已验收。
+历史双机原生构建与故障复现使用原始 Git 源码版本。配置 1.3 的报告入口读取保存的证据，并使用调用者提供的对应源码核对来源。 [历史联合实现](docs/implementation/unified-native-control-cluster.md)
 
 [全系统代码与规范缺口复核](docs/implementation/prototype-gap-review.md) 区分本轮已修缺陷、架构接入缺口和文档歧义；[要求追踪目录](docs/implementation/prototype-requirements.json) 覆盖 A/T/AI/V/组合故障及16个同等地位的一级子系统。`tools/check_prototype_evidence.py` 只检查证据完整性和文件身份，不认证运行真实性；`--release` 在强制项缺少 PASS 证据时拒绝通过。
 
-**持久格式注意：**本轮成员绑定和复制提交历史使用存储版本2，旧版本1因缺少历史返回 `Version`；不能删库重建绕过，生产迁移工具尚未交付。详见 [集群安全核心边界](docs/implementation/cluster-safety-core.md)。正式集群成员仍须原生运行 CyxiaOS，不引入宿主系统代理节点。
+旧 v2 介质的离线识别保留原磁盘布局。统一卷拒绝将旧 v2 当作可写介质，迁移需要新建卷与连续性证明。 [历史介质和源码边界](docs/implementation/v020-cluster-deletion-readiness.md)
 
 ## 构建与验证
 
-V0.12 配置 1.3 提供五个统一入口。原生构建与测试使用已有固定工具链；节点身份须先用 `user/prototype-cluster/tools/provision.py` 在仓库外的私有目录中生成。以下 `PAIR`、`QEMU`、`QEMU_SOURCE` 分别指身份目录、已核验的补丁版 QEMU 可执行文件及对应源码目录：
-
 ```sh
-python3 tools/prototype.py build --identity-a "$PAIR/a" --identity-b "$PAIR/b" --output artifacts/prototype-build --selftest
-python3 tools/prototype.py run-single --elf artifacts/prototype-build/node-a.elf --build-manifest artifacts/prototype-build/build-manifest.json --source-root . --qemu "$QEMU" --output artifacts/prototype-single --clock-profile wallclock --tcg-threads multi --sample-ms 2000 --timeout 180
-python3 tools/prototype.py run-pair --elf artifacts/prototype-build/node-a.elf --peer-elf artifacts/prototype-build/node-b.elf --public artifacts/prototype-build/node-a.pub --public artifacts/prototype-build/node-b.pub --package artifacts/prototype-build/task.elf --build-manifest artifacts/prototype-build/build-manifest.json --qemu "$QEMU" --qemu-source "$QEMU_SOURCE" --output artifacts/prototype-pair --clock-profile wallclock --tcg-threads multi --timeout 180
 python3 tools/prototype.py test --fetch --output artifacts/prototype-checks
 python3 tools/prototype.py report --output artifacts/prototype-report.json
 ```
 
-`run-single` 执行四核单节点域功能探针，`run-pair` 执行双节点联合验证；二者会在观察结束后退出，并保留原生记录。它们的局部通过不代表完整 1.3 验收。`test` 保留每项检查的输出、退出码及 `summary.json`，独立检查会在某项失败后继续；默认离线复查固定输入，首次准备输入才需要 `--fetch`。输出目录/报告文件必须是新路径。`report` 调用固定的独立证据检查器，存在未完成强制项时返回状态码 2；当前目录仍有 69 项 `NOT_RUN`，文件故障矩阵尚未关闭。补丁版 QEMU 的来源和计时边界见 [固定 QEMU 说明](tools/qemu/README.md)。
+`test` 保留每项检查的输出、退出码及 `summary.json`，默认离线复查固定输入。首次准备输入时使用 `--fetch`。输出目录和报告文件须使用新路径。配置 1.3 的历史验收目录仍有 69 项 `NOT_RUN`，`report` 会返回状态码 2。 [固定 QEMU 说明](tools/qemu/README.md)
 
 新 checkout 运行主机测试前，先执行 `python3 tools/prepare_host_tests.py --fetch` 准备固定上游测试输入；后续可省略 `--fetch` 离线复查。当前分支的验证修复与尚未关闭的原生预算问题见 [V0.1 验证跟进](docs/implementation/v01-validation-followup.md)。
 
@@ -208,7 +213,7 @@ python3 tools/run_qemu.py --elf target/aarch64-unknown-none-softfloat/release/cy
 
 ## 全系统 AI 强化状态
 
-在 CyxiaOS 串口 shell 执行 `ai system`，查看进程/线程、CPU、内存、文件缓存、存储、IPC、显示的真实模型与执行计数、学习状态和未实现项。新增显示提交节奏与存储块请求额度，修正提案/执行混计；全部使用客体本地模型。详见 [落地清单与证据](docs/implementation/system-ai-status.md)。目前只有文件缓存支持受限在线学习；全局协调、全域学习和默认桌面的多核/集群接入仍待完成。`unified-runtime` 的本地引导模型及其联合证据单独记录。
+在 CyxiaOS 串口 shell 执行 `ai system`，查看进程与线程、CPU、内存、文件缓存、存储、IPC 和显示的模型与执行计数。历史全系统 AI 记录包含对应版本的学习范围。 [落地清单与证据](docs/implementation/system-ai-status.md)
 
 ## 原生多核机制工作包（未替代生产桌面）
 

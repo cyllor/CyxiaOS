@@ -303,68 +303,36 @@ fn protected_precleared_output_matches_the_general_api() {
 }
 
 #[test]
-#[cfg(feature = "legacy-d16-decode")]
-fn stopped_offer_owner_state_replays_without_becoming_an_ai_action() {
+fn stopped_offer_replays_without_admitting_a_new_el0_offer() {
     let candidate = Candidate {
         action: Action::OfferCpu(100),
         features: features::RawFeatures::default(),
     };
-    let (input, bytes, set) = input_for(&[candidate], Action::OfferCpu(0));
+    let (input, bytes, _) = input_for(&[candidate], Action::OfferCpu(0));
     assert_eq!(native::prior(&input), Ok(Action::OfferCpu(0)));
-    let model = model::Model::parse(&bytes).unwrap();
-    let mut output = [0; 512];
-    native::evaluate(&input, &model, &mut output).unwrap();
-    let encoded: Vec<_> = output[16..64]
-        .iter()
-        .flat_map(|v| v.to_le_bytes())
-        .collect();
-    let plan = policy_wire::decode_plan(&encoded[..output[5] as usize]).unwrap();
-    assert_eq!(plan.action(0).unwrap().action, Action::OfferCpu(100));
-    let replay = CandidateSet::new(
-        set.snapshot,
-        set.target,
-        set.model,
-        &[candidate],
-        Some(native::prior(&input).unwrap()),
-    )
-    .unwrap();
-    assert_eq!(replay.hash(), set.hash());
-    assert!(
-        CandidateSet::new(
-            set.snapshot,
-            set.target,
-            set.model,
-            &[
-                candidate,
-                Candidate {
-                    action: Action::OfferCpu(250),
-                    ..candidate
-                }
-            ],
-            Some(Action::OfferCpu(0))
-        )
-        .is_err()
+    assert_eq!(
+        native::candidate(&input, 0),
+        Err(domains::Error::Unsupported)
     );
-    assert!(
-        CandidateSet::new(
-            set.snapshot,
-            set.target,
-            set.model,
-            &[Candidate {
-                action: Action::OfferCpu(0),
-                ..candidate
-            }],
-            Some(Action::OfferCpu(0))
-        )
-        .is_err()
+    let model = model::Model::parse(&bytes).unwrap();
+    let mut output = [99; 512];
+    assert_eq!(
+        native::evaluate(&input, &model, &mut output),
+        Err(domains::Error::Unsupported)
+    );
+    assert_eq!(output, [0; 512]);
+
+    let mut positive_prior = input;
+    positive_prior[405] = u64::from(100u16) << 16;
+    assert_eq!(
+        native::prior(&positive_prior),
+        Err(domains::Error::Unsupported)
     );
     let mut false_family = input;
     false_family[8] = 12;
     assert!(native::prior(&false_family).is_err());
-    let mut false_candidate = input;
-    false_candidate[65] = 0;
-    assert!(native::evaluate(&false_candidate, &model, &mut output).is_err());
 }
+
 #[test]
 fn el0_rejects_noncanonical_candidate_and_reserved_bits() {
     let (mut input, bytes) = input();
@@ -383,69 +351,7 @@ fn el0_rejects_noncanonical_candidate_and_reserved_bits() {
     );
 }
 
-#[cfg(feature = "legacy-d16-decode")]
-fn replay_candidates(input: &[u64; 512], source: &CandidateSet) -> CandidateSet {
-    // The independent evidence verifier reconstructs the immutable set from
-    // the recorded native input using this same production decoder.
-    let choices: Vec<_> = (0..input[15] as usize)
-        .map(|i| {
-            let (action, features) = native::candidate(input, i).unwrap();
-            Candidate { action, features }
-        })
-        .collect();
-    CandidateSet::new(
-        source.snapshot,
-        source.target,
-        source.model,
-        &choices,
-        Some(Action::Placement(2)),
-    )
-    .unwrap()
-}
-
 #[test]
-#[cfg(feature = "legacy-d16-decode")]
-fn native_placement_missingness_is_scored_and_bound_by_independent_replay() {
-    let raw = features::RawFeatures {
-        domain: [0, 0, 0, 120],
-        domain_present: 0b1000,
-        ..features::RawFeatures::default()
-    };
-    let choices = [0, 2].map(|choice| Candidate {
-        action: Action::Placement(choice),
-        features: raw,
-    });
-    let (mut input, bytes, set) = input_for(&choices, Action::Placement(2));
-    let model = model::Model::parse(&bytes).unwrap();
-    let mut output = [0; 512];
-    native::evaluate(&input, &model, &mut output).unwrap();
-    assert_eq!(output[6], 2);
-    assert_eq!(native::candidate(&input, 0).unwrap().1, raw);
-    assert_eq!(replay_candidates(&input, &set).hash(), set.hash());
-
-    // Changing only missing peer metrics into measured zero must change the
-    // hash checked by independent replay, even with identical raw numbers.
-    input[40] = u64::from(features::DOMAIN_PRESENT_ALL);
-    let changed = replay_candidates(&input, &set);
-    assert_ne!(changed.hash(), set.hash());
-    assert_eq!(changed.get(0).unwrap().features.domain, raw.domain);
-
-    let mixed = [choices[0], changed.get(1).unwrap()];
-    assert_eq!(
-        CandidateSet::new(
-            set.snapshot,
-            set.target,
-            set.model,
-            &mixed,
-            Some(Action::Placement(2))
-        )
-        .unwrap_err(),
-        domains::Error::Conflict
-    );
-}
-
-#[test]
-#[cfg(feature = "legacy-d16-decode")]
 fn native_decoder_rejects_invalid_presence_and_absent_required_metrics() {
     let (input, bytes) = input();
     let model = model::Model::parse(&bytes).unwrap();
@@ -461,19 +367,6 @@ fn native_decoder_rejects_invalid_presence_and_absent_required_metrics() {
             Err(expected)
         );
     }
-    let raw = features::RawFeatures {
-        domain_present: 0b1000,
-        ..features::RawFeatures::default()
-    };
-    let (mut input, _, _) = input_for(
-        &[Candidate {
-            action: Action::Placement(2),
-            features: raw,
-        }],
-        Action::Placement(2),
-    );
-    input[32] = 1;
-    assert_eq!(native::candidate(&input, 0), Err(domains::Error::Format));
 }
 
 #[test]

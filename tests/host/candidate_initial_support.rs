@@ -4,7 +4,7 @@ static CLAIMED: AtomicBool = AtomicBool::new(false);
 // CANDIDATE_GUARD
 pub mod replay {
     use super::*;
-    use cyxia_prototype::{policy::Snapshot, policy_wire::{self, Plan, PlanHeader, Envelope, Decision}};
+    use cyxia_prototype::{policy::{PlanView, Snapshot}, policy_wire::{self, PlanHeader, Envelope, Decision}};
     type LearningFamily = Family;
     #[derive(Clone,Copy,Debug,PartialEq,Eq)] pub enum TrialKind {Baseline,Candidate}
     #[derive(Clone,Copy,Debug,PartialEq,Eq)] pub enum Phase {Frozen,Running,Restoring,Faulted,Complete}
@@ -140,7 +140,7 @@ pub fn candidate_poll_scenario(){
         let id=ApplyId{plan_seq:52,..ID};let stamp=PolicyStamp{version:42,snapshot_ns:120_000_000,installed_until_ns:10_120_000_000};
         with(|s|{replay::state(ID,STAMP,ExecutionState::Applied);replay::commit_at(stamp,id,Action::CpuWeight(2))?;
             let d=s.owner.desired[0].as_mut().unwrap();d.apply=id;d.stamp=stamp;d.job=52;d.published=120_000_000;
-            s.owner.context.ledger_generation+=1;Ok(())}).unwrap();WALL.store(120_000_000,Ordering::Release);
+            s.owner.context.ledger_generation+=1;s.owner.context.owner_ledger_generation+=1;Ok(())}).unwrap();WALL.store(120_000_000,Ordering::Release);
         assert!(replay::baseline_activation_pending(),"actual candidate renewal lost its paid progress opportunity");
     }
 
@@ -163,8 +163,8 @@ pub fn candidate_poll_scenario(){
         println!("candidate first APPLY custody survives Registry error");return;
     }
 
-    if mode=="stale"{with(|s|{s.owner.context.ledger_generation+=1;Ok(())}).unwrap();}
-    if mode=="denial_ledger"{with(|s|{s.owner.context.ledger_generation+=1;Ok(())}).unwrap();}
+    if mode=="stale"{with(|s|{s.owner.context.ledger_generation+=1;s.owner.context.owner_ledger_generation+=1;Ok(())}).unwrap();}
+    if mode=="denial_ledger"{with(|s|{s.owner.context.ledger_generation+=1;s.owner.context.owner_ledger_generation+=1;Ok(())}).unwrap();}
     if mode=="denial_core"{with(|s|{s.owner.context.core_generation+=1;Ok(())}).unwrap();}
     if mode=="denial_binder"{BIND_MODE.store(2,Ordering::Release);}
     if mode=="denial_binding"{BIND_MODE.store(4,Ordering::Release);}

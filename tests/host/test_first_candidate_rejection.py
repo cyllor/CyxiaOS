@@ -28,10 +28,10 @@ def program():
     source=source.replace('// ACTUAL_ABORT',function(control,'pub fn abort('))
     source+='\n#[path='+json.dumps(str(ROOT/'kernel/src/runtime/control/domain_control/submission.rs'))+'] mod submission;\n'
     source=source.replace('// ACTUAL_TOKEN','#[derive(Clone,Copy,Debug,PartialEq,Eq)]\n'+function(replay,'pub struct Token'))
-    bodies='\n'.join(function(replay,s) for s in ['fn fail(','pub(super) fn allows(','pub(super) fn first('])
+    bodies='\n'.join(function(replay,s) for s in ['fn fail(','pub(super) fn allows_at(','pub(super) fn first('])
     hook='pub(super) fn reject_first_job(_:u64,_:u64,_:&CandidateSet,_:Error) {}'
     if 'fn reject_first_job(' in replay:hook=function(replay,'pub(super) fn reject_first_job(')
-    source=source.replace('// ACTUAL_OWNER_RETAIN_ERROR',function((ROOT/'kernel/src/runtime/learning/learning_replay/owner.rs').read_text(),'fn retain_error('))
+    source+='\n#[path='+json.dumps(str(ROOT/'kernel/src/runtime/control/domain_control/replay/candidate_window.rs'))+'] mod candidate_window;\n'
     source=source.replace('// ACTUAL_LIFECYCLE_MODULE','#[path='+json.dumps(str(ROOT/'kernel/src/runtime/control/domain_control/replay/lifecycle.rs'))+'] mod close_lifecycle;')
     return source.replace('// ACTUAL_ROOT_FUNCTIONS',bodies+'\n'+hook)
 
@@ -45,7 +45,7 @@ class FirstCandidateRejection(unittest.TestCase):
             command=[str(RUST_BIN/'cargo'),'test','--offline','--manifest-path',str(d/'Cargo.toml'),'--target-dir',str(ROOT/'target/host-first-candidate-rejection'),'--','--test-threads=1']
             r=subprocess.run(command,cwd=ROOT,env=env(),capture_output=True,text=True,timeout=120)
             self.assertEqual(r.returncode,0,r.stdout+r.stderr)
-            self.assertIn('6 passed; 0 failed',r.stdout)
+            self.assertIn('5 passed; 0 failed',r.stdout)
             hook='        replay::reject_first_job(s.boot, job.sequence, &job.set, error);'
             mutants=[(hook,'','retired first candidate left its captured scope open'),
                 ('&& r.initial.is_none()','', 'unrelated or published obligation was failed: 2'),

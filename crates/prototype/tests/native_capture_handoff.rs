@@ -368,29 +368,6 @@ fn finished_native_segments_keep_original_custody_across_collector_contention() 
             assert_eq!(bridge::test_support::handoff_status()[28], 0);
             bridge::retire_exported(seal).unwrap();
 
-            // Peer refusal occurs BEFORE the local collector lookup. The
-            // original child identity must be retained at that same exit as
-            // well; an eventual collector retry cannot resurrect a retired
-            // generation. The peer ledger itself has separate real-gate tests.
-            begin(8);
-            CHILD_LIVE.store(true, Ordering::Release);
-            bridge::test_support::set_peer_busy(true);
-            domain_platform::at(OBS + 200_000_000);
-            bridge::measure(key(99), CpuClass::ExecutorWork, || {
-                domain_platform::at(OBS + 200_000_037);
-            });
-            assert_eq!(bridge::test_support::handoff_status()[28], 1);
-            CHILD_LIVE.store(false, Ordering::Release);
-            bridge::test_support::set_peer_busy(false);
-            cpu::at(1);
-            let seal = close_and_export(false);
-            assert_eq!(seal.exclusion, None);
-            assert_eq!(bridge::copy_intervals(seal, 0, &mut rows).unwrap(), 1);
-            assert_eq!(rows[0].core, 0);
-            assert_eq!(bridge::status().unwrap().0.raw_tagged_ns, [0, 0, 37, 0]);
-            assert_eq!(bridge::test_support::handoff_status()[28], 0);
-            bridge::retire_exported(seal).unwrap();
-
             begin(9);
             let proof = unused_proof(key(13), 0);
             let wrong = unused_proof(

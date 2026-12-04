@@ -46,11 +46,10 @@ jobs:
           cargo test --locked --offline -p cyxia-driver-virtio
           cargo test --locked --offline -p cyxia-prototype --test journal
           cargo test --locked --offline -p cyxia-prototype --test immutable_snapshots
-      - name: Independent local Echo TLS and legacy TLS compatibility
+      - name: Independent local Echo TLS
         run: |
           cargo test --locked --offline -p cyxia-net-transport
           cargo test --locked --offline -p cyxia-net-transport --features tls
-          cargo test --locked --offline -p cyxia-cluster-transport --features tls
       - name: Local-only EL0 Echo broker allowlist tests
         run: cargo test --locked --offline -p cyxia-local-echo
       - name: AArch64 EL0 TLS and native Echo guest target compile (NOT QEMU evidence)

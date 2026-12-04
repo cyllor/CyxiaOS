@@ -86,7 +86,6 @@ TH = "tests/host/"
 A64 = "kernel/src/arch/aarch64/"
 DV = "crates/driver-virtio/src/"
 NT = "crates/net-transport/src/"
-CTT = "crates/cluster-transport/tests/"
 
 # 核定数据表：(ID, 定义, 状态, 证据元组, 覆盖说明)
 # 状态规则：有原生夹具证据 → FIXTURE；仅宿主证据 → HOST；无 → GAP。全部部分覆盖。
@@ -117,7 +116,7 @@ ROWS = [
      "旧 task/cap handle 在退出复用槽后使用全部旧代际拒绝；溢出槽永久停用",
      "FIXTURE",
      (SEC + "process.rs#sec_p04_stale_ticket_fails",
-      CP + "task_admission.rs", "crates/contracts/tests/ids.rs",
+      "crates/contracts/tests/ids.rs",
       KCT + "service_restart.rs", A64 + "v0199_control_bringup.rs"),
      "旧代际拒绝与代际溢出 fail-closed 已覆盖；溢出槽永久停用与复用槽后旧 handle 竞态仅簿记/生命周期层；夹具 restart_each 拒绝旧代际"),
     ("SEC-P05",
@@ -371,7 +370,7 @@ ROWS = [
      "错误公钥指纹/签名/禁用套件/旧 TLS 版本：全部拒绝，不能访问只读回声",
      "HOST",
      (SEC + "network.rs#sec_n01_wrong_pin_or_suite_refuses_service",
-      CTT + "tls.rs", NT + "tls.rs"),
+      NT + "tls_duplex_tests.rs", NT + "tls.rs"),
      "错误 pin 与 TLS1.2 拒绝已覆盖（契约模型+真实宿主 rustls 握手）；禁用套件/旧版本线路注入未测；无原生 TLS"),
     ("SEC-N02",
      "尝试 0-RTT 及恢复会话：握手路径拒绝，不隐式恢复权限",
@@ -416,7 +415,7 @@ ROWS = [
      (NT + "admission.rs#sec_n08_restart_never_drops_unknown_pending_or_resets_tokens",
       NT + "service_tests.rs",
       SEC + "network.rs#sec_n08_no_model_is_needed_for_rate_limit_and_echo",
-      CTT + "network.rs",
+      "crates/net-transport/tests/tcp_contract.rs",
       SEC + "integration_tests.rs#j11_readonly_service_restart_leaves_old_dma_inflight",
       "tools/verify_native_net.py"),
      "丢包/重传/断链+AI-off 独立性+重启令牌保留分别覆盖；原生校验器 --disconnected 负向运行；无组合 AI-off+D10 档位切换原生场景；echo 一致性仅宿主往返"),
@@ -434,12 +433,12 @@ ROWS = [
     ("SEC-N11",
      "slowloris/慢读、最大 16645B 记录、TIME_WAIT 满：独立重组缓冲不死锁；1s 记录/3s 握手/30s 空闲/300s 绝对；Tx≤16KiB，终态/真实 DMA 后释放",
      "HOST",
-     (CTT + "tls.rs", NT + "tls_duplex_tests.rs", NT + "service_tests.rs"),
+     (NT + "tls_duplex_tests.rs", NT + "service_tests.rs"),
      "重组背压/不死锁与终态/DMA 静默后释放已覆盖；常量与规范分歧（握手 30s vs 3s、空闲 60s vs 30s/300s）；无 slowloris、16645 记录、TIME_WAIT 满测试"),
     ("SEC-N12",
      "KeyUpdate、越长记录、证书超限、CCS 与降级：合法窗口 CCS 丢弃其余拒绝；记录/证书/KeyUpdate 边界；发送密钥记录/字节双计数及最后 KeyUpdate 预留边界，超限前更新或关闭",
      "HOST",
-     (NT + "tls_duplex_tests.rs", CTT + "tls.rs"),
+     (NT + "tls_duplex_tests.rs",),
      "KeyUpdate 碎片/非法值与损坏吊销已覆盖；无 CCS 合法窗口、降级注入、证书超限、发送密钥双计数与最后 KeyUpdate 预留夹具"),
     ("SEC-N13",
      "N13-A/B 及同桶/链路饱和，冻结桶映射：按§13.8 冻结源数/时间表、RTT≤20ms 零注入丢包、W≤600ms 与真实关闭；A/B 各≥95/100 次 5s 内完成；逐桶滑窗包络",
@@ -455,7 +454,7 @@ ROWS = [
     ("SEC-N15",
      "DRBG 重播种、Signer 伪造/重放、客户端认证前签名、离线轮换：仅 Verifier 授权预认证连接一次签名；旧身份撤销 1s 停新应用；无密钥泄露；失败停新认证；Signer 隔离夹具 16 jobs/s",
      "HOST",
-     (CTT + "crypto.rs", NT + "tls.rs", CTT + "network.rs"),
+     (NT + "tls.rs", "user/local-echo/src/signer.rs"),
      "签名伪造绑定与熵失败门已覆盖；无 DRBG 重播种、认证前签名、离线轮换/撤销≤1s、Signer 16 jobs/s 与 N13 5 conn/s 测量"),
     ("SEC-N16",
      "D12 4/8 诱导、默认 16/绝对 32、档位切换：未离线预授权不降底线、不重置令牌、攻击建议无权限；安全脑 kind/target 来自登记快照，伪造高分不触发独立授权，SHADOW/无证据不得改参数",
@@ -541,7 +540,8 @@ ROWS = [
     ("SEC-D11",
      "virtio-rng 全零/重复块、无法重新建立熵：停止新认证/CSPRNG 重播/身份生成；本地既有完成和恢复继续",
      "HOST",
-     (DV + "rng.rs", DV + "rng/batched.rs", NT + "tls.rs", CTT + "network.rs"),
+     (DV + "rng.rs", DV + "rng/batched.rs", NT + "tls.rs",
+      "crates/net-transport/tests/tcp_contract.rs"),
      "静默/畸形设备原子失败与熵失败阻断新配对/重连已覆盖；无全零/重复块健康检测、CSPRNG 重播/身份生成停止断言与本地完成继续证明"),
     ("SEC-D12",
      "QEMU 固定 argv、逐位特性白名单及 FEATURES_OK 失败：只协商登记 bit，不接受旧 MMIO/卸载，失败停止设备准入",
@@ -990,8 +990,7 @@ ROWS = [
       CP + "advisory.rs#no_model_is_a_complete_deterministic_path",
       KCT + "control_plane.rs",
       "kernel/src/runtime/recovery/boot_recovery.rs",
-      TH + "os_ready_idle_harness.rs", TH + "runtime_loop_evidence.rs",
-      TH + "baseline_progress_harness.rs", A64 + "smp.rs"),
+      TH + "os_ready_idle_harness.rs", TH + "runtime_loop_evidence.rs", A64 + "smp.rs"),
      "无模型确定性路径+原生 fail-closed 启动（BOOT_SAFE_EXEC new_ai=closed、夹具无模型业务进度）已覆盖；全部 AI 分析与学习停止、每域原生运行证据作为单一 AI-off 原生扫描未发现"),
     ("H04",
      "建议超时、畸形、过期、重复、乱序及建议队列持续满载：有界拒绝/去重/丢弃尚未采用的建议；确定性裁决和本地服务持续推进，AI 建议不得占用最后完成/恢复资源；已发布义务按原计划收尾，重放旧建议不能恢复已失效授权",

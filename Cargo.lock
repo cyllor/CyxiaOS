@@ -121,14 +121,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cyxia-cluster-transport"
-version = "0.1.0"
-dependencies = [
- "cyxia-net-transport",
- "smoltcp",
-]
-
-[[package]]
 name = "cyxia-contracts"
 version = "0.1.0"
 
@@ -162,7 +154,6 @@ dependencies = [
  "cyxia-ai-runtime",
  "cyxia-arch-aarch64",
  "cyxia-arch-x86_64",
- "cyxia-cluster-transport",
  "cyxia-contracts",
  "cyxia-control-model",
  "cyxia-driver-gicv2",
@@ -170,7 +161,6 @@ dependencies = [
  "cyxia-driver-virtio",
  "cyxia-kernel-core",
  "cyxia-net-transport",
- "cyxia-peer-billing",
  "cyxia-platform-pc",
  "cyxia-platform-virt",
  "cyxia-posix",
@@ -213,15 +203,6 @@ dependencies = [
  "ring",
  "rustls",
  "smoltcp",
-]
-
-[[package]]
-name = "cyxia-peer-billing"
-version = "0.1.0"
-dependencies = [
- "cyxia-prototype",
- "ed25519-dalek",
- "sha2",
 ]
 
 [[package]]

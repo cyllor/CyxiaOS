@@ -1,63 +1,33 @@
-import pathlib
-import shutil
 import struct
-import subprocess
-import tempfile
 import unittest
 
 from decode_session_exits import decode_session_exits
 
 
+# Accepted stopped-bank vector from the historical session-exit producer.
+def historical_snapshot(latest):
+    words = [0] * 512
+    words[0] = 0x435958554E493031
+    words[1] = 7
+    words[6] = 201
+    words[30] = 2
+    words[432:440] = (6, 0x4359584558495431, 1, 1, 2, 1, 2, 0)
+    words[440:452] = (1, 7, 1, 1, 2000, 12, 0x4001, 5, 2, 0, 500, 4)
+    words[464:476] = (1, 7, 1, 2, 4000, 12, 0x4001, 5, 2, 1, 2500, 4)
+    words[488:500] = latest
+    return struct.pack('<512Q', *words)
+
+
 class SessionExitDecoderTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        # Compile and execute the actual kernel retention helper; this boundary
-        # controls only boot/connection inputs and the stopped snapshot wrapper.
-        root = pathlib.Path(__file__).resolve().parents[1]
-        source = '''
-#[path = "HELPER"] mod evidence;
-use std::io::Write;
-fn main() {
- let mut bank = [0u64; 80];
- let regressed = std::env::args().any(|arg| arg == "clock-regression");
- let activity = std::env::args().any(|arg| arg == "activity-admission");
- for (generation, connection, auth, now) in [(1,1,0,2000), (1,2,1,4000), (2,3,1,6000)] {
-  let mut r = [0;24];
-  r[..12].copy_from_slice(&[1,7,generation,connection,now,12,0x4001,5,2,auth,now-1500,4]);
-  if regressed && connection == 3 {
-   r[4]=3000; r[5]=6; r[6]=0x1004; r[7]=8; r[10]=4500;
-  }
-  if activity && connection == 3 {
-   r[0]=2; r[5]=10; r[6]=0x3003; r[7]=9;
-   let mut invalid = r; invalid[0]=1;
-   assert!(!evidence::valid_record(&invalid,7,generation,connection));
-   invalid=r; invalid[7]=10;
-   assert!(!evidence::valid_record(&invalid,7,generation,connection));
-   invalid=r; invalid[0]=3;
-   assert!(!evidence::valid_record(&invalid,7,generation,connection));
-  }
-  assert!(evidence::retain(&mut bank,&r,7,generation,connection));
- }
- let mut words = [0u64;512];
- words[0]=0x435958554e493031; words[1]=7; words[6]=201; words[30]=2;
- words[432..].copy_from_slice(&bank);
- for word in words { std::io::stdout().write_all(&word.to_le_bytes()).unwrap(); }
-}'''.replace('HELPER', str(root / 'kernel/src/runtime/cluster/unified_session_exit.rs'))
-        with tempfile.TemporaryDirectory() as directory:
-            path = pathlib.Path(directory)
-            (path / 'fixture.rs').write_text(source)
-            rustc = shutil.which('rustc') or str(pathlib.Path.home() / '.cargo/bin/rustc')
-            subprocess.run([rustc, '--edition=2024', str(path / 'fixture.rs'), '-o', str(path / 'fixture')], check=True)
-            cls.snapshot = subprocess.check_output([str(path / 'fixture')])
-            cls.clock_regression_snapshot = subprocess.check_output([str(path / 'fixture'), 'clock-regression'])
-            cls.activity_fixture = subprocess.run([str(path / 'fixture'), 'activity-admission'],
-                                                  capture_output=True)
+    snapshot = historical_snapshot((1, 7, 2, 3, 6000, 12, 0x4001, 5, 2, 1, 4500, 4))
+    clock_regression_snapshot = historical_snapshot((1, 7, 2, 3, 3000, 6, 0x1004, 8, 2, 1, 4500, 4))
+    activity_snapshot = historical_snapshot((2, 7, 2, 3, 6000, 10, 0x3003, 9, 2, 1, 4500, 4))
 
     def decode(self, data=None, **kwargs):
         return decode_session_exits(self.snapshot if data is None else data,
                                    boot=kwargs.get('boot', 7), service_generation=kwargs.get('service_generation', 2))
 
-    def test_actual_source_retains_original_and_latest_without_accepting_overflow(self):
+    def test_historical_snapshot_keeps_original_and_latest_with_event_overflow(self):
         result = self.decode()
         self.assertEqual(result['counts'], {'unauthenticated': 1, 'authenticated': 2})
         self.assertEqual(result['first_authenticated']['service_generation'], 1)
@@ -84,7 +54,7 @@ fn main() {
         with self.assertRaises(ValueError):
             self.decode(bytes(4096))
 
-    def test_actual_producer_clock_regression_preserves_latest_exit(self):
+    def test_historical_clock_regression_preserves_latest_exit(self):
         try:
             result = self.decode(self.clock_regression_snapshot)
         except ValueError as error:
@@ -108,16 +78,14 @@ fn main() {
             self.decode(struct.pack('<512Q', *words))
 
     def test_v2_activity_origin_preserves_v1_bounds_and_original_broker_error(self):
-        self.assertEqual(self.activity_fixture.returncode, 0,
-                         self.activity_fixture.stderr.decode())
-        result = self.decode(self.activity_fixture.stdout)
+        result = self.decode(self.activity_snapshot)
         self.assertEqual(result['first_authenticated']['record_version'], 1)
         record = result['latest_authenticated']
         self.assertEqual(record['record_version'], 2)
         self.assertEqual((record['reason'], record['result'], record['origin']),
                          ('plaintext_ingest', 'broker_failed', 'activity_admission'))
         for version, origin in ((1, 9), (2, 10), (3, 9)):
-            words = list(struct.unpack('<512Q', self.activity_fixture.stdout))
+            words = list(struct.unpack('<512Q', self.activity_snapshot))
             words[432 + 56] = version
             words[432 + 56 + 7] = origin
             with self.subTest(version=version, origin=origin), self.assertRaises(ValueError):

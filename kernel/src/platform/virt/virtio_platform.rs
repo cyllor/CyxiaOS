@@ -1,18 +1,10 @@
 //! DMA/cache adapter for the pinned ARM virt board; device protocol is separate.
-#[cfg(any(feature = "v020-production", feature = "unified-runtime"))]
+#[cfg(feature = "v020-production")]
 use core::ops::Range;
-#[cfg(any(
-    feature = "v020-production-diagnostic",
-    cyxia_startup_catalog,
-    feature = "unified-runtime"
-))]
+#[cfg(any(feature = "v020-production-diagnostic", cyxia_startup_catalog))]
 use core::ptr::addr_of;
 use cyxia_driver_virtio::{Error, Platform};
-#[cfg(any(
-    feature = "v020-production-diagnostic",
-    cyxia_startup_catalog,
-    feature = "unified-runtime"
-))]
+#[cfg(any(feature = "v020-production-diagnostic", cyxia_startup_catalog))]
 use cyxia_kernel_core::{frame_meta_v0199::Owner, security::Error as LedgerError};
 #[cfg(any(
     feature = "v020-el1-kaslr",
@@ -23,9 +15,9 @@ use cyxia_kernel_core::{frame_meta_v0199::Owner, security::Error as LedgerError}
 ))]
 use {cyxia_contracts::BootInfo, cyxia_driver_virtio::Transport};
 
-#[cfg(any(feature = "v020-production", feature = "unified-runtime"))]
+#[cfg(feature = "v020-production")]
 const VIRTIO_MMIO: Range<u64> = 0x0a00_0000..0x0a20_0000;
-#[cfg(any(feature = "v020-production", feature = "unified-runtime"))]
+#[cfg(feature = "v020-production")]
 const VIRTIO_MMIO_BYTES: usize = 0x200;
 
 #[cfg(feature = "v020-production")]
@@ -39,9 +31,6 @@ pub struct Board;
 // aliases. The FrameMeta admission below assigns a physical owner to each span.
 unsafe impl Platform for Board {
     fn diagnostic_stage(&self, stage: u64) {
-        #[cfg(feature = "unified-runtime")]
-        crate::network_diagnostics::stage(stage);
-        #[cfg(not(feature = "unified-runtime"))]
         let _ = stage;
     }
     fn physical(&self, address: usize, len: usize) -> Result<u64, Error> {
@@ -53,7 +42,7 @@ unsafe impl Platform for Board {
         }
         Ok(pa)
     }
-    #[cfg(any(feature = "v020-production", feature = "unified-runtime"))]
+    #[cfg(feature = "v020-production")]
     fn admit_queue_dma(
         &self,
         transport: usize,
@@ -74,11 +63,7 @@ unsafe impl Platform for Board {
         if !matches!((device, index), (1, 0 | 1) | (2 | 4, 0)) {
             return Err(Error::Unsupported);
         }
-        #[cfg(any(
-            feature = "v020-production-diagnostic",
-            cyxia_startup_catalog,
-            feature = "unified-runtime"
-        ))]
+        #[cfg(any(feature = "v020-production-diagnostic", cyxia_startup_catalog))]
         {
             let offset = (transport_pa - VIRTIO_MMIO.start) as u32;
             let owner = Owner {
@@ -95,18 +80,12 @@ unsafe impl Platform for Board {
             }
             #[cfg(any(feature = "v020-production-diagnostic", cyxia_startup_catalog))]
             let claim = crate::smp::production::frames::claim_static_dma(pa..end, owner);
-            #[cfg(feature = "unified-runtime")]
-            let claim = unified_dma::claim_static_dma(arena, pa..end, owner);
             claim.map_err(|error| match error {
                 LedgerError::Busy => Error::Busy,
                 _ => Error::Address,
             })?;
         }
-        #[cfg(not(any(
-            feature = "v020-production-diagnostic",
-            cyxia_startup_catalog,
-            feature = "unified-runtime"
-        )))]
+        #[cfg(not(any(feature = "v020-production-diagnostic", cyxia_startup_catalog)))]
         let _ = (pa, len);
         #[cfg(feature = "v020-production")]
         dma_stop::register(transport_pa, device, index)?;
@@ -144,11 +123,7 @@ unsafe impl Platform for Board {
     }
 }
 
-#[cfg(any(
-    feature = "v020-production-diagnostic",
-    cyxia_startup_catalog,
-    feature = "unified-runtime"
-))]
+#[cfg(any(feature = "v020-production-diagnostic", cyxia_startup_catalog))]
 fn dma_arena() -> Result<Range<u64>, Error> {
     unsafe extern "C" {
         static __sec_n_dma_start: u8;
@@ -161,52 +136,6 @@ fn dma_arena() -> Result<Range<u64>, Error> {
     Ok(pa..pa.checked_add(len).ok_or(Error::Address)?)
 }
 
-#[cfg(feature = "unified-runtime")]
-mod unified_dma {
-    use super::{LedgerError, Owner, Range};
-    use core::ptr::addr_of_mut;
-    use cyxia_contracts::{MemoryRegion, PhysAddr, RegionKind};
-    use cyxia_driver_virtio::queue::BatchMemory;
-    use cyxia_kernel_core::frame_meta_v0199::{FrameMeta, Ledger, PAGE, StaticClass, StaticRegion};
-
-    // Storage, network RX and TX, and entropy each have one native queue.
-    const PAGES: usize = 4 * (size_of::<BatchMemory>() / PAGE as usize);
-    static mut ROWS: [FrameMeta; PAGES] = [FrameMeta::ZERO; PAGES];
-    static mut LEDGER: Option<Ledger<'static>> = None;
-
-    pub(super) fn claim_static_dma(
-        arena: Range<u64>,
-        span: Range<u64>,
-        owner: Owner,
-    ) -> Result<(), LedgerError> {
-        if cyxia_arch_aarch64::cpu::registered_slot() != Some(0) {
-            return Err(LedgerError::Unauthorized);
-        }
-        // SAFETY: only CPU0 starts these devices. No IRQ or callback acquires
-        // DMA admission, and ROWS is borrowed exclusively by the one ledger.
-        let slot = unsafe { &mut *addr_of_mut!(LEDGER) };
-        let ledger = match slot {
-            Some(ledger) => ledger,
-            None => {
-                let len = arena
-                    .end
-                    .checked_sub(arena.start)
-                    .ok_or(LedgerError::Invalid)?;
-                let region = StaticRegion {
-                    region: MemoryRegion {
-                        start: PhysAddr(arena.start),
-                        len,
-                        kind: RegionKind::Reserved,
-                    },
-                    class: StaticClass::Arena,
-                };
-                let rows = unsafe { &mut *addr_of_mut!(ROWS) };
-                slot.insert(Ledger::initialize_static(rows, arena.start, &[region])?)
-            }
-        };
-        ledger.claim_static_dma(span, owner)
-    }
-}
 
 /// Find the unique device of this type in the DTB-validated MMIO window.
 #[cfg(any(

@@ -1,32 +1,13 @@
 //! V0.20 fixed-CPU0 advisory runtime. Historical handoff state is inert.
 //!
-//! CPU0 is the sole control core (cpu0_v0199::CONTROL_CPU = 0). In the standalone
-//! profile CPU0 owns both the scheduling accounting and the restartable EL0
-//! advisory model; no business CPU waits for inference. CPU1-3 are business-only.
-//! This profile has no native DMA/reference adapters in the standalone profile;
-//! unified mode registers actual stop producers and keeps its historical bounded
-//! advisory EL0 fixtures on business CPUs while the CPU0 mechanism broker stays
-//! authoritative.
+//! CPU0 owns both scheduling accounting and the restartable EL0 advisory model.
+//! Business CPUs consume separately admitted, bounded execution credits.
 //! Business programs are explicitly bounded CPU workloads, not desktop services.
 use super::*;
 #[path = "../../../../user/prototype-runtime/abi.rs"]
 mod abi;
-#[cfg(feature = "unified-runtime")]
-#[path = "prototype_runtime/boot_model.rs"]
-mod boot_model;
 #[path = "../../../../user/prototype-runtime/dynamic.rs"]
 mod dynamic;
-#[cfg(feature = "unified-runtime")]
-#[path = "prototype_runtime/governance.rs"]
-mod governance;
-#[path = "../../../../user/prototype-runtime/idle.rs"]
-mod idle;
-#[cfg(feature = "unified-runtime")]
-#[path = "prototype_runtime/learning.rs"]
-mod learning;
-#[cfg(feature = "unified-runtime")]
-#[path = "prototype_runtime/native.rs"]
-mod native;
 use cyxia_kernel_core::control_plane::image::{BASE, Image, PAGES};
 use cyxia_prototype::cores::{CoreSet, Cores, Plane as OwnerPlane, ThreadSpec};
 use dynamic::{Handoff, NativeStop};
@@ -49,24 +30,11 @@ struct RuntimeEvidence([AtomicU64; 1024]);
 #[used]
 #[unsafe(no_mangle)]
 static RUNTIME_V13_EVIDENCE: RuntimeEvidence = RuntimeEvidence([const { AtomicU64::new(0) }; 1024]);
-#[cfg(not(feature = "unified-runtime"))]
 static mut IMAGE: [Page; PAGES] = [const { Page::ZERO }; PAGES];
-#[cfg(not(feature = "unified-runtime"))]
 static mut INPUT: Page = Page::ZERO;
-#[cfg(not(feature = "unified-runtime"))]
 static mut SECOND_INPUT: Page = Page::ZERO;
-#[cfg(not(feature = "unified-runtime"))]
 static mut SECOND_OUTPUT: Page = Page::ZERO;
-#[cfg(not(feature = "unified-runtime"))]
 static mut SECOND_STACK: [Page; 8] = [const { Page::ZERO }; 8];
-#[cfg(feature = "unified-runtime")]
-static POOL_IMAGE: AtomicU64 = AtomicU64::new(0);
-#[cfg(feature = "unified-runtime")]
-static POOL_PRIVATE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-#[cfg(feature = "unified-runtime")]
-static mut POOL_ALLOCATIONS: [Option<crate::control_pool::Allocation>; 3] = [None; 3];
-#[cfg(feature = "unified-runtime")]
-static mut POOL_PINS: [Option<crate::control_pool::Lease>; 3] = [const { None }; 3];
 static SECOND_REQUEST: AtomicU64 = AtomicU64::new(0);
 static SECOND_START: AtomicU64 = AtomicU64::new(0);
 static STOP_OPERATION: AtomicU64 = AtomicU64::new(0);
@@ -76,16 +44,8 @@ static STOP_IRQ_ACK: AtomicU64 = AtomicU64::new(0);
 static STOP_TLB_ACK: AtomicU64 = AtomicU64::new(0);
 static STOP_REF_ACK: AtomicU64 = AtomicU64::new(0);
 static IRQ_INFLIGHT: [AtomicU64; C] = [const { AtomicU64::new(0) }; C];
-// Unified devices and their pinned DMA pools/ordinary IRQ routes belong solely
-// to the CPU0 broker. This registry is their actual admission rule, not a stop
-// event. A future device route to CPU2 must first extend these registries.
-static DMA_OWNERS: AtomicU64 = AtomicU64::new(0);
-static DEVICE_IRQ_OWNERS: AtomicU64 = AtomicU64::new(0);
-static DEVICE_REGISTRY_READY: AtomicBool = AtomicBool::new(false);
 static COORDINATOR_CLAIMED: AtomicBool = AtomicBool::new(false);
-#[cfg(not(feature = "unified-runtime"))]
 static mut OUTPUT: Page = Page::ZERO;
-#[cfg(not(feature = "unified-runtime"))]
 static mut STACK_PAGES: [Page; 8] = [const { Page::ZERO }; 8];
 static ENTRY: AtomicU64 = AtomicU64::new(0);
 // 0 idle; 1 request published; 2 owned by the advisory model worker (CPU0 in
@@ -125,86 +85,31 @@ fn protected_count() -> u64 {
 }
 
 fn image_ptr() -> *mut Page {
-    #[cfg(feature = "unified-runtime")]
-    {
-        POOL_IMAGE.load(Ordering::Acquire) as *mut Page
-    }
-    #[cfg(not(feature = "unified-runtime"))]
-    {
-        core::ptr::addr_of_mut!(IMAGE).cast::<Page>()
-    }
+    core::ptr::addr_of_mut!(IMAGE).cast::<Page>()
 }
 fn input_ptr(slot: usize) -> *mut Page {
-    #[cfg(feature = "unified-runtime")]
-    {
-        POOL_PRIVATE[slot - 1].load(Ordering::Acquire) as *mut Page
-    }
-    #[cfg(not(feature = "unified-runtime"))]
-    {
-        if slot == 1 {
-            core::ptr::addr_of_mut!(INPUT)
-        } else {
-            core::ptr::addr_of_mut!(SECOND_INPUT)
-        }
+    if slot == 1 {
+        core::ptr::addr_of_mut!(INPUT)
+    } else {
+        core::ptr::addr_of_mut!(SECOND_INPUT)
     }
 }
 fn output_ptr(slot: usize) -> *mut Page {
-    #[cfg(feature = "unified-runtime")]
-    {
-        input_ptr(slot).wrapping_add(1)
-    }
-    #[cfg(not(feature = "unified-runtime"))]
-    {
-        if slot == 1 {
-            core::ptr::addr_of_mut!(OUTPUT)
-        } else {
-            core::ptr::addr_of_mut!(SECOND_OUTPUT)
-        }
+    if slot == 1 {
+        core::ptr::addr_of_mut!(OUTPUT)
+    } else {
+        core::ptr::addr_of_mut!(SECOND_OUTPUT)
     }
 }
 fn stack_ptr(slot: usize) -> *mut Page {
-    #[cfg(feature = "unified-runtime")]
-    {
-        input_ptr(slot).wrapping_add(2)
-    }
-    #[cfg(not(feature = "unified-runtime"))]
-    {
-        if slot == 1 {
-            core::ptr::addr_of_mut!(STACK_PAGES).cast::<Page>()
-        } else {
-            core::ptr::addr_of_mut!(SECOND_STACK).cast::<Page>()
-        }
-    }
-}
-#[cfg(feature = "unified-runtime")]
-fn reserve_pool() {
-    use crate::control_pool as pool;
-    use cyxia_prototype::domains::ObjectKey;
-    assert_eq!(cpu::slot(), 0);
-    for (index, pages) in [PAGES, 10, 10].into_iter().enumerate() {
-        let allocation = pool::allocate(
-            ObjectKey {
-                id: 0x4352_5400 + index as u64,
-                generation: 1,
-            },
-            pages,
-        )
-        .expect("runtime control backing");
-        let (address, _, _) = pool::span(allocation).expect("runtime control span");
-        unsafe {
-            (*core::ptr::addr_of_mut!(POOL_ALLOCATIONS))[index] = Some(allocation);
-        }
-        if index == 0 {
-            POOL_IMAGE.store(address as u64, Ordering::Release)
-        } else {
-            POOL_PRIVATE[index - 1].store(address as u64, Ordering::Release)
-        }
+    if slot == 1 {
+        core::ptr::addr_of_mut!(STACK_PAGES).cast::<Page>()
+    } else {
+        core::ptr::addr_of_mut!(SECOND_STACK).cast::<Page>()
     }
 }
 
 pub(super) unsafe fn init() {
-    #[cfg(feature = "unified-runtime")]
-    reserve_pool();
     let image = Image::parse(&RUNTIME_SERVICE_ELF).expect("runtime EL0 image");
     unsafe {
         let leaf = &mut *core::ptr::addr_of_mut!(LEAVES).cast::<Page>().add(3);
@@ -240,40 +145,7 @@ pub(super) unsafe fn init() {
                 mmu::encode_user_leaf(PhysAddr(phys(address as u64)), true, false).unwrap();
         }
     }
-    if cfg!(feature = "unified-runtime") {
-        unsafe {
-            let source = core::ptr::addr_of!(LEAVES).cast::<Page>().add(3);
-            let leaf = &mut *core::ptr::addr_of_mut!(LEAVES).cast::<Page>().add(5);
-            leaf.0.copy_from_slice(&(*source).0);
-            leaf.0[abi::INPUT_VA as usize / 4096] =
-                mmu::encode_user_leaf(PhysAddr(phys(input_ptr(2) as u64)), false, false).unwrap();
-            leaf.0[abi::OUTPUT_VA as usize / 4096] =
-                mmu::encode_user_leaf(PhysAddr(phys(output_ptr(2) as u64)), true, false).unwrap();
-            for n in 0..8 {
-                let page = stack_ptr(2).cast::<Page>().add(n);
-                leaf.0[0xb1 + n] =
-                    mmu::encode_user_leaf(PhysAddr(phys(page as u64)), true, false).unwrap();
-            }
-        }
-    }
     ENTRY.store(image.entry, Ordering::Release);
-    #[cfg(feature = "unified-runtime")]
-    {
-        for index in 0..3 {
-            let allocation = unsafe {
-                (*core::ptr::addr_of!(POOL_ALLOCATIONS))[index].expect("runtime pool allocation")
-            };
-            if index == 0 {
-                crate::control_pool::seal(allocation).expect("seal control image");
-            }
-            let pin = crate::control_pool::pin(allocation).expect("pin control image");
-            unsafe {
-                (*core::ptr::addr_of_mut!(POOL_PINS))[index] = Some(pin);
-            }
-        }
-        learning::init().expect("learning control pool");
-        governance::init().expect("governance control mapping");
-    }
 }
 fn fresh(mode: u64) -> user::Context {
     let mut context = user::Context::empty();
@@ -283,191 +155,26 @@ fn fresh(mode: u64) -> user::Context {
     context
 }
 pub(super) struct Worker {
-    #[cfg(feature = "unified-runtime")]
-    boot_check: boot_model::Check,
     context: Option<user::Context>,
     preemptions: u64,
     probed: bool,
     window: u64,
     charged: u64,
-    #[cfg(feature = "unified-runtime")]
-    native: native::WorkerState,
-    #[cfg(feature = "unified-runtime")]
-    extra: learning::Worker,
 }
 impl Worker {
     pub(super) const fn new() -> Self {
         Self {
-            #[cfg(feature = "unified-runtime")]
-            boot_check: boot_model::Check::new(),
             context: None,
             preemptions: 0,
             probed: false,
             window: 0,
             charged: 0,
-            #[cfg(feature = "unified-runtime")]
-            native: native::WorkerState::new(),
-            #[cfg(feature = "unified-runtime")]
-            extra: learning::Worker::new(),
         }
     }
-}
-#[cfg(feature = "unified-runtime")]
-pub use governance::Registration as GovernanceRegistration;
-#[cfg(feature = "unified-runtime")]
-pub use learning::InputLoan as LearningInputLoan;
-#[cfg(feature = "unified-runtime")]
-pub use learning::Registration as LearningRegistration;
-#[cfg(feature = "unified-runtime")]
-pub use learning::{Request as LearningRequest, Status as LearningStatus};
-#[cfg(feature = "unified-runtime")]
-pub fn governance_registration() -> Result<GovernanceRegistration, cyxia_prototype::domains::Error>
-{
-    governance::registration()
-}
-#[cfg(feature = "unified-runtime")]
-pub fn learning_driver_workspace()
--> Result<crate::control_pool::Allocation, cyxia_prototype::domains::Error> {
-    learning::driver_workspace()
-}
-#[cfg(feature = "unified-runtime")]
-pub fn learning_session_workspace()
--> Result<crate::control_pool::Allocation, cyxia_prototype::domains::Error> {
-    learning::session_workspace()
-}
-#[cfg(feature = "unified-runtime")]
-pub fn borrow_learning_input() -> Result<LearningInputLoan, cyxia_prototype::domains::Error> {
-    learning::borrow_input()
-}
-#[cfg(feature = "unified-runtime")]
-pub fn learning_input_span(
-    loan: &LearningInputLoan,
-) -> Result<(usize, usize), cyxia_prototype::domains::Error> {
-    learning::input_span(loan)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn seal_learning_input(
-    loan: &mut LearningInputLoan,
-) -> Result<crate::control_pool::Allocation, cyxia_prototype::domains::Error> {
-    learning::seal_input(loan)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn abandon_learning_input(
-    loan: &mut LearningInputLoan,
-) -> Result<(), cyxia_prototype::domains::Error> {
-    learning::abandon_input(loan)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn authorize_learning_turn() -> Result<(), cyxia_prototype::domains::Error> {
-    learning::require_extra_caller()
-}
-#[cfg(feature = "unified-runtime")]
-pub fn learning_turn_ticket() -> Result<u64, cyxia_prototype::domains::Error> {
-    learning::turn_ticket()
-}
-#[cfg(feature = "unified-runtime")]
-pub fn learning_turn_settled(ticket: u64) -> bool {
-    learning::turn_settled(ticket)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn register_learning_driver(
-    turn: fn() -> Result<bool, cyxia_prototype::domains::Error>,
-) -> Result<(), cyxia_prototype::domains::Error> {
-    learning::register_driver(turn)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn learning_registration(
-    role: cyxia_prototype::learning::worker_wire::Role,
-) -> Result<LearningRegistration, cyxia_prototype::domains::Error> {
-    learning::registration(role)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn install_learning_capture(
-    node: [u8; 32],
-    boot: u64,
-) -> Result<(), cyxia_prototype::domains::Error> {
-    learning::install_capture(node, boot)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn install_learning_capture_storage(
-    node: [u8; 32],
-    boot: u64,
-) -> Result<(), cyxia_prototype::domains::Error> {
-    learning::install_capture_storage(node, boot)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn install_learning_history_storage(
-    node: [u8; 32],
-    boot: u64,
-) -> Result<(), cyxia_prototype::domains::Error> {
-    learning::install_history_storage(node, boot)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn verify_learning_completion(
-    claim: &cyxia_prototype::learning::worker::CompletionClaim,
-) -> Result<(), cyxia_prototype::learning::Error> {
-    learning::verify_completion(claim)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn verify_learning_score_completion(
-    claim: &cyxia_prototype::learning::worker::CompletionClaim,
-    receipt: &cyxia_prototype::learning::governance::WorkReceipt,
-) -> Result<(), cyxia_prototype::learning::Error> {
-    learning::verify_score_completion(claim, receipt)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn take_learning_score_receipt(
-    key: cyxia_prototype::domains::ObjectKey,
-) -> Result<cyxia_prototype::learning::governance::WorkReceipt, cyxia_prototype::domains::Error> {
-    learning::take_score_receipt(key)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn submit_learning(
-    request: LearningRequest,
-) -> Result<cyxia_prototype::domains::ObjectKey, cyxia_prototype::domains::Error> {
-    learning::submit(request)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn query_learning(
-    key: cyxia_prototype::domains::ObjectKey,
-) -> Result<LearningStatus, cyxia_prototype::domains::Error> {
-    learning::query(key)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn read_learning_result(
-    key: cyxia_prototype::domains::ObjectKey,
-    offset: usize,
-    out: &mut [u8],
-) -> Result<(), cyxia_prototype::domains::Error> {
-    learning::read_result(key, offset, out)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn acknowledge_learning(
-    key: cyxia_prototype::domains::ObjectKey,
-) -> Result<(), cyxia_prototype::domains::Error> {
-    learning::acknowledge(key)
-}
-#[cfg(feature = "unified-runtime")]
-pub fn cancel_learning(
-    key: cyxia_prototype::domains::ObjectKey,
-) -> Result<(), cyxia_prototype::domains::Error> {
-    learning::cancel(key)
 }
 /// One bounded scheduling turn on the control CPU. A stalled model returns on
 /// every timer tick; its old context is discarded only after user::enter returns.
-pub(super) fn step(worker: &mut Worker) {
-    #[cfg(feature = "unified-runtime")]
-    {
-        if !worker.boot_check.step() {
-            native::step(worker);
-        }
-        return;
-    }
-    if cpu::slot() != 0 {
-        // CPU1-3 are business CPUs in V0.20. Never enter the control-worker
-        // path on a business core, including on stale mailbox wakeups.
-        return;
-    }
+fn step(worker: &mut Worker) {
     assert_eq!(cpu::slot(), 0);
     if !worker.probed {
         unsafe {
@@ -583,44 +290,11 @@ pub(super) fn step(worker: &mut Worker) {
     worker.context = None;
     REQUEST.store(if valid { 3 } else { 4 }, Ordering::Release);
 }
-#[cfg(feature = "unified-runtime")]
-static BOOT_BASELINE_READY: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "unified-runtime")]
-pub(crate) fn enable_boot_baseline() -> Result<(), cyxia_prototype::domains::Error> {
-    assert_eq!(cpu::slot(), 0);
-    if BOOT_BASELINE_READY.load(Ordering::Acquire) {
-        return Ok(());
-    }
-    crate::domain_tasks::publish_layout(13, 15, 1, 0)?;
-    crate::domain_platform::publish_context(1, 1, 13, 0)?;
-    crate::a02_capture::publish(1, [2, 13, 0, 0, 0, 0]);
-    BOOT_BASELINE_READY.store(true, Ordering::Release);
-    wake_workers();
-    Ok(())
-}
-#[cfg(feature = "unified-runtime")]
-pub(crate) fn boot_model_test() -> bool {
-    boot_model::request();
-    let until = timer::ticks().saturating_add(timer::frequency());
-    loop {
-        if let Some(result) = boot_model::result() {
-            return result;
-        }
-        if timer::ticks() >= until {
-            boot_model::cancel();
-            return false;
-        }
-        unsafe { core::arch::asm!("wfe", options(nostack)) };
-    }
-}
 pub(super) fn business_enter(slot: usize) -> bool {
-    assert!((2..4).contains(&slot));
-    #[cfg(feature = "unified-runtime")]
-    {
-        if !native::ready() && !BOOT_BASELINE_READY.load(Ordering::Acquire) {
-            return false;
-        }
-        return crate::domain_tasks::begin_builtin(slot, crate::domain_tasks::now_ns()).is_some();
+    // The two standalone workloads have dedicated mailboxes on CPU2/3.
+    // CPU1 completes its platform probes and then waits without a grant.
+    if !matches!(slot, 2 | 3) {
+        return false;
     }
     if DISPATCH[slot]
         .compare_exchange(1, 2, Ordering::Acquire, Ordering::Relaxed)
@@ -638,34 +312,16 @@ pub(super) fn business_enter(slot: usize) -> bool {
     true
 }
 pub(super) fn business_complete(slot: usize, start: u64) {
-    #[cfg(feature = "unified-runtime")]
-    {
-        let actual_ns = timer::cpu_elapsed_ns(start);
-        let finished_ticks = timer::ticks();
-        let evidence_ticks = ((u128::from(actual_ns) * u128::from(timer::frequency()))
-            / 1_000_000_000)
-            .min(u128::from(u64::MAX)) as u64;
-        MAX_SLICE[slot].fetch_max(evidence_ticks, Ordering::Relaxed);
-        TOTAL_TICKS[slot].fetch_add(evidence_ticks, Ordering::Relaxed);
-        // The selected credit belongs to exactly one dynamic, remote, or
-        // builtin thread. Its deferred completion cannot grant a second slice.
-        let _ = crate::domain_tasks::complete_builtin(slot, actual_ns, native::ns(finished_ticks));
-        return;
+    let end = timer::ticks();
+    let elapsed = end - start;
+    ELAPSED[slot].store(elapsed, Ordering::Relaxed);
+    MAX_SLICE[slot].fetch_max(elapsed, Ordering::Relaxed);
+    TOTAL_TICKS[slot].fetch_add(elapsed, Ordering::Relaxed);
+    if elapsed > timer::frequency() / 100 || end > EXPIRES[slot].load(Ordering::Relaxed) {
+        OVERRUNS.fetch_add(1, Ordering::Release);
+        // CPU0 observes this terminal fault and stops issuing new grants.
     }
-    #[cfg(not(feature = "unified-runtime"))]
-    {
-        let end = timer::ticks();
-        let elapsed = end - start;
-        ELAPSED[slot].store(elapsed, Ordering::Relaxed);
-        MAX_SLICE[slot].fetch_max(elapsed, Ordering::Relaxed);
-        TOTAL_TICKS[slot].fetch_add(elapsed, Ordering::Relaxed);
-        if elapsed > timer::frequency() / 100 || end > EXPIRES[slot].load(Ordering::Relaxed) {
-            OVERRUNS.fetch_add(1, Ordering::Release);
-            // Returning a permit is not enough to authorize another slice. CPU0
-            // observes this terminal fault and stops granting further execution.
-        }
-        DISPATCH[slot].store(3, Ordering::Release);
-    }
+    DISPATCH[slot].store(3, Ordering::Release);
 }
 fn progress() -> [u64; 2] {
     [
@@ -681,18 +337,17 @@ fn write_record(records: &mut [[u64; RECORD_WORDS]; RECORDS], record: [u64; RECO
 }
 /// Never terminates after a target number of inferences. The verifier samples
 /// this running service, resumes it and proves forward progress in another sample.
-#[cfg(not(feature = "unified-runtime"))]
 pub(super) fn run(info: &BootInfo) -> ! {
     let boot = super::super::prototype_storage::boot(info);
     let mut coordinator = Coordinator::new(boot);
+    let mut worker = Worker::new();
     super::super::log(b"RUNTIME_V13_STARTED mode=continuous ownership=fixed model=untrained\n");
     loop {
         coordinator.poll();
+        step(&mut worker);
     }
 }
 pub(crate) struct Coordinator {
-    #[cfg(feature = "unified-runtime")]
-    native: native::CoordinatorState,
     boot: cyxia_prototype::boot::BootIdentity,
     frequency: u64,
     origin: u64,
@@ -700,7 +355,6 @@ pub(crate) struct Coordinator {
     threads: [Option<cyxia_prototype::cores::ThreadHandle>; 2],
     window: u64,
     spent: [u64; 2],
-    prepaid: [u64; 2],
     max_spent: [u64; 2],
     weights: [u64; 2],
     active_weights: [u64; 2],
@@ -724,7 +378,6 @@ pub(crate) struct Coordinator {
     input: [u64; abi::INPUT_WORDS],
     records: [[u64; RECORD_WORDS]; RECORDS],
     publication: u64,
-    wake_pulse: idle::WakePulse,
     handoff: Option<Handoff>,
     handoff_sequence: u64,
     handoff_target: u64,
@@ -786,8 +439,6 @@ impl Coordinator {
         let records = [[0u64; RECORD_WORDS]; RECORDS];
         let publication = 0u64;
         Self {
-            #[cfg(feature = "unified-runtime")]
-            native: native::CoordinatorState::new(origin),
             boot,
             frequency,
             origin,
@@ -795,7 +446,6 @@ impl Coordinator {
             threads,
             window,
             spent,
-            prepaid: [0; 2],
             max_spent,
             weights,
             active_weights,
@@ -819,7 +469,6 @@ impl Coordinator {
             input,
             records,
             publication,
-            wake_pulse: idle::WakePulse::new(frequency / 1000),
             handoff: None,
             handoff_sequence: 0,
             handoff_target: 2,
@@ -832,32 +481,12 @@ impl Coordinator {
             secondary_input: [0; abi::INPUT_WORDS],
         }
     }
-    /// One bounded CPU0 mechanism turn. The standalone advisory EL0 model also
-    /// runs on CPU0; unified-runtime keeps its historical advisory fixtures on
-    /// business CPUs. Device/network work belongs between turns.
+    /// One bounded CPU0 mechanism turn and its standalone advisory model.
     pub(crate) fn poll(&mut self) {
-        #[cfg(feature = "unified-runtime")]
-        {
-            native::poll(self);
-            return;
-        }
         check_failures();
         let now = timer::ticks();
         let elapsed = now - self.origin;
         let now_window = elapsed / (self.frequency / 10);
-        if cfg!(feature = "unified-runtime") {
-            // Budget/deadline waiters may have a saved context but no new
-            // mailbox publication. A bounded heartbeat guarantees another turn
-            // whenever the CPU0 mechanism broker is making progress.
-            if self.wake_pulse.due(now) {
-                wake_workers();
-            }
-            // V0.20: no control-core scaling, secondary control worker, or
-            // ownership handoff. CPU1-3 are business cores; bounded advisory
-            // model opportunities run on the TARGET business CPU while the
-            // CPU0 mechanism broker remains authoritative and independent of
-            // model completion.
-        }
         // Reap credits before advancing the ledger. A slice from the old window
         // cannot be hidden by reset or by controller restart.
         for slot in 2..4 {
@@ -866,11 +495,6 @@ impl Coordinator {
                     if state == 3 {
                         self.window_ticks[slot - 2] += ELAPSED[slot].load(Ordering::Relaxed);
                         self.completions[slot - 2] += 1;
-                        if cfg!(feature = "unified-runtime") {
-                            // Former overflow capacity request is retired.
-                            // Completed business work never requests a
-                            // second control CPU in V0.19.
-                        }
                     } else {
                         self.expired[slot - 2] += 1;
                     }
@@ -912,7 +536,6 @@ impl Coordinator {
             self.owner.advance_window(now_window).unwrap();
             self.window = now_window;
             self.spent = [0; 2];
-            self.prepaid = [0; 2];
             self.window_ticks = [0; 2];
             self.completions = [0; 2];
             self.expired = [0; 2];
@@ -922,21 +545,6 @@ impl Coordinator {
             } else {
                 self.active_weights = self.weights;
                 self.active_policy_sequence = self.policy_sequence;
-            }
-        }
-        // Unified requests observe a stable reservation/debit snapshot while
-        // business spends predebited credits independently of model progress.
-        // A stalled model therefore never closes the business dispatch path.
-        if cfg!(feature = "unified-runtime") && now_window == self.window {
-            for n in 0..2 {
-                if self.prepaid[n] == 0 && self.owner.permits(n + 2, OwnerPlane::Business) {
-                    if let Some(thread) = self.threads[n] {
-                        let debit = (self.active_weights[n] * 400).min(800) as u16;
-                        if self.owner.charge(thread, debit).is_ok() {
-                            self.prepaid[n] = u64::from(debit);
-                        }
-                    }
-                }
             }
         }
         match REQUEST.load(Ordering::Acquire) {
@@ -952,43 +560,20 @@ impl Coordinator {
                 self.preemptions += count;
                 let current_progress = progress();
                 let mut outcome = 0;
-                let selected = if cfg!(feature = "unified-runtime") {
-                    output[4] & 0xff
-                } else {
-                    output[4]
-                };
+                let selected = output[4];
                 let target = output[4] >> 8;
-                let version = if cfg!(feature = "unified-runtime") {
-                    2
-                } else {
-                    1
-                };
                 if state == 3
-                    && output[..4]
-                        == [
-                            abi::OUTPUT_MAGIC,
-                            version,
-                            self.requests,
-                            self.service_generation,
-                        ]
+                    && output[..4] == [abi::OUTPUT_MAGIC, 1, self.requests, self.service_generation]
                     && selected < 2
                     && output[7] == self.boot.epoch
                     && accepted_at - self.request_at <= self.frequency / 10
                     && self.owner.snapshot().core_generation == self.input[6]
-                    && (!cfg!(feature = "unified-runtime")
-                        || (self.owner.snapshot().ledger_generation == self.input[7]
-                            && [2, 6].contains(&target)))
                 {
                     self.weights = if selected == 0 { [2, 1] } else { [1, 2] };
                     self.policy_sequence = self.requests;
                     self.policy_at = accepted_at;
                     self.successes += 1;
                     outcome = 1;
-                    if cfg!(feature = "unified-runtime") {
-                        // No AI output may trigger a control-core transition.
-                        // Retain the bounded resource-weight suggestion only;
-                        // the deterministic owner continues to arbitrate.
-                    }
                 } else if state == 4 {
                     self.faults += 1;
                     outcome = 2;
@@ -1040,11 +625,7 @@ impl Coordinator {
             let snapshot = self.owner.snapshot();
             self.input = [
                 abi::INPUT_MAGIC,
-                if cfg!(feature = "unified-runtime") {
-                    2
-                } else {
-                    1
-                },
+                1,
                 self.requests,
                 self.service_generation,
                 now,
@@ -1058,11 +639,7 @@ impl Coordinator {
                 self.window,
                 2,
                 self.boot.epoch,
-                if cfg!(feature = "unified-runtime") {
-                    self.control_work
-                } else {
-                    0
-                },
+                0,
             ];
             self.last_progress = current_progress;
             unsafe {
@@ -1071,7 +648,6 @@ impl Coordinator {
             }
             self.request_at = now;
             REQUEST.store(1, Ordering::Release);
-            wake_workers();
         }
         let end_window = self.origin + (self.window + 1) * (self.frequency / 10);
         if OVERRUNS.load(Ordering::Acquire) == 0
@@ -1082,27 +658,20 @@ impl Coordinator {
                 let n = slot - 2;
                 // AI weight chooses at most 4/8 ten-ms credits. Both choices
                 // remain below the fixed 90-ms hard admission cap per CPU.
-                let limit = if cfg!(feature = "unified-runtime") {
-                    self.prepaid[n]
-                } else {
-                    self.active_weights[n] * 400
-                };
+                let limit = self.active_weights[n] * 400;
                 if self.spent[n] < limit
                     && DISPATCH[slot].load(Ordering::Acquire) == 0
                     && self.owner.permits(slot, OwnerPlane::Business)
                     && (slot != 2 || self.handoff.is_none())
                     && self.threads[n].is_some()
                 {
-                    if !cfg!(feature = "unified-runtime") {
-                        self.owner
-                            .charge(self.threads[n].unwrap(), SLICE_MILLI)
-                            .unwrap();
-                    }
+                    self.owner
+                        .charge(self.threads[n].unwrap(), SLICE_MILLI)
+                        .unwrap();
                     self.spent[n] += u64::from(SLICE_MILLI);
                     self.max_spent[n] = self.max_spent[n].max(self.spent[n]);
                     EXPIRES[slot].store(end_window, Ordering::Relaxed);
                     DISPATCH[slot].store(1, Ordering::Release);
-                    wake_workers();
                 }
             }
         }
@@ -1181,8 +750,9 @@ impl Coordinator {
             put(49, STOP_IRQ_ACK.load(Ordering::Acquire));
             put(50, STOP_TLB_ACK.load(Ordering::Acquire));
             put(51, STOP_REF_ACK.load(Ordering::Acquire));
-            put(52, DMA_OWNERS.load(Ordering::Acquire));
-            put(53, DEVICE_IRQ_OWNERS.load(Ordering::Acquire));
+            // The standalone prototype has no broker-managed device routes.
+            put(52, 0);
+            put(53, 0);
             put(54, PROGRESS[5].load(Ordering::Acquire));
             put(55, self.handoff_model_sequence);
             for (slot, record) in self.windows.iter().enumerate() {
@@ -1223,32 +793,9 @@ pub(super) fn stop_turn(worker: &mut Worker) {
     if operation == 0 || STOP_ACK.load(Ordering::Acquire) == operation || !GATES[2].quiescent() {
         return;
     }
-    #[cfg(feature = "unified-runtime")]
-    {
-        // A returned EL0 context is not yet a stop proof while its CPU bill or
-        // a task/PTE owner remains in custody. Each operation is retried later.
-        if !native::stop_ready(worker) {
-            return;
-        }
-        if !crate::domain_tasks::retire_cpu_capture(2) {
-            return;
-        }
-        // Control-job cleanup already owns its P credit/capture. The local
-        // task/IRQ/PTE stop and its acknowledgement are separate E_action CPU.
-        native::measure_stop_tail(operation, || stop_action_tail(worker, operation));
-        return;
-    }
-    #[cfg(not(feature = "unified-runtime"))]
     stop_action_tail(worker, operation);
 }
 fn stop_action_tail(worker: &mut Worker, operation: u64) {
-    #[cfg(feature = "unified-runtime")]
-    {
-        if crate::domain_tasks::close_cpu(2).is_err() || !crate::domain_tasks::quiescent(2) {
-            return;
-        }
-        worker.native.discard();
-    }
     worker.context = None;
     if matches!(SECOND_REQUEST.load(Ordering::Acquire), 1 | 2) {
         SECOND_REQUEST.store(4, Ordering::Release);
@@ -1258,8 +805,6 @@ fn stop_action_tail(worker: &mut Worker, operation: u64) {
         return;
     }
     STOP_TASK_ACK.store(operation, Ordering::Release);
-    #[cfg(feature = "unified-runtime")]
-    heartbeat(false);
     unsafe {
         cpu::disable_timer();
     }
@@ -1291,15 +836,10 @@ fn stop_action_tail(worker: &mut Worker, operation: u64) {
 }
 pub(super) fn resume_turn(slot: usize) {
     if slot == 2 && STOP_MASKED.swap(false, Ordering::AcqRel) {
-        #[cfg(feature = "unified-runtime")]
-        native::measure_stop_tail(STOP_OPERATION.load(Ordering::Acquire), resume_action_tail);
-        #[cfg(not(feature = "unified-runtime"))]
         resume_action_tail();
     }
 }
 fn resume_action_tail() {
-    #[cfg(feature = "unified-runtime")]
-    heartbeat(true);
     gic()
         .enable(TIMER_IRQ.load(Ordering::Acquire) as u32)
         .unwrap();
@@ -1368,21 +908,6 @@ impl Coordinator {
     fn propose(&mut self, _target: u64, _now: u64) {
         // No model-driven core count or ownership mutation.
     }
-    #[cfg(feature = "unified-runtime")]
-    fn capture_ownership(&self) {
-        let s = self.owner.snapshot();
-        crate::a02_capture::publish(
-            s.core_generation,
-            [
-                s.control.bits(),
-                s.business.bits(),
-                s.transition.bits(),
-                s.quarantined.bits(),
-                s.draining.bits(),
-                s.suspect.bits(),
-            ],
-        );
-    }
     /// Legacy async handoff machinery is disabled; no core can be promoted.
     #[allow(dead_code)]
     fn poll_handoff(&mut self, _now: u64) {}
@@ -1404,41 +929,8 @@ impl Coordinator {
     fn poll_secondary(&mut self, _now: u64) {}
 }
 
-/// CPU0's unified boot adapter calls this after attaching every native device.
-/// The unified profile admits all driver/DMA/ordinary-IRQ work to CPU0 alone;
-/// no EL0 service has MMIO or a route-admission capability for another CPU.
-pub(crate) fn register_broker_devices() {
-    assert_eq!(cpu::slot(), 0);
-    assert!(!DEVICE_REGISTRY_READY.load(Ordering::Acquire));
-    DMA_OWNERS.store(1, Ordering::Relaxed);
-    DEVICE_IRQ_OWNERS.store(1, Ordering::Relaxed);
-    DEVICE_REGISTRY_READY.store(true, Ordering::Release);
-}
-
-/// Shared boot-fixed origin for subordinate business ledgers. A service restart
-/// cannot create a fresh accounting window or refund execution already spent.
-#[cfg(feature = "unified-runtime")]
-pub(crate) fn budget_origin() -> u64 {
-    CLOCK_ORIGIN.load(Ordering::Acquire)
-}
-
-/// Publish memory before signalling the architectural event register. A worker
-/// executes a single WFE without first clearing its pending event, so a SEV
-/// between its no-work observation and WFE remains observable and cannot be
-/// lost. Spurious wakeups simply recheck the actual gate/mailbox state.
-pub(crate) fn wake_workers() {
-    #[cfg(feature = "unified-runtime")]
-    unsafe {
-        core::arch::asm!("dsb ishst", "sev", options(nostack));
-    }
-}
 /// Caller owns no Gate permit and no borrowed EL0 context while parked.
 /// Standalone selftest profiles retain their existing execution behavior.
 pub(super) fn idle_worker() {
-    #[cfg(feature = "unified-runtime")]
-    unsafe {
-        core::arch::asm!("wfe", options(nostack));
-    }
-    #[cfg(not(feature = "unified-runtime"))]
     core::hint::spin_loop();
 }

@@ -1,12 +1,8 @@
-"""Actual network/checkpoint/service billing with real Scheduler and gate.
-
-TCP/device behavior is a counted boundary here; separate library regressions
-cover the fixed operation markers. Diagnostics grant no execution authority.
+"""Production network driver and TCP checkpoint stage regressions.
 """
 import json
 from pathlib import Path
 import shutil
-import re
 import subprocess
 import sys
 import tempfile
@@ -15,7 +11,6 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 from doctor import RUST_BIN, env
-from test_governance_billing_priority import function
 
 
 class NetworkPieceTrace(unittest.TestCase):
@@ -89,83 +84,6 @@ class NetworkPieceTrace(unittest.TestCase):
                 text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('1 passed; 0 failed', result.stdout)
-
-    def test_actual_network_pieces_keep_original_bills_and_stages(self):
-        task = (ROOT / 'kernel/src/runtime/tasks/domain_tasks.rs').read_text()
-        unified = (ROOT / 'kernel/src/runtime/cluster/unified.rs').read_text()
-        pieces = ['static LOCK: ResettableGate = ResettableGate(core::cell::UnsafeCell::new(owner_gate::Gate::new()));']
-        pieces += [function(task, sig) for sig in ['struct Guard', 'impl Guard',
-            'impl Drop for Guard', 'fn acquire_guard()', 'fn locked<R>', 'fn locked_with_guard<R>',
-            'pub struct Credit', 'fn admit_service(', 'pub fn begin_service_segment()',
-            'fn revalidate_unstarted(', 'pub fn revalidate_service_segment()',
-            'fn complete_locked(', 'pub fn complete_builtin(', 'pub fn complete_service(',
-            'pub fn service_segment<R>']]
-        pieces += [function(unified, sig) for sig in ['fn mechanism_progress(',
-            'fn resume_network_service(', 'fn network_turn(', 'fn finish_service(']]
-        if 'fn finish_network_service(' in unified:
-            pieces.append(function(unified, 'fn finish_network_service('))
-        pieces.append('#[path=' + json.dumps(str(ROOT / 'kernel/src/runtime/tasks/domain_tasks/owner_gate.rs')) + '] mod owner_gate;')
-        template = (ROOT / 'tests/host/network_piece_trace_harness.rs').read_text()
-        template = template.replace('// PRODUCTION_BODIES', '\n'.join(pieces))
-        module = ROOT / 'kernel/src/diagnostics/network_diagnostics.rs'
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            diagnostic = directory / 'network.rs'
-            if module.exists():
-                diagnostic.write_text(module.read_text() + '''
-pub fn snapshots()->([u64;64],[u64;64]){(core::array::from_fn(|i|CPU0_BANK.get(i)),core::array::from_fn(|i|TASK_BANK.get(i)))}
-pub fn reset(){unsafe{*CPU_STATE.0.get()=CpuState::new();}for b in [&CPU0_BANK,&TASK_BANK]{for w in &b.words{w.store(0,Ordering::Relaxed);}}}
-pub fn corrupt_pending(i:usize,value:u64){CPU0_BANK.put(i,value);}
-''')
-            else:
-                diagnostic.write_text('''
-pub fn stage(_:u64){} pub fn reset(){} pub fn snapshots()->([u64;64],[u64;64]){([0;64],[0;64])}
-pub fn corrupt_pending(_:usize,_:u64){}
-''')
-            template = template.replace('// DIAGNOSTIC_MODULE', '#[path=' + json.dumps(str(diagnostic)) + '] mod network_diagnostics;')
-            source = directory / 'harness.rs'
-            source.write_text(template)
-            (directory / 'Cargo.toml').write_text('[package]\nname="network-piece-trace"\nversion="0.1.0"\nedition="2024"\n[lib]\npath="harness.rs"\n[features]\ndefault=["unified-runtime"]\nunified-runtime=[]\n[dependencies]\ncyxia-prototype={path=' + json.dumps(str(ROOT / 'crates/prototype')) + '}\ncyxia-driver-virtio={path=' + json.dumps(str(ROOT / 'crates/driver-virtio')) + '}\ncyxia-cluster-transport={path=' + json.dumps(str(ROOT / 'crates/cluster-transport')) + '}\ncyxia-posix={path=' + json.dumps(str(ROOT / 'crates/posix')) + '}\n[workspace]\n')
-            command = [str(RUST_BIN / 'cargo'), 'test', '--offline', '--manifest-path',
-                str(directory / 'Cargo.toml'), '--target-dir', str(ROOT / 'target/host-network-piece-trace'),
-                '--', '--test-threads=1']
-            result = subprocess.run(command, cwd=ROOT, env=env(), capture_output=True,
-                text=True, timeout=120)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn('8 passed; 0 failed', result.stdout)
-            original_diagnostic = diagnostic.read_text()
-            normal = 'actual_pieces_have_exact_original_identity_cpu_and_finish'
-            stage = function(original_diagnostic, 'pub(crate) fn stage(')
-            without_cpu_check = re.sub(r'if cpu::slot\(\) != 0\s*\{\s*return;\s*\}', '', stage, count=1)
-            mutants = [
-                (template.replace('crate::network_diagnostics::admitted(d);', ''), original_diagnostic,
-                    normal, 'actual network settlement identity was absent'),
-                (template.replace('crate::network_diagnostics::finish(ticket, actual_ns, finished_ns);', ''), original_diagnostic,
-                    normal, 'actual network settlement identity was absent'),
-                (re.sub(r'crate::network_diagnostics::settled\([^;]+\);', '', template, count=1), original_diagnostic,
-                    normal, 'actual network settlement identity was absent'),
-                (template, original_diagnostic.replace('s.active.take().unwrap()', 's.active.unwrap()'),
-                    normal, 'new reservation reused prior network diagnostic'),
-                (template, original_diagnostic.replace(stage, without_cpu_check),
-                    normal, 'foreign CPU or helper relabeled network piece'),
-                (template, re.sub(r'if first & 1 != 0\s*\{\s*return None;\s*\}', '', original_diagnostic, count=1),
-                    'corrupt_pending_is_ignored_without_changing_real_settlement', 'invalid pending snapshot was silently accepted'),
-                (template, original_diagnostic.replace('actual_ns > dispatch.reserved_ns &&', ''),
-                    'retained_active_budget_error_is_not_a_physical_overrun', 'Budget code without excess CPU became physical overrun'),
-                (template, original_diagnostic.replace('!still_active &&', ''),
-                    'retained_active_budget_error_is_not_a_physical_overrun', 'retained Budget attempt became a physical overrun'),
-                (template, original_diagnostic.replace('if b.get(36) == 0 {', 'if true {'),
-                    'sticky_overrun_comes_from_the_real_scheduler_completion', 'later overrun overwrote first physical overrun'),
-            ]
-            for altered, bank, case, failure in mutants:
-                self.assertTrue(altered != template or bank != original_diagnostic, failure)
-                source.write_text(altered)
-                diagnostic.write_text(bank)
-                negative = subprocess.run(command + ['--exact', case], cwd=ROOT, env=env(),
-                    capture_output=True, text=True, timeout=120)
-                self.assertNotEqual(negative.returncode, 0, failure)
-                self.assertIn(failure, negative.stdout + negative.stderr)
-
 
 if __name__ == '__main__':
     unittest.main()

@@ -7,8 +7,6 @@ pub struct Incremental<'a> {
     trace: &'a crate::learning_evidence::SealedTrace<'a>,
     model: &'a [u8; MODEL_BYTES],
     model_binding: ModelBinding,
-    #[cfg(not(test))]
-    partner: Option<crate::peer_replay::PartnerSeal>,
 }
 struct Metadata {
     scope: FrozenScope,
@@ -32,7 +30,6 @@ impl<'a> Incremental<'a> {
     pub fn new(
         trace: &'a crate::learning_evidence::SealedTrace<'a>,
         model: &'a crate::domain_control::NativeModelPin,
-        partner: Option<crate::peer_replay::PartnerSeal>,
     ) -> Result<Self, learning::Error> {
         let address = model
             .physical_address()
@@ -42,7 +39,6 @@ impl<'a> Incremental<'a> {
             trace,
             model: unsafe { &*(address as *const [u8; MODEL_BYTES]) },
             model_binding: model.binding(),
-            partner,
         })
     }
     /// Host tests supply their explicit model-owner fixture; this constructor
@@ -62,30 +58,7 @@ impl<'a> Incremental<'a> {
 
     fn metadata(&self, trial: &Trial<'_>) -> Result<Option<Metadata>, learning::Error> {
         let seal = self.trace.seal();
-        #[cfg(test)]
-        let (extra, warmup, later, proof) = (0usize, 0u64, 0u64, None);
-        #[cfg(not(test))]
-        let (extra, warmup, later, proof) = if let Some(peer) = self.partner {
-            let Some(actual) = crate::peer_replay::partner_bounded(seal.key)? else {
-                return Ok(None);
-            };
-            if actual != peer {
-                return Err(learning::Error::Stale);
-            }
-            let Some(scope) = acquired(super::scope())? else {
-                return Ok(None);
-            };
-            (
-                usize::try_from(peer.seal.count).map_err(|_| learning::Error::Capacity)?,
-                peer.seal.ordinary_warmup_ns,
-                peer.seal.later_workload_ns,
-                Some((peer.seal.coverage, partner_frozen(&scope, &peer)?)),
-            )
-        } else {
-            (0, 0, 0, None)
-        };
-        let Some((scope, checks)) =
-            acquired(scope_metadata(trial, seal, self.trace.coverage(), proof))?
+        let Some((scope, checks)) = acquired(scope_metadata(trial, seal, self.trace.coverage()))?
         else {
             return Ok(None);
         };
@@ -93,18 +66,10 @@ impl<'a> Incremental<'a> {
         if status.sealed != Some(seal)
             || status.fault.is_some()
             || status.missing_events != 0
-            || trial.cpu.len() != seal.intervals as usize + extra
+            || trial.cpu.len() != seal.intervals as usize
             || trial.requests.len() != seal.requests as usize
-            || trial.ordinary_warmup_cpu_ns
-                != status
-                    .ordinary_warmup_ns
-                    .checked_add(warmup)
-                    .ok_or(learning::Error::Numeric)?
-            || trial.later_workload_cpu_ns
-                != status
-                    .later_workload_ns
-                    .checked_add(later)
-                    .ok_or(learning::Error::Numeric)?
+            || trial.ordinary_warmup_cpu_ns != status.ordinary_warmup_ns
+            || trial.later_workload_cpu_ns != status.later_workload_ns
             || trial.schemas.feature.hash != self.model_binding.schema_hash
             || !trial.joint_policy.is_empty()
         {
@@ -163,23 +128,6 @@ impl<'a> Incremental<'a> {
         }
         hash.update(self.model_binding.model_hash);
         hash.update(self.model_binding.schema_hash);
-        #[cfg(not(test))]
-        if let Some(peer) = self.partner {
-            hash.update(peer.seal.binding_hash);
-            hash.update(peer.seal.intervals_hash);
-            hash.update(peer.seal.frozen_other_domains);
-            for value in [
-                peer.seal.count,
-                peer.seal.coverage.first_ns,
-                peer.seal.coverage.observation_ns,
-                peer.seal.coverage.observation_end_ns,
-                peer.seal.coverage.closing_ns,
-                peer.seal.ordinary_warmup_ns,
-                peer.seal.later_workload_ns,
-            ] {
-                hash.update(value.to_le_bytes());
-            }
-        }
         Ok(Some(Metadata {
             scope,
             checks,
@@ -193,42 +141,12 @@ impl<'a> Incremental<'a> {
         start: usize,
         end: usize,
     ) -> Result<bool, learning::Error> {
-        if start >= end || end > trial.cpu.len() || end - start > 16 {
-            return Err(learning::Error::Evidence);
-        }
         let local = self.trace.intervals();
-        let local_end = end.min(local.len());
-        if start < local_end && trial.cpu[start..local_end] != local[start..local_end] {
+        if start >= end || end > trial.cpu.len() || end > local.len() || end - start > 16 {
             return Err(learning::Error::Evidence);
         }
-        if end > local.len() {
-            #[cfg(test)]
+        if trial.cpu[start..end] != local[start..end] {
             return Err(learning::Error::Evidence);
-            #[cfg(not(test))]
-            {
-                if self.partner.is_none() {
-                    return Err(learning::Error::Evidence);
-                }
-                let first = start.max(local.len());
-                let mut rows = [CpuInterval {
-                    node: [0; 32],
-                    core: 0,
-                    start_ns: 0,
-                    end_ns: 0,
-                    class: CpuClass::Policy,
-                }; 16];
-                let Some(count) = crate::peer_replay::copy_intervals_bounded(
-                    self.trace.seal().key,
-                    first - local.len(),
-                    &mut rows[..end - first],
-                )?
-                else {
-                    return Ok(false);
-                };
-                if count != end - first || trial.cpu[first..end] != rows[..count] {
-                    return Err(learning::Error::Evidence);
-                }
-            }
         }
         Ok(true)
     }
@@ -319,22 +237,11 @@ impl IncrementalAuthority for Incremental<'_> {
             }
             ReplayPiece::Coverage { index } => {
                 let value = trial.coverage.get(index).ok_or(learning::Error::Evidence)?;
-                if index == 0 {
-                    return if *value == self.trace.coverage() {
-                        Ok(true)
-                    } else {
-                        Err(learning::Error::Evidence)
-                    };
+                if index == 0 && *value == self.trace.coverage() {
+                    Ok(true)
+                } else {
+                    Err(learning::Error::Evidence)
                 }
-                #[cfg(not(test))]
-                if index == 1
-                    && self
-                        .partner
-                        .is_some_and(|peer| peer.seal.coverage == *value)
-                {
-                    return Ok(true);
-                }
-                Err(learning::Error::Evidence)
             }
             ReplayPiece::Cpu { start, end } => self.cpu_piece(trial, start, end),
             ReplayPiece::Shared { .. } | ReplayPiece::Joint { .. } => {

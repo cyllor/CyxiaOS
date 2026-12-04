@@ -52,8 +52,6 @@ pub use abi::{
     open_network, syscall,
 };
 pub use execution::start_memory_client;
-#[cfg(snapshot_probe)]
-pub use execution::start_snapshot_client;
 pub use execution::{
     acknowledge_local_result, cancel_spawn, close_admission, dispatch, heartbeat_ns,
     init_recoverable, local_result, probe_status, query_local, query_spawn, readonly_drained,
@@ -104,7 +102,7 @@ const FILE_SERVICE: ObjectKey = ObjectKey {
     id: u64::MAX - 2,
     generation: 1,
 };
-const CLUSTER_CALLER: ObjectKey = ObjectKey {
+const LOCAL_REQUEST_CALLER: ObjectKey = ObjectKey {
     id: u64::MAX - 3,
     generation: 1,
 };
@@ -920,7 +918,7 @@ pub fn begin_builtin(slot: usize, _now: u64) -> Option<Credit> {
                     Ok(i)
                         if !s.tasks[i].optional
                             && s.probe_key != Some(d.thread)
-                            && s.tasks[i].parent != CLUSTER_CALLER =>
+                            && s.tasks[i].parent != LOCAL_REQUEST_CALLER =>
                     {
                         1_000_000
                     }
@@ -1154,8 +1152,6 @@ pub fn begin_service_segment() -> Option<Credit> {
             s.scheduler.complete(d, 0, RunState::Runnable, now)?;
             return Ok(None);
         }
-        #[cfg(feature = "unified-runtime")]
-        crate::network_diagnostics::admitted(d);
         let cpu_started = timer::cpu_ticks();
         s.active[0] = Some(Active {
             dispatch: d,
@@ -1351,16 +1347,6 @@ fn complete_locked(s: &mut State, slot: usize) -> Result<(), Error> {
         .scheduler
         .complete(active.dispatch, actual, active.state, finished);
     let still_active = s.scheduler.active(slot).is_some();
-    #[cfg(feature = "unified-runtime")]
-    if slot == 0 {
-        crate::network_diagnostics::settled(
-            active.dispatch,
-            actual,
-            finished,
-            result,
-            still_active,
-        );
-    }
     #[cfg(not(test))]
     if let Some(before_version) = before_version {
         crate::learning_evidence::execution_trace::settled(
@@ -1389,14 +1375,6 @@ fn complete_locked(s: &mut State, slot: usize) -> Result<(), Error> {
         return result;
     }
     if result == Err(Error::Budget) {
-        #[cfg(snapshot_probe)]
-        if slot == 0 {
-            execution::snapshot_probe_service_overrun(
-                active.dispatch.sequence,
-                actual,
-                active.dispatch.reserved_ns,
-            );
-        }
         if let Some(row) = match slot {
             0 => Some(2),
             2 => Some(12),
@@ -1446,10 +1424,6 @@ pub fn complete_builtin(slot: usize, actual_ns: u64, finished_ns: u64) -> Result
     }
     if COMPLETE_READY[slot].load(Ordering::Acquire) {
         return Err(Error::Busy);
-    }
-    #[cfg(snapshot_probe)]
-    if slot == 0 {
-        crate::unified::capture_service_completion_stage();
     }
     finish_capture(slot, finished_ns.saturating_sub(actual_ns), finished_ns);
     COMPLETE_ACTUAL[slot].store(actual_ns, Ordering::Relaxed);

@@ -16,16 +16,6 @@ mod domain_platform {
         NOW.store(value, Ordering::Relaxed);
     }
 }
-mod domain_network {
-    pub mod replay {
-        pub fn claim_local(
-            _: cyxia_prototype::domains::ObjectKey,
-            _: u64,
-        ) -> Result<(), cyxia_prototype::domains::Error> {
-            Ok(())
-        }
-    }
-}
 mod domain_tasks {
     use core::sync::atomic::{AtomicU64, Ordering};
     use cyxia_prototype::domains::{Error, ObjectKey, tasks::SpawnState};

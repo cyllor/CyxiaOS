@@ -17,7 +17,6 @@ class PreexecutionPreparationTrace(unittest.TestCase):
     def test_actual_denials_and_prepare_waits_keep_original_work_and_identity(self):
         control=(ROOT/'kernel/src/runtime/control/domain_control.rs').read_text()
         root=(ROOT/'kernel/src/runtime/control/domain_control/replay.rs').read_text()
-        owner=(ROOT/'kernel/src/runtime/learning/learning_replay/owner.rs').read_text()
         task=(ROOT/'kernel/src/runtime/tasks/domain_tasks.rs').read_text()
         trace=(ROOT/'kernel/src/runtime/learning/learning_evidence/execution_trace.rs').read_text()
         code=(ROOT/'tests/host/execution_trace_hooks_harness.rs').read_text().split('fn main()',1)[0]
@@ -28,10 +27,13 @@ class PreexecutionPreparationTrace(unittest.TestCase):
         predicate=function(control,'fn execution_blocks_replacement(').replace('fn execution_blocks_replacement(','fn real_execution_blocks_replacement(',1)
         pieces=[predicate,'fn execution_blocks_replacement(d:&Desired)->bool {PREP_CHECKS.fetch_add(1,Ordering::Relaxed);real_execution_blocks_replacement(d)}',function(control,'fn execution_limit('),function(control,'pub fn poll(')]
         code=code.replace('// CONTROL_BODIES','\n'.join(pieces)+'\n'+(ROOT/'tests/host/preexecution_preparation_support.rs').read_text())
-        code=code.replace('struct State {owner:Owner,registry:Registry}','struct State {owner:Owner,registry:Registry,job:Option<()>}')
+        job='''struct Job {controller:u64,sequence:u64,cpu:usize,read_only:bool,
+            set:cyxia_prototype::policy::CandidateSet,started:u64,completion:Option<()>}
+        '''
+        code=code.replace('struct State {owner:Owner,registry:Registry}',
+                          job+'struct State {owner:Owner,registry:Registry,job:Option<Job>}')
         code=code.replace('poll_cursor:usize,context:Context }','poll_cursor:usize,context:Context,prepared_count:usize }')
-        code=code.replace('execution_observed:false})],','execution_observed:false})],')
-        code=code.replace('context:Context {core_generation:1,ledger_generation:1}},registry:Registry});','context:Context {core_generation:1,ledger_generation:1},prepared_count:0},registry:Registry,job:None});')
+        code=code.replace('context:Context {core_generation:1,ledger_generation:1,owner_ledger_generation:1}},registry:Registry});','context:Context {core_generation:1,ledger_generation:1,owner_ledger_generation:1},prepared_count:0},registry:Registry,job:None});')
         binding=function(code,'fn bind_dependencies(')
         code=code.replace(binding,'''fn bind_dependencies(_: &Owner,_:Action,_:ObjectKey,_:u64)->Result<[Option<u8>;2],Error>{
             BINDS.fetch_add(1,Ordering::Relaxed);match BIND_MODE.load(Ordering::Relaxed){1=>Err(Error::Busy),2=>Ok([Some(1),None]),_=>Ok([None;2])}
@@ -56,21 +58,9 @@ class PreexecutionPreparationTrace(unittest.TestCase):
             prep_support=prep_support.replace('// PREP_IDENTITY',function(root,'fn trace_preparation('))
         else:
             prep_support=prep_support.replace('// PREP_IDENTITY','')
+        module_path=ROOT/'kernel/src/runtime/control/domain_control/replay/preparation_progress.rs'
+        prep_support='#[path='+json.dumps(str(module_path))+'] mod preparation_progress;\n'+prep_support
         code=code.replace('// ROOT_PREP_SUPPORT',prep_support)
-        owner_support=(ROOT/'tests/host/owner_preparation_trace_support.rs').read_text()
-        if 'fn prepare_step(' in owner:
-            step=function(owner,'fn prepare_step(')
-        else:
-            arm=function(function(owner,'fn service('),'Phase::Prepare =>')
-            step='fn prepare_step(trace:&mut diagnostic::Attempt)->Result<bool,DomainError>{'+arm[arm.index('{')+1:-1]+'\nOk(true)}'
-        owner_support=owner_support.replace('// OWNER_PREP_STEP',step)
-        dispatch=function(function(owner,'fn service('),'Phase::Prepare =>')
-        owner_support=owner_support.replace('// OWNER_DISPATCH',dispatch)
-        if 'fn trace_preparation(' in owner:
-            owner_support=owner_support.replace('// PREP_IDENTITY',function(owner,'fn trace_preparation('))
-        else:
-            owner_support=owner_support.replace('// PREP_IDENTITY','')
-        code+='\n'+owner_support
         with tempfile.TemporaryDirectory() as temporary:
             directory=Path(temporary)
             module=directory/'trace.rs'
@@ -87,17 +77,17 @@ pub fn test_reset(){
 }
 ''')
             code=code.replace('// TRACE_MODULE','#[path='+json.dumps(str(module))+'] pub(crate) mod trace;')
-            code+='\nfn main(){let case=std::env::args().nth(1).unwrap_or("all".into());task::initialize();if case=="all"||case=="denial"{control::denial_scenarios();}if case=="all"||case=="root"{control::prep::scenarios();}if case=="all"||case=="owner"{owner_prepare::scenarios();}println!("preexecution and preparation facts passed");}\n'
+            code+='\nfn main(){let case=std::env::args().nth(1).unwrap_or("all".into());task::initialize();if case=="all"||case=="denial"{control::denial_scenarios();}if case=="all"||case=="root"{control::prep::scenarios();}println!("preexecution and preparation facts passed");}\n'
             rust=directory/'harness.rs';rust.write_text(code)
             (directory/'Cargo.toml').write_text('[package]\nname="preexecution-preparation"\nversion="0.1.0"\nedition="2024"\n[[bin]]\nname="facts"\npath="harness.rs"\n[dependencies]\ncyxia-prototype={path='+json.dumps(str(ROOT/'crates/prototype'))+'}\n[workspace]\n')
             command=[str(RUST_BIN/'cargo'),'run','--offline','--manifest-path',str(directory/'Cargo.toml'),'--target-dir',str(ROOT/'target/host-preexecution-preparation'),'--bin','facts']
             def run(source,case='all'):
                 rust.write_text(source)
                 return subprocess.run(command+['--',case],cwd=ROOT,env=env(),capture_output=True,text=True,timeout=120)
-            results=[run(code,case) for case in ['denial','root','owner']]
+            results=[run(code,case) for case in ['denial','root']]
             self.assertTrue(all(result.returncode==0 for result in results), '\n'.join(result.stdout+result.stderr for result in results))
             for result in results:self.assertIn('preexecution and preparation facts passed',result.stdout)
-            for signature,failure in [('crate::learning_evidence::execution_trace::control_denied(','pre-executor rejection was not retained'),('crate::learning_evidence::execution_trace::preparation_root(','actual preparation blocker was not retained'),('capture::execution_trace::preparation_owner(','outer preparation result was not retained')]:
+            for signature,failure in [('crate::learning_evidence::execution_trace::control_denied(','pre-executor rejection was not retained'),('crate::learning_evidence::execution_trace::preparation_root(','actual preparation blocker was not retained')]:
                 start=code.index(signature);depth=1;end=start+len(signature)
                 while depth:
                     if code[end]=='(':depth+=1
@@ -107,10 +97,6 @@ pub fn test_reset(){
                 negative=run(code[:start]+code[end+1:])
                 self.assertNotEqual(negative.returncode,0,negative.stdout+negative.stderr)
                 self.assertIn(failure,negative.stdout+negative.stderr)
-            self.assertEqual(code.count('return prepare_step(trace);'),1)
-            negative=run(code.replace('return prepare_step(trace);','return Ok(false);'),'owner')
-            self.assertNotEqual(negative.returncode,0,negative.stdout+negative.stderr)
-            self.assertIn('outer preparation result was not retained',negative.stdout+negative.stderr)
 
 
 if __name__=='__main__':unittest.main()

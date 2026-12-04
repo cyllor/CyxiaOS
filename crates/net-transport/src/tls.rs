@@ -46,8 +46,7 @@ pub const HANDSHAKE_TIMEOUT_MS: u64 = 3_000;
 // the handshake deadline must stay strictly inside the idle policy window.
 const _: () = assert!(HANDSHAKE_TIMEOUT_MS == 3_000);
 const _: () = assert!(HANDSHAKE_TIMEOUT_MS < IDLE_TIMEOUT_SECS * 1000);
-/// ALPNs are disjoint: the single-node read-only service is not the
-/// historical remote-placement/member protocol.
+/// The application protocol for the native read-only Echo service.
 pub const LOCAL_ECHO_ALPN: &[u8] = b"cyxia-echo/1";
 // Session identities are monotonic within one isolated EL0 service lifetime.
 // A failed/wrapped allocation refuses new TLS: no ABA receipt reuse.
@@ -67,23 +66,6 @@ impl EchoProof {
     }
 }
 
-#[cfg(feature = "legacy-cluster-tls")]
-pub const LEGACY_CLUSTER_ALPN: &[u8] = b"cyxia-cluster/1";
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ApplicationProtocol {
-    LocalEcho,
-    #[cfg(feature = "legacy-cluster-tls")]
-    LegacyCluster,
-}
-impl ApplicationProtocol {
-    const fn alpn(self) -> &'static [u8] {
-        match self {
-            Self::LocalEcho => LOCAL_ECHO_ALPN,
-            #[cfg(feature = "legacy-cluster-tls")]
-            Self::LegacyCluster => LEGACY_CLUSTER_ALPN,
-        }
-    }
-}
 const ED25519_SPKI_PREFIX: [u8; 12] = [0x30, 0x2a, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 3, 0x21, 0];
 
 #[derive(Debug)]
@@ -241,55 +223,34 @@ impl ClientCertVerifier for Pin {
 pub struct Pairing {
     local: [u8; 32],
     peer: [u8; 32],
-    application: ApplicationProtocol,
     client: Arc<ClientConfig>,
     server: Arc<ServerConfig>,
     time: Arc<dyn TimeProvider>,
 }
 impl Pairing {
-    #[cfg(feature = "legacy-cluster-tls")]
-    pub fn new(
-        certificate: CertificateDer<'static>,
-        key: PrivateKeyDer<'static>,
-        peer: [u8; 32],
-        time: Arc<dyn TimeProvider>,
-    ) -> Result<Self, Error> {
-        Self::configure_application(
-            certificate,
-            key,
-            peer,
-            time,
-            rustls::crypto::ring::default_provider(),
-            ApplicationProtocol::LegacyCluster,
-        )
-    }
-
-    /// Native V0.19 single-node read-only Echo: distinct ALPN from legacy
-    /// cluster RPC, with the same mandatory pinned mutual TLS 1.3 checks.
+    /// Configure native read-only Echo with pinned mutual TLS 1.3.
     pub fn new_local_echo(
         certificate: CertificateDer<'static>,
         key: PrivateKeyDer<'static>,
         peer: [u8; 32],
         time: Arc<dyn TimeProvider>,
     ) -> Result<Self, Error> {
-        Self::configure_application(
+        Self::configure(
             certificate,
             key,
             peer,
             time,
             rustls::crypto::ring::default_provider(),
-            ApplicationProtocol::LocalEcho,
         )
     }
-    fn configure_application(
+    fn configure(
         certificate: CertificateDer<'static>,
         key: PrivateKeyDer<'static>,
         peer: [u8; 32],
         time: Arc<dyn TimeProvider>,
         provider: CryptoProvider,
-        application: ApplicationProtocol,
     ) -> Result<Self, Error> {
-        let (provider, local) = pinned_provider(&certificate, peer, &*time, provider, application)?;
+        let (provider, local) = pinned_provider(&certificate, peer, &*time, provider)?;
         // Unlike from_der's permissive Unknown case, require demonstrable
         // equality of the provisioned Ed25519 certificate and private key.
         let certified =
@@ -311,12 +272,11 @@ impl Pairing {
         client.enable_early_data = false;
         client.enable_sni = false;
         client.max_fragment_size = Some(4096);
-        client.alpn_protocols = vec![application.alpn().to_vec()];
-        let server = pinned_server(provider, time.clone(), pin, application, certified)?;
+        client.alpn_protocols = vec![LOCAL_ECHO_ALPN.to_vec()];
+        let server = pinned_server(provider, time.clone(), pin, certified)?;
         Ok(Self {
             local,
             peer,
-            application,
             client: Arc::new(client),
             server,
             time,
@@ -337,7 +297,6 @@ impl Pairing {
             buffers,
             self.peer,
             self.time.clone(),
-            self.application,
             now_ms,
         )
     }
@@ -352,7 +311,6 @@ impl Pairing {
             buffers,
             self.peer,
             self.time.clone(),
-            self.application,
             now_ms,
         )
     }
@@ -366,7 +324,6 @@ fn pinned_provider(
     peer: [u8; 32],
     time: &dyn TimeProvider,
     mut provider: CryptoProvider,
-    application: ApplicationProtocol,
 ) -> Result<(Arc<CryptoProvider>, [u8; 32]), Error> {
     if time.current_time().is_none() {
         return Err(Error::Time);
@@ -375,13 +332,7 @@ fn pinned_provider(
     if local == peer || peer == [0; 32] {
         return Err(Error::Identity);
     }
-    provider.cipher_suites = vec![match application {
-        ApplicationProtocol::LocalEcho => LOCAL_ECHO_CIPHER,
-        #[cfg(feature = "legacy-cluster-tls")]
-        ApplicationProtocol::LegacyCluster => {
-            rustls::crypto::ring::cipher_suite::TLS13_AES_128_GCM_SHA256
-        }
-    }];
+    provider.cipher_suites = vec![LOCAL_ECHO_CIPHER];
     provider.kx_groups = vec![rustls::crypto::ring::kx_group::X25519];
     let mut probe = [0; 32];
     let entropy = provider.secure_random.fill(&mut probe);
@@ -394,7 +345,6 @@ fn pinned_server(
     provider: Arc<CryptoProvider>,
     time: Arc<dyn TimeProvider>,
     pin: Arc<Pin>,
-    application: ApplicationProtocol,
     certified: CertifiedKey,
 ) -> Result<Arc<ServerConfig>, Error> {
     let mut server = ServerConfig::builder_with_details(provider, time)
@@ -406,7 +356,7 @@ fn pinned_server(
     server.max_early_data_size = 0;
     server.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
     server.max_fragment_size = Some(4096);
-    server.alpn_protocols = vec![application.alpn().to_vec()];
+    server.alpn_protocols = vec![LOCAL_ECHO_ALPN.to_vec()];
     Ok(Arc::new(server))
 }
 
@@ -431,7 +381,6 @@ impl LocalEchoVerifier {
             peer,
             &*time,
             rustls::crypto::ring::default_provider(),
-            ApplicationProtocol::LocalEcho,
         )?;
         if local <= peer {
             return Err(Error::Direction);
@@ -442,13 +391,7 @@ impl LocalEchoVerifier {
             node: peer,
             provider: provider.clone(),
         });
-        let server = pinned_server(
-            provider,
-            time.clone(),
-            pin,
-            ApplicationProtocol::LocalEcho,
-            certified,
-        )?;
+        let server = pinned_server(provider, time.clone(), pin, certified)?;
         Ok(Self { peer, server, time })
     }
 
@@ -460,7 +403,6 @@ impl LocalEchoVerifier {
             buffers,
             self.peer,
             self.time.clone(),
-            ApplicationProtocol::LocalEcho,
             now_ms,
         )
     }
@@ -515,7 +457,6 @@ enum CloseState {
 pub struct Session<'a> {
     connection: Connection,
     buffers: &'a mut Buffers,
-    application: ApplicationProtocol,
     close: CloseState,
     session_serial: u64,
     input: usize,
@@ -546,7 +487,6 @@ impl<'a> Session<'a> {
         buffers: &'a mut Buffers,
         peer: [u8; 32],
         time: Arc<dyn TimeProvider>,
-        application: ApplicationProtocol,
         now_ms: u64,
     ) -> Result<Self, Error> {
         let handshake_deadline = now_ms
@@ -564,7 +504,6 @@ impl<'a> Session<'a> {
         Ok(Self {
             connection,
             buffers,
-            application,
             close: CloseState::Disabled,
             session_serial,
             input: 0,
@@ -593,9 +532,6 @@ impl<'a> Session<'a> {
     /// cannot be constructed by a peer, a model or an application wire frame.
     pub fn local_echo_proof(&self) -> Option<EchoProof> {
         let peer = self.authenticated_peer()?;
-        if self.application != ApplicationProtocol::LocalEcho {
-            return None;
-        }
         let negotiated = match &self.connection {
             Connection::Client(connection) => connection.alpn_protocol(),
             Connection::Server(connection) => connection.alpn_protocol(),
@@ -657,8 +593,7 @@ impl<'a> Session<'a> {
         if count == 0 && !bytes.is_empty() {
             return Err(Error::WouldBlock);
         }
-        if self.application == ApplicationProtocol::LocalEcho
-            && !self.authenticated
+        if !self.authenticated
             && let Err(error) = self.cleartext_records.observe(&bytes[..count])
         {
             self.fail();
@@ -751,17 +686,11 @@ impl<'a> Session<'a> {
             self.fail();
             return Err(Error::Time);
         }
-        if self.output != 0
-            || self.received == PLAINTEXT_BUFFER
-            || (self.received != 0 && self.application != ApplicationProtocol::LocalEcho)
-        {
+        if self.output != 0 || self.received == PLAINTEXT_BUFFER {
             return Ok(());
         }
-        // SEC-N05: preserve previously authenticated plaintext while
-        // receiving the continuation of a fragmented Echo frame. Legacy
-        // cluster TLS intentionally retains its previous one-record-at-a-time
-        // backpressure contract. No additional
-        // allocation is made: append only to the unused fixed buffer tail.
+        // SEC-N05: append fragmented Echo data to the fixed buffer tail
+        // while retaining previously authenticated plaintext.
         let accepted = self.received;
         let incoming = &mut self.buffers.input[..self.input];
         let result = match &mut self.connection {
@@ -952,14 +881,13 @@ mod tests {
     fn entropy_failure_prevents_pairing_construction() {
         let mut provider = rustls::crypto::ring::default_provider();
         provider.secure_random = &MissingEntropy;
-        let result = Pairing::configure_application(
+        let result = Pairing::configure(
             CertificateDer::from(&include_bytes!("../tests/fixtures/a-test-cert.der")[..]),
             PrivatePkcs8KeyDer::from(&include_bytes!("../tests/fixtures/a-test-key.der")[..])
                 .into(),
             [1; 32],
             Arc::new(Time),
             provider,
-            ApplicationProtocol::LocalEcho,
         );
         assert!(matches!(result, Err(Error::Entropy)));
     }
@@ -975,7 +903,6 @@ mod tests {
     #[test]
     fn n07_key_material_never_reaches_key_log_or_diagnostics() {
         use alloc::format;
-        use rustls::KeyLog;
 
         let a_cert = CertificateDer::from(&include_bytes!("../tests/fixtures/a-test-cert.der")[..]);
         let b_cert = CertificateDer::from(&include_bytes!("../tests/fixtures/b-test-cert.der")[..]);
@@ -1066,9 +993,6 @@ mod tests {
         ];
         let diagnostics = [
             format!("{:?}", proof),
-            format!("{:?}", ApplicationProtocol::LocalEcho),
-            #[cfg(feature = "legacy-cluster-tls")]
-            format!("{:?}", ApplicationProtocol::LegacyCluster),
             format!("{:?}", Error::Identity),
             format!("{:?}", Error::Entropy),
             format!("{:?}", Error::Time),
@@ -1135,18 +1059,4 @@ mod tests {
             Err(Error::Closed)
         ));
     }
-}
-
-/// Canonical RFC8410 Ed25519 public key, validated by webpki first.
-pub fn public_key(certificate: &CertificateDer<'_>) -> Result<[u8; 32], Error> {
-    if certificate.as_ref().len() > MAX_CERTIFICATE {
-        return Err(Error::Identity);
-    }
-    let parsed = ParsedCertificate::try_from(certificate).map_err(|_| Error::Identity)?;
-    let spki = parsed.subject_public_key_info();
-    let bytes = spki.as_ref();
-    if bytes.len() != 44 || bytes[..12] != ED25519_SPKI_PREFIX {
-        return Err(Error::Identity);
-    }
-    Ok(core::array::from_fn(|i| bytes[i + 12]))
 }

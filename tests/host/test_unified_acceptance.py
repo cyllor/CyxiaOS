@@ -1,14 +1,13 @@
 """Acceptance rejects plausible-looking partial, stale and over-budget evidence."""
 import copy
 import hashlib
-import inspect
 import json
 from pathlib import Path
 import struct
 import tempfile
 import unittest
 from unittest.mock import patch
-from verify_unified import D8ControlDiagnostics, ROOT, attest_qemu, bind_build, capture, decode_final_diagnostics, initialize_d8_locations, profile, record_final_diagnostics, run, sha, validate, validate_rejection
+from verify_unified import D8ControlDiagnostics, ROOT, attest_qemu, bind_build, capture, decode_final_diagnostics, initialize_d8_locations, profile, record_final_diagnostics, sha, validate, validate_rejection
 from verify_domains import CONTROL_MAGIC, CONTROL_WORDS, REPLAY_MAGIC
 
 def bundle(owner=False):
@@ -56,12 +55,9 @@ class Acceptance(unittest.TestCase):
                 document,
             )
 
-    def test_d8_diagnostic_scheduling_is_after_completion_check_and_never_catches_up(self):
+    def test_d8_diagnostic_scheduling_advances_from_latest_sample(self):
         diagnostic = D8ControlDiagnostics(Path('.'), interval_seconds=2.0)
         self.assertEqual(diagnostic.next_sample_at(17.5), 19.5)
-        source = inspect.getsource(run)
-        self.assertLess(source.index("if complete:"), source.index('d8_diagnostic.sample('))
-        self.assertNotIn('while next_d8_diagnostic <=', source)
 
     def test_d8_diagnostic_double_reads_without_stopping_and_keeps_only_stable_records(self):
         def control(*, changed=False):
@@ -342,15 +338,15 @@ class Acceptance(unittest.TestCase):
                 return 'f8ed81651e61d9c2166df6121ce2af0f44f06b3e\n'
             status=''.join(f' M {name}\n' for name in files)
             with patch('verify_qemu_attestation.PATCHED_QEMU_SOURCE_SHA256',hashes), \
-                 patch('verify_unified.subprocess.check_output',side_effect=output), \
-                 patch('verify_unified.subprocess.run') as run:
+                 patch('verify_qemu_attestation.subprocess.check_output',side_effect=output), \
+                 patch('verify_qemu_attestation.subprocess.run') as run:
                 run.return_value.stdout=status;run.return_value.returncode=0
                 proof=attest_qemu(binary,source)
                 self.assertEqual(proof['qemu_source_commit'],'f8ed81651e61d9c2166df6121ce2af0f44f06b3e')
                 (source/files[0]).write_text('substituted')
                 with self.assertRaisesRegex(ValueError,'patched QEMU source differs'):
                     attest_qemu(binary,source)
-            with patch('verify_unified.subprocess.check_output',return_value='QEMU emulator version 10.2.2 (v10.2.2-dirty)\n'):
+            with patch('verify_qemu_attestation.subprocess.check_output',return_value='QEMU emulator version 10.2.2 (v10.2.2-dirty)\n'):
                 with self.assertRaisesRegex(ValueError,'source attestation'):
                     attest_qemu(binary,None)
     def test_joint_checks_cannot_accept_partial_evidence(self):

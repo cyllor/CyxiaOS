@@ -1,4 +1,4 @@
-#[path = "../../kernel/src/runtime/cluster/unified_runtime_loop.rs"]
+#[path = "../../kernel/src/diagnostics/runtime_loop_evidence.rs"]
 mod evidence;
 
 #[test]

@@ -1,4 +1,4 @@
-//! Protected ordinary-workload owner for paired native replay. Requests are
+//! Protected ordinary-workload owner for same-device replay. Requests are
 //! retained before their logical release and completed only by real owners.
 use crate::learning_history::{FrozenScope, ReplayChecks, TrialKind};
 use core::{
@@ -83,13 +83,12 @@ mod owner;
 use crate::domain_control::replay::Token;
 use cyxia_prototype::policy::Snapshot;
 static DOMAIN: AtomicU16 = AtomicU16::new(0);
-fn network(domain: u16) -> bool {
+pub(crate) fn retired_network_family(domain: u16) -> bool {
     matches!(domain, 10 | 12 | 16)
 }
 pub fn init() -> Result<(), Error> {
     owner::init()?;
     crate::domain_services::replay_serial::init()?;
-    crate::domain_network::replay::init()?;
     crate::learning_evidence::register_schedule_owner_at(OWNER, schedule_check)
         .map_err(|_| Error::NotReady)
 }
@@ -99,24 +98,21 @@ fn schedule_check(
     id: u64,
     release_ns: u64,
 ) -> Result<u64, learning::Error> {
-    if network(DOMAIN.load(Ordering::Acquire)) {
-        crate::domain_network::replay::schedule_check(run, owner, id, release_ns)
-    } else {
-        self::owner::schedule_check(run, owner, id, release_ns)
-    }
+    self::owner::schedule_check(run, owner, id, release_ns)
 }
 pub fn prepare(family: Family, seed: u64, kind: TrialKind) -> Result<Option<Prepared>, Error> {
     if cyxia_arch_aarch64::cpu::slot() != 0 {
         return Err(Error::Auth);
+    }
+    if retired_network_family(family.domain) {
+        return Err(Error::Unsupported);
     }
     match DOMAIN.compare_exchange(0, family.domain, Ordering::AcqRel, Ordering::Acquire) {
         Ok(_) => (),
         Err(old) if old == family.domain => (),
         Err(_) => return Err(Error::Busy),
     }
-    if network(family.domain) {
-        crate::domain_network::replay::prepare(family, seed, kind)
-    } else if family.domain == 15 {
+    if family.domain == 15 {
         crate::domain_services::replay_serial::prepare(family, seed, kind)
     } else {
         owner::prepare(family, seed, kind)
@@ -129,6 +125,9 @@ pub fn bind_preparation(
         return Err(Error::Auth);
     }
     crate::domain_control::replay::verify_preparation(preparation)?;
+    if retired_network_family(preparation.family.domain) {
+        return Err(Error::Unsupported);
+    }
     match DOMAIN.compare_exchange(
         0,
         preparation.family.domain,
@@ -139,9 +138,7 @@ pub fn bind_preparation(
         Err(old) if old == preparation.family.domain => (),
         Err(_) => return Err(Error::Busy),
     }
-    if network(preparation.family.domain) {
-        crate::domain_network::replay::bind_preparation(preparation)
-    } else if preparation.family.domain == 15 {
+    if preparation.family.domain == 15 {
         crate::domain_services::replay_serial::bind_preparation(preparation)
     } else {
         owner::bind_preparation(preparation)
@@ -154,9 +151,7 @@ pub fn abort_prepared(
     if DOMAIN.load(Ordering::Acquire) != preparation.family.domain {
         return Err(Error::Stale);
     }
-    if network(preparation.family.domain) {
-        crate::domain_network::replay::abort_prepared(preparation)
-    } else if preparation.family.domain == 15 {
+    if preparation.family.domain == 15 {
         crate::domain_services::replay_serial::abort_prepared(preparation)
     } else {
         owner::abort_prepared(preparation)
@@ -169,9 +164,7 @@ pub fn settled_prepared(
     if DOMAIN.load(Ordering::Acquire) != preparation.family.domain {
         return Err(Error::Stale);
     }
-    if network(preparation.family.domain) {
-        crate::domain_network::replay::settled_prepared(preparation)
-    } else if preparation.family.domain == 15 {
+    if preparation.family.domain == 15 {
         crate::domain_services::replay_serial::settled_prepared(preparation)
     } else {
         owner::settled_prepared(preparation)
@@ -183,9 +176,7 @@ pub fn prepared_failure(
     if DOMAIN.load(Ordering::Acquire) != preparation.family.domain {
         return Err(Error::Stale);
     }
-    if network(preparation.family.domain) {
-        crate::domain_network::replay::prepared_failure(preparation)
-    } else if preparation.family.domain == 15 {
+    if preparation.family.domain == 15 {
         crate::domain_services::replay_serial::prepared_failure(preparation)
     } else {
         owner::prepared_failure(preparation)
@@ -203,9 +194,7 @@ pub fn release_prepared(
     if DOMAIN.load(Ordering::Acquire) != preparation.family.domain {
         return Err(Error::Stale);
     }
-    if network(preparation.family.domain) {
-        crate::domain_network::replay::release_prepared(preparation)?;
-    } else if preparation.family.domain == 15 {
+    if preparation.family.domain == 15 {
         crate::domain_services::replay_serial::release_prepared(preparation)?;
     } else {
         owner::release_prepared(preparation)?;
@@ -240,9 +229,7 @@ pub fn abort_unactivated(
     if DOMAIN.load(Ordering::Acquire) != preparation.family.domain {
         return Err(Error::Stale);
     }
-    if network(preparation.family.domain) {
-        crate::domain_network::replay::abort_unactivated(preparation, scope)
-    } else if preparation.family.domain == 15 {
+    if preparation.family.domain == 15 {
         crate::domain_services::replay_serial::abort_unactivated(preparation, scope)
     } else {
         owner::abort_unactivated(preparation, scope)
@@ -255,9 +242,7 @@ pub fn settled_unactivated(
     if DOMAIN.load(Ordering::Acquire) != preparation.family.domain {
         return Err(Error::Stale);
     }
-    if network(preparation.family.domain) {
-        crate::domain_network::replay::settled_unactivated(preparation, scope)
-    } else if preparation.family.domain == 15 {
+    if preparation.family.domain == 15 {
         crate::domain_services::replay_serial::settled_unactivated(preparation, scope)
     } else {
         owner::settled_unactivated(preparation, scope)
@@ -276,9 +261,7 @@ pub fn release_unactivated(
     if DOMAIN.load(Ordering::Acquire) != preparation.family.domain {
         return Err(Error::Stale);
     }
-    if network(preparation.family.domain) {
-        crate::domain_network::replay::release_unactivated(preparation, scope)?;
-    } else if preparation.family.domain == 15 {
+    if preparation.family.domain == 15 {
         crate::domain_services::replay_serial::release_unactivated(preparation, scope)?;
     } else {
         owner::release_unactivated(preparation, scope)?;
@@ -289,8 +272,7 @@ pub fn release_unactivated(
 macro_rules! route {
     ($method:ident $(, $arg:expr)*) => {{
         let domain = DOMAIN.load(Ordering::Acquire);
-        if network(domain) { crate::domain_network::replay::$method($($arg),*) }
-        else if domain == 15 { crate::domain_services::replay_serial::$method($($arg),*) }
+        if domain == 15 { crate::domain_services::replay_serial::$method($($arg),*) }
         else if domain != 0 { owner::$method($($arg),*) }
         else { Err(Error::NotReady) }
     }};
@@ -326,9 +308,7 @@ pub fn release(run: RunKey) -> Result<(), Error> {
 }
 pub fn before_first(token: Token, snapshot: Snapshot) -> Result<(), Error> {
     let domain = DOMAIN.load(Ordering::Acquire);
-    if network(domain) {
-        crate::domain_network::replay::before_first(token, snapshot)
-    } else if domain == 15 {
+    if domain == 15 {
         Ok(())
     } else if domain != 0 {
         owner::before_first(token, snapshot)
@@ -338,9 +318,7 @@ pub fn before_first(token: Token, snapshot: Snapshot) -> Result<(), Error> {
 }
 pub fn prewarm_step() -> Result<(), Error> {
     let domain = DOMAIN.load(Ordering::Acquire);
-    if network(domain) {
-        crate::domain_network::replay::prewarm_step()
-    } else if domain == 0 || domain == 15 {
+    if domain == 0 || domain == 15 {
         Ok(())
     } else {
         owner::prewarm_step()
@@ -348,9 +326,7 @@ pub fn prewarm_step() -> Result<(), Error> {
 }
 pub fn quiescent() -> bool {
     let domain = DOMAIN.load(Ordering::Acquire);
-    if network(domain) {
-        crate::domain_network::replay::quiescent()
-    } else if domain == 15 {
+    if domain == 15 {
         !crate::domain_services::replay_serial::reserved()
     } else {
         domain == 0 && owner::quiescent()
@@ -369,8 +345,6 @@ macro_rules! bounded_check {
         let domain = DOMAIN.load(Ordering::Acquire);
         if domain == 0 || domain != scope.family.domain {
             Err(learning::Error::Stale)
-        } else if network(domain) {
-            crate::domain_network::replay::$method($($arg),*)
         } else if domain == 15 {
             crate::domain_services::replay_serial::$method($($arg),*)
         } else {
@@ -402,7 +376,7 @@ pub(crate) fn check_closing_bounded(
 /// Unknown sources remain incomplete. Only a still-live, explicitly known
 /// owner outside this frozen roster may be omitted from the trial cost.
 pub fn outside_source(
-    run: RunKey,
+    _run: RunKey,
     key: ObjectKey,
     class: CpuClass,
 ) -> Result<bool, learning::Error> {
@@ -418,9 +392,6 @@ pub fn outside_source(
     }
     if crate::domain_services::replay::outside_source(key, class).map_err(known)? {
         return Ok(true);
-    }
-    if network(DOMAIN.load(Ordering::Acquire)) {
-        return crate::domain_network::replay::outside_source(run, key, class);
     }
     Ok(false)
 }

@@ -209,7 +209,6 @@ pub(crate) fn run(identity: BootIdentity<'_>, entropy: &mut EntropyFill<'_>) -> 
     assert_eq!(cpu::slot(), 0);
     // SAFETY: this standalone diagnostic owns CPU0. The ordinary diagnostic
     // entry has not initialized the local execution counter.
-    #[cfg(not(feature = "unified-runtime"))]
     unsafe {
         timer::init_cpu_accounting();
     }

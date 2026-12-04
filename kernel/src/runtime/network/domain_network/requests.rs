@@ -8,7 +8,7 @@ use cyxia_prototype::domains::{Error, ObjectKey};
 use sha2::{Digest, Sha256};
 #[path = "requests_diagnostic.rs"]
 pub(crate) mod diagnostic;
-#[path = "../../../../../user/prototype-cluster/src/application.rs"]
+#[path = "requests_wire.rs"]
 pub(crate) mod wire;
 
 const CAPACITY: usize = 32;
@@ -294,7 +294,7 @@ impl<const H: usize> Queue<H> {
             || value.finished_ns < r.submitted_ns
             || value.finished_ns > now
             || r.target != value.target
-            || !matches!(r.state, wire::LOCAL | wire::REMOTE | wire::REJECTED)
+            || !matches!(r.state, wire::LOCAL | wire::REJECTED)
             || !matches!(value.outcome, 1 | 2)
             || value.outcome == 1 && (r.state == wire::REJECTED || value.value != r.expected)
         {

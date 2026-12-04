@@ -15,8 +15,6 @@ use cyxia_prototype::learning::{
 mod candidate_window;
 #[path = "replay/config_diagnostic.rs"]
 mod config_diagnostic;
-#[path = "replay/fixture.rs"]
-mod fixture;
 #[path = "replay/lifecycle.rs"]
 pub(crate) mod lifecycle;
 #[path = "replay/quiescing_diagnostic.rs"]
@@ -249,9 +247,6 @@ struct Configuration {
 pub struct OwnerChecks {
     pub owner: ObjectKey,
     pub baseline: fn(LearningFamily, ObjectKey, Action) -> Result<(), Error>,
-    /// Stop-offer is a deterministic operation, outside the AI Action ABI.
-    /// Its implementation must keep old quotes' TTL and report actual custody.
-    pub stop_offer: fn(Token, ObjectKey, Snapshot) -> Result<Receipt, Error>,
     /// Authenticate real pre-owned warmup before opening the first capture.
     /// Busy is a readiness result, not a first candidate or an execution ack.
     pub before_first: fn(Token, Snapshot) -> Result<(), Error>,
@@ -262,12 +257,6 @@ pub struct OwnerChecks {
     pub prepared_settled: fn(Preparation) -> Result<(), Error>,
     pub unactivated_settled:
         fn(Preparation, &crate::learning_history::FrozenScope) -> Result<(), Error>,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Spectator {
-    owner: ObjectKey,
-    trial_id: u64,
-    fixture: Option<fixture::Fixed>,
 }
 /// Scheduling custody for the current actually committed candidate. First
 /// identity stays in Root; a renewal cannot replace unresolved custody here.
@@ -289,10 +278,8 @@ struct Root {
     serial: u64,
     preparing: Option<Preparing>,
     request: Option<Request>,
-    spectator: Option<Spectator>,
     token: Option<Token>,
     advanced_from: Option<Token>,
-    fixture: fixture::Ledger,
     phase: Phase,
     model: Option<ModelBinding>,
     first: Option<Snapshot>,
@@ -315,7 +302,6 @@ struct Root {
     baseline_count: usize,
     closing: Option<Receipt>,
     unpublished: Option<UnpublishedClose>,
-    stop_closing: Option<Snapshot>,
     fault: Option<Error>,
 }
 impl Root {
@@ -325,10 +311,8 @@ impl Root {
             serial: 0,
             preparing: None,
             request: None,
-            spectator: None,
             token: None,
             advanced_from: None,
-            fixture: fixture::Ledger::new(),
             phase: Phase::Complete,
             model: None,
             first: None,
@@ -351,7 +335,6 @@ impl Root {
             baseline_count: 0,
             closing: None,
             unpublished: None,
-            stop_closing: None,
             fault: None,
         }
     }
@@ -671,9 +654,7 @@ pub fn register_owner(checks: OwnerChecks) -> Result<(), Error> {
         Ok(())
     })
 }
-/// Block new AI work before local owners read/reset an initial image. Network
-/// preparations first obtain a peer reservation using stable NodeID arbitration;
-/// their identity alone must not freeze both local roots into a mutual wait.
+/// Block new AI work before local owners read or reset the initial image.
 pub fn begin_preparation(
     owner: ObjectKey,
     trial_id: u64,
@@ -683,6 +664,9 @@ pub fn begin_preparation(
 ) -> Result<Preparation, Error> {
     with(|s| {
         authorized(s)?;
+        if matches!(family.domain, 10 | 12 | 16) {
+            return Err(Error::Unsupported);
+        }
         family_index(family.domain, family.kind)?;
         if owner.id == 0
             || owner.generation == 0
@@ -705,9 +689,6 @@ pub fn begin_preparation(
             };
         }
         let r = root_mut();
-        if r.spectator.is_some() {
-            return Err(Error::Busy);
-        }
         if let Some(q) = r.request {
             if r.phase != Phase::Complete
                 || q.owner != owner
@@ -737,11 +718,10 @@ pub fn begin_preparation(
             kind,
             started_ns: now(),
         };
-        let gate = !matches!(family.domain, 10 | 12 | 16);
         r.preparing = Some(Preparing {
             identity,
-            gate,
-            ready: !gate,
+            gate: true,
+            ready: false,
             claimed: false,
             cursor: 0,
             inherited: r.token,
@@ -1065,25 +1045,6 @@ pub fn verify_preparation_close(close: PreparationClose) -> Result<(), Error> {
         }
     })
 }
-pub(crate) fn mark_preparation_archived(
-    proof: crate::learning_replay::preparation_archive::Export,
-) -> Result<(), Error> {
-    with(|s| {
-        authorized(s)?;
-        let p = root_mut().preparing.as_mut().ok_or(Error::Stale)?;
-        if p.close != Some(proof.close())
-            || proof.bytes() == 0
-            || proof.digest() == [0; 32]
-            || proof.object().id == 0
-            || proof.object().generation == 0
-            || proof.offset().checked_add(proof.bytes() as u64).is_none()
-        {
-            return Err(Error::Conflict);
-        }
-        p.archived = true;
-        Ok(())
-    })
-}
 pub fn preparation_archived(preparation: Preparation) -> bool {
     with(|_| {
         Ok(root()
@@ -1100,7 +1061,7 @@ pub fn release_preparation(preparation: Preparation) -> Result<(), Error> {
             return Err(Error::Busy);
         }
         if let Some(token) = p.bound.or(p.inherited) {
-            if root().token != Some(token) || root().spectator.is_some() {
+            if root().token != Some(token) {
                 return Err(Error::Stale);
             }
             let r = root_mut();
@@ -1134,6 +1095,9 @@ fn preparation_matches(r: &Root, request: Request) -> Result<(), Error> {
 pub fn reserve(request: Request) -> Result<Token, Error> {
     with(|s| {
         authorized(s)?;
+        if matches!(request.family.domain, 10 | 12 | 16) {
+            return Err(Error::Unsupported);
+        }
         let checks = *root()
             .registered
             .iter()
@@ -1153,9 +1117,6 @@ pub fn reserve(request: Request) -> Result<Token, Error> {
         family_index(request.family.domain, request.family.kind)?;
         (checks.baseline)(request.family, request.target, request.baseline)?;
         let r = root_mut();
-        if r.spectator.is_some() {
-            return Err(Error::Busy);
-        }
         if let Some(old) = r.request {
             return if old.owner == request.owner
                 && old.trial_id == request.trial_id
@@ -1206,7 +1167,6 @@ pub fn reserve(request: Request) -> Result<Token, Error> {
         r.baseline_count = 0;
         r.closing = None;
         r.unpublished = None;
-        r.stop_closing = None;
         r.fault = None;
         r.hashing = None;
         if let Some(p) = r.preparing.as_mut() {
@@ -1279,7 +1239,6 @@ pub fn advance(old: Token, request: Request) -> Result<Token, Error> {
         r.baseline_count = 0;
         r.closing = None;
         r.unpublished = None;
-        r.stop_closing = None;
         if let Some(p) = r.preparing.as_mut() {
             p.bound = Some(token);
         }
@@ -1289,7 +1248,6 @@ pub fn advance(old: Token, request: Request) -> Result<Token, Error> {
 pub(super) fn allows_at(domain: u16, kind: u16, target: ObjectKey, at: u64) -> bool {
     let r = root();
     if r.lifecycle.closing().is_some()
-        || r.spectator.is_some()
         || r.preparing
             .is_some_and(|p| p.gate && (p.bound.is_none() || p.failure.is_some()))
     {
@@ -1309,7 +1267,6 @@ pub(super) fn allows_at(domain: u16, kind: u16, target: ObjectKey, at: u64) -> b
 pub(super) fn allows_action_at(action: Action, target: ObjectKey, at: u64) -> bool {
     let r = root();
     if r.lifecycle.closing().is_some()
-        || r.spectator.is_some()
         || r.preparing
             .is_some_and(|p| p.gate && (p.bound.is_none() || p.failure.is_some()))
     {
@@ -1324,246 +1281,13 @@ pub(super) fn allows_action_at(action: Action, target: ObjectKey, at: u64) -> bo
 pub fn active() -> bool {
     with(|_| {
         Ok(root().request.is_some()
-            || root().spectator.is_some()
             || root().preparing.is_some_and(|p| p.gate))
     })
     .unwrap_or(true)
 }
 pub(super) fn model_change_allowed() -> bool {
     root().request.is_none()
-        && root().spectator.is_none()
         && root().preparing.is_none_or(|p| !p.gate)
-}
-
-/// A partner contributes real work and billing while all of its policy
-/// configuration stays frozen. It has no selected family or action permit.
-pub fn reserve_spectator(owner: ObjectKey, trial_id: u64) -> Result<Token, Error> {
-    reserve_spectator_inner(owner, trial_id, None)
-}
-pub fn reserve_spectator_with_fixture(
-    owner: ObjectKey,
-    trial_id: u64,
-    target: ObjectKey,
-    action: Action,
-) -> Result<Token, Error> {
-    if action != Action::OfferCpu(100) || target.id == 0 || target.generation == 0 {
-        return Err(Error::Auth);
-    }
-    reserve_spectator_inner(owner, trial_id, Some(fixture::Fixed { target, action }))
-}
-fn reserve_spectator_inner(
-    owner: ObjectKey,
-    trial_id: u64,
-    fixed: Option<fixture::Fixed>,
-) -> Result<Token, Error> {
-    with(|s| {
-        authorized(s)?;
-        if trial_id == 0 || !root().registered.iter().flatten().any(|o| o.owner == owner) {
-            return Err(Error::Auth);
-        }
-        if let Some(f) = fixed {
-            let check = root()
-                .registered
-                .iter()
-                .flatten()
-                .find(|o| o.owner == owner)
-                .ok_or(Error::Auth)?
-                .baseline;
-            check(
-                LearningFamily {
-                    domain: f.action.domain(),
-                    kind: f.action.kind(),
-                },
-                f.target,
-                f.action,
-            )?;
-        }
-        let r = root_mut();
-        if r.request.is_some() || r.preparing.is_some_and(|p| p.gate) {
-            return Err(Error::Busy);
-        }
-        if let Some(old) = r.spectator {
-            return if old
-                == (Spectator {
-                    owner,
-                    trial_id,
-                    fixture: fixed,
-                }) {
-                r.token.ok_or(Error::Stale)
-            } else {
-                Err(Error::Busy)
-            };
-        }
-        if s.model_gate.as_ref().is_none_or(|g| {
-            g.permit().is_some() || g.closing().is_some() || g.restoration_request().is_some()
-        }) || crate::learning_canary::owns_output()
-        {
-            return Err(Error::Busy);
-        }
-        r.serial = r.serial.checked_add(1).ok_or(Error::Overflow)?;
-        let token = Token {
-            id: r.serial,
-            boot_epoch: s.boot,
-            owner,
-        };
-        r.spectator = Some(Spectator {
-            owner,
-            trial_id,
-            fixture: fixed,
-        });
-        r.token = Some(token);
-        r.advanced_from = None;
-        r.fixture = fixture::Ledger::new();
-        r.phase = Phase::Quiescing;
-        r.model = Some(s.registry.model());
-        r.first = None;
-        r.first_ready = false;
-        r.candidate_window = candidate_window::Window::new();
-        r.lifecycle = lifecycle::CloseGate::new();
-        r.rejected = None;
-        r.digest = [0; 32];
-        r.count = 0;
-        r.family = 0;
-        r.ordinal = 0;
-        r.cursor = 0;
-        r.selected = None;
-        r.initial = None;
-        r.candidate_publication = None;
-        r.renew_after = 0;
-        r.baseline_count = 0;
-        r.closing = None;
-        r.unpublished = None;
-        r.stop_closing = None;
-        r.fault = None;
-        r.hashing = None;
-        Ok(token)
-    })
-}
-pub fn advance_spectator(old: Token, trial_id: u64) -> Result<Token, Error> {
-    with(|s| {
-        authorized(s)?;
-        if root().advanced_from == Some(old)
-            && root()
-                .spectator
-                .is_some_and(|q| q.owner == old.owner && q.trial_id == trial_id)
-        {
-            return root().token.ok_or(Error::Stale);
-        }
-        if root().token != Some(old) {
-            return Err(Error::Stale);
-        }
-        let q = root().spectator.ok_or(Error::Stale)?;
-        if q.owner != old.owner
-            || trial_id <= q.trial_id
-            || root().phase != Phase::Frozen
-            || root().fault.is_some()
-        {
-            return Err(Error::Busy);
-        }
-        let settled = root()
-            .registered
-            .iter()
-            .flatten()
-            .find(|v| v.owner == q.owner)
-            .ok_or(Error::Auth)?
-            .settled;
-        settled(old)?;
-        let r = root_mut();
-        r.serial = r.serial.checked_add(1).ok_or(Error::Overflow)?;
-        let token = Token {
-            id: r.serial,
-            boot_epoch: s.boot,
-            owner: q.owner,
-        };
-        r.spectator = Some(Spectator { trial_id, ..q });
-        r.advanced_from = Some(old);
-        r.token = Some(token);
-        r.stop_closing = None;
-        Ok(token)
-    })
-}
-pub fn stop_spectator_fixture(token: Token) -> Result<bool, Error> {
-    with(|s| {
-        authorized(s)?;
-        if root().token != Some(token) || root().spectator.is_none() {
-            return Err(Error::Stale);
-        }
-        fixture::stop(s, token)
-    })
-}
-pub fn release_spectator(token: Token) -> Result<(), Error> {
-    with(|s| {
-        authorized(s)?;
-        let r = root();
-        if r.token != Some(token) || r.spectator.is_none_or(|v| v.owner != token.owner) {
-            return Err(Error::Stale);
-        }
-        if !fixture::closed(r) {
-            return Err(Error::Busy);
-        }
-        if let Some(fault) = r.fault {
-            if r.phase != Phase::Faulted {
-                return Err(Error::Busy);
-            }
-            // A started partner still owns real work after a root fault. Only
-            // its protected, excluded, fully exported ledger can authorize
-            // release; the original fixture must also have truly stopped.
-            crate::peer_replay::faulted_settled(token, fault)?;
-        } else if r.phase != Phase::Frozen {
-            return Err(Error::Busy);
-        }
-        let checks = *r
-            .registered
-            .iter()
-            .flatten()
-            .find(|o| o.owner == token.owner)
-            .ok_or(Error::NotReady)?;
-        (checks.settled)(token)?;
-        let r = root_mut();
-        r.spectator = None;
-        r.token = None;
-        r.phase = Phase::Complete;
-        Ok(())
-    })
-}
-/// A peer reservation that never opened its observation may be abandoned only
-/// after its registered owner proves zero live work/credits and its real fixed
-/// fixture has stopped. A root scan/configuration fault is retained in the
-/// signed negative preparation receipt, rather than turned into an adoption.
-pub fn release_spectator_prepared(token: Token) -> Result<bool, Error> {
-    with(|s| {
-        authorized(s)?;
-        if root().token != Some(token) || root().spectator.is_none_or(|p| p.owner != token.owner) {
-            return Err(Error::Stale);
-        }
-        if s.job.is_some()
-            || s.owner.prepared_count != 0
-            || s.owner
-                .desired
-                .iter()
-                .flatten()
-                .any(execution_blocks_replacement)
-        {
-            return Ok(false);
-        }
-        if !fixture::stop(s, token)? {
-            return Ok(false);
-        }
-        let check = root()
-            .registered
-            .iter()
-            .flatten()
-            .find(|o| o.owner == token.owner)
-            .ok_or(Error::Auth)?
-            .settled;
-        check(token)?;
-        let r = root_mut();
-        r.spectator = None;
-        r.token = None;
-        r.phase = Phase::Complete;
-        r.fault = None;
-        Ok(true)
-    })
 }
 
 /// Runs at the first real candidate-generation entry, before encoding. The
@@ -2002,10 +1726,6 @@ fn check_configs(s: &State, r: &mut Root) -> Result<(), Error> {
             r.cursor = 0;
         }
         let c = r.configs[r.cursor].ok_or(Error::Conflict)?;
-        if fixture::skip_config(r, c) {
-            r.cursor += 1;
-            continue;
-        }
         let f =
             s.owner.families[family_index(c.family.domain, c.family.kind)?].ok_or(Error::Stale)?;
         let actual = (f.current)(c.family.domain, c.family.kind, c.target);
@@ -2022,7 +1742,7 @@ fn check_configs(s: &State, r: &mut Root) -> Result<(), Error> {
                         boot: r.token.map_or(0, |t| t.boot_epoch),
                         trial: r
                             .request
-                            .map_or(r.spectator.map_or(0, |q| q.trial_id), |q| q.trial_id),
+                            .map_or(0, |q| q.trial_id),
                         kind: r
                             .request
                             .map_or(0, |q| if q.kind == TrialKind::Candidate { 1 } else { 2 }),
@@ -2048,51 +1768,8 @@ fn check_configs(s: &State, r: &mut Root) -> Result<(), Error> {
 pub fn poll(token: Token) -> Result<Status, Error> {
     with(|s| {
         authorized(s)?;
-        if root().token != Some(token) || (root().request.is_none() && root().spectator.is_none()) {
-            return Err(Error::Stale);
-        }
-        // A version-zero Registry failure is terminal even when its domain
-        // code is Busy. Expose that retained spectator failure instead of
-        // reissuing the same positive fixture forever. The separate stop /
-        // release_prepared entries still reconcile its original obligations.
-        if root().spectator.is_some() && root().fault.is_some() {
-            return status(s, root());
-        }
-        if let Err(error) = fixture::poll(s, token) {
-            if root().phase == Phase::Quiescing {
-                // [DEBUG-v15-replay-gate] No predicate clock was reached.
-                let mut gate = quiescing_diagnostic::Event::new();
-                gate.0[..2].copy_from_slice(&[token.boot_epoch, token.id]);
-                if let Some(q) = root().request {
-                    gate.0[2..7].copy_from_slice(&[
-                        q.trial_id,
-                        q.family.domain as u64,
-                        q.family.kind as u64,
-                        q.target.id,
-                        q.target.generation,
-                    ]);
-                }
-                gate.0[7] = root().phase as u64;
-                gate.0[8] = 7;
-                gate.0[10] = root().cursor as u64;
-                gate.0[12] = root().cursor as u64;
-                gate.0[43] = error as u64 + 1;
-                gate.publish();
-            }
-            if root().spectator.is_some() {
-                if root().fault.is_none()
-                    && !matches!(error, Error::Busy | Error::Again | Error::NotReady)
-                {
-                    fail(root_mut(), error);
-                }
-                if root().fault.is_some() {
-                    return status(s, root());
-                }
-            }
-            return Err(error);
-        }
         let r = root_mut();
-        if r.token != Some(token) || (r.request.is_none() && r.spectator.is_none()) {
+        if r.token != Some(token) || r.request.is_none() {
             return Err(Error::Stale);
         }
         let q = r.request;
@@ -2139,10 +1816,7 @@ pub fn poll(token: Token) -> Result<Status, Error> {
                         continue;
                     };
                     let blocks = execution_blocks_replacement(d);
-                    let live = !blocks
-                        && !fixture::skip_wait(r, d)
-                        && !d.action.one_shot()
-                        && d.stamp.live(at);
+                    let live = !blocks && !d.action.one_shot() && d.stamp.live(at);
                     if blocks || live {
                         gate.0[8] = if blocks { 2 } else { 3 };
                         gate.0[13] = (r.cursor + offset + 1) as u64;
@@ -2192,21 +1866,17 @@ pub fn poll(token: Token) -> Result<Status, Error> {
                 gate.0[12] = end as u64;
                 gate.0[8] = 4;
                 if end == s.owner.desired.len() {
-                    let ready = fixture::ready(r);
                     gate.0[41] = 1;
-                    gate.0[42] = u64::from(ready);
-                    gate.0[8] = if ready { 6 } else { 5 };
-                    if ready {
-                        r.phase = Phase::Scanning;
-                        r.cursor = 0;
-                        gate.0[12] = 0;
-                        let mut h = Sha256::new();
-                        h.update(b"CYXIA_NATIVE_FROZEN_CONFIGURATION_1.3\0");
-                        h.update(s.registry.model().model_hash);
-                        // Dynamic object identity and selected parameters are read
-                        // from actual owners below. Trial IDs are not reset proof.
-                        r.hashing = Some(h);
-                    }
+                    gate.0[42] = 1;
+                    gate.0[8] = 6;
+                    r.phase = Phase::Scanning;
+                    r.cursor = 0;
+                    gate.0[12] = 0;
+                    let mut h = Sha256::new();
+                    h.update(b"CYXIA_NATIVE_FROZEN_CONFIGURATION_1.3\0");
+                    h.update(s.registry.model().model_hash);
+                    // Dynamic owner identity and parameters are read below.
+                    r.hashing = Some(h);
                 }
                 gate.publish();
             }
@@ -2506,12 +2176,6 @@ impl BaselineScope {
             if self.target == q.target {
                 return Ok(());
             }
-        } else if r
-            .spectator
-            .and_then(|q| q.fixture)
-            .is_some_and(|f| f.target == self.target && f.action == self.action)
-        {
-            return Ok(());
         }
         Err(Error::Auth)
     }
@@ -2633,41 +2297,6 @@ fn publish_baseline_traced(
         snapshot = root().first.ok_or(Error::Stale)?;
     }
     trace.used = snapshot;
-    if action == Action::OfferCpu(0) {
-        // The asynchronous owner must see the same command and original
-        // deadline on every retry. Closing is a distinct real command.
-        let stop_snapshot = if closing {
-            if let Some(old) = root().stop_closing {
-                old
-            } else {
-                root_mut().stop_closing = Some(snapshot);
-                s.sequence = sequence;
-                snapshot
-            }
-        } else {
-            let first = root().first.ok_or(Error::NotReady)?;
-            s.sequence = s.sequence.max(first.sequence);
-            first
-        };
-        trace.stage = 14;
-        trace.used = stop_snapshot;
-        let actual = (root()
-            .registered
-            .iter()
-            .flatten()
-            .find(|o| o.owner == q.owner)
-            .ok_or(Error::NotReady)?
-            .stop_offer)(token, q.target, stop_snapshot)?;
-        if actual.action != action
-            || actual.apply.target != q.target
-            || actual.apply.boot_epoch != token.boot_epoch
-            || actual.state != ExecutionState::Applied
-            || actual.stamp.installed_until_ns != 0
-        {
-            return Err(Error::NotReady);
-        }
-        return Ok(actual);
-    }
     publish_value_traced(
         s,
         token,
@@ -2681,45 +2310,6 @@ fn publish_baseline_traced(
             started: publication_started.ok_or(Error::NotReady)?,
         },
     )
-}
-fn publish_value(
-    s: &mut State,
-    token: Token,
-    target: ObjectKey,
-    action: Action,
-    snapshot: Snapshot,
-) -> Result<Receipt, Error> {
-    let mut trace = PublicationTrace {
-        used: snapshot,
-        ..PublicationTrace::default()
-    };
-    let publication_started = policy::Clock::read(&mut NativeClock);
-    let result =
-        crate::domain_tasks::reserve_baseline_publication(action, target).and_then(|task| {
-            let core_service = reserve_core_baseline_service(s, action)?;
-            publish_value_traced(
-                s,
-                token,
-                target,
-                action,
-                snapshot,
-                &mut trace,
-                BaselineAdmission {
-                    task,
-                    core_service,
-                    started: publication_started,
-                },
-            )
-        });
-    if let Err(error) = result {
-        publication_failure(s, token, false, &trace, error);
-    }
-    result
-}
-struct BaselineAdmission {
-    task: Option<crate::domain_tasks::BaselinePublication>,
-    core_service: Option<crate::domain_tasks::CoreSetServiceAuthority>,
-    started: policy::PublicationTime,
 }
 fn publish_value_traced(
     s: &mut State,
@@ -2818,12 +2408,6 @@ fn publish_value_traced(
     // Candidate/manifest work is already charged by Prefix. The publication
     // cap starts at the actual input-to-root boundary, while its wall deadline
     // and immutable snapshot still come from the original generation.
-    let diagnostic_generations = [
-        snapshot.core_generation,
-        s.owner.context.core_generation,
-        snapshot.ledger_generation,
-        s.owner.context.ledger_generation,
-    ];
     let mut executor = Executor {
         owner: &mut s.owner,
         scope: BaselineScope {
@@ -2850,18 +2434,9 @@ fn publish_value_traced(
         score_count: 0,
         resolved_slots: [0; 16],
         resolved_count: 0,
-        provenance: if crate::learning_replay::bounded_profile() {
-            submission::Facts::new(snapshot.sequence, false, diagnostic_generations, true)
-        } else {
-            submission::Facts::disabled()
-        },
+        provenance: submission::Facts::disabled(),
     };
     trace.stage = 12;
-    let diagnostic = crate::learning_replay::bounded_profile();
-    if diagnostic {
-        executor.provenance.accept(submission::AcceptStage::Submit);
-        baseline_cause::begin(true);
-    }
     let wall_deadline = executor.wall_deadline;
     let submitted = s.registry.submit_job(
         publisher(controller),
@@ -2871,26 +2446,7 @@ fn publish_value_traced(
         &mut NativeClock,
         &mut executor,
     );
-    let facts = executor.provenance;
     drop(executor);
-    if diagnostic {
-        let actual_result = submitted
-            .as_ref()
-            .map_err(|e| *e)
-            .and_then(|r| match r.state() {
-                ExecutionState::Failed(e) => Err(e),
-                _ => Ok(r.version),
-            });
-        baseline_cause::finish(
-            root().request.map_or(0, |q| q.trial_id),
-            token.id,
-            s.boot,
-            snapshot,
-            submitted.as_ref().ok().copied(),
-            facts.words(actual_result, false),
-            Sha256::digest(&bytes[..n]).into(),
-        );
-    }
     let published = submitted?;
     trace.receipt = Some(published);
     if published.version == 0 {
@@ -3097,22 +2653,6 @@ pub fn rejected(token: Token) -> Result<Option<RejectedPublication>, Error> {
         Ok(root().rejected)
     })
 }
-/// A partner preparation has no local capture RunKey. Its signed negative
-/// protocol may retain this exact Registry rejection, while ordinary history
-/// continues to require verify_rejected against a real local capture.
-pub fn spectator_rejected(token: Token) -> Result<Option<RejectedPublication>, Error> {
-    with(|s| {
-        authorized(s)?;
-        let r = root();
-        if r.token != Some(token) || r.spectator.is_none_or(|q| q.owner != token.owner) {
-            return Err(Error::Stale);
-        }
-        if r.rejected.is_some_and(|proof| proof.token != token) {
-            return Err(Error::Conflict);
-        }
-        Ok(r.rejected)
-    })
-}
 pub fn verify_rejected(
     run: learning::capture::RunKey,
     proof: &RejectedPublication,
@@ -3187,12 +2727,8 @@ fn has_publication(s: &State, r: &Root, token: Token) -> Result<bool, Error> {
             return Ok(true);
         }
     }
-    if q.baseline == Action::OfferCpu(0) {
-        return crate::domain_network::baseline_stop_custody(
-            token,
-            q.target,
-            r.first.ok_or(Error::NotReady)?,
-        );
+    if matches!(q.baseline, Action::OfferCpu(_) | Action::Placement(_)) {
+        return Err(Error::Unsupported);
     }
     Ok(false)
 }
@@ -3407,37 +2943,6 @@ pub fn close_unactivated(
             p.gate = true;
         }
         Ok(proof)
-    })
-}
-pub(crate) fn mark_unactivated_archived(
-    token: Token,
-    proof: crate::learning_replay::archive::Export,
-) -> Result<(), Error> {
-    with(|s| {
-        authorized(s)?;
-        let r = root_mut();
-        let q = exact(r, token)?;
-        let close = r.unpublished.ok_or(Error::Stale)?;
-        if close.capture != Some(proof.key())
-            || proof.unpublished() != Some(close)
-            || proof.bytes() == 0
-            || proof.digest() == [0; 32]
-            || r.phase != Phase::Complete
-            || r.initial.is_some()
-            || r.lifecycle.activated().is_some()
-            || r.lifecycle.closing() != Some(proof.key())
-        {
-            return Err(Error::Conflict);
-        }
-        let p = r.preparing.as_mut().ok_or(Error::Stale)?;
-        if p.bound != Some(token)
-            || p.identity.trial_id != q.trial_id
-            || p.identity.family != q.family
-        {
-            return Err(Error::Stale);
-        }
-        p.archived = true;
-        Ok(())
     })
 }
 pub fn verify_scope(

@@ -44,122 +44,20 @@ class NativeTaskCredit(unittest.TestCase):
         self.assertLess(ingress.index("checkpoint();"),ingress.index("Stage::TcpIngress"))
         self.assertLess(ingress.index("Stage::TcpIngress"),ingress.index("let ingress = self"))
         self.assertIn("poll_ingress_single(now, &mut self.device, &mut self.sockets);\n        checkpoint();", ingress)
-        self.assertIn("pub const HANDSHAKE_TIMEOUT_MS: u64 = 30_000;", tls)
+        self.assertIn("pub const HANDSHAKE_TIMEOUT_MS: u64 = 3_000;", tls)
         self.assertIn("HANDSHAKE_TIMEOUT_MS < IDLE_TIMEOUT_SECS * 1000", tls)
         self.assertIn("checked_add(HANDSHAKE_TIMEOUT_MS)", tls)
 
-    def test_network_stage_diagnostic_is_outside_next_service_debit(self):
-        runtime = (ROOT / "kernel/src/runtime/cluster/unified.rs").read_text()
-        turn = runtime[runtime.index("fn network_turn(") : runtime.index("fn progress(")]
-
-        self.assertLess(
-            turn.index("service_stage(network_stage);"),
-            turn.index("let mut started = timer::cpu_ticks();"),
-        )
-        resume = turn[turn.index("resume_network_service(coordinator);") :]
-        self.assertLess(
-            resume.index("service_stage(network_stage);"),
-            resume.index("started = timer::cpu_ticks();"),
-        )
-
-    def test_builtin_boundary_has_single_writer_phase_detail(self):
-        runtime = (ROOT / "kernel/src/arch/aarch64/smp.rs").read_text()
-
-        self.assertIn("static BUILTIN_TASK_DETAIL: BuiltinDetail", runtime)
-        self.assertIn("size_of::<BuiltinDetail>() == 256", runtime)
-        fixture = runtime[runtime.index("let builtin_selected ="):]
-        for phase in range(8):
-            self.assertIn(f"builtin_detail(slot, {phase});", fixture)
-        self.assertLess(
-            runtime.index("builtin_detail(slot, 5);"),
-            runtime.index("user::enter_immutable(context, root, builtin_asid(root));"),
-        )
-        self.assertGreater(
-            runtime.index("builtin_detail(slot, 6);"),
-            runtime.index("user::enter_immutable(context, root, builtin_asid(root));"),
-        )
-        self.assertGreater(
-            runtime.index("builtin_detail(slot, 7);"),
-            runtime.index("crate::a02_capture::returned_prepared(index);"),
-        )
-
-    def test_builtin_fixture_yields_after_a_fixed_batch_with_timer_backstop(self):
-        assembly = (ROOT / "kernel/src/arch/aarch64/smp_user.S").read_text()
-        runtime = (ROOT / "kernel/src/arch/aarch64/smp.rs").read_text()
-
-        self.assertIn("mov x12, #16", assembly)
-        self.assertIn("subs x12, x12, #1", assembly)
-        self.assertIn("svc #4", assembly)
-        self.assertIn("cbz x2, smp_busy", assembly)
-        self.assertIn("cmp x2, #4", assembly)
-        self.assertIn("b.eq smp_bounded", assembly)
-        self.assertIn("ctx.regs[2] = 4;", runtime)
-        self.assertIn("prepare_builtin_capture(slot, i)", runtime)
-        self.assertIn("builtin_capture_index(cpu::slot())", runtime)
-        tasks = (ROOT / "kernel/src/runtime/tasks/domain_tasks/execution.rs").read_text()
-        self.assertIn("if !s.tasks[i].capture_ready", tasks)
-        self.assertIn("crate::a02_capture::prepare(task)", tasks)
-        self.assertIn("s.tasks[i].capture_index = capture_index", tasks)
-        self.assertIn("enter_builtin_service(\n            ctx", runtime)
-        self.assertIn(
-            "            builtin_capture_index(cpu::slot()),\n            true,\n            false,\n        );",
-            runtime,
-        )
-        entry = runtime[runtime.index("pub(crate) unsafe fn enter_service"):]
-        self.assertNotIn(
-            "RECORD_SLICE_EXCEPTION[slot].store(record_slice_evidence",
-            entry,
-        )
-        self.assertIn(
-            "if record_slice_evidence {\n            RECORD_SLICE_EXCEPTION[slot].store(true",
-            entry,
-        )
-        self.assertIn("fn fixture_yielded", runtime)
-        self.assertIn("ctx.kind == 9", runtime[runtime.index("fn fixture_yielded"):])
-        self.assertIn(
-            '#[cfg(feature = "unified-runtime")]',
-            runtime[runtime.index("fn fixture_yielded"):],
-        )
-        self.assertIn("ctx.esr & 0xffff == 4", runtime[runtime.index("fn fixture_yielded"):])
-        validator = runtime[
-            runtime.index("fn fixture_context_valid") : runtime.index(
-                '#[cfg(not(feature = "unified-runtime"))]\nfn fixture_yielded'
-            )
-        ]
-        self.assertIn('"ldp x10, x11, [{simd}], #16"', validator)
-        self.assertIn('"cmp x9, #32"', validator)
-        unified_loop = runtime[runtime.index("let ctx = &mut contexts[role]") :]
-        self.assertIn("fixture_context_valid(ctx, i)", unified_loop)
-
-    def test_builtin_immutable_root_keeps_full_context_without_global_tlbi(self):
-        runtime = (ROOT / "kernel/src/arch/aarch64/smp.rs").read_text()
+    def test_immutable_root_entry_uses_a_distinct_asid_and_restores_user_context(self):
         arch = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
         assembly = (ROOT / "crates/arch-aarch64/src/user.S").read_text()
 
-        self.assertIn("unsafe fn enter_builtin_service", runtime)
-        self.assertIn("fn builtin_asid(root: u64) -> u8", runtime)
-        self.assertIn("index < (C * 2) as u64", runtime)
-        self.assertIn("0x90 + u8::try_from(index)", runtime)
-        self.assertIn("user::enter_immutable(context, root, builtin_asid(root));", runtime)
         self.assertIn("pub unsafe fn enter_immutable", arch)
         self.assertIn("u64::from(asid) << 48", arch)
         self.assertIn("true, false", arch)
         self.assertIn("str x2, [sp, #136]", assembly)
         self.assertIn("ldr x11, [sp, #136]", assembly)
         self.assertIn("cbz x11, .Luser_low_walks_revoked", assembly)
-
-    def test_cpu0_service_completion_scan_uses_owned_layout_only(self):
-        runtime = (ROOT / "kernel/src/runtime/cluster/unified.rs").read_text()
-        execution = (ROOT / "kernel/src/runtime/tasks/domain_tasks/execution.rs").read_text()
-        start = execution.index("pub fn service(_now:")
-        end = execution.index("fn lifecycle_piece", start)
-        service = execution[start:end]
-
-        self.assertIn("pub(crate) fn service_stage", runtime)
-        self.assertIn("crate::unified::service_stage(10 + phase as u64)", service)
-        self.assertIn("let mut owned = s.layout.healthy_mask", service)
-        self.assertIn("owned.trailing_zeros()", service)
-        self.assertNotIn("for slot in 0..64", service)
 
     def test_cpu0_service_pumps_publish_stopped_snapshot_boundaries(self):
         execution = (ROOT / "kernel/src/runtime/tasks/domain_tasks/execution.rs").read_text()
@@ -176,7 +74,7 @@ class NativeTaskCredit(unittest.TestCase):
         self.assertIn("DOMAIN_TASK_EVIDENCE.words[11]", helper)
         self.assertIn("COMPLETE_READY[0].load", helper)
         self.assertLess(service.index("diagnostic_service_stage(70);"),
-                        service.index("let _ = service_segment"))
+                        service.index("service_segment(||"))
         self.assertLess(service.index("diagnostic_service_stage(71);"),
                         service.index("service_file(progress);"))
         self.assertLess(service.index("diagnostic_service_stage(72);"),

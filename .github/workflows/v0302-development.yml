@@ -76,6 +76,10 @@ jobs:
           mkdir -p artifacts/v0302-native
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git rev-parse HEAD HEAD^{tree} > artifacts/v0302-native/source.txt
+          cargo metadata --locked --offline --all-features --format-version 1 \
+            > artifacts/v0302-native/workspace.json
+          python3 -B tools/verify_v0199_local_link_graph.py artifacts/v0302-native/workspace.json \
+            --profile workspace --output artifacts/v0302-native/workspace-closure.json
           for target in aarch64-unknown-none-softfloat x86_64-unknown-none; do
             cargo tree --locked --offline -p cyxia-kernel --features v0302-candidate \
               --target "$target" --edges normal,build --prefix none --format '{p} [{f}]' \

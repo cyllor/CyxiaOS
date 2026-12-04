@@ -1,4 +1,4 @@
-"""Production-bound R02/R08/R09 host regressions, not native acceptance.
+"""Host regressions for protected IPC and replay target enumeration.
 
 Run with Rust 1.95.0 and an offline populated Cargo cache. Generated harnesses
 and source binding metadata live outside the repository; no kernel substitutes
@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ControlRemediation(unittest.TestCase):
-    def run_harness(self, generator, scenarios=((),)):
+    def run_harness(self, generator):
         with tempfile.TemporaryDirectory(prefix="cyxia-control-") as directory:
             out = Path(directory)
             subprocess.run([sys.executable, str(ROOT / "tests/host" / generator),
@@ -27,15 +27,8 @@ class ControlRemediation(unittest.TestCase):
                             "--manifest-path", manifest], check=True, cwd=ROOT)
             env = dict(os.environ)
             env.setdefault("CARGO_TARGET_DIR", str(out / "target"))
-            for arguments in scenarios:
-                subprocess.run(["cargo", "run", "--locked", "--offline",
-                                "--manifest-path", manifest, "--", *arguments],
-                               check=True, cwd=ROOT, env=env)
-
-    def test_unknown_feedback_remains_monotonic_through_real_poll(self):
-        self.run_harness("generate_control_feedback.py",
-                         [(mode,) for mode in ("late_pending", "early_pending",
-                                              "deadline", "foreign_service")])
+            subprocess.run(["cargo", "run", "--locked", "--offline",
+                            "--manifest-path", manifest], check=True, cwd=ROOT, env=env)
 
     def test_all_ordinary_ipc_endpoints_and_retry_cursor(self):
         self.run_harness("generate_task_target_regression.py")

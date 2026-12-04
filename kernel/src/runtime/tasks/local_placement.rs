@@ -1,4 +1,4 @@
-//! At-most-once native LOCAL admission for the isolated cluster service.
+//! At-most-once admission for the local task request protocol.
 //! A fixed receipt table never evicts an uncertain operation. Recovery queries
 //! from a later boot cannot manufacture a fresh execution from an old intent.
 use cyxia_prototype::domains::{ObjectKey, tasks::SpawnState};
@@ -56,8 +56,7 @@ fn admit(
     // a lost reply, accepted Failed, or uncertain construction never retries.
     entry.retryable = false;
     entry.state = SpawnState::Unknown;
-    let result = crate::domain_network::replay::claim_local(entry.key, entry.spawn_id)
-        .and_then(|()| crate::domain_tasks::submit_local(entry.spawn_id, input, entry.deadline_ns));
+    let result = crate::domain_tasks::submit_local(entry.spawn_id, input, entry.deadline_ns);
     observation.owner(11, &result);
     let outcome = match result {
         Err(

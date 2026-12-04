@@ -39,12 +39,7 @@ pub(super) const COORDINATION_STORAGE_BYTES: usize = AUTHORITY_STORAGE_BYTES
     + core::mem::size_of::<cyxia_prototype::snapshot::Manager>()
     + core::mem::size_of::<Option<FileReqKey>>() // filesystem capture barrier
     + core::mem::size_of::<AtomicU64>() // native maintenance timestamp
-    + core::mem::size_of::<[u16; cyxia_prototype::storage::BUSINESS_INODE_COUNT as usize]>()
-    + if cfg!(snapshot_probe) {
-        core::mem::size_of::<[AtomicU64; 16]>() // optional two-role exit evidence
-    } else {
-        0
-    };
+    + core::mem::size_of::<[u16; cyxia_prototype::storage::BUSINESS_INODE_COUNT as usize]>();
 const _: () = assert!(COORDINATION_STORAGE_BYTES <= 4096);
 
 /// Kernel-root-only enrollment. No EL0 opcode grants or widens this authority.

@@ -23,7 +23,7 @@ class DurableProofs(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         temp=Path(self.temp.name);keys=[];public=[]
         for name in ('a','b'):
-            key=ROOT/f'crates/cluster-transport/tests/fixtures/{name}-test-key.der';keys.append(key)
+            key=ROOT/f'crates/net-transport/tests/fixtures/{name}-test-key.der';keys.append(key)
             public.append(subprocess.check_output(['openssl','pkey','-inform','DER','-in',str(key),'-pubout','-outform','DER'])[-32:])
         order=sorted(range(2),key=lambda i:sha(public[i]));keys=[keys[i] for i in order];self.public=[public[i] for i in order];self.keys=keys;nodes=list(map(sha,self.public))
         config=b'\x01\0\0\0'+sha(b'CyxiaOS paired native v1')+b''.join(nodes)+struct.pack('<QQ',1,1)+b'A'*32+b'B'*32+sha(b'CX-RPC-native-schema-1')+sha(b'pure-vector-sum-only')+struct.pack('<Q',1)

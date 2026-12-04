@@ -9,7 +9,7 @@ const PACKAGE: ObjectKey = key(1);
 const CLIENT_PACKAGE: ObjectKey = key(2);
 const MEMORY_PACKAGE: ObjectKey = key(3);
 const KERNEL_CALLER: ObjectKey = key(u64::MAX);
-const CLUSTER_CALLER: ObjectKey = key(u64::MAX - 3);
+const LOCAL_REQUEST_CALLER: ObjectKey = key(u64::MAX - 3);
 const PARENT: ObjectKey = key(0x1000);
 const ZERO: ObjectKey = ObjectKey { id: 0, generation: 0 };
 const SELFTEST_ENABLED: bool = true;
@@ -17,7 +17,7 @@ const SELFTEST_ENABLED: bool = true;
 mod memory_fault_capture { pub const PROFILE: bool = false; }
 const TASKS: usize = 6;
 const ORDINARY_TASKS: usize = 4;
-const LAYOUT: CpuLayout = CpuLayout { business_mask: 13, healthy_mask: 15, generation: 7 };
+const LAYOUT: CpuLayout = CpuLayout { business_mask: 0b1110, healthy_mask: 0b1111, generation: 7 };
 static NOW: AtomicU64 = AtomicU64::new(100_000_000);
 fn now_ns() -> u64 { NOW.load(Ordering::Acquire) }
 fn group(id: u64) -> ObjectKey { key(id) }
@@ -65,7 +65,6 @@ impl Creator<'_> {
         reservation: Option<ThreadReservation>, trace: &mut BuildTrace) -> Result<(), Error> {
         self.builds += 1;
         let launch = &self.launches[self.launch(r)?];
-        let local = r.caller == CLUSTER_CALLER;
         // PTE/page/cap effects are counted, while real reservation validation
         // and the old/new final admission path run unchanged below.
         // BUILD_CHECKS

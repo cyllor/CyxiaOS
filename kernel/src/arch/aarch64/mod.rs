@@ -1,6 +1,4 @@
 //! ARM boot/exception integration. Board devices and runtime profiles are registered separately.
-#[cfg(feature = "unified-runtime")]
-use crate::domain_services;
 #[cfg(feature = "graphics")]
 use crate::graphics;
 #[cfg(all(feature = "selftest", not(feature = "smp-selftest")))]
@@ -13,17 +11,11 @@ use crate::{entropy, exec_memory, shared_memory};
 #[cfg(not(feature = "selftest"))]
 use crate::{storage, user_heap};
 use core::sync::atomic::{AtomicU64, Ordering};
-#[cfg(feature = "unified-runtime")]
-use cyxia_arch_aarch64::timer;
 use cyxia_contracts::*;
 
 mod boot;
 mod console;
-#[cfg(any(
-    cyxia_startup_catalog,
-    feature = "v020-production-diagnostic",
-    feature = "unified-runtime"
-))]
+#[cfg(any(cyxia_startup_catalog, feature = "v020-production-diagnostic"))]
 pub(crate) mod copy_window;
 mod exceptions;
 pub(crate) mod kernel_address;
@@ -44,21 +36,15 @@ pub(crate) use exceptions::ExceptionFrame;
 pub(crate) use exceptions::hex;
 
 pub(crate) const HIGH: u64 = cyxia_platform_virt::HIGH_BASE;
-pub(crate) const SOFTWARE_PAN: u8 = cfg!(any(
-    feature = "v020-production",
-    feature = "unified-runtime"
-)) as u8;
+pub(crate) const SOFTWARE_PAN: u8 = cfg!(feature = "v020-production") as u8;
 // Every executing secondary with pointer-bearing syscalls has a private
 // TTBR1 copy descriptor and performs its own window invalidation.
-pub(crate) const SECONDARY_COPY_WINDOWS: usize = if cfg!(any(
-    feature = "unified-runtime",
-    cyxia_business_task_services,
-    cyxia_file_owner_package,
-)) {
-    cyxia_contracts::BOOT_CPUS - 1
-} else {
-    0
-};
+pub(crate) const SECONDARY_COPY_WINDOWS: usize =
+    if cfg!(any(cyxia_business_task_services, cyxia_file_owner_package)) {
+        cyxia_contracts::BOOT_CPUS - 1
+    } else {
+        0
+    };
 const SECONDARY_COPY_ROOTS: usize = if SECONDARY_COPY_WINDOWS == 0 {
     1
 } else {

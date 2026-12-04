@@ -4,6 +4,7 @@ Not an AArch64 runtime, QEMU, DMA or TLB proof. Every assertion is a structural
 guard that requires subsequent native integration/negative-test evidence.
 """
 from pathlib import Path
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,19 +92,16 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertIn("v019_sec_f01_direct_filesystem_rejects_ambiguous_path_without_disk_effect", journal)
 
     def test_local_echo_tls_is_protocol_isolated_from_cluster_rpc(self):
-        source = (ROOT / "crates/net-transport/src/tls.rs").read_text(encoding="utf-8")
-        echo = (ROOT / "crates/net-transport/src/echo.rs").read_text(encoding="utf-8")
-        legacy = (ROOT / "crates/cluster-transport/src/tls.rs").read_text(encoding="utf-8")
-        assert "cyxia-echo/1" in source and "cyxia-cluster/1" in source
-        assert "new_local_echo" in source and "accept_local_echo" in source
-        assert "authenticated_peer().is_none()" in source
-        assert "READONLY_ECHO: u16 = 1" in echo
-        assert "MAX_PAYLOAD: usize = 4096" in echo
-        assert "cyxia_net_transport::tls::*" in legacy
-        # Comments may describe forbidden remote operations. Check the
-        # executable wire surface, not prose words in a security warning.
-        assert "pub enum Kind" not in echo and "ClusterId" not in echo
-        assert "pub const READONLY_ECHO: u16 = 1" in echo
+        tls = source(ROOT / "crates/net-transport/src/tls.rs")
+        echo = source(ROOT / "crates/net-transport/src/echo.rs")
+        self.assertIn('pub const LOCAL_ECHO_ALPN: &[u8] = b"cyxia-echo/1";', tls)
+        self.assertNotIn("cyxia-cluster/1", tls)
+        self.assertIn("negotiated == Some(LOCAL_ECHO_ALPN)", tls)
+        self.assertIn("authenticated_peer().is_none()", tls)
+        self.assertIn("pub const READONLY_ECHO: u16 = 1", echo)
+        self.assertIn("MAX_PAYLOAD: usize = 4096", echo)
+        self.assertNotIn("pub enum Kind", echo)
+        self.assertNotIn("ClusterId", echo)
 
     def test_v020_cpu0_fixed_and_two_brains_have_no_runtime_scale_path(self):
         native = source(ROOT / "kernel/src/runtime/control/prototype_runtime.rs")
@@ -129,11 +127,15 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertIn("if self.fixed_control {\n            return Err(Error::Invalid);\n        }", cores)
         self.assertIn("fn review_brains", manager)
 
-    def test_v020_native_domain_never_publishes_moved_control_cpu(self):
-        native = source(ROOT / "kernel/src/runtime/control/domain_control.rs")
-        self.assertIn("context.control_mask != 0b0001", native)
-        self.assertIn("Action::ControlSet(mask) if mask != 0b0001", native)
-        self.assertIn("self.provenance.at(submission::Stage::Stamp)", native)
+    def test_local_fixed_profile_admits_control_worker_on_cpu0(self):
+        composition = source(ROOT / "kernel/src/composition/aarch64.rs")
+        self.assertNotIn("mod domain_control;", composition)
+        local = source(ROOT / "kernel/src/runtime/control/prototype_runtime.rs")
+        self.assertRegex(
+            local, r"fn step\(worker: &mut Worker\) \{\s*assert_eq!\(cpu::slot\(\), 0\);"
+        )
+        self.assertNotIn("prototype_runtime::step", source(ROOT / "kernel/src/arch/aarch64/smp.rs"))
+        self.assertRegex(local, r"coordinator\.poll\(\);\s*step\(&mut worker\);")
 
     def test_sec_n_source_bound_active_credits_and_bounded_idle_eviction(self):
         network = source(CORE / "network.rs")
@@ -299,11 +301,6 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertNotIn('name = "ring"\nversion = "0.17.14"\nsource = "registry+', lock)
 
     def test_v020_wave_structural_pins_kernel_core_cluster_isolation(self):
-        # Ledger #26 phase 0: the gated dual-node security core had zero active
-        # consumers and was deleted outright (module, tests and feature). The
-        # protective intent is unchanged: cluster code stays out of kernel-core.
-        # prototype::cluster (wire/engine) remains gated pending phase 1, while
-        # the kernel unified-runtime facade still references it.
         lib = source(ROOT / "crates/kernel-core/src/lib.rs")
         manifest = source(ROOT / "crates/kernel-core/Cargo.toml")
         self.assertNotIn("pub mod cluster;", lib)
@@ -312,33 +309,31 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertFalse((ROOT / "crates/kernel-core/src/cluster").exists())
         self.assertFalse((ROOT / "crates/kernel-core/tests/cluster.rs").exists())
 
-    def test_v020_wave_structural_pins_prototype_wire_isolation(self):
-        # Wave 2: the cluster wire codec is legacy-only and the engine feature
-        # implies it, so no default build can reach the historical wire path.
-        cluster = source(ROOT / "crates/prototype/src/cluster/mod.rs")
-        manifest = source(ROOT / "crates/prototype/Cargo.toml")
-        self.assertIn('#[cfg(feature = "legacy-cluster")]\npub mod wire;', cluster)
-        self.assertIn("legacy-cluster = []", manifest)
-        self.assertIn('cluster-engine = ["legacy-cluster"]', manifest)
-        self.assertIn('[[test]]\nname = "cluster_wire"\nrequired-features = ["legacy-cluster"]', manifest)
+    def test_retired_cluster_packages_and_source_entrypoints_are_absent(self):
+        for path in (
+            "crates/cluster-transport/Cargo.toml", "crates/peer-billing/Cargo.toml",
+            "user/prototype-cluster/Cargo.toml", "crates/prototype/src/cluster/mod.rs",
+            "kernel/src/runtime/cluster/unified.rs",
+            "kernel/src/runtime/network/cluster_transport.rs",
+        ):
+            self.assertFalse((ROOT / path).exists(), path)
+        lock = tomllib.loads(source(ROOT / "Cargo.lock"))
+        retired = {"cyxia-cluster-transport", "cyxia-peer-billing", "cyxia-prototype-cluster"}
+        self.assertFalse(retired & {package["name"] for package in lock["package"]})
 
     def test_v020_wave_structural_pins_local_volume_relocation(self):
         # Wave 3: reserved-volume storage left the cluster module; the local
         # module owns the exact bound independently of the historical engine.
         lib = source(ROOT / "crates/prototype/src/lib.rs")
-        cluster = source(ROOT / "crates/prototype/src/cluster/mod.rs")
         self.assertIn("pub mod local_volume;", lib)
         self.assertNotIn("pub mod volume;", lib)
-        self.assertNotIn("pub mod volume;", cluster)
+        self.assertNotIn("pub mod cluster;", lib)
         volume_path = ROOT / "crates/prototype/src/local_volume.rs"
         self.assertTrue(volume_path.is_file())
         volume = source(volume_path)
         self.assertNotIn("crate::cluster::", volume)
         self.assertNotIn('feature = "cluster-engine"', volume)
         self.assertIn("pub const MAX_EFFECT: usize = 33_200;", volume)
-        engine = source(ROOT / "crates/prototype/src/cluster/engine.rs")
-        self.assertIn("pub use crate::local_volume::MAX_EFFECT;", engine)
-        self.assertNotIn("pub const MAX_EFFECT:", engine)
 
     def test_v020_wave_structural_pins_admit_v3_contract(self):
         # Wave 2: FILE_AUTH ADMIT v3 / COMPLETE v1 contract layer pins the
@@ -368,8 +363,10 @@ class NativeSecurityWiring(unittest.TestCase):
         manifest = source(ROOT / "kernel/Cargo.toml")
         smp = source(ROOT / "kernel/src/arch/aarch64/smp.rs")
         self.assertIn("legacy-coreset = []", manifest)
-        self.assertIn('        feature = "legacy-coreset"\n    )))]\n    fixed_cpu0_fixture()', smp)
-        self.assertIn('    feature = "legacy-coreset"\n)))]\nfn fixed_cpu0_fixture() -> ! {', smp)
+        for entry in (r"fixed_cpu0_fixture\(\)", r"fn fixed_cpu0_fixture\(\) -> !"):
+            self.assertRegex(
+                smp, r'#\[cfg\(not\(any\([^#]*feature = "legacy-coreset"[^#]*?\)\)\)\]\s*' + entry
+            )
         self.assertIn('#[cfg(feature = "legacy-coreset")]\nfn fixture(mut ownership: Ownership<C>) -> ! {', smp)
         self.assertIn("        fixture(ownership)\n    }", smp)
 
@@ -439,38 +436,23 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertTrue((ROOT / "tools/verify_v0199_advice_e2e.py").is_file())
 
     def test_v020_wave6_structural_pins_net_transport_adapter_relocation(self):
-        # Wave 6: the SEC-N NativeSocket adapter lives in the active
-        # single-machine net-transport crate; cluster-transport is only a
-        # re-export facade and must not own a second adapter implementation.
         adapter_path = ROOT / "crates/net-transport/src/local_echo_tcp.rs"
         self.assertTrue(adapter_path.is_file())
         adapter = source(adapter_path)
-        self.assertIn("Relocated from the excluded legacy cluster crate", adapter)
         self.assertIn("impl<P: Port> NativeSocket for Tcp<'_, P>", adapter)
-        facade = source(ROOT / "crates/cluster-transport/src/lib.rs")
-        self.assertIn("pub use cyxia_net_transport", facade)
-        self.assertIn("pub use cyxia_net_transport::local_echo_tcp;", facade)
-        self.assertNotIn("impl<P: Port> NativeSocket", facade)
 
     def test_v020_wave6_structural_pins_legacy_d16_decode_gate(self):
-        # Wave 6: the legacy D16 (OfferCpu/Placement) decode arms are opt-in
-        # only; the default decode rejects domain 16. The wire module lives at
-        # crates/prototype/src/policy_wire.rs (not under domains/).
         manifest = source(ROOT / "crates/prototype/Cargo.toml")
-        self.assertIn("legacy-d16-decode = []", manifest)
+        self.assertNotIn("legacy-d16-decode", manifest)
         wire = source(ROOT / "crates/prototype/src/policy_wire.rs")
-        self.assertIn('#[cfg(feature = "legacy-d16-decode")]\n        (16, 1) => Action::OfferCpu(u16_at(b, 2)?),', wire)
-        self.assertIn('#[cfg(feature = "legacy-d16-decode")]\n        (16, 2) => Action::Placement(u16_at(b, 2)?),', wire)
+        self.assertNotIn("(16, 1) =>", wire)
+        self.assertNotIn("(16, 2) =>", wire)
         self.assertIn("_ => return Err(Error::Unsupported),", wire)
 
-    def test_v020_wave6_structural_pins_task_admission_legacy_scope_rename(self):
-        # Wave 6: the custody key's remote-task scope field is source-only
-        # legacy naming; the positional wire ABI is unchanged and the native
-        # single-machine profile carries no cluster runtime.
-        admission = source(ROOT / "crates/kernel-core/src/control_plane/task_admission.rs")
-        self.assertIn("pub legacy_remote_scope: [u8; 32],", admission)
-        self.assertIn("key.legacy_remote_scope == [0; 32]", admission)
-        self.assertNotIn("pub cluster:", admission)
+    def test_remote_task_custody_is_absent_from_the_native_control_plane(self):
+        control = ROOT / "crates/kernel-core/src/control_plane"
+        self.assertNotIn("mod task_admission;", source(control / "mod.rs"))
+        self.assertFalse((control / "task_admission.rs").exists())
 
     # Wave 7 pin deferrals (2026-11-25): frames.rs (FrameRecorder trait),
     # frame_meta_v0199.rs initialize_pool, and net-transport service.rs /

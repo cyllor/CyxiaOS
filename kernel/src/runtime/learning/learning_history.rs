@@ -1,6 +1,6 @@
 //! Protected single-replay publication history. Entries come from actual root
 //! proposal/PUBLISH/executor hooks, not a caller's reconstructed ring buffer.
-//! Missing scope, baseline, partner, or completion evidence excludes labels.
+//! Missing local scope, baseline, or completion evidence excludes labels.
 pub use crate::learning_evidence::{Error, PoolCheck};
 use core::{
     cell::UnsafeCell,
@@ -1107,20 +1107,15 @@ fn verify_scope_coverage(
     seal: Seal,
     coverage: learning::reward::CpuCoverage,
 ) -> Result<(), learning::Error> {
-    verify_scope_with_partner(trial, seal, coverage, None)
+    let (scope, checks) = scope_metadata(trial, seal, coverage).map_err(learn)?;
+    (checks.frozen)(&scope)?;
+    (checks.closing)(&scope, trial)
 }
-// Only the native replay authority can supply a partner proof, after checking
-// the protected peer bank. Ordinary local attestation always passes None.
 fn scope_metadata(
     trial: &Trial<'_>,
     seal: Seal,
     coverage: learning::reward::CpuCoverage,
-    partner: Option<(learning::reward::CpuCoverage, [u8; 32])>,
 ) -> Result<(FrozenScope, ReplayChecks), Error> {
-    #[cfg(not(test))]
-    if trial.peak_workspace_bytes != crate::learning_replay::WORKSPACE_PEAK_BYTES as u64 {
-        return fail(learning::Error::Evidence);
-    }
     with(|owner, _| {
         let scope = owner.scope.ok_or(Error::NotReady)?;
         if scope.key != seal.key {
@@ -1135,8 +1130,7 @@ fn scope_metadata(
             || trial.family != scope.family
             || trial.group != scope.group
             || trial.schemas != scope.schemas
-            || trial.frozen_other_domains
-                != partner.map_or(scope.frozen_other_domains, |(_, hash)| hash)
+            || trial.frozen_other_domains != scope.frozen_other_domains
             || trial.local_node != owner.node
             || trial.observation_ns != scope.observation_ns
             || trial.warmed_from_ns != scope.warmed_from_ns
@@ -1147,14 +1141,7 @@ fn scope_metadata(
         {
             return fail(learning::Error::Evidence);
         }
-        let roster_matches = if let Some((peer, _)) = partner {
-            peer.node != owner.node
-                && trial.controlled_nodes == [owner.node, peer.node]
-                && trial.coverage == [coverage, peer]
-        } else {
-            trial.controlled_nodes == [owner.node] && trial.coverage == [coverage]
-        };
-        if !roster_matches {
+        if trial.controlled_nodes != [owner.node] || trial.coverage != [coverage] {
             return fail(learning::Error::DataIncomplete);
         }
         if (scope.kind == TrialKind::Candidate
@@ -1167,17 +1154,6 @@ fn scope_metadata(
         Ok((scope, owner.checks.ok_or(Error::NotReady)?))
     })
 }
-fn verify_scope_with_partner(
-    trial: &Trial<'_>,
-    seal: Seal,
-    coverage: learning::reward::CpuCoverage,
-    partner: Option<(learning::reward::CpuCoverage, [u8; 32])>,
-) -> Result<(), learning::Error> {
-    let (scope, checks) = scope_metadata(trial, seal, coverage, partner).map_err(learn)?;
-    (checks.frozen)(&scope)?;
-    (checks.closing)(&scope, trial)
-}
-
 pub fn status() -> Result<Status, Error> {
     with(|owner, storage| {
         let mut status = Status {

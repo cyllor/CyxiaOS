@@ -49,4 +49,25 @@ python3 -B tools/verify_v0302_x86.py --build artifacts/v0302-x86-build --output 
 
 第二轮在 QEMU 10.2.2 上验证了候选常驻启动和终止确认，覆盖 1、2、3、4 vCPU 以及从 DTB 移除 PSCI 后的单核启动。旧四核终止回归通过，故意延迟的同伴保留为 `UNKNOWN`。发布配置的 AArch64 EL1 栈静态检查通过，Echo、Signer 与 Ingress 三个单机 ELF 通过目标链接。
 
+## 第三轮去集群化
+
+基线为 `6d9bea8add54faeb63e6219aae01e64563421e3f`。按 SAD-00、F05、F06 和 F07 分十项处理，旧双机原生验证从原始 Git 源码版本复现。
+
+| 项目 | 实现与检查 |
+| --- | --- |
+| 01 启动配置 | 删除集群启动特性和节点凭据构建输入。AArch64 单机诊断继续使用原生运行时。 [启动配置](../../kernel/Cargo.toml) |
+| 02 内核运行 | 移除成员发现、配对运行、对等账本和远端任务调度。历史远端系统调用使用既有拒绝路径。 [AArch64 组合入口](../../kernel/src/composition/aarch64.rs) |
+| 03 本机 TLS | TLS 1.3 仅协商 `cyxia-echo/1`。有效身份在缺少该协商结果时无法取得 Echo 准入。 [TLS 实现](../../crates/net-transport/src/tls.rs) |
+| 04 传输与计费依赖 | 删除集群传输和对等计费 crate，重新解析锁文件。 [Cargo.lock](../../Cargo.lock) |
+| 05 原型协议 | 删除双节点引擎、wire codec 和对应编译特性，原型本机记录上限由本机卷定义。 [原型清单](../../crates/prototype/Cargo.toml) · [本机卷](../../crates/prototype/src/local_volume.rs) |
+| 06 策略与任务权限 | D16 旧记录可参与历史证据读取，计划编解码拒绝新 D16 请求。移除双机任务的托管与准入 API。 [策略编解码](../../crates/prototype/src/policy_wire.rs) |
+| 07 EL0 与本机交接 | 删除旧双机 EL0 程序。复制式本机队列协议校验保留字段位置，拒绝已退役的状态 3，原请求保留在队列。 [本机状态协议](../../kernel/src/runtime/network/domain_network/requests_wire.rs) · [回归](../../crates/prototype/tests/domain_network_requests.rs) |
+| 08 工具和工作流 | 退役旧组网构建、双机启动和对应 CI，存量报告仍可按原始源码验签和读档。 [工程入口](../../tools/prototype.py) |
+| 09 介质 | 新统一 v1 暂存卷校验八个系统对象、空根目录和完整分配位图。旧 v2 可只读识别，统一卷写入门拒绝旧 v2。 [介质回归](../../crates/kernel-core/tests/media_staging.rs) |
+| 10 验证 | CI 解析所有特性对应的 Cargo 元数据，检查已声明和已解析的依赖，再核验 AArch64、x86 和 EL0 Echo 的实际依赖图。 [开发流水线](../../.github/workflows/v0302-development.yml) |
+
+旧 `prototype-runtime` 的 QEMU 启动在本轮基线上复现 CPU1 准入异常。修复后由 CPU0 执行已计费的模型轮次，CPU1 完成探针后等待分派。两次独立快照确认模型及 CPU2、CPU3 业务均持续推进。AArch64 候选常驻路径在 1 至 4 vCPU 上通过启动验证。
+
+旧 v2 离线导出需要原目录名和 inode 布局。新统一卷按八对象地图重建，迁移仍须核对文件系统身份、快照、水位和保留义务的连续性。历史测试镜像与当前原生挂载分别执行各自的格式契约。 [旧卷读取](../../tools/check_v2_filesystem.py) · [迁移验证](../../tools/verify_v020_g1_d4_migration.py)
+
 后续生产切换依赖机器 Schema 与黄金向量、ARM 签名服务的原生统一调度、真实计费和停机证据，以及跨重启的配置与预算保全。容器、VM host 和实体热插拔仍需对应运行时与验收。G0 待复审，G1 为 `NOT_READY`，正式 G2 至 G5 与 32 项 `V302-*` 验收沿用设计矩阵的 `NOT_RUN`。

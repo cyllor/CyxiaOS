@@ -19,20 +19,13 @@ class RecoveryObservation(unittest.TestCase):
         execution=(ROOT/'kernel/src/runtime/tasks/domain_tasks/execution.rs').read_text()
         service=(ROOT/'kernel/src/runtime/services/domain_services.rs').read_text()
         evidence=(ROOT/'kernel/src/diagnostics/domain_evidence.rs').read_text()
-        code=program().split('const TASKS:usize=4;',1)[0]
-        # Keep the existing support boundaries/setup/helpers, omit old tests.
-        support=(ROOT/'tests/host/paid_lifecycle_support.rs').read_text().split('#[test]',1)[0]
-        code+='\n'+support
-        # Task-independent domain_platform is already in the billing fixture.
+        code=program().split('// LIFECYCLE_CASES',1)[0]
         extra=(ROOT/'tests/host/recovery_predicate_support.rs').read_text()
-        extra=extra.replace('mod domain_platform{pub fn now_ns()->u64{super::now_ns()}}','')
-        signatures=['fn recovery_index(','pub fn close_admission(','pub fn readonly_drained(', 'pub fn request_stop(', 'pub fn stopped(', 'pub fn running(']
-        if 'struct RecoveryPredicate' in execution:signatures+=['struct RecoveryPredicate','impl RecoveryPredicate']
+        signatures=['fn recovery_index(','pub fn close_admission(','pub fn readonly_drained(',
+                    'pub fn request_stop(','pub fn stopped(','pub fn running(',
+                    'struct RecoveryPredicate','impl RecoveryPredicate']
         extra=extra.replace('// ACTUAL_RECOVERY_TASK_BODIES','\n'.join(function(execution,s) for s in signatures))
         extra=extra.replace('// KERNEL_RECOVERY_BACKEND',function(service,'struct Recovery {')+'\n'+function(service,'impl RecoveryBackend for Recovery'))
-        # Recovery creation/EL0 return are explicit facades in this predicate
-        # regression; no all-true drained/stopped/running substitutions.
-        code=code.replace('authorize_service_turn, service_baseline_progress};','authorize_service_turn, service_baseline_progress, close_admission, readonly_drained, request_stop, stopped, running};\n    pub fn start_generation(k:super::ObjectKey,n:u64,a:super::ApplyId)->Result<(),super::Error>{super::construct_recovery_generation(k,n,a)}')
         with tempfile.TemporaryDirectory() as tmp:
             d=Path(tmp);module=d/'evidence.rs'
             module.write_text(evidence+'\npub fn header()->[u64;512]{core::array::from_fn(get)}\npub fn clear_recovery(){for i in 256..512{put(i,0)}}\n')
@@ -40,7 +33,8 @@ class RecoveryObservation(unittest.TestCase):
             source=d/'harness.rs';source.write_text(code+'\n'+extra)
             (d/'Cargo.toml').write_text('[package]\nname="recovery-predicates"\nversion="0.1.0"\nedition="2024"\n[lib]\npath="harness.rs"\n[dependencies]\ncyxia-prototype={path='+json.dumps(str(ROOT/'crates/prototype'))+'}\nsha2="=0.10.9"\n[workspace]\n')
             command=[str(RUST_BIN/'cargo'),'test','--offline','--lib','--manifest-path',str(d/'Cargo.toml'),'--target-dir',str(ROOT/'target/host-recovery-predicates'),'--','--test-threads=1','recovery_predicates_']
-            r=subprocess.run(command,cwd=ROOT,env=env(),capture_output=True,text=True,timeout=120)
+            test_env = dict(env(), RUST_MIN_STACK=str(8 * 1024 * 1024))
+            r=subprocess.run(command,cwd=ROOT,env=test_env,capture_output=True,text=True,timeout=120)
             self.assertEqual(r.returncode,0,r.stdout+r.stderr)
             self.assertIn('2 passed; 0 failed',r.stdout)
             original=source.read_text()
@@ -53,13 +47,13 @@ class RecoveryObservation(unittest.TestCase):
             ]:
                 self.assertIn(old,original)
                 source.write_text(original.replace(old,new))
-                negative=subprocess.run(command[:-1]+['--exact','recovery_predicates_retain_real_pending_vector_active_and_partial_cleanup'],cwd=ROOT,env=env(),capture_output=True,text=True,timeout=120)
+                negative=subprocess.run(command[:-1]+['--exact','recovery_predicates_retain_real_pending_vector_active_and_partial_cleanup'],cwd=ROOT,env=test_env,capture_output=True,text=True,timeout=120)
                 self.assertNotEqual(negative.returncode,0,negative.stdout+negative.stderr)
                 self.assertIn(failure,negative.stdout+negative.stderr)
             error='s.ipc.stats(t.endpoint)?.depth'
             self.assertIn(error,original)
             source.write_text(original.replace(error,'s.ipc.stats(t.endpoint).map_or(0, |stats| stats.depth)'))
-            negative=subprocess.run(command[:-1]+['--exact','recovery_predicates_do_not_advance_on_gate_busy_or_denied_or_retained_credit'],cwd=ROOT,env=env(),capture_output=True,text=True,timeout=120)
+            negative=subprocess.run(command[:-1]+['--exact','recovery_predicates_do_not_advance_on_gate_busy_or_denied_or_retained_credit'],cwd=ROOT,env=test_env,capture_output=True,text=True,timeout=120)
             self.assertNotEqual(negative.returncode,0,negative.stdout+negative.stderr)
             self.assertIn('IPC query error was collapsed into drain progress',negative.stdout+negative.stderr)
 
@@ -73,7 +67,7 @@ class RecoveryObservation(unittest.TestCase):
             module.write_text(evidence+'\npub fn header()->[u64;512]{core::array::from_fn(get)}\npub fn clear_recovery(){for i in 256..512{put(i,0)}}\n')
             code=code.replace('// EVIDENCE_MODULE','#[path='+json.dumps(str(module))+'] mod domain_evidence;')
             source=d/'harness.rs';source.write_text(code)
-            (d/'Cargo.toml').write_text('[package]\nname="recovery-observation"\nversion="0.1.0"\nedition="2024"\n[lib]\npath="harness.rs"\n[dependencies]\ncyxia-prototype={path='+json.dumps(str(ROOT/'crates/prototype'))+'}\nsha2="=0.10.9"\n[workspace]\n')
+            (d/'Cargo.toml').write_text('[package]\nname="recovery-observation"\nversion="0.1.0"\nedition="2024"\n[lib]\npath="harness.rs"\n[dependencies]\ncyxia-prototype={path='+json.dumps(str(ROOT/'crates/prototype'))+'}\ncyxia-contracts={path='+json.dumps(str(ROOT/'crates/contracts'))+'}\nsha2="=0.10.9"\n[workspace]\n')
             command=[str(RUST_BIN/'cargo'),'test','--offline','--lib','--manifest-path',str(d/'Cargo.toml'),'--target-dir',str(ROOT/'target/host-recovery-observation'),'--','--test-threads=1','recovery_observation_']
             r=subprocess.run(command,cwd=ROOT,env=env(),capture_output=True,text=True,timeout=120)
             self.assertEqual(r.returncode,0,r.stdout+r.stderr)

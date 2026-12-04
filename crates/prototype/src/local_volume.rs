@@ -1,8 +1,7 @@
 //! Local reserved-volume storage for the single-machine journal/filesystem.
 //! Two system files use a fixed, format-time sixteen MiB reservation.
 //! Logical used lengths grow atomically with redo data, outside business snapshots.
-// Existing on-media record bound, owned by the local volume independently
-// of whether the historical engine is compiled. Keep the value unchanged.
+/// Maximum body length in a CXV1 record in the reserved local volume.
 pub const MAX_EFFECT: usize = 33_200;
 use crate::{
     journal::{self, AfterImage, BlockDevice, Journal, Scratch},
