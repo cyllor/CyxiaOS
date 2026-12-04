@@ -126,7 +126,8 @@ class SnapshotVolume(unittest.TestCase):
         descriptor[80:112] = hashlib.sha256(image).digest(); seal(descriptor, 120)
         self.write(first, descriptor)
         catalog = bytearray(self.read(4119)); at = 512 + slot * 448
-        struct.pack_into('<II6QIII', catalog, at, 1, 1 if slot < 6 else 2, snapshot_id, 1, 1, 0, 0, 3600 * 10**9, 1, 1, 0)
+        retention_hours = 18 if slot < 3 else 144 if slot < 6 else 1
+        struct.pack_into('<II6QIII', catalog, at, 1, 1 if slot < 6 else 2, snapshot_id, 1, 1, 0, 0, retention_hours * 3600 * 10**9, 1, 1, 0)
         struct.pack_into('<QQII', catalog, at + 72, 1, 1, first, first + 1)
         catalog[at + 96:at + 128] = hashlib.sha256(descriptor).digest()
         struct.pack_into('<Q', catalog, at + 128, 1); self.write(4119, seal(catalog, 40))
@@ -725,6 +726,43 @@ class SnapshotVolume(unittest.TestCase):
                         image.seek(SNAPSHOT_HEADS['protection'] * BLOCK + 72 + slot * 8)
                         self.assertEqual(struct.unpack('<Q', image.read(8)), (deadline,))
 
+    def check_periodic_retention_floor(self, slot, hours):
+        from v020_g1_genesis import SNAPSHOT_HEADS
+        from v020_g1_rebuild_v2 import rebuild
+        from v020_g1_migration_authority import verify_archive
+
+        self.checkpointed_history(slot=slot)
+        floor = hours * 3600 * 10**9
+        for delta in (-1, 0, 1):
+            with self.subTest(slot=slot, delta=delta):
+                catalog = bytearray(self.read(4119))
+                deadline = floor + delta
+                struct.pack_into('<Q', catalog, 512 + slot * 448 + 48, deadline)
+                self.write(4119, seal(catalog, 40))
+                evidence = self.path.parent / f'periodic-{slot}-{delta}'
+                evidence.mkdir()
+                archive, anchor, _, _ = self.signed_rebuild_source((0, slot + 1), evidence=evidence)
+                verify_archive(archive, anchor)
+                target = evidence / 'target.raw'
+                if delta < 0:
+                    with self.assertRaisesRegex(ValueError, 'legacy periodic retention below historical minimum'):
+                        rebuild(archive, anchor, target)
+                    self.assertFalse(target.exists())
+                else:
+                    report = rebuild(archive, anchor, target)
+                    self.assertFalse(report['business_writes_open'])
+                    with target.open('rb') as image:
+                        image.seek(SNAPSHOT_HEADS['protection'] * BLOCK + 72 + slot * 8)
+                        self.assertEqual(struct.unpack('<Q', image.read(8)), (deadline,))
+
+    @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
+    def test_g1_rebuild_short_periodic_retention_floor(self):
+        self.check_periodic_retention_floor(2, 18)
+
+    @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
+    def test_g1_rebuild_long_periodic_retention_floor(self):
+        self.check_periodic_retention_floor(3, 144)
+
     @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
     def test_g1_rebuild_retains_an_active_history_and_indirect_extent_bytes(self):
         from v020_g1_genesis import BOOT, SNAPSHOT_HEADS
@@ -750,7 +788,7 @@ class SnapshotVolume(unittest.TestCase):
             self.assertEqual(struct.unpack_from('<Q', page(BOOT), 24), (1,))
             capture = decode(catalog_home, page(catalog_home)).entries[0].capture
             self.assertEqual((capture.snapshot_id, capture.generation, capture.capture_lsn), (1, 1, 0))
-            self.assertEqual(struct.unpack_from('<Q', page(SNAPSHOT_HEADS['protection']), 72), (3600 * 10**9,))
+            self.assertEqual(struct.unpack_from('<Q', page(SNAPSHOT_HEADS['protection']), 72), (18 * 3600 * 10**9,))
             for inode_table, expected in ((4102, b'Z' * BLOCK + old_bytes[BLOCK:]),
                                          (capture.block() + 1, old_bytes)):
                 logical, physical, count = struct.unpack_from('<III', page(inode_table), 256 + 48)
@@ -778,8 +816,8 @@ class SnapshotVolume(unittest.TestCase):
         self.assertEqual(protection, seal(bytearray(protection), 32))
         self.assertEqual(struct.unpack_from('<Q', protection, 24), (4,))
         generation, view, age, deadline = struct.unpack_from('<4Q', protection, 48)
-        self.assertEqual((generation, view, age, deadline), (1, 1, 180 * 10**9, 3600 * 10**9))
-        self.assertEqual(deadline - age, 3420 * 10**9)
+        self.assertEqual((generation, view, age, deadline), (1, 1, 180 * 10**9, 18 * 3600 * 10**9))
+        self.assertEqual(deadline - age, (18 * 3600 - 180) * 10**9)
         self.assertEqual(protection[136], 0)
         self.assertEqual(self.read(4118), original_control)
 
