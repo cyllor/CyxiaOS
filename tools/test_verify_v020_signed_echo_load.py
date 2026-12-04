@@ -103,6 +103,13 @@ class WireRttTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         self.verify(frames)
 
+    def test_client_syn_payload_is_not_handshake_evidence(self):
+        for payload in (b'x', b'hello' * 4):
+            with self.subTest(payload=payload):
+                frames = [self.frame(payload=payload), self.frame(reply=True), self.frame(final=True)]
+                with self.assertRaisesRegex(ValueError, 'client SYN data'):
+                    self.verify(frames, 65535)
+
     def test_truncated_handshake_is_not_checksum_evidence(self):
         frames = [self.frame(options=b'\x01' * 20), self.frame(reply=True), self.frame(final=True)]
         with self.assertRaises(ValueError):
