@@ -93,6 +93,7 @@ struct FakeConfig {
     masks: [u32; 6],
     probing: [bool; 6],
     fail_probe_read: Option<u16>,
+    fail_read_once: Option<u16>,
     writes: Vec<(u16, u32)>,
     ignore_write: Option<(u16, u32)>,
     fail_write: Option<(u16, u32)>,
@@ -117,6 +118,7 @@ impl FakeConfig {
             masks,
             probing: [false; 6],
             fail_probe_read: None,
+            fail_read_once: None,
             writes: Vec::new(),
             ignore_write: None,
             fail_write: None,
@@ -128,6 +130,10 @@ impl FakeConfig {
 }
 impl pci::ConfigAccess for FakeConfig {
     fn read_u32(&mut self, _: Bdf, at: u16) -> Result<u32, Error> {
+        if self.fail_read_once == Some(at) {
+            self.fail_read_once = None;
+            return Err(Error::Access);
+        }
         if at == 4 && self.command_read_fault {
             self.command_read_fault = false;
             return Err(Error::Access);
@@ -301,4 +307,80 @@ fn polling_failed_cleanup_never_reports_success_or_reenables() {
         // must NOT imply a stopped device or permit reclaim of its DMA pages.
         assert_eq!(fake.words[1] & 7, 6);
     }
+}
+
+#[test]
+fn msix_resources_must_not_alias_virtio_register_regions() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let mut resources = bars();
+    resources[4].as_mut().unwrap().len = 0x8000;
+    for first in [false, true] {
+        let mut c = config();
+        c[0x84] = 0x11;
+        if first {
+            c[0x34] = 0x84;
+            c[0x85] = 0x40;
+        } else {
+            c[0x75] = 0x84;
+        }
+        c[0x88..0x8c].copy_from_slice(&0x4004u32.to_le_bytes());
+        c[0x8c..0x90].copy_from_slice(&0x4104u32.to_le_bytes());
+        assert!(pci::parse_virtio(bdf, &c, &resources).is_ok());
+        for region in [0u32, 0x1000, 0x2000, 0x3000] {
+            for (table, pba) in [(region, 0x4100), (0x4000, region)] {
+                c[0x88..0x8c].copy_from_slice(&(table | 4).to_le_bytes());
+                c[0x8c..0x90].copy_from_slice(&(pba | 4).to_le_bytes());
+                assert_eq!(
+                    pci::parse_virtio(bdf, &c, &resources),
+                    Err(Error::Address),
+                    "first={first} table={table:#x} pba={pba:#x}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn polling_early_failure_retains_closed_command_gate() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let mut device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    device.msix_capability = Some(0x90);
+    device.msi_capability = Some(0xa0);
+    for (read_failure, write_failure) in [
+        (Some(0x90), None),
+        (None, Some((0x90, 0x40000011))),
+        (Some(0xa0), None),
+        (None, Some((0xa0, 5))),
+        (Some(4), None),
+    ] {
+        let mut fake = FakeConfig::new();
+        fake.words[1] = 0xffff0046;
+        fake.words[0x90 / 4] = 0x80000011;
+        fake.words[0xa0 / 4] = 0x00010005;
+        fake.fail_read_once = read_failure;
+        fake.fail_write = write_failure;
+        assert_eq!(pci::enable_polling(&mut fake, &device), Err(Error::Access));
+        assert_eq!(fake.words[1] & 7, 0, "{read_failure:?} {write_failure:?}");
+        assert_eq!(fake.words[1] & 0x40, 0x40);
+        assert!(
+            !fake
+                .writes
+                .iter()
+                .any(|(at, value)| *at == 4 && value & 7 != 0)
+        );
+    }
+}
+
+#[test]
+fn polling_rejects_unconfirmed_initial_closure_before_msi_writes() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let mut device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    device.msix_capability = Some(0x90);
+    let mut fake = FakeConfig::new();
+    fake.words[1] = 0xffff0046;
+    fake.ignore_write = Some((4, 0x440));
+    assert_eq!(pci::enable_polling(&mut fake, &device), Err(Error::Access));
+    assert_eq!(fake.writes, [(4, 0x440)]);
+    // No reliable closure was observed, so no DMA-reclaim proof is implied.
+    assert_eq!(fake.words[1] & 7, 6);
 }

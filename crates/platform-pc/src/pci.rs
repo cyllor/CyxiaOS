@@ -172,6 +172,7 @@ pub fn parse_virtio(
     let mut regions = [None; 4];
     let mut multiplier = 0;
     let mut msix = None;
+    let mut msix_regions = None;
     let mut msi = None;
     while pointer != 0 {
         let at = pointer as usize;
@@ -269,6 +270,7 @@ pub fn parse_virtio(
                 if overlaps(a, b) {
                     return Err(Error::Address);
                 }
+                msix_regions = Some([a, b]);
                 msix = Some(pointer);
             }
             5 => {
@@ -296,6 +298,19 @@ pub fn parse_virtio(
                 if overlaps(*a, *b) {
                     return Err(Error::Address);
                 }
+            }
+        }
+    }
+    // Capabilities may occur in either order. Validate the physical resources
+    // together, not only within each group of capabilities.
+    if let Some(interrupt_regions) = msix_regions {
+        for interrupt in interrupt_regions {
+            if regions
+                .iter()
+                .flatten()
+                .any(|region| overlaps(interrupt, *region))
+            {
+                return Err(Error::Address);
             }
         }
     }
@@ -508,12 +523,39 @@ pub fn discover_bus(config: &mut impl ConfigAccess, bus: u8) -> Result<PciDevice
     Ok(devices)
 }
 
-/// Enable actual memory/BM DMA for a mapped driver operating in polling mode.
-/// MSI/MSI-X and INTx remain disabled; this establishes no IRQ routing proof.
+fn close_polling_command(config: &mut impl ConfigAccess, bdf: Bdf, command: u32) -> Result<(), Error> {
+    // Preserve unrelated command bits, keep W1C status bits zero, and mask INTx.
+    let closed = ((command & 0xffff) | (1 << 10)) & !7;
+    config.write_u32(bdf, 4, closed)?;
+    if config.read_u32(bdf, 4)? & 0x407 != closed & 0x407 {
+        return Err(Error::Access);
+    }
+    Ok(())
+}
+
+/// Enable actual memory/BM DMA for a mapped, exclusively claimed cold driver
+/// operating in polling mode. MSI/MSI-X and INTx remain disabled; this
+/// establishes no IRQ routing or DMA-drain proof.
 pub fn enable_polling(
     config: &mut impl ConfigAccess,
     device: &VirtioPciDevice,
 ) -> Result<(), Error> {
+    // BAR discovery restores the original command register. Do not assume the
+    // function entered this transaction with address decode and BM disabled.
+    let command = match config.read_u32(device.bdf, 4) {
+        Ok(command) => command & 0xffff,
+        Err(error) => {
+            // One bounded recovery read may supply the bits needed for a
+            // closing write. Never guess the command or proceed to enable.
+            if let Ok(command) = config.read_u32(device.bdf, 4) {
+                close_polling_command(config, device.bdf, command)?;
+            }
+            return Err(error);
+        }
+    };
+    if command & 7 != 0 {
+        close_polling_command(config, device.bdf, command)?;
+    }
     if let Some(at) = device.msix_capability {
         let value = config.read_u32(device.bdf, u16::from(at))?;
         config.write_u32(device.bdf, u16::from(at), (value & !(1 << 31)) | (1 << 30))?;
@@ -528,7 +570,6 @@ pub fn enable_polling(
             return Err(Error::Access);
         }
     }
-    let command = config.read_u32(device.bdf, 4)? & 0xffff;
     let command = (command | 6 | (1 << 10)) & !1;
     let enabled = (|| {
         config.write_u32(device.bdf, 4, command)?;
@@ -538,16 +579,9 @@ pub fn enable_polling(
         Ok(())
     })();
     if let Err(error) = enabled {
-        // A failed write or readback does not prove that the hardware stayed
-        // disabled. Attempt to close the command gate using the last known
-        // command bits; keep W1C status bits zero. The caller retains custody
-        // on every error, including when this cleanup itself is uncertain.
-        // Even a successful command readback is not a DMA-drain proof.
-        let closed = command & !7;
-        config.write_u32(device.bdf, 4, closed)?;
-        if config.read_u32(device.bdf, 4)? & 0x407 != closed & 0x407 {
-            return Err(Error::Access);
-        }
+        // A failed write/readback is not a stopped device. Close the gate if
+        // observable, and leave all cleanup/custody to the exclusive owner.
+        close_polling_command(config, device.bdf, command)?;
         return Err(error);
     }
     Ok(())
