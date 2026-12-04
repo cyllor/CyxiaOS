@@ -662,9 +662,9 @@ class SnapshotVolume(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'target already exists'):
             rebuild(archive, anchor, target)
 
-    def checkpointed_history(self):
+    def checkpointed_history(self, slot=0):
         old_bytes, indirect_block, indirect = self.install_indirect_extent()
-        self.capture(slot=0)
+        self.capture(slot=slot)
         replacement = BUSINESS + 41
         self.allocate(replacement)
         self.write(replacement, b'Z' * BLOCK)
@@ -694,6 +694,36 @@ class SnapshotVolume(unittest.TestCase):
         checkpoint = bytearray(self.read(1))
         struct.pack_into('<Q', checkpoint, 40, 4 + 3 * age_generation)
         self.write(1, seal(checkpoint, 108))
+
+    @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
+    def test_g1_rebuild_on_demand_retention_floor(self):
+        from v020_g1_genesis import SNAPSHOT_HEADS
+        from v020_g1_rebuild_v2 import rebuild
+        from v020_g1_migration_authority import verify_archive
+
+        slot = 6
+        self.checkpointed_history(slot=slot)
+        for seconds in (1, 3599, 3600, 3601):
+            with self.subTest(seconds=seconds):
+                catalog = bytearray(self.read(4119))
+                deadline = seconds * 10**9
+                struct.pack_into('<Q', catalog, 512 + slot * 448 + 48, deadline)
+                self.write(4119, seal(catalog, 40))
+                evidence = self.path.parent / f'retention-{seconds}'
+                evidence.mkdir()
+                archive, anchor, _, _ = self.signed_rebuild_source((0, slot + 1), evidence=evidence)
+                verify_archive(archive, anchor)
+                target = evidence / 'target.raw'
+                if seconds < 3600:
+                    with self.assertRaisesRegex(ValueError, 'legacy on-demand retention below historical minimum'):
+                        rebuild(archive, anchor, target)
+                    self.assertFalse(target.exists())
+                else:
+                    report = rebuild(archive, anchor, target)
+                    self.assertFalse(report['business_writes_open'])
+                    with target.open('rb') as image:
+                        image.seek(SNAPSHOT_HEADS['protection'] * BLOCK + 72 + slot * 8)
+                        self.assertEqual(struct.unpack('<Q', image.read(8)), (deadline,))
 
     @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
     def test_g1_rebuild_retains_an_active_history_and_indirect_extent_bytes(self):
