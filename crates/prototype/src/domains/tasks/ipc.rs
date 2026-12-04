@@ -5,6 +5,7 @@ pub const RECOVERY_ENDPOINTS: usize = 2;
 const ENDPOINTS: usize = MAX_ENDPOINTS + RECOVERY_ENDPOINTS;
 const NORMAL_WAITERS: usize = 64;
 const WAITERS: usize = NORMAL_WAITERS + 8;
+const _: () = assert!(WAITERS <= u8::MAX as usize + 1);
 pub const SEND_GRANTS: usize = 128;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IpcOperation {
@@ -91,6 +92,7 @@ struct Endpoint {
     order: [u8; MAX_MESSAGES],
     occupied: [u64; 2],
     wake: bool,
+    waiter_scan_cursor: u8,
     stats: IpcStats,
     since: [u64; MAX_MESSAGES],
 }
@@ -112,6 +114,7 @@ impl Endpoint {
             order: [0; MAX_MESSAGES],
             occupied: [0; 2],
             wake: false,
+            waiter_scan_cursor: 0,
             stats: IpcStats {
                 depth: 0,
                 reserved: 0,
@@ -786,7 +789,30 @@ impl<const B: usize> Ipc<B> {
     ) -> Result<(), Error> {
         self.time(now)?;
         let i = self.index(key)?;
-        self.promote(i, now, backend)
+        let e = self.endpoints[i].as_mut().ok_or(Error::Stale)?;
+        if e.len + e.reserved < e.limits(now).0 {
+            return self.promote(i, now, backend);
+        }
+        // Ordinary queue capacity cannot prevent retiring a pending send whose
+        // authority has been withdrawn. This independent maintenance visit
+        // inspects at most 16 slots, rotating even past a still-authorized head.
+        // It never publishes data, consumes a grant, or changes FIFO order.
+        for _ in 0..16 {
+            let slot = usize::from(e.waiter_scan_cursor);
+            e.waiter_scan_cursor = ((slot + 1) % WAITERS) as u8;
+            let Some(w) = self.waiters[slot].as_mut() else {
+                continue;
+            };
+            if w.ticket.endpoint != key || w.state != WaitResult::Pending {
+                continue;
+            }
+            if let Err(error) = backend.authorize(w.ticket.sender, key, IpcOperation::Send) {
+                w.state = WaitResult::Failed(error);
+                w.wake = backend.notify(w.ticket.sender, key).is_err();
+            }
+        }
+        self.notify_endpoint(i, backend);
+        Ok(())
     }
     pub fn cancel(
         &mut self,
