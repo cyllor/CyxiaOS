@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from tools import reconcile_v0302_proof_review as r
 
@@ -29,6 +30,35 @@ class ProofReview(unittest.TestCase):
             "A01", "A02", "A03", "A04", "A09", "A11", "A15", "A16",
             "E03", "E07", "E13", "E14", "J01", "J07", "J10", "J13"])
         self.assertEqual((result["G0"], result["G1"], result["verdicts_created"]), ("REVIEW_PENDING", "NOT_READY", 0))
+
+    def test_historical_m14_removal_remains_visible(self):
+        inventory = ROOT / r.historical.INVENTORY
+        obj = json.loads(inventory.read_bytes())
+        next(c for c in obj["cases"] if c["id"] == "M14")["g5_additional"] = []
+        changed = json.dumps(obj).encode()
+        read_bytes = Path.read_bytes
+        def read_with_missing_m14(path):
+            return changed if path == inventory else read_bytes(path)
+        with patch.object(Path, "read_bytes", read_with_missing_m14):
+            result = r.report(ROOT)
+        self.assertEqual(result["historical_inventory_sha256"], r.custody.digest(changed))
+        record = result["historical_preservation_review"][0]
+        self.assertEqual(record["id"], "M14")
+        self.assertEqual(record["proof_class"], "ARCH_A53")
+        self.assertEqual(record["inventory_status"], "MISSING_PENDING_REVIEW")
+        self.assertEqual(record["source_commit"], "55c28a93df085dc74eea465e11a748a06adeb569")
+        self.assertEqual(record["design_table_lists_proof"], False)
+        self.assertEqual((result["G0"], result["G1"], result["verdicts_created"]),
+                         ("REVIEW_PENDING", "NOT_READY", 0))
+
+    def test_historical_m14_present_is_not_approval(self):
+        result = r.report(ROOT)
+        record = result["historical_preservation_review"][0]
+        self.assertEqual(record["inventory_status"], "PRESENT_PENDING_REVIEW")
+        self.assertEqual(record["design_table_lists_proof"], False)
+        self.assertEqual(record["source_inventory_sha256"],
+                         "78d79b0933f23433c105a03f6fcbdb121059ad8459834ab6ce6832edc507ac53")
+        self.assertEqual(record["source_attribution_status"], "REVIEW_REQUIRED")
 
     def test_range_and_row_identity(self):
         self.assertEqual(r.expand("A01–A03,A15"), {"A01", "A02", "A03", "A15"})
