@@ -88,6 +88,12 @@ struct Work {
     until: u64,
     effect: Option<(ActionStatus, u64)>,
 }
+// Ephemeral projection only; never retained as another admission authority.
+struct Inventory {
+    occupied: usize,
+    group_occupied: [usize; GROUPS],
+    live: Option<u64>,
+}
 pub struct Owner {
     boot: u64,
     executor: u64,
@@ -271,6 +277,9 @@ impl Owner {
     pub fn version(&self, group: Identity) -> Result<u64, Error> {
         Ok(self.groups[self.group(group)?].unwrap().version)
     }
+    /// Diagnostic compatibility for callers which independently establish
+    /// disjoint, known-live external inventory. Native mixed inventory must
+    /// use the exact protected projection below.
     pub fn observation(
         &self,
         group: Identity,
@@ -286,6 +295,139 @@ impl Owner {
             None
         };
         Ok([None, live, None, Some(pending as u64)])
+    }
+    /// Read-only union of existing scheduler slots and retained D02 receipt
+    /// obligations. The trusted native caller must hold the existing scheduler
+    /// and D02 owner protection for enumeration AND the subsequent admission.
+    /// The boot identity is checked separately from the task/group generations.
+    /// Slots include reservations and exiting tasks until actual removal;
+    /// the boolean is independent known-live proof, not runnable state.
+    fn reconciled_inventory(
+        &self,
+        boot: u64,
+        groups: impl Iterator<Item = Identity>,
+        slots: impl Iterator<Item = (Identity, Identity, bool)>,
+    ) -> Result<Inventory, Error> {
+        if boot == 0 || boot != self.boot {
+            return Err(Error::Stale);
+        }
+        const EMPTY: Identity = Identity {
+            id: 0,
+            generation: 0,
+        };
+        let mut registered = [EMPTY; GROUPS];
+        let mut group_count = 0;
+        for group in groups {
+            if !group.valid() || registered[..group_count].iter().any(|g| g.id == group.id) {
+                return Err(Error::Stale);
+            }
+            let entry = registered.get_mut(group_count).ok_or(Error::Exhausted)?;
+            *entry = group;
+            group_count += 1;
+        }
+        let registered = &registered[..group_count];
+        // D02 groups must belong to the same existing group namespace, not
+        // an extra independently counted registry.
+        for g in self.groups.iter().flatten() {
+            if !registered.contains(&g.id) {
+                return Err(Error::Stale);
+            }
+        }
+        let mut group_occupied = [0usize; GROUPS];
+        let mut slot_count = 0;
+        let mut known_live = true;
+        // Bounded stack scratch, not a stored registry. Sort numeric IDs to
+        // avoid a repeated scan of the larger scheduler table for every row.
+        let mut snapshot = [(EMPTY, EMPTY); MAX_THREADS];
+        for (task, group, live_proven) in slots {
+            if !task.valid() || !registered.contains(&group) {
+                return Err(Error::Stale);
+            }
+            let entry = snapshot.get_mut(slot_count).ok_or(Error::Exhausted)?;
+            *entry = (task, group);
+            slot_count += 1;
+            known_live &= live_proven;
+            if let Ok(gi) = self.group(group) {
+                group_occupied[gi] += 1;
+            }
+        }
+        let snapshot = &mut snapshot[..slot_count];
+        snapshot.sort_unstable_by_key(|(task, _)| task.id);
+        if snapshot.windows(2).any(|w| w[0].0.id == w[1].0.id) {
+            return Err(Error::Stale);
+        }
+        let mut occupied = slot_count;
+        for row in self.rows.iter().flatten() {
+            let retained = match row.state {
+                State::Created(task) => {
+                    match snapshot.binary_search_by_key(&task.id, |(id, _)| id.id) {
+                        Ok(i) if row.occupied => {
+                            if snapshot[i] != (task, row.req.group) {
+                                return Err(Error::Stale);
+                            }
+                            // Both records identify the same completed object.
+                            // Its one scheduler slot already charges the group.
+                            false
+                        }
+                        Ok(i) => {
+                            // A terminal receipt cannot authenticate reuse of
+                            // its old task generation (or an earlier one).
+                            if snapshot[i].0.generation <= task.generation {
+                                return Err(Error::Stale);
+                            }
+                            false
+                        }
+                        Err(_) => row.occupied,
+                    }
+                }
+                State::Unknown if row.occupied => true,
+                State::Queued | State::Rejected if !row.occupied => false,
+                _ => return Err(Error::Stale),
+            };
+            if retained {
+                // Missing slot is not exit proof. UNKNOWN is a separate
+                // outstanding request until a matching completion is proven;
+                // there is no task identity to deduct from the scheduler.
+                occupied += 1;
+                group_occupied[self.group(row.req.group)?] += 1;
+                known_live = false;
+            }
+        }
+        Ok(Inventory {
+            occupied,
+            group_occupied,
+            live: known_live.then_some(slot_count as u64),
+        })
+    }
+    /// Exact observation only when all existing live/completion evidence is
+    /// established. Missing proof cannot turn occupancy into a live metric.
+    pub fn observation_reconciled(
+        &self,
+        boot: u64,
+        group: Identity,
+        now: u64,
+        groups: impl Iterator<Item = Identity>,
+        slots: impl Iterator<Item = (Identity, Identity, bool)>,
+    ) -> Result<[Option<u64>; 4], Error> {
+        self.ready(now)?;
+        self.group(group)?;
+        let inventory = self.reconciled_inventory(boot, groups, slots)?;
+        Ok([None, inventory.live, None, Some(self.counts().0 as u64)])
+    }
+    /// Native admission over the same protected inventory; no new registry,
+    /// budget or authority. The existing token and request state machine is
+    /// still the only constructor admission mechanism.
+    pub fn start_one_reconciled(
+        &mut self,
+        boot: u64,
+        now: u64,
+        groups: impl Iterator<Item = Identity>,
+        slots: impl Iterator<Item = (Identity, Identity, bool)>,
+        authorize: impl FnOnce(&Request) -> Result<(), Error>,
+    ) -> Result<Option<Started>, Error> {
+        self.ready(now)?;
+        let inventory = self.reconciled_inventory(boot, groups, slots)?;
+        self.start_one_counted(now, inventory.occupied, inventory.group_occupied, authorize)
     }
     pub fn legal(&self, group: Identity, limit: u16, now: u64) -> bool {
         if self.ready(now).is_err() || !ActionV2::SpawnTokens(limit).valid() {
@@ -369,7 +511,9 @@ impl Owner {
     /// required physical resource under its own ledger. A real constructor
     /// returns Created only after authoritative admission; Unknown owns a
     /// thread credit until independent reconciliation. The caller separately
-    /// proves the global live inventory (including tasks created elsewhere).
+    /// proves disjoint external inventory. This scalar form is retained for
+    /// diagnostic compatibility; mixed native inventory uses the reconciled
+    /// entry point, which also derives per-group occupancy.
     pub fn start_one(
         &mut self,
         now: u64,
@@ -385,7 +529,21 @@ impl Owner {
             occupied += 1;
             group_occupied[self.group(row.req.group)?] += 1;
         }
-        if other_live.checked_add(occupied).ok_or(Error::Exhausted)? >= MAX_THREADS {
+        self.start_one_counted(
+            now,
+            other_live.checked_add(occupied).ok_or(Error::Exhausted)?,
+            group_occupied,
+            authorize,
+        )
+    }
+    fn start_one_counted(
+        &mut self,
+        now: u64,
+        occupied: usize,
+        group_occupied: [usize; GROUPS],
+        authorize: impl FnOnce(&Request) -> Result<(), Error>,
+    ) -> Result<Option<Started>, Error> {
+        if occupied >= MAX_THREADS {
             return Ok(None);
         }
         let mut best = None;
@@ -476,7 +634,7 @@ impl Owner {
         Ok(state)
     }
     /// Synchronous diagnostic compatibility wrapper. Production users
-    /// use start_one and complete_started across a bounded native queue.
+    /// use start_one_reconciled and complete_started under the existing gate.
     pub fn service_one(
         &mut self,
         now: u64,
@@ -689,6 +847,301 @@ mod tests {
             group: GROUP,
             digest: [1; 32],
         }
+    }
+    fn inventory_owner() -> Owner {
+        let mut o = Owner::empty();
+        o.bind(1, 1, || Ok(())).unwrap();
+        o.register_group(GROUP, || Ok(())).unwrap();
+        o
+    }
+    fn inventory_task(id: u64) -> Identity {
+        Identity { id, generation: 1 }
+    }
+    fn inventory_other_groups() -> [Identity; 9] {
+        core::array::from_fn(|i| {
+            if i == 0 {
+                GROUP
+            } else {
+                inventory_task(300 + i as u64)
+            }
+        })
+    }
+    fn inventory_external(n: usize) -> [(Identity, Identity, bool); 64] {
+        let groups = inventory_other_groups();
+        core::array::from_fn(|i| {
+            (
+                inventory_task(1000 + i as u64),
+                groups[1 + i.min(n.saturating_sub(1)) / 8],
+                true,
+            )
+        })
+    }
+    fn inventory_create(o: &mut Owner, id: u64, task: Identity, now: u64) {
+        o.submit(req(id), now, |_| Ok(())).unwrap();
+        assert_eq!(
+            o.service_one(
+                now,
+                0,
+                |_| Ok(()),
+                |_| Completion {
+                    outcome: Outcome::Created(task),
+                    completed_ns: now,
+                }
+            ),
+            Ok(Some(State::Created(task)))
+        );
+    }
+    #[test]
+    fn inventory_group_full_and_unknown_not_omitted() {
+        for (external, unknown) in [(8, false), (7, true)] {
+            let mut o = inventory_owner();
+            if unknown {
+                o.submit(req(1), 100, |_| Ok(())).unwrap();
+                o.start_one(101, 0, |_| Ok(())).unwrap().unwrap();
+            }
+            o.submit(req(2), 200_000_000, |_| Ok(())).unwrap();
+            let slots = (0..external).map(|i| (inventory_task(1000 + i), GROUP, true));
+            assert_eq!(
+                o.start_one_reconciled(1, 200_000_001, [GROUP].into_iter(), slots, |_| Ok(())),
+                Ok(None)
+            );
+            assert_eq!(o.query(CALLER, 2), Ok(State::Queued));
+        }
+    }
+    #[test]
+    fn inventory_overlap_allows_last_slot() {
+        let mut o = inventory_owner();
+        let task = inventory_task(100);
+        inventory_create(&mut o, 1, task, 100);
+        o.submit(req(2), 101, |_| Ok(())).unwrap();
+        let external = inventory_external(62);
+        let slots = external[..62].iter().copied().chain([(task, GROUP, true)]);
+        assert!(
+            o.start_one_reconciled(1, 102, inventory_other_groups().into_iter(), slots, |_| Ok(
+                ()
+            ))
+            .unwrap()
+            .is_some()
+        );
+        assert_eq!(o.counts(), (0, 1, 1));
+    }
+    #[test]
+    fn inventory_overlap_with_independent_unknown_allows_last_slot() {
+        let mut o = inventory_owner();
+        let task = inventory_task(100);
+        inventory_create(&mut o, 1, task, 100);
+        o.submit(req(2), 101, |_| Ok(())).unwrap();
+        o.start_one(102, 0, |_| Ok(())).unwrap().unwrap();
+        o.submit(req(3), 200_000_000, |_| Ok(())).unwrap();
+        let external = inventory_external(61);
+        let slots = external[..61].iter().copied().chain([(task, GROUP, true)]);
+        assert!(
+            o.start_one_reconciled(
+                1,
+                200_000_001,
+                inventory_other_groups().into_iter(),
+                slots,
+                |_| Ok(())
+            )
+            .unwrap()
+            .is_some()
+        );
+        assert_eq!(o.counts(), (0, 1, 2));
+    }
+    #[test]
+    fn inventory_observation_unique_and_unknown_if_unproven() {
+        let mut o = inventory_owner();
+        let task = inventory_task(100);
+        inventory_create(&mut o, 1, task, 100);
+        let external = inventory_external(63);
+        let slots = external[..63].iter().copied().chain([(task, GROUP, true)]);
+        assert_eq!(
+            o.observation_reconciled(1, GROUP, 101, inventory_other_groups().into_iter(), slots),
+            Ok([None, Some(64), None, Some(0)])
+        );
+        assert_eq!(
+            o.observation_reconciled(
+                1,
+                GROUP,
+                101,
+                [GROUP].into_iter(),
+                [(task, GROUP, false)].into_iter()
+            ),
+            Ok([None, None, None, Some(0)])
+        );
+        assert_eq!(
+            o.observation_reconciled(1, GROUP, 101, [GROUP].into_iter(), core::iter::empty()),
+            Ok([None, None, None, Some(0)])
+        );
+        assert_eq!(o.counts(), (0, 1, 0));
+    }
+    #[test]
+    fn inventory_stale_identity_conflicts_are_atomic() {
+        let mut o = inventory_owner();
+        let task = inventory_task(100);
+        let other = inventory_task(300);
+        inventory_create(&mut o, 1, task, 100);
+        o.submit(req(2), 101, |_| Ok(())).unwrap();
+        for (boot, slot) in [
+            (2, (task, GROUP, true)),
+            (
+                1,
+                (
+                    Identity {
+                        generation: 2,
+                        ..task
+                    },
+                    GROUP,
+                    true,
+                ),
+            ),
+            (1, (task, other, true)),
+            (
+                1,
+                (
+                    task,
+                    Identity {
+                        generation: 2,
+                        ..GROUP
+                    },
+                    true,
+                ),
+            ),
+        ] {
+            assert_eq!(
+                o.start_one_reconciled(
+                    boot,
+                    102,
+                    [GROUP, other].into_iter(),
+                    [slot].into_iter(),
+                    |_| Ok(())
+                ),
+                Err(Error::Stale)
+            );
+            assert_eq!(o.query(CALLER, 2), Ok(State::Queued));
+            assert_eq!(o.counts(), (1, 1, 0));
+        }
+        assert_eq!(
+            o.start_one_reconciled(
+                1,
+                102,
+                [GROUP].into_iter(),
+                [(task, GROUP, true); 2].into_iter(),
+                |_| Ok(())
+            ),
+            Err(Error::Stale)
+        );
+        assert_eq!(o.query(CALLER, 2), Ok(State::Queued));
+    }
+    #[test]
+    fn inventory_missing_slot_preserves_exit_and_unknown_custody() {
+        let mut o = inventory_owner();
+        let task = inventory_task(100);
+        inventory_create(&mut o, 1, task, 100);
+        o.submit(req(2), 101, |_| Ok(())).unwrap();
+        o.start_one(102, 0, |_| Ok(())).unwrap().unwrap();
+        o.submit(req(3), 200_000_000, |_| Ok(())).unwrap();
+        let external = inventory_external(62);
+        assert_eq!(
+            o.start_one_reconciled(
+                1,
+                200_000_001,
+                inventory_other_groups().into_iter(),
+                external[..62].iter().copied(),
+                |_| panic!()
+            ),
+            Ok(None)
+        );
+        assert_eq!(
+            o.exited(task, 200_000_002, || Err(Error::NotReady)),
+            Err(Error::NotReady)
+        );
+        assert_eq!(o.counts(), (1, 1, 1));
+        o.exited(task, 200_000_003, || Ok(())).unwrap();
+        assert!(
+            o.start_one_reconciled(
+                1,
+                200_000_004,
+                inventory_other_groups().into_iter(),
+                external[..62].iter().copied(),
+                |_| Ok(())
+            )
+            .unwrap()
+            .is_some()
+        );
+    }
+    #[test]
+    fn inventory_real_scheduler_projection_reservation_and_group_bound() {
+        use cyxia_prototype::domains::{
+            ObjectKey,
+            tasks::{CpuLayout, MAX_GROUPS, Scheduler, ThreadSpec},
+        };
+        let mut o = inventory_owner();
+        let mut s = Scheduler::new();
+        let key = |id: Identity| ObjectKey {
+            id: id.id,
+            generation: id.generation,
+        };
+        let identity = |k: ObjectKey| Identity {
+            id: k.id,
+            generation: k.generation,
+        };
+        let layout = CpuLayout {
+            business_mask: 14,
+            healthy_mask: 15,
+            generation: 1,
+        };
+        s.register_group(key(GROUP)).unwrap();
+        for i in 0..8 {
+            let spec = ThreadSpec {
+                key: key(inventory_task(1000 + i)),
+                group: key(GROUP),
+                cpu: 1,
+                allowed_mask: 2,
+                minimum_ns: 0,
+                budget_ns: 1_000_000,
+            };
+            // One of these is only a reservation, not construction evidence.
+            if i == 7 {
+                s.prepare_admission(spec, layout, 100).unwrap().unwrap();
+            } else {
+                s.admit(spec, layout, 100).unwrap();
+            }
+        }
+        inventory_create(&mut o, 1, inventory_task(1000), 100);
+        o.submit(req(2), 101, |_| Ok(())).unwrap();
+        let start = |o: &mut Owner, scheduler: &mut Scheduler, now| {
+            let groups = (0..MAX_GROUPS).filter_map(|i| scheduler.group_at(i));
+            assert!(!groups.clone().any(|key| key.generation != 1));
+            o.start_one_reconciled(
+                1,
+                now,
+                groups.map(identity),
+                scheduler
+                    .thread_inventory()
+                    .map(|(t, g)| (identity(t), identity(g), false)),
+                |_| Ok(()),
+            )
+        };
+        assert_eq!(start(&mut o, &mut s, 102), Ok(None));
+        assert_eq!(o.query(CALLER, 2), Ok(State::Queued));
+        assert_eq!(
+            o.observation_reconciled(
+                1,
+                GROUP,
+                102,
+                (0..MAX_GROUPS).filter_map(|i| s.group_at(i)).map(identity),
+                s.thread_inventory()
+                    .map(|(t, g)| (identity(t), identity(g), false))
+            ),
+            Ok([None, None, None, Some(1)])
+        );
+        // Cancelling the real scheduler reservation frees exactly one slot.
+        s.remove(key(inventory_task(1007))).unwrap();
+        assert!(start(&mut o, &mut s, 103).unwrap().is_some());
+        assert_eq!(o.counts(), (0, 1, 1));
+        assert_eq!(s.committed_ns(0), 0);
+        assert_eq!(s.committed_ns(1), 7_000_000);
     }
     #[test]
     fn counts_distinguish_retained_unknown_and_exited_tasks() {

@@ -1305,6 +1305,15 @@ impl Scheduler {
     pub fn admission_observation(&self, cpu: usize) -> (u64, u64) {
         self.remaining_promises(cpu, None)
     }
+    /// Protected read-only occupancy projection. Includes all reserved slots,
+    /// even those whose native construction or exit is not proven complete.
+    /// Consumers must not interpret runnable state as a construction receipt.
+    pub fn thread_inventory(&self) -> impl Iterator<Item = (ObjectKey, ObjectKey)> + '_ {
+        self.threads
+            .iter()
+            .flatten()
+            .map(|t| (t.spec.key, t.spec.group))
+    }
     pub fn thread_count(&self) -> usize {
         self.threads.iter().flatten().count()
     }
