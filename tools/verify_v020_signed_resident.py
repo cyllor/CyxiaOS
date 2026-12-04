@@ -402,6 +402,8 @@ def boot(binary: str, elf: Path, output: Path, timeout: float, disk: Path | None
                                                  "V020_SIGNED_RESIDENT_ROLE ",
                                                  "V020_SIGNED_RESIDENT_PROGRESS ",
                                                  "V020_SIGNED_RESIDENT_CPU ",
+                                                 "V020_SIGNED_CONTROL_READY ",
+                                                 "V020_SIGNED_NET_READY ",
                                                  "V020_SIGNED_BUSINESS_READY ",
                                                  "V020_SIGNED_BUSINESS_PROGRESS "))
                                 for line in lines), "EL0 progressed after refused startup")
