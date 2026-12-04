@@ -499,10 +499,7 @@ fn timer_poll_reference_capacity_visits_each_due_arm_once() {
     assert_eq!(timers.poll(10, TIMER_CAPACITY, &mut hw), Ok(0));
     assert_eq!(hw.attempts, keys);
     hw.backpressure = false;
-    assert_eq!(
-        timers.poll(11, TIMER_CAPACITY, &mut hw),
-        Ok(TIMER_CAPACITY)
-    );
+    assert_eq!(timers.poll(11, TIMER_CAPACITY, &mut hw), Ok(TIMER_CAPACITY));
     assert_eq!(hw.completed, keys);
     assert_eq!(hw.attempts.len(), TIMER_CAPACITY * 2);
     assert_eq!(timers.poll(11, TIMER_CAPACITY, &mut hw), Ok(0));
