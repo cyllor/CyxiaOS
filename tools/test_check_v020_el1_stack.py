@@ -5,7 +5,7 @@ from tools.check_v020_el1_stack import ROOTS, linked_frames, stack_change
 
 
 class LinkedEl1Stacks(unittest.TestCase):
-    def measure(self, boot_ops):
+    def measure(self, boot_ops, require_stack_notes=False):
         code = {root: ["ret"] for root in ROOTS}
         code.update(boot_entry=boot_ops, builtin=["str x30,[sp,#-0x10]!", "ldr x30,[sp],#0x10", "ret"])
         instructions, symbols, notes = {}, [], []
@@ -19,7 +19,7 @@ class LinkedEl1Stacks(unittest.TestCase):
                 notes.append({"Entry": {"Functions": [name], "Size": 0}})
         return linked_frames({
             "FileSummary": {"Arch": "aarch64"}, "Symbols": symbols, "StackSizes": notes,
-        }, instructions)
+        }, instructions, require_stack_notes=require_stack_notes)
 
     def test_frame_depth_includes_machine_builtin_without_note(self):
         roots, count, no_notes = self.measure([
@@ -40,6 +40,36 @@ class LinkedEl1Stacks(unittest.TestCase):
         self.assertEqual(roots["boot_entry"]["bytes"], 0)
         with self.assertRaisesRegex(ValueError, "reachable compiler trap"):
             self.measure(["brk #0x1"])
+
+    def test_wsp_destination_is_not_a_relative_stack_adjustment(self):
+        # A WSP write zero-extends into the 64-bit SP. Even a paired
+        # immediate subtraction/addition cannot prove restoration of SP.
+        for operations in [
+            ["mov wsp,w0"], ["mov wsp,wsp"],
+            ["sub wsp,wsp,#0x10", "add wsp,wsp,#0x10"],
+            ["add wsp,w0,#0x10"], ["sub wsp,w0,#0x10"],
+            ["add wsp,wsp,#0x1,lsl #12"], ["sub wsp,wsp,#0x1,lsl #12"],
+            ["add wsp,wsp,w0"], ["sub wsp,wsp,w0"],
+            ["add wsp,w1,w0,sxtw #1"], ["sub wsp,w1,w0,sxtw #1"],
+            ["and wsp,w0,#0xfffffff0"], ["orr wsp,w0,#0x10"],
+            ["eor wsp,w0,#0x10"], ["and wsp,wzr,#0xfffffff0"],
+            ["orr wsp,wzr,#0x10"], ["eor wsp,wzr,#0x10"],
+            ["add wsp,wsp,w0,uxtb #2"], ["sub wsp,wsp,w0,sxth #3"],
+        ]:
+            for notes in (False, True):
+                with self.subTest(operations=operations, notes=notes), self.assertRaisesRegex(
+                    ValueError, "unmeasured WSP update"
+                ):
+                    self.measure([*operations, "ret"], require_stack_notes=notes)
+
+    def test_wsp_read_and_zero_register_destination_preserve_stack_accounting(self):
+        operations = ["sub sp,sp,#0x10", "cmp wsp,#0x10", "cmn wsp,#0x10",
+                      "mov w0,wsp", "add w0,wsp,#0x10", "mov w0,wzr",
+                      "subs wzr,w0,#0x10", "add sp,sp,#0x10", "ret"]
+        for notes in (False, True):
+            with self.subTest(notes=notes):
+                roots, _, _ = self.measure(operations, require_stack_notes=notes)
+                self.assertEqual(roots["boot_entry"]["bytes"], 16)
 
     def test_stack_writeback_and_unmeasured_register_update(self):
         self.assertEqual(stack_change("str x0,[sp],#-0x10", "f"), 16)
