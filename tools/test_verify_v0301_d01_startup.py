@@ -343,6 +343,59 @@ class D01VerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hole"):
             budget_prefix(trace, {2: 1})
 
+    def test_sealed_budget_prefix_binds_endpoint_and_zero_unused_extent(self):
+        # Local structural fixture only: it is not a complete eight-window
+        # production seal or an independent CPU accounting proof.
+        raw = bytearray(SIGNED_EARLY_TRACE_BYTES)
+        magic = verify_v0301_d01_startup.SIGNED_MAGIC
+        start = SIGNED_HEADER.size + SIGNED_FRAME_SPAN.size
+        SIGNED_HEADER.pack_into(raw, 0, magic, 3, 2, 1000, 50, 990,
+                                1, 0, 0, 3000, 100, 50, 50, 0,
+                                0, 0, 0, 50, 0, 0)
+        SIGNED_ROW.pack_into(raw, start, 2000, 70, 0, 0, 0, 1990, 0, 0)
+        SIGNED_ROW.pack_into(raw, start + SIGNED_ROW.size,
+                             3000, 100, 0, 0, 0, 2990, 0, 0)
+        self.assertTrue(budget_prefix(raw, {})["sealed"])
+        self.assertEqual(budget_prefix(raw, {})["complete_rows"], 2)
+        for field, value in ((9, 2999), (9, 3001), (10, 99), (10, 101),
+                             (11, 49), (11, 51)):
+            changed = bytearray(raw)
+            struct.pack_into("<Q", changed, field * 8, value)
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                budget_prefix(changed, {})
+        # Check the entire unused extent, including the first unused row,
+        # the last capacity slot, and the allocation's alignment padding.
+        for offset in (start + 2 * SIGNED_ROW.size,
+                       start + (verify_v0301_d01_startup.SIGNED_EARLY_CAPACITY - 1) * SIGNED_ROW.size,
+                       len(raw) - 1):
+            changed = bytearray(raw)
+            changed[offset] = 1
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                budget_prefix(changed, {})
+
+    def test_budget_prefix_capacity_distinguishes_sealed_and_live(self):
+        raw = bytearray(SIGNED_EARLY_TRACE_BYTES)
+        capacity = verify_v0301_d01_startup.SIGNED_EARLY_CAPACITY
+        magic = verify_v0301_d01_startup.SIGNED_MAGIC
+        start = SIGNED_HEADER.size + SIGNED_FRAME_SPAN.size
+        SIGNED_HEADER.pack_into(raw, 0, 0, 0, 0, 1000, 50, 990, *([0] * 14))
+        for i in range(capacity):
+            end = 1000 + (i + 1) * 1000
+            SIGNED_ROW.pack_into(raw, start + i * SIGNED_ROW.size,
+                                 end, 50 + i + 1, 0, 0, 0, end - 10, 0, 0)
+        self.assertEqual(budget_prefix(raw, {})["complete_rows"], capacity)
+        # The native producer explicitly refuses to seal when next == CAPACITY.
+        struct.pack_into("<3Q", raw, 0, magic, 3, capacity)
+        struct.pack_into("<3Q", raw, 9 * 8, end, 50 + capacity, capacity)
+        with self.assertRaises(ValueError):
+            budget_prefix(raw, {})
+        # The preceding count is structurally representable, with a zero suffix.
+        raw[start + (capacity - 1) * SIGNED_ROW.size:] = bytes(
+            len(raw) - start - (capacity - 1) * SIGNED_ROW.size)
+        struct.pack_into("<Q", raw, 2 * 8, capacity - 1)
+        struct.pack_into("<3Q", raw, 9 * 8, end - 1000, 49 + capacity, capacity - 1)
+        self.assertEqual(budget_prefix(raw, {})["complete_rows"], capacity - 1)
+
     def test_negative_probe_does_not_accept_a_business_publication(self):
         degraded = ["V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status",
                     "V020_RESIDENT_STATUS a=15 b=0 c=102"]
