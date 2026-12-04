@@ -209,13 +209,36 @@ def net_reset_proofs(lines: list, *, boot_epoch: int = 1) -> dict:
     counts = [0, 0]
     for state in ("private", "published", "complete"):
         for queue, slot, generation in rows(lines, "V020_SEC_D_NET_RESET_CHAIN_" + state.upper()):
-            require(queue in (0, 1) and slot < 8 and generation > 0 and (queue, slot) not in seen,
+            require(queue in (0, 1) and slot < 8 and 0 < generation < 2**64
+                    and (queue, slot) not in seen,
                     "native net retained chain identity is invalid")
             seen.add((queue, slot))
             counts[queue] += 1
             retained.append({"queue_id": queue, "slot": slot, "generation": generation, "state": state})
     require(counts == [receive_count, transmit_count] and receive_count > 0,
             "native net retained chain counts differ")
+    # This verifier describes the current one-shot producer, not a future
+    # arbitrary queue topology. Preserve its chronological evidence before
+    # sorting the output for consumers.
+    proof_positions = [i for i, line in enumerate(lines) if line.startswith(prefix)]
+    custody_position = next(i for i, line in enumerate(lines)
+                            if line.startswith("V020_SEC_D_NET_RESET_CUSTODY "))
+    chain_positions = []
+    for i, line in enumerate(lines):
+        if line.startswith("V020_SEC_D_NET_RESET_CHAIN_"):
+            name = line.split(" ", 1)[0]
+            require(name in ("V020_SEC_D_NET_RESET_CHAIN_PRIVATE",
+                             "V020_SEC_D_NET_RESET_CHAIN_PUBLISHED",
+                             "V020_SEC_D_NET_RESET_CHAIN_COMPLETE"),
+                    "native net reset record order or type is invalid")
+            record = rows([line], name)
+            require(len(record) == 1, "malformed " + name)
+            queue, slot, _ = record[0]
+            chain_positions.append((i, queue, slot))
+    identities = [(queue, slot) for _, queue, slot in chain_positions]
+    require(proof_positions[-1] < custody_position
+            and all(i > custody_position for i, _, _ in chain_positions)
+            and identities == sorted(identities), "native net reset record order is invalid")
     return {"native_net_reset_queue_ids": [0, 1], "native_net_reset_boot_epoch": boot_epoch,
             "native_net_reset_observed_ns": observations[0],
             "native_net_retained_chains": sorted(retained, key=lambda entry: (entry["queue_id"], entry["slot"]))}
