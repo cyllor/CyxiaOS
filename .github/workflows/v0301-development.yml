@@ -113,6 +113,11 @@ jobs:
           set -euo pipefail
           PYTHONPATH=tools:tests/host python3 -B -m unittest -v tests.host.test_v2_filesystem \
             2>&1 | tee artifacts/v0301-host/legacy-v2-migration-custody.log
+      - name: AArch64 boot ELF page-granule W^X regression (host only)
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest -v tests.host.test_elf \
+            2>&1 | tee artifacts/v0301-host/boot-elf-page-wx.log
       - name: Recovery audit contiguous ACK custody regression
         run: |
           set -euo pipefail

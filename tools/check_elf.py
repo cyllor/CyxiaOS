@@ -27,6 +27,13 @@ def inspect_elf(b):
         for s in loads:
             need(not (pa<s['pa']+s['mem'] and s['pa']<pa+ms),'physical overlap')
             need(not (va<s['va']+s['mem'] and s['va']<va+ms),'virtual overlap')
+            # This AArch64 boot profile uses 4 KiB translation granules.
+            # Byte-disjoint LOADs cannot give a shared page both W and X.
+            if (fl | s['flags']) & 3 == 3:
+                for start, other in ((pa, s['pa']), (va, s['va'])):
+                    need(not (start // 4096 <= (other + s['mem'] - 1) // 4096
+                              and other // 4096 <= (start + ms - 1) // 4096),
+                         'page-level W^X conflict')
         loads.append(dict(pa=pa,va=va,mem=ms,size=fs,offset=off,flags=fl))
     need(any(s['flags']&1 and s['va']<=entry<s['va']+s['size'] for s in loads),'entry not executable')
     need(entry==0x40200000,'incorrect bare-metal entry')
