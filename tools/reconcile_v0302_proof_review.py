@@ -74,6 +74,21 @@ def differences(design, legacy):
             for test in sorted(design) if design[test] != legacy[test]]
 
 
+def historical_preservation_review(design, legacy):
+    # Review observation pinned to R11's actual inventory bytes, independent of
+    # the currently observed inventory. Both v0.30.1 and v0.30.2 F15 table 14
+    # omit M14 from ARCH_A53: the R11 source attribution needs formal review.
+    # This records a historical obligation without freezing a new contract.
+    test, proof = "M14", "ARCH_A53"
+    return [{"id": test, "proof_class": proof,
+             "source_commit": "55c28a93df085dc74eea465e11a748a06adeb569",
+             "source_inventory_sha256": "78d79b0933f23433c105a03f6fcbdb121059ad8459834ab6ce6832edc507ac53",
+             "inventory_status": "PRESENT_PENDING_REVIEW" if proof in legacy[test]
+                                 else "MISSING_PENDING_REVIEW",
+             "design_table_lists_proof": proof in design[test],
+             "source_attribution_status": "REVIEW_REQUIRED"}]
+
+
 def historical_sources(root):
     lock = strict_json((root / historical.LOCK).read_bytes())
     require(lock["schema"] == "cyxia-v020-g0-baseline-lock/v1", "unknown historical lock")
@@ -118,6 +133,7 @@ def report(root):
             "revision_source_paragraph_sha256": custody.digest(revision[0].encode()),
             "stable_matrix_revised_rows": verified["stable_revised_rows"],
             "legacy_discrepancies": differences(design, legacy),
+            "historical_preservation_review": historical_preservation_review(design, legacy),
             "new_id_count": verified["new_test_ids"], "conditional_arch_rows": verified["conditional_arch_rows"],
             "G0": "REVIEW_PENDING", "G1": "NOT_READY", "verdicts_created": 0}
 
