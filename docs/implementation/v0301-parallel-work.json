@@ -4275,6 +4275,18 @@
       ],
       "blocker": "Exact target workflow CI and standard PR approval/merge pending",
       "formal_closures": 0
+    },
+    {
+      "package_id": "R135-MAIN-DESIGN-CUSTODY-PORT",
+      "state": "MERGED_ENGINEERING_ONLY",
+      "pr": 227,
+      "merge_commit": "872a1d978987f7d3585ce30673721b46260907ed",
+      "target_base": "9fa707058cbd93fa0489e48c983e081271c80da1",
+      "target_tree": "8c0c992778ed6d47a33256826c8879b983804fec",
+      "ci_run": 47312610879,
+      "ci": "3/3 success; independently verified in R135; target HEAD re-read R137",
+      "rollback_boundary": "PR227 independent merge",
+      "formal_closures": 0
     }
   ],
   "r44_dispatch_checkpoint": {
@@ -4669,5 +4681,118 @@
     ],
     "new_write_grants": [],
     "activation": "No old package may be applied or expanded as a V0.30.2 authorization. Read-only migration reviews are permitted; new assignments require verified current specification, compatible task configuration, exact base/preimages, sole authority, dependencies and an actually merged scheduling record. Historical evidence and existing code are preserved. No machine contract or acceptance gate is frozen by this record."
+  },
+  "main_milestones": [
+    {
+      "id": "MAIN-CLUSTER-DELETE",
+      "owner": "6b0b307e819c8191af851dec7a234717",
+      "state": "BLOCKED",
+      "condition": "Preserve local primitives and stable obligations; exact consumer closure, legacy-format offline custody, remove all pure cluster execution and features; main-only standard PR."
+    },
+    {
+      "id": "MAIN-PAIRED-ADMISSION",
+      "owner": "6b0b307e819c8191af851dec7a234717",
+      "state": "BLOCKED",
+      "condition": "F03/F12/F13 owners review single physical identity, parent quota, completion credit and authority linearization; frozen shared interface and actual evidence required."
+    },
+    {
+      "id": "MAIN-NATIVE-REGISTRATION",
+      "owner": "6b0b307e819c8191af851dec7a234717",
+      "state": "BLOCKED",
+      "condition": "Requires paired admission, protected service/capability/owner wiring and actual native negative regression; no fixed CPU role or duplicate authority."
+    }
+  ],
+  "r137_dispatch_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "source_head": "6aa489ce5e0591f0fc83865305220cc823eede94",
+    "source_tree": "770133dead23f2be851b13fe74eee7a397f462ba",
+    "target_head": "872a1d978987f7d3585ce30673721b46260907ed",
+    "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
+    "manifest_sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88",
+    "supersedes_local_proposal": "R136 dispatch-proposal.patch (never merged)",
+    "new_write_grants": [],
+    "observed_legacy_specialist_configs": 14,
+    "review_only": [
+      {
+        "package_id": "R57-PHYS-FINAL-GEN-CLEAN-RETIRE-01",
+        "task_id": "Automation_cfbfd23e5914819188ef9a2d75fc62e3",
+        "condition": "Recover R84 full original patch chain; prove physical handle remains in custody on failed reclaim; F03/F12 pairing before any grant."
+      },
+      {
+        "package_id": "R59-F12-CREDIT-SNAPSHOT-VERSION-01",
+        "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
+        "condition": "Read-only parent/child contract and logical request identity review; no second ledger or shared API changes."
+      },
+      {
+        "package_id": "R55-CPU-D02-GROUP-INVENTORY-01",
+        "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
+        "condition": "Read-only map actual recovery and fixed-role assumptions to SAD-00/F02/F12; PR224 stop and resource evidence separate."
+      },
+      {
+        "package_id": "R14-SINGLE-NET-TEST-AUDIT-01",
+        "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
+        "condition": "Read-only exact legacy loader/ALPN/codec consumer closure; PR220 locked dependency and native local regressions before deletion."
+      }
+    ],
+    "next_conditional_reviews": [
+      {
+        "round_offset": 1,
+        "condition": "PR229 post-merge CI; R84 original recovery and clause mapping; no new specialist writes.",
+        "items": [
+          "F15 individual semantic revisions and proof classes",
+          "F03/F12 paired admission",
+          "CPU qualification and supply review"
+        ]
+      },
+      {
+        "round_offset": 2,
+        "condition": "Owner review of minimal G1 contracts; compatible task configuration, exact current preimages and exclusive authority; no activation merely by ledger presence.",
+        "items": [
+          "HardwareCapabilities/ImplementationLimits/DeploymentProfile/CpuSetRef",
+          "BudgetGrant/ShardBinding/ControlBinding",
+          "local primitive dependency closure"
+        ]
+      },
+      {
+        "round_offset": 3,
+        "condition": "Approved dependency closure, exact tests and effective assignment, otherwise remain read-only.",
+        "items": [
+          "minimal native QEMU vertical slice",
+          "unified scheduling and unique accounting production connection",
+          "pure cluster execution retirement"
+        ]
+      }
+    ],
+    "candidate_observations": [
+      {
+        "pr": 229,
+        "head": "0a84d6cae8eb4545c0b5e43d2cb042428d55b7c2",
+        "tree": "770133dead23f2be851b13fe74eee7a397f462ba",
+        "state": "MERGED_L1_REVIEW_ONLY",
+        "merge_commit": "6aa489ce5e0591f0fc83865305220cc823eede94",
+        "ci_run": 47329778486
+      },
+      {
+        "pr": 224,
+        "head": "e1f937996b48e7f30924d18e42f822014e4e8114",
+        "state": "HOLD_NATIVE_STOP_AND_RESOURCE_BOUNDARY"
+      },
+      {
+        "pr": 223,
+        "head": "fa2700442f503150abd96dc7a3fabcc95438a38a",
+        "state": "HOLD_REAL_CAPTURE_AND_HANDSHAKE_SEMANTICS"
+      },
+      {
+        "pr": 220,
+        "head": "25167ce93952ae56d5f78452a38a2b04cdce1448",
+        "state": "HOLD_LEGACY_CONSUMER_DEPENDENCIES"
+      },
+      {
+        "pr": 211,
+        "head": "10a49a4ae1d44e342d53c944791eaad4835d25f2",
+        "state": "HOLD_BAR_AND_DEVICE_STOP"
+      }
+    ],
+    "activation": "Review-only record. Prior base_sha and v302_transition retained as historical dispatch identity. No file whitelist, authority, package state or interface version is expanded. New writes require exact current preimages, compatible task configuration, actual merged scheduling record and approved shared contract; no formal verdict."
   }
 }
