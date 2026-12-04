@@ -3209,6 +3209,48 @@
           "crates/kernel-core/src/security/file_service_v4/namespace.rs": "c2a225bf5478c5833282e9a261232da6b4fc6818"
         }
       }
+    },
+    {
+      "package_id": "R141-SINGLE-H03-LOCAL-CUSTODY-TEST-01",
+      "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
+      "role": "单机化开发",
+      "base_sha": "edcb2d7658b28616b45d77fd3a9bd186ae7e8bc1",
+      "base_tree": "4fa67e1584deea951692d8d537e919fabf4002ca",
+      "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
+      "design_refs": "F15 H03 revised assertion; F15 §11.9; SEC-P03/P08 and SEC-S08 cross references. Test continuity only; no formal verdict.",
+      "authority_objects": [
+        "new isolated test-only H03 local custody evidence candidate; no production resource, grant, receipt or formal test authority"
+      ],
+      "existing_files": [],
+      "new_files": [
+        "tests/host/v0302_h03_local_custody_harness.rs",
+        "tests/host/test_v0302_h03_local_custody.py"
+      ],
+      "file_whitelist": [
+        "tests/host/v0302_h03_local_custody_harness.rs",
+        "tests/host/test_v0302_h03_local_custody.py"
+      ],
+      "shared_interface_version": "Existing exact base source only; DRAFT no frozen or new production interface",
+      "dependencies": [],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Private isolated test migration only. Review all 19 existing baseline_progress_harness tests individually and distinguish local invariants from retired cluster-only semantics. Implement applicable local progress/custody regression using actual retained local code, without importing a cluster runtime as the new local implementation. Preserve no-model deterministic authorization, one admitted execution/accounting obligation, original deadline and retained UNKNOWN/terminal cleanup; no fixed CPU role assumptions. Prove real code invocation and supply positive and negative evidence (including independent assertion mutation or actual RED if applicable); if necessary production API is missing or cannot establish equivalence, deliver explicit NOT_RUN and stop for main/F15 review, do not invent interface or fake tests. Existing tests remain unchanged; no deletion, test inventory, acceptance mapping, CI, ABI, schema, production code or shared-object modification. Only the two absent files may be added; complete private patch/logs. Sole specialist owner of these paths; F15 may review independently but not edit. Any further change requires main serial assignment. No public writes or duplicate Actions.",
+      "read_only_preimages": {
+        "tests/host/baseline_progress_harness.rs": "309b4e8ce55538c73d7329c72ce76889cc5df704",
+        "tests/host/test_baseline_progress.py": "5397059b184fd9198924d1521a8f9af45dba8711",
+        "tests/host/os_ready_idle_harness.rs": "29ab2be524a410db832667f85c0cf280a0276d76",
+        "tests/host/runtime_loop_evidence.rs": "64a702d2e504ca5bc10d1335758a5da2fd5610fb",
+        "tools/acceptance_coverage.py": "d2770d9506c4d3355ea036ca85dcb3f9f1ffffb9",
+        "kernel/src/runtime/cluster/unified.rs": "37d95ec563a1c007bea4f06f15b664f946a1c334",
+        "kernel/src/runtime/learning/learning_replay/owner.rs": "1932f6ed219dd281d0b6c74e00ba3988ae6fbc2d",
+        "kernel/src/runtime/tasks/domain_tasks.rs": "0a545a19e056e7f48e98c69ab3e349ad38532c2a",
+        "kernel/src/runtime/tasks/domain_tasks/deadline.rs": "ed3526ca8c463f0920a7519ffb69d0c55c97fa2e",
+        "kernel/src/runtime/tasks/domain_tasks/execution.rs": "12d1d2632415b3af6dbcec51d2aeb64cb0b69381"
+      },
+      "activation": "Effective only after this exact package and R141 checkpoint actually merge through a standard PR to work/v0301-refactor-r01, compatible V0.30.2 specialist configuration, both new files absent, all listed read-only preimages match, no conflicting candidate or active transaction; otherwise review-only. Use the exact current compatible HEAD as candidate base, record its tree and exact preimages. All prior parked grants remain parked. This is not G1 or product approval.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "private_ref": null
+      }
     }
   ],
   "dependency_dag": [
@@ -3536,6 +3578,11 @@
       "from": "R78-F13-UNKNOWN-EXECUTION-BOUNDARY-01",
       "to": "R91-FS-D7-FREEZE-CUSTODY-01",
       "condition": "Preserve integrated admission and UNKNOWN phase boundaries; exact current identity and durable custody verified before R91 candidate integration."
+    },
+    {
+      "from": "R141-SINGLE-H03-LOCAL-CUSTODY-TEST-01",
+      "to": "MAIN-CLUSTER-DELETE",
+      "condition": "F15/main independent review of H03 local-obligation replacement before deleting the old fixture or retiring its reference; all other deletion conditions remain."
     }
   ],
   "previous_round": {
@@ -4794,5 +4841,58 @@
       }
     ],
     "activation": "Review-only record. Prior base_sha and v302_transition retained as historical dispatch identity. No file whitelist, authority, package state or interface version is expanded. New writes require exact current preimages, compatible task configuration, actual merged scheduling record and approved shared contract; no formal verdict."
+  },
+  "r141_dispatch_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "source_head": "edcb2d7658b28616b45d77fd3a9bd186ae7e8bc1",
+    "source_tree": "4fa67e1584deea951692d8d537e919fabf4002ca",
+    "target_head": "872a1d978987f7d3585ce30673721b46260907ed",
+    "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
+    "manifest_sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88",
+    "compatible_specialist_configs": 14,
+    "new_write_grants": [
+      {
+        "package_id": "R141-SINGLE-H03-LOCAL-CUSTODY-TEST-01",
+        "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
+        "paths": [
+          "tests/host/v0302_h03_local_custody_harness.rs",
+          "tests/host/test_v0302_h03_local_custody.py"
+        ],
+        "activation": "Effective only after this exact package and R141 checkpoint actually merge through a standard PR to work/v0301-refactor-r01, compatible V0.30.2 specialist configuration, both new files absent, all listed read-only preimages match, no conflicting candidate or active transaction; otherwise review-only. Use the exact current compatible HEAD as candidate base, record its tree and exact preimages. All prior parked grants remain parked. This is not G1 or product approval."
+      }
+    ],
+    "review_only": [
+      "F15 independent review of H03 revised semantics and evidence mapping",
+      "F07 network request/neighbor authority; existing RED retained; no shared Port/cache write assignment",
+      "F03/F12/F13 paired admission and lifetime proof"
+    ],
+    "next_conditional_reviews": [
+      {
+        "round_offset": 1,
+        "condition": "Merge exact dispatch and validate preimages; test-only package can activate, no old grants revived.",
+        "items": [
+          "R141-SINGLE-H03-LOCAL-CUSTODY-TEST-01",
+          "F15 review of existing H03 evidence loss"
+        ]
+      },
+      {
+        "round_offset": 2,
+        "condition": "Original evidence complete; required shared contracts approved; separately authorize exact new package.",
+        "items": [
+          "F07 matched ARP request lifecycle",
+          "F03/F12 paired physical admission",
+          "CPU owner/stop proof"
+        ]
+      },
+      {
+        "round_offset": 3,
+        "condition": "Only after independent local-equivalence evidence and required CI, retain or migrate applicable historical tests before actual deletion.",
+        "items": [
+          "MAIN-CLUSTER-DELETE",
+          "MAIN-NATIVE-REGISTRATION"
+        ]
+      }
+    ],
+    "activation": "Only the single named test-only grant may activate after actual ledger merge and compatibility checks; all previous grants parked, no production or formal authority. Historical records unchanged."
   }
 }
