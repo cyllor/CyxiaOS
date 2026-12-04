@@ -393,7 +393,15 @@ fn probe_disabled(
         }
         *restored = true;
         let (mask, upper_mask) = measured?;
-        let mask_low = mask & if io { !3 } else { !15 };
+        let flag_mask = if io { 3 } else { 15 };
+        let mask_low = mask & !flag_mask;
+        // A sizing observation must preserve the BAR's read-only type bits.
+        // An assigned or typed resource cannot silently become absent.
+        if mask & flag_mask != original & flag_mask
+            || (mask_low == 0 && upper_mask == 0 && (original != 0 || high != 0))
+        {
+            return Err(Error::Address);
+        }
         if mask_low != 0 || upper_mask != 0 {
             let (base, len, kind) = if wide {
                 let bits = u64::from(mask_low) | u64::from(upper_mask) << 32;
@@ -523,7 +531,11 @@ pub fn discover_bus(config: &mut impl ConfigAccess, bus: u8) -> Result<PciDevice
     Ok(devices)
 }
 
-fn close_polling_command(config: &mut impl ConfigAccess, bdf: Bdf, command: u32) -> Result<(), Error> {
+fn close_polling_command(
+    config: &mut impl ConfigAccess,
+    bdf: Bdf,
+    command: u32,
+) -> Result<(), Error> {
     // Preserve unrelated command bits, keep W1C status bits zero, and mask INTx.
     let closed = ((command & 0xffff) | (1 << 10)) & !7;
     config.write_u32(bdf, 4, closed)?;

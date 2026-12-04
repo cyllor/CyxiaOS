@@ -384,3 +384,22 @@ fn polling_rejects_unconfirmed_initial_closure_before_msi_writes() {
     // No reliable closure was observed, so no DMA-reclaim proof is implied.
     assert_eq!(fake.words[1] & 7, 6);
 }
+
+#[test]
+fn assigned_bar_cannot_disappear_or_change_type_in_size_observation() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    for (low, high) in [
+        (0, 0),                 // assigned 64-bit resource cannot become an unimplemented BAR
+        (0xffffc004, u32::MAX), // prefetch identity changed
+        (0xffffc000, u32::MAX), // memory type changed
+        (0xffffc00d, u32::MAX), // I/O vs memory type changed
+    ] {
+        let mut fake = FakeConfig::new();
+        fake.masks[4] = low;
+        fake.masks[5] = high;
+        let before = fake.words;
+        assert!(pci::probe_bars(&mut fake, bdf).is_err());
+        assert_eq!(fake.words, before);
+        assert!(!fake.probing.iter().any(|p| *p));
+    }
+}
