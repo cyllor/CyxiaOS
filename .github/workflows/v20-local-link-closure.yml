@@ -66,6 +66,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/local-network
+          python3 -B -m unittest -v tools.test_verify_v0302_design_custody \
+            2>&1 | tee artifacts/local-network/v0302-design-custody-tests.log
+          python3 -B tools/verify_v0302_design_custody.py \
+            | tee artifacts/local-network/v0302-design-custody.json
           python3 -B -m unittest tools.test_v0199_local_link_graph -v \
             2>&1 | tee artifacts/local-network/guard-unit.log
           git rev-parse HEAD > artifacts/local-network/commit.txt
