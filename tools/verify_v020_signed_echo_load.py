@@ -32,6 +32,7 @@ SIGNER_DEADLINE_NS = 250_000_000
 BASELINE_INTERVAL_NS = 1_000_000_000
 SCHEDULE_TOLERANCE_NS = 50_000_000
 MAX_CONNECTIONS = 100
+WIRE_SNAPLEN = 65535
 FLOW = struct.Struct("<14Q")
 PEER = IPv4Address("10.0.2.2")
 GUEST = IPv4Address("10.0.2.15")
@@ -56,16 +57,42 @@ def retired_flow(raw, connection, epoch, verifier_generation, key_generation, pe
                 syn_budget_openings=syn_openings)
 
 
+def valid_internet_checksum(data):
+    # One's-complement sum, including the transmitted checksum and odd-byte padding.
+    if len(data) % 2:
+        data += b"\0"
+    total = sum(word[0] for word in struct.iter_unpack("!H", data))
+    while total >> 16:
+        total = (total & 0xffff) + (total >> 16)
+    return total == 0xffff
+
+
+def require_complete_tcp(frame, original):
+    # The caller has already identified a candidate with a fixed IPv4 header.
+    total = struct.unpack_from("!H", frame, 16)[0]
+    fragment = struct.unpack_from("!H", frame, 20)[0]
+    require(40 <= total <= original - 14 and total <= len(frame) - 14,
+            "incomplete or invalid IPv4 length in handshake evidence")
+    require(fragment & 0xbfff == 0, "fragmented or reserved IPv4 flags in handshake evidence")
+    require(valid_internet_checksum(frame[14:34]), "invalid IPv4 checksum in handshake evidence")
+    tcp = frame[34:14 + total]
+    require(20 <= (tcp[12] >> 4) * 4 <= len(tcp), "invalid TCP header length in handshake evidence")
+    pseudo = frame[26:34] + struct.pack("!BBH", 0, 6, len(tcp))
+    require(valid_internet_checksum(pseudo + tcp), "invalid TCP checksum in handshake evidence")
+
+
 def wire_rtts(raw, port, count):
-    require(len(raw) <= 4 * (1 << 20) and raw[:8] == bytes.fromhex("d4c3b2a102000400")
-            and struct.unpack_from("<2I", raw, 16) == (64, 1), "unexpected Ethernet capture format")
+    require(24 <= len(raw) <= 4 * (1 << 20) and raw[:8] == bytes.fromhex("d4c3b2a102000400"),
+            "unexpected Ethernet capture format")
+    snaplen, link_type = struct.unpack_from("<2I", raw, 16)
+    require(snaplen in (64, WIRE_SNAPLEN) and link_type == 1, "unexpected Ethernet capture format")
     offset = 24
     opened, replies, durations = {}, {}, {}
     while offset < len(raw):
         require(len(raw) - offset >= 16, "truncated packet header")
         seconds, micros, captured, original = struct.unpack_from("<4I", raw, offset)
         offset += 16
-        require(micros < 1_000_000 and captured <= min(64, original, len(raw) - offset),
+        require(micros < 1_000_000 and captured <= min(snaplen, original, len(raw) - offset),
                 "invalid capture timestamp or size")
         frame = raw[offset:offset + captured]
         offset += captured
@@ -77,9 +104,14 @@ def wire_rtts(raw, port, count):
         flags = frame[47] & 0x17
         stamp = seconds * 1_000_000 + micros
         if from_peer and target == port and flags == 2:
+            require_complete_tcp(frame, original)
+            # F07 pre-authentication TCP does not support client SYN data/TFO.
+            require(struct.unpack_from("!H", frame, 16)[0] == 20 + (frame[46] >> 4) * 4,
+                    "client SYN data is not valid handshake evidence")
             require(source not in opened and len(opened) < count, "repeated or unexpected normal TCP opening")
             opened[source] = ((seq + 1) & 0xffff_ffff, stamp)
         if from_guest and source == port and target in opened and flags == 0x12:
+            require_complete_tcp(frame, original)
             next_seq, began = opened[target]
             require(ack == next_seq and stamp >= began and target not in replies,
                     "captured SYN-ACK does not match its normal SYN")
@@ -87,6 +119,7 @@ def wire_rtts(raw, port, count):
         if from_peer and target == port and source in replies and source not in durations and flags == 0x10:
             next_sequence, sent = replies[source]
             if seq == opened[source][0] and ack == next_sequence:
+                require_complete_tcp(frame, original)
                 require(stamp >= sent, "captured TCP handshake clock went backwards")
                 durations[source] = stamp - sent
     require(len(opened) == len(replies) == len(durations) == count,
@@ -115,7 +148,7 @@ def run(args, proof):
         args.tls_server = FIXTURES
         command, port = qemu_command(args, disk, socket_path)
         capture = output / "wire-headers.pcap"
-        command += ["-object", f"filter-dump,id=normalecho,netdev=peer,file={capture},maxlen=64"]
+        command += ["-object", f"filter-dump,id=normalecho,netdev=peer,file={capture},maxlen={WIRE_SNAPLEN}"]
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=stderr) as process:
             def serial(wait):
                 if not select.select([process.stdout], [], [], wait)[0]:
