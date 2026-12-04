@@ -105,6 +105,9 @@ def wire_rtts(raw, port, count):
         stamp = seconds * 1_000_000 + micros
         if from_peer and target == port and flags == 2:
             require_complete_tcp(frame, original)
+            # F07 pre-authentication TCP does not support client SYN data/TFO.
+            require(struct.unpack_from("!H", frame, 16)[0] == 20 + (frame[46] >> 4) * 4,
+                    "client SYN data is not valid handshake evidence")
             require(source not in opened and len(opened) < count, "repeated or unexpected normal TCP opening")
             opened[source] = ((seq + 1) & 0xffff_ffff, stamp)
         if from_guest and source == port and target in opened and flags == 0x12:
