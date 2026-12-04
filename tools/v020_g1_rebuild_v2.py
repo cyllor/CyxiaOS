@@ -98,6 +98,13 @@ def source_projection(archive, manifest):
         require(all(signed[key] == value for key, value in expected.items())
                 and signed["retain_until_ns"] > signed["created_online_age_ns"],
                 "signed snapshot identity or retention differs from the archived root")
+        # The legacy v2 on-demand writer enforces a one-hour minimum at
+        # capture and EXTEND can only increase the deadline. This is an old
+        # media contract, not a default or limit for future ProtectionProfiles.
+        if kind == 2:
+            require(expected["retain_until_ns"] - expected["created_online_age_ns"]
+                    >= 3600 * legacy.SECOND,
+                    "legacy on-demand retention below historical minimum")
         views[slot + 1] = (signed, mirror)
     require(not retained, "signed legacy snapshot is absent from the archived catalog")
     require(slots == manifest["slot_generations"], "signed slot generations differ from the archived catalog")
