@@ -97,3 +97,25 @@ class BootProfileTests(unittest.TestCase):
    b[824:848]=b[800:824];struct.pack_into('<Q',b,824+8,second_value)
    with self.subTest(second_value=second_value),self.assertRaisesRegex(ValueError,'ambiguous symbol'):
     symbol(b,'__stack_top')
+
+ def test_defined_unmapped_boot_profile_is_not_legacy_absence(self):
+  for value,size in ((0x50000000,24),(0x40200ff8,24),(2**64-8,24)):
+   b=self.image();struct.pack_into('<QQ',b,808,value,size)
+   with self.subTest(value=value,size=size),self.assertRaisesRegex(ValueError,'unmapped symbol'):
+    boot_profile(b)
+
+ def test_unmapped_duplicate_definition_is_not_ignored(self):
+  for reverse in (False,True):
+   for value,length in ((0x50000000,0),(0x40201ff8,16),(2**64-8,16)):
+    b=self.boundary_image();struct.pack_into('<Q',b,576+32,48)
+    b[824:848]=b[800:824];struct.pack_into('<QQ',b,832,value,length)
+    if reverse:b[800:848]=b[824:848]+b[800:824]
+    with self.subTest(reverse=reverse,value=value,length=length),self.assertRaisesRegex(ValueError,'unmapped symbol'):
+     symbol(b,'__stack_top')
+
+ def test_undefined_symbol_is_not_a_definition(self):
+  b=self.image();struct.pack_into('<Q',b,576+32,48)
+  b[824:848]=b[800:824];struct.pack_into('<HQQ',b,830,0,0,0)
+  self.assertEqual(boot_profile(b),dict(version=1,ram_mib=512,heap_pages=4096))
+  struct.pack_into('<HQQ',b,806,0,0,0)
+  self.assertEqual(boot_profile(b),dict(version=0,ram_mib=256,heap_pages=2048))

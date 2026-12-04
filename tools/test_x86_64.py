@@ -95,6 +95,27 @@ class Loader(unittest.TestCase):
         raw=bytearray(fixture_elf());raw[0x1040:0x1060]=raw[0x1000:0x1020]
         with self.assertRaises(ValueError):self.f.boot_image(bytes(raw))
 
+    def test_unmapped_symbol_definitions_are_rejected(self):
+        for reverse in (False, True):
+            for value, size in ((0x5000000, 8), (0x102ff8, 16), (2**64-8, 16)):
+                raw = bytearray(fixture_elf()) + bytearray(0x400)
+                struct.pack_into('<Q', raw, 40, 0x2100)
+                struct.pack_into('<HH', raw, 58, 64, 3)
+                struct.pack_into('<IIQQQQIIQQ', raw, 0x2140, 0, 2, 0, 0, 0x2200, 48, 2, 0, 8, 24)
+                struct.pack_into('<IIQQQQIIQQ', raw, 0x2180, 0, 3, 0, 0, 0x2300, 8, 0, 0, 1, 0)
+                raw[0x2300:0x2308] = b'\0target\0'
+                struct.pack_into('<IBBHQQ', raw, 0x2200, 1, 0x11, 0, 1, 0x101000, 8)
+                struct.pack_into('<IBBHQQ', raw, 0x2218, 1, 0x11, 0, 1, value, size)
+                if reverse:
+                    raw[0x2200:0x2230] = raw[0x2218:0x2230] + raw[0x2200:0x2218]
+                with self.subTest(reverse=reverse, value=value, size=size):
+                    with self.assertRaisesRegex(ValueError, 'unmapped symbol'):
+                        self.f.symbol(raw, 'target')
+                    # An undefined reference does not count as another definition.
+                    struct.pack_into('<HQQ', raw, (0x2200 if reverse else 0x2218)+6, 0, 0, 0)
+                    self.assertEqual(self.f.symbol(raw, 'target'),
+                                     dict(va=0x101000, pa=0x101000, size=8))
+
     def test_finite_observation_bound(self):
         for value in (True,0,901,float('inf'),float('nan'),-1):
             with self.subTest(value=value),self.assertRaises(ValueError):self.f.validate_timeout(value)
