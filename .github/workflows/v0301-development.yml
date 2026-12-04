@@ -117,6 +117,11 @@ jobs:
           set -euo pipefail
           PYTHONPATH=tools:tests/host python3 -B -m unittest -v tests.host.test_v2_filesystem \
             2>&1 | tee artifacts/v0301-host/legacy-v2-migration-custody.log
+      - name: AArch64 linked EL1 stack accounting regression (host only)
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest -v tools.test_check_v020_el1_stack \
+            2>&1 | tee artifacts/v0301-host/el1-stack-accounting.log
       - name: AArch64 boot ELF page-granule W^X regression (host only)
         run: |
           set -euo pipefail
