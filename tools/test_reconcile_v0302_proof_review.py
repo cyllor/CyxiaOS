@@ -1,0 +1,64 @@
+import json
+from pathlib import Path
+import unittest
+
+from tools import reconcile_v0302_proof_review as r
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ProofReview(unittest.TestCase):
+    def test_exact_design_and_current_legacy_delta(self):
+        result = r.report(ROOT)
+        self.assertEqual(result["kind"], "REVIEW_ONLY_NOT_FROZEN")
+        self.assertEqual(result["stable_ids"], 127)
+        self.assertEqual(result["new_id_count"], 32)
+        self.assertEqual(result["conditional_arch_rows"], ["V302-VM03", "V302-VM04"])
+        self.assertEqual(result["stable_design_counts"], {"ARCH_A53": 26, "MODEL_CHECK": 84,
+                                                         "RUNTIME_QEMU": 127, "STATIC_EL1": 51})
+        legacy = r.legacy_proofs((ROOT / r.historical.INVENTORY).read_bytes())
+        # The legacy inventory is allowed to evolve through approved review;
+        # its additional physical obligation must never disappear from this report.
+        if "ARCH_A53" in legacy["M14"]:
+            self.assertIn({"id": "M14", "design_missing_in_legacy": sorted(
+                {"RUNTIME_QEMU", "STATIC_EL1", "MODEL_CHECK"} - legacy["M14"]),
+                "legacy_additional_preserve": ["ARCH_A53"]}, result["legacy_discrepancies"])
+        self.assertEqual(result["historical_lock_review"], r.historical_sources(ROOT))
+        self.assertEqual(result["stable_matrix_revised_rows"], 39)
+        self.assertEqual(result["explicit_revision_v0302_ids"], [
+            "A01", "A02", "A03", "A04", "A09", "A11", "A15", "A16",
+            "E03", "E07", "E13", "E14", "J01", "J07", "J10", "J13"])
+        self.assertEqual((result["G0"], result["G1"], result["verdicts_created"]), ("REVIEW_PENDING", "NOT_READY", 0))
+
+    def test_range_and_row_identity(self):
+        self.assertEqual(r.expand("A01–A03,A15"), {"A01", "A02", "A03", "A15"})
+        for expr in ("A00", "A03–A01", "A01–E03", "A01,A01", "A1", "X01", "A01–A02,A02"):
+            with self.subTest(expr=expr), self.assertRaises(ValueError):
+                r.expand(expr)
+        valid = [r.HEADER, ["A01", "A01", "—", "—"]]
+        self.assertEqual(r.stable_proofs(valid, {"A01"}), {"A01": {"STATIC_EL1", "RUNTIME_QEMU"}})
+        for rows, expected in ((valid, {"A02"}), (valid + [valid[1]], {"A01"}),
+                               ([r.HEADER, ["A01", "A02", "—", "—"]], {"A01"})):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                r.stable_proofs(rows, expected)
+
+    def test_legacy_identity_and_class_misbindings(self):
+        raw = (ROOT / r.historical.INVENTORY).read_bytes()
+        for field, value in (("test_id", 65538), ("test_id", True), ("id", "P02"),
+                             ("g4_required", ["ARCH_A53", "RUNTIME_QEMU"]),
+                             ("g5_additional", ["STATIC_EL1"]),
+                             ("g4_required", ["RUNTIME_QEMU", "RUNTIME_QEMU"])):
+            obj = json.loads(raw)
+            obj["cases"][0][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                r.legacy_proofs(json.dumps(obj).encode())
+        with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+            r.legacy_proofs(raw.replace(b'"required_ids": 127,', b'"required_ids": 127, "required_ids": 127,'))
+
+    def test_differences_preserve_both_directions(self):
+        design = {"M14": {"RUNTIME_QEMU", "STATIC_EL1"}}
+        legacy = {"M14": {"RUNTIME_QEMU", "ARCH_A53"}}
+        self.assertEqual(r.differences(design, legacy), [{"id": "M14", "design_missing_in_legacy": ["STATIC_EL1"],
+                                                        "legacy_additional_preserve": ["ARCH_A53"]}])
+        with self.assertRaises(ValueError):
+            r.differences(design, {})
