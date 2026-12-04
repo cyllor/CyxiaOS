@@ -181,6 +181,14 @@ class D01VerifierTests(unittest.TestCase):
         read = verify_v0301_d01_startup.read_publisher_phases
         raw = b"".join(phases)
         self.assertEqual([r["ledger_row"] for r in read(raw, trace, 3, start + 1)], [0, 1, 2])
+        # Ordinary execution may begin at or after the final settlement,
+        # but not while a cold Publisher phase is still being charged.
+        for ordinary in (3001, 3500, 3999):
+            with self.subTest(ordinary=ordinary), self.assertRaisesRegex(ValueError, "settlement"):
+                read(raw, trace, 3, ordinary)
+        for ordinary in (4000, 4001, 4500):
+            with self.subTest(ordinary=ordinary):
+                self.assertEqual(len(read(raw, trace, 3, ordinary)), 3)
         self.assertEqual(read(bytes(120), trace, 3, 0), [])
         self.assertEqual(len(read(phases[0] + bytes(80), trace, 3, 0)), 1)
         for invalid in (bytes(40) + b"".join(phases[1:]), b"".join(reversed(phases)), raw[:-1],
