@@ -226,6 +226,69 @@ class SnapshotVolume(unittest.TestCase):
             export_volume(self.path, output)
         self.assertEqual(hashlib.sha256(output.read_bytes()).digest(), digest)
 
+    def test_g1_export_binds_hash_and_replay_to_same_open_source(self):
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        import v020_g1_export_v2 as exporter
+
+        alternate = self.path.with_name('alternate.raw')
+        # Copy only nonzero fixture pages; the remaining sparse bytes are zero.
+        with self.path.open('rb') as original, alternate.open('wb') as other:
+            for offset in range(0, 512 * 1024 * 1024, 1024 * 1024):
+                chunk = original.read(1024 * 1024)
+                if chunk.strip(b'\0'):
+                    other.seek(offset)
+                    other.write(chunk)
+            other.truncate(512 * 1024 * 1024)
+        with alternate.open('r+b') as other:
+            other.seek((BUSINESS + 1) * BLOCK)
+            other.write(b'B' * BLOCK)
+        source = self.path.with_name('source.raw')
+        source.symlink_to(self.path)
+        output = self.path.with_name('export.zip')
+        replay = exporter.legacy.committed_volume
+
+        @contextmanager
+        def swap_during_replay(path, **kwargs):
+            source.unlink()
+            source.symlink_to(alternate)
+            try:
+                with replay(path, **kwargs) as committed:
+                    yield committed
+            finally:
+                source.unlink()
+                source.symlink_to(self.path)
+
+        with self.path.open('rb') as original:
+            expected = hashlib.file_digest(original, 'sha256').hexdigest()
+        with patch.object(exporter.legacy, 'committed_volume', swap_during_replay):
+            exporter.export_volume(source, output)
+        with zipfile.ZipFile(output) as archive:
+            manifest = json.loads(archive.read('manifest.json'))
+            self.assertEqual(manifest['source_sha256'], expected)
+            payload = manifest['live']['files']['/value']['sha256']
+            self.assertEqual(archive.read(f'objects/{payload}'), b'A' * BLOCK)
+        self.assertEqual(source.resolve(), self.path)
+
+    def test_g1_export_rejects_changed_open_source_before_publication(self):
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        import v020_g1_export_v2 as exporter
+
+        output = self.path.with_name('export.zip')
+        replay = exporter.legacy.committed_volume
+
+        @contextmanager
+        def mutate_after_replay(path, **kwargs):
+            with replay(path, **kwargs) as committed:
+                yield committed
+            self.write(BUSINESS + 1, b'B' * BLOCK)
+
+        with patch.object(exporter.legacy, 'committed_volume', mutate_after_replay):
+            with self.assertRaisesRegex(ValueError, 'legacy source changed during export'):
+                exporter.export_volume(self.path, output)
+        self.assertFalse(output.exists())
+
     def test_g1_export_refuses_mixed_media_without_publishing_an_archive(self):
         from v020_g1_export_v2 import export_volume
 

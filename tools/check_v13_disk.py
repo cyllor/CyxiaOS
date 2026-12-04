@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Independent read-only decoder of the reserved v1.3 boot volume and redo log."""
 import hashlib
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
+import os
 import struct
 from verify_smp import require
 
@@ -30,10 +31,16 @@ def superblock(data: bytes) -> dict:
 
 @contextmanager
 def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUNT,
-                     require_epoch_custody=False):
-    """Read the highest valid committed prefix without modifying the image."""
-    require(path.stat().st_size==BLOCK*COUNT, 'wrong boot volume size')
-    with path.open('rb') as disk:
+                     require_epoch_custody=False, disk=None):
+    """Read the highest valid committed prefix without modifying the image.
+
+    A caller that has already bound source identity may supply its open disk.
+    Borrowed streams remain owned by the caller and are never reopened here.
+    """
+    if disk is None:
+        require(path.stat().st_size==BLOCK*COUNT, 'wrong boot volume size')
+    with (path.open('rb') if disk is None else nullcontext(disk)) as disk:
+        require(os.fstat(disk.fileno()).st_size==BLOCK*COUNT, 'wrong boot volume size')
         def read(block):
             require(0<=block<COUNT,'disk block outside image')
             disk.seek(block*BLOCK); data=disk.read(BLOCK)
