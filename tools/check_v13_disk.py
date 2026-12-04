@@ -66,6 +66,7 @@ def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUN
         # journal block. A malformed nonempty head cannot prove absence of a
         # newer epoch. Only a fully checked REDO envelope can account for its
         # opaque continuation; historical diagnostic replay is unchanged.
+        pending_commit_envelopes = set()
         if require_epoch_custody:
             block = 2
             while block < 4098:
@@ -86,6 +87,11 @@ def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUN
                     raise ValueError(f'{reason} at journal block {block}: {error}') from error
                 if epoch > sb['epoch']:
                     raise ValueError(f'verified newer log epoch at journal block {block}')
+                if kind == 3 and epoch == sb['epoch']:
+                    # CRC-valid top-level COMMIT envelopes are evidence of an
+                    # unresolved obligation even if their body cannot prove a
+                    # valid transaction. Do not count opaque REDO continuations.
+                    pending_commit_envelopes.add((block, found, seq))
                 if kind == 2:
                     # Preserve the earlier fail-closed high-epoch check even
                     # inside a verified envelope if the aligned tail itself
@@ -154,7 +160,20 @@ def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUN
                 first=read(cursor)
                 discarded_tail=any(first) and struct.unpack_from('<Q',first,32)[0]==sb['epoch']
                 break
+            if require_epoch_custody:
+                # A validated transaction accounts only for its own physical
+                # COMMIT envelope, not another record with the same LSN.
+                identity = (at, found, s)
+                require(identity in pending_commit_envelopes,
+                        'unproven current-epoch COMMIT custody at replay position')
+                pending_commit_envelopes.remove(identity)
             overlays.update(pending);commits+=1;cursor=at+1;lsn=s+1;txid=found
+        # Check on every exit, including an exactly full journal. A duplicate,
+        # malformed or disconnected COMMIT must not disappear behind the
+        # last accepted LSN. The set is bounded by the aligned journal blocks.
+        if require_epoch_custody:
+            require(not pending_commit_envelopes,
+                    'unproven current-epoch COMMIT custody outside verified chain')
         def current(block): return overlays[block] if block in overlays else read(block)
         yield current, dict(uuid=sb['uuid'].hex(),generation=sb['generation'],checkpoint_lsn=sb['checkpoint'],
                             log_epoch=sb['epoch'],committed_transactions=commits,last_commit_lsn=lsn-1,
