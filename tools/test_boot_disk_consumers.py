@@ -13,13 +13,12 @@ import verify_v13_boot_receipt as a01
 
 
 class BootDiskConsumers(unittest.TestCase):
-    def test_current_normal_runners_choose_the_ordinary_aware_decoder(self):
+    def test_retained_disk_consumers_choose_the_ordinary_aware_decoder(self):
         import run_v13_a02
-        import verify_unified
         import verify_unified_disk
         import verify_v13_boot_reboots
-        for function in (run_v13_a02.inspect_disk, verify_unified.inspect_disk,
-                         verify_unified_disk.inspect, verify_v13_boot_reboots.inspect_disk):
+        for function in (run_v13_a02.inspect_disk, verify_unified_disk.inspect,
+                         verify_v13_boot_reboots.inspect_disk):
             self.assertIs(function, boot.inspect)
         self.assertTrue(set(boot.TOOL_FILES) <= set(a01.TOOL_FILES))
 
