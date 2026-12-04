@@ -404,7 +404,9 @@ fn timer_coalescing_accepts_exact_upper_bound_and_zero_slack() {
     let mut clock = Clock::default();
     timers.register(key(9000), TimerClass::Soft, 1).unwrap();
     timers.register(key(9001), TimerClass::Soft, 0).unwrap();
-    timers.register(key(9002), TimerClass::HardDeadline, 0).unwrap();
+    timers
+        .register(key(9002), TimerClass::HardDeadline, 0)
+        .unwrap();
     timers.install(stamp(1, 0), 50, 0).unwrap();
     let arm = timers.arm(key(9000), u64::MAX - 1, 0, &mut clock).unwrap();
     assert_eq!(arm.programmed_ns, u64::MAX);
