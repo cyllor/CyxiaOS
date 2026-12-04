@@ -108,6 +108,10 @@ jobs:
             2>&1 | tee artifacts/v0301-host/v0302-design-custody-tests.log
           python3 -B tools/verify_v0302_design_custody.py \
             | tee artifacts/v0301-host/v0302-design-custody.json
+          python3 -B -m unittest -v tools.test_reconcile_v0302_proof_review \
+            2>&1 | tee artifacts/v0301-host/v0302-proof-review-tests.log
+          python3 -B -m tools.reconcile_v0302_proof_review \
+            | tee artifacts/v0301-host/v0302-proof-review.json
       - name: Legacy v2 offline migration custody regression (host only)
         run: |
           set -euo pipefail
