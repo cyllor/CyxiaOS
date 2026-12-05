@@ -2,7 +2,7 @@
 
 V0.30.2　F04　功能设计规范
 
-V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04
+V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05
 
 职责与范围：既有19个系统调用号和LEGACY-V0301-WIRE布局、受保护IPC、D05/D08及SEC-S；新增能力发现、资源引用和分页接口演进契约。
 
@@ -28,8 +28,8 @@ LEGACY-V0301-WIRE兼容层继续保持以下寄存器与字节解释；扩展能
 | 0x10–0x13 | task_spawn、task_query、cap_revoke、task_join；spawn 仅加载登记程序包，受 D02 准入约束。 |
 | 0x20–0x22 | vm_reserve、map_owned_pages、unmap；匿名缺页按配额分配、清零，不得任意映射物理页或可写内核页。 |
 | 0x30–0x32 | ipc_send、ipc_recv、svc_submitv；单消息/单批有可验证边界，具体wire上限由已协商协议限定，总端点和队列容量由配置准入。显式区分阻塞/非阻塞，只读向量仍受白名单约束。 |
-| 0x40–0x43 | read_snapshot、submit_plan、query_plan、report_result；0x40 仅提供按角色授权的只读遥测。0x41 submit_plan 只授予确定性控制器的唯一发布代理，AI 辅助服务无此能力，其建议通过有界本地IPC提交，AdviceEnvelope v1仅为旧兼容封包，新候选/授权链须按F11完整版本登记。0x42 按调用者所有权查询。0x43 仅授对应域登记执行器，回执绑定执行器代际、目标与 apply_id；拒绝 AI 或业务伪造 APPLIED。 |
-| 0x50 | 下列v3控制端点为LEGACY-V0301-WIRE兼容描述；新控制证据链不得以旧版本头提交。service_call：按服务端点能力分发本机文件、网络和受保护控制请求。CONTROL_DECISION_REGISTER v3仅允许确定性控制器登记裁决，网络和AI角色无此能力。各服务语义按相应章节；不宣称兼容Linux ABI。网络入口不能生成资源授权或提交执行计划。 |
+| 0x40–0x43 | read_snapshot、submit_plan、query_plan、report_result 属于本地底座受保护接口，不按接入开关整体关闭。0x40按真实角色/作用域授权只读视图；可选控制面新读取与导出另受有效接入会话约束。0x41只授本地确定性裁决链的唯一发布代理，控制面及AI只提供经接入门核验的提案，不能直接获得发布权。0x42按实际所有权查询原键；0x43由登记执行器绑定代际、目标和apply_id报告真实完成。DETACHED仍保留本地规则发布、FILE_AUTH、执行fetch/report与旧义务查询/收尾；禁止AI或业务伪造APPLIED。旧封包字节保持，新接入绑定按独立Schema登记。 |
+| 0x50 | 下列v3控制端点为LEGACY-V0301-WIRE兼容描述；新接入证据链不得以旧头或reserved位隐式补字段。0x50 service_call按真实端点能力分发本机文件、网络、本地底座及可选控制面接入请求；CONTROL_DECISION_REGISTER仅允许本地确定性控制器登记裁决，控制面/网络/AI不能自授该能力。开关只限制可选接入功能，不能按CONTROL_ENDPOINT名称封禁整个端点类别或本地服务。FILE_AUTH、执行fetch/report、审计及完成恢复按各自授权持续工作；不宣称Linux ABI，网络入口不生成资源授权或提交执行计划。 |
 
 #### 2.2.2 系统调用ABI v3逐入口参数与子封包
 
@@ -54,7 +54,7 @@ LEGACY-V0301-WIRE兼容层继续保持以下寄存器与字节解释；扩展能
 | 40 read_snapshot | snapshot_cap,domain_id,target_selector,reply_ptr,reply_cap,0 | LEGACY-V0301-WIRE SnapshotReply v3保持原字节；新特征和可分页视图须通过已冻结的新Schema/端点登记，禁止复用v3字段改义。kind12 SNAPSHOT_VIEW资格及实际域/目标/字段授权始终核验；文件保护v4候选按F11独立版本处理。 |
 | 41 submit_plan | plan_ptr,plan_len,decision_records_ptr,decision_count,0,0 | 旧兼容档：Plan v2+DecisionRecord v3；新候选/许可/决定/处置/计划证据须匹配同一受支持兼容矩阵，未冻结新链不得启用 |
 | 42 query_plan | key_ptr,key_len,reply_ptr,reply_cap,0,0 | PlanKey 24B；PlanQueryReply |
-| 43 report_result | executor_cap,report_ptr,report_len,0,0,0 | ApplyReport v1；仅role12 D04 kind8 CONTROL_ENDPOINT + IPC_SEND + EXECUTOR_RPC；见主§8.0 |
+| 43 report_result | executor_cap,report_ptr,report_len,0,0,0 | ApplyReport v1；仅role12 D04 kind8 CONTROL_ENDPOINT + IPC_SEND + EXECUTOR_RPC；见主§8.0。该执行回执为本地底座完成路径，DETACHED仍保留，不由控制面接入门替代其真实执行器授权 |
 | 50 service_call | endpoint_cap,request_ptr,request_len,cap_selector,reply_ptr,reply_cap | 按实际端点子协议；FILE_SERVICE / 独立快照端点按各自 x3 契约；其余端点 cap_selector=0 |
 
 LEGACY-V0301-WIRE结构约束（不得由DeploymentProfile直接扩大字段宽度、单包长度或重解释哨兵值）：通用有界结构（v3 ABI专用，字段按列序紧密编码）：SpawnRequest 32B头=package_id:u64,group_id:u32,flags:u32=0,request_id:u64,args_len:u32,reserved:u32=0；附args≤256B。TaskInfo 48B=task_handle:u64,task_generation:u64,group_id:u32,state:u16,flags:u16=0,exit_code:i32,reserved:u32=0,assigned_cpu:u32（无CPU=0xffffffff）,reserved:u32=0,request_id:u64；state 1 RESERVED/2 INITIALIZING/3 RUNNABLE/4 RUNNING/5 BLOCKED/6 EXITING/7 REAPABLE/8 RETIRED；未退出exit_code=0。spawn同键重查TaskInfo，不另建任务。VmReply 32B=region_cap:u64,base_va:u64,length:u64,region_generation:u64。长度/偏移页对齐；page_set_cap由EL1为调用者预先登记且只映其自有页；不得任意物理映射。普通IPC payload≤512B；发送仅正文，接收固定40B头(sender_id:u64,sender_generation:u64,request_id:u64,endpoint_generation:u64,payload_len:u32,flags:u32=0)+payload；EL1实际身份，不由发送正文伪造。普通IPC端点由受保护清单/获授权登记路径建立，运行时增减须按新登记契约先预留资源并发布代际；未冻结时仅开放已核验清单路径，非阻塞无槽EAGAIN。副作用重试使用原holder/代际/请求号和原摘要，未终结不淘汰；旧号缺记录E_STALE。 SpawnRequest的args在发布RUNNABLE前复制到新任务已计账的私有栈高地址端：args_len>0时arg_va=align_down(stack_top−args_len,16)，精确复制并清零对齐空隙，初始SP_EL0=arg_va（args位于SP以上）；x0=arg_va、x1=args_len。args_len=0时SP=stack_top、x0=x1=0。x2–x30、TPIDR_EL0、V0–V31、FPCR/FPSR全0；PC=核验e_entry，SP/args必须落合法栈映射，SPSR=允许EL0t；不支持隐含argc/envp/auxv。程序启动桩不得覆写args后再读取。
@@ -67,7 +67,7 @@ LEGACY-V0301-WIRE向量v2：svc_submitv：输入头16B magic:u32=0x43595656,vect
 
 以下v3/v1旧封包保持兼容解析；仅本部署明确支持且语义未变的视图可开放，新特征需独立版本。SnapshotReply v3：72B头=magic:u32=0x4359534E,version:u16=3,len:u16=72,snapshot_seq:u64,boot_epoch:u64,ledger_generation:u64,core_generation:u64,target_id:u64,target_generation:u64,sample_local_ns:u64,domain_id:u16,count:u16,flags:u32=0；随后count=12个16B项(field_id:u16,present:u8,reserved:5B=0,value:u64)。field_id按主§5.2依次16..23、24..27；缺失present=0,value=0，存在=1；禁止混入其他域/候选字段。PlanKey 24B=boot_epoch/controller_epoch/plan_seq各u64；PlanQueryReply 64B=PlanKey、plan_version:u64、state:u16、flags:u16=0、result:i32、action_count:u16、terminal_count:u16、reserved:20B=0；state 1 PREPARED/2 PUBLISHED/3 APPLYING/4 TERMINAL/5 UNKNOWN。ApplyReport v1头96B（由0x43、ABI v3与EXECUTOR_REPORT端点标签共同绑定版本）：PlanKey、action_index:u16,domain_id:u16,state:u16(1 APPLIED/2 REJECTED/3 UNKNOWN/4 CANCELLED),flags:u16=0,target_id:u64,target_gen:u64,executor_gen:u64,plan_version:u64,result:i32,action_len:u32,completed_ns:u64,reserved:16B=0；随后精确action_len≤256B规范动作；匹配原apply_id及批准payload。APPLIED要求result=0及权威生效证据，UNKNOWN不释放，REJECTED/CANCELLED须证未开始/可靠终结。执行起点、各CPU实际执行区间、已登记预算周期ID及config_epoch由独立权威计费记录以完整apply_id关联，不由回执自报或推测。 本段为既有SnapshotReply v3；专用文件保护视图v4仅按主§13.1.1独立候选登记，不改变本段字节和旧字段语义。
 
-本段仅列LEGACY-V0301-WIRE已冻结子协议；任何新增发现、分页或扩展控制协议须完整登记后方可开放。0x50子协议：FILE_SERVICE严格主§9.6.1；独立快照端点严格主§9.9（D7未冻结前保持生产封闭）；FILE_AUTH按真实静态端点op标签、magic/version/len区分ADMIT v3 128B及COMPLETE v1 56B，x3=0；ADMIT仅role12，COMPLETE仅role12或受保护接管恢复端点。CONTROL_DECISION_REGISTER v3请求256B或496B（主§6.1），回复8B result:i32+reserved:u32=0。SIGN_HANDSHAKE仅Verifier发SignerRequest/Reply v2；NET_ECHO使用主§2.4回声帧。其他已定义控制操作仅按主§2.2.3的ControlRPC v1静态标签；未定义或未核验Schema不得开放。
+本段仅列LEGACY-V0301-WIRE已冻结子协议；任何新增发现、分页或扩展控制协议须完整登记后方可开放。0x50子协议：FILE_SERVICE严格主§9.6.1；独立快照端点严格主§9.9（D7未冻结前保持生产封闭）；FILE_AUTH按真实静态端点op标签、magic/version/len区分ADMIT v3 128B及COMPLETE v1 56B，x3=0；ADMIT仅role12，COMPLETE仅role12或受保护接管恢复端点。CONTROL_DECISION_REGISTER v3请求256B或496B（主§6.1），回复8B result:i32+reserved:u32=0。SIGN_HANDSHAKE仅Verifier发SignerRequest/Reply v2；NET_ECHO使用主§2.4回声帧。其他已定义控制操作仅按主§2.2.3的ControlRPC v1静态标签；未定义或未核验Schema不得开放。FILE_AUTH的ADMIT/COMPLETE、EXECUTOR_FETCH/REPORT及本地必要审计/恢复属于底座协议；控制面关闭不关停这些服务或整类CONTROL_ENDPOINT，实际能力/对象/代际检查不变。接入发现、配置、状态查询及会话绑定须独立版本登记，不能占用旧op或保留字节改义。
 
 ### 8.5 IPC 与同步 D05
 
@@ -145,9 +145,9 @@ IPC授权契约：普通消息正文可携带待核验的数值型 handle，但�
 
 3. 任何能阻塞的 syscall 在解锁后使用内核副本或显式pin；从阻塞返回时重验cap generation、object generation和目标角色资格。
 
-4. 0x41 submit_plan 只准唯一发布代理，且核验EL1登记的DecisionRecord、RuleProfile和Plan v2；0x43 report_result 只由登记执行器提交绑定apply_id的实际完成；AI/网络正文无权伪造。
+4. 0x41 submit_plan只准本地唯一发布代理，核验本地登记DecisionRecord、RuleProfile与受支持Plan。来源于可选控制面的所有提案及试验须在本地受理点证明scope/真实来源/接入会话仍有效，不能凭source字段绕过；本地规则与已受理旧键不因DETACHED失效。0x43仅登记执行器可提交绑定apply_id的真实完成，控制面/AI/网络正文均不得伪造。
 
-5. 0x50 service_call 的 CONTROL_DECISION_REGISTER 只能由确定性控制器调用；普通file/network服务入口按能力授权并在实际副作用点重验。
+5. 0x50的CONTROL_DECISION_REGISTER仅本地确定性控制器可调用；file/network、FILE_AUTH与执行fetch/report按自身能力在副作用点重验，并在DETACHED独立可用。接入管理由本地受保护入口提供，不等待待关闭控制面响应；缺少新接入Schema或在线切换能力时明确拒绝该功能，不阻塞已支持本地服务。
 
 旧向量v2处理规则：6. 0x32 svc_submitv：1–16项、flags=0、tag唯一、op仅FILE_STAT_BY_CAP=1或TASK_QUERY_BY_CAP=2；整向量格式非法时在投递任一项前拒绝；合法项各自做cap/代际核验。
 
@@ -234,7 +234,7 @@ WFI/WFE陷入且ESR确认时保存ELR checked+4并有界yield，不重复陷入�
 
 ## V0.30.2 能力发现、稳定资源引用与协议兼容
 
-新增接口为DRAFT；精确opcode、Schema及权限矩阵未冻结前保持关闭，不新增隐式系统调用。沿用19调用号与寄存器约定，通过受保护清单提供的发现端点，经0x50服务子协议查询支持版本、功能、当前已准入容量及单次工作边界。不能依赖待发现对象先构造权限；引导时给调用者最小合法发现能力。
+新增接口为DRAFT；精确opcode、Schema及权限矩阵未冻结前保持关闭，不新增隐式系统调用。沿用19调用号与寄存器约定，通过受保护清单提供的发现端点，经0x50服务子协议查询支持版本、功能、当前已准入容量及单次工作边界。分别发现本地独立启动、控制面启动接入、热接入/断开、可用Schema及受权scope。不能依赖待发现对象或待接入控制面先构造权限；引导时由本地底座提供最小合法发现和开关状态能力。
 
 发现结果分别标记HardwareCapabilities事实、DeploymentProfile配置与当前准入状态，携带config_epoch、topology_epoch、authority_epoch及对象代际。能力发现不授权动作；配置增加不能绕过wire宽度、内存、硬件或恢复证明。旧group_id:u32、assigned_cpu:u32、0xffffffff哨兵及计数字段仅按原版本解释，稳定对象ID/generation在新协议中显式定义；无法无损映射则拒绝旧调用，不截断或重编号冒充。
 
@@ -251,3 +251,17 @@ WFI/WFE陷入且ESR确认时保存ELR checked+4并有界yield，不重复陷入�
 页大小由单次字节/CPU预算限制，不限制总查询对象数。稳定游标、旧版本、授权重验和释放均计元数据预算；过期、新授权不足或无法保留版本时显式返回对应结果。隐藏内部全局审计/其他主体数据的规则保持。分页完成不证明候选推荐全局最优；候选范围与覆盖证据按F11处理。
 
 待验收：在CPU0/其他CPU、迁移、能力撤销、热插拔、持续写入和资源耗尽下核对相同接口结果；跨越旧总容量但不违反单包表示；旧/新版本互拒、摘要不混用、回执与幂等不重执行。新增测试尚未运行。
+
+## V0.30.2 控制面接入接口与收据连续性
+
+接入层仅为本机受保护接口，不引入远程控制节点、集群协议或宿主代理。沿既有19个syscall及0x50服务扩展配置/查询等逻辑操作；具体opcode、Schema、权限矩阵和状态回复字节待G1冻结，不臆造现有调用号，不在LEGACY封包reserved字段塞接入身份。control_plane.enabled默认true且显式false持久化；开关权限由当前有效本地规则与真实capability授予，目标配置、控制面、AI或训练器不能批准自身接入或扩权。
+
+接入请求须在冻结契约中绑定真实holder/代际、scope、幂等请求键、期望配置版本、接入意图及规范摘要；当前配置、实际接入观察态、待完成事项及阻塞原因分别查询。DETACHED/ATTACHING/ATTACHED/DETACHING由SAD-00 §14.4配置事务导出，不设另一提交状态机。重复同键同摘要查询原结果，异摘要或旧会话拒绝；等待超时不取消真实义务，也不伪造已断开或已接入。
+
+本地提案受理门与DETACH边界串行判定当前配置、scope及真实接入会话。门前已正式受理操作按原request_id/apply_id保管，门后旧会话不得制造新副作用；未受理控制面提案、试验与可选观测请求均受同门限制，不因自称RULE_ONLY/AUTHORIZED_TRIAL而例外。底座原键查询、执行fetch/report、FILE_AUTH、审计与完成恢复不依赖有效控制面会话，防止断开后失去真实完成渠道。
+
+关闭该scope的控制面订阅与遥测导出须撤销对应会话能力、处理已登记输出引用与迟到消息，不能让业务热路径等待控制面ACK。实际已交付数据不能靠开关收回；本地安全计量与审计照常。共享端点/进程服务其他scope时按授权对象隔离，仅停对应接入，不整体销毁仍承重端点或清空未确认槽。
+
+ATTACH先按本地权威一致视图同步有效配置、资源/配额账本、对象/主体代际、权限撤销、计划版本及在途/UNKNOWN，再在实际生效点重验相关版本。同步可用受保护分页及稳定引用，页数/批次受能力与预算限制，变化时重取受影响范围；控制面旧缓存或旧session消息不得恢复已撤销权或重复执行。重接不重置BootEpoch、预算或本地owner/authority/controller；是否新增接入代际字段由独立Schema冻结，不能借用advisor_epoch。
+
+验收增加冷OFF的新任务/文件/认证/IPC及原键完成查询、切换与提案受理/输出复制/撤销交错、旧会话重放、跨scope越权、FILE_AUTH与fetch/report持续可用、同键重试及新Schema不支持拒绝。保留原SEC-S和全部19入口负向证明；新能力未实现或未运行均为NOT_RUN，不以配置读取成功代替热切换。

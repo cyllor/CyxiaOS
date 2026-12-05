@@ -2,9 +2,9 @@
 
 V0.30.2　F11　功能设计规范
 
-V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04
+V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05
 
-职责与范围：共享只读 AI 基础设施、独立双分析域、按作用域确定性裁决与逻辑唯一发布、跨核资源预算、学习/反馈、安全观测及版本化能力绑定。
+职责与范围：可选控制面接入、共享只读 AI 基础设施与独立双分析域；本地运行底座的确定性裁决、逻辑唯一发布及监督审计边界；跨核预算、学习/反馈、安全观测与版本化绑定。
 
 原条款定位：2.2.3、2.3；5–6；13.1–13.1.1；13.7–13.7.1；13.8（双脑与限速边界）。统一调度见 SAD-00 §4；计划原子发布见 F12。
 
@@ -14,11 +14,11 @@ V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2
 
 以下按原条款号修订正文和表格；“续”仅供跨册导航。REF-A53-QEMU-4 表示参考部署，LEGACY-V0301-WIRE / LEGACY-V0301-MEDIA 表示旧协议 / 介质格式，均不能推导本版架构规模上限。
 
-#### 2.2.3 控制 RPC：版本化协议与作用域绑定
+#### 2.2.3 受保护本机管理与执行 RPC：版本化协议与作用域绑定
 
-本段及下列固定字节布局归 LEGACY-V0301-WIRE；字段长度、枚举和 reserved 位不能由 DeploymentProfile 任意改写。V0.30.2 共享 CPU 与作用域化控制使用本册 §6.4 的受保护 ControlBinding；旧封包自身不足以证明新授权上下文，未协商对应 Schema/能力时拒绝。ControlRPC v1只通过既有0x50使用EL1登记CONTROL_ENDPOINT/IPC_SEND；每个静态op的真实角色和cap白名单必须同时满足。所有整数小端无填充，请求48B头+payload≤512B，回复48B头+payload≤512B，x2=精确请求长度、x5≥实际最大回复。输入全copyin、输出先预检并按有界槽保留结果。请求头：0 magic:u32=0x43594351，4 ver:u16=1，6 header_len:u16=48，8 op:u16，10 flags:u16=0，12 payload_len:u32，16 request_seq:u64，24 ack_seq:u64，32 expected_generation:u64，40 deadline_ns:u64。回复头：0 magic:u32=0x43594352，4 ver:u16=1，6 len:u16=48，8 op:u16，10 state:u16（1 DONE/2 PENDING/3 UNKNOWN），12 result:i32，16 request_seq:u64，24 caller_role_generation:u64（EL1填），32 observed_generation:u64，40 payload_len:u32，44 reserved:u32=0。失败/非终态payload=0，result为既有错误码或0；外层超时≤500ms并取父截止剩余。
+本段及下列固定字节布局归 LEGACY-V0301-WIRE；字段长度、枚举和 reserved 位不能由 DeploymentProfile 任意改写。V0.30.2 共享 CPU 与作用域化控制使用本册 §6.4 的受保护 ControlBinding；旧封包自身不足以证明新授权上下文，未协商对应 Schema/能力时拒绝。ControlRPC v1只通过既有0x50使用EL1登记CONTROL_ENDPOINT/IPC_SEND；其中审计、代际、裁决登记和执行取件/回执归本地运行底座，不能因旧标签含CONTROL而随接入开关关闭；可选控制面调用另受§6.5接入门约束。每个静态op的真实角色和cap白名单必须同时满足。所有整数小端无填充，请求48B头+payload≤512B，回复48B头+payload≤512B，x2=精确请求长度、x5≥实际最大回复。输入全copyin、输出先预检并按有界槽保留结果。请求头：0 magic:u32=0x43594351，4 ver:u16=1，6 header_len:u16=48，8 op:u16，10 flags:u16=0，12 payload_len:u32，16 request_seq:u64，24 ack_seq:u64，32 expected_generation:u64，40 deadline_ns:u64。回复头：0 magic:u32=0x43594352，4 ver:u16=1，6 len:u16=48，8 op:u16，10 state:u16（1 DONE/2 PENDING/3 UNKNOWN），12 result:i32，16 request_seq:u64，24 caller_role_generation:u64（EL1填），32 observed_generation:u64，40 payload_len:u32，44 reserved:u32=0。失败/非终态payload=0，result为既有错误码或0；外层超时≤500ms并取父截止剩余。
 
-幂等门：键(boot_epoch,真实holder,holder_generation,request_seq)，每实际登记调用者共享一个顺序流，从1单调；至多1条未ACK请求，前一终态只有下一个seq带ack_seq=前一seq才确认释放（首个ack_seq=0），或通过op12显式ACK；相同seq的重试必须整帧同摘要（原deadline/ack不变），返回冻结结果，异摘要E_CONFLICT；已退休旧seq E_STALE，跳号EAGAIN。op12为不产生新业务副作用的独立确认（request_seq=ack_seq=待确认终态seq，expected_generation=实际holder_generation，payload=0）；同水位ACK幂等。PENDING/UNKNOWN不可ACK；旧角色退出保留其已受理义务，EL1先查证/接管才释放，不能复用旧代际。显式截止只关闭等待，不撤销物理义务。16个2KiB槽（10普通：8控制角色+2 EL0执行者；6恢复专用），与现有控制池内子预算及完成credit联立；每槽含两帧、状态、摘要及水位。控制 IPC 容量由 DeploymentProfile 预先登记；上述槽数仅为 REF-A53-QEMU-4 参考值。背压不改变 CPU 类型（本版无此分类），必要恢复不等模型、普通队列或可选预算分配器。
+幂等门：键(boot_epoch,真实holder,holder_generation,request_seq)，每实际登记调用者共享一个顺序流，从1单调；至多1条未ACK请求，前一终态只有下一个seq带ack_seq=前一seq才确认释放（首个ack_seq=0），或通过op12显式ACK；相同seq的重试必须整帧同摘要（原deadline/ack不变），返回冻结结果，异摘要E_CONFLICT；已退休旧seq E_STALE，跳号EAGAIN。op12为不产生新业务副作用的独立确认（request_seq=ack_seq=待确认终态seq，expected_generation=实际holder_generation，payload=0）；同水位ACK幂等。PENDING/UNKNOWN不可ACK；旧角色退出保留其已受理义务，EL1先查证/接管才释放，不能复用旧代际。显式截止只关闭等待，不撤销物理义务。16个2KiB槽（10普通：8控制角色+2 EL0执行者；6恢复专用），与现有控制池内子预算及完成credit联立；每槽含两帧、状态、摘要及水位。本机管理/执行 IPC 与可选控制面接入的容量分别由 DeploymentProfile 预先登记；上述槽数仅为 REF-A53-QEMU-4 参考合计，不能整体视作可关闭控制面额度。底座完成、查询、ACK及恢复不依赖控制面进程或其RPC响应。背压不改变 CPU 类型（本版无此分类），必要恢复不等模型、普通队列或可选预算分配器。
 
 | op / 授权 | 请求 payload（按序） | 成功回复 payload | 强制门 |
 | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2
 | 2 AUDIT_ACK / role11 | consumer_generation:u64,audit_seq:u64,record_digest:32B (48B) | 0B | 仅同代实际已读的完整槽；确认后才释放；expected_generation=consumer_gen。 |
 | 3 MODEL_PROMOTE / role3 | candidate_id:u64,candidate_gen:u64,expected_active_gen:u64,permit_id:u64,validation_digest:32B,model_hash:32B (96B) | active_generation:u64,model_hash:32B (40B) | 须具备独立验证、Shadow/Canary 条件与审计预留；模型更新和依赖该模型的对应 scope PUBLISH 在同一受保护提交门线性化，expected_generation 匹配 active_gen。纯规则及无关模型/作用域不因本次更新被全局串行化。此为待实现条件，不是已验证事实。 |
 | 4 MODEL_ROLLBACK / role3 | 同MODEL_PROMOTE 96B，permit_id=0 | 40B同上 | 仅已登记且当前兼容的历史Active，核验完整静态/验证记录；不扩大模式许可。 |
-| 5 EPOCH_ALLOC / role11 | target_role:u16,reserved:6B,old_role_gen:u64,stop_proof_digest:32B (48B) | new_role_gen:u64,controller_epoch:u64 (16B) | EPOCH_ALLOC 仅允许受保护监督角色按已授权 scope 与角色实例请求；监督角色自身由独立 EL1 恢复入口处理。普通迁核只交接唯一任务 owner，不改变 advisor/security/controller/consumer epoch。实例重建、发布权转移或审计接管必须先 fence 旧能力并按相应协议推进 authority_epoch、owner_epoch 或该实例代际；同一恢复请求幂等。不同作用域或无关角色不得因 CPU 编号变化共同重置。具体新载荷及失败码待版本化 Schema 冻结，旧布局不能直接表达扩展授权。 |
+| 5 EPOCH_ALLOC / role11 | target_role:u16,reserved:6B,old_role_gen:u64,stop_proof_digest:32B (48B) | new_role_gen:u64,controller_epoch:u64 (16B) | EPOCH_ALLOC 仅允许受保护监督角色按已授权 scope 与角色实例请求；监督角色自身由独立 EL1 恢复入口处理。普通迁核只交接唯一任务 owner，不改变 advisor/security/controller/consumer epoch。实例重建、发布权转移或审计接管必须先 fence 旧能力并按相应协议推进 authority_epoch、owner_epoch 或该实例代际；同一恢复请求幂等。不同作用域或无关角色不得因 CPU 编号变化共同重置。具体新载荷及失败码待版本化 Schema 冻结，旧布局不能直接表达扩展授权。 role11的必要监督和代际管理由本地底座独立承载；普通接入或脱离不触发资源权威、controller或owner代际重置。 |
 | 6 TRIAL_INSTANTIATE / role2或3 | template_id:u64,target_id:u64,target_gen:u64,start_ns:u64,model_hash:32B (64B) | TrialPermit v1 256B | EL1核对签核离线模板、当前rule/target及额度；role3仅D15 Canary，role2仅普通试验；expected_generation=rules_generation。 |
 | 7 VALIDATION_REGISTER / role9 | candidate_id:u64,candidate_gen:u64,input_hash:32B,model_hash:32B,evidence_digest:32B,result:u16,reserved:6B (120B) | validation_id:u64,validation_digest:32B (40B) | result 1 PASS/2 FAIL；受保护登记绑定实际独立验证及证据，非运行验收Verdict；expected_generation=candidate_gen。 |
 | 8 CANDIDATE_SUBMIT / role10 | buffer_selector:u64,byte_len:u32,reserved:u32=0,expected_active_gen:u64,manifest_hash:32B,param_hash:32B (88B) | candidate_id:u64,candidate_gen:u64,model_hash:32B (48B) | 本条模型字节数与工作区上限属于 REF-A53-QEMU-4 参考模型和显式 ModelManifest 格式；其他模型必须声明独立 shape / Schema / 资源需求并通过准入，不在原封包内任意扩展。只能锁定已计账候选区≤32KiB、完整复制并校验规范Manifest与2772B模型，禁止裸指针；expected_generation=active_gen；不写Active。 |
@@ -66,14 +66,14 @@ LEGACY-V0301-WIRE 试验许可布局；数值为 REF-A53-QEMU-4 参考许可模�
 | 176–239 | order:u16[32] | ActionSchema静态档序，未用0xffff |
 | 240–255 | reserved:bytes16 | 0 |
 
-控制端点资格独立于物理 CPU：AUDIT 由获准 scope/shard 的 role11 正常消费，独立 EL1 恢复入口接管；MODEL_PROMOTE/ROLLBACK 仅 role3，验证仅 role9，候选仅 role10，epoch 分配仅已授权监督者（自身由 EL1 恢复）；TRIAL 按 role2/3 的既有模板资格，决定读仅对应 scope 的 role8，Disposition 仅 role2，执行器 fetch 仅 role12 的 D04 绑定域。真实身份、capability、对象代际和作用域共同授权，cpu_id 仅用于观测/调度。跨作用域授权、审计分片、多计划窗口等新增能力必须有独立 Schema、授权及并发契约；未定义、未实现或未冻结时封闭，G1 NOT_READY。
+本机管理/执行端点资格独立于物理 CPU 和控制面接入状态：role2规则裁决、role8唯一发布及role11必要监督/审计属于本地底座，DETACHED时仍按原权限独立工作；可选控制面不持有这些最终权威。AUDIT 由获准 scope/shard 的 role11 正常消费，独立 EL1 恢复入口接管；MODEL_PROMOTE/ROLLBACK 仅 role3，验证仅 role9，候选仅 role10，epoch 分配仅已授权监督者（自身由 EL1 恢复）；TRIAL 按 role2/3 的既有模板资格，决定读仅对应 scope 的 role8，Disposition 仅 role2，执行器 fetch 仅 role12 的 D04 绑定域。真实身份、capability、对象代际和作用域共同授权，cpu_id 仅用于观测/调度。跨作用域授权、审计分片、多计划窗口等新增能力必须有独立 Schema、授权及并发契约；未定义、未实现或未冻结时封闭，G1 NOT_READY。
 
-### 2.3 控制面生存资源
+### 2.3 本地运行底座与可选控制面的生存资源
 
 | 资源 | 保留边界与用途 |
 | --- | --- |
-| 内存 | DeploymentProfile 预留控制服务内存、必要进度内存、每健康 CPU 的入口/IRQ/应急栈及独立恢复元数据，启动时按 HardwareCapabilities 和实际实例/队列/模型数量逐项核账。REF-A53-QEMU-4 参考控制池 8 MiB、安全脑工作区最多 512 KiB、学习工作区最多 1 MiB，另有 8 MiB 进度池；这些是该部署容量，不是通用上限。无法满足已授权配置时拒绝激活或先暂停可选训练/推理，不侵占必要完成和恢复额度；扩容必须核实真实页和全部元数据成本。 |
-| 计算 | 全部健康且符合平台能力要求的 CPU（包括 CPU0）属于同一可调度集合，可执行普通业务、系统服务或逻辑控制角色；不存在 C/B 核分类、控制核数量、整域 owner 或单控制槽。各角色可在许可 CPU 集内独立调度与并行，亲和仅为可撤销放置偏好，不构成权限。CPU 时间按角色/作用域/组的预算账户跨核聚合；并行区间相加，迁移不重置额度。DeploymentProfile 经准入配置周期、控制子预算、关键服务最低进度、IRQ/维护与恢复保留，并与全部业务承诺一起通过可放置性分析。REF-A53-QEMU-4 可采用 100 ms 周期、逻辑控制合计 70 ms CPU 时间及其中 8 ms 恢复参考子预算；不预留任何长期专用核，也不把旧每业务核 90+10 ms 直接叠加为新硬承诺。过载先停止可选模型工作，热路径、硬拒绝和必要恢复不等待模型。 |
+| 内存 | DeploymentProfile分别预留本地运行底座和可选控制面的内存；必要规则/发布状态、监督审计、完成、恢复、每健康CPU入口/IRQ/应急栈及元数据不依赖控制面加载。启动时按HardwareCapabilities和实际实例/队列/模型逐项核账。REF-A53-QEMU-4原参考合计8 MiB中含安全脑最多512 KiB、学习最多1 MiB，另有8 MiB进度池；这些是参考容量，须按职责重新分类而不重复计账。DETACHED可不加载控制面模型及可选工作区；旧收据、引用和UNKNOWN仍由底座保管，不能整池释放。底座容量不足拒绝相应部署或承诺，可选接入容量不足则拒绝激活接入，不侵占必要进度。 |
+| 计算 | 全部健康且符合平台能力要求的 CPU（包括 CPU0）属于同一可调度集合，可执行普通业务、系统服务或逻辑控制角色；不存在 C/B 核分类、控制核数量、整域 owner 或单控制槽。各角色可在许可 CPU 集内独立调度与并行，亲和仅为可撤销放置偏好，不构成权限。CPU 时间按角色/作用域/组的预算账户跨核聚合；并行区间相加，迁移不重置额度。DeploymentProfile 经准入分别配置底座必要预算与可选控制面子预算、周期、关键服务最低进度、IRQ/维护与恢复保留，并与全部业务承诺一起通过可放置性分析。REF-A53-QEMU-4 可采用 100 ms 周期、逻辑控制合计 70 ms CPU 时间及其中 8 ms 恢复参考子预算；不预留任何长期专用核，也不把旧每业务核 90+10 ms 直接叠加为新硬承诺。过载先停止可选模型工作，热路径、硬拒绝和必要恢复不等待模型。 接入开关不改变任何CPU的业务资格；参考70 ms是旧合计口径，DETACHED仍须核算真实底座开销，节省量须实测。 |
 | 通信 | REF-A53-QEMU-4 队列参考容量：控制提交、普通完成、恢复完成队列各 64 槽且独立。异步请求产生副作用前预占完成 credit，消费者确认终态才释放；不足则受理前 EAGAIN。遥测可覆盖，授权/完成终态不可覆盖。 |
 | 耗尽处理 | 普通工作 EAGAIN/ENOSPC；关键授权记录分组配额耗尽则仅停止需记录的新增特权授予，已有完成/恢复继续。被拒事件以受保护计数器聚合，不逐次占用关键审计槽。任何模型或建议背压不能抢占恢复池。 |
 
@@ -140,8 +140,8 @@ REF-A53-QEMU-4 参考模型：使用一个在CyxiaOS客体内运行的量化MLP�
 | --- | --- |
 | 周期 | 评估槽率、每族份额及队列上限由 DeploymentProfile 声明且须准入。REF-A53-QEMU-4 示例为每动作族每 100 ms 至多 1 个对象评估槽，D01–D15 共 15 族；不是每对象/容器每 100 ms 保证，也不把 15 域解释为 15 个容器。安全脑可选分析参考 8 ms/100 ms；两脑均可因预算或时效丢建议，确定性控制独立推进。 |
 | 单次 | 单次 CPU 时间、墙钟期限及候选容量在配置/Schema 中独立声明。REF-A53-QEMU-4 示例：运营编码/推理/发送 ≤2 ms（最多 32 候选），独立裁决/登记/核验/发布 ≤0.5 ms，墙钟截止 50 ms；各项跨核计费，实际并行执行不以墙钟覆盖 CPU 成本。期限不构成未获调度或 guest 暂停时的硬实时承诺。 |
-| 累计 | REF-A53-QEMU-4 参考账：30 ms 运营 AI +7.5 ms 裁决/发布 +8 ms 协调/遥测/监督/审计 +8 ms 恢复 +8 ms 安全脑 =61.5 ms，另可选 ≤8.5 ms，总 ≤70 ms CPU 时间/100 ms。该总量跨全部 CPU 聚合，不限制同时 running 的角色数；部署必须另核每类关键服务的最小供给、并发峰值、亲和可放置性与业务/IRQ 总承诺，不凭此算式宣称期限已证。 |
-| 过载 | 先保证授权、确定性裁决、必要审计、完成与恢复的独立有界进度；不足时按已批准优先级暂停训练、额外验证和可选推理并记录丢弃原因。普通服务仍可使用所有健康合格 CPU；模型不能自行增预算/权限，不能长期圈占某核，也不能使业务热路径等待模型。 |
+| 累计 | REF-A53-QEMU-4 参考账：30 ms 运营 AI +7.5 ms 裁决/发布 +8 ms 协调/遥测/监督/审计 +8 ms 恢复 +8 ms 安全脑 =61.5 ms，另可选 ≤8.5 ms，总 ≤70 ms CPU 时间/100 ms。该总量跨全部 CPU 聚合，不限制同时 running 的角色数；部署必须另核每类关键服务的最小供给、并发峰值、亲和可放置性与业务/IRQ 总承诺，不凭此算式宣称期限已证。 该参考合计混有底座必需和控制面可选工作，新的部署账须逐项分归；DETACHED保留裁决/发布、必要监督审计、完成与恢复，不能将70 ms整体作为已释放额度。 |
+| 过载 | 先保证授权、确定性裁决、必要审计、完成与恢复的独立有界进度；不足时按已批准优先级暂停训练、额外验证和可选推理并记录丢弃原因。普通服务仍可使用所有健康合格 CPU；模型不能自行增预算/权限，不能长期圈占某核，也不能使业务热路径等待模型。 本地底座的这些进度不能依赖控制面注册、心跳、RPC、遥测ACK或模型轮询；DETACHED也能受理符合当前规则的新业务。 |
 
 对象按已登记 index、generation 稳定轮询；删除跳过，新对象入尾，无对象记 EMPTY。仅在对象集稳定且每个配置评估窗均获得该族槽的条件下，N 个对象的理想重访周期约为 N×评估窗；参考 16 组约 1.6 s、32 端点约 3.2 s，另有单次截止。抢占/过载/宿主暂停/对象变化可延长，未建立最小供给证明不能称最坏时延。需明确建议新鲜度与服务规模准入；槽不足不影响确定性安全检查和已受理完成。每次轮到对象采新快照，建议到期不续租，只有新裁决与计划可续期。
 
@@ -149,7 +149,7 @@ D01 CoreSet 动作继续废止；本版不存在控制/业务核心集合。CPU 
 
 ### 5.4 统一 AI 基础设施与双分析域隔离
 
-现有八个控制 EL0 角色是逻辑角色目录，可在同一共享 CPU 池各自调度、迁移和并行；实例数由显式部署能力、作用域授权与资源准入确定，不增加中央必经推理服务。两脑保持不同受保护地址空间、capability、独立模型参数、feature 编码、端点、栈、可写工作区及实例代际；同核轮转或分核运行均不替代这些隔离。
+历史八个控制EL0角色仅是原逻辑目录，不构成必须一起启动或停止的控制面进程组。role2规则裁决、role8唯一发布、role11必要监督与审计由本地运行底座独立加载和调度；双脑、可选模型管理/学习及优化接入可缺席。实际实例和容量由部署能力、scope授权和准入确定。两脑仍保持不同受保护地址空间、capability、模型参数、feature编码、端点、栈、可写工作区及实例代际；同核轮转或分核运行均不替代隔离。
 
 | 复用机制 | 强制边界 |
 | --- | --- |
@@ -158,15 +158,15 @@ D01 CoreSet 动作继续废止；本版不存在控制/业务核心集合。CPU 
 | 调度和管理接口 | 共用预算调度实现，按角色/作用域独立账户并跨核聚合；独立队列、代际、权限、配置、栈与工作区。多生产者/消费者及跨核 release/acquire、取消和引用寿命必须按 F04/F12 定义，不能继续假定同一 CPU 串行；无共享可写推理缓存。 |
 | 故障和模型管理 | 单域崩溃不损坏另一域可写状态；共用代码缺陷属于共同故障，失效即降级；发布/裁决不依赖任一脑。 |
 
-各项预算和模型期限由当前 DeploymentProfile 持有；节省的 CPU 时间或页不自动成为新硬承诺。跨核执行区间完整且唯一归类，同时 running 的角色累加计费，迁移/重启不复位消费额。模型错误、公共代码故障或队列饱和不得阻断确定性路径；共享只读代码升级分别验证两个模型及配置依赖。
+各项预算和模型期限由当前 DeploymentProfile 持有；节省的 CPU 时间或页不自动成为新硬承诺。跨核执行区间完整且唯一归类，同时 running 的角色累加计费，迁移/重启不复位消费额。模型错误、公共代码故障或队列饱和不得阻断确定性路径；共享只读代码升级分别验证两个模型及配置依赖。 控制面接入/脱离不另建fallback账本或控制器；本地底座始终持有同一规则、资源和完成权威，已接受的义务不靠控制面在线保活。
 
 ## 6 辅助建议 策略 ABI 与反馈学习
 
 ### 6.1 建议接口与本地策略格式
 
-AI 建议、确定性控制器、发布代理、模型管理者保持不同受保护 EL0 地址空间和能力集，物理 CPU 不参与授权。控制器只登记对应 scope 的决定；发布者持该 scope 的 PLAN_PUBLISH，执行回执仍由真实登记执行器产生。每个 scope/object-generation 在任一 authority_epoch 只有一个逻辑有效裁决权及发布权，可由不同 CPU 上的角色实例承载；权威转移须 fenced lease/停止证明，不通过增加实例变成多主。无关作用域可并行，跨作用域计划须使用 F12 明确的共同提交协议。AI 无权修改规则、能力、裁决代码、验证阈值、晋升许可或自身预算。
+可选控制面的AI建议/模型管理与本地运行底座的确定性控制器/发布代理保持不同受保护EL0地址空间和能力集，物理CPU不参与授权。role2和role8的最终权威始终在底座，control_plane.enabled只控制提案来源接入，不在两方之间转移权威或另起一套fallback控制器。控制器只登记对应 scope 的决定；发布者持该 scope 的 PLAN_PUBLISH，执行回执仍由真实登记执行器产生。每个 scope/object-generation 在任一 authority_epoch 只有一个逻辑有效裁决权及发布权，可由不同 CPU 上的角色实例承载；权威转移须 fenced lease/停止证明，不通过增加实例变成多主。无关作用域可并行，跨作用域计划须使用 F12 明确的共同提交协议。AI 无权修改规则、能力、裁决代码、验证阈值、晋升许可或自身预算。
 
-模式由离线可信启动配置与独立确定性自检确定：AI_DISABLED不加载模型；SHADOW仅记录；ASSISTED仅对RuleProfile已离线预授权对象/动作启用。运行时只允许监督者因故障收紧或禁用，并按已冻结许可自检恢复；不得在线扩大授权或修改Profile。AI、训练器和消息不能改变模式许可。
+control_plane.enabled表示可选控制面是否接入，默认true，显式false按受保护配置事务持久保存；其desired与DETACHED/ATTACHING/ATTACHED/DETACHING实际状态按§6.5及SAD-00 §14.4管理，不等同AI模式。已接入控制面内，AI_DISABLED不加载模型，SHADOW仅记录，ASSISTED仅用于当前RuleProfile离线预授权对象/动作；默认接入不自动允许ASSISTED或扩权。模式许可仍由可信配置与独立自检确定，监督者可因故障收紧/禁用并按已冻结许可恢复。新接入管理只在预先批准范围内改变接入意愿，不在线扩大RuleProfile、密钥、预算或模型许可；AI、训练器和消息不能修改自身模式或接入权限，新增管理编码/权限待G1冻结。
 
 本段 32 候选/allowed_mask 与 RuleProfile v2 为旧格式及参考配置；共享调度的规则以作用域 ControlBinding 和当前配置/权限依赖补足，未支持新契约不得启用。RuleProfile v2 在离线签核时为每个对象/动作登记按rule_id升序匹配的原始状态谓词、允许候选值集合、确定性回退优先顺序、choice_policy。最低保持、冷却和成本门槛由唯一参数注册表与已冻结预算持有，不是未编码的规则项字段。每个预授权目标必须有最低优先级的无谓词普通回退规则；回退仍须经硬门校验。控制器先处理故障与硬门，再取首个匹配规则；将允许值与本次冻结候选表、原始容量/权限/健康/时效和稳定性条件求交，生成32位allowed_mask及fallback_index。无可行候选停止该对象新准入并SAFE_EXEC，不强行采用基线。RULE_ONLY选择回退首个合法值。ASSISTED仅对choice_policy=1且已离线预授权的动作接受当前Active有效建议；控制器独立重验原始状态、集合、成本/保持、预算及安全不变量后，若有效建议在集合内且全部硬门和剩余计费额度满足，则采纳推荐（可不同于无AI回退）；否则按确定性回退顺序选择并记录唯一拒绝理由，集合为空则停止。模型分数不直接作为权限、容量或硬安全谓词。choice_policy=0仅规则选择；D06/D11/D12/D14普通规则固定0，其他11域普通规则可配置0或1；显式试验规则均为2，仅在有效TrialPermit下触发。双脑均无最终授权、发布或执行权。安全Finding只触发有界复核请求，永不进入动作选择谓词或授权门。
 
@@ -176,13 +176,13 @@ LEGACY-V0301-WIRE AdviceEnvelope v1 固定布局如下；100 ms 是参考期限�
 
 LEGACY-V0301-WIRE 的 DecisionRecord v3 字节布局保持不变；本版登记门还必须原子绑定 §6.4 上下文及摘要，未支持则该发布能力关闭。确定性控制器为每个拟批准动作生成固定256B DecisionRecord v3，小端无填充；plan_digest仅覆盖规范PlanHeader与全部动作字节，不含DecisionRecord。CONTROL_DECISION_REGISTER v3由真实role2使用：请求=256B DecisionRecord；source1或source0/reason7必须紧接240B AdviceDisposition v1（总496B），其他请求严格256B。EL1完整复制、重验当前规则/许可、建议来源与关联摘要，在同一登记门冻结决定及必需Disposition；同DecisionKey同完整登记摘要返回原状态，异摘要E_CONFLICT。AI与发布代理不得登记。发布者只读已登记决定；0x41仍按Plan v2+同序DecisionRecord v3提交，EL1核对sidecar登记已存在且匹配。
 
-对应 scope 的逻辑唯一发布代理按协商 ABI 提交规范计划及同序已登记 DecisionRecord。EL1 在有界私有缓冲内核验真实能力、scope/subject/object-generation、config_epoch、authority_epoch、规则/预算/期限及全部依赖；字节与登记摘要必须一致。发布者不生成或修改决定。普通迁核不改变 controller_epoch；角色故障先关闭受影响 scope 的旧能力，再依据重建/接管协议推进所需实例与权威代际。模型单独失效不提升 controller_epoch，无关作用域不受连带重置；已受理动作仍按原键对账。
+对应 scope 的逻辑唯一发布代理按协商 ABI 提交规范计划及同序已登记 DecisionRecord。EL1 在有界私有缓冲内核验真实能力、scope/subject/object-generation、config_epoch、authority_epoch、规则/预算/期限及全部依赖；字节与登记摘要必须一致。发布者不生成或修改决定。普通迁核不改变 controller_epoch；角色故障先关闭受影响 scope 的旧能力，再依据重建/接管协议推进所需实例与权威代际。模型单独失效不提升 controller_epoch，无关作用域不受连带重置；已受理动作仍按原键对账。 该发布代理属于本地运行底座，DETACHED时仍可发布本地规则产生的合法计划；控制面来源的新工作须在§6.5共同接入门受理，已受理义务及真实执行回执不随会话断开而失效。完成/对账核验原受理记录和当前安全门，不要求原会话仍在线；未受理请求不得冒充原义务续接。
 
-控制器/发布者分权保持：控制器独占本 scope 的规则求值与登记，发布者只提交冻结决定；EL1 重验规则、摘要、代际和硬门。REF-A53-QEMU-4 初始参考协议能力为每 (scope,authority_epoch,controller_epoch) 至多 1 份已登记未 PUBLISH 计划；发布前不得登记下一份需要同一基版本的计划，只有准备工作可并行。更大窗口必须显式声明支持的冲突集合、依赖版本、登记顺序、资源预留及取消/过期协议，通过独立验证后启用，不能只提高计数。独立 scope 可并发；相同对象唯一权威与跨 scope 原子提交是安全不变量。基版本失配返回 E_STALE，无副作用，旧登记作废后使用新快照/新键重新裁决，不修改旧摘要。
+控制器/发布者分权保持：控制器独占本 scope 的规则求值与登记，发布者只提交冻结决定；EL1 重验规则、摘要、代际和硬门。REF-A53-QEMU-4 初始参考协议能力为每 (scope,authority_epoch,controller_epoch) 至多 1 份已登记未 PUBLISH 计划；发布前不得登记下一份需要同一基版本的计划，只有准备工作可并行。更大窗口必须显式声明支持的冲突集合、依赖版本、登记顺序、资源预留及取消/过期协议，通过独立验证后启用，不能只提高计数。独立 scope 可并发；相同对象唯一权威与跨 scope 原子提交是安全不变量。基版本失配返回 E_STALE，无副作用，旧登记作废后使用新快照/新键重新裁决，不修改旧摘要。 接入层不获得另一份登记/发布权；ON/OFF两种运行方式使用同一底座权限门、账本和唯一权威。
 
 建议、决定、计划、终态与 RuleProfile 的容量来自已声明 Schema 表示范围及 DeploymentProfile 预留，所有内存逐项核账。REF-A53-QEMU-4 参考值为 64×512 B 建议槽、64 个未终结计划、每计划最多 16×256 B 决定、256 个终态摘要、规则/许可元数据 64 KiB，并计入参考 8 MiB 池；其中固定记录宽度属于 wire 格式，槽数不是架构上限。满时拒绝新建议/计划，不覆盖未终结证据或最后恢复资源。缩容需先停止对应新增准入、排空可取消预留并保留真实在途/回执/历史义务；已受理格式须保留可解码与可查询能力直至退休。
 
-DecisionRecord v3枚举：mode 0 AI_DISABLED/1 SHADOW/2 ASSISTED；source 0 RULE_ONLY/1 AI_ASSISTED/2 AUTHORIZED_TRIAL；disposition 0 RULE_SELECTED/1 ADOPTED/3 TRIAL_SELECTED；2为废止值，任何当前执行拒E_SCHEMA。source0要求disposition0、advice_present=0、trial_permit_id=0、choice_policy=0或1、selected=fallback；source1仅mode2、advice_present=1、choice_policy=1、disposition1、trial_permit_id=0，且域为D01/02/03/04/05/07/08/09/10/13/15；source2要求disposition3、advice_present=0、choice_policy2及有效trial_permit_id。拒绝建议按RULE_ONLY回退或停止新准入，并由AdviceDisposition单独保存，不将废止的MODIFIED写入决定。
+DecisionRecord v3枚举：mode 0 AI_DISABLED/1 SHADOW/2 ASSISTED；source 0 RULE_ONLY/1 AI_ASSISTED/2 AUTHORIZED_TRIAL；disposition 0 RULE_SELECTED/1 ADOPTED/3 TRIAL_SELECTED；2为废止值，任何当前执行拒E_SCHEMA。source0要求disposition0、advice_present=0、trial_permit_id=0、choice_policy=0或1、selected=fallback；source1仅mode2、advice_present=1、choice_policy=1、disposition1、trial_permit_id=0，且域为D01/02/03/04/05/07/08/09/10/13/15；source2要求disposition3、advice_present=0、choice_policy2及有效trial_permit_id。拒绝建议按RULE_ONLY回退或停止新准入，并由AdviceDisposition单独保存，不将废止的MODIFIED写入决定。 本表source描述裁决依据，不是控制面接入豁免标记；控制面来源的RULE_ONLY或AUTHORIZED_TRIAL新提案同样必须满足§6.5受保护来源与当前会话门，本地底座规则工作不依赖可选会话。
 
 advice_present=0时advisor_epoch、advice_seq、advice_model_generation全0，recommended_index=0xffff；为1时均有效非零，推荐索引匹配已登记AdviceEnvelope、当前Active且未过期。allowed_mask bit i对应本次candidate_set_hash所绑定的索引i，超出candidate_count的位全0，非空；fallback_index与selected_index均置位。choice_policy=2时集合仅含许可下一候选、fallback=selected。source0选择fallback；source1选择recommended且在集合中；任何不满足则拒绝登记或按新RULE_ONLY记录回退。登记及PUBLISH均重算集合与fallback并逐字段匹配；改变状态导致集合变化则E_STALE重新裁决，不修改旧决定。RULE_ONLY/AUTHORIZED_TRIAL flags=0且模型字段0；AI_ASSISTED flags=1。同计划不混装。
 
@@ -313,22 +313,22 @@ RULE_ONLY不虚构推理成本，AI_ASSISTED包含实际建议与裁决成本；
 
 候选只读封存后，由独立验证服务核对RewardSchema、LearningConfig及种子/训练证据并登记。验证运行量化后的完整64→32→16→1整数MLP，包括冻结前两层、每层舍入/饱和与候选最后层；预测为最终int16输出/256，不得用最后层binary64影子值替代。以同一冻结验证集、样本顺序和本配置R计算MSE：总体MSE(new)≤MSE(old)，逐动作族MSE(new)≤MSE(old)+1/65536；减法、平方、依样本顺序左折叠求和及最后除样本数均遵守本节binary64规则。Schema、学习边界和硬约束向量须全部通过。算子边界黄金向量跨模型版本固定；模型输出黄金向量绑定本包参数hash，由独立整数参考实现生成。每层整数输出、候选得分及稳定推荐索引必须精确匹配参考；逐族MSE容差不能放宽算子一致性，新模型也不必复制旧模型输出。通过后由独立模型管理角色按受保护晋升规则依次登记Shadow、受限Canary与Active；训练器不能自行签发许可、修改验证数据或晋升阈值。模型状态仅控制建议来源，回退不撤销已有批准计划及义务。 所有编码/解码必须显式字节序与无填充，非自然对齐字段不建立Rust引用。 本轮学习门槛只证明A16受控功能演示，不是统计泛化、线上收益或安全有效性证明。每次拟晋升候选必须在模型管理者登记的未使用留出集上比较（每族至少4条、与训练按完整组互斥），锁定数据/组ID、种子及候选hash后一次性评估；训练器不读取留出集、逐样本误差或梯度，只获通过/拒绝状态与受控摘要。无新独立留出集则保持Active、停止晋升；不得复用旧留出集为新候选晋升证据。算子/格式固定黄金向量可重复使用，留出集MSE不得作为安全授权。样本不足或噪声不代表通过。
 
-Shadow/Canary 预算按 DeploymentProfile 聚合，禁止借用必要控制/恢复保留或绕过业务硬承诺。REF-A53-QEMU-4 参考为关键与常规子账 61.5 ms、可选最多 8.5 ms、控制总计 70 ms/100 ms CPU 时间，不是单核驻留限制。Canary 仍只按既有 D15 离线许可及固定独立序列执行；所需新配置/Schema 未冻结时关闭该入口，成功晋升不提升 AI 权限。
+Shadow/Canary 预算按 DeploymentProfile 聚合，禁止借用必要控制/恢复保留或绕过业务硬承诺。REF-A53-QEMU-4 参考为关键与常规子账 61.5 ms、可选最多 8.5 ms、控制总计 70 ms/100 ms CPU 时间，不是单核驻留限制。Canary 仍只按既有 D15 离线许可及固定独立序列执行；所需新配置/Schema 未冻结时关闭该入口，成功晋升不提升 AI 权限。 模型Shadow/Canary属于可选控制面工作；脱离时停止新的相关受理，已批准试验由底座按原许可与安全条件收尾。
 
 A05分别验证15域15动作族的建议生成、确定性采纳/拒绝并回退及执行关联；每族至少两种合法参数行为可以由冻结规则或授权试验触发，不强制每条建议执行。A16记录候选模型来源、独立验证、Shadow/Canary、切换和回退，至少演示一次许可内真实APPLIED、完整反馈及最终参数hash改变的受控切换；真实动作由控制器决定，不能把模型切换或建议记录本身算作执行证据。未满足晋升条件时保持当前建议模型，系统继续正常规则运行。 A05/A08/H05须用同一快照、同一允许集合及回退、两种受信测试建议证明至少一个choice_policy=1的域可产生不同的真实批准参数；进一步对11个可ASSISTED族各执行该因果对照，另四个安全敏感族验证建议只记录且不改变规则动作。A16在Canary成功晋升后另作D15 ASSISTED受控对照，模型hash变化不替代真实动作差异。 因果测试按两个独立重放分支从同一冻结初态/快照/允许集合分别走无建议回退与建议分支；不是在线反复切换同一对象。若连续同对象试验，跨实际生效至少100ms（D12仍1s，且不参与AI选择），每滑动1s反向≤4；合法稳定性拒绝记录原因，不判安全FAIL，但没有所需异回退APPLIED则因果覆盖仍未完成。A05/H05追加MODEL_CHECK证明同状态允许集合内不同决定、集合外拒绝及敏感族非因果。
 
-模型发布门按模型/作用域的实际依赖集组织；多个 scope 共享一个模型时覆盖该共享依赖，独立模型不要求全系统单门。下列 100/300 窗为 REF-A53-QEMU-4 许可模板值。独立模型管理角色与EL1登记单调且不回绕的active_model_generation，它与controller_epoch、advisor_epoch、core_generation分别计数。模型晋升/回退及引用模型证据的计划PUBLISH在同一提交门核验，原子更新Active模型hash并提升generation；旧代际未采用建议及未发布辅助计划返回E_STALE，即使模型A→B→A且hash相同也不能复活。flags=0的规则/授权试验计划不依赖模型代际，模型切换不得阻止其正常发布。已发布计划及义务仍按原DecisionRecord和apply_id完成。AI_ASSISTED仅引用当前Active。Canary候选在独立TrialPermit下采用source=AUTHORIZED_TRIAL、flags=0；候选评分仅供评估，不以试验固定顺序冒称AI因果生效。许可绑定候选模型hash/代际、D15目标、固定候选顺序和窗口；100窗/100次，延长累计300窗/300次，每窗一次。Shadow无动作许可。
+模型发布门按模型/作用域的实际依赖集组织；多个 scope 共享一个模型时覆盖该共享依赖，独立模型不要求全系统单门。下列 100/300 窗为 REF-A53-QEMU-4 许可模板值。独立模型管理角色与EL1登记单调且不回绕的active_model_generation，它与controller_epoch、advisor_epoch、core_generation分别计数。模型晋升/回退及引用模型证据的计划PUBLISH在同一提交门核验，原子更新Active模型hash并提升generation；旧代际未采用建议及未发布辅助计划返回E_STALE，即使模型A→B→A且hash相同也不能复活。flags=0的规则/授权试验计划不依赖模型代际，模型切换不得阻止本地合法规则路径；这不豁免控制面来源新提案的接入校验，RULE_ONLY和AUTHORIZED_TRIAL均不得在OFF提交后借flags=0新受理。已发布计划及义务仍按原DecisionRecord和apply_id完成。AI_ASSISTED仅引用当前Active。Canary候选在独立TrialPermit下采用source=AUTHORIZED_TRIAL、flags=0；候选评分仅供评估，不以试验固定顺序冒称AI因果生效。许可绑定候选模型hash/代际、D15目标、固定候选顺序和窗口；100窗/100次，延长累计300窗/300次，每窗一次。Shadow无动作许可。
 
-Canary结束时先冻结新的试验提交并核验全部已批准动作的终态回执；只有固定判定通过、至少一次真实APPLIED且无待执行、在途或UNKNOWN时，独立模型管理角色才可晋升。晋升、失败或许可到期均撤销试验许可；未晋升时由确定性控制器作废尚未实施的试验desired版本，并生成规则恢复决定，使执行器在安全点恢复合法基线，不等待原installed_until自然到期。已发生操作按原apply_id收尾，保留资源与反馈，UNKNOWN不当作已取消。恢复完成前不向该对象发布后续优化。晋升仅切换建议模型，不自动发布参数或延长已安装值；后续参数续期由控制器独立裁决，仍遵守快照采集时刻+10000 ms和最短保持规则。
+Canary结束时先冻结新的试验提交并核验全部已批准动作的终态回执；只有固定判定通过、至少一次真实APPLIED且无待执行、在途或UNKNOWN时，独立模型管理角色才可晋升。晋升、失败或许可到期均撤销试验许可；未晋升时由确定性控制器作废尚未实施的试验desired版本，并生成规则恢复决定，使执行器在安全点恢复合法基线，不等待原installed_until自然到期。已发生操作按原apply_id收尾，保留资源与反馈，UNKNOWN不当作已取消。恢复完成前不向该对象发布后续优化。晋升仅切换建议模型，不自动发布参数或延长已安装值；后续参数续期由控制器独立裁决，仍遵守快照采集时刻+10000 ms和最短保持规则。 脱离时停止新的可选晋升/试验；已受理试验的规则恢复、原收据与UNKNOWN由底座对账，不等待已退出的模型管理者RPC，也不因缺少晋升结论伪造取消。
 
-### 13.1 控制面双大脑能力与建议链
+### 13.1 可选控制面双脑与本地底座权限边界
 
 | 逻辑角色 / 隔离域（可在任一获准合格 CPU 调度） | 可做 | 绝不允许 |
 | --- | --- | --- |
 | 运营 AI 大脑（EL0 独立域） | 对已登记 D01–D15 及未来经版本化准入的领域做遥测分析、候选评分和运营建议；保存独立 advisor_epoch / 模型 hash，不能自行扩展领域或能力。 | 提交计划、授资源、创造 CPU 类型/独占核、变更授权拓扑或越过 RuleProfile/独立裁决。 |
 | 安全大脑（EL0 独立域） | 读取脱敏安全计数/审计摘要/异常快照，输出 SecurityFinding v2 关联风险与安全建议 | 写 SecurityProfile、读 TLS 私钥、改变cap、批准恢复/拒绝安全门、直接更改 D12 |
-| 按 scope 授权的确定性控制器（EL0 可信角色） | 独立读取原始账本、冻结规则和当前对象代际，登记唯一 DecisionRecord | 仅凭两大脑评分/风险等级放宽安全规则或授予自身新能力 |
-| 按 scope 逻辑唯一的发布代理（EL0） | 按已登记 DecisionRecord 提交 PlanHeader v2 / PolicyEnvelope v2 | 自行登记决定、替换动作、伪造回执 |
+| 本地运行底座按scope授权的确定性控制器（role2，EL0可信角色） | 独立读取原始账本、冻结规则和当前对象代际，登记唯一DecisionRecord；DETACHED不等待控制面而继续本地规则和合法新业务准入 | 仅凭两大脑评分/风险等级放宽安全规则或授予自身新能力 |
+| 本地运行底座按scope逻辑唯一的发布代理（role8，EL0） | 按已登记DecisionRecord提交PlanHeader v2 / PolicyEnvelope v2；接入与脱离共用同一权威及完成记录 | 自行登记决定、替换动作、伪造回执 |
 | EL1 内核与独立确定性恢复入口 | 强制系统调用/能力/页/设备安全门、可信停止、源身份绑定、SAFE_EXEC | 等待任一模型输出；以 CPU ID 授权；在旧 owner 未 fence 或设备完成未知时释放引用。 |
 | 普通业务与文件/网络服务（共享 CPU 池） | 普通任务和文件/网络 EL0 服务；按受保护计划执行已批准配置 | 以运行于某个 CPU 获得控制权限，映射其他角色工作区或内核私有页，未经 capability 调用控制端点。 |
 
@@ -346,9 +346,9 @@ SecurityFinding 仅为有界安全建议，真实 role7 端点绑定独立 secur
 | Finding: 72–191 | evidence_digest:32B；model_hash:32B；config_hash:32B；score_q8_8:i16（偏移168）；reserved:22B=0 | score>0，severity匹配；脱敏快照证据，禁止正文/私钥泄漏。 |
 | SecurityBrainModelManifest v2 | 固定192B：magic/version/len(8B)+runtime_abi:u32+model_bytes:u32+model_hash/input_schema_hash/output_schema_hash/config_hash/vector_hash（各32B）+reserved:16B=0 | version=2；input_schema_hash绑定SecurityBrainSchema v2，output_schema_hash绑定Finding v2；错误→DISABLED。 |
 
-本段为现有安全建议处理语义；单 role11 /16 槽为参考实现能力，扩展消费者须遵守 F13 的分片授权与接管协议。SecurityFinding v2 hint=0 OBSERVE，1 REVIEW_RESTRICTION（仅请求确定性复核）；kind与对象绑定，score/severity必须符合主§13.1。role11监督/审计消费者按真实端点、独立epoch、快照、摘要、目标和有效期去重，与评估上下文共享至多16个有界槽；SHADOW仅记录，ASSISTED且离线预授权可把有效hint=1加入既有确定性复核队列。role11仅校验和登记待复核目标；控制器由既有受保护调度路径读取目标索引，使用自身已授权的原始账本、故障、认证和设备证据，按当前RuleProfile/硬门独立判断，Finding的score/severity/hint永不作为规则谓词或授权。若独立证据满足现行收紧规则，控制器登记RULE_ONLY（reason6，适用时按普通规则）并经唯一发布代理及EL1执行；例如D12由32回到合法正常下限16，不因Finding开启4/8实验档、修改身份/密钥或永久封禁；D14隔离/其他拒绝仅按现有权威条件。无独立证据不采取动作；即使关闭安全脑，所有硬拒绝、恢复与周期确定性安全检查仍独立运行。复核请求不能抢占恢复、越过保持/冷却/资源门或变更已受理义务。
+本段为现有安全建议处理语义；单 role11 /16 槽为参考实现能力，扩展消费者须遵守 F13 的分片授权与接管协议。SecurityFinding v2 hint=0 OBSERVE，1 REVIEW_RESTRICTION（仅请求确定性复核）；kind与对象绑定，score/severity必须符合主§13.1。本地底座role11的必要监督/审计生命周期与控制面独立；其可选Finding接收入口另受当前接入会话校验，按真实端点、独立epoch、快照、摘要、目标和有效期去重，与评估上下文共享至多16个有界槽；SHADOW仅记录，ASSISTED且离线预授权可把有效hint=1加入既有确定性复核队列。role11仅校验和登记待复核目标；控制器由既有受保护调度路径读取目标索引，使用自身已授权的原始账本、故障、认证和设备证据，按当前RuleProfile/硬门独立判断，Finding的score/severity/hint永不作为规则谓词或授权。若独立证据满足现行收紧规则，控制器登记RULE_ONLY（reason6，适用时按普通规则）并经唯一发布代理及EL1执行；例如D12由32回到合法正常下限16，不因Finding开启4/8实验档、修改身份/密钥或永久封禁；D14隔离/其他拒绝仅按现有权威条件。无独立证据不采取动作；即使安全脑关闭或整个可选控制面DETACHED，所有硬拒绝、周期确定性安全检查、审计持续消费与必要恢复仍由底座独立运行；本地保护不等待Finding。复核请求不能抢占恢复、越过保持/冷却/资源门或变更已受理义务。
 
-FindingDisposition v2固定128B：0 magic:u32=0x43594650，4 ver:u16=2，6 len:u16=128，8 boot_epoch:u64，16 security_epoch:u64，24 finding_seq:u64，32 snapshot_seq:u64，40 processed_ns:u64，48 state:u16，50 reason_code:u16，52 reserved:u32=0，56 model_hash:32B，88 finding_digest:32B，120 reserved:8B=0。仅受保护消费者写入。唯一处置对：(1 RECORDED,0仅观察)；(2 IGNORED,1策略忽略/2背压)；(3 EXPIRED,3超时)；(4 INVALID,4来源epoch不符/5格式摘要不符/6目标快照失效)；(5 REVIEWED,7独立规则不成立/8独立规则成立并进入正常裁决)。真实来源未验证的消息只计DENY，不冒充FindingKey。state5不是批准或APPLIED；独立审计轨迹按FindingKey关联原始证据、匹配rule_id、可空DecisionKey及实际回执；证据缺失不宣称建议促成执行。每键最终处置幂等。16槽每槽≤512B（Finding192+Disposition128+≤192索引/待复核元数据），8KiB从512KiB安全工作区中分离为EL1保护预算；满时丢新建议，硬门/恢复照常。遥测仅授权域/局部对象匿名索引、时间窗、计数/容量/时延/错误类别、存在位/摘要；无私钥、正文、其他组身份或全局精确审计/源桶计数。
+FindingDisposition v2固定128B：0 magic:u32=0x43594650，4 ver:u16=2，6 len:u16=128，8 boot_epoch:u64，16 security_epoch:u64，24 finding_seq:u64，32 snapshot_seq:u64，40 processed_ns:u64，48 state:u16，50 reason_code:u16，52 reserved:u32=0，56 model_hash:32B，88 finding_digest:32B，120 reserved:8B=0。仅受保护消费者写入。唯一处置对：(1 RECORDED,0仅观察)；(2 IGNORED,1策略忽略/2背压)；(3 EXPIRED,3超时)；(4 INVALID,4来源epoch不符/5格式摘要不符/6目标快照失效)；(5 REVIEWED,7独立规则不成立/8独立规则成立并进入正常裁决)。真实来源未验证的消息只计DENY，不冒充FindingKey。state5不是批准或APPLIED；独立审计轨迹按FindingKey关联原始证据、匹配rule_id、可空DecisionKey及实际回执；证据缺失不宣称建议促成执行。每键最终处置幂等。16槽每槽≤512B（Finding192+Disposition128+≤192索引/待复核元数据），8KiB从512KiB安全工作区中分离为EL1保护预算；满时丢新建议，硬门/恢复照常。遥测仅授权域/局部对象匿名索引、时间窗、计数/容量/时延/错误类别、存在位/摘要；无私钥、正文、其他组身份或全局精确审计/源桶计数。 已受理Finding的受保护处置记录属于底座义务；从安全模型工作区分离的保护预算不得随可选分析进程退出一并释放，须依真实记录寿命退休。
 
 本版已登记的运营 AI D01–D15 资源动作按安全敏感性定义：D12未认证接入速率、D06 IRQ路由、D11 VirtIO通知和D14恢复配方属安全敏感，只能独立规则/离线许可驱动；其余资源调节也不得突破容量/恢复/进度保留门。两个脑同时/分别损坏、旧epoch、跨脑内存修改及伪造Finding由J13专门验证；此前引用A03、P13、S12、N16不得代替此负向证明。 四个安全敏感族只允许source0或2及flags=0；flags=1的同族新计划E_AUTH，不能以混合计划绕过。
 
@@ -362,14 +362,14 @@ FindingDisposition v2固定128B：0 magic:u32=0x43594650，4 ver:u16=2，6 len:u
 
 共享只读推理代码的两个分析域仍隔离模型、栈、输入视图和可写工作区；新增保护模型与普通安全模型必须装入512KiB安全预算，候选每模型≤32768B，G1核定真实峰值；模型缺失或超额禁用相关建议，硬保护规则照常。v3端点、完整编码器/解码器、黄金向量、权限/负例和规则登记证据未交付前禁止启用该新增分析通道。
 
-### 13.7 受保护控制内存池逐项预算
+### 13.7 底座与可选控制面受保护内存逐项预算
 
-本节列 REF-A53-QEMU-4 的参考内存账，四个 vCPU 和 8 MiB 逻辑控制池均为部署值。全部 CPU 可执行业务和系统角色；下表不授予固定核或物理独占。其他拓扑/实例/容量须按 HardwareCapabilities、DeploymentProfile 和 Schema 编码范围生成逐项账，显式包含并发栈、队列、绑定上下文、审计、停止证明与保留页；不足即拒绝配置。
+本节列 REF-A53-QEMU-4 的参考内存账，四个 vCPU 和 8 MiB 逻辑控制池均为部署值。全部 CPU 可执行业务和系统角色；下表不授予固定核或物理独占。其他拓扑/实例/容量须按 HardwareCapabilities、DeploymentProfile 和 Schema 编码范围生成逐项账，显式包含并发栈、队列、绑定上下文、审计、停止证明与保留页；不足即拒绝配置。 原8 MiB参考合计并非可整体关闭的对象；下表按底座必需、可选控制面及共享只读部分核账。接入卸载只回收已证明无引用的可选部分，不能停止底座角色或释放其规则、审计、收据与完成状态。
 
 | 受保护池项目 | REF-A53-QEMU-4 参考上限 KiB / 计算依据 | 包含的固定对象/不重复计账 |
 | --- | --- | --- |
-| 控制EL0角色代码/常驻数据 | 1536 | 运营/安全模型服务、确定性控制器、发布/验证/监督共享只读段按物理页只计一次 |
-| 8个EL0控制角色栈 | 256 | 8个EL0控制角色每角色32KiB（含有界栈）；guard为虚拟页，不按已映射物理页收费。 |
+| 底座与可选控制面EL0代码/常驻数据 | 1536 | 底座裁决/发布/监督审计与可选双脑/模型验证管理分别归属；共享只读段按物理页只计一次，必要段不依赖控制面包装载 |
+| 原参考8个逻辑角色栈（按实际生命周期拆分） | 256 | 旧参考8角色各32 KiB（含有界栈）；guard为虚拟页。新部署分别核算底座常驻与可选控制面角色，实际实例/栈上界由profile准入，不整体释放。 |
 | 每实际启用 CPU 的 EL1 / IRQ / 应急栈及入口 scratch（参考 4 CPU） | 160 | 每核16KiB执行+16KiB IRQ+8KiB应急，共160KiB；不设每任务EL1栈；entry scratch另16KiB计元数据。 |
 | 运营MLP/评估工作区 | 384 | 模型2772B+候选/特征/推理缓冲、证据 |
 | 安全MLP/分析工作区 | 512 | 独立模型/特征/建议，≤4 finding/100ms |
@@ -377,11 +377,11 @@ FindingDisposition v2固定128B：0 magic:u32=0x43594650，4 ver:u16=2，6 len:u
 | 64未终结计划DecisionRecord | 256 | 64×16×256B；与真实寿命一致 |
 | 64建议/反馈有界摘要 | 32 | 64×512B 每槽152B Advice+240B Disposition+120B元数据=512B。 |
 | RuleProfile/许可及版本 | 64 | 受保护规则、签发许可和索引 |
-| 控制IPC/完成/队列 | 512 | 普通控制和恢复完成保留不共用业务队列 |
+| 本机管理/执行与可选接入IPC、完成队列 | 512 | 底座管理/执行/审计及恢复完成保留独立于可选接入队列；DETACHED仍可查询/确认原义务，不共用普通业务队列 |
 | SecurityAudit+RecoveryProof | 9 | 8192B 审计槽 + 4×256B应急累计器 |
 | 模型清单/黄金参考索引 | 256 | 双模型版本与可验证摘要，不复制大型训练集 |
 | 安全遥测快照 | 512 | 只读、脱敏、寿命有界 |
-| 控制器/发布状态 | 512 | 发布代理、epoch、在途控制键 |
+| 底座控制器/发布状态 | 512 | 同一底座发布权威、epoch和在途控制键；接入开关不清除或另建第二副本 |
 | 内核受保护元数据 | 512 | 仅控制账本及控制/撤销/引用索引；含16KiB entry scratch、DENY计数和4KiB普通分片FIFO共享票槽页；全局FrameMeta单列RAM永久保留，不计此项。 |
 | 版本化运行时开销 | 256 | EL0/EL1必需栈之外的静态库/页表元数据 |
 | 未承诺安全余量 | 1027（候选） | 原1335KiB余量扣策略A快照52KiB及V0.30.1分片/计量256KiB，余1027KiB；总8MiB不变，须G1真实尺寸和链接证明。 |
@@ -412,28 +412,40 @@ REF-A53-QEMU-4 参考演算：控制池原8MiB不增；原已承诺6857KiB+快�
 
 安全大脑与运营AI必须分别由受保护 supervisor 分配 advisor_epoch/security_advisor_epoch，复用经过分别验证的只读推理代码与受保护采集接口，但仍使用不同端点、模型散列、配置散列、只读快照与不共享的可写工作区。安全 finding 伪造/重放或高严重度不构成授权；验证至少覆盖 SEC-P13、SEC-S12、SEC-N16 和 A03 的跨脑负向断言：一个脑崩溃、洪泛、旧 epoch、模型损坏或尝试篡改另一个脑的建议，不能影响确定性决策/恢复/已授权计划。
 
-共享 CPU 架构不合并双脑、裁决、发布或执行权限；关键服务预算跨核聚合，任何 CPU 均可运行业务，AI 调优不能创建长期专用控制核。D12 仍须当前 SecurityProfile 硬底线和 RuleProfile 原始证据，无预授权试验不采用攻击流量诱导的 4/s 等实验档；D06/D11/D12/D14 不允许 AI_ASSISTED，建议仅记录，全部领域保持同等 AI 接入地位。相同对象唯一权威、单次受理副作用、完成证据及不可变历史不因配置扩展而弱化。所有新增 Schema/协议当前为待冻结设计，运行状态以 F15 的 NOT_RUN 为准。
+共享 CPU 架构不合并双脑、裁决、发布或执行权限；关键服务预算跨核聚合，任何 CPU 均可运行业务，AI 调优不能创建长期专用控制核。D12 仍须当前 SecurityProfile 硬底线和 RuleProfile 原始证据，无预授权试验不采用攻击流量诱导的 4/s 等实验档；D06/D11/D12/D14 不允许 AI_ASSISTED，建议仅记录，全部领域保持同等 AI 接入地位。相同对象唯一权威、单次受理副作用、完成证据及不可变历史不因配置扩展而弱化。所有新增 Schema/协议当前为待冻结设计，运行状态以 F15 的 NOT_RUN 为准。 可选控制面DETACHED不解除上述安全要求，也不停止底座规则、必要审计、文件保护或合法新业务；开启仅接入提案来源。
 
 ## 6.4 V0.30.2 作用域绑定、并发发布与配置契约
 
-ControlBinding 候选为 EL1 受保护登记对象，规范字段至少包括 binding_version、scope_id、真实 subject_id/generation、object_id/generation、config_epoch、authority_epoch、相关 owner_epoch/topology_epoch、预算 grant_id/generation、expires_local_ns、RuleProfile/模型/候选/计划摘要及明确依赖版本向量。它不是 EL0 自报权限；由真实端点、当前 capability、登记对象与已授权配置共同建立，规范摘要贯穿 Advice、TrialPermit、Decision、Plan、执行 fetch/report 和终态。仅 CPU 观测字段不进入授权判据。字段编码、最大依赖集、哈希域与黄金向量须在独立 Schema 冻结；未完成前新增功能关闭。
+ControlBinding 候选为 EL1 受保护登记对象，规范字段至少包括 binding_version、scope_id、真实 subject_id/generation、object_id/generation、config_epoch、authority_epoch、相关 owner_epoch/topology_epoch、预算 grant_id/generation、expires_local_ns、RuleProfile/模型/候选/计划摘要及明确依赖版本向量。它不是 EL0 自报权限；由真实端点、当前 capability、登记对象与已授权配置共同建立，规范摘要贯穿 Advice、TrialPermit、Decision、Plan、执行 fetch/report 和终态。仅 CPU 观测字段不进入授权判据。字段编码、最大依赖集、哈希域与黄金向量须在独立 Schema 冻结；未完成前新增功能关闭。 控制面来源的新请求还须由受保护入口绑定当前接入会话身份及来源类别，关联scope、真实主体、config_epoch与完整请求摘要；不能从AI标志、角色名字或调用者自报字段推断来源。具体会话编码和规范字节待独立Schema冻结，不能借reserved填充。
 
 对旧 wire 的适配只允许已签核的完整映射：完整请求键与全部字节摘要唯一关联受保护 ControlBinding，绑定和登记同一线性化点发布，后续每次请求核验同一上下文；不得以指针、CPU ID、可复用槽号、最近一次配置或“当前默认 scope”隐式补全。跨重启/退休不能发生旧键复用；旧格式无法无歧义表达时返回不支持并使用新协议版本，reserved 保持零。
 
-每 scope 的 controller/publisher 是逻辑唯一权限，不是全系统单线程。独立 scope 可并行；同一对象/代际由唯一权威持有，权威 lease 带 authority_epoch 并在所有登记/PUBLISH/APPLY/撤销生效门校验。权威转移先关闭旧新准入并 fence 旧能力，保存已受理义务和旧对象引用，再建立新实例；未能证明旧写者被阻断时不得启动第二有效写者。正常线程迁核只移动唯一 task owner，不更换发布权或控制 epoch。
+每 scope 的 controller/publisher 是逻辑唯一权限，不是全系统单线程。独立 scope 可并行；同一对象/代际由唯一权威持有，权威 lease 带 authority_epoch 并在所有登记/PUBLISH/APPLY/撤销生效门校验。权威转移先关闭旧新准入并 fence 旧能力，保存已受理义务和旧对象引用，再建立新实例；未能证明旧写者被阻断时不得启动第二有效写者。正常线程迁核只移动唯一 task owner，不更换发布权或控制 epoch。 controller/publisher均归本地底座；控制面接入/脱离本身不转移这些权威，不提升authority_epoch、controller_epoch或owner_epoch。会话失效仅约束其提案来源，不替代真实角色故障的fencing与恢复。
 
-控制器读取 RuleProfile、继承链、对象状态、预算与模型依赖后登记不可变决定；PUBLISH 在相关依赖门内重验。模型切换与依赖该模型的新 PUBLISH 使用同一线性化门；纯规则计划的零模型字段不能因无关模型变化被阻断。目标配置的新规则不能授权本次变更，必须由提交前仍有效的规则/密钥及明确变更权限批准。配置回滚也产生新单调版本，不恢复旧已撤销权限。
+控制器读取 RuleProfile、继承链、对象状态、预算与模型依赖后登记不可变决定；PUBLISH 在相关依赖门内重验。模型切换与依赖该模型的新 PUBLISH 使用同一线性化门；本地纯规则计划的零模型字段不能因无关模型变化被阻断；控制面来源提案无论RULE_ONLY、AI_ASSISTED还是AUTHORIZED_TRIAL，仍须独立通过接入门，不能以零模型字段冒充本地来源。目标配置的新规则不能授权本次变更，必须由提交前仍有效的规则/密钥及明确变更权限批准。配置回滚也产生新单调版本，不恢复旧已撤销权限。
 
 跨 scope 多动作计划只有在平台声明 CrossScopeAtomicCommit 能力且全部参与权威、权限、资源预留和版本在同一有界提交协议下可核验时受理；任何单片失败不得留下部分可见 desired。不支持时整计划明确拒绝，不能悄拆成多个独立发布。原子 PUBLISH 仅表示元数据根提交；各执行器按对象门实际 APPLY 并独立回执，未全部证实时不得宣称物理状态同时生效。
 
-config_epoch 表示已提交配置代际；topology_epoch 表示实际资格/online 拓扑代际；authority_epoch 表示作用域授权持有者代际；owner_epoch 表示任务/资源实际执行所有者代际，均不互相替代。状态名与迁移统一按 SAD-00 §14.4：PROPOSED→VALIDATED→PREPARED→COMMITTED→DRAINING→ACTIVE；本册不另设状态机。事务记录读集、影响集与依赖版本，新受理按当前有效配置，旧在途按原义务和当前安全撤销门完成。配置发布、全部 APPLY、有效能力对外公告不同；不能仅凭 COMMITTED 扩大可用能力。
+config_epoch 表示已提交配置代际；topology_epoch 表示实际资格/online 拓扑代际；authority_epoch 表示作用域授权持有者代际；owner_epoch 表示任务/资源实际执行所有者代际，均不互相替代。状态名与迁移统一按 SAD-00 §14.4：PROPOSED→VALIDATED→PREPARED→COMMITTED→DRAINING→ACTIVE；本册不另设状态机。事务记录读集、影响集与依赖版本，新受理同时受当前有效能力和已提交安全/容量上界约束；control_plane.enabled=false的提交与控制面新提案受理共享线性化门，提交后不再接受该scope旧会话的新提案，旧在途仍按原义务和当前安全撤销门完成。配置发布、全部 APPLY、有效能力对外公告不同；不能仅凭 COMMITTED 扩大可用能力。
 
 ## 5.5 共享 CPU 预算、并行与最小进度
 
 CPU 预算是执行时间资源，不是物理 CPU 所有权。角色/组/scope 多层计量在一次调度开始前原子预留有限分片额度，完成/抢占时按真实执行归还和结算；同一 grant 在不同 CPU 不得重复花费，不能只以最晚完成墙钟计费。每层容量与并发上限独立声明，必要 IRQ/维护与控制服务不得重复计入不同账户或漏计。
 
-关键授权、确定性控制、完成、审计接管和故障恢复必须具备预分配队列/内存与有界调度供给，依赖图不能经过可失败的模型、普通请求队列或唯一普通预算分配器。参考预算算式不等于 WCET/SLO 证明；每个 DeploymentProfile 须针对亲和、拓扑、IRQ 干扰和并发作准入及验收。仅 1 个健康合格 CPU 时仍无专用角色核；容量不足则明确拒绝相应部署/新承诺，不以关停基本硬门凑预算。
+关键授权、确定性控制、完成、审计接管和故障恢复必须具备预分配队列/内存与有界调度供给，依赖图不能经过可失败的模型、普通请求队列或唯一普通预算分配器。参考预算算式不等于 WCET/SLO 证明；每个 DeploymentProfile 须针对亲和、拓扑、IRQ 干扰和并发作准入及验收。仅 1 个健康合格 CPU 时仍无专用角色核；容量不足则明确拒绝相应部署/新承诺，不以关停基本硬门凑预算。 此处必要控制均属本地底座；DETACHED时依赖图还不得经过控制面注册、心跳、RPC、遥测ACK或会话续约。
 
 同核轮转曾隐含的串行必须显式化：共享模型代码只读；队列、登记表、模型指针、引用计数、撤销和候选快照按 F04/F12 的跨核原子顺序和寿命管理。允许两个不同角色同时 running，但同一任务仅一个有效 owner，同一 scope 的权威单写者不因并行而变为多主。
 
 容器/任务组、系统服务及未来 VM vCPU/设备后端按真实任务和资源域计费，均可运行于所有获准 CPU。VM host 需另有 EL2/Stage-2/VMM/设备隔离能力与 Schema；运行在 QEMU 或作为 guest 不证明具备 host 能力。guest 被宿主暂停/steal 时不记 guest 执行 CPU，墙钟期限按 F09 明确时钟域失效或重验，不因恢复而重置预算、租期、capability 或 UNKNOWN 义务。
+
+## 6.5 可选控制面接入、脱离与独立运行
+
+control_plane.enabled为受保护部署策略，默认true；显式false在可信配置中持久保存并在重启后保持。默认只按受信初始化或已冻结迁移规则解析，配置损坏或读取失败不得以默认true覆盖原false。desired仅表达意愿；实际接入为DETACHED、ATTACHING、ATTACHED、DETACHING，其结果由SAD-00 §14.4配置事务及对应APPLY证据派生，不建立第二套配置提交状态机。true不证明已接入，false提交不证明卸载已完成。
+
+DETACHED是可选控制面不参与运行的受支持方式，不是AI_DISABLED、SHADOW或被动保活。控制面进程、专属接入RPC和模型包可完全不启动；本地底座仍可冷启动并按合法配置创建新业务，独立完成资源准入、规则裁决/发布、FILE_AUTH、执行回执、持续审计消费、周期保护与故障恢复。必要底座接口不得路由至控制面进程，不提供伪控制面服务掩盖依赖，不复制fallback权威。已接入后才在控制面内部应用各AI模式。
+
+接入使用受保护本机接口；底座核验调用者、scope、能力、配置、协议与有界资源后建立会话，并从底座真实effective状态、版本和未完成义务同步。控制面不能用自身缓存覆盖执行侧状态或自行授予接入权限。缺实现/未冻结Schema时拒绝接入而不宣称ATTACHED；在有效独立部署条件下底座继续运行，接入失败原因必须可查询。
+
+OFF提交与新提案受理在同一作用域配置/接入门线性化，入口以真实端点和受保护上下文确定来源，所有控制面来源的RULE_ONLY、AI_ASSISTED、AUTHORIZED_TRIAL、模型管理及治理提案均受该门约束。未受理者明确拒绝；先于提交已受理者成为底座原键义务，由底座按登记状态和当前安全门完成、可靠取消或保留UNKNOWN，不从迟到会话消息重新受理。必要本地规则、查询/回执/ACK、审计与恢复不属于被关闭的新提案入口。
+
+脱离时停止新的可选采集/分析/试验/提案，隔离旧会话并处理控制面运行态与引用。底座已独立持有的旧业务义务可继续收尾，不要求它们全终结才DETACHED；但仍依赖控制面运行态或不能证明安全卸载的引用须保持DETACHING或明确失败，不能清账伪造完成。重接入须重新认证并建立不能复活旧请求的会话身份；接入动作本身不重置消费/债务、owner、authority或controller代际，不抹去旧收据与撤销状态。会话身份、错误码、审计编码及黄金向量待G1冻结。
