@@ -44,6 +44,7 @@ jobs:
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
             tools.test_os_x86 tools.test_verify_v020_resident \
             tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
+            tools.test_verify_v0302_x86 tools.test_discovery_capture user.test_build_runtime \
             tools.test_boot_disk_consumers test_prototype_entrypoints test_prototype_validation_lanes \
             2>&1 | tee artifacts/v0302-host/python.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
