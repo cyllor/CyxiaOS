@@ -82,8 +82,7 @@ use cyxia_kernel_core::control_plane::{
     advice_ledger_v0199::EvidenceLedger,
     apply_report_v1::{
         ActionStatus, ApplyReportV1, BoundReport, ExecutorBindingV1, MAX_APPLY_REPORT_BYTES,
-        ReportOrigin,
-        TrustedApplyScope,
+        ReportOrigin, TrustedApplyScope,
     },
     apply_work_v1::ApplyWorkV1,
     cpu0_v0199 as profile,
@@ -140,8 +139,9 @@ mod role_loader;
 #[cfg(cyxia_signed_resident)]
 use role_loader::ns_from_ticks;
 use role_loader::{
-    BACKING, Backing, COPY, COPY_BUFFER, CopyBuffer, PIE_CAP, TABLES, Tables, load_role_with_identity,
-    now_ns, pie_context, role_asid, root_pa, stack_span, tlbi, trapped_ttbr0,
+    BACKING, Backing, COPY, COPY_BUFFER, CopyBuffer, PIE_CAP, TABLES, Tables,
+    load_role_with_identity, now_ns, pie_context, role_asid, root_pa, stack_span, tlbi,
+    trapped_ttbr0,
 };
 #[cfg(feature = "v020-production-live-control")]
 #[path = "production/observations.rs"]
@@ -377,7 +377,13 @@ fn advice_input(
     // SAFETY: advice_dispatch matched the active EL0 root and role before
     // the page walk. This CPU exclusively owns the stopped advice space.
     unsafe {
-        copy_window::StackSpan::from_syscall_static(physical, length, member.actor, root_asid, false)
+        copy_window::StackSpan::from_syscall_static(
+            physical,
+            length,
+            member.actor,
+            root_asid,
+            false,
+        )
     }
 }
 
@@ -1191,8 +1197,9 @@ fn pie_turn(index: usize, ctx: &mut user::Context) {
     };
     let result = match call.operation {
         Syscall::Clock => {
+            let now = role_loader::read_clock_v3().unwrap_or_else(|_| fatal(600 + index as u64));
             PIE_CLOCKS[index].fetch_add(1, Ordering::Relaxed);
-            i64::try_from(now_ns()).unwrap_or(0)
+            now
         }
         Syscall::Yield => {
             PIE_YIELDS[index].fetch_add(1, Ordering::Relaxed);
@@ -1297,7 +1304,10 @@ pub(crate) fn run(info: &BootInfo) -> ! {
             // request is not evidence that its authenticated endpoint ran.
             let endpoint = matches!(
                 ROLES[i],
-                Role::Operations | Role::Security | Role::DeterministicController | Role::Supervisor
+                Role::Operations
+                    | Role::Security
+                    | Role::DeterministicController
+                    | Role::Supervisor
             );
             PIE_CLOCKS[i].load(Ordering::Acquire) >= 1
                 && if endpoint {

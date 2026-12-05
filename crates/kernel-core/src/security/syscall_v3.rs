@@ -13,6 +13,7 @@ use super::{
         ITEM_BYTES, MAX_VECTOR, ReadOperation, Syscall, decode_syscall, validate_readonly_batch,
     },
 };
+use crate::time::{ClockError, ticks_to_ns};
 
 pub const ABI_VERSION: u16 = 3;
 pub const MAX_PLAN_BYTES: usize = 6464;
@@ -35,6 +36,14 @@ pub const fn preflight_errno(error: Error) -> i64 {
         Error::Unauthorized => -1, // E_AUTH
         _ => -2,                   // E_FORMAT
     }
+}
+
+/// Convert a validated read_clock request's protected monotonic sample to
+/// its v3 x0 result. An invalid or unrepresentable sample closes this time
+/// authority through the caller's existing clock-failure handling.
+pub fn read_clock_result(ticks: u64, frequency_hz: u64) -> Result<i64, ClockError> {
+    let now = ticks_to_ns(ticks, frequency_hz)?;
+    i64::try_from(now.0).map_err(|_| ClockError::Overflow)
 }
 
 // Check only register-level arithmetic. Actual user VA ownership, mapping,

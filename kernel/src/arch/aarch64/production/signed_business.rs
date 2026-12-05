@@ -7,7 +7,7 @@
 use super::super::{GATES, ONLINE, Page, fatal, signed_exec_trap};
 #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
 use super::role_loader::high_leaf;
-use super::role_loader::{COPY_BUFFER, now_ns, sync_code, tlbi};
+use super::role_loader::{COPY_BUFFER, now_ns, read_clock_v3, sync_code, tlbi};
 #[cfg(cyxia_resident_net)]
 use super::{net_entropy::Entropy, network_worker};
 use super::{recovery, signed_control, startup_catalog};
@@ -1219,10 +1219,15 @@ fn lifecycle_call(
     context.regs[0] = 0;
     match call.operation {
         Syscall::Exit => return RunState::Exited,
-        Syscall::Clock => context.regs[0] = now_ns().min(i64::MAX as u64),
-        Syscall::Sleep if call.args[0] > now_ns() => {
-            *sleeping_until = Some(call.args[0]);
-            return RunState::Blocked;
+        Syscall::Clock => {
+            context.regs[0] = read_clock_v3().unwrap_or_else(|_| fatal(BUSINESS_FAULT)) as u64;
+        }
+        Syscall::Sleep => {
+            let now = read_clock_v3().unwrap_or_else(|_| fatal(BUSINESS_FAULT)) as u64;
+            if call.args[0] > now {
+                *sleeping_until = Some(call.args[0]);
+                return RunState::Blocked;
+            }
         }
         _ => (),
     }
