@@ -185,6 +185,13 @@ jobs:
           cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v020-production-diagnostic 2>&1 | tee artifacts/v0301-arm/diagnostic-build.log
           cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/v0301-arm/diagnostic.elf
           (cd artifacts/v0301-arm; sha256sum smp.elf resident.elf diagnostic.elf > SHA256SUMS)
+      - name: Build reference A06 register profile (not full A06)
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B tools/build_v15_registers.py --output artifacts/v0301-arm/register-build \
+            > artifacts/v0301-arm/register-build-receipt.json
+          (cd artifacts/v0301-arm; sha256sum register-build/registers.elf register-build/build-manifest.json register-build/build.log >> SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -277,6 +284,21 @@ jobs:
             python3 -B tools/verify_v020_production.py --elf artifacts/v0301-arm/diagnostic.elf --output artifacts/v0301-qemu/diagnostic --timeout 120
             python3 -B tools/v0301_runtime_coverage.py diagnostic --evidence artifacts/v0301-qemu/diagnostic --source "$GITHUB_WORKSPACE" --elf artifacts/v0301-arm/diagnostic.elf --qemu "$qemu_path" --require-fixed-peer-declaration | tee artifacts/v0301-qemu/diagnostic-offline-review.json
           fi
+      - name: Capture and replay reference A06 register subcase (stock QEMU)
+        if: matrix.emulator == 'stock'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          qsrc="$RUNNER_TEMP/qemu-source"
+          sha256sum -c artifacts/v0301-qemu/binary.sha256
+          (cd artifacts/v0301-arm; sha256sum -c SHA256SUMS)
+          python3 -B tools/run_v15_registers.py --build artifacts/v0301-arm/register-build \
+            --output artifacts/v0301-qemu/register-run --qemu "$qsrc/build/qemu-system-aarch64" \
+            --qemu-source "$qsrc" --timeout 60 | tee artifacts/v0301-qemu/register-run.log
+          python3 -B tools/verify_v15_registers.py artifacts/v0301-qemu/register-run \
+            --build artifacts/v0301-arm/register-build --source-root "$GITHUB_WORKSPACE" \
+            --qemu-source "$qsrc" | tee artifacts/v0301-qemu/register-replay.json
+          python3 -B -c 'import json; r=json.load(open("artifacts/v0301-qemu/register-replay.json")); assert r["status"]=="PASS" and r["native_execution_verified"] is True and r["register_subcase_status"]=="PASS" and r["full_a06_verified"] is False and r["native_acceptance_status"]=="NOT_RUN" and r["runtime_truth_attested"] is False'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
