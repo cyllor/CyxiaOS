@@ -325,19 +325,27 @@ impl<'a> AddressSpace<'a> {
         Ok(())
     }
     fn leaf(&self, address: u64) -> Option<*mut u64> {
-        let mut table = self.arena.table(self.root).ok()?;
+        self.checked_leaf(address).ok().flatten()
+    }
+    // Only a non-present parent proves an absent path. Revocation must not
+    // treat an unsupported large mapping or an invalid table address as absent.
+    fn checked_leaf(&self, address: u64) -> Result<Option<*mut u64>, Error> {
+        let mut table = self.arena.table(self.root)?;
         for shift in [39, 30, 21] {
             let value = unsafe {
                 table
                     .add(((address >> shift) & 511) as usize)
                     .read_volatile()
             };
-            if value & P == 0 || value & (1 << 7) != 0 {
-                return None;
+            if value & P == 0 {
+                return Ok(None);
             }
-            table = self.arena.table(value & MASK).ok()?;
+            if value & (1 << 7) != 0 {
+                return Err(Error::Conflict);
+            }
+            table = self.arena.table(value & MASK)?;
         }
-        Some(unsafe { table.add(((address >> 12) & 511) as usize) })
+        Ok(Some(unsafe { table.add(((address >> 12) & 511) as usize) }))
     }
     #[inline(always)]
     fn validate_mapping(
@@ -559,7 +567,7 @@ impl<'a> AddressSpace<'a> {
         if address >= 0x0000_8000_0000_0000 {
             return Ok(false);
         }
-        let Some(leaf) = self.leaf(address) else {
+        let Some(leaf) = self.checked_leaf(address)? else {
             return Ok(false);
         };
         let old = unsafe { leaf.read_volatile() };
@@ -681,7 +689,7 @@ impl<'a> AddressSpace<'a> {
             if self.resident_cpus() != 0 {
                 return Err(Error::Active);
             }
-            let Some(leaf) = self.leaf(address) else {
+            let Some(leaf) = self.checked_leaf(address)? else {
                 return Ok(());
             };
             let Some((mut index, mut value)) = (0..pages).find_map(|index| {
@@ -1064,6 +1072,98 @@ mod revoke_report_tests {
 
     const VA: u64 = 0x1000000;
     const PA: u64 = 0x400000;
+
+    // Fault injection only: restore the table entry before dropping the space,
+    // so destructor checks cannot hide the actual revocation result.
+    fn parent_entry(space: &AddressSpace<'_>, address: u64, target_shift: u32) -> *mut u64 {
+        let mut table = space.arena.table(space.root).unwrap();
+        for shift in [39, 30, 21] {
+            let entry = unsafe { table.add(((address >> shift) & 511) as usize) };
+            if shift == target_shift {
+                return entry;
+            }
+            table = space
+                .arena
+                .table(unsafe { entry.read_volatile() } & MASK)
+                .unwrap();
+        }
+        unreachable!()
+    }
+
+    #[test]
+    fn revoke_distinguishes_absent_paths_from_present_unwalkable_paths() {
+        for shift in [39, 30, 21] {
+            for (invalid, expected) in [
+                (P | W | U | (1 << 7), Error::Conflict),
+                (P | W | U | 0x1000, Error::Address),
+            ] {
+                with_space(|space| {
+                    // Genuinely absent paths are still successful no-ops.
+                    assert_eq!(
+                        space.unmap_table_run_report(VA, 1),
+                        PteRevokeRunReport {
+                            result: Ok(()),
+                            cleared_pages: 0,
+                        }
+                    );
+                    space.map(VA, PA, UserPermissions::RW).unwrap();
+                    let epoch = space.epoch();
+                    let entry = parent_entry(space, VA, shift);
+                    let saved = unsafe { entry.read_volatile() };
+                    unsafe { entry.write_volatile(invalid) };
+                    let mut calls = 0;
+                    let report = space.unmap_table_run_report_with(VA, 1, |_, _, _, _| {
+                        calls += 1;
+                        0
+                    });
+                    let legacy = space.unmap_table_run(VA, 1);
+                    let single = space.unmap_present(VA);
+                    unsafe { entry.write_volatile(saved) };
+                    assert_eq!(
+                        report,
+                        PteRevokeRunReport {
+                            result: Err(expected),
+                            cleared_pages: 0,
+                        },
+                        "shift={shift} invalid={invalid:#x}"
+                    );
+                    assert_eq!(legacy, Err(expected));
+                    assert_eq!(single, Err(expected));
+                    assert_eq!(calls, 0);
+                    assert_eq!(space.epoch(), epoch);
+                    assert_eq!(space.translate(VA).unwrap().physical, PA);
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn range_revoke_keeps_prior_effect_when_next_leaf_is_unwalkable() {
+        with_space(|space| {
+            let start = VA + 511 * PAGE_BYTES;
+            let second = start + PAGE_BYTES;
+            space.map(start, PA, UserPermissions::RW).unwrap();
+            space
+                .map(second, PA + PAGE_BYTES, UserPermissions::RW)
+                .unwrap();
+            let epoch = space.epoch();
+            let entry = parent_entry(space, second, 21);
+            let saved = unsafe { entry.read_volatile() };
+            unsafe { entry.write_volatile(P | W | U | 0x1000) };
+            let report = space.unmap_range_report(start, 2, 2);
+            unsafe { entry.write_volatile(saved) };
+            assert_eq!(
+                report,
+                PteRevokeRunReport {
+                    result: Err(Error::Address),
+                    cleared_pages: 1,
+                }
+            );
+            assert_eq!(space.epoch(), epoch + 1);
+            assert!(space.translate(start).is_none());
+            assert_eq!(space.translate(second).unwrap().physical, PA + PAGE_BYTES);
+        });
+    }
 
     #[test]
     fn distinguishes_every_partial_prefix() {
