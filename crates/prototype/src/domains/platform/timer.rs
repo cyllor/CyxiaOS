@@ -140,8 +140,12 @@ impl Timers {
             0
         };
         let programmed = if deadline > now && quantum != 0 {
+            // Reject an unrepresentable slack bound before touching the backend or
+            // replacing an existing arm. Rounding is wide so a representable
+            // slack bound can still clamp a tick beyond u64::MAX.
+            let latest = deadline.checked_add(entry.slack).ok_or(Error::Overflow)?;
             let rounded = u128::from(deadline).div_ceil(u128::from(quantum)) * u128::from(quantum);
-            rounded.min(u128::from(deadline.saturating_add(entry.slack))) as u64
+            u64::try_from(rounded.min(u128::from(latest))).map_err(|_| Error::Overflow)?
         } else {
             deadline
         };
@@ -164,6 +168,8 @@ impl Timers {
         self.entries[i].as_mut().unwrap().arm = None;
         Ok(())
     }
+    /// Bound backend callback attempts, including backpressure; the returned
+    /// count is successful deliveries only. A failed attempt retains its arm.
     pub fn poll(
         &mut self,
         now: u64,
@@ -172,8 +178,9 @@ impl Timers {
     ) -> Result<usize, Error> {
         self.time(now)?;
         let mut fired = 0;
+        let mut attempted = 0;
         for _ in 0..TIMER_CAPACITY {
-            if fired == budget {
+            if attempted == budget {
                 break;
             }
             let i = self.cursor;
@@ -187,6 +194,7 @@ impl Timers {
             if arm.programmed_ns > now {
                 continue;
             }
+            attempted += 1;
             match backend.fire(entry.key) {
                 Ok(()) => {}
                 Err(Error::Busy | Error::Again) => continue,

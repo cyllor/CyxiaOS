@@ -11,14 +11,17 @@ fn stamp(version: u64, now: u64) -> PolicyStamp {
 #[derive(Default)]
 struct Backend {
     denied: bool,
+    denied_actor: Option<ObjectKey>,
+    auth_calls: usize,
     fail_notify: bool,
     fail_deliver: bool,
     notices: usize,
     messages: Vec<(u64, u64, Vec<u8>)>,
 }
 impl<const B: usize> IpcBackend<B> for Backend {
-    fn authorize(&mut self, _: ObjectKey, _: ObjectKey, _: IpcOperation) -> Result<(), Error> {
-        if self.denied {
+    fn authorize(&mut self, actor: ObjectKey, _: ObjectKey, _: IpcOperation) -> Result<(), Error> {
+        self.auth_calls += 1;
+        if self.denied || self.denied_actor == Some(actor) {
             Err(Error::Auth)
         } else {
             Ok(())
@@ -488,4 +491,74 @@ fn cancelling_a_reserved_only_queue_releases_waiters_without_a_policy_or_receive
     assert_eq!(ipc.stats(ep).unwrap().depth, 1);
     assert_eq!(ipc.receive_batch(key(1), ep, 1, &mut b), Ok(1));
     assert_eq!(b.messages, vec![(1, 1, b"ready".to_vec())]);
+}
+
+#[test]
+fn full_queue_revocation_scan_progresses_past_authorized_head_within_slot_budget() {
+    let mut ipc = Box::new(Ipc::<8>::new());
+    let mut b = Backend::default();
+    let ep = ipc.open(key(1), false).unwrap();
+    let other = ipc.open(key(4), false).unwrap();
+    for id in 1..=32 {
+        ipc.send(key(2), ep, id, b"queued", 0, &mut b).unwrap();
+        ipc.send(key(2), other, id, b"peer", 0, &mut b).unwrap();
+    }
+    let mut live = Vec::new();
+    for id in 33..=52 {
+        live.push(ipc.wait_send(key(2), ep, id, b"live", 0, &mut b).unwrap());
+    }
+    let revoked = ipc.wait_send(key(3), ep, 1, b"revoked", 0, &mut b).unwrap();
+    let peer = ipc.wait_send(key(3), other, 2, b"peer", 0, &mut b).unwrap();
+    b.denied_actor = Some(key(3));
+    b.fail_notify = true;
+    for now in 1..=5 {
+        b.auth_calls = 0;
+        ipc.service_waiters(ep, now, &mut b).unwrap();
+        assert!(b.auth_calls <= 16);
+    }
+    assert_eq!(ipc.stats(ep).unwrap().depth, 32);
+    assert_eq!(ipc.stats(ep).unwrap().admitted, 32);
+    assert_eq!(ipc.wait_result(live[0]), Ok(WaitResult::Pending));
+    assert_eq!(ipc.wait_result(peer), Ok(WaitResult::Pending));
+    b.fail_notify = false;
+    let notices = b.notices;
+    ipc.flush_notifications(&mut b);
+    assert!(b.notices > notices);
+    assert_eq!(
+        ipc.wait_result(revoked),
+        Ok(WaitResult::Failed(Error::Auth))
+    );
+    assert_eq!(ipc.receive_batch(key(1), ep, 6, &mut b), Ok(4));
+    for (i, ticket) in live.iter().take(4).enumerate() {
+        assert_eq!(
+            ipc.wait_result(*ticket),
+            Ok(WaitResult::Sent(33 + i as u64))
+        );
+    }
+}
+
+#[test]
+fn reserved_only_backpressure_does_not_delay_revocation_or_release_grants() {
+    let mut ipc = Box::new(Ipc::<8>::new());
+    let mut b = Backend::default();
+    let ep = ipc.open(key(1), false).unwrap();
+    ipc.install(ep, 8, 1, stamp(1, 0), 0).unwrap();
+    let grants: Vec<_> = (1..=8)
+        .map(|id| ipc.reserve_send(key(2), ep, id, 0, &mut b).unwrap())
+        .collect();
+    let live = ipc.wait_send(key(2), ep, 9, b"live", 0, &mut b).unwrap();
+    let revoked = ipc.wait_send(key(3), ep, 1, b"revoked", 0, &mut b).unwrap();
+    b.denied_actor = Some(key(3));
+    ipc.service_waiters(ep, 1, &mut b).unwrap();
+    assert_eq!(
+        ipc.wait_result(revoked),
+        Ok(WaitResult::Failed(Error::Auth))
+    );
+    assert_eq!(ipc.wait_result(live), Ok(WaitResult::Pending));
+    let stats = ipc.stats(ep).unwrap();
+    assert_eq!((stats.depth, stats.reserved, stats.admitted), (0, 8, 0));
+    ipc.cancel_send(grants[0]).unwrap();
+    ipc.service_waiters(ep, 2, &mut b).unwrap();
+    assert_eq!(ipc.wait_result(live), Ok(WaitResult::Sent(1)));
+    assert_eq!(ipc.stats(ep).unwrap().reserved, 7);
 }
