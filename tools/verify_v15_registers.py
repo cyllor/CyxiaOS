@@ -227,6 +227,9 @@ def check(data, config):
             # Events are grouped by boundary type; their turn numbers retain real order.
             require(e[1]>0 and e[2]>e[1] and e[3:6]==(1 if k<4 else 2,j,1)
                     and e[6]==e[0]-1 and e[7]==(1 if k<4 else 0),'entry/return/other-task boundary')
+            # Reference CNTPCT is shared across the four QEMU vCPUs;
+            # initialization samples it before secondary CPU startup.
+            require(w[7]<=e[1], 'capture precedes initialization counter')
             cpu_intervals.setdefault(cpu, []).append((e[0], e[1], e[2]))
             require(c[19:30]==tuple(seed+x for x in range(19,30)), 'x19-x29 preservation')
             require(c[37]==seed, 'TPIDR preservation')

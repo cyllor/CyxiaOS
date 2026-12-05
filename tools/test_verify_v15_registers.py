@@ -81,6 +81,30 @@ class Contract(unittest.TestCase):
         # Independent CPUs may overlap: never enforce global serialization.
         self.assertEqual(verify(w)['native_acceptance_status'], 'NOT_RUN')
 
+    def test_shared_physical_counter_initialization_precedes_captures(self):
+        w, c = fixture()
+        earliest = min(w[64+j*ROW+32+k*EVENT+1]
+                       for j in range(6) for k in range(8))
+        latest = max(w[64+j*ROW+32+k*EVENT+2]
+                     for j in range(6) for k in range(8))
+        for initial in (earliest-1, earliest):
+            x = w.copy(); x[7] = initial
+            with self.subTest(initial=initial):
+                self.assertEqual(check(struct.pack('<%dQ'%WORDS,*x),c)['status'],
+                                 'STRUCTURE_VALID')
+        for initial in (earliest+1, latest+1, (1<<64)-1):
+            x = w.copy(); x[7] = initial
+            with self.subTest(initial=initial), self.assertRaisesRegex(
+                    ValueError, 'capture precedes initialization counter'):
+                check(struct.pack('<%dQ'%WORDS,*x),c)
+        # Earliest sample need not be on CPU1; cross-CPU ordering is not
+        # serialized, but every reference capture follows initialization.
+        x = w.copy(); x[7] = earliest
+        e = 64+4*ROW+32
+        x[e+1] = earliest-1
+        with self.assertRaisesRegex(ValueError, 'capture precedes initialization counter'):
+            check(struct.pack('<%dQ'%WORDS,*x),c)
+
     def test_reference_producer_terminal_and_slot_custody(self):
         w, c = fixture()
         def verify(words):
