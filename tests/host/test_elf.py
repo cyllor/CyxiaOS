@@ -9,6 +9,23 @@ def fixture(flags=5,pa=0x40200000,mem=4096):
  return bytes(b)
 class ElfTests(unittest.TestCase):
  def test_valid(self):self.assertEqual(inspect_elf(fixture())['entry'],0x40200000)
+ def test_entry_instruction_requires_four_file_backed_bytes(self):
+  for size in (0,1,2,3,4,5,16):
+   with self.subTest(size=size):
+    b=bytearray(fixture());struct.pack_into('<Q',b,64+32,size)
+    if size<4:
+     with self.assertRaises(ValueError):inspect_elf(b)
+    else:
+     self.assertEqual(inspect_elf(b)['entry'],0x40200000)
+ def test_reference_entry_requires_correct_physical_mapping(self):
+  for shift in (4,4096,8192):
+   with self.subTest(shift=shift):
+    b=bytearray(fixture());struct.pack_into('<Q',b,64+24,0x40200000+shift)
+    with self.assertRaises(ValueError):inspect_elf(b)
+  # Non-entry segments may still have distinct physical/virtual mappings.
+  b=bytearray(fixture());struct.pack_into('<H',b,56,2)
+  struct.pack_into('<IIQQQQQQ',b,120,1,4,288,0x40202000,0x40201000,16,4096,1)
+  self.assertEqual(len(inspect_elf(b)['loads']),2)
  def test_truncated(self):
   with self.assertRaises(ValueError):inspect_elf(fixture()[:80])
  def test_wx(self):
