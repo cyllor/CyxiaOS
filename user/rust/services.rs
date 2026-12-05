@@ -91,6 +91,11 @@ fn private_check(pid: u64) {
         }
     }
 }
+// The reference 512-byte round trip must distinguish its two 256-byte blocks.
+// Keep echo semantics and distinguish all 32 rounds within each block.
+fn pair_probe_byte(index: usize, round: usize) -> u8 {
+    (index + round + 128 * (index / 256)) as u8
+}
 fn exchange(channel: u64, bytes: &mut [u8], send: bool, pid: u64, deadline: u64) {
     let mut done = 0;
     while done < bytes.len() {
@@ -172,18 +177,18 @@ pub extern "C" fn _start(mode: u64, channel: u64) -> ! {
     for round in 0..32 {
         if mode == 3 {
             for (i, byte) in bytes.iter_mut().enumerate() {
-                *byte = (i + round) as u8;
+                *byte = pair_probe_byte(i, round);
             }
             exchange(channel, &mut bytes, true, pid, deadline);
             bytes.fill(0);
             exchange(channel, &mut bytes, false, pid, deadline);
             for (i, byte) in bytes.iter().enumerate() {
-                require(*byte == (i + round) as u8);
+                require(*byte == pair_probe_byte(i, round));
             }
         } else {
             exchange(channel, &mut bytes, false, pid, deadline);
             for (i, byte) in bytes.iter().enumerate() {
-                require(*byte == (i + round) as u8);
+                require(*byte == pair_probe_byte(i, round));
             }
             exchange(channel, &mut bytes, true, pid, deadline);
         }
