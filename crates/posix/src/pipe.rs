@@ -155,16 +155,8 @@ impl Pipes {
             return Err(Errno::Again);
         }
         let n = out.len().min(pipe.len);
-        // Two contiguous runs instead of a per-byte modulo: the ring wraps at
-        // most once, so each run is a single slice copy and a single clear.
         let start = pipe.head;
-        let first = n.min(CAPACITY - start);
-        out[..first].copy_from_slice(&pipe.bytes[start..start + first]);
-        pipe.bytes[start..start + first].fill(0);
-        if first < n {
-            out[first..n].copy_from_slice(&pipe.bytes[..n - first]);
-            pipe.bytes[..n - first].fill(0);
-        }
+        crate::byte_ring::read_and_clear(&mut pipe.bytes, start, &mut out[..n]);
         pipe.head = (start + n) % CAPACITY;
         pipe.len -= n;
         if n != 0 {
@@ -210,11 +202,7 @@ impl Pipes {
         }
         let n = free.min(bytes.len());
         let start = (pipe.head + pipe.len) % CAPACITY;
-        let first = n.min(CAPACITY - start);
-        pipe.bytes[start..start + first].copy_from_slice(&bytes[..first]);
-        if first < n {
-            pipe.bytes[..n - first].copy_from_slice(&bytes[first..n]);
-        }
+        crate::byte_ring::write(&mut pipe.bytes, start, &bytes[..n]);
         pipe.len += n;
         pipe.wakes[0] |= IN;
         Ok(n)
@@ -299,13 +287,13 @@ impl Pipes {
         Ok(())
     }
     pub fn close_owner(&mut self, owner: u32) {
-        for pipe in &mut self.entries {
-            for holder in &mut pipe.holders {
-                if holder.owner == owner {
-                    *holder = Holder::EMPTY;
-                }
+        for pipe in &mut self.entries[..self.limit] {
+            if pipe.open != [false; 2]
+                && let Some(holder) = pipe.holders.iter_mut().find(|h| h.owner == owner)
+            {
+                *holder = Holder::EMPTY;
+                Self::refresh(pipe);
             }
-            Self::refresh(pipe);
         }
     }
 }

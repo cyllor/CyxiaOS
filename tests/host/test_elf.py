@@ -13,6 +13,25 @@ class ElfTests(unittest.TestCase):
   with self.assertRaises(ValueError):inspect_elf(fixture()[:80])
  def test_wx(self):
   with self.assertRaises(ValueError):inspect_elf(fixture(flags=7))
+ def test_page_granule_wx_conflict(self):
+  # Disjoint PT_LOAD byte intervals can still share a 4 KiB mapping page.
+  # The AArch64 boot checker must reject either a physical or virtual alias.
+  for pa,va in ((0x40200800,0x40201800),(0x40201800,0x40200800),
+                (0x40200800,0x40200800)):
+   for reverse in (False,True):
+    with self.subTest(pa=pa,va=va,reverse=reverse):
+     b=bytearray(fixture(mem=0x800));struct.pack_into('<H',b,56,2)
+     struct.pack_into('<IIQQQQQQ',b,120,1,6,288,va,pa,16,0x800,1)
+     if reverse:
+      first,second=bytes(b[64:120]),bytes(b[120:176])
+      b[64:176]=second+first
+     with self.assertRaisesRegex(ValueError,r'page-level W\^X'):
+      inspect_elf(b)
+ def test_page_granule_compatible_and_adjacent(self):
+  for pa,va,flags in ((0x40200800,0x40200800,4),(0x40201000,0x40201000,6)):
+   b=bytearray(fixture(mem=0x800));struct.pack_into('<H',b,56,2)
+   struct.pack_into('<IIQQQQQQ',b,120,1,flags,288,va,pa,16,0x800,1)
+   self.assertEqual(len(inspect_elf(b)['loads']),2)
  def test_dtb_cover(self):
   with self.assertRaises(ValueError):inspect_elf(fixture(pa=0x40000000))
  def test_segment_overflow(self):
@@ -78,3 +97,25 @@ class BootProfileTests(unittest.TestCase):
    b[824:848]=b[800:824];struct.pack_into('<Q',b,824+8,second_value)
    with self.subTest(second_value=second_value),self.assertRaisesRegex(ValueError,'ambiguous symbol'):
     symbol(b,'__stack_top')
+
+ def test_defined_unmapped_boot_profile_is_not_legacy_absence(self):
+  for value,size in ((0x50000000,24),(0x40200ff8,24),(2**64-8,24)):
+   b=self.image();struct.pack_into('<QQ',b,808,value,size)
+   with self.subTest(value=value,size=size),self.assertRaisesRegex(ValueError,'unmapped symbol'):
+    boot_profile(b)
+
+ def test_unmapped_duplicate_definition_is_not_ignored(self):
+  for reverse in (False,True):
+   for value,length in ((0x50000000,0),(0x40201ff8,16),(2**64-8,16)):
+    b=self.boundary_image();struct.pack_into('<Q',b,576+32,48)
+    b[824:848]=b[800:824];struct.pack_into('<QQ',b,832,value,length)
+    if reverse:b[800:848]=b[824:848]+b[800:824]
+    with self.subTest(reverse=reverse,value=value,length=length),self.assertRaisesRegex(ValueError,'unmapped symbol'):
+     symbol(b,'__stack_top')
+
+ def test_undefined_symbol_is_not_a_definition(self):
+  b=self.image();struct.pack_into('<Q',b,576+32,48)
+  b[824:848]=b[800:824];struct.pack_into('<HQQ',b,830,0,0,0)
+  self.assertEqual(boot_profile(b),dict(version=1,ram_mib=512,heap_pages=4096))
+  struct.pack_into('<HQQ',b,806,0,0,0)
+  self.assertEqual(boot_profile(b),dict(version=0,ram_mib=256,heap_pages=2048))

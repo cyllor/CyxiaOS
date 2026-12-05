@@ -66,6 +66,7 @@ pub fn run(info: &PcBootInfo) -> ! {
     assert_eq!(crate::machine::runtime::cpu_slot(), 0);
     crate::log(b"CYXIA_OS_BOOT architecture=x86_64 profile=os-runtime\n");
     let mut out = Output;
+    let _ = crate::ai::control_plane_status(&mut out);
     let plan = plan_user_memory(info);
     let [tables, anonymous, _exec, _shared] = plan.ranges;
     unsafe { core::ptr::addr_of_mut!(BOOT_MEMORY).write(Some(plan.memory)); }

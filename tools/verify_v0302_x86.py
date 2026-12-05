@@ -21,6 +21,7 @@ TURN = re.compile(
     rb" returned_ns=\d+ local_syscalls=\d+ source=HPET_WALL cpu_billing=false\r?$",
     re.MULTILINE,
 )
+CONTROL_LABEL = b"CYXIA_CONTROL_PLANE"
 READY = re.compile(rb"^USER_CPU_READY slot=(\d+) apic_id=(\d+) generation=(\d+)\r?$", re.MULTILINE)
 DURABLE = re.compile(
     rb"^STORAGE_DURABLE generation=([1-9]\d*) slot=(\d+) bytes=([1-9]\d*)"
@@ -32,6 +33,14 @@ FILE_CONTENTS = re.compile(rb"^hello from EL0\r?\n", re.MULTILINE)
 VOLATILE_PATH = "/v0302-volatile"
 NOT_FOUND = re.compile(rb"^error: NotFound\r?\n", re.MULTILINE)
 DISK_BYTES = 2 * 1024 * 1024
+
+
+def verify_control_state(serial: bytes, mode: str) -> None:
+    pc.require(mode in ("on", "off"), "invalid control plane expectation")
+    enabled = b"true" if mode == "on" else b"false"
+    expected = CONTROL_LABEL + b" enabled=" + enabled + b" attachment=absent"
+    observed = [line for line in serial.splitlines() if line.split(maxsplit=1)[:1] == [CONTROL_LABEL]]
+    pc.require(observed == [expected], f"expected one x86 control state for {mode}, got {observed!r}")
 
 
 class Serial:
@@ -64,7 +73,7 @@ class Serial:
         return start
 
 
-def execute(binary, image, output, cpus, disk, timeout, check):
+def execute(binary, image, output, cpus, disk, timeout, check, *, control_plane):
     output.mkdir()
     argv = os_x86.launch_argv(binary, image, cpus=cpus, disk=disk)
     result = {"cpus": cpus, "command": argv, "status": "FAIL"}
@@ -74,8 +83,9 @@ def execute(binary, image, output, cpus, disk, timeout, check):
         serial = Serial(vm, timeout)
         try:
             serial.wait_for(b"CYXIA_OS_BOOT architecture=x86_64 profile=os-runtime", PROMPT)
+            verify_control_state(bytes(serial.capture), control_plane)
             check(serial, result)
-            result["status"] = "PASS"
+            result.update(status="PASS", control_plane=control_plane, control_rpc_attached=False)
         except (OSError, ValueError) as error:
             result["error"] = str(error)
         finally:
@@ -130,7 +140,8 @@ def checkpoint(serial, disk):
     return dict(generation=generation, slot=slot, bytes=size, flushes=flushes, disk_sha256=persisted)
 
 
-def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float) -> dict:
+def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float,
+             *, control_plane: str) -> dict:
     def check(serial, result):
         serial.wait_for(b"STORAGE_EMPTY BOOTSTRAP")
         at = serial.command("posix run demo")
@@ -142,7 +153,8 @@ def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float) 
         at = serial.command("ai system")
         serial.wait_for(f"AI_SYSTEM schema=1 architecture=x86_64 cpus={cpus} ".encode(),
                         b"AI_SYSTEM_END", start=at)
-        result.update(cpu_receipts(serial.capture[at:], cpus))
+        verify_control_state(bytes(serial.capture[at:]), control_plane)
+        result.update(cpu_receipts(serial.capture[at:], cpus), native_ipc_verified=cpus > 1)
         if cpus == 4:
             serial.until(FILE_CONTENTS, serial.command("cat /posix-result"))
             result["checkpoint"] = checkpoint(serial, disk)
@@ -150,10 +162,10 @@ def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float) 
     disk = output.parent / f"scratch-{cpus}.raw"
     with disk.open("xb") as stream:
         stream.truncate(DISK_BYTES)
-    return execute(binary, image, output, cpus, disk, timeout, check)
+    return execute(binary, image, output, cpus, disk, timeout, check, control_plane=control_plane)
 
 
-def recovery(binary, image, output, disk, receipt, timeout):
+def recovery(binary, image, output, disk, receipt, timeout, *, control_plane):
     def reopen(serial, result):
         generation, slot = map(int, serial.until(RECOVERED).groups())
         pc.require((generation, slot) == (receipt["generation"], receipt["slot"]),
@@ -170,7 +182,8 @@ def recovery(binary, image, output, disk, receipt, timeout):
         result["corrupt_header_rejected"] = True
 
     pc.require(pc.sha(disk) == receipt["disk_sha256"], "reboot disk differs from the durable receipt")
-    runs = [execute(binary, image, output / "cold-reboot", 4, disk, timeout, reopen)]
+    runs = [execute(binary, image, output / "cold-reboot", 4, disk, timeout, reopen,
+                    control_plane=control_plane)]
     pc.require(pc.sha(disk) == receipt["disk_sha256"], "cold reopen changed the committed disk")
     clone = output / "corrupt-header.raw"
     raw = bytearray(pc.bounded_bytes(disk, DISK_BYTES))
@@ -180,7 +193,8 @@ def recovery(binary, image, output, disk, receipt, timeout):
     raw[508] ^= 1  # Damage only slot zero's header checksum on a disposable copy.
     clone.write_bytes(raw)
     clone_digest = pc.sha(clone)
-    runs.append(execute(binary, image, output / "corrupt-reboot", 4, clone, timeout, reject))
+    runs.append(execute(binary, image, output / "corrupt-reboot", 4, clone, timeout, reject,
+                        control_plane=control_plane))
     pc.require(pc.sha(clone) == clone_digest, "rejecting the corrupt header modified the input")
     return runs
 
@@ -191,6 +205,8 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--qemu", default="qemu-system-x86_64")
     parser.add_argument("--timeout", type=float, default=25)
+    parser.add_argument("--control-plane", choices=("on", "off"), default="on",
+                        help="expected control plane mode from the build manifest")
     args = parser.parse_args()
     pc.require(1 <= args.timeout <= 60, "invalid QEMU timeout")
     with native_lease(pc.prepare_native_lock(DEFAULT_NATIVE_LOCK)):
@@ -198,6 +214,8 @@ def main() -> int:
         manifest = os_x86.validate_build(args.build)
         pc.require(manifest["features"] == ["os-runtime", "v0302-candidate"],
                    "build the base x86 OS with --feature v0302-candidate")
+        pc.require(manifest.get("control_plane") == args.control_plane,
+                   "build manifest control plane mode differs from the requested mode")
         output = pc.fresh_output(args.output)
         binary = pc.executable(args.qemu)
         image = args.build / "boot.bin"
@@ -205,19 +223,22 @@ def main() -> int:
             "scope": "x86 candidate user execution, native IPC and VirtIO checkpoint recovery",
             "proof_class": "RUNTIME_QEMU",
             "formal_verdict": False,
+            "control_plane": args.control_plane,
             "boot_sha256": manifest["artifacts"]["boot.bin"],
             "source_sha256": manifest["source_sha256"],
             "qemu_sha256": pc.sha(binary),
             "qemu_version": pc.version(binary),
             "verifier_sha256": pc.sha(__file__),
         }
-        result["runs"] = [run_case(binary, image, output / str(cpus), cpus, args.timeout)
+        result["runs"] = [run_case(binary, image, output / str(cpus), cpus, args.timeout,
+                                   control_plane=args.control_plane)
                           for cpus in (1, 2, 4)]
         cold = result["runs"][-1]
         if cold["status"] == "PASS":
             try:
                 result["runs"].extend(recovery(binary, image, output, output / "scratch-4.raw",
-                                               cold["checkpoint"], args.timeout))
+                                               cold["checkpoint"], args.timeout,
+                                               control_plane=args.control_plane))
             except (OSError, ValueError) as error:
                 result["runs"].append({"status": "FAIL", "error": str(error)})
         os_x86.validate_build(args.build)

@@ -28,9 +28,11 @@ impl Stream {
         if n == 0 && !data.is_empty() {
             return Err(Errno::Again);
         }
-        for (i, byte) in data[..n].iter().enumerate() {
-            self.bytes[(self.head + self.len + i) % CAPACITY] = *byte;
-        }
+        crate::byte_ring::write(
+            &mut self.bytes,
+            (self.head + self.len) % CAPACITY,
+            &data[..n],
+        );
         self.len += n;
         Ok(n)
     }
@@ -39,11 +41,7 @@ impl Stream {
         if n == 0 && !out.is_empty() && peer_open {
             return Err(Errno::Again);
         }
-        for (i, byte) in out[..n].iter_mut().enumerate() {
-            let slot = (self.head + i) % CAPACITY;
-            *byte = self.bytes[slot];
-            self.bytes[slot] = 0;
-        }
+        crate::byte_ring::read_and_clear(&mut self.bytes, self.head, &mut out[..n]);
         self.head = (self.head + n) % CAPACITY;
         self.len -= n;
         Ok(n)

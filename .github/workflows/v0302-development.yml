@@ -44,15 +44,29 @@ jobs:
             --features cyxia-kernel-core/v0301-candidate,cyxia-kernel-core/v0302-candidate,cyxia-net-transport/tls \
             2>&1 | tee artifacts/v0302-host/workspace.log
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
-            tools.test_os_x86 tools.test_verify_v020_resident \
+            tools.test_os_x86 tools.test_verify_v0302_x86 tools.test_verify_v020_resident \
+            tools.test_verify_v0302_control_attachment \
+            tools.test_discovery_capture user.test_build_runtime \
             tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
-            tools.test_verify_v0302_x86 tools.test_discovery_capture user.test_build_runtime \
             tools.test_boot_disk_consumers test_prototype_entrypoints test_prototype_validation_lanes \
             tools.test_verify_v0302_design_custody tools.test_reconcile_v0302_proof_review \
             tools.test_verify_v0302_test_registry_candidate \
             2>&1 | tee artifacts/v0302-host/python.log
           python3 -B -m tools.verify_v0302_test_registry_candidate --check \
             2>&1 | tee artifacts/v0302-host/registry-review.log
+      - name: Run inherited compatibility and evidence checks
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
+            test_v2_filesystem test_elf tools.test_check_v020_el1_stack tools.test_x86_64 \
+            tools.test_verify_v15_registers tools.test_v0301_local_qemu_attestation \
+            tools.test_verify_v020_production tools.test_verify_v020_signed_resident \
+            tools.test_verify_v0301_d01_startup tools.test_check_kernel_layout \
+            tools.test_verify_v0302_g0_review \
+            2>&1 | tee artifacts/v0302-host/inherited-checks.log
+          python3 -B tools/check_kernel_layout.py > artifacts/v0302-host/kernel-layout.json
+          python3 -B tools/verify_v0302_design_custody.py > artifacts/v0302-host/design-custody.json
+          python3 -B -m tools.reconcile_v0302_proof_review > artifacts/v0302-host/proof-review.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -133,6 +147,13 @@ jobs:
           python3 -B tools/verify_v0199_local_link_graph.py \
             artifacts/v0302-native/x86-os-runtime.tree \
             --output artifacts/v0302-native/x86-os-runtime.json
+      - name: Build the A06 reference register profile
+        run: |
+          set -euo pipefail
+          python3 -B tools/build_v15_registers.py --output artifacts/v0302-native/register-build \
+            > artifacts/v0302-native/register-build-receipt.json
+          (cd artifacts/v0302-native; sha256sum register-build/registers.elf \
+            register-build/build-manifest.json register-build/build.log > register-build.sha256)
       - name: Link the local Echo roles with public fixture identity
         run: |
           set -euo pipefail
@@ -159,4 +180,67 @@ jobs:
             artifacts/v0302-native/
             artifacts/v0302-x86/build-manifest.json
             artifacts/v0302-x86/build.log
+          retention-days: 7
+
+  reference-registers:
+    needs: native-builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v0302-native-builds-${{ github.sha }}
+          path: artifacts
+      - name: Build the pinned stock AArch64 QEMU
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/v0302-registers
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(sed -n '1p' artifacts/v0302-native/source.txt)" = "$GITHUB_SHA"
+          (cd artifacts/v0302-native; sha256sum -c register-build.sha256)
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config \
+            libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv
+          qsrc="$RUNNER_TEMP/qemu-source"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qsrc"
+          test "$(git -C "$qsrc" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$qsrc" rev-parse HEAD > artifacts/v0302-registers/qemu-source.txt
+          (
+            cd "$qsrc"
+            ./configure --target-list=aarch64-softmmu --enable-slirp --disable-docs \
+              --disable-gtk --disable-sdl --disable-opengl --disable-werror \
+              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/v0302-registers/configure.log"
+            ninja -C build qemu-system-aarch64 \
+              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/v0302-registers/build.log"
+          )
+          sha256sum "$qsrc/build/qemu-system-aarch64" > artifacts/v0302-registers/qemu.sha256
+      - name: Capture and independently replay the A06 register subcase
+        run: |
+          set -euo pipefail
+          qsrc="$RUNNER_TEMP/qemu-source"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum -c artifacts/v0302-registers/qemu.sha256
+          python3 -B tools/run_v15_registers.py --build artifacts/v0302-native/register-build \
+            --output artifacts/v0302-registers/capture --qemu "$qsrc/build/qemu-system-aarch64" \
+            --qemu-source "$qsrc" --timeout 60 | tee artifacts/v0302-registers/capture.log
+          python3 -B tools/verify_v15_registers.py artifacts/v0302-registers/capture \
+            --build artifacts/v0302-native/register-build --source-root "$GITHUB_WORKSPACE" \
+            --qemu-source "$qsrc" | tee artifacts/v0302-registers/replay.json
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+
+          receipt = json.loads(Path('artifacts/v0302-registers/replay.json').read_text())
+          assert receipt['status'] == 'PASS' and receipt['native_execution_verified'] is True
+          assert receipt['register_subcase_status'] == 'PASS' and receipt['full_a06_verified'] is False
+          assert receipt['native_acceptance_status'] == 'NOT_RUN' and receipt['runtime_truth_attested'] is False
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0302-reference-registers-${{ github.sha }}
+          path: artifacts/v0302-registers/
           retention-days: 7

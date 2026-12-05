@@ -26,8 +26,10 @@ use sha2::{Digest, Sha256};
 pub(super) use cyxia_kernel_core::security::startup_catalog_v0199::file_owner::CPU;
 
 #[cfg(cyxia_file_read_client)]
+#[path = "file_owner/client_read.rs"]
 pub(super) mod client_read;
 #[cfg(cyxia_file_read_client)]
+#[path = "file_owner/durable.rs"]
 pub(super) mod durable;
 
 const ASID: u8 = 0xB5;

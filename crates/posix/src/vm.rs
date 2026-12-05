@@ -188,6 +188,8 @@ pub struct Vm {
     protections: [u8; PAGE_COUNT],
     may_write: [bool; PAGE_COUNT],
     physical_in_use: [u64; SLOT_WORDS],
+    // All words below this cursor are full. Unmapping can reopen any word.
+    first_free_word: usize,
     virtual_free: FreeRanges,
     used: usize,
 }
@@ -205,6 +207,7 @@ impl Vm {
             protections: [0; PAGE_COUNT],
             may_write: [false; PAGE_COUNT],
             physical_in_use: [0; SLOT_WORDS],
+            first_free_word: 0,
             virtual_free: FreeRanges::new(),
             used: 0,
         }
@@ -316,7 +319,12 @@ impl Vm {
             .first_fit(&self.slots, page_count)
             .ok_or(Errno::Nomem)?;
         let mut selected = 0;
-        'select: for (word, &in_use) in self.physical_in_use.iter().enumerate() {
+        'select: for (word, &in_use) in self
+            .physical_in_use
+            .iter()
+            .enumerate()
+            .skip(self.first_free_word)
+        {
             let mut free = !in_use;
             while free != 0 {
                 let slot = word * SLOT_WORD_BITS + free.trailing_zeros() as usize;
@@ -339,6 +347,8 @@ impl Vm {
             let slot = usize::from(slot);
             self.physical_in_use[slot / SLOT_WORD_BITS] |= 1 << (slot % SLOT_WORD_BITS);
         }
+        let last_word = usize::from(batch.slots[page_count - 1]) / SLOT_WORD_BITS;
+        self.first_free_word = last_word + usize::from(self.physical_in_use[last_word] == u64::MAX);
         self.virtual_free.refresh(&self.slots, first, page_count);
         self.used += page_count;
         batch.start = BASE + (first * PAGE_SIZE) as u64;
@@ -389,7 +399,9 @@ impl Vm {
         self.may_write[range].fill(false);
         for &slot in &batch.slots[..page_count] {
             let slot = usize::from(slot);
-            self.physical_in_use[slot / SLOT_WORD_BITS] &= !(1 << (slot % SLOT_WORD_BITS));
+            let word = slot / SLOT_WORD_BITS;
+            self.physical_in_use[word] &= !(1 << (slot % SLOT_WORD_BITS));
+            self.first_free_word = self.first_free_word.min(word);
         }
         self.virtual_free.refresh(&self.slots, first, page_count);
         self.used -= page_count;

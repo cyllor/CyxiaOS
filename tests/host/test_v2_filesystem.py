@@ -126,7 +126,8 @@ class SnapshotVolume(unittest.TestCase):
         descriptor[80:112] = hashlib.sha256(image).digest(); seal(descriptor, 120)
         self.write(first, descriptor)
         catalog = bytearray(self.read(4119)); at = 512 + slot * 448
-        struct.pack_into('<II6QIII', catalog, at, 1, 1 if slot < 6 else 2, snapshot_id, 1, 1, 0, 0, 3600 * 10**9, 1, 1, 0)
+        retention_hours = 18 if slot < 3 else 144 if slot < 6 else 1
+        struct.pack_into('<II6QIII', catalog, at, 1, 1 if slot < 6 else 2, snapshot_id, 1, 1, 0, 0, retention_hours * 3600 * 10**9, 1, 1, 0)
         struct.pack_into('<QQII', catalog, at + 72, 1, 1, first, first + 1)
         catalog[at + 96:at + 128] = hashlib.sha256(descriptor).digest()
         struct.pack_into('<Q', catalog, at + 128, 1); self.write(4119, seal(catalog, 40))
@@ -226,6 +227,69 @@ class SnapshotVolume(unittest.TestCase):
             export_volume(self.path, output)
         self.assertEqual(hashlib.sha256(output.read_bytes()).digest(), digest)
 
+    def test_g1_export_binds_hash_and_replay_to_same_open_source(self):
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        import v020_g1_export_v2 as exporter
+
+        alternate = self.path.with_name('alternate.raw')
+        # Copy only nonzero fixture pages; the remaining sparse bytes are zero.
+        with self.path.open('rb') as original, alternate.open('wb') as other:
+            for offset in range(0, 512 * 1024 * 1024, 1024 * 1024):
+                chunk = original.read(1024 * 1024)
+                if chunk.strip(b'\0'):
+                    other.seek(offset)
+                    other.write(chunk)
+            other.truncate(512 * 1024 * 1024)
+        with alternate.open('r+b') as other:
+            other.seek((BUSINESS + 1) * BLOCK)
+            other.write(b'B' * BLOCK)
+        source = self.path.with_name('source.raw')
+        source.symlink_to(self.path)
+        output = self.path.with_name('export.zip')
+        replay = exporter.legacy.committed_volume
+
+        @contextmanager
+        def swap_during_replay(path, **kwargs):
+            source.unlink()
+            source.symlink_to(alternate)
+            try:
+                with replay(path, **kwargs) as committed:
+                    yield committed
+            finally:
+                source.unlink()
+                source.symlink_to(self.path)
+
+        with self.path.open('rb') as original:
+            expected = hashlib.file_digest(original, 'sha256').hexdigest()
+        with patch.object(exporter.legacy, 'committed_volume', swap_during_replay):
+            exporter.export_volume(source, output)
+        with zipfile.ZipFile(output) as archive:
+            manifest = json.loads(archive.read('manifest.json'))
+            self.assertEqual(manifest['source_sha256'], expected)
+            payload = manifest['live']['files']['/value']['sha256']
+            self.assertEqual(archive.read(f'objects/{payload}'), b'A' * BLOCK)
+        self.assertEqual(source.resolve(), self.path.resolve())
+
+    def test_g1_export_rejects_changed_open_source_before_publication(self):
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        import v020_g1_export_v2 as exporter
+
+        output = self.path.with_name('export.zip')
+        replay = exporter.legacy.committed_volume
+
+        @contextmanager
+        def mutate_after_replay(path, **kwargs):
+            with replay(path, **kwargs) as committed:
+                yield committed
+            self.write(BUSINESS + 1, b'B' * BLOCK)
+
+        with patch.object(exporter.legacy, 'committed_volume', mutate_after_replay):
+            with self.assertRaisesRegex(ValueError, 'legacy source changed during export'):
+                exporter.export_volume(self.path, output)
+        self.assertFalse(output.exists())
+
     def test_g1_export_refuses_mixed_media_without_publishing_an_archive(self):
         from v020_g1_export_v2 import export_volume
 
@@ -236,6 +300,217 @@ class SnapshotVolume(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'v2 superblock pair'):
             export_volume(self.path, output)
         self.assertFalse(output.exists())
+
+    def test_g1_export_rejects_discontinuous_superblock_lineage(self):
+        from v020_g1_export_v2 import export_volume
+
+        self.checkpointed_history()
+        good = self.read(1)
+        older = self.read(0)
+        output = self.path.with_name('lineage.zip')
+        # Valid CRCs and adjacent generation are insufficient when the
+        # journal epoch skips a value. Check both physical copy orderings.
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                broken = bytearray(good)
+                struct.pack_into('<Q', broken, 48, 3)
+                broken = seal(broken, 108)
+                self.write(int(reverse), older)
+                self.write(1 - int(reverse), broken)
+                before = self.path.stat()
+                try:
+                    with self.assertRaisesRegex(ValueError, 'v2 superblock pair'):
+                        export_volume(self.path, output)
+                    self.assertFalse(output.exists())
+                    self.assertEqual(self.path.stat().st_mtime_ns, before.st_mtime_ns)
+                    self.assertEqual(self.read(int(reverse)), older)
+                    self.assertEqual(self.read(1-int(reverse)), broken)
+                finally:
+                    output.unlink(missing_ok=True)
+        self.write(0, older)
+        self.write(1, good)
+        self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
+
+    def test_g1_export_rejects_verified_newer_epoch_anywhere_in_redo(self):
+        from v020_g1_export_v2 import export_volume
+
+        self.checkpointed_history()
+        image = self.read(4102)
+        digest = hashlib.sha256(struct.pack('<Q', 4102) + image).digest()
+        cases = ((1, 5, struct.pack('<IIQ', 1, 0, BLOCK), 0, 0, 0),
+                 (2, 6, image, 4102, 0, 1),
+                 (3, 7, struct.pack('<QQQII', 1, 5, 6, 1, 0) + digest, 0, 0, 0))
+        for at in (2, 4095):
+            for kind, lsn, payload, home, index, count in cases:
+                with self.subTest(block=at, kind=kind):
+                    record = self.record(kind, lsn, payload, home, index, count)
+                    struct.pack_into('<Q', record, 32, 3)
+                    record[56:60] = bytes(4)
+                    struct.pack_into('<I', record, 56, crc32c(record[:64]))
+                    self.write(at, record)
+                    before = self.path.stat()
+                    output = self.path.with_name(f'export-{at}-{kind}.zip')
+                    try:
+                        with self.assertRaisesRegex(ValueError, 'newer log epoch'):
+                            export_volume(self.path, output)
+                        self.assertFalse(output.exists())
+                        self.assertEqual(self.path.stat().st_mtime_ns, before.st_mtime_ns)
+                        self.assertEqual(self.read(at), record[:BLOCK])
+                    finally:
+                        self.write(at, bytes(len(record)))
+
+    def test_g1_export_rejects_ambiguous_newer_epoch_but_keeps_older_residue(self):
+        from v020_g1_export_v2 import export_volume
+
+        self.checkpointed_history()
+        residue = self.record(1, 1, struct.pack('<IIQ', 1, 0, BLOCK))
+        self.write(2, residue)
+        good = self.path.with_name('old-residue.zip')
+        self.assertEqual(export_volume(self.path, good)['status'], 'EXPORTED')
+        suspect = bytearray(residue)
+        struct.pack_into('<Q', suspect, 32, 3)
+        suspect[56:60] = bytes(4)
+        struct.pack_into('<I', suspect, 56, crc32c(suspect[:64]))
+        suspect[64] ^= 1  # Header remains valid; payload CRC is now wrong.
+        self.write(4097, suspect)
+        refused = self.path.with_name('ambiguous.zip')
+        with self.assertRaisesRegex(ValueError, 'ambiguous newer log epoch'):
+            export_volume(self.path, refused)
+        self.assertFalse(refused.exists())
+        self.assertEqual(self.read(4097), suspect)
+
+    def test_g1_export_rejects_unattributed_damaged_redo_headers(self):
+        from v020_g1_export_v2 import export_volume
+
+        self.checkpointed_history()
+        for at in (2, 4097):
+            for offset in (0, 4, 6):  # magic, version, kind
+                with self.subTest(block=at, identity_offset=offset):
+                    suspect = self.record(1, 5, struct.pack('<IIQ', 1, 0, BLOCK))
+                    struct.pack_into('<Q', suspect, 32, 3)
+                    suspect[56:60] = bytes(4)
+                    struct.pack_into('<I', suspect, 56, crc32c(suspect[:64]))
+                    suspect[offset] ^= 0x80
+                    self.write(at, suspect)
+                    before = self.path.stat()
+                    output = self.path.with_name(f'damaged-{at}-{offset}.zip')
+                    try:
+                        with self.assertRaisesRegex(ValueError, 'unproven redo custody'):
+                            export_volume(self.path, output)
+                        self.assertFalse(output.exists())
+                        self.assertEqual(self.path.stat().st_mtime_ns, before.st_mtime_ns)
+                        self.assertEqual(self.read(at), suspect)
+                    finally:
+                        self.write(at, bytes(BLOCK))
+                        output.unlink(missing_ok=True)
+
+    def test_g1_export_accepts_verified_opaque_redo_continuation(self):
+        from v020_g1_export_v2 import export_volume
+
+        # Old valid REDO occupies two blocks. Its tail is payload, not a
+        # record header, even when the aligned block is nonzero.
+        self.checkpointed_history()
+        image = bytearray(BLOCK)
+        image[-64:] = b'P' * 64
+        record = self.record(2, 2, image, 4102, 0, 1)
+        self.write(4095, record)
+        output = self.path.with_name('opaque-continuation.zip')
+        self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
+        self.assertEqual(self.read(4096), record[BLOCK:])
+
+    def test_g1_export_retains_crc_valid_current_commit_custody(self):
+        from v020_g1_export_v2 import export_volume
+
+        output = self.path.with_name('ambiguous-current-commit.zip')
+        image = self.read(4102)
+        self.transaction(2, 1, 1, [(4102, image)])
+        good_commit = self.read(5)
+        for field, value in ((0, 2), (28, 1)):
+            with self.subTest(field=field):
+                output.unlink(missing_ok=True)
+                payload = bytearray(good_commit[64:128])
+                struct.pack_into('<Q' if field == 0 else '<I', payload, field, value)
+                bad = self.record(3, 3, payload, txid=1)
+                self.write(5, bad)
+                before = self.path.stat().st_mtime_ns
+                with self.assertRaisesRegex(ValueError, 'unproven current-epoch COMMIT custody'):
+                    export_volume(self.path, output)
+                self.assertFalse(output.exists())
+                self.assertEqual(self.read(5), bad)
+                self.assertEqual(self.path.stat().st_mtime_ns, before)
+        output.unlink(missing_ok=True)
+        self.write(5, good_commit)
+        self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
+        output.unlink()
+        self.write(5, bytes(BLOCK))
+        self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
+
+    def test_g1_export_requires_each_current_commit_at_consumed_position(self):
+        from v020_g1_export_v2 import export_volume
+
+        output = self.path.with_name('duplicate-current-commit.zip')
+        image = self.read(4102)
+        self.transaction(2, 1, 1, [(4102, image)])
+        commit = self.read(5)
+        # Exact duplicate, same LSN with different transaction identity,
+        # and a second complete (but conflicting) transaction chain.
+        for case in ('duplicate', 'different-txid', 'fork'):
+            with self.subTest(case=case):
+                if case == 'duplicate':
+                    self.write(9, commit)
+                elif case == 'different-txid':
+                    payload = bytearray(commit[64:128])
+                    struct.pack_into('<Q', payload, 0, 2)
+                    self.write(9, self.record(3, 3, payload, txid=2))
+                else:
+                    other = bytearray(image)
+                    other[-1] ^= 1
+                    self.transaction(6, 1, 2, [(4102, other)])
+                before = self.path.stat().st_mtime_ns
+                blocks = [self.read(i) for i in range(2, 10)]
+                try:
+                    with self.assertRaisesRegex(ValueError, 'unproven current-epoch COMMIT custody'):
+                        export_volume(self.path, output)
+                    self.assertFalse(output.exists())
+                    self.assertEqual(self.path.stat().st_mtime_ns, before)
+                    self.assertEqual([self.read(i) for i in range(2, 10)], blocks)
+                finally:
+                    output.unlink(missing_ok=True)
+                    self.write(6, bytes(4 * BLOCK))
+        # Two distinct serial commits are not duplicates.
+        self.transaction(6, 4, 2, [(4102, image)])
+        self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
+        output.unlink()
+        # A verified prior-epoch residue is not current commit custody.
+        self.checkpointed_history()
+        self.assertEqual(export_volume(self.path, output)['status'], 'EXPORTED')
+
+    def test_g1_export_rejects_unowned_tail_and_conflicting_continuation(self):
+        from v020_g1_export_v2 import export_volume
+
+        self.checkpointed_history()
+        output = self.path.with_name('ambiguous-continuation.zip')
+        # An aligned orphan cannot be dismissed as an opaque REDO tail.
+        orphan = b'P' * 64 + bytes(BLOCK - 64)
+        self.write(4097, orphan)
+        with self.assertRaisesRegex(ValueError, 'unproven redo custody'):
+            export_volume(self.path, output)
+        self.assertFalse(output.exists())
+        self.assertEqual(self.read(4097), orphan)
+        self.write(4097, bytes(BLOCK))
+        # A fully CRC-valid outer record still cannot hide a recognizable
+        # newer header at the start of its aligned continuation.
+        newer = self.record(1, 5, struct.pack('<IIQ', 1, 0, BLOCK))
+        struct.pack_into('<Q', newer, 32, 3)
+        newer[56:60] = bytes(4)
+        struct.pack_into('<I', newer, 56, crc32c(newer[:64]))
+        image = bytes(BLOCK - 64) + newer[:64]
+        enclosing = self.record(2, 2, image, 4102, 0, 1)
+        self.write(4095, enclosing)
+        with self.assertRaisesRegex(ValueError, 'ambiguous newer log epoch'):
+            export_volume(self.path, output)
+        self.assertFalse(output.exists())
+        self.assertEqual(self.read(4096), enclosing[BLOCK:])
 
     @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
     def test_g1_export_authenticates_old_state_and_each_active_acl_view(self):
@@ -388,9 +663,9 @@ class SnapshotVolume(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'target already exists'):
             rebuild(archive, anchor, target)
 
-    def checkpointed_history(self):
+    def checkpointed_history(self, slot=0):
         old_bytes, indirect_block, indirect = self.install_indirect_extent()
-        self.capture(slot=0)
+        self.capture(slot=slot)
         replacement = BUSINESS + 41
         self.allocate(replacement)
         self.write(replacement, b'Z' * BLOCK)
@@ -422,6 +697,73 @@ class SnapshotVolume(unittest.TestCase):
         self.write(1, seal(checkpoint, 108))
 
     @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
+    def test_g1_rebuild_on_demand_retention_floor(self):
+        from v020_g1_genesis import SNAPSHOT_HEADS
+        from v020_g1_rebuild_v2 import rebuild
+        from v020_g1_migration_authority import verify_archive
+
+        slot = 6
+        self.checkpointed_history(slot=slot)
+        for seconds in (1, 3599, 3600, 3601):
+            with self.subTest(seconds=seconds):
+                catalog = bytearray(self.read(4119))
+                deadline = seconds * 10**9
+                struct.pack_into('<Q', catalog, 512 + slot * 448 + 48, deadline)
+                self.write(4119, seal(catalog, 40))
+                evidence = self.path.parent / f'retention-{seconds}'
+                evidence.mkdir()
+                archive, anchor, _, _ = self.signed_rebuild_source((0, slot + 1), evidence=evidence)
+                verify_archive(archive, anchor)
+                target = evidence / 'target.raw'
+                if seconds < 3600:
+                    with self.assertRaisesRegex(ValueError, 'legacy on-demand retention below historical minimum'):
+                        rebuild(archive, anchor, target)
+                    self.assertFalse(target.exists())
+                else:
+                    report = rebuild(archive, anchor, target)
+                    self.assertFalse(report['business_writes_open'])
+                    with target.open('rb') as image:
+                        image.seek(SNAPSHOT_HEADS['protection'] * BLOCK + 72 + slot * 8)
+                        self.assertEqual(struct.unpack('<Q', image.read(8)), (deadline,))
+
+    def check_periodic_retention_floor(self, slot, hours):
+        from v020_g1_genesis import SNAPSHOT_HEADS
+        from v020_g1_rebuild_v2 import rebuild
+        from v020_g1_migration_authority import verify_archive
+
+        self.checkpointed_history(slot=slot)
+        floor = hours * 3600 * 10**9
+        for delta in (-1, 0, 1):
+            with self.subTest(slot=slot, delta=delta):
+                catalog = bytearray(self.read(4119))
+                deadline = floor + delta
+                struct.pack_into('<Q', catalog, 512 + slot * 448 + 48, deadline)
+                self.write(4119, seal(catalog, 40))
+                evidence = self.path.parent / f'periodic-{slot}-{delta}'
+                evidence.mkdir()
+                archive, anchor, _, _ = self.signed_rebuild_source((0, slot + 1), evidence=evidence)
+                verify_archive(archive, anchor)
+                target = evidence / 'target.raw'
+                if delta < 0:
+                    with self.assertRaisesRegex(ValueError, 'legacy periodic retention below historical minimum'):
+                        rebuild(archive, anchor, target)
+                    self.assertFalse(target.exists())
+                else:
+                    report = rebuild(archive, anchor, target)
+                    self.assertFalse(report['business_writes_open'])
+                    with target.open('rb') as image:
+                        image.seek(SNAPSHOT_HEADS['protection'] * BLOCK + 72 + slot * 8)
+                        self.assertEqual(struct.unpack('<Q', image.read(8)), (deadline,))
+
+    @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
+    def test_g1_rebuild_short_periodic_retention_floor(self):
+        self.check_periodic_retention_floor(2, 18)
+
+    @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
+    def test_g1_rebuild_long_periodic_retention_floor(self):
+        self.check_periodic_retention_floor(3, 144)
+
+    @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL required for signed authority vectors')
     def test_g1_rebuild_retains_an_active_history_and_indirect_extent_bytes(self):
         from v020_g1_genesis import BOOT, SNAPSHOT_HEADS
         from v020_g1_rebuild_v2 import rebuild
@@ -446,7 +788,7 @@ class SnapshotVolume(unittest.TestCase):
             self.assertEqual(struct.unpack_from('<Q', page(BOOT), 24), (1,))
             capture = decode(catalog_home, page(catalog_home)).entries[0].capture
             self.assertEqual((capture.snapshot_id, capture.generation, capture.capture_lsn), (1, 1, 0))
-            self.assertEqual(struct.unpack_from('<Q', page(SNAPSHOT_HEADS['protection']), 72), (3600 * 10**9,))
+            self.assertEqual(struct.unpack_from('<Q', page(SNAPSHOT_HEADS['protection']), 72), (18 * 3600 * 10**9,))
             for inode_table, expected in ((4102, b'Z' * BLOCK + old_bytes[BLOCK:]),
                                          (capture.block() + 1, old_bytes)):
                 logical, physical, count = struct.unpack_from('<III', page(inode_table), 256 + 48)
@@ -474,8 +816,8 @@ class SnapshotVolume(unittest.TestCase):
         self.assertEqual(protection, seal(bytearray(protection), 32))
         self.assertEqual(struct.unpack_from('<Q', protection, 24), (4,))
         generation, view, age, deadline = struct.unpack_from('<4Q', protection, 48)
-        self.assertEqual((generation, view, age, deadline), (1, 1, 180 * 10**9, 3600 * 10**9))
-        self.assertEqual(deadline - age, 3420 * 10**9)
+        self.assertEqual((generation, view, age, deadline), (1, 1, 180 * 10**9, 18 * 3600 * 10**9))
+        self.assertEqual(deadline - age, (18 * 3600 - 180) * 10**9)
         self.assertEqual(protection[136], 0)
         self.assertEqual(self.read(4118), original_control)
 

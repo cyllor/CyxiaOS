@@ -77,12 +77,9 @@ impl Ring {
     }
     fn read(&mut self, out: &mut [u8]) -> usize {
         let n = out.len().min(self.len);
-        for byte in &mut out[..n] {
-            *byte = self.bytes[self.head];
-            self.bytes[self.head] = 0;
-            self.head = (self.head + 1) % CAPACITY;
-            self.len -= 1;
-        }
+        crate::byte_ring::read_and_clear(&mut self.bytes, self.head, &mut out[..n]);
+        self.head = (self.head + n) % CAPACITY;
+        self.len -= n;
         n
     }
     fn clear(&mut self) {
@@ -721,17 +718,15 @@ impl Ptys {
         Ok(())
     }
     pub fn close_owner(&mut self, owner: u32) {
-        for p in &mut self.entries {
-            for h in &mut p.holders {
-                if h.owner == owner {
-                    *h = Holder::EMPTY;
-                }
-            }
+        for p in self.entries.iter_mut().filter(|p| p.open != [false; 2]) {
             if p.foreground == owner {
                 p.foreground = 0;
                 p.signals = 0;
             }
-            p.refresh();
+            if let Some(holder) = p.holders.iter_mut().find(|h| h.owner == owner) {
+                *holder = Holder::EMPTY;
+                p.refresh();
+            }
         }
     }
 }
@@ -745,6 +740,22 @@ mod tests {
         p.lock(10, m, false).unwrap();
         let s = p.open_slave(10, p.number(10, m).unwrap(), 0).unwrap();
         (m, s)
+    }
+    #[test]
+    fn exiting_foreground_actor_releases_claim_without_owning_an_endpoint() {
+        let mut p = Ptys::new();
+        let (master, slave) = pair(&mut p);
+        p.controlling_for(10, slave, 27).unwrap();
+        p.set_winsize(10, slave, [40, 100, 0, 0]).unwrap();
+        p.close_owner(28);
+        assert_eq!(p.foreground(10, slave), Ok(27));
+        p.close_owner(27);
+        assert_eq!(p.foreground(10, slave), Ok(0));
+        assert_eq!(p.take_signal(), None);
+        assert_eq!(p.write(10, slave, b"x"), Ok(1));
+        assert_eq!(p.read(10, master, &mut [0]), Ok(1));
+        p.close_owner(10);
+        assert_eq!(p.free(), PTYS);
     }
     #[test]
     fn wake_notifications_cover_canonical_records_echo_and_final_close() {

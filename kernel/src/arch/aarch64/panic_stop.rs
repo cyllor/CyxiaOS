@@ -35,6 +35,7 @@ const NO_IRQ_TOKEN: u64 = 1023; // GICv2 spurious/no active interrupt.
 const OBSERVED_CLOSURE: u64 = 0x80; // vectors.S terminal entry marker.
 
 #[cfg(feature = "v020-panic-stop-dma-selftest")]
+#[path = "panic_stop/dma_fixture.rs"]
 mod dma_fixture;
 
 #[cfg(feature = "v020-production")]

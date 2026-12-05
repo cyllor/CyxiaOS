@@ -4,9 +4,12 @@
   "G0": "REVIEW_PENDING",
   "G1": "NOT_READY",
   "runtime_status": "NOT_RUN",
-  "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
-  "design_manifest_sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88",
-  "f15_sha256": "b3c9bcbf63d19e5d00efd4fd56968fc4adba8c0c8c533417bcc58afef07dfc7a",
+  "document_revision": "attachment-r1",
+  "source_commit": "ef8557739f8b6f2175cbd10bf3c3b3bb701f9d90",
+  "initial_design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
+  "initial_manifest_sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88",
+  "design_manifest_sha256": "370384fcb374fc318c6ed68d57797e46e12d7695d9ff46003804d70a1033c667",
+  "f15_sha256": "62d29bb34d247d79811543124ca362d487ac44b24b36d339b2575082bb8b169a",
   "explicit_revision_source_sha256": "8b707850cab565e3c7d2f09ea06ec9ac1775461bf7b063ec5156aea8e1ea713f",
   "legacy_inventory_sha256": "78d79b0933f23433c105a03f6fcbdb121059ad8459834ab6ce6832edc507ac53",
   "pending_historical_proofs": [
@@ -16,9 +19,11 @@
       "source_commit": "55c28a93df085dc74eea465e11a748a06adeb569",
       "source_inventory_sha256": "78d79b0933f23433c105a03f6fcbdb121059ad8459834ab6ce6832edc507ac53",
       "inventory_status": "PRESENT_PENDING_REVIEW",
-      "design_table_lists_proof": false,
+      "design_table_lists_proof": true,
+      "current_design_status": "PRESENT_PENDING_REVIEW",
       "v0301_direct_source_table_lists_proof": false,
-      "source_attribution_status": "REVIEW_REQUIRED"
+      "source_attribution_status": "REVIEW_REQUIRED",
+      "previous_v0302_table_lists_proof": false
     }
   ],
   "cases": [
@@ -1057,6 +1062,7 @@
       "semantic_revision": null,
       "assertion_sha256": "6f9ceabd23bd3113252d85fae3bc1bd4d335dccb16c16f831c4dd3f263823778",
       "declared_proof_classes": [
+        "ARCH_A53",
         "MODEL_CHECK",
         "RUNTIME_QEMU",
         "STATIC_EL1"
@@ -1257,7 +1263,7 @@
       "legacy_v4_test_id": 262160,
       "assertion_changed": true,
       "semantic_revision": null,
-      "assertion_sha256": "e72a29ca8c0b51b96336645b3a98793a465f32dc4c80c9301c1c6659d2b7c98d",
+      "assertion_sha256": "615c43267da7d67ebe2c30ab43303641024859e1e68e776e5bc8f6b39a3cf0d3",
       "declared_proof_classes": [
         "MODEL_CHECK",
         "RUNTIME_QEMU"
@@ -1579,6 +1585,176 @@
         "RUNTIME_QEMU",
         "STATIC_EL1"
       ]
+    },
+    {
+      "id": "V302-CP01",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2-attachment-r1",
+      "title": "冷关闭独立运行",
+      "assertion_sha256": "d64664ad0afafbe143d23a2615ab6cca1958b5ef1fb191008e041dc778e6175b",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": [],
+      "semantic_revision": "v0.30.2-attachment-r1"
+    },
+    {
+      "id": "V302-CP02",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2-attachment-r1",
+      "title": "默认与持久意图",
+      "assertion_sha256": "be64f1633bc17e4a4a91136bee4f1b7485ec84e56f23565b641c0924bf38e8bf",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": [],
+      "semantic_revision": "v0.30.2-attachment-r1"
+    },
+    {
+      "id": "V302-CP03",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2-attachment-r1",
+      "title": "接入权限与能力",
+      "assertion_sha256": "296bd01a61864ac8e09293cd0702098b0f45d796e6fc79c4b7ecee7348d37075",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": [],
+      "semantic_revision": "v0.30.2-attachment-r1"
+    },
+    {
+      "id": "V302-CP04",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2-attachment-r1",
+      "title": "本地唯一最终权威",
+      "assertion_sha256": "25574a59e45f6e36c7bcf0439628d70caba409a9ae5841b303568f3a65385ba1",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": [],
+      "semantic_revision": "v0.30.2-attachment-r1"
+    },
+    {
+      "id": "V302-CP05",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2-attachment-r1",
+      "title": "脱离与受理交错",
+      "assertion_sha256": "f94fa92f50198531d8e7f7b5a6ee88398538db6938a0acd6f607b714e9bfa4c0",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": [],
+      "semantic_revision": "v0.30.2-attachment-r1"
+    },
+    {
+      "id": "V302-CP06",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2-attachment-r1",
+      "title": "在途与未知义务",
+      "assertion_sha256": "37f23951bb0d18d29c7984076dd004e85af35b6622c6fb1ef6495f8e27f4627a",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "conditional_proof_classes": [
+        "ARCH_A53"
+      ],
+      "semantic_revision": "v0.30.2-attachment-r1"
+    },
+    {
+      "id": "V302-CP07",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2-attachment-r1",
+      "title": "重新接入状态同步",
+      "assertion_sha256": "96ef742ec24cc7d915da90d286b21bf714866fc1d6d0c6f09de454f0bb3857ec",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": [],
+      "semantic_revision": "v0.30.2-attachment-r1"
+    },
+    {
+      "id": "V302-CP08",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2-attachment-r1",
+      "title": "控制面失联与脱离进度",
+      "assertion_sha256": "537932dcb2b3fd20698f1b96d700abca1506e9932dc0434430edab0162504097",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": [],
+      "semantic_revision": "v0.30.2-attachment-r1"
+    },
+    {
+      "id": "V302-CP09",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2-attachment-r1",
+      "title": "审计保护与恢复独立",
+      "assertion_sha256": "d31d7b66916c5f15754933e6569f1effeb5b35f2188dd4644c4bdd08c24d1521",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": [],
+      "semantic_revision": "v0.30.2-attachment-r1"
+    },
+    {
+      "id": "V302-CP10",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2-attachment-r1",
+      "title": "作用域容器与guest边界",
+      "assertion_sha256": "f5ad9068b31e4c21c05a763b1f0f96efb196e2c3a50403d5e29235b80c81cada",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": [],
+      "semantic_revision": "v0.30.2-attachment-r1"
+    },
+    {
+      "id": "V302-CP11",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2-attachment-r1",
+      "title": "资源及开销守恒",
+      "assertion_sha256": "99bb949805a26271297bbce15fa4693f3dd5c6656dae75198c295022eafb91ca",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": [],
+      "semantic_revision": "v0.30.2-attachment-r1"
+    },
+    {
+      "id": "V302-CP12",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2-attachment-r1",
+      "title": "接口分治与升级兼容",
+      "assertion_sha256": "46e9b318507b5c97f2016fd4da069e4c0d7c1529873d75269f06f0d7ad52272b",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": [],
+      "semantic_revision": "v0.30.2-attachment-r1"
     },
     {
       "id": "V302-CT01",

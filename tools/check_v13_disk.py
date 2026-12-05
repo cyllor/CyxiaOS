@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Independent read-only decoder of the reserved v1.3 boot volume and redo log."""
 import hashlib
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
+import os
 import struct
 from verify_smp import require
 
@@ -29,10 +30,17 @@ def superblock(data: bytes) -> dict:
     return dict(uuid=data[16:32],generation=generation,checkpoint=checkpoint,epoch=epoch)
 
 @contextmanager
-def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUNT):
-    """Read the highest valid committed prefix without modifying the image."""
-    require(path.stat().st_size==BLOCK*COUNT, 'wrong boot volume size')
-    with path.open('rb') as disk:
+def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUNT,
+                     require_epoch_custody=False, disk=None):
+    """Read the highest valid committed prefix without modifying the image.
+
+    A caller that has already bound source identity may supply its open disk.
+    Borrowed streams remain owned by the caller and are never reopened here.
+    """
+    if disk is None:
+        require(path.stat().st_size==BLOCK*COUNT, 'wrong boot volume size')
+    with (path.open('rb') if disk is None else nullcontext(disk)) as disk:
+        require(os.fstat(disk.fileno()).st_size==BLOCK*COUNT, 'wrong boot volume size')
         def read(block):
             require(0<=block<COUNT,'disk block outside image')
             disk.seek(block*BLOCK); data=disk.read(BLOCK)
@@ -49,15 +57,61 @@ def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUN
             require(old['generation']!=new['generation'] or old==new,'equal generation disagreement')
             require(old['generation']==new['generation'] or old['epoch']<new['epoch'],'checkpoint epoch did not advance')
         sb=copies[-1]; cursor=2; lsn=sb['checkpoint']+1; txid=0; overlays={}; commits=0; discarded_tail=False
-        def record(block):
+        def record_envelope(block):
             head=read(block); checksum(head[:64],56)
             magic,version,kind,length,payload_crc,r_txid,r_lsn,epoch,home,index,count=struct.unpack_from('<IHHIIQQQQII',head)
             require(magic==0x43594c47 and version==1 and kind in (1,2,3) and head[60:64]==bytes(4),'invalid log header')
             expected={1:16,2:4096,3:64}[kind]
             require(length==64+expected,'invalid log record length')
+            require(kind != 2 or block+1 < 4098, 'REDO outside journal')
             data=head+(read(block+1) if kind==2 else b'')
             body=data[64:64+expected]
             require(crc32c(body)==payload_crc and not any(data[64+expected:]),'invalid redo body/padding')
+            return kind,r_txid,r_lsn,epoch,home,index,count,body
+
+        # Strict offline export needs positive custody of every aligned
+        # journal block. A malformed nonempty head cannot prove absence of a
+        # newer epoch. Only a fully checked REDO envelope can account for its
+        # opaque continuation; historical diagnostic replay is unchanged.
+        pending_commit_envelopes = set()
+        if require_epoch_custody:
+            block = 2
+            while block < 4098:
+                head = read(block)
+                if not any(head):
+                    block += 1
+                    continue
+                recognizable_newer = (head[:6] == struct.pack('<IH', 0x43594c47, 1)
+                                      and struct.unpack_from('<H', head, 6)[0] in (1, 2, 3)
+                                      and struct.unpack_from('<Q', head, 32)[0] > sb['epoch'])
+                try:
+                    kind, found, seq, epoch, home, index, count, _ = record_envelope(block)
+                    require(epoch > 0 and found > 0 and seq > 0, 'invalid log identity')
+                    require((kind == 2 and 4098 <= home < redo_end and 0 <= index < count <= 128)
+                            or (kind != 2 and home == index == count == 0), 'invalid log fields')
+                except ValueError as error:
+                    reason = 'ambiguous newer log epoch' if recognizable_newer else 'unproven redo custody'
+                    raise ValueError(f'{reason} at journal block {block}: {error}') from error
+                if epoch > sb['epoch']:
+                    raise ValueError(f'verified newer log epoch at journal block {block}')
+                if kind == 3 and epoch == sb['epoch']:
+                    # CRC-valid top-level COMMIT envelopes are evidence of an
+                    # unresolved obligation even if their body cannot prove a
+                    # valid transaction. Do not count opaque REDO continuations.
+                    pending_commit_envelopes.add((block, found, seq))
+                if kind == 2:
+                    # Preserve the earlier fail-closed high-epoch check even
+                    # inside a verified envelope if the aligned tail itself
+                    # claims a newer record. This is ambiguous, not replay.
+                    tail = read(block + 1)
+                    if (tail[:6] == struct.pack('<IH', 0x43594c47, 1)
+                            and struct.unpack_from('<H', tail, 6)[0] in (1, 2, 3)
+                            and struct.unpack_from('<Q', tail, 32)[0] > sb['epoch']):
+                        raise ValueError(f'ambiguous newer log epoch in REDO continuation at journal block {block + 1}')
+                block += 2 if kind == 2 else 1
+
+        def record(block):
+            kind,r_txid,r_lsn,epoch,home,index,count,body=record_envelope(block)
             require(epoch==sb['epoch'] and r_txid>0 and r_lsn>0,'stale record identity')
             if kind==1:
                 redos,reserved,total=struct.unpack('<IIQ',body)
@@ -113,7 +167,20 @@ def committed_volume(path: Path, *, superblock_decoder=superblock, redo_end=COUN
                 first=read(cursor)
                 discarded_tail=any(first) and struct.unpack_from('<Q',first,32)[0]==sb['epoch']
                 break
+            if require_epoch_custody:
+                # A validated transaction accounts only for its own physical
+                # COMMIT envelope, not another record with the same LSN.
+                identity = (at, found, s)
+                require(identity in pending_commit_envelopes,
+                        'unproven current-epoch COMMIT custody at replay position')
+                pending_commit_envelopes.remove(identity)
             overlays.update(pending);commits+=1;cursor=at+1;lsn=s+1;txid=found
+        # Check on every exit, including an exactly full journal. A duplicate,
+        # malformed or disconnected COMMIT must not disappear behind the
+        # last accepted LSN. The set is bounded by the aligned journal blocks.
+        if require_epoch_custody:
+            require(not pending_commit_envelopes,
+                    'unproven current-epoch COMMIT custody outside verified chain')
         def current(block): return overlays[block] if block in overlays else read(block)
         yield current, dict(uuid=sb['uuid'].hex(),generation=sb['generation'],checkpoint_lsn=sb['checkpoint'],
                             log_epoch=sb['epoch'],committed_transactions=commits,last_commit_lsn=lsn-1,

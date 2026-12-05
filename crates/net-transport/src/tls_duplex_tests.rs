@@ -51,6 +51,47 @@ fn transfer(a: &mut Session<'_>, b: &mut Session<'_>) {
     let n = b.receive_tls(a.pending_tls()).unwrap();
     a.consume_tls(n).unwrap();
 }
+
+#[test]
+fn partial_tcp_writes_advance_in_place_and_clear_only_accepted_bytes() {
+    let [small, large] = v019_local_pairings();
+    let (mut ab, mut bb) = (Buffers::new(), Buffers::new());
+    let mut a = small.client(&mut ab, 0).unwrap();
+    let mut b = large.server(&mut bb, 0).unwrap();
+    handshake(&mut a, &mut b);
+    let message = [0x5a; 4096];
+    for _ in 0..2 {
+        a.send_plaintext(&message).unwrap();
+        a.pump(0).unwrap();
+        let wire = a.pending_tls().to_vec();
+        assert!(wire.len() > message.len());
+        let base = a.pending_tls().as_ptr();
+        assert!(matches!(a.consume_tls(wire.len() + 1), Err(Error::Buffer)));
+        a.consume_tls(0).unwrap();
+        let mut at = 0;
+        while at < wire.len() {
+            let count = 73.min(wire.len() - at);
+            assert_eq!(a.pending_tls(), &wire[at..]);
+            assert_eq!(b.receive_tls(&a.pending_tls()[..count]).unwrap(), count);
+            a.consume_tls(count).unwrap();
+            assert!(a.buffers.output[at..at + count].iter().all(|&b| b == 0));
+            at += count;
+            if at < wire.len() {
+                assert_eq!(a.pending_tls().as_ptr(), base.wrapping_add(at));
+                a.pump(0).unwrap();
+            }
+        }
+        assert!(a.pending_tls().is_empty());
+        // The configured fragment limit can split one write across records.
+        while b.plaintext().len() < message.len() {
+            let previous = b.plaintext().len();
+            b.pump(0).unwrap();
+            assert!(b.plaintext().len() > previous);
+        }
+        assert_eq!(b.plaintext(), message);
+        b.consume_plaintext(message.len()).unwrap();
+    }
+}
 fn handshake(a: &mut Session<'_>, b: &mut Session<'_>) {
     handshake_with_alpn(a, b, Some(LOCAL_ECHO_ALPN));
 }

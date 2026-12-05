@@ -62,6 +62,10 @@ def symbol(raw, name, loads):
                     # entry; distinct mappings and duplicate entries still fail.
                     if location not in locations:
                         locations.append(location)
+            # A defined symbol outside every validated LOAD is malformed, not
+            # absent.  Otherwise a bad duplicate can disappear from the match
+            # count, or a malformed optional boot profile can trigger fallback.
+            require(locations, 'unmapped symbol ' + name)
             matches.extend(locations)
     require(len(matches) == 1, ('missing symbol ' if not matches else 'ambiguous symbol ') + name)
     return matches[0]

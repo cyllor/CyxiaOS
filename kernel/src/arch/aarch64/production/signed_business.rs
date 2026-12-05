@@ -44,12 +44,15 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 #[cfg(cyxia_business_task_services)]
+#[path = "signed_business/task_services.rs"]
 mod task_services;
 #[cfg(cyxia_business_task_services)]
 pub(super) use task_services::{BBM_PROTECTED_BYTES, GROUP_CPU, LOCK_TICKET_PROTECTED_BYTES};
 #[cfg(cyxia_file_owner_package)]
+#[path = "signed_business/file_owner.rs"]
 mod file_owner;
 #[cfg(cyxia_file_owner_package)]
+#[path = "signed_business/file_owner_budget.rs"]
 mod file_owner_budget;
 #[cfg(cyxia_file_read_client)]
 pub(super) use file_owner::client_read::{

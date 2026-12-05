@@ -380,6 +380,155 @@ fn timers_round_only_new_soft_arms_preserve_hard_and_expired_deadlines() {
     assert_eq!(timers.soft_observation(), (1, 30_000, 1, 1));
 }
 #[test]
+fn timer_coalescing_rejects_overflow_without_replacing_live_arm() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    let timer = key(9000);
+    timers.register(timer, TimerClass::Soft, 100_000).unwrap();
+    timers.install(stamp(1, 0), 50, 0).unwrap();
+    let original = timers.arm(timer, 101_000, 0, &mut clock).unwrap();
+    assert_eq!(original.programmed_ns, 150_000);
+    assert_eq!(
+        timers.arm(timer, u64::MAX - 1, 1, &mut clock),
+        Err(Error::Overflow)
+    );
+    assert_eq!(clock.arms, vec![original]);
+    assert_eq!(timers.unregister(timer), Err(Error::Busy));
+    assert_eq!(timers.poll(original.programmed_ns, 1, &mut clock), Ok(1));
+    assert_eq!(clock.fired, vec![timer]);
+    assert_eq!(timers.poll(original.programmed_ns, 1, &mut clock), Ok(0));
+}
+#[test]
+fn timer_coalescing_accepts_exact_upper_bound_and_zero_slack() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    timers.register(key(9000), TimerClass::Soft, 1).unwrap();
+    timers.register(key(9001), TimerClass::Soft, 0).unwrap();
+    timers
+        .register(key(9002), TimerClass::HardDeadline, 0)
+        .unwrap();
+    timers.install(stamp(1, 0), 50, 0).unwrap();
+    let arm = timers.arm(key(9000), u64::MAX - 1, 0, &mut clock).unwrap();
+    assert_eq!(arm.programmed_ns, u64::MAX);
+    for id in [9001, 9002] {
+        let arm = timers.arm(key(id), u64::MAX, 0, &mut clock).unwrap();
+        assert_eq!(arm.programmed_ns, u64::MAX);
+    }
+}
+// Count backend entries, not only successful notifications. Busy/Again still
+// consume a callback attempt and must retain the exact original arm.
+#[derive(Default)]
+struct AttemptClock {
+    attempts: Vec<ObjectKey>,
+    completed: Vec<ObjectKey>,
+    backpressure: bool,
+    fatal: Option<ObjectKey>,
+}
+impl TimerBackend for AttemptClock {
+    fn arm(&mut self, _: TimerArm) -> Result<(), Error> {
+        Ok(())
+    }
+    fn cancel(&mut self, _: ObjectKey) -> Result<(), Error> {
+        Ok(())
+    }
+    fn fire(&mut self, key: ObjectKey) -> Result<(), Error> {
+        self.attempts.push(key);
+        if self.fatal == Some(key) {
+            return Err(Error::Stale);
+        }
+        if self.backpressure {
+            return Err(if key.id % 2 == 0 {
+                Error::Busy
+            } else {
+                Error::Again
+            });
+        }
+        self.completed.push(key);
+        Ok(())
+    }
+}
+
+#[test]
+fn timer_poll_bounds_attempts_under_backpressure_and_retains_due_arms() {
+    let mut timers = Timers::new();
+    let mut hw = AttemptClock::default();
+    let keys: Vec<_> = (1..=TIMER_CAPACITY as u64).map(key).collect();
+    for &k in &keys {
+        timers.register(k, TimerClass::Soft, 0).unwrap();
+        timers.arm(k, 10, 0, &mut hw).unwrap();
+    }
+    hw.backpressure = true;
+    assert_eq!(timers.poll(10, 0, &mut hw), Ok(0));
+    assert!(hw.attempts.is_empty());
+    for (index, &k) in keys.iter().enumerate() {
+        assert_eq!(timers.poll(10, 1, &mut hw), Ok(0));
+        assert_eq!(
+            hw.attempts.len(),
+            index + 1,
+            "callback attempt budget exceeded"
+        );
+        assert_eq!(hw.attempts[index], k, "failed arms must not block rotation");
+        assert_eq!(timers.unregister(k), Err(Error::Busy));
+    }
+    assert_eq!(timers.wakeups, 0);
+    hw.backpressure = false;
+    for (index, &k) in keys.iter().enumerate() {
+        assert_eq!(timers.poll(11, 1, &mut hw), Ok(1));
+        assert_eq!(hw.completed[index], k);
+        assert_eq!(hw.attempts.len(), keys.len() + index + 1);
+        assert_eq!(timers.unregister(k), Ok(()));
+    }
+    assert_eq!(hw.completed, keys);
+    assert_eq!(timers.wakeups, TIMER_CAPACITY as u64);
+    assert_eq!(timers.late_ns, TIMER_CAPACITY as u64);
+    assert_eq!(timers.poll(11, 1, &mut hw), Ok(0));
+}
+
+#[test]
+fn timer_poll_reference_capacity_visits_each_due_arm_once() {
+    let mut timers = Timers::new();
+    let mut hw = AttemptClock::default();
+    let keys: Vec<_> = (1..=TIMER_CAPACITY as u64).map(key).collect();
+    for &k in &keys {
+        timers.register(k, TimerClass::Soft, 0).unwrap();
+        timers.arm(k, 10, 0, &mut hw).unwrap();
+    }
+    hw.backpressure = true;
+    assert_eq!(timers.poll(9, TIMER_CAPACITY, &mut hw), Ok(0));
+    assert!(hw.attempts.is_empty());
+    assert_eq!(timers.poll(10, TIMER_CAPACITY, &mut hw), Ok(0));
+    assert_eq!(hw.attempts, keys);
+    hw.backpressure = false;
+    assert_eq!(timers.poll(11, TIMER_CAPACITY, &mut hw), Ok(TIMER_CAPACITY));
+    assert_eq!(hw.completed, keys);
+    assert_eq!(hw.attempts.len(), TIMER_CAPACITY * 2);
+    assert_eq!(timers.poll(11, TIMER_CAPACITY, &mut hw), Ok(0));
+}
+
+#[test]
+fn timer_poll_fatal_error_preserves_prior_completion_and_exact_failed_arm() {
+    let mut timers = Timers::new();
+    let mut hw = AttemptClock::default();
+    for k in [key(1), key(2), key(3)] {
+        timers.register(k, TimerClass::HardDeadline, 0).unwrap();
+        timers.arm(k, 10, 0, &mut hw).unwrap();
+    }
+    hw.fatal = Some(key(2));
+    assert_eq!(timers.poll(10, 2, &mut hw), Err(Error::Stale));
+    assert_eq!(hw.attempts, vec![key(1), key(2)]);
+    assert_eq!(hw.completed, vec![key(1)]);
+    assert_eq!(timers.unregister(key(1)), Ok(()));
+    assert_eq!(timers.unregister(key(2)), Err(Error::Busy));
+    assert_eq!(timers.unregister(key(3)), Err(Error::Busy));
+    hw.fatal = None;
+    assert_eq!(timers.poll(11, 1, &mut hw), Ok(1));
+    assert_eq!(timers.poll(12, 1, &mut hw), Ok(1));
+    assert_eq!(hw.completed, vec![key(1), key(3), key(2)]);
+    assert_eq!(timers.wakeups, 3);
+    assert_eq!(timers.late_ns, 3);
+}
+
+#[test]
 fn timer_registration_is_bounded_and_keys_are_opaque() {
     let mut timers = Timers::new();
     for id in 1000..1256 {

@@ -234,15 +234,7 @@ impl Stream {
             count = count.min((marker.end - self.sequence) as usize);
             ticket = Some(marker.ticket);
         }
-        // The ring wraps at most once: copy and clear two contiguous runs
-        // instead of taking a modulo per byte.
-        let first = count.min(BUFFER_BYTES - self.head);
-        out[..first].copy_from_slice(&self.bytes[self.head..self.head + first]);
-        self.bytes[self.head..self.head + first].fill(0);
-        if first < count {
-            out[first..count].copy_from_slice(&self.bytes[..count - first]);
-            self.bytes[..count - first].fill(0);
-        }
+        crate::byte_ring::read_and_clear(&mut self.bytes, self.head, &mut out[..count]);
         self.head = (self.head + count) % BUFFER_BYTES;
         self.len -= count;
         self.sequence += count as u64;
@@ -277,11 +269,7 @@ impl Stream {
             .ok_or(Errno::Overflow)?;
         let end = start.checked_add(count as u64).ok_or(Errno::Overflow)?;
         let offset = (self.head + self.len) % BUFFER_BYTES;
-        let first = count.min(BUFFER_BYTES - offset);
-        self.bytes[offset..offset + first].copy_from_slice(&bytes[..first]);
-        if first < count {
-            self.bytes[..count - first].copy_from_slice(&bytes[first..count]);
-        }
+        crate::byte_ring::write(&mut self.bytes, offset, &bytes[..count]);
         self.len += count;
         if let Some(ticket) = ticket {
             self.markers[self.marker_count] = Some(Marker { ticket, start, end });

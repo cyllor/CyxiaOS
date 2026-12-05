@@ -9,6 +9,7 @@ extern crate alloc;
 
 use crate::IDLE_TIMEOUT_SECS;
 use alloc::{boxed::Box, sync::Arc, vec, vec::Vec};
+use core::ops::Range;
 use core::sync::atomic::{AtomicU64, Ordering};
 use ring::digest;
 use rustls::{
@@ -460,7 +461,7 @@ pub struct Session<'a> {
     close: CloseState,
     session_serial: u64,
     input: usize,
-    output: usize,
+    output: Range<usize>,
     received: usize,
     sending: usize,
     needs_input: bool,
@@ -507,7 +508,7 @@ impl<'a> Session<'a> {
             close: CloseState::Disabled,
             session_serial,
             input: 0,
-            output: 0,
+            output: 0..0,
             received: 0,
             sending: 0,
             needs_input: false,
@@ -572,7 +573,7 @@ impl<'a> Session<'a> {
             && self.input == 0
             && self.received == 0
             && self.sending == 0
-            && self.output == 0
+            && self.output.is_empty()
     }
 
     pub(crate) fn retirement_tls_ready(&self) -> bool {
@@ -623,15 +624,16 @@ impl<'a> Session<'a> {
     }
     /// Pending ciphertext remains immutable until the TCP stream accepted it.
     pub fn pending_tls(&self) -> &[u8] {
-        &self.buffers.output[..self.output]
+        &self.buffers.output[self.output.clone()]
     }
     pub fn consume_tls(&mut self, count: usize) -> Result<(), Error> {
-        if count > self.output {
+        if count > self.output.len() {
             return Err(Error::Buffer);
         }
-        self.buffers.output.copy_within(count..self.output, 0);
-        self.buffers.output[self.output - count..self.output].fill(0);
-        self.output -= count;
+        // pump writes a new flight only when the current one is fully drained.
+        let next = self.output.start + count;
+        self.buffers.output[self.output.start..next].fill(0);
+        self.output.start = next;
         Ok(())
     }
     pub fn send_plaintext(&mut self, bytes: &[u8]) -> Result<(), Error> {
@@ -686,7 +688,7 @@ impl<'a> Session<'a> {
             self.fail();
             return Err(Error::Time);
         }
-        if self.output != 0 || self.received == PLAINTEXT_BUFFER {
+        if !self.output.is_empty() || self.received == PLAINTEXT_BUFFER {
             return Ok(());
         }
         // SEC-N05: append fragmented Echo data to the fixed buffer tail
@@ -742,7 +744,7 @@ impl<'a> Session<'a> {
             && progress.output == 0
             && progress.received == 0
             && !progress.sent;
-        self.output = progress.output;
+        self.output = 0..progress.output;
         self.received = accepted
             .checked_add(progress.received)
             .ok_or(Error::Buffer)?;
@@ -771,7 +773,7 @@ impl<'a> Session<'a> {
         self.buffers.received.fill(0);
         self.buffers.sending.fill(0);
         self.input = 0;
-        self.output = 0;
+        self.output = 0..0;
         self.received = 0;
         self.sending = 0;
         self.needs_input = false;

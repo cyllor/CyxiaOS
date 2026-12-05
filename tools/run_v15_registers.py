@@ -18,7 +18,7 @@ from check_elf import symbol
 from check_prototype_evidence import require
 from run_qemu import Qmp
 from transport import FrameDecoder
-from verify_unified import attest_qemu
+from verify_qemu_attestation import attest_qemu
 from verify_v15_registers import WORDS, make_config
 
 
