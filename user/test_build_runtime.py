@@ -2,7 +2,6 @@
 import importlib.util
 from pathlib import Path
 import struct
-import subprocess
 import tempfile
 import unittest
 
@@ -37,12 +36,13 @@ class RuntimeImages(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     builder.validate_image(data, 'prototype-task', 'x86_64')
 
-    def test_control_and_cluster_retain_distinct_permission_rules(self):
+    def test_learning_image_remains_read_only(self):
         with self.assertRaises(ValueError):
             builder.validate_image(elf(base=0x80000, flags=6), 'prototype-learning', 'x86_64')
-        self.assertEqual(builder.validate_image(elf(base=0x1000000), 'prototype-cluster', 'x86_64')['entry'], 0x1000000)
-        with self.assertRaises(ValueError):
-            builder.validate_image(elf(base=0x1e00000), 'prototype-cluster', 'x86_64')
+
+    def test_retired_cluster_role_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'unsupported image architecture/role'):
+            builder.validate_image(elf(base=0x1000000), 'prototype-cluster', 'x86_64')
 
     def test_duplicate_segments_and_unbacked_entry_are_rejected(self):
         duplicate = bytearray(elf())
@@ -57,16 +57,10 @@ class RuntimeImages(unittest.TestCase):
             with self.assertRaises(ValueError):
                 builder.validate_image(elf(), role, arch)
 
-    def test_build_refuses_existing_output_before_touching_identity_or_compiler(self):
+    def test_build_refuses_existing_output_before_starting_compiler(self):
         with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaises(ValueError):
-                builder.build('x86_64', directory, Path(directory) / 'missing-identity')
-
-    def test_cluster_script_rejects_unsupported_arch_without_starting_build(self):
-        script = Path(__file__).parent / 'prototype-cluster/tools/build.sh'
-        result = subprocess.run(['sh', str(script), '--arch', 'riscv64'],
-                                capture_output=True, timeout=5)
-        self.assertEqual(result.returncode, 2)
+            with self.assertRaisesRegex(ValueError, 'output must be a fresh directory'):
+                builder.build('x86_64', directory)
 
 
 if __name__ == '__main__':

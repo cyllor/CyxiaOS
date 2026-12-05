@@ -24,13 +24,14 @@ memory, and makes no claim that flags survive a call. `release_shared` publishes
 volatile shared data before its completed sequence. `fault` emits a real target
 synchronous fault for service retirement probes.
 
-`python3 -B user/build_runtime.py --arch x86_64 --output NEW_DIR --identity OWN_DIR`
-builds the six images, inspects their emitted ELF machine, entry, segment bounds
-and permissions, checks provisioned TLS inputs in the cluster image, and binds
-the source and artifacts in `user-images.json`. Output must be new and is
-private. It uses the shared native lease; callers must arrange the controller's
-compiler grant and source freeze first. Its result is `BUILT_NOT_RUN`.
+`python3 -B user/build_runtime.py --arch x86_64 --output NEW_DIR` builds the
+five single-device images and inspects the emitted ELF machine, entry, segment
+bounds and permissions. The private output directory contains `user-images.json`
+version 2, which binds the source, toolchain and images. The command uses the
+shared native lease and reports `BUILT_NOT_RUN`. Run it with the controller's
+compiler grant and a stable source checkout.
 
-ARM retains its existing targets and default cluster build invocation. Protocol
-tests containing an explicit ARM ISA continue to describe ARM fixtures; live
-placement requests and quotes use the compiled target's ELF machine number.
+Select `--arch aarch64` for the AArch64 build. Protocol tests that specify the
+ARM ISA continue to describe ARM fixtures. Live placement requests and quotes
+use the emitted ELF machine number. Reproduce the historical six-image profile
+at its original source revision.

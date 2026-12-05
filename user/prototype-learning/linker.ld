@@ -4,7 +4,8 @@ SECTIONS {
  . = 0x80000;
  .text : { KEEP(*(.text.entry)) *(.text .text.*) } :text
  . = ALIGN(4096);
- .rodata : { *(.rodata .rodata.*) *(.got .got.*) } :ro
+ /* Static relocations are resolved before the RX/RO image is loaded. */
+ .rodata : { *(.rodata .rodata.*) *(.data.rel.ro .data.rel.ro.*) *(.got .got.*) } :ro
  . = ALIGN(4096);
  .data : { *(.data .data.*) *(.bss .bss.*) *(COMMON) } :ro
  ASSERT(SIZEOF(.data) == 0, "learning ELF cannot carry mutable global data")
