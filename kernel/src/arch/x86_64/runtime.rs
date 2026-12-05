@@ -7,6 +7,11 @@ use arch::{
 };
 use core::sync::atomic::AtomicBool;
 
+#[cfg(feature = "v0302-candidate")]
+mod user_cpus;
+#[cfg(feature = "v0302-candidate")]
+pub(crate) use user_cpus::{eligible_user_cpu, user_cpu_ref};
+
 core::arch::global_asm!(
     include_str!("../../../../crates/arch-x86_64/src/entry_runtime.S"),
     ram_gib = const (RAM >> 30),
@@ -586,6 +591,8 @@ extern "C" fn x86_runtime_boot_entry(magic: u32, info_pa: u32) -> ! {
         apic.send_startup(topology.apic_ids[slot], 0x7000).unwrap();
         wait_for(|| ONLINE.load(Ordering::Acquire) & (1 << slot) != 0);
     }
+    #[cfg(feature = "v0302-candidate")]
+    user_cpus::publish(&topology.apic_ids[..topology.count]);
     log(b"X86_OS_CPU_READY\n");
     crate::os::run(&info)
 }

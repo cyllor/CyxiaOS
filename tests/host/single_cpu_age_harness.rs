@@ -9,6 +9,8 @@ static CLOCK_NS: AtomicU64 = AtomicU64::new(0);
 static SELECTED: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 
 pub const SLOTS: usize = 2;
+const FIRST_PHASE_CPU: usize = 1;
+const PHASE_SLOTS: usize = 3;
 pub use cyxia_ai_runtime::{UserCandidate, UserDispatch};
 pub use cyxia_contracts::DecisionSource;
 pub use std::fmt::Write;
@@ -61,6 +63,9 @@ pub mod dispatch {
     }
     pub struct Completion {
         pub job: Job,
+        pub record: ExitRecord,
+    }
+    pub struct ExitRecord {
         pub exit: Exit,
         pub entered: bool,
         pub entered_ns: u64,
@@ -75,6 +80,9 @@ pub mod dispatch {
         pub completions: [Option<Completion>; 3],
     }
     pub fn begin_phase() {}
+    pub fn target_cpu(slot: usize) -> Option<usize> {
+        (super::runtime::online_cpus() & (1 << slot) != 0).then_some(slot)
+    }
     pub fn submit(_: usize, job: Job) -> Result<Submission, ((), Job)> {
         Err(((), job))
     }
@@ -215,7 +223,7 @@ pub struct Supervisor {
 impl Supervisor {
     pub fn report_dispatch(&mut self, _: usize, _: &mut impl std::fmt::Write) {}
 }
-pub fn receipt(_: usize, _: u32, _: u32, _: &dispatch::Completion) {}
+pub fn receipt(_: usize, _: u32, _: u32, _: &dispatch::ExitRecord) {}
 pub fn now_ns() -> u64 {
     CLOCK_NS.load(Ordering::SeqCst)
 }

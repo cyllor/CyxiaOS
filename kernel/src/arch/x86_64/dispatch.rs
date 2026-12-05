@@ -16,13 +16,38 @@ pub(crate) struct Job {
     pub allow_local_clock: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TargetCpu {
+    slot: usize,
+    #[cfg(feature = "v0302-candidate")]
+    reference: cyxia_kernel_core::v0302::topology::CpuRef,
+}
+impl TargetCpu {
+    #[cfg(feature = "v0302-candidate")]
+    pub(crate) fn reference(self) -> cyxia_kernel_core::v0302::topology::CpuRef {
+        self.reference
+    }
+}
+
+pub(crate) fn target_cpu(slot: usize) -> Option<TargetCpu> {
+    if slot >= cyxia_arch_x86_64::interrupts::MAX_CPUS || runtime::online_cpus() & (1 << slot) == 0
+    {
+        return None;
+    }
+    Some(TargetCpu {
+        slot,
+        #[cfg(feature = "v0302-candidate")]
+        reference: runtime::eligible_user_cpu(slot)?,
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Ticket {
-    cpu: usize,
+    target: TargetCpu,
     generation: u64,
 }
 impl Ticket {
     pub fn cpu(self) -> usize {
-        self.cpu
+        self.target.slot
     }
     pub fn generation(self) -> u64 {
         self.generation
@@ -63,7 +88,12 @@ pub(crate) struct Drained {
     /// mapping owners revoke affected PTEs before releasing backing.
     pub completions: [Option<Completion>; 3],
 }
-static SLOTS: [Handoff<Job, ExitRecord>; 3] = [const { Handoff::new() }; 3];
+struct PublishedJob {
+    job: Job,
+    #[cfg(feature = "v0302-candidate")]
+    target: TargetCpu,
+}
+static SLOTS: [Handoff<PublishedJob, ExitRecord>; 3] = [const { Handoff::new() }; 3];
 #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
 static CPU0_SERVICE_PENDING: AtomicBool = AtomicBool::new(false);
 
@@ -82,11 +112,18 @@ pub(crate) fn begin_phase() {
     CPU0_SERVICE_PENDING.store(false, Ordering::Release);
 }
 
-fn slot(cpu: usize) -> Result<&'static Handoff<Job, ExitRecord>, Error> {
+fn slot(cpu: usize) -> Result<&'static Handoff<PublishedJob, ExitRecord>, Error> {
     if !(1..4).contains(&cpu) || runtime::online_cpus() & (1 << cpu) == 0 {
         return Err(Error::Cpu);
     }
     Ok(&SLOTS[cpu - 1])
+}
+fn ticket_slot(ticket: Ticket) -> Result<&'static Handoff<PublishedJob, ExitRecord>, Error> {
+    #[cfg(feature = "v0302-candidate")]
+    if runtime::user_cpu_ref(ticket.cpu()) != Some(ticket.target.reference) {
+        return Err(Error::Ticket);
+    }
+    slot(ticket.cpu())
 }
 fn ticket_error(error: cyxia_arch_x86_64::dispatch::Error) -> Error {
     use cyxia_arch_x86_64::dispatch::Error as HandoffError;
@@ -99,11 +136,14 @@ fn ticket_error(error: cyxia_arch_x86_64::dispatch::Error) -> Error {
 
 /// All job roots and code permissions must be prepared before publishing the
 /// first job in a parallel user phase. A rejection returns ownership unchanged.
-pub(crate) fn submit(cpu: usize, job: Job) -> Result<Submission, (Error, Job)> {
+pub(crate) fn submit(target: TargetCpu, job: Job) -> Result<Submission, (Error, Job)> {
     if let Err(error) = owner() {
         return Err((error, job));
     }
-    let handoff = match slot(cpu) {
+    if target_cpu(target.slot) != Some(target) {
+        return Err((Error::Cpu, job));
+    }
+    let handoff = match slot(target.slot) {
         Ok(slot) => slot,
         Err(error) => return Err((error, job)),
     };
@@ -115,37 +155,47 @@ pub(crate) fn submit(cpu: usize, job: Job) -> Result<Submission, (Error, Job)> {
     }
     // CPU0 relinquishes both owned values, not references into a Runner. The
     // static mailbox pins Context for the full hardware resume interval.
-    let generation =
-        unsafe { handoff.publish(job) }.map_err(|(error, job)| (ticket_error(error), job))?;
+    let published = PublishedJob {
+        job,
+        #[cfg(feature = "v0302-candidate")]
+        target,
+    };
+    let generation = unsafe { handoff.publish(published) }
+        .map_err(|(error, published)| (ticket_error(error), published.job))?;
     Ok(Submission {
-        ticket: Ticket { cpu, generation },
-        wake: runtime::wake(cpu),
+        ticket: Ticket { target, generation },
+        wake: runtime::wake(target.slot),
     })
 }
 pub(crate) fn request_stop(ticket: Ticket) -> Result<(), Error> {
     owner()?;
-    let handoff = slot(ticket.cpu)?;
+    let handoff = ticket_slot(ticket)?;
     if unsafe { handoff.request_stop(ticket.generation) }.map_err(ticket_error)? {
-        runtime::wake(ticket.cpu).map_err(Error::Wake)?;
+        runtime::wake(ticket.cpu()).map_err(Error::Wake)?;
     }
     Ok(())
 }
 pub(crate) fn try_collect(ticket: Ticket) -> Result<Option<Completion>, Error> {
     owner()?;
-    let handoff = slot(ticket.cpu)?;
-    let Some((job, record)) =
+    let handoff = ticket_slot(ticket)?;
+    let Some((published, record)) =
         (unsafe { handoff.try_collect(ticket.generation) }).map_err(ticket_error)?
     else {
         return Ok(None);
     };
-    Ok(Some(Completion { job, record }))
+    #[cfg(feature = "v0302-candidate")]
+    assert_eq!(published.target, ticket.target, "completed CPU instance");
+    Ok(Some(Completion {
+        job: published.job,
+        record,
+    }))
 }
 
 /// Non-consuming readiness check for the IF-clear sleep boundary. Completion
 /// ownership still transfers only through try_collect after the worker returns.
 pub(crate) fn is_complete(ticket: Ticket) -> Result<bool, Error> {
     owner()?;
-    slot(ticket.cpu)?
+    ticket_slot(ticket)?
         .is_done(ticket.generation)
         .map_err(ticket_error)
 }
@@ -159,11 +209,11 @@ pub(crate) fn drain(tickets: &[Ticket], deadline_ns: u64) -> Result<Drained, Err
     }
     let mut mask = 0u8;
     for &ticket in tickets {
-        let handoff = slot(ticket.cpu)?;
-        if mask & (1 << ticket.cpu) != 0 {
+        let handoff = ticket_slot(ticket)?;
+        if mask & (1 << ticket.cpu()) != 0 {
             return Err(Error::Ticket);
         }
-        mask |= 1 << ticket.cpu;
+        mask |= 1 << ticket.cpu();
         handoff.is_done(ticket.generation).map_err(ticket_error)?;
     }
     // Try every peer even if one delivery fails. Real completion below is the
@@ -174,7 +224,7 @@ pub(crate) fn drain(tickets: &[Ticket], deadline_ns: u64) -> Result<Drained, Err
     loop {
         let mut all_done = true;
         for &ticket in tickets {
-            all_done &= slot(ticket.cpu)?
+            all_done &= ticket_slot(ticket)?
                 .is_done(ticket.generation)
                 .map_err(ticket_error)?;
         }
@@ -189,7 +239,7 @@ pub(crate) fn drain(tickets: &[Ticket], deadline_ns: u64) -> Result<Drained, Err
     }
     let mut completions = core::array::from_fn(|_| None);
     for &ticket in tickets {
-        completions[ticket.cpu - 1] =
+        completions[ticket.cpu() - 1] =
             Some(try_collect(ticket)?.expect("single CPU0 owner of completed dispatch"));
     }
     Ok(Drained { completions })
@@ -247,15 +297,19 @@ fn execute_turn(job: &mut Job, cancelled: impl Fn() -> bool) -> ExitRecord {
 /// The bootstrap CPU executes the same bounded private turn as a worker.
 /// Shared syscalls and other owner work wait for all phase completions.
 #[cfg(feature = "v0302-candidate")]
-pub(crate) fn execute_local(mut job: Job) -> Completion {
-    owner().expect("BSP phase owner");
-    assert_eq!(runtime::online_cpus() & 1, 1);
+pub(crate) fn execute_local(target: TargetCpu, mut job: Job) -> Result<Completion, (Error, Job)> {
+    if let Err(error) = owner() {
+        return Err((error, job));
+    }
+    if target.slot != 0 || target_cpu(target.slot) != Some(target) {
+        return Err((Error::Cpu, job));
+    }
     #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
     {
         job.allow_local_clock = false;
     }
     let record = execute_turn(&mut job, || false);
-    Completion { job, record }
+    Ok(Completion { job, record })
 }
 
 /// Registered through runtime::release_aps. Workers touch their owned
@@ -268,7 +322,21 @@ pub(crate) extern "C" fn worker(cpu_slot: usize) -> ! {
         // after this check stays pending until user IF=1; it cannot be consumed
         // in a gap before entry and then lost while the user keeps executing.
         cpu::disable_interrupts();
-        let ran = unsafe { handoff.run(|job, cancel| execute_turn(job, || cancel.is_requested())) };
+        let ran = unsafe {
+            handoff.run(|published, cancel| {
+                let eligible = {
+                    #[cfg(feature = "v0302-candidate")]
+                    {
+                        target_cpu(cpu_slot) == Some(published.target)
+                    }
+                    #[cfg(not(feature = "v0302-candidate"))]
+                    {
+                        true
+                    }
+                };
+                execute_turn(&mut published.job, || !eligible || cancel.is_requested())
+            })
+        };
         unsafe { cpu::enable_interrupts() };
         if ran {
             // Completion is already Release-published, so CPU0 polling/drain

@@ -45,6 +45,17 @@ pub(super) fn status(out: &mut impl Write) {
     let receipts = unsafe { *core::ptr::addr_of!(RECEIPTS) };
     for (index, receipt) in receipts.into_iter().enumerate() {
         let cpu = index + FIRST_PHASE_CPU;
+        #[cfg(feature = "v0302-candidate")]
+        if let Some(target) = dispatch::target_cpu(cpu) {
+            let reference = target.reference();
+            writeln!(
+                out,
+                "USER_CPU_READY slot={cpu} apic_id={} generation={}\r",
+                reference.id(),
+                reference.generation()
+            )
+            .unwrap();
+        }
         let label = if cpu == 0 { "USER_BSP" } else { "USER_AP" };
         writeln!(out, "{label} cpu={} enters={} cancelled={} preemptions={} syscalls={} faults={} last_pid={} last_tid={} entered_ns={} returned_ns={} local_syscalls={} source=HPET_WALL cpu_billing=false\r",
             cpu, receipt.entries, receipt.cancelled, receipt.preemptions,
@@ -266,11 +277,12 @@ impl Supervisor {
         let mut jobs: [Option<dispatch::Job>; PHASE_SLOTS] = core::array::from_fn(|_| None);
         let mut slices: [Option<Slice>; PHASE_SLOTS] = core::array::from_fn(|_| None);
         let mut choices = [None; PHASE_SLOTS];
+        let mut targets = [None; PHASE_SLOTS];
         for index in 0..PHASE_SLOTS {
             let cpu = index + FIRST_PHASE_CPU;
-            if online & (1 << cpu) == 0 {
+            let Some(target) = dispatch::target_cpu(cpu) else {
                 continue;
-            }
+            };
             let Some(choice) = super::process_dispatch_policy(&candidates) else {
                 break;
             };
@@ -285,6 +297,7 @@ impl Supervisor {
                 jobs[index] = Some(job);
                 slices[index] = Some(slice);
                 choices[index] = Some(choice);
+                targets[index] = Some(target);
             } else {
                 ai::record(AiDomain::CpuProcess, |c| c.cancelled());
                 self.report_dispatch(choice.index, out);
@@ -313,7 +326,7 @@ impl Supervisor {
             let Some(job) = jobs[slot].take() else {
                 continue;
             };
-            match dispatch::submit(cpu, job) {
+            match dispatch::submit(targets[slot].expect("prepared CPU target"), job) {
                 Ok(submission) => {
                     *ticket = Some(submission.ticket);
                     // Failed IPI delivery does not return ownership. Drain will
@@ -327,7 +340,10 @@ impl Supervisor {
         if let Some(job) = jobs[0].take() {
             // Peers already own their transferred jobs. The BSP uses the
             // same hardware return path and retains its own private result.
-            completions[0] = Some(dispatch::execute_local(job));
+            match dispatch::execute_local(targets[0].expect("prepared BSP target"), job) {
+                Ok(done) => completions[0] = Some(done),
+                Err((_error, job)) => jobs[0] = Some(job),
+            }
         }
         if tickets.iter().any(Option::is_some) {
             // Session workers keep their already granted, timer-bounded quanta:
