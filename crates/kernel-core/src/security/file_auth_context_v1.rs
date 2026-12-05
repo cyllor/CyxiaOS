@@ -478,32 +478,13 @@ impl AdmissionLedgerV1 {
         request: &AdmitRequestV3,
         facts: &AuthorityFacts,
     ) -> Result<RegisterOutcome, Error> {
-        ctx.validate()?;
-        // The carried id must be the encapsulated context id, never a
-        // self-reported different identity.
-        if request.auth_context_id != ctx.auth_context_id {
-            return Err(Error::Invalid);
-        }
-        ctx.file_auth_gate()?;
-        if ctx.boot_epoch != self.boot_epoch {
-            return Err(Error::Stale);
-        }
-        if ctx.generation != facts.current_generation {
-            return Err(Error::Stale);
-        }
-        let key = LedgerKey {
-            auth_context_id: request.auth_context_id,
-            request_seq: request.request_seq,
-        };
-        let prior = self.entry(key).map(|e| e.registered());
-        match admit_idempotency(request, prior.as_ref())? {
+        let (key, decision) = self.checked_admission(ctx, request, facts)?;
+        match decision {
             AdmitDecision::Replay {
                 admission_id,
                 accepted_local_ns,
             } => {
-                // Returning an existing ADMIT is not a new authorization:
-                // it works even while the gate is closed and even after the
-                // admission reached a terminal state (idempotent query).
+                // A historical exact replay does not reopen the admission gate.
                 return Ok(RegisterOutcome::Replay {
                     admission_id,
                     accepted_local_ns,
@@ -546,6 +527,59 @@ impl AdmissionLedgerV1 {
         })
     }
 
+    // Share exactly the same identity, generation and frozen-request checks
+    // between initial registration and a replay-only lookup.
+    fn checked_admission(
+        &self,
+        ctx: &AuthContextV1,
+        request: &AdmitRequestV3,
+        facts: &AuthorityFacts,
+    ) -> Result<(LedgerKey, AdmitDecision), Error> {
+        ctx.validate()?;
+        if request.auth_context_id != ctx.auth_context_id {
+            return Err(Error::Invalid);
+        }
+        ctx.file_auth_gate()?;
+        if ctx.boot_epoch != self.boot_epoch || ctx.generation != facts.current_generation {
+            return Err(Error::Stale);
+        }
+        let key = LedgerKey {
+            auth_context_id: request.auth_context_id,
+            request_seq: request.request_seq,
+        };
+        let prior = self.entry(key).map(|e| e.registered());
+        Ok((key, admit_idempotency(request, prior.as_ref())?))
+    }
+
+    /// An admitted flow may query only its original registration. Missing or
+    /// retired keys never fall through to the fresh registration path. The
+    /// shared borrow also prevents this lookup from changing any obligation.
+    pub(super) fn replay_registered(
+        &self,
+        ctx: &AuthContextV1,
+        request: &AdmitRequestV3,
+        facts: &AuthorityFacts,
+        expected_admission: u64,
+        expected_accepted_local_ns: u64,
+    ) -> Result<RegisterOutcome, Error> {
+        let (_, decision) = self.checked_admission(ctx, request, facts)?;
+        match decision {
+            AdmitDecision::Replay {
+                admission_id,
+                accepted_local_ns,
+            } if admission_id == expected_admission
+                && accepted_local_ns == expected_accepted_local_ns =>
+            {
+                Ok(RegisterOutcome::Replay {
+                    admission_id,
+                    accepted_local_ns,
+                })
+            }
+            AdmitDecision::Fresh if !self.gate_open => Err(Error::Busy),
+            _ => Err(Error::Conflict),
+        }
+    }
+
     /// COMPLETE v1 state rules over a real registered admission. The caller
     /// must already have passed [`complete_role_gate`] natively (role12 or a
     /// verified protected recovery successor); a successor may only
@@ -584,9 +618,10 @@ impl AdmissionLedgerV1 {
         Ok(outcome)
     }
 
-    /// Step ③ re-verification bound to a real, non-terminal admission. A
-    /// terminal admission can never be re-executed (recovery only reconciles
-    /// old obligations; no new work through an old admission). The service
+    /// Step ③ fresh execution re-verification requires a real InFlight
+    /// admission. UNKNOWN and terminal admissions cannot enter execution;
+    /// trusted completion/reconciliation uses the original admission through
+    /// `complete`, not another re-verification. The service
     /// supplies its local and originally frozen `prepared_version`; the
     /// match/mismatch rules are [`reverify_execution`].
     pub fn reverify(
@@ -599,7 +634,7 @@ impl AdmissionLedgerV1 {
         let entry = self
             .entry_by_admission(admission_id)
             .ok_or(Error::Invalid)?;
-        if entry.completion.is_terminal() {
+        if entry.completion != Completion::InFlight {
             return Err(Error::Conflict);
         }
         Ok(reverify_execution(
@@ -1081,6 +1116,52 @@ mod tests {
     }
 
     #[test]
+    fn unknown_reverify_never_reopens_execution_or_changes_custody() {
+        let mut iss = issuer();
+        let ctx = iss.issue(9, FILE_SERVICE_ROLE).unwrap();
+        let mut led = ledger();
+        let req = frozen(ctx.auth_context_id, 9);
+        let id = match led
+            .register(&ctx, &req, &facts(1, Verdict::Admitted))
+            .unwrap()
+        {
+            RegisterOutcome::Admitted { admission_id, .. } => admission_id,
+            _ => panic!(),
+        };
+        led.complete(
+            FILE_SERVICE_ROLE,
+            false,
+            &report(id, TerminalState::Unknown, [0x77; 32]),
+        )
+        .unwrap();
+        let before = *led.entry_by_admission(id).unwrap();
+        for (version, proof) in [
+            (req.prepared_version, false),
+            (req.prepared_version, true),
+            (req.prepared_version + 1, false),
+            (req.prepared_version + 1, true),
+        ] {
+            assert_eq!(
+                led.reverify(id, version, req.prepared_version, proof),
+                Err(Error::Conflict)
+            );
+            assert_eq!(*led.entry_by_admission(id).unwrap(), before);
+            assert_eq!(led.inflight_count(), 1);
+        }
+        // A verified recovery caller can still reconcile the original obligation.
+        let done = report(id, TerminalState::Done, [0x3c; 32]);
+        assert!(matches!(
+            led.complete(9, true, &done),
+            Ok(CompleteOutcome::Terminal { .. })
+        ));
+        assert_eq!(
+            led.complete(9, true, &done),
+            Ok(CompleteOutcome::Idempotent)
+        );
+        assert_eq!(led.inflight_count(), 0);
+    }
+
+    #[test]
     fn terminal_irreversibility_and_complete_idempotency() {
         let mut iss = issuer();
         let ctx = iss.issue(9, FILE_SERVICE_ROLE).unwrap();
@@ -1534,10 +1615,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(led.inflight_count(), 1); // reference retained
-        // Authoritative evidence later resolves to NO_EFFECT (proven zero).
+        // Later authoritative proof resolves the original UNKNOWN through
+        // COMPLETE, not through a fresh execution re-verification.
         assert_eq!(
             led.reverify(id2, req2.prepared_version + 1, req2.prepared_version, true),
-            Ok(StepThree::CompleteNoEffect)
+            Err(Error::Conflict)
         );
         led.complete(
             FILE_SERVICE_ROLE,
