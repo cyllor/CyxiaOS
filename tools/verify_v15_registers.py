@@ -204,7 +204,7 @@ def check(data, config):
     require(identity[:2]==(CONFIG_MAGIC,1) and any(identity[2:4]),'register config identity')
     require(w[:6]==(MAGIC,1,2,15,6,0) and w[6]>0 and w[7]>0,'unsealed or failed register evidence')
     require(w[8:24]==identity and not any(w[24:64]),'register run identity/reserved')
-    roots=set(); counts=[]
+    roots=set(); counts=[]; cpu_intervals={}; cpu_terminal={}
     for j in range(6):
         b=64+j*ROW; r=w[b:b+ROW]; cpu=j//2+1; local=j%2
         seed=expected_seed(identity,j)
@@ -213,15 +213,24 @@ def check(data, config):
         require(r[3] not in roots,'shared register task address space'); roots.add(r[3])
         require(r[4:8]==(4,4,1,1) and 8<=r[8]<=256 and r[9:12]==(0,8,0)
                 and not any(r[12:32]),'incomplete fresh/ready/timer/SVC evidence')
+        require(r[8]%2==(local+1)%2, 'wrong terminal alternating task turn')
         seen=set(); previous=0
         for k in range(8):
             e=r[32+k*EVENT:32+(k+1)*EVENT]; c=e[8:]
             require(e[0]>0 and e[0]%2==(local+1)%2 and e[0]<=r[8] and e[0] not in seen,
                     'duplicate or wrong alternating task turn')
+            if k in (0, 4):
+                previous=0
+            require(e[0]>previous, 'nonmonotonic same-kind capture slots')
+            previous=e[0]
             seen.add(e[0])
             # Events are grouped by boundary type; their turn numbers retain real order.
             require(e[1]>0 and e[2]>e[1] and e[3:6]==(1 if k<4 else 2,j,1)
                     and e[6]==e[0]-1 and e[7]==(1 if k<4 else 0),'entry/return/other-task boundary')
+            # Reference CNTPCT is shared across the four QEMU vCPUs;
+            # initialization samples it before secondary CPU startup.
+            require(w[7]<=e[1], 'capture precedes initialization counter')
+            cpu_intervals.setdefault(cpu, []).append((e[0], e[1], e[2]))
             require(c[19:30]==tuple(seed+x for x in range(19,30)), 'x19-x29 preservation')
             require(c[37]==seed, 'TPIDR preservation')
             require(c[38:102]==tuple(v for q in range(32) for v in (seed+128+q,seed+256+q)),
@@ -234,7 +243,21 @@ def check(data, config):
             else:
                 require(c[36]==8 and c[34]>>26==0x15 and c[34]&0xffff==0x606,
                         'fault/unknown SVC counted as successful syscall boundary')
+        cpu_terminal.setdefault(cpu, []).append((r[8], max(seen)))
         counts.append({'cpu':cpu,'context':local,'timer':r[4],'svc':r[5],'turns':r[8]})
+    # Producer serializes both local contexts on each reference CPU. The
+    # stored rows group by context/boundary, not by actual execution order.
+    for terminals in cpu_terminal.values():
+        earlier, later = sorted(terminals)
+        require(later[0]==earlier[0]+1, 'nonadjacent terminal task turns')
+        # The reference producer exits immediately on its final required
+        # capture. The other context may have completed its slots earlier.
+        require(later[0]==later[1], 'final execution turn missing capture')
+    for intervals in cpu_intervals.values():
+        ordered = sorted(intervals)
+        for previous, current in zip(ordered, ordered[1:]):
+            require(previous[0] < current[0] and previous[2] <= current[1],
+                    'overlapping or reversed same-CPU register turns')
     return dict(status='STRUCTURE_VALID',native_acceptance_status='NOT_RUN',
                 scope='A06 register context subcase only',contexts=counts,
                 full_a06_verified=False,syscall_scope='architectural SVC, not POSIX syscall dispatch')
