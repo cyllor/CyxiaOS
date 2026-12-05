@@ -63,6 +63,62 @@ def verify_build(build,source_root):
     return m
 
 
+def verify_reference_qmp_events(rows, version):
+    """Validate the reference recorder's asynchronous run-state evidence.
+
+    Request/reply shape is checked separately by _exchanges. Events can
+    arrive after a command reply, but must precede a dependent reply.
+    Wall-clock event timestamps are not used as execution time evidence.
+    """
+    import re
+    match = re.fullmatch(r'QEMU emulator version (\d+)\.(\d+)\.(\d+)(?: \(([^()]+)\))?',
+                         version.splitlines()[0])
+    require(match is not None, 'unrecognized QMP version identity')
+    major, minor, micro = map(int, match.groups()[:3])
+    greeting = rows[0]['message'].get('QMP')
+    require(type(greeting) is dict and type(greeting.get('version')) is dict,
+            'missing QMP greeting identity')
+    require(greeting['version'] == {'qemu': {'major': major, 'minor': minor, 'micro': micro},
+                                   'package': match.group(4) or ''}, 'QMP greeting version mismatch')
+    transitions = {'cont': 'RESUME', 'stop': 'STOP', 'quit': 'SHUTDOWN'}
+    pending = []
+    current = None
+    for row in rows[1:]:
+        message = row['message']
+        if row['direction'] == 'send':
+            current = message['execute']
+            if current in transitions:
+                pending.append(transitions[current])
+        elif 'event' in message:
+            event = message['event']
+            require(pending and pending[0] == event, 'unexpected or duplicate QMP event')
+            timestamp = message.get('timestamp')
+            require(type(timestamp) is dict and set(timestamp) == {'seconds', 'microseconds'}
+                    and type(timestamp['seconds']) is int and timestamp['seconds'] >= 0
+                    and type(timestamp['microseconds']) is int
+                    and 0 <= timestamp['microseconds'] < 1000000, 'invalid QMP event timestamp')
+            if event == 'SHUTDOWN':
+                data = message.get('data')
+                require(type(data) is dict and set(data) == {'guest', 'reason'}
+                        and data['guest'] is False and data['reason'] == 'host-qmp-quit',
+                        'unexpected QMP shutdown origin')
+            else:
+                require('data' not in message, 'unexpected QMP transition data')
+            pending.pop(0)
+        elif 'id' in message:
+            if current in ('qmp_capabilities', 'cont', 'stop', 'quit'):
+                require(type(message['return']) is dict and not message['return'],
+                        'unexpected QMP control reply')
+            # A late event may be consumed by the next request, but not
+            # after that request's reply. Quit has no later request.
+            if current in ('cont', 'stop'):
+                require(pending in ([], [transitions[current]]), 'missing prior QMP transition')
+            else:
+                require(not pending, 'missing QMP transition before dependent reply')
+            current = None
+    require(not pending, 'missing final QMP transition')
+
+
 def verify_native(root,*,build,source_root,qemu_source):
     """Replay custody from caller-selected build/source/tools; ignore producer verdicts."""
     import base64
@@ -141,7 +197,9 @@ def verify_native(root,*,build,source_root,qemu_source):
     require(len(header)==40 and dtb[:40]==header and 40<=len(dtb)<=2*1024*1024
             and struct.unpack_from('>2I',header)==(0xd00dfeed,len(dtb)),'invalid captured DTB')
     validate_platform_dtb(dtb)
-    exchanges=_exchanges(doc('qmp-transcript.json'));state='preboot';stopped=False;seen=[];serial=bytearray();status=False
+    rows=doc('qmp-transcript.json');exchanges=_exchanges(rows)
+    verify_reference_qmp_events(rows, doc('tools.json')['qemu_version'])
+    state='preboot';stopped=False;seen=[];serial=bytearray();status=False
     queries=set()
     specs={'dtb-header.bin':(0x40000000,40),'platform.dtb':(0x40000000,len(dtb)),
            'config-observed.bin':(symbols['config']['pa'],128),
@@ -204,7 +262,7 @@ def check(data, config):
     require(identity[:2]==(CONFIG_MAGIC,1) and any(identity[2:4]),'register config identity')
     require(w[:6]==(MAGIC,1,2,15,6,0) and w[6]>0 and w[7]>0,'unsealed or failed register evidence')
     require(w[8:24]==identity and not any(w[24:64]),'register run identity/reserved')
-    roots=set(); counts=[]
+    roots=set(); counts=[]; cpu_intervals={}; cpu_terminal={}
     for j in range(6):
         b=64+j*ROW; r=w[b:b+ROW]; cpu=j//2+1; local=j%2
         seed=expected_seed(identity,j)
@@ -213,15 +271,24 @@ def check(data, config):
         require(r[3] not in roots,'shared register task address space'); roots.add(r[3])
         require(r[4:8]==(4,4,1,1) and 8<=r[8]<=256 and r[9:12]==(0,8,0)
                 and not any(r[12:32]),'incomplete fresh/ready/timer/SVC evidence')
+        require(r[8]%2==(local+1)%2, 'wrong terminal alternating task turn')
         seen=set(); previous=0
         for k in range(8):
             e=r[32+k*EVENT:32+(k+1)*EVENT]; c=e[8:]
             require(e[0]>0 and e[0]%2==(local+1)%2 and e[0]<=r[8] and e[0] not in seen,
                     'duplicate or wrong alternating task turn')
+            if k in (0, 4):
+                previous=0
+            require(e[0]>previous, 'nonmonotonic same-kind capture slots')
+            previous=e[0]
             seen.add(e[0])
             # Events are grouped by boundary type; their turn numbers retain real order.
             require(e[1]>0 and e[2]>e[1] and e[3:6]==(1 if k<4 else 2,j,1)
                     and e[6]==e[0]-1 and e[7]==(1 if k<4 else 0),'entry/return/other-task boundary')
+            # Reference CNTPCT is shared across the four QEMU vCPUs;
+            # initialization samples it before secondary CPU startup.
+            require(w[7]<=e[1], 'capture precedes initialization counter')
+            cpu_intervals.setdefault(cpu, []).append((e[0], e[1], e[2]))
             require(c[19:30]==tuple(seed+x for x in range(19,30)), 'x19-x29 preservation')
             require(c[37]==seed, 'TPIDR preservation')
             require(c[38:102]==tuple(v for q in range(32) for v in (seed+128+q,seed+256+q)),
@@ -234,7 +301,26 @@ def check(data, config):
             else:
                 require(c[36]==8 and c[34]>>26==0x15 and c[34]&0xffff==0x606,
                         'fault/unknown SVC counted as successful syscall boundary')
+        # Reference EL0 publishes ready once and never clears it. Until either
+        # capture lane is full, every subsequent turn must occupy a slot.
+        first_full_turn = min(r[32 + 3*EVENT], r[32 + 7*EVENT])
+        require(all(turn in seen for turn in range(min(seen), first_full_turn, 2)),
+                'missing ready capture')
+        cpu_terminal.setdefault(cpu, []).append((r[8], max(seen)))
         counts.append({'cpu':cpu,'context':local,'timer':r[4],'svc':r[5],'turns':r[8]})
+    # Producer serializes both local contexts on each reference CPU. The
+    # stored rows group by context/boundary, not by actual execution order.
+    for terminals in cpu_terminal.values():
+        earlier, later = sorted(terminals)
+        require(later[0]==earlier[0]+1, 'nonadjacent terminal task turns')
+        # The reference producer exits immediately on its final required
+        # capture. The other context may have completed its slots earlier.
+        require(later[0]==later[1], 'final execution turn missing capture')
+    for intervals in cpu_intervals.values():
+        ordered = sorted(intervals)
+        for previous, current in zip(ordered, ordered[1:]):
+            require(previous[0] < current[0] and previous[2] <= current[1],
+                    'overlapping or reversed same-CPU register turns')
     return dict(status='STRUCTURE_VALID',native_acceptance_status='NOT_RUN',
                 scope='A06 register context subcase only',contexts=counts,
                 full_a06_verified=False,syscall_scope='architectural SVC, not POSIX syscall dispatch')

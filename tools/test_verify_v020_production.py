@@ -301,6 +301,59 @@ class W11Validation(unittest.TestCase):
         at = lines.index(row)
         self.rejects("retained chain identity", lines=lines[:at] + [row] + lines[at:])
 
+    def test_native_net_rejects_unrepresentable_chain_generation_and_order(self):
+        lines = w11_lines()
+        proof_at = next(i for i, line in enumerate(lines)
+                        if line.startswith("V020_SEC_D_NET_RESET_PROOF "))
+        custody = "V020_SEC_D_NET_RESET_CUSTODY a=1 b=1 c=1"
+        rx = "V020_SEC_D_NET_RESET_CHAIN_PUBLISHED a=0 b=0 c=1"
+        tx = "V020_SEC_D_NET_RESET_CHAIN_COMPLETE a=1 b=2 c=18446744073709551615"
+        # The current producer emits both proofs, then custody, then RX/TX
+        # chains in ascending slot order, regardless of their retained state.
+        proofs = lines[proof_at:proof_at + 2]
+        tail = lines[proof_at + 4:]
+        prefix = lines[:proof_at]
+        good = proofs + [custody, rx, tx]
+        self.assertEqual(len(self.check(lines=prefix + good + tail)[
+            "native_net_retained_chains"]), 2)
+        cases = {
+            "generation overflow": proofs + [custody, rx, tx.replace(
+                "18446744073709551615", "18446744073709551616")],
+            "custody before proofs": [custody] + proofs + [rx, tx],
+            "chain before custody": proofs + [rx, custody, tx],
+            "TX before RX": proofs + [custody, tx, rx],
+            "unknown state": good + ["V020_SEC_D_NET_RESET_CHAIN_UNKNOWN a=1 b=3 c=1"],
+            "bare record": good + ["V020_SEC_D_NET_RESET_CHAIN_COMPLETE"],
+        }
+        for name, records in cases.items():
+            with self.subTest(case=name):
+                self.rejects("native net retained chain identity|native net reset record order|malformed",
+                             lines=prefix + records + tail)
+
+    def test_native_net_reset_binds_terminal_window_and_rejects_truncation(self):
+        lines = w11_lines()
+        reset = "V020_SEC_D_NET_RESET"
+        records = [line for line in lines if line.startswith(reset)]
+        remaining = [line for line in lines if not line.startswith(reset)]
+        self.assertEqual(len(self.check(lines=lines)["native_net_retained_chains"]), 1)
+        cases = {}
+        for marker in ("V020_W11_NET_LISTEN", "V020_W11_NET_GUEST_END",
+                       "V020_W11_NET_ADMISSION", "V020_W11_NET_RELAY"):
+            index = next(i for i, line in enumerate(remaining) if line.startswith(marker))
+            cases["reset before " + marker] = remaining[:index] + records + remaining[index:]
+        for marker in ("V020_W11_PRODUCTION", "V020_PROD_SCOPE",
+                       "V020_PRODUCTION_SKELETON_PASS"):
+            index = next(i for i, line in enumerate(remaining) if line.startswith(marker))
+            cases["reset after " + marker] = remaining[:index + 1] + records + remaining[index + 1:]
+        for suffix in ("", "_PROOF", "_CUSTODY", "_UNCONFIRMED", "_FUTURE a=0 b=0 c=0"):
+            cases["unrecognized or truncated " + suffix] = lines + [reset + suffix]
+        for marker in ("V020_W11_NET_LISTEN", "V020_W11_NET_GUEST_END"):
+            cases["missing " + marker] = [line for line in lines if not line.startswith(marker)]
+            cases["truncated extra " + marker] = lines + [marker]
+        for name, invalid in cases.items():
+            with self.subTest(case=name):
+                self.rejects("native net reset|native net terminal|malformed", lines=invalid)
+
     def test_requires_policy_lock_accounting_consistent(self):
         for at, value in ((135, 0), (137, 3), (136, 1)):
             words = w11_words()

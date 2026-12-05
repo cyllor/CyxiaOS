@@ -30,6 +30,12 @@ DIRECT_BRANCH = re.compile(r"(?:b(?:l|\.[a-z]{2})?|(?:cb|tb)n?z)\b.*?(0x[0-9a-f]
 
 
 def stack_change(op, scope):
+    # WSP writes zero-extend into SP, so even immediate paired arithmetic
+    # is not a provable relative adjustment of the original 64-bit stack.
+    # CMP/CMN use WSP only as a source; WZR is a different destination.
+    elf64.require(not re.match(r"^\w+ wsp(?:,|$)", op)
+                  or op.startswith(("cmp wsp,", "cmn wsp,")),
+                  f"unmeasured WSP update in {scope}: {op}")
     arithmetic = SP_ARITHMETIC.fullmatch(op)
     if arithmetic:
         immediate = int(arithmetic[2], 0) << (12 if "lsl #12" in op else 0)

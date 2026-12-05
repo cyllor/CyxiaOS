@@ -245,6 +245,25 @@ class FailedLifecycleCaptureTests(unittest.TestCase):
                 self.assertEqual(events, ["capture", "terminate"])
                 self.assertEqual(result["failed_progress_budget"]["status"], "CAPTURED")
 
+    def test_refused_startup_rejects_contradictory_ready_witnesses(self):
+        from verify_v020_signed_resident import STARTUP
+        prefix = ["SMP_BOOT_OK a=4 b=15 c=0"]
+        status = "V020_RESIDENT_STATUS a=15 b=0 c=1"
+        good, _, _ = self.run_failure(prefix + [STARTUP, status], epoch=None,
+                                      budget_trace=False)
+        self.assertEqual(good["status"], "PASS", good)
+        for witness in ("V020_SIGNED_CONTROL_READY a=2 b=1 c=9",
+                        "V020_SIGNED_NET_READY a=2 b=1 c=443",
+                        "V020_SIGNED_BUSINESS_READY a=2 b=14 c=0",
+                        "V020_SIGNED_RESIDENT_BOOT a=2 b=8 c=0"):
+            for events in ([witness, STARTUP], [STARTUP, witness]):
+                with self.subTest(witness=witness, events=events):
+                    result, count, _ = self.run_failure(prefix + events + [status],
+                                                        epoch=None, budget_trace=False)
+                    self.assertEqual(result["status"], "FAIL", result)
+                    self.assertIn("after refused startup", result["error"])
+                    self.assertEqual(count, 0)
+
     def test_diagnostic_failure_does_not_replace_primary_error(self):
         result, count, events = self.run_failure([], capture_error=RuntimeError("diagnostic failure"))
         self.assertEqual(result["status"], "FAIL")
