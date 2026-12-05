@@ -1907,3 +1907,57 @@ fn wave5_capability_index_preserves_ids_and_revocation_scopes() {
     s.step(&mut v, 5, &mut b).unwrap();
     assert_eq!(v.results()[0].status, ItemStatus::Error(Error::Auth));
 }
+
+#[test]
+fn recovery_rejects_stale_layout_for_new_work_without_refilling_or_rejecting_other_cpu_receipts() {
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    let mut a = spec(901, 1, 1, 0, 10_000_000);
+    a.allowed_mask = 3;
+    s.admit(a, layout(1), 0).unwrap();
+    s.admit(spec(902, 1, 0, 0, 10_000_000), layout(1), 0)
+        .unwrap();
+    let unaffected = s.dispatch(0, layout(1), 0, 10).unwrap().unwrap();
+    let fault = s.dispatch(1, layout(1), 0, 10).unwrap().unwrap();
+    assert_eq!(
+        s.complete(fault, 11, RunState::Runnable, 11),
+        Err(Error::Budget)
+    );
+    let now = WINDOW_NS;
+    s.recover_cpu(1, layout(2), now).unwrap();
+    assert_eq!(s.dispatch(1, layout(1), now, 1), Err(Error::Stale));
+    assert_eq!(
+        s.admit(spec(903, 1, 1, 0, 10), layout(1), now),
+        Err(Error::Stale)
+    );
+    assert_eq!(s.bind_affinity(key(901), 3, layout(1)), Err(Error::Stale));
+    assert_eq!(s.relocate(key(901), 1, layout(1), now), Err(Error::Stale));
+    assert_eq!(
+        s.reserve_control(1, control_layout(1), now, 1),
+        Err(Error::Stale)
+    );
+    // This already-issued receipt on the unaffected CPU is still legitimate.
+    s.complete(unaffected, 10, RunState::Runnable, 10).unwrap();
+    s.set_runnable(key(901), false, now).unwrap();
+    assert_eq!(
+        s.dispatch_service(key(901), 0, layout(1), now, 1),
+        Err(Error::Stale)
+    );
+    assert_eq!(
+        s.dispatch_service(key(901), 1, layout(1), now, 1),
+        Err(Error::Stale)
+    );
+    let grant = s
+        .dispatch_service(key(901), 0, layout(2), now, 1)
+        .unwrap()
+        .unwrap();
+    s.complete(grant, 1, RunState::Blocked, now).unwrap();
+    assert_eq!(s.stats().actual_ns, 22);
+    assert!(s.admit(spec(903, 1, 1, 0, 10), layout(2), now).is_ok());
+    // A recovered CPU's floor survives window rollover and later no-op moves.
+    assert_eq!(
+        s.relocate(key(901), 1, layout(1), 2 * WINDOW_NS),
+        Err(Error::Stale)
+    );
+    assert_eq!(s.relocate(key(901), 1, layout(2), 2 * WINDOW_NS), Ok(()));
+}
