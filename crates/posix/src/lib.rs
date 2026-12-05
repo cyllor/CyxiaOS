@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 //! Bounded, single-UID POSIX file API subset. No architecture or raw user pointers.
 pub mod ancillary;
+mod byte_ring;
 pub use cyxia_contracts::ImageAbi;
 mod directory;
 mod links;
