@@ -63,6 +63,59 @@ def verify_build(build,source_root):
     return m
 
 
+def verify_reference_qmp_events(rows, version):
+    """Validate the reference recorder's asynchronous run-state evidence.
+
+    Request/reply shape is checked separately by _exchanges. Events can
+    arrive after a command reply, but must precede a dependent reply.
+    Wall-clock event timestamps are not used as execution time evidence.
+    """
+    import re
+    match = re.fullmatch(r'QEMU emulator version (\d+)\.(\d+)\.(\d+)(?: \(([^()]+)\))?',
+                         version.splitlines()[0])
+    require(match is not None, 'unrecognized QMP version identity')
+    major, minor, micro = map(int, match.groups()[:3])
+    greeting = rows[0]['message'].get('QMP')
+    require(type(greeting) is dict and type(greeting.get('version')) is dict,
+            'missing QMP greeting identity')
+    require(greeting['version'] == {'qemu': {'major': major, 'minor': minor, 'micro': micro},
+                                   'package': match.group(4) or ''}, 'QMP greeting version mismatch')
+    transitions = {'cont': 'RESUME', 'stop': 'STOP', 'quit': 'SHUTDOWN'}
+    pending = []
+    current = None
+    for row in rows[1:]:
+        message = row['message']
+        if row['direction'] == 'send':
+            current = message['execute']
+            if current in transitions:
+                pending.append(transitions[current])
+        elif 'event' in message:
+            event = message['event']
+            require(pending and pending[0] == event, 'unexpected or duplicate QMP event')
+            timestamp = message.get('timestamp')
+            require(type(timestamp) is dict and set(timestamp) == {'seconds', 'microseconds'}
+                    and type(timestamp['seconds']) is int and timestamp['seconds'] >= 0
+                    and type(timestamp['microseconds']) is int
+                    and 0 <= timestamp['microseconds'] < 1000000, 'invalid QMP event timestamp')
+            if event == 'SHUTDOWN':
+                data = message.get('data')
+                require(type(data) is dict and set(data) == {'guest', 'reason'}
+                        and data['guest'] is False and data['reason'] == 'host-qmp-quit',
+                        'unexpected QMP shutdown origin')
+            else:
+                require('data' not in message, 'unexpected QMP transition data')
+            pending.pop(0)
+        elif 'id' in message:
+            # A late event may be consumed by the next request, but not
+            # after that request's reply. Quit has no later request.
+            if current in ('cont', 'stop'):
+                require(pending in ([], [transitions[current]]), 'missing prior QMP transition')
+            else:
+                require(not pending, 'missing QMP transition before dependent reply')
+            current = None
+    require(not pending, 'missing final QMP transition')
+
+
 def verify_native(root,*,build,source_root,qemu_source):
     """Replay custody from caller-selected build/source/tools; ignore producer verdicts."""
     import base64
@@ -141,7 +194,9 @@ def verify_native(root,*,build,source_root,qemu_source):
     require(len(header)==40 and dtb[:40]==header and 40<=len(dtb)<=2*1024*1024
             and struct.unpack_from('>2I',header)==(0xd00dfeed,len(dtb)),'invalid captured DTB')
     validate_platform_dtb(dtb)
-    exchanges=_exchanges(doc('qmp-transcript.json'));state='preboot';stopped=False;seen=[];serial=bytearray();status=False
+    rows=doc('qmp-transcript.json');exchanges=_exchanges(rows)
+    verify_reference_qmp_events(rows, doc('tools.json')['qemu_version'])
+    state='preboot';stopped=False;seen=[];serial=bytearray();status=False
     queries=set()
     specs={'dtb-header.bin':(0x40000000,40),'platform.dtb':(0x40000000,len(dtb)),
            'config-observed.bin':(symbols['config']['pa'],128),

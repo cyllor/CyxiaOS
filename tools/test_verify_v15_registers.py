@@ -33,6 +33,57 @@ def fixture():
 
 
 class Contract(unittest.TestCase):
+    def test_reference_qmp_event_custody(self):
+        from verify_v13_boot_receipt import _exchanges
+        from verify_v15_registers import verify_reference_qmp_events
+        version = 'QEMU emulator version 10.2.2 (v10.2.2)'
+        rows = [{'direction': 'receive', 'message': {'QMP': {'version': {
+            'qemu': {'major': 10, 'minor': 2, 'micro': 2}, 'package': 'v10.2.2'},
+            'capabilities': ['oob']}}}]
+        for i, (command, event) in enumerate((('cont', 'RESUME'), ('stop', 'STOP'),
+                                               ('query-status', None), ('pmemsave', None),
+                                               ('cont', 'RESUME'), ('stop', 'STOP'),
+                                               ('query-status', None), ('pmemsave', None),
+                                               ('quit', 'SHUTDOWN')), 1):
+            rows.append({'direction': 'send', 'message': {'id': i, 'execute': command}})
+            if event:
+                m = {'event': event, 'timestamp': {'seconds': 1, 'microseconds': i}}
+                if event == 'SHUTDOWN':
+                    m['data'] = {'guest': False, 'reason': 'host-qmp-quit'}
+                rows.append({'direction': 'receive', 'message': m})
+            rows.append({'direction': 'receive', 'message': {'id': i, 'return': {}}})
+
+        def verify(transcript):
+            _exchanges(transcript)
+            verify_reference_qmp_events(transcript, version)
+
+        verify(rows)
+        stop = next(i for i, r in enumerate(rows) if r['message'].get('event') == 'STOP')
+        late = copy.deepcopy(rows)
+        late[stop], late[stop+1] = late[stop+1], late[stop]
+        verify(late)  # Event delivery after the reply is legal.
+        late = copy.deepcopy(rows)
+        late.insert(stop+2, late.pop(stop))
+        verify(late)  # The next request can receive a queued STOP.
+        for kind in ('missing', 'resume', 'reset', 'version', 'shutdown', 'duplicate', 'late'):
+            x = copy.deepcopy(rows)
+            if kind == 'missing':
+                x.pop(stop)
+            elif kind in ('resume', 'reset'):
+                event = copy.deepcopy(x[stop]); event['message']['event'] = kind.upper()
+                x.insert(stop+4, event)
+            elif kind == 'version':
+                x[0]['message']['QMP']['version']['qemu']['micro'] = 3
+            elif kind == 'shutdown':
+                x[-2]['message']['data'] = {'guest': True, 'reason': 'guest-shutdown'}
+            elif kind == 'duplicate':
+                x.insert(stop+1, copy.deepcopy(x[stop]))
+            else:
+                x.insert(stop+4, x.pop(stop))
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                verify(x)
+
+
     def test_platform_queries_are_required_exactly_once(self):
         platform={'cpus':[{'cpu-index':i} for i in range(4)],'memory':{'base-memory':1024**3}}
         seen=set()
