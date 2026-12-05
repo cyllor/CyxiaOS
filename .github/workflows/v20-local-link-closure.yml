@@ -136,3 +136,48 @@ jobs:
           retention-days: 7
           compression-level: 0
           path: ${{ runner.temp }}/f09-target/
+
+
+  # Host component and cross-ISA compile evidence for retained receipt history.
+  # This does not attest native device effects, FLUSH, or G4/G5 acceptance.
+  f13-receipt-history-regression:
+    if: github.event_name == 'pull_request' && github.base_ref == 'CyxiaOS-V0.30'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      RUSTUP_TOOLCHAIN: '1.95.0'
+      RUST_MIN_STACK: '16777216'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Record exact source and install pinned toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/receipt-history"
+          git rev-parse HEAD > "$RUNNER_TEMP/receipt-history/commit.txt"
+          git rev-parse HEAD^{tree} > "$RUNNER_TEMP/receipt-history/tree.txt"
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat --target x86_64-unknown-none
+          rustup override set 1.95.0
+          rustc -vV > "$RUNNER_TEMP/receipt-history/rustc.txt"
+          cargo -V > "$RUNNER_TEMP/receipt-history/cargo.txt"
+          cargo fetch --locked
+          printf '%s\n' 'HOST_COMPONENT_ONLY; native receipt reconciliation NOT_RUN' > "$RUNNER_TEMP/receipt-history/scope.txt"
+      - name: Verify exact receipt history and retain negative controls
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/receipt-history"
+          cargo test --locked --offline -p cyxia-kernel-core --lib file_receipt_store_v0199 -- --list 2>&1 | tee "$out/receipt-list.log"
+          for name in current_receipt_survives_independent_shared_home_updates straddling_receipt_21_survives_independent_shared_home_updates straddling_receipt_42_survives_independent_shared_home_updates straddling_receipt_85_survives_independent_shared_home_updates straddling_receipt_106_survives_independent_shared_home_updates generic_writer_retains_without_resident_history_index historical_proof_rejects_missing_receipt_and_index_homes historical_bound_cannot_prove_current_done_or_wrong_transaction_identity historical_unknown_still_requires_effect_and_reservation missing_terminal_commit_cannot_reopen_writer_or_prove_terminal historical_receipt_cannot_be_confirmed_at_a_different_slot; do
+            grep -Fq "file_receipt_store_v0199::reconcile::tests::$name: test" "$out/receipt-list.log"
+          done
+          cargo test --locked --offline -p cyxia-kernel-core --lib file_receipt_store_v0199 -- --test-threads=1 2>&1 | tee "$out/receipt-tests.log"
+          cargo test --locked --offline -p cyxia-kernel-core --lib recovery_v1 -- --test-threads=1 2>&1 | tee "$out/recovery-tests.log"
+          cargo check --locked --offline -p cyxia-kernel-core --target aarch64-unknown-none-softfloat 2>&1 | tee "$out/arm-check.log"
+          cargo check --locked --offline -p cyxia-kernel-core --target x86_64-unknown-none 2>&1 | tee "$out/x86-check.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: f13-receipt-history-evidence-${{ github.sha }}
+          retention-days: 7
+          path: ${{ runner.temp }}/receipt-history/
