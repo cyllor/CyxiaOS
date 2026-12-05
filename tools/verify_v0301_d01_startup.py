@@ -76,9 +76,11 @@ def decode_applied(control, boot, controller, plan, version):
 def budget_prefix(raw, generations, ordinary_start=None):
     """Summarize the physically complete prefix even when the trace has yet to seal."""
     require(len(raw) == SIGNED_EARLY_TRACE_BYTES, "unexpected dense budget trace extent")
-    magic, version, count, wall, counter, before, *_ = SIGNED_HEADER.unpack_from(raw)
+    header = SIGNED_HEADER.unpack_from(raw)
+    magic, version, count, wall, counter, before = header[:6]
+    initial_counter = counter
     sealed = count != 0
-    require((sealed and (magic, version) == (SIGNED_MAGIC, 3) and count <= SIGNED_EARLY_CAPACITY)
+    require((sealed and (magic, version) == (SIGNED_MAGIC, 3) and count < SIGNED_EARLY_CAPACITY)
             or (not sealed and magic in (0, SIGNED_MAGIC) and version in (0, 3)),
             "invalid dense budget trace header")
     start = SIGNED_HEADER.size + SIGNED_FRAME_SPAN.size
@@ -129,6 +131,15 @@ def budget_prefix(raw, generations, ordinary_start=None):
         complete += 1
     if sealed:
         require(complete == count, "malformed sealed budget trace")
+        # The native producer publishes count only after the endpoint and
+        # stops recording at seal. Its unused rows and alignment padding
+        # remain zero. Preserve live/partially written prefix handling below.
+        require((wall, counter) == header[9:11],
+                "sealed budget endpoint differs from final record")
+        require(header[11] == counter - initial_counter,
+                "sealed budget charge differs from recorded CPU delta")
+        require(not any(memoryview(raw)[start + count * SIGNED_ROW.size:]),
+                "unexpected unused sealed budget trace bytes")
     else:
         require(not any(map(any, prefix[complete + 1:])), "hole in native budget trace prefix")
     return dict(sealed=sealed, complete_rows=complete, ordinary_start_ns=ordinary_start,
