@@ -601,8 +601,16 @@ impl<'a> AddressSpace<'a> {
     /// Observe clears across leaf tables under the exclusive address-space owner.
     /// Each leaf takes its own alias lease; this is not an atomic range transaction.
     /// The count describes this call only, not page identities or release evidence.
-    pub fn unmap_range_report(&mut self, address: u64, pages: usize) -> PteRevokeRunReport {
-        self.unmap_range_report_with(address, pages, |space, address, count| {
+    /// `max_scan_pages` must come from the caller's admitted work allowance. It
+    /// bounds the entire requested span, including holes, not only actual clears.
+    /// This is an internal candidate guard, not budget admission or a time proof.
+    pub fn unmap_range_report(
+        &mut self,
+        address: u64,
+        pages: usize,
+        max_scan_pages: usize,
+    ) -> PteRevokeRunReport {
+        self.unmap_range_report_with(address, pages, max_scan_pages, |space, address, count| {
             space.unmap_table_run_report(address, count)
         })
     }
@@ -610,6 +618,7 @@ impl<'a> AddressSpace<'a> {
         &mut self,
         address: u64,
         pages: usize,
+        max_scan_pages: usize,
         mut revoke: impl FnMut(&mut Self, u64, usize) -> PteRevokeRunReport,
     ) -> PteRevokeRunReport {
         let mut cleared_pages = 0;
@@ -630,6 +639,9 @@ impl<'a> AddressSpace<'a> {
             }
             if self.resident_cpus() != 0 {
                 return Err(Error::Active);
+            }
+            if pages > max_scan_pages {
+                return Err(Error::Capacity);
             }
             let mut cursor = address;
             let mut remaining = pages;
@@ -1176,7 +1188,7 @@ mod revoke_report_tests {
                     let epoch = space.epoch();
                     let mut calls = 0;
                     let mut left = limit;
-                    let report = space.unmap_range_report_with(start, 4, |s, address, count| {
+                    let report = space.unmap_range_report_with(start, 4, 4, |s, address, count| {
                         calls += 1;
                         assert_eq!(count, 2);
                         assert_eq!(address, start + (calls - 1) * 2 * PAGE_BYTES);
@@ -1205,12 +1217,15 @@ mod revoke_report_tests {
                     );
                     assert_eq!(space.epoch() - epoch, cleared as u64);
                     assert_eq!(
-                        space.unmap_range_report(start, 4).cleared_pages,
-                        second.saturating_sub(limit)
+                        space.unmap_range_report(start, 4, 4),
+                        PteRevokeRunReport {
+                            result: Ok(()),
+                            cleared_pages: second.saturating_sub(limit),
+                        }
                     );
                     assert_eq!(space.epoch() - epoch, (first + second) as u64);
                     assert_eq!(
-                        space.unmap_range_report(start, 4),
+                        space.unmap_range_report(start, 4, 4),
                         PteRevokeRunReport {
                             result: Ok(()),
                             cleared_pages: 0
@@ -1236,9 +1251,10 @@ mod revoke_report_tests {
                 (VA + 1, 1, Err(Error::Address)),
                 (VA + 1, 0, Ok(())),
             ] {
-                let report = space.unmap_range_report_with(address, pages, |_, _, _| {
-                    panic!("invalid request must not reach leaf")
-                });
+                let report =
+                    space.unmap_range_report_with(address, pages, usize::MAX, |_, _, _| {
+                        panic!("invalid request must not reach leaf")
+                    });
                 assert_eq!(
                     report,
                     PteRevokeRunReport {
@@ -1250,7 +1266,7 @@ mod revoke_report_tests {
             space
                 .residents
                 .store(1, core::sync::atomic::Ordering::Release);
-            let active = space.unmap_range_report_with(last, 1, |_, _, _| {
+            let active = space.unmap_range_report_with(last, 1, 1, |_, _, _| {
                 panic!("active root must not reach leaf")
             });
             space
@@ -1266,6 +1282,119 @@ mod revoke_report_tests {
             assert_eq!(space.epoch(), epoch);
             assert!(space.translate(last).is_some());
         });
+    }
+
+    #[test]
+    fn range_report_bounds_scan_span_before_any_leaf() {
+        with_space(|space| {
+            let start = VA + 511 * PAGE_BYTES;
+            space.map(start, PA, UserPermissions::RW).unwrap();
+            let epoch = space.epoch();
+            for (address, pages, limit) in [(start, 514, 513), (start, 1, 0), (VA, 514, 1)] {
+                let mut calls = 0;
+                let report = space.unmap_range_report_with(address, pages, limit, |_, _, _| {
+                    calls += 1;
+                    PteRevokeRunReport {
+                        result: Ok(()),
+                        cleared_pages: 0,
+                    }
+                });
+                assert_eq!(
+                    report,
+                    PteRevokeRunReport {
+                        result: Err(Error::Capacity),
+                        cleared_pages: 0
+                    }
+                );
+                assert_eq!(calls, 0);
+                assert_eq!(space.epoch(), epoch);
+                assert!(space.translate(start).is_some());
+            }
+            assert_eq!(
+                space.unmap_range_report(start, 0, 0),
+                PteRevokeRunReport {
+                    result: Ok(()),
+                    cleared_pages: 0
+                }
+            );
+            assert_eq!(
+                space.unmap_range_report(start, 514, 514),
+                PteRevokeRunReport {
+                    result: Ok(()),
+                    cleared_pages: 1
+                }
+            );
+            assert_eq!(space.epoch() - epoch, 1);
+        });
+    }
+
+    #[test]
+    fn range_report_stops_at_first_or_middle_failed_leaf() {
+        for failed_leaf in 0..2 {
+            with_space(|space| {
+                let start = VA + 511 * PAGE_BYTES;
+                let offsets = [0u64, 1, 2, 513];
+                for i in offsets {
+                    space
+                        .map(
+                            start + i * PAGE_BYTES,
+                            PA + i * PAGE_BYTES,
+                            UserPermissions::RW,
+                        )
+                        .unwrap();
+                }
+                let epoch = space.epoch();
+                let mut calls = 0;
+                let report = space.unmap_range_report_with(start, 514, 514, |s, address, count| {
+                    let leaf = calls;
+                    calls += 1;
+                    assert_eq!(
+                        (address, count),
+                        [
+                            (start, 1),
+                            (start + PAGE_BYTES, 512),
+                            (start + 513 * PAGE_BYTES, 1)
+                        ][leaf]
+                    );
+                    if leaf == failed_leaf {
+                        s.unmap_table_run_report_with(address, count, |_, _, _, n| n - 1)
+                    } else {
+                        s.unmap_table_run_report(address, count)
+                    }
+                });
+                let cleared = if failed_leaf == 0 { 0 } else { 2 };
+                assert_eq!(calls, failed_leaf + 1);
+                assert_eq!(
+                    report,
+                    PteRevokeRunReport {
+                        result: Err(Error::Permissions),
+                        cleared_pages: cleared
+                    }
+                );
+                assert_eq!(space.epoch() - epoch, cleared as u64);
+                for (index, i) in offsets.iter().enumerate() {
+                    assert_eq!(
+                        space.translate(start + i * PAGE_BYTES).is_none(),
+                        index < cleared
+                    );
+                }
+                assert_eq!(
+                    space.unmap_range_report(start, 514, 514),
+                    PteRevokeRunReport {
+                        result: Ok(()),
+                        cleared_pages: 4 - cleared
+                    }
+                );
+                assert_eq!(space.epoch() - epoch, 4);
+                assert_eq!(
+                    space.unmap_range_report(start, 514, 514),
+                    PteRevokeRunReport {
+                        result: Ok(()),
+                        cleared_pages: 0
+                    }
+                );
+            });
+        }
     }
 
     #[test]
