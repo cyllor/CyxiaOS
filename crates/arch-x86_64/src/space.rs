@@ -1103,4 +1103,119 @@ mod revoke_report_tests {
             assert_eq!(space.epoch() - epoch, 1);
         });
     }
+
+    #[test]
+    fn retry_preserves_exact_effect_across_sparse_runs() {
+        let mut cases = 0;
+        for mask in 0u8..16 {
+            for layout in 0..3 {
+                let mut slots = [0u64; 4];
+                let mut len = 0;
+                for i in 0..4u64 {
+                    if mask & (1 << i) != 0 {
+                        slots[len] = i;
+                        len += 1;
+                    }
+                }
+                let present = &slots[..len];
+                for prefix in 0..=present.len() {
+                    with_space(|space| {
+                        for &i in present {
+                            let pa = PA + i * PAGE_BYTES * if layout == 1 { 2 } else { 1 };
+                            let perms = if layout == 2 && i % 2 == 1 {
+                                UserPermissions {
+                                    writable: false,
+                                    executable: false,
+                                }
+                            } else {
+                                UserPermissions::RW
+                            };
+                            space.map(VA + i * PAGE_BYTES, pa, perms).unwrap();
+                        }
+                        let epoch = space.epoch();
+                        let mut remaining = prefix;
+                        let first = space.unmap_table_run_report_with(VA, 4, |_, _, _, count| {
+                            let applied = remaining.min(count);
+                            remaining -= applied;
+                            applied
+                        });
+                        assert_eq!(remaining, 0);
+                        assert_eq!(first.cleared_pages, prefix);
+                        assert_eq!(
+                            first.result,
+                            if prefix == present.len() {
+                                Ok(())
+                            } else {
+                                Err(Error::Permissions)
+                            }
+                        );
+                        assert_eq!(space.epoch() - epoch, prefix as u64);
+                        for i in 0..4 {
+                            let live = present[prefix..].contains(&i);
+                            assert_eq!(space.translate(VA + i * PAGE_BYTES).is_some(), live);
+                        }
+                        // The exact original range is retried; the count is not a cursor.
+                        // We deliberately inject no progress, even after previous effects.
+                        let stalled = space.unmap_table_run_report_with(VA, 4, |_, _, _, _| 0);
+                        assert_eq!(stalled.cleared_pages, 0);
+                        assert_eq!(
+                            stalled.result,
+                            if prefix == present.len() {
+                                Ok(())
+                            } else {
+                                Err(Error::Permissions)
+                            }
+                        );
+                        assert_eq!(space.epoch() - epoch, prefix as u64);
+                        for i in 0..4 {
+                            assert_eq!(
+                                space.translate(VA + i * PAGE_BYTES).is_some(),
+                                present[prefix..].contains(&i)
+                            );
+                        }
+                        let retry = space.unmap_table_run_report(VA, 4);
+                        assert_eq!(retry.result, Ok(()));
+                        assert_eq!(retry.cleared_pages, present.len() - prefix);
+                        assert_eq!(space.epoch() - epoch, present.len() as u64);
+                        for i in 0..4 {
+                            assert!(space.translate(VA + i * PAGE_BYTES).is_none());
+                        }
+                        let repeated = space.unmap_table_run_report(VA, 4);
+                        assert_eq!(repeated.result, Ok(()));
+                        assert_eq!(repeated.cleared_pages, 0);
+                        assert_eq!(space.epoch() - epoch, present.len() as u64);
+                    });
+                    cases += 1;
+                }
+            }
+        }
+        assert_eq!(cases, 144);
+    }
+
+    #[test]
+    fn resident_and_cross_leaf_refusals_preserve_mapping() {
+        with_space(|space| {
+            let boundary = VA + 511 * PAGE_BYTES;
+            space.map(boundary, PA, UserPermissions::RW).unwrap();
+            let epoch = space.epoch();
+            let bad = space.unmap_table_run_report_with(boundary, 2, |_, _, _, _| {
+                panic!("cross-leaf refusal must not change aliases")
+            });
+            assert_eq!(bad.result, Err(Error::Address));
+            assert_eq!(bad.cleared_pages, 0);
+            space
+                .residents
+                .store(1, core::sync::atomic::Ordering::Release);
+            let active = space.unmap_table_run_report_with(boundary, 1, |_, _, _, _| {
+                panic!("resident refusal must not change aliases")
+            });
+            space
+                .residents
+                .store(0, core::sync::atomic::Ordering::Release);
+            assert_eq!(active.result, Err(Error::Active));
+            assert_eq!(active.cleared_pages, 0);
+            assert_eq!(space.epoch(), epoch);
+            assert!(space.translate(boundary).is_some());
+        });
+    }
 }
