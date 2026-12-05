@@ -139,6 +139,7 @@ struct Cpu {
     carry_control_spent: u64,
     carry_groups: [u64; MAX_GROUPS],
     quarantine_generation: u64,
+    recovery_generation_floor: u64,
     recovery_after: u64,
 }
 impl Cpu {
@@ -154,6 +155,7 @@ impl Cpu {
         carry_control_spent: 0,
         carry_groups: [0; MAX_GROUPS],
         quarantine_generation: 0,
+        recovery_generation_floor: 0,
         recovery_after: 0,
     };
 }
@@ -211,6 +213,15 @@ impl Scheduler {
             return Err(Error::Stale);
         }
         self.last_now = now;
+        Ok(())
+    }
+    // A successful recovery retires older placement snapshots for this CPU.
+    // This is only a lower bound on the legacy layout generation, not a new
+    // topology authority. Exact outstanding receipts are settled separately.
+    fn check_recovery_floor(&self, cpu: usize, generation: u64) -> Result<(), Error> {
+        if generation < self.cpus[cpu].recovery_generation_floor {
+            return Err(Error::Stale);
+        }
         Ok(())
     }
     fn group(&self, key: ObjectKey) -> Result<usize, Error> {
@@ -480,6 +491,7 @@ impl Scheduler {
         if !layout.permits(cpu) || spec.allowed_mask & (1u64 << cpu) == 0 {
             return Err(Error::Auth);
         }
+        self.check_recovery_floor(cpu, layout.generation)?;
         // Permanent request/identity failures cannot be hidden by temporary
         // pressure on an otherwise usable CPU.
         if spec.budget_ns == 0 || spec.budget_ns > CPU_BUDGET_NS || spec.minimum_ns > spec.budget_ns
@@ -619,6 +631,7 @@ impl Scheduler {
         if !layout.permits(cpu) {
             return Err(Error::Auth);
         }
+        self.check_recovery_floor(cpu, layout.generation)?;
         if maximum_ns == 0 || headroom_ns > WINDOW_NS {
             return Err(Error::Range);
         }
@@ -755,6 +768,8 @@ impl Scheduler {
         if !layout.permits(cpu) || !layout.permits(source) {
             return Err(Error::Auth);
         }
+        self.check_recovery_floor(source, layout.generation)?;
+        self.check_recovery_floor(cpu, layout.generation)?;
         if t.state != RunState::Blocked {
             return Err(Error::Conflict);
         }
@@ -1027,7 +1042,10 @@ impl Scheduler {
         if c.active.is_some() || c.control.is_some() {
             return Err(Error::Busy);
         }
-        if c.quarantine_generation == 0 || layout.generation <= c.quarantine_generation {
+        if c.quarantine_generation == 0
+            || layout.generation <= c.quarantine_generation
+            || layout.generation <= c.recovery_generation_floor
+        {
             return Err(Error::Stale);
         }
         if now < c.recovery_after {
@@ -1036,6 +1054,7 @@ impl Scheduler {
         if self.committed_ns(cpu) > CPU_BUDGET_NS {
             return Err(Error::Capacity);
         }
+        self.cpus[cpu].recovery_generation_floor = layout.generation;
         self.cpus[cpu].quarantine_generation = 0;
         self.stats.quarantine_mask &= !(1u64 << cpu);
         Ok(())
@@ -1059,6 +1078,12 @@ impl Scheduler {
         }
         if mask & (1u64 << old.cpu) == 0 {
             return Err(Error::Busy);
+        }
+        let mut requested = mask;
+        while requested != 0 {
+            let cpu = requested.trailing_zeros() as usize;
+            self.check_recovery_floor(cpu, layout.generation)?;
+            requested &= requested - 1;
         }
         self.threads[i]
             .as_mut()
@@ -1087,6 +1112,8 @@ impl Scheduler {
         if !layout.permits(cpu) || initial.spec.allowed_mask & (1u64 << cpu) == 0 {
             return Err(Error::Auth);
         }
+        self.check_recovery_floor(old, layout.generation)?;
+        self.check_recovery_floor(cpu, layout.generation)?;
         if self.cpus[cpu].quarantine_generation != 0 {
             return Err(Error::NotReady);
         }
@@ -1323,6 +1350,7 @@ impl Scheduler {
         {
             return Err(Error::Auth);
         }
+        self.check_recovery_floor(cpu, layout.generation)?;
         if required_ns == 0 || required_ns > CONTROL_BUDGET_NS || headroom_ns > WINDOW_NS {
             return Err(Error::Range);
         }

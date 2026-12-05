@@ -54,6 +54,21 @@ class RuntimeElf(unittest.TestCase):
         with self.assertRaises(ValueError): x86_64.boot_image(raw, runtime=True)
 
 class UserBuildInputs(unittest.TestCase):
+    def test_runtime_flags_preserve_tracked_serial_curve25519_backend(self):
+        import tomllib
+        tracked = tomllib.loads((os_x86.ROOT / '.cargo/config.toml').read_text())
+        flags = tracked['target'][x86_64.TARGET]['rustflags']
+        expected = 'curve25519_dalek_backend="serial"'
+        self.assertIn(expected, flags)
+        with patch.dict(os.environ, {}, clear=True):
+            actual = os_x86.build_environment({'effective': '/isolated/target'}, '/cc', None)
+        encoded = actual['CARGO_ENCODED_RUSTFLAGS'].split('\x1f')
+        cfg = [encoded[i + 1] for i, v in enumerate(encoded[:-1]) if v == '--cfg']
+        self.assertEqual([v for v in cfg if v.startswith('curve25519_dalek_backend=')], [expected])
+        self.assertIn('code-model=large', encoded)
+        self.assertNotIn('code-model=small', encoded)
+        self.assertEqual(encoded, os_x86.RUSTFLAGS)
+
     def test_standalone_qemu_requires_explicit_valid_firmware(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
