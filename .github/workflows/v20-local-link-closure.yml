@@ -94,3 +94,45 @@ jobs:
           name: v020-local-network-${{ github.sha }}
           retention-days: 7
           path: artifacts/local-network/
+
+  # Independent target-branch F09 evidence; does not replace the native graph
+  # or network gates and is not G4/G5 acceptance.
+  f09-timer-regression:
+    if: github.event_name == 'pull_request' && github.base_ref == 'CyxiaOS-V0.30'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      RUSTUP_TOOLCHAIN: '1.95.0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Capture exact target combination source
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/f09-target"
+          git rev-parse HEAD > "$RUNNER_TEMP/f09-target/commit.txt"
+          git rev-parse HEAD^{tree} > "$RUNNER_TEMP/f09-target/tree.txt"
+          git archive --format=tar.gz --prefix=CyxiaOS/ HEAD > "$RUNNER_TEMP/f09-target/source.tar.gz"
+          (cd "$RUNNER_TEMP/f09-target"; sha256sum source.tar.gz > SHA256SUMS)
+      - name: Install pinned toolchain and target libraries
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat --target x86_64-unknown-none
+          rustup override set 1.95.0
+          rustc -vV > "$RUNNER_TEMP/f09-target/rustc.txt"
+          cargo -V > "$RUNNER_TEMP/f09-target/cargo.txt"
+          cargo fetch --locked
+      - name: Execute F09 component tests and cross-ISA checks
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p cyxia-prototype --test domain_platform 2>&1 | tee "$RUNNER_TEMP/f09-target/domain-platform.log"
+          cargo check --locked --offline -p cyxia-prototype --target aarch64-unknown-none-softfloat 2>&1 | tee "$RUNNER_TEMP/f09-target/arm-check.log"
+          cargo check --locked --offline -p cyxia-prototype --target x86_64-unknown-none 2>&1 | tee "$RUNNER_TEMP/f09-target/x86-check.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: f09-target-evidence-${{ github.sha }}
+          retention-days: 7
+          compression-level: 0
+          path: ${{ runner.temp }}/f09-target/
