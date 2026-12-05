@@ -3,6 +3,7 @@
 pub mod authority;
 pub mod budget;
 pub mod configuration;
+pub mod container;
 pub mod discovery;
 pub mod recovery;
 pub mod scheduling;
