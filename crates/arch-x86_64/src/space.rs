@@ -598,6 +598,58 @@ impl<'a> AddressSpace<'a> {
             aliases.change_run(physical, Some(old), None, count)
         })
     }
+    /// Observe clears across leaf tables under the exclusive address-space owner.
+    /// Each leaf takes its own alias lease; this is not an atomic range transaction.
+    /// The count describes this call only, not page identities or release evidence.
+    pub fn unmap_range_report(&mut self, address: u64, pages: usize) -> PteRevokeRunReport {
+        self.unmap_range_report_with(address, pages, |space, address, count| {
+            space.unmap_table_run_report(address, count)
+        })
+    }
+    fn unmap_range_report_with(
+        &mut self,
+        address: u64,
+        pages: usize,
+        mut revoke: impl FnMut(&mut Self, u64, usize) -> PteRevokeRunReport,
+    ) -> PteRevokeRunReport {
+        let mut cleared_pages = 0;
+        let result = (|| {
+            if pages == 0 {
+                return Ok(());
+            }
+            Self::address(address)?;
+            let bytes = u64::try_from(pages)
+                .ok()
+                .and_then(|n| n.checked_mul(PAGE_BYTES))
+                .ok_or(Error::Address)?;
+            if address
+                .checked_add(bytes)
+                .is_none_or(|end| end > 0x0000_8000_0000_0000)
+            {
+                return Err(Error::Address);
+            }
+            if self.resident_cpus() != 0 {
+                return Err(Error::Active);
+            }
+            let mut cursor = address;
+            let mut remaining = pages;
+            while remaining != 0 {
+                let count = remaining.min(512 - ((cursor / PAGE_BYTES) & 511) as usize);
+                let report = revoke(self, cursor, count);
+                assert!(report.cleared_pages <= count, "invalid leaf revoke count");
+                // Sum actual effects even on the failing leaf; total <= pages.
+                cleared_pages += report.cleared_pages;
+                report.result?;
+                cursor += count as u64 * PAGE_BYTES;
+                remaining -= count;
+            }
+            Ok(())
+        })();
+        PteRevokeRunReport {
+            result,
+            cleared_pages,
+        }
+    }
     fn unmap_table_run_report_with(
         &mut self,
         address: u64,
@@ -1101,6 +1153,118 @@ mod revoke_report_tests {
             assert_eq!(space.unmap_table_run(VA, 2), Ok(()));
             assert_eq!(space.unmap_table_run(VA + 1, 1), Err(Error::Address));
             assert_eq!(space.epoch() - epoch, 1);
+        });
+    }
+
+    #[test]
+    fn range_report_keeps_earlier_leaf_and_failing_leaf_effects() {
+        for mask in 0u8..16 {
+            for limit in 0..=2 {
+                with_space(|space| {
+                    let start = VA + 510 * PAGE_BYTES;
+                    for i in 0..4 {
+                        if mask & (1 << i) != 0 {
+                            space
+                                .map(
+                                    start + i * PAGE_BYTES,
+                                    PA + i * PAGE_BYTES,
+                                    UserPermissions::RW,
+                                )
+                                .unwrap();
+                        }
+                    }
+                    let epoch = space.epoch();
+                    let mut calls = 0;
+                    let mut left = limit;
+                    let report = space.unmap_range_report_with(start, 4, |s, address, count| {
+                        calls += 1;
+                        assert_eq!(count, 2);
+                        assert_eq!(address, start + (calls - 1) * 2 * PAGE_BYTES);
+                        if calls == 1 {
+                            s.unmap_table_run_report(address, count)
+                        } else {
+                            s.unmap_table_run_report_with(address, count, |_, _, _, n| {
+                                let actual = n.min(left);
+                                left -= actual;
+                                actual
+                            })
+                        }
+                    });
+                    let first = (mask & 3).count_ones() as usize;
+                    let second = (mask >> 2).count_ones() as usize;
+                    let cleared = first + second.min(limit);
+                    assert_eq!(calls, 2);
+                    assert_eq!(report.cleared_pages, cleared);
+                    assert_eq!(
+                        report.result,
+                        if second > limit {
+                            Err(Error::Permissions)
+                        } else {
+                            Ok(())
+                        }
+                    );
+                    assert_eq!(space.epoch() - epoch, cleared as u64);
+                    assert_eq!(
+                        space.unmap_range_report(start, 4).cleared_pages,
+                        second.saturating_sub(limit)
+                    );
+                    assert_eq!(space.epoch() - epoch, (first + second) as u64);
+                    assert_eq!(
+                        space.unmap_range_report(start, 4),
+                        PteRevokeRunReport {
+                            result: Ok(()),
+                            cleared_pages: 0
+                        }
+                    );
+                    for i in 0..4 {
+                        assert!(space.translate(start + i * PAGE_BYTES).is_none());
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn range_report_rejects_whole_invalid_range_before_any_leaf() {
+        with_space(|space| {
+            let last = 0x0000_8000_0000_0000 - PAGE_BYTES;
+            space.map(last, PA, UserPermissions::RW).unwrap();
+            let epoch = space.epoch();
+            for (address, pages, expected) in [
+                (last, 2, Err(Error::Address)),
+                (VA, usize::MAX, Err(Error::Address)),
+                (VA + 1, 1, Err(Error::Address)),
+                (VA + 1, 0, Ok(())),
+            ] {
+                let report = space.unmap_range_report_with(address, pages, |_, _, _| {
+                    panic!("invalid request must not reach leaf")
+                });
+                assert_eq!(
+                    report,
+                    PteRevokeRunReport {
+                        result: expected,
+                        cleared_pages: 0
+                    }
+                );
+            }
+            space
+                .residents
+                .store(1, core::sync::atomic::Ordering::Release);
+            let active = space.unmap_range_report_with(last, 1, |_, _, _| {
+                panic!("active root must not reach leaf")
+            });
+            space
+                .residents
+                .store(0, core::sync::atomic::Ordering::Release);
+            assert_eq!(
+                active,
+                PteRevokeRunReport {
+                    result: Err(Error::Active),
+                    cleared_pages: 0
+                }
+            );
+            assert_eq!(space.epoch(), epoch);
+            assert!(space.translate(last).is_some());
         });
     }
 
