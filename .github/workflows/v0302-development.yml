@@ -47,7 +47,11 @@ jobs:
             tools.test_os_x86 tools.test_verify_v020_resident \
             tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
             tools.test_boot_disk_consumers test_prototype_entrypoints test_prototype_validation_lanes \
+            tools.test_verify_v0302_design_custody tools.test_reconcile_v0302_proof_review \
+            tools.test_verify_v0302_test_registry_candidate \
             2>&1 | tee artifacts/v0302-host/python.log
+          python3 -B -m tools.verify_v0302_test_registry_candidate --check \
+            2>&1 | tee artifacts/v0302-host/registry-review.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
