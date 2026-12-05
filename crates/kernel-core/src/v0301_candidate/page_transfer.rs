@@ -9,7 +9,7 @@
 //! free-list storage still need native integration.
 //! This candidate uses a bounded root inventory, not the entire RAM allocator.
 use super::pages::{DelegationIndex, FRAME_COUNT, Owner};
-use super::quota::{GroupDelegation, LocalQuota, QuotaRoot};
+use super::quota::{GroupDelegation, LocalQuota, PageRequestLedger, QuotaRoot};
 use crate::{
     control_plane::Error as QuotaError,
     frame_meta_v0199::{Handle, Ledger, Owner as FrameOwner},
@@ -240,6 +240,7 @@ pub struct Custody<const R: usize> {
     generation: u64,
     pool_bytes: usize,
     quotas: QuotaRoot,
+    page_requests_issued: bool,
 }
 
 const _: () = assert!(
@@ -262,6 +263,7 @@ impl<const R: usize> Custody<R> {
             generation: 1,
             pool_bytes: 0,
             quotas: QuotaRoot::new(),
+            page_requests_issued: false,
         })
     }
 
@@ -391,6 +393,23 @@ impl<const R: usize> Custody<R> {
         )?;
         self.generation = version;
         Ok(quotas)
+    }
+
+    /// Create the one request ledger for the registered root. The boot owner
+    /// retains it under the page admission gate, independently of transfer
+    /// custody and local shard lifetimes.
+    pub fn take_page_request_ledger<const N: usize>(
+        &mut self,
+    ) -> Result<PageRequestLedger<N>, QuotaError> {
+        if self.table == 0 {
+            return Err(QuotaError::NotReady);
+        }
+        if self.page_requests_issued {
+            return Err(QuotaError::Busy);
+        }
+        let requests = PageRequestLedger::new(self.boot, self.table)?;
+        self.page_requests_issued = true;
+        Ok(requests)
     }
 
     pub fn generation(&self) -> u64 {
