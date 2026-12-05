@@ -14,12 +14,13 @@ struct Span {
 }
 
 impl Span {
-    const fn free(pages: u16) -> Self {
+    const fn uniform(pages: u16, available: bool) -> Self {
+        let run = if available { pages } else { 0 };
         Self {
             pages,
-            prefix: pages,
-            suffix: pages,
-            longest: pages,
+            prefix: run,
+            suffix: run,
+            longest: run,
         }
     }
 
@@ -70,15 +71,15 @@ pub(super) struct FreeRanges {
 
 impl FreeRanges {
     pub(super) const fn new() -> Self {
-        let mut spans = [Span::free(0); 2 * LEAVES];
+        let mut spans = [Span::uniform(0, true); 2 * LEAVES];
         let mut node = LEAVES;
         while node < LEAVES + BLOCKS {
-            spans[node] = Span::free(LEAF_PAGES as u16);
+            spans[node] = Span::uniform(LEAF_PAGES as u16, true);
             node += 1;
         }
         node = LEAVES - 1;
         while node != 0 {
-            spans[node] = Span::free(spans[2 * node].pages + spans[2 * node + 1].pages);
+            spans[node] = Span::uniform(spans[2 * node].pages + spans[2 * node + 1].pages, true);
             node -= 1;
         }
         Self { spans }
@@ -119,11 +120,18 @@ impl FreeRanges {
     }
 
     pub(super) fn refresh(&mut self, slots: &[u16; PAGE_COUNT], start: usize, pages: usize) {
+        let end = start + pages;
         let mut first = LEAVES + start / LEAF_PAGES;
-        let mut last = LEAVES + (start + pages - 1) / LEAF_PAGES;
+        let mut last = LEAVES + (end - 1) / LEAF_PAGES;
         for node in first..=last {
             let at = (node - LEAVES) * LEAF_PAGES;
-            self.spans[node] = Span::from_slots(&slots[at..at + LEAF_PAGES]);
+            // A committed map or unmap changes the whole range to one state.
+            // Only the two partial leaves can contain both states.
+            self.spans[node] = if start <= at && at + LEAF_PAGES <= end {
+                Span::uniform(LEAF_PAGES as u16, slots[at] == UNMAPPED)
+            } else {
+                Span::from_slots(&slots[at..at + LEAF_PAGES])
+            };
         }
         while first > 1 {
             first /= 2;
