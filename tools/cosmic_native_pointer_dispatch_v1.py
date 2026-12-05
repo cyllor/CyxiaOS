@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 import build_cosmic_comp_linux_v5 as parent
+import cosmic_native_compositor_performance as performance
 import cosmic_native_pointer_motion_v1 as motion
 import os_x86
 from native_session import DEFAULT_NATIVE_LOCK, idle_native_host, native_lease
@@ -28,11 +29,11 @@ def inputs():
             and base.digest(PATCH) == policy['patch_sha256'], 'Invalid motion dispatch policy')
     motion_policy, files = motion.inputs()
     files.update({str(p.relative_to(base.ROOT)): base.digest(p)
-                  for p in (policy_file, PATCH, PORT / 'LICENSE')})
+                  for p in (policy_file, PATCH, PORT / 'LICENSE', *performance.FILES)})
     return policy, motion_policy, files
 
 
-def patch_source(stage, policy, motion_policy):
+def patch_source(stage, policy, motion_policy, cache=None):
     motion.prepare_baseline(stage, motion_policy)
     motion.apply(stage, motion_policy)
     before = base.tree_identity(stage)['files']
@@ -46,7 +47,8 @@ def patch_source(stage, policy, motion_policy):
             'Unexpected motion dispatch source changes')
     for relative, digest in policy['patched_sources'].items():
         require(base.digest(stage / relative) == digest, 'Wrong motion dispatch postimage')
-    return tree
+    performance.apply(stage, cache if cache is not None else base.ROOT / 'artifacts/cosmic-comp-cache')
+    return base.tree_identity(stage)
 
 
 def build(args):
@@ -78,7 +80,7 @@ def build(args):
             env['CARGO_ENCODED_RUSTFLAGS'] = '\x1f'.join(flags)
             report['reused_target'] = dict(build=str(origin), report_sha256=base.digest(receipt),
                                           native=native_tree, native_path=str(native))
-        report['source_tree'] = patch_source(stage, policy, motion_policy)
+        report['source_tree'] = patch_source(stage, policy, motion_policy, args.cache)
         shutil.copytree(stage, output / 'source', symlinks=True, dirs_exist_ok=True)
         for name, applied in [('native-pointer-motion-v1', motion_policy),
                               (PORT.name, policy)]:
@@ -86,7 +88,9 @@ def build(args):
                                           patch_sha256=applied['patch_sha256'],
                                           before=applied['base_sources'], after=applied['patched_sources']))
         report['pointer_dispatch'] = dict(kind=KIND, inputs=files, producers=producers)
-        original_compile(report, cargo, env, control, stage, output, *options)
+        performance_policy = base.load_json(performance.PORT / 'source-policy.json')
+        original_compile(report, cargo, env, control, stage, output, *options,
+                         graph_sha256=performance_policy['normalized_graph_sha256'])
         validate_reuse(report)
         require(inputs()[2] == files and os_x86.producer_sources(__file__) == producers,
                 'Motion dispatch producer or source changed')
@@ -134,7 +138,7 @@ def validate(build):
     with tempfile.TemporaryDirectory(prefix='cyx-dispatch-verify-') as tmp:
         stage = Path(tmp).resolve() / 'source'
         parent.export(original, stage)
-        require(patch_source(stage, policy, motion_policy) == report['source_tree']
+        require(patch_source(stage, policy, motion_policy, Path(report['cargo_cache'])) == report['source_tree']
                 == base.tree_identity(build / 'source'), 'Motion dispatch source tree changed')
     for relative, digest in report['retained_logs'].items():
         require(base.digest(build / relative) == digest, 'Motion dispatch build log changed')

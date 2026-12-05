@@ -62,6 +62,14 @@ class NativePointerDamage(unittest.TestCase):
                                cwd=tmp, check=True, capture_output=True)
                 self.assertEqual(hashlib.sha256((tmp / relative).read_bytes()).hexdigest(),
                                  layer['patched_sources'][relative])
+                scanout = PORT.parent / 'native-compositor-performance-v1'
+                policy = json.loads((scanout / 'source-policy.json').read_text())
+                patch = scanout / 'native-scanout.patch'
+                self.assertEqual(hashlib.sha256(patch.read_bytes()).hexdigest(), policy['scanout_sha256'])
+                subprocess.run(['git', 'apply', f'--include={relative}', str(patch)],
+                               cwd=tmp, check=True, capture_output=True)
+                self.assertEqual(hashlib.sha256((tmp / relative).read_bytes()).hexdigest(),
+                                 policy['scanout_sources'][relative]['after'])
             presentation = folder / 'native/presentation.rs'
             presentation.write_text(presentation.read_text() + '\n' +
                                     (ROOT / 'tests/host/cosmic_tile_capacity.rs').read_text() + '\n' +
@@ -76,6 +84,8 @@ class NativePointerDamage(unittest.TestCase):
                 command.extend(['--cfg', 'cyxia_damage_baseline'])
             if disjoint:
                 command.extend(['--cfg', 'cyxia_damage_regions'])
+            if disjoint and not regions_baseline:
+                command.extend(['--cfg', 'cyxia_native_scanout'])
             compiled = subprocess.run(command, capture_output=True, text=True, timeout=60)
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             command = [str(tmp / 'tests'), '--nocapture', '--test-threads=1']

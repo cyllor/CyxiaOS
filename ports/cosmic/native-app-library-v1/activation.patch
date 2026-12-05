@@ -1,0 +1,75 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -13,6 +13,4 @@
+ use log::info;
+ 
+-use localize::localize;
+-
+ use crate::config::VERSION;
+ 
+@@ -24,6 +22,4 @@
+     info!("Cosmic App Library ({})", APP_ID);
+     info!("Version: {}", VERSION);
+-    // Prepare i18n
+-    localize();
+ 
+     app::run()
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -173,6 +173,41 @@
+ }
+ 
++// A secondary invocation only forwards an activation. Theme, font and window
++// settings are needed when this process becomes the GUI owner.
++#[cfg(feature = "cyxia-native")]
++fn activate_existing(args: &Args) -> Result<bool, iced::Error> {
++    if matches!(args.subcommand, Some(ApplicationsTasks::Run))
++        || std::env::var("COSMIC_SINGLE_INSTANCE").is_ok_and(|s| s == "0" || s.eq_ignore_ascii_case("false")) {
++        return Ok(false);
++    }
++    let Ok(connection) = zbus::blocking::Connection::session() else { return Ok(false); };
++    let id = crate::config::APP_ID;
++    let path = format!("/{}", id.replace('.', "/"));
++    let proxy = dbus_activation::DbusActivationInterfaceProxyBlocking::builder(&connection)
++        .destination(id).and_then(|b| b.path(path))
++        .and_then(|b| b.cache_properties(zbus::proxy::CacheProperties::No).build());
++    let Ok(mut proxy) = proxy else { return Ok(false); };
++    let mut data = HashMap::new();
++    for (field, variable) in [("activation-token", "XDG_ACTIVATION_TOKEN"), ("desktop-startup-id", "DESKTOP_STARTUP_ID")] {
++        if let Ok(value) = std::env::var(variable) { data.insert(field, value.into()); }
++    }
++    let result = match args.action() {
++        Some(action) => proxy.activate_action(&action.to_string(), args.args(), data),
++        None => proxy.activate(data),
++    };
++    match result {
++        Ok(()) => Ok(true),
++        Err(zbus::Error::MethodError(name, _, _)) if matches!(name.as_str(),
++            "org.freedesktop.DBus.Error.ServiceUnknown" | "org.freedesktop.DBus.Error.NameHasNoOwner"
++            | "org.freedesktop.DBus.Error.UnknownObject" | "org.freedesktop.DBus.Error.UnknownMethod") => Ok(false),
++        // Once a request was sent, an ambiguous reply must not toggle the window a second time.
++        Err(error) => Err(iced::Error::EventLoop(Box::new(error))),
++    }
++}
++
+ pub fn run() -> cosmic::iced::Result {
+     let args = Args::parse();
++    #[cfg(feature = "cyxia-native")]
++    if activate_existing(&args)? { return Ok(()); }
+     let settings = Settings::default()
+         .antialiasing(true)
+@@ -1296,5 +1331,7 @@
+ 
+     fn view_window<'a>(&'a self, id: SurfaceId) -> Element<'a, Message> {
+-        if self.dummy_id.is_some_and(|dummy| dummy == id) {
++        if self.dummy_id.is_some_and(|dummy| dummy == id)
++            || (id == SurfaceId::RESERVED && self.surface_state == SurfaceState::Hidden)
++        {
+             return horizontal().into();
+         }
+@@ -1859,4 +1896,5 @@
+ 
+     fn init(mut core: Core, flags: Args) -> (Self, iced::Task<cosmic::Action<Self::Message>>) {
++        crate::localize::localize();
+         core.set_keyboard_nav(false);
+         core.set_app_type(cosmic::core::AppType::System);

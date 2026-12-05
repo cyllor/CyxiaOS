@@ -1,0 +1,17 @@
+{
+  "patch_sha256": "1d5408f36659f733ddca0ade712acd12220d47ed3c814be14142019ebf4731ec",
+  "sources": {
+    "src/wayland/mod.rs": {
+      "before": "d8dbddbc2dc982e50f818b6e3d6dfefe549bac4f9443e10ccae82db33933ef37",
+      "after": "1dc55b403c5a621476deb6857e7f6ce98155025c08a1256215efd607a67172db"
+    },
+    "src/wayland/buffer.rs": {
+      "before": "be280ace266aecc63603079636e5af25c60117fcc5cb941dbe5fdb0a299bf752",
+      "after": "602f9dcbec589809443c12a3e61a0b9f26d1a37e8f588879d0844f1daf8830b4"
+    },
+    "src/wayland/damage.rs": {
+      "before": "eaaac9b65d6be1662fc5b3525bdd048138fc3215a2f7b01abc0e8c0dfc9432b1",
+      "after": "5b7a3f7d7fc5eba4793de10d470eb167d8e068de0810024c8f3fc02fbe7478b8"
+    }
+  }
+}

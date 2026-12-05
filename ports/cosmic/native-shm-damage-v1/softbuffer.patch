@@ -1,0 +1,60 @@
+--- a/src/wayland/buffer.rs
++++ b/src/wayland/buffer.rs
+@@ -117,6 +117,14 @@
+         }
+     }
+ 
++    pub(super) fn size(&self) -> (i32, i32) {
++        (self.width, self.height)
++    }
++
++    pub(super) fn bytes(&self) -> &[u8] {
++        &self.map[..self.width as usize * self.height as usize * 4]
++    }
++
+     pub fn resize(&mut self, width: i32, height: i32) {
+         // If size is the same, there's nothing to do
+         if self.width != width || self.height != height {
+--- a/src/wayland/mod.rs
++++ b/src/wayland/mod.rs
+@@ -16,6 +16,7 @@
+ };
+ 
+ mod buffer;
++mod damage;
+ use buffer::WaylandBuffer;
+ 
+ struct State;
+@@ -269,16 +270,22 @@
+ 
+     pub fn present(self) -> Result<(), SoftBufferError> {
+         let imp = self.stack.into_container();
+-        let (width, height) = imp
+-            .size
+-            .expect("Must set size of surface before calling `present()`");
+-        imp.present_with_damage(&[Rect {
+-            x: 0,
+-            y: 0,
+-            // We know width/height will be non-negative
+-            width: width.try_into().unwrap(),
+-            height: height.try_into().unwrap(),
+-        }])
++        let (front, back) = imp.buffers.as_ref().unwrap();
++        let (width, height) = back.size();
++        // The front buffer still holds the last submitted pixels, even after wl_buffer.release.
++        // The back buffer may contain a much older frame. Compare after its redraw.
++        let bounds = if front.age == 0 || front.size() != back.size() {
++            Some((0, 0, width as u32, height as u32))
++        } else {
++            damage::changed_bounds(front.bytes(), back.bytes(), width as usize)
++        };
++        let region = bounds.map(|(x, y, w, h)| Rect {
++            x,
++            y,
++            width: NonZeroU32::new(w).unwrap(),
++            height: NonZeroU32::new(h).unwrap(),
++        });
++        imp.present_with_damage(region.as_slice())
+     }
+ }
+ 

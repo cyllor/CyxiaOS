@@ -1,0 +1,30 @@
+{
+  "source": "git+https://github.com/pop-os/libcosmic#5a8bd9482a35ae94c1e54edf77b331c6b970f170",
+  "iced_commit": "a31e6c6f837e4c4d0cdb790df50883bee01ea558",
+  "before": "1cd212203921b09a0ea713783c59ad02cb0847b1066b9980aabcd662d05f251e",
+  "after": "bea3ccca2e6d663df3fa9a431536d85dab4105ebb88aa04343f32dbc1dc89184",
+  "manifest_sha256": "a7913cc3c00920112bfb7fc74e0bc658a5501fab83ef278a69f9fac4949d8cb4",
+  "patch_sha256": "0d8ea1e80db599f2c485351b22097c24e6a04ae7ca7a9f50cb79e42fa00a6805",
+  "projects": {
+    "app": {
+      "Cargo.toml": {
+        "before": "a9599d6c8564416e636217949fe461ed4c03f1220e78a09219ef0599cd2a2c2b",
+        "after": "1b47d5f46a2253d98006d7b977a8bc77e0cfa7aed17ff162fd087985ac1e1ee9"
+      },
+      "Cargo.lock": {
+        "before": "6c155f021dfacb8fb21e0b88b7447b9eebecc273513bce54805801df37a8093e",
+        "after": "9e9be0aaa2078ece1251bab50826e33e094be32b5fff272e472d27e22b356681"
+      }
+    },
+    "clock": {
+      "Cargo.toml": {
+        "before": "91d16ce52394ec12134859d86fae625cf918e6c7bec537ecddea1fcc66353a2e",
+        "after": "9d2f8fcfa8177df02846ed6afa53410890af2a868285b317c22e6f16131aa33f"
+      },
+      "Cargo.lock": {
+        "before": "afb95eb4440b90791869311bd74e927c312973db6a93e21c251301151956378f",
+        "after": "89fb59e224565d2001094341c912d2ccee76a72648f2739012b06768ee913d22"
+      }
+    }
+  }
+}

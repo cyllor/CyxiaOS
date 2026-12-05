@@ -428,15 +428,26 @@ pub fn make_writable(address: u64, length: usize) -> Result<(), Errno> {
     #[cfg(target_arch = "x86_64")]
     {
         let physical = address.checked_sub(crate::HIGH).ok_or(Errno::Fault)?;
-        for page in
-            (physical..physical.checked_add(length as u64).ok_or(Errno::Fault)?).step_by(4096)
-        {
-            // A failed seal/unseal may have changed a PTE without completing its
-            // fence. Only StableWritable permits zeroing or backing reuse.
-            if !crate::machine::runtime::is_user_code_writable(page) {
-                unsafe { crate::machine::runtime::unseal_user_code(page, 4096) }
-                    .map_err(|_| Errno::Io)?;
+        let end = physical.checked_add(length as u64).ok_or(Errno::Fault)?;
+        let mut pages = (physical..end).step_by(4096).peekable();
+        while let Some(start) = pages.next() {
+            if crate::machine::runtime::is_user_code_writable(start) {
+                continue;
             }
+            // Retiring a large ELF used to send two cross-CPU TLB fences for
+            // every executable page. The permission transaction checks every
+            // alias and fences the whole run. Include unfinished transitions,
+            // stop before writable neighbours, and bound each alias-lock hold.
+            let mut bytes = 4096;
+            while bytes < 512 * 4096
+                && pages
+                    .next_if(|&p| !crate::machine::runtime::is_user_code_writable(p))
+                    .is_some()
+            {
+                bytes += 4096;
+            }
+            unsafe { crate::machine::runtime::unseal_user_code(start, bytes) }
+                .map_err(|_| Errno::Io)?;
         }
         Ok(())
     }

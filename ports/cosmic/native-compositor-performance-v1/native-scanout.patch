@@ -1,0 +1,96 @@
+--- a/src/backend/cyxia/mod.rs
++++ b/src/backend/cyxia/mod.rs
+@@ -278,6 +278,9 @@
+                     (rect.loc.x, rect.loc.y, rect.size.w, rect.size.h)
+                 }),
+             )?;
++            if matches!(&mapping, FrameMapping::Shm(_)) {
++                presentation.use_native_bgrx();
++            }
+             presentation.observe_first_frame(first_frame);
+             self.pending = Some(PendingFrame {
+                 mapping,
+--- a/src/backend/cyxia/native/presentation.rs
++++ b/src/backend/cyxia/native/presentation.rs
+@@ -21,6 +21,7 @@
+     region_index: usize,
+     left: u32,
+     top: u32,
++    native_bgrx: bool,
+     tile: Vec<u8>,
+     ready: bool,
+     failed: bool,
+@@ -70,6 +71,7 @@
+             left: 0,
+             top: 0,
+             tile,
++            native_bgrx: false,
+             ready: false,
+             failed: false,
+             observe_first_frame: false,
+@@ -142,6 +144,11 @@
+         self.observe_first_frame = observe;
+     }
+ 
++    /// Pixman provides native B,G,R,unused bytes for the fixed XRGB scanout.
++    pub fn use_native_bgrx(&mut self) {
++        self.native_bgrx = true;
++    }
++
+     pub fn observes_first_frame(&self) -> bool {
+         self.observe_first_frame
+     }
+@@ -218,7 +225,15 @@
+             let columns = (self.region.width - self.left).min(self.tile.len() as u32 / 4);
+             let rows = (self.region.height - self.top).min(self.tile.len() as u32 / (columns * 4));
+             let length = (columns * rows * 4) as usize;
+-            if !self.ready {
++            // A horizontal band already has the ABI's tight stride. The mapping
++            // remains exclusively held by the pending frame, including retries.
++            let direct = rgba.filter(|_| self.native_bgrx && !self.flipped
++                && (rows == 1 || columns == self.info.width)).map(|pixels| {
++                    let start = (((self.region.y + self.top) * self.info.width
++                        + self.region.x + self.left) * 4) as usize;
++                    &pixels[start..start + length]
++                });
++            if direct.is_none() && !self.ready {
+                 if let Some(rgba) = rgba {
+                     for row in 0..rows {
+                         let source_row = if self.flipped {
+@@ -226,16 +241,17 @@
+                         } else {
+                             self.region.y + self.top + row
+                         };
+-                        for column in 0..columns {
+-                            let source =
+-                                ((source_row * self.info.width + self.region.x + self.left + column) * 4) as usize;
+-                            let target = ((row * columns + column) * 4) as usize;
+-                            self.tile[target..target + 4].copy_from_slice(&[
+-                                rgba[source + 2],
+-                                rgba[source + 1],
+-                                rgba[source],
+-                                0,
+-                            ]);
++                        let start = ((source_row * self.info.width + self.region.x + self.left) * 4) as usize;
++                        let width = columns as usize * 4;
++                        let input = &rgba[start..start + width];
++                        let offset = row as usize * width;
++                        let output = &mut self.tile[offset..offset + width];
++                        if self.native_bgrx {
++                            output.copy_from_slice(input);
++                        } else {
++                            for (out, pixel) in output.as_chunks_mut::<4>().0.iter_mut().zip(input.as_chunks::<4>().0) {
++                                *out = [pixel[2], pixel[1], pixel[0], 0];
++                            }
+                         }
+                     }
+                 } else {
+@@ -253,7 +269,7 @@
+             if self.observe_first_frame && rgba.is_some() {
+                 phase::mark_once(Phase::FirstTileSubmitBegin);
+             }
+-            match submit(rect, &self.tile[..length]) {
++            match submit(rect, direct.unwrap_or(&self.tile[..length])) {
+                 Ok(0) => {
+                     self.ready = false;
+                     self.top += rows;

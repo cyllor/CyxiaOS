@@ -173,15 +173,16 @@ pub fn begin_blit(
             display_policy::Error::Exhausted => Error::Exhausted,
             _ => Error::Timeout,
         })?;
-    // A committed plan owns the only staging slot through completion, even if
-    // the originating process dies. Subsequent calls cannot replace it.
+    if pacer.ready(now) {
+        // The syscall already owns this validated snapshot. The driver copies
+        // it into pinned scanout before returning, so it needs no staging copy.
+        return submit_pixels(rect, pixels);
+    }
+    // A delayed plan must retain its bytes after the syscall returns.
     unsafe {
         let staged = &mut *core::ptr::addr_of_mut!(STAGED);
         staged[..pixels.len()].copy_from_slice(pixels);
         *core::ptr::addr_of_mut!(RECT) = rect;
-    }
-    if pacer.ready(now) {
-        submit_staged()?;
     }
     Ok(())
 }
@@ -189,14 +190,19 @@ pub fn begin_blit(
 /// Submit the sole admitted rectangle. The pacing decision has already run;
 /// copying pixels and issuing the exact GPU protocol are deterministic work.
 fn submit_staged() -> Result<(), Error> {
+    let rect = unsafe { *core::ptr::addr_of!(RECT) };
+    let (_, _, width, height) = rect.bounds();
+    let pixels = unsafe { &*core::ptr::addr_of!(STAGED) };
+    submit_pixels(rect, &pixels[..width * height])
+}
+
+fn submit_pixels(rect: UpdateRect, pixels: &[u32]) -> Result<(), Error> {
     let pacer = unsafe { &mut *core::ptr::addr_of_mut!(PACER) };
     let now = Board.now_ms();
     if !pacer.ready(now) {
         return Err(Error::Busy);
     }
-    let rect = unsafe { *core::ptr::addr_of!(RECT) };
     let (x, y, width, height) = rect.bounds();
-    let pixels = unsafe { &*core::ptr::addr_of!(STAGED) };
     // SAFETY: the single CPU foreground serializes all calls. No IRQ handler
     // touches these statics. Gpu guards CPU access against in-flight DMA.
     let slot = unsafe { &mut *core::ptr::addr_of_mut!(GPU) };
@@ -207,6 +213,11 @@ fn submit_staged() -> Result<(), Error> {
     let result = gpu.submit_update_rect(
         rect,
         |frame| {
+            if width == WIDTH {
+                let start = y * WIDTH;
+                frame[start..start + pixels.len()].copy_from_slice(pixels);
+                return;
+            }
             for row in 0..height {
                 let destination = (y + row) * WIDTH + x;
                 let source = row * width;

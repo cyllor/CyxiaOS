@@ -164,4 +164,32 @@ mod damage_contract {
             Ok(0)
         }).unwrap());
     }
+
+    #[cfg(cyxia_native_scanout)]
+    #[test]
+    fn native_bytes_preserve_channels_rows_and_coordinates_across_retry() {
+        let pixels = pixels();
+        for flipped in [false, true] {
+            for (x, width, height) in [(0, 1024, 3), (7, 5, 3), (7, 5, 1)] {
+                let y = 17;
+                let mut expected = Vec::new();
+                for row in y..y + height {
+                    let source_row = if flipped { 767 - row } else { row };
+                    let offset = ((source_row * 1024 + x) * 4) as usize;
+                    expected.extend_from_slice(&pixels[offset..offset + (width * 4) as usize]);
+                }
+                let mut cursor = pending(flipped, &[(x, y, width, height)]).unwrap();
+                cursor.use_native_bgrx();
+                for retry in [true, false] {
+                    let done = cursor.advance_with(&pixels, 1, |rect, bytes| {
+                        assert_eq!((rect.x, rect.y, rect.width, rect.height),
+                                   (x as u32, y as u32, width as u32, height as u32));
+                        assert_eq!(bytes, expected);
+                        if retry { Err(io::ErrorKind::WouldBlock.into()) } else { Ok(0) }
+                    }).unwrap();
+                    assert_eq!(done, !retry);
+                }
+            }
+        }
+    }
 }

@@ -1,0 +1,362 @@
+--- a/src/wayland/mod.rs
++++ b/src/wayland/mod.rs
+@@ -77,7 +77,8 @@
+ pub struct WaylandImpl<D: ?Sized, W: ?Sized> {
+     display: Rc<WaylandDisplayImpl<D>>,
+     surface: Option<wl_surface::WlSurface>,
+-    buffers: Option<(WaylandBuffer, WaylandBuffer)>,
++    front: Option<WaylandBuffer>,
++    back: Option<WaylandBuffer>,
+     size: Option<(NonZeroI32, NonZeroI32)>,
+ 
+     /// The pointer to the window object.
+@@ -108,7 +109,8 @@
+         Ok(Self {
+             display,
+             surface: Some(surface),
+-            buffers: Default::default(),
++            front: None,
++            back: None,
+             size: None,
+             window_handle: window,
+         })
+@@ -125,6 +127,7 @@
+             (|| {
+                 let width = NonZeroI32::try_from(width).ok()?;
+                 let height = NonZeroI32::try_from(height).ok()?;
++                width.get().checked_mul(height.get())?.checked_mul(4)?;
+                 Some((width, height))
+             })()
+             .ok_or(SoftBufferError::SizeOutOfRange { width, height })?,
+@@ -137,7 +140,7 @@
+             .size
+             .expect("Must set size of surface before calling `buffer_mut()`");
+ 
+-        if let Some((_front, back)) = &mut self.buffers {
++        if let Some(back) = &mut self.back {
+             // Block if back buffer not released yet
+             if !back.released() {
+                 let mut event_queue = self.display.event_queue.borrow_mut();
+@@ -152,29 +155,29 @@
+             }
+ 
+             // Resize, if buffer isn't large enough
+-            back.resize(width.get(), height.get());
++            back.resize(width.get(), height.get())
++                .swbuf_err("Could not resize Wayland SHM buffer")?;
+         } else {
+-            // Allocate front and back buffer
+-            self.buffers = Some((
++            self.back = Some(
+                 WaylandBuffer::new(
+                     &self.display.shm,
+                     width.get(),
+                     height.get(),
+                     &self.display.qh,
+-                ),
+-                WaylandBuffer::new(
+-                    &self.display.shm,
+-                    width.get(),
+-                    height.get(),
+-                    &self.display.qh,
+-                ),
+-            ));
+-        };
+-
+-        let age = self.buffers.as_mut().unwrap().1.age;
++                )
++                .swbuf_err("Could not allocate Wayland SHM buffer")?,
++            );
++        }
++
++        if let (Some(front), Some(back)) = (&self.front, &mut self.back) {
++            // A fresh second buffer can start at the last presented frame's age.
++            // Both mappings stay live and only the released back is writable.
++            back.seed_from(front);
++        }
++        let age = self.back.as_ref().unwrap().age;
+         Ok(BufferImpl {
+             stack: util::BorrowStack::new(self, |buffer| {
+-                Ok(unsafe { buffer.buffers.as_mut().unwrap().1.mapped_mut() })
++                Ok(unsafe { buffer.back.as_mut().unwrap().mapped_mut() })
+             })?,
+             age,
+         })
+@@ -192,13 +195,12 @@
+             .borrow_mut()
+             .dispatch_pending(&mut State);
+ 
+-        if let Some((front, back)) = &mut self.buffers {
+-            // Swap front and back buffer
+-            std::mem::swap(front, back);
+-
++        if self.back.is_some() {
++            std::mem::swap(&mut self.front, &mut self.back);
++            let front = self.front.as_mut().unwrap();
+             front.age = 1;
+-            if back.age != 0 {
+-                back.age += 1;
++            if let Some(back) = self.back.as_mut().filter(|b| b.age != 0) {
++                back.age = back.age.saturating_add(1);
+             }
+ 
+             front.attach(self.surface.as_ref().unwrap());
+@@ -270,22 +272,31 @@
+ 
+     pub fn present(self) -> Result<(), SoftBufferError> {
+         let imp = self.stack.into_container();
+-        let (front, back) = imp.buffers.as_ref().unwrap();
++        let back = imp.back.as_ref().unwrap();
+         let (width, height) = back.size();
+         // The front buffer still holds the last submitted pixels, even after wl_buffer.release.
+         // The back buffer may contain a much older frame. Compare after its redraw.
+-        let bounds = if front.age == 0 || front.size() != back.size() {
+-            Some((0, 0, width as u32, height as u32))
+-        } else {
+-            damage::changed_bounds(front.bytes(), back.bytes(), width as usize)
+-        };
+-        let region = bounds.map(|(x, y, w, h)| Rect {
++        let bounds = match imp.front.as_ref() {
++            Some(front) if front.age != 0 && front.size() == back.size() => {
++                damage::changed_bounds(front.bytes(), back.bytes(), width as usize)
++            }
++            _ => Some((0, 0, width as u32, height as u32)),
++        };
++        let Some((x, y, width, height)) = bounds else {
++            // Both buffers now exactly match the last presentation. Keep the same
++            // attached buffer; commit pending callbacks and other surface state.
++            imp.back.as_mut().unwrap().age = 1;
++            imp.surface().commit();
++            let _ = imp.display.event_queue.borrow_mut().flush();
++            return Ok(());
++        };
++        let region = Rect {
+             x,
+             y,
+-            width: NonZeroU32::new(w).unwrap(),
+-            height: NonZeroU32::new(h).unwrap(),
+-        });
+-        imp.present_with_damage(region.as_slice())
++            width: NonZeroU32::new(width).unwrap(),
++            height: NonZeroU32::new(height).unwrap(),
++        };
++        imp.present_with_damage(&[region])
+     }
+ }
+ 
+--- a/src/wayland/buffer.rs
++++ b/src/wayland/buffer.rs
+@@ -58,13 +58,14 @@
+     panic!("Failed to generate non-existant shm name")
+ }
+ 
+-// Round size to use for pool for given dimentions, rounding up to power of 2
++// wl_shm accepts an exact byte length. The kernel rounds backing to pages.
+ fn get_pool_size(width: i32, height: i32) -> i32 {
+-    ((width * height * 4) as u32).next_power_of_two() as i32
+-}
+-
+-unsafe fn map_file(file: &File) -> MmapMut {
+-    unsafe { MmapMut::map_mut(file.as_raw_fd()).expect("Failed to map shared memory") }
++    width * height * 4
++}
++
++fn map_file(file: &File) -> std::io::Result<MmapMut> {
++    // The buffer owns the file and grows it before mapping the new size.
++    unsafe { MmapMut::map_mut(file.as_raw_fd()) }
+ }
+ 
+ pub(super) struct WaylandBuffer {
+@@ -81,14 +82,19 @@
+ }
+ 
+ impl WaylandBuffer {
+-    pub fn new(shm: &wl_shm::WlShm, width: i32, height: i32, qh: &QueueHandle<State>) -> Self {
++    pub fn new(
++        shm: &wl_shm::WlShm,
++        width: i32,
++        height: i32,
++        qh: &QueueHandle<State>,
++    ) -> std::io::Result<Self> {
+         // Calculate size to use for shm pool
+         let pool_size = get_pool_size(width, height);
+ 
+         // Create an `mmap` shared memory
+         let tempfile = create_memfile();
+-        let _ = tempfile.set_len(pool_size as u64);
+-        let map = unsafe { map_file(&tempfile) };
++        tempfile.set_len(pool_size as u64)?;
++        let map = map_file(&tempfile)?;
+ 
+         // Create wayland shm pool and buffer
+         let pool = shm.create_pool(tempfile.as_fd(), pool_size, qh, ());
+@@ -103,7 +109,7 @@
+             released.clone(),
+         );
+ 
+-        Self {
++        Ok(Self {
+             qh: qh.clone(),
+             map,
+             tempfile,
+@@ -114,7 +120,7 @@
+             height,
+             released,
+             age: 0,
+-        }
++        })
+     }
+ 
+     pub(super) fn size(&self) -> (i32, i32) {
+@@ -125,21 +131,20 @@
+         &self.map[..self.width as usize * self.height as usize * 4]
+     }
+ 
+-    pub fn resize(&mut self, width: i32, height: i32) {
++    pub fn resize(&mut self, width: i32, height: i32) -> std::io::Result<()> {
+         // If size is the same, there's nothing to do
+         if self.width != width || self.height != height {
+-            // Destroy old buffer
+-            self.buffer.destroy();
+-
+             // Grow pool, if needed
+-            let size = ((width * height * 4) as u32).next_power_of_two() as i32;
++            let size = get_pool_size(width, height);
+             if size > self.pool_size {
+-                let _ = self.tempfile.set_len(size as u64);
++                self.tempfile.set_len(size as u64)?;
++                self.map = map_file(&self.tempfile)?;
+                 self.pool.resize(size);
+                 self.pool_size = size;
+-                self.map = unsafe { map_file(&self.tempfile) };
+             }
+ 
++            self.age = 0;
++            self.buffer.destroy();
+             // Create buffer with correct size
+             self.buffer = self.pool.create_buffer(
+                 0,
+@@ -153,6 +158,7 @@
+             self.width = width;
+             self.height = height;
+         }
++        Ok(())
+     }
+ 
+     pub fn attach(&self, surface: &wl_surface::WlSurface) {
+@@ -162,6 +168,14 @@
+ 
+     pub fn released(&self) -> bool {
+         self.released.load(Ordering::SeqCst)
++    }
++
++    pub(super) fn seed_from(&mut self, front: &Self) {
++        if self.age == 0 && front.age != 0 && self.size() == front.size() {
++            let previous = front.bytes();
++            self.map[..previous.len()].copy_from_slice(previous);
++            self.age = front.age;
++        }
+     }
+ 
+     fn len(&self) -> usize {
+--- a/src/wayland/damage.rs
++++ b/src/wayland/damage.rs
+@@ -17,21 +17,9 @@
+         .zip(after.chunks_exact(stride))
+         .enumerate()
+     {
+-        if previous == current {
++        let Some((first, last)) = row_changes(previous, current) else {
+             continue;
+-        }
+-        let first = previous
+-            .iter()
+-            .zip(current)
+-            .position(|(a, b)| a != b)
+-            .unwrap()
+-            / 4;
+-        let last = previous
+-            .iter()
+-            .zip(current)
+-            .rposition(|(a, b)| a != b)
+-            .unwrap()
+-            / 4;
++        };
+         left = left.min(first);
+         right = right.max(last + 1);
+         top = top.min(y);
+@@ -46,6 +34,42 @@
+         (right - left) as u32,
+         (bottom - top) as u32,
+     ))
++}
++
++/// Locate the outside changed pixels. Skipping 16 bytes per iteration avoids
++/// a byte-wise libc memcmp on every untouched scanline of a software surface.
++fn row_changes(before: &[u8], after: &[u8]) -> Option<(usize, usize)> {
++    fn block(bytes: &[u8]) -> u128 {
++        u128::from_le_bytes(bytes.try_into().unwrap())
++    }
++    let mut first = 0;
++    while first + 16 <= before.len() {
++        let delta = block(&before[first..first + 16]) ^ block(&after[first..first + 16]);
++        if delta != 0 {
++            first += delta.trailing_zeros() as usize / 8;
++            break;
++        }
++        first += 16;
++    }
++    while first < before.len() && before[first] == after[first] {
++        first += 1
++    }
++    if first == before.len() {
++        return None;
++    }
++    let mut end = before.len();
++    while end - first > 16 {
++        let delta = block(&before[end - 16..end]) ^ block(&after[end - 16..end]);
++        if delta != 0 {
++            end -= delta.leading_zeros() as usize / 8;
++            break;
++        }
++        end -= 16;
++    }
++    while before[end - 1] == after[end - 1] {
++        end -= 1
++    }
++    Some((first / 4, (end - 1) / 4))
+ }
+ 
+ #[cfg(test)]
+@@ -74,4 +98,31 @@
+         assert_eq!(changed_bounds(&a, &b, 4), Some((2, 1, 1, 1)));
+         assert_eq!(changed_bounds(&b, &a, 4), Some((2, 1, 1, 1)));
+     }
++    #[test]
++    fn changed_channels_at_word_and_row_boundaries() {
++        for width in 1..=17 {
++            let size = width * 4 * 2;
++            let a = vec![23; size + 1];
++            for left in 0..size {
++                for right in left..size {
++                    let mut b = a.clone();
++                    b[1 + left] ^= 0x81;
++                    b[1 + right] |= 0x40;
++                    let x1 = left / 4 % width;
++                    let x2 = right / 4 % width;
++                    let y1 = left / (4 * width);
++                    let y2 = right / (4 * width);
++                    assert_eq!(
++                        changed_bounds(&a[1..], &b[1..], width),
++                        Some((
++                            x1.min(x2) as u32,
++                            y1 as u32,
++                            (x1.abs_diff(x2) + 1) as u32,
++                            (y2 - y1 + 1) as u32
++                        ))
++                    );
++                }
++            }
++        }
++    }
+ }

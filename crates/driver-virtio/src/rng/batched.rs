@@ -218,6 +218,14 @@ impl BatchedRng {
             }
         }
         self.report(p, false);
+        if done != 0 && self.queue.free() == self.capacity() {
+            // The last consumer released the entire wave. Let the device refill
+            // during the interval before the next nonblocking reader arrives.
+            // Bytes already delivered remain valid if the next submission fails.
+            if self.prefetch(p).is_err() {
+                self.fail(p);
+            }
+        }
         Ok(done)
     }
     pub fn fill(&mut self, out: &mut [u8], p: &impl Platform) -> Result<(), Error> {
@@ -391,6 +399,22 @@ mod tests {
         assert_eq!(r.try_fill(&mut out, &p), Ok(32));
         assert_eq!(out[31], 31);
         assert_eq!(r.queue.free(), 0);
+    }
+    #[test]
+    fn last_consumed_byte_starts_next_wave_without_a_reader() {
+        let (mut rng, platform, memory) = fixture();
+        rng.prefetch(&platform).unwrap();
+        unsafe { all_complete(memory) };
+        for slot in 0..rng.capacity() {
+            let mut bytes = [0; 256];
+            assert_eq!(rng.try_fill(&mut bytes, &platform), Ok(256));
+            assert_eq!(bytes[0], (slot * 17) as u8);
+        }
+        assert!(rng.pending.iter().take(rng.capacity()).all(Option::is_some));
+        assert!(rng.ready.iter().all(Option::is_none));
+        let mut untouched = [0xa5; 8];
+        assert_eq!(rng.try_fill(&mut untouched, &platform), Ok(0));
+        assert_eq!(untouched, [0xa5; 8]);
     }
     #[test]
     fn silent_device_retains_all_dma_and_never_fills_output() {
