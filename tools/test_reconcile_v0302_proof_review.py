@@ -12,7 +12,7 @@ class ProofReview(unittest.TestCase):
     def test_exact_design_and_current_legacy_delta(self):
         result = r.report(ROOT)
         self.assertEqual(result["kind"], "REVIEW_ONLY_NOT_FROZEN")
-        self.assertEqual(result["document_revision"], "attachment-r1")
+        self.assertEqual(result["document_revision"], "attachment-r2")
         self.assertEqual(result["source_commit"], r.custody.SOURCE_COMMIT)
         self.assertEqual(result["initial_design_commit"], r.custody.INITIAL_DESIGN_COMMIT)
         self.assertEqual(result["initial_manifest_sha256"], r.custody.INITIAL_MANIFEST_SHA256)
@@ -144,6 +144,28 @@ class ProofReview(unittest.TestCase):
         with patch.object(r, "git_object", side_effect=read_source):
             with self.assertRaisesRegex(ValueError, "design source payload differs"):
                 r.review_reference_commits(ROOT, "1" * 40, {})
+
+    def test_revision_git_input_rejects_a_replaced_manifest_or_document(self):
+        package = ROOT / r.custody.DESIGN
+        mapping = json.loads((package / r.custody.ATTACH / "文档映射.json").read_bytes())
+        incomplete = dict(mapping, documents=mapping["documents"][:-1])
+        with self.assertRaisesRegex(ValueError, "revision input module set mismatch"):
+            r.review_revision_input(ROOT, incomplete)
+        manifest = (package / r.custody.ATTACH
+                    / "history/attachment-r1-SHA256SUMS.txt").read_bytes()
+        manifest_name = (f'{mapping["revision_source"]["commit"]}:'
+                         f'{r.custody.DESIGN}/{r.custody.MANIFEST}')
+        for replace_manifest in (True, False):
+            def replaced(root, kind, name):
+                self.assertEqual(kind, "blob")
+                if name == manifest_name and not replace_manifest:
+                    return manifest
+                return b"replaced source input"
+            reason = "revision input manifest differs" if replace_manifest else "revision input DOCX differs"
+            with self.subTest(manifest=replace_manifest), \
+                    patch.object(r, "git_object", side_effect=replaced), \
+                    self.assertRaisesRegex(ValueError, reason):
+                r.review_revision_input(ROOT, mapping)
 
     def test_range_and_row_identity(self):
         self.assertEqual(r.expand("A01–A03,A15"), {"A01", "A02", "A03", "A15"})

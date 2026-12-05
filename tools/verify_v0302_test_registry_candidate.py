@@ -16,7 +16,8 @@ CLASSES = {"Q": "RUNTIME_QEMU", "S": "STATIC_EL1", "M": "MODEL_CHECK", "A": "ARC
 DECLARATION = re.compile(r"适用证明：([SQMA](?:、[SQMA])*)(（(?:能力|相关硬件证明)适用时）)?。")
 ATTACHMENT_REVISION = "v0.30.2-attachment-r1"
 ATTACHMENT_DECLARATION = re.compile(
-    r"下列([1-9]\d*)个 V302-CP 文本 ID 为本次新增，semantic_revision=([^，]+)，全部 status=NOT_RUN。"
+    r"下列([1-9]\d*)个 V302-CP 文本 ID 由attachment-r1引入，本修订保留，"
+    r"semantic_revision=([^，]+)，全部 status=NOT_RUN。"
 )
 
 

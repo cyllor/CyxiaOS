@@ -2,7 +2,7 @@
 
 V0.30.2　F04　功能设计规范
 
-V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05
+V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05
 
 职责与范围：既有19个系统调用号和LEGACY-V0301-WIRE布局、受保护IPC、D05/D08及SEC-S；新增能力发现、资源引用和分页接口演进契约。
 

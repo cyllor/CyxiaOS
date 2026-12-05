@@ -179,6 +179,29 @@ def git_object(root, kind, name):
     return checked.stdout
 
 
+def review_revision_input(root, mapping):
+    """Bind this revision's actual input to Git, separately from the cumulative map."""
+    source = mapping.get("revision_source")
+    require(source == custody.revision_source_identity(), "revision input identity mismatch")
+    documents = mapping["documents"]
+    require(len(documents) == len(custody.MODULES)
+            and {d["module"] for d in documents} == custody.MODULES,
+            "revision input module set mismatch")
+    previous = custody.previous_mapping(root / custody.DESIGN)
+    manifest = git_object(root, "blob", f'{source["commit"]}:{custody.DESIGN}/{custody.MANIFEST}')
+    require(custody.digest(manifest) == custody.PREVIOUS_MANIFEST_SHA256,
+            "revision input manifest differs from the previous package")
+    for document in documents:
+        custody.previous_document(previous, document)
+        raw = git_object(root, "blob", f'{source["commit"]}:{custody.DESIGN}/{document["docx_path"]}')
+        require(custody.digest(raw) == document["revision_source_sha256"],
+                f'{document["module"]}: revision input DOCX differs')
+    return {"revision_source_commit": source["commit"],
+            "revision_source_document_revision": source["document_revision"],
+            "revision_source_manifest_sha256": source["manifest_sha256"],
+            "revision_source_documents": len(documents)}
+
+
 def review_reference_commits(root, development_commit, mapping):
     require(re.fullmatch(r"[0-9a-f]{40}", development_commit), "development commit must be a full Git SHA")
     require(git_object(root, "-t", development_commit).strip() == b"commit",
@@ -208,6 +231,7 @@ def review_reference_commits(root, development_commit, mapping):
         raw = git_object(root, "blob", f"{mapping['source_commit']}:{document['source_path']}")
         require(custody.digest(raw) == document["source_sha256"],
                 f"{document['module']}: revision source DOCX differs")
+    revision_input = review_revision_input(root, mapping)
     lock = historical_lock(root)
     frozen = historical.source_hashes(
         lambda path: git_object(root, "blob", f"{lock['source_commit']}:{path}")
@@ -238,8 +262,8 @@ def review_reference_commits(root, development_commit, mapping):
             "design_source_payloads": len(payloads),
             "direct_source_path": DIRECT_SOURCE_ROOT.as_posix(),
             "direct_source_documents": len(initial["documents"]),
-            "revision_source_commit": mapping["source_commit"],
-            "revision_source_documents": len(mapping["documents"]),
+            "cumulative_mapping_source_commit": mapping["source_commit"],
+            **revision_input,
             "frozen_source_commit": lock["source_commit"],
             "development_common_sha256": historical.freeze_digest(observed),
             "frozen_common_sha256": lock["baseline_sha256"],
