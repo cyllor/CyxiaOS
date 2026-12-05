@@ -816,9 +816,8 @@ pub(super) fn read_snapshot(
         let now = now_ns();
         let bytes: [u8; SNAPSHOT_BYTES] = state
             .snapshots
-            .read_protected(
+            .read_registered_view(
                 caller.member.actor,
-                cpu::slot(),
                 selector,
                 setup.target.domain,
                 args[2],
