@@ -127,11 +127,18 @@ struct Thread {
     last_dispatch: u64,
 }
 #[derive(Clone, Copy)]
+struct ActiveDispatch {
+    grant: Dispatch,
+    // Relocation and removal are fenced until the exact grant settles.
+    // A broker CPU may be different from the caller's home CPU.
+    home_cpu: u16,
+}
+#[derive(Clone, Copy)]
 struct Cpu {
     window: u64,
     spent: u64,
     groups: [u64; MAX_GROUPS],
-    active: Option<Dispatch>,
+    active: Option<ActiveDispatch>,
     control: Option<ControlCredit>,
     control_spent: u64,
     carry_window: u64,
@@ -256,15 +263,12 @@ impl Scheduler {
                     }),
                 )
             });
-        for d in self.cpus.iter().filter_map(|c| c.active) {
-            if d.reason == DispatchReason::Service
+        for active in self.cpus.iter().filter_map(|c| c.active) {
+            let d = active.grant;
+            if usize::from(active.home_cpu) == cpu
+                && d.reason == DispatchReason::Service
                 && usize::from(d.cpu) != cpu
                 && Some(d.thread) != exclude
-                && self
-                    .threads
-                    .iter()
-                    .flatten()
-                    .any(|t| t.spec.key == d.thread && usize::from(t.spec.cpu) == cpu)
             {
                 budget = budget.saturating_add(d.reserved_ns);
             }
@@ -300,14 +304,10 @@ impl Scheduler {
         }
         if self.cpus[cpu].active.is_some()
             || self.cpus[cpu].control.is_some()
-            || self.cpus.iter().any(|c| {
-                c.active.is_some_and(|d| {
-                    self.threads
-                        .iter()
-                        .flatten()
-                        .any(|t| t.spec.key == d.thread && usize::from(t.spec.cpu) == cpu)
-                })
-            })
+            || self
+                .cpus
+                .iter()
+                .any(|c| c.active.is_some_and(|a| usize::from(a.home_cpu) == cpu))
         {
             return Err(Error::Busy);
         }
@@ -569,7 +569,7 @@ impl Scheduler {
         }
         // Prepaid CPU time is not a completed execution receipt. Do not sell
         // the same wall-window tail to a new minimum while a slice is active.
-        let active = self.cpus[cpu].active.map_or(0, |d| d.reserved_ns);
+        let active = self.active(cpu).map_or(0, |d| d.reserved_ns);
         if active
             .saturating_add(minimum)
             .saturating_add(spec.minimum_ns)
@@ -605,7 +605,7 @@ impl Scheduler {
         if self
             .cpus
             .iter()
-            .any(|c| c.active.is_some_and(|d| d.thread == key))
+            .any(|c| c.active.is_some_and(|a| a.grant.thread == key))
         {
             return Err(Error::Busy);
         }
@@ -627,7 +627,7 @@ impl Scheduler {
         if self
             .cpus
             .iter()
-            .any(|c| c.active.is_some_and(|d| d.thread == key))
+            .any(|c| c.active.is_some_and(|a| a.grant.thread == key))
         {
             return Err(Error::Busy);
         }
@@ -780,7 +780,10 @@ impl Scheduler {
         t.last_dispatch = sequence;
         self.cpus[cpu].spent += reserved;
         self.cpus[cpu].groups[t.group] += t.spent.saturating_sub(t.spec.minimum_ns) - old_extra;
-        self.cpus[cpu].active = Some(dispatch);
+        self.cpus[cpu].active = Some(ActiveDispatch {
+            grant: dispatch,
+            home_cpu: t.spec.cpu,
+        });
         self.sequence = sequence;
         self.stats.dispatches = self.stats.dispatches.saturating_add(1);
         if guard {
@@ -823,7 +826,7 @@ impl Scheduler {
             || self
                 .cpus
                 .iter()
-                .any(|c| c.active.is_some_and(|d| d.thread == caller))
+                .any(|c| c.active.is_some_and(|a| a.grant.thread == caller))
         {
             return Err(Error::Busy);
         }
@@ -865,7 +868,10 @@ impl Scheduler {
         t.last_dispatch = sequence;
         self.cpus[cpu].spent += reserved;
         self.cpus[cpu].groups[t.group] += t.spent.saturating_sub(t.spec.minimum_ns) - extra;
-        self.cpus[cpu].active = Some(d);
+        self.cpus[cpu].active = Some(ActiveDispatch {
+            grant: d,
+            home_cpu: t.spec.cpu,
+        });
         self.sequence = sequence;
         self.stats.dispatches = self.stats.dispatches.saturating_add(1);
         Ok(Some(d))
@@ -895,7 +901,7 @@ impl Scheduler {
     }
     pub fn resize_dispatch(&mut self, d: Dispatch, reserved_ns: u64) -> Result<Dispatch, Error> {
         let cpu = usize::from(d.cpu);
-        if cpu >= 64 || self.cpus[cpu].active != Some(d) {
+        if self.active(cpu) != Some(d) {
             return Err(Error::Stale);
         }
         if reserved_ns == 0 {
@@ -963,7 +969,10 @@ impl Scheduler {
                     .saturating_sub(base.saturating_sub(t.spec.minimum_ns)),
             );
         let next = Dispatch { reserved_ns, ..d };
-        self.cpus[cpu].active = Some(next);
+        self.cpus[cpu].active = Some(ActiveDispatch {
+            grant: next,
+            home_cpu: t.spec.cpu,
+        });
         Ok(next)
     }
     /// Refund a dispatch that was selected but never entered execution. This
@@ -974,7 +983,7 @@ impl Scheduler {
     pub fn cancel_unstarted(&mut self, d: Dispatch, now: u64) -> Result<(), Error> {
         self.time(now)?;
         let cpu = usize::from(d.cpu);
-        if cpu >= 64 || self.cpus[cpu].active != Some(d) {
+        if self.active(cpu) != Some(d) {
             return Err(Error::Stale);
         }
         if now < d.started_ns {
@@ -1018,7 +1027,7 @@ impl Scheduler {
         ran_workload: bool,
     ) -> Result<(), Error> {
         let cpu = usize::from(d.cpu);
-        if cpu >= 64 || self.cpus[cpu].active != Some(d) {
+        if self.active(cpu) != Some(d) {
             return Err(Error::Stale);
         }
         if !completion_time_valid(d.started_ns, finished_ns) {
@@ -1195,7 +1204,7 @@ impl Scheduler {
         if self
             .cpus
             .iter()
-            .any(|c| c.active.is_some_and(|d| d.thread == key))
+            .any(|c| c.active.is_some_and(|a| a.grant.thread == key))
             || self.cpus[cpu].active.is_some()
             || self.cpus[cpu].control.is_some()
         {
@@ -1363,7 +1372,7 @@ impl Scheduler {
             return Ok((0, 0));
         }
         let reserved =
-            c.active.map_or(0, |d| d.reserved_ns) + c.control.map_or(0, |d| d.reserved_ns);
+            c.active.map_or(0, |a| a.grant.reserved_ns) + c.control.map_or(0, |d| d.reserved_ns);
         Ok((c.spent.saturating_sub(reserved), reserved))
     }
     /// Prepay one complete bounded control turn on its actual physical CPU.
@@ -1559,7 +1568,7 @@ impl Scheduler {
         Ok(())
     }
     pub fn active(&self, cpu: usize) -> Option<Dispatch> {
-        self.cpus.get(cpu).and_then(|c| c.active)
+        self.cpus.get(cpu)?.active.map(|a| a.grant)
     }
 }
 

@@ -2004,6 +2004,38 @@ fn pending_remote_reservation() -> (Scheduler, Dispatch) {
 }
 
 #[test]
+fn resized_broker_grant_fences_its_home_until_settled_and_follows_relocation() {
+    let mut s = Scheduler::new();
+    let layout = minimum_commitment_layout();
+    let caller = key(10);
+    s.register_group(key(1)).unwrap();
+    let mut thread = spec(10, 1, 1, 0, 20 * MS);
+    thread.allowed_mask = layout.business_mask;
+    s.admit(thread, layout, 0).unwrap();
+    s.set_runnable(caller, false, 0).unwrap();
+    let original = s
+        .dispatch_service(caller, 2, layout, 0, MS)
+        .unwrap()
+        .unwrap();
+    let resized = s.resize_dispatch(original, 2 * MS).unwrap();
+    assert_eq!(s.admission_observation(1), (20 * MS, 0));
+    assert_eq!(s.cancel_unstarted(original, 0), Err(Error::Stale));
+    assert_eq!(s.relocate(caller, 3, layout, 0), Err(Error::Busy));
+    assert_eq!(s.dispatch(1, layout, WINDOW_NS, MS), Err(Error::Busy));
+    s.cancel_unstarted(resized, WINDOW_NS).unwrap();
+    s.relocate(caller, 3, layout, WINDOW_NS).unwrap();
+    let next = s
+        .dispatch_service(caller, 2, layout, WINDOW_NS, MS)
+        .unwrap()
+        .unwrap();
+    assert_eq!(s.admission_observation(1), (0, 0));
+    assert_eq!(s.admission_observation(3), (20 * MS, 0));
+    s.complete(next, MS, RunState::Blocked, WINDOW_NS + MS)
+        .unwrap();
+    assert_eq!(s.admission_observation(3), (19 * MS, 0));
+}
+
+#[test]
 fn minimum_commitment_admission_cannot_spend_pending_remote_refund() {
     let (mut s, remote) = pending_remote_reservation();
     let l = minimum_commitment_layout();
