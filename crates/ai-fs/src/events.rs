@@ -167,9 +167,26 @@ impl FileSystem {
     }
 
     pub fn changes_after(&self, after: u64) -> impl Iterator<Item = Record> + '_ {
-        (0..self.changes.len)
-            .map(|i| self.changes.records[(self.changes.start + i) % CAPACITY].unwrap())
-            .filter(move |record| record.sequence > after)
+        // Each retained record has a distinct, increasing sequence. At most
+        // this many records can follow the cursor, even if lose() skipped IDs.
+        let journal = &self.changes;
+        let pending = journal
+            .sequence
+            .saturating_sub(after)
+            .min(journal.len as u64) as usize;
+        let mut first = journal.len - pending;
+        if journal.lost {
+            while first < journal.len
+                && journal.records[(journal.start + first) % CAPACITY]
+                    .as_ref()
+                    .unwrap()
+                    .sequence
+                    <= after
+            {
+                first += 1;
+            }
+        }
+        (first..journal.len).map(|i| journal.records[(journal.start + i) % CAPACITY].unwrap())
     }
 }
 
@@ -424,6 +441,32 @@ mod tests {
         fs.set_mode(path("/file"), 0o666).unwrap();
         assert!(!fs.changes_lost(latest));
         assert_eq!(fs.changes_after(latest).count(), 1);
+    }
+
+    #[test]
+    fn retained_suffix_matches_sequence_filter_across_wrap_gaps_and_exhaustion() {
+        let mut fs = FileSystem::new();
+        // Start close enough to exhaustion to exercise both overwrite and lost IDs.
+        let initial = u64::MAX - 2 * CAPACITY as u64;
+        fs.changes.sequence = initial;
+        let mut expected = [0u64; CAPACITY];
+        let mut inserted = 0;
+        while fs.change_sequence() < u64::MAX {
+            fs.notify_open(None).unwrap();
+            expected[inserted % CAPACITY] = fs.change_sequence();
+            inserted += 1;
+            if inserted % 5 == 0 {
+                fs.changes.lose();
+            }
+        }
+        fs.notify_open(None).unwrap();
+        for after in initial..=u64::MAX {
+            let ordered = (inserted - CAPACITY..inserted)
+                .map(|i| expected[i % CAPACITY])
+                .filter(|&seq| seq > after);
+            assert!(fs.changes_lost(after));
+            assert!(fs.changes_after(after).map(|r| r.sequence).eq(ordered));
+        }
     }
 
     #[test]
