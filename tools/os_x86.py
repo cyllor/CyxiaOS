@@ -12,7 +12,8 @@ from build_sources import code_source_map, build_cache_context
 from native_session import native_lease, idle_native_host, DEFAULT_NATIVE_LOCK
 
 ROOT = pc.ROOT
-VERSION = 2
+VERSION = 3
+CONTROL_PLANE_ENV = 'CYXIA_CONTROL_PLANE'
 # The high-half image needs the large code model, but encoded flags replace
 # Cargo's tracked target rustflags, including its required serial crypto backend.
 RUSTFLAGS = ['-C', 'relocation-model=static', '-C', 'code-model=large',
@@ -58,8 +59,9 @@ def catalog_inputs(prefix):
     pc.require('probe.elf' in result, 'missing real ported probe ELF')
     return dict(sorted(result.items()))
 
-def cache_sources(sources, features, prefix, inputs):
-    return {**sources, '@os-build-config': pc.digest_map(dict(features=features, sysroot=prefix)),
+def cache_sources(sources, features, prefix, inputs, control_plane):
+    return {**sources, '@os-build-config': pc.digest_map(dict(
+                features=features, sysroot=prefix, control_plane=control_plane)),
             **{'@os-input/' + name: digest for name, digest in inputs.items()}}
 
 def build_argv(cargo, profile, features):
@@ -69,12 +71,13 @@ def build_argv(cargo, profile, features):
                '--features', ','.join(features)]
     return command + (['--release'] if profile == 'release' else [])
 
-def build_environment(cache, cc, prefix):
+def build_environment(cache, cc, prefix, *, control_plane='on'):
     environment = pc.build_environment(cache)
     pc.require(not any(name.startswith('CYXIA_') and (name.endswith('_ELF') or
                name in ('CYXIA_SYSROOT', 'CYXIA_CC')) for name in environment),
                'use explicit OS build inputs instead of ambient image/compiler overrides')
     environment['CARGO_ENCODED_RUSTFLAGS'] = '\x1f'.join(RUSTFLAGS)
+    environment[CONTROL_PLANE_ENV] = control_plane
     environment['CYXIA_CC'] = cc
     if prefix is not None: environment['CYXIA_SYSROOT'] = prefix
     return environment
@@ -104,6 +107,8 @@ def producer_sources(entry=None):
 def build(output, *, profile='dev', graphics=False, ported=False, extras=(), sysroot=None,
           cargo='cargo', cc='clang', native_lock=DEFAULT_NATIVE_LOCK):
     pc.require(profile in ('dev', 'release'), 'unsupported OS build profile')
+    control_plane = os.environ.get(CONTROL_PLANE_ENV, 'on')
+    pc.require(control_plane in ('on', 'off'), f'{CONTROL_PLANE_ENV} must be on or off')
     features = select_features(graphics=graphics, ported=ported, extras=extras)
     pc.require(ported or sysroot is None, 'sysroot requires ported images')
     prefix = str(Path(sysroot or ROOT / 'artifacts/sysroot/x86_64-musl').absolute()) if ported else None
@@ -115,10 +120,10 @@ def build(output, *, profile='dev', graphics=False, ported=False, extras=(), sys
         if APPLET_OBJECT_FEATURES.intersection(features):
             applet_objects.validate(prefix, inputs, notifications=bool(NOTIFICATIONS_OBJECT_FEATURES.intersection(features)))
         cache = build_cache_context(ROOT / 'target' / 'x86-os', ROOT,
-                                    cache_sources(sources, features, prefix, inputs))
+                                    cache_sources(sources, features, prefix, inputs, control_plane))
         cargo = pc.executable(cargo); rustc = pc.executable('rustc')
         cc = pc.executable(cc)
-        environment = build_environment(cache, cc, prefix)
+        environment = build_environment(cache, cc, prefix, control_plane=control_plane)
         command = build_argv(cargo, profile, features)
         versions, binaries = pc.compiler_tools(cargo, rustc)
         with (output / 'build.log').open('wb') as log:
@@ -136,7 +141,8 @@ def build(output, *, profile='dev', graphics=False, ported=False, extras=(), sys
         pc.require((catalog_inputs(prefix) if ported else {}) == inputs,
                    'OS user images/assets changed during compilation')
         manifest = dict(version=VERSION, status='BUILT_NOT_RUN', target=pc.TARGET,
-                        profile=profile, features=features, rustflags=RUSTFLAGS,
+                        profile=profile, features=features, control_plane=control_plane,
+                        rustflags=RUSTFLAGS,
                         source_root=str(ROOT), sources=sources, source_sha256=pc.digest_map(sources),
                         producer_sources=producer, tool_versions=versions, compiler_binaries=binaries,
                         cargo=dict(path=cargo, sha256=pc.sha(cargo)), rustc=dict(path=rustc, sha256=pc.sha(rustc)),
@@ -157,6 +163,8 @@ def validate_build(directory, *, cc='clang'):
                and manifest.get('ram_mib') == 1024 and manifest.get('cpus') == 4,
                'unsupported OS build contract')
     features = manifest.get('features')
+    control_plane = manifest.get('control_plane')
+    pc.require(control_plane in ('on', 'off'), 'OS control plane mode missing or invalid')
     pc.require(isinstance(features, list) and all(isinstance(f, str) for f in features), 'OS features missing')
     pc.require(features == select_features(graphics='graphics' in features, ported='ported' in features,
                extras=[f for f in features if f not in ('os-runtime', 'graphics', 'ported')]), 'OS feature mismatch')
@@ -172,7 +180,8 @@ def validate_build(directory, *, cc='clang'):
     pc.require(manifest.get('external_inputs') == inputs, 'OS embedded input identity mismatch')
     if APPLET_OBJECT_FEATURES.intersection(features):
         applet_objects.validate(prefix, inputs, notifications=bool(NOTIFICATIONS_OBJECT_FEATURES.intersection(features)))
-    cache = build_cache_context(ROOT / 'target' / 'x86-os', ROOT, cache_sources(sources, features, prefix, inputs))
+    cache = build_cache_context(ROOT / 'target' / 'x86-os', ROOT,
+                                cache_sources(sources, features, prefix, inputs, control_plane))
     pc.require(manifest.get('cache') == cache, 'OS cache identity mismatch')
     cargo = pc.executable('cargo'); rustc = pc.executable('rustc')
     for name, path in [('cargo', cargo), ('rustc', rustc)]:
@@ -183,7 +192,7 @@ def validate_build(directory, *, cc='clang'):
     cc_path = pc.executable(cc)
     pc.require(manifest.get('cc') == dict(path=cc_path, sha256=pc.sha(cc_path), version=pc.version(cc_path)),
                'OS C compiler mismatch')
-    build_environment(cache, cc_path, prefix)
+    build_environment(cache, cc_path, prefix, control_plane=control_plane)
     pc.require(manifest.get('build_argv') == build_argv(cargo, manifest.get('profile'), features), 'OS build argv mismatch')
     raw = pc.bounded_bytes(directory / 'kernel.elf', kernel_file_limit(features))
     flat = pc.boot_image(raw, runtime=True, max_file_bytes=kernel_file_limit(features))

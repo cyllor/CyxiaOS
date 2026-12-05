@@ -8,7 +8,11 @@ pub(super) use native::{
     snapshot_due, snapshot_phase, startup_actor_ready, startup_ready, tick_native,
 };
 
-use super::{copy_window::VerifiedSpan, now_ns, recovery, signed_resident::SignedCaller};
+use super::{
+    copy_window::VerifiedSpan,
+    now_ns, recovery,
+    signed_resident::{SignedCaller, role_dispatch_enabled},
+};
 use core::ptr::addr_of_mut;
 use cyxia_arch_aarch64::cpu;
 #[cfg(cyxia_business_package)]
@@ -73,6 +77,8 @@ pub(super) fn authorized(
         || member.cpu_mask != CONTROL_MASK
         || member.caps != 0
         || member.endpoint_id != 0
+        || !role_dispatch_enabled(member.role)
+        || (!crate::CONTROL_PLANE_ENABLED && operation != Syscall::ServiceCall)
     {
         return false;
     }

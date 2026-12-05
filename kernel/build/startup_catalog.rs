@@ -8,7 +8,6 @@ pub(super) fn build() -> bool {
     const DIR: &str = "CYXIA_STARTUP_CATALOG_DIR";
     println!("cargo:rustc-check-cfg=cfg(cyxia_startup_catalog)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_signed_scratch_catalog)");
-    println!("cargo:rustc-check-cfg=cfg(cyxia_signed_resident)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_lifecycle_package_signature)");
     println!("cargo:rerun-if-env-changed={DIR}");
     println!("cargo:rerun-if-env-changed={ROLE_PACKAGES_DIR}");

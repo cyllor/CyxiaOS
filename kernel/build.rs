@@ -7,6 +7,16 @@ mod os;
 mod x86_64;
 
 fn main() {
+    const CONTROL_PLANE: &str = "CYXIA_CONTROL_PLANE";
+    println!("cargo:rerun-if-env-changed={CONTROL_PLANE}");
+    println!("cargo:rustc-check-cfg=cfg(cyxia_control_plane_disabled)");
+    println!("cargo:rustc-check-cfg=cfg(cyxia_signed_resident)");
+    match std::env::var(CONTROL_PLANE) {
+        Err(std::env::VarError::NotPresent) => (),
+        Ok(mode) if mode == "on" => (),
+        Ok(mode) if mode == "off" => println!("cargo:rustc-cfg=cyxia_control_plane_disabled"),
+        _ => panic!("{CONTROL_PLANE} must be on or off"),
+    }
     // Also included by the standalone native user-service compilation.
     println!("cargo:rerun-if-changed=../crates/contracts/src/user_layout.rs");
     match std::env::var("TARGET").as_deref() {
