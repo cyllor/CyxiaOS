@@ -327,6 +327,12 @@ impl SignedResidentBoot {
         self.audit_inode
     }
 
+    // Status only: this does not authorize acquiring the runtime writer.
+    #[cfg(cyxia_startup_catalog)]
+    pub(super) fn runtime_writer_restart_pending(&self) -> bool {
+        self.restarts.pending()
+    }
+
     #[cfg(cyxia_startup_catalog)]
     pub(super) fn with_runtime_writer<T>(
         &mut self,
@@ -340,7 +346,7 @@ impl SignedResidentBoot {
         if cyxia_arch_aarch64::cpu::slot() != 0 {
             return Err(SecurityError::Unauthorized);
         }
-        if self.restarts.pending() {
+        if self.runtime_writer_restart_pending() {
             return Err(SecurityError::Busy);
         }
         let epoch = self.policy()?.boot_epoch();
