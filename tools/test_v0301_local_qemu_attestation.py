@@ -29,6 +29,25 @@ assert "verify_unified.py" not in judge.SUPPORT_SOURCES
                               capture_output=True, text=True, timeout=10)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_register_runner_import_without_historical_cluster_verifier(self):
+        code = """
+import sys
+from importlib.abc import MetaPathFinder
+class DenyCluster(MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in ("verify_unified", "verify_unified_disk", "verify_unified_capture", "cluster_native_journal"):
+            raise ImportError("historical cluster verifier forbidden: " + fullname)
+sys.meta_path.insert(0, DenyCluster())
+import run_v15_registers
+from verify_qemu_attestation import attest_qemu
+assert run_v15_registers.attest_qemu is attest_qemu
+"""
+        tools = Path(__file__).resolve().parent
+        proc = subprocess.run([sys.executable, '-B', '-c', code], cwd=tools,
+                              env=dict(os.environ, PYTHONPATH=str(tools)),
+                              capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
     def test_legacy_and_local_attestation_are_one_function(self):
         import verify_unified
         import verify_qemu_attestation
