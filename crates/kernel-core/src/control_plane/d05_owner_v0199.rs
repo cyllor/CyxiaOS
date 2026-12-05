@@ -32,6 +32,8 @@ struct Work {
     index: u16,
     version: u64,
     budget: u16,
+    previous_budget: u16,
+    previous_until: Option<u64>,
     batch: u8,
     until: u64,
     accepted: u64,
@@ -213,8 +215,9 @@ impl Owner {
             return Err(Error::Busy);
         }
         verify_live()?;
-        let (b, n, _) = self.current(now);
-        if (b, n) != (budget, batch) {
+        let (previous_budget, previous_batch, previous_version) = self.current(now);
+        let previous_until = (previous_version != 0).then_some(self.until);
+        if (previous_budget, previous_batch) != (budget, batch) {
             if self.change_count < 4 {
                 self.changes[self.change_count] = now;
                 self.change_count += 1;
@@ -233,6 +236,8 @@ impl Owner {
             index: w.action_index,
             version: w.plan_version,
             budget,
+            previous_budget,
+            previous_until,
             batch,
             until,
             accepted: now,
@@ -253,18 +258,35 @@ impl Owner {
     ) -> Result<(), Error> {
         self.ready(now)?;
         authorize()?;
-        let (budget, _, _) = self.current(now);
-        self.queue
-            .send_limited(
-                actor,
-                self.target.generation,
-                request,
-                payload,
-                usize::from(budget),
-            )
-            .map_err(rpc)?;
-        self.last = now;
-        Ok(())
+        let (budget, _, version) = self.current(now);
+        let limit = usize::from(budget);
+        let before = self.pending();
+        let result =
+            self.queue
+                .send_limited(actor, self.target.generation, request, payload, limit);
+        // The queue returns Again for a fresh, validated request only when
+        // its wait-free send hits the quota. A replay leaves depth unchanged.
+        let admitted = result.is_ok() && self.pending() == before + 1;
+        let refused = result == Err(RpcError::Again) && before >= limit;
+        let mut witnessed = false;
+        if let Some(w) = self.work.as_mut()
+            && w.effect.is_none()
+            && version == w.version
+            && now >= w.accepted
+            && now < w.until
+            && w.previous_until.is_none_or(|until| now < until)
+        {
+            let previous_limit = usize::from(w.previous_budget);
+            witnessed =
+                (admitted && before >= previous_limit) || (refused && before < previous_limit);
+            if witnessed {
+                w.effect = Some((ActionStatus::Applied, now));
+            }
+        }
+        if result.is_ok() || witnessed {
+            self.last = now;
+        }
+        result.map_err(rpc)
     }
     /// A bounded native dequeue pump. Empty queue returns immediately,
     /// never waits for a complete batch. Retains its exact policy snapshot.
@@ -562,10 +584,6 @@ mod tests {
         o.accept(&w, 0, 10_000_000, 101, || Ok(())).unwrap();
         assert_eq!(o.pending(), 10);
         o.send(SEND, 1, &[1], 102, || Ok(())).unwrap();
-        assert_eq!(
-            o.send(SEND, 11, &[11], 102, || Ok(())),
-            Err(Error::NotReady)
-        );
         let k = o.start_batch(103).unwrap().unwrap();
         let t = o.reserve(k, RECV, 1, 104, || Ok(()), || Ok(())).unwrap();
         assert_eq!(t.message().request_id(), 1);
@@ -580,6 +598,10 @@ mod tests {
             Ok(())
         })
         .unwrap();
+        assert_eq!(
+            o.send(SEND, 11, &[11], 106, || Ok(())),
+            Err(Error::NotReady)
+        );
         o.finish_copy(k, t, 107, |_| Ok(())).unwrap();
         assert_eq!(o.pending(), 9);
         assert_eq!(o.end_batch(k, 108), Err(Error::Busy));
