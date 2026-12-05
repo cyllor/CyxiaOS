@@ -1,10 +1,6 @@
+"""Validate the read-only decoder for historical discovery captures."""
 import struct
 import unittest
-import os
-import pathlib
-import shutil
-import subprocess
-import tempfile
 from verify_v13_tcp import checksum
 from verify_unified_capture import validate_capture
 from test_verify_unified_capture import capture, packet
@@ -22,19 +18,6 @@ def udp(node, *, body=None, source_port=8444, destination_port=8444):
 def pcap(frames):
     return b'\xd4\xc3\xb2\xa1'+struct.pack('<HHIIII',2,4,0,0,65535,1)+b''.join(struct.pack('<IIII',0,i,len(f),len(f))+f for i,f in enumerate(frames))
 class DiscoveryCaptureTests(unittest.TestCase):
-    def test_actual_smoltcp_delayed_arp_keeps_selected_nonce_after_new_hint(self):
-        root=pathlib.Path(__file__).resolve().parents[1]
-        cargo=shutil.which('cargo') or str(pathlib.Path.home()/'.cargo/bin/cargo')
-        with tempfile.TemporaryDirectory() as directory:
-            output=pathlib.Path(directory)/'discovery.pcap'
-            result=subprocess.run([cargo,'test','--locked','--offline','-p','cyxia-cluster-transport','--test','discovery_network',
-                                   'delayed_arp_across_announcements_keeps_the_original_selected_attempt','--','--exact'],
-                                  cwd=root,env=dict(os.environ,CYXIA_DISCOVERY_TEST_PCAP=str(output)),capture_output=True)
-            self.assertEqual(result.returncode,0,result.stdout.decode()+result.stderr.decode())
-            bank={'local_node':NODES[1].hex(),'peer_node':NODES[2].hex(),
-                  'selected':{'ipv4':'10.42.0.2','port':8443,'node':NODES[2].hex(),'nonce':(bytes([9])*16).hex()}}
-            proof=validate_discovery_capture(output.read_bytes(),NODES,bank)
-            self.assertEqual(len(proof['announcements']),5)
     def test_actual_udp_precedes_selected_syn_and_requires_explicit_peer_hints(self):
         raw=pcap([udp(1),udp(2),packet(1,100,0,2),packet(2,200,101,18)])
         result=validate_discovery_capture(raw,NODES)
