@@ -45,11 +45,17 @@ pub enum Error {
     Exhausted,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PendingMigration {
+    Held(Migration),
+    TargetWithdrawn(Migration),
+}
+
 /// Neither migrations nor task dispatch rewrite deadlines, accounting
 /// windows or obligations. Those remain indexed by the stable task identity.
 pub struct TaskPlacement {
     owner: Owner,
-    migration: Option<Migration>,
+    migration: Option<PendingMigration>,
     previous_attempt: u64,
 }
 
@@ -110,13 +116,35 @@ impl TaskPlacement {
             target,
             attempt,
         };
-        self.migration = Some(migration);
+        self.migration = Some(PendingMigration::Held(migration));
         self.previous_attempt = attempt.get();
         Ok(migration)
     }
 
-    fn validate_stop(&self, stop: SourceStopped) -> Result<(), Error> {
-        if self.migration != Some(stop.migration) {
+    /// Return the exact target reservation independently of source stop.
+    /// Under the protected target owner gate, the callback verifies that the
+    /// receipt was never used and has no in-flight references, then returns it
+    /// in the same local transaction. On error it must retain the reservation.
+    /// A repeated acknowledgment of the pending withdrawal is idempotent.
+    pub fn withdraw_target(
+        &mut self,
+        migration: Migration,
+        return_unused: impl FnOnce(Migration) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        match self.migration {
+            Some(PendingMigration::TargetWithdrawn(withdrawn)) if withdrawn == migration => {
+                return Ok(());
+            }
+            Some(PendingMigration::Held(held)) if held == migration => {}
+            _ => return Err(Error::Stale),
+        }
+        return_unused(migration)?;
+        self.migration = Some(PendingMigration::TargetWithdrawn(migration));
+        Ok(())
+    }
+
+    fn validate_stop(&self, stop: SourceStopped, pending: PendingMigration) -> Result<(), Error> {
+        if self.migration != Some(pending) {
             return Err(Error::Stale);
         }
         if !stop.context_saved || !stop.execution_retired {
@@ -125,37 +153,44 @@ impl TaskPlacement {
         Ok(())
     }
 
+    fn finish_migration(&mut self, cpu: CpuRef) -> Result<Owner, Error> {
+        self.owner.owner_epoch = self
+            .owner
+            .owner_epoch
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
+        self.owner.cpu = cpu;
+        self.migration = None;
+        Ok(self.owner)
+    }
+
     pub fn commit_migration<const N: usize>(
         &mut self,
         stop: SourceStopped,
         topology: &CpuTopology<N>,
         requirements: Requirements<'_>,
     ) -> Result<Owner, Error> {
-        self.validate_stop(stop)?;
+        self.validate_stop(stop, PendingMigration::Held(stop.migration))?;
         let target = stop.migration.target.cpu;
         if !topology.permits(target, requirements) {
             return Err(Error::Ineligible);
         }
-        self.owner.owner_epoch = self
-            .owner
-            .owner_epoch
-            .checked_add(1)
-            .ok_or(Error::Exhausted)?;
-        self.owner.cpu = target;
-        self.migration = None;
-        Ok(self.owner)
+        self.finish_migration(target)
     }
 
     /// Return an unused reservation after real source stop. The source's old
     /// execution token stays fenced even when the old placement is retained.
     pub fn cancel_migration(&mut self, stop: SourceStopped) -> Result<TargetReservation, Error> {
-        self.validate_stop(stop)?;
-        self.owner.owner_epoch = self
-            .owner
-            .owner_epoch
-            .checked_add(1)
-            .ok_or(Error::Exhausted)?;
-        self.migration = None;
+        self.validate_stop(stop, PendingMigration::Held(stop.migration))?;
+        self.finish_migration(self.owner.cpu)?;
         Ok(stop.migration.target)
+    }
+
+    /// Resolve the retained source obligation once its own stop is proven.
+    /// A new source epoch fences the old token. The target receipt was already
+    /// returned by withdraw_target.
+    pub fn finish_target_withdrawal(&mut self, stop: SourceStopped) -> Result<Owner, Error> {
+        self.validate_stop(stop, PendingMigration::TargetWithdrawn(stop.migration))?;
+        self.finish_migration(self.owner.cpu)
     }
 }

@@ -87,6 +87,73 @@ struct RequestKey {
     id: u64,
 }
 
+/// An immutable page request bound inside the holder's protected F13 gate.
+pub struct AuthorizedPageRequest<'a> {
+    boot: u64,
+    table: u32,
+    authority: Admission<'a>,
+    request: PageAdmissionRequest,
+}
+
+/// Accepted logical page requests for one registered physical authority.
+/// The boot owner retains the ledger across service interruptions. All shards
+/// use this same ledger at admission. Returning credit or reclaiming a page
+/// leaves its request key consumed until this boot's physical authority ends.
+/// Capacity is a bound on accepted requests over that lifetime. A replay
+/// rejection conveys no information about the original request's completion.
+#[must_use = "retain the request history for the life of its physical authority"]
+pub struct PageRequestLedger<const N: usize> {
+    boot: u64,
+    table: u32,
+    accepted: [Option<RequestKey>; N],
+}
+
+impl<const N: usize> PageRequestLedger<N> {
+    pub(super) fn new(boot: u64, table: u32) -> Result<Self, Error> {
+        if N == 0 || core::mem::size_of::<Self>() > QUOTA_METADATA_BYTES - LOCAL_QUOTA_BYTES {
+            return Err(Error::Exhausted);
+        }
+        Ok(Self {
+            boot,
+            table,
+            accepted: [None; N],
+        })
+    }
+
+    /// Bind the original authenticated request under its holder, family and
+    /// object gates. The protected owner supplies the request ID from that
+    /// original request on every retry and keeps those gates through admission.
+    pub fn authorize<'a>(
+        &self,
+        authority: Admission<'a>,
+        request: PageAdmissionRequest,
+    ) -> Result<AuthorizedPageRequest<'a>, Error> {
+        if request.request_id == 0 {
+            return Err(Error::Invalid);
+        }
+        if authority.scope().object_kind != VM_REGION || authority.target() != request.target {
+            return Err(Error::Denied);
+        }
+        Ok(AuthorizedPageRequest {
+            boot: self.boot,
+            table: self.table,
+            authority,
+            request,
+        })
+    }
+
+    fn unused_slot(&mut self, key: RequestKey) -> Result<&mut Option<RequestKey>, Error> {
+        for slot in &mut self.accepted {
+            match slot {
+                Some(accepted) if *accepted == key => return Err(Error::Stale),
+                Some(_) => {}
+                None => return Ok(slot),
+            }
+        }
+        Err(Error::Exhausted)
+    }
+}
+
 #[must_use = "retain both obligations until authoritative completion and reclaim"]
 pub struct PageAdmission {
     page: PageReservation,
@@ -276,9 +343,10 @@ pub struct LocalQuota {
 
 // Three business shards × the two candidate resource classes. Other indexes
 // and the actual linked layout still need a complete G1 budget proof.
-const _: () = assert!(
-    core::mem::size_of::<QuotaRoot>() + core::mem::size_of::<LocalQuota>() * 6 <= 32 * 1024
-);
+const QUOTA_METADATA_BYTES: usize = 32 * 1024;
+const LOCAL_QUOTA_BYTES: usize =
+    core::mem::size_of::<QuotaRoot>() + core::mem::size_of::<LocalQuota>() * 6;
+const _: () = assert!(LOCAL_QUOTA_BYTES <= QUOTA_METADATA_BYTES);
 
 impl LocalQuota {
     pub fn new(boot: u64, cpu: u8, resource: Resource, physical: u32) -> Result<Self, Error> {
@@ -597,24 +665,19 @@ impl LocalQuota {
         })
     }
 
-    /// Publish a page and a completion obligation while holding the actual
-    /// family, shard and object gates. Both accounts come from the physical
-    /// custody root, with distinct registered completion slots per shard.
-    /// The owner routes retries through its retained completion records.
-    pub fn admit_page_with_credit<const N: usize>(
+    /// Publish a page, a completion obligation, and the one-time use of the
+    /// authorized request under its protected gates. The request ledger is
+    /// shared by the shards of this physical authority. Full history refuses
+    /// new requests while existing obligations can still finish or reconcile.
+    pub fn admit_page_with_credit<const N: usize, const REQUESTS: usize>(
         &mut self,
         credits: &mut Self,
         pool: &mut FreePool<N>,
         ledger: &mut Ledger<'_>,
-        authority: Admission<'_>,
-        request: PageAdmissionRequest,
+        authorized: AuthorizedPageRequest<'_>,
+        requests: &mut PageRequestLedger<REQUESTS>,
     ) -> Result<PageAdmission, PrepareError<FrameError>> {
-        if request.request_id == 0 {
-            return Err(PrepareError::Quota(Error::Invalid));
-        }
-        if authority.scope().object_kind != VM_REGION
-            || authority.target() != request.target
-            || self.owner.resource != Resource::Page
+        if self.owner.resource != Resource::Page
             || credits.owner.resource != Resource::Credit
             || self.quota_table == 0
             || self.quota_table != credits.quota_table
@@ -623,7 +686,15 @@ impl LocalQuota {
         {
             return Err(PrepareError::Quota(Error::Denied));
         }
-        let holder = authority.holder();
+        if authorized.boot != requests.boot
+            || authorized.table != requests.table
+            || requests.boot != self.owner.boot
+            || requests.table != self.quota_table
+        {
+            return Err(PrepareError::Quota(Error::Stale));
+        }
+        let request = authorized.request;
+        let holder = authorized.authority.holder();
         let key = RequestKey {
             holder,
             id: request.request_id,
@@ -631,7 +702,8 @@ impl LocalQuota {
         if credits.slots.iter().any(|slot| slot.request == Some(key)) {
             return Err(PrepareError::Quota(Error::Busy));
         }
-        let group = authority.owner_group() as usize;
+        let request_slot = requests.unused_slot(key).map_err(PrepareError::Quota)?;
+        let group = authorized.authority.owner_group() as usize;
         let owner = FrameOwner {
             slot: u32::try_from(holder.id).map_err(|_| PrepareError::Quota(Error::Denied))?,
             generation: holder.generation,
@@ -664,6 +736,7 @@ impl LocalQuota {
         self.slots[page.token.slot].state = State::Active;
         credits.slots[credit.slot].state = State::Active;
         credits.slots[credit.slot].request = Some(key);
+        *request_slot = Some(key);
         Ok(PageAdmission { page, credit, key })
     }
 
@@ -1089,7 +1162,10 @@ mod final_gen_retirement_paired_tests {
             capability::{AdmissionScope, FamilyRecord, ObjectAuthority, check_admission},
             page_transfer::{Custody, FreePool},
             pages::Owner,
-            quota::{GroupDelegation, LocalQuota, PageAdmissionRequest, PrepareError},
+            quota::{
+                AuthorizedPageRequest, GroupDelegation, LocalQuota, PageAdmissionRequest,
+                PageRequestLedger, PrepareError,
+            },
         },
     };
     use cyxia_contracts::{MemoryRegion, PhysAddr, RegionKind};
@@ -1172,7 +1248,15 @@ mod final_gen_retirement_paired_tests {
         .unwrap()
     }
 
-    fn delegated_page(rows: &mut [FrameMeta]) -> (Ledger<'_>, FreePool<2>, LocalQuota, LocalQuota) {
+    fn delegated_page(
+        rows: &mut [FrameMeta],
+    ) -> (
+        Ledger<'_>,
+        FreePool<2>,
+        LocalQuota,
+        LocalQuota,
+        PageRequestLedger<4>,
+    ) {
         let ledger = memory_ledger(rows);
         let mut custody = Custody::<4>::new(1).unwrap();
         let mut root = custody
@@ -1197,7 +1281,18 @@ mod final_gen_retirement_paired_tests {
                 }],
             )
             .unwrap();
-        (ledger, cpu, pages, credits)
+        let requests = custody.take_page_request_ledger::<4>().unwrap();
+        (ledger, cpu, pages, credits, requests)
+    }
+
+    fn authorize<'a, const N: usize>(
+        requests: &PageRequestLedger<N>,
+        family: &'a [FamilyRecord],
+        request: PageAdmissionRequest,
+    ) -> AuthorizedPageRequest<'a> {
+        requests
+            .authorize(check_admission(family, SCOPE, &OBJECT).unwrap(), request)
+            .unwrap()
     }
 
     use super::State;
@@ -1206,7 +1301,8 @@ mod final_gen_retirement_paired_tests {
     #[test]
     fn paired_final_credit_generation_retains_unknown_and_retires_slot() {
         let mut rows = vec![FrameMeta::ZERO; COUNT];
-        let (mut ledger, mut pool, mut pages, mut credits) = delegated_page(&mut rows);
+        let (mut ledger, mut pool, mut pages, mut credits, mut requests) =
+            delegated_page(&mut rows);
         credits.slots[0].generation = u64::MAX - 1; // only fixture injection, no actual transition replaced
         let family = [FAMILY];
         let mut accepted = pages
@@ -1214,8 +1310,8 @@ mod final_gen_retirement_paired_tests {
                 &mut credits,
                 &mut pool,
                 &mut ledger,
-                check_admission(&family, SCOPE, &OBJECT).unwrap(),
-                REQUEST,
+                authorize(&requests, &family, REQUEST),
+                &mut requests,
             )
             .unwrap();
         let frame = accepted.handle().unwrap();
@@ -1306,8 +1402,8 @@ mod final_gen_retirement_paired_tests {
                     &mut credits,
                     &mut pool,
                     &mut ledger,
-                    check_admission(&family, SCOPE, &OBJECT).unwrap(),
-                    next
+                    authorize(&requests, &family, next),
+                    &mut requests,
                 )
                 .err(),
             Some(PrepareError::Quota(Error::Exhausted))
@@ -1322,8 +1418,8 @@ mod final_gen_retirement_paired_tests {
                 &mut credits,
                 &mut pool,
                 &mut ledger,
-                check_admission(&family, SCOPE, &OBJECT).unwrap(),
-                next,
+                authorize(&requests, &family, next),
+                &mut requests,
             )
             .unwrap();
         let before = (
@@ -1370,15 +1466,16 @@ mod final_gen_retirement_paired_tests {
     #[test]
     fn paired_ordinary_generation_reuses_same_registered_slot() {
         let mut rows = vec![FrameMeta::ZERO; COUNT];
-        let (mut ledger, mut pool, mut pages, mut credits) = delegated_page(&mut rows);
+        let (mut ledger, mut pool, mut pages, mut credits, mut requests) =
+            delegated_page(&mut rows);
         let family = [FAMILY];
         let mut first = pages
             .admit_page_with_credit(
                 &mut credits,
                 &mut pool,
                 &mut ledger,
-                check_admission(&family, SCOPE, &OBJECT).unwrap(),
-                REQUEST,
+                authorize(&requests, &family, REQUEST),
+                &mut requests,
             )
             .unwrap();
         ledger.quarantine(first.handle().unwrap()).unwrap();
@@ -1398,11 +1495,15 @@ mod final_gen_retirement_paired_tests {
                 &mut credits,
                 &mut pool,
                 &mut ledger,
-                check_admission(&family, SCOPE, &OBJECT).unwrap(),
-                PageAdmissionRequest {
-                    request_id: 2,
-                    ..REQUEST
-                },
+                authorize(
+                    &requests,
+                    &family,
+                    PageAdmissionRequest {
+                        request_id: 2,
+                        ..REQUEST
+                    },
+                ),
+                &mut requests,
             )
             .unwrap();
         assert_eq!(next.credit.generation(), 2);
