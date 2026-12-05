@@ -15,8 +15,12 @@ INITIAL_MANIFEST_SHA256 = "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6
 DESIGN_COMMIT = INITIAL_DESIGN_COMMIT
 SOURCE_COMMIT = "ef8557739f8b6f2175cbd10bf3c3b3bb701f9d90"
 V0301_SOURCE_COMMIT = "ddb37bc69b2401e43a63dd67b8af830e11d5eb04"
-DOCUMENT_REVISION = "attachment-r1"
-MANIFEST_SHA256 = "370384fcb374fc318c6ed68d57797e46e12d7695d9ff46003804d70a1033c667"
+DOCUMENT_REVISION = "attachment-r2"
+MANIFEST_SHA256 = "a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e"
+PREVIOUS_DOCUMENT_REVISION = "attachment-r1"
+PREVIOUS_MANIFEST_SHA256 = "370384fcb374fc318c6ed68d57797e46e12d7695d9ff46003804d70a1033c667"
+REVISION_SOURCE_COMMIT = "b17a54ba1c66794de447329d89177b3c691a5202"
+PAYLOAD_FILES = 44
 DESIGN = Path("docs/design/v0.30.2")
 ATTACH = Path("02_复核附件")
 MANIFEST = ATTACH / "SHA256SUMS.txt"
@@ -108,8 +112,9 @@ def initial_mapping(package):
     return mapping
 
 
-def verify_source_chain(mapping, initial):
-    require(mapping["document_revision"] == DOCUMENT_REVISION
+def verify_initial_lineage(mapping, initial, document_revision):
+    """Verify the common cumulative initial-V302 mapping, including its ID lineage."""
+    require(mapping["document_revision"] == document_revision
             and mapping["source_commit"] == SOURCE_COMMIT
             and mapping["source_directory"] == DESIGN.as_posix()
             and mapping["history"] == {
@@ -125,6 +130,64 @@ def verify_source_chain(mapping, initial):
             and same_ids(mapping["added_attachment_test_ids"], ATTACHMENT_IDS)
             and same_ids(mapping["new_v302_test_ids"], RETAINED_V302_IDS | ATTACHMENT_IDS),
             "test ID lineage mismatch")
+
+
+def revision_source_identity():
+    return {
+        "schema": "CyxiaOS.DesignRevisionSource.v1",
+        "commit": REVISION_SOURCE_COMMIT,
+        "document_revision": PREVIOUS_DOCUMENT_REVISION,
+        "manifest_sha256": PREVIOUS_MANIFEST_SHA256,
+        "archived_mapping": "history/attachment-r1-map.json",
+        "archived_review": "history/attachment-r1-review.md",
+        "archived_manifest": "history/attachment-r1-SHA256SUMS.txt",
+    }
+
+
+def verify_source_chain(mapping, initial):
+    verify_initial_lineage(mapping, initial, DOCUMENT_REVISION)
+    require(mapping.get("revision_source") == revision_source_identity(),
+            "revision input identity mismatch")
+
+
+def previous_mapping(package, initial=None):
+    """Authenticate the immutable r1 input without relabelling its old source fields."""
+    source = revision_source_identity()
+    raw = (package / ATTACH / source["archived_manifest"]).read_bytes()
+    require(digest(raw) == PREVIOUS_MANIFEST_SHA256,
+            "unapproved previous design manifest identity")
+    manifest = parse_manifest(raw)
+    require(len(manifest) == 41, "previous design payload count mismatch")
+    raw = (package / ATTACH / source["archived_mapping"]).read_bytes()
+    require(digest(raw) == manifest.get((ATTACH / "文档映射.json").as_posix()),
+            "previous mapping digest mismatch")
+    require(digest((package / ATTACH / source["archived_review"]).read_bytes())
+            == manifest.get((ATTACH / "复核报告.md").as_posix()),
+            "previous review digest mismatch")
+    mapping = json.loads(raw)
+    initial = initial if initial is not None else initial_mapping(package)
+    require(mapping["status"] == "DRAFT", "unexpected previous document status")
+    verify_initial_lineage(mapping, initial, PREVIOUS_DOCUMENT_REVISION)
+    documents = mapping["documents"]
+    require(len(documents) == len(MODULES) and {d["module"] for d in documents} == MODULES,
+            "previous module set mismatch")
+    for document in documents:
+        initial_document(initial, document)
+        for key in ("docx", "markdown"):
+            require(manifest.get(document[key + "_path"]) == document[key + "_sha256"],
+                    f'{document["module"]}: previous payload digest mismatch')
+    return mapping
+
+
+def previous_document(previous, document):
+    matches = [d for d in previous["documents"] if d["module"] == document["module"]]
+    require(len(matches) == 1, "previous module mapping mismatch")
+    old = matches[0]
+    require(document["docx_path"] == old["docx_path"]
+            and document["markdown_path"] == old["markdown_path"]
+            and document.get("revision_source_sha256") == old["docx_sha256"],
+            f'{document["module"]}: revision input digest/path mismatch')
+    return old
 
 
 def initial_document(initial, document):
@@ -203,10 +266,12 @@ def direct_source_body(root, package, mapping, document):
 def verify_mapping(root, package, mapping, manifest):
     initial = initial_mapping(package)
     verify_source_chain(mapping, initial)
+    previous = previous_mapping(package, initial)
     modules = {}
     for d in mapping["documents"]:
         name = d["module"]
         require(name not in modules, "duplicate mapped module")
+        previous_document(previous, d)
         for key in ("docx", "markdown"):
             require(manifest.get(d[key + "_path"]) == d[key + "_sha256"],
                     f"{name}: mapping payload digest mismatch")
@@ -360,13 +425,16 @@ def review(root):
     mapping = json.loads((package / ATTACH / "文档映射.json").read_bytes())
     require(mapping["status"] == "DRAFT", "unexpected document status")
     modules = verify_mapping(root, package, mapping, manifest)
-    require(len(manifest) == 41, "design payload count mismatch")
+    require(len(manifest) == PAYLOAD_FILES, "design payload count mismatch")
     catalog = verify_matrix((package / ATTACH / "验收矩阵.md").read_text(encoding="utf-8"),
                             mapping, modules["F15"][0],
                             stable_matrix_rows(root, package, mapping))
     return {"document_revision": DOCUMENT_REVISION, "source_commit": SOURCE_COMMIT,
             "initial_design_commit": INITIAL_DESIGN_COMMIT,
             "initial_manifest_sha256": INITIAL_MANIFEST_SHA256,
+            "revision_source_commit": REVISION_SOURCE_COMMIT,
+            "revision_source_document_revision": PREVIOUS_DOCUMENT_REVISION,
+            "revision_source_manifest_sha256": PREVIOUS_MANIFEST_SHA256,
             "manifest_sha256": MANIFEST_SHA256,
             "design_custody": "VERIFIED", "G0": "REVIEW_PENDING", "G1": "NOT_READY",
             "documents": len(modules), "files": len(manifest),

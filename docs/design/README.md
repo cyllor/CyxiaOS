@@ -2,11 +2,11 @@
 
 ## V0.30.2 设计草案
 
-当前设计入口包含总体架构、15份功能分册及复核附件，Word与Markdown同步。`attachment-r1`（2026-12-05）纳入控制面默认接入、可关闭和本地独立运行；所有合格CPU可跑业务，容量由能力与部署配置约束。状态为`DRAFT`，G1为`NOT_READY`，运行验收均`NOT_RUN`。 [V0.30.2 文档索引](v0.30.2/README_设计文档索引.md)
+当前设计入口包含总体架构、15份功能分册及复核附件，Word与Markdown同步。`attachment-r2`（2026-12-05）根据架构审核补齐本地底座与可选接入、原生统一调度、恢复及验收边界；所有合格CPU可跑业务，容量由能力与部署配置约束。状态为`DRAFT`，G1为`NOT_READY`，运行验收均`NOT_RUN`。 [V0.30.2 文档索引](v0.30.2/README_设计文档索引.md)
 
 文档对应开发线为`work/v0302-unified-cpu-refactor`；设计同步不改变软件版本、历史冻结件或运行验收结论。
 
-配套复核与CI：[G0来源复审](v0.30.2-g0-source-review.md) · [TestRegistry文本候选](v0.30.2-g1-test-registry-candidate.md) · [控制面开关性能对照任务](v0.30.2-control-plane-performance.md)。
+配套复核与CI：[架构审核整改记录](v0.30.2-architecture-audit.md) · [G0来源复审](v0.30.2-g0-source-review.md) · [TestRegistry文本候选](v0.30.2-g1-test-registry-candidate.md) · [控制面开关性能对照任务](v0.30.2-control-plane-performance.md)。
 
 系统服务通过身份、能力和资源预算保持隔离。ABI 与介质格式各自维护版本边界。 [版本兼容矩阵](v0.30.2/02_复核附件/版本兼容矩阵.md)
 

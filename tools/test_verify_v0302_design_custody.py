@@ -15,15 +15,18 @@ class DesignCustody(unittest.TestCase):
         result = v.review(ROOT)
         self.assertEqual(result["G0"], "REVIEW_PENDING")
         self.assertEqual(result["G1"], "NOT_READY")
-        self.assertEqual(result["document_revision"], "attachment-r1")
+        self.assertEqual(result["document_revision"], "attachment-r2")
         self.assertEqual(result["source_commit"], v.SOURCE_COMMIT)
         self.assertEqual(result["initial_design_commit"], v.INITIAL_DESIGN_COMMIT)
         self.assertEqual(result["initial_manifest_sha256"], v.INITIAL_MANIFEST_SHA256)
         self.assertNotIn("design_commit", result)
         self.assertEqual(result["documents"], 16)
-        self.assertEqual(result["files"], 41)
-        self.assertEqual(result["changed_paragraphs"], 198)
-        self.assertEqual(result["appended_paragraphs"], 119)
+        self.assertEqual(result["files"], 44)
+        self.assertEqual(result["revision_source_commit"], v.REVISION_SOURCE_COMMIT)
+        self.assertEqual(result["revision_source_document_revision"], "attachment-r1")
+        self.assertEqual(result["revision_source_manifest_sha256"], v.PREVIOUS_MANIFEST_SHA256)
+        self.assertEqual(result["changed_paragraphs"], 201)
+        self.assertEqual(result["appended_paragraphs"], 154)
         self.assertEqual(result["stable_test_ids"], 127)
         self.assertEqual(result["stable_revised_rows"], 39)
         self.assertEqual(result["stable_retained_rows"], 88)
@@ -66,6 +69,49 @@ class DesignCustody(unittest.TestCase):
                 target.write_bytes(target.read_bytes() + b"changed")
                 with self.assertRaisesRegex(ValueError, reason):
                     v.initial_mapping(package)
+
+    def test_previous_revision_archives_are_independently_authenticated(self):
+        for filename, reason in [
+                ("attachment-r1-SHA256SUMS.txt", "unapproved previous design manifest identity"),
+                ("attachment-r1-map.json", "previous mapping digest mismatch"),
+                ("attachment-r1-review.md", "previous review digest mismatch")]:
+            with self.subTest(filename=filename), tempfile.TemporaryDirectory() as d:
+                package = Path(d) / "package"
+                shutil.copytree(ROOT / v.DESIGN, package)
+                target = package / v.ATTACH / "history" / filename
+                target.write_bytes(target.read_bytes() + b"changed")
+                with self.assertRaisesRegex(ValueError, reason):
+                    v.previous_mapping(package)
+
+    def test_revision_input_identity_and_each_document_digest_are_bound(self):
+        package = ROOT / v.DESIGN
+        original = json.loads((package / v.ATTACH / "文档映射.json").read_bytes())
+        manifest = v.parse_manifest((package / v.MANIFEST).read_bytes())
+        previous = v.previous_mapping(package)
+        self.assertEqual(previous["document_revision"], "attachment-r1")
+        self.assertEqual(previous["source_commit"], v.SOURCE_COMMIT)
+        self.assertNotIn("revision_source", previous)
+        for key in v.revision_source_identity():
+            with self.subTest(identity=key):
+                mapping = copy.deepcopy(original)
+                mapping["revision_source"][key] = "unexpected"
+                with self.assertRaisesRegex(ValueError, "revision input identity mismatch"):
+                    v.verify_mapping(ROOT, package, mapping, manifest)
+        for extra in (None, {**original["revision_source"], "unknown": True}):
+            with self.subTest(replacement=extra):
+                mapping = copy.deepcopy(original)
+                if extra is None:
+                    del mapping["revision_source"]
+                else:
+                    mapping["revision_source"] = extra
+                with self.assertRaisesRegex(ValueError, "revision input identity mismatch"):
+                    v.verify_mapping(ROOT, package, mapping, manifest)
+        for index, document in enumerate(original["documents"]):
+            with self.subTest(document=document["module"]):
+                mapping = copy.deepcopy(original)
+                mapping["documents"][index]["revision_source_sha256"] = document["source_sha256"]
+                with self.assertRaisesRegex(ValueError, "revision input digest/path mismatch"):
+                    v.verify_mapping(ROOT, package, mapping, manifest)
 
     def test_current_mapping_cannot_redirect_or_relabel_its_source_chain(self):
         package = ROOT / v.DESIGN

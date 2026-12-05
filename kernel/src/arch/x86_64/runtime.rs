@@ -8,6 +8,7 @@ use arch::{
 use core::sync::atomic::AtomicBool;
 
 #[cfg(feature = "v0302-candidate")]
+#[path = "runtime/user_cpus.rs"]
 mod user_cpus;
 #[cfg(feature = "v0302-candidate")]
 pub(crate) use user_cpus::{USER_REQUIREMENTS, eligible_user_cpu, user_cpu_ref, user_topology};

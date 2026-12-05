@@ -1,6 +1,8 @@
 # V0.30.2 候选实现
 
-实现分支为 `work/v0302-unified-cpu-refactor`，代码基线为 `78af643ff45624c24ff984471fbea38f41cfed7f`。设计包固定于 `c6c50c6ef227f4a54a08c4cc1ed51a524ca38b07`，已核对包内 SHA-256 清单。该版以 CPU 资格和逻辑主体分别控制调度和权限。 [V0.30.2 设计文档](https://github.com/cyllor/CyxiaOS/tree/c6c50c6ef227f4a54a08c4cc1ed51a524ca38b07/docs/design/v0.30.2)
+实现分支为 `work/v0302-unified-cpu-refactor`。当前规范是 V0.30.2 `attachment-r2`，清单散列 `a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e`；实际源码基线由每轮有效派工单独绑定。当前[设计包](../design/v0.30.2/README_设计文档索引.md)与[架构整改记录](../design/v0.30.2-architecture-audit.md)共同说明目标及未完成范围。
+
+以下“十项开发任务”和首轮记录保留当时基线 `78af643ff45624c24ff984471fbea38f41cfed7f`、初版设计 `c6c50c6ef227f4a54a08c4cc1ed51a524ca38b07` 的历史结果，不作为当前修订的完整实现声明。调度依据 CPU 资格，权限依据逻辑主体。
 
 ## 十项开发任务
 
@@ -70,4 +72,10 @@ python3 -B tools/verify_v0302_x86.py --build artifacts/v0302-x86-build --output 
 
 旧 v2 离线导出需要原目录名和 inode 布局。新统一卷按八对象地图重建，迁移仍须核对文件系统身份、快照、水位和保留义务的连续性。历史测试镜像与当前原生挂载分别执行各自的格式契约。 [旧卷读取](../../tools/check_v2_filesystem.py) · [迁移验证](../../tools/verify_v020_g1_d4_migration.py)
 
-后续生产切换依赖机器 Schema 与黄金向量、ARM 签名服务的原生统一调度、真实计费和停机证据，以及跨重启的配置与预算保全。容器、VM host 和实体热插拔仍需对应运行时与验收。G0 待复审，G1 为 `NOT_READY`，正式 G2 至 G5 与 32 项 `V302-*` 验收沿用设计矩阵的 `NOT_RUN`。
+后续生产切换依赖机器 Schema 与黄金向量、ARM 签名服务的原生统一调度、真实计费和停机证据，以及跨重启的配置与预算保全。容器、VM host 和实体热插拔仍需对应运行时与验收。G0 待复审，G1 为 `NOT_READY`，正式 G2 至 G5，以及当前 127 个稳定 ID 和 44 个 V302 追加 ID 的本版运行验收，按当前设计矩阵保留 `NOT_RUN`。
+
+## attachment-r2 实施与复审范围
+
+当前规范修订已明确本地必要职责、无可选包 OFF、SHADOW/ASSISTED、签名组合统一 CPU、执行所有权、CPU 计量、恢复重试及持久能力边界。AR-01–AR-04 的源码整改与 VG-01–VG-04 的原生接线/证据仍按整改记录开放，不能由文档或宿主模型关闭。
+
+实施顺序为本地底座与可选来源解耦、签名统一调度及状态所有权迁移、真实计费与恢复连续性、按声明能力完成持久与完整恢复、最后取得实际 ON/OFF 配对证据。每次关闭记录准确 source/tree/ELF、真实正常入口、负向交错及证明类别；任务只在有效派工范围内改动。
