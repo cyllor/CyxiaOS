@@ -13,6 +13,7 @@ mod verified;
 pub use verified::{ReplayKind, VerifiedReplay, pair_verified, verify_replay};
 mod bounded;
 mod bounded_cost;
+mod request_ids;
 pub use bounded::{IncrementalAuthority, ReplayPiece, ReplayVerification};
 
 pub const OBSERVATION_NS: u64 = 10_000_000_000;
@@ -333,14 +334,13 @@ fn inspect_window_with_latencies(
         return Err(Error::Capacity);
     }
     let end = start.checked_add(duration).ok_or(Error::Numeric)?;
+    if request_ids::has_duplicate(requests, latencies, |r| r.id) {
+        return Err(Error::Evidence);
+    }
     let mut counts = [0u64; 4];
     let mut completed = 0usize;
-    for (i, r) in requests.iter().enumerate() {
-        if r.id == 0
-            || r.arrived_ns < start
-            || r.arrived_ns >= end
-            || requests[..i].iter().any(|v| v.id == r.id)
-        {
+    for r in requests {
+        if r.id == 0 || r.arrived_ns < start || r.arrived_ns >= end {
             return Err(Error::Evidence);
         }
         if let RequestResult::Completed { finished_ns } = r.result {
@@ -363,8 +363,8 @@ fn inspect_window_with_latencies(
     }
     latencies[..completed].sort_unstable();
     let actual = (completed != 0).then(|| latencies[(99 * completed).div_ceil(100) - 1]);
+    // Both supported windows are at most OBSERVATION_NS.
     latencies[completed..requests.len()].fill(OBSERVATION_NS);
-    latencies[..requests.len()].sort_unstable();
     Ok(Some(Performance {
         emitted: requests.len() as u64,
         completed: counts[0],

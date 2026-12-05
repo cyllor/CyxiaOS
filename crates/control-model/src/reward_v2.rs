@@ -3,6 +3,8 @@
 //! replay owner must authenticate actual requests, full CPU coverage,
 //! initial APPLIED/renewals/restoration and same frozen experiment group.
 //! No historical cluster nodes, model score or fabricated missing cost.
+#[path = "../../prototype/src/learning/reward/request_ids.rs"]
+mod request_ids;
 #[path = "../../prototype/src/learning/softfloat.rs"]
 pub mod softfloat;
 use softfloat::F64;
@@ -141,14 +143,13 @@ fn performance(
     if requests.len() > MAX_REQUESTS || requests.len() > latencies.len() {
         return Err(Error::Capacity);
     }
+    if request_ids::has_duplicate(requests, latencies, |r| r.id) {
+        return Err(Error::Invalid);
+    }
     let mut counts = [0u64; 4];
     let mut n = 0;
-    for (i, r) in requests.iter().enumerate() {
-        if r.id == 0
-            || r.arrived_ns < start_ns
-            || r.arrived_ns >= end_ns
-            || requests[..i].iter().any(|p| p.id == r.id)
-        {
+    for r in requests {
+        if r.id == 0 || r.arrived_ns < start_ns || r.arrived_ns >= end_ns {
             return Err(Error::Invalid);
         }
         match r.result {
@@ -171,8 +172,9 @@ fn performance(
     } else {
         Some(latencies[(99 * n).div_ceil(100) - 1])
     };
+    // Completed latencies fit the observation window (1 s or 10 s).
+    // Appending the 10 s penalties therefore preserves the sorted bank.
     latencies[n..requests.len()].fill(WINDOW_NS);
-    latencies[..requests.len()].sort_unstable();
     Ok(Performance {
         emitted: requests.len() as u64,
         completed: counts[0],
@@ -371,6 +373,40 @@ pub fn compute(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shuffled_ids_preserve_exact_nearest_ranks_and_reject_a_distant_duplicate() {
+        let mut rows: [Request; 201] = core::array::from_fn(|i| Request {
+            id: u64::MAX - (i * 97 % 201) as u64,
+            arrived_ns: 0,
+            result: RequestResult::Completed {
+                finished_ns: (i * 53 % 201) as u64,
+            },
+        });
+        let mut scratch = [0; 202];
+        scratch[201] = 77;
+        for penalties in 0..=3 {
+            let mut expected: [u64; 201] = core::array::from_fn(|i| match rows[i].result {
+                RequestResult::Completed { finished_ns } => finished_ns,
+                _ => WINDOW_NS,
+            });
+            expected.sort_unstable();
+            let actual = inspect_canary_second(&rows, 0, &mut scratch).unwrap();
+            assert_eq!(actual.penalty_p99_ns, expected[198]);
+            assert_eq!(
+                actual.actual_p99_ns,
+                Some(expected[(99usize * (201 - penalties)).div_ceil(100) - 1])
+            );
+            assert_eq!(scratch[..201], expected);
+            assert_eq!(scratch[201], 77);
+            rows[penalties].result = RequestResult::TimedOut;
+        }
+        rows[200].id = rows[0].id;
+        assert_eq!(
+            inspect_canary_second(&rows, 0, &mut scratch),
+            Err(Error::Invalid)
+        );
+    }
     #[test]
     fn penalties_union_cost_and_no_missing_coverage() {
         let start = 1_000_000_000;
