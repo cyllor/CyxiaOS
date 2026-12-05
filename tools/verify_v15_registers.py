@@ -106,6 +106,9 @@ def verify_reference_qmp_events(rows, version):
                 require('data' not in message, 'unexpected QMP transition data')
             pending.pop(0)
         elif 'id' in message:
+            if current in ('qmp_capabilities', 'cont', 'stop', 'quit'):
+                require(type(message['return']) is dict and not message['return'],
+                        'unexpected QMP control reply')
             # A late event may be consumed by the next request, but not
             # after that request's reply. Quit has no later request.
             if current in ('cont', 'stop'):
@@ -298,6 +301,11 @@ def check(data, config):
             else:
                 require(c[36]==8 and c[34]>>26==0x15 and c[34]&0xffff==0x606,
                         'fault/unknown SVC counted as successful syscall boundary')
+        # Reference EL0 publishes ready once and never clears it. Until either
+        # capture lane is full, every subsequent turn must occupy a slot.
+        first_full_turn = min(r[32 + 3*EVENT], r[32 + 7*EVENT])
+        require(all(turn in seen for turn in range(min(seen), first_full_turn, 2)),
+                'missing ready capture')
         cpu_terminal.setdefault(cpu, []).append((r[8], max(seen)))
         counts.append({'cpu':cpu,'context':local,'timer':r[4],'svc':r[5],'turns':r[8]})
     # Producer serializes both local contexts on each reference CPU. The

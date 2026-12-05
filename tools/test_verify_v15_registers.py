@@ -84,6 +84,62 @@ class Contract(unittest.TestCase):
                 verify(x)
 
 
+    def test_reference_qmp_control_replies_are_empty_objects(self):
+        from verify_v13_boot_receipt import _exchanges
+        from verify_v15_registers import verify_reference_qmp_events
+        version = 'QEMU emulator version 10.2.2 (v10.2.2)'
+        rows = [{'direction': 'receive', 'message': {'QMP': {'version': {
+            'qemu': {'major': 10, 'minor': 2, 'micro': 2}, 'package': 'v10.2.2'},
+            'capabilities': ['oob']}}}]
+        for i, (command, event) in enumerate((('qmp_capabilities', None),
+                ('cont', 'RESUME'), ('stop', 'STOP'), ('cont', 'RESUME'),
+                ('stop', 'STOP'), ('quit', 'SHUTDOWN')), 1):
+            rows.append({'direction': 'send', 'message': {'id': i, 'execute': command}})
+            if event:
+                m = {'event': event, 'timestamp': {'seconds': 1, 'microseconds': i}}
+                if event == 'SHUTDOWN':
+                    m['data'] = {'guest': False, 'reason': 'host-qmp-quit'}
+                rows.append({'direction': 'receive', 'message': m})
+            rows.append({'direction': 'receive', 'message': {'id': i, 'return': {}}})
+
+        def verify(transcript):
+            _exchanges(transcript)
+            verify_reference_qmp_events(transcript, version)
+
+        verify(rows)
+        for i, row in enumerate(rows):
+            if 'return' not in row['message']:
+                continue
+            for value in ({'unexpected': True}, [], None, False):
+                x = copy.deepcopy(rows)
+                x[i]['message']['return'] = value
+                with self.subTest(reply=row['message']['id'], value=value), self.assertRaises(ValueError):
+                    verify(x)
+
+    def test_reference_ready_capture_is_contiguous_until_first_full_lane(self):
+        w, c = fixture()
+
+        def shift_after(words, cutoff):
+            x = words.copy()
+            for j in range(6):
+                b = 64 + j*ROW
+                x[b+8] += 2
+                for k in range(8):
+                    e = b + 32 + k*EVENT
+                    if x[e] > cutoff:
+                        x[e] += 2
+                        x[e+1] += 20
+                        x[e+2] += 20
+                        x[e+6] += 2
+            return struct.pack('<%dQ'%WORDS, *x)
+
+        # Before either lane has four samples, a missing ready turn is impossible.
+        with self.assertRaisesRegex(ValueError, 'missing ready capture'):
+            check(shift_after(w, 2), c)
+        # Before readiness and after a lane fills, missing turns can be legal.
+        self.assertEqual(check(shift_after(w, 0), c)['status'], 'STRUCTURE_VALID')
+        self.assertEqual(check(shift_after(w, 8), c)['status'], 'STRUCTURE_VALID')
+
     def test_platform_queries_are_required_exactly_once(self):
         platform={'cpus':[{'cpu-index':i} for i in range(4)],'memory':{'base-memory':1024**3}}
         seen=set()
