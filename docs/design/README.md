@@ -8,6 +8,8 @@
 
 配套复核与CI：[G0来源复审](v0.30.2-g0-source-review.md) · [TestRegistry文本候选](v0.30.2-g1-test-registry-candidate.md) · [控制面开关性能对照任务](v0.30.2-control-plane-performance.md)。
 
+系统服务通过身份、能力和资源预算保持隔离。ABI 与介质格式各自维护版本边界。 [版本兼容矩阵](v0.30.2/02_复核附件/版本兼容矩阵.md)
+
 ## V0.30.1 历史设计草案
 
 历史设计包括总体架构、15 份功能分册和复核附件，保留作为版本来源。文档状态为 `DRAFT`，G1 为 `NOT_READY`。 [V0.30.1 文档索引](v0.30.1/README_设计文档索引.md)
