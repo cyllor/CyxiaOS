@@ -97,9 +97,6 @@ unsafe extern "C" {
     static __df_stack_top: u8;
 }
 
-fn overlap(a: u64, a_end: u64, b: u64, b_end: u64) -> bool {
-    a < b_end && b < a_end
-}
 unsafe fn physical(address: u64, length: usize) -> &'static [u8] {
     assert!(
         address >= PAGE
@@ -130,7 +127,12 @@ pub unsafe fn prepare(
 ) -> CpuTopology {
     let bsp = arch::apic::initial_id().expect("BSP APIC capability");
     BSP_ID.store(bsp as u64, Ordering::Relaxed);
-    let ebda = (unsafe { core::ptr::read_unaligned(0x40e as *const u16) } as u64) << 4;
+    let ebda_segment = unsafe { core::ptr::read_unaligned(0x40e as *const u16) };
+    let low = arch::ap_boot::TRAMPOLINE_PHYSICAL;
+    let end = arch::ap_boot::MAILBOX_PHYSICAL + PAGE;
+    info.validate_ap_boot_region(low, end, header_address, map_address, map_len, ebda_segment)
+        .expect("AP loader/EBDA reservation collision or invalid low RAM");
+    let ebda = u64::from(ebda_segment) << 4;
     let mut root = None;
     let ebda_end = ebda.checked_add(1024).expect("EBDA overflow");
     let ranges = if (PAGE..0xa0000).contains(&ebda) && ebda_end <= 0xa0000 {
@@ -185,24 +187,6 @@ pub unsafe fn prepare(
     }
     let topology = topology.expect("MADT absent");
     assert_eq!(topology.count, CPUS, "four enabled CPUs required");
-    let low = arch::ap_boot::TRAMPOLINE_PHYSICAL;
-    let end = arch::ap_boot::MAILBOX_PHYSICAL + PAGE;
-    assert!(
-        info.ram_regions()
-            .iter()
-            .any(|r| r.start.0 <= low && end <= r.start.0 + r.len),
-        "AP conventional RAM"
-    );
-    assert!(
-        !overlap(
-            low,
-            end,
-            header_address,
-            header_address + pc::MB_INFO_BYTES as u64
-        ) && !overlap(low, end, map_address, map_address + map_len as u64)
-            && !(ebda != 0 && overlap(low, end, ebda, ebda_end)),
-        "AP loader/EBDA collision"
-    );
     // The memory parser reserves the entire low MiB from frame allocation.
     unsafe {
         arch::ap_boot::copy_trampoline();

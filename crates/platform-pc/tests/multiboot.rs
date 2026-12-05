@@ -590,3 +590,114 @@ fn timer_uses_the_programmed_divisor_for_time_conversion() {
         u64::from(PIT_100HZ.input_hz)
     );
 }
+
+#[test]
+fn ap_boot_region_rejects_complete_loader_ranges_not_just_start_addresses() {
+    let map = pc_map();
+    let info = parse(&map).unwrap();
+    const LOW: u64 = 0x7000;
+    const END: u64 = 0x9000;
+    let mut missed = 0;
+    for tail in 1..MB_INFO_BYTES as u64 {
+        let pa = LOW - tail;
+        let actual = info.validate_ap_boot_region(LOW, END, pa, MAP_PA, map.len(), 0);
+        if actual != Err(BootError::Overlap) {
+            missed += 1;
+        }
+    }
+    assert_eq!(
+        missed, 0,
+        "partially overlapping Multiboot headers accepted"
+    );
+    for pa in [LOW, LOW + 1, END - 1] {
+        assert_eq!(
+            info.validate_ap_boot_region(LOW, END, pa, MAP_PA, map.len(), 0),
+            Err(BootError::Overlap)
+        );
+    }
+    for pa in [LOW - MB_INFO_BYTES as u64, END, HEADER_PA] {
+        assert_eq!(
+            info.validate_ap_boot_region(LOW, END, pa, MAP_PA, map.len(), 0),
+            Ok(())
+        );
+    }
+    for pa in [LOW - 1, LOW, END - 1] {
+        assert_eq!(
+            info.validate_ap_boot_region(LOW, END, HEADER_PA, pa, map.len(), 0),
+            Err(BootError::Overlap)
+        );
+    }
+    assert_eq!(
+        info.validate_ap_boot_region(LOW, END, u64::MAX - 10, MAP_PA, map.len(), 0),
+        Err(BootError::AddressRange)
+    );
+    assert_eq!(
+        info.validate_ap_boot_region(LOW, END, HEADER_PA, u64::MAX - 1, map.len(), 0),
+        Err(BootError::AddressRange)
+    );
+    assert_eq!(
+        info.validate_ap_boot_region(LOW, END, HEADER_PA, MAP_PA, 0, 0),
+        Err(BootError::AddressRange)
+    );
+    assert_eq!(
+        info.validate_ap_boot_region(0, END, HEADER_PA, MAP_PA, map.len(), 0),
+        Err(BootError::AddressRange)
+    );
+    assert_eq!(
+        info.validate_ap_boot_region(LOW + 1, END, HEADER_PA, MAP_PA, map.len(), 0),
+        Err(BootError::AddressRange)
+    );
+    assert_eq!(
+        info.validate_ap_boot_region(END, LOW, HEADER_PA, MAP_PA, map.len(), 0),
+        Err(BootError::AddressRange)
+    );
+    assert_eq!(
+        info.validate_ap_boot_region(0x9f000, 0xa0000, HEADER_PA, MAP_PA, map.len(), 0),
+        Err(BootError::AddressRange)
+    );
+    for pa in [LOW - map.len() as u64, END] {
+        assert_eq!(
+            info.validate_ap_boot_region(LOW, END, HEADER_PA, pa, map.len(), 0),
+            Ok(())
+        );
+    }
+}
+
+#[test]
+fn ap_boot_region_preserves_conservative_ebda_tail() {
+    let map = pc_map();
+    let info = parse(&map).unwrap();
+    const LOW: u64 = 0x7000;
+    const END: u64 = 0x9000;
+    // A nonzero BIOS EBDA segment reserves the conventional-memory tail.
+    // Even a first KiB entirely below the AP pages is not proof that the
+    // rest of the EBDA cannot overlap them.
+    let cases = [
+        (0x0100, Err(BootError::Overlap)),
+        (0x0600, Err(BootError::Overlap)),
+        (0x06ff, Err(BootError::Overlap)),
+        (0x0700, Err(BootError::Overlap)),
+        (0x08ff, Err(BootError::Overlap)),
+        (0x0900, Ok(())),
+        (0x9fc0, Ok(())),
+        (0, Ok(())),
+        (1, Err(BootError::AddressRange)),
+        (0x00ff, Err(BootError::AddressRange)),
+        (0xa000, Err(BootError::AddressRange)),
+        (0xffff, Err(BootError::AddressRange)),
+    ];
+    let mismatches = cases
+        .iter()
+        .filter(|(segment, expected)| {
+            let actual =
+                info.validate_ap_boot_region(LOW, END, HEADER_PA, MAP_PA, map.len(), *segment);
+            if actual != *expected {
+                eprintln!("EBDA segment {segment:#06x}: expected {expected:?}, got {actual:?}");
+                true
+            } else {
+                false
+            }
+        })
+        .count();
+    assert_eq!(mismatches, 0);
+}
