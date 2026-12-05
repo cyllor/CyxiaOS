@@ -1,7 +1,7 @@
 {
   "schema": "CyxiaOS.DesignDocumentMap.v0.30.2",
   "version": "0.30.2",
-  "document_revision": "attachment-r1",
+  "document_revision": "attachment-r2",
   "date": "2026-12-05",
   "status": "DRAFT",
   "gates": {
@@ -16,9 +16,9 @@
   "source_commit": "ef8557739f8b6f2175cbd10bf3c3b3bb701f9d90",
   "source_directory": "docs/design/v0.30.2",
   "target_branch": "work/v0302-unified-cpu-refactor",
-  "source_match": "16/16 source DOCX bytes match the V0.30.2 package at the stated source commit; older uploaded V0.30.1 documents are historical inputs, not the direct source of this revision.",
+  "source_match": "Cumulative paragraph/table mapping remains anchored to the initial V302 source_commit and source_sha256. Actual r2 input is independently bound by revision_source, fixed r1 archives and each revision_source_sha256.",
   "mapping_rule": "source_paragraph_id is zero-based .//w:p within word/document.xml body, including table cells; original paragraphs keep their order; appended paragraphs follow the original body.",
-  "core_metadata_cleanup": "Final core properties identify V0.30.2 attachment-r1 and 2026-12-05. Every ZIP member except word/document.xml and docProps/core.xml remains byte-identical to the direct source. Visual evidence is bound to the final DOCX and XML hashes.",
+  "core_metadata_cleanup": "All covers and core properties identify attachment-r2. Apart from word/document.xml and docProps/core.xml, every DOCX ZIP member is identical to the actual r1 input; final render evidence is separately bound.",
   "history": {
     "initial_v0302_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
     "initial_v0301_source_commit": "ddb37bc69b2401e43a63dd67b8af830e11d5eb04",
@@ -258,9 +258,9 @@
     "retained_v302_test_ids": 32,
     "added_attachment_test_ids": 12,
     "new_test_ids": 44,
-    "changed_original_paragraphs": 198,
-    "appended_paragraphs": 119,
-    "rendered_and_viewed_pages": 284
+    "changed_original_paragraphs": 201,
+    "appended_paragraphs": 154,
+    "rendered_and_viewed_pages": 289
   },
   "documents": [
     {
@@ -269,19 +269,19 @@
       "source_path": "docs/design/v0.30.2/SAD-00_总体架构设计.docx",
       "source_sha256": "4576d924e105a199dc24454c404a1c982722b448dfbb2cc4023f196c18e03288",
       "docx_path": "SAD-00_总体架构设计.docx",
-      "docx_sha256": "a8421db0181bfe612e2b61252fa7d1344b25a656de21b2c15b1ecf9279a93112",
+      "docx_sha256": "151f0d7d73d8bf546717095eb46ef76a02dcb65bdf9a04a0aa246a55895322a1",
       "markdown_path": "SAD-00_总体架构设计.md",
-      "markdown_sha256": "64810618931f993fd68a5d1eb555692018e837d05389e350effdd926d4cd1c36",
+      "markdown_sha256": "536a88d2be6a713bf3e3c98cf91593ee3fb3bd677790ab6471cf8faac094ac0a",
       "source_paragraph_count": 520,
-      "target_paragraph_count": 537,
+      "target_paragraph_count": 540,
       "table_count": 16,
       "changed_paragraph_count": 39,
       "changes": [
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 3,
@@ -292,8 +292,8 @@
         {
           "source_paragraph_id": 5,
           "old": "引用约定：主§、安§与既有测试 ID 保留为稳定定位键；本版修订核角色、容量与相关契约。跨册引用按文档索引定位。文档状态为 DRAFT，设计定义、机器契约冻结及运行验收分别记录。",
-          "new": "引用约定：主§、安§与既有测试 ID 保留为稳定定位键；本版统一 CPU 与容量修订继续有效，本次增加控制面接入修订 attachment-r1。跨册引用按文档索引定位。设计方向纳入正文不等于机器契约冻结或运行验收通过。",
-          "reason": "控制面可选接入与本地最终权威边界"
+          "new": "引用约定：主§、安§与既有测试 ID 保留为稳定定位键；本版统一 CPU 与容量修订继续有效，保留 attachment-r1 接入契约，本次 attachment-r2 补充架构审核整改及复审要求。跨册引用按文档索引定位。设计方向纳入正文不等于机器契约冻结或运行验收通过。",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
         },
         {
           "source_paragraph_id": 7,
@@ -352,20 +352,20 @@
         {
           "source_paragraph_id": 81,
           "old": "直接底稿：仓库 cyllor/CyxiaOS 提交 ddb37bc69b2401e43a63dd67b8af830e11d5eb04 的 docs/design/v0.30.1，16 个分册与本次项目附件逐字节一致。源合订本历史声明 SHA-256 为 5ca7e3aef86af16f3edc89b4e2ca4230854dedde69636ab810a41cb5a54dffd3；本次以逐分册实测散列追溯，未重新核验合订本。",
-          "new": "本次直接输入：cyllor/CyxiaOS 开发分支 work/v0302-unified-cpu-refactor 提交 ef8557739f8b6f2175cbd10bf3c3b3bb701f9d90 的 docs/design/v0.30.2。初始 V0.30.2 固定设计提交 9fa707058cbd93fa0489e48c983e081271c80da1 及其源 V0.30.1 提交 ddb37bc69b2401e43a63dd67b8af830e11d5eb04 保留为历史来源。本修订的逐段来源、当前文件散列与历史映射分别登记，不重写原固定提交。",
-          "reason": "控制面可选接入与本地最终权威边界"
+          "new": "累计映射起点：cyllor/CyxiaOS 开发分支 work/v0302-unified-cpu-refactor 提交 ef8557739f8b6f2175cbd10bf3c3b3bb701f9d90 的 docs/design/v0.30.2。初始 V0.30.2 固定设计提交 9fa707058cbd93fa0489e48c983e081271c80da1 及其源 V0.30.1 提交 ddb37bc69b2401e43a63dd67b8af830e11d5eb04 保留为历史来源。本次直接输入为同分支attachment-r1，其准确提交见来源表R5，revision_source及逐册散列另在文档映射登记；历史原件不重写。",
+          "reason": "消除直接输入与累计映射起点混用，来源表R5及revision_source固定本次r1输入。"
         },
         {
           "source_paragraph_id": 84,
           "old": "本版以 V0.30.1 的 16 个模块化分册为直接底稿，保留原生单机、安全六专项、不可变快照、19 个系统调用号及既有 127 个稳定验收 ID。取消 CPU 的控制/业务角色分类，补充统一调度、逻辑授权、分片所有权、配置变更和容器/虚拟化契约。未涉及条款延续；旧版本的固定核角色语义不属于本版有效契约。",
-          "new": "V0.30.2 初始设计保留原生单机、安全六专项、不可变快照、19 个系统调用号及原 127 个稳定验收 ID，取消 CPU 控制/业务角色分类并定义统一调度与扩展契约。本次 attachment-r1 在该基础上定义可选控制面接入及本地独立运行；原 32 个 V302 测试保留，追加 12 个 V302-CP 测试。未涉及条款延续，旧固定核角色语义不恢复。",
-          "reason": "控制面可选接入与本地最终权威边界"
+          "new": "V0.30.2 初始设计保留原生单机、安全六专项、不可变快照、19 个系统调用号及原 127 个稳定验收 ID，取消 CPU 控制/业务角色分类并定义统一调度与扩展契约。attachment-r1 在该基础上定义可选控制面接入及本地独立运行；原 32 个 V302 测试保留，追加 12 个 V302-CP 测试。本次 attachment-r2 明确必要本地职责、原生接线、迁移所有权、恢复连续性及验收证据边界，保留上述测试 ID。未涉及条款延续，旧固定核角色语义不恢复。",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
         },
         {
           "source_paragraph_id": 85,
           "old": "发布状态：V0.30.2 DRAFT；G0 待复审，G1=NOT_READY，G2/G3/G4-QEMU/G5-ARCH=NOT_RUN。统一核池与参数扩展方向由用户确认；本包的具体接口、迁移及预算机制为待冻结设计，未表示源码已经实现。策略 A 及既有安全约束延续，新增语义须独立冻结并验证。",
-          "new": "发布状态：V0.30.2 DRAFT，修订 attachment-r1；G0 待复审，G1=NOT_READY，G2/G3/G4-QEMU/G5-ARCH=NOT_RUN。统一核池、参数扩展和控制面可选接入方向由用户确认；具体机器接口、部署迁移和预算机制仍待冻结。策略 A 和既有安全约束延续，不表示源码已经实现。",
-          "reason": "控制面可选接入与本地最终权威边界"
+          "new": "发布状态：V0.30.2 DRAFT，修订 attachment-r2；G0 待复审，G1=NOT_READY，G2/G3/G4-QEMU/G5-ARCH=NOT_RUN。统一核池、参数扩展和控制面可选接入方向由用户确认；具体机器接口、部署迁移和预算机制仍待冻结。策略 A 和既有安全约束延续，不表示源码已经实现。",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
         },
         {
           "source_paragraph_id": 87,
@@ -436,8 +436,8 @@
         {
           "source_paragraph_id": 134,
           "old": "设计来源：历史 R1–R6 仅作继承来源；本版直接底稿为 V0.30.1 分册及用户在本轮确认的统一核池与扩展原则。逐分册来源散列和修订位置记录于文档映射.json。新接口须独立冻结，不以版本标签代替迁移或运行证据。",
-          "new": "来源：初始 V0.30.2 固定设计及其 V0.30.1 继承条款保持可追溯；本次将用户确认的控制面接入开关纳入同版 attachment-r1 修订。完整来源及前后段落见文档映射.json；具体接口仍须独立冻结，版本标签不能替代运行证据。",
-          "reason": "控制面可选接入与本地最终权威边界"
+          "new": "来源：初始 V0.30.2 固定设计及其 V0.30.1 继承条款保持可追溯；attachment-r1 纳入用户确认的控制面接入开关，本次 attachment-r2 基于架构审核修订原生实现与取证边界。完整来源及前后段落见文档映射.json；具体接口仍须独立冻结，版本标签不能替代运行证据。",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
         },
         {
           "source_paragraph_id": 138,
@@ -478,8 +478,8 @@
         {
           "source_paragraph_id": 466,
           "old": "历史来源；本版的直接底稿是固定提交上的 V0.30.1 模块化分册。",
-          "new": "历史来源；初始 V0.30.2 从固定提交的 V0.30.1 模块化分册修订，本次 attachment-r1 直接输入为上述开发分支的 V0.30.2 文档。",
-          "reason": "控制面可选接入与本地最终权威边界"
+          "new": "历史来源；初始 V0.30.2 从固定 V0.30.1 分册修订，attachment-r1 在其上增加接入契约。本次 attachment-r2 直接输入为 V302 分支 b17a54ba1c66794de447329d89177b3c691a5202 中的 r1 文档，累计映射起点与本次输入分别登记。",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
         },
         {
           "source_paragraph_id": 479,
@@ -490,8 +490,8 @@
         {
           "source_paragraph_id": 494,
           "old": "V0.30.2 模块化设计草案；各策略、服务、容量及介质接口独立版本化",
-          "new": "V0.30.2 模块化设计草案，文档修订 attachment-r1；策略、服务、容量、接入及介质接口独立版本化",
-          "reason": "控制面可选接入与本地最终权威边界"
+          "new": "V0.30.2 模块化设计草案，文档修订 attachment-r2；策略、服务、容量、接入及介质接口独立版本化",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
         },
         {
           "source_paragraph_id": 496,
@@ -502,8 +502,8 @@
         {
           "source_paragraph_id": 502,
           "old": "2026-12-04",
-          "new": "2026-12-05（attachment-r1；初始 V0.30.2 日期为 2026-12-04）",
-          "reason": "控制面可选接入与本地最终权威边界"
+          "new": "2026-12-05（attachment-r2；初始 V0.30.2 日期为 2026-12-04）",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
         },
         {
           "source_paragraph_id": 510,
@@ -517,7 +517,7 @@
         "16.1 开关及默认配置",
         "control_plane.enabled 是接入意图的设计字段，可信初始配置中默认 true；显式 false 持久保存，重启不得由默认值覆盖。配置缺失只有在明确的初始化或已冻结迁移规则下解析默认；配置损坏、未知版本及无法确认历史设置不得默认为重新接入。缺必需能力/Schema 时实际保持 DETACHED 并报告原因，本地底座继续合法运行。",
         "16.2 独立运行边界",
-        "关闭时不要求可选控制面包、模型、注册、RPC、心跳、遥测 ACK 或控制面续租存在。任务创建、调度、内存、IPC、文件和网络新业务，以及权限/配额、必要审计、周期保护和恢复须在本地独立推进。切换不得复制第二账本或以空应答控制面代替真正解耦；缺少合法资源/权限时仍按真实本地约束拒绝。",
+        "关闭时不要求可选控制面包、模型、注册、RPC、心跳、遥测 ACK 或控制面续租存在。任务创建、调度、内存、IPC、文件和网络新业务，以及权限/配额、必要审计、周期保护和恢复须在本地独立推进。切换不得复制第二账本或以空应答控制面代替真正解耦；缺少合法资源/权限时仍按真实本地约束拒绝。 必需底座角色、可选提案来源与共享资源分别按职责管理生命周期；OFF不得以只保留Supervisor为条件关闭本地Controller、Publisher及其规则安装，必要角色活动和合法本地决定/发布应作为独立运行证据保留。",
         "16.3 意图、接入状态与能力",
         "接入观察态为 DETACHED、ATTACHING、ATTACHED、DETACHING，分别表示未接入、正在建立、已生效及正在脱离。它们是 §14.4 配置事务在目标 scope 的派生观察，不建立第二提交协议；COMMITTED 不能直接公告 ATTACHED/DETACHED。状态响应须给实际 scope、配置版本、接入绑定身份、阻塞原因和未决清理。启动开关、热接入/脱离和细粒度 scope 能力分别声明；未实现在线能力明确返回需重新启动或不支持，不伪装热切换。",
         "16.4 本地管理权限与接入门",
@@ -529,14 +529,17 @@
         "16.7 已生效配置与资源清理",
         "合法当前配置可以保持，本地规则独立重验、续期或在安全点调整；关闭不强制恢复固定参数、不撤销持久副作用。已受理义务及 UNKNOWN 可以在 DETACHED 后继续由底座完成；无需等待全部业务 I/O 清空，但不能丢弃收据、水位或引用。可选控制面页、栈、队列和预算仅按真实停止/引用证据回收，未决清理另报；同一控制面服务其他 scope 时不必整体终止。消费/债务不清零，必要完成与恢复保留不因关闭而释放或转普通借用池。",
         "16.8 所有权与验收",
-        "总体语义归本章，启动/F01、调度/F02、接口/F04、控制绑定/F11、安全/F13、并发/F12和恢复/F14各持唯一具体契约；资源分册负责本地执行与收尾，F15 §11.11登记 V302-CP01～12。冷 OFF 必须实际不装载控制面并运行新业务；热切换须验证提案竞争、旧会话重放、控制面失联、在途/UNKNOWN、重启持久设置及作用域隔离。具体字段、机器编码、容量和证明待 G1，当前运行均 NOT_RUN。"
+        "总体语义归本章，启动/F01、调度/F02、接口/F04、控制绑定/F11、安全/F13、并发/F12和恢复/F14各持唯一具体契约；资源分册负责本地执行与收尾，F15 §11.11登记 V302-CP01～12。冷 OFF 必须实际不装载控制面并运行新业务；热切换须验证提案竞争、旧会话重放、控制面失联、在途/UNKNOWN、重启持久设置及作用域隔离。具体字段、机器编码、容量和证明待 G1，当前运行均 NOT_RUN。",
+        "16.9 原生实现符合性与复审边界",
+        "实现与验收按准确源码、构建特性、启动目录、实际程序包和ELF身份绑定。签名驻留业务、无签名诊断入口及不同ISA分别说明支持范围；一个入口的CPU0业务进度不能替代其他入口的统一调度证据。声称符合本版的运行组合不得在引导后继续按CPU编号授予业务资格，或因采用历史启动目录而恢复控制核/业务核分工。",
+        "关闭接入须以无可选控制面包的冷启动、合法新业务、本地独立裁决/发布及真实完成共同验证；既有业务探针增长、所有决定计数为零或enabled布尔值不构成充分证据。默认接入后的SHADOW不改变生效策略；业务派发不等待可选模型，实际CPU计费与必要服务供给分别取证。对应实现和证据未闭合时保持明确的不支持或待验状态，不由本次文档修订关闭G0/G1及运行验收。"
       ],
       "stable_test_ids": [],
-      "rendered_pages": 22,
+      "rendered_pages": 23,
       "visual_review": {
-        "docx_sha256": "a8421db0181bfe612e2b61252fa7d1344b25a656de21b2c15b1ecf9279a93112",
-        "document_xml_sha256": "cfffbe20d6816b3e5a1eed5b84c4389f3cccb7b36f1e1c8022ec67b4b744408b",
-        "render_pdf_sha256": "94a8b42e9b1946f6831ee309d180b8c4eeae4716bf4dd7fea40b0d1f3f298030",
+        "docx_sha256": "151f0d7d73d8bf546717095eb46ef76a02dcb65bdf9a04a0aa246a55895322a1",
+        "document_xml_sha256": "9f1ed650fed189233ce2cc7f8512fcb07da657c445176bb09e5042001fc8424a",
+        "render_pdf_sha256": "aa77011c231d79680c1ee362b7b0c1d2225b1f4f0946bf24cd283250238d8551",
         "viewed_pages": [
           1,
           2,
@@ -559,20 +562,117 @@
           19,
           20,
           21,
-          22
+          22,
+          23
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "Root reviewed each assigned original PNG at full resolution; all assigned final pages are RGB-identical. No blocking layout issue found.",
-          "最终第 4–22 页全部单页查看；未见截断、缺字、重叠、越界或页脚冲突。",
-          "第 4–7 页架构边界和职责表清晰，所有合格 CPU 可跑业务；role2/8/11 必要本地职责与可选接入分离。",
-          "第 16 页历史来源表完整可读，历史来源与本次输入已区分；第 18 页发布属性为 attachment-r1、2026-12-05，并明确初始 V0.30.2 日期。",
-          "第 21–22 页控制面开关完整：默认 true、显式 false 持久、冷 OFF 新业务、本地权威、接入状态、作用域权限、重新同步、旧义务保管及有限扩展边界均可读。",
-          "Schema/机器编码待 G1；运行状态 NOT_RUN 保留，无新增运行通过声明。"
+        "newly_inspected_pages": [
+          1,
+          3,
+          6,
+          10,
+          16,
+          18,
+          21,
+          22,
+          23
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          4,
+          5,
+          7,
+          8,
+          9,
+          11,
+          12,
+          13,
+          14,
+          15,
+          17,
+          19,
+          20
+        ],
+        "prior_docx_sha256": "a8421db0181bfe612e2b61252fa7d1344b25a656de21b2c15b1ecf9279a93112",
+        "prior_render_pdf_sha256": "94a8b42e9b1946f6831ee309d180b8c4eeae4716bf4dd7fea40b0d1f3f298030",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "逐张查看最终第1、3、6、10、16、18、21、22、23页原尺寸图；封面、当前修订标识、来源表及页脚可读，未见裁切、重叠或缺字。",
+          "第3页将累计映射起点与本次直接输入分开；第16页R5当前直接输入与第18页attachment-r2发布属性排版完整，长提交标识换行可读。",
+          "第21页§16.1—16.4标题层级和正文完整；第22页§16.5—16.9及第23页末段自然接续。末页保留空白，但无孤立标题、被遮文字或内容截断。",
+          "本次仅亲自查看所列9个变化页；其余14页沿用主审render_comparison.json登记的逐像素RGB一致性及已绑定r1原图审阅记录。"
+        ]
+      },
+      "revision_source_sha256": "a8421db0181bfe612e2b61252fa7d1344b25a656de21b2c15b1ecf9279a93112",
+      "revision_source_paragraph_count": 537,
+      "revision_changes": [
+        {
+          "index": 524,
+          "old": "关闭时不要求可选控制面包、模型、注册、RPC、心跳、遥测 ACK 或控制面续租存在。任务创建、调度、内存、IPC、文件和网络新业务，以及权限/配额、必要审计、周期保护和恢复须在本地独立推进。切换不得复制第二账本或以空应答控制面代替真正解耦；缺少合法资源/权限时仍按真实本地约束拒绝。",
+          "new": "关闭时不要求可选控制面包、模型、注册、RPC、心跳、遥测 ACK 或控制面续租存在。任务创建、调度、内存、IPC、文件和网络新业务，以及权限/配额、必要审计、周期保护和恢复须在本地独立推进。切换不得复制第二账本或以空应答控制面代替真正解耦；缺少合法资源/权限时仍按真实本地约束拒绝。 必需底座角色、可选提案来源与共享资源分别按职责管理生命周期；OFF不得以只保留Supervisor为条件关闭本地Controller、Publisher及其规则安装，必要角色活动和合法本地决定/发布应作为独立运行证据保留。",
+          "reason": "AR-01：将底座角色职责落实为开关与验证器边界，避免把必要本地活动误判为OFF违规。"
+        },
+        {
+          "index": 5,
+          "old": "引用约定：主§、安§与既有测试 ID 保留为稳定定位键；本版统一 CPU 与容量修订继续有效，本次增加控制面接入修订 attachment-r1。跨册引用按文档索引定位。设计方向纳入正文不等于机器契约冻结或运行验收通过。",
+          "new": "引用约定：主§、安§与既有测试 ID 保留为稳定定位键；本版统一 CPU 与容量修订继续有效，保留 attachment-r1 接入契约，本次 attachment-r2 补充架构审核整改及复审要求。跨册引用按文档索引定位。设计方向纳入正文不等于机器契约冻结或运行验收通过。",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
+        },
+        {
+          "index": 84,
+          "old": "V0.30.2 初始设计保留原生单机、安全六专项、不可变快照、19 个系统调用号及原 127 个稳定验收 ID，取消 CPU 控制/业务角色分类并定义统一调度与扩展契约。本次 attachment-r1 在该基础上定义可选控制面接入及本地独立运行；原 32 个 V302 测试保留，追加 12 个 V302-CP 测试。未涉及条款延续，旧固定核角色语义不恢复。",
+          "new": "V0.30.2 初始设计保留原生单机、安全六专项、不可变快照、19 个系统调用号及原 127 个稳定验收 ID，取消 CPU 控制/业务角色分类并定义统一调度与扩展契约。attachment-r1 在该基础上定义可选控制面接入及本地独立运行；原 32 个 V302 测试保留，追加 12 个 V302-CP 测试。本次 attachment-r2 明确必要本地职责、原生接线、迁移所有权、恢复连续性及验收证据边界，保留上述测试 ID。未涉及条款延续，旧固定核角色语义不恢复。",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
+        },
+        {
+          "index": 85,
+          "old": "发布状态：V0.30.2 DRAFT，修订 attachment-r1；G0 待复审，G1=NOT_READY，G2/G3/G4-QEMU/G5-ARCH=NOT_RUN。统一核池、参数扩展和控制面可选接入方向由用户确认；具体机器接口、部署迁移和预算机制仍待冻结。策略 A 和既有安全约束延续，不表示源码已经实现。",
+          "new": "发布状态：V0.30.2 DRAFT，修订 attachment-r2；G0 待复审，G1=NOT_READY，G2/G3/G4-QEMU/G5-ARCH=NOT_RUN。统一核池、参数扩展和控制面可选接入方向由用户确认；具体机器接口、部署迁移和预算机制仍待冻结。策略 A 和既有安全约束延续，不表示源码已经实现。",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
+        },
+        {
+          "index": 134,
+          "old": "来源：初始 V0.30.2 固定设计及其 V0.30.1 继承条款保持可追溯；本次将用户确认的控制面接入开关纳入同版 attachment-r1 修订。完整来源及前后段落见文档映射.json；具体接口仍须独立冻结，版本标签不能替代运行证据。",
+          "new": "来源：初始 V0.30.2 固定设计及其 V0.30.1 继承条款保持可追溯；attachment-r1 纳入用户确认的控制面接入开关，本次 attachment-r2 基于架构审核修订原生实现与取证边界。完整来源及前后段落见文档映射.json；具体接口仍须独立冻结，版本标签不能替代运行证据。",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
+        },
+        {
+          "index": 466,
+          "old": "历史来源；初始 V0.30.2 从固定提交的 V0.30.1 模块化分册修订，本次 attachment-r1 直接输入为上述开发分支的 V0.30.2 文档。",
+          "new": "历史来源；初始 V0.30.2 从固定 V0.30.1 分册修订，attachment-r1 在其上增加接入契约。本次 attachment-r2 直接输入为 V302 分支 b17a54ba1c66794de447329d89177b3c691a5202 中的 r1 文档，累计映射起点与本次输入分别登记。",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
+        },
+        {
+          "index": 494,
+          "old": "V0.30.2 模块化设计草案，文档修订 attachment-r1；策略、服务、容量、接入及介质接口独立版本化",
+          "new": "V0.30.2 模块化设计草案，文档修订 attachment-r2；策略、服务、容量、接入及介质接口独立版本化",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
+        },
+        {
+          "index": 502,
+          "old": "2026-12-05（attachment-r1；初始 V0.30.2 日期为 2026-12-04）",
+          "new": "2026-12-05（attachment-r2；初始 V0.30.2 日期为 2026-12-04）",
+          "reason": "区分当前attachment-r2发布身份与r1历史引入/累计来源，保留DRAFT及原证据状态。"
+        },
+        {
+          "index": 81,
+          "old": "本次直接输入：cyllor/CyxiaOS 开发分支 work/v0302-unified-cpu-refactor 提交 ef8557739f8b6f2175cbd10bf3c3b3bb701f9d90 的 docs/design/v0.30.2。初始 V0.30.2 固定设计提交 9fa707058cbd93fa0489e48c983e081271c80da1 及其源 V0.30.1 提交 ddb37bc69b2401e43a63dd67b8af830e11d5eb04 保留为历史来源。本修订的逐段来源、当前文件散列与历史映射分别登记，不重写原固定提交。",
+          "new": "累计映射起点：cyllor/CyxiaOS 开发分支 work/v0302-unified-cpu-refactor 提交 ef8557739f8b6f2175cbd10bf3c3b3bb701f9d90 的 docs/design/v0.30.2。初始 V0.30.2 固定设计提交 9fa707058cbd93fa0489e48c983e081271c80da1 及其源 V0.30.1 提交 ddb37bc69b2401e43a63dd67b8af830e11d5eb04 保留为历史来源。本次直接输入为同分支attachment-r1，其准确提交见来源表R5，revision_source及逐册散列另在文档映射登记；历史原件不重写。",
+          "reason": "消除直接输入与累计映射起点混用，来源表R5及revision_source固定本次r1输入。"
+        },
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": [
+        "16.9 原生实现符合性与复审边界",
+        "实现与验收按准确源码、构建特性、启动目录、实际程序包和ELF身份绑定。签名驻留业务、无签名诊断入口及不同ISA分别说明支持范围；一个入口的CPU0业务进度不能替代其他入口的统一调度证据。声称符合本版的运行组合不得在引导后继续按CPU编号授予业务资格，或因采用历史启动目录而恢复控制核/业务核分工。",
+        "关闭接入须以无可选控制面包的冷启动、合法新业务、本地独立裁决/发布及真实完成共同验证；既有业务探针增长、所有决定计数为零或enabled布尔值不构成充分证据。默认接入后的SHADOW不改变生效策略；业务派发不等待可选模型，实际CPU计费与必要服务供给分别取证。对应实现和证据未闭合时保持明确的不支持或待验状态，不由本次文档修订关闭G0/G1及运行验收。"
+      ]
     },
     {
       "module": "F01",
@@ -580,19 +680,19 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F01_原生启动与平台HAL.docx",
       "source_sha256": "23511bf3adf4690e2619b1474da08e3eca9546a073130c9ac883b7363d95418b",
       "docx_path": "01_功能设计/F01_原生启动与平台HAL.docx",
-      "docx_sha256": "f83b87fff2b8bb0d76c330eaabb69407fdece872cf13e195e6c41f6f5f77eb1e",
+      "docx_sha256": "8d91b5f027f28c4389a3b3353188014a6f27b3c0d15855b155277ab0abdc25da",
       "markdown_path": "01_功能设计/F01_原生启动与平台HAL.md",
-      "markdown_sha256": "d4d9a8f5a1eeb98a09b07fd1c2265cfe5d8884b407aeab5f71316e0860cd3942",
+      "markdown_sha256": "8902b89b79fe38a934fba22c1cbf710ccecb27d736333127f538d11e0aa6e41a",
       "source_paragraph_count": 251,
-      "target_paragraph_count": 257,
+      "target_paragraph_count": 260,
       "table_count": 8,
       "changed_paragraph_count": 8,
       "changes": [
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 3,
@@ -640,17 +740,20 @@
       "appended_paragraphs": [
         "V0.30.2 控制面可选接入的启动与平台契约",
         "control_plane.enabled 是受保护部署配置的接入意图，未配置默认 true，显式 false 跨重启保持；配置缺损、签核失败或恢复未知不能被解释为重新采用 true。DETACHED/ATTACHING/ATTACHED/DETACHING 仅是 SAD-00 §14.4 配置事务的接入观察态，不另设提交协议。false 必须支持底座不装载、不启动可选控制面包仍可冷启动并持续受理新业务；这一能力不由 AI_DISABLED 自动证明。",
-        "本地底座持有启动规则、资源与能力权威、可信审计、完成与恢复，并提供自身可用的配置/状态入口。接入管理入口不能由待关闭控制面唯一提供，底座所需程序包与配置不能依赖控制面目录或首次RPC下载。受保护清单分别登记必需底座包和可选控制面包；缺可选包时报告接入不可用，不伪造已连接，也不撤销已合法启动的本地服务。",
+        "本地底座持有启动规则、资源与能力权威、可信审计、完成与恢复，并提供自身可用的配置/状态入口。接入管理入口不能由待关闭控制面唯一提供，底座所需程序包与配置不能依赖控制面目录或首次RPC下载。受保护清单分别登记必需底座包和可选控制面包；缺可选包时报告接入不可用，不伪造已连接，也不撤销已合法启动的本地服务。 签名启动目录和装载器须使用同一包分类：所有实际装载的包仍按原签名、完整性与能力规则验证；OFF镜像不得因不含可选包而被拒绝，也不得借可选包缺失豁免必需底座包的校验。",
         "ATTACH 经本机受保护接口建立作用域和当前会话，在允许提案进入前核对真实能力、当前配置、对象与代际、完整本地账本及在途义务；实际本地状态为准，不能用控制面缓存覆盖底座。CPU位置不参与接入授权；无控制核或专用接入核。所有接入准备、同步、重试和退出工作须在有限配置预算内计量，恢复资源不依赖接入成功。",
         "仅有冷启动开关的实现，对不支持的在线变更返回明确不支持及实际状态，不用重启计账或临时断开伪装热切换。接口版本、接入会话绑定、持久化与崩溃恢复字节契约须 G1 冻结；尚未实现的能力保持拒绝，测试为 NOT_RUN。HAL不因接入开关改变CPU资格、IRQ/时钟或设备停止证明。",
-        "验收保留全部原平台/启动证明，并补充：无控制面包且显式false冷启动后创建新任务、文件与认证连接；默认true但接入不可用时本地持续服务；显式false重启保持；损坏配置不自动接入；单CPU/稀疏ID/Guest暂停下开启与关闭；不支持热切换时明确拒绝。记录实际镜像/包/配置及能力身份，未运行不记通过。"
+        "验收保留全部原平台/启动证明，并补充：无控制面包且显式false冷启动后创建新任务、文件与认证连接；默认true但接入不可用时本地持续服务；显式false重启保持；损坏配置不自动接入；单CPU/稀疏ID/Guest暂停下开启与关闭；不支持热切换时明确拒绝。记录实际镜像/包/配置及能力身份，未运行不记通过。 冷OFF必须实际移除可选程序包及模型后执行，确认本地规则、Controller/Publisher、审计和完成入口存在并可处理新请求。分别登记签名原生组合、诊断组合及各ISA的实际结果，不能继承另一组合的通过记录。",
+        "V0.30.2 原生启动组合与共享状态迁移",
+        "平台能力与CPU资格必须接入最终启动和业务派发路径，覆盖编译特性、签名目录、加载器、授权门、运行队列及worker。平台参考核数与数组上限属于有限实现能力；任何合格CPU，包括引导CPU，都能按同一主体权限承载业务。缺少该接线的组合如实声明尚不满足本版统一调度，不通过选择无签名路径掩盖限制。",
+        "历史上依赖CPU0单写者的持久保管、恢复工作区和其他共享可写状态，先确定真实逻辑所有者、短临界区、引用与故障接管协议，再开放并行派发。每CPU栈、scratch和fixmap仍受实际执行CPU与不可迁区间约束。删除核号检查不得先于状态所有权、异常/页表、停止证明及计费迁移；修改后的准确组合按F02/F12和F15对应条款复审。"
       ],
       "stable_test_ids": [],
       "rendered_pages": 19,
       "visual_review": {
-        "docx_sha256": "f83b87fff2b8bb0d76c330eaabb69407fdece872cf13e195e6c41f6f5f77eb1e",
-        "document_xml_sha256": "c1d1d806ad153c39f15475ccbbde07e6cad824d6188dd9bd6a347ed8055ada6b",
-        "render_pdf_sha256": "d1aa2b78e66915f796cb984146fde1d77774d9ec8dd3473e7ad6bf07905b39e5",
+        "docx_sha256": "8d91b5f027f28c4389a3b3353188014a6f27b3c0d15855b155277ab0abdc25da",
+        "document_xml_sha256": "f96b9c361f6145137aaec4604eb7087a82af701c65f00b1300f824468615287d",
+        "render_pdf_sha256": "f7226c13c18b84a4c8b92b717269d4c4fcfe4d73587e6fe9769f49f66bd1dfea",
         "viewed_pages": [
           1,
           2,
@@ -674,13 +777,64 @@
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "逐页原尺寸检查页1至19，封面、页眉页脚、长表续页和新增启动/平台条款完整可读，无裁切、遮盖或缺字。",
-          "跨页的硬件契约长表保留表头，末页为有效正文续页；未为压缩页数改动原风格。",
-          "Markdown与F02/F04/F09/F12及SAD-00 §14.4/§16一致：冷OFF不装载控制面也受理新业务；默认true与持久false分开；HAL资格不由接入改变，启动与在线能力分别声明。"
+        "newly_inspected_pages": [
+          1,
+          18,
+          19
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ],
+        "prior_docx_sha256": "f83b87fff2b8bb0d76c330eaabb69407fdece872cf13e195e6c41f6f5f77eb1e",
+        "prior_render_pdf_sha256": "d1aa2b78e66915f796cb984146fde1d77774d9ec8dd3473e7ad6bf07905b39e5",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "逐张查看第1、18、19页原尺寸图；封面、页脚、长英文标识与中英文混排可读。",
+          "末两页正文自然续接；新增原生启动组合与共享状态迁移标题连同后文完整呈现，无孤立标题或裁切。"
+        ]
+      },
+      "revision_source_sha256": "f83b87fff2b8bb0d76c330eaabb69407fdece872cf13e195e6c41f6f5f77eb1e",
+      "revision_source_paragraph_count": 257,
+      "revision_changes": [
+        {
+          "index": 253,
+          "old": "本地底座持有启动规则、资源与能力权威、可信审计、完成与恢复，并提供自身可用的配置/状态入口。接入管理入口不能由待关闭控制面唯一提供，底座所需程序包与配置不能依赖控制面目录或首次RPC下载。受保护清单分别登记必需底座包和可选控制面包；缺可选包时报告接入不可用，不伪造已连接，也不撤销已合法启动的本地服务。",
+          "new": "本地底座持有启动规则、资源与能力权威、可信审计、完成与恢复，并提供自身可用的配置/状态入口。接入管理入口不能由待关闭控制面唯一提供，底座所需程序包与配置不能依赖控制面目录或首次RPC下载。受保护清单分别登记必需底座包和可选控制面包；缺可选包时报告接入不可用，不伪造已连接，也不撤销已合法启动的本地服务。 签名启动目录和装载器须使用同一包分类：所有实际装载的包仍按原签名、完整性与能力规则验证；OFF镜像不得因不含可选包而被拒绝，也不得借可选包缺失豁免必需底座包的校验。",
+          "reason": "AR-01：明确签名目录、实际装载和必要/可选包边界，保留全部真实装载包安全核验。"
+        },
+        {
+          "index": 256,
+          "old": "验收保留全部原平台/启动证明，并补充：无控制面包且显式false冷启动后创建新任务、文件与认证连接；默认true但接入不可用时本地持续服务；显式false重启保持；损坏配置不自动接入；单CPU/稀疏ID/Guest暂停下开启与关闭；不支持热切换时明确拒绝。记录实际镜像/包/配置及能力身份，未运行不记通过。",
+          "new": "验收保留全部原平台/启动证明，并补充：无控制面包且显式false冷启动后创建新任务、文件与认证连接；默认true但接入不可用时本地持续服务；显式false重启保持；损坏配置不自动接入；单CPU/稀疏ID/Guest暂停下开启与关闭；不支持热切换时明确拒绝。记录实际镜像/包/配置及能力身份，未运行不记通过。 冷OFF必须实际移除可选程序包及模型后执行，确认本地规则、Controller/Publisher、审计和完成入口存在并可处理新请求。分别登记签名原生组合、诊断组合及各ISA的实际结果，不能继承另一组合的通过记录。",
+          "reason": "AR-01/03：补齐签名原生启动组合和无包运行的实证要求。"
+        },
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": [
+        "V0.30.2 原生启动组合与共享状态迁移",
+        "平台能力与CPU资格必须接入最终启动和业务派发路径，覆盖编译特性、签名目录、加载器、授权门、运行队列及worker。平台参考核数与数组上限属于有限实现能力；任何合格CPU，包括引导CPU，都能按同一主体权限承载业务。缺少该接线的组合如实声明尚不满足本版统一调度，不通过选择无签名路径掩盖限制。",
+        "历史上依赖CPU0单写者的持久保管、恢复工作区和其他共享可写状态，先确定真实逻辑所有者、短临界区、引用与故障接管协议，再开放并行派发。每CPU栈、scratch和fixmap仍受实际执行CPU与不可迁区间约束。删除核号检查不得先于状态所有权、异常/页表、停止证明及计费迁移；修改后的准确组合按F02/F12和F15对应条款复审。"
+      ]
     },
     {
       "module": "F02",
@@ -688,19 +842,19 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F02_CPU调度与进程管理.docx",
       "source_sha256": "a54f1d5a752b9bd2b9da0ba39a777ea78b41541b0e64c4156ee51197e3cdc85e",
       "docx_path": "01_功能设计/F02_CPU调度与进程管理.docx",
-      "docx_sha256": "5b7782fc6f6d7341024a7fea65d8b37bae5192ed35a094ebadfe05564eaefa14",
+      "docx_sha256": "140725060f2756a9e06ceddb84315e9dccbd20bec6371ed612e7fd672b65f138",
       "markdown_path": "01_功能设计/F02_CPU调度与进程管理.md",
-      "markdown_sha256": "1443efbf655f7942cccb026e33322e89655721eccf897576b128825c4601845f",
+      "markdown_sha256": "473d3c72c4c75ab1be524875a49e2060fe7791e2770fbfe60e2ca84383b5dacc",
       "source_paragraph_count": 183,
-      "target_paragraph_count": 188,
+      "target_paragraph_count": 191,
       "table_count": 5,
-      "changed_paragraph_count": 6,
+      "changed_paragraph_count": 7,
       "changes": [
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 16,
@@ -727,10 +881,16 @@
           "reason": "区别接入关闭与策略失效，避免强制回退旧值。"
         },
         {
+          "source_paragraph_id": 179,
+          "old": "CPU预算周期、额度、并行度约束与时间单位由DeploymentProfile和Budget契约声明，不绑定100ms/70ms。每个任务实际CPU区间唯一归账；域内多个任务在多核并行时相加计费。不可归因IRQ/维护进入独立有界系统账；vCPU未被宿主执行的steal不当作Guest执行CPU时间，缺证据标未知。墙钟期限与CPU消耗分开。",
+          "new": "CPU预算周期、额度、并行度约束与时间单位由DeploymentProfile和Budget契约声明，不绑定100ms/70ms。每个任务实际CPU区间唯一归账；域内多个任务在多核并行时相加计费。不可归因IRQ/维护进入独立有界系统账；vCPU未被宿主执行的steal不当作Guest执行CPU时间，缺证据标未知。墙钟期限与CPU消耗分开。 原生适配须标识计量来源及有效区间，按调度进入、退出、抢占和异常边界绑定任务、CPU代际与预算授权；仅有墙钟起止差或cpu_billing=false的观测，不得登记为已完成CPU预算扣账。",
+          "reason": "VG-01：区分墙钟观测与原生CPU计费接线。"
+        },
+        {
           "source_paragraph_id": 181,
           "old": "控制器、发布代理、审计监督和模型等角色各是独立受保护任务，可并行但各自只有合法实例；正常迁移不提升controller_epoch、advisor_epoch或consumer_generation。模型无CPU集合和授权更改权；业务热路径在模型停摆时按已验证策略及确定性规则运行。",
-          "new": "本地裁决、发布、审计和完成恢复角色，与可选控制面的模型/分析角色各自为独立受保护任务；可并行但每个权威对象只有合法写者。正常迁移或单纯ATTACH/DETACH不提升controller_epoch、advisor_epoch、consumer_generation或owner/authority代际；实际实例重建再按所属生命周期办理。控制面无CPU集合与授权更改权，业务热路径在控制面未接入、故障或模型停摆时均由本地已验证规则和账本推进。",
-          "reason": "澄清必需与可选任务以及开关不会重置角色代际。"
+          "new": "本地裁决、发布、审计和完成恢复角色，与可选控制面的模型/分析角色各自为独立受保护任务；可并行但每个权威对象只有合法写者。任务迁核按SAD-00 §4.1及本册交接协议，在源停止证明成立后提交唯一执行所有者并推进对应owner_epoch；任务逻辑身份、权限、原预算与未决义务保持。迁核本身不更换controller、advisor、consumer或发布authority任期；这些实例确实重建时再按所属生命周期办理。单纯ATTACH/DETACH不推进上述执行或权威代际，不重置消费与债务。控制面无CPU集合与授权更改权，业务热路径在控制面未接入、故障或模型停摆时均由本地已验证规则和账本推进。",
+          "reason": "AR-03及跨册一致性：修正正常迁移不推进owner_epoch与SAD §4.1的冲突，区分执行所有权迁移、逻辑身份和接入状态。"
         }
       ],
       "appended_paragraphs": [
@@ -738,7 +898,10 @@
         "本地调度、任务创建/退出、capability和层次配额不属于可关闭控制面依赖。默认true仅表示请求接入；false持久化后，所有合格CPU仍可承载新业务，不撤销CPU资格、不把原控制面CPU转换为业务核，也不取消必需本地服务。开启后的控制提案仍由本地唯一裁决/受理门决定是否采用。",
         "DETACH在本地提案受理门确定新旧边界：此前正式受理的创建、迁移、配额或资源动作保留request_id、原域归因、累计消费、债务、周期与完成责任；此后旧会话不得产生新副作用。尚未受理的控制面提案或试验不能借RULE_ONLY、AUTHORIZED_TRIAL等自报来源绕过接入门。底座自己的合法新业务与确定性策略不因接入门关闭停止。",
         "关闭只停止该scope对控制面的可选订阅/观测/提案关系，不要求退出为其他scope服务的共享进程。确需停止本scope专用任务时，按任务owner、退出与真实引用协议收尾；未证停止不能释放栈/页或重复在另一CPU运行。仅回收已证空闲且无义务的可选预算，必要裁决、完成和恢复保留继续存在；空出的实际CPU时间可按既有本地规则使用，不自动扩大硬承诺或父子配额。",
-        "ATTACH准备、状态同步、并发窗口、退出期限及重试界由已冻结ServiceProfile/DeploymentProfile和能力准入给出，不写死角色数、CPU数或时间常量。重接重验当前拓扑、亲和、对象/主体代际和父子预算；控制面缓存不能覆盖运行账本。容器自身关闭或开启只作用于获授权scope，不能绕过父scope关闭或扩大宿主预算。对应新接口和验证待G1及实现取证，运行状态NOT_RUN。"
+        "ATTACH准备、状态同步、并发窗口、退出期限及重试界由已冻结ServiceProfile/DeploymentProfile和能力准入给出，不写死角色数、CPU数或时间常量。重接重验当前拓扑、亲和、对象/主体代际和父子预算；控制面缓存不能覆盖运行账本。容器自身关闭或开启只作用于获授权scope，不能绕过父scope关闭或扩大宿主预算。对应新接口和验证待G1及实现取证，运行状态NOT_RUN。",
+        "V0.30.2 调度热路径与真实组合复审",
+        "进程选择、时间片及执行deadline由本地有效规则和权威账本确定。可选模型在独立有预算任务中异步提供候选，正常派发不调用或等待模型评分/推理。OFF及未接入时使用不依赖可选模型的同一本地规则路径；SHADOW候选不改变生效调度。对允许ASSISTED的动作，只有经过独立授权和规则决定的候选才可发布，数值限幅或安全上界检查本身不构成独立采纳决定。",
+        "复审绑定实际编译及启动选择，从授权到CPU0/其他合格CPU的最终进入和退出取得证据，覆盖单合格CPU、稀疏ID、多核并发、目标预留及源停止交错。移除可选模型后仍能创建和调度新任务；固定本地规则并改变SHADOW候选时生效调度不受候选影响；允许的ASSISTED变化具有授权、决定和执行关联。结果按F15既有对应ID和实际证明类别登记，未运行保持NOT_RUN。"
       ],
       "stable_test_ids": [
         "SEC-P01",
@@ -755,11 +918,11 @@
         "SEC-P12",
         "SEC-P13"
       ],
-      "rendered_pages": 9,
+      "rendered_pages": 10,
       "visual_review": {
-        "docx_sha256": "5b7782fc6f6d7341024a7fea65d8b37bae5192ed35a094ebadfe05564eaefa14",
-        "document_xml_sha256": "55c1338a95e827db475c54a6719b50490e1ce89014e7772cf4d5b3d327dc377f",
-        "render_pdf_sha256": "d13414d168307f42adf5eaa91c0eda27a3212910cd4e8fcf57bab1d26191d953",
+        "docx_sha256": "140725060f2756a9e06ceddb84315e9dccbd20bec6371ed612e7fd672b65f138",
+        "document_xml_sha256": "2bc481c9ecbd35e0880713bd6ba7de707a5da9c84d3d42c75acea7b1d8a85ef6",
+        "render_pdf_sha256": "ae55c9b624f1a67d910f3dde161a491b5145bd9d3ac96d99ce047d51160276e7",
         "viewed_pages": [
           1,
           2,
@@ -769,17 +932,60 @@
           6,
           7,
           8,
-          9
+          9,
+          10
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "逐页原尺寸检查页1至9，任务状态表、SEC-P续表和接入/预算连续性段落完整可读，无裁切、遮盖或缺字。",
-          "既有测试表部分长字段使用多行折行，均可读；原有测试及证明条款保留。",
-          "Markdown职责复核：所有合格CPU可业务，本地任务创建/调度/退出不等控制面RPC；旧义务及周期、债务、归因保留；scope关闭不整体终止共享进程，正常接入切换不冒充实例重建。"
+        "newly_inspected_pages": [
+          1,
+          9,
+          10
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "prior_docx_sha256": "5b7782fc6f6d7341024a7fea65d8b37bae5192ed35a094ebadfe05564eaefa14",
+        "prior_render_pdf_sha256": "d13414d168307f42adf5eaa91c0eda27a3212910cd4e8fcf57bab1d26191d953",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "逐张查看第1、9、10页原尺寸图；封面表格、计费条款和owner_epoch修订完整可读。",
+          "末两页衔接正常；新增调度热路径与真实组合复审标题及两段正文完整，无缺字或重叠。"
+        ]
+      },
+      "revision_source_sha256": "5b7782fc6f6d7341024a7fea65d8b37bae5192ed35a094ebadfe05564eaefa14",
+      "revision_source_paragraph_count": 188,
+      "revision_changes": [
+        {
+          "index": 179,
+          "old": "CPU预算周期、额度、并行度约束与时间单位由DeploymentProfile和Budget契约声明，不绑定100ms/70ms。每个任务实际CPU区间唯一归账；域内多个任务在多核并行时相加计费。不可归因IRQ/维护进入独立有界系统账；vCPU未被宿主执行的steal不当作Guest执行CPU时间，缺证据标未知。墙钟期限与CPU消耗分开。",
+          "new": "CPU预算周期、额度、并行度约束与时间单位由DeploymentProfile和Budget契约声明，不绑定100ms/70ms。每个任务实际CPU区间唯一归账；域内多个任务在多核并行时相加计费。不可归因IRQ/维护进入独立有界系统账；vCPU未被宿主执行的steal不当作Guest执行CPU时间，缺证据标未知。墙钟期限与CPU消耗分开。 原生适配须标识计量来源及有效区间，按调度进入、退出、抢占和异常边界绑定任务、CPU代际与预算授权；仅有墙钟起止差或cpu_billing=false的观测，不得登记为已完成CPU预算扣账。",
+          "reason": "VG-01：区分墙钟观测与原生CPU计费接线。"
+        },
+        {
+          "index": 181,
+          "old": "本地裁决、发布、审计和完成恢复角色，与可选控制面的模型/分析角色各自为独立受保护任务；可并行但每个权威对象只有合法写者。正常迁移或单纯ATTACH/DETACH不提升controller_epoch、advisor_epoch、consumer_generation或owner/authority代际；实际实例重建再按所属生命周期办理。控制面无CPU集合与授权更改权，业务热路径在控制面未接入、故障或模型停摆时均由本地已验证规则和账本推进。",
+          "new": "本地裁决、发布、审计和完成恢复角色，与可选控制面的模型/分析角色各自为独立受保护任务；可并行但每个权威对象只有合法写者。任务迁核按SAD-00 §4.1及本册交接协议，在源停止证明成立后提交唯一执行所有者并推进对应owner_epoch；任务逻辑身份、权限、原预算与未决义务保持。迁核本身不更换controller、advisor、consumer或发布authority任期；这些实例确实重建时再按所属生命周期办理。单纯ATTACH/DETACH不推进上述执行或权威代际，不重置消费与债务。控制面无CPU集合与授权更改权，业务热路径在控制面未接入、故障或模型停摆时均由本地已验证规则和账本推进。",
+          "reason": "AR-03及跨册一致性：修正正常迁移不推进owner_epoch与SAD §4.1的冲突，区分执行所有权迁移、逻辑身份和接入状态。"
+        },
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": [
+        "V0.30.2 调度热路径与真实组合复审",
+        "进程选择、时间片及执行deadline由本地有效规则和权威账本确定。可选模型在独立有预算任务中异步提供候选，正常派发不调用或等待模型评分/推理。OFF及未接入时使用不依赖可选模型的同一本地规则路径；SHADOW候选不改变生效调度。对允许ASSISTED的动作，只有经过独立授权和规则决定的候选才可发布，数值限幅或安全上界检查本身不构成独立采纳决定。",
+        "复审绑定实际编译及启动选择，从授权到CPU0/其他合格CPU的最终进入和退出取得证据，覆盖单合格CPU、稀疏ID、多核并发、目标预留及源停止交错。移除可选模型后仍能创建和调度新任务；固定本地规则并改变SHADOW候选时生效调度不受候选影响；允许的ASSISTED变化具有授权、决定和执行关联。结果按F15既有对应ID和实际证明类别登记，未运行保持NOT_RUN。"
+      ]
     },
     {
       "module": "F03",
@@ -787,9 +993,9 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F03_内存管理与地址空间.docx",
       "source_sha256": "813a6ad6c29fc29dd8e274d1fc50950ffe41127580d8b7c10dd8c241e457773d",
       "docx_path": "01_功能设计/F03_内存管理与地址空间.docx",
-      "docx_sha256": "ca6313bb94a93a8f3f0147a9de9eb6f26ea3e74ee1269a25436996d2dbecf709",
+      "docx_sha256": "4e843a6355a1dd7c06601f111c15608c64f82ff79b17d2551d00437a447dc0b5",
       "markdown_path": "01_功能设计/F03_内存管理与地址空间.md",
-      "markdown_sha256": "a48ca2f89adf8120330e75826eae47b006e3a4b6f0b309d731fcb8841b28085d",
+      "markdown_sha256": "c2628ce2d047a47a4be5e4c40a5fb69896da6331493fb6cce9b4b5f7305301e7",
       "source_paragraph_count": 180,
       "target_paragraph_count": 185,
       "table_count": 4,
@@ -798,8 +1004,8 @@
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 16,
@@ -846,9 +1052,9 @@
       ],
       "rendered_pages": 8,
       "visual_review": {
-        "docx_sha256": "ca6313bb94a93a8f3f0147a9de9eb6f26ea3e74ee1269a25436996d2dbecf709",
-        "document_xml_sha256": "15aa5810f91393994a80ec90ac242a05090fee73ee4a9b0373a5cd9497e61aa3",
-        "render_pdf_sha256": "aa125ef0ede7a25545e24ec9de35718526fa5481e84dd20558c29315a729a9e5",
+        "docx_sha256": "4e843a6355a1dd7c06601f111c15608c64f82ff79b17d2551d00437a447dc0b5",
+        "document_xml_sha256": "01eae4419b533ad75cd8f14720d55c2e735febc0495015f294bab24ba4557024",
+        "render_pdf_sha256": "2d70267cb9ddcaa34db0dc9d40ab434a1602ad3276b14d95afcc639fcc834c83",
         "viewed_pages": [
           1,
           2,
@@ -861,12 +1067,36 @@
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "8 页均已按 1414 × 2000 原图逐页查看，无缺字、截断、重叠或越界；第 8 页新增接入章节完整可读。",
-          "本地内存权威与必要保护池独立于可选接入；冷 OFF 保持新业务分配、回收及 TLB/DMA/引用义务，未恢复 CPU 专用角色。"
+        "newly_inspected_pages": [
+          1
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "prior_docx_sha256": "ca6313bb94a93a8f3f0147a9de9eb6f26ea3e74ee1269a25436996d2dbecf709",
+        "prior_render_pdf_sha256": "aa125ef0ede7a25545e24ec9de35718526fa5481e84dd20558c29315a729a9e5",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "原尺寸逐张查看第1页；attachment-r2、DRAFT及未完成门禁完整可读。标题、正文、表格和页脚无裁切、重叠或缺字。其余页仅沿用已验证RGB相同的既有检查，不宣称本轮重新目视。"
+        ]
+      },
+      "revision_source_sha256": "ca6313bb94a93a8f3f0147a9de9eb6f26ea3e74ee1269a25436996d2dbecf709",
+      "revision_source_paragraph_count": 185,
+      "revision_changes": [
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": []
     },
     {
       "module": "F04",
@@ -874,9 +1104,9 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F04_系统调用与IPC.docx",
       "source_sha256": "b7c2ba13d9ec544e57fd4f840a1df0dc41d8ed1e7f4d719e7908b94968896fbe",
       "docx_path": "01_功能设计/F04_系统调用与IPC.docx",
-      "docx_sha256": "f2ad6f21e061fe56337b8507467e05242503a12ab0cca50a414b9916ec990303",
+      "docx_sha256": "e64650e3dfd11cb1adc7603ff17898c7a7319db54e999a00b4e378220f2471be",
       "markdown_path": "01_功能设计/F04_系统调用与IPC.md",
-      "markdown_sha256": "8fac2f115736e7862a22313e768e3e71eccd56fc2f3cebc3968468ac66513b69",
+      "markdown_sha256": "01d447807a2b7fea800c90da4fa16c88cc54c6d2e20ce835e9cdb312f71bd563",
       "source_paragraph_count": 328,
       "target_paragraph_count": 335,
       "table_count": 8,
@@ -885,8 +1115,8 @@
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 23,
@@ -957,9 +1187,9 @@
       ],
       "rendered_pages": 17,
       "visual_review": {
-        "docx_sha256": "f2ad6f21e061fe56337b8507467e05242503a12ab0cca50a414b9916ec990303",
-        "document_xml_sha256": "655e1d9bd7161eba38ca7d96ded6aa427b61f7ac2bbb4eb92e46e0bc1e8265b4",
-        "render_pdf_sha256": "7ef7d7591d1918a258e56d6217b9f9127404966a1a2eed56ed8031279330d80b",
+        "docx_sha256": "e64650e3dfd11cb1adc7603ff17898c7a7319db54e999a00b4e378220f2471be",
+        "document_xml_sha256": "01925725b7a097f8236de60930460c75019783a1b865ccf55eb3d96adc233414",
+        "render_pdf_sha256": "32c3ce2d4dfe71e828584c2b1b445dd9f3bcd7efc64214e9591a62ecc9a795fd",
         "viewed_pages": [
           1,
           2,
@@ -981,14 +1211,45 @@
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "逐页原尺寸检查页1至17，调用号表、字节契约、SEC-S和错误表续页及新接入条款完整可读，无裁切、遮盖或缺字。",
-          "长函数/字段标识按列宽正常折行，续表有表头，未发现列间串行或表格截断。",
-          "Markdown职责复核：保留19调用号及旧reserved字节；新接口须独立Schema/G1冻结；0x40–0x43与0x50不按名称整端点关停；FILE_AUTH、fetch/report及当前有权原键查询属于底座。",
-          "与F11/F12及SAD-00的接入受理门一致：按真实来源/会话判定，全部控制面提案与试验受门约束；配置COMMITTED不冒充实际接入完成，重接同步及依赖重验不恢复旧会话。"
+        "newly_inspected_pages": [
+          1
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ],
+        "prior_docx_sha256": "f2ad6f21e061fe56337b8507467e05242503a12ab0cca50a414b9916ec990303",
+        "prior_render_pdf_sha256": "7ef7d7591d1918a258e56d6217b9f9127404966a1a2eed56ed8031279330d80b",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "原尺寸逐张查看第1页；attachment-r2、DRAFT及未完成门禁完整可读。标题、正文、表格和页脚无裁切、重叠或缺字。其余页仅沿用已验证RGB相同的既有检查，不宣称本轮重新目视。"
+        ]
+      },
+      "revision_source_sha256": "f2ad6f21e061fe56337b8507467e05242503a12ab0cca50a414b9916ec990303",
+      "revision_source_paragraph_count": 335,
+      "revision_changes": [
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": []
     },
     {
       "module": "F05",
@@ -996,9 +1257,9 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F05_文件系统与持久事务.docx",
       "source_sha256": "7bf5e2a431a4e2e75b79b300407f187b43c6bf754814bb2d2dfd73d3a8c0ace9",
       "docx_path": "01_功能设计/F05_文件系统与持久事务.docx",
-      "docx_sha256": "3286f4094a1dfeac1e4b8ae799192acaafd719a40c1f7a768b8fe33fa31d8e42",
+      "docx_sha256": "dc5482f4c34439224beb18214a822b26df88b4e29c406fcf991d0c74e1aea9dd",
       "markdown_path": "01_功能设计/F05_文件系统与持久事务.md",
-      "markdown_sha256": "24b21b62772a90699516aee4c87b679d46513b050de183ba1ebb85f7666ad16f",
+      "markdown_sha256": "9dc14ef780922ce7464619461b3bac99ca6bd79bdefa99330c970f3ebe5246e7",
       "source_paragraph_count": 379,
       "target_paragraph_count": 384,
       "table_count": 11,
@@ -1007,8 +1268,8 @@
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 16,
@@ -1059,9 +1320,9 @@
       ],
       "rendered_pages": 23,
       "visual_review": {
-        "docx_sha256": "3286f4094a1dfeac1e4b8ae799192acaafd719a40c1f7a768b8fe33fa31d8e42",
-        "document_xml_sha256": "e87eb8afdc9e8361a1d1cb947c901410981cff525a4f3ac7f021b1be8c57c3ca",
-        "render_pdf_sha256": "c47c9a60ccd9612622024cedb1afc40f9ae5026b770d4c022d6a514c4d62b644",
+        "docx_sha256": "dc5482f4c34439224beb18214a822b26df88b4e29c406fcf991d0c74e1aea9dd",
+        "document_xml_sha256": "a8bd7a1f41582994091bd887beb25c2f1d2faf0ddb5ff233edc43ee1a55fa71e",
+        "render_pdf_sha256": "5f2b4eff7ae581aa0aaec6be51439e93fba794d0c6a157d3b1daf67dffef9bbb",
         "viewed_pages": [
           1,
           2,
@@ -1089,12 +1350,51 @@
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "23 页均已按 1414 × 2000 原图逐页查看；跨页表格、脚注与页脚可读，无阻断版式问题。第 12 页 terminal_state 表头自然换行，未裁切。",
-          "第 23 页新增章节完整保留冷 OFF 新文件业务、FILE_AUTH、本地执行、真实回执、审计与恢复；既有 COMMITTED/APPLY/UNKNOWN 和持久化证明义务不因关闭消失。"
+        "newly_inspected_pages": [
+          1
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "prior_docx_sha256": "3286f4094a1dfeac1e4b8ae799192acaafd719a40c1f7a768b8fe33fa31d8e42",
+        "prior_render_pdf_sha256": "c47c9a60ccd9612622024cedb1afc40f9ae5026b770d4c022d6a514c4d62b644",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "原尺寸逐张查看第1页；attachment-r2、DRAFT及未完成门禁完整可读。标题、正文、表格和页脚无裁切、重叠或缺字。其余页仅沿用已验证RGB相同的既有检查，不宣称本轮重新目视。"
+        ]
+      },
+      "revision_source_sha256": "3286f4094a1dfeac1e4b8ae799192acaafd719a40c1f7a768b8fe33fa31d8e42",
+      "revision_source_paragraph_count": 384,
+      "revision_changes": [
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": []
     },
     {
       "module": "F06",
@@ -1102,19 +1402,19 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F06_不可变快照与可信恢复.docx",
       "source_sha256": "d5e4309f68663460811622204910457b1bba875f05cba1f33a5f5eeb376da8a4",
       "docx_path": "01_功能设计/F06_不可变快照与可信恢复.docx",
-      "docx_sha256": "d7841b8ba690522f846e7c6b7ba3ca7b4bcc0b8a9694ec1c1a8d15bbb1496bb4",
+      "docx_sha256": "f814c718b4d4a40b790292e03b08fb67bc03f1b90c42688a6b015baa73bd9393",
       "markdown_path": "01_功能设计/F06_不可变快照与可信恢复.md",
-      "markdown_sha256": "a8851aa464bb8e6d5c0a2bab85bec079f3c1ec17ffd4ac14de600ee116c90caa",
+      "markdown_sha256": "15bc55f9ee4c86b9cf2d98b42c4b10932b6d19a0a531bc40c8da90ffdfe618e3",
       "source_paragraph_count": 140,
-      "target_paragraph_count": 145,
+      "target_paragraph_count": 149,
       "table_count": 5,
       "changed_paragraph_count": 6,
       "changes": [
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 86,
@@ -1152,14 +1452,18 @@
         "control_plane.enabled默认开启；显式关闭只影响可选控制面接入。快照服务、周期维护、GC、保护规则、OPEN_WRITES授权、恢复及相关账本属于本地运行底座。关闭不缩短历史保留期、不解除FREEZE状态、不停独立保护检查；重新接入也不构成FREEZE_CLEAR、OPEN_WRITES或RESTORE的批准。",
         "接入脱离与捕获、COW或恢复并发时，尚未受理的控制提案按旧绑定拒绝；已经登记的CREATE/RESTORE、已提交分段、真实DMA/TLB和历史根引用继续按原键及当前安全门保管。无充分完成证据保留UNKNOWN，不为报告DETACHED而清槽、释放块或重新开始已提交恢复。DETACHED可以与本地仍在收尾的既有义务并存。",
         "重接以本地当前live_view_epoch、保护代际、授权/撤销水位、有效配置、历史根和未决义务为准，不能恢复控制面旧缓存而复活权限或重放副作用。业务快照恢复不得回退管理员最新接入意图或使显式false自动变true；接入配置属于受保护管理状态，其持久表示与恢复连续性须经独立G1合同定义，不加入旧介质保留字节。",
-        "可选分析停止后的缺失遥测明确标记，不伪造零风险；原始保护事实及必要审计继续由本地独立采集和消费。新的接入协议、观测绑定及相关反例待G1冻结并按F15验收，原D7强制阻断和全部既有安全/恢复证明保持。"
+        "可选分析停止后的缺失遥测明确标记，不伪造零风险；原始保护事实及必要审计继续由本地独立采集和消费。新的接入协议、观测绑定及相关反例待G1冻结并按F15验收，原D7强制阻断和全部既有安全/恢复证明保持。",
+        "9.10.5 恢复重试资格与支持范围（attachment-r2）",
+        "恢复调度资格绑定原恢复意图与阶段。已授权启动恢复在取得持久写者之前遇到Busy，或纯准备阶段因暂时资源争用尚未产生I/O及持久受理时，保留待重试状态，待条件恢复后按原意图有界续跑；不能在调用尝试之前不可逆地清除唯一pending标记。等待不持普通锁，重试触发、退避及必要供给由已准入DeploymentProfile限定。恢复证据须区分尚未持久受理的启动意图与已受理持久请求。",
+        "已经进入持久受理或存在未知副作用时，按原请求键、冻结映射、可靠日志与cursor继续或对账；UNKNOWN不能重新生成请求、目标generation或副作用。只在权威确认完成、可靠取消或明确拒绝终态后退休相应调度记录；永久拒绝必须留下可查询状态和原因，既有保护门及未决义务继续保留。验收覆盖角色持久重启占用写者与RESTORE待执行的交错：暂时Busy消失后恢复重新取得调度资格，不能只记录拒绝日志后永久失去进度。",
+        "能力目录分别声明受限恢复投影和本节§9.10.2完整恢复。仅支持同身份、同大小或相同ACL/分配集合的原生路径须逐项报告限制，遇超范围输入明确拒绝；该结果不能关闭要求对象代际提升、目录/parent_generation与ACL按冻结映射重建的完整恢复用例。完整恢复继续要求checked max(current,historical)+1、COW、旧cap/cache失效与独立OPEN_WRITES证据；受限路径不能降低这些目标，也不能以提高live_view_epoch一项替代全部身份重建。D7/G1未满足的能力保持关闭。"
       ],
       "stable_test_ids": [],
-      "rendered_pages": 10,
+      "rendered_pages": 11,
       "visual_review": {
-        "docx_sha256": "d7841b8ba690522f846e7c6b7ba3ca7b4bcc0b8a9694ec1c1a8d15bbb1496bb4",
-        "document_xml_sha256": "57ea3108b70a2ed8c1b90a93dd6b62a33f26994a118f83a62ac7f0aa8e0c3f7a",
-        "render_pdf_sha256": "4d94fa29dec41b80e16aa9ae5b9c12326a182ff23fd4438c3c811070b6a86862",
+        "docx_sha256": "f814c718b4d4a40b790292e03b08fb67bc03f1b90c42688a6b015baa73bd9393",
+        "document_xml_sha256": "d2715d560df93c8ff3631702433602c7bb3adeeef047eb6779d68717e1bb1c93",
+        "render_pdf_sha256": "5669656fb265264e86d200c86ab9fd5b2bc7c6e86694de0a83b4f19ecf16c403",
         "viewed_pages": [
           1,
           2,
@@ -1170,16 +1474,50 @@
           7,
           8,
           9,
-          10
+          10,
+          11
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "10 页均已按 1414 × 2000 原图逐页查看，无文字或表格截断、重叠及页脚冲突。",
-          "第 5、7–10 页重点复核周期保护、本地裁决与监督、可选 Finding 支路以及开关状态连续性；控制面包缺席仍承担保护维护。D7 既有阻断和证明要求保留。"
+        "newly_inspected_pages": [
+          1,
+          11
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "prior_docx_sha256": "d7841b8ba690522f846e7c6b7ba3ca7b4bcc0b8a9694ec1c1a8d15bbb1496bb4",
+        "prior_render_pdf_sha256": "4d94fa29dec41b80e16aa9ae5b9c12326a182ff23fd4438c3c811070b6a86862",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "实际查看第1和11页的原尺寸1414×2000图像。封面attachment-r2、标题、首张表格及页脚完整，无截断或重叠。",
+          "新增§9.10.5的三段恢复调度/UNKNOWN/支持范围文字均完整可读，长英文标识正常换行；末段与页脚分离。"
+        ]
+      },
+      "revision_source_sha256": "d7841b8ba690522f846e7c6b7ba3ca7b4bcc0b8a9694ec1c1a8d15bbb1496bb4",
+      "revision_source_paragraph_count": 145,
+      "revision_changes": [
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": [
+        "9.10.5 恢复重试资格与支持范围（attachment-r2）",
+        "恢复调度资格绑定原恢复意图与阶段。已授权启动恢复在取得持久写者之前遇到Busy，或纯准备阶段因暂时资源争用尚未产生I/O及持久受理时，保留待重试状态，待条件恢复后按原意图有界续跑；不能在调用尝试之前不可逆地清除唯一pending标记。等待不持普通锁，重试触发、退避及必要供给由已准入DeploymentProfile限定。恢复证据须区分尚未持久受理的启动意图与已受理持久请求。",
+        "已经进入持久受理或存在未知副作用时，按原请求键、冻结映射、可靠日志与cursor继续或对账；UNKNOWN不能重新生成请求、目标generation或副作用。只在权威确认完成、可靠取消或明确拒绝终态后退休相应调度记录；永久拒绝必须留下可查询状态和原因，既有保护门及未决义务继续保留。验收覆盖角色持久重启占用写者与RESTORE待执行的交错：暂时Busy消失后恢复重新取得调度资格，不能只记录拒绝日志后永久失去进度。",
+        "能力目录分别声明受限恢复投影和本节§9.10.2完整恢复。仅支持同身份、同大小或相同ACL/分配集合的原生路径须逐项报告限制，遇超范围输入明确拒绝；该结果不能关闭要求对象代际提升、目录/parent_generation与ACL按冻结映射重建的完整恢复用例。完整恢复继续要求checked max(current,historical)+1、COW、旧cap/cache失效与独立OPEN_WRITES证据；受限路径不能降低这些目标，也不能以提高live_view_epoch一项替代全部身份重建。D7/G1未满足的能力保持关闭。"
+      ]
     },
     {
       "module": "F07",
@@ -1187,9 +1525,9 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F07_原生网络与认证隔离.docx",
       "source_sha256": "4e5b12c442f32743e87796f22b9a9a33efeb7f0629c5f4a8e8916fbc64f46dea",
       "docx_path": "01_功能设计/F07_原生网络与认证隔离.docx",
-      "docx_sha256": "9c58b6d4e383626e782679b62591896ed9fc162c36b576269477cd1fcdf73c59",
+      "docx_sha256": "e43432f7a57d3e63d1424f361902ca888beef73a7d7a54dab47062d795704bcf",
       "markdown_path": "01_功能设计/F07_原生网络与认证隔离.md",
-      "markdown_sha256": "111174dda8988dadd1530e872556a789518484d303599dc5a7d71e01ba2edac5",
+      "markdown_sha256": "ddfeb5921cdcb5514d071d5a483251b6cd215f0c4f68b57b6e28a6c37adffc54",
       "source_paragraph_count": 227,
       "target_paragraph_count": 232,
       "table_count": 6,
@@ -1198,8 +1536,8 @@
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 9,
@@ -1259,9 +1597,9 @@
       ],
       "rendered_pages": 15,
       "visual_review": {
-        "docx_sha256": "9c58b6d4e383626e782679b62591896ed9fc162c36b576269477cd1fcdf73c59",
-        "document_xml_sha256": "064a2e3d3cc7e29dfdfb949fbaa7ba934cf94ea7975413250a84938eef2fee1b",
-        "render_pdf_sha256": "ebbcd9de72b314610037cbdb8fe24012da9ff6839c737ae85f1d4acfa6fc8579",
+        "docx_sha256": "e43432f7a57d3e63d1424f361902ca888beef73a7d7a54dab47062d795704bcf",
+        "document_xml_sha256": "b24553beff5658c5204aae2d038ad8a756bc4b4f001c3306abb1b89c2a6cf08a",
+        "render_pdf_sha256": "b059f9b61985e3210b169edbca6f131c14c3de427bd93c2b27b3adf52a9813f7",
         "viewed_pages": [
           1,
           2,
@@ -1281,12 +1619,43 @@
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "15 页均已按 1414 × 2000 原图逐页查看；第 15 页为短续页，正文连续，无空白页或内容遗漏。",
-          "第 13 页原 SEC-N16 条款与第 14–15 页新节一致：冷 OFF 可受理合法 Echo/网络业务；本地认证、安全门、DMA/信用/令牌债务、恢复保管不依赖可选控制面。未引入远程控制协议。"
+        "newly_inspected_pages": [
+          1
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ],
+        "prior_docx_sha256": "9c58b6d4e383626e782679b62591896ed9fc162c36b576269477cd1fcdf73c59",
+        "prior_render_pdf_sha256": "ebbcd9de72b314610037cbdb8fe24012da9ff6839c737ae85f1d4acfa6fc8579",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "原尺寸逐张查看第1页；attachment-r2、DRAFT及未完成门禁完整可读。标题、正文、表格和页脚无裁切、重叠或缺字。其余页仅沿用已验证RGB相同的既有检查，不宣称本轮重新目视。"
+        ]
+      },
+      "revision_source_sha256": "9c58b6d4e383626e782679b62591896ed9fc162c36b576269477cd1fcdf73c59",
+      "revision_source_paragraph_count": 232,
+      "revision_changes": [
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": []
     },
     {
       "module": "F08",
@@ -1294,9 +1663,9 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F08_设备驱动中断与IO.docx",
       "source_sha256": "2c0621c9077ccfb902e7ac46a68a69f29177fd4cb9aa6807ab3cf5c4ac972ee6",
       "docx_path": "01_功能设计/F08_设备驱动中断与IO.docx",
-      "docx_sha256": "4a160e908db96c40f44d965061d4ffbdb3283d00774d66276097b68f6ea200ed",
+      "docx_sha256": "26991f41704844b63f7a20bf6cdcc6ddbc6b8b95b7c758681a411c978f0c7afd",
       "markdown_path": "01_功能设计/F08_设备驱动中断与IO.md",
-      "markdown_sha256": "e13a1428385a5442ed30ae6e36329939a44f6ebaea279a743ce17ad1824097d2",
+      "markdown_sha256": "5ebb83686998fec26ca65717e05bf9a07aa34b44d7a1315fc6542e4cd514f562",
       "source_paragraph_count": 205,
       "target_paragraph_count": 210,
       "table_count": 6,
@@ -1305,8 +1674,8 @@
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 16,
@@ -1364,9 +1733,9 @@
       ],
       "rendered_pages": 10,
       "visual_review": {
-        "docx_sha256": "4a160e908db96c40f44d965061d4ffbdb3283d00774d66276097b68f6ea200ed",
-        "document_xml_sha256": "2a4228aea9758fad76d83e67c55e2dc6f66f530198eb9074a711f7abf6c1ddac",
-        "render_pdf_sha256": "356021a1225e4db4b32c46283b47880f31c92508ecb38c5d2c15882255396379",
+        "docx_sha256": "26991f41704844b63f7a20bf6cdcc6ddbc6b8b95b7c758681a411c978f0c7afd",
+        "document_xml_sha256": "08b24040f4c7e0a2f4e591cd2b7213f96467a8c48e73a394c76faabe8a806547",
+        "render_pdf_sha256": "c094444cd30393d236c8795371b26a4ed590f4145972785ada42e41ef484a1e7",
         "viewed_pages": [
           1,
           2,
@@ -1381,12 +1750,38 @@
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "10 页均已按 1414 × 2000 原图逐页查看；第 7 页沿用历史测试表混合字号，长状态词自然换行但完整可读。第 10 页短续页无截断。",
-          "D06/D09/D11 原表和末节一致：冷 OFF 设备枚举、新合法 I/O、通知、完成与恢复独立；既已发布 avail、IRQ 路由与未知 DMA 不伪撤销/释放。全部 SEC-D 证明要求保持。"
+        "newly_inspected_pages": [
+          1
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "prior_docx_sha256": "4a160e908db96c40f44d965061d4ffbdb3283d00774d66276097b68f6ea200ed",
+        "prior_render_pdf_sha256": "356021a1225e4db4b32c46283b47880f31c92508ecb38c5d2c15882255396379",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "原尺寸逐张查看第1页；attachment-r2、DRAFT及未完成门禁完整可读。标题、正文、表格和页脚无裁切、重叠或缺字。其余页仅沿用已验证RGB相同的既有检查，不宣称本轮重新目视。"
+        ]
+      },
+      "revision_source_sha256": "4a160e908db96c40f44d965061d4ffbdb3283d00774d66276097b68f6ea200ed",
+      "revision_source_paragraph_count": 210,
+      "revision_changes": [
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": []
     },
     {
       "module": "F09",
@@ -1394,9 +1789,9 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F09_时钟与定时器.docx",
       "source_sha256": "12de8d1e8c2c723d078f9160c8085a2b3c6165b802eaa00747efd6f3dca0bc5e",
       "docx_path": "01_功能设计/F09_时钟与定时器.docx",
-      "docx_sha256": "0e63d6271db15a675b664d718a220ef84f3f81920cf650e40bd95d166da27ec1",
+      "docx_sha256": "14eb43ce90b07d414c0dcb48afb9df3a14ab5a8ad7993034f061c391c6a29cc3",
       "markdown_path": "01_功能设计/F09_时钟与定时器.md",
-      "markdown_sha256": "89c2d9d9a861fe8bf33f36be126222c35cd59d6c7b5c0347e10798bb789f0035",
+      "markdown_sha256": "5259127e9043f8b371cff2f0dbe580d27e3e2ac814763b42b56630cc847bc951",
       "source_paragraph_count": 32,
       "target_paragraph_count": 36,
       "table_count": 1,
@@ -1405,8 +1800,8 @@
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 16,
@@ -1442,9 +1837,9 @@
       "stable_test_ids": [],
       "rendered_pages": 3,
       "visual_review": {
-        "docx_sha256": "0e63d6271db15a675b664d718a220ef84f3f81920cf650e40bd95d166da27ec1",
-        "document_xml_sha256": "870772ccfec4cf3022150d6d0b07db1f4bed7801bc1ca375b1b0eefd965e578d",
-        "render_pdf_sha256": "f9811569ef077b70298caeb1e08cee13a3c8a80990dc307eadb53ef28b1ab7ed",
+        "docx_sha256": "14eb43ce90b07d414c0dcb48afb9df3a14ab5a8ad7993034f061c391c6a29cc3",
+        "document_xml_sha256": "82a717bbdc795f70d28601003996deda746517715116e33bc7937d0b22dfd87c",
+        "render_pdf_sha256": "0015930a886bf034e482845ec3d2e1faa518970cf75860164c48a987154e4fa3",
         "viewed_pages": [
           1,
           2,
@@ -1452,13 +1847,31 @@
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "逐页原尺寸检查页1至3，D07表和接入时限条款完整可读，无裁切、遮盖或缺字。",
-          "Markdown职责复核：OFF保留时基、调度、业务新定时器、到期与本地看门狗；不强制清零合法参数，不重起绝对截止或预算周期；Guest暂停与实际执行时间分别计量。",
-          "时限到期只结束等待或触发已授权本地恢复，不被当作执行者已停、旧引用已释放或I/O已取消证据，与F01/F02/F12一致。"
+        "newly_inspected_pages": [
+          1
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3
+        ],
+        "prior_docx_sha256": "0e63d6271db15a675b664d718a220ef84f3f81920cf650e40bd95d166da27ec1",
+        "prior_render_pdf_sha256": "f9811569ef077b70298caeb1e08cee13a3c8a80990dc307eadb53ef28b1ab7ed",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "原尺寸逐张查看第1页；attachment-r2、DRAFT及未完成门禁完整可读。标题、正文、表格和页脚无裁切、重叠或缺字。其余页仅沿用已验证RGB相同的既有检查，不宣称本轮重新目视。"
+        ]
+      },
+      "revision_source_sha256": "0e63d6271db15a675b664d718a220ef84f3f81920cf650e40bd95d166da27ec1",
+      "revision_source_paragraph_count": 36,
+      "revision_changes": [
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": []
     },
     {
       "module": "F10",
@@ -1466,9 +1879,9 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F10_能耗代理与后台预算.docx",
       "source_sha256": "ca5228c45672625b98ffee33ea1e354b03a08eb9779adcdb8e97878e4dcd59a2",
       "docx_path": "01_功能设计/F10_能耗代理与后台预算.docx",
-      "docx_sha256": "e47b3a80f60c290f63e883c8ab994ac77341f63f4c23b093bc82f65a81e44a80",
+      "docx_sha256": "f01dc5a8bc4c344fe9025d612a7bbe385d1d3f0251b89499e97d4a9aacae00b7",
       "markdown_path": "01_功能设计/F10_能耗代理与后台预算.md",
-      "markdown_sha256": "c613e53d0853d10c8a0e4b6c46e5ccce94a321f6c6e5b5acb95c3aec3197fcfa",
+      "markdown_sha256": "1cb5856ec8bbdada98016dea1c2785228ad0a5ffe927c171789bfaa6a2140b87",
       "source_paragraph_count": 29,
       "target_paragraph_count": 34,
       "table_count": 1,
@@ -1477,8 +1890,8 @@
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 18,
@@ -1521,9 +1934,9 @@
       "stable_test_ids": [],
       "rendered_pages": 3,
       "visual_review": {
-        "docx_sha256": "e47b3a80f60c290f63e883c8ab994ac77341f63f4c23b093bc82f65a81e44a80",
-        "document_xml_sha256": "86a9c2b0857e2341a36ba52219a8a60b6d89f9039deaa7959cc6b984a9a4a5f5",
-        "render_pdf_sha256": "d30c6b48f3e586dd539ed788a0a633537f34f81d6c916133939958931704034a",
+        "docx_sha256": "f01dc5a8bc4c344fe9025d612a7bbe385d1d3f0251b89499e97d4a9aacae00b7",
+        "document_xml_sha256": "9c36c2fd43183248e93b91aa45188de03c55d26c9d525d1194120e1bf1c7f352",
+        "render_pdf_sha256": "9cf7506bf7a5563454812ff294560c4ae08641bcc7d20bc136cb66c75c442846",
         "viewed_pages": [
           1,
           2,
@@ -1531,12 +1944,31 @@
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "3 页均已按 1414 × 2000 原图逐页查看，无截断或版式阻断；第 3 页接入开关成本和资源归还章节完整。",
-          "原 D13 表与新节一致：默认 true、显式 false 持久；本地规则、强制预算、计费、审计和恢复独立。已消费/债务不清零，恢复与最后进度保留不得借出，不将关闭推论为释放整核或节能。"
+        "newly_inspected_pages": [
+          1
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3
+        ],
+        "prior_docx_sha256": "e47b3a80f60c290f63e883c8ab994ac77341f63f4c23b093bc82f65a81e44a80",
+        "prior_render_pdf_sha256": "d30c6b48f3e586dd539ed788a0a633537f34f81d6c916133939958931704034a",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "原尺寸逐张查看第1页；attachment-r2、DRAFT及未完成门禁完整可读。标题、正文、表格和页脚无裁切、重叠或缺字。其余页仅沿用已验证RGB相同的既有检查，不宣称本轮重新目视。"
+        ]
+      },
+      "revision_source_sha256": "e47b3a80f60c290f63e883c8ab994ac77341f63f4c23b093bc82f65a81e44a80",
+      "revision_source_paragraph_count": 34,
+      "revision_changes": [
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": []
     },
     {
       "module": "F11",
@@ -1544,19 +1976,19 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F11_AI控制平面与策略闭环.docx",
       "source_sha256": "49c5dc5d97b32ae1792aed7a836260a892a5f350e3ef44998c929e37b8ee6759",
       "docx_path": "01_功能设计/F11_AI控制平面与策略闭环.docx",
-      "docx_sha256": "7100624ac4201d262ec7ca8f3ed681a7953ce0cd69d37b6511c86eca3800d27e",
+      "docx_sha256": "097c1c82999954e2b042cc868a27cf1702d14391f081f02516d1fef6a99f1c02",
       "markdown_path": "01_功能设计/F11_AI控制平面与策略闭环.md",
-      "markdown_sha256": "0f42fcd61f46e89ad3458cdaa57b1262db1ee8f7606b20f9283df1ec0d880621",
+      "markdown_sha256": "e240a4e0fc6184cca947cffb02a947be0409008e197faa72080dc2acd110f2b3",
       "source_paragraph_count": 640,
-      "target_paragraph_count": 646,
+      "target_paragraph_count": 650,
       "table_count": 16,
       "changed_paragraph_count": 45,
       "changes": [
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 3,
@@ -1826,17 +2258,21 @@
       "appended_paragraphs": [
         "6.5 可选控制面接入、脱离与独立运行",
         "control_plane.enabled为受保护部署策略，默认true；显式false在可信配置中持久保存并在重启后保持。默认只按受信初始化或已冻结迁移规则解析，配置损坏或读取失败不得以默认true覆盖原false。desired仅表达意愿；实际接入为DETACHED、ATTACHING、ATTACHED、DETACHING，其结果由SAD-00 §14.4配置事务及对应APPLY证据派生，不建立第二套配置提交状态机。true不证明已接入，false提交不证明卸载已完成。",
-        "DETACHED是可选控制面不参与运行的受支持方式，不是AI_DISABLED、SHADOW或被动保活。控制面进程、专属接入RPC和模型包可完全不启动；本地底座仍可冷启动并按合法配置创建新业务，独立完成资源准入、规则裁决/发布、FILE_AUTH、执行回执、持续审计消费、周期保护与故障恢复。必要底座接口不得路由至控制面进程，不提供伪控制面服务掩盖依赖，不复制fallback权威。已接入后才在控制面内部应用各AI模式。",
+        "DETACHED是可选控制面不参与运行的受支持方式，不是AI_DISABLED、SHADOW或被动保活。控制面进程、专属接入RPC和模型包可完全不启动；本地底座仍可冷启动并按合法配置创建新业务，独立完成资源准入、规则裁决/发布、FILE_AUTH、执行回执、持续审计消费、周期保护与故障恢复。必要底座接口不得路由至控制面进程，不提供伪控制面服务掩盖依赖，不复制fallback权威。已接入后才在控制面内部应用各AI模式。 Controller、Publisher及必要Supervisor职责的启动、调度和规则就绪由底座生命周期管理；可选接入开关只门控相应来源。OFF验收必须保留并验证必要本地角色的合法活动与决定/发布，不能要求其探针或决定总数一律为零。",
         "接入使用受保护本机接口；底座核验调用者、scope、能力、配置、协议与有界资源后建立会话，并从底座真实effective状态、版本和未完成义务同步。控制面不能用自身缓存覆盖执行侧状态或自行授予接入权限。缺实现/未冻结Schema时拒绝接入而不宣称ATTACHED；在有效独立部署条件下底座继续运行，接入失败原因必须可查询。",
         "OFF提交与新提案受理在同一作用域配置/接入门线性化，入口以真实端点和受保护上下文确定来源，所有控制面来源的RULE_ONLY、AI_ASSISTED、AUTHORIZED_TRIAL、模型管理及治理提案均受该门约束。未受理者明确拒绝；先于提交已受理者成为底座原键义务，由底座按登记状态和当前安全门完成、可靠取消或保留UNKNOWN，不从迟到会话消息重新受理。必要本地规则、查询/回执/ACK、审计与恢复不属于被关闭的新提案入口。",
-        "脱离时停止新的可选采集/分析/试验/提案，隔离旧会话并处理控制面运行态与引用。底座已独立持有的旧业务义务可继续收尾，不要求它们全终结才DETACHED；但仍依赖控制面运行态或不能证明安全卸载的引用须保持DETACHING或明确失败，不能清账伪造完成。重接入须重新认证并建立不能复活旧请求的会话身份；接入动作本身不重置消费/债务、owner、authority或controller代际，不抹去旧收据与撤销状态。会话身份、错误码、审计编码及黄金向量待G1冻结。"
+        "脱离时停止新的可选采集/分析/试验/提案，隔离旧会话并处理控制面运行态与引用。底座已独立持有的旧业务义务可继续收尾，不要求它们全终结才DETACHED；但仍依赖控制面运行态或不能证明安全卸载的引用须保持DETACHING或明确失败，不能清账伪造完成。重接入须重新认证并建立不能复活旧请求的会话身份；接入动作本身不重置消费/债务、owner、authority或controller代际，不抹去旧收据与撤销状态。会话身份、错误码、审计编码及黄金向量待G1冻结。",
+        "6.5.1 接入、模型模式与原生调度解耦",
+        "接入状态与模型模式分别验证。ON但缺包、协商失败或未建立受保护会话时仍是未接入，只能作为该状态的开发诊断；enabled=true或模型存在不能证明ATTACHED。OFF允许实际不携带模型和专属接入服务，不能由内核内联模型或必需服务中的同步推理补回被关闭的依赖。",
+        "业务热路径只读取当前受保护的生效规则与账本；分析任务在自身预算内异步生成有范围、期限与版本的候选。SHADOW只记录与比较候选，不能通过片长、优先级、进程评分或deadline间接改变执行。对允许ASSISTED且获准的动作，本地Controller独立登记采纳/拒绝，Publisher按原发布门执行；D06/D11/D12/D14仍保持本册禁止AI_ASSISTED的边界。",
+        "复审同时核验真实模型调用边界、独立决定记录、发布关联和执行回执，并在无可选模型、模型停止/异常输出、SHADOW候选变化及获准ASSISTED条件下验证。宿主判定器通过、带限幅的AiDirect来源或声明full_contract=false均不替代完整原生接线证据；不足时保留对应支持范围和NOT_RUN。"
       ],
       "stable_test_ids": [],
       "rendered_pages": 38,
       "visual_review": {
-        "docx_sha256": "7100624ac4201d262ec7ca8f3ed681a7953ce0cd69d37b6511c86eca3800d27e",
-        "document_xml_sha256": "bbd4a820f073d59c39adc7d7c9c452d80352342eb318a26198d654c0a565d7a7",
-        "render_pdf_sha256": "b80f1a4be8167c9293b530b1aa76fa84854acad5a6ca3d07e0f0cb0fd95483f5",
+        "docx_sha256": "097c1c82999954e2b042cc868a27cf1702d14391f081f02516d1fef6a99f1c02",
+        "document_xml_sha256": "69fe0fe83da546ada683ffd1e8c5de9a9b34292b8c3e9543511433b76be0e9cd",
+        "render_pdf_sha256": "8a172f540076a8e6edd382fe67897b76078744390151e43ef965a6c45907beeb",
         "viewed_pages": [
           1,
           2,
@@ -1879,16 +2315,78 @@
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "已逐页查看 1–38 页原始 1414×2000 PNG；正文、历史 ABI 表、续表和新增 §6.5 均可读，未发现阻断级裁切、重叠、缺字或页脚冲突。",
-          "§5.4、§6.1 和权限表将 role2 规则裁决、role8 唯一发布、role11 必要监督审计明确归入本地底座；可选控制面接入不迁移最终权威，也不产生第二套 fallback 控制器。",
-          "§6.5 明确默认 true、显式 false 持久化；desired 与实际接入状态分开；全部控制面来源新提案（含 RULE_ONLY / AUTHORIZED_TRIAL）服从与 OFF 提交共享的门。",
-          "§6.5 保留不启动控制面进程/专属 RPC 的冷启动、新业务、FILE_AUTH、回执、审计和恢复要求；DETACHED 无须等待底座独立持有的旧义务全终结，但须满足引用/安全卸载证据。",
-          "原 DecisionRecord v3、PolicyEnvelope v2、PlanHeader v2、TrialPermit、AdviceDisposition 等历史格式表保留；新会话编码与黄金向量仍待 G1，不宣称实现或运行 PASS。",
-          "§6.5 跨第 37–38 页正常续排；第 38 页是短尾段，无孤立标题。F11 第 1 页先前预览疑似页脚冲突经 PDF bbox 复核为误报：最后正文 y=689.04 pt，页脚起始 y=804.89 pt。"
+        "newly_inspected_pages": [
+          1,
+          37,
+          38
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36
+        ],
+        "prior_docx_sha256": "7100624ac4201d262ec7ca8f3ed681a7953ce0cd69d37b6511c86eca3800d27e",
+        "prior_render_pdf_sha256": "b80f1a4be8167c9293b530b1aa76fa84854acad5a6ca3d07e0f0cb0fd95483f5",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "逐张查看第1、37、38页原尺寸图；原RPC说明及新增必要角色条款可读。",
+          "§6.5.1以子标题呈现；最后两页接续完整，模型模式与原生调度解耦三段内容均呈现，无裁切或孤立标题。"
+        ]
+      },
+      "revision_source_sha256": "7100624ac4201d262ec7ca8f3ed681a7953ce0cd69d37b6511c86eca3800d27e",
+      "revision_source_paragraph_count": 646,
+      "revision_changes": [
+        {
+          "index": 642,
+          "old": "DETACHED是可选控制面不参与运行的受支持方式，不是AI_DISABLED、SHADOW或被动保活。控制面进程、专属接入RPC和模型包可完全不启动；本地底座仍可冷启动并按合法配置创建新业务，独立完成资源准入、规则裁决/发布、FILE_AUTH、执行回执、持续审计消费、周期保护与故障恢复。必要底座接口不得路由至控制面进程，不提供伪控制面服务掩盖依赖，不复制fallback权威。已接入后才在控制面内部应用各AI模式。",
+          "new": "DETACHED是可选控制面不参与运行的受支持方式，不是AI_DISABLED、SHADOW或被动保活。控制面进程、专属接入RPC和模型包可完全不启动；本地底座仍可冷启动并按合法配置创建新业务，独立完成资源准入、规则裁决/发布、FILE_AUTH、执行回执、持续审计消费、周期保护与故障恢复。必要底座接口不得路由至控制面进程，不提供伪控制面服务掩盖依赖，不复制fallback权威。已接入后才在控制面内部应用各AI模式。 Controller、Publisher及必要Supervisor职责的启动、调度和规则就绪由底座生命周期管理；可选接入开关只门控相应来源。OFF验收必须保留并验证必要本地角色的合法活动与决定/发布，不能要求其探针或决定总数一律为零。",
+          "reason": "AR-01：补充真实调度/规则安装与OFF判定器的职责条件。"
+        },
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": [
+        "6.5.1 接入、模型模式与原生调度解耦",
+        "接入状态与模型模式分别验证。ON但缺包、协商失败或未建立受保护会话时仍是未接入，只能作为该状态的开发诊断；enabled=true或模型存在不能证明ATTACHED。OFF允许实际不携带模型和专属接入服务，不能由内核内联模型或必需服务中的同步推理补回被关闭的依赖。",
+        "业务热路径只读取当前受保护的生效规则与账本；分析任务在自身预算内异步生成有范围、期限与版本的候选。SHADOW只记录与比较候选，不能通过片长、优先级、进程评分或deadline间接改变执行。对允许ASSISTED且获准的动作，本地Controller独立登记采纳/拒绝，Publisher按原发布门执行；D06/D11/D12/D14仍保持本册禁止AI_ASSISTED的边界。",
+        "复审同时核验真实模型调用边界、独立决定记录、发布关联和执行回执，并在无可选模型、模型停止/异常输出、SHADOW候选变化及获准ASSISTED条件下验证。宿主判定器通过、带限幅的AiDirect来源或声明full_contract=false均不替代完整原生接线证据；不足时保留对应支持范围和NOT_RUN。"
+      ]
     },
     {
       "module": "F12",
@@ -1896,19 +2394,19 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F12_并发机制与分片资源账本.docx",
       "source_sha256": "058ce62046e7d10b5f60a71e751f71c8d03efa0c58d20bd4929d697fdb8be1e8",
       "docx_path": "01_功能设计/F12_并发机制与分片资源账本.docx",
-      "docx_sha256": "fd88298a8a1b2b0e8f48c5d18af3a9ec6c99341f384c2ba433e6e74e0dc11f8d",
+      "docx_sha256": "b7a1c939d5df1c827955fea76c6639eef87e8da849f01a2c06de37e86dceb0cb",
       "markdown_path": "01_功能设计/F12_并发机制与分片资源账本.md",
-      "markdown_sha256": "90cf22ad015ed425b76802502cd2b326e621b473326a2fe3d6af78f3dc19d838",
+      "markdown_sha256": "c3614b09114ec45b1217796206c2fd56edb604a7a7418a2fd2ce44ed846db2f9",
       "source_paragraph_count": 218,
-      "target_paragraph_count": 225,
+      "target_paragraph_count": 228,
       "table_count": 8,
       "changed_paragraph_count": 9,
       "changes": [
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 70,
@@ -1965,15 +2463,18 @@
         "接入配置沿SAD-00 §14.4完成PROPOSED至ACTIVE；DETACHED/ATTACHING/ATTACHED/DETACHING只是该事务的接入观察态。DETACH在本地提案受理门发布新边界，与真实来源/会话核验共用线性化判定：门前已正式受理的操作保留原资源预留、apply_id和终态责任；门后旧会话不得以新键或旧提案产生新副作用。控制面来源RULE_ONLY提案、授权试验、Canary或非AI策略均受此门约束，只有底座自身按本地规则产生的合法工作不依赖接入会话。",
         "DETACH不等待控制面提供权限撤销或交接ACK来关闭本地新受理，但“已关闭受理”不等于进程停止、内存/DMA已停或所有义务已完成。未受理准备只有证明无消费和引用后才能撤回；正式受理记录由底座保管，UNKNOWN、持久事务、完成credit、审计未ACK和历史引用继续占用。历史结果仍可由当前有权的本地调用者按原键查询，不以旧会话充当查询权限；若实现尚不能将必要义务独立保管于本地，不得宣布DETACHED成功。",
         "ATTACH对当前实际配置、硬容量、各级配额/消费/债务、对象与主体代际、撤销链、desired/applied版本、在途及UNKNOWN构造有界一致视图。采用稳定引用和受保护捕获/分页/增量校验，在提交门重验相关读集与依赖；变化则重采相应范围，不把CP缓存当权威。新的受保护接入会话拒绝旧会话重放；是否需新字段、会话唯一性与跨重启规则由G1冻结，不挪用advisor_epoch或旧reserved位，也不重置owner/authority/controller及预算。",
-        "按实际支持规模为会话、观测导出、同步快照、分页、提案队列、取消/完成及重试预留元数据和预算，最大批次及引用数须有限并经准入，不绑定CPU数量或固定100ms周期。必要本地闭门、完成、审计及恢复保留不进入可回收控制面预算。仅已证未用可选资源可归还；共享进程/模型或服务其他scope的引用不得按单scope关闭整体释放；释放后的余量不自动变为新硬承诺。",
-        "验收保留原账本/并发/故障证明，新增冷OFF完整新业务、本地规则发布与硬门、接入/断开与PREPARE/PUBLISH/APPLY及跨scope原子事务交错、全部控制面来源绕门拒绝、旧会话重放、快照变更、共享引用和资源耗尽、未决写入/设备引用及关闭中崩溃恢复。证明同一资源唯一写者、无双重消费或释放、关闭与实际完成分别报告。新契约待G1，未实现功能拒绝，运行验收NOT_RUN。"
+        "按实际支持规模为会话、观测导出、同步快照、分页、提案队列、取消/完成及重试预留元数据和预算，最大批次及引用数须有限并经准入，不绑定CPU数量或固定100ms周期。必要本地闭门、完成、审计及恢复保留不进入可回收控制面预算。仅已证未用可选资源可归还；共享进程/模型或服务其他scope的引用不得按单scope关闭整体释放；释放后的余量不自动变为新硬承诺。 必需底座和可选分析分别具有可追溯账目，系统总量仍在同一权威层次聚合；必要服务的最低供给按实际CPU资格、干扰和阻塞界准入，不能把预留额度数值直接当作可实现的进度证明。",
+        "验收保留原账本/并发/故障证明，新增冷OFF完整新业务、本地规则发布与硬门、接入/断开与PREPARE/PUBLISH/APPLY及跨scope原子事务交错、全部控制面来源绕门拒绝、旧会话重放、快照变更、共享引用和资源耗尽、未决写入/设备引用及关闭中崩溃恢复。证明同一资源唯一写者、无双重消费或释放、关闭与实际完成分别报告。新契约待G1，未实现功能拒绝，运行验收NOT_RUN。",
+        "7.7 原生预算接线与证据分类",
+        "内存账本模型必须通过原生适配绑定真实派发与完成。派发前在权威门预扣本次额度和并行许可，生成绑定任务/CPU代际、grant及周期的唯一执行凭据；正常退出、抢占、异常与迁移按实际执行计量结算，跨核消耗在同一授权下相加。墙钟等待与执行时间分列；未知计量保留相应义务并停止不安全新承诺，不能当作零消费释放或重发许可。",
+        "执行区间须能核对计量来源、有效性、CPU身份及代际、任务、授权、周期和结算结果；系统调用、IRQ、维护与恢复按F02归因，避免重复或漏计。回归覆盖并发、跨窗、迁移、UNKNOWN、过载和底座最低供给，并使用本次DeploymentProfile的有限参数边界。宿主状态机、构建或HPET_WALL观测只证明各自范围，原生计费未接入时明确标示，不能关闭真实CPU预算及ON/OFF性能归因验收。"
       ],
       "stable_test_ids": [],
       "rendered_pages": 14,
       "visual_review": {
-        "docx_sha256": "fd88298a8a1b2b0e8f48c5d18af3a9ec6c99341f384c2ba433e6e74e0dc11f8d",
-        "document_xml_sha256": "903a211f9283e21b035f150f97474511b8a042ea5ded43db252cc8376a77f0dc",
-        "render_pdf_sha256": "87127a3596c9292183d7f38e14c16c764f07773d655209144b12fe0faa62b1e0",
+        "docx_sha256": "b7a1c939d5df1c827955fea76c6639eef87e8da849f01a2c06de37e86dceb0cb",
+        "document_xml_sha256": "05472d0e70939f8e7aa95364baba8ba8313f045b66b9de99928f6d37b3edfd73",
+        "render_pdf_sha256": "e9d4e8a7f39fdeba1d58fd1753650d6b164c78631871bd8e805458ddf9ccb2f9",
         "viewed_pages": [
           1,
           2,
@@ -1992,14 +2493,53 @@
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "逐页原尺寸检查页1至14，锁序、状态表、公式与接入资源守恒章节完整可读，无裁切、遮盖或缺字；末页为有效正文续页。",
-          "Markdown职责复核：本地始终持唯一最终authority/账本；接入观察态派生于SAD-00 §14.4，不建立第二提交协议；与F04/F11共享提案受理和DETACH线性化边界。",
-          "已受理、UNKNOWN、持久事务、完成credit、审计未ACK和历史引用由底座保管；DETACHED可继续这些独立义务，但不能在仍依赖控制面时假报成功；只按真实无用/停止证据回收。",
-          "重接读取真实配置、配额/消费/债务、对象/主体代际、撤销链、desired/applied及在途；新会话拒重放，预算/owner/authority/controller不重置；新增编码/证明仍标G1待冻结与NOT_RUN。"
+        "newly_inspected_pages": [
+          1,
+          13,
+          14
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "prior_docx_sha256": "fd88298a8a1b2b0e8f48c5d18af3a9ec6c99341f384c2ba433e6e74e0dc11f8d",
+        "prior_render_pdf_sha256": "87127a3596c9292183d7f38e14c16c764f07773d655209144b12fe0faa62b1e0",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "逐张查看第1、13、14页原尺寸图；封面对象表及扩展计费条款完整可读。",
+          "末两页无遗漏；§7.7标题及两段正文完整，中文、CPU/grant/UNKNOWN等标识清晰，页脚未重叠。"
+        ]
+      },
+      "revision_source_sha256": "fd88298a8a1b2b0e8f48c5d18af3a9ec6c99341f384c2ba433e6e74e0dc11f8d",
+      "revision_source_paragraph_count": 225,
+      "revision_changes": [
+        {
+          "index": 223,
+          "old": "按实际支持规模为会话、观测导出、同步快照、分页、提案队列、取消/完成及重试预留元数据和预算，最大批次及引用数须有限并经准入，不绑定CPU数量或固定100ms周期。必要本地闭门、完成、审计及恢复保留不进入可回收控制面预算。仅已证未用可选资源可归还；共享进程/模型或服务其他scope的引用不得按单scope关闭整体释放；释放后的余量不自动变为新硬承诺。",
+          "new": "按实际支持规模为会话、观测导出、同步快照、分页、提案队列、取消/完成及重试预留元数据和预算，最大批次及引用数须有限并经准入，不绑定CPU数量或固定100ms周期。必要本地闭门、完成、审计及恢复保留不进入可回收控制面预算。仅已证未用可选资源可归还；共享进程/模型或服务其他scope的引用不得按单scope关闭整体释放；释放后的余量不自动变为新硬承诺。 必需底座和可选分析分别具有可追溯账目，系统总量仍在同一权威层次聚合；必要服务的最低供给按实际CPU资格、干扰和阻塞界准入，不能把预留额度数值直接当作可实现的进度证明。",
+          "reason": "VG-01：明确真实供给证明以及底座/可选服务成本归因。"
+        },
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": [
+        "7.7 原生预算接线与证据分类",
+        "内存账本模型必须通过原生适配绑定真实派发与完成。派发前在权威门预扣本次额度和并行许可，生成绑定任务/CPU代际、grant及周期的唯一执行凭据；正常退出、抢占、异常与迁移按实际执行计量结算，跨核消耗在同一授权下相加。墙钟等待与执行时间分列；未知计量保留相应义务并停止不安全新承诺，不能当作零消费释放或重发许可。",
+        "执行区间须能核对计量来源、有效性、CPU身份及代际、任务、授权、周期和结算结果；系统调用、IRQ、维护与恢复按F02归因，避免重复或漏计。回归覆盖并发、跨窗、迁移、UNKNOWN、过载和底座最低供给，并使用本次DeploymentProfile的有限参数边界。宿主状态机、构建或HPET_WALL观测只证明各自范围，原生计费未接入时明确标示，不能关闭真实CPU预算及ON/OFF性能归因验收。"
+      ]
     },
     {
       "module": "F13",
@@ -2007,19 +2547,19 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F13_统一安全底座与审计.docx",
       "source_sha256": "948551a3ea96fa076dac2b1bcd32a680273b214c68fec525c8990d88bb6552e9",
       "docx_path": "01_功能设计/F13_统一安全底座与审计.docx",
-      "docx_sha256": "40c0af012cc52f96c213b0dc70489eb0eda30ec48590fbbae228215f1f77dca8",
+      "docx_sha256": "e7250fd2534957a6c647350e8ef1cfe7c3417fd2b221ac7d65b3ee48ef2a4e18",
       "markdown_path": "01_功能设计/F13_统一安全底座与审计.md",
-      "markdown_sha256": "283ffc490c543482ac7353fb26764316f9032d005168b28b96757caf49366125",
+      "markdown_sha256": "a7feb665b84061d5227891b433acbdc9578285fe540a0ef084f2167862d3754d",
       "source_paragraph_count": 1246,
-      "target_paragraph_count": 1251,
+      "target_paragraph_count": 1255,
       "table_count": 16,
       "changed_paragraph_count": 18,
       "changes": [
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 3,
@@ -2129,14 +2669,18 @@
         "control_plane.enabled为本版已批准的部署策略键，默认true、显式false持久保存；其机器拥有者、精确Schema、变更权限、审计事件与配置迁移在G1冻结。默认只用于可信初始化或明确迁移，损坏、缺失或未核实旧状态不自动回到true。运行底座应先满足自身安全启动条件，再独立处理可选接入；接口未实现不宣称开关已生效。",
         "改变接入意愿由本地受保护管理入口核验当前capability、scope、主体/对象代际与当前有效规则；控制面、模型或目标新配置不能批准自身接入/扩权。普通业务、容器或无授权作用域不能关闭其他scope的控制面或本地保护。该操作不赋予任意在线RuleProfile/SecurityProfile或密钥管理权；历史OfflineConfigEnvelope.mode和cap保留位维持原语义。",
         "所有控制面来源新提案都须绑定受保护的当前会话、真实主体、scope、config_epoch和规范摘要；无论其裁决来源标为RULE_ONLY、AI_ASSISTED还是AUTHORIZED_TRIAL，OFF提交后均不能新受理。旧已受理记录以原键由底座完成/对账，拒旧会话的新请求不删除其真实收据；重接入不能复活旧许可、预算或撤销权限。",
-        "DETACHED的必需安全能力包括新业务准入、完整权限/额度检查、持续关键审计消费、周期确定性保护和故障恢复。验证必须完全不启动可选控制面进程与专属RPC，再执行冷启动、正常业务、审计压力及恢复；仅AI_DISABLED、暂时断消息或靠SAFE_OVERRIDE维持旧业务均不足以证明独立运行。相关负向证据、机器向量和运行状态仍待G1至G5分别交付。"
+        "DETACHED的必需安全能力包括新业务准入、完整权限/额度检查、持续关键审计消费、周期确定性保护和故障恢复。验证必须完全不启动可选控制面进程与专属RPC，再执行冷启动、正常业务、审计压力及恢复；仅AI_DISABLED、暂时断消息或靠SAFE_OVERRIDE维持旧业务均不足以证明独立运行。相关负向证据、机器向量和运行状态仍待G1至G5分别交付。",
+        "安0.15 接入配置能力与持久恢复证据（attachment-r2）",
+        "能力发现分别声明启动选择、接入意图持久变更及运行时热切换。只支持启动选择的镜像可以通过可信构建/启动配置选择ON或OFF，必须报告实际生效方式；同一OFF镜像重启仍关闭的事实，不证明在线持久变更和热脱离已经实现。未声明热切换的管理操作明确拒绝，不能以修改布尔值或打印DETACHED替代协议。默认true只适用于已确认可信初始化，未知或损坏的旧管理状态仍按安0.14处理。",
+        "声明支持持久意图变更时，真实配置owner须提供可独立解码、校验和恢复的持久记录，绑定请求键/摘要、单调配置水位、期望与已提交状态、逐项APPLY证据、预算托管及未决引用；记录格式、提交顺序和恢复规则须在G1独立冻结。内存checkpoint、Rust结构布局和进程间交接结果不构成跨重启journal，不借用旧wire或介质保留位。配置回放以可靠持久状态及当前授权为准，不能因缺失缓存重置已确认false、消费债务或旧义务。",
+        "接入配置的原生证据须覆盖prepare、commit、APPLY与drain边界的重启/掉电，并区分未受理、已提交未生效、已生效未确认和UNKNOWN。管理意图、实际接入状态、待清理资源分别可查询；编译期选择与热变更按各自声明范围验收。无论采用何种配置机制，本地裁决/发布、必要审计与完成/恢复均由原本地权威继续负责，关接入不停止这些职责。"
       ],
       "stable_test_ids": [],
       "rendered_pages": 44,
       "visual_review": {
-        "docx_sha256": "40c0af012cc52f96c213b0dc70489eb0eda30ec48590fbbae228215f1f77dca8",
-        "document_xml_sha256": "b8214f7d4e1e758495c7eb71e2cdd41033b95888671dff33034a844dcfe6434a",
-        "render_pdf_sha256": "9083614a54052448f5f42b55a3ec7075f653009c2cbeb79d6c589176aa47d42c",
+        "docx_sha256": "e7250fd2534957a6c647350e8ef1cfe7c3417fd2b221ac7d65b3ee48ef2a4e18",
+        "document_xml_sha256": "27dd91e22293a9820f91510011bc7cc93ae4ea29cb7938613764b0d43afe17a5",
+        "render_pdf_sha256": "666348071e1a59397f6de077d1f08f9aac69e9f7a19319241902f6d46a8a1a06",
         "viewed_pages": [
           1,
           2,
@@ -2185,16 +2729,78 @@
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "已逐页查看 1–44 页原始 1414×2000 PNG；多页字节布局表、参数登记表及新增 安0.14 续排完整，未发现阻断级裁切、重叠、缺字或页脚冲突。",
-          "安0.1/安0.7、§13.12.2 明确 role11 在 DETACHED 仍持续关键审计消费，不等待控制面订阅或遥测 ACK；正常开关不推进 consumer_generation。",
-          "安0.14 与 F11 §6.5 一致：default true 不证明 ATTACHED，显式 false 不因缺失/损坏旧状态被默认覆盖；在线变更仅限预授权 scope，不扩大 RuleProfile、密钥或旧 cap 权。",
-          "旧 OfflineConfigEnvelope.mode 仍是 AI 模式，原 CapRecord/SecurityProfile/Audit/RecoveryProof 字节及权限位保留；新的接入键、权限、会话及审计编码待 G1 独立冻结。",
-          "SEC-I08 同一稳定 ID 增补 DETACHED 新业务准入、安全硬门与恢复；必要审计不能仅靠故障降级反复耗尽代替正常消费。",
-          "第 19、20、22 页等多图预览中的疑似缺失表头/内容经实际 PDF 文本 bbox 与重复表头核验无缺失；未据预览假象改版式。"
+        "newly_inspected_pages": [
+          1,
+          44
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43
+        ],
+        "prior_docx_sha256": "40c0af012cc52f96c213b0dc70489eb0eda30ec48590fbbae228215f1f77dca8",
+        "prior_render_pdf_sha256": "9083614a54052448f5f42b55a3ec7075f653009c2cbeb79d6c589176aa47d42c",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "实际查看第1和44页的原尺寸1414×2000图像。封面及末页页眉/页脚正常，无缺字或重叠。",
+          "安0.15标题与首段同页，启动选择/持久变更/热切换、持久journal与checkpoint界限及断电取证三段完整可读；末段无截断。"
+        ]
+      },
+      "revision_source_sha256": "40c0af012cc52f96c213b0dc70489eb0eda30ec48590fbbae228215f1f77dca8",
+      "revision_source_paragraph_count": 1251,
+      "revision_changes": [
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": [
+        "安0.15 接入配置能力与持久恢复证据（attachment-r2）",
+        "能力发现分别声明启动选择、接入意图持久变更及运行时热切换。只支持启动选择的镜像可以通过可信构建/启动配置选择ON或OFF，必须报告实际生效方式；同一OFF镜像重启仍关闭的事实，不证明在线持久变更和热脱离已经实现。未声明热切换的管理操作明确拒绝，不能以修改布尔值或打印DETACHED替代协议。默认true只适用于已确认可信初始化，未知或损坏的旧管理状态仍按安0.14处理。",
+        "声明支持持久意图变更时，真实配置owner须提供可独立解码、校验和恢复的持久记录，绑定请求键/摘要、单调配置水位、期望与已提交状态、逐项APPLY证据、预算托管及未决引用；记录格式、提交顺序和恢复规则须在G1独立冻结。内存checkpoint、Rust结构布局和进程间交接结果不构成跨重启journal，不借用旧wire或介质保留位。配置回放以可靠持久状态及当前授权为准，不能因缺失缓存重置已确认false、消费债务或旧义务。",
+        "接入配置的原生证据须覆盖prepare、commit、APPLY与drain边界的重启/掉电，并区分未受理、已提交未生效、已生效未确认和UNKNOWN。管理意图、实际接入状态、待清理资源分别可查询；编译期选择与热变更按各自声明范围验收。无论采用何种配置机制，本地裁决/发布、必要审计与完成/恢复均由原本地权威继续负责，关接入不停止这些职责。"
+      ]
     },
     {
       "module": "F14",
@@ -2202,19 +2808,19 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F14_诊断故障恢复与安全执行.docx",
       "source_sha256": "5094bb2de9bebb56ba7b4abcf5528fc1335e83ae1aefafff0c361064d106c151",
       "docx_path": "01_功能设计/F14_诊断故障恢复与安全执行.docx",
-      "docx_sha256": "536c5f7331f7a435e55c44a0799eb4c221bbabbb2f42cc502b618b4774199b48",
+      "docx_sha256": "3f0c84acb9bbd4e47e8fa879446ccf5235f4b5322c6ccd3f1f2f632294f12b49",
       "markdown_path": "01_功能设计/F14_诊断故障恢复与安全执行.md",
-      "markdown_sha256": "6ae7f3042ff8d7b5fb0db83e19c3be031137b3baefa2051c8b17f163abcd6117",
+      "markdown_sha256": "c1172d6549ce45f6044f0fd30580ab3fdd56bee397064172406da853131e181e",
       "source_paragraph_count": 145,
-      "target_paragraph_count": 150,
+      "target_paragraph_count": 153,
       "table_count": 5,
       "changed_paragraph_count": 21,
       "changes": [
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 3,
@@ -2342,14 +2948,17 @@
         "控制面接入开关默认true，显式false持久保持；运行底座先独立建立启动、权限、规则、资源与恢复能力。DETACHED时可选控制面进程和专属RPC可以完全不启动，新业务和必要审计/恢复仍可运行。若底座本身的安全启动条件、合法配置或恢复证据不满足，按原故障规则拒绝相关能力，不能以开启控制面掩盖。",
         "正常脱离先在已授权配置事务提交点封闭控制面来源的新提案，随后隔离旧会话、停止可选活动并核验引用。已受理动作、持久请求、原收据和UNKNOWN由底座按原键继续完成或对账；无须等待所有业务终态才宣布DETACHED，但必须证明它们不再依赖控制面运行态。不能证明安全停止/卸载时保持DETACHING或报告明确失败，不以超时释放旧资源，也不回滚已发生副作用。",
         "控制面崩溃或失联不得伪造用户desired=false；实际接入故障单独记录，并隔离来源。若desired=true，按已授权、有界恢复策略重新尝试接入，仍从底座当前真实状态建立新会话；若desired=false则不自动拉起或重连。重接入不清零消费/债务、不重置底座权威与owner、不把已撤销能力或旧请求重放为新工作。",
-        "验收必须包含不装载控制面包/不启动其进程和专属RPC的冷启动、新业务、审计持续消费与故障恢复；同时覆盖OFF与提案受理/PUBLISH/APPLY/快照/容器退出交错、旧会话迟到、连续开关与重启、资源耗尽和未知停止。仅停止AI推理、以伪控制面应答、保活旧业务或持续SAFE_OVERRIDE不能证明真实解耦；运行结果依F15实际证据登记，未运行不得PASS。"
+        "验收必须包含不装载控制面包/不启动其进程和专属RPC的冷启动、新业务、审计持续消费与故障恢复；同时覆盖OFF与提案受理/PUBLISH/APPLY/快照/容器退出交错、旧会话迟到、连续开关与重启、资源耗尽和未知停止。仅停止AI推理、以伪控制面应答、保活旧业务或持续SAFE_OVERRIDE不能证明真实解耦；运行结果依F15实际证据登记，未运行不得PASS。",
+        "10.7 暂时不可执行与未决恢复的调度连续性（attachment-r2）",
+        "恢复器须区分未受理的暂时不可执行、已受理但待推进、未知完成和明确终态。角色重启、快照恢复或其他恢复工作共享持久写者时，前置Busy只表示本次未取得执行条件；原合法恢复意图仍须可调度，不能以一次调用返回或拒绝日志代替终态。调度状态的清除与权威终态关联；必要服务供给、重试次序与有限退避由已准入profile限定，等待不持普通锁且不借普通失败路径的可选控制面资源。",
+        "发生I/O、持久提交或其他不可逆效果后，重复尝试须以原键与可靠阶段证据判断，UNKNOWN进入对账，不按前置Busy的方式盲目重做。永久拒绝留下可查询状态并保留仍生效的保护门。按F06 §9.10.5验证“角色重启pending→恢复取得前置Busy→角色重启完成→原恢复续跑”的真实交错，同时证明恢复只完成一次、旧引用不提前释放，控制面DETACHED不改变这些调度与完成责任。"
       ],
       "stable_test_ids": [],
-      "rendered_pages": 8,
+      "rendered_pages": 9,
       "visual_review": {
-        "docx_sha256": "536c5f7331f7a435e55c44a0799eb4c221bbabbb2f42cc502b618b4774199b48",
-        "document_xml_sha256": "f97b3e3a180bff4b8b2f091330a0e02abd89af3ee9e8734a5e254790a3e6020c",
-        "render_pdf_sha256": "77ce3c99af552a0a2a36f789502a08dfdab7d6fc46ebfd44a91a900397bc4a1c",
+        "docx_sha256": "3f0c84acb9bbd4e47e8fa879446ccf5235f4b5322c6ccd3f1f2f632294f12b49",
+        "document_xml_sha256": "8bb9acae13240ff0a74b34bd9acd0d5947ccc188245de2a02273162216e9baed",
+        "render_pdf_sha256": "2675b7ebaedd98e248492b3e77b5111808f9f66a7ccf80c973849c751322ad08",
         "viewed_pages": [
           1,
           2,
@@ -2358,20 +2967,47 @@
           5,
           6,
           7,
-          8
+          8,
+          9
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "已逐页查看 1–8 页原始 1414×2000 PNG；故障矩阵、112B SafeOverride 布局和 §10.6 完整可读，未发现阻断级裁切、重叠、缺字或页脚冲突。",
-          "故障矩阵明确区分可选控制面失联与本地 role2/role8 权威真实故障；正常脱离不触发业务闭门、SAFE_EXEC 或权威重建。",
-          "§10.6 规定本地底座先独立建立启动/授权/规则/资源/恢复；控制面完全缺席时仍支持冷启动、新业务与必要审计恢复。",
-          "OFF 之后旧义务以原键继续完成/对账，UNKNOWN 和收据保留；不能以超时卸载仍被引用的控制面运行态或回滚已发生外部副作用。",
-          "恢复遵循持久 desired：true 可按已授权有界策略重接入；false 不自动拉起控制面。重接入以底座真实状态为准，不重置预算、owner、authority/controller 或恢复撤销权限。",
-          "原 SafeOverride 112B 布局及 reason 数值保留；§10.6 新验收要求没有被标作已执行，运行状态仍 NOT_RUN。"
+        "newly_inspected_pages": [
+          1,
+          8,
+          9
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "prior_docx_sha256": "536c5f7331f7a435e55c44a0799eb4c221bbabbb2f42cc502b618b4774199b48",
+        "prior_render_pdf_sha256": "77ce3c99af552a0a2a36f789502a08dfdab7d6fc46ebfd44a91a900397bc4a1c",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "实际查看第1、8和9页的原尺寸1414×2000图像。封面表格、标题和页脚完整，无截断或重叠。",
+          "§10.7标题与第一段同在第8页；第二段正常续至第9页，恢复交错箭头、F06引用和DETACHED边界文字完整可读。最后一页为文档结束段，未出现孤立标题或意外空白页。"
+        ]
+      },
+      "revision_source_sha256": "536c5f7331f7a435e55c44a0799eb4c221bbabbb2f42cc502b618b4774199b48",
+      "revision_source_paragraph_count": 150,
+      "revision_changes": [
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": [
+        "10.7 暂时不可执行与未决恢复的调度连续性（attachment-r2）",
+        "恢复器须区分未受理的暂时不可执行、已受理但待推进、未知完成和明确终态。角色重启、快照恢复或其他恢复工作共享持久写者时，前置Busy只表示本次未取得执行条件；原合法恢复意图仍须可调度，不能以一次调用返回或拒绝日志代替终态。调度状态的清除与权威终态关联；必要服务供给、重试次序与有限退避由已准入profile限定，等待不持普通锁且不借普通失败路径的可选控制面资源。",
+        "发生I/O、持久提交或其他不可逆效果后，重复尝试须以原键与可靠阶段证据判断，UNKNOWN进入对账，不按前置Busy的方式盲目重做。永久拒绝留下可查询状态并保留仍生效的保护门。按F06 §9.10.5验证“角色重启pending→恢复取得前置Busy→角色重启完成→原恢复续跑”的真实交错，同时证明恢复只完成一次、旧引用不提前释放，控制面DETACHED不改变这些调度与完成责任。"
+      ]
     },
     {
       "module": "F15",
@@ -2379,19 +3015,19 @@
       "source_path": "docs/design/v0.30.2/01_功能设计/F15_验证验收与工程交付.docx",
       "source_sha256": "b3c9bcbf63d19e5d00efd4fd56968fc4adba8c0c8c533417bcc58afef07dfc7a",
       "docx_path": "01_功能设计/F15_验证验收与工程交付.docx",
-      "docx_sha256": "62d29bb34d247d79811543124ca362d487ac44b24b36d339b2575082bb8b169a",
+      "docx_sha256": "a942133a7bc28bec1ba5a99fa3eee68381b2586eeb864c99d23258ed2e742031",
       "markdown_path": "01_功能设计/F15_验证验收与工程交付.md",
-      "markdown_sha256": "2aecd9ae16eef05daa19b6d474e354a053f5cd1e18eec3a16257abdacf5429c4",
+      "markdown_sha256": "ababcd943e77027da3c131e318ca6413371835399ee0face17a965c145ed767f",
       "source_paragraph_count": 657,
-      "target_paragraph_count": 684,
+      "target_paragraph_count": 692,
       "table_count": 15,
-      "changed_paragraph_count": 6,
+      "changed_paragraph_count": 8,
       "changes": [
         {
           "source_paragraph_id": 2,
           "old": "V0.30.2 设计修订　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-04",
-          "new": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
-          "reason": "本次设计修订标识、日期与真实状态"
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
         },
         {
           "source_paragraph_id": 3,
@@ -2400,10 +3036,22 @@
           "reason": "增加独立接入验收范围"
         },
         {
+          "source_paragraph_id": 140,
+          "old": "沿用预热 1 s、观察 10 s、至少 5 个冻结种子；固定工作到达表、初态、模型与规则，分别对照 V0.19.9 等语义基线和 V0.30.1，快照场景对照 V0.19.10/策略 A 同语义实现。分别记录 AI_DISABLED、SHADOW、ASSISTED，安全与恢复断言零违反；拒绝/超时/未完成按原惩罚延迟口径记账，报告原始 p50/p99 与负收益。",
+          "new": "预热、观测时长、种子/重复次数和统计方法由有版本、有限且预登记的测量profile定义；固定工作到达表、初态、模型与规则，分别对照V0.19.9等同语义基线和V0.30.1，快照场景对照V0.19.10/策略A同语义实现。分别记录AI_DISABLED、SHADOW、ASSISTED，安全与恢复断言零违反；拒绝/超时/未完成按相应已冻结惩罚延迟口径记账，报告原始p50/p99与负收益。已冻结profile与旧证据保留原参数和判定，不临时缩减测量或保护义务以达标。",
+          "reason": "测量规模由有界、版本化profile定义，保留旧冻结实验口径与安全边界。"
+        },
+        {
           "source_paragraph_id": 144,
           "old": "实验锁定实际二进制、hardware/profile/schema、CPU/SMT/NUMA/IRQ 拓扑、亲和、频率、初始磁盘/历史、模型/规则/模式、到达表、配额和故障点。分别覆盖单 CPU、所有 CPU 含 CPU0 可业务、稀疏编号、不同已支持规模及热插拔；不要求 CPU0 固定。不同平台独立报告，同语义集中参考不能少快照/安全义务。每模式/种子保留真实到达、完成、拒绝、超时、在途和全部跨核计费；样本量按已冻结实验设计，不足延长或 NOT_RUN。",
-          "new": "实验锁定实际二进制、hardware/profile/schema、CPU/SMT/NUMA/IRQ 拓扑、亲和、频率、初始磁盘/历史、模型/规则/模式、到达表、配额和故障点。分别覆盖单 CPU、所有 CPU 含 CPU0 可业务、稀疏编号、不同已支持规模及热插拔；不要求 CPU0 固定。不同平台独立报告，同语义集中参考不能少快照/安全义务。每模式/种子保留真实到达、完成、拒绝、超时、在途和全部跨核计费；样本量按已冻结实验设计，不足延长或 NOT_RUN。 本次增加完全不装载控制面的冷 DETACHED、ATTACHED 与热切换对照；固定本地业务/安全语义和真实资源承诺，分别报告可选接入开销，关闭不等于释放专用 CPU。",
-          "reason": "接入状态性能对照"
+          "new": "实验锁定实际二进制、hardware/profile/schema、CPU/SMT/NUMA/IRQ 拓扑、亲和、频率、初始磁盘/历史、模型/规则/模式、到达表、配额和故障点。分别覆盖单 CPU、所有 CPU 含 CPU0 可业务、稀疏编号、不同已支持规模及热插拔；不要求 CPU0 固定。不同平台独立报告，同语义集中参考不能少快照/安全义务。每模式/种子保留真实到达、完成、拒绝、超时、在途和全部跨核计费；样本量按已冻结实验设计，不足延长或 NOT_RUN。 本次比较完全不装载可选控制面的冷OFF/DETACHED与实际ON/ATTACHED；热切换仅在已声明并支持该能力时单独测量。固定本地业务/安全语义和真实资源承诺，分别报告控制面总开销及可测的归因；统一CPU池的核资格保持一致。",
+          "reason": "把布尔ON与实际ATTACHED区分，热切换按声明能力独立验收。"
+        },
+        {
+          "source_paragraph_id": 145,
+          "old": "短实验沿用1s预热、10s观测、至少5固定种子、nearest-rank p99及10s截尾惩罚。另报p50/p95/p99/最大实际观测、惩罚p99、成功率、CPU/请求、内存峰值、全成本区间去重、拒绝原因；禁止把未运行填0。对快照周期、持久低频和长期容量/GC增加真实时间运行及显式注入在线年龄测试，注入时间不能冒充真实保留期。真实恢复时间从冻结到最终可信开门，分别记录停止读写、排空、每段提交、校验、开门授权等待，不用500ms接口截止冒充恢复SLO。",
+          "new": "历史短实验参考profile采用1s预热、10s观测、至少5个固定种子、nearest-rank p99及10s截尾惩罚；这些数值只约束对应冻结参考实验，不作为所有平台、负载和未来规模的架构常数。本版profile须预登记窗口、样本、超时、统计方法与回归门槛，不能依据结果临时改动。另报p50/p95/p99/最大实际观测、惩罚p99、成功率、CPU/请求、内存峰值、全成本区间去重及拒绝原因；禁止把未运行填0。对快照周期、持久低频和长期容量/GC增加真实时间运行及显式注入在线年龄测试，注入时间不能冒充真实保留期。真实恢复时间从冻结到最终可信开门，分别记录停止读写、排空、每段提交、校验、开门授权等待，不用500ms接口截止冒充恢复SLO。",
+          "reason": "明确历史参考实验与本版有限测量profile的适用边界，不放宽既有冻结判定。"
         },
         {
           "source_paragraph_id": 272,
@@ -2420,13 +3068,13 @@
         {
           "source_paragraph_id": 656,
           "old": "本版验收退出条件是全部已声明范围及相应 proof_class 真实满足，并关闭新增 Schema、配置 self-authorization、并发窗口、跨 scope 原子、审计分片、停止证明和不可逆边界的缺口；本版文本产生不代表达到该条件。G1 NOT_READY，运行 NOT_RUN。",
-          "new": "本版验收退出条件是全部已声明范围及相应 proof_class 真实满足，并关闭新增 Schema、配置 self-authorization、并发窗口、跨 scope 原子、审计分片、停止证明和不可逆边界的缺口；本版文本产生不代表达到该条件。G1 NOT_READY，运行 NOT_RUN。 attachment-r1 还必须关闭 §11.11 所列冷独立运行、接入权限、受理线性化、脱离收尾及重新同步缺口；原 32 个 V302 与新增 12 个 V302-CP 共 44 个追加 ID 分组统计，不改原 127 个稳定 ID 及其强制证明。",
-          "reason": "接入退出条件"
+          "new": "本版验收退出条件是全部已声明范围及相应 proof_class 真实满足，并关闭新增 Schema、配置 self-authorization、并发窗口、跨 scope 原子、审计分片、停止证明和不可逆边界的缺口；本版文本产生不代表达到该条件。G1 NOT_READY，运行 NOT_RUN。 r1 引入、r2 继续保留并以 §11.12 细化的义务，还必须关闭 §11.11 所列冷独立运行、接入权限、受理线性化、脱离收尾及重新同步缺口；原 32 个 V302 与新增 12 个 V302-CP 共 44 个追加 ID 分组统计，不改原 127 个稳定 ID 及其强制证明。",
+          "reason": "明确CP用例由r1引入并被r2保留；不改原断言、ID、semantic_revision或proof_class。"
         }
       ],
       "appended_paragraphs": [
         "11.11 控制面可选接入验收（attachment-r1）",
-        "下列12个 V302-CP 文本 ID 为本次新增，semantic_revision=v0.30.2-attachment-r1，全部 status=NOT_RUN。原127稳定 ID、原32个V302及V30/V301有效追溯与全部强制证明保留；A01/A03/H03/H04/J13等无AI或双脑关闭证据不能替代完全不装载控制面的独立运行证据。精确 TestRegistry/Verdict 编码、能力适用性及阈值仍待G1冻结，不能借旧保留位或删项改变分母。",
+        "下列12个 V302-CP 文本 ID 由attachment-r1引入，本修订保留，semantic_revision=v0.30.2-attachment-r1，全部 status=NOT_RUN。原127稳定 ID、原32个V302及V30/V301有效追溯与全部强制证明保留；A01/A03/H03/H04/J13等无AI或双脑关闭证据不能替代完全不装载控制面的独立运行证据。精确 TestRegistry/Verdict 编码、能力适用性及阈值仍待G1冻结，不能借旧保留位或删项改变分母。",
         "V302-CP01 冷关闭独立运行",
         "适用证明：S、Q。验收断言：不装载控制面服务包/模型，使用显式false冷启动；实际创建任务、分配内存、IPC、文件创建/WRITE/FSYNC/重启查询、本机网络与设备操作。构建依赖、端点轨迹与原生运行共同证明无控制面RPC、注册、心跳、遥测ACK或续租等待；不能以空应答服务或仅维持存量任务替代。 状态：NOT_RUN；本次仅登记设计断言，具体能力/profile、编码及判定器待G1冻结和实际取证。",
         "V302-CP02 默认与持久意图",
@@ -2451,7 +3099,15 @@
         "适用证明：S、M、Q。验收断言：多核同时接入/脱离、模型或队列持引用、预算跨窗与重启时，实际消费/预留/归还唯一计量，历史债务不清，必要恢复保留不释放。按相同业务语义测量ATTACHED/DETACHED的CPU、内存、尾延迟与拒绝，保留负收益和未回收资源，不凭核数推算节省。 状态：NOT_RUN；本次仅登记设计断言，具体能力/profile、编码及判定器待G1冻结和实际取证。",
         "V302-CP12 接口分治与升级兼容",
         "适用证明：S、M、Q。验收断言：接入关闭只拒可选控制来源的新操作；本地FILE_AUTH、执行fetch/report/query、审计确认与管理接口仍按能力工作。验证旧wire边界、未知版本、reserved非零、错scope/身份/配置/会话、冷启动与热能力声明；未冻结新接口明确拒绝，不新增隐式syscall或绕过原安全断言。 状态：NOT_RUN；本次仅登记设计断言，具体能力/profile、编码及判定器待G1冻结和实际取证。",
-        "接入验收证据至少包含实际开关意图/生效态、配置与会话身份、scope及完整父级上界、本地权威身份、控制面组件装载清单、请求来源、受理/脱离线性化事件、完整义务/引用清单、原始执行轨迹和准确源码/平台/Schema/profile/判定器身份。硬件证明保持其实际适用类别；尤其既有SEC-M14等附加ARCH_A53要求不得因本次文档修订而遗漏。"
+        "接入验收证据至少包含实际开关意图/生效态、配置与会话身份、scope及完整父级上界、本地权威身份、控制面组件装载清单、请求来源、受理/脱离线性化事件、完整义务/引用清单、原始执行轨迹和准确源码/平台/Schema/profile/判定器身份。硬件证明保持其实际适用类别；尤其既有SEC-M14等附加ARCH_A53要求不得因本次文档修订而遗漏。",
+        "11.12 架构复核补充取证条件（attachment-r2）",
+        "本节细化§11.9–11.11现有ID的输入、反例与证据适用范围，不新增或复用ID，不改变其introduced_in、既有语义修订记录或强制proof_class。相应冻结TestRegistry须显式关联本修订条款和设计hash；旧测试未覆盖本节输入时仅保留其原范围结论，新增证据保持NOT_RUN。编译、宿主合同、原生子项和完整能力分别入账，不能用文档修订或候选构建关闭尚未完成的实现整改。",
+        "V302-CP01、CP04、CP09和CP12同时检查包与职责边界：OFF镜像不装载可选控制面包/模型，真实新业务仍产生本地规则决定、按scope发布、权限检查、必要审计和完成/恢复证据；判定器不能要求本地Controller/Publisher活动或决定计数为零。ON/SHADOW下改变模型输出不得改变有效调度或授权；获准ASSISTED的变化须追溯到独立规则决定。模型调用见证应证明业务派发不等待可选模型，模型库存在或串口布尔标记本身不足以判断解耦。",
+        "A02、V302-IT01、IT02及CP10的适用原生组合逐项登记真实feature集合、启动目录、包与ELF身份。声明支持签名业务的组合须在CPU0及其他合格CPU真实执行业务，单合格CPU与稀疏ID按同一资格规则验证；无签名诊断组合或另一ISA成功不能代替该签名组合。CPU0状态所有权、停止证明与跨核计费必须共同取证，不能仅删除核号拒绝条件。",
+        "V302-IT05、IT11、CP06和CP09增加角色重启与RESTORE争用持久写者的交错：前置Busy消失后原恢复意图继续推进；UNKNOWN只对账，永久拒绝有可查询终态，最终完成不重复。完整F06恢复仍须独立覆盖对象代际、目录/parent_generation、ACL和旧cap/cache；受限投影的结果附明确能力限制，不能关闭完整恢复证明。",
+        "V302-IT08、CP02、CP03、CP07和CP12按声明能力区分启动选择、持久意图更新与热切换。启动OFF镜像重启保持关闭只支持该场景；在线持久更新须有真实owner、独立可解码记录、逐项APPLY及断电恢复证据。内存checkpoint不能代替持久记录；未支持热切换报告不支持，对该未运行场景保留原因和NOT_RUN。",
+        "V302-CP11的每个适用性能包须有准确同源码/平台/profile/负载/完成口径的成对结果，分别见证ON的目标scope实际ATTACHED和OFF实际DETACHED。enabled=true但attachment=absent不能作为开启侧；缺任一侧保持NOT_RUN，不输出性能收益。预登记交错或随机配对次序，默认固定规则与SHADOW测控制面总开销，ASSISTED优化收益仅在已支持且获准时另测。报告吞吐、分位延迟及样本数、总CPU和每个正确完成的同类工作单位CPU、内存/队列、拒绝/超时/未决、绝对差与相对差及离散程度；OFF为零时相对差不可计算。保留原始样本、负收益与全部失败，不将所有成本归因于接入协议。",
+        "本节证据须绑定真实执行计数器与计量域；HPET等墙钟跨度可用于延迟诊断，不能直接作为并行CPU消费。控制面开关两侧均检查本地供给、账本守恒和未决义务，保留必要审计、保护与完成语义。核数、实例数、队列/容量、窗口、重复次数和阈值由实际能力与有限profile准入，不写死架构参数，也不以扩大常量替代原生接线及可实现性证明。"
       ],
       "stable_test_ids": [
         "A01",
@@ -2498,11 +3154,11 @@
         "J12",
         "J13"
       ],
-      "rendered_pages": 41,
+      "rendered_pages": 42,
       "visual_review": {
-        "docx_sha256": "62d29bb34d247d79811543124ca362d487ac44b24b36d339b2575082bb8b169a",
-        "document_xml_sha256": "7edb5eab6c1c6051bbba20c1bea4d40ca7e11ea71a86d74e3ccaf633b74be514",
-        "render_pdf_sha256": "25402b346002bf2b78e0d168ea5aeea34bef165c0e6dac560bf0472c9ebc4242",
+        "docx_sha256": "a942133a7bc28bec1ba5a99fa3eee68381b2586eeb864c99d23258ed2e742031",
+        "document_xml_sha256": "7c16694c096a33ba373c4449ac0b0a9bfe00b5ad342796553af2d32b39ee4e96",
+        "render_pdf_sha256": "514af28cd895ed22fc5d5f9fb222c61e8673f05fbd4b3300212a5a203e34859c",
         "viewed_pages": [
           1,
           2,
@@ -2544,21 +3200,135 @@
           38,
           39,
           40,
-          41
+          41,
+          42
         ],
         "all_pages_visually_inspected": true,
         "blocking_issues": [],
-        "observations": [
-          "最终第 19–41 页全部单页检查；未见缺字、截断、叠字、表格越界或页脚重叠。",
-          "第 19–22 页历史判定器表保持完整单行分页；长英文标识自然换行，内容清晰，无跨栏溢出。第 27–29 页历史联合矩阵混合字号仍完整可读。",
-          "第 23–32 页保持原 Verdict/127 个稳定 ID、G1 未就绪和 QEMU/ARCH_A53 分离要求；文本与版式未造成运行通过误读。",
-          "第 33–38 页 V302 UT/IT/CT/VM/SEC 矩阵均完整可读，并逐项保留 NOT_RUN；第 38 页声明原 32 个 V302 加新增 12 个 V302-CP，共 44 个追加 ID，与原 127 个稳定 ID 分组。",
-          "第 39–41 页 V302-CP01–12 完整：冷 OFF 不装载控制面且运行新业务，默认 true/显式 false 持久，本地唯一权威，受理与脱离线性化，旧义务/UNKNOWN 保管，重新同步拒旧会话，审计/周期保护/恢复独立，以及 scope/guest/预算和接口边界。",
-          "第 41 页明确保留必要恢复资源和 SEC-M14 等 ARCH_A53 证明，未把控制面关闭当作免验或整核节省依据。",
-          "Only page 30 changed after the proof-table correction. Root inspected that final page at 1414x2000; M14 is visible in ARCH_A53, and no clipping, overlap or footer collision is present."
+        "newly_inspected_pages": [
+          1,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          38,
+          39,
+          41,
+          42
         ],
-        "method": "Original 1414x2000 PNG pages inspected individually. Evidence reused after rebuild only when all relevant final page RGB pixels match the already inspected pages; changed pages inspected again."
-      }
+        "pixel_identical_prior_pages": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          40
+        ],
+        "prior_docx_sha256": "62d29bb34d247d79811543124ca362d487ac44b24b36d339b2575082bb8b169a",
+        "prior_render_pdf_sha256": "25402b346002bf2b78e0d168ea5aeea34bef165c0e6dac560bf0472c9ebc4242",
+        "method": "Changed final pages inspected individually at original resolution. Prior page review is reused only after exact final RGB pixel equality; input DOCX/PDF identities are bound separately.",
+        "observations": [
+          "最终重渲染后逐张重新查看了 11 张原尺寸 1414×2000 PNG；本记录只证明列出的实际查看页面。其余页面的 RGB 复用检查由 render_comparison.json 单独记录。",
+          "第 1 页修订标识为 attachment-r2，DRAFT、G1 NOT_READY 与运行 NOT_RUN 可读，标题、职责、索引说明及页眉页脚完整。",
+          "第 11–12 页性能条款跨页连续：第 11 页末冷 OFF/DETACHED 与实际在第 12 页续为 ON/ATTACHED，文字未裁切或与页脚重叠；性能场景表三列完整且行高适应内容。",
+          "第 13–16 页追溯表、历史整改表及实施交付表完整可读，跨页表头重复正常；新实施顺序由第 15 页末延续至第 16 页，冷 DETACHED 底座及接入验证要求连续。",
+          "第 38–39 页明确 CP 文本 ID 由 attachment-r1 引入、本修订保留，semantic_revision 仍为 r1；声明及 CP01–CP05 正文跨页完整可读，未出现裁切、表述混淆或标题孤立。",
+          "第 41 页现有 CP11/CP12 条款与 11.12 新节均清晰，新增模型隔离、SHADOW、签名 CPU0 及计费取证段落完整，未出现孤立标题。",
+          "第 42 页 Busy/UNKNOWN、启动与热切换能力区分、真实 ATTACHED/DETACHED 成对性能条件及计量域条款完整可读；全文结束处无裁切、重叠或异常空页。"
+        ]
+      },
+      "revision_source_sha256": "62d29bb34d247d79811543124ca362d487ac44b24b36d339b2575082bb8b169a",
+      "revision_source_paragraph_count": 684,
+      "revision_changes": [
+        {
+          "index": 140,
+          "old": "沿用预热 1 s、观察 10 s、至少 5 个冻结种子；固定工作到达表、初态、模型与规则，分别对照 V0.19.9 等语义基线和 V0.30.1，快照场景对照 V0.19.10/策略 A 同语义实现。分别记录 AI_DISABLED、SHADOW、ASSISTED，安全与恢复断言零违反；拒绝/超时/未完成按原惩罚延迟口径记账，报告原始 p50/p99 与负收益。",
+          "new": "预热、观测时长、种子/重复次数和统计方法由有版本、有限且预登记的测量profile定义；固定工作到达表、初态、模型与规则，分别对照V0.19.9等同语义基线和V0.30.1，快照场景对照V0.19.10/策略A同语义实现。分别记录AI_DISABLED、SHADOW、ASSISTED，安全与恢复断言零违反；拒绝/超时/未完成按相应已冻结惩罚延迟口径记账，报告原始p50/p99与负收益。已冻结profile与旧证据保留原参数和判定，不临时缩减测量或保护义务以达标。",
+          "reason": "测量规模由有界、版本化profile定义，保留旧冻结实验口径与安全边界。"
+        },
+        {
+          "index": 144,
+          "old": "实验锁定实际二进制、hardware/profile/schema、CPU/SMT/NUMA/IRQ 拓扑、亲和、频率、初始磁盘/历史、模型/规则/模式、到达表、配额和故障点。分别覆盖单 CPU、所有 CPU 含 CPU0 可业务、稀疏编号、不同已支持规模及热插拔；不要求 CPU0 固定。不同平台独立报告，同语义集中参考不能少快照/安全义务。每模式/种子保留真实到达、完成、拒绝、超时、在途和全部跨核计费；样本量按已冻结实验设计，不足延长或 NOT_RUN。 本次增加完全不装载控制面的冷 DETACHED、ATTACHED 与热切换对照；固定本地业务/安全语义和真实资源承诺，分别报告可选接入开销，关闭不等于释放专用 CPU。",
+          "new": "实验锁定实际二进制、hardware/profile/schema、CPU/SMT/NUMA/IRQ 拓扑、亲和、频率、初始磁盘/历史、模型/规则/模式、到达表、配额和故障点。分别覆盖单 CPU、所有 CPU 含 CPU0 可业务、稀疏编号、不同已支持规模及热插拔；不要求 CPU0 固定。不同平台独立报告，同语义集中参考不能少快照/安全义务。每模式/种子保留真实到达、完成、拒绝、超时、在途和全部跨核计费；样本量按已冻结实验设计，不足延长或 NOT_RUN。 本次比较完全不装载可选控制面的冷OFF/DETACHED与实际ON/ATTACHED；热切换仅在已声明并支持该能力时单独测量。固定本地业务/安全语义和真实资源承诺，分别报告控制面总开销及可测的归因；统一CPU池的核资格保持一致。",
+          "reason": "把布尔ON与实际ATTACHED区分，热切换按声明能力独立验收。"
+        },
+        {
+          "index": 145,
+          "old": "短实验沿用1s预热、10s观测、至少5固定种子、nearest-rank p99及10s截尾惩罚。另报p50/p95/p99/最大实际观测、惩罚p99、成功率、CPU/请求、内存峰值、全成本区间去重、拒绝原因；禁止把未运行填0。对快照周期、持久低频和长期容量/GC增加真实时间运行及显式注入在线年龄测试，注入时间不能冒充真实保留期。真实恢复时间从冻结到最终可信开门，分别记录停止读写、排空、每段提交、校验、开门授权等待，不用500ms接口截止冒充恢复SLO。",
+          "new": "历史短实验参考profile采用1s预热、10s观测、至少5个固定种子、nearest-rank p99及10s截尾惩罚；这些数值只约束对应冻结参考实验，不作为所有平台、负载和未来规模的架构常数。本版profile须预登记窗口、样本、超时、统计方法与回归门槛，不能依据结果临时改动。另报p50/p95/p99/最大实际观测、惩罚p99、成功率、CPU/请求、内存峰值、全成本区间去重及拒绝原因；禁止把未运行填0。对快照周期、持久低频和长期容量/GC增加真实时间运行及显式注入在线年龄测试，注入时间不能冒充真实保留期。真实恢复时间从冻结到最终可信开门，分别记录停止读写、排空、每段提交、校验、开门授权等待，不用500ms接口截止冒充恢复SLO。",
+          "reason": "明确历史参考实验与本版有限测量profile的适用边界，不放宽既有冻结判定。"
+        },
+        {
+          "index": 656,
+          "old": "本版验收退出条件是全部已声明范围及相应 proof_class 真实满足，并关闭新增 Schema、配置 self-authorization、并发窗口、跨 scope 原子、审计分片、停止证明和不可逆边界的缺口；本版文本产生不代表达到该条件。G1 NOT_READY，运行 NOT_RUN。 attachment-r1 还必须关闭 §11.11 所列冷独立运行、接入权限、受理线性化、脱离收尾及重新同步缺口；原 32 个 V302 与新增 12 个 V302-CP 共 44 个追加 ID 分组统计，不改原 127 个稳定 ID 及其强制证明。",
+          "new": "本版验收退出条件是全部已声明范围及相应 proof_class 真实满足，并关闭新增 Schema、配置 self-authorization、并发窗口、跨 scope 原子、审计分片、停止证明和不可逆边界的缺口；本版文本产生不代表达到该条件。G1 NOT_READY，运行 NOT_RUN。 r1 引入、r2 继续保留并以 §11.12 细化的义务，还必须关闭 §11.11 所列冷独立运行、接入权限、受理线性化、脱离收尾及重新同步缺口；原 32 个 V302 与新增 12 个 V302-CP 共 44 个追加 ID 分组统计，不改原 127 个稳定 ID 及其强制证明。",
+          "reason": "明确CP用例由r1引入并被r2保留；不改原断言、ID、semantic_revision或proof_class。"
+        },
+        {
+          "index": 658,
+          "old": "下列12个 V302-CP 文本 ID 为本次新增，semantic_revision=v0.30.2-attachment-r1，全部 status=NOT_RUN。原127稳定 ID、原32个V302及V30/V301有效追溯与全部强制证明保留；A01/A03/H03/H04/J13等无AI或双脑关闭证据不能替代完全不装载控制面的独立运行证据。精确 TestRegistry/Verdict 编码、能力适用性及阈值仍待G1冻结，不能借旧保留位或删项改变分母。",
+          "new": "下列12个 V302-CP 文本 ID 由attachment-r1引入，本修订保留，semantic_revision=v0.30.2-attachment-r1，全部 status=NOT_RUN。原127稳定 ID、原32个V302及V30/V301有效追溯与全部强制证明保留；A01/A03/H03/H04/J13等无AI或双脑关闭证据不能替代完全不装载控制面的独立运行证据。精确 TestRegistry/Verdict 编码、能力适用性及阈值仍待G1冻结，不能借旧保留位或删项改变分母。",
+          "reason": "明确CP用例由r1引入并被r2保留；不改原断言、ID、semantic_revision或proof_class。"
+        },
+        {
+          "index": 2,
+          "old": "V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "new": "V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05",
+          "reason": "当前文档包修订号；保留 DRAFT 和全部未完成门禁"
+        }
+      ],
+      "revision_appended_paragraphs": [
+        "11.12 架构复核补充取证条件（attachment-r2）",
+        "本节细化§11.9–11.11现有ID的输入、反例与证据适用范围，不新增或复用ID，不改变其introduced_in、既有语义修订记录或强制proof_class。相应冻结TestRegistry须显式关联本修订条款和设计hash；旧测试未覆盖本节输入时仅保留其原范围结论，新增证据保持NOT_RUN。编译、宿主合同、原生子项和完整能力分别入账，不能用文档修订或候选构建关闭尚未完成的实现整改。",
+        "V302-CP01、CP04、CP09和CP12同时检查包与职责边界：OFF镜像不装载可选控制面包/模型，真实新业务仍产生本地规则决定、按scope发布、权限检查、必要审计和完成/恢复证据；判定器不能要求本地Controller/Publisher活动或决定计数为零。ON/SHADOW下改变模型输出不得改变有效调度或授权；获准ASSISTED的变化须追溯到独立规则决定。模型调用见证应证明业务派发不等待可选模型，模型库存在或串口布尔标记本身不足以判断解耦。",
+        "A02、V302-IT01、IT02及CP10的适用原生组合逐项登记真实feature集合、启动目录、包与ELF身份。声明支持签名业务的组合须在CPU0及其他合格CPU真实执行业务，单合格CPU与稀疏ID按同一资格规则验证；无签名诊断组合或另一ISA成功不能代替该签名组合。CPU0状态所有权、停止证明与跨核计费必须共同取证，不能仅删除核号拒绝条件。",
+        "V302-IT05、IT11、CP06和CP09增加角色重启与RESTORE争用持久写者的交错：前置Busy消失后原恢复意图继续推进；UNKNOWN只对账，永久拒绝有可查询终态，最终完成不重复。完整F06恢复仍须独立覆盖对象代际、目录/parent_generation、ACL和旧cap/cache；受限投影的结果附明确能力限制，不能关闭完整恢复证明。",
+        "V302-IT08、CP02、CP03、CP07和CP12按声明能力区分启动选择、持久意图更新与热切换。启动OFF镜像重启保持关闭只支持该场景；在线持久更新须有真实owner、独立可解码记录、逐项APPLY及断电恢复证据。内存checkpoint不能代替持久记录；未支持热切换报告不支持，对该未运行场景保留原因和NOT_RUN。",
+        "V302-CP11的每个适用性能包须有准确同源码/平台/profile/负载/完成口径的成对结果，分别见证ON的目标scope实际ATTACHED和OFF实际DETACHED。enabled=true但attachment=absent不能作为开启侧；缺任一侧保持NOT_RUN，不输出性能收益。预登记交错或随机配对次序，默认固定规则与SHADOW测控制面总开销，ASSISTED优化收益仅在已支持且获准时另测。报告吞吐、分位延迟及样本数、总CPU和每个正确完成的同类工作单位CPU、内存/队列、拒绝/超时/未决、绝对差与相对差及离散程度；OFF为零时相对差不可计算。保留原始样本、负收益与全部失败，不将所有成本归因于接入协议。",
+        "本节证据须绑定真实执行计数器与计量域；HPET等墙钟跨度可用于延迟诊断，不能直接作为并行CPU消费。控制面开关两侧均检查本地供给、账本守恒和未决义务，保留必要审计、保护与完成语义。核数、实例数、队列/容量、窗口、重复次数和阈值由实际能力与有限profile准入，不写死架构参数，也不以扩大常量替代原生接线及可实现性证明。"
+      ]
     }
-  ]
+  ],
+  "revision_source": {
+    "schema": "CyxiaOS.DesignRevisionSource.v1",
+    "commit": "b17a54ba1c66794de447329d89177b3c691a5202",
+    "document_revision": "attachment-r1",
+    "manifest_sha256": "370384fcb374fc318c6ed68d57797e46e12d7695d9ff46003804d70a1033c667",
+    "archived_mapping": "history/attachment-r1-map.json",
+    "archived_review": "history/attachment-r1-review.md",
+    "archived_manifest": "history/attachment-r1-SHA256SUMS.txt"
+  },
+  "revision_statistics": {
+    "changed_paragraphs": 36,
+    "appended_paragraphs": 35,
+    "newly_inspected_pages": 46,
+    "pixel_identical_prior_pages": 243
+  }
 }

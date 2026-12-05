@@ -34,7 +34,7 @@ class TestRegistryCandidate(unittest.TestCase):
         retained = [case for case in added if not case["id"].startswith("V302-CP")]
         self.assertEqual(len(retained), 32)
         self.assertTrue(all(case["introduced_in"] == "v0.30.2" for case in retained))
-        self.assertEqual(self.document["document_revision"], "attachment-r1")
+        self.assertEqual(self.document["document_revision"], "attachment-r2")
         self.assertEqual(self.document["source_commit"], "ef8557739f8b6f2175cbd10bf3c3b3bb701f9d90")
         self.assertEqual(self.document["initial_design_commit"], "9fa707058cbd93fa0489e48c983e081271c80da1")
         self.assertEqual(self.document["initial_manifest_sha256"],
@@ -121,7 +121,7 @@ class TestRegistryCandidate(unittest.TestCase):
                 registry.verify(ROOT, json.dumps(document).encode())
 
     def test_attachment_declaration_requires_explicit_revision_and_unambiguous_proofs(self):
-        declaration = ("下列1个 V302-CP 文本 ID 为本次新增，"
+        declaration = ("下列1个 V302-CP 文本 ID 由attachment-r1引入，本修订保留，"
                        "semantic_revision=v0.30.2-attachment-r1，全部 status=NOT_RUN。")
         title = "V302-CP06 在途与未知义务"
         assertion = "适用证明：S、M、Q、A（相关硬件证明适用时）。验收断言：未终结义务不得回收。"
@@ -132,6 +132,8 @@ class TestRegistryCandidate(unittest.TestCase):
         for modified in (
             paragraphs[1:],
             [declaration.replace("下列1个", "下列2个"), title, assertion],
+            [declaration.replace("由attachment-r1引入", "由attachment-r2引入"), title, assertion],
+            [declaration.replace("由attachment-r1引入，本修订保留", "为本次新增"), title, assertion],
             [declaration.replace("v0.30.2-attachment-r1", "v0.30.2"), title, assertion],
             [declaration.replace("NOT_RUN", "PASS"), title, assertion],
             [declaration, declaration, title, assertion],

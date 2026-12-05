@@ -2,7 +2,7 @@
 
 V0.30.2　F08　功能设计规范
 
-V0.30.2 attachment-r1　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05
+V0.30.2 attachment-r2　DRAFT　G1 NOT_READY　G4-QEMU/G5-ARCH NOT_RUN　日期 2026-12-05
 
 职责与范围：D06/D09/D11，设备队列、DMA、GIC 路由、完成证据与 SEC-D。
 
