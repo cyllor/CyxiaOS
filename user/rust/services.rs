@@ -91,10 +91,15 @@ fn private_check(pid: u64) {
         }
     }
 }
-// The reference 512-byte round trip must distinguish its two 256-byte blocks.
-// Keep echo semantics and distinguish all 32 rounds within each block.
+// Reference fixture only: each aligned two-byte record identifies its
+// position and round. Echo the same bytes; no protocol or capacity change.
 fn pair_probe_byte(index: usize, round: usize) -> u8 {
-    (index + round + 128 * (index / 256)) as u8
+    let pair = (index / 2) as u8;
+    if index % 2 == 0 {
+        pair
+    } else {
+        pair ^ (round as u8) ^ 0xa5
+    }
 }
 fn exchange(channel: u64, bytes: &mut [u8], send: bool, pid: u64, deadline: u64) {
     let mut done = 0;
