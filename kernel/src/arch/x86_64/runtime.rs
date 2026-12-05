@@ -10,7 +10,7 @@ use core::sync::atomic::AtomicBool;
 #[cfg(feature = "v0302-candidate")]
 mod user_cpus;
 #[cfg(feature = "v0302-candidate")]
-pub(crate) use user_cpus::{eligible_user_cpu, user_cpu_ref};
+pub(crate) use user_cpus::{USER_REQUIREMENTS, eligible_user_cpu, user_cpu_ref, user_topology};
 
 core::arch::global_asm!(
     include_str!("../../../../crates/arch-x86_64/src/entry_runtime.S"),
