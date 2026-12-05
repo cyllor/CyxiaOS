@@ -3370,8 +3370,8 @@
       "package_id": "R164-PHYS-V302-ANON-REVOKE-CUSTODY-01",
       "task_id": "Automation_cfbfd23e5914819188ef9a2d75fc62e3",
       "role": "物理页与回收",
-      "base_sha": "c25f97c4b210433da404eb2415a05ecbf8168518",
-      "base_tree": "26debf31325538f4936072126e52b2ede7da1a0b",
+      "base_sha": "441ac23ccd3d967bd16b7bab7e8a392e0bff97e1",
+      "base_tree": "4f32d07ebefd1bfabcce5d0d86663147e22aa758",
       "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
       "design_refs": "Initial V302 F03 §8.3/§9.1/安3 SEC-M01/M02/M09/M14; F12 resource conservation; F13 original identity; F15 §11.9, runtime proof remains open",
       "authority_objects": [
@@ -3420,8 +3420,8 @@
       "package_id": "R164-AI-V302-PROCESS-HOTPATH-01",
       "task_id": "Automation_c3e231a7a9a881918c39deeff3ffa2dd",
       "role": "AI 控制隔离",
-      "base_sha": "c25f97c4b210433da404eb2415a05ecbf8168518",
-      "base_tree": "26debf31325538f4936072126e52b2ede7da1a0b",
+      "base_sha": "441ac23ccd3d967bd16b7bab7e8a392e0bff97e1",
+      "base_tree": "4f32d07ebefd1bfabcce5d0d86663147e22aa758",
       "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
       "design_refs": "Initial V302 SAD-00 deterministic policy and asynchronous advice; F02 unified scheduling continuation; F11 §6.4 and independent deterministic decision; F13 scope/authority; F15 §11.9",
       "authority_objects": [
@@ -5205,8 +5205,8 @@
   },
   "r164_dispatch_checkpoint": {
     "state": "PROPOSED_UNTIL_MERGED",
-    "source_head": "c25f97c4b210433da404eb2415a05ecbf8168518",
-    "source_tree": "26debf31325538f4936072126e52b2ede7da1a0b",
+    "source_head": "441ac23ccd3d967bd16b7bab7e8a392e0bff97e1",
+    "source_tree": "4f32d07ebefd1bfabcce5d0d86663147e22aa758",
     "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
     "manifest_sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88",
     "new_packages": [
