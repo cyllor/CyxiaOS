@@ -12,7 +12,7 @@ use super::super::IRQ_TIMING_BYTES;
 #[cfg(cyxia_resident_net)]
 use super::super::sec_n_broker::{BootIdentity, signer::Signer};
 use super::super::signed_exec_trap::{Execution, Return};
-use super::role_loader::{RoleLaunch, registered_role_abi, retire_stopped_role};
+use super::role_loader::{RoleLaunch, read_clock_v3, registered_role_abi, retire_stopped_role};
 #[cfg(cyxia_business_package)]
 use super::signed_business;
 #[cfg(cyxia_business_package)]
@@ -1231,8 +1231,7 @@ impl Task {
         };
         match call.operation {
             Syscall::Clock => {
-                let now = i64::try_from(now_ns()).map_err(|_| Error::Clock)?;
-                ctx.regs[0] = now as u64;
+                ctx.regs[0] = read_clock_v3()? as u64;
                 self.activity |= CLOCK;
             }
             Syscall::Yield => {
@@ -1241,9 +1240,10 @@ impl Task {
                 return Ok(TaskAction::EndTurn);
             }
             Syscall::Sleep => {
+                let now = read_clock_v3()? as u64;
                 ctx.regs[0] = 0;
                 self.activity |= SLEEP;
-                if call.args[0] > now_ns() {
+                if call.args[0] > now {
                     self.wake_ns = call.args[0];
                     return Ok(TaskAction::EndTurn);
                 }

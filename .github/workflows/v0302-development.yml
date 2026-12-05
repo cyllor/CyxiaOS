@@ -3,6 +3,8 @@ name: V0.30.2 development checks
 on:
   push:
     branches: ['work/v0302-*']
+  pull_request:
+    branches: ['work/v0302-unified-cpu-refactor']
   workflow_dispatch:
 
 permissions:
@@ -46,7 +48,11 @@ jobs:
             tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
             tools.test_verify_v0302_x86 tools.test_discovery_capture user.test_build_runtime \
             tools.test_boot_disk_consumers test_prototype_entrypoints test_prototype_validation_lanes \
+            tools.test_verify_v0302_design_custody tools.test_reconcile_v0302_proof_review \
+            tools.test_verify_v0302_test_registry_candidate \
             2>&1 | tee artifacts/v0302-host/python.log
+          python3 -B -m tools.verify_v0302_test_registry_candidate --check \
+            2>&1 | tee artifacts/v0302-host/registry-review.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -104,6 +110,29 @@ jobs:
           sha256sum target/aarch64-unknown-none-softfloat/debug/cyxia-kernel \
             > artifacts/v0302-native/aarch64-elf.sha256
           python3 -B tools/os_x86.py build --feature v0302-candidate --output artifacts/v0302-x86
+      - name: Verify dependency graph of the actual x86 build profile
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          m = json.loads(Path('artifacts/v0302-x86/build-manifest.json').read_text())
+          expected = ['os-runtime', 'v0302-candidate']
+          argv = m['build_argv']
+          if (m['target'] != 'x86_64-unknown-none' or m['features'] != expected
+              or '--no-default-features' not in argv
+              or argv[argv.index('--features') + 1] != ','.join(expected)
+              or argv[argv.index('--target') + 1] != m['target']
+              or argv[argv.index('-p') + 1] != 'cyxia-kernel'):
+              raise SystemExit('x86 build profile mismatch')
+          PY
+          cargo tree --locked --offline -p cyxia-kernel --no-default-features \
+            --features os-runtime,v0302-candidate --target x86_64-unknown-none \
+            --edges normal,build --prefix none --format '{p} [{f}]' \
+            > artifacts/v0302-native/x86-os-runtime.tree
+          python3 -B tools/verify_v0199_local_link_graph.py \
+            artifacts/v0302-native/x86-os-runtime.tree \
+            --output artifacts/v0302-native/x86-os-runtime.json
       - name: Link the local Echo roles with public fixture identity
         run: |
           set -euo pipefail

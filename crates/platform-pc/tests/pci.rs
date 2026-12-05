@@ -93,7 +93,13 @@ struct FakeConfig {
     masks: [u32; 6],
     probing: [bool; 6],
     fail_probe_read: Option<u16>,
+    fail_read_once: Option<u16>,
     writes: Vec<(u16, u32)>,
+    ignore_write: Option<(u16, u32)>,
+    fail_write: Option<(u16, u32)>,
+    partial_enable: bool,
+    fail_enable_readback: bool,
+    command_read_fault: bool,
 }
 impl FakeConfig {
     fn new() -> Self {
@@ -112,12 +118,26 @@ impl FakeConfig {
             masks,
             probing: [false; 6],
             fail_probe_read: None,
+            fail_read_once: None,
             writes: Vec::new(),
+            ignore_write: None,
+            fail_write: None,
+            partial_enable: false,
+            fail_enable_readback: false,
+            command_read_fault: false,
         }
     }
 }
 impl pci::ConfigAccess for FakeConfig {
     fn read_u32(&mut self, _: Bdf, at: u16) -> Result<u32, Error> {
+        if self.fail_read_once == Some(at) {
+            self.fail_read_once = None;
+            return Err(Error::Access);
+        }
+        if at == 4 && self.command_read_fault {
+            self.command_read_fault = false;
+            return Err(Error::Access);
+        }
         if (0x10..0x28).contains(&at) {
             let slot = usize::from((at - 0x10) / 4);
             if self.probing[slot] {
@@ -132,9 +152,23 @@ impl pci::ConfigAccess for FakeConfig {
     }
     fn write_u32(&mut self, _: Bdf, at: u16, value: u32) -> Result<(), Error> {
         self.writes.push((at, value));
+        if self.fail_write == Some((at, value)) {
+            return Err(Error::Access);
+        }
+        if self.ignore_write == Some((at, value)) {
+            return Ok(());
+        }
         if at == 4 {
             assert_eq!(value >> 16, 0, "PCI status W1C bits must never be echoed");
-            self.words[1] = (self.words[1] & 0xffff0000) | (value & 0xffff);
+            let applied = if self.partial_enable && value & 6 == 6 {
+                value & !(1 << 10)
+            } else {
+                value
+            };
+            self.words[1] = (self.words[1] & 0xffff0000) | (applied & 0xffff);
+            if self.fail_enable_readback && value & 6 == 6 {
+                self.command_read_fault = true;
+            }
         } else if (0x10..0x28).contains(&at) {
             let slot = usize::from((at - 0x10) / 4);
             self.probing[slot] = value == u32::MAX;
@@ -182,4 +216,190 @@ fn polling_enables_actual_memory_and_dma_but_no_interrupt_delivery() {
     assert_eq!(fake.words[1], 0xffff0406);
     assert_eq!(fake.words[0x90 / 4] & 0xc0000000, 0x40000000);
     assert_eq!(fake.words[0xa0 / 4] & 0x10000, 0);
+}
+
+#[test]
+fn probe_never_sizes_until_decode_and_busmaster_are_observed_disabled() {
+    let mut fake = FakeConfig::new();
+    fake.ignore_write = Some((4, 0));
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    assert_eq!(pci::probe_bars(&mut fake, bdf), Err(Error::Access));
+    assert!(fake.writes.iter().all(|(at, _)| *at == 4));
+}
+
+#[test]
+fn failed_or_ignored_bar_restore_must_not_reenable_decode() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    for (at, value) in [(0x20, 0xfe00000c), (0x24, 0)] {
+        for ignored in [false, true] {
+            let mut fake = FakeConfig::new();
+            if ignored {
+                fake.ignore_write = Some((at, value));
+            } else {
+                fake.fail_write = Some((at, value));
+            }
+            assert_eq!(pci::probe_bars(&mut fake, bdf), Err(Error::Access));
+            assert_eq!(fake.words[1] & 7, 0);
+            assert!(!fake.writes.contains(&(4, 7)));
+        }
+    }
+}
+
+#[test]
+fn polling_does_not_enable_dma_if_msi_disable_was_ignored() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    for (at, initial, disabled) in [(0x90, 0x80000011, 0x40000011), (0xa0, 0x10005, 5)] {
+        let mut fake = FakeConfig::new();
+        // Model a cold, disabled command register before driver enable.
+        fake.words[1] &= !7;
+        let mut device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+        if at == 0x90 {
+            device.msix_capability = Some(at as u8);
+        } else {
+            device.msi_capability = Some(at as u8);
+        }
+        fake.words[at as usize / 4] = initial;
+        fake.ignore_write = Some((at, disabled));
+        assert_eq!(pci::enable_polling(&mut fake, &device), Err(Error::Access));
+        assert_eq!(fake.words[1] & 7, 0);
+        assert!(
+            !fake
+                .writes
+                .iter()
+                .any(|(offset, v)| *offset == 4 && v & 7 != 0)
+        );
+    }
+}
+
+#[test]
+fn polling_late_enable_failure_attempts_to_close_decode_and_busmaster() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    for (partial, failed_read) in [(true, false), (false, true)] {
+        let mut fake = FakeConfig::new();
+        // Preserve unrelated command bits, never echo W1C status bits.
+        fake.words[1] = 0xffff0040;
+        fake.partial_enable = partial;
+        fake.fail_enable_readback = failed_read;
+        assert_eq!(pci::enable_polling(&mut fake, &device), Err(Error::Access));
+        assert_eq!(fake.words[1] & 7, 0);
+        assert_eq!(fake.words[1] & 0x440, 0x440);
+        assert!(fake.writes.contains(&(4, 0x440)));
+    }
+}
+
+#[test]
+fn polling_failed_cleanup_never_reports_success_or_reenables() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    for ignore in [false, true] {
+        let mut fake = FakeConfig::new();
+        fake.words[1] = 0xffff0040;
+        fake.fail_enable_readback = true;
+        if ignore {
+            fake.ignore_write = Some((4, 0x440));
+        } else {
+            fake.fail_write = Some((4, 0x440));
+        }
+        assert_eq!(pci::enable_polling(&mut fake, &device), Err(Error::Access));
+        assert_eq!(fake.writes.last(), Some(&(4, 0x440)));
+        // The fault backend deliberately preserves the enabled state. Error
+        // must NOT imply a stopped device or permit reclaim of its DMA pages.
+        assert_eq!(fake.words[1] & 7, 6);
+    }
+}
+
+#[test]
+fn msix_resources_must_not_alias_virtio_register_regions() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let mut resources = bars();
+    resources[4].as_mut().unwrap().len = 0x8000;
+    for first in [false, true] {
+        let mut c = config();
+        c[0x84] = 0x11;
+        if first {
+            c[0x34] = 0x84;
+            c[0x85] = 0x40;
+        } else {
+            c[0x75] = 0x84;
+        }
+        c[0x88..0x8c].copy_from_slice(&0x4004u32.to_le_bytes());
+        c[0x8c..0x90].copy_from_slice(&0x4104u32.to_le_bytes());
+        assert!(pci::parse_virtio(bdf, &c, &resources).is_ok());
+        for region in [0u32, 0x1000, 0x2000, 0x3000] {
+            for (table, pba) in [(region, 0x4100), (0x4000, region)] {
+                c[0x88..0x8c].copy_from_slice(&(table | 4).to_le_bytes());
+                c[0x8c..0x90].copy_from_slice(&(pba | 4).to_le_bytes());
+                assert_eq!(
+                    pci::parse_virtio(bdf, &c, &resources),
+                    Err(Error::Address),
+                    "first={first} table={table:#x} pba={pba:#x}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn polling_early_failure_retains_closed_command_gate() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let mut device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    device.msix_capability = Some(0x90);
+    device.msi_capability = Some(0xa0);
+    for (read_failure, write_failure) in [
+        (Some(0x90), None),
+        (None, Some((0x90, 0x40000011))),
+        (Some(0xa0), None),
+        (None, Some((0xa0, 5))),
+        (Some(4), None),
+    ] {
+        let mut fake = FakeConfig::new();
+        fake.words[1] = 0xffff0046;
+        fake.words[0x90 / 4] = 0x80000011;
+        fake.words[0xa0 / 4] = 0x00010005;
+        fake.fail_read_once = read_failure;
+        fake.fail_write = write_failure;
+        assert_eq!(pci::enable_polling(&mut fake, &device), Err(Error::Access));
+        assert_eq!(fake.words[1] & 7, 0, "{read_failure:?} {write_failure:?}");
+        assert_eq!(fake.words[1] & 0x40, 0x40);
+        assert!(
+            !fake
+                .writes
+                .iter()
+                .any(|(at, value)| *at == 4 && value & 7 != 0)
+        );
+    }
+}
+
+#[test]
+fn polling_rejects_unconfirmed_initial_closure_before_msi_writes() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let mut device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    device.msix_capability = Some(0x90);
+    let mut fake = FakeConfig::new();
+    fake.words[1] = 0xffff0046;
+    fake.ignore_write = Some((4, 0x440));
+    assert_eq!(pci::enable_polling(&mut fake, &device), Err(Error::Access));
+    assert_eq!(fake.writes, [(4, 0x440)]);
+    // No reliable closure was observed, so no DMA-reclaim proof is implied.
+    assert_eq!(fake.words[1] & 7, 6);
+}
+
+#[test]
+fn assigned_bar_cannot_disappear_or_change_type_in_size_observation() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    for (low, high) in [
+        (0, 0),                 // assigned 64-bit resource cannot become an unimplemented BAR
+        (0xffffc004, u32::MAX), // prefetch identity changed
+        (0xffffc000, u32::MAX), // memory type changed
+        (0xffffc00d, u32::MAX), // I/O vs memory type changed
+    ] {
+        let mut fake = FakeConfig::new();
+        fake.masks[4] = low;
+        fake.masks[5] = high;
+        let before = fake.words;
+        assert!(pci::probe_bars(&mut fake, bdf).is_err());
+        assert_eq!(fake.words, before);
+        assert!(!fake.probing.iter().any(|p| *p));
+    }
 }

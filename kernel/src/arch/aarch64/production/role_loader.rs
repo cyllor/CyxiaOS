@@ -105,6 +105,12 @@ const _: () = assert!(core::mem::size_of::<Tables>() == 3 * PAGE);
 pub(super) fn now_ns() -> u64 {
     ns_from_ticks(timer::ticks())
 }
+
+pub(super) fn read_clock_v3() -> Result<i64, Error> {
+    cyxia_kernel_core::security::syscall_v3::read_clock_result(timer::ticks(), timer::frequency())
+        .map_err(|_| Error::Clock)
+}
+
 pub(super) fn ns_from_ticks(ticks: u64) -> u64 {
     let f = timer::frequency();
     assert!(f != 0);

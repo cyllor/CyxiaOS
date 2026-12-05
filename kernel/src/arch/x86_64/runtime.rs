@@ -427,9 +427,8 @@ unsafe fn table(address: u64) -> &'static [u8] {
     assert!((36..=pc::acpi::MAX_TABLE_BYTES).contains(&length));
     unsafe { physical(address, length) }
 }
-unsafe fn firmware() -> pc::acpi::CpuTopology {
-    let ebda =
-        (unsafe { core::ptr::read_unaligned((KERNEL_BASE + 0x40e) as *const u16) } as u64) << 4;
+unsafe fn firmware(ebda_segment: u16) -> pc::acpi::CpuTopology {
+    let ebda = u64::from(ebda_segment) << 4;
     let mut root = None;
     for (start, end) in [
         (ebda, ebda.saturating_add(1024).min(0xa0000)),
@@ -519,17 +518,19 @@ extern "C" fn x86_runtime_boot_entry(magic: u32, info_pa: u32) -> ! {
         RAM,
     )
     .expect("PC boot");
-    let topology = unsafe { firmware() };
-    assert!(
-        info.ram_regions()
-            .iter()
-            .any(|r| r.start.0 <= 0x7000 && 0x9000 <= r.start.0 + r.len),
-        "AP low RAM"
-    );
-    assert!(
-        !(0x7000..0x9000).contains(&info_address)
-            && !(map_address < 0x9000 && 0x7000 < map_address + map_len as u64)
-    );
+    let ebda_segment = unsafe { core::ptr::read_unaligned((KERNEL_BASE + 0x40e) as *const u16) };
+    let ap_low = arch::ap_boot::TRAMPOLINE_PHYSICAL;
+    let ap_end = arch::ap_boot::MAILBOX_PHYSICAL + 4096;
+    info.validate_ap_boot_region(
+        ap_low,
+        ap_end,
+        info_address,
+        map_address,
+        map_len,
+        ebda_segment,
+    )
+    .expect("AP loader/EBDA reservation collision or invalid low RAM");
+    let topology = unsafe { firmware(ebda_segment) };
     unsafe {
         arch::ap_boot::copy_trampoline();
     }

@@ -1,0 +1,2002 @@
+{
+  "schema": "cyxia-v0302-test-registry-candidate/v1",
+  "status": "DRAFT",
+  "G0": "REVIEW_PENDING",
+  "G1": "NOT_READY",
+  "runtime_status": "NOT_RUN",
+  "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
+  "design_manifest_sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88",
+  "f15_sha256": "b3c9bcbf63d19e5d00efd4fd56968fc4adba8c0c8c533417bcc58afef07dfc7a",
+  "explicit_revision_source_sha256": "8b707850cab565e3c7d2f09ea06ec9ac1775461bf7b063ec5156aea8e1ea713f",
+  "legacy_inventory_sha256": "78d79b0933f23433c105a03f6fcbdb121059ad8459834ab6ce6832edc507ac53",
+  "pending_historical_proofs": [
+    {
+      "id": "SEC-M14",
+      "proof_class": "ARCH_A53",
+      "source_commit": "55c28a93df085dc74eea465e11a748a06adeb569",
+      "source_inventory_sha256": "78d79b0933f23433c105a03f6fcbdb121059ad8459834ab6ce6832edc507ac53",
+      "inventory_status": "PRESENT_PENDING_REVIEW",
+      "design_table_lists_proof": false,
+      "v0301_direct_source_table_lists_proof": false,
+      "source_attribution_status": "REVIEW_REQUIRED"
+    }
+  ],
+  "cases": [
+    {
+      "id": "A01",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524289,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "32ab40c6a39dbf768b93ebdcd59cd2aecc2730d5210f4ddd5fb3897d5f84ef14",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "A02",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524290,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "bbcdee02c43dc0a1885a7e455a4645e6b5d6de61c9f3b512e9fcbb805541fdb1",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "A03",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524291,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "b7d43fff29368173a890568c695f71811d4d8d042450b9d470b412437df9d123",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "A04",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524292,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "f2ed4572cbf662de4c153562a4340fbb695b19ca65fc6d6de369fdcee1c5e95c",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "A05",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524293,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "64dff70dbc5e9da329d0590ee5d83b36c6a6edf831a5f3604c4751e1b66ce474",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "A06",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524294,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "2d283f31305ebb14aca68bb50582fa5524affed6c383a055f92aed7cea8d982a",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "A07",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524295,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "e75e131b544c3122b6da6836fbd579fe7ea328aebc0eb3e0e87aa0a5ffd48de4",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "A08",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524296,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "8a87051a80a16b166d38a648112a2b0bde7f4e1538363ccc6971769f4a0947b6",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "A09",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524297,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "5292ee782bd7466314b68969a355b9db90bc2ef231890d19239069e2d62a930e",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "A10",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524298,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "1c28da8fb285da8737e325b541ffed0d0beee729d493f60a9735b1fc645fbd1b",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "A11",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524299,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "c775b69799f38efec9d0deb96a495d61bc5f8a75caaaed86642c83d1abf922d3",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "A15",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524303,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "1f9832d9aa5761d49dbd1ef76015ef8d5164fff0fee6ab5051bb47a113989be7",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "A16",
+      "source_module": "F15",
+      "legacy_v4_test_id": 524304,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "0fea857c7489e6724674128dc084eaf66912953fd00c85ab5126d54564bbbbf6",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "E01",
+      "source_module": "F15",
+      "legacy_v4_test_id": 589825,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "95e9291f2b2a398e243b12d7da7ac966a2363ad54b2fd0b3b0b2e61abb115f69",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "E02",
+      "source_module": "F15",
+      "legacy_v4_test_id": 589826,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "9daa8f011ea883be0f3af308439efead5a4f575940ac7a2206153d5d26845a49",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "E03",
+      "source_module": "F15",
+      "legacy_v4_test_id": 589827,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "bbe893be4fa4cce042b1333d446eb847844198f404d19c0f63e95d0bcb49151c",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "E04",
+      "source_module": "F15",
+      "legacy_v4_test_id": 589828,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "4df118558353e6d4550e3a5c625214ccabe7f9c5b5ad5704c1662dcdfbbb6d7a",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "E05",
+      "source_module": "F15",
+      "legacy_v4_test_id": 589829,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "7c2180a4e26c0e8a18d98946d1f8082f281e792f6b51758ccabcce607600b73e",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "E06",
+      "source_module": "F15",
+      "legacy_v4_test_id": 589830,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "3c27a275cece95c6a623bf58d8d97924d8e27e8250ccc7fa34152f06c39847d2",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "E07",
+      "source_module": "F15",
+      "legacy_v4_test_id": 589831,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "d55a1933344fb3122ed52a258282fb085bb7ab873796362404298ec9139a513c",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "E08",
+      "source_module": "F15",
+      "legacy_v4_test_id": 589832,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "11d06168ab97084cfa8fabbdac52a3b399eefbe9368ccb61b55536af16258aeb",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "E13",
+      "source_module": "F15",
+      "legacy_v4_test_id": 589837,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "06bbf8bc041c0c186a27e68dd1dd947542a8bf1aecacaed9fff0602e143e6e4f",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "E14",
+      "source_module": "F15",
+      "legacy_v4_test_id": 589838,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "74454e34db1abc772487c999722e3005c0d0b0830294230a8bc2ea64f78e5e2e",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "E15",
+      "source_module": "F15",
+      "legacy_v4_test_id": 589839,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "1fedd9c6678339bd724532a7d9e699864d962c6fdbaa365fe5b89517368d986a",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "H01",
+      "source_module": "F15",
+      "legacy_v4_test_id": 655361,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "9897f79094103e844314ba00e27b0092d14d109b77de42f49c313671fc91f41c",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "H02",
+      "source_module": "F15",
+      "legacy_v4_test_id": 655362,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "adbb08c937e14720517030598c5dbc928b53e488e230b785fef78fb929253fec",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "H03",
+      "source_module": "F15",
+      "legacy_v4_test_id": 655363,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "6144fccd1aeaa5ec11e81d84f5438bcabd9c88565c12bc41b88f3762c476a15f",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "H04",
+      "source_module": "F15",
+      "legacy_v4_test_id": 655364,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "82eb798a0db03285e4226df26ea1ca2799e0d2b0ac55a7df0ff61b09d0983ca2",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "H05",
+      "source_module": "F15",
+      "legacy_v4_test_id": 655365,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "c8515db559a4a084209c62408e646c5fcc365b7743bbfd692d408c24578d1e39",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "H06",
+      "source_module": "F15",
+      "legacy_v4_test_id": 655366,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "50604576138e04a4e430a1c59eb20bdd9ec9bf9d69e85addf285f43dec06bb7c",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "J01",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458753,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "33ff0248125ec73192f28096982dda489c516e310140e31c0978c03222ab528d",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "J02",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458754,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "05f97fa4b722560198608692d93e0c04ac87d457a600c4dbada474bed17cd81b",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "J03",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458755,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "a721adcb3934477ae4787b7d34902dced88d5fa2b28e82e55f07daa6aa1e4813",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "J04",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458756,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "58d0907485594d00c0c2ef611a99807c714f304c028129111632939f65c447d8",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "J05",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458757,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "4a8465965f188e065bf2f71c72aca7f581d594191f8ad24b4ff42d8973bd5ea9",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "J06",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458758,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "6185c73b3b39b888fc7cec1c13b0c31f6478f0b623c62c7eb210537228401a89",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "J07",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458759,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "49146c3bfd584b0474e47ff1fbdaabdf5adc3915f8b951e21549b355919fe0df",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "J08",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458760,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "05c0e8ee66e0b15eb9121e2e6d7612fc14ddb17acba9ec9881000bcea78a3f18",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "J09",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458761,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "4d8b7cd9a5f2c40429ca1189455310f262ccd0ed359e2f5c98cf9fd310995742",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "J10",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458762,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "a6e2a874eb61a1f2e8469a07076cfeda13cbf7be7099dd5bd63ed13b1a29bbcb",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "J11",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458763,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "8e765e82a24257b1006da7e18b47ec6a7846c0381d70a3c7939edc8a9d3207a1",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "J12",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458764,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "c0d9b10654cd92b0817807496d3c8c9858c0f5f2ef8c30c0b7ae8dcfdb559433",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "J13",
+      "source_module": "F15",
+      "legacy_v4_test_id": 458765,
+      "assertion_changed": true,
+      "semantic_revision": "v0.30.2",
+      "assertion_sha256": "97cba6df440bf0a470070a7207ad80dc8d325d9f7ca516646bb60a8b026acd6a",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-D01",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327681,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "e21a866b25df8de5f872d9376ce8db2073c1697f3511f270af23c9c61b80b13b",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-D02",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327682,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "dfc5384de4e6bacfebf90d8523d6f439e77f397cf503e00410135d65579e4610",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-D03",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327683,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "8c76fe26ade75ca7b35790440e2222d76766759c9efb64af8f35e705313cb3e0",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-D04",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327684,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "90164d5024b26226c0003c69078e4e0f97f4871b3a5faf76d78b3df0dc29290d",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-D05",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327685,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "3091977b99b6d509a28c0522cd147960d4b8f923a85be8faacb73f4245b1f94d",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-D06",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327686,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "954c95ec90d9eadde595adbb5206dc0a4a339bb062c803438b9cbcf656427a8b",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-D07",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327687,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "510ee888ae8ee0e155381675ea7d1014c2002ecd47b170e2e2da154ab67cb984",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-D08",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327688,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "3bb81d13daee5b98bd8a80a59c075e317ed0249b2992f9559b0424e3971b81b8",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-D09",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327689,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "6a60013a332975c24344071a9181e16e071024618a04f7e3f56af5b2079fe7ad",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-D10",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327690,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "bdda04b3c9e22b44a46a21b82e5bfcf252ce93dc428b3eaa76639d98310748dc",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-D11",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327691,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "bc193ee969e60c4ec72b14cf31c411e4c3926c1325570c33908e51b1520c1084",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-D12",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327692,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "4d2ed3ec818d8c814d498d173ca767325c75a3cbb52341cbe53e2b993cde2478",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-D13",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327693,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "ad8a9f082c6424284aa55df1c966d7d4870df6a63bc8de758dff30310bc77b4d",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-D14",
+      "source_module": "F08",
+      "legacy_v4_test_id": 327694,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "1b34cf802a5bd48d4ab82bd6ad36a1d8c488111672472a6537a27d5c76224197",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-F01",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131073,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "21402060de328752a9796a9913be0ae8ee6afbd7b422592ba962335ebb2ccf3e",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-F02",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131074,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "525f39590ff3c0458148f816ae230ab992099a1e43afcb37d89dc0eac14d1b19",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-F03",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131075,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "84c5957c2dee108655bba5ae826f450dbfca41861030b056db16ce9f4d8e10cb",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-F04",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131076,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "e8afce34870bc99392d9a58171cc62be6e49041ae514650c01c9820d5a0abab0",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-F05",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131077,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "4517c3f5ba19c4805ac14c8d302f96f8f4226729806c49e36ad4436a70c934b9",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-F06",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131078,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "abe1983ca2d19983d3e36e665f2aa62fc14ea11eabf35dcc386f8671e7734f1f",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-F07",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131079,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "a4a649b516ef986eb6e501d79ac25822fad8fbefe34a4f098b1ef66452fd87df",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-F08",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131080,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "d3550d2f3f2ce4d46fa6908e9596f3b6e1cf5e5406fa72475e2f311688ce9aea",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-F09",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131081,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "c3b02baf6fe1cf3bcbcb670ff7e5d50821e27db4bb222bf7fdff9d906090f26f",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-F10",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131082,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "41834a582debe29989d48349ff4093661e7331102292e2f8f7b80c0ac00b5ba6",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-F11",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131083,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "df366da47b84c65ff12d6d3247eba59af4ae6272ba54991a0ce34c34b54f5066",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-F12",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131084,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "d74fd2159650856273849402c2cd7263e49aed48faab2ecbe90f1344fc6f5ca2",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-F13",
+      "source_module": "F05",
+      "legacy_v4_test_id": 131085,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "cc34cf17b8dcfff7a6f12858e6cd368ba605898282119a11947b92c8225f3132",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-M01",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196609,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "d4e3aa43ffae00e800c5fc2f7a9b2b36829c771664d80d66656e7deebd66cc47",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-M02",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196610,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "36829b340b7f6c608a71322daa5c469451240eaef879ed6f61b7cd896aa216d1",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-M03",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196611,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "0cf9c89029fcba9e7773d4899c14004851c8692aa2195cb574693f8821447781",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-M04",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196612,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "51c58898367fb1304d4f819d297e9972549622de6309719edac75b5175c7dcf6",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-M05",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196613,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "02eb3ea3d0a5755608b553cfce8b1057b1d28b17baa6481507ae9b5780e55dad",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-M06",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196614,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "d387427edb0e16abceee74932d1a5b2ae0a1258b663675bfe5b75fc13a1adf0c",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-M07",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196615,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "14848bd4d6d87583f3eb1f0c47acffe37b85d23dafbc9a849cc3c62b9394554f",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-M08",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196616,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "5f2d5dfab6d66261c4e883aff78a18ec72ce0e674bb793e42aa5a3c8e9d93b13",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-M09",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196617,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "52c56d84d0165beb1b609ad3b6762af08ff0f2ec7da1091fc244100a27f9d486",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-M10",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196618,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "0b526ecf53909b5952d3f2e03cab6df7d04b2a4af5b2b4228acc2a03bad4be12",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-M11",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196619,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "b0b293f4d0599ad683f40abc69dcfc47541c58ed2218eb4076741372b992bf33",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-M12",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196620,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "f7a86bfa4f0b285a6f51fa397934f611c0b3db17fc12f87704d5e9dde6ba1077",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-M13",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196621,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "a0f03845c166ede32f684a7ddb01df3ec5286195115ef67844d76c1faebe79bf",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-M14",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196622,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "6f9ceabd23bd3113252d85fae3bc1bd4d335dccb16c16f831c4dd3f263823778",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-M15",
+      "source_module": "F03",
+      "legacy_v4_test_id": 196623,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "47ba63946fe17639ff6cbfb7faa6ff8e62e42e2fbea753bf73728ea8982c7d67",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-N01",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262145,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "bb6bfe692392c397af71ee270f7a7bb7e819ae4ff229b5f7581a5e6a828019cc",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-N02",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262146,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "4e732305be7b2f31f128ae8cd04aba38816374e7123a5e2c9ae3e08e275db9b8",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-N03",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262147,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "5b08a94eee870ed4d381d5209b704b084ed0f0badeaa291d9045ab872d7e1217",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-N04",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262148,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "b9e8a504b61f4fe098f589aac3cb56591ac3f5b4a37a370bdd38277b277f3c01",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-N05",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262149,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "bfce160bd954c1d83bec33f784b3969acaa83c9fcc82cb49607bfb0ce9251bee",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-N06",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262150,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "728673ae63eda69de1c80e05a75c6af7aa3d99fcb991f3ccadb8ac7a62150ffa",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-N07",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262151,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "5472a070bf0c22057260198639c5a2879900bc0145093d899ab910c7ab763eef",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-N08",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262152,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "30a33ff0af3a79687dd7cf038aaf8578b13104e9c736a534a9edc77b7160c727",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-N09",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262153,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "2bd365924e95d237be0a2ec48f3fcd1e7f5b0897a595550990f3e1fef69f5120",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-N10",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262154,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "9557a79e95d027902acce5673987e6c1c72616a00ca3f9d9fbd9a4a048cc0a1c",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-N11",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262155,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "ffc88c961e7f6aaad9fb757c494fda9b9e665bd5060b7eda3d6648a62ba3c239",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-N12",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262156,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "7e52aa655d9b85bab158607667777bf961303669ab2de5b86b846eb521790ab7",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-N13",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262157,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "86845e782f3892d25af6abc8881bbc9230cea8e71de697780f46116495748acd",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-N14",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262158,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "040a001d0b58ce2df72b3e768cc81e57a88f2fe3b0337f853d1081f29f2912c5",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-N15",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262159,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "e5f6dbd1d70e1dbdc2f1bbd5d3c7056b239526e3562a79ee81c31b206b87f0ff",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-N16",
+      "source_module": "F07",
+      "legacy_v4_test_id": 262160,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "e72a29ca8c0b51b96336645b3a98793a465f32dc4c80c9301c1c6659d2b7c98d",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-P01",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65537,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "f3ba0ae3eea7a395dc4501fd5988e969750bf250d9c8f27cb5479a4493b9f126",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-P02",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65538,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "21416a3ee1820fa814a663e41d8cc03fb54bb74061f21bdb1b8e748ddb3db32d",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-P03",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65539,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "0de8036681c3aac5aef16a830252e90772ff6d815fa234ad2ac7de428a4ed85e",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-P04",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65540,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "c4b8d45081885d9cc9abce6301fd767850d7907acf47ae2229e6ea3d6689800c",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-P05",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65541,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "a3452a908c4bf04f553f9ac872a9fd1b4aedfc314f79eeb806e2e0c88907ecef",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-P06",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65542,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "87c3f23f469f1c20f39c28556f77238aa8d0437a59f299bb23913faa75ce247e",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-P07",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65543,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "11aaec1ffab4120c258b6ef96140943da04ba842c0e7f449540bf755894ee827",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-P08",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65544,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "70d1969995914273239489984f5a06f18a37c428886c281fe536c1f49f2408cd",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-P09",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65545,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "c806fb1d33b224030753bbc1a1380a20bf3a5246b7d49acb6ba2fbfb3f03e8a8",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-P10",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65546,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "aede822c56c3e5e9be57ae3498d019abc312623d254ef9ec25731a67ed76591d",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-P11",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65547,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "d7369f8d0e439c5661e6d1de3127cc4f25ad74b96a266e856d896285153f90e7",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-P12",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65548,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "7dc18226238f120d67e0ac2b100379c3f17cc464a2068d82f098a040b77440b4",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-P13",
+      "source_module": "F02",
+      "legacy_v4_test_id": 65549,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "4ccc760a517a27511e7c1bfda742889fa4300785f3f7a1afd72264e58574322d",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-S01",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393217,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "8126f51a3630a5397e210ed6c8f242016dca25a6fe506c7ef98417bcc3c15fe6",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-S02",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393218,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "4f3abef764f90c422dba27c9855032680cbf6af99aa0b54d038ec962b4629112",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-S03",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393219,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "a25304fae6b18e1ff85bdf4ded544b4a86b31239ef8663480cae38189ace4cf9",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-S04",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393220,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "409eab105572fae24b1332ffad6e743483537a0c5af3062e03aff96c8d63d242",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-S05",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393221,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "264582366d1c4c93b046090755c86e43442e86bb068444a04d31b7d5da107c75",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-S06",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393222,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "526d05da36660fe66cf6f1f53dad19e3cad3ebed13e242d2717a9aebe28cda16",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-S07",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393223,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "a65372f92ad7bd2e0662a581901a0b9a438b9b459e6a1be084a98645fb9d1975",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-S08",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393224,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "4d33c9145540dafd11fdf3e06b5dd1ab243f797ffd3c1e1d1e5f24e3beccdc6f",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-S09",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393225,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "766df88947cb2762a348289b7079a1f31c7a6f98f850c3fd7b41e5b6e2940626",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-S10",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393226,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "61e712c0470c5c02bcd0d33fe873068817570b7f2f721de6d54f312e3e315aca",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU"
+      ]
+    },
+    {
+      "id": "SEC-S11",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393227,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "14b6ed8f94768ef09371c8b22d56ae18a1a0b7eeaee886e3f6c0113f0c8456a5",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-S12",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393228,
+      "assertion_changed": false,
+      "semantic_revision": null,
+      "assertion_sha256": "75c2e56a09dcffcc642b466a969f2f8de3e3b1b7a7785c3c699caa177167f210",
+      "declared_proof_classes": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "SEC-S13",
+      "source_module": "F04",
+      "legacy_v4_test_id": 393229,
+      "assertion_changed": true,
+      "semantic_revision": null,
+      "assertion_sha256": "d32385b5c7f50f7cae10afc511c6ce4c642b96fed60aa541c2911a5495993ce0",
+      "declared_proof_classes": [
+        "ARCH_A53",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ]
+    },
+    {
+      "id": "V302-CT01",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "容器 CPU 与配额",
+      "assertion_sha256": "06af5da7c39953a111c107f4b0d6ee36d33b3989ef90b24077e1528bb1ba773e",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-CT02",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "容器生命周期",
+      "assertion_sha256": "527eff4c99c6bf3bf6e9b47285770fdc921bc6165421bee1b3c25041b8a5b0d7",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-CT03",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "容器与保护恢复",
+      "assertion_sha256": "867ea5a021eb2d591e9db81f7f96d621bb0238883437a7b402675d799eb06037",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-CT04",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "容器可见性",
+      "assertion_sha256": "e52a2cdbd1136a150f34fbb37d95f1550ad93546c92b2746a733bb3af15f42ac",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-IT01",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "单 CPU 部署",
+      "assertion_sha256": "2a72ef243c9ee4df0369fac074c34c4d68055892cfd1e6977743fa66f1d5c682",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-IT02",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "CPU0 与稀疏拓扑",
+      "assertion_sha256": "c29a93437819119b3ba7163a716f76d2d969cc592a74f8e368ca27fe5960376f",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-IT03",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "热插拔",
+      "assertion_sha256": "b8dba092f9b805b253677825c0c554591ff24794c91fa58a0ead9e196dc6b9ce",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "MODEL_CHECK",
+        "ARCH_A53"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-IT04",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "物理 CPU 故障",
+      "assertion_sha256": "76544c9568aa94980a3563547a43170493e9354b58ed53daa93d8be7b271566a",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "ARCH_A53"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-IT05",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "独立恢复供给",
+      "assertion_sha256": "1f36767e3ae4c5baa3f140436d9a068a4a0c9eaa4632d27a1fbc1d1d7fa75ed6",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-IT06",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "作用域发布并发",
+      "assertion_sha256": "05ea4afe14133f8238d1bc0a2a077ec4cc55a714b26a232b02012c7029a8a830",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-IT07",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "跨作用域原子提交",
+      "assertion_sha256": "6b7adaedec8d1b18897596c2ffd9abba6cb1886bd2742486f717365f994fe735",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-IT08",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "配置扩缩与回滚",
+      "assertion_sha256": "f410f5fd43159686e4eeacc98b0ba9b754a431b578ef0f305e3771ae1dd3dc74",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-IT09",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "模型与配置切换",
+      "assertion_sha256": "587239bc7701b2bbf3335cb7f280e2cdfe139f6a2b075f71c06a30b6001026ea",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "MODEL_CHECK"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-IT10",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "审计扩缩接管",
+      "assertion_sha256": "28eaee2d1e31ab53440961eed821052099a25335ac32b4bd18d501857ca0e2e1",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-IT11",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "快照与配置并发",
+      "assertion_sha256": "0c9480a63f1969f4e85f071e393954cfd45cdaf18039d8b6a2fb23aa3776e823",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-IT12",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "规模与建议新鲜度",
+      "assertion_sha256": "58cf4efb79dac0a8c7a1a1d0a5f7f0b19d423ed4c071a494075ba3ad6ce04e0d",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-SEC01",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "共享核与侧信道声明",
+      "assertion_sha256": "c9e661bb6a2d337cc40da75dd0eff1e89e43432e8387465b3d15aaf5005e920f",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-SEC02",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "恢复与权威 fencing",
+      "assertion_sha256": "5d5f7d55977eb6936f1e5df7737a18e131a396dc487699b89bddf0beec4565de",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-SEC03",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "有效能力公告",
+      "assertion_sha256": "92a97bfb8d111fdfda3ef349906e7e2528e97c56dff59797078cf3b70a2ab6ab",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-SEC04",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "旧格式与授权连续性",
+      "assertion_sha256": "d4bcd2ede869fe064952d2dab9a93245c0a21a9eba07c2e2e2e8481e8fde32f8",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-UT01",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "预算并发",
+      "assertion_sha256": "030330c8d1066b20e1495c285c40011a03b437e4116ad0adfe85b151001bdc64",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-UT02",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "角色与上下文",
+      "assertion_sha256": "0cc98cb6b6f99610f16c4565aafaff11615bd67eb07cd373cac3aba2820b3a2b",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-UT03",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "真实并行隔离",
+      "assertion_sha256": "5249f2f7b29e54cb8cd46773119bdd17825cd9e58ff122998a0791912a808b9d",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-UT04",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "唯一权威与键",
+      "assertion_sha256": "4eab35bce87ad7d6a045855cd6dafe48ebe8a8d9bc6b925d2116accc296bfbe9",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-UT05",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "配置防自授权",
+      "assertion_sha256": "36bf3bc7202cf185e1c3a0d88e1135c4cbf375292aca70e9de7ff1d7a00e1ffe",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-UT06",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "编码能力与容量",
+      "assertion_sha256": "395dbd9fd9648778c15708984f88577e083b686b468c5710af9b4f3081ef9434",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-UT07",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "配置影响集",
+      "assertion_sha256": "e80c98b594a4ed4d30a8380e70767228a7d03b1c6ca3c1e1a85a911c0f63f196",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-UT08",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "审计确认协议",
+      "assertion_sha256": "1b200a0c709edb444dd8a2ec85bec0635f0b669529a38d5def07233e1b7fb194",
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-VM01",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "QEMU 与 guest 能力",
+      "assertion_sha256": "adf8bef0b1fe05ebb9f97b4a42039af0ad3e803e24fa13a3ad64a3b4ece074bf",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-VM02",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "guest 暂停与时钟",
+      "assertion_sha256": "d5522e40c695fceb50ed2937e2f53f72094d20e563041b0a0f02f1656a8b0b96",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK"
+      ],
+      "conditional_proof_classes": []
+    },
+    {
+      "id": "V302-VM03",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "原生 host 准入",
+      "assertion_sha256": "5716c46c097edeba15b29d7a6b8583aaf872f3461da496eae72b85ee0ae7f147",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "ARCH_A53"
+      ],
+      "conditional_proof_classes": [
+        "ARCH_A53"
+      ]
+    },
+    {
+      "id": "V302-VM04",
+      "source_module": "F15",
+      "introduced_in": "v0.30.2",
+      "title": "host 设备与故障",
+      "assertion_sha256": "0b5048018eef05d4f254f1a37799dc615d9260431d07bfad71eff768699b0c0a",
+      "declared_proof_classes": [
+        "RUNTIME_QEMU",
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "ARCH_A53"
+      ],
+      "conditional_proof_classes": [
+        "ARCH_A53"
+      ]
+    }
+  ]
+}
