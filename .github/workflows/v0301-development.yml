@@ -137,6 +137,11 @@ jobs:
           set -euo pipefail
           PYTHONPATH=tools python3 -B -m unittest -v tools.test_v0301_local_qemu_attestation tools.test_check_v0199_d08_verdict tools.test_verify_v0199_d08_flush \
             2>&1 | tee artifacts/v0301-host/local-qemu-provenance.log
+      - name: A06 reference register capture custody regression (host only)
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools python3 -B -m unittest -v tools.test_verify_v15_registers \
+            2>&1 | tee artifacts/v0301-host/register-capture-custody.log
       - name: Root vendor source and build custody regression
         run: |
           set -euo pipefail
