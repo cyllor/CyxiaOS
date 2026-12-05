@@ -200,6 +200,7 @@ impl Runner {
         _: &mut Ledger,
         _: &mut Ipc,
         _: usize,
+        _: usize,
     ) -> Option<(dispatch::Job, Slice)> {
         None
     }

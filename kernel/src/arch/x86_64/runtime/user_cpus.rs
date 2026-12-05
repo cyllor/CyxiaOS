@@ -68,6 +68,10 @@ fn pool() -> Option<&'static Pool> {
     unsafe { (&*core::ptr::addr_of!(USER_CPUS)).as_ref() }
 }
 
+pub(crate) fn user_topology() -> &'static CpuTopology<CAPACITY> {
+    &pool().expect("user CPU pool published at boot").topology
+}
+
 pub(crate) fn user_cpu_ref(slot: usize) -> Option<CpuRef> {
     *pool()?.by_slot.get(slot)?
 }

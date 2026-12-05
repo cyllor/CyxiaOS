@@ -6,12 +6,16 @@ use crate::{address_space::ProcessSpace, process_arch};
 #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
 use core::sync::atomic::{AtomicBool, Ordering};
 use cyxia_arch_x86_64::{cpu, dispatch::Handoff, space::Error as CpuError};
+#[cfg(feature = "v0302-candidate")]
+use cyxia_kernel_core::v0302::scheduling::{Error as PlacementError, Execution};
 use cyxia_posix::Errno;
 
 pub(crate) struct Job {
     pub context: process_arch::Context,
     pub space: ProcessSpace,
     pub deadline_ns: u64,
+    #[cfg(feature = "v0302-candidate")]
+    pub execution: Execution,
     #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
     pub allow_local_clock: bool,
 }
@@ -81,6 +85,28 @@ pub(crate) struct ExitRecord {
 pub(crate) struct Completion {
     pub job: Job,
     pub record: ExitRecord,
+    #[cfg(feature = "v0302-candidate")]
+    target: TargetCpu,
+}
+
+#[cfg(feature = "v0302-candidate")]
+impl Completion {
+    /// The completed mailbox generation (or synchronous BSP return) owns the
+    /// exact context. Verify its architectural return before admitting it again.
+    pub(crate) fn verify_stop(&self, execution: Execution) -> Result<(), PlacementError> {
+        if self.job.execution != execution || execution.owner().cpu != self.target.reference {
+            return Err(PlacementError::Stale);
+        }
+        if !matches!(self.record.exit, Err(Errno::Again))
+            && self.job.context.dispatch_exit_unknown()
+        {
+            return Err(PlacementError::Unproven);
+        }
+        self.job
+            .space
+            .quiescent()
+            .map_err(|_| PlacementError::Unproven)
+    }
 }
 pub(crate) struct Drained {
     /// Index = AP logical CPU slot minus one. Every requested job is returned;
@@ -143,6 +169,10 @@ pub(crate) fn submit(target: TargetCpu, job: Job) -> Result<Submission, (Error, 
     if target_cpu(target.slot) != Some(target) {
         return Err((Error::Cpu, job));
     }
+    #[cfg(feature = "v0302-candidate")]
+    if job.execution.owner().cpu != target.reference {
+        return Err((Error::Ticket, job));
+    }
     let handoff = match slot(target.slot) {
         Ok(slot) => slot,
         Err(error) => return Err((error, job)),
@@ -188,6 +218,8 @@ pub(crate) fn try_collect(ticket: Ticket) -> Result<Option<Completion>, Error> {
     Ok(Some(Completion {
         job: published.job,
         record,
+        #[cfg(feature = "v0302-candidate")]
+        target: published.target,
     }))
 }
 
@@ -304,12 +336,19 @@ pub(crate) fn execute_local(target: TargetCpu, mut job: Job) -> Result<Completio
     if target.slot != 0 || target_cpu(target.slot) != Some(target) {
         return Err((Error::Cpu, job));
     }
+    if job.execution.owner().cpu != target.reference {
+        return Err((Error::Ticket, job));
+    }
     #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
     {
         job.allow_local_clock = false;
     }
     let record = execute_turn(&mut job, || false);
-    Ok(Completion { job, record })
+    Ok(Completion {
+        job,
+        record,
+        target,
+    })
 }
 
 /// Registered through runtime::release_aps. Workers touch their owned
