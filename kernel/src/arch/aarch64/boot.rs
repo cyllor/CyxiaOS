@@ -7,6 +7,7 @@ use super::exceptions::{FAULT_COUNT, fault_probe};
 use super::*;
 
 #[cfg(feature = "v020-el1-kaslr")]
+#[path = "boot/kaslr.rs"]
 mod kaslr;
 
 #[cfg(all(feature = "v020-el1-kaslr", feature = "v020-production-diagnostic"))]

@@ -20,6 +20,36 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def move_chain(moves, start):
+    chain = [start]
+    seen = {start}
+    while chain[-1] in moves:
+        destination = moves[chain[-1]]
+        require(destination not in seen, 'cyclic kernel migration path')
+        chain.append(destination)
+        seen.add(destination)
+    return chain
+
+
+def layout_moves(source_root):
+    manifest = source_root / 'kernel/layout-migration.json'
+    require(manifest.is_file() and not manifest.is_symlink() and manifest.stat().st_size <= 131072,
+            'invalid kernel migration manifest')
+    migration = json.loads(manifest.read_text())
+    require(isinstance(migration, dict) and migration.get('version') == 1
+            and isinstance(migration.get('moves'), dict), 'unsupported kernel migration manifest')
+    moves = migration['moves']
+    require(all(isinstance(old, str) and isinstance(new, str) for old, new in moves.items()),
+            'invalid kernel migration path')
+    require(len(set(moves.values())) == len(moves), 'ambiguous kernel migration destination')
+    for old, new in moves.items():
+        require(old != new and all(not Path(p).is_absolute() and '..' not in Path(p).parts
+                and p.startswith(('kernel/src/', 'kernel/linker')) for p in (old, new)),
+                'escaping kernel migration path')
+        move_chain(moves, old)
+    return moves
+
+
 def working_tree_names(source_root):
     """Retain strict missing-source checks while accepting declared renames.
 
@@ -32,26 +62,17 @@ def working_tree_names(source_root):
                             cwd=source_root, capture_output=True, check=True, timeout=10)
     names = set(result.stdout.decode('utf-8').split('\0')) - {''}
     manifest = source_root / 'kernel/layout-migration.json'
-    if not manifest.exists():
+    if not manifest.exists() and not manifest.is_symlink():
         return sorted(names)
-    require(manifest.is_file() and not manifest.is_symlink() and manifest.stat().st_size <= 131072,
-            'invalid kernel migration manifest')
-    migration = json.loads(manifest.read_text())
-    require(migration.get('version') == 1 and isinstance(migration.get('moves'), dict),
-            'unsupported kernel migration manifest')
-    moves = migration['moves']
-    require(all(isinstance(old, str) and isinstance(new, str) for old, new in moves.items()),
-            'invalid kernel migration path')
-    require(len(set(moves.values())) == len(moves), 'ambiguous kernel migration destination')
-    for old, new in moves.items():
-        require(old != new and all(not Path(p).is_absolute() and '..' not in Path(p).parts
-                and p.startswith(('kernel/src/', 'kernel/linker')) for p in (old, new)),
-                'escaping kernel migration path')
+    moves = layout_moves(source_root)
+    for old in moves:
         if old not in names:
             continue
+        successors = move_chain(moves, old)[1:]
+        new = successors[-1]
         previous, replacement = source_root / old, source_root / new
         if previous.exists() or previous.is_symlink():
-            require(new not in names, 'both kernel migration paths exist')
+            require(not names.intersection(successors), 'both kernel migration paths exist')
             continue
         require(new in names and replacement.is_file() and not replacement.is_symlink()
                 and replacement.resolve().is_relative_to(source_root),

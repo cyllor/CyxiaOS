@@ -1,7 +1,9 @@
 //! CPU0 owns the registered control transaction and D01 target view.
 //! The native business scheduler owns observations and policy effects.
 
+#[path = "native/apply.rs"]
 mod apply;
+#[path = "native/policy_lock.rs"]
 mod policy_lock;
 
 use super::super::{

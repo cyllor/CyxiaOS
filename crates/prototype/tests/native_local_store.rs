@@ -85,8 +85,8 @@ mod prototype_storage {
         with_journal(f)
     }
 }
-#[path = "../../../kernel/src/runtime/local_store.rs"]
-mod unified_store;
+#[path = "../../../kernel/src/runtime/files/local_store.rs"]
+mod local_store;
 
 fn initialize() {
     let mut disk = Disk::default();
@@ -104,7 +104,7 @@ fn initialize() {
             scratch,
         });
     });
-    unified_store::init();
+    local_store::init();
 }
 
 fn identity(node: u8) -> Vec<u8> {
@@ -122,7 +122,7 @@ fn append(key: u64, body: &[u8]) -> (u64, usize, u64) {
         let phase = u64::from(offset + chunk.len() == body.len());
         let mut payload = [0; 4096];
         payload[..chunk.len()].copy_from_slice(chunk);
-        result = unified_store::request(
+        result = local_store::request(
             true,
             key,
             body.len() as u64,
@@ -141,7 +141,7 @@ fn append(key: u64, body: &[u8]) -> (u64, usize, u64) {
 
 fn read(key: u64, offset: usize, len: usize) -> ((u64, usize, u64), Vec<u8>) {
     let mut payload = [0; 4096];
-    let result = unified_store::request(
+    let result = local_store::request(
         false,
         key,
         0,
@@ -175,7 +175,7 @@ fn local_sequential_recovery_preserves_records_with_linear_disk_reads() {
             *journal = Journal::new();
             journal.mount(disk, scratch).unwrap();
         });
-        unified_store::init();
+        local_store::init();
         prototype_storage::with_journal(|_, disk, _| disk.reads = 0);
         for (index, record) in log.iter().enumerate() {
             let (status, bytes) = read(index as u64 + 1, 0, 4096);
@@ -258,12 +258,12 @@ fn reinitialization_discards_previous_volume_cache_and_partial_write() {
     assert_eq!(read(1, 0, 4096).1, identity(1));
     let mut payload = [9; 4096];
     assert_eq!(
-        unified_store::request(true, 8, 5000, 0, 0, &mut payload, 4096, &mut || {}).0,
+        local_store::request(true, 8, 5000, 0, 0, &mut payload, 4096, &mut || {}).0,
         0
     );
     initialize();
     assert_eq!(
-        unified_store::request(true, 8, 5000, 1, 4096, &mut payload, 904, &mut || {}).0,
+        local_store::request(true, 8, 5000, 1, 4096, &mut payload, 904, &mut || {}).0,
         3
     );
     assert_eq!(read(1, 0, 4096).0, (4, 0, 0));

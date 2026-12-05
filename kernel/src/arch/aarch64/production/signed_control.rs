@@ -1,6 +1,7 @@
 //! Control calls for authenticated CPU0 roles in the authorized boot profile.
 
 #[cfg(cyxia_business_package)]
+#[path = "signed_control/native.rs"]
 mod native;
 #[cfg(cyxia_business_package)]
 pub(super) use native::{
