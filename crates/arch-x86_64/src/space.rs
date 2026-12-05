@@ -59,6 +59,15 @@ pub struct RetiredMapping {
     pub epoch: u64,
     pub virtual_address: u64,
 }
+/// Observed PTE clears in this call, including a partially published error.
+/// Not a physical release receipt, a TLB/DMA completion proof, or proof that
+/// earlier attempts had no effect. Holes mean the count is not a range cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub struct PteRevokeRunReport {
+    pub result: Result<(), Error>,
+    pub cleared_pages: usize,
+}
 pub struct KernelMappings {
     upper: [u64; 256],
     ram_bytes: u64,
@@ -316,19 +325,27 @@ impl<'a> AddressSpace<'a> {
         Ok(())
     }
     fn leaf(&self, address: u64) -> Option<*mut u64> {
-        let mut table = self.arena.table(self.root).ok()?;
+        self.checked_leaf(address).ok().flatten()
+    }
+    // Only a non-present parent proves an absent path. Revocation must not
+    // treat an unsupported large mapping or an invalid table address as absent.
+    fn checked_leaf(&self, address: u64) -> Result<Option<*mut u64>, Error> {
+        let mut table = self.arena.table(self.root)?;
         for shift in [39, 30, 21] {
             let value = unsafe {
                 table
                     .add(((address >> shift) & 511) as usize)
                     .read_volatile()
             };
-            if value & P == 0 || value & (1 << 7) != 0 {
-                return None;
+            if value & P == 0 {
+                return Ok(None);
             }
-            table = self.arena.table(value & MASK).ok()?;
+            if value & (1 << 7) != 0 {
+                return Err(Error::Conflict);
+            }
+            table = self.arena.table(value & MASK)?;
         }
-        Some(unsafe { table.add(((address >> 12) & 511) as usize) })
+        Ok(Some(unsafe { table.add(((address >> 12) & 511) as usize) }))
     }
     #[inline(always)]
     fn validate_mapping(
@@ -550,7 +567,7 @@ impl<'a> AddressSpace<'a> {
         if address >= 0x0000_8000_0000_0000 {
             return Ok(false);
         }
-        let Some(leaf) = self.leaf(address) else {
+        let Some(leaf) = self.checked_leaf(address)? else {
             return Ok(false);
         };
         let old = unsafe { leaf.read_volatile() };
@@ -581,73 +598,158 @@ impl<'a> AddressSpace<'a> {
     /// skipped. If an alias check fails, publish only the successful prefix;
     /// the caller must retain all backing until the whole request succeeds.
     pub fn unmap_table_run(&mut self, address: u64, pages: usize) -> Result<(), Error> {
-        if pages == 0 {
-            return Ok(());
-        }
-        Self::address(address)?;
-        let leaf_index = ((address / PAGE_BYTES) & 511) as usize;
-        if pages > 512 - leaf_index {
-            return Err(Error::Address);
-        }
-        if self.resident_cpus() != 0 {
-            return Err(Error::Active);
-        }
-        let Some(leaf) = self.leaf(address) else {
-            return Ok(());
-        };
-        let Some((mut index, mut value)) = (0..pages).find_map(|index| {
-            let value = unsafe { leaf.add(index).read_volatile() };
-            (value & P != 0).then_some((index, value))
-        }) else {
-            return Ok(());
-        };
-        let mut publication = MappingPublication {
-            epoch: &self.epoch,
-            published: 0,
-            aliases: MappingBatch::acquire()?,
-        };
-        while index < pages {
-            if value & P == 0 {
-                index += 1;
-                if index < pages {
-                    value = unsafe { leaf.add(index).read_volatile() };
-                }
-                continue;
+        self.unmap_table_run_report(address, pages).result
+    }
+    /// Additive observation only; existing callers retain their error contract.
+    pub fn unmap_table_run_report(&mut self, address: u64, pages: usize) -> PteRevokeRunReport {
+        self.unmap_table_run_report_with(address, pages, |aliases, physical, old, count| {
+            aliases.change_run(physical, Some(old), None, count)
+        })
+    }
+    /// Observe clears across leaf tables under the exclusive address-space owner.
+    /// Each leaf takes its own alias lease; this is not an atomic range transaction.
+    /// The count describes this call only, not page identities or release evidence.
+    /// `max_scan_pages` must come from the caller's admitted work allowance. It
+    /// bounds the entire requested span, including holes, not only actual clears.
+    /// This is an internal candidate guard, not budget admission or a time proof.
+    pub fn unmap_range_report(
+        &mut self,
+        address: u64,
+        pages: usize,
+        max_scan_pages: usize,
+    ) -> PteRevokeRunReport {
+        self.unmap_range_report_with(address, pages, max_scan_pages, |space, address, count| {
+            space.unmap_table_run_report(address, count)
+        })
+    }
+    fn unmap_range_report_with(
+        &mut self,
+        address: u64,
+        pages: usize,
+        max_scan_pages: usize,
+        mut revoke: impl FnMut(&mut Self, u64, usize) -> PteRevokeRunReport,
+    ) -> PteRevokeRunReport {
+        let mut cleared_pages = 0;
+        let result = (|| {
+            if pages == 0 {
+                return Ok(());
             }
-            let physical = value & MASK;
-            let flags = value & (P | W | NX);
-            let old = UserPermissions {
-                writable: flags & W != 0,
-                executable: flags & NX == 0,
+            Self::address(address)?;
+            let bytes = u64::try_from(pages)
+                .ok()
+                .and_then(|n| n.checked_mul(PAGE_BYTES))
+                .ok_or(Error::Address)?;
+            if address
+                .checked_add(bytes)
+                .is_none_or(|end| end > 0x0000_8000_0000_0000)
+            {
+                return Err(Error::Address);
+            }
+            if self.resident_cpus() != 0 {
+                return Err(Error::Active);
+            }
+            if pages > max_scan_pages {
+                return Err(Error::Capacity);
+            }
+            let mut cursor = address;
+            let mut remaining = pages;
+            while remaining != 0 {
+                let count = remaining.min(512 - ((cursor / PAGE_BYTES) & 511) as usize);
+                let report = revoke(self, cursor, count);
+                assert!(report.cleared_pages <= count, "invalid leaf revoke count");
+                // Sum actual effects even on the failing leaf; total <= pages.
+                cleared_pages += report.cleared_pages;
+                report.result?;
+                cursor += count as u64 * PAGE_BYTES;
+                remaining -= count;
+            }
+            Ok(())
+        })();
+        PteRevokeRunReport {
+            result,
+            cleared_pages,
+        }
+    }
+    fn unmap_table_run_report_with(
+        &mut self,
+        address: u64,
+        pages: usize,
+        mut change: impl FnMut(&MappingBatch, u64, UserPermissions, usize) -> usize,
+    ) -> PteRevokeRunReport {
+        let mut cleared_pages = 0;
+        let result = (|| {
+            if pages == 0 {
+                return Ok(());
+            }
+            Self::address(address)?;
+            let leaf_index = ((address / PAGE_BYTES) & 511) as usize;
+            if pages > 512 - leaf_index {
+                return Err(Error::Address);
+            }
+            if self.resident_cpus() != 0 {
+                return Err(Error::Active);
+            }
+            let Some(leaf) = self.checked_leaf(address)? else {
+                return Ok(());
             };
-            let mut end = index + 1;
-            // Only physical adjacency and the alias-accounting flags matter.
-            // Keep the last decoded entry for the start of the next run.
-            while end < pages {
-                value = unsafe { leaf.add(end).read_volatile() };
-                if value & (P | W | NX) != flags
-                    || value & MASK != physical + (end - index) as u64 * PAGE_BYTES
-                {
-                    break;
+            let Some((mut index, mut value)) = (0..pages).find_map(|index| {
+                let value = unsafe { leaf.add(index).read_volatile() };
+                (value & P != 0).then_some((index, value))
+            }) else {
+                return Ok(());
+            };
+            let mut publication = MappingPublication {
+                epoch: &self.epoch,
+                published: 0,
+                aliases: MappingBatch::acquire()?,
+            };
+            while index < pages {
+                if value & P == 0 {
+                    index += 1;
+                    if index < pages {
+                        value = unsafe { leaf.add(index).read_volatile() };
+                    }
+                    continue;
                 }
-                end += 1;
+                let physical = value & MASK;
+                let flags = value & (P | W | NX);
+                let old = UserPermissions {
+                    writable: flags & W != 0,
+                    executable: flags & NX == 0,
+                };
+                let mut end = index + 1;
+                // Only physical adjacency and the alias-accounting flags matter.
+                // Keep the last decoded entry for the start of the next run.
+                while end < pages {
+                    value = unsafe { leaf.add(end).read_volatile() };
+                    if value & (P | W | NX) != flags
+                        || value & MASK != physical + (end - index) as u64 * PAGE_BYTES
+                    {
+                        break;
+                    }
+                    end += 1;
+                }
+                let changed = change(&publication.aliases, physical, old, end - index);
+                assert!(changed <= end - index, "invalid alias change count");
+                for at in index..index + changed {
+                    unsafe { leaf.add(at).write_volatile(0) };
+                }
+                // The root is quiescent and the gate still excludes physical
+                // permission changes until all cleared entries and the epoch publish.
+                publication.published += changed as u64;
+                cleared_pages += changed;
+                if changed != end - index {
+                    return Err(Error::Permissions);
+                }
+                index = end;
             }
-            let changed = publication
-                .aliases
-                .change_run(physical, Some(old), None, end - index);
-            for at in index..index + changed {
-                unsafe { leaf.add(at).write_volatile(0) };
-            }
-            // The root is quiescent and the gate still excludes physical
-            // permission changes until all cleared entries and the epoch publish.
-            publication.published += changed as u64;
-            if changed != end - index {
-                return Err(Error::Permissions);
-            }
-            index = end;
+            self.arena.reclaim_pending = true;
+            Ok(())
+        })();
+        PteRevokeRunReport {
+            result,
+            cleared_pages,
         }
-        self.arena.reclaim_pending = true;
-        Ok(())
     }
     pub fn protect(&mut self, address: u64, permissions: UserPermissions) -> Result<(), Error> {
         Self::address(address)?;
@@ -941,5 +1043,572 @@ impl Drop for AddressSpace<'_> {
             }
         }
         retire(self, &aliases, self.root, 4, 256);
+    }
+}
+
+#[cfg(test)]
+mod revoke_report_tests {
+    use super::*;
+
+    #[repr(C, align(4096))]
+    struct Tables([u8; 8 * 4096]);
+
+    fn with_space(test: impl FnOnce(&mut AddressSpace<'_>)) {
+        let mut tables = Tables([0; 8 * 4096]);
+        let kernel = KernelMappings::new([0; 256], 1 << 30).unwrap();
+        let mut space = unsafe {
+            AddressSpace::new(
+                TableArena::from_raw(tables.0.as_mut_ptr(), 0x200000, 8).unwrap(),
+                &kernel,
+                SpaceId {
+                    id: 1,
+                    generation: 1,
+                },
+            )
+        }
+        .unwrap();
+        test(&mut space);
+    }
+
+    const VA: u64 = 0x1000000;
+    const PA: u64 = 0x400000;
+
+    // Fault injection only: restore the table entry before dropping the space,
+    // so destructor checks cannot hide the actual revocation result.
+    fn parent_entry(space: &AddressSpace<'_>, address: u64, target_shift: u32) -> *mut u64 {
+        let mut table = space.arena.table(space.root).unwrap();
+        for shift in [39, 30, 21] {
+            let entry = unsafe { table.add(((address >> shift) & 511) as usize) };
+            if shift == target_shift {
+                return entry;
+            }
+            table = space
+                .arena
+                .table(unsafe { entry.read_volatile() } & MASK)
+                .unwrap();
+        }
+        unreachable!()
+    }
+
+    #[test]
+    fn revoke_distinguishes_absent_paths_from_present_unwalkable_paths() {
+        for shift in [39, 30, 21] {
+            for (invalid, expected) in [
+                (P | W | U | (1 << 7), Error::Conflict),
+                (P | W | U | 0x1000, Error::Address),
+            ] {
+                with_space(|space| {
+                    // Genuinely absent paths are still successful no-ops.
+                    assert_eq!(
+                        space.unmap_table_run_report(VA, 1),
+                        PteRevokeRunReport {
+                            result: Ok(()),
+                            cleared_pages: 0,
+                        }
+                    );
+                    space.map(VA, PA, UserPermissions::RW).unwrap();
+                    let epoch = space.epoch();
+                    let entry = parent_entry(space, VA, shift);
+                    let saved = unsafe { entry.read_volatile() };
+                    unsafe { entry.write_volatile(invalid) };
+                    let mut calls = 0;
+                    let report = space.unmap_table_run_report_with(VA, 1, |_, _, _, _| {
+                        calls += 1;
+                        0
+                    });
+                    let legacy = space.unmap_table_run(VA, 1);
+                    let single = space.unmap_present(VA);
+                    unsafe { entry.write_volatile(saved) };
+                    assert_eq!(
+                        report,
+                        PteRevokeRunReport {
+                            result: Err(expected),
+                            cleared_pages: 0,
+                        },
+                        "shift={shift} invalid={invalid:#x}"
+                    );
+                    assert_eq!(legacy, Err(expected));
+                    assert_eq!(single, Err(expected));
+                    assert_eq!(calls, 0);
+                    assert_eq!(space.epoch(), epoch);
+                    assert_eq!(space.translate(VA).unwrap().physical, PA);
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn range_revoke_keeps_prior_effect_when_next_leaf_is_unwalkable() {
+        with_space(|space| {
+            let start = VA + 511 * PAGE_BYTES;
+            let second = start + PAGE_BYTES;
+            space.map(start, PA, UserPermissions::RW).unwrap();
+            space
+                .map(second, PA + PAGE_BYTES, UserPermissions::RW)
+                .unwrap();
+            let epoch = space.epoch();
+            let entry = parent_entry(space, second, 21);
+            let saved = unsafe { entry.read_volatile() };
+            unsafe { entry.write_volatile(P | W | U | 0x1000) };
+            let report = space.unmap_range_report(start, 2, 2);
+            unsafe { entry.write_volatile(saved) };
+            assert_eq!(
+                report,
+                PteRevokeRunReport {
+                    result: Err(Error::Address),
+                    cleared_pages: 1,
+                }
+            );
+            assert_eq!(space.epoch(), epoch + 1);
+            assert!(space.translate(start).is_none());
+            assert_eq!(space.translate(second).unwrap().physical, PA + PAGE_BYTES);
+        });
+    }
+
+    #[test]
+    fn distinguishes_every_partial_prefix() {
+        for prefix in 0..4 {
+            with_space(|space| {
+                for i in 0..4 {
+                    space
+                        .map(
+                            VA + i * PAGE_BYTES,
+                            PA + i * PAGE_BYTES,
+                            UserPermissions::RW,
+                        )
+                        .unwrap();
+                }
+                let epoch = space.epoch();
+                let report = space.unmap_table_run_report_with(VA, 4, |_, _, _, count| {
+                    assert_eq!(count, 4);
+                    prefix
+                });
+                assert_eq!(report.result, Err(Error::Permissions));
+                assert_eq!(report.cleared_pages, prefix);
+                assert_eq!(space.epoch() - epoch, prefix as u64);
+                for i in 0..4 {
+                    assert_eq!(
+                        space.translate(VA + i * PAGE_BYTES).is_none(),
+                        i < prefix as u64
+                    );
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn counts_earlier_runs_and_skips_holes() {
+        with_space(|space| {
+            for i in [0, 2, 3] {
+                space
+                    .map(
+                        VA + i * PAGE_BYTES,
+                        PA + i * PAGE_BYTES,
+                        UserPermissions::RW,
+                    )
+                    .unwrap();
+            }
+            let epoch = space.epoch();
+            let mut calls = 0;
+            let report = space.unmap_table_run_report_with(VA, 4, |_, _, _, count| {
+                calls += 1;
+                assert_eq!(count, calls);
+                1
+            });
+            assert_eq!(calls, 2);
+            assert_eq!(report.result, Err(Error::Permissions));
+            assert_eq!(report.cleared_pages, 2);
+            assert_eq!(space.epoch() - epoch, 2);
+            for i in 0..4 {
+                assert_eq!(space.translate(VA + i * PAGE_BYTES).is_none(), i != 3);
+            }
+        });
+    }
+
+    #[test]
+    fn success_absence_validation_and_legacy_contract() {
+        with_space(|space| {
+            space.map(VA, PA, UserPermissions::RW).unwrap();
+            let epoch = space.epoch();
+            for (address, pages, result) in [
+                (VA + 1, 1, Err(Error::Address)),
+                (VA, 513, Err(Error::Address)),
+                (VA + 1, 0, Ok(())),
+            ] {
+                let report = space.unmap_table_run_report_with(address, pages, |_, _, _, _| {
+                    panic!("unexpected alias change")
+                });
+                assert_eq!(
+                    report,
+                    PteRevokeRunReport {
+                        result,
+                        cleared_pages: 0
+                    }
+                );
+            }
+            assert_eq!(space.epoch(), epoch);
+            assert_eq!(
+                space.unmap_table_run_report(VA, 2),
+                PteRevokeRunReport {
+                    result: Ok(()),
+                    cleared_pages: 1
+                }
+            );
+            assert_eq!(space.epoch() - epoch, 1);
+            assert_eq!(
+                space.unmap_table_run_report(VA, 2),
+                PteRevokeRunReport {
+                    result: Ok(()),
+                    cleared_pages: 0
+                }
+            );
+            assert_eq!(space.unmap_table_run(VA, 2), Ok(()));
+            assert_eq!(space.unmap_table_run(VA + 1, 1), Err(Error::Address));
+            assert_eq!(space.epoch() - epoch, 1);
+        });
+    }
+
+    #[test]
+    fn range_report_keeps_earlier_leaf_and_failing_leaf_effects() {
+        for mask in 0u8..16 {
+            for limit in 0..=2 {
+                with_space(|space| {
+                    let start = VA + 510 * PAGE_BYTES;
+                    for i in 0..4 {
+                        if mask & (1 << i) != 0 {
+                            space
+                                .map(
+                                    start + i * PAGE_BYTES,
+                                    PA + i * PAGE_BYTES,
+                                    UserPermissions::RW,
+                                )
+                                .unwrap();
+                        }
+                    }
+                    let epoch = space.epoch();
+                    let mut calls = 0;
+                    let mut left = limit;
+                    let report = space.unmap_range_report_with(start, 4, 4, |s, address, count| {
+                        calls += 1;
+                        assert_eq!(count, 2);
+                        assert_eq!(address, start + (calls - 1) * 2 * PAGE_BYTES);
+                        if calls == 1 {
+                            s.unmap_table_run_report(address, count)
+                        } else {
+                            s.unmap_table_run_report_with(address, count, |_, _, _, n| {
+                                let actual = n.min(left);
+                                left -= actual;
+                                actual
+                            })
+                        }
+                    });
+                    let first = (mask & 3).count_ones() as usize;
+                    let second = (mask >> 2).count_ones() as usize;
+                    let cleared = first + second.min(limit);
+                    assert_eq!(calls, 2);
+                    assert_eq!(report.cleared_pages, cleared);
+                    assert_eq!(
+                        report.result,
+                        if second > limit {
+                            Err(Error::Permissions)
+                        } else {
+                            Ok(())
+                        }
+                    );
+                    assert_eq!(space.epoch() - epoch, cleared as u64);
+                    assert_eq!(
+                        space.unmap_range_report(start, 4, 4),
+                        PteRevokeRunReport {
+                            result: Ok(()),
+                            cleared_pages: second.saturating_sub(limit),
+                        }
+                    );
+                    assert_eq!(space.epoch() - epoch, (first + second) as u64);
+                    assert_eq!(
+                        space.unmap_range_report(start, 4, 4),
+                        PteRevokeRunReport {
+                            result: Ok(()),
+                            cleared_pages: 0
+                        }
+                    );
+                    for i in 0..4 {
+                        assert!(space.translate(start + i * PAGE_BYTES).is_none());
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn range_report_rejects_whole_invalid_range_before_any_leaf() {
+        with_space(|space| {
+            let last = 0x0000_8000_0000_0000 - PAGE_BYTES;
+            space.map(last, PA, UserPermissions::RW).unwrap();
+            let epoch = space.epoch();
+            for (address, pages, expected) in [
+                (last, 2, Err(Error::Address)),
+                (VA, usize::MAX, Err(Error::Address)),
+                (VA + 1, 1, Err(Error::Address)),
+                (VA + 1, 0, Ok(())),
+            ] {
+                let report =
+                    space.unmap_range_report_with(address, pages, usize::MAX, |_, _, _| {
+                        panic!("invalid request must not reach leaf")
+                    });
+                assert_eq!(
+                    report,
+                    PteRevokeRunReport {
+                        result: expected,
+                        cleared_pages: 0
+                    }
+                );
+            }
+            space
+                .residents
+                .store(1, core::sync::atomic::Ordering::Release);
+            let active = space.unmap_range_report_with(last, 1, 1, |_, _, _| {
+                panic!("active root must not reach leaf")
+            });
+            space
+                .residents
+                .store(0, core::sync::atomic::Ordering::Release);
+            assert_eq!(
+                active,
+                PteRevokeRunReport {
+                    result: Err(Error::Active),
+                    cleared_pages: 0
+                }
+            );
+            assert_eq!(space.epoch(), epoch);
+            assert!(space.translate(last).is_some());
+        });
+    }
+
+    #[test]
+    fn range_report_bounds_scan_span_before_any_leaf() {
+        with_space(|space| {
+            let start = VA + 511 * PAGE_BYTES;
+            space.map(start, PA, UserPermissions::RW).unwrap();
+            let epoch = space.epoch();
+            for (address, pages, limit) in [(start, 514, 513), (start, 1, 0), (VA, 514, 1)] {
+                let mut calls = 0;
+                let report = space.unmap_range_report_with(address, pages, limit, |_, _, _| {
+                    calls += 1;
+                    PteRevokeRunReport {
+                        result: Ok(()),
+                        cleared_pages: 0,
+                    }
+                });
+                assert_eq!(
+                    report,
+                    PteRevokeRunReport {
+                        result: Err(Error::Capacity),
+                        cleared_pages: 0
+                    }
+                );
+                assert_eq!(calls, 0);
+                assert_eq!(space.epoch(), epoch);
+                assert!(space.translate(start).is_some());
+            }
+            assert_eq!(
+                space.unmap_range_report(start, 0, 0),
+                PteRevokeRunReport {
+                    result: Ok(()),
+                    cleared_pages: 0
+                }
+            );
+            assert_eq!(
+                space.unmap_range_report(start, 514, 514),
+                PteRevokeRunReport {
+                    result: Ok(()),
+                    cleared_pages: 1
+                }
+            );
+            assert_eq!(space.epoch() - epoch, 1);
+        });
+    }
+
+    #[test]
+    fn range_report_stops_at_first_or_middle_failed_leaf() {
+        for failed_leaf in 0..2 {
+            with_space(|space| {
+                let start = VA + 511 * PAGE_BYTES;
+                let offsets = [0u64, 1, 2, 513];
+                for i in offsets {
+                    space
+                        .map(
+                            start + i * PAGE_BYTES,
+                            PA + i * PAGE_BYTES,
+                            UserPermissions::RW,
+                        )
+                        .unwrap();
+                }
+                let epoch = space.epoch();
+                let mut calls = 0;
+                let report = space.unmap_range_report_with(start, 514, 514, |s, address, count| {
+                    let leaf = calls;
+                    calls += 1;
+                    assert_eq!(
+                        (address, count),
+                        [
+                            (start, 1),
+                            (start + PAGE_BYTES, 512),
+                            (start + 513 * PAGE_BYTES, 1)
+                        ][leaf]
+                    );
+                    if leaf == failed_leaf {
+                        s.unmap_table_run_report_with(address, count, |_, _, _, n| n - 1)
+                    } else {
+                        s.unmap_table_run_report(address, count)
+                    }
+                });
+                let cleared = if failed_leaf == 0 { 0 } else { 2 };
+                assert_eq!(calls, failed_leaf + 1);
+                assert_eq!(
+                    report,
+                    PteRevokeRunReport {
+                        result: Err(Error::Permissions),
+                        cleared_pages: cleared
+                    }
+                );
+                assert_eq!(space.epoch() - epoch, cleared as u64);
+                for (index, i) in offsets.iter().enumerate() {
+                    assert_eq!(
+                        space.translate(start + i * PAGE_BYTES).is_none(),
+                        index < cleared
+                    );
+                }
+                assert_eq!(
+                    space.unmap_range_report(start, 514, 514),
+                    PteRevokeRunReport {
+                        result: Ok(()),
+                        cleared_pages: 4 - cleared
+                    }
+                );
+                assert_eq!(space.epoch() - epoch, 4);
+                assert_eq!(
+                    space.unmap_range_report(start, 514, 514),
+                    PteRevokeRunReport {
+                        result: Ok(()),
+                        cleared_pages: 0
+                    }
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn retry_preserves_exact_effect_across_sparse_runs() {
+        let mut cases = 0;
+        for mask in 0u8..16 {
+            for layout in 0..3 {
+                let mut slots = [0u64; 4];
+                let mut len = 0;
+                for i in 0..4u64 {
+                    if mask & (1 << i) != 0 {
+                        slots[len] = i;
+                        len += 1;
+                    }
+                }
+                let present = &slots[..len];
+                for prefix in 0..=present.len() {
+                    with_space(|space| {
+                        for &i in present {
+                            let pa = PA + i * PAGE_BYTES * if layout == 1 { 2 } else { 1 };
+                            let perms = if layout == 2 && i % 2 == 1 {
+                                UserPermissions {
+                                    writable: false,
+                                    executable: false,
+                                }
+                            } else {
+                                UserPermissions::RW
+                            };
+                            space.map(VA + i * PAGE_BYTES, pa, perms).unwrap();
+                        }
+                        let epoch = space.epoch();
+                        let mut remaining = prefix;
+                        let first = space.unmap_table_run_report_with(VA, 4, |_, _, _, count| {
+                            let applied = remaining.min(count);
+                            remaining -= applied;
+                            applied
+                        });
+                        assert_eq!(remaining, 0);
+                        assert_eq!(first.cleared_pages, prefix);
+                        assert_eq!(
+                            first.result,
+                            if prefix == present.len() {
+                                Ok(())
+                            } else {
+                                Err(Error::Permissions)
+                            }
+                        );
+                        assert_eq!(space.epoch() - epoch, prefix as u64);
+                        for i in 0..4 {
+                            let live = present[prefix..].contains(&i);
+                            assert_eq!(space.translate(VA + i * PAGE_BYTES).is_some(), live);
+                        }
+                        // The exact original range is retried; the count is not a cursor.
+                        // We deliberately inject no progress, even after previous effects.
+                        let stalled = space.unmap_table_run_report_with(VA, 4, |_, _, _, _| 0);
+                        assert_eq!(stalled.cleared_pages, 0);
+                        assert_eq!(
+                            stalled.result,
+                            if prefix == present.len() {
+                                Ok(())
+                            } else {
+                                Err(Error::Permissions)
+                            }
+                        );
+                        assert_eq!(space.epoch() - epoch, prefix as u64);
+                        for i in 0..4 {
+                            assert_eq!(
+                                space.translate(VA + i * PAGE_BYTES).is_some(),
+                                present[prefix..].contains(&i)
+                            );
+                        }
+                        let retry = space.unmap_table_run_report(VA, 4);
+                        assert_eq!(retry.result, Ok(()));
+                        assert_eq!(retry.cleared_pages, present.len() - prefix);
+                        assert_eq!(space.epoch() - epoch, present.len() as u64);
+                        for i in 0..4 {
+                            assert!(space.translate(VA + i * PAGE_BYTES).is_none());
+                        }
+                        let repeated = space.unmap_table_run_report(VA, 4);
+                        assert_eq!(repeated.result, Ok(()));
+                        assert_eq!(repeated.cleared_pages, 0);
+                        assert_eq!(space.epoch() - epoch, present.len() as u64);
+                    });
+                    cases += 1;
+                }
+            }
+        }
+        assert_eq!(cases, 144);
+    }
+
+    #[test]
+    fn resident_and_cross_leaf_refusals_preserve_mapping() {
+        with_space(|space| {
+            let boundary = VA + 511 * PAGE_BYTES;
+            space.map(boundary, PA, UserPermissions::RW).unwrap();
+            let epoch = space.epoch();
+            let bad = space.unmap_table_run_report_with(boundary, 2, |_, _, _, _| {
+                panic!("cross-leaf refusal must not change aliases")
+            });
+            assert_eq!(bad.result, Err(Error::Address));
+            assert_eq!(bad.cleared_pages, 0);
+            space
+                .residents
+                .store(1, core::sync::atomic::Ordering::Release);
+            let active = space.unmap_table_run_report_with(boundary, 1, |_, _, _, _| {
+                panic!("resident refusal must not change aliases")
+            });
+            space
+                .residents
+                .store(0, core::sync::atomic::Ordering::Release);
+            assert_eq!(active.result, Err(Error::Active));
+            assert_eq!(active.cleared_pages, 0);
+            assert_eq!(space.epoch(), epoch);
+            assert!(space.translate(boundary).is_some());
+        });
     }
 }
