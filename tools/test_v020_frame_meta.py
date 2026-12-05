@@ -1,6 +1,6 @@
 """Regression checks for the stopped-guest DMA FrameMeta readback."""
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from v020_frame_meta import FRAME_ROW, PAGE, PERMANENT_ROW, RAM_BASE, queue_dma_rows
 
@@ -11,9 +11,6 @@ class QueueDmaRows(unittest.TestCase):
         self.row = (0x80003e00, 4, 1, 1, 0, 1, 1, 0)
         self.qmp = Mock()
         self.qmp.execute.return_value = "000000000a003e08: 0x00000002\r\n"
-        patcher = patch("v020_frame_meta.symbol", side_effect=self.symbol)
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def symbol(self, image, name):
         if name in ("__sec_n_dma_start", "V020_DMA_BLOCK_QUEUE"):
@@ -24,7 +21,7 @@ class QueueDmaRows(unittest.TestCase):
 
     def inspect(self, required):
         raw = b"".join(FRAME_ROW.pack(*row) for row in self.rows)
-        return queue_dma_rows(self.qmp, b"elf", raw, required)
+        return queue_dma_rows(self.qmp, b"elf", raw, required, find=self.symbol)
 
     def test_ownership_requires_all_pages_and_actual_device_id(self):
         self.rows[:] = [self.row] * len(self.rows)

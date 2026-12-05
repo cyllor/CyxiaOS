@@ -11,6 +11,7 @@ use cyxia_contracts::D12_HOLD_NS;
 pub const SOURCES: usize = 32;
 pub const PENDING: usize = 4;
 pub const ACTIVE: usize = 16;
+const ACTIVE_PER_PEER: usize = 4;
 const TOKEN: u64 = 1_000_000_000;
 const BURST: u64 = 4 * TOKEN;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -304,6 +305,19 @@ impl Admission {
         if self.active.iter().flatten().any(|row| row.proof == proof) {
             self.reject(ticket)?;
             return Err(Error::Duplicate);
+        }
+        // Count the immutable authenticated key identity, not the source IP
+        // or session serial. Draining entries still own their active credit.
+        if self
+            .active
+            .iter()
+            .flatten()
+            .filter(|row| row.proof.same_peer(proof))
+            .count()
+            >= ACTIVE_PER_PEER
+        {
+            self.reject(ticket)?;
+            return Err(Error::Capacity);
         }
         let Some(slot) = self.active.iter().position(Option::is_none) else {
             self.reject(ticket)?;

@@ -844,8 +844,12 @@ impl<'a> Ledger<'a> {
             return Err(Error::Busy);
         }
         verify_and_zero(pa)?;
-        *r = FrameMeta::unowned(FREE, h.generation);
-        self.next_free = self.next_free.min(h.index as usize);
+        if h.generation == u64::MAX {
+            *r = FrameMeta::unowned(PERMANENT, h.generation);
+        } else {
+            *r = FrameMeta::unowned(FREE, h.generation);
+            self.next_free = self.next_free.min(h.index as usize);
+        }
         Ok(())
     }
 
@@ -1215,6 +1219,61 @@ mod tests {
         assert_eq!(again.generation(), a.generation() + 1);
         assert_eq!(ledger.reserve(owner).unwrap().index(), c.index() + 1);
         assert_eq!(ledger.inventory().unwrap().reserved, 4);
+    }
+
+    #[test]
+    fn reclaim_retires_exhausted_generation_only_after_zero_proof() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let ram = MemoryRegion {
+            kind: RegionKind::Ram,
+            ..region(0, RAM_BYTES)
+        };
+        let fixed = [
+            region(0, 64 * 1024 * 1024),
+            region(64 * 1024 * 1024, TABLE_BYTES as u64),
+            region(74 * 1024 * 1024, POOL_BYTES),
+            region(82 * 1024 * 1024, POOL_BYTES),
+        ];
+        let mut ledger = Ledger::initialize(&mut rows, ram, fixed, &[]).unwrap();
+        let inventory = ledger.inventory().unwrap();
+        let index = ledger
+            .rows
+            .iter()
+            .position(|row| row.flags & STATE == FREE)
+            .unwrap();
+        ledger.rows[index].frame_generation = u64::MAX - 1;
+        let owner = Owner {
+            slot: 1,
+            generation: 1,
+        };
+        let handle = ledger.reserve(owner).unwrap();
+        assert_eq!(handle.index() as usize, index);
+        assert_eq!(handle.generation(), u64::MAX);
+        ledger.commit(handle, true, |_| Ok(())).unwrap();
+        ledger.quarantine(handle).unwrap();
+        let held = ledger.rows[index];
+        let physical = ledger.address(handle);
+        assert_eq!(
+            ledger.reclaim(handle, |page| {
+                assert_eq!(page, physical);
+                Err(Error::Unknown)
+            }),
+            Err(Error::Unknown)
+        );
+        assert_eq!(ledger.rows[index], held);
+        assert_eq!(ledger.inventory().unwrap().quarantined, 1);
+        ledger
+            .reclaim(handle, |page| {
+                assert_eq!(page, physical);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(ledger.rows[index], FrameMeta::unowned(PERMANENT, u64::MAX));
+        let retired = ledger.inventory().unwrap();
+        assert_eq!(retired.permanent, inventory.permanent + 1);
+        assert_eq!(retired.free, inventory.free - 1);
+        assert_eq!(retired.quarantined, 0);
+        assert_eq!(ledger.reserve(owner).unwrap().index() as usize, index + 1);
     }
 
     #[test]
