@@ -83,16 +83,21 @@ def differences(design, legacy):
             for test in sorted(design) if design[test] != legacy[test]]
 
 
-def historical_preservation_review(design, legacy, direct_source):
+def historical_preservation_review(design, legacy, direct_source, previous_design=None):
     test, proof = "M14", "ARCH_A53"
-    return [{"id": test, "proof_class": proof,
-             "source_commit": M14_SOURCE,
-             "source_inventory_sha256": M14_INVENTORY_SHA256,
-             "inventory_status": "PRESENT_PENDING_REVIEW" if proof in legacy[test]
-                                 else "MISSING_PENDING_REVIEW",
-             "design_table_lists_proof": proof in design[test],
-             "v0301_direct_source_table_lists_proof": proof in direct_source[test],
-             "source_attribution_status": "REVIEW_REQUIRED"}]
+    record = {"id": test, "proof_class": proof,
+              "source_commit": M14_SOURCE,
+              "source_inventory_sha256": M14_INVENTORY_SHA256,
+              "inventory_status": "PRESENT_PENDING_REVIEW" if proof in legacy[test]
+                                  else "MISSING_PENDING_REVIEW",
+              "design_table_lists_proof": proof in design[test],
+              "current_design_status": "PRESENT_PENDING_REVIEW" if proof in design[test]
+                                       else "MISSING_PENDING_REVIEW",
+              "v0301_direct_source_table_lists_proof": proof in direct_source[test],
+              "source_attribution_status": "REVIEW_REQUIRED"}
+    if previous_design is not None:
+        record["previous_v0302_table_lists_proof"] = proof in previous_design[test]
+    return [record]
 
 
 def historical_lock(root):
@@ -123,15 +128,39 @@ def node_text(node):
     return "".join(t.text or "" for t in node.findall(".//w:t", custody.NS))
 
 
-def proof_table(raw, expected):
-    with ZipFile(BytesIO(raw)) as archive:
-        body = ET.fromstring(archive.read("word/document.xml")).find("w:body", custody.NS)
+def proof_table_body(body, expected):
     require(body is not None, "missing F15 document body")
     tables = [[[node_text(c) for c in r.findall("w:tc", custody.NS)] for r in t.findall("w:tr", custody.NS)]
               for t in body.findall(".//w:tbl", custody.NS)]
     matches = [table for table in tables if table and table[0] == HEADER]
     require(len(matches) == 1, "ambiguous F15 proof table")
     return stable_proofs(matches[0], expected), [node_text(p) for p in body.findall(".//w:p", custody.NS)]
+
+
+def proof_table(raw, expected):
+    with ZipFile(BytesIO(raw)) as archive:
+        body = ET.fromstring(archive.read("word/document.xml")).find("w:body", custody.NS)
+    return proof_table_body(body, expected)
+
+
+def historical_proof_tables(root, mapping):
+    """Read the two custody-checked histories without reopening the current path.
+
+    The attachment mapping's source_path names the previous V0.30.2 path,
+    which now contains the revised package. Its old body is reconstructed by
+    custody from the pinned V0.30.1 input and initial paragraph mapping; this
+    is a proof-table projection, not a claim to reconstruct old DOCX bytes.
+    Call after custody.review has verified both mapping generations.
+    """
+    package = root / custody.DESIGN
+    expected = {i.removeprefix("SEC-") for i in mapping["original_stable_test_ids"]}
+    require(expected == set(STABLE_CASES.values()), "historical and mapped stable identities differ")
+    f15 = next(d for d in mapping["documents"] if d["module"] == "F15")
+    previous, _ = proof_table_body(custody.direct_source_body(root, package, mapping, f15), expected)
+    direct, _ = proof_table(
+        custody.historical_source_path(root, package, mapping, f15).read_bytes(), expected
+    )
+    return previous, direct
 
 
 def explicit_revisions(paragraphs, expected):
@@ -156,19 +185,29 @@ def review_reference_commits(root, development_commit, mapping):
             "development SHA does not name a commit")
     package_manifest = f"{custody.DESIGN}/{custody.MANIFEST}"
     manifest_at_source = git_object(root, "blob", f"{DESIGN_SOURCE}:{package_manifest}")
-    require(custody.digest(manifest_at_source) == custody.MANIFEST_SHA256
+    require(custody.digest(manifest_at_source) == custody.INITIAL_MANIFEST_SHA256
             and git_object(root, "tree", f"{DESIGN_SOURCE}:{custody.DESIGN}")
-            == git_object(root, "tree", f"{custody.DESIGN_COMMIT}:{custody.DESIGN}"),
+            == git_object(root, "tree", f"{custody.INITIAL_DESIGN_COMMIT}:{custody.DESIGN}"),
             "design source and merge package differ")
     payloads = custody.parse_manifest(manifest_at_source)
     for path, sha256 in payloads.items():
         raw = git_object(root, "blob", f"{DESIGN_SOURCE}:{custody.DESIGN}/{path}")
         require(custody.digest(raw) == sha256, f"design source payload differs: {path}")
-    for document in mapping["documents"]:
+    initial = custody.initial_mapping(root / custody.DESIGN)
+    for document in initial["documents"]:
         path = DIRECT_SOURCE_ROOT / document["docx_path"]
         raw = git_object(root, "blob", f"{DIRECT_SOURCE}:{path}")
         require(custody.digest(raw) == document["source_sha256"],
                 f"{document['module']}: direct source DOCX differs")
+    require(mapping["source_commit"] == custody.SOURCE_COMMIT,
+            "unapproved revision source commit")
+    source_manifest = git_object(root, "blob", f"{mapping['source_commit']}:{package_manifest}")
+    require(custody.digest(source_manifest) == custody.INITIAL_MANIFEST_SHA256,
+            "revision source manifest differs from the initial package")
+    for document in mapping["documents"]:
+        raw = git_object(root, "blob", f"{mapping['source_commit']}:{document['source_path']}")
+        require(custody.digest(raw) == document["source_sha256"],
+                f"{document['module']}: revision source DOCX differs")
     lock = historical_lock(root)
     frozen = historical.source_hashes(
         lambda path: git_object(root, "blob", f"{lock['source_commit']}:{path}")
@@ -193,9 +232,14 @@ def review_reference_commits(root, development_commit, mapping):
         for row in differences(development_inventory, original)
     ]
     return {"status": "GIT_OBJECTS_VERIFIED", "development_commit": development_commit,
+            "initial_design_source_commit": DESIGN_SOURCE,
+            "initial_design_commit": custody.INITIAL_DESIGN_COMMIT,
+            "initial_manifest_sha256": custody.INITIAL_MANIFEST_SHA256,
             "design_source_payloads": len(payloads),
             "direct_source_path": DIRECT_SOURCE_ROOT.as_posix(),
-            "direct_source_documents": len(mapping["documents"]),
+            "direct_source_documents": len(initial["documents"]),
+            "revision_source_commit": mapping["source_commit"],
+            "revision_source_documents": len(mapping["documents"]),
             "frozen_source_commit": lock["source_commit"],
             "development_common_sha256": historical.freeze_digest(observed),
             "frozen_common_sha256": lock["baseline_sha256"],
@@ -213,15 +257,20 @@ def report(root, development_commit=None):
     f15 = next(d for d in mapping["documents"] if d["module"] == "F15")
     raw = (package / f15["docx_path"]).read_bytes()
     design, paragraphs = proof_table(raw, expected)
-    direct_source, _ = proof_table((root / f15["source_path"]).read_bytes(), expected)
+    previous_design, direct_source = historical_proof_tables(root, mapping)
     revised, revision_digest = explicit_revisions(paragraphs, expected)
     changed_rows = {i for i, row in custody.stable_matrix_rows(root, package, mapping).items()
                     if row[1] == "修订断言"}
     require(revised <= changed_rows, "explicitly revised ID has no revised matrix assertion")
     legacy_raw = (root / historical.INVENTORY).read_bytes()
     legacy = legacy_proofs(legacy_raw)
-    return {"kind": "REVIEW_ONLY_NOT_FROZEN", "design_commit": verified["design_commit"],
-            "design_source_commit": DESIGN_SOURCE, "direct_source_commit": DIRECT_SOURCE,
+    return {"kind": "REVIEW_ONLY_NOT_FROZEN",
+            "document_revision": verified["document_revision"],
+            "source_commit": verified["source_commit"],
+            "initial_design_commit": verified["initial_design_commit"],
+            "initial_design_source_commit": DESIGN_SOURCE,
+            "initial_manifest_sha256": verified["initial_manifest_sha256"],
+            "v0301_direct_source_commit": DIRECT_SOURCE,
             "manifest_sha256": verified["manifest_sha256"], "f15_sha256": custody.digest(raw),
             "historical_inventory_sha256": custody.digest(legacy_raw),
             "historical_lock_review": historical_sources(root), "stable_ids": len(design),
@@ -231,11 +280,14 @@ def report(root, development_commit=None):
             "stable_matrix_revised_rows": verified["stable_revised_rows"],
             "revised_rows_without_explicit_revision": sorted(changed_rows - revised),
             "legacy_discrepancies": differences(design, legacy),
-            "historical_preservation_review": historical_preservation_review(design, legacy, direct_source),
+            "previous_v0302_design_discrepancies": differences(design, previous_design),
+            "historical_preservation_review": historical_preservation_review(
+                design, legacy, direct_source, previous_design),
             "reference_review": (review_reference_commits(root, development_commit, mapping)
                                  if development_commit else {"status": "NOT_COMPARED"}),
             "new_id_count": verified["new_test_ids"], "conditional_arch_rows": verified["conditional_arch_rows"],
-            "G0": "REVIEW_PENDING", "G1": "NOT_READY", "verdicts_created": 0}
+            "G0": "REVIEW_PENDING", "G1": "NOT_READY", "runtime_status": "NOT_RUN",
+            "verdicts_created": 0}
 
 
 def main():

@@ -54,6 +54,24 @@ class RuntimeElf(unittest.TestCase):
         with self.assertRaises(ValueError): x86_64.boot_image(raw, runtime=True)
 
 class UserBuildInputs(unittest.TestCase):
+    def test_control_plane_mode_is_explicit_in_cargo_environment_and_cache(self):
+        cache = {'effective': '/isolated/target'}
+        with patch.dict(os.environ, {'CYXIA_CONTROL_PLANE': 'off'}, clear=True):
+            default = os_x86.build_environment(cache, '/cc', None)
+            disabled = os_x86.build_environment(cache, '/cc', None, control_plane='off')
+        self.assertEqual(default['CYXIA_CONTROL_PLANE'], 'on')
+        self.assertEqual(disabled['CYXIA_CONTROL_PLANE'], 'off')
+        features = os_x86.select_features()
+        on = os_x86.cache_sources({}, features, None, {}, 'on')
+        off = os_x86.cache_sources({}, features, None, {}, 'off')
+        self.assertNotEqual(on, off)
+
+    def test_invalid_control_plane_mode_fails_before_the_native_build(self):
+        with patch.dict(os.environ, {'CYXIA_CONTROL_PLANE': 'of'}, clear=True):
+            with patch.object(os_x86, 'native_lease', side_effect=AssertionError('started build')):
+                with self.assertRaisesRegex(ValueError, 'CYXIA_CONTROL_PLANE must be on or off'):
+                    os_x86.build(Path('/unused-output'))
+
     def test_runtime_flags_preserve_tracked_serial_curve25519_backend(self):
         import tomllib
         tracked = tomllib.loads((os_x86.ROOT / '.cargo/config.toml').read_text())

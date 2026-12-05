@@ -6,6 +6,8 @@
 
 文档对应开发线为`work/v0302-unified-cpu-refactor`；设计同步不改变软件版本、历史冻结件或运行验收结论。
 
+配套复核与CI：[G0来源复审](v0.30.2-g0-source-review.md) · [TestRegistry文本候选](v0.30.2-g1-test-registry-candidate.md) · [控制面开关性能对照任务](v0.30.2-control-plane-performance.md)。
+
 ## V0.30.1 历史设计草案
 
 历史设计包括总体架构、15 份功能分册和复核附件，保留作为版本来源。文档状态为 `DRAFT`，G1 为 `NOT_READY`。 [V0.30.1 文档索引](v0.30.1/README_设计文档索引.md)

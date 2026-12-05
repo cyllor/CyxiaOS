@@ -12,18 +12,31 @@ class ProofReview(unittest.TestCase):
     def test_exact_design_and_current_legacy_delta(self):
         result = r.report(ROOT)
         self.assertEqual(result["kind"], "REVIEW_ONLY_NOT_FROZEN")
+        self.assertEqual(result["document_revision"], "attachment-r1")
+        self.assertEqual(result["source_commit"], r.custody.SOURCE_COMMIT)
+        self.assertEqual(result["initial_design_commit"], r.custody.INITIAL_DESIGN_COMMIT)
+        self.assertEqual(result["initial_manifest_sha256"], r.custody.INITIAL_MANIFEST_SHA256)
+        self.assertNotEqual(result["manifest_sha256"], result["initial_manifest_sha256"])
+        self.assertNotIn("design_commit", result)
         self.assertEqual(result["stable_ids"], 127)
-        self.assertEqual(result["new_id_count"], 32)
-        self.assertEqual(result["conditional_arch_rows"], ["V302-VM03", "V302-VM04"])
-        self.assertEqual(result["stable_design_counts"], {"ARCH_A53": 26, "MODEL_CHECK": 84,
+        self.assertEqual(result["new_id_count"], 44)
+        self.assertEqual(result["conditional_arch_rows"], ["V302-CP06", "V302-VM03", "V302-VM04"])
+        self.assertEqual(result["stable_design_counts"], {"ARCH_A53": 27, "MODEL_CHECK": 84,
                                                          "RUNTIME_QEMU": 127, "STATIC_EL1": 51})
         legacy = r.legacy_proofs((ROOT / r.historical.INVENTORY).read_bytes())
-        # The legacy inventory is allowed to evolve through approved review;
-        # its additional physical obligation must never disappear from this report.
-        if "ARCH_A53" in legacy["M14"]:
-            self.assertIn({"id": "M14", "design_missing_in_legacy": sorted(
-                {"RUNTIME_QEMU", "STATIC_EL1", "MODEL_CHECK"} - legacy["M14"]),
-                "legacy_additional_preserve": ["ARCH_A53"]}, result["legacy_discrepancies"])
+        m14_added = [{"id": "M14", "design_missing_in_legacy": ["ARCH_A53"],
+                      "legacy_additional_preserve": []}]
+        self.assertEqual(result["legacy_discrepancies"],
+                         [] if "ARCH_A53" in legacy["M14"] else m14_added)
+        # The current table repaired this declaration, but the initial table's
+        # omission and R11 attribution remain review facts rather than approval.
+        self.assertEqual(result["previous_v0302_design_discrepancies"], m14_added)
+        record = result["historical_preservation_review"][0]
+        self.assertTrue(record["design_table_lists_proof"])
+        self.assertFalse(record["previous_v0302_table_lists_proof"])
+        self.assertFalse(record["v0301_direct_source_table_lists_proof"])
+        self.assertEqual(record["current_design_status"], "PRESENT_PENDING_REVIEW")
+        self.assertEqual(record["source_attribution_status"], "REVIEW_REQUIRED")
         self.assertEqual(result["historical_lock_review"], r.historical_sources(ROOT))
         self.assertEqual(result["stable_matrix_revised_rows"], 39)
         self.assertEqual(result["explicit_revision_v0302_ids"], [
@@ -32,6 +45,7 @@ class ProofReview(unittest.TestCase):
         self.assertEqual(len(result["revised_rows_without_explicit_revision"]), 23)
         self.assertIn("SEC-M14", result["revised_rows_without_explicit_revision"])
         self.assertEqual((result["G0"], result["G1"], result["verdicts_created"]), ("REVIEW_PENDING", "NOT_READY", 0))
+        self.assertEqual(result["runtime_status"], "NOT_RUN")
 
     def test_historical_m14_removal_remains_visible(self):
         inventory = ROOT / r.historical.INVENTORY
@@ -49,7 +63,11 @@ class ProofReview(unittest.TestCase):
         self.assertEqual(record["proof_class"], "ARCH_A53")
         self.assertEqual(record["inventory_status"], "MISSING_PENDING_REVIEW")
         self.assertEqual(record["source_commit"], "55c28a93df085dc74eea465e11a748a06adeb569")
-        self.assertEqual(record["design_table_lists_proof"], False)
+        self.assertTrue(record["design_table_lists_proof"])
+        self.assertFalse(record["previous_v0302_table_lists_proof"])
+        self.assertEqual(record["current_design_status"], "PRESENT_PENDING_REVIEW")
+        self.assertEqual(result["legacy_discrepancies"], [{
+            "id": "M14", "design_missing_in_legacy": ["ARCH_A53"], "legacy_additional_preserve": []}])
         self.assertEqual((result["G0"], result["G1"], result["verdicts_created"]),
                          ("REVIEW_PENDING", "NOT_READY", 0))
 
@@ -63,10 +81,24 @@ class ProofReview(unittest.TestCase):
             result = r.report(ROOT)
         record = result["historical_preservation_review"][0]
         self.assertEqual(record["inventory_status"], "PRESENT_PENDING_REVIEW")
-        self.assertEqual(record["design_table_lists_proof"], False)
+        self.assertTrue(record["design_table_lists_proof"])
+        self.assertFalse(record["previous_v0302_table_lists_proof"])
         self.assertFalse(record["v0301_direct_source_table_lists_proof"])
         self.assertEqual(record["source_inventory_sha256"],
                          "78d79b0933f23433c105a03f6fcbdb121059ad8459834ab6ce6832edc507ac53")
+        self.assertEqual(record["source_attribution_status"], "REVIEW_REQUIRED")
+        self.assertEqual(result["legacy_discrepancies"], [])
+        self.assertEqual((result["G0"], result["G1"], result["runtime_status"], result["verdicts_created"]),
+                         ("REVIEW_PENDING", "NOT_READY", "NOT_RUN", 0))
+
+    def test_missing_current_m14_is_not_hidden_by_historical_presence(self):
+        without_arch = {"M14": {"RUNTIME_QEMU", "STATIC_EL1", "MODEL_CHECK"}}
+        with_arch = {"M14": without_arch["M14"] | {"ARCH_A53"}}
+        record = r.historical_preservation_review(
+            without_arch, with_arch, without_arch, without_arch)[0]
+        self.assertFalse(record["design_table_lists_proof"])
+        self.assertEqual(record["current_design_status"], "MISSING_PENDING_REVIEW")
+        self.assertEqual(record["inventory_status"], "PRESENT_PENDING_REVIEW")
         self.assertEqual(record["source_attribution_status"], "REVIEW_REQUIRED")
 
     def test_rewritten_historical_lock_cannot_anchor_a_review(self):
@@ -87,6 +119,30 @@ class ProofReview(unittest.TestCase):
             r.review_reference_commits(ROOT, "457fe3f2", {})
         with patch.object(r, "git_object", return_value=b"tag\n"):
             with self.assertRaisesRegex(ValueError, "does not name a commit"):
+                r.review_reference_commits(ROOT, "1" * 40, {})
+
+    def test_reference_keeps_the_initial_manifest_anchor(self):
+        package = ROOT / r.custody.DESIGN
+        initial_manifest = (package / r.custody.ATTACH
+                            / "history/initial-v0302-SHA256SUMS.txt").read_bytes()
+        self.assertEqual(r.custody.digest(initial_manifest), r.custody.INITIAL_MANIFEST_SHA256)
+        self.assertNotEqual(r.custody.digest(initial_manifest), r.custody.MANIFEST_SHA256)
+
+        def read_source(root, kind, name):
+            if kind == "-t":
+                return b"commit\n"
+            if kind == "tree":
+                self.assertIn(name.split(":", 1)[0],
+                              (r.DESIGN_SOURCE, r.custody.INITIAL_DESIGN_COMMIT))
+                return b"same initial tree"
+            if name == f"{r.DESIGN_SOURCE}:{r.custody.DESIGN}/{r.custody.MANIFEST}":
+                return initial_manifest
+            return b"changed initial payload"
+
+        # The old anchor must be accepted despite the new attachment manifest;
+        # an altered old payload must still be rejected independently.
+        with patch.object(r, "git_object", side_effect=read_source):
+            with self.assertRaisesRegex(ValueError, "design source payload differs"):
                 r.review_reference_commits(ROOT, "1" * 40, {})
 
     def test_range_and_row_identity(self):

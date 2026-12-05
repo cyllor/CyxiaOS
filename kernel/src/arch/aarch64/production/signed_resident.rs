@@ -76,16 +76,21 @@ mod budget_trace;
 #[path = "signed_resident/snapshots.rs"]
 mod snapshots;
 
+pub(super) const fn role_dispatch_enabled(role: Role) -> bool {
+    crate::CONTROL_PLANE_ENABLED || matches!(role, Role::Supervisor)
+}
+
 const CLOCK: u16 = 1;
 const YIELD: u16 = 1 << 1;
 const SLEEP: u16 = 1 << 2;
 const DENIED: u16 = 1 << 3;
 const EVIDENCE_WINDOWS: u64 = 4;
 const RECOVERY_NS: u64 = CLASS_LIMITS[Class::Recovery as usize];
-const LOAD_EVIDENCE: bool = cfg!(all(
-    cyxia_startup_catalog,
-    feature = "v020-production-sec-s-load"
-));
+const LOAD_EVIDENCE: bool = crate::CONTROL_PLANE_ENABLED
+    && cfg!(all(
+        cyxia_startup_catalog,
+        feature = "v020-production-sec-s-load"
+    ));
 const CONSOLE_TURN_NS: u64 = 1_000_000;
 const CONSOLE_RETRY_NS: u64 = 1_000_000;
 const MAX_WALL_NS: u64 = 50_000_000;
@@ -409,7 +414,7 @@ impl Services {
         Ok(Self {
             grants,
             selectors: core::array::from_fn(|index| {
-                if grants.control_caps(index) == 0 {
+                if grants.control_caps(index) == 0 || !role_dispatch_enabled(ROLES[index]) {
                     0
                 } else {
                     selector_base | (0xc000 + index as u64)
@@ -441,9 +446,10 @@ impl Services {
             }
         }
         #[cfg(cyxia_business_package)]
-        if self.grants.control_caps(index)
-            & cyxia_kernel_core::control_plane::role_manifest_v0199::SNAPSHOT
-            != 0
+        if crate::CONTROL_PLANE_ENABLED
+            && self.grants.control_caps(index)
+                & cyxia_kernel_core::control_plane::role_manifest_v0199::SNAPSHOT
+                != 0
         {
             return super::signed_d01::target(boot_epoch).object.id;
         }
@@ -539,11 +545,22 @@ impl Services {
             security.generation,
         )?;
         if self.grants != RoleServices::NONE {
+            // The verified roster keeps every identity. A detached role has
+            // no execution turn to accept or drain a newly opened IPC route.
+            let dispatch_mask = ROLES.iter().enumerate().fold(0u8, |mask, (index, role)| {
+                mask | (u8::from(role_dispatch_enabled(*role)) << index)
+            });
             self.objects = Some(
                 signed_syscalls::Objects::new(
                     Some(signed_syscalls::ObjectGrant {
-                        task_query_mask: self.grants.task_query_mask,
-                        ipc_peers: self.grants.ipc_peers,
+                        task_query_mask: self.grants.task_query_mask & dispatch_mask,
+                        ipc_peers: core::array::from_fn(|index| {
+                            if dispatch_mask & (1 << index) != 0 {
+                                self.grants.ipc_peers[index] & dispatch_mask
+                            } else {
+                                0
+                            }
+                        }),
                     }),
                     members,
                     boot_epoch,
@@ -572,8 +589,9 @@ impl Services {
         members: &[NativeRole; ROLE_COUNT],
     ) -> Result<bool, Fault> {
         use cyxia_kernel_core::control_plane::role_manifest_v0199::SNAPSHOT;
-        if !signed_control::requires_deterministic_control(self.grants)
-            && !(0..ROLE_COUNT).any(|index| self.grants.control_caps(index) & SNAPSHOT != 0)
+        if !crate::CONTROL_PLANE_ENABLED
+            || (!signed_control::requires_deterministic_control(self.grants)
+                && !(0..ROLE_COUNT).any(|index| self.grants.control_caps(index) & SNAPSHOT != 0))
         {
             return Ok(false);
         }
@@ -1475,7 +1493,10 @@ fn qualify_role_services(
             config.digest(),
             super::role_loader::lifecycle_package_digests(),
         )?;
-        if !cfg!(cyxia_business_package) && signed_control::requires_deterministic_control(grants) {
+        if crate::CONTROL_PLANE_ENABLED
+            && !cfg!(cyxia_business_package)
+            && signed_control::requires_deterministic_control(grants)
+        {
             return Err(SvcError::Unauthorized);
         }
         Ok(grants)
@@ -1602,6 +1623,10 @@ fn turn(
     execution: &Execution,
     services: &mut Services,
 ) -> Result<bool, Fault> {
+    let member = manifest.manifest().members[index];
+    if !role_dispatch_enabled(member.role) {
+        return Ok(false);
+    }
     #[cfg(cyxia_startup_catalog)]
     if !matches!(task.recovery, RoleRecovery::Live) {
         return Ok(false);
@@ -1610,7 +1635,6 @@ fn turn(
     if start.wall / WINDOW_NS != window || start.wall < task.wake_ns {
         return Ok(false);
     }
-    let member = manifest.manifest().members[index];
     let (class, domain, quota) = reservation(member.role, round);
     #[cfg(cyxia_startup_catalog)]
     let quota = {
@@ -2434,7 +2458,7 @@ fn run_tasks(
     // drains these nine frames. Its owners can already use ordinary credit.
     let boot_actors = manifest.members.map(|member| member.actor);
     #[cfg(cyxia_business_package)]
-    let control_open = signed_control::native_active();
+    let control_open = crate::CONTROL_PLANE_ENABLED && signed_control::native_active();
     #[cfg(not(cyxia_business_package))]
     let control_open = false;
     let mut ready_record = Some(0);
@@ -2442,7 +2466,7 @@ fn run_tasks(
         let now = now_ns();
         let window = now / WINDOW_NS;
         let roster_reported = ready_record.is_none();
-        let dispatch_ready = roster_reported || control_open;
+        let dispatch_ready = roster_reported || control_open || !crate::CONTROL_PLANE_ENABLED;
         if dispatch_ready && window >= next_window {
             #[cfg(cyxia_startup_catalog)]
             if !standalone_load && next_boundary(now)? - now >= MAX_WALL_NS {
@@ -2519,11 +2543,13 @@ fn run_tasks(
             // Resume interrupted settlement before exposing any plan query
             // in the new window. The receipt carries the scheduler's time.
             #[cfg(cyxia_business_package)]
-            if signed_control::native_pending() {
+            if control_open && signed_control::native_pending() {
                 advance_control(budget, &mut control_poll_ns)?;
             }
             #[cfg(cyxia_business_package)]
-            refresh_control_snapshot_if_due(budget)?;
+            if crate::CONTROL_PLANE_ENABLED {
+                refresh_control_snapshot_if_due(budget)?;
+            }
             let policy = boot.policy().map_err(|_| Error::Denied)?;
             let live = manifest.validated_lifecycle()?;
             // A paid storage operation can cross a window before dispatch.
@@ -2533,7 +2559,8 @@ fn run_tasks(
             let mut continuations = [false; ROLE_COUNT];
             for (index, task) in tasks.iter_mut().enumerate() {
                 #[cfg(cyxia_business_package)]
-                if live.manifest().members[index].role == Role::Security
+                if crate::CONTROL_PLANE_ENABLED
+                    && live.manifest().members[index].role == Role::Security
                     && now_ns() / WINDOW_NS == role_window
                 {
                     // A busy business scheduler can defer the opening sample.
@@ -2550,7 +2577,8 @@ fn run_tasks(
                     services,
                 )?;
                 #[cfg(cyxia_business_package)]
-                if live.manifest().members[index].role == Role::Publisher
+                if control_open
+                    && live.manifest().members[index].role == Role::Publisher
                     && signed_control::native_pending()
                     && now_ns() >= control_poll_ns
                 {
@@ -2578,7 +2606,7 @@ fn run_tasks(
                     }
                 }
                 #[cfg(cyxia_business_package)]
-                if signed_control::native_pending() && now_ns() >= control_poll_ns {
+                if control_open && signed_control::native_pending() && now_ns() >= control_poll_ns {
                     advance_control(budget, &mut control_poll_ns)?;
                 }
             }
@@ -2680,7 +2708,7 @@ fn run_tasks(
             }
         }
         #[cfg(cyxia_business_package)]
-        if dispatch_ready && signed_control::native_pending() {
+        if control_open && dispatch_ready && signed_control::native_pending() {
             if now_ns() >= control_poll_ns {
                 advance_control(budget, &mut control_poll_ns)?;
             }
@@ -3216,7 +3244,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
         fence(info, budget, OutputQueue::new(), fault);
     }
     #[cfg(cyxia_business_package)]
-    {
+    let control_attached = {
         let requires_control =
             match services.install_control(&mut budget, &policy, control_config, &manifest.members)
             {
@@ -3258,7 +3286,10 @@ pub(super) fn run(info: &BootInfo) -> ! {
             }
             Err(error) => fence(info, budget, OutputQueue::new(), error.into()),
         }
-    }
+        control_readiness.is_some()
+    };
+    #[cfg(not(cyxia_business_package))]
+    let control_attached = false;
     #[cfg(all(cyxia_resident_net, not(cyxia_business_package)))]
     if let Err(error) = network_worker::open(policy.boot_epoch()) {
         fence(info, budget, OutputQueue::new(), error.into());
@@ -3275,6 +3306,12 @@ pub(super) fn run(info: &BootInfo) -> ! {
             u64::from(identity.listener().listen_port),
         );
     }
+    report(
+        "CYXIA_CONTROL_PLANE",
+        u64::from(crate::CONTROL_PLANE_ENABLED),
+        u64::from(control_attached),
+        policy.boot_epoch(),
+    );
     let mut pending = OutputQueue::new();
     let Err(fault) = run_tasks(
         info,

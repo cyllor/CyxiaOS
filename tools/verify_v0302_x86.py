@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot the x86 V0.30.2 trial and verify CPU0 executes user workloads."""
+"""Verify the x86 boot mode, native user execution and IPC on QEMU."""
 from __future__ import annotations
 
 import argparse
@@ -21,9 +21,19 @@ TURN = re.compile(
     rb" returned_ns=\d+ local_syscalls=\d+ source=HPET_WALL cpu_billing=false\r?$",
     re.MULTILINE,
 )
+CONTROL_LABEL = b"CYXIA_CONTROL_PLANE"
 
 
-def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float) -> dict:
+def verify_control_state(serial: bytes, mode: str) -> None:
+    pc.require(mode in ("on", "off"), "invalid control plane expectation")
+    enabled = b"true" if mode == "on" else b"false"
+    expected = CONTROL_LABEL + b" enabled=" + enabled + b" attachment=absent"
+    observed = [line for line in serial.splitlines() if line.split(maxsplit=1)[:1] == [CONTROL_LABEL]]
+    pc.require(observed == [expected], f"expected one x86 control state for {mode}, got {observed!r}")
+
+
+def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float,
+             *, control_plane: str) -> dict:
     output.mkdir()
     disk = output / "scratch.raw"
     with disk.open("xb") as stream:
@@ -47,6 +57,7 @@ def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float) 
                     pc.require(len(capture) <= 1024 * 1024, "guest serial exceeded 1 MiB")
 
             wait_for(b"CYXIA_OS_BOOT architecture=x86_64 profile=os-runtime", b"cyxia:/> ")
+            verify_control_state(bytes(capture), control_plane)
             start = len(capture)
             vm.stdin.write(b"posix run demo\n")
             wait_for(b"POSIX EL0 C program: PASS", b"USER pid=1 Exited code=0 ", start=start)
@@ -60,6 +71,7 @@ def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float) 
             vm.stdin.write(b"ai system\n")
             wait_for(f"AI_SYSTEM schema=1 architecture=x86_64 cpus={cpus} ".encode(),
                      b"AI_SYSTEM_END", start=start)
+            verify_control_state(bytes(capture[start:]), control_plane)
             rows = {}
             for label, slot, enters, syscalls, faults in TURN.findall(capture[start:]):
                 cpu, entries, calls, faults = map(int, (slot, enters, syscalls, faults))
@@ -72,7 +84,9 @@ def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float) 
             if cpus > 1:
                 pc.require(any(rows.get(cpu, 0) > 0 for cpu in range(1, cpus)),
                            "application CPU user execution receipt missing")
-            result.update(status="PASS", user_syscalls=rows)
+            result.update(status="PASS", user_syscalls=rows, control_plane=control_plane,
+                          control_rpc_attached=False,
+                          native_ipc_verified=cpus > 1)
         except (OSError, ValueError) as error:
             result["error"] = str(error)
         finally:
@@ -82,6 +96,7 @@ def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float) 
                     vm.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     vm.kill()
+                    vm.wait(timeout=2)
             (output / "uart.log").write_bytes(capture)
     return result
 
@@ -92,6 +107,8 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--qemu", default="qemu-system-x86_64")
     parser.add_argument("--timeout", type=float, default=25)
+    parser.add_argument("--control-plane", choices=("on", "off"), default="on",
+                        help="expected control plane mode from the build manifest")
     args = parser.parse_args()
     pc.require(1 <= args.timeout <= 60, "invalid QEMU timeout")
     with native_lease(pc.prepare_native_lock(DEFAULT_NATIVE_LOCK)):
@@ -99,6 +116,8 @@ def main() -> int:
         manifest = os_x86.validate_build(args.build)
         pc.require(manifest["features"] == ["os-runtime", "v0302-candidate"],
                    "build the base x86 OS with --feature v0302-candidate")
+        pc.require(manifest.get("control_plane") == args.control_plane,
+                   "build manifest control plane mode differs from the requested mode")
         output = pc.fresh_output(args.output)
         binary = pc.executable(args.qemu)
         image = args.build / "boot.bin"
@@ -106,12 +125,14 @@ def main() -> int:
             "scope": "x86 unified CPU development runtime",
             "proof_class": "RUNTIME_QEMU",
             "formal_verdict": False,
+            "control_plane": args.control_plane,
             "boot_sha256": manifest["artifacts"]["boot.bin"],
             "source_sha256": manifest["source_sha256"],
             "qemu_sha256": pc.sha(binary),
             "qemu_version": pc.version(binary),
             "verifier_sha256": pc.sha(__file__),
-            "runs": [run_case(binary, image, output / str(cpus), cpus, args.timeout)
+            "runs": [run_case(binary, image, output / str(cpus), cpus, args.timeout,
+                              control_plane=args.control_plane)
                      for cpus in (1, 2, 4)],
         }
         pc.write_json(output / "summary.json", result)

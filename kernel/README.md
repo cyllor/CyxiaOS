@@ -57,6 +57,28 @@ PC 的 `os-runtime` 复用共享桌面服务和 Linux64 子集。CPU0 准备
 私有页表、转移用户上下文到 AP，整批退出和页表撤销后再处理文件/设备等共享服务。
 该阶段仍有明确的串行服务边界；完整 COSMIC、网络和更大规模调度继续推进。
 
+## 控制面接入开关
+
+`CYXIA_CONTROL_PLANE` 在构建镜像时读取。省略该配置等同于 `on`，手动设为 `off` 可关闭接入。
+构建只接受 `on` 和 `off`。修改后重新构建并从新镜像启动。
+
+AArch64 签名常驻镜像在开启且签名目录提供相应授权时，执行控制器和发布者的就绪流程。
+关闭后，业务继续按本地规则执行。签名启动、端点授权、预算和持久恢复仍由本机检查。
+签名常驻串口的 `CYXIA_CONTROL_PLANE` 记录配置值、确定性控制面接入结果和 `BootEpoch`。
+x86 `os-runtime` 在启动和 `ai system` 中报告配置及实际接入状态。当前 x86 运行时报告 `attachment=absent`。
+
+```sh
+# 对使用 CYXIA_STARTUP_CATALOG_DIR 的 AArch64 签名部署关闭接入
+CYXIA_CONTROL_PLANE=off cargo build --release --locked --offline -p cyxia-kernel \
+  --target aarch64-unknown-none-softfloat --features prototype-memory,v0302-candidate
+
+# 构建并检查 x86 独立运行镜像
+CYXIA_CONTROL_PLANE=off python3 -B tools/os_x86.py build \
+  --profile release --feature v0302-candidate --output artifacts/v0302-x86-off
+python3 -B tools/verify_v0302_x86.py --control-plane off \
+  --build artifacts/v0302-x86-off --output artifacts/v0302-x86-off-smoke
+```
+
 ## 新代码放置规则
 
 - 新的 CPU 机制放入 `crates/arch-*`；内核启动/异常接线放入对应 `src/arch/`。

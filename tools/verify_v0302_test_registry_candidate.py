@@ -13,10 +13,21 @@ from .verify_v0199_verdicts import STABLE_CASES, strict_json
 
 CANDIDATE = Path("docs/design/v0.30.2-test-registry-candidate.json")
 CLASSES = {"Q": "RUNTIME_QEMU", "S": "STATIC_EL1", "M": "MODEL_CHECK", "A": "ARCH_A53"}
-DECLARATION = re.compile(r"适用证明：([SQMA、]+)(（能力适用时）)?。")
+DECLARATION = re.compile(r"适用证明：([SQMA](?:、[SQMA])*)(（(?:能力|相关硬件证明)适用时）)?。")
+ATTACHMENT_REVISION = "v0.30.2-attachment-r1"
+ATTACHMENT_DECLARATION = re.compile(
+    r"下列([1-9]\d*)个 V302-CP 文本 ID 为本次新增，semantic_revision=([^，]+)，全部 status=NOT_RUN。"
+)
 
 
 def new_cases(paragraphs, expected):
+    attachment_ids = {test_id for test_id in expected if test_id.startswith("V302-CP")}
+    if attachment_ids:
+        revisions = [match for paragraph in paragraphs
+                     if (match := ATTACHMENT_DECLARATION.match(paragraph))]
+        custody.require(len(revisions) == 1 and int(revisions[0][1]) == len(attachment_ids)
+                        and revisions[0][2] == ATTACHMENT_REVISION,
+                        "attachment test semantic revision declaration differs")
     cases = {}
     for index, paragraph in enumerate(paragraphs):
         test_id, _, title = paragraph.partition(" ")
@@ -27,15 +38,21 @@ def new_cases(paragraphs, expected):
         assertion = paragraphs[index + 1]
         declaration = DECLARATION.match(assertion)
         custody.require(declaration is not None, f"{test_id}: missing proof declaration")
+        classes = declaration[1].split("、")
+        custody.require(len(classes) == len(set(classes)), f"{test_id}: duplicate proof class")
+        custody.require(not declaration[2] or classes[-1] == "A",
+                        f"{test_id}: ambiguous conditional proof")
         cases[test_id] = {
             "id": test_id,
             "source_module": "F15",
-            "introduced_in": "v0.30.2",
+            "introduced_in": ATTACHMENT_REVISION if test_id in attachment_ids else "v0.30.2",
             "title": title,
             "assertion_sha256": custody.digest(assertion.encode("utf-8")),
-            "declared_proof_classes": [CLASSES[label] for label in declaration[1].split("、")],
+            "declared_proof_classes": [CLASSES[label] for label in classes],
             "conditional_proof_classes": ["ARCH_A53"] if declaration[2] else [],
         }
+        if test_id in attachment_ids:
+            cases[test_id]["semantic_revision"] = ATTACHMENT_REVISION
     custody.require(cases.keys() == expected, "new case declaration set differs")
     return cases
 
@@ -49,7 +66,7 @@ def build_registry(root):
     expected_legacy = set(STABLE_CASES.values())
     declared, paragraphs = review.proof_table(f15_bytes, expected_legacy)
     explicit, revision_digest = review.explicit_revisions(paragraphs, expected_legacy)
-    direct_source, _ = review.proof_table((root / f15["source_path"]).read_bytes(), expected_legacy)
+    previous_design, direct_source = review.historical_proof_tables(root, mapping)
     old_inventory = (root / review.historical.INVENTORY).read_bytes()
     old_inventory_digest = custody.digest(old_inventory)
     lock = review.historical_lock(root)
@@ -63,17 +80,17 @@ def build_registry(root):
     )
     delta = review.source_differences(lock["sources"], observed)
     if old_inventory_digest == frozen_digest:
-        custody.require(not delta and legacy == declared,
+        custody.require(not delta and review.differences(declared, legacy) == [
+                            {"id": "M14", "design_missing_in_legacy": ["ARCH_A53"],
+                             "legacy_additional_preserve": []}],
                         "frozen historical sources or proof declarations require reconciliation")
     else:
-        # R11 added M14 ARCH_A53. Preserve that obligation in the pending
-        # review record without approving it, changing the old lock, or
-        # silently accepting any other drift in historical sources.
+        # attachment-r1 now lists the R11 M14 ARCH_A53 obligation. Exact
+        # equality preserves every other proof, while historical attribution
+        # remains pending and the frozen V0.20 lock is not rewritten.
         custody.require(delta == [{"path": inventory_path, "locked": frozen_digest,
                                   "observed": review.M14_INVENTORY_SHA256}]
-                        and review.differences(declared, legacy) == [
-                            {"id": "M14", "design_missing_in_legacy": [],
-                             "legacy_additional_preserve": ["ARCH_A53"]}],
+                        and legacy == declared,
                         "recorded R11 source or proof delta requires reconciliation")
     old_numbers = {name: number for number, name in STABLE_CASES.items()}
     cases = {}
@@ -89,14 +106,17 @@ def build_registry(root):
             "declared_proof_classes": sorted(declared[legacy_name]),
         }
     cases.update(new_cases(paragraphs, set(mapping["new_v302_test_ids"])))
-    pending = review.historical_preservation_review(declared, legacy, direct_source)
+    pending = review.historical_preservation_review(declared, legacy, direct_source, previous_design)
     return {
         "schema": "cyxia-v0302-test-registry-candidate/v1",
         "status": "DRAFT",
         "G0": "REVIEW_PENDING",
         "G1": "NOT_READY",
         "runtime_status": "NOT_RUN",
-        "design_commit": verified["design_commit"],
+        "document_revision": verified["document_revision"],
+        "source_commit": verified["source_commit"],
+        "initial_design_commit": verified["initial_design_commit"],
+        "initial_manifest_sha256": verified["initial_manifest_sha256"],
         "design_manifest_sha256": verified["manifest_sha256"],
         "f15_sha256": custody.digest(f15_bytes),
         "explicit_revision_source_sha256": revision_digest,

@@ -10,7 +10,7 @@
 
 CPU、任务、服务、分片及队列规模由 `HardwareCapabilities`、`ImplementationLimits`、`DeploymentProfile` 和资源准入共同约束。参考配置不构成架构上限；ABI、密码学与介质格式常量仍按各自版本保持精确语义。原生单机边界、容器与 guest/host 能力声明继续有效。
 
-直接输入为 `cyllor/CyxiaOS` 的 `work/v0302-unified-cpu-refactor` 分支提交 `ef8557739f8b6f2175cbd10bf3c3b3bb701f9d90` 中的 V0.30.2 文档。初始 V0.30.2 固定设计提交 `9fa707058cbd93fa0489e48c983e081271c80da1` 及更早 V0.30.1 来源单独保留；历史散列不冒充当前内容。此次同步只更新设计文档，未修改 Rust、机器 Schema、CI 工作流或软件验收基线。
+直接输入为 `cyllor/CyxiaOS` 的 `work/v0302-unified-cpu-refactor` 分支提交 `ef8557739f8b6f2175cbd10bf3c3b3bb701f9d90` 中的 V0.30.2 文档。初始 V0.30.2 固定设计提交 `9fa707058cbd93fa0489e48c983e081271c80da1` 及更早 V0.30.1 来源单独保留；历史散列不冒充当前内容。此次同步更新设计文档及配套来源校验、证明核对和文本候选登记，未修改 Rust、运行时机器 Schema、CI 工作流或历史软件验收基线。
 
 ## 1. 完整分册
 

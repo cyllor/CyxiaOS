@@ -2,6 +2,16 @@
 //! This is observability, not an additional resource authority or model coordinator.
 use core::fmt::Write;
 
+/// Report the boot preference and this desktop composition's attachment state.
+#[cfg(target_arch = "x86_64")]
+pub(crate) fn control_plane_status(out: &mut impl Write) -> core::fmt::Result {
+    writeln!(
+        out,
+        "CYXIA_CONTROL_PLANE enabled={} attachment=absent\r",
+        crate::CONTROL_PLANE_ENABLED
+    )
+}
+
 pub fn poll(shell: &mut cyxia_shell::Shell, out: &mut impl Write) {
     if shell.take_objects_request() {
         let _ = writeln!(
@@ -27,6 +37,8 @@ pub fn poll(shell: &mut cyxia_shell::Shell, out: &mut impl Write) {
         crate::machine::runtime::online_cpus().count_ones(),
         crate::os::memory_bytes()
     );
+    #[cfg(target_arch = "x86_64")]
+    let _ = control_plane_status(out);
     let _ = shell.ai_status(out);
     super::user::ai_status(out);
     super::storage::ai_status(out);
