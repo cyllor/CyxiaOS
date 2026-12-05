@@ -35,8 +35,15 @@ def inspect_elf(b):
                               and other // 4096 <= (start + ms - 1) // 4096),
                          'page-level W^X conflict')
         loads.append(dict(pa=pa,va=va,mem=ms,size=fs,offset=off,flags=fl))
-    need(any(s['flags']&1 and s['va']<=entry<s['va']+s['size'] for s in loads),'entry not executable')
+    # A64 instructions are four bytes. The reference bare-metal entry must
+    # be entirely file-backed by an executable LOAD, not a partial instruction
+    # followed by zero-filled memory. This is a profile rule, not an ELF64 ABI.
+    entry_loads=[s for s in loads if s['flags']&1 and s['va']<=entry
+                 and entry+4<=s['va']+s['size']]
+    need(len(entry_loads)==1,'entry not executable')
     need(entry==0x40200000,'incorrect bare-metal entry')
+    s=entry_loads[0]
+    need(s['pa']+entry-s['va']==0x40200000,'incorrect physical boot entry')
     return dict(entry=entry,loads=loads)
 
 def symbol(b,name):
