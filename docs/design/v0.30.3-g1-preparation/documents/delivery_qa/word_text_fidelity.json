@@ -1,0 +1,22 @@
+{
+  "files": [
+    {
+      "markdown": "v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/CyxiaOS-V0.30.3_G1契约与验证准备.md",
+      "docx": "v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/CyxiaOS-V0.30.3_G1契约与验证准备.docx",
+      "markdown_sha256": "fb5f91ea3550f49fd602a24cf035bfff5834ef4b70f15770ac9a569a9a80aade",
+      "docx_sha256": "1ced9071eea1a611f22f7998160c94a67e21762a3d2e91c098f4baf1065dcd0b",
+      "expected_blocks": 430,
+      "actual_blocks": 430,
+      "text_blocks_equal": true,
+      "expected_tables": 14,
+      "actual_tables": 14,
+      "table_row_cell_topology_equal": true,
+      "explicit_markdown_links": 9,
+      "missing_explicit_hyperlink_targets": {},
+      "passed": true
+    }
+  ],
+  "file_count": 1,
+  "all_passed": true,
+  "scope": "All ordered visible body and table-cell text, table row/cell topology, explicit Markdown hyperlink destinations. Native numbering and whitespace wrapping excluded. Does not replace per-page visual QA."
+}

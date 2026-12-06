@@ -9,6 +9,7 @@ import sys
 
 from . import reconcile_v0302_proof_review as review
 from . import verify_v0302_design_custody as custody
+from . import v0302_registry_r3 as r3
 from .verify_v0199_verdicts import STABLE_CASES, strict_json
 
 CANDIDATE = Path("docs/design/v0.30.2-test-registry-candidate.json")
@@ -108,7 +109,7 @@ def build_registry(root):
         }
     cases.update(new_cases(paragraphs, set(mapping["new_v302_test_ids"])))
     pending = review.historical_preservation_review(declared, legacy, direct_source, previous_design)
-    return {
+    base_registry = {
         "schema": "cyxia-v0302-test-registry-candidate/v1",
         "status": "DRAFT",
         "G0": "REVIEW_PENDING",
@@ -125,6 +126,7 @@ def build_registry(root):
         "pending_historical_proofs": [dict(row, id=f"SEC-{row['id']}") for row in pending],
         "cases": [cases[test_id] for test_id in sorted(cases)],
     }
+    return r3.extend(root, base_registry, CLASSES)
 
 
 def verify(root, raw):

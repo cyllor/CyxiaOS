@@ -1,0 +1,52 @@
+{
+  "kind": "validator_cli_negative_integration_checks_not_os_tests",
+  "case_count": 3,
+  "all_expected_nonzero_exits_observed": true,
+  "cases": [
+    {
+      "case": "forged_formal_pass",
+      "mutation_target": "records",
+      "expected_error": "FORMAL_VERDICT_FORBIDDEN",
+      "exit_code": 2,
+      "observed_codes": [
+        "FORMAL_VERDICT_FORBIDDEN"
+      ],
+      "expected_nonzero_observed": true,
+      "stdout": "{\"structure_valid\": false, \"gate\": \"NOT_READY\", \"identity_count\": 207, \"open_freeze_gap_count\": 72, \"selftest_cases\": null, \"selftests_ok\": null, \"exit_code\": 2}",
+      "stderr": "",
+      "formal_gate": "NOT_READY",
+      "formal_gate_promotion": false
+    },
+    {
+      "case": "duplicate_record_id",
+      "mutation_target": "records",
+      "expected_error": "RECORD_ID_COLLISION",
+      "exit_code": 2,
+      "observed_codes": [
+        "RECORD_ID_COLLISION"
+      ],
+      "expected_nonzero_observed": true,
+      "stdout": "{\"structure_valid\": false, \"gate\": \"NOT_READY\", \"identity_count\": 207, \"open_freeze_gap_count\": 72, \"selftest_cases\": null, \"selftests_ok\": null, \"exit_code\": 2}",
+      "stderr": "",
+      "formal_gate": "NOT_READY",
+      "formal_gate_promotion": false
+    },
+    {
+      "case": "removed_inherited_id",
+      "mutation_target": "inventory",
+      "expected_error": "INHERITED_BYTES_CHANGED",
+      "exit_code": 2,
+      "observed_codes": [
+        "CATALOG_COUNT_MISMATCH",
+        "CATALOG_ID_COLLISION",
+        "INHERITED_BYTES_CHANGED",
+        "REGISTER_ID_SET_MISMATCH"
+      ],
+      "expected_nonzero_observed": true,
+      "stdout": "{\"structure_valid\": false, \"gate\": \"NOT_READY\", \"identity_count\": 206, \"open_freeze_gap_count\": 72, \"selftest_cases\": null, \"selftests_ok\": null, \"exit_code\": 2}",
+      "stderr": "",
+      "formal_gate": "NOT_READY",
+      "formal_gate_promotion": false
+    }
+  ]
+}

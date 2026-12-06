@@ -1,0 +1,12 @@
+{
+  "status": "completed",
+  "script_sha256": "8275dd8848f078aa022598a526772d1a3cb558121dbb467656373fe3f149884a",
+  "normal_model_closures": 3,
+  "guard_mutations_detected": 10,
+  "required_coverage_count": 51,
+  "limit_check_expected_exit": 1,
+  "limit_check_actual_exit": 1,
+  "limit_check_prevents_success": true,
+  "bound_scope": "small finite design state spaces; no runtime or formal proof claim",
+  "contract_sha256": "9a0e7436b64992cb9ec8e6e6c86b22f5b893cda7b2c87631f40af1cb7142c09b"
+}

@@ -1,0 +1,38 @@
+{
+  "reviewer": "core_contracts_visual_review",
+  "scope": "Assigned final rendered original-resolution pages 7 through 10 only.",
+  "method": "每页分别通过 view_image 查看原始 page-N.png；未用文本提取或缩略图代替。",
+  "pages_viewed": [
+    7,
+    8,
+    9,
+    10
+  ],
+  "all_assigned_pages_actually_viewed": true,
+  "blocking_issues": 0,
+  "minor_observations": [
+    {
+      "pages": [
+        9,
+        10
+      ],
+      "severity": "minor_nonblocking",
+      "description": "第9页末的 CDCF-T02 测试标识在连字符后跨页，T02/08/11/12/17 在第10页继续；字符完整，可从上下文理解，不影响条款内容。"
+    }
+  ],
+  "notes": [
+    "第7→8页定时器状态表续页重复表头，所有行完整。",
+    "第9页模型计数为最终修正后的 175 状态／486 边，表格文字均完整。",
+    "未见文本重叠、裁切、缺字、乱码或无法阅读的单元格。"
+  ],
+  "docx": "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/CyxiaOS-V0.30.3_G1契约与验证准备.docx",
+  "docx_sha256": "1ced9071eea1a611f22f7998160c94a67e21762a3d2e91c098f4baf1065dcd0b",
+  "pdf": "/workspace/scratch/0c4d84b809bd/v0303_g1_work/render/CyxiaOS-V0.30.3_G1契约与验证准备.pdf",
+  "pdf_sha256": "ee88ad67a8dc164ba7027da5cb9a91f05013c6345218fa0253b5293382a5d82e",
+  "page_png_sha256": {
+    "7": "094dcd1fdd48e296a2de5ccc4a9a3a8086f7b456839f41b35784575ab5a4f1d2",
+    "8": "8235654603d8ab59a9c55ed7c84ccd4595ff768a1f48b1659f4813ac0d86ce8d",
+    "9": "36c6ef45bc65907a1d5d46a15b85d914a6e87736fe6e158fd3599a583c7713bc",
+    "10": "36fb6c243bf6dbb12a6c6fa21a7f5a646bfbcf28be6ea96b5d08764850a6cf29"
+  }
+}

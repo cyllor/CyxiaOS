@@ -1,0 +1,138 @@
+{
+  "kind": "independent_metadata_validator_negative_review",
+  "validator_sha256": "9bf03905c618f1ed1c0198c36f616fef51ef99835a92183decbfbda58b7ecfef",
+  "cases": [
+    {
+      "case": "valid_control",
+      "accepted": true,
+      "error_codes": []
+    },
+    {
+      "case": "empty_design_ref",
+      "accepted": true,
+      "error_codes": []
+    },
+    {
+      "case": "unknown_design_null_hash",
+      "accepted": true,
+      "error_codes": []
+    },
+    {
+      "case": "formal_pass",
+      "accepted": false,
+      "error_codes": [
+        "FORMAL_VERDICT_FORBIDDEN"
+      ]
+    },
+    {
+      "case": "int_zero_as_false",
+      "accepted": false,
+      "error_codes": [
+        "FREEZE_CLAIM_FORBIDDEN"
+      ]
+    },
+    {
+      "case": "unknown_proof_class",
+      "accepted": false,
+      "error_codes": [
+        "UNKNOWN_PROOF_CLASS",
+        "AUXILIARY_PROOF_CLASS_FORBIDDEN"
+      ]
+    },
+    {
+      "case": "missing_checker_hash",
+      "accepted": false,
+      "error_codes": [
+        "CHECKER_HASH_REQUIRED"
+      ]
+    },
+    {
+      "case": "missing_artifact_hash",
+      "accepted": false,
+      "error_codes": [
+        "ARTIFACT_HASH_MISMATCH"
+      ]
+    },
+    {
+      "case": "artifact_path_escape",
+      "accepted": false,
+      "error_codes": [
+        "ARTIFACT_PATH_INVALID"
+      ]
+    },
+    {
+      "case": "checker_path_escape",
+      "accepted": false,
+      "error_codes": [
+        "CHECKER_PATH_INVALID"
+      ]
+    },
+    {
+      "case": "new_id_in_legacy_wire",
+      "accepted": false,
+      "error_codes": [
+        "LEGACY_V4_ID_FORBIDDEN",
+        "WIRE_OUTPUT_FORBIDDEN"
+      ]
+    },
+    {
+      "case": "checker_symlink_escape",
+      "accepted": false,
+      "error_codes": [
+        "CHECKER_PATH_INVALID"
+      ]
+    },
+    {
+      "case": "missing_207_entry",
+      "accepted": false,
+      "error_codes": [
+        "CATALOG_COUNT_MISMATCH",
+        "CATALOG_ID_COLLISION",
+        "REGISTER_ID_SET_MISMATCH",
+        "SOURCE_INDEX_MISMATCH"
+      ]
+    }
+  ],
+  "initial_findings": [
+    {
+      "case": "empty_design_ref",
+      "accepted": true,
+      "error_codes": []
+    },
+    {
+      "case": "unknown_design_null_hash",
+      "accepted": true,
+      "error_codes": []
+    }
+  ],
+  "targeted_retest": {
+    "validator_sha256": "28b47d829f057ab13ce49efb10d8212fdcbb77b1aa52f80fd80e97f1f0c0f337",
+    "cases": [
+      {
+        "case": "valid_control",
+        "accepted": true,
+        "error_codes": [],
+        "expected_behavior_observed": true
+      },
+      {
+        "case": "empty_design_ref",
+        "accepted": false,
+        "error_codes": [
+          "DESIGN_REF_MISMATCH"
+        ],
+        "expected_behavior_observed": true
+      },
+      {
+        "case": "unknown_design_null_hash",
+        "accepted": false,
+        "error_codes": [
+          "DESIGN_REF_MISMATCH"
+        ],
+        "expected_behavior_observed": true
+      }
+    ],
+    "all_expected_behaviors_observed": true
+  },
+  "final_unresolved_findings": [],
+  "status": "REPORTED_DEFECT_FIXED_AND_TARGETED_RETEST_PASSED"
+}

@@ -3,7 +3,7 @@ use crate::virtio_platform::Board;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_contracts::BootInfo;
 use cyxia_driver_virtio::{
-    Error, Platform, Transport,
+    Error, Platform,
     block::{BatchedBlock, Operation},
     queue::{BatchMemory, Token},
 };
@@ -577,37 +577,14 @@ impl BlockDevice for NativeDisk {
     }
 }
 fn attach(info: &BootInfo) -> Result<NativeDisk, BootFailure> {
-    let mut selected = None;
-    for resource in info
-        .virtio
-        .get(..info.virtio_count)
-        .ok_or(BootFailure::Device)?
-    {
-        if resource.base.0 < 0x0a000000
-            || resource
-                .base
-                .0
-                .checked_add(resource.len)
-                .is_none_or(|end| end > 0x0a200000)
-        {
-            continue;
-        }
-        let Ok(t) = (unsafe {
-            Transport::attach(
-                (crate::HIGH + resource.base.0) as usize,
-                resource.len as usize,
-            )
-        }) else {
-            continue;
-        };
-        if t.device_id() == 2 {
-            if selected.is_some() {
-                return Err(BootFailure::Device);
-            }
-            selected = Some((t, resource.base.0, resource.irq));
-        }
-    }
-    let (t, base, irq) = selected.ok_or(BootFailure::Device)?;
+    let candidate =
+        crate::virtio_platform::find_mmio(info, cyxia_contracts::virtio::NativeDevice::Block)
+            .map_err(|_| BootFailure::Device)?
+            .ok_or(BootFailure::Device)?;
+    let resource = candidate.resource();
+    let base = resource.base.0;
+    let irq = resource.irq;
+    let t = candidate.bind().map_err(|_| BootFailure::Device)?;
     let device = BatchedBlock::attach(t, unsafe { &mut *core::ptr::addr_of_mut!(QUEUE) }, &Board)
         .map_err(|_| BootFailure::Device)?;
     if device.sectors() != u64::from(TOTAL_BLOCKS) * 8 || device.read_only() {

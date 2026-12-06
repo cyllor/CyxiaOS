@@ -209,8 +209,10 @@ def compile_roles(roles: Path, environment: dict, source_for_role) -> None:
                        cwd=REPO, env=environment, check=True)
 
 
-def build_roles(roles: Path, environment: dict) -> None:
+def build_roles(roles: Path, environment: dict, snapshot_attachment_role=None) -> None:
     def source_for_role(role):
+        if snapshot_attachment_role is not None:
+            return ("sec_ps_recovery.rs" if role == snapshot_attachment_role else "main.rs"), []
         if role in (6, 7, 11):
             return "sec_ps_recovery.rs", []
         if role in (2, 8):
@@ -270,7 +272,7 @@ def build(args) -> None:
                            CYXIA_STARTUP_ROLE_PACKAGES_DIR=str(roles), CARGO_TARGET_DIR=str(target),
                            CYX_CONTROL_CATALOG_DIGEST_HEX=config_hash.hex(),
                            CYX_CONTROL_RULE_HASH_HEX=sha256((catalog / "rule-profile.bin").read_bytes()).hexdigest())
-        build_roles(roles, environment)
+        build_roles(roles, environment, args.snapshot_attachment_role)
         features_net = args.network_catalog is not None
         build_kernel(output / "kernel-prepare.log", environment, features_net)
         inputs = sorted((target / TARGET / "release/build").glob(
@@ -278,7 +280,9 @@ def build(args) -> None:
         require(len(inputs) == 1, "expected one trusted role signing message")
         roster = inputs[0].read_bytes()
         (catalog / "lifecycle-packages.sig").write_bytes(sign(roster))
-        grants, message = prepare_grants(roster, ["6:1", "7:1", "2:0x11", "8:0x60", "11:0x42000"], [], [])
+        rights = ([f"{args.snapshot_attachment_role}:1"] if args.snapshot_attachment_role is not None
+                  else ["6:1", "7:1", "2:0x11", "8:0x60", "11:0x42000"])
+        grants, message = prepare_grants(roster, rights, [], [])
         (catalog / "role-services.bin").write_bytes(grants)
         (catalog / "role-services.sig").write_bytes(sign(message))
         build_kernel(output / "kernel-build.log", environment, features_net)
@@ -291,6 +295,8 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--network-catalog", type=Path, help="disposable deployed TLS fixture assets")
     parser.add_argument("--tls-test-key", type=Path, help="private path for the disposable TLS fixture only")
+    parser.add_argument("--snapshot-attachment-role", type=int, choices=(6, 7),
+                        help="grant only this optional recovery probe its native read-only snapshot")
     args = parser.parse_args()
     if (args.network_catalog is None) != (args.tls_test_key is None):
         parser.error("network fixture requires both the public catalog and its test signer key")

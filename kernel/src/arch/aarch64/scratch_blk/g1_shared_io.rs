@@ -88,13 +88,10 @@ pub(crate) fn start(
     }
     drive_metered(device, checkpoint, |device, checkpoint| {
         let before = device.notify_stats();
-        let mut tokens = [Token {
-            slot: 0,
-            generation: 0,
-        }; ORDINARY];
+        let mut tokens = [None; ORDINARY];
         for (token, sector) in tokens.iter_mut().zip(SECTORS) {
             checkpoint()?;
-            *token = ordinary_read(device, sector)?;
+            *token = Some(ordinary_read(device, sector)?);
         }
         checkpoint()?;
         let filled = device.notify_stats();
@@ -146,7 +143,7 @@ fn ordinary_read(device: &mut ScratchBlock, sector: u64) -> Result<Token, Securi
 
 fn drain_ordinary(
     device: &mut ScratchBlock,
-    tokens: &[Token; ORDINARY],
+    tokens: &[Option<Token>; ORDINARY],
     checkpoint: &mut dyn FnMut() -> Result<(), SecurityError>,
 ) -> Result<(), SecurityError> {
     let mut seen = [false; ORDINARY];
@@ -163,15 +160,15 @@ fn drain_ordinary(
         };
         let i = tokens
             .iter()
-            .position(|&token| token == completed.token)
+            .position(|&token| token == Some(completed.token))
             .ok_or(SecurityError::Conflict)?;
         if seen[i] || completed.operation != Operation::Read(SECTORS[i]) {
             return Err(SecurityError::Conflict);
         }
         let at = HEADER + CHAIN_WORDS * i;
         set(at, SECTORS[i]);
-        set(at + 1, u64::from(completed.token.slot));
-        set(at + 2, completed.token.generation);
+        set(at + 1, u64::from(completed.token.slot()));
+        set(at + 2, completed.token.generation());
         for (offset, word) in Sha256::digest(bytes).chunks_exact(8).enumerate() {
             set(
                 at + 3 + offset,
@@ -210,13 +207,12 @@ pub(super) fn record_transfer(
         || u64::from(stats.descriptors) != get(6)
         || !(0..ORDINARY).all(|i| {
             let at = HEADER + CHAIN_WORDS * i;
-            device.retains_completion(
-                Token {
-                    slot: get(at + 1) as u8,
-                    generation: get(at + 2),
-                },
-                Operation::Read(get(at)),
-            )
+            u8::try_from(get(at + 1))
+                .ok()
+                .and_then(|slot| device.retained_completion(slot))
+                .is_some_and(|(token, op)| {
+                    token.generation() == get(at + 2) && op == Operation::Read(get(at))
+                })
         })
     {
         return Err(SecurityError::Conflict);

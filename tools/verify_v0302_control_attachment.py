@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check AArch64 signed control attachment and capture the ordinary OFF fixture."""
+"""Capture and replay AArch64 signed control attachment and optional role recovery."""
 from __future__ import annotations
 
 import argparse
@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import select
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 import time
@@ -20,7 +21,8 @@ from v020_production_modes import rows
 from v020_production_qemu import connect_qmp, sha, shutdown
 from verify_smp import require
 from verify_v020_role_recovery import (
-    BUSINESS, BUSINESS_READY, CONTROL_READY, PROGRESS, ROLES, WINDOW_NS,
+    BUSINESS, BUSINESS_READY, CONTROL_READY, PROBE_MAGIC, PROBE_OFFSET, PROGRESS,
+    RESTART, ROLE_BYTES, ROLES, WINDOW_NS,
     dump, qemu_command, role_rows,
 )
 from verify_v020_sec_f import clone_raw
@@ -132,22 +134,63 @@ def decode_serial(path: Path) -> list[str]:
     return lines
 
 
-def capture_off(args, report: dict) -> None:
+def check_rotation(lines, backing, epoch, role):
+    """Join stopped EL0 probes to the optional source's signed lifecycle."""
+    require(role in (6, 7) and len(backing) == len(ROLES) * ROLE_BYTES,
+            "invalid signed source role or protected backing extent")
+    states = rows(lines, STATE)
+    require(len(states) == 1 and states[0][0] == 1, "optional source requires enabled control")
+    boot = check_serial(lines, epoch, "on-attached" if states[0][1] else "on-unconfigured")
+    index = ROLES.index(role)
+    generation = boot["signed_roster"][index][2]
+    names = ("V0302_SIGNED_SOURCE_DETACHED", ROLE_STOP, "V0302_SIGNED_SOURCE_REATTACHED", RESTART)
+    roster_end = max(i for i, line in enumerate(lines) if label(line) == ROLE)
+    events = []
+    for i, line in enumerate(lines):
+        name = label(line)
+        if name in names:
+            event = rows([line], name)
+            require(len(event) == 1, "malformed signed lifecycle event")
+            if event[0][0] == role:
+                require(i > roster_end, "optional source rotation predates the signed role roster")
+                events.append((name, *event[0][1:]))
+    require(tuple(event[0] for event in events) == names, "missing or reordered source rotation")
+    retired, stopped, restored, live = events
+    first = (epoch << 16) | (0xc000 + index)
+    require(retired[1:] == (generation, first) and stopped[1] == generation and stopped[2] in (1, 2)
+            and restored[1] == live[1] == generation + 1 and 0x50 <= live[2] < 0x80
+            and restored[2] >> 16 == epoch and (restored[2] & 0xffff) >= 0xc000 + len(ROLES),
+            "source identity, fresh endpoint or recovery ASID differs")
+    probe = struct.unpack_from("<16Q", backing, index * ROLE_BYTES + PROBE_OFFSET)
+    require(probe[:4] == (PROBE_MAGIC | role, epoch, generation + 1, restored[2])
+            and probe[4] == 3 and probe[5] > 0 and 0 < probe[6] <= probe[7] < 1 << 63
+            and probe[13] in (2**64 - 1, 2**64 - 4) and probe[15] == 0,
+            "replacement did not reject the old selector and read a fresh native snapshot")
+    return {"formal_status": "NOT_RUN", "boot_epoch": epoch, "role": role,
+            "retired_generation": generation, "replacement_generation": generation + 1,
+            "retired_selector": first, "replacement_selector": restored[2],
+            "old_selector_errno": probe[13] - 2**64, "snapshot_sequence": probe[5]}
+
+
+def capture_native(args, report: dict) -> None:
     require(0 < args.timeout <= 90 and 0 < args.epoch < 1 << 48,
             "invalid capture timeout or BootEpoch")
     require((args.catalog / "offline-ed25519-pubkey.bin").read_bytes() == TEST_TRUST_ANCHOR,
-            "the OFF fixture requires the public test trust anchor")
+            "the signed fixture requires the public test trust anchor")
     require(sha(args.qemu) == args.qemu_sha256, "unexpected QEMU executable")
     report.update(elf_sha256=sha(args.elf), qemu_sha256=args.qemu_sha256)
     elf = args.elf.read_bytes()
     backing = symbol(elf, "V020_SIGNED_ROLE_BACKING")
     disk = args.output / "disk.raw"
     clone_raw(args.seed, disk)
+    report.update(seed_sha256=sha(disk), source_grant_sha256=sha(args.catalog / "role-services.bin"))
     args.tls_server = None
     deadline = time.monotonic() + args.timeout
     stream, lines, decoder = bytearray(), [], FrameDecoder()
     serial_path = args.output / "serial.bin"
-    with TemporaryDirectory(prefix="cyx-control-off-") as tmp, (args.output / "stderr.txt").open("wb") as stderr:
+    rotation = args.command == "capture-rotation"
+    probe_at = 0.0
+    with TemporaryDirectory(prefix="cyx-control-") as tmp, (args.output / "stderr.txt").open("wb") as stderr:
         socket = Path(tmp) / "q"
         argv, _ = qemu_command(args, disk, socket)
         report["qemu_argv"] = argv
@@ -168,17 +211,40 @@ def capture_off(args, report: dict) -> None:
             machine.execute("qmp_capabilities")
             while time.monotonic() < deadline:
                 receive(0.1)
-                if (any(label(line) in TERMINAL for line in lines)
-                        or len(rows(lines, BUSINESS)) >= 3):
-                    break
-            machine.execute("stop")
+                complete = any(label(line) in TERMINAL for line in lines)
+                if rotation and not complete:
+                    restarted = any(role == args.role for role, _, _ in rows(lines, RESTART))
+                    if restarted and not decoder.buffer and time.monotonic() >= probe_at:
+                        probe_at = time.monotonic() + 0.2
+                        probe = role_rows(machine, args.output, backing)[args.role]
+                        complete = probe[4] == 3 and bool(probe[13])
+                elif not rotation:
+                    complete |= len(rows(lines, BUSINESS)) >= 3
+                if complete:
+                    machine.execute("stop")
+                    while select.select([guest.stdout], [], [], 0)[0]:
+                        receive(0)
+                    if not decoder.buffer:
+                        break
+                    # QMP may pause a multi-byte UART frame halfway through.
+                    # Resume its writer, retaining every byte for replay.
+                    machine.execute("cont")
+            else:
+                machine.execute("stop")
             require(machine.execute("query-status")["status"] == "paused", "QEMU did not stop for readback")
             while select.select([guest.stdout], [], [], 0)[0]:
                 receive(0)
             require(decoder.loss == decoder.corrupt == 0 and not decoder.buffer,
                     "lost, corrupt or incomplete framed UART")
-            report.update(check_serial(lines, args.epoch, "off"))
             probes = role_rows(machine, args.output, backing)
+            if rotation:
+                raw = (args.output / "role-backing.bin").read_bytes()
+                report.update(check_rotation(lines, raw, args.epoch, args.role))
+                boot = rows(lines, ROLE)
+                report["boot_policy_sha256"] = verify_disk(
+                    disk, args.epoch, boot, expected_policy_envelope=(args.catalog / "offline-config.bin").read_bytes())
+                return
+            report.update(check_serial(lines, args.epoch, "off"))
             report["controller_publisher_probes"] = {role: probes[role] for role in (2, 8)}
             require(not any(value for role in (2, 8) for value in probes[role]),
                     "OFF controller or publisher wrote its protected fixture probe")
@@ -212,23 +278,36 @@ def main() -> None:
     serial.add_argument("capture", type=Path)
     serial.add_argument("--epoch", type=int, required=True)
     serial.add_argument("--expect", choices=MODE, required=True)
-    native = variants.add_parser("capture-off", help="run the disposable signed D01 fixture with control OFF")
-    for name in ("qemu", "elf", "seed", "catalog", "output"):
-        native.add_argument(f"--{name}", type=lambda value: Path(value).resolve(), required=True)
-    native.add_argument("--qemu-sha256", required=True)
-    native.add_argument("--epoch", type=int, required=True)
-    native.add_argument("--timeout", type=float, default=45)
+    rotation = variants.add_parser("rotation", help="verify a signed optional source's captured rotation")
+    rotation.add_argument("capture", type=Path, help="framed serial.bin")
+    rotation.add_argument("backing", type=Path, help="stopped role-backing.bin read by QMP")
+    rotation.add_argument("--epoch", type=int, required=True)
+    rotation.add_argument("--role", type=int, choices=(6, 7), required=True)
+    off = variants.add_parser("capture-off", help="run the disposable signed D01 fixture with control OFF")
+    rotate = variants.add_parser("capture-rotation", help="capture a real optional source restart in pinned QEMU")
+    rotate.add_argument("--role", type=int, choices=(6, 7), required=True)
+    for native in (off, rotate):
+        for name in ("qemu", "elf", "seed", "catalog", "output"):
+            native.add_argument(f"--{name}", type=lambda value: Path(value).resolve(), required=True)
+        native.add_argument("--qemu-sha256", required=True)
+        native.add_argument("--epoch", type=int, required=True)
+        native.add_argument("--timeout", type=float, default=45)
     args = parser.parse_args()
     try:
         if args.command == "serial":
             print(json.dumps(check_serial(decode_serial(args.capture), args.epoch, args.expect), indent=2))
+            return
+        if args.command == "rotation":
+            with args.backing.open("rb") as file:
+                backing = file.read(ROLE_BYTES * len(ROLES) + 1)
+            print(json.dumps(check_rotation(decode_serial(args.capture), backing, args.epoch, args.role), indent=2))
             return
         report = {"status": "FAILED", "formal_status": "NOT_RUN"}
         with native_lease(prepare_native_lock(DEFAULT_NATIVE_LOCK)):
             idle_native_host()
             args.output.mkdir(mode=0o700)
             try:
-                capture_off(args, report)
+                capture_native(args, report)
                 report["status"] = "VERIFIED_FIXTURE"
             except (OSError, ValueError, EOFError, RuntimeError) as error:
                 report["error"] = str(error)

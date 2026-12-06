@@ -29,6 +29,7 @@ use core::{
     sync::atomic::{AtomicBool, Ordering},
 };
 use cyxia_contracts::BootInfo;
+use cyxia_contracts::virtio::NativeDevice;
 use cyxia_driver_virtio::{Error, net::BatchedNet, queue::BatchMemory};
 #[cfg(feature = "v020-production-diagnostic")]
 use cyxia_driver_virtio::{
@@ -105,7 +106,7 @@ fn initialize(
     if cyxia_arch_aarch64::cpu::slot() != 0 || CLAIMED.swap(true, Ordering::AcqRel) {
         return Err(Error::Busy);
     }
-    let transport = find_transport(info, 1)?;
+    let transport = find_transport(info, NativeDevice::Network)?;
     // SAFETY: single CPU0 foreground owner; the static pools are exclusively
     // borrowed here and stay pinned through every error path.
     let net = unsafe {

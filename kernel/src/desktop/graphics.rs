@@ -40,29 +40,17 @@ pub fn scanout_bytes() -> usize {
 
 #[cfg(target_arch = "aarch64")]
 pub fn init(info: &cyxia_contracts::BootInfo) {
-    let transports = info.virtio[..info.virtio_count]
-        .iter()
-        .filter_map(|resource| {
-            // entry.S maps this board-specific 2 MiB Device window. Discovery remains
-            // DTB-based, and resources outside the window are never dereferenced.
-            if resource.base.0 < 0x0a000000
-                || resource
-                    .base
-                    .0
-                    .checked_add(resource.len)
-                    .is_none_or(|end| end > 0x0a200000)
-            {
-                return None;
-            }
-            unsafe {
-                Transport::attach(
-                    (super::HIGH + resource.base.0) as usize,
-                    resource.len as usize,
-                )
-            }
-            .ok()
-        });
-    init_transports(transports);
+    use crate::virtio_platform::{find_transport, mmio_devices};
+    use cyxia_contracts::virtio::NativeDevice;
+
+    let display = find_transport(info, NativeDevice::Display).ok();
+    let input = mmio_devices(info)
+        .into_iter()
+        .flatten()
+        .filter(|(kind, _)| *kind == NativeDevice::Input)
+        .filter_map(|(_, device)| device.bind().ok())
+        .take(cyxia_driver_virtio::input_buffer::SOURCES);
+    init_transports(display.into_iter().chain(input));
 }
 
 /// Attach the existing display/input services to real board-discovered devices.

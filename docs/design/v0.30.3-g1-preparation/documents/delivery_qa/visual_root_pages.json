@@ -1,0 +1,37 @@
+{
+  "kind": "word_visual_review",
+  "reviewer": "root",
+  "date": "2026-12-06",
+  "method": "每页分别通过 view_image 加载原始分辨率页面 PNG 并实际目视；第2页首次输出被上下文截断后已重新查看，不把截断输出计作检查。",
+  "docx": "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/CyxiaOS-V0.30.3_G1契约与验证准备.docx",
+  "docx_sha256": "1ced9071eea1a611f22f7998160c94a67e21762a3d2e91c098f4baf1065dcd0b",
+  "pdf": "/workspace/scratch/0c4d84b809bd/v0303_g1_work/render/CyxiaOS-V0.30.3_G1契约与验证准备.pdf",
+  "pdf_sha256": "ee88ad67a8dc164ba7027da5cb9a91f05013c6345218fa0253b5293382a5d82e",
+  "pdf_pages": 17,
+  "pages_viewed": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "all_assigned_pages_actually_viewed": true,
+  "blocking_issues": 0,
+  "minor_observations": [],
+  "notes": [
+    "第1页题名、状态和方向约束完整。",
+    "第2页仓库接线表完整，长标识按单元格宽度换行。",
+    "第3→4页资源表重复表头正常；第4→5页模型结果表重复表头且所有行完整。",
+    "第5页复现命令和交叉修正正文完整；第6页模型边界与职责说明完整。",
+    "未见表格裁切、重叠、缺字或页脚干扰正文。"
+  ],
+  "page_png_sha256": {
+    "1": "430ceba10137ffa2540ea6d7ace7865dcda77ef313b9445fddb21d311dcf12a1",
+    "2": "04ec71fd6976d9021cad4894b278b9688a46e1bfbb9ddde137d43bae765c6524",
+    "3": "3e0877c3aa5b85fb29d3179836f13e05105839f78263b397f0f1aab75891af16",
+    "4": "bdaf9a465c3aeef1450ab9a299bb0bae4f1fe2a894e1e8674ba092682cf00101",
+    "5": "e32398881e54625dbc71c818b492e45650cd901a2744249c68aad63cf2df27f4",
+    "6": "8e8e31fb627e3599ad87fecfceec5ca339808e9c809994af15733356944e4a48"
+  }
+}

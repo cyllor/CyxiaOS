@@ -1,17 +1,33 @@
 import argparse
 from pathlib import Path
 import subprocess
+import tempfile
+import cdcf_dpt
 from doctor import ROOT,RUST_BIN,TARGET,env,inspect
 from check_elf import inspect_elf
 
-def build(profile='dev',selftest=True):
-    if not inspect()['ready']:raise RuntimeError('Pinned environment mismatch; run tools/doctor.py')
-    args=[str(RUST_BIN/'cargo'),'build','-p','cyxia-kernel','--target',TARGET]
-    if selftest:args+=['--features','selftest']
-    if profile=='release':args+=['--release']
-    subprocess.run(args,cwd=ROOT,env=env(),check=True,timeout=180)
-    p=ROOT/'target'/TARGET/('release' if profile=='release' else 'debug')/'cyxia-kernel'
-    inspect_elf(p.read_bytes());return p
+def build(profile='dev', selftest=True):
+    if not inspect()['ready']:
+        raise RuntimeError('Pinned environment mismatch; run tools/doctor.py')
+    args = [str(RUST_BIN / 'cargo'), 'build', '--offline', '--locked',
+            '-p', 'cyxia-kernel', '--bin', 'cyxia-kernel', '--target', TARGET,
+            '--message-format=json-render-diagnostics']
+    if selftest:
+        args += ['--features', 'selftest']
+    if profile == 'release':
+        args.append('--release')
+    environment = env()
+    target_dir = ROOT / environment.get('CARGO_TARGET_DIR', 'target')
+    p = target_dir / TARGET / ('release' if profile == 'release' else 'debug') / 'cyxia-kernel'
+    with tempfile.TemporaryDirectory(prefix='cyxia-kernel-build-') as directory:
+        messages = Path(directory) / 'cargo.jsonl'
+        with messages.open('wb') as log:
+            subprocess.run(args, cwd=ROOT, env=environment, stdout=log, check=True, timeout=180)
+        raw = p.read_bytes()
+        inspect_elf(raw)
+        receipt = cdcf_dpt.package_receipt(raw, ROOT, cdcf_dpt.compiler(str(RUST_BIN / 'rustc')), messages)
+    cdcf_dpt.write_receipt(p.with_suffix('.cdcf.json'), receipt)
+    return p
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('--profile',choices=['dev','release'],default='dev')

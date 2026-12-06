@@ -141,7 +141,7 @@ impl BatchedNet {
             self.set_notify_policy(c.batch, c.version, c.until_ns, p.now_ns())?;
             self.command_version = c.version;
         }
-        if self.transport.check().is_err() {
+        if self.transport.check_active().is_err() {
             self.fail(p);
             return Err(Error::Device);
         }

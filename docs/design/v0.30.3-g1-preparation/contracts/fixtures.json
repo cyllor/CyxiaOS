@@ -1,0 +1,268 @@
+{
+  "artifact_kind": "validator_selftest_fixtures_only",
+  "note": "fixture-baseline 是运行时临时生成的合成辅助记录；通过表示校验工具行为符合预期，不证明 CyxiaOS 或模型断言。",
+  "cases": [
+    {
+      "name": "valid_planned_not_run",
+      "base": "planned",
+      "set": {},
+      "expect_valid": true
+    },
+    {
+      "name": "valid_auxiliary_metadata",
+      "base": "auxiliary",
+      "set": {},
+      "expect_valid": true
+    },
+    {
+      "name": "host_cannot_claim_formal_pass",
+      "base": "auxiliary",
+      "set": {
+        "formal_verdict": "PASS"
+      },
+      "expect_codes": [
+        "FORMAL_VERDICT_FORBIDDEN"
+      ]
+    },
+    {
+      "name": "host_cannot_use_model_check_class",
+      "base": "auxiliary",
+      "set": {
+        "proof_class": "MODEL_CHECK"
+      },
+      "expect_codes": [
+        "AUXILIARY_PROOF_CLASS_FORBIDDEN"
+      ]
+    },
+    {
+      "name": "missing_checker_hash",
+      "base": "auxiliary",
+      "delete": [
+        "checker_sha256"
+      ],
+      "expect_codes": [
+        "CHECKER_HASH_REQUIRED"
+      ]
+    },
+    {
+      "name": "missing_profile",
+      "base": "auxiliary",
+      "delete": [
+        "profile"
+      ],
+      "expect_codes": [
+        "PROFILE_REQUIRED"
+      ]
+    },
+    {
+      "name": "missing_source_sha",
+      "base": "auxiliary",
+      "delete": [
+        "source_commit"
+      ],
+      "expect_codes": [
+        "SOURCE_COMMIT_MISMATCH"
+      ]
+    },
+    {
+      "name": "source_commit_drift",
+      "base": "auxiliary",
+      "set": {
+        "source_commit": "1111111111111111111111111111111111111111"
+      },
+      "expect_codes": [
+        "SOURCE_COMMIT_MISMATCH"
+      ]
+    },
+    {
+      "name": "unknown_test_identity",
+      "base": "auxiliary",
+      "set": {
+        "test_ids": [
+          "V303-ARCH-999"
+        ]
+      },
+      "expect_codes": [
+        "UNKNOWN_TEST_ID"
+      ]
+    },
+    {
+      "name": "duplicate_test_identity",
+      "base": "auxiliary",
+      "set": {
+        "test_ids": [
+          "V303-ARCH-102",
+          "V303-ARCH-102"
+        ]
+      },
+      "expect_codes": [
+        "DUPLICATE_TEST_ID"
+      ]
+    },
+    {
+      "name": "empty_test_identity",
+      "base": "auxiliary",
+      "set": {
+        "test_ids": []
+      },
+      "expect_codes": [
+        "TEST_IDS_REQUIRED"
+      ]
+    },
+    {
+      "name": "legacy_v4_new_id",
+      "base": "auxiliary",
+      "set": {
+        "wire_format": "VERDICT_V4_320B"
+      },
+      "expect_codes": [
+        "LEGACY_V4_ID_FORBIDDEN"
+      ]
+    },
+    {
+      "name": "unfrozen_record_cannot_be_frozen",
+      "base": "auxiliary",
+      "set": {
+        "contract_frozen": true
+      },
+      "expect_codes": [
+        "FREEZE_CLAIM_FORBIDDEN"
+      ]
+    },
+    {
+      "name": "empty_evidence_on_pass",
+      "base": "auxiliary",
+      "set": {
+        "artifacts": []
+      },
+      "expect_codes": [
+        "ARTIFACTS_REQUIRED"
+      ]
+    },
+    {
+      "name": "evidence_digest_mismatch",
+      "base": "auxiliary",
+      "artifact_mutation": "bad_digest",
+      "expect_codes": [
+        "ARTIFACT_HASH_MISMATCH"
+      ]
+    },
+    {
+      "name": "evidence_path_escape",
+      "base": "auxiliary",
+      "artifact_mutation": "escape",
+      "expect_codes": [
+        "ARTIFACT_PATH_INVALID"
+      ]
+    },
+    {
+      "name": "evidence_file_missing",
+      "base": "auxiliary",
+      "artifact_mutation": "missing",
+      "expect_codes": [
+        "ARTIFACT_FILE_MISSING"
+      ]
+    },
+    {
+      "name": "checker_file_hash_mismatch",
+      "base": "auxiliary",
+      "set": {
+        "checker_sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      "expect_codes": [
+        "CHECKER_HASH_MISMATCH"
+      ]
+    },
+    {
+      "name": "planned_cannot_report_execution",
+      "base": "planned",
+      "set": {
+        "result": "PASS"
+      },
+      "expect_codes": [
+        "PLANNED_RESULT_INVALID"
+      ]
+    },
+    {
+      "name": "invented_proof_class",
+      "base": "auxiliary",
+      "set": {
+        "proof_class": "HOST_PASS"
+      },
+      "expect_codes": [
+        "UNKNOWN_PROOF_CLASS",
+        "AUXILIARY_PROOF_CLASS_FORBIDDEN"
+      ]
+    },
+    {
+      "name": "unknown_design_digest",
+      "base": "auxiliary",
+      "design_mutation": "bad_digest",
+      "expect_codes": [
+        "DESIGN_REF_MISMATCH"
+      ]
+    },
+    {
+      "name": "input_file_missing",
+      "base": "auxiliary",
+      "set": {
+        "input_path": "missing-input.json"
+      },
+      "expect_codes": [
+        "INPUT_FILE_MISSING"
+      ]
+    },
+    {
+      "name": "input_hash_mismatch",
+      "base": "auxiliary",
+      "set": {
+        "input_sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      "expect_codes": [
+        "INPUT_HASH_MISMATCH"
+      ]
+    },
+    {
+      "name": "missing_input_hash",
+      "base": "auxiliary",
+      "delete": [
+        "input_sha256"
+      ],
+      "expect_codes": [
+        "INPUT_HASH_REQUIRED"
+      ]
+    },
+    {
+      "name": "empty_design_reference",
+      "base": "auxiliary",
+      "design_mutation": "empty",
+      "expect_codes": [
+        "DESIGN_REF_MISMATCH"
+      ]
+    },
+    {
+      "name": "unknown_design_and_null_digest",
+      "base": "auxiliary",
+      "design_mutation": "unknown_null",
+      "expect_codes": [
+        "DESIGN_REF_MISMATCH"
+      ]
+    },
+    {
+      "name": "empty_model_bounds",
+      "base": "auxiliary",
+      "profile_mutation": "empty_bounds",
+      "expect_codes": [
+        "MODEL_BOUNDS_REQUIRED"
+      ]
+    },
+    {
+      "name": "missing_model_bounds",
+      "base": "auxiliary",
+      "profile_mutation": "missing_bounds",
+      "expect_codes": [
+        "MODEL_BOUNDS_REQUIRED"
+      ]
+    }
+  ]
+}
