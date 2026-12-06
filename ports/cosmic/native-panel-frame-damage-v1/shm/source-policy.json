@@ -1,5 +1,5 @@
 {
-  "patch_sha256": "16be05a81bbf21998ab89ea77c5162b676e6f3d620e5a19e81a8b4c2e32de6f1",
+  "patch_sha256": "e77b50383595d9ad63a498a9cefd53a0d3b9935080a65f345154cd348189800a",
   "modules": {
     "native_layer.rs": "467e0a653b872b288d746dd2c83bf83647d64bf8bd9dbeac47ae64613b46929c",
     "native_popup.rs": "ca4df835f91f17d0ca9e25c150fc3adb8e661fdbe117cd7daaaee275aef4db57"

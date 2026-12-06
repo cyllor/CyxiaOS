@@ -2,27 +2,23 @@
 +++ b/src/main.rs
 @@ -13,6 +13,4 @@
  use log::info;
--
-+
+
 -use localize::localize;
 -
  use crate::config::VERSION;
--
-+
+
 @@ -24,6 +22,4 @@
      info!("Cosmic App Library ({})", APP_ID);
      info!("Version: {}", VERSION);
 -    // Prepare i18n
 -    localize();
--
-+
+
      app::run()
 --- a/src/app.rs
 +++ b/src/app.rs
 @@ -173,6 +173,41 @@
  }
--
-+
+
 +// A secondary invocation only forwards an activation. Theme, font and window
 +// settings are needed when this process becomes the GUI owner.
 +#[cfg(feature = "cyxia-native")]
@@ -63,8 +59,7 @@
      let settings = Settings::default()
          .antialiasing(true)
 @@ -1296,5 +1331,7 @@
--
-+
+
      fn view_window<'a>(&'a self, id: SurfaceId) -> Element<'a, Message> {
 -        if self.dummy_id.is_some_and(|dummy| dummy == id) {
 +        if self.dummy_id.is_some_and(|dummy| dummy == id)
@@ -73,8 +68,7 @@
              return horizontal().into();
          }
 @@ -1859,4 +1896,5 @@
--
-+
+
      fn init(mut core: Core, flags: Args) -> (Self, iced::Task<cosmic::Action<Self::Message>>) {
 +        crate::localize::localize();
          core.set_keyboard_nav(false);

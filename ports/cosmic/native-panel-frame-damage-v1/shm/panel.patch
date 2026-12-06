@@ -46,8 +46,7 @@
                  else {
 @@ -299,8 +300,17 @@
                  };
--
-+
+
 -                let res =
 -                    my_renderer.render_output(renderer, &mut f, age, &elements, clear_color)?;
 -                drop(f);
@@ -65,8 +64,7 @@
 +                    drop(f);
 +                    present_damage(egl_surface, res)?;
 +                }
--
-+
+
                  for window in self.space.elements().filter_map(|w| {
 @@ -345,33 +355,30 @@
                  && !p.popup.pending_initial_commit
@@ -125,8 +123,7 @@
 -            )?;
 -            drop(f);
 -            present_damage(p.popup.egl_surface.as_ref().unwrap(), res)?;
--
-+
+
              if let Some(output) = popup_output.as_ref() {
 --- a/cosmic-panel-bin/src/space/wrapper_space.rs
 +++ b/cosmic-panel-bin/src/space/wrapper_space.rs
@@ -152,8 +149,7 @@
 +
 +    *global_state.space.shared.popup_pool.borrow_mut() =
 +        sctk::shm::slot::SlotPool::new(2 * 1024 * 1024, &global_state.client_state.shm_state).ok();
--
-+
+
      let multipool = MultiPool::new(&global_state.client_state.shm_state);
 --- a/cosmic-panel-bin/src/xdg_shell_wrapper/space/popup.rs
 +++ b/cosmic-panel-bin/src/xdg_shell_wrapper/space/popup.rs

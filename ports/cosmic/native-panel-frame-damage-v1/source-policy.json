@@ -1,6 +1,6 @@
 {
   "kind": "cosmic-panel-frame-damage-v1",
-  "patch_sha256": "c51d649003903f15937e1ecd68645ced8e8032982063eb7f2f39711fcebd804c",
+  "patch_sha256": "83b13827332523e3cd2aa3c0c41f132a3a19f88ac3e2f8ca2e2bec76eccd5bd5",
   "exports": {
     "base": {
       "before": "2a69af06a3451d8d1bf74e999f709f9d7e387989c4f79aafa8de6dcbcb15d0a7",
