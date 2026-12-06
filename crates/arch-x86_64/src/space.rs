@@ -174,7 +174,8 @@ impl<'a> TableArena<'a> {
     }
     fn extend_path(&mut self, root: u64, address: u64) -> Result<*mut u64, Error> {
         let mut table = self.table(root)?;
-        for (needed, shift) in [(3, 39), (2, 30), (1, 21)] {
+        let mut path = [root; 4];
+        for (depth, (needed, shift)) in [(3, 39), (2, 30), (1, 21)].into_iter().enumerate() {
             let entry = unsafe { table.add(((address >> shift) & 511) as usize) };
             let mut value = unsafe { entry.read_volatile() };
             if value & P == 0 {
@@ -189,7 +190,12 @@ impl<'a> TableArena<'a> {
             if value & (1 << 7) != 0 {
                 return Err(Error::Conflict);
             }
-            table = self.table(value & MASK)?;
+            let child = value & MASK;
+            if path[..=depth].contains(&child) {
+                return Err(Error::Conflict);
+            }
+            path[depth + 1] = child;
+            table = self.table(child)?;
         }
         Ok(table)
     }
@@ -331,7 +337,8 @@ impl<'a> AddressSpace<'a> {
     // treat an unsupported large mapping or an invalid table address as absent.
     fn checked_leaf(&self, address: u64) -> Result<Option<*mut u64>, Error> {
         let mut table = self.arena.table(self.root)?;
-        for shift in [39, 30, 21] {
+        let mut path = [self.root; 4];
+        for (depth, shift) in [39, 30, 21].into_iter().enumerate() {
             let value = unsafe {
                 table
                     .add(((address >> shift) & 511) as usize)
@@ -343,7 +350,14 @@ impl<'a> AddressSpace<'a> {
             if value & (1 << 7) != 0 {
                 return Err(Error::Conflict);
             }
-            table = self.arena.table(value & MASK)?;
+            let child = value & MASK;
+            // An in-arena address can still refer to an ancestor. Never treat
+            // an ancestor table as a lower-level table or an absent mapping.
+            if path[..=depth].contains(&child) {
+                return Err(Error::Conflict);
+            }
+            path[depth + 1] = child;
+            table = self.arena.table(child)?;
         }
         Ok(Some(unsafe { table.add(((address >> 12) & 511) as usize) }))
     }
@@ -1171,6 +1185,77 @@ mod revoke_report_tests {
                     assert!(space.translate_checked(VA + PAGE_BYTES).unwrap().is_none());
                 });
             }
+        }
+    }
+
+    #[test]
+    fn checked_walk_rejects_every_ancestor_backedge() {
+        for (depth, shift) in [39, 30, 21].into_iter().enumerate() {
+            for ancestor in 0..=depth {
+                with_space(|space| {
+                    space.map(VA, PA, UserPermissions::RW).unwrap();
+                    let mut path = [space.root; 4];
+                    for (i, level) in [39, 30, 21].into_iter().enumerate() {
+                        path[i + 1] =
+                            unsafe { parent_entry(space, VA, level).read_volatile() } & MASK;
+                    }
+                    let entry = parent_entry(space, VA, shift);
+                    let saved = unsafe { entry.read_volatile() };
+                    let epoch = space.epoch();
+                    let address = VA + PAGE_BYTES;
+                    unsafe { entry.write_volatile(path[ancestor] | P | W | U) };
+                    let observation = space.translate_checked(address);
+                    let mut calls = 0;
+                    let report = space.unmap_table_run_report_with(address, 1, |_, _, _, _| {
+                        calls += 1;
+                        0
+                    });
+                    unsafe { entry.write_volatile(saved) };
+                    assert!(
+                        matches!(observation, Err(Error::Conflict)),
+                        "depth={depth} ancestor={ancestor}: {observation:?}"
+                    );
+                    assert_eq!(
+                        report,
+                        PteRevokeRunReport {
+                            result: Err(Error::Conflict),
+                            cleared_pages: 0
+                        }
+                    );
+                    assert_eq!(calls, 0);
+                    assert_eq!(space.epoch(), epoch);
+                    assert_eq!(space.translate_checked(VA).unwrap().unwrap().physical, PA);
+                    assert!(space.translate_checked(address).unwrap().is_none());
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn mapping_walk_rejects_final_parent_backedge_without_allocating() {
+        for ancestor in 0..3 {
+            with_space(|space| {
+                space.map(VA, PA, UserPermissions::RW).unwrap();
+                let path = [
+                    space.root,
+                    unsafe { parent_entry(space, VA, 39).read_volatile() } & MASK,
+                    unsafe { parent_entry(space, VA, 30).read_volatile() } & MASK,
+                ];
+                let entry = parent_entry(space, VA, 21);
+                let saved = unsafe { entry.read_volatile() };
+                let used = space.arena.used;
+                let free = space.arena.free_count;
+                unsafe { entry.write_volatile(path[ancestor] | P | W | U) };
+                let result = space.arena.extend_path(space.root, VA + PAGE_BYTES);
+                unsafe { entry.write_volatile(saved) };
+                assert!(
+                    matches!(result, Err(Error::Conflict)),
+                    "ancestor={ancestor}: {result:?}"
+                );
+                assert_eq!(space.arena.used, used);
+                assert_eq!(space.arena.free_count, free);
+                assert_eq!(space.translate_checked(VA).unwrap().unwrap().physical, PA);
+            });
         }
     }
 
