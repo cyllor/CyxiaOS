@@ -91,6 +91,29 @@ def stats(qmp):
     return {key: values[key] for key in COUNTERS}
 
 
+def observe_seed_stats(qmp, result, stage, *, reader, required=False):
+    """Retain diagnostic counters; unavailable observation is not completion."""
+    try:
+        observation = dict(status='OBSERVED', counters=reader(qmp))
+    except Exception as error:
+        observation = dict(status='UNKNOWN', error=f'{type(error).__name__}: {error}')
+        result.setdefault('seed_blockstats', {})[stage] = observation
+        if required:
+            raise
+        return None
+    result.setdefault('seed_blockstats', {})[stage] = observation
+    return observation['counters']
+
+
+def observe_seed_image(path, result):
+    """Bind the observed seed bytes after the guest context has exited."""
+    try:
+        observation = dict(status='OBSERVED', bytes=path.stat().st_size, sha256=pc.sha(path))
+    except Exception as error:
+        observation = dict(status='UNKNOWN', error=f'{type(error).__name__}: {error}')
+    result['seed_image_observed'] = observation
+
+
 @contextmanager
 def guest(directory, build, disk, qemu, *, fault=False, nbd_socket=None):
     directory.mkdir()
@@ -171,9 +194,15 @@ def run(build, output, qemu):
                 console.until(rb'STORAGE_EMPTY BOOTSTRAP')
                 console.command('write /cdcf-state ' + OLD)
                 show_file(console, OLD)
-                receipt = os_smoke.storage_checkpoint(console)
-                pc.require(receipt == dict(generation=1, flushes=2, reused=False), 'seed durability')
-                initial_stats = stats(qmp)
+                observe_seed_stats(qmp, result, 'before_checkpoint', reader=stats)
+                stage = 'after_failure'
+                try:
+                    receipt = os_smoke.storage_checkpoint(console)
+                    pc.require(receipt == dict(generation=1, flushes=2, reused=False), 'seed durability')
+                    stage = 'after_success'
+                finally:
+                    initial_stats = observe_seed_stats(qmp, result, stage, reader=stats,
+                                                       required=(stage == 'after_success'))
                 pc.require(initial_stats['flush_operations'] == 2
                            and initial_stats['failed_flush_operations'] == 0, 'seed backend flushes')
             original = snapshot(seed, 1, 0)
@@ -224,6 +253,7 @@ def run(build, output, qemu):
         result['error'] = f'{type(error).__name__}: {error}'
         raise
     finally:
+        observe_seed_image(output / 'committed.raw', result)
         result['evidence_sha256'] = {str(p.relative_to(output)): pc.sha(p) for p in sorted(output.glob('*/*'))
                                      if p.is_file()}
         pc.write_json(output / 'summary.json', result)
