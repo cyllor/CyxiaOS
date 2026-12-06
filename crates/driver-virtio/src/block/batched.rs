@@ -1712,6 +1712,81 @@ mod tests {
     }
 
     #[test]
+    fn cdi_predeadline_empty_poll_preserves_completion_during_idle_ack() {
+        use crate::cdi::{BlockSessionV1, RequestStatus};
+        use cyxia_contracts::{Generation, RedemptionId, TaskId};
+        let (device, platform, memory) = fixture();
+        let mut session = BlockSessionV1::from_new_device(
+            device,
+            TaskId::new(4).unwrap(),
+            Generation::new(2).unwrap(),
+        );
+        let grant = RedemptionId::new(7).unwrap();
+        let key = session.next_key(grant).unwrap();
+        let deadline = 250_000_000;
+        assert_eq!(
+            session.submit(key, Operation::Flush, &[0; 512], deadline, &platform),
+            Ok(RequestStatus::Pending)
+        );
+        platform.clock.set(deadline - 1);
+        platform.idle_completion.set(Some((memory, 0, false)));
+        platform.idle_clock.set(Some(deadline));
+        assert_eq!(session.poll(key, &mut [0; 512], &platform), Ok(None));
+        assert_eq!(platform.clock.get(), deadline);
+        assert_eq!(session.query(key), Ok(RequestStatus::Pending));
+        assert_eq!(session.acknowledge(key), Err(Error::Busy));
+        assert_eq!(session.next_key(grant), Err(Error::Busy));
+        assert_eq!(
+            session.poll(key, &mut [0; 512], &platform),
+            Ok(Some(Operation::Flush))
+        );
+        assert_eq!(
+            session.query(key),
+            Ok(RequestStatus::Completed(Operation::Flush))
+        );
+        session.acknowledge(key).unwrap();
+        assert_eq!(unsafe { read_volatile((memory + 4098) as *const u16) }, 1);
+    }
+
+    #[test]
+    fn cdi_fresh_empty_poll_at_original_deadline_still_times_out() {
+        use crate::cdi::{BlockSessionV1, RequestStatus};
+        use cyxia_contracts::{Generation, RedemptionId, TaskId};
+        let (device, platform, memory) = fixture();
+        let mut session = BlockSessionV1::from_new_device(
+            device,
+            TaskId::new(4).unwrap(),
+            Generation::new(2).unwrap(),
+        );
+        let grant = RedemptionId::new(7).unwrap();
+        let key = session.next_key(grant).unwrap();
+        // Keep the caller's absolute deadline below the lower driver's
+        // timeout so the CDI expiry path itself is exercised.
+        let deadline = 1_000_000;
+        assert_eq!(
+            session.submit(key, Operation::Flush, &[0; 512], deadline, &platform),
+            Ok(RequestStatus::Pending)
+        );
+        platform.clock.set(deadline - 1);
+        platform.idle_clock.set(Some(deadline));
+        assert_eq!(session.poll(key, &mut [0; 512], &platform), Ok(None));
+        assert_eq!(platform.clock.get(), deadline);
+        assert_eq!(
+            session.poll(key, &mut [0; 512], &platform),
+            Err(Error::Timeout)
+        );
+        assert_eq!(session.query(key), Ok(RequestStatus::Pending));
+        session.abandon(Error::Timeout);
+        assert_eq!(
+            session.query(key),
+            Ok(RequestStatus::Unknown(Error::Timeout))
+        );
+        assert_eq!(session.acknowledge(key), Err(Error::Busy));
+        assert_eq!(session.cancel(key), Err(Error::Busy));
+        assert_eq!(unsafe { read_volatile((memory + 4098) as *const u16) }, 1);
+    }
+
+    #[test]
     fn cdi_partial_submit_and_real_reset_never_certify_an_unknown_flush() {
         use crate::cdi::{BlockSessionV1, RequestStatus};
         use cyxia_contracts::{Generation, RedemptionId, TaskId};
