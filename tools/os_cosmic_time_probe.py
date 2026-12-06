@@ -125,7 +125,8 @@ def interaction(console, qmp, output, expected_panel_children=1, compact_objects
                     and (check_pixels is None or check_pixels(scanout))):
                 matched = True
                 break
-        elapsed = round(time.monotonic() - started, 3)
+        # Preserve raw host monotonic elapsed time for the deadline verdict.
+        elapsed = time.monotonic() - started
         return dict(matched=matched, foreground_pixels=pixels, changed_samples=changed, sha256=pc.sha(path),
                     header_pixels=header, lower_grid_pixels=lower_grid, footer_pixels=footer,
                     elapsed_seconds=elapsed, deadline_seconds=15,
