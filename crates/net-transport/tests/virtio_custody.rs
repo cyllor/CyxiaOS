@@ -12,14 +12,12 @@ use core::{
     ptr::{read_volatile, write_volatile},
 };
 use cyxia_driver_virtio::{
-    Error as DriverError, Platform, Transport,
-    net::{BatchedNet, TxReceipt},
-    queue::{BatchMemory, Token},
+    Error as DriverError, Platform, Transport, net::BatchedNet, queue::BatchMemory,
 };
 use cyxia_net_transport::{
     device::VirtioPort,
     tcp::{BUFFER_SIZE, Config, Storage, Tcp},
-    virtio_custody::{CustodyNet, VirtioNativeSocket},
+    virtio_custody::CustodyNet,
 };
 use std::boxed::Box;
 
@@ -190,14 +188,13 @@ fn custody_wrong_generation_ack_is_refused_and_retains_custody() {
     let (mut c, h, tx) = fixture();
     c.send_queued(&[0x31; 64], &h).unwrap();
     unsafe { complete_tx(tx) };
+    let stale = c.poll_receipt(&h).unwrap().unwrap();
+    assert!(c.reconcile(&h).unwrap());
+    c.send_queued(&[0x32; 64], &h).unwrap();
+    unsafe { complete_tx(tx) };
     let receipt = c.poll_receipt(&h).unwrap().unwrap();
-    let stale = TxReceipt {
-        token: Token {
-            generation: receipt.token.generation + 1,
-            ..receipt.token
-        },
-        ..receipt
-    };
+    assert_eq!(stale.token.slot(), receipt.token.slot());
+    assert_ne!(stale.token.generation(), receipt.token.generation());
     assert_eq!(
         c.inner_mut().acknowledge_tx(stale, &h),
         Err(DriverError::Response)
@@ -371,7 +368,7 @@ mod service_evidence {
             p.net.send_queued(&[0x55; 64], p.platform).unwrap();
         }
         tcp.close(1);
-        let mut adapter = VirtioNativeSocket::new(tcp);
+        let mut adapter = cyxia_net_transport::virtio_custody::VirtioNativeSocket::new(tcp);
         assert!(!adapter.terminal_tx_quiescent());
         // Retirement refused: real device not quiescent. Credit retained.
         assert!(matches!(

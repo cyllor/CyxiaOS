@@ -2,6 +2,8 @@
 //! Discovery reports physical BAR resources; the kernel owns their MMIO mapping,
 //! DMA pools and unique device registry. No ARM MMIO descriptions are invented.
 
+use cyxia_contracts::virtio::{Deployment, NativeDevice, Registration, VirtioFunction};
+
 pub const MAX_DEVICES: usize = 16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -67,6 +69,7 @@ pub struct Region {
 pub struct VirtioPciDevice {
     pub bdf: Bdf,
     pub device_id: u32,
+    driver: Registration,
     pub bars: [Option<Bar>; 6],
     pub common: Region,
     pub notify: Region,
@@ -77,6 +80,11 @@ pub struct VirtioPciDevice {
     pub interrupt_pin: u8,
     pub msix_capability: Option<u8>,
     pub msi_capability: Option<u8>,
+}
+impl VirtioPciDevice {
+    pub fn registration(&self) -> Registration {
+        self.driver
+    }
 }
 
 /// One serialized configuration owner. Implementations must preserve byte order
@@ -91,17 +99,16 @@ fn word(c: &[u8; 256], at: usize) -> u16 {
 fn dword(c: &[u8; 256], at: usize) -> u32 {
     u32::from_le_bytes(c[at..at + 4].try_into().unwrap())
 }
-fn virtio_id(c: &[u8; 256]) -> Result<u32, Error> {
-    if word(c, 0) != 0x1af4 || c[0x0e] & 0x7f != 0 {
+fn registered_driver(c: &[u8; 256]) -> Result<Registration, Error> {
+    if c[0x0e] & 0x7f != 0 {
         return Err(Error::Unsupported);
     }
-    let id = u32::from(word(c, 2))
-        .checked_sub(0x1040)
-        .ok_or(Error::Unsupported)?;
-    if !matches!(id, 1 | 2 | 4 | 16 | 18) {
-        return Err(Error::Unsupported);
-    }
-    Ok(id)
+    let function = VirtioFunction::Pci {
+        identity: dword(c, 0),
+        class_revision: dword(c, 8),
+        subsystem: dword(c, 0x2c),
+    };
+    Registration::resolve(function, Deployment::NATIVE).map_err(|_| Error::Unsupported)
 }
 fn range(bars: &[Option<Bar>; 6], index: u8, offset: u64, len: u64) -> Result<Region, Error> {
     let bar = bars
@@ -161,7 +168,7 @@ pub fn parse_virtio(
     bars: &[Option<Bar>; 6],
 ) -> Result<VirtioPciDevice, Error> {
     Bdf::new(bdf.bus, bdf.device, bdf.function)?;
-    let device_id = virtio_id(c)?;
+    let driver = registered_driver(c)?;
     validate_bars(bars)?;
     if word(c, 6) & 0x10 == 0 {
         return Err(Error::Missing);
@@ -314,20 +321,14 @@ pub fn parse_virtio(
             }
         }
     }
-    let minimum = match device_id {
-        1 => 6,
-        2 => 8,
-        4 => 0,
-        16 => 16,
-        18 => 136,
-        _ => unreachable!(),
-    };
+    let minimum = driver.kind().minimum_config_bytes() as u64;
     if minimum != 0 && regions[3].is_none_or(|r| r.len < minimum) {
         return Err(Error::Missing);
     }
     Ok(VirtioPciDevice {
         bdf,
-        device_id,
+        device_id: driver.kind().device_id(),
+        driver,
         bars: *bars,
         common,
         notify,
@@ -513,7 +514,7 @@ pub fn discover_bus(config: &mut impl ConfigAccess, bus: u8) -> Result<PciDevice
                 continue;
             }
             let id = (identity >> 16).wrapping_sub(0x1040);
-            if !matches!(id, 1 | 2 | 4 | 16 | 18) {
+            if NativeDevice::from_id(id).is_none() {
                 continue;
             }
             let mut snapshot = [0; 256];
@@ -521,14 +522,115 @@ pub fn discover_bus(config: &mut impl ConfigAccess, bus: u8) -> Result<PciDevice
                 snapshot[offset..offset + 4]
                     .copy_from_slice(&config.read_u32(bdf, offset as u16)?.to_le_bytes());
             }
-            if snapshot[0x0e] & 0x7f != 0 {
+            if dword(&snapshot, 0) != identity {
                 return Err(Error::Unsupported);
             }
+            // BAR sizing temporarily changes decode and writes probe values.
+            // Confirm the read-only enumeration before that first transaction.
+            recheck_identity(config, bdf, registered_driver(&snapshot)?)?;
             let bars = probe_bars(config, bdf)?;
             devices.push(parse_virtio(bdf, &snapshot, &bars)?)?;
         }
     }
     Ok(devices)
+}
+
+fn recheck_identity(
+    config: &mut impl ConfigAccess,
+    bdf: Bdf,
+    registration: Registration,
+) -> Result<(), Error> {
+    let observed = VirtioFunction::Pci {
+        identity: config.read_u32(bdf, 0)?,
+        class_revision: config.read_u32(bdf, 8)?,
+        subsystem: config.read_u32(bdf, 0x2c)?,
+    };
+    if config.read_u32(bdf, 0x0c)? & 0x007f_0000 != 0 {
+        return Err(Error::Unsupported);
+    }
+    registration
+        .recheck(observed)
+        .map_err(|_| Error::Unsupported)
+}
+
+fn verify_binding(config: &mut impl ConfigAccess, device: &VirtioPciDevice) -> Result<(), Error> {
+    // A BDF may be reused. Reject changes to the enumerated identity or BAR
+    // assignments before writing to the function or enabling bus mastering.
+    recheck_identity(config, device.bdf, device.driver)?;
+    if device.driver.kind().device_id() != device.device_id {
+        return Err(Error::Unsupported);
+    }
+    for (slot, bar) in device.bars.iter().enumerate() {
+        let Some(bar) = bar else { continue };
+        let offset = 0x10 + slot as u16 * 4;
+        let low = config.read_u32(device.bdf, offset)?;
+        let base = match bar.kind {
+            BarKind::Io if low & 1 != 0 => u64::from(low & !3),
+            BarKind::Memory32 if low & 7 == 0 => u64::from(low & !15),
+            BarKind::Memory64 if low & 7 == 4 => {
+                let high = config.read_u32(device.bdf, offset + 4)?;
+                (u64::from(high) << 32) | u64::from(low & !15)
+            }
+            _ => return Err(Error::Unsupported),
+        };
+        if base != bar.base {
+            return Err(Error::Unsupported);
+        }
+    }
+    verify_virtio_windows(config, device)
+}
+
+/// A function may retain its identity and BAR bases while moving the registers
+/// inside a BAR. Re-read the reachable VirtIO windows before enabling decode.
+fn verify_virtio_windows(
+    config: &mut impl ConfigAccess,
+    device: &VirtioPciDevice,
+) -> Result<(), Error> {
+    let bdf = device.bdf;
+    let mut remaining = [
+        Some(device.common),
+        Some(device.notify),
+        Some(device.isr),
+        device.device,
+    ];
+    let mut pointer = config.read_u32(bdf, 0x34)? as u8;
+    let mut seen = 0u64;
+    while pointer != 0 {
+        if pointer < 0x40 || !pointer.is_multiple_of(4) {
+            return Err(Error::Capability);
+        }
+        let slot = 1u64 << (pointer / 4);
+        if seen & slot != 0 {
+            return Err(Error::Capability);
+        }
+        seen |= slot;
+        let at = u16::from(pointer);
+        let [id, next, bytes, kind] = config.read_u32(bdf, at)?.to_le_bytes();
+        pointer = next;
+        // The optional PCI_CFG capability contains an indirect data register.
+        // Only read the window definitions that this driver actually maps.
+        if id != 9 || kind == 5 {
+            continue;
+        }
+        if !(1..=4).contains(&kind)
+            || bytes < if kind == 2 { 20 } else { 16 }
+            || at + u16::from(bytes) > 256
+        {
+            return Err(Error::Capability);
+        }
+        let bar = config.read_u32(bdf, at + 4)? as u8;
+        let offset = u64::from(config.read_u32(bdf, at + 8)?);
+        let len = u64::from(config.read_u32(bdf, at + 12)?);
+        if remaining[usize::from(kind - 1)].take() != Some(range(&device.bars, bar, offset, len)?)
+            || (kind == 2 && config.read_u32(bdf, at + 16)? != device.notify_multiplier)
+        {
+            return Err(Error::Unsupported);
+        }
+    }
+    if remaining.iter().any(Option::is_some) {
+        return Err(Error::Missing);
+    }
+    Ok(())
 }
 
 fn close_polling_command(
@@ -552,6 +654,20 @@ pub fn enable_polling(
     config: &mut impl ConfigAccess,
     device: &VirtioPciDevice,
 ) -> Result<(), Error> {
+    enable_polling_for(config, device, Deployment::NATIVE)
+}
+
+/// Refuse an unsupported source or protection domain before any command write.
+pub fn enable_polling_for(
+    config: &mut impl ConfigAccess,
+    device: &VirtioPciDevice,
+    deployment: Deployment,
+) -> Result<(), Error> {
+    device
+        .driver
+        .admit(deployment)
+        .map_err(|_| Error::Unsupported)?;
+    verify_binding(config, device)?;
     // BAR discovery restores the original command register. Do not assume the
     // function entered this transaction with address decode and BM disabled.
     let command = match config.read_u32(device.bdf, 4) {
@@ -570,6 +686,9 @@ pub fn enable_polling(
     }
     if let Some(at) = device.msix_capability {
         let value = config.read_u32(device.bdf, u16::from(at))?;
+        if value as u8 != 0x11 {
+            return Err(Error::Unsupported);
+        }
         config.write_u32(device.bdf, u16::from(at), (value & !(1 << 31)) | (1 << 30))?;
         if config.read_u32(device.bdf, u16::from(at))? & (3 << 30) != 1 << 30 {
             return Err(Error::Access);
@@ -577,6 +696,9 @@ pub fn enable_polling(
     }
     if let Some(at) = device.msi_capability {
         let value = config.read_u32(device.bdf, u16::from(at))?;
+        if value as u8 != 5 {
+            return Err(Error::Unsupported);
+        }
         config.write_u32(device.bdf, u16::from(at), value & !(1 << 16))?;
         if config.read_u32(device.bdf, u16::from(at))? & (1 << 16) != 0 {
             return Err(Error::Access);

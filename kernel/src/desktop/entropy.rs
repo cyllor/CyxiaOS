@@ -26,44 +26,22 @@ static mut MEMORY: QueueMemory = QueueMemory::zeroed();
 static mut RNG: Option<Rng> = None;
 #[cfg(target_arch = "aarch64")]
 pub fn init(info: &cyxia_contracts::BootInfo) {
-    for resource in &info.virtio[..info.virtio_count] {
-        if resource.base.0 < 0x0a000000
-            || resource
-                .base
-                .0
-                .checked_add(resource.len)
-                .is_none_or(|e| e > 0x0a200000)
-        {
-            continue;
-        }
-        // SAFETY: DTB resource is inside this board's mapped Device window;
-        // only CPU0 foreground probes/owns it, and only RNG device 4 is retained.
-        let Ok(transport) = (unsafe {
-            Transport::attach(
-                (super::HIGH + resource.base.0) as usize,
-                resource.len as usize,
-            )
-        }) else {
-            continue;
-        };
-        if transport.device_id() != 4 {
-            continue;
-        }
-        attach(transport, resource.irq, resource.base.0);
-        return;
+    use cyxia_contracts::virtio::NativeDevice;
+    match crate::virtio_platform::find_transport(info, NativeDevice::Entropy) {
+        Ok(transport) => attach(transport),
+        Err(_) => super::log(b"ENTROPY_UNAVAILABLE MECHANISM\n"),
     }
-    super::log(b"ENTROPY_UNAVAILABLE MECHANISM\n");
 }
 
 #[cfg(target_arch = "x86_64")]
 pub fn init_transport(transport: Option<Transport>) {
     if let Some(transport) = transport {
-        attach(transport, 0, 0);
+        attach(transport);
     } else {
         super::log(b"ENTROPY_UNAVAILABLE MECHANISM\n");
     }
 }
-fn attach(transport: Transport, _irq: u32, _base: u64) {
+fn attach(transport: Transport) {
     let result = (|| {
         let memory = unsafe { &mut *core::ptr::addr_of_mut!(MEMORY) };
         Rng::attach(transport, memory, &Board)

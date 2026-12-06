@@ -38,12 +38,25 @@ impl BatchedRng {
         Self::attach_native_with_checkpoint(t, memory, p, &mut || Ok(()))
     }
 
+    /// Diagnostic split-ring port on a separately claimed modern MMIO entropy
+    /// function. Missing EVENT_IDX fails negotiation before any queue is armed.
+    #[cfg(feature = "linux-ring-compat")]
+    pub fn attach_linux_event_index(
+        mut transport: Transport,
+        memory: &'static mut BatchMemory,
+        platform: &impl Platform,
+    ) -> Result<Self, Error> {
+        transport.negotiate_linux_event_index(platform)?;
+        Self::activate(transport, memory, platform)
+    }
+
     pub fn attach_native_with_checkpoint(
         mut t: Transport,
         memory: &'static mut BatchMemory,
         p: &impl Platform,
         checkpoint: &mut dyn FnMut() -> Result<(), Error>,
     ) -> Result<Self, Error> {
+        t.require_native_profile()?;
         t.observe_mmio_reset(4, &[0], p, &mut *checkpoint)?;
         checkpoint()?;
         t.negotiate_version_one(p)?;

@@ -37,6 +37,27 @@ fn modern_capabilities_preserve_physical_resource_identity() {
     assert_eq!(device.device.unwrap().base, 0xfe00_2000);
     assert_eq!(device.notify_multiplier, 4);
 }
+
+#[test]
+fn binding_rechecks_the_live_virtio_capability_layout_before_writes() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    for (offset, replacement) in [
+        (0x60, 8),      // Notify multiplier changes within the same BAR.
+        (0x58, 0x3020), // Notify window moves.
+        (0x5c, 0x200),  // The device now exposes a shorter window.
+        (0x54, 0),      // Same function, different BAR selector.
+        (0x34, 0x50),   // The common capability is no longer reachable.
+    ] {
+        let mut bus = FakeConfig::new();
+        bus.words[offset / 4] = replacement;
+        assert!(
+            pci::enable_polling(&mut bus, &device).is_err(),
+            "offset {offset:#x}"
+        );
+        assert!(bus.writes.is_empty(), "offset {offset:#x}");
+    }
+}
 #[test]
 fn malformed_capability_chains_and_bar_ranges_reject() {
     let mut cases = Vec::new();
@@ -216,6 +237,108 @@ fn polling_enables_actual_memory_and_dma_but_no_interrupt_delivery() {
     assert_eq!(fake.words[1], 0xffff0406);
     assert_eq!(fake.words[0x90 / 4] & 0xc0000000, 0x40000000);
     assert_eq!(fake.words[0xa0 / 4] & 0x10000, 0);
+}
+
+#[test]
+fn discovery_refuses_a_replaced_function_before_probing_its_bars() {
+    struct Replaced {
+        bus: FakeConfig,
+        identity_reads: usize,
+        replace_on: usize,
+    }
+    impl pci::ConfigAccess for Replaced {
+        fn read_u32(&mut self, bdf: Bdf, offset: u16) -> Result<u32, Error> {
+            if offset == 0 {
+                self.identity_reads += 1;
+                if self.identity_reads >= self.replace_on {
+                    return Ok(0x1042_8086);
+                }
+            }
+            self.bus.read_u32(bdf, offset)
+        }
+
+        fn write_u32(&mut self, bdf: Bdf, offset: u16, value: u32) -> Result<(), Error> {
+            self.bus.write_u32(bdf, offset, value)
+        }
+    }
+    // Third read begins the snapshot. Fourth read revalidates it before sizing.
+    for replace_on in [3, 4] {
+        let mut config = Replaced {
+            bus: FakeConfig::new(),
+            identity_reads: 0,
+            replace_on,
+        };
+        assert!(matches!(
+            pci::discover_bus(&mut config, 0),
+            Err(Error::Unsupported)
+        ));
+        assert!(config.bus.writes.is_empty());
+    }
+}
+
+#[test]
+fn changed_interrupt_capability_kind_never_receives_a_driver_write() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let mut device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    for msix in [false, true] {
+        let mut config = FakeConfig::new();
+        config.words[1] &= !7;
+        config.words[0x90 / 4] = 0x8000_0009; // The old offset now holds a vendor capability.
+        device.msi_capability = (!msix).then_some(0x90);
+        device.msix_capability = msix.then_some(0x90);
+        assert_eq!(
+            pci::enable_polling(&mut config, &device),
+            Err(Error::Unsupported)
+        );
+        assert!(config.writes.is_empty());
+    }
+}
+
+#[test]
+fn cdcf_deployment_rejects_before_the_first_pci_write() {
+    use cyxia_contracts::virtio::{Deployment, DriverDomain, DriverSource};
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    assert_eq!(device.registration().driver_id(), "cyxia.virtio.block");
+    let mut bus = FakeConfig::new();
+    for (source, domain) in [
+        (DriverSource::Native, DriverDomain::IsolatedEl0),
+        (DriverSource::Native, DriverDomain::DirectIsolated),
+        (DriverSource::LkcSource, DriverDomain::Kernel),
+    ] {
+        let before = bus.words;
+        assert_eq!(
+            pci::enable_polling_for(&mut bus, &device, Deployment { source, domain }),
+            Err(Error::Unsupported)
+        );
+        assert_eq!(bus.words, before);
+        assert!(bus.writes.is_empty());
+    }
+    pci::enable_polling(&mut bus, &device).unwrap();
+    assert!(!bus.writes.is_empty());
+}
+
+#[test]
+fn binding_rechecks_identity_revision_subsystem_and_bars_before_enabling_dma() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    for (offset, changed_bits) in [
+        (0, 1),
+        (0, 1 << 16),
+        (8, 1),
+        (0x2c, 1 << 16),
+        (0x20, 0x4000),
+        (0x20, 4),
+        (0x24, 1),
+    ] {
+        let mut bus = FakeConfig::new();
+        bus.words[offset / 4] ^= changed_bits;
+        assert_eq!(
+            pci::enable_polling(&mut bus, &device),
+            Err(Error::Unsupported)
+        );
+        assert!(bus.writes.is_empty());
+    }
 }
 
 #[test]

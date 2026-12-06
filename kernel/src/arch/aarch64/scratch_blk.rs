@@ -109,11 +109,11 @@ impl ScratchTerminalCustody {
             emit_reset_proof(proof);
         }
         for request in self.retained.requests.iter().flatten() {
-            let slot = u64::from(request.token.slot);
+            let slot = u64::from(request.token.slot());
             report(
                 "V020_SEC_D_BLOCK_RECOVERY_CHAIN",
                 slot,
-                request.token.generation,
+                request.token.generation(),
                 u64::from(request.completed),
             );
             let (kind, sector) = match request.operation {
@@ -300,35 +300,15 @@ pub(crate) enum AttachError {
 }
 
 fn select(info: &BootInfo) -> Result<(Transport, u64), AttachError> {
-    let mut selected = None;
-    for resource in &info.virtio[..info.virtio_count] {
-        if resource.base.0 < 0x0a000000
-            || resource
-                .base
-                .0
-                .checked_add(resource.len)
-                .is_none_or(|e| e > 0x0a200000)
-        {
-            continue;
-        }
-        // SAFETY: the window is inside the board's virtio-mmio range checked
-        // above and mapped through the high-half device alias.
-        let Ok(t) = (unsafe {
-            Transport::attach(
-                (crate::HIGH + resource.base.0) as usize,
-                resource.len as usize,
-            )
-        }) else {
-            continue;
-        };
-        if t.device_id() == 2 {
-            if selected.is_some() {
-                return Err(AttachError::Ambiguous);
-            }
-            selected = Some((t, resource.base.0));
-        }
-    }
-    selected.ok_or(AttachError::Absent)
+    let candidate =
+        crate::virtio_platform::find_mmio(info, cyxia_contracts::virtio::NativeDevice::Block)
+            .map_err(|error| match error {
+                DriverError::Device => AttachError::Ambiguous,
+                _ => AttachError::Device,
+            })?
+            .ok_or(AttachError::Absent)?;
+    let pa = candidate.resource().base.0;
+    Ok((candidate.bind().map_err(|_| AttachError::Device)?, pa))
 }
 
 /// Attach the one dedicated 512 MiB scratch block device. Call at most once.

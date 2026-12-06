@@ -2,3 +2,6 @@
 name = "cyxia-contracts"
 version.workspace = true
 edition.workspace = true
+
+[features]
+linux-ring-compat = []

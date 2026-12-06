@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "source_mode": "NATIVE",
+  "protection_domain": "trusted-kernel",
+  "distribution_review": "internal-build-only",
+  "packages": {
+    "cyxia-driver-virtio": {
+      "path": "crates/driver-virtio",
+      "license": "NOASSERTION",
+      "inputs_sha256": "a19b8cfbadd95efa430cb7b11a388580ac3ff0c580bd815d281307a6b908716b"
+    },
+    "cyxia-contracts": {
+      "path": "crates/contracts",
+      "license": "NOASSERTION",
+      "inputs_sha256": "bf8f786d6fe0c0f8fb5463fa3cd130235a0dce0d7736a85ec04d95293f0f4d52"
+    }
+  },
+  "linux_compat": {
+    "profile_sha256": "3436028c4fd44e0cb85f228bb67fa365b89b2ffd797242e2e4425150ed0020b5",
+    "implementation_sha256": "ec6b1aa4b5c1fa95d310af4daca7130f2764e197be4628ead1509fcc475094c9"
+  },
+  "firmware": {}
+}

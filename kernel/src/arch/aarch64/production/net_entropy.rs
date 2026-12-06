@@ -3,6 +3,7 @@
 use crate::virtio_platform::{Board, find_transport};
 use core::sync::atomic::{AtomicBool, Ordering};
 use cyxia_contracts::BootInfo;
+use cyxia_contracts::virtio::NativeDevice;
 use cyxia_driver_virtio::{Error, Platform, queue::BatchMemory, rng::BatchedRng};
 #[cfg(cyxia_resident_net)]
 use cyxia_kernel_core::security::network::entropy::SynListenerBudget;
@@ -43,7 +44,7 @@ impl RawSource {
         if cyxia_arch_aarch64::cpu::slot() != 0 || CLAIMED.swap(true, Ordering::AcqRel) {
             return Err(Error::Busy);
         }
-        let transport = find_transport(info, 4)?;
+        let transport = find_transport(info, NativeDevice::Entropy)?;
         // SAFETY: the one-shot CPU0 claim above makes this the only borrow
         // of the permanently pinned queue.
         let memory = unsafe { &mut *core::ptr::addr_of_mut!(MEMORY) };

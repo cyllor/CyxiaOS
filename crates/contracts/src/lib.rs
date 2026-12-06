@@ -22,3 +22,4 @@ pub mod net_ingress;
 pub mod tls_signer;
 pub mod transport;
 pub mod user_layout;
+pub mod virtio;

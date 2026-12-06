@@ -1,24 +1,24 @@
 //! DMA/cache adapter for the pinned ARM virt board; device protocol is separate.
-#[cfg(feature = "v020-production")]
 use core::ops::Range;
 #[cfg(any(feature = "v020-production-diagnostic", cyxia_startup_catalog))]
 use core::ptr::addr_of;
-use cyxia_driver_virtio::{Error, Platform};
+use core::sync::atomic::{AtomicU64, Ordering};
+use cyxia_contracts::{
+    BootInfo, VirtioMmioResource,
+    virtio::{Deployment, NativeDevice, Registration},
+};
+use cyxia_driver_virtio::{Error, MappedRegion, MmioProbe, Platform, Transport};
 #[cfg(any(feature = "v020-production-diagnostic", cyxia_startup_catalog))]
 use cyxia_kernel_core::{frame_meta_v0199::Owner, security::Error as LedgerError};
-#[cfg(any(
-    feature = "v020-el1-kaslr",
-    feature = "v020-panic-stop-dma-selftest",
-    feature = "v020-production-diagnostic",
-    cyxia_business_package,
-    cyxia_resident_net
-))]
-use {cyxia_contracts::BootInfo, cyxia_driver_virtio::Transport};
 
-#[cfg(feature = "v020-production")]
 const VIRTIO_MMIO: Range<u64> = 0x0a00_0000..0x0a20_0000;
-#[cfg(feature = "v020-production")]
 const VIRTIO_MMIO_BYTES: usize = 0x200;
+
+// One bit per hardware function in the board's mapped aperture, independent
+// of discovery order and CPU. Only cold binding or a proven handoff writes it.
+const FUNCTION_SLOTS: usize = (VIRTIO_MMIO.end - VIRTIO_MMIO.start) as usize / VIRTIO_MMIO_BYTES;
+static CLAIMED: [AtomicU64; FUNCTION_SLOTS.div_ceil(64)] =
+    [const { AtomicU64::new(0) }; FUNCTION_SLOTS.div_ceil(64)];
 
 #[cfg(feature = "v020-production")]
 #[path = "virtio_dma_stop.rs"]
@@ -136,39 +136,141 @@ fn dma_arena() -> Result<Range<u64>, Error> {
     Ok(pa..pa.checked_add(len).ok_or(Error::Address)?)
 }
 
+/// Read-only discovery never borrows a live driver's queues or changes device state.
+pub(crate) struct MmioDevice {
+    resource: VirtioMmioResource,
+    probe: MmioProbe,
+    driver: Registration,
+}
 
-/// Find the unique device of this type in the DTB-validated MMIO window.
-#[cfg(any(
-    feature = "v020-el1-kaslr",
-    feature = "v020-panic-stop-dma-selftest",
-    feature = "v020-production-diagnostic",
-    cyxia_business_package,
-    cyxia_resident_net
-))]
-pub(crate) fn find_transport(info: &BootInfo, device_id: u32) -> Result<Transport, Error> {
-    let mut selected = None;
-    for resource in info.virtio.get(..info.virtio_count).ok_or(Error::Address)? {
-        if !VIRTIO_MMIO.contains(&resource.base.0)
-            || resource
-                .base
-                .0
-                .checked_add(resource.len)
-                .is_none_or(|end| end > VIRTIO_MMIO.end)
-        {
-            continue;
-        }
-        // SAFETY: the boot owner probes only validated, mapped MMIO.
-        let Ok(transport) = (unsafe {
-            Transport::attach(
-                (crate::HIGH + resource.base.0) as usize,
-                resource.len as usize,
-            )
-        }) else {
-            continue;
-        };
-        if transport.device_id() == device_id && selected.replace(transport).is_some() {
-            return Err(Error::Device);
-        }
+impl MmioDevice {
+    fn resolve(
+        resource: VirtioMmioResource,
+        probe: MmioProbe,
+        deployment: Deployment,
+    ) -> Result<Self, Error> {
+        let driver =
+            Registration::resolve(probe.function(), deployment).map_err(|_| Error::Unsupported)?;
+        Ok(Self {
+            resource,
+            probe,
+            driver,
+        })
     }
-    selected.ok_or(Error::Device)
+
+    pub(crate) fn resource(&self) -> VirtioMmioResource {
+        self.resource
+    }
+
+    pub(crate) fn bind(self) -> Result<Transport, Error> {
+        self.bind_for(Deployment::NATIVE)
+    }
+
+    pub(crate) fn bind_for(self, deployment: Deployment) -> Result<Transport, Error> {
+        self.claim(deployment).map(|(transport, _)| transport)
+    }
+
+    fn claim(self, deployment: Deployment) -> Result<(Transport, usize), Error> {
+        self.driver
+            .admit(deployment)
+            .map_err(|_| Error::Unsupported)?;
+        let slot = (self.resource.base.0 - VIRTIO_MMIO.start) as usize / VIRTIO_MMIO_BYTES;
+        let bit = 1 << (slot % 64);
+        if CLAIMED[slot / 64].fetch_or(bit, Ordering::AcqRel) & bit != 0 {
+            return Err(Error::Busy);
+        }
+        // Boot serializes native driver handoff. Recheck the header and the
+        // selected function. A failed bind quarantines the reserved function.
+        let transport = unsafe { self.probe.bind_registered(self.driver)? };
+        Ok((transport, slot))
+    }
+
+    #[cfg(feature = "v020-el1-kaslr")]
+    pub(crate) fn sample_boot_entropy<T>(
+        self,
+        memory: impl FnOnce() -> &'static mut cyxia_driver_virtio::QueueMemory,
+        platform: &impl Platform,
+        sample: impl FnOnce(&mut cyxia_driver_virtio::rng::Rng) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        use cyxia_driver_virtio::{Queue, rng::Rng};
+        if self.driver.kind() != NativeDevice::Entropy {
+            return Err(Error::Unsupported);
+        }
+        let (mut transport, slot) = self.claim(Deployment::NATIVE)?;
+        transport.negotiate(platform)?;
+        let queue = Queue::configure(&mut transport, memory(), 0, platform)?;
+        transport.start(platform)?;
+        let mut source = Rng::new(transport, queue)?;
+        let result = sample(&mut source);
+        // Only this one-shot source can transfer its claim. The same owner
+        // must prove reset and queue disable; timeout retains the reservation.
+        source.close_boot_source(platform)?;
+        CLAIMED[slot / 64].fetch_and(!(1 << (slot % 64)), Ordering::Release);
+        result
+    }
+}
+
+fn mmio_probes(
+    info: &BootInfo,
+) -> Result<impl Iterator<Item = (NativeDevice, (VirtioMmioResource, MmioProbe))> + '_, Error> {
+    let resources = info.virtio.get(..info.virtio_count).ok_or(Error::Address)?;
+    Ok(resources.iter().copied().filter_map(|resource| {
+        let pa = resource.base.0;
+        if !VIRTIO_MMIO.contains(&pa)
+            || !pa.is_multiple_of(VIRTIO_MMIO_BYTES as u64)
+            || resource.len < VIRTIO_MMIO_BYTES as u64
+            || pa.checked_add(resource.len)? > VIRTIO_MMIO.end
+        {
+            return None;
+        }
+        let registers = MappedRegion {
+            base: usize::try_from(crate::HIGH.checked_add(pa)?).ok()?,
+            len: VIRTIO_MMIO_BYTES,
+        };
+        // The validated DTB resource is inside the board's mapped Device window.
+        let probe = unsafe { Transport::probe_mmio(registers) }.ok()?;
+        Some((NativeDevice::from_id(probe.device_id())?, (resource, probe)))
+    }))
+}
+
+pub(crate) fn mmio_devices(
+    info: &BootInfo,
+) -> Result<impl Iterator<Item = (NativeDevice, MmioDevice)> + '_, Error> {
+    Ok(mmio_probes(info)?.filter_map(|(kind, (resource, probe))| {
+        Some((
+            kind,
+            MmioDevice::resolve(resource, probe, Deployment::NATIVE).ok()?,
+        ))
+    }))
+}
+
+fn find_mmio_for(
+    info: &BootInfo,
+    kind: NativeDevice,
+    deployment: Deployment,
+) -> Result<Option<MmioDevice>, Error> {
+    // Resolve the physical singleton before selecting a source. A second RNG
+    // must not disappear from ambiguity checks because it has another vendor.
+    kind.select(mmio_probes(info)?)
+        .map_err(|_| Error::Device)?
+        .map(|(resource, probe)| MmioDevice::resolve(resource, probe, deployment))
+        .transpose()
+}
+
+pub(crate) fn find_mmio(info: &BootInfo, kind: NativeDevice) -> Result<Option<MmioDevice>, Error> {
+    find_mmio_for(info, kind, Deployment::NATIVE)
+}
+
+pub(crate) fn find_transport(info: &BootInfo, kind: NativeDevice) -> Result<Transport, Error> {
+    find_transport_for(info, kind, Deployment::NATIVE)
+}
+
+pub(crate) fn find_transport_for(
+    info: &BootInfo,
+    kind: NativeDevice,
+    deployment: Deployment,
+) -> Result<Transport, Error> {
+    find_mmio_for(info, kind, deployment)?
+        .ok_or(Error::Device)?
+        .bind_for(deployment)
 }

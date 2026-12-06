@@ -437,8 +437,8 @@ pub(super) fn serve(info: &BootInfo, identity: sec_n_broker::BootIdentity<'_>) -
             report(
                 record,
                 queue as u64,
-                chain.token.slot.into(),
-                chain.token.generation,
+                chain.token.slot().into(),
+                chain.token.generation(),
             );
         }
     }

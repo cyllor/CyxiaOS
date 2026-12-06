@@ -2,22 +2,11 @@
 //! CRC, commit protocol, recovery, and public checkpoint calls are production.
 #![allow(dead_code)]
 extern crate self as cyxia_driver_virtio;
-use core::cell::RefCell;
-pub use driver::{Error, QueueMemory, snapshot};
-use std::rc::Rc;
-
-pub trait Platform {
-    fn now_ms(&self) -> u64;
-}
-mod virtio_platform {
-    pub struct Board;
-    impl super::Platform for Board {
-        fn now_ms(&self) -> u64 {
-            static CLOCK: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-            CLOCK.fetch_add(8, core::sync::atomic::Ordering::Relaxed)
-        }
-    }
-}
+pub use driver::{Error, Platform, Transport, block, cdi, queue, snapshot};
+use std::{
+    cell::{RefCell, UnsafeCell},
+    rc::Rc,
+};
 
 type Sector = [u8; 512];
 #[derive(Default)]
@@ -27,70 +16,147 @@ struct Disk {
     flushes: usize,
     fail_flush: Option<usize>,
 }
-#[derive(Clone)]
-pub struct Transport(Rc<RefCell<Disk>>);
-impl Transport {
-    fn device_id(&self) -> usize {
-        2
-    }
-    unsafe fn attach(_: usize, _: usize) -> Result<Self, Error> {
-        Err(Error::Device)
-    }
-}
-mod block {
+
+// Emulate only the device side. The kernel uses the real transport, CDI
+// request owner, VirtIO split ring, readback, credit and FLUSH validation.
+mod virtio_platform {
     use super::*;
-    pub use driver::block::Operation;
-    pub struct Block {
+    use std::ptr::{read_volatile, write_volatile};
+
+    struct Bus {
+        registers: Box<UnsafeCell<[u32; 128]>>,
         disk: Rc<RefCell<Disk>>,
-        pending: Option<(Operation, Sector)>,
+        returned: u16,
     }
-    impl Block {
-        pub fn attach(
-            transport: Transport,
-            _: &mut QueueMemory,
-            _: &impl Platform,
-        ) -> Result<Self, Error> {
-            Ok(Self {
-                disk: transport.0,
-                pending: None,
-            })
+
+    thread_local! {
+        static BUS: RefCell<Option<Bus>> = const { RefCell::new(None) };
+    }
+
+    impl Bus {
+        fn register(&self, offset: usize) -> *mut u32 {
+            self.registers.get().cast::<u32>().wrapping_add(offset / 4)
         }
-        pub fn sectors(&self) -> u64 {
-            self.disk.borrow().sectors.len() as u64
+
+        fn read(&self, offset: usize) -> u32 {
+            unsafe { u32::from_le(read_volatile(self.register(offset))) }
         }
-        pub fn read_only(&self) -> bool {
-            false
+
+        fn write(&self, offset: usize, value: u32) {
+            unsafe { write_volatile(self.register(offset), value.to_le()) }
         }
-        pub fn begin(
-            &mut self,
-            op: Operation,
-            data: &Sector,
-            _: &impl Platform,
-        ) -> Result<(), Error> {
-            assert!(self.pending.replace((op, *data)).is_none());
-            Ok(())
+
+        fn ring(&self, offset: usize) -> usize {
+            let address = u64::from(self.read(offset)) | (u64::from(self.read(offset + 4)) << 32);
+            usize::try_from(address).unwrap()
         }
-        pub fn poll(
-            &mut self,
-            data: &mut Sector,
-            _: &impl Platform,
-        ) -> Result<Option<Operation>, Error> {
-            let (op, sector) = self.pending.take().unwrap();
-            let mut disk = self.disk.borrow_mut();
-            match op {
-                Operation::Read(s) => *data = disk.sectors[s as usize],
-                Operation::Write(s) => {
-                    disk.sectors[s as usize] = sector;
-                    disk.writes += 1;
+
+        fn barrier(&mut self) {
+            match self.read(0x70) {
+                0 => {
+                    self.write(0x44, 0);
+                    self.returned = 0;
                 }
-                Operation::Flush => {
-                    if disk.fail_flush == Some(disk.flushes + 1) {
-                        return Err(Error::Device);
+                3 => self.write(0x10, if self.read(0x14) == 1 { 1 } else { 1 << 9 }),
+                15 if self.read(0x44) == 1 => self.complete(),
+                _ => {}
+            }
+        }
+
+        fn complete(&mut self) {
+            let desc = self.ring(0x80);
+            let avail = self.ring(0x90);
+            let used = self.ring(0xa0);
+            let size = u16::try_from(self.read(0x38)).unwrap();
+            // The fixture maps the pinned rings into this process. Only
+            // published descriptors are owned by this emulated device.
+            unsafe {
+                let word = |p| u16::from_le(read_volatile(p as *const u16));
+                let dword = |p| u32::from_le(read_volatile(p as *const u32));
+                let address =
+                    |p| usize::try_from(u64::from_le(read_volatile(p as *const u64))).unwrap();
+                let published = word(avail + 2);
+                assert!(published.wrapping_sub(self.returned) <= size);
+                while self.returned != published {
+                    let i = usize::from(self.returned % size);
+                    let head = word(avail + 4 + 2 * i);
+                    let header = desc + usize::from(head) * 16;
+                    assert_eq!(word(header + 12), 1);
+                    let response = desc + usize::from(word(header + 14)) * 16;
+                    assert_eq!(word(response + 12), 2);
+                    let request = address(header);
+                    let output = address(response);
+                    let sector = address(request + 8);
+                    let writable = dword(response + 8) as usize;
+                    let mut disk = self.disk.borrow_mut();
+                    let mut status = 0u8;
+                    match dword(request) {
+                        0 => {
+                            assert_eq!((dword(header + 8), writable), (16, 513));
+                            std::ptr::copy_nonoverlapping(
+                                disk.sectors[sector].as_ptr(),
+                                output as *mut u8,
+                                512,
+                            );
+                        }
+                        1 => {
+                            assert_eq!((dword(header + 8), writable), (528, 1));
+                            std::ptr::copy_nonoverlapping(
+                                (request + 16) as *const u8,
+                                disk.sectors[sector].as_mut_ptr(),
+                                512,
+                            );
+                            disk.writes += 1;
+                        }
+                        4 => {
+                            assert_eq!((dword(header + 8), writable), (16, 1));
+                            if disk.fail_flush == Some(disk.flushes + 1) {
+                                status = 1;
+                            } else {
+                                disk.flushes += 1;
+                            }
+                        }
+                        other => panic!("unexpected VirtIO block request {other}"),
                     }
-                    disk.flushes += 1;
+                    write_volatile((output + writable - 1) as *mut u8, status);
+                    write_volatile((used + 4 + 8 * i) as *mut u32, u32::from(head).to_le());
+                    write_volatile((used + 8 + 8 * i) as *mut u32, (writable as u32).to_le());
+                    self.returned = self.returned.wrapping_add(1);
+                    write_volatile((used + 2) as *mut u16, self.returned.to_le());
                 }
             }
-            Ok(Some(op))
+        }
+    }
+
+    pub fn device(disk: Rc<RefCell<Disk>>) -> Transport {
+        let bus = Bus {
+            registers: Box::new(UnsafeCell::new([0; 128])),
+            returned: 0,
+            disk,
+        };
+        bus.write(0x00, 0x7472_6976);
+        bus.write(0x04, 2);
+        bus.write(0x08, 2);
+        bus.write(0x34, 16);
+        bus.write(0x100, bus.disk.borrow().sectors.len() as u32);
+        let base = bus.register(0) as usize;
+        BUS.with(|cell| cell.replace(Some(bus)));
+        // The boot fixture drops the prior session before replacing the bus.
+        unsafe { Transport::attach(base, 0x200).unwrap() }
+    }
+
+    pub struct Board;
+    unsafe impl Platform for Board {
+        fn physical(&self, address: usize, _: usize) -> Result<u64, Error> {
+            Ok(address as u64)
+        }
+        unsafe fn sync(&self, _: usize, _: usize) {}
+        fn barrier(&self) {
+            BUS.with(|cell| cell.borrow_mut().as_mut().unwrap().barrier());
+        }
+        fn now_ms(&self) -> u64 {
+            static CLOCK: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+            CLOCK.fetch_add(1, core::sync::atomic::Ordering::Relaxed)
         }
     }
 }
@@ -104,7 +170,7 @@ use cyxia_shell::Shell;
 
 fn boot(disk: &Rc<RefCell<Disk>>) -> Shell {
     storage::reboot();
-    storage::init_transports([Transport(Rc::clone(disk))]);
+    storage::init_transports([virtio_platform::device(Rc::clone(disk))]);
     let mut shell = Shell::new();
     for _ in 0..100 {
         if !storage::recovering() {

@@ -50,6 +50,7 @@ import subprocess
 import tempfile
 import time
 
+import cdcf_dpt
 import verify_smp
 from check_elf import symbol
 from run_qemu import Qmp
@@ -151,6 +152,16 @@ PRODUCTION_SOURCES = [
     "crates/driver-virtio/src/transport.rs",
     "crates/contracts/src/net_ingress.rs",
     "crates/contracts/src/tls_signer.rs",
+    "crates/contracts/src/virtio.rs",
+    "crates/contracts/src/virtio/native_catalog.rs",
+    "crates/contracts/src/virtio/compat_catalog.rs",
+    "crates/driver-virtio/src/cdi.rs",
+    "crates/driver-virtio/src/dma.rs",
+    "kernel/build.rs",
+    "kernel/build/cdcf-policy.json",
+    "tools/cdcf_dpt.py",
+    "tools/cdcf_compiler_inputs.py",
+    "tools/elf64.py",
     "crates/kernel-core/src/control_plane/pie_image_v0199.rs",
     "crates/kernel-core/src/control_plane/role_manifest_v0199.rs",
     "crates/kernel-core/src/security/recovery_proof_v2.rs",
@@ -1063,6 +1074,13 @@ def source_manifest() -> dict:
         p = ROOT / name
         verify_smp.require(p.is_file() and not p.is_symlink(), "missing production source " + name)
         names[name] = sha(p)
+    drivers = cdcf_dpt.source_manifest(ROOT)
+    for package in drivers["packages"].values():
+        names.update(package["sources"])
+        names[package["path"] + "/Cargo.toml"] = package["manifest_sha256"]
+    names[cdcf_dpt.COMPAT + "/profile.json"] = sha(ROOT / cdcf_dpt.COMPAT / "profile.json")
+    names[drivers["linux_compat"]["license_notice"]] = drivers["linux_compat"]["upstream_sha256"]
+    names.update({name: row["sha256"] for name, row in drivers["firmware"].items()})
     return names
 
 

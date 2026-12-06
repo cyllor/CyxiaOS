@@ -7,8 +7,10 @@ use cyxia_ai_fs::{FileSystem, checkpoint::MAX_BYTES};
 use cyxia_ai_runtime::storage_policy::{self, Window};
 use cyxia_contracts::{Generation, PageCount, RedemptionId, TaskId};
 use cyxia_driver_virtio::{
-    Error, Platform, QueueMemory, Transport,
-    block::{Block, Operation},
+    Error, Platform, Transport,
+    block::Operation,
+    cdi::{BlockRequestKeyV1, BlockSessionV1, RequestStatus},
+    queue::BatchMemory,
     snapshot::{self, Commit, Header, SLOT_SECTORS, Step},
 };
 use cyxia_kernel_core::grants::{
@@ -31,7 +33,7 @@ const _: () = assert!(MAX_BYTES <= snapshot::MAX_PAYLOAD && LEASE_PAGES < BUFFER
 #[repr(C, align(4096))]
 struct Buffer([u8; BUFFER_PAGES as usize * 4096]);
 static mut BUFFER: Buffer = Buffer([0; BUFFER_PAGES as usize * 4096]);
-static mut QUEUE: QueueMemory = QueueMemory::zeroed();
+static mut QUEUE: BatchMemory = BatchMemory::zeroed();
 static mut SERVICE: Service = Service::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,9 +48,9 @@ enum Phase {
 }
 
 struct Service {
-    block: Option<Block>,
+    block: Option<BlockSessionV1>,
     phase: Phase,
-    pending: bool,
+    pending: Option<BlockRequestKeyV1>,
     headers: [Option<Header>; 2],
     blank: [bool; 2],
     active: Option<(usize, Header)>,
@@ -71,7 +73,7 @@ impl Service {
         Self {
             block: None,
             phase: Phase::Absent,
-            pending: false,
+            pending: None,
             headers: [None; 2],
             blank: [false; 2],
             active: None,
@@ -133,6 +135,18 @@ impl Service {
         }
     }
     fn fail(&mut self, buffer: &mut [u8], out: &mut impl Write, error: Error) {
+        if let Some(block) = self.block.as_mut() {
+            block.abandon(error);
+            if let Some(key) = self.pending
+                && let Ok(recovery) = block.recover_mmio(key, &Board)
+            {
+                let _ = writeln!(
+                    out,
+                    "STORAGE_RECOVERY operation={:?} result=unknown dma_stop={:?}\r",
+                    recovery.operation, recovery.reset
+                );
+            }
+        }
         self.failures = self.failures.saturating_add(1);
         self.allowance.invalidate();
         self.phase = Phase::Failed;
@@ -154,7 +168,7 @@ impl Service {
             let _ = writeln!(out, "STORAGE_CHECKPOINT_REJECT {:?}\r", self.phase);
             return None;
         }
-        if self.block.as_ref().is_none_or(Block::read_only) {
+        if self.block.as_ref().is_none_or(BlockSessionV1::read_only) {
             self.checkpoint_rejected = self.checkpoint_rejected.saturating_add(1);
             let _ = writeln!(out, "STORAGE_CHECKPOINT_REJECT read-only or absent\r");
             return None;
@@ -198,16 +212,24 @@ impl Service {
             return Ok(());
         }
         let mut sector = [0; 512];
-        if self.pending {
-            let Some(operation) = self
-                .block
-                .as_mut()
-                .ok_or(Error::Device)?
-                .poll(&mut sector, &Board)?
-            else {
+        if let Some(key) = self.pending {
+            let block = self.block.as_mut().ok_or(Error::Device)?;
+            if block.query(key)? == RequestStatus::Prepared {
+                if self.phase == Phase::Commit
+                    && !self
+                        .allowance
+                        .prepare(Board.now_ms(), runnable)
+                        .map_err(|_| Error::Features)?
+                {
+                    return Ok(());
+                }
+                return self.publish(key, out);
+            }
+            let Some(operation) = block.poll(key, &mut sector, &Board)? else {
                 return Ok(());
             };
-            self.pending = false;
+            block.acknowledge(key)?;
+            self.pending = None;
             match operation {
                 Operation::Read(_) => self.reads = self.reads.saturating_add(1),
                 Operation::Write(_) => self.writes = self.writes.saturating_add(1),
@@ -327,13 +349,36 @@ impl Service {
             }
             _ => return Ok(()),
         };
-        self.block
+        let block = self.block.as_mut().ok_or(Error::Device)?;
+        let deadline = Board
+            .now_ns()
+            .checked_add(250_000_000)
+            .ok_or(Error::Timeout)?;
+        let key = block.next_key(self.lease.ok_or(Error::Device)?)?;
+        self.pending = Some(key);
+        block.prepare(key, operation, &sector, deadline)?;
+        self.publish(key, out)
+    }
+
+    fn publish(&mut self, key: BlockRequestKeyV1, out: &mut impl Write) -> Result<(), Error> {
+        if self.lease != Some(key.grant()) {
+            return Err(Error::Device);
+        }
+        match self
+            .block
             .as_mut()
             .ok_or(Error::Device)?
-            .begin(operation, &sector, &Board)?;
-        self.pending = true;
+            .publish(key, &Board)
+        {
+            Err(Error::Busy) => return Ok(()),
+            Err(error) | Ok(RequestStatus::Unknown(error) | RequestStatus::Rejected(error)) => {
+                return Err(error);
+            }
+            Ok(RequestStatus::Pending) => {}
+            _ => return Err(Error::Response),
+        }
         if self.phase == Phase::Commit {
-            // begin accepted the request; redeem exactly once. Completion on a
+            // Publication accepted the request; redeem exactly once. Completion on a
             // later poll does not spend another operation or consult the model.
             self.allowance.consume().map_err(|_| Error::Features)?;
             // UART output follows submission, so diagnostic transport cannot
@@ -356,29 +401,11 @@ impl Service {
     }
 }
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", target_os = "none"))]
 pub fn init(info: &cyxia_contracts::BootInfo) {
-    let transports = info.virtio[..info.virtio_count]
-        .iter()
-        .filter_map(|resource| {
-            if resource.base.0 < 0x0a000000
-                || resource
-                    .base
-                    .0
-                    .checked_add(resource.len)
-                    .is_none_or(|e| e > 0x0a200000)
-            {
-                return None;
-            }
-            unsafe {
-                Transport::attach(
-                    (super::HIGH + resource.base.0) as usize,
-                    resource.len as usize,
-                )
-            }
-            .ok()
-        });
-    init_transports(transports);
+    let transport =
+        crate::virtio_platform::find_transport(info, cyxia_contracts::virtio::NativeDevice::Block);
+    init_transports(transport.ok());
 }
 
 /// Shared durable checkpoint service, fed by the board's actual transport.
@@ -390,7 +417,7 @@ pub fn init_transports(transports: impl IntoIterator<Item = Transport>) {
             continue;
         }
         let memory = unsafe { &mut *core::ptr::addr_of_mut!(QUEUE) };
-        match Block::attach(transport, memory, &Board) {
+        match BlockSessionV1::attach(transport, memory, OWNER.task, OWNER.generation, &Board) {
             Ok(block) if block.sectors() >= snapshot::REQUIRED_SECTORS => {
                 service.block = Some(block);
                 if service.acquire(true).is_ok() {
@@ -425,7 +452,7 @@ pub fn capacity_sectors() -> u64 {
     if matches!(service.phase, Phase::Failed) {
         return 0;
     }
-    service.block.as_ref().map_or(0, Block::sectors)
+    service.block.as_ref().map_or(0, BlockSessionV1::sectors)
 }
 
 #[cfg(feature = "ported")]
@@ -451,7 +478,7 @@ pub fn start_checkpoint(fs: &mut FileSystem) -> Result<u64, cyxia_posix::Errno> 
         Phase::Ready => {}
         _ => return Err(Errno::Busy),
     }
-    if service.block.as_ref().is_none_or(Block::read_only) {
+    if service.block.as_ref().is_none_or(BlockSessionV1::read_only) {
         return Err(Errno::Rofs);
     }
     // SAFETY: CPU0 owns this pinned buffer and no DMA references it.

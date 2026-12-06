@@ -1,4 +1,5 @@
 //! Bounded modern VirtIO Ethernet driver (one RX and one TX credit).
+use crate::dma::{Direction, QueueDma};
 use crate::{Error, Platform, QueueMemory, Transport};
 mod batched;
 pub use batched::{BatchedNet, TxReceipt};
@@ -15,7 +16,8 @@ struct Ring {
     used: u16,
     id: u16,
     pending: bool,
-    buffer_pa: u64,
+    dma: QueueDma<1>,
+    direction: Direction,
     notification: crate::transport::Notification,
 }
 
@@ -33,11 +35,12 @@ impl Ring {
         }
         let notification = t.queue_notification(index)?;
         let size = core::mem::size_of::<QueueMemory>();
-        let pa = platform.physical(memory as *mut _ as usize, size)?;
-        if !pa.is_multiple_of(4096) || pa.checked_add(size as u64).is_none() {
-            return Err(Error::Address);
-        }
-        platform.admit_queue_dma(t.owner(), t.device_id(), index, pa, size)?;
+        let direction = match index {
+            0 => Direction::DeviceWrites,
+            1 => Direction::DeviceReads,
+            _ => return Err(Error::Queue),
+        };
+        let dma = QueueDma::admit(t, index, memory as *mut _ as usize, size, platform)?;
         memory.desc.clear();
         memory.avail.clear();
         memory.used.clear();
@@ -46,7 +49,7 @@ impl Ring {
         memory.avail.put16(0, 1); // Polling, NO_INTERRUPT.
         unsafe { platform.sync(memory as *mut _ as usize, size) };
         t.set_queue_size(8)?;
-        t.set_queue_addresses(pa, pa + 4096, pa + 8192);
+        dma.install_rings(t);
         platform.barrier();
         t.enable_queue();
         platform.barrier();
@@ -59,22 +62,21 @@ impl Ring {
             used: 0,
             id: 0,
             pending: false,
-            buffer_pa: pa + if index == 0 { 16384 } else { 12288 },
+            dma,
+            direction,
             notification,
         })
     }
 
     /// Caller holds exclusive CPU ownership of the packet page until publication.
     /// A single readable TX or writable RX descriptor; no artificial response.
-    fn post(&mut self, rx: bool, length: usize, p: &impl Platform) {
+    fn post(&mut self, length: usize, p: &impl Platform) -> Result<(), Error> {
         debug_assert!(!self.pending);
+        let segment = self.dma.segment(self.direction, 0, 0, length)?;
         self.id = self.available % 8;
         let at = usize::from(self.id) * 16;
-        self.memory.desc.put64(at, self.buffer_pa);
-        self.memory.desc.put32(at + 8, length as u32);
-        self.memory.desc.put16(at + 12, if rx { 2 } else { 0 });
-        self.memory.desc.put16(at + 14, 0);
-        let buffer = if rx {
+        segment.write(&self.memory.desc, at, None);
+        let buffer = if self.direction == Direction::DeviceWrites {
             &self.memory.response
         } else {
             &self.memory.request
@@ -94,6 +96,7 @@ impl Ring {
         unsafe { p.sync(self.memory.avail.address(), 4096) };
         p.barrier();
         self.pending = true;
+        Ok(())
     }
 
     fn poll(&mut self, rx: bool, p: &impl Platform) -> Result<Option<usize>, Error> {
@@ -171,7 +174,7 @@ impl Net {
         };
         // Populate before DRIVER_OK, but do not notify until DRIVER_OK. Both
         // queues retain their own packet page on success and every error path.
-        net.rx.post(true, BUFFER, platform);
+        net.rx.post(BUFFER, platform)?;
         if let Err(e) = net.transport.start(platform) {
             net.fail(platform);
             return Err(e);
@@ -330,7 +333,7 @@ impl Net {
         self.completion(false, platform)?;
         self.tx.memory.request.clear_prefix(HEADER);
         self.tx.memory.request.copy_prefix_from(HEADER, frame);
-        self.tx.post(false, HEADER + frame.len(), platform);
+        self.tx.post(HEADER + frame.len(), platform)?;
         if let Err(error) = self.transport.notify(self.tx.notification) {
             self.fail(platform);
             return Err(error);
@@ -390,7 +393,7 @@ impl Net {
             };
         }
         self.received = None;
-        self.rx.post(true, BUFFER, platform);
+        self.rx.post(BUFFER, platform)?;
         if let Err(error) = self.transport.notify(self.rx.notification) {
             self.fail(platform);
             return Err(error);
@@ -611,13 +614,7 @@ mod tests {
             usize::from(owned)
         );
         for (slot, chain) in custody[0].iter().flatten().enumerate() {
-            assert_eq!(
-                chain.token,
-                crate::queue::Token {
-                    slot: slot as u8,
-                    generation: 1
-                }
-            );
+            assert_eq!((chain.token.slot, chain.token.generation), (slot as u8, 1));
             assert_eq!(chain.state, crate::queue::RetainedState::Published);
         }
         assert_eq!(custody[1][0].unwrap().token.generation, 1);

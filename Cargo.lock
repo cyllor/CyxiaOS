@@ -145,6 +145,9 @@ dependencies = [
 [[package]]
 name = "cyxia-driver-virtio"
 version = "0.1.0"
+dependencies = [
+ "cyxia-contracts",
+]
 
 [[package]]
 name = "cyxia-kernel"

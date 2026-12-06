@@ -68,7 +68,7 @@ mod runtime {
     };
     use cyxia_contracts::BootInfo;
     use cyxia_driver_virtio::{
-        Platform, QueueMemory, Transport,
+        Platform, QueueMemory,
         net::{MAX_FRAME, Net},
     };
 
@@ -145,38 +145,11 @@ mod runtime {
     }
 
     fn attach(info: &BootInfo) -> Net {
-        let mut selected = None;
-        let Some(resources) = info.virtio.get(..info.virtio_count) else {
-            fail(1)
-        };
-        for resource in resources {
-            if resource.base.0 < 0x0a000000
-                || resource
-                    .base
-                    .0
-                    .checked_add(resource.len)
-                    .is_none_or(|end| end > 0x0a200000)
-            {
-                continue;
-            }
-            // SAFETY: only CPU0 probes DTB resources inside the mapped Device
-            // window. No other profile/device driver is active on this path.
-            let Ok(transport) = (unsafe {
-                Transport::attach(
-                    (crate::HIGH + resource.base.0) as usize,
-                    resource.len as usize,
-                )
-            }) else {
-                continue;
-            };
-            if transport.device_id() == 1 {
-                if selected.is_some() {
-                    fail(2)
-                }
-                selected = Some(transport);
-            }
-        }
-        let Some(transport) = selected else { fail(3) };
+        let candidate =
+            crate::virtio_platform::find_mmio(info, cyxia_contracts::virtio::NativeDevice::Network)
+                .unwrap_or_else(|_| fail(2))
+                .unwrap_or_else(|| fail(3));
+        let transport = candidate.bind().unwrap_or_else(|_| fail(3));
         // SAFETY: run claims STARTED once on CPU0. These separate static DMA
         // pages are never freed/reused, including initialization/runtime failure.
         let result = unsafe {

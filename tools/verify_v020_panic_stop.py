@@ -180,17 +180,18 @@ def validate_dma_record(data, stop, with_dma):
             "complete": result == 1, "start_ticks": began, "finish_ticks": ended, "devices": rows}
 
 
-def validate_device_registers(qmp, stop, rows):
-    def read(address):
-        reply = qmp.execute("human-monitor-command", {"command-line": f"xp /1wx {address:#x}"})
-        value = re.fullmatch(r"[0-9a-f]+:\s+0x([0-9a-f]{8})\s*", reply, re.IGNORECASE)
-        require(value is not None, f"failed to observe device MMIO register at {address:#x}")
-        return int(value[1], 16)
+def read_mmio32(qmp, address):
+    reply = qmp.execute("human-monitor-command", {"command-line": f"xp /1wx {address:#x}"})
+    value = re.fullmatch(r"[0-9a-f]+:\s+0x([0-9a-f]{8})\s*", reply, re.IGNORECASE)
+    require(value is not None, f"failed to observe device MMIO register at {address:#x}")
+    return int(value[1], 16)
 
+
+def validate_device_registers(qmp, stop, rows):
     stopped = stop["confirmed_mask"] == stop["expected_mask"]
     for row in rows:
         address = row["mmio_pa"]
-        device_id, status, ready = read(address + 0x08), read(address + 0x70), read(address + 0x44)
+        device_id, status, ready = (read_mmio32(qmp, address + offset) for offset in (8, 0x70, 0x44))
         require(device_id == row["device_id"] and (status, ready) == ((0, 0) if stopped else (15, 1)),
                 "QEMU MMIO disagrees with the kernel's device cessation witness")
         row.update(device_status=status, last_selected_queue_ready=ready)
@@ -213,8 +214,40 @@ def check_empty_root(raw, qmp, dump):
     return {"empty_root_pa": f"{empty:#x}", "root_bytes_zero": PAGE, "alias_leaf": f"{descriptor:#x}"}
 
 
+def fixture_argv(binary, elf, ram_mib, path, cpus, dtb, disk, *, rng_event_idx=True):
+    argv = [binary, "-machine", "virt-10.2,gic-version=2,secure=off,virtualization=off",
+            "-cpu", "cortex-a53", "-smp", str(cpus), "-m", f"{ram_mib}M",
+            "-accel", "tcg,thread=multi", "-display", "none", "-monitor", "none", "-nic", "none",
+            "-chardev", "ringbuf,id=cyxlog,size=65536", "-serial", "chardev:cyxlog",
+            "-qmp", f"unix:{path},server=on,wait=off", "-kernel", str(elf), "-no-reboot"]
+    if dtb is not None:
+        argv += ["-dtb", str(dtb)]
+    if disk is not None:
+        with disk.open("xb") as scratch_file:
+            scratch_file.truncate(512 * 1024 * 1024)
+        rng = "virtio-rng-device,rng=stoprng"
+        argv += ["-global", "virtio-mmio.force-legacy=false",
+                 "-drive", f"file={disk},if=none,id=scratch,format=raw,cache=none",
+                 "-device", "virtio-blk-device,drive=scratch",
+                 "-netdev", "hubport,id=stopnet,hubid=0",
+                 "-device", "virtio-net-device,netdev=stopnet,mac=52:54:00:12:34:56",
+                 "-object", "rng-random,id=stoprng,filename=/dev/urandom",
+                 "-device", rng if rng_event_idx else rng + ",event_idx=off"]
+    return argv
+
+
+CDCF_TRACE_EVENTS = ("memory_region_ops_write", "virtio_rng_popped", "virtio_rng_pushed")
+
+
+def cdcf_trace_argv(output):
+    args = []
+    for event in CDCF_TRACE_EVENTS:
+        args.extend(("-trace", f"enable={event}"))
+    return [*args, "-D", str(output / "mmio-writes.log")]
+
+
 def verify(elf, output, qemu_digest, timeout, late_peer=False, with_dma=False,
-           cpus=4, dtb=None):
+           cpus=4, dtb=None, *, mmio_trace=False):
     require(cpus in RESIDENT_CPU_COUNTS, "unsupported resident CPU count")
     require(cpus == 4 or not (late_peer or with_dma),
             "late-peer and DMA fixtures require their four-CPU profile")
@@ -245,25 +278,12 @@ def verify(elf, output, qemu_digest, timeout, late_peer=False, with_dma=False,
     serial = b""
     with tempfile.TemporaryDirectory(prefix="cyx-stop-") as tmp, (output / "qemu-stderr.log").open("wb") as err:
         path, data = str(Path(tmp) / "q"), Path(tmp) / "evidence"
-        argv = [binary, "-machine", "virt-10.2,gic-version=2,secure=off,virtualization=off",
-                "-cpu", "cortex-a53", "-smp", str(cpus), "-m", f"{boot_profile(raw)['ram_mib']}M",
-                "-accel", "tcg,thread=multi", "-display", "none", "-monitor", "none", "-nic", "none",
-                "-chardev", "ringbuf,id=cyxlog,size=65536", "-serial", "chardev:cyxlog",
-                "-qmp", f"unix:{path},server=on,wait=off", "-kernel", str(elf), "-no-reboot"]
+        argv = fixture_argv(binary, elf, boot_profile(raw)["ram_mib"], path, cpus, dtb,
+                            Path(tmp) / "scratch.raw" if with_dma else None)
         if dtb is not None:
             report["dtb_sha256"] = sha(dtb)
-            argv += ["-dtb", str(dtb)]
-        if with_dma:
-            disk = Path(tmp) / "scratch.raw"
-            with disk.open("wb") as scratch_file:
-                scratch_file.truncate(512 * 1024 * 1024)
-            argv += ["-global", "virtio-mmio.force-legacy=false",
-                     "-drive", f"file={disk},if=none,id=scratch,format=raw,cache=none",
-                     "-device", "virtio-blk-device,drive=scratch",
-                     "-netdev", "hubport,id=stopnet,hubid=0",
-                     "-device", "virtio-net-device,netdev=stopnet,mac=52:54:00:12:34:56",
-                     "-object", "rng-random,id=stoprng,filename=/dev/urandom",
-                     "-device", "virtio-rng-device,rng=stoprng"]
+        if mmio_trace:
+            argv += cdcf_trace_argv(output)
         report["argv"] = argv
         proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=err)
         qmp = None

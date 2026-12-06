@@ -7,6 +7,13 @@ use core::{
 };
 
 pub mod block;
+pub mod cdi;
+mod dma;
+#[cfg(feature = "linux-ring-compat")]
+#[forbid(unsafe_code)]
+mod linux_ring;
+/// Build provenance. A negotiated per-queue feature is still required to use the adapter.
+pub const LINUX_RING_COMPAT_COMPILED: bool = cfg!(feature = "linux-ring-compat");
 pub mod gpu;
 pub mod input_buffer;
 pub mod net;
@@ -72,6 +79,11 @@ pub unsafe trait Platform {
     /// borrow a device/owner, read clocks or alter DMA custody here.
     fn diagnostic_stage(&self, _stage: u64) {}
     fn physical(&self, address: usize, len: usize) -> Result<u64, Error>;
+    /// Highest address bitmask accepted by this function on the board DMA bus.
+    /// The built-in modern transports accept 64-bit addresses unless restricted.
+    fn dma_address_mask(&self, _device: u32) -> u64 {
+        u64::MAX
+    }
     /// Authorize the exact split-ring and bounce-page range for this queue
     /// before publishing any DMA address. The assignment survives a failed
     /// configuration, an abandoned queue, and all resets for this backing.
@@ -202,6 +214,13 @@ pub struct QueueMemory {
     request: Page,
     response: Page,
 }
+const _: () = {
+    assert!(core::mem::offset_of!(QueueMemory, desc) == 0);
+    assert!(core::mem::offset_of!(QueueMemory, avail) == 4096);
+    assert!(core::mem::offset_of!(QueueMemory, used) == 8192);
+    assert!(core::mem::offset_of!(QueueMemory, request) == 12288);
+    assert!(core::mem::offset_of!(QueueMemory, response) == 16384);
+};
 impl QueueMemory {
     pub const fn zeroed() -> Self {
         Self {
@@ -215,12 +234,12 @@ impl QueueMemory {
 }
 
 mod transport;
-pub use transport::{MappedRegion, PciRegions, Transport};
+pub use transport::{MappedRegion, MmioProbe, PciRegions, Transport};
 /// DMA buffers are permanently reserved, including after timeout or Drop.
 /// This deliberately quarantines failed devices instead of reusing in-flight pages.
 pub struct Queue {
     memory: &'static mut QueueMemory,
-    dma_base: u64,
+    dma: dma::QueueDma<1>,
     notification: transport::Notification,
     size: u16,
     available: u16,
@@ -236,6 +255,7 @@ impl Queue {
         index: u32,
         platform: &impl Platform,
     ) -> Result<Self, Error> {
+        transport.require_native_profile()?;
         transport.select_queue(index)?;
         let maximum = transport.queue_max_size();
         if transport.queue_enabled() || maximum < 8 {
@@ -252,11 +272,8 @@ impl Queue {
         };
         let notification = transport.queue_notification(index)?;
         let size = core::mem::size_of::<QueueMemory>();
-        let pa = platform.physical(memory as *mut _ as usize, size)?;
-        if !pa.is_multiple_of(4096) || pa.checked_add(size as u64).is_none() {
-            return Err(Error::Address);
-        }
-        platform.admit_queue_dma(transport.owner(), transport.device_id(), index, pa, size)?;
+        let dma =
+            dma::QueueDma::admit(transport, index, memory as *mut _ as usize, size, platform)?;
         memory.desc.clear();
         memory.avail.clear();
         memory.used.clear();
@@ -267,12 +284,16 @@ impl Queue {
             platform.sync(memory as *mut _ as usize, size);
         }
         transport.set_queue_size(queue_size)?;
-        transport.set_queue_addresses(pa, pa + 4096, pa + 8192);
+        dma.install_rings(transport);
         platform.barrier();
         transport.enable_queue();
+        platform.barrier();
+        if !transport.queue_enabled() {
+            return Err(Error::Queue);
+        }
         Ok(Self {
             memory,
-            dma_base: pa,
+            dma,
             notification,
             size: queue_size as u16,
             available: 0,
@@ -281,6 +302,16 @@ impl Queue {
             pending: false,
             poisoned: false,
         })
+    }
+    fn check_primary_queue(&self, transport: &Transport, device: u32) -> Result<(), Error> {
+        transport.check_queue(self.notification)?;
+        if transport.device_id() != device {
+            return Err(Error::Device);
+        }
+        if self.notification.index() != 0 {
+            return Err(Error::Queue);
+        }
+        Ok(())
     }
     /// No device completion can exist when the single-chain queue is idle.
     /// A stale used element must not be accepted as the next submission.
@@ -308,6 +339,7 @@ impl Queue {
         writable: usize,
         platform: &impl Platform,
     ) -> Result<(), Error> {
+        transport.check_queue(self.notification)?;
         if self.poisoned {
             return Err(Error::Device);
         }
@@ -317,23 +349,20 @@ impl Queue {
         if request.len() > 4096 || !(1..=4096).contains(&writable) {
             return Err(Error::Address);
         }
-        transport.check()?;
+        transport.check_active()?;
         self.validate_idle_used(transport, platform)?;
         let m = &self.memory;
-        let response_pa = self.dma_base + core::mem::offset_of!(QueueMemory, response) as u64;
-        let request_pa = self.dma_base + core::mem::offset_of!(QueueMemory, request) as u64;
+        let response = self
+            .dma
+            .segment(dma::Direction::DeviceWrites, 0, 0, writable)?;
         m.request.copy_prefix_from(0, request);
         let response_descriptor = if request.is_empty() { 0 } else { 16 };
         if !request.is_empty() {
-            m.desc.put64(0, request_pa);
-            m.desc.put32(8, request.len() as u32);
-            m.desc.put16(12, 1);
-            m.desc.put16(14, 1);
+            self.dma
+                .segment(dma::Direction::DeviceReads, 0, 0, request.len())?
+                .write(&m.desc, 0, Some(1));
         }
-        m.desc.put64(response_descriptor, response_pa);
-        m.desc.put32(response_descriptor + 8, writable as u32);
-        m.desc.put16(response_descriptor + 12, 2);
-        m.desc.put16(response_descriptor + 14, 0);
+        response.write(&m.desc, response_descriptor, None);
         // The device cannot touch request/response until the available index is published.
         unsafe {
             platform.sync(m.request.address(), 4096);
@@ -364,6 +393,7 @@ impl Queue {
         output: &mut [u8],
         platform: &impl Platform,
     ) -> Result<Option<usize>, Error> {
+        transport.check_queue(self.notification)?;
         if self.poisoned {
             return Err(Error::Device);
         }
@@ -374,7 +404,7 @@ impl Queue {
         if output.len() < self.writable as usize {
             return Err(Error::Address);
         }
-        transport.check()?;
+        transport.check_active()?;
         let m = &self.memory;
         unsafe {
             platform.sync(m.used.address(), 4096);
@@ -403,6 +433,9 @@ impl Queue {
         }
         platform.barrier();
         m.response.copy_prefix_to(output, length as usize);
+        // Only the completed, CPU-owned descriptor range may be cleared.
+        // A short write in the next request must not expose this response.
+        m.response.clear_prefix(self.writable as usize);
         transport.acknowledge_interrupt();
         self.used = index;
         self.pending = false;
@@ -454,18 +487,19 @@ impl EventQueue {
         transport: &mut Transport,
         platform: &impl Platform,
     ) -> Result<Self, Error> {
+        queue.check_primary_queue(transport, 18)?;
+        transport.check_active()?;
         if queue.pending || queue.poisoned || queue.available != 0 {
             return Err(Error::Busy);
         }
         if queue.size < 8 || queue.size > 64 || !queue.size.is_power_of_two() {
             return Err(Error::Queue);
         }
-        let pa = queue.dma_base + core::mem::offset_of!(QueueMemory, response) as u64;
         for slot in 0..usize::from(queue.size) {
-            queue.memory.desc.put64(slot * 16, pa + slot as u64 * 8);
-            queue.memory.desc.put32(slot * 16 + 8, 8);
-            queue.memory.desc.put16(slot * 16 + 12, 2);
-            queue.memory.desc.put16(slot * 16 + 14, 0);
+            queue
+                .dma
+                .segment(dma::Direction::DeviceWrites, 0, slot * 8, 8)?
+                .write(&queue.memory.desc, slot * 16, None);
             queue.memory.avail.put16(4 + slot * 2, slot as u16);
         }
         unsafe {
@@ -492,10 +526,11 @@ impl EventQueue {
         platform: &impl Platform,
     ) -> Result<Option<InputEvent>, Error> {
         let q = &mut self.queue;
+        transport.check_queue(q.notification)?;
         if q.poisoned {
             return Err(Error::Device);
         }
-        transport.check()?;
+        transport.check_active()?;
         unsafe {
             platform.sync(q.memory.used.address(), 4096);
         }
@@ -640,6 +675,65 @@ mod tests {
     }
 
     #[test]
+    fn queue_mapping_outside_device_mask_cannot_admit_or_publish() {
+        struct Dma32(core::cell::Cell<usize>);
+        unsafe impl Platform for Dma32 {
+            fn physical(&self, _: usize, _: usize) -> Result<u64, Error> {
+                Ok(0xffff_c000)
+            }
+            fn dma_address_mask(&self, _: u32) -> u64 {
+                u32::MAX.into()
+            }
+            fn admit_queue_dma(
+                &self,
+                _: usize,
+                _: u32,
+                _: u32,
+                _: u64,
+                _: usize,
+            ) -> Result<(), Error> {
+                self.0.set(self.0.get() + 1);
+                Ok(())
+            }
+            unsafe fn sync(&self, _: usize, _: usize) {}
+            fn barrier(&self) {}
+            fn now_ms(&self) -> u64 {
+                0
+            }
+        }
+        let platform = Dma32(core::cell::Cell::new(0));
+        for batched in [false, true] {
+            let mmio = Box::new(Page::zeroed());
+            mmio.put32(0, 0x74726976);
+            mmio.put32(4, 2);
+            mmio.put32(8, 2);
+            mmio.put32(0x34, 16);
+            let mut t = unsafe { Transport::attach(mmio.address(), 0x200).unwrap() };
+            let result = if batched {
+                queue::BatchQueue::configure(
+                    &mut t,
+                    Box::leak(Box::new(queue::BatchMemory::zeroed())),
+                    0,
+                    &platform,
+                )
+                .err()
+            } else {
+                Queue::configure(
+                    &mut t,
+                    Box::leak(Box::new(QueueMemory::zeroed())),
+                    0,
+                    &platform,
+                )
+                .err()
+            };
+            assert_eq!(result, Some(Error::Address));
+            assert_eq!(platform.0.get(), 0);
+            assert_eq!(mmio.get32(0x44), 0);
+            assert_eq!(mmio.get32(0x80), 0);
+        }
+    }
+
+    #[test]
     fn terminal_mmio_reset_refuses_changed_device_before_writing() {
         let mmio = Box::new(Page::zeroed());
         mmio.put32(0, 0x74726976);
@@ -715,6 +809,8 @@ mod tests {
         let mmio = Box::leak(Box::new(Page::zeroed()));
         mmio.put32(0, 0x74726976);
         mmio.put32(4, 2);
+        mmio.put32(8, 18);
+        mmio.put32(0x70, 15);
         mmio.put32(0x34, 8);
         let mut transport = unsafe { Transport::attach(mmio.address(), 4096).unwrap() };
         let queue = Queue::configure(
@@ -739,6 +835,116 @@ mod tests {
         assert_eq!(q.poll(&mut t, &mut output, &Host), Ok(Some(4)));
         assert_eq!(&output[..4], &0x12345678u32.to_le_bytes());
         assert_eq!(q.poll(&mut t, &mut output, &Host), Ok(None));
+    }
+    #[test]
+    fn cdcf_single_chain_checks_the_transport_before_publishing_or_copying() {
+        let (mut owner, mut queue) = fixture();
+        let (mut other, _) = fixture();
+        assert_eq!(queue.submit(&mut other, b"x", 1, &Host), Err(Error::Queue));
+        assert_eq!(queue.memory.avail.get16(2), 0);
+        assert!(!queue.pending);
+        queue.submit(&mut owner, b"x", 1, &Host).unwrap();
+        queue.memory.response.put8(0, 9);
+        queue.memory.used.put32(8, 1);
+        queue.memory.used.put16(2, 1);
+        let mut out = [0xa5];
+        assert_eq!(queue.poll(&mut other, &mut out, &Host), Err(Error::Queue));
+        assert_eq!(out, [0xa5]);
+        assert!(queue.pending);
+        assert_eq!(queue.poll(&mut owner, &mut out, &Host), Ok(Some(1)));
+        assert_eq!(out, [9]);
+    }
+
+    #[test]
+    fn registered_mmio_retains_the_selected_id_in_native_builds() {
+        use cyxia_contracts::virtio::{Deployment, Registration};
+        for id in [1, 2, 4, 16, 18] {
+            let mmio = Box::new(Page::zeroed());
+            mmio.put32(0, 0x74726976);
+            mmio.put32(4, 2);
+            mmio.put32(8, id);
+            let region = MappedRegion {
+                base: mmio.address(),
+                len: 0x200,
+            };
+            assert_eq!(
+                unsafe { Transport::attach(region.base, region.len).unwrap() }
+                    .registered_driver_id(),
+                None
+            );
+            let probe = unsafe { Transport::probe_mmio(region).unwrap() };
+            let native = Registration::resolve(probe.function(), Deployment::NATIVE).unwrap();
+            let transport = unsafe { probe.bind().unwrap() };
+            assert_eq!(transport.registered_driver_id(), Some(native.driver_id()));
+        }
+    }
+
+    #[test]
+    fn cdcf_mmio_binding_rechecks_the_discovered_function_before_writing() {
+        for (offset, replacement) in [(4, 1), (8, 1), (12, 0x7777)] {
+            let mmio = Box::new(Page::zeroed());
+            mmio.put32(0, 0x74726976);
+            mmio.put32(4, 2);
+            mmio.put32(8, 2);
+            mmio.put32(12, 0x554d4551);
+            let probe = unsafe {
+                Transport::probe_mmio(MappedRegion {
+                    base: mmio.address(),
+                    len: 0x200,
+                })
+                .unwrap()
+            };
+            assert_eq!(probe.device_id(), 2);
+            mmio.put32(offset, replacement);
+            assert!(unsafe { probe.bind() }.is_err());
+            assert_eq!(mmio.get32(0x70), 0);
+            assert_eq!(mmio.get32(0x44), 0);
+        }
+    }
+
+    #[test]
+    fn cdcf_input_rejects_foreign_transport_before_reposting() {
+        let (mut owner, mut events, _) = input_fixture(8);
+        let (mut other, _, other_mmio) = input_fixture(8);
+        events.queue.memory.used.put32(8, 8);
+        events.queue.memory.used.put16(2, 1);
+        assert_eq!(events.poll(&mut other, &Host), Err(Error::Queue));
+        assert_eq!(events.queue.memory.avail.get16(2), 8);
+        assert_eq!(other_mmio.get32(0x70), 15);
+        assert!(events.poll(&mut owner, &Host).unwrap().is_some());
+    }
+
+    #[test]
+    fn cdcf_bound_queue_waits_for_negotiation_and_driver_ok() {
+        let (mut transport, mut queue) = fixture();
+        transport.set_status(3);
+        assert_eq!(transport.start(&Host), Err(Error::Features));
+        assert_eq!(transport.status(), 3);
+        transport.set_status(11);
+        assert_eq!(
+            queue.submit(&mut transport, &[1], 1, &Host),
+            Err(Error::Device)
+        );
+        assert_eq!(queue.memory.avail.get16(2), 0);
+        transport.start(&Host).unwrap();
+        assert!(queue.submit(&mut transport, &[1], 1, &Host).is_ok());
+    }
+
+    #[test]
+    fn cdcf_reused_response_exposes_only_initialized_bytes_from_this_request() {
+        let (mut transport, mut queue) = fixture();
+        queue.submit(&mut transport, &[], 8, &Host).unwrap();
+        queue.memory.response.put64(0, u64::MAX);
+        queue.memory.used.put32(8, 8);
+        queue.memory.used.put16(2, 1);
+        assert_eq!(queue.poll(&mut transport, &mut [0; 8], &Host), Ok(Some(8)));
+        queue.submit(&mut transport, &[], 8, &Host).unwrap();
+        queue.memory.response.put8(0, 7);
+        queue.memory.used.put32(16, 8);
+        queue.memory.used.put16(2, 2);
+        let mut out = [0xaa; 10];
+        assert_eq!(queue.poll(&mut transport, &mut out, &Host), Ok(Some(8)));
+        assert_eq!(out, [7, 0, 0, 0, 0, 0, 0, 0, 0xaa, 0xaa]);
     }
     #[test]
     fn single_chain_unsolicited_or_duplicate_completion_cannot_authorize_reuse() {
@@ -878,6 +1084,7 @@ mod tests {
         mmio.put32(4, 2);
         mmio.put32(8, 18); // Actual VirtIO input device, not a request/response queue.
         mmio.put32(0x34, 128);
+        mmio.put32(0x70, 15);
         let mut transport = unsafe { Transport::attach(mmio.address(), 4096).unwrap() };
         let memory = Box::leak(Box::new(QueueMemory::zeroed()));
         let queue = Queue::configure(&mut transport, memory, 0, &Host).unwrap();
@@ -926,6 +1133,7 @@ mod tests {
         mmio.put32(4, 2);
         mmio.put32(8, 18);
         mmio.put32(0x34, maximum);
+        mmio.put32(0x70, 15);
         let mut transport = unsafe { Transport::attach(mmio.address(), 4096).unwrap() };
         let queue = Queue::configure(
             &mut transport,
@@ -1037,6 +1245,8 @@ mod failure_tests {
         let mmio = Box::leak(Box::new(Page::zeroed()));
         mmio.put32(0, 0x74726976);
         mmio.put32(4, 2);
+        mmio.put32(8, 18);
+        mmio.put32(0x70, 15);
         mmio.put32(0x34, 8);
         let mut transport = unsafe { Transport::attach(mmio.address(), 4096).unwrap() };
         let queue = Queue::configure(

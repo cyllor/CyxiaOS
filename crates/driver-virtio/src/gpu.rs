@@ -89,9 +89,7 @@ pub struct Gpu {
 }
 impl Gpu {
     pub fn new(transport: Transport, queue: Queue) -> Result<Self, Error> {
-        if transport.device_id() != 16 {
-            return Err(Error::Device);
-        }
+        queue.check_primary_queue(&transport, 16)?;
         Ok(Self {
             transport,
             queue,
@@ -194,10 +192,12 @@ impl Gpu {
         {
             return Err(Error::Address);
         }
-        let pa = platform.physical(backing, FRAME_BYTES)?;
-        if !pa.is_multiple_of(4096) || pa.checked_add(FRAME_BYTES as u64).is_none() {
-            return Err(Error::Address);
-        }
+        let pa = crate::dma::translated_base(
+            platform,
+            self.transport.device_id(),
+            backing,
+            FRAME_BYTES,
+        )?;
         self.command(0x100, &[], 0x1101, platform)?;
         let mut create = [0; 16];
         put32(&mut create, 0, 1);
@@ -264,7 +264,7 @@ impl Gpu {
             State::Pending { .. } => return Err(Error::Busy),
             State::Empty | State::Quarantined => return Err(Error::Device),
         };
-        if let Err(error) = self.transport.check() {
+        if let Err(error) = self.transport.check_active() {
             self.quarantine(platform);
             return Err(error);
         }

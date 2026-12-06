@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "revision": "ffc253263a1375a65fa6c9f62a893e9767fbebfa",
+  "upstream_path": "include/uapi/linux/virtio_ring.h",
+  "upstream_sha256": "57fd059ebd45422fce646bc81d9c6a148f6d9dc15354573f389d53264dec193c",
+  "license": "BSD-3-Clause",
+  "apis": ["vring_need_event"],
+  "implementation": "crates/driver-virtio/src/linux_ring.rs"
+}

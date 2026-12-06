@@ -1,7 +1,19 @@
 //! Exclusive PC device discovery and transfer to the shared service drivers.
 //! The registry contains actual PCI resources. It never creates ARM MMIO nodes.
+use cyxia_contracts::virtio::{Deployment, NativeDevice};
 use cyxia_driver_virtio::{Error, MappedRegion, PciRegions, Transport};
 use cyxia_platform_pc::pci::{self, Mechanism1, PciDevices, Region};
+
+pub enum BindError {
+    Ambiguous,
+    Hardware(Error),
+}
+
+impl From<Error> for BindError {
+    fn from(error: Error) -> Self {
+        Self::Hardware(error)
+    }
+}
 
 pub struct Devices {
     config: Mechanism1,
@@ -27,11 +39,24 @@ impl Devices {
 
     /// Move one hardware function to its unique service owner. A failed attach
     /// quarantines that function; its DMA memory cannot be reused by a retry.
-    pub fn take(&mut self, kind: u32) -> Result<Option<Transport>, Error> {
-        let found = self.discovered.iter().enumerate()
-            .find(|(slot, d)| self.claimed & (1u32 << slot) == 0 && d.device_id == kind)
-            .map(|(slot, d)| (slot, *d));
+    pub fn take(&mut self, kind: NativeDevice) -> Result<Option<Transport>, BindError> {
+        self.take_for(kind, Deployment::NATIVE)
+    }
+
+    pub fn take_for(
+        &mut self,
+        kind: NativeDevice,
+        deployment: Deployment,
+    ) -> Result<Option<Transport>, BindError> {
+        let unclaimed = self
+            .discovered
+            .iter()
+            .enumerate()
+            .filter(|(slot, _)| self.claimed & (1u32 << slot) == 0)
+            .map(|(slot, device)| (device.registration().kind(), (slot, *device)));
+        let found = kind.select(unclaimed).map_err(|_| BindError::Ambiguous)?;
         let Some((slot, device)) = found else { return Ok(None) };
+        device.registration().admit(deployment).map_err(|_| Error::Unsupported)?;
         self.claimed |= 1u32 << slot;
         let regions = PciRegions {
             device_id: device.device_id,
@@ -43,8 +68,8 @@ impl Devices {
         };
         // This first PC integration deliberately uses bounded foreground polling.
         // Disable real PCI interrupt modes; do not fabricate IRQ completion.
-        pci::enable_polling(&mut self.config, &device).map_err(|_| Error::Device)?;
-        unsafe { Transport::attach_pci(regions).map(Some) }
+        pci::enable_polling_for(&mut self.config, &device, deployment).map_err(|_| Error::Device)?;
+        Ok(Some(unsafe { Transport::attach_pci(regions)? }))
     }
 
     pub fn count(&self) -> usize { self.discovered.len() }

@@ -1,0 +1,102 @@
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+import zlib
+
+from verify_cdcf_devices import (EVENT_IDX, QUEUE_ADDRESSES, check_accepted_ring, check_rejected_ring,
+                                 check_serial, rng_completions, rng_writes, zero_queue)
+
+
+class CdcfEvidence(unittest.TestCase):
+    def test_failed_status_does_not_hide_an_earlier_queue_or_doorbell_write(self):
+        rejected = [(0x70, 0), (0x70, 3), (0x14, 1), (0x14, 0), (0x70, 0x83)]
+        check_rejected_ring(rejected)
+        for mutation in [(0x44, 1), (0x50, 0), (0x80, 0x40000000), (0x70, 15)]:
+            with self.subTest(write=mutation), self.assertRaises(ValueError):
+                check_rejected_ring([mutation, *rejected])
+
+    def test_unobserved_queue_fields_do_not_count_as_zero(self):
+        with self.assertRaises(ValueError):
+            zero_queue({"queue-index": 0, "inuse": 0})
+
+    def test_hardware_feature_write_must_match_the_reported_mode(self):
+        for value, mode, wrong in [(0, "native", "linux-event-idx"), (EVENT_IDX, "linux-event-idx", "native")]:
+            writes = [(0x70, 0), (0x70, 3), (0x24, 0), (0x20, value), (0x24, 1), (0x20, 1),
+                      (0x70, 11), (0x30, 0), (0x38, 16),
+                      *[(offset, 0 if offset % 16 else 0x40000000 + offset * 256)
+                        for offset in sorted(QUEUE_ADDRESSES)],
+                      (0x44, 1), (0x70, 15), (0x70, 0)]
+            check_accepted_ring(writes, mode)
+            with self.assertRaises(ValueError):
+                check_accepted_ring(writes, wrong)
+            for invalid in [[(offset, 0 if offset in QUEUE_ADDRESSES else word) for offset, word in writes],
+                            [(0x44, 1), *[write for write in writes if write != (0x44, 1)]]]:
+                with self.assertRaises(ValueError):
+                    check_accepted_ring(invalid, mode)
+
+    def test_another_devices_writes_cannot_supply_rng_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "trace"
+            line = "memory_region_ops_write cpu 0 mr 0xaa addr {:#x} value 0x1 size 4 name 'virtio-mmio'\n"
+            path.write_text(line.format(0xa003e44))
+            with self.assertRaises(ValueError):
+                rng_writes(path, 0xa003a00)
+            path.write_text(line.format(0xa003e44) + line.format(0xa003a70))
+            self.assertEqual(rng_writes(path, 0xa003a00), [(0x70, 1)])
+
+    def test_serial_result_after_negotiation_cannot_backdate_driver_selection(self):
+        driver_id = "cyxia.virtio.rng"
+        message = f"CDCF_DRIVER id={driver_id}\n".encode()
+        frame = struct.pack("<4sBBHQQ", b"CYX1", 1, 0, len(message), 1, 1) + message
+        frame += struct.pack("<I", zlib.crc32(frame))
+        uart = "".join(f"memory_region_ops_write cpu 0 mr 0xff addr 0x9000000 value {b:#x} size 4 "
+                       "name 'pl011'\n" for b in frame)
+        reset = "memory_region_ops_write cpu 0 mr 0xaa addr 0xa003a70 value 0x0 size 4 name 'virtio-mmio'\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "trace"
+            path.write_text(uart + reset)
+            self.assertEqual(rng_writes(path, 0xa003a00, driver_id=driver_id), [(0x70, 0)])
+            path.write_text(reset + uart)
+            with self.assertRaises(ValueError):
+                rng_writes(path, 0xa003a00, driver_id=driver_id)
+
+    def test_completion_requires_active_same_instance_pop_and_push(self):
+        opened = "memory_region_ops_write cpu 0 mr 0xee addr 0xa003a70 value 0xf size 4 name 'virtio-mmio'\n"
+        pop = "virtio_rng_popped rng 0xee: elem popped\n"
+        push = "virtio_rng_pushed rng 0xee: 8 bytes pushed\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "trace"
+            path.write_text(opened + pop + push)
+            self.assertEqual(rng_completions(path, 0xa003a00, rejected=False), [8])
+            with self.assertRaises(ValueError):
+                rng_completions(path, 0xa003a00, rejected=True)
+            for rows in [opened, pop + push, opened + push, opened + pop + push.replace("ee", "ff")]:
+                path.write_text(rows)
+                with self.assertRaises(ValueError):
+                    rng_completions(path, 0xa003a00, rejected=False)
+
+    def test_healthy_serial_cannot_mix_or_repeat_modes(self):
+        driver = b"CDCF_DRIVER id=cyxia.virtio.rng\n"
+        linux_driver = b"CDCF_DRIVER id=cyxia.virtio.rng.linux-event-idx\n"
+        native = b"CDCF_RING mode=native entropy=completed\n"
+        compat = b"CDCF_RING mode=linux-event-idx entropy=completed\n"
+        domain = b"CDCF_BIND el0=denied direct=denied native=active\n"
+        check_serial(driver + native + domain, "native")
+        check_serial(linux_driver + compat + domain, "linux-event-idx")
+        for wire in (driver + native + native + domain, driver + native + compat + domain,
+                     driver + native, native + domain, native + driver + domain,
+                     linux_driver + native + domain, driver + driver + native + domain,
+                     driver + native + domain + b"CDCF_BIND direct=active\n"):
+            with self.assertRaises(ValueError):
+                check_serial(wire, "native")
+
+    def test_rejection_requires_the_exact_selected_driver_before_the_result(self):
+        driver = b"CDCF_DRIVER id=cyxia.virtio.rng.linux-event-idx\n"
+        unsupported = b"CDCF_RING feature=EVENT_IDX result=unsupported\n"
+        check_serial(driver + unsupported, "linux-event-idx", rejected=True)
+        for wire in (unsupported, unsupported + driver, driver + driver + unsupported,
+                     driver.replace(b".linux-event-idx", b"") + unsupported,
+                     driver.replace(b"\n", b" other\n") + unsupported):
+            with self.assertRaises(ValueError):
+                check_serial(wire, "linux-event-idx", rejected=True)
