@@ -12,7 +12,9 @@ import os_smoke
 import os_x86
 from storage import create_disk
 from v13_fault_disk import Backend, Server
-from verify_cdcf_pci_recovery import OLD, NEW, SLOT, SECTOR, guest, show_file, snapshot, stats
+from verify_cdcf_pci_recovery import (
+    OLD, NEW, SLOT, SECTOR, guest, require_pinned_qemu_version, show_file, snapshot, stats,
+)
 import x86_64 as pc
 
 
@@ -123,7 +125,7 @@ def run(build, output, qemu):
     pc.require('graphics' in manifest['features'], 'desktop storage image required')
     qemu = pc.executable(qemu)
     identity = pc.qemu_identity(qemu)
-    pc.require(identity['version'].splitlines()[0].endswith(' 10.2.2'), 'requires QEMU 10.2.2')
+    require_pinned_qemu_version(identity['version'])
     output = pc.fresh_output(Path(output).resolve())
     result = dict(status='FAIL', scope='native desktop checkpoint, simulated volatile NBD and torn media',
                   physical_power_loss_verified=False, formal_verdict=False, cases={},
