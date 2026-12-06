@@ -41,6 +41,15 @@ COUNTERS = ('rd_operations', 'wr_operations', 'wr_bytes', 'flush_operations',
             'failed_rd_operations', 'failed_wr_operations', 'failed_flush_operations')
 
 
+def require_pinned_qemu_version(version):
+    """Accept the exact upstream release banner, with or without its release tag."""
+    lines = version.splitlines()
+    pc.require(bool(lines) and lines[0] in (
+        'QEMU emulator version 10.2.2',
+        'QEMU emulator version 10.2.2 (v10.2.2)',
+    ), 'requires QEMU 10.2.2')
+
+
 def verify_block_stats(before, verified, rejected, attempted_length, committed_length):
     """Compare guest block accounting at the backend, across both queue generations."""
     delta = {key: verified[key] - before[key] for key in COUNTERS}
@@ -146,7 +155,7 @@ def run(build, output, qemu):
     pc.require('graphics' in manifest['features'], 'desktop storage image required')
     qemu = pc.executable(qemu)
     identity = pc.qemu_identity(qemu)
-    pc.require(identity['version'].splitlines()[0].endswith(' 10.2.2'), 'requires QEMU 10.2.2')
+    require_pinned_qemu_version(identity['version'])
     output = pc.fresh_output(Path(output).resolve())
     result = dict(status='FAIL', scope='reported QEMU FLUSH error and cold guest restart',
                   physical_power_loss_verified=False, formal_verdict=False,
