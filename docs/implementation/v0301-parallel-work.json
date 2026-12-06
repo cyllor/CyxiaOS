@@ -3316,15 +3316,28 @@
       ],
       "shared_interface_version": "Existing exact feature-gated v0302-candidate only; V0.30.3 published design review, no new ABI/schema or default enablement",
       "dependencies": [],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
-      "scope": "Reproduce Deferred deadline+slack representability at Timer::arm; reject overflow before mutating sequence or active state; use existing error if applicable; preserve hard/zero-slack maximum boundary, same deadline on retarget, original token custody, duplicate rejection and Busy/Ineligible/Stale behavior. Independent boundary and negative tests. No changes to scheduling/budget/topology/shared API/Cargo/CI/#246/#250. Existing feature-gated candidate stays isolated; no new production enablement. Actual RED/GREEN, adjacent regression, cross-ISA and native NOT_RUN if unavailable. V0.30.3 published F09 §8.7 explicitly requires checked addition; keep this as an isolated component correction only. Preserve original sequence/token and reject overflow before mutating. Reuse recovered original R166 patch only after full byte verification; if unavailable, record that limitation and reproduce within this exact authorized scope. Do not implement the new timer/work shutdown interface or claim G1-IF-08 delivery.",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Reproduce Deferred deadline+slack representability at Timer::arm; reject overflow before mutating sequence or active state; use existing error if applicable; preserve hard/zero-slack maximum boundary, same deadline on retarget, original token custody, duplicate rejection and Busy/Ineligible/Stale behavior. Independent boundary and negative tests. No changes to scheduling/budget/topology/shared API/Cargo/CI/#246/#250. Existing feature-gated candidate stays isolated; no new production enablement. Actual RED/GREEN, adjacent regression, cross-ISA and native NOT_RUN if unavailable. V0.30.3 published F09 §8.7 explicitly requires checked addition; keep this as an isolated component correction only. Preserve original sequence/token and reject overflow before mutating. Reuse recovered original R166 patch only after full byte verification; if unavailable, record that limitation and reproduce within this exact authorized scope. Do not implement the new timer/work shutdown interface or claim G1-IF-08 delivery. R190: PR #269 is merged and its post-merge CI passed. Do not recreate this isolated candidate or use this historical grant for further writes; new native timer integration requires separate scoped authorization and evidence.",
       "activation": "This rebind replaces only the prior R157 CPU binding after the exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor and applicable CI succeeds. Re-read current compatible HEAD/tree, all write and read-only preimages, new-file absence, sole owner and absence of a competing or incomplete prior delivery before activation. Preserve prior run and candidate identities; if an earlier delivery arrives, review and migrate rather than duplicate. Otherwise read-only. Private candidate only; no public writes, duplicate Actions, G1 freeze or formal verdict.",
       "delivery": {
-        "state": "NOT_RUN",
+        "state": "L1_MERGED_NATIVE_DEBT",
         "observed_base_blobs": {
           "crates/kernel-core/src/v0302/time.rs": "bb5a83da5eb9dec453be8db6c253ac9171d32e4c"
         },
-        "private_ref": null
+        "private_ref": null,
+        "code_commit": "b9ebb7fe597774e6c5ad9eacaa76e8c36f1e0b15",
+        "code_tree": "8517495a62c7d3637466a234c4b9e32e3d665fdc",
+        "merge_commit": "ca644d6611dde0d5fce9870f4360b3dac26238e5",
+        "verified_tree": "8517495a62c7d3637466a234c4b9e32e3d665fdc",
+        "pr": 269,
+        "red_ci_run": 47670232546,
+        "ci_run": 47670787797,
+        "post_merge_ci_run": 47676658514,
+        "patch_bytes": 6640,
+        "patch_sha256": "bd28c10e1c00944869d6cf176583fbb0aaaaa113f255e45c2b4256c4c201cab9",
+        "main_checks": "R188 true Rust RED: 50 cases, 20 overflow mismatches; R189 true GREEN: 2/2 methods, zero mismatches; final candidate and merge trees identical. R190 post-merge host, native-builds and reference-registers all success; both named timer tests executed. Nine read-only dependency blobs unchanged. Existing feature-gated component only.",
+        "debt": "Dedicated native timer execution and integration with real task/owner migration, hardware callback retirement and physical timing remain NOT_RUN. No G1-IF-08 freeze, no L2/L3 closure, no formal Verdict.",
+        "formal_closed": 0
       },
       "read_only_preimages": {
         "crates/kernel-core/src/v0302/topology.rs": "c8562b338e5a5c86a96a5a17f680f540741854c5",
