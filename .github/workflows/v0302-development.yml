@@ -66,7 +66,7 @@ jobs:
           cargo test --locked --offline -p cyxia-net-transport --features smoltcp --test virtio_custody \
             2>&1 | tee artifacts/v0302-host/cdcf-attachment-net.log
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_cdcf_dpt \
-            tools.test_verify_cdcf_devices tools.test_verify_cdcf_irq tools.test_verify_cdcf_pci_recovery \
+            tools.test_verify_cdcf_devices tools.test_cdcf_ring_evidence_boundary tools.test_verify_cdcf_irq tools.test_verify_cdcf_pci_recovery \
             tools.test_verify_cdcf_media_cut tools.test_benchmark_cdcf_rng test_cdcf_port_rng \
             test_cdcf_linux_ring test_checkpoint_reuse \
             2>&1 | tee artifacts/v0302-host/cdcf-judges.log
