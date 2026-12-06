@@ -34,12 +34,14 @@
 +    surface.swap_buffers(None)?;
 +    Ok(())
  }
- 
+-
++
  impl PanelSpace {
 @@ -278,12 +298,10 @@
                      elements.extend(bg);
                  };
- 
+-
++
 -                let _res =
 +                let res =
                      my_renderer.render_output(renderer, &mut f, age, &elements, clear_color)?;
@@ -48,7 +50,8 @@
 -
 -                egl_surface.swap_buffers(None)?;
 +                present_damage(egl_surface, res)?;
- 
+-
++
                  for window in self.space.elements().filter_map(|w| {
                      if let CosmicMappedInternal::Window(w) = w { Some(w) } else { None }
 @@ -354,9 +372,7 @@
@@ -59,7 +62,8 @@
 -
 -            p.popup.egl_surface.as_ref().unwrap().swap_buffers(dmg.as_deref_mut())?;
 +            present_damage(p.popup.egl_surface.as_ref().unwrap(), res)?;
- 
+-
++
              if let Some(output) = popup_output.as_ref() {
                  let primary_output = output.clone();
 @@ -408,9 +424,7 @@
@@ -70,7 +74,8 @@
 -
 -            subsurface.subsurface.egl_surface.swap_buffers(dmg.as_deref_mut())?;
 +            present_damage(&subsurface.subsurface.egl_surface, res)?;
- 
+-
++
              if let Some(output) = popup_output.as_ref() {
                  let primary_output = output.clone();
 @@ -526,9 +540,7 @@
@@ -89,7 +94,8 @@
 @@ -196,14 +196,17 @@
                      smithay::backend::renderer::element::Kind::Unspecified,
                  );
- 
+-
++
 -            _ = output_tracker.render_output(renderer, &mut f, age, &elements, *clear_color);
 +            let rendered = match output_tracker.render_output(renderer, &mut f, age, &elements, *clear_color) {
 +                Ok(frame) => frame.damage.is_some(),
@@ -108,7 +114,8 @@
 +            if rendered {
 +                egl_surface.swap_buffers(None).unwrap();
 +            }
- 
+-
++
              // // TODO what if there is "no output"?
              for o in &self.client_state.outputs {
 --- a/cosmic-panel-bin/src/xdg_shell_wrapper/client/state.rs
@@ -150,6 +157,7 @@
 +            } else {
 +                c_layer.wl_surface().commit();
 +            }
- 
+-
++
              // TODO what if there is "no output"?
              for o in &self.outputs {

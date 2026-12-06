@@ -1,5 +1,5 @@
 {
-  "patch_sha256": "1d5408f36659f733ddca0ade712acd12220d47ed3c814be14142019ebf4731ec",
+  "patch_sha256": "6ef607ec1ea25a64780b17f32a538772ea28df0f7443f0cfe2b02d599fb92042",
   "sources": {
     "src/wayland/mod.rs": {
       "before": "d8dbddbc2dc982e50f818b6e3d6dfefe549bac4f9443e10ccae82db33933ef37",

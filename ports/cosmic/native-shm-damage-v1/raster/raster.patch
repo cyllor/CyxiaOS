@@ -24,7 +24,8 @@
 +        self.mask
 +    }
  }
- 
+-
++
 @@ -36,5 +56,5 @@
          transformation: Transformation,
          pixels: &mut tiny_skia::PixmapMut<'_>,
@@ -34,7 +35,8 @@
      ) {
 @@ -45,6 +65,25 @@
          }
- 
+-
++
 -        let clip_mask = (!physical_bounds.is_within_strict(&clip_bounds))
 -            .then_some(clip_mask as &_);
 +        if let Background::Color(color) = background {
@@ -58,7 +60,8 @@
 +
 +        let clip_mask = (!(physical_bounds.is_within_strict(&clip_bounds) || (integer_edges(clip_bounds) && physical_bounds.is_within(&clip_bounds))))
 +            .then(|| clip_mask.get(clip_bounds));
- 
+-
++
          let transform = into_transform(transformation);
 @@ -338,5 +377,5 @@
          transformation: Transformation,
@@ -92,11 +95,13 @@
                          }
                      };
 @@ -487,5 +523,5 @@
- 
+-
++
                  let clip_mask = (!physical_bounds.is_within(&clip_bounds))
 -                    .then_some(clip_mask as &_);
 +                    .then(|| clip_mask.get(clip_bounds));
- 
+-
++
                  self.text_pipeline.draw_raw(
 @@ -506,5 +542,5 @@
          transformation: Transformation,
@@ -106,18 +111,22 @@
          clip_bounds: Rectangle,
      ) {
 @@ -527,5 +563,5 @@
- 
+-
++
                  let clip_mask = (!physical_bounds.is_within(&clip_bounds))
 -                    .then_some(clip_mask as &_);
 +                    .then(|| clip_mask.get(clip_bounds));
- 
+-
++
                  pixels.fill_path(
 @@ -558,5 +594,5 @@
- 
+-
++
                  let clip_mask = (!physical_bounds.is_within(&clip_bounds))
 -                    .then_some(clip_mask as &_);
 +                    .then(|| clip_mask.get(clip_bounds));
- 
+-
++
                  pixels.stroke_path(
 @@ -576,5 +612,5 @@
          _transformation: Transformation,
@@ -127,22 +136,27 @@
          _clip_bounds: Rectangle,
      ) {
 @@ -589,5 +625,5 @@
- 
+-
++
                  let clip_mask = (!physical_bounds.is_within(&_clip_bounds))
 -                    .then_some(_clip_mask as &_);
 +                    .then(|| _clip_mask.get(_clip_bounds));
- 
+-
++
                  let center = physical_bounds.center();
 @@ -620,5 +656,5 @@
- 
+-
++
                  let clip_mask = (!physical_bounds.is_within(&_clip_bounds))
 -                    .then_some(_clip_mask as &_);
 +                    .then(|| _clip_mask.get(_clip_bounds));
- 
+-
++
                  let center = physical_bounds.center();
 @@ -853,5 +889,36 @@
  }
- 
+-
++
 +fn integer_edges(bounds: Rectangle) -> bool {
 +    [bounds.x, bounds.y, bounds.width, bounds.height]
 +        .into_iter().all(|value| value.fract() == 0.0)
@@ -176,7 +190,8 @@
 +        return;
 +    }
      clip_mask.clear();
- 
+-
++
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -47,14 +47,19 @@
@@ -185,7 +200,8 @@
 -    engine: Engine, // TODO: Shared engine
 +    engine: std::rc::Rc<std::cell::RefCell<Engine>>,
  }
- 
+-
++
  impl Renderer {
      pub fn new(default_font: Font, default_text_size: Pixels) -> Self {
 +        Self::with_engine(default_font, default_text_size, std::rc::Rc::new(std::cell::RefCell::new(Engine::new())))
@@ -203,12 +219,14 @@
      }
 @@ -77,31 +82,39 @@
          self.layers.flush();
- 
+-
++
 +        let mut engine = self.engine.borrow_mut();
 +        let mut clip = engine::Clip::new(clip_mask);
          for &damage_bounds in damage {
              let damage_bounds = damage_bounds * scale_factor;
- 
+-
++
 -            let path = tiny_skia::PathBuilder::from_rect(
 -                tiny_skia::Rect::from_xywh(
 -                    damage_bounds.x,
@@ -263,11 +281,13 @@
 +                    None,
 +                );
 +            }
- 
+-
++
              for layer in self.layers.iter() {
 @@ -112,15 +125,13 @@
                  };
- 
+-
++
 -                engine::adjust_clip_mask(clip_mask, layer_bounds);
 -
                  if !layer.quads.is_empty() {
@@ -285,7 +305,8 @@
                          );
 @@ -140,18 +151,15 @@
                          };
- 
+-
++
 -                        engine::adjust_clip_mask(clip_mask, group_bounds);
 -
                          for primitive in group.as_slice() {
@@ -300,12 +321,15 @@
                                  group_bounds,
                              );
                          }
- 
+-
++
 -                        engine::adjust_clip_mask(clip_mask, layer_bounds);
                      }
- 
+-
++
 @@ -163,9 +171,9 @@
- 
+-
++
                      for image in &layer.images {
 -                        self.engine.draw_image(
 +                        engine.draw_image(
@@ -331,7 +355,8 @@
                              );
 @@ -196,5 +204,5 @@
          }
- 
+-
++
 -        self.engine.trim();
 +        engine.trim();
      }
@@ -341,7 +366,8 @@
          // TODO: Concurrency
 -        callback(self.engine.raster_pipeline.load(_handle));
 +        { let result = self.engine.borrow_mut().raster_pipeline.load(_handle); callback(result); }
- 
+-
++
          #[cfg(not(feature = "image"))]
 @@ -392,5 +400,5 @@
          handle: &Self::Handle,
@@ -349,21 +375,24 @@
 -        self.engine.raster_pipeline.load(handle)
 +        self.engine.borrow_mut().raster_pipeline.load(handle)
      }
- 
+-
++
 @@ -399,5 +407,5 @@
          handle: &Self::Handle,
      ) -> Option<crate::core::Size<u32>> {
 -        self.engine.raster_pipeline.dimensions(handle)
 +        self.engine.borrow_mut().raster_pipeline.dimensions(handle)
      }
- 
+-
++
 @@ -419,5 +427,5 @@
          handle: &core::svg::Handle,
      ) -> crate::core::Size<u32> {
 -        self.engine.vector_pipeline.viewport_dimensions(handle)
 +        self.engine.borrow_mut().vector_pipeline.viewport_dimensions(handle)
      }
- 
+-
++
 --- a/src/window/compositor.rs
 +++ b/src/window/compositor.rs
 @@ -12,4 +12,5 @@
@@ -371,15 +400,18 @@
      settings: Settings,
 +    engine: std::rc::Rc<std::cell::RefCell<crate::engine::Engine>>,
  }
- 
+-
++
 @@ -23,4 +24,5 @@
      background_color: Color,
      max_age: u8,
 +    configured_size: Option<(u32, u32)>,
  }
- 
+-
++
 @@ -50,7 +52,8 @@
- 
+-
++
      fn create_renderer(&self) -> Self::Renderer {
 -        Renderer::new(
 +        Renderer::with_engine(
@@ -393,7 +425,8 @@
              max_age: 0,
 +            configured_size: None,
          };
- 
+-
++
 @@ -89,4 +93,5 @@
          height: u32,
      ) {
@@ -405,11 +438,14 @@
          surface.layer_stack.clear();
 +        surface.configured_size = Some((width, height));
      }
- 
+-
++
 @@ -144,5 +150,5 @@
          .expect("Create softbuffer context");
- 
+-
++
 -    Compositor { context, settings }
 +    Compositor { context, settings, engine: std::rc::Rc::new(std::cell::RefCell::new(crate::engine::Engine::new())) }
  }
- 
+-
++

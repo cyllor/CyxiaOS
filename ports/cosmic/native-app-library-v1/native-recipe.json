@@ -20,7 +20,7 @@
     },
     {
       "path": "activation.patch",
-      "sha256": "cbca6c7dbfa8f573efd590add68131cb7710b514862e0b612f19bdee263065a5"
+      "sha256": "de41e299239a135cc905eac6de6b0913d4b72162d8d548ec12135f7974cd13e0"
     }
   ],
   "native_inputs": [
