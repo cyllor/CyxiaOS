@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlsplit
 import zipfile
 
 import verify_linux_app_compatibility as lac
+import verify_v0303_integration as integration
 
 DESIGN = "docs/design/v0.30.3"
 PREPARATION = "docs/design/v0.30.3-g1-preparation"
@@ -90,7 +91,7 @@ def contained_file(root: Path, relative: str) -> Path:
     return path
 
 
-def verify_manifest(root: Path, name: str) -> dict:
+def verify_manifest(root: Path, name: str, *, exact_inventory: bool = False) -> dict:
     manifest = load(contained_file(root, name))
     rows = manifest.get("files")
     require(isinstance(rows, list) and bool(rows), "Empty manifest: " + name)
@@ -116,6 +117,9 @@ def verify_manifest(root: Path, name: str) -> dict:
         checksums[relative] = checksum
     require(seen <= set(checksums), "Manifest entry omitted from checksum list")
     require(set(checksums) <= seen | {name}, "Unexpected checksum entry")
+    if exact_inventory:
+        actual = {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
+        require(actual == seen | {name, "SHA256SUMS.txt"}, "Unlisted integrated design file")
     return {"manifest": name, "manifest_sha256": digest(root / name),
             "content_files": len(seen), "checksum_files": len(checksums)}
 
@@ -183,6 +187,7 @@ def verify_navigation(root: Path) -> dict:
     current = ("docs/implementation/v0303-design-skills-ci-sync.md",
                "docs/implementation/v0303-linux-compatibility-sync.md",
                "docs/implementation/v0303-linux-compatibility-task-refresh.md",
+               "docs/implementation/v0303-linux-compatibility-integration.md",
                "plugins/cyx/README.md")
     for relative in shared + current:
         path = contained_file(root, relative)
@@ -245,7 +250,7 @@ def validate_baseline(text: str) -> None:
 
 def verify_documents(root: Path) -> dict:
     design, prep = root / DESIGN, root / PREPARATION
-    design_result = verify_manifest(design, "包清单.json")
+    design_result = verify_manifest(design, "包清单.json", exact_inventory=True)
     preparation_result = verify_manifest(prep, "package_manifest.json")
     dm = load(design / "包清单.json")
     pm = load(prep / "package_manifest.json")
@@ -257,16 +262,10 @@ def verify_documents(root: Path) -> dict:
             and pm.get("native_runtime") == "NOT_RUN", "Preparation manifest overclaims formal evidence")
     archive = contained_file(prep, "baseline/CyxiaOS-V0.30.3_设计文档包.zip")
     require(digest(archive) == BASELINE_ARCHIVE_SHA256, "Original design archive changed")
-    bound = 0
-    with zipfile.ZipFile(archive) as z:
-        for item in z.infolist():
-            if item.is_dir():
-                continue
-            require(item.filename.startswith("CyxiaOS-V0.30.3/"), "Unexpected original archive prefix")
-            relative = item.filename.removeprefix("CyxiaOS-V0.30.3/")
-            current = contained_file(design, relative)
-            require(current.read_bytes() == z.read(item), "Synced design differs from original archive: " + relative)
-            bound += 1
+    # The immutable ZIP remains the original review object. The current package
+    # is a separately traced integration revision, not a re-label of that PASS.
+    integration_result = integration.verify_integration(root)
+    bound = integration_result["original_archive_files_bound"]
     expected_catalogs = [
         ("contracts/inherited_199.json", "02_架构审核/继承验收目录_199项.json"),
         ("contracts/candidates_8.json", "02_架构审核/新增架构验证候选.json"),
@@ -288,8 +287,10 @@ def verify_documents(root: Path) -> dict:
     require(len(parameters) == 14 and all(p.get("value") is None and p.get("status") == "UNBOUND"
                                         for p in parameters.values()), "Deployment values require separate evidence")
     docs = [f for folder in (design, prep) for f in folder.rglob("*.md")
-            if "历史原文" not in f.parts and "source_snapshot" not in f.parts]
+            if "历史原文" not in f.parts and "source_snapshot" not in f.parts
+            and not f.is_relative_to(design / "04_Linux应用兼容" / "history")]
     return {"design": design_result, "preparation": preparation_result,
+            "integration": integration_result,
             "original_archive_files_bound": bound, "identity_count": 207,
             "local_links_checked": check_links(docs, root), "formal_gates": GATES,
             "formal_MODEL_CHECK_status": "NOT_RUN", "native_runtime_status": "NOT_RUN"}
@@ -299,6 +300,8 @@ def verify_plugins(root: Path) -> dict:
     index = load(root / PLUGIN_ROOT / "index.json")
     require(isinstance(index, dict) and index.get("linux_app_compatibility") == lac.PLUGIN_BINDING,
             "Plugin index must bind the current Proposed/NOT_RUN LAC package")
+    require(index.get("design_integration") == lac.DESIGN_INTEGRATION_BINDING,
+            "Plugin index must bind the integrated V0.30.3 design package")
     rows = index.get("plugins") if isinstance(index, dict) else index
     require(isinstance(rows, list), "Plugin index requires a plugins array")
     require(len(rows) == len(PLUGIN_COUNTS) and {p.get("name") for p in rows} == set(PLUGIN_COUNTS),
@@ -328,7 +331,10 @@ def verify_plugins(root: Path) -> dict:
             required = "references/architecture-baseline.md"
             require(required in text, "Skill does not load its architecture baseline: " + str(skill))
             baseline = contained_file(skill.parent, required)
-            validate_baseline(baseline.read_text(encoding="utf-8"))
+            baseline_text = baseline.read_text(encoding="utf-8")
+            validate_baseline(baseline_text)
+            require(lac.PACKAGE in baseline_text,
+                    "Skill baseline does not bind the integrated LAC design: " + str(skill))
             for relative in re.findall(r"\x60((?:references|scripts|assets)/[^\x60\s]+)\x60", text):
                 contained_file(skill.parent, relative)
                 references += 1
@@ -343,6 +349,7 @@ def verify_plugins(root: Path) -> dict:
     return {"plugins": results, "plugin_count": len(results),
             "skill_count": sum(p["skills"] for p in results),
             "linux_app_compatibility": index["linux_app_compatibility"],
+            "design_integration": index["design_integration"],
             "scope": "Exact file/reference checks and current-baseline wording guards, not a semantic proof of skill behavior."}
 
 
@@ -426,6 +433,7 @@ def main() -> int:
         root = args.root.resolve(strict=True)
         if args.self_test:
             report["self_test"] = self_test()
+            report["integration_self_test"] = integration.self_test(root)
         report["documents"] = verify_documents(root)
         report["linux_application_compatibility"] = lac.verify_package(root)
         report["skills"] = verify_plugins(root)

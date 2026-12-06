@@ -1,12 +1,12 @@
 # CyxiaOS
 
-[文档总目录](docs/README.md) · [V0.30.3 完整设计（草案）](docs/design/v0.30.3/README_设计文档索引.md) · [G1 契约与验证准备](docs/design/v0.30.3-g1-preparation/README_G1准备索引.md) · [Linux 应用兼容增量](docs/design/v0.30.3-linux-app-compatibility/README.md)
+[文档总目录](docs/README.md) · [V0.30.3 完整设计（草案）](docs/design/v0.30.3/README_设计文档索引.md) · [G1 契约与验证准备](docs/design/v0.30.3-g1-preparation/README_G1准备索引.md) · [Linux 应用兼容专章](docs/design/v0.30.3/04_Linux应用兼容/README.md)
 
 ## V0.30.3 设计与验证准备
 
-V0.30.3 延续已确认的统一 CPU 调度、控制面可选接入方向。完整设计、审核与追溯资料已按原字节同步到版本化目录；R2/R3 和各历史冻结件继续保留。新契约为 Proposed，G0 `REVIEW_PENDING`、G1 `NOT_READY`；正式 `MODEL_CHECK`、QEMU 与实体运行均未因此变为通过。软件 `VERSION` 仍按现有代码维护，文档版号不代表系统发布。
+V0.30.3 延续已确认的统一 CPU 调度、控制面可选接入方向。Linux 应用兼容方案已纳入主设计包，与 SAD-00、功能分册、治理附件和合订本共同维护；集成修订保留准确来源及历史对象。新契约为 Proposed，G0 `REVIEW_PENDING`、G1 `NOT_READY`；正式 `MODEL_CHECK`、QEMU 与实体运行均未因此变为通过。软件 `VERSION` 仍按现有代码维护，文档版号不代表系统发布。
 
-[同步范围与复现说明](docs/implementation/v0303-design-skills-ci-sync.md) · [准备检查 CI](.github/workflows/v0303-preparation.yml)
+[主包合入与复现说明](docs/implementation/v0303-linux-compatibility-integration.md) · [首次同步记录](docs/implementation/v0303-design-skills-ci-sync.md) · [准备检查 CI](.github/workflows/v0303-preparation.yml)
 
 在仓库根目录可执行以下准备检查，仅需 Python 3.10+ 标准库；输出是有限抽象模型与资料校验结果，不是原生验收。
 
@@ -16,11 +16,11 @@ python3 -B docs/design/v0.30.3-g1-preparation/tools/run_all.py --output results/
 
 输出目录相对准备包根目录，必须为新的或空的目录。重跑时使用不同的 `--output` 路径，保留原交付证据。
 
-## Linux 应用兼容增量提案（修订 0.2）
+## V0.30.3 Linux 应用兼容设计（修订 0.3）
 
-独立增量目录提供当前提案、审计对象 0.1 的逐字节历史、修订对照及可校验阶段/测试映射。修订 0.2 将当前切片实现前的来源、接口和有限试验配置冻结，与实现后阶段退出/能力启用证明分开；保留 F15 隔离原型规则。提案保持 `Proposed`，所有新增兼容运行为 `NOT_RUN`；静态 CI 不代表 Linux 应用已支持，也不提升既有 G0/G1 或运行门。
+主设计包内的专章提供兼容方案、分册责任映射和可校验阶段/测试计划。修订 0.3 纳入主包并更新来源定位，延续 0.2 的设计准入与运行退出分离规则；0.1 审计对象和 0.2 修订原件分别保留。提案保持 `Proposed`，所有新增兼容运行为 `NOT_RUN`；静态 CI 不代表 Linux 应用已支持，也不提升既有 G0/G1 或运行门。
 
-[增量索引](docs/design/v0.30.3-linux-app-compatibility/README.md) · [方案 0.2](docs/design/v0.30.3-linux-app-compatibility/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md) · [历史审计与整改对照](docs/design/v0.30.3-linux-app-compatibility/REVISION_NOTES.md) · [本轮同步与复现](docs/implementation/v0303-linux-compatibility-sync.md)
+[当前专章索引](docs/design/v0.30.3/04_Linux应用兼容/README.md) · [方案 0.3](docs/design/v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md) · [主包合入记录](docs/implementation/v0303-linux-compatibility-integration.md) · [集成前 0.2 快照](docs/design/v0.30.3-linux-app-compatibility/README.md)
 
 ## V0.30.2 单机开发候选
 

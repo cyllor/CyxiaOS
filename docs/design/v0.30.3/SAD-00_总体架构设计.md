@@ -452,4 +452,16 @@ F01/F02/F03/F04/F08/F09/F12共同细化CDCF的执行栈、稳定输入、DMA/IRQ
 
 原171项及R3新增28项形成199项完整继承设计目录；本轮另列V303-ARCH-101～108八项Proposed架构验证候选，共207项设计条目。原ID、introduced_in的有证据值与proof_class保留，缺少历史字段明确待追溯。新增候选不进入旧320B Verdict v4，也不自动成为冻结TestRegistry。V0.30.3版本名不改变既有ABI、介质格式或魔数。
 
-文档与设计静态复核已执行；正式G0签核仍REVIEW_PENDING，G1仍NOT_READY；G2/G3/G4-QEMU/G5-ARCH均NOT_RUN。本轮没有重新运行或关闭R2历史源码审核问题，不生成运行PASS，不更新代码、机器Schema、CI、任务调度或仓库发布。新增细化契约为Proposed，需按实际依赖完成G1后进入正式实现。
+原V0.30.3初版文档交付时，文档与设计静态复核已执行；正式G0签核仍REVIEW_PENDING，G1仍NOT_READY；G2/G3/G4-QEMU/G5-ARCH均NOT_RUN。该次交付没有重新运行或关闭R2历史源码审核问题，不生成运行PASS，也未更新代码、机器Schema、CI、任务调度或仓库发布。本次Linux兼容纳入另行同步文档、CI与技能；正式门和新增运行状态不因同步改变。新增细化契约为Proposed，需按实际依赖完成G1后进入正式实现。
+
+## Linux 应用兼容纳入（LAC）
+
+本增补属于 V0.30.3 主包整合修订 linux-app-integration-r1，技术选择仍为 Proposed，新增运行 NOT_RUN。与旧段落的关系按下列原生配置/兼容配置边界解释。
+
+本版将同 ISA Linux 用户态应用兼容纳入可选配置设计。Linux ABI 前端、固定 loader/libc 和依赖运行时转换应用语义；原生调度器、页与文件所有者、授权及总账继续负责最终执行与真值。正式成员原生运行 CyxiaOS；不依赖 Linux 宿主代理、不加载 Linux 内核模块，也不承诺跨 ISA 指令执行。
+
+配置图从应用 ELF/运行时闭包进入受保护的进程 ABI 属性，再到兼容前端和现有原生后端。控制面只提供异步建议；OFF 下合法新应用、新业务、既有完成与恢复继续工作。没有第二调度器、兼容层私有权限或第二资源账本。
+
+首个动态工作流目标为 AArch64 固定 glibc CLI；原始二进制、Linux 重新构建与源码移植分别登记。网络、桌面与 x86-64 扩展按实际依赖和独立 Profile 验收。所有支持声明绑定程序、依赖、平台、完整工作流和真实证据。
+
+设计来源：[Linux 应用兼容专章](04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md) §0、§3、§4、§13、§18；需求 LA-R01、LA-R02、LA-R04、LA-R05、LA-R06、LA-R07、LA-R08、LA-R09、LA-R10；对应候选测试 LA-T01、LA-T10、LA-T11、LA-T12、LA-T13、LA-T17、LA-T18。输入冻结、原型和退出条件分别按专章 §19.2 与本版 F15 执行，不能由文档纳入自动启用能力。

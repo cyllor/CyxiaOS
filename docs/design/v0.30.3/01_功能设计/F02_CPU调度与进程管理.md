@@ -46,7 +46,7 @@ V0.30.3 DRAFT。文档日期：2026-12-06。G0 REVIEW_PENDING；G1 NOT_READY；G
 
 防止未经授权创建、跨任务访问、退出后悬空引用、资源域/调度权限越界及重复spawn；任务崩溃不能取得控制角色能力。执行CPU编号从不构成授权。
 
-只涉及原生 task_spawn/task_query/task_join/task_exit/cap_revoke、D02 准入、D01 预算和 D14 白名单服务重启。不引入 fork/exec、任意 kill 或宿主进程代理。
+原生配置涉及 task_spawn/task_query/task_join/task_exit/cap_revoke、D02 准入、D01 预算和 D14 白名单服务重启；该配置不引入 fork/exec、任意 kill 或宿主进程代理。可选 Linux personality 的进程语义按本册“Linux 应用兼容纳入（LAC）”独立扩展。
 
 ### 威胁输入与安全拒绝条件
 
@@ -195,3 +195,15 @@ CDCF实例经可信包、scope/真实任务能力、预算、依赖和设备绑�
 工作数量、队列槽、续执行对象、最大并行度与必要完成供给必须同时准入。取消或卸载先关闭生产者的新投递资格，再排空已受理工作；普通业务拥塞或可选控制面失效不消耗独立完成/恢复保留。接管尚未证实停止的worker不得恢复其同一续执行对象；超时只改变等待结果，不解除旧执行所有权。无法在实际资源/阻塞界内保障进度的配置拒绝新准入。
 
 在 CDCF-T02/11/12/19 及 SEC-P05/06 中补充等待前后唤醒、重复唤醒、取消与恢复竞争、普通worker池耗尽和原CPU停止未知；判据为无双重执行、无丢失已受理义务、预算与并行许可守恒。目标时间上界及实现状态仍待G1和原生证据。
+
+## Linux 应用兼容纳入（LAC）
+
+本增补属于 V0.30.3 主包整合修订 linux-app-integration-r1，技术选择仍为 Proposed，新增运行 NOT_RUN。与旧段落的关系按下列原生配置/兼容配置边界解释。
+
+本册原生配置仍使用 task_spawn/task_query/task_join/task_exit/cap_revoke，保留其静态任务及服务重启边界。可选 Linux personality 独立增加 fork/clone/exec/wait 与信号语义；原生配置排除 fork/exec 的条款不再作为拒绝设计该可选配置的理由，亦不表示该配置已经可用。
+
+进程 ABI、地址空间和运行时代际由受保护任务状态绑定；exec 在新执行闭包、权限、资源和映像准备完成后按规定提交。提交前失败保留旧像；越过不可回退点后故障按进程失败处理，不假称回到旧程序。父子任务、CLONE_FILES、exec 解除共享、线程退出和等待分别承担所有权与回收义务。
+
+阻塞调用以有界 continuation 进入统一调度；信号帧、sigreturn、TLS/FP 和 futex 交错按真实多核与地址代际验证。迁核不重置预算，CPU0 完成引导后按同一资格规则运行；冷 OFF 必须保留新应用和旧义务。
+
+设计来源：[Linux 应用兼容专章](../04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md) §7.3、§7.4、§8、§13、§18；需求 LA-R01、LA-R03、LA-R04、LA-R05、LA-R06；对应候选测试 LA-T03、LA-T04、LA-T05、LA-T11、LA-T12、LA-T13、LA-T19。输入冻结、原型和退出条件分别按专章 §19.2 与本版 F15 执行，不能由文档纳入自动启用能力。

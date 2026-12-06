@@ -16,6 +16,9 @@ on:
       - 'plugins/cyx/**'
       - 'tools/verify_v0303_sync.py'
       - 'tools/verify_linux_app_compatibility.py'
+      - 'tools/verify_v0303_integration.py'
+      - 'tools/verify_design_docx_content.py'
+      - 'tools/integrate_v0303_linux_design.py'
       - '.github/workflows/v0303-preparation.yml'
   pull_request:
     paths:
@@ -32,6 +35,9 @@ on:
       - 'plugins/cyx/**'
       - 'tools/verify_v0303_sync.py'
       - 'tools/verify_linux_app_compatibility.py'
+      - 'tools/verify_v0303_integration.py'
+      - 'tools/verify_design_docx_content.py'
+      - 'tools/integrate_v0303_linux_design.py'
       - '.github/workflows/v0303-preparation.yml'
   workflow_dispatch:
 
@@ -69,14 +75,14 @@ jobs:
           git rev-parse HEAD^{tree} > "$ARTIFACT_ROOT/tree.txt"
           python3 --version > "$ARTIFACT_ROOT/python.txt"
           python3 -B -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required"'
-      - name: Check preserved design files and refreshed skills
+      - name: Check integrated design identities and refreshed skills
         shell: bash
         run: |
           set -euo pipefail
           python3 -B tools/verify_v0303_sync.py --self-test \
             --output "$ARTIFACT_ROOT/sync-check.json" \
             2>&1 | tee "$ARTIFACT_ROOT/sync-check.log"
-      - name: Check LAC metadata and phase-dependency negative controls
+      - name: Check integrated LAC metadata and phase-dependency negative controls
         shell: bash
         run: |
           set -euo pipefail

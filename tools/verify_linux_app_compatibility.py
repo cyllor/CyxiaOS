@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the LAC revision 0.2 package and explicit verification-plan structure.
+"""Check the integrated LAC package and explicit verification-plan structure.
 
 Python 3.10+ standard library only. This is a static preparation check: it does
 not execute Linux applications, approve an audit finding, or prove that prose,
@@ -19,7 +19,13 @@ import sys
 import tempfile
 from urllib.parse import unquote, urlsplit
 
-PACKAGE = "docs/design/v0.30.3-linux-app-compatibility"
+PACKAGE = "docs/design/v0.30.3/04_Linux应用兼容"
+HISTORICAL_PACKAGE = "docs/design/v0.30.3-linux-app-compatibility"
+HISTORICAL_MANIFEST_SHA256 = "414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc"
+HISTORICAL_CHECKSUMS_SHA256 = "c37f44cf30079976e71f1c2a8f7642770e5b5f28d4c1f7ee949d19196cce2ac6"
+INTEGRATION_REVISION = "linux-app-integration-r1"
+INTEGRATION_SOURCE_COMMIT = "786c3243b25cfa4c96f4bc5f22876cb4da3dd76e"
+CURRENT_REVISION = "0.3"
 PROPOSAL = "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md"
 AUDIT = "CyxiaOS-V0.30.3-Linux-App-Compatibility-CyxAudit.md"
 SOURCE_COMMIT = "82081bf009310850100be8c6bddaa1b64631dc67"
@@ -27,11 +33,22 @@ SOURCE_HASHES = {
     "history/proposal-r0.1.md": "39494e95309bc2d34c8f7745efe0993c4eda13214430521ac6bb9d8402e6cf8e",
     "history/cyxaudit-r0.1.md": "e63084069dc4e1d67c239297ad9069f3a7335b1d02433eff34cbf58b6fb7198a",
 }
+INTEGRATION_SOURCE_HASHES = {
+    "history/proposal-r0.2.md": "dead27a062f90add8404f22fd240287477f0026c22edeb021fd347d4d35d7abd",
+    "history/verification-plan-r0.2.json": "a2d743be426a6ab97a5205eb30aeccc16d58cfcc106ea24b658e55a4aebb81ec",
+    "history/manifest-r0.2.json": HISTORICAL_MANIFEST_SHA256,
+    "history/SHA256SUMS-r0.2.txt": HISTORICAL_CHECKSUMS_SHA256,
+}
 FORMAL_GATES = {"G0": "REVIEW_PENDING", "G1": "NOT_READY", "G2": "NOT_RUN",
                 "G3": "NOT_RUN", "G4-QEMU": "NOT_RUN", "G5-ARCH": "NOT_RUN",
                 "MODEL_CHECK": "NOT_RUN"}
-PLUGIN_BINDING = {"manifest": PACKAGE + "/manifest.json", "proposal_revision": "0.2",
+PLUGIN_BINDING = {"manifest": PACKAGE + "/manifest.json", "proposal_revision": CURRENT_REVISION,
                   "status": "Proposed", "runtime_validation": "NOT_RUN"}
+DESIGN_INTEGRATION_BINDING = {
+    "manifest": "docs/design/v0.30.3/包清单.json",
+    "revision": INTEGRATION_REVISION,
+    "tracking_record": "docs/design/v0.30.3/03_来源与追溯/Linux兼容合入记录.json",
+}
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 STAGES = {"L" + str(n) for n in range(7)}
 REQUIREMENTS = {"LA-R" + str(n).zfill(2) for n in range(1, 11)}
@@ -102,7 +119,7 @@ def indexed(value, context: str, expected: set[str] | None = None) -> dict[str, 
 def validate_status(value: dict) -> None:
     require(value.get("schema_version") == 1 and type(value["schema_version"]) is int,
             "unsupported_schema")
-    require(value.get("proposal_revision") == "0.2", "wrong_proposal_revision")
+    require(value.get("proposal_revision") == CURRENT_REVISION, "wrong_proposal_revision")
     require(value.get("status") == "Proposed", "proposal_status_promotion")
     require(value.get("runtime_validation") == "NOT_RUN", "runtime_status_promotion")
 
@@ -254,13 +271,13 @@ def validate_plan(plan: dict) -> dict:
 
 def validate_identity(manifest: dict) -> None:
     validate_status(manifest)
-    require(manifest.get("artifact_kind") == "linux_application_compatibility_design_increment"
+    require(manifest.get("artifact_kind") == "linux_application_compatibility_design_chapter"
             and manifest.get("package_id") == "CyxiaOS-V0.30.3-LAC", "wrong_package_identity")
     require(manifest.get("source_commit") == SOURCE_COMMIT, "source_commit_rewritten")
     require(manifest.get("formal_gates") == FORMAL_GATES, "formal_gate_promotion")
     proposal = manifest.get("proposal", {})
     require(isinstance(proposal, dict), "proposal_object_required")
-    require(proposal.get("path") == PROPOSAL and proposal.get("revision") == "0.2", "wrong_current_proposal")
+    require(proposal.get("path") == PROPOSAL and proposal.get("revision") == CURRENT_REVISION, "wrong_current_proposal")
     audit = manifest.get("audit", {})
     require(isinstance(audit, dict), "audit_object_required")
     require(audit.get("path") == AUDIT and audit.get("source_history_path") == "history/cyxaudit-r0.1.md"
@@ -280,6 +297,49 @@ def validate_identity(manifest: dict) -> None:
         require(row.get("sha256") == SOURCE_HASHES[row["history_path"]], "original_source_hash_rewritten")
         expected_name = PROPOSAL if row["history_path"] == "history/proposal-r0.1.md" else AUDIT
         require(row.get("original_filename") == expected_name, "original_source_name_rebound")
+
+
+def validate_integration_identity(manifest: dict) -> None:
+    integration = manifest.get("integration", {})
+    require(isinstance(integration, dict), "integration_object_required")
+    expected = {
+        "revision": INTEGRATION_REVISION,
+        "source_commit": INTEGRATION_SOURCE_COMMIT,
+        "original_package_path": HISTORICAL_PACKAGE,
+        "original_manifest_sha256": HISTORICAL_MANIFEST_SHA256,
+        "parent_package": "docs/design/v0.30.3",
+    }
+    require(all(integration.get(key) == value for key, value in expected.items()),
+            "integration_source_rebound")
+
+
+def validate_integrated_plan(plan: dict, historical: dict) -> None:
+    """Revision 0.3 changes the document/package location, not its test policy."""
+    require(historical.get("proposal_revision") == "0.2", "wrong_historical_plan_revision")
+    expected = copy.deepcopy(historical)
+    expected["proposal_revision"] = CURRENT_REVISION
+    require(plan == expected, "integration_plan_semantics_changed")
+
+
+def verify_historical_package(root: Path) -> dict:
+    """Verify the complete immutable pre-integration package, including its README."""
+    package = root / HISTORICAL_PACKAGE
+    manifest_path = contained_file(package, "manifest.json")
+    require(digest(manifest_path) == HISTORICAL_MANIFEST_SHA256,
+            "historical_lac_manifest_changed")
+    manifest = load(manifest_path)
+    paths = set()
+    for row in manifest["files"]:
+        path = contained_file(package, row["path"])
+        require(path.stat().st_size == row["bytes"] and digest(path) == row["sha256"],
+                "historical_lac_file_changed", row["path"])
+        paths.add(row["path"])
+    require(digest(contained_file(package, "SHA256SUMS.txt")) == HISTORICAL_CHECKSUMS_SHA256,
+            "historical_lac_checksums_changed")
+    require({p.relative_to(package).as_posix() for p in package.rglob("*") if p.is_file()}
+            == paths | {"manifest.json", "SHA256SUMS.txt"}, "historical_lac_inventory_changed")
+    return {"path": HISTORICAL_PACKAGE, "manifest_sha256": HISTORICAL_MANIFEST_SHA256,
+            "files_bound": len(paths) + 2, "role": "immutable pre-integration snapshot"}
 
 
 def check_links(package: Path, repository: Path, files: set[str]) -> int:
@@ -327,7 +387,8 @@ def verify_package(root: Path) -> dict:
     actual_files = {path.relative_to(package).as_posix() for path in package.rglob("*") if path.is_file()}
     require(actual_files == set(files) | {"manifest.json", "SHA256SUMS.txt"}, "unlisted_package_file")
     require(not set(files) & {"manifest.json", "SHA256SUMS.txt"}, "self_referential_manifest")
-    require({PROPOSAL, AUDIT, "verification_plan.json"} | set(SOURCE_HASHES) <= set(files),
+    require({PROPOSAL, AUDIT, "verification_plan.json"} | set(SOURCE_HASHES)
+            | set(INTEGRATION_SOURCE_HASHES) <= set(files),
             "missing_required_package_file")
     checksums = {}
     for line in contained_file(package, "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
@@ -337,7 +398,7 @@ def verify_package(root: Path) -> dict:
         require(relative not in checksums, "duplicate_checksum_path", relative)
         checksums[relative] = checksum
     require(checksums == {**files, "manifest.json": digest(manifest_path)}, "checksum_inventory_or_digest_changed")
-    for relative, pinned_hash in SOURCE_HASHES.items():
+    for relative, pinned_hash in {**SOURCE_HASHES, **INTEGRATION_SOURCE_HASHES}.items():
         require(files.get(relative) == pinned_hash, "original_source_bytes_changed", relative)
     for row in manifest["source_inputs"]:
         require(contained_file(package, row["history_path"]).stat().st_size == row.get("bytes"),
@@ -349,11 +410,17 @@ def verify_package(root: Path) -> dict:
             and plan_ref.get("sha256") == files.get("verification_plan.json"), "plan_hash_mismatch")
     for finding in manifest["audit"]["findings"]:
         require(finding.get("reference") in files, "missing_finding_revision_reference")
-    plan = validate_plan(load(contained_file(package, "verification_plan.json")))
+    plan_data = load(contained_file(package, "verification_plan.json"))
+    plan = validate_plan(plan_data)
+    validate_integration_identity(manifest)
+    validate_integrated_plan(plan_data, load(contained_file(package, "history/verification-plan-r0.2.json")))
+    historical = verify_historical_package(root)
     return {"manifest": PACKAGE + "/manifest.json", "manifest_sha256": digest(manifest_path),
             "content_files": len(files), "checksum_files": len(checksums),
             "source_commit": SOURCE_COMMIT, "original_sources": SOURCE_HASHES,
-            "proposal_revision": "0.2", "audit_reviewed_proposal_revision": "0.1",
+            "proposal_revision": CURRENT_REVISION, "audit_reviewed_proposal_revision": "0.1",
+            "integration_revision": INTEGRATION_REVISION, "historical_package": historical,
+            "integration_source_bytes": INTEGRATION_SOURCE_HASHES,
             "finding_status": "STATIC_CLOSURE_CANDIDATE", "closure_review": "PENDING",
             "local_links_checked": check_links(package, root, set(files)), "verification_plan": plan}
 
@@ -377,7 +444,7 @@ def cli_negative_tests(root: Path) -> dict:
             manifest = load(package / "manifest.json")
             plan = load(package / "verification_plan.json")
             if name == "wrong_audit_object":
-                manifest["audit"]["reviewed_proposal"].update(path=PROPOSAL, revision="0.2",
+                manifest["audit"]["reviewed_proposal"].update(path=PROPOSAL, revision=CURRENT_REVISION,
                                                               sha256=manifest["proposal"]["sha256"])
             elif name == "reused_test_pass":
                 plan["test_groups"][0]["execution_status"] = "PASS"
@@ -441,7 +508,7 @@ def self_test(root: Path) -> dict:
     case("current_package_control", lambda: verify_package(root))
     case("current_plan_control", lambda: validate_plan(plan))
     case("historical_audit_bound_to_new_revision", mutate(manifest,
-         lambda m: m["audit"]["reviewed_proposal"].update(path=PROPOSAL, revision="0.2", sha256=m["proposal"]["sha256"]),
+         lambda m: m["audit"]["reviewed_proposal"].update(path=PROPOSAL, revision=CURRENT_REVISION, sha256=m["proposal"]["sha256"]),
          validate_identity), "audit_object_rebound")
     case("rewritten_historical_source_hash", mutate(manifest,
          lambda m: m["source_inputs"][0].update(sha256="0" * 64), validate_identity), "original_source_hash_rewritten")
@@ -495,6 +562,15 @@ def self_test(root: Path) -> dict:
     case("cli_requires_future_gui", mutate(plan,
          lambda p: stage(p, "L3")["required_test_groups"].append("LA-T15"), validate_plan), "test_consumed_before_production")
     case("path_traversal", lambda: contained_file(root, "../outside"), "unsafe_path")
+    historical_plan = load(root / PACKAGE / "history/verification-plan-r0.2.json")
+    case("integration_source_control", lambda: validate_integration_identity(manifest))
+    case("integration_source_rebound", mutate(manifest,
+         lambda m: m["integration"].update(original_package_path=PACKAGE), validate_integration_identity),
+         "integration_source_rebound")
+    case("integration_plan_control", lambda: validate_integrated_plan(plan, historical_plan))
+    case("integration_plan_semantics_changed", mutate(plan,
+         lambda p: p.update(unapproved_new_policy=True),
+         lambda p: validate_integrated_plan(p, historical_plan)), "integration_plan_semantics_changed")
     return {"case_count": len(results), "all_expected_results": True, "cases": results,
             "cli_negative_tests": cli_negative_tests(root),
             "scope": "Static validator controls; none are Linux application or native execution tests."}

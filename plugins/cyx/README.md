@@ -1,6 +1,6 @@
 # CyxiaOS 专业技能源
 
-本目录维护六个 cyx 插件的完整源码，源版本统一为 **1.2.0**，共 80 个 skills。各插件保留自己的名称、入口、专业范围、模板与引用；`cyxiadep` 的显示名称是 **CyxOpt**，二者是同一插件。
+本目录维护六个 cyx 插件的完整源码，源版本统一为 **1.2.1**，共 80 个 skills。各插件保留自己的名称、入口、专业范围、模板与引用；`cyxiadep` 的显示名称是 **CyxOpt**，二者是同一插件。
 
 | 插件目录 | 用途 |
 | --- | --- |
@@ -19,12 +19,12 @@
 
 设计依据见 [V0.30.3 索引](../../docs/design/v0.30.3/README_设计文档索引.md)；接口与证明状态见 [G1 准备包](../../docs/design/v0.30.3-g1-preparation/README_G1准备索引.md)。本次快照仍为 G0 `REVIEW_PENDING`、G1 `NOT_READY`、正式 `MODEL_CHECK NOT_RUN`。版本刷新与辅助检查成功均不批准这些工程门。
 
-## Linux 应用兼容增量
+## 主包 Linux 应用兼容专章
 
-本版同步 [Linux 应用兼容增量](../../docs/design/v0.30.3-linux-app-compatibility/README.md) 的修订 0.2；索引通过 `linux_app_compatibility` 绑定其清单。候选路线为同 ISA 用户态 ABI 前端、固定运行时、原生唯一权威；增量保持 Proposed，新增运行验证 NOT_RUN，不宣称 V0.30.3 已完整兼容 Linux。
+本版统一读取 V0.30.3 的 SAD-00、相关分册与 [Linux 应用兼容专章](../../docs/design/v0.30.3/04_Linux应用兼容/README.md)。主包整合修订为 `linux-app-integration-r1`，专章修订 0.3；索引通过 `design_integration` 绑定主包清单与合入记录，通过 `linux_app_compatibility` 绑定专章清单。原独立包及 0.2 原件保留历史追溯。候选路线为同 ISA 用户态 ABI 前端、固定运行时、原生唯一权威；Proposed 与新增运行 NOT_RUN 保持，不宣称 V0.30.3 已完整兼容 Linux。
 
 - 按受保护进程属性选择 ABI，覆盖 `0x40`/`0x50` 冲突，保护原生调用与旧 wire；原始二进制、Linux 重新构建、源码移植分别记账。
-- 实现准入冻结当前切片直接依赖，有限隔离原型与阶段退出/能力启用证明分开；兼容 L0–L6 与主线集成 L1/L2/L3 分开，不自动扩大生产派工或既有验收分母。修订不自动关闭 LAC-AUD-001，也不把 V01–V05 补证场景定性为已证实缺陷。
+- 实现准入冻结当前切片直接依赖，有限隔离原型与阶段退出/能力启用证明分开；兼容 L0–L6 与主线集成 L1/L2/L3 分开，不自动扩大生产派工或既有验收分母。原 0.2 定点复审的关闭建议不自动成为 0.3 复核通过或 LAC-AUD-001 正式关闭，也不把 V01–V05 补证场景定性为已证实缺陷。
 - 六个入口各自提供 `references/linux-app-compatibility.md`；80 个技能各自携带紧凑基线，专业步骤和审核清单按职责补充，无跨插件运行依赖。
 - 支持结论绑定构建、Profile/包、平台和完整工作流；静态检查、宿主/模型、QEMU 与实体结果分别记录，历史 PASS 不继承。
 

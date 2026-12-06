@@ -15,44 +15,49 @@
     {
       "name": "cyxarch",
       "path": "plugins/cyx/cyxarch",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "skill_count": 17
     },
     {
       "name": "cyxaudit",
       "path": "plugins/cyx/cyxaudit",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "skill_count": 17
     },
     {
       "name": "cyxdev",
       "path": "plugins/cyx/cyxdev",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "skill_count": 12
     },
     {
       "name": "cyxreview",
       "path": "plugins/cyx/cyxreview",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "skill_count": 7
     },
     {
       "name": "cyxdiag",
       "path": "plugins/cyx/cyxdiag",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "skill_count": 14
     },
     {
       "name": "cyxiadep",
       "path": "plugins/cyx/cyxiadep",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "skill_count": 13
     }
   ],
   "linux_app_compatibility": {
-    "manifest": "docs/design/v0.30.3-linux-app-compatibility/manifest.json",
-    "proposal_revision": "0.2",
+    "manifest": "docs/design/v0.30.3/04_Linux应用兼容/manifest.json",
+    "proposal_revision": "0.3",
     "status": "Proposed",
     "runtime_validation": "NOT_RUN"
+  },
+  "design_integration": {
+    "manifest": "docs/design/v0.30.3/包清单.json",
+    "revision": "linux-app-integration-r1",
+    "tracking_record": "docs/design/v0.30.3/03_来源与追溯/Linux兼容合入记录.json"
   }
 }

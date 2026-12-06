@@ -1,10 +1,10 @@
-# Linux 应用兼容增量工作参考
+# Linux 应用兼容专章工作参考
 
 ## 版本、范围与证据
 
-本参考随技能源 1.2.0 提供，按修订 0.2 方案整理。仓库可用时，读取 `docs/design/v0.30.3-linux-app-compatibility/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md`、`manifest.json`、`verification_plan.json` 及适用分册；本参考可独立使用，但不能代替当次版本化规范和真实源码。
+本参考随技能源 1.2.1 提供，对应主包整合修订 `linux-app-integration-r1` 与兼容专章修订 0.3。先读取 `docs/design/v0.30.3/README_设计文档索引.md`、`包清单.json`、SAD-00 和相关 F01–F15 分册，再读取 `docs/design/v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md`、同目录 `manifest.json` 与 `verification_plan.json`。按准确设计提交及主包合入记录核对来源；本参考不能代替当次规范、真实源码或远端实际可读取性。
 
-方案基于源码 `82081bf009310850100be8c6bddaa1b64631dc67`。LAC 与 LA-ADR-001–008 保持 Proposed，新增运行验证 NOT_RUN；G0 REVIEW_PENDING、G1 NOT_READY、正式 MODEL_CHECK NOT_RUN 是本轮快照。后续结论须按真实批准与证据更新，不把快照永久化。
+专章 0.3 更新主包纳入、来源定位和相对链接，技术方案与阶段逻辑保持；0.2 提案及计划原件在专章 `history/` 追溯。原方案分析源码 `82081bf009310850100be8c6bddaa1b64631dc67` 属历史来源，不代表当前生产 HEAD。LAC 与 LA-ADR-001–008 保持 Proposed，新增运行验证 NOT_RUN；G0 REVIEW_PENDING、G1 NOT_READY、正式 MODEL_CHECK NOT_RUN 是本轮快照。后续结论须按真实批准与证据更新，不把快照永久化。
 
 按同 ISA 用户态 ABI 前端、固定运行时、原生资源后端分析。正式节点原生运行 CyxiaOS，统一 CPU 调度、控制面可选接入；两脑隔离且仅建议，无最终授权或执行权。OFF 必须允许合法新启动、fork/exec、I/O、完成、回收与恢复；实现次序不代表机制或资源的架构等级。
 
@@ -49,7 +49,7 @@
 
 另组合验证：写入已受理、回复丢失、信号/新调用、进程退出、普通额度耗尽、控制面 OFF、保管者重建。原义务保持一个受保护责任记录及原键；按各自证明分别回收物理资源，继续保留 UNKNOWN、必要数据与恢复供给（LA-T09/T11/T12）。
 
-LAC-AUD-001 是修订 0.1 中冻结与后续产证循环的已证实 P2；修订 0.2 以切片准入和阶段退出拆分响应。复审应核对 §13.2、§15、§17.3、§19.2 的生产/消费依赖无环；文本修订不自动关闭发现，也不把 V01–V05 或运行门标通过。
+LAC-AUD-001 是修订 0.1 中冻结与后续产证循环的已证实 P2；修订 0.2 以切片准入和阶段退出拆分响应。原定点静态复审针对 0.2 的 §13.2、§15、§17.3、§19.2 给出关闭建议，仍绑定其原始字节。合入后的 0.3 须核对实际合入差异及追溯，不能直接继承为 0.3 复核通过；正式关闭登记、V01–V05 和运行门分别取证。
 
 ## 交付证据
 

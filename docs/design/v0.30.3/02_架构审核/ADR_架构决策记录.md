@@ -48,3 +48,9 @@
 状态：Proposed。本次建立可追溯的文档审核结论，保持 G0 REVIEW_PENDING、G1 NOT_READY、运行 NOT_RUN。备选“文档完成即架构/实现通过”缺乏对应原生证据，排除。
 
 每个问题分别登记文档修订状态、机器契约状态、实现状态与运行状态。已有历史源码审核只作为有范围的历史证据保留，本轮不重新认证旧源码发现。实现交接必须附当前批准版本和未决清单；模型不能替代正式批准者。
+
+## Linux 应用兼容纳入（LAC）
+
+LA-ADR-001–LA-ADR-008 纳入本版候选决策目录，决定及代价完整见专章 §19.1：同 ISA ABI 前端/固定运行时/原生后端、AArch64首闭环、固定发行版快照、受保护ABI绑定、有界续执行、不可变执行闭包、CLI后分能力扩展，以及三类来源分别记账。全部保持 Proposed；只继承统一CPU调度和可选控制面这一已确认方向。主包整合不是新增技术选择 Accepted 的证据。
+
+完整内容与版本化计划见[Linux兼容专章](../04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md)及[verification_plan.json](../04_Linux应用兼容/verification_plan.json)。本次变更身份见[合入记录](../03_来源与追溯/Linux兼容合入记录.json)。

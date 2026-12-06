@@ -108,3 +108,31 @@
 ON/ATTACHED与OFF/DETACHED、FAST与合法基线路径、原生与兼容后端分别控制因素；固定工作负载、准入、安全语义和完成口径。记录吞吐、分位延迟、CPU/正确完成单位、内存和队列峰值、拷贝/验证成本、拒绝/失败/超时/UNKNOWN、恢复成本。完整原始样本、离散程度和负收益均保留；分母为零不生成比率。
 
 退出条件为批准范围内的需求→设计→接口→测试→证明→原始证据全部可追溯；失败、缺证据或未实现逐项阻断对应能力。当前尚无新增运行产物，G1及后续门保持原状态。变更后重验只扩展到实际受影响依赖，不通过删除强制证明规避失败。
+
+## Linux 应用兼容纳入（LAC）
+
+兼容专章的 LA-R01–LA-R10 与 LA-T01–LA-T19 单列为设计需求及测试组，与原199项继承目录和8项V303架构候选分别统计。LAC-L0–LAC-L6不替代集成L1/L2/L3或G0–G5。实现前冻结当前切片的直接输入和有限原型配置；运行证据在对应阶段退出/能力启用前生产，性能阈值在验收运行前固定。所有新增组NOT_RUN且命令NOT_IMPLEMENTED；文档CI不能产出正式MODEL_CHECK、原生运行或应用PASS。
+
+完整内容与版本化计划见[Linux兼容专章](../04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md)及[verification_plan.json](../04_Linux应用兼容/verification_plan.json)。本次变更身份见[合入记录](../03_来源与追溯/Linux兼容合入记录.json)。
+
+| 测试组 | 核验目标 | 当前状态 |
+| --- | --- | --- |
+| LA-T01 | ELF/ABI/0x40/0x50/历史 NativeOs 交叉；无错误表分派；拒绝记录绑定真实 ABI | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T02 | PT_INTERP/库闭包/恶意段/auxv/HWCAP；只装载获准对象；不越界、不虚报特性 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T03 | fork/clone/vfork/exec/wait；父子状态、共享关系、失败原子性与回收正确 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T04 | 信号/vDSO trampoline、sigreturn、TLS/FP、取消展开；普通/altstack/嵌套返回正确；上下文隔离、恶意帧无越权 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T05 | 多核 futex/robust/退出/地址复用；无丢唤醒/错误唤醒；引用与代际正确 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T06 | mmap/COW/MAP_FIXED/截断/TLB；可见性、权限、异常和物理账本符合契约 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T07 | VFS/链接/rename/锁/持久性、缺失路径与遍历失败；无路径逃逸；授权视图内 errno 正确；同步成功后的恢复结果成立 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T08 | OFD/dup/SCM_RIGHTS/epoll/FD 复用；共享与辅助数据语义正确；无泄漏/越权 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T09 | 续执行、EINTR、部分写、UNKNOWN；已提交副作用不被盲重放；完成责任不中断 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T10 | UID/capset/no_new_privs/seccomp 缺失、视图外对象与并发撤权；无原生提权/越权存在性探测；真实能力与拒绝行为一致 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T11 | fork/FD/VMA/等待/信号耗尽；有界失败；必要完成恢复有供给；不跨域抢占额度 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T12 | 控制面冷 OFF、关闭中、重接、模型故障；新业务与旧义务持续；没有同步模型依赖 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T13 | 单核、多核、CPU0 与迁核；身份/预算不因核变化；无 CPU0 私有串行假设 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T14 | IP/DNS/TLS/证书/取消/重传；实际协议与拒绝正确；连接状态最终有证据回收 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T15 | GUI/输入/会话/共享内存/保存；客体真实交互与数据结果；无跨会话权限泄漏 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T16 | 运行时更新、撤销、排空、回退；运行进程不混用库代际；旧格式和数据策略成立 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T17 | 固定原始二进制工作流；ELF/依赖字节一致，必需步骤与负例全部通过 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T18 | 原生回归与资源/性能；原有正确性不退化；满足先冻结的预算与阈值 | NOT_RUN / NOT_IMPLEMENTED |
+| LA-T19 | 原始 glibc 冷启动、set_tid_address/robust-list/rseq、首次线程；main 前身份与 TLS 正确；真实可用或合法一致回退；首次 join/取消/退出闭环 | NOT_RUN / NOT_IMPLEMENTED |
