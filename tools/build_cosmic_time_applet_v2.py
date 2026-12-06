@@ -11,11 +11,12 @@ import subprocess
 import tempfile
 import time
 
-import cosmic_time_applet_v2 as fix
+import cosmic_time_applet_v2 as clock_contract
+import cosmic_native_client_damage as shm_damage
 import os_x86
 from native_session import DEFAULT_NATIVE_LOCK, idle_native_host, native_lease
 
-base, parent, require = fix.base, fix.parent, fix.require
+base, parent, require = clock_contract.base, clock_contract.parent, clock_contract.require
 
 
 @contextmanager
@@ -35,7 +36,7 @@ def workspace(cached):
 
 
 def build(output, sysroot, source_cache, native_cache, cargo_cache, rust_root, host_cc, cache_from=None,
-          *, contract_module=fix, programs=('cosmic-applet-time',), producer_entry=None):
+          *, contract_module=clock_contract, programs=('cosmic-applet-time',), producer_entry=None):
     fix = contract_module
     output, sysroot, source_cache, native_cache, cargo_cache, rust_root, host_cc = map(
         base.no_symlink_path, (output, sysroot, source_cache, native_cache, cargo_cache, rust_root, host_cc))
@@ -89,6 +90,13 @@ def build(output, sysroot, source_cache, native_cache, cargo_cache, rust_root, h
                     'Inherited clock Cargo configuration')
             stage = control / 'source'
             inputs, tree = fix.export(source_cache, native_cache, cargo_cache, stage)
+            if fix is clock_contract:
+                # The complete historical clock export has already been checked above.
+                report['source_overlay'] = shm_damage.apply(stage, cargo_cache, 'clock')
+                tree = fix.files.read_tree(stage)
+                verify_source = fix.files.read_tree
+            else:
+                verify_source = lambda source: fix.verify_export(source, inputs)
             if reuse_target:
                 for name, identity in cached['source_tree']['files'].items():
                     selected = stage / name
@@ -161,8 +169,8 @@ def build(output, sysroot, source_cache, native_cache, cargo_cache, rust_root, h
             log = (output / 'cargo.log').read_text()
             require(all('Compiling ' + name + ' v' in log for name in programs),
                     'Every selected genuine applet root must be compiled')
-            require(fix.verify_export(stage, inputs) == tree
-                    and fix.verify_export(output / 'source', inputs) == tree
+            require(verify_source(stage) == tree
+                    and verify_source(output / 'source') == tree
                     and fix.original_inputs(source_cache, native_cache, cargo_cache) == inputs,
                     'Clock sources changed during build')
             require(fix.metadata_identity(metadata, stage, cargo_cache, recipe, policy) == dependencies,

@@ -1,0 +1,155 @@
+--- a/cosmic-panel-bin/src/space/render.rs
++++ b/cosmic-panel-bin/src/space/render.rs
+@@ -11,7 +11,8 @@
+ use crate::xdg_shell_wrapper::shared_state::GlobalState;
+ use cosmic_panel_config::PanelAnchor;
+ use sctk::shell::WaylandSurface;
+-use smithay::backend::renderer::damage::OutputDamageTracker;
++use smithay::backend::egl::EGLSurface;
++use smithay::backend::renderer::damage::{OutputDamageTracker, RenderOutputResult};
+ use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
+ use smithay::backend::renderer::element::surface::{
+     WaylandSurfaceRenderElement, render_elements_from_surface_tree,
+@@ -91,6 +92,25 @@
+             PanelRenderElement::Iced(e) => e.underlying_storage(renderer),
+         }
+     }
++}
++
++/// Present only drawn pixels, translating Smithay output coordinates to EGL's bottom-left origin.
++fn present_damage(surface: &EGLSurface, frame: RenderOutputResult<'_>) -> anyhow::Result<()> {
++    let Some(rects) = frame.damage else { return Ok(()) };
++    if let Some(size) = surface.get_size() {
++        let bounds = Rectangle::from_size(size);
++        if rects.iter().all(|rect| bounds.contains_rect(*rect)) {
++            let mut egl_rects = rects.clone();
++            for rect in &mut egl_rects {
++                rect.loc.y = size.h - rect.loc.y - rect.size.h;
++            }
++            surface.swap_buffers(Some(&mut egl_rects))?;
++            return Ok(());
++        }
++    }
++    // During a resize EGL may still report the previous buffer dimensions.
++    surface.swap_buffers(None)?;
++    Ok(())
+ }
+
+ impl PanelSpace {
+@@ -278,12 +298,10 @@
+                     elements.extend(bg);
+                 };
+
+-                let _res =
++                let res =
+                     my_renderer.render_output(renderer, &mut f, age, &elements, clear_color)?;
+                 drop(f);
+-                // let mut dmg = res.damage.cloned();
+-
+-                egl_surface.swap_buffers(None)?;
++                present_damage(egl_surface, res)?;
+
+                 for window in self.space.elements().filter_map(|w| {
+                     if let CosmicMappedInternal::Window(w) = w { Some(w) } else { None }
+@@ -354,9 +372,7 @@
+                 clear_color,
+             )?;
+             drop(f);
+-            let mut dmg = res.damage.cloned();
+-
+-            p.popup.egl_surface.as_ref().unwrap().swap_buffers(dmg.as_deref_mut())?;
++            present_damage(p.popup.egl_surface.as_ref().unwrap(), res)?;
+
+             if let Some(output) = popup_output.as_ref() {
+                 let primary_output = output.clone();
+@@ -408,9 +424,7 @@
+                 clear_color,
+             )?;
+             drop(f);
+-            let mut dmg = res.damage.cloned();
+-
+-            subsurface.subsurface.egl_surface.swap_buffers(dmg.as_deref_mut())?;
++            present_damage(&subsurface.subsurface.egl_surface, res)?;
+
+             if let Some(output) = popup_output.as_ref() {
+                 let primary_output = output.clone();
+@@ -526,9 +540,7 @@
+                 clear_color,
+             )?;
+             drop(f);
+-            let mut dmg = res.damage.cloned();
+-
+-            p.egl_surface.as_ref().unwrap().swap_buffers(dmg.as_deref_mut())?;
++            present_damage(p.egl_surface.as_ref().unwrap(), res)?;
+             let wl_surface = p.c_popup.wl_surface();
+             wl_surface.frame(qh, wl_surface.clone());
+             p.dirty = false;
+--- a/cosmic-panel-bin/src/xdg_shell_wrapper/shared_state.rs
++++ b/cosmic-panel-bin/src/xdg_shell_wrapper/shared_state.rs
+@@ -196,14 +196,17 @@
+                     smithay::backend::renderer::element::Kind::Unspecified,
+                 );
+
+-            _ = output_tracker.render_output(renderer, &mut f, age, &elements, *clear_color);
++            let rendered = match output_tracker.render_output(renderer, &mut f, age, &elements, *clear_color) {
++                Ok(frame) => frame.damage.is_some(),
++                Err(err) => {
++                    error!("Failed to render the drag icon: {err}");
++                    return;
++                }
++            };
+             drop(f);
+-            egl_surface.swap_buffers(None).unwrap();
+-            // FIXME: damage tracking issues on integrated graphics but not
+-            // nvidia self.egl_surface
+-            //     .as_ref()
+-            //     .unwrap()
+-            //     .swap_buffers(res.0.as_deref_mut())?;
++            if rendered {
++                egl_surface.swap_buffers(None).unwrap();
++            }
+
+             // // TODO what if there is "no output"?
+             for o in &self.client_state.outputs {
+--- a/cosmic-panel-bin/src/xdg_shell_wrapper/client/state.rs
++++ b/cosmic-panel-bin/src/xdg_shell_wrapper/client/state.rs
+@@ -27,6 +27,7 @@
+ use sctk::registry::RegistryState;
+ use sctk::seat::SeatState;
+ use sctk::seat::pointer::{PointerEvent, ThemedPointer};
++use sctk::shell::WaylandSurface;
+ use sctk::shell::wlr_layer::{LayerShell, LayerSurface};
+ use sctk::shell::xdg::XdgShell;
+ use sctk::shm::Shm;
+@@ -349,7 +350,7 @@
+     /// draw the proxied layer shell surfaces
+     pub fn draw_layer_surfaces(&mut self, renderer: &mut GlesRenderer, time: u32) {
+         let clear_color = &[0.0, 0.0, 0.0, 0.0];
+-        for (egl_surface, dmg_tracked_renderer, s_layer, _c_layer, state, scale, ..) in
++        for (egl_surface, dmg_tracked_renderer, s_layer, c_layer, state, scale, ..) in
+             &mut self.proxied_layer_surfaces
+         {
+             let generation = match state {
+@@ -364,16 +365,15 @@
+             };
+             let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+                 s_layer.render_elements(renderer, (0, 0).into(), (*scale).into(), 1.0);
+-            dmg_tracked_renderer
++            let frame = dmg_tracked_renderer
+                 .render_output(renderer, &mut f, age, &elements, *clear_color)
+                 .unwrap();
+             drop(f);
+-            egl_surface.swap_buffers(None).unwrap();
+-            // FIXME: damage tracking issues on integrated graphics but not
+-            // nvidia self.egl_surface
+-            //     .as_ref()
+-            //     .unwrap()
+-            //     .swap_buffers(res.0.as_deref_mut())?;
++            if frame.damage.is_some() {
++                egl_surface.swap_buffers(None).unwrap();
++            } else {
++                c_layer.wl_surface().commit();
++            }
+
+             // TODO what if there is "no output"?
+             for o in &self.outputs {

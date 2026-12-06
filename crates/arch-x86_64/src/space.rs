@@ -511,20 +511,28 @@ impl<'a> AddressSpace<'a> {
         error.map_or(Ok(()), Err)
     }
     pub fn translate(&self, address: u64) -> Option<Translation> {
+        self.translate_checked(address).ok().flatten()
+    }
+    /// Preserve the distinction between an absent mapping and a failed walk.
+    /// A successful observation is not a release or invalidation receipt.
+    pub fn translate_checked(&self, address: u64) -> Result<Option<Translation>, Error> {
         if address >= 0x0000_8000_0000_0000 {
-            return None;
+            return Err(Error::Address);
         }
-        let value = unsafe { self.leaf(address)?.read_volatile() };
+        let Some(leaf) = self.checked_leaf(address)? else {
+            return Ok(None);
+        };
+        let value = unsafe { leaf.read_volatile() };
         if value & P == 0 {
-            return None;
+            return Ok(None);
         }
-        Some(Translation {
+        Ok(Some(Translation {
             physical: (value & MASK) | (address & 4095),
             permissions: UserPermissions {
                 writable: value & W != 0,
                 executable: value & NX == 0,
             },
-        })
+        }))
     }
     pub fn unmap(&mut self, address: u64) -> Result<RetiredMapping, Error> {
         Self::address(address)?;
@@ -1132,6 +1140,35 @@ mod revoke_report_tests {
                     assert_eq!(calls, 0);
                     assert_eq!(space.epoch(), epoch);
                     assert_eq!(space.translate(VA).unwrap().physical, PA);
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn checked_translation_preserves_absence_and_walk_failure() {
+        for shift in [39, 30, 21] {
+            for (invalid, expected) in [
+                (P | W | U | (1 << 7), Error::Conflict),
+                (P | W | U | 0x1000, Error::Address),
+            ] {
+                with_space(|space| {
+                    assert!(space.translate_checked(VA).unwrap().is_none());
+                    space.map(VA, PA, UserPermissions::RW).unwrap();
+                    let epoch = space.epoch();
+                    let entry = parent_entry(space, VA, shift);
+                    let saved = unsafe { entry.read_volatile() };
+                    unsafe { entry.write_volatile(invalid) };
+                    let observed = space.translate_checked(VA);
+                    let legacy = space.translate(VA);
+                    unsafe { entry.write_volatile(saved) };
+                    assert_eq!(observed.unwrap_err(), expected);
+                    assert!(legacy.is_none());
+                    assert_eq!(space.epoch(), epoch);
+                    let restored = space.translate_checked(VA + 123).unwrap().unwrap();
+                    assert_eq!(restored.physical, PA + 123);
+                    assert_eq!(restored.permissions, UserPermissions::RW);
+                    assert!(space.translate_checked(VA + PAGE_BYTES).unwrap().is_none());
                 });
             }
         }

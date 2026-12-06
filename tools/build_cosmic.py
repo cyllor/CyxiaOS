@@ -594,7 +594,7 @@ def verify_metadata(metadata, source, cache, recipe):
 
 
 def perform_build(source, record, recipe, recipe_path, output, sysroot, cargo_cache, profile, jobs,
-                  *, operation='build', prepare_source=None, inspect_dependencies=None,
+                  *, operation='build', prepare_source=None, inspect_dependencies=None, post_patch_source=None,
                   bundle_static_archives=False, inspect_image=None):
     if operation not in ('build', 'typecheck'):
         raise CosmicBuildError('unsupported compilation operation')
@@ -642,6 +642,8 @@ def perform_build(source, record, recipe, recipe_path, output, sysroot, cargo_ca
                     report['patches'] = apply_patches(recipe, stage, recipe_path.parent)
                 if digest(stage / 'Cargo.lock') != recipe['effective_lock_sha256']:
                     raise CosmicBuildError('effective Cargo.lock mismatch after patches')
+                if post_patch_source is not None:
+                    report['source_overlay'] = post_patch_source(stage, cargo_cache)
                 before = tree_identity(stage)
                 report['source_tree'] = before
                 env = cargo_environment(tools, identities, sysroot, output, cargo_cache, control)

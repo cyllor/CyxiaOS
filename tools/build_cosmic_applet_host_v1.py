@@ -13,9 +13,61 @@ import build_mesa_wayland_oom_v1 as mesa
 import relink_cosmic_mesa_wayland_v1 as relink
 import os_x86
 import cosmic_popup_input_v1 as popup
+from cosmic_native_pointer_motion_v1 import apply_patch
 from native_session import DEFAULT_NATIVE_LOCK, idle_native_host, native_lease
 
 base, require = hosts.base, hosts.require
+FRAME_PORT = base.ROOT / 'ports/cosmic/native-panel-frame-damage-v1'
+SHM_PORT = FRAME_PORT / 'shm'
+
+
+def panel_frame_source(source, popup_input, *, apply=False):
+    policy = base.load_json(FRAME_PORT / 'source-policy.json')
+    patch = FRAME_PORT / 'native.patch'
+    require(policy['kind'] == 'cosmic-panel-frame-damage-v1' and base.digest(patch) == policy['patch_sha256'],
+            'Panel frame patch differs from the source policy')
+    expected = policy['exports']['popup' if popup_input else 'base']
+    if apply:
+        require(base.tree_identity(source)['sha256'] == expected['before'], 'Unexpected panel frame source')
+        apply_patch(source, patch)
+    tree = base.tree_identity(source)
+    require(tree['sha256'] == expected['after'] and hosts.canonical(hosts.modes(source)) == expected['modes'],
+            'Patched panel frame source changed')
+    return tree
+
+
+def verify_host_source(kind, source, report):
+    popup_input = bool(report.get('popup_input'))
+    if 'panel_frame_policy_sha256' in report:
+        require(kind == 'panel' and report['panel_frame_policy_sha256'] == base.digest(FRAME_PORT / 'source-policy.json'),
+                'Panel frame source policy changed')
+        if 'panel_shm_policy_sha256' in report:
+            require(report['panel_shm_policy_sha256'] == base.digest(SHM_PORT / 'source-policy.json'),
+                    'Panel SHM source policy changed')
+            return panel_shm_source(source, popup_input)
+        return panel_frame_source(source, popup_input)
+    return popup.verify_export(source) if popup_input else hosts.verify_export(kind, source)
+
+
+def panel_shm_source(source, popup_input, *, apply=False):
+    policy = base.load_json(SHM_PORT / 'source-policy.json')
+    patch = SHM_PORT / 'panel.patch'
+    modules = ('native_layer.rs', 'native_popup.rs')
+    require(base.digest(patch) == policy['patch_sha256']
+            and policy['modules'] == {name: base.digest(SHM_PORT / name) for name in modules},
+            'Panel SHM inputs changed')
+    expected = policy['exports']['popup' if popup_input else 'base']
+    if apply:
+        require(base.tree_identity(source)['sha256'] == expected['before'], 'Unexpected panel SHM preimage')
+        apply_patch(source, patch)
+        for name in modules:
+            target = source / 'cosmic-panel-bin/src/space' / name
+            require(not target.exists(), 'Unexpected panel SHM module')
+            shutil.copyfile(SHM_PORT / name, target)
+    tree = base.tree_identity(source)
+    require(tree['sha256'] == expected['after'] and hosts.canonical(hosts.modes(source)) == expected['modes'],
+            'Patched panel SHM source changed')
+    return tree
 
 
 def validate(output):
@@ -31,8 +83,7 @@ def validate(output):
     if extension:
         require(kind == 'panel' and extension == dict(kind='cosmic-panel-popup-input-v1',
             source_policy_sha256=base.digest(popup.PORT / 'source-policy.json')), 'Popup source extension changed')
-    verify_source = popup.verify_export if extension else lambda source: hosts.verify_export(kind, source)
-    require(verify_source(output / 'source') == report['source_tree']
+    require(verify_host_source(kind, output / 'source', report) == report['source_tree']
             and hosts.canonical_inputs(kind) == report['source_inputs'], 'Host source inputs changed')
     for name, digest in report['producers'].items():
         require(base.digest(output / 'producer-sources' / name) == digest, 'Host producer snapshot changed')
@@ -90,7 +141,11 @@ def build(kind, output, sdk, repair=None, popup_input=False):
                 tree = popup.apply(stage)
                 report['popup_input'] = dict(kind='cosmic-panel-popup-input-v1',
                     source_policy_sha256=base.digest(popup.PORT / 'source-policy.json'))
-            verify_source = popup.verify_export if popup_input else lambda source: hosts.verify_export(kind, source)
+            if kind == 'panel':
+                tree = panel_frame_source(stage, popup_input, apply=True)
+                report['panel_frame_policy_sha256'] = base.digest(FRAME_PORT / 'source-policy.json')
+                tree = panel_shm_source(stage, popup_input, apply=True)
+                report['panel_shm_policy_sha256'] = base.digest(SHM_PORT / 'source-policy.json')
             shutil.copytree(stage, output / 'source')
             report.update(source_inputs=inputs, source_tree=tree, original_export_root=str(stage))
             tools, toolchain = hosts.session.common.selection.tools_and_sysroot(sdk, recipe,
@@ -116,7 +171,7 @@ def build(kind, output, sdk, repair=None, popup_input=False):
             base.run_bounded(command, control, environment, output / 'cargo.log',
                 *hosts.session.common.remaining_bounds(deadline, bounds), **budget)
             require('Compiling ' + recipe['package'] + ' v' in (output / 'cargo.log').read_text(), 'Genuine host root was not compiled')
-            require(verify_source(stage) == tree and verify_source(output / 'source') == tree
+            require(verify_host_source(kind, stage, report) == tree and verify_host_source(kind, output / 'source', report) == tree
                     and hosts.canonical_inputs(kind) == inputs and os_x86.producer_sources(__file__) == producers
                     and base.tree_identity(sdk / 'sysroot') == report['sdk_tree'], 'Host inputs changed during build')
             if kind == 'panel':

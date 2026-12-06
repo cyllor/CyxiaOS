@@ -1,0 +1,340 @@
+--- a/src/backend/cyxia/mod.rs
++++ b/src/backend/cyxia/mod.rs
+@@ -11,6 +11,7 @@
+ mod native;
+ pub(crate) mod phase;
+ mod scheduling;
++mod software;
+
+ use crate::{
+     backend::render::{self, CursorMode, ScreenFilterStorage, init_shaders},
+@@ -33,7 +34,7 @@
+         egl::{EGLContext, EGLDisplay, native::EGLSurfacelessDisplay},
+         input::{InputEvent, InputTime},
+         renderer::{
+-            Bind, ExportMem, Offscreen, TextureMapping,
++            Bind, ExportMem, Offscreen, Renderer, TextureMapping,
+             damage::{OutputDamageTracker, RenderOutputResult},
+             element::RenderElementStates,
+             gles::{GlesMapping, GlesRenderbuffer},
+@@ -50,7 +51,7 @@
+         wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
+         wayland_server::{DisplayHandle, Resource},
+     },
+-    utils::{Rectangle, SERIAL_COUNTER, Transform},
++    utils::{Physical, Rectangle, SERIAL_COUNTER, Transform},
+     wayland::{presentation::Refresh, session_lock::SessionLocker},
+ };
+ use std::{
+@@ -80,8 +81,19 @@
+     Ok(())
+ }
+
++enum FrameMapping {
++    Gles(GlesMapping),
++    Shm(std::rc::Rc<software::ShmFramebuffer>),
++}
++
++struct RenderedFrame {
++    mapping: Option<FrameMapping>,
++    damage: Vec<Rectangle<i32, Physical>>,
++    states: RenderElementStates,
++}
++
+ struct PendingFrame {
+-    mapping: GlesMapping,
++    mapping: FrameMapping,
+     presentation: PendingPresentation,
+     states: RenderElementStates,
+     feedback: Option<OutputPresentationFeedback>,
+@@ -100,11 +112,13 @@
+     // Drop any readback mapping before the framebuffer and EGL renderer.
+     pending: Option<PendingFrame>,
+     // Drop the framebuffer before its renderer even on an early init failure.
+-    buffer: GlesRenderbuffer,
++    buffer: Option<GlesRenderbuffer>,
+     pub renderer: GlowRenderer,
+     native: NativeDisplay,
+     output: Output,
+     damage_tracker: OutputDamageTracker,
++    shm_compositor: Option<software::ShmCompositor>,
++    last_frame_used_shm: bool,
+     screen_filter_state: ScreenFilterStorage,
+     decoder: InputDecoder,
+     bridge: InputBridge,
+@@ -204,9 +218,99 @@
+         // Clear at rendering, never at tile completion: commits received while
+         // presentation is pending must remain dirty for the next real frame.
+         self.schedule.begin();
++        let allow_shm = !first_frame
++            && !self.input_suspended()
++            && common.shell.read().session_lock.is_none()
++            && self.screen_filter_state.filter.is_noop()
++            && !crate::wayland::handlers::image_copy_capture::has_output_frames(&self.output);
++        // A renderer may reuse its buffer only if it produced the preceding native frame.
++        let shm_frame = if allow_shm {
++            self.shm_compositor.as_mut().and_then(|compositor| {
++                compositor.render(
++                    &mut self.renderer,
++                    common,
++                    &self.output,
++                    usize::from(self.last_frame_used_shm),
++                )
++            })
++        } else {
++            None
++        };
++        let RenderedFrame {
++            mapping,
++            damage,
++            states,
++        } = match shm_frame {
++            Some(frame) => {
++                // GLES must repaint after a backend transition. Release its unused framebuffer.
++                self.buffer = None;
++                // Building the scene can import and retire GLES textures even on a SHM frame.
++                self.renderer
++                    .cleanup_texture_cache()
++                    .context("Release retired COSMIC textures")?;
++                self.last_frame_used_shm = true;
++                frame
++            }
++            None => {
++                let age = usize::from(!std::mem::take(&mut self.last_frame_used_shm));
++                self.render_gles(common, age, first_frame)?
++            }
++        };
++        // Select actual rendered surfaces and snapshot their presentation
++        // requests before yielding. A newer commit must not be reported as this
++        // frame. No frame.done or presented event is sent by this selection.
++        common.update_primary_output(&self.output, &states);
++        let feedback = common
++            .shell
++            .read()
++            .take_presentation_feedback(&self.output, &states);
++        if let Some(mapping) = mapping {
++            // Damage is in the output coordinates used by the native scanout.
++            // Keep the complete readback for global row orientation and submit
++            // only the enclosing changed region, including the old cursor.
++            let mut presentation = PendingPresentation::for_damage(
++                self.native.info(),
++                match &mapping {
++                    FrameMapping::Gles(image) => image.flipped(),
++                    FrameMapping::Shm(_) => false,
++                },
++                damage.into_iter().map(|rect| {
++                    (rect.loc.x, rect.loc.y, rect.size.w, rect.size.h)
++                }),
++            )?;
++            presentation.observe_first_frame(first_frame);
++            self.pending = Some(PendingFrame {
++                mapping,
++                presentation,
++                states,
++                feedback: Some(feedback),
++            });
++        } else {
++            self.complete_frame(common, &states, feedback);
++        }
++        Ok(())
++    }
++
++    fn render_gles(
++        &mut self,
++        common: &Common,
++        buffer_age: usize,
++        first_frame: bool,
++    ) -> Result<RenderedFrame> {
++        let buffer = match self.buffer.as_mut() {
++            Some(buffer) => buffer,
++            None => {
++                let info = self.native.info();
++                let size = (info.width as i32, info.height as i32);
++                let buffer = self.renderer
++                    .create_buffer(Fourcc::Abgr8888, size.into())
++                    .context("Allocate Cyxia framebuffer")?;
++                self.buffer.insert(buffer)
++            }
++        };
+         let mut fb = self
+             .renderer
+-            .bind(&mut self.buffer)
++            .bind(buffer)
+             .context("Bind Cyxia framebuffer")?;
+         let RenderOutputResult {
+             sync,
+@@ -217,7 +321,7 @@
+             &mut self.renderer,
+             &mut fb,
+             &mut self.damage_tracker,
+-            1,
++            buffer_age,
+             &common.shell,
+             common.clock.now(),
+             &self.output,
+@@ -251,36 +355,11 @@
+             phase::mark_once(Phase::FirstReadbackCopyEnd);
+         }
+         drop(fb);
+-        // Select actual rendered surfaces and snapshot their presentation
+-        // requests before yielding. A newer commit must not be reported as this
+-        // frame. No frame.done or presented event is sent by this selection.
+-        common.update_primary_output(&self.output, &states);
+-        let feedback = common
+-            .shell
+-            .read()
+-            .take_presentation_feedback(&self.output, &states);
+-        if let Some(mapping) = mapping {
+-            // Damage is in the output coordinates used by the native scanout.
+-            // Keep the complete readback for global row orientation and submit
+-            // only the enclosing changed region, including the old cursor.
+-            let mut presentation = PendingPresentation::for_damage(
+-                self.native.info(),
+-                mapping.flipped(),
+-                damage.into_iter().flatten().map(|rect| {
+-                    (rect.loc.x, rect.loc.y, rect.size.w, rect.size.h)
+-                }),
+-            )?;
+-            presentation.observe_first_frame(first_frame);
+-            self.pending = Some(PendingFrame {
+-                mapping,
+-                presentation,
+-                states,
+-                feedback: Some(feedback),
+-            });
+-        } else {
+-            self.complete_frame(common, &states, feedback);
+-        }
+-        Ok(())
++        Ok(RenderedFrame {
++            mapping: mapping.map(FrameMapping::Gles),
++            damage: damage.cloned().unwrap_or_default(),
++            states,
++        })
+     }
+
+     fn advance_presentation(&mut self, common: &mut Common) -> Result<()> {
+@@ -290,10 +369,12 @@
+         if frame.presentation.observes_first_frame() {
+             phase::mark_once(Phase::FirstReadbackMapBegin);
+         }
+-        let bytes = self
+-            .renderer
+-            .map_texture(&frame.mapping)
+-            .context("Map COSMIC framebuffer")?;
++        let bytes = match &frame.mapping {
++            FrameMapping::Gles(image) => self.renderer
++                .map_texture(image)
++                .context("Map COSMIC framebuffer")?,
++            FrameMapping::Shm(image) => image.pixels(),
++        };
+         if frame.presentation.observes_first_frame() {
+             phase::mark_once(Phase::FirstReadbackMapEnd);
+         }
+@@ -399,6 +480,7 @@
+             Common::refresh_focus(state);
+             let backend = state.backend.cyxia();
+             backend.damage_tracker = OutputDamageTracker::from_output(&backend.output);
++            backend.last_frame_used_shm = false;
+             backend.schedule.request();
+         }
+         return Ok(());
+@@ -505,6 +587,7 @@
+                 backend.pending.take();
+             })?;
+             backend.damage_tracker = OutputDamageTracker::from_output(&backend.output);
++            backend.last_frame_used_shm = false;
+             Ok(())
+         })();
+         if let Err(err) = result {
+@@ -596,10 +679,12 @@
+         lock_barrier: LockBarrier::default(),
+         pending: None,
+         renderer,
+-        buffer,
++        buffer: Some(buffer),
+         native,
+         output: output.clone(),
+         damage_tracker: OutputDamageTracker::from_output(&output),
++        shm_compositor: software::ShmCompositor::new(size),
++        last_frame_used_shm: false,
+         screen_filter_state: ScreenFilterStorage {
+             filter: state.common.config.dynamic_conf.screen_filter().clone(),
+             ..Default::default()
+--- a/src/backend/render/mod.rs
++++ b/src/backend/render/mod.rs
+@@ -629,7 +629,7 @@
+     LayerShellOnly,
+ }
+
+-#[cfg(feature = "backend-kms")]
++#[cfg(any(feature = "backend-kms", feature = "backend-cyxia"))]
+ pub fn output_elements<R>(
+     _gpu: Option<&DrmNode>,
+     renderer: &mut R,
+@@ -637,7 +637,8 @@
+     now: Time<Monotonic>,
+     output: &Output,
+     cursor_mode: CursorMode,
+-    _fps: Option<(&EguiState, &Timings)>,
++    #[cfg(feature = "backend-kms")] _fps: Option<(&EguiState, &Timings)>,
++    #[cfg(not(feature = "backend-kms"))] _fps: Option<()>,
+     scanout_node: Option<DrmNode>,
+ ) -> Result<Vec<CosmicElement<R>>, RenderError<R::Error>>
+ where
+--- a/src/wayland/handlers/image_copy_capture/mod.rs
++++ b/src/wayland/handlers/image_copy_capture/mod.rs
+@@ -42,6 +42,8 @@
+
+ mod render;
+ mod user_data;
++#[cfg(feature = "backend-cyxia")]
++pub(crate) use user_data::has_output_frames;
+ pub use self::render::*;
+ use self::user_data::*;
+ pub use self::user_data::{FrameHolder, ImageCopySessions, SessionData, SessionHolder};
+--- a/src/wayland/handlers/image_copy_capture/user_data.rs
++++ b/src/wayland/handlers/image_copy_capture/user_data.rs
+@@ -247,3 +247,10 @@
+             })
+     }
+ }
++
++#[cfg(feature = "backend-cyxia")]
++pub(crate) fn has_output_frames(output: &Output) -> bool {
++    output.user_data()
++        .get::<PendingImageCopyBuffers>()
++        .is_some_and(|frames| !frames.lock().unwrap().is_empty())
++}
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -8,6 +8,7 @@
+
+ [workspace]
+ members = ["cosmic-comp-config"]
++exclude = ["cyxia-smithay"]
+
+ [dependencies]
+ anyhow = { version = "1.0.102", features = ["backtrace"] }
+@@ -149,5 +150,10 @@
+ cosmic-protocols = { git = "https://github.com/pop-os//cosmic-protocols", branch = "main" }
+
+ [patch.crates-io]
+-smithay = { git = "https://github.com/smithay/smithay.git", rev = "e3d461a" }
++smithay = { path = "cyxia-smithay" }
+ smithay-egui = { git = "https://github.com/Smithay/smithay-egui.git", rev = "6511552" }
++
++[[test]]
++name = "cyxia-damage-stacking"
++path = "tests/cyxia_damage_stacking.rs"
++harness = false
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4772,7 +4772,6 @@
+ [[package]]
+ name = "smithay"
+ version = "0.7.0"
+-source = "git+https://github.com/smithay/smithay.git?rev=e3d461a#e3d461a057ba244d213a8498ec372b0799cca103"
+ dependencies = [
+  "aliasable",
+  "appendlist",

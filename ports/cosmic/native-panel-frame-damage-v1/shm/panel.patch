@@ -1,0 +1,161 @@
+--- a/cosmic-panel-bin/src/space/mod.rs
++++ b/cosmic-panel-bin/src/space/mod.rs
+@@ -6,4 +6,6 @@
+ mod overflow;
+ mod panel_space;
++pub(crate) mod native_popup;
++mod native_layer;
+ mod popup;
+ mod render;
+--- a/cosmic-panel-bin/src/space/panel_space.rs
++++ b/cosmic-panel-bin/src/space/panel_space.rs
+@@ -296,4 +296,5 @@
+ #[derive(Debug)]
+ pub struct PanelSharedState {
++    pub popup_pool: RefCell<Option<sctk::shm::slot::SlotPool>>,
+     pub c_focused_surface: Rc<RefCell<ClientFocus>>,
+     pub c_hovered_surface: Rc<RefCell<ClientFocus>>,
+@@ -309,4 +310,5 @@
+ #[derive(Debug)]
+ pub struct PanelSpace {
++    pub(crate) shm_layer: super::native_layer::ShmLayer,
+     // XXX implicitly drops egl_surface first to avoid segfault
+     pub egl_surface: Option<EGLSurface>,
+@@ -412,4 +414,5 @@
+             config,
+             shared: shared.clone(),
++            shm_layer: Default::default(),
+             space: Space::default(),
+             unmapped_windows: Vec::new(),
+--- a/cosmic-panel-bin/src/space/render.rs
++++ b/cosmic-panel-bin/src/space/render.rs
+@@ -157,6 +157,5 @@
+             let egl_surface = self.egl_surface.as_mut().unwrap();
+             _ = unsafe { renderer.egl_context().make_current_with_surface(egl_surface) };
+-            let age = egl_surface.buffer_age().unwrap_or_default() as usize;
+-            let mut f = renderer.bind(egl_surface)?;
++
+             // if not visible, just clear and exit early
+             let not_visible = self.config.autohide_enabled()
+@@ -165,4 +164,6 @@
+             // TODO check to make sure this is not going to cause damage issues
+             if not_visible {
++                self.shm_layer.reset();
++                let mut f = renderer.bind(egl_surface)?;
+                 let Ok(mut frame) = renderer.render(&mut f, dim, smithay::utils::Transform::Normal)
+                 else {
+@@ -299,8 +300,17 @@
+                 };
+
+-                let res =
+-                    my_renderer.render_output(renderer, &mut f, age, &elements, clear_color)?;
+-                drop(f);
+-                present_damage(egl_surface, res)?;
++                let direct = self.shared.popup_pool.borrow_mut().as_mut().and_then(|pool| {
++                    self.shm_layer.present(pool, renderer, &elements, dim, self.scale, self.layer.as_ref()?.wl_surface())
++                });
++                if direct.is_none() {
++                    // Importing an applet texture can leave a surfaceless context current.
++                    // EGL_EXT_buffer_age requires the queried surface to be the draw surface.
++                    unsafe { renderer.egl_context().make_current_with_surface(egl_surface)?; }
++                    let age = if self.shm_layer.reset() { 0 } else { egl_surface.buffer_age().unwrap_or_default() as usize };
++                    let mut f = renderer.bind(egl_surface)?;
++                    let res = my_renderer.render_output(renderer, &mut f, age, &elements, clear_color)?;
++                    drop(f);
++                    present_damage(egl_surface, res)?;
++                }
+
+                 for window in self.space.elements().filter_map(|w| {
+@@ -345,33 +355,30 @@
+                 && !p.popup.pending_initial_commit
+         }) {
+-            if let Err(err) = unsafe {
+-                renderer
+-                    .egl_context()
+-                    .make_current_with_surface(p.popup.egl_surface.as_ref().unwrap())
+-            } {
+-                tracing::warn!("{:?}", err);
++            let surface = p.popup.egl_surface.as_mut().unwrap();
++            let size = p.popup.rectangle.size.to_f64().to_physical(p.popup.scale).to_i32_round();
++            let direct = if self.scale == 1.0 && p.popup.scale == 1.0 {
++                self.shared.popup_pool.borrow_mut().as_mut().and_then(|pool| {
++                    p.shm.present(pool, p.s_surface.wl_surface(), size, p.popup.c_popup.wl_surface())
++                })
++            } else { None };
++            if direct.is_none() {
++                let was_direct = p.shm.reset();
++                unsafe { renderer.egl_context().make_current_with_surface(surface)?; }
++                let age = if was_direct { 0 } else { surface.buffer_age().unwrap_or_default() as usize };
++                let elements: Vec<WaylandSurfaceRenderElement<_>> = render_elements_from_surface_tree(
++                    renderer,
++                    p.s_surface.wl_surface(),
++                    (0, 0),
++                    self.scale,
++                    1.0,
++                    smithay::backend::renderer::element::Kind::Unspecified,
++                );
++                let mut f = renderer.bind(surface)?;
++                let res = p.popup.damage_tracked_renderer.render_output(
++                    renderer, &mut f, age, &elements, clear_color,
++                )?;
++                drop(f);
++                present_damage(surface, res)?;
+             }
+-            let age =
+-                p.popup.egl_surface.as_ref().unwrap().buffer_age().unwrap_or_default() as usize;
+-
+-            let mut f = renderer.bind(p.popup.egl_surface.as_mut().unwrap())?;
+-
+-            let elements: Vec<WaylandSurfaceRenderElement<_>> = render_elements_from_surface_tree(
+-                renderer,
+-                p.s_surface.wl_surface(),
+-                (0, 0),
+-                self.scale,
+-                1.0,
+-                smithay::backend::renderer::element::Kind::Unspecified,
+-            );
+-            let res = p.popup.damage_tracked_renderer.render_output(
+-                renderer,
+-                &mut f,
+-                age,
+-                &elements,
+-                clear_color,
+-            )?;
+-            drop(f);
+-            present_damage(p.popup.egl_surface.as_ref().unwrap(), res)?;
+
+             if let Some(output) = popup_output.as_ref() {
+--- a/cosmic-panel-bin/src/space/wrapper_space.rs
++++ b/cosmic-panel-bin/src/space/wrapper_space.rs
+@@ -281,4 +281,5 @@
+         tracing::info!("adding popup to popups");
+         self.popups.push(WrapperPopup {
++            shm: Default::default(),
+             popup: PanelPopup {
+                 damage_tracked_renderer: OutputDamageTracker::new(
+--- a/cosmic-panel-bin/src/space_container/space_container.rs
++++ b/cosmic-panel-bin/src/space_container/space_container.rs
+@@ -140,4 +140,5 @@
+             overlap_notify: None,
+             shared: Rc::new(PanelSharedState {
++                popup_pool: RefCell::new(None),
+                 c_focused_surface: Default::default(),
+                 c_hovered_surface: Default::default(),
+--- a/cosmic-panel-bin/src/xdg_shell_wrapper/mod.rs
++++ b/cosmic-panel-bin/src/xdg_shell_wrapper/mod.rs
+@@ -56,4 +56,7 @@
+         global_state.client_state.overlap_notify.clone(),
+     );
++
++    *global_state.space.shared.popup_pool.borrow_mut() =
++        sctk::shm::slot::SlotPool::new(2 * 1024 * 1024, &global_state.client_state.shm_state).ok();
+
+     let multipool = MultiPool::new(&global_state.client_state.shm_state);
+--- a/cosmic-panel-bin/src/xdg_shell_wrapper/space/popup.rs
++++ b/cosmic-panel-bin/src/xdg_shell_wrapper/space/popup.rs
+@@ -40,4 +40,5 @@
+ #[derive(Debug)]
+ pub struct WrapperPopup {
++    pub(crate) shm: crate::space::native_popup::ShmPopup,
+     /// panel popup
+     pub popup: PanelPopup,

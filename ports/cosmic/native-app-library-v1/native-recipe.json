@@ -17,6 +17,10 @@
     {
       "path": "native.patch",
       "sha256": "b65fbb4522eb43062b29ae48e571e2381eacc8f0c09eb806f0747efbf369b68f"
+    },
+    {
+      "path": "activation.patch",
+      "sha256": "59137aa2ab4c8924aea9b1dd85e73b53750b09e8c51a6f75f69b50f5aa8092c7"
     }
   ],
   "native_inputs": [
