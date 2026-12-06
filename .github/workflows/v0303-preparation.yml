@@ -1,0 +1,117 @@
+name: V0.30.3 design and skills preparation
+
+on:
+  push:
+    paths:
+      - '.gitattributes'
+      - '.gitignore'
+      - 'README.md'
+      - 'docs/README.md'
+      - 'docs/design/README.md'
+      - 'docs/implementation/v0303-design-skills-ci-sync.md'
+      - 'docs/implementation/v0303-linux-compatibility-*.md'
+      - 'docs/design/v0.30.3/**'
+      - 'docs/design/v0.30.3-g1-preparation/**'
+      - 'docs/design/v0.30.3-linux-app-compatibility/**'
+      - 'plugins/cyx/**'
+      - 'tools/verify_v0303_sync.py'
+      - 'tools/verify_linux_app_compatibility.py'
+      - 'tools/verify_v0303_integration.py'
+      - 'tools/verify_design_docx_content.py'
+      - 'tools/integrate_v0303_linux_design.py'
+      - '.github/workflows/v0303-preparation.yml'
+  pull_request:
+    paths:
+      - '.gitattributes'
+      - '.gitignore'
+      - 'README.md'
+      - 'docs/README.md'
+      - 'docs/design/README.md'
+      - 'docs/implementation/v0303-design-skills-ci-sync.md'
+      - 'docs/implementation/v0303-linux-compatibility-*.md'
+      - 'docs/design/v0.30.3/**'
+      - 'docs/design/v0.30.3-g1-preparation/**'
+      - 'docs/design/v0.30.3-linux-app-compatibility/**'
+      - 'plugins/cyx/**'
+      - 'tools/verify_v0303_sync.py'
+      - 'tools/verify_linux_app_compatibility.py'
+      - 'tools/verify_v0303_integration.py'
+      - 'tools/verify_design_docx_content.py'
+      - 'tools/integrate_v0303_linux_design.py'
+      - '.github/workflows/v0303-preparation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v0303-preparation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PREPARATION_ROOT: docs/design/v0.30.3-g1-preparation
+  PREPARATION_OUTPUT: results/ci-${{ github.run_id }}-${{ github.run_attempt }}
+  ARTIFACT_ROOT: artifacts/v0303-preparation
+
+jobs:
+  preparation:
+    name: documentation-skills-and-auxiliary-models
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out exact source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bind the current checkout and interpreter
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$ARTIFACT_ROOT"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code HEAD
+          git rev-parse HEAD > "$ARTIFACT_ROOT/commit.txt"
+          git rev-parse HEAD^{tree} > "$ARTIFACT_ROOT/tree.txt"
+          python3 --version > "$ARTIFACT_ROOT/python.txt"
+          python3 -B -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required"'
+      - name: Check integrated design identities and refreshed skills
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tools/verify_v0303_sync.py --self-test \
+            --output "$ARTIFACT_ROOT/sync-check.json" \
+            2>&1 | tee "$ARTIFACT_ROOT/sync-check.log"
+      - name: Check integrated LAC metadata and phase-dependency negative controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tools/verify_linux_app_compatibility.py --self-test \
+            --output "$ARTIFACT_ROOT/linux-compatibility-static-check.json" \
+            2>&1 | tee "$ARTIFACT_ROOT/linux-compatibility-static-check.log"
+      - name: Run finite preparation models and negative controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B "$PREPARATION_ROOT/tools/run_all.py" \
+            --output "$PREPARATION_OUTPUT" \
+            2>&1 | tee "$ARTIFACT_ROOT/preparation.log"
+      - name: Check fresh results without promoting formal gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tools/verify_v0303_sync.py \
+            --run-summary "$PREPARATION_ROOT/$PREPARATION_OUTPUT/run_summary.json" \
+            --output "$ARTIFACT_ROOT/fresh-result-check.json" \
+            2>&1 | tee "$ARTIFACT_ROOT/fresh-result-check.log"
+          git diff --exit-code HEAD
+      - name: Retain preparation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v0303-preparation-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.ARTIFACT_ROOT }}/
+            ${{ env.PREPARATION_ROOT }}/${{ env.PREPARATION_OUTPUT }}/
+          if-no-files-found: error
+          retention-days: 14

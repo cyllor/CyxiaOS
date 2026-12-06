@@ -1,0 +1,221 @@
+{
+  "version": "V0.30.3",
+  "source_identity_check": "77 Git blobs verified",
+  "scope": "selected complete text inputs; not all historical binaries",
+  "documents": [
+    {
+      "document": "SAD-00",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/SAD-00_总体架构设计.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "107f7d9fc744d69e8a53dd95dfc548a15a70272e28a984e4e5202e6324e5d41a",
+      "output_path": "SAD-00_总体架构设计.md",
+      "output_sha256": "9b08ceafb1412473be080003645d747211c3e5e5f3214c18451135aeb9949222",
+      "semantic_patch_ids": [
+        "AR303-SEC-02-SAD",
+        "AR303-SEC-02-SAD-FIELDS"
+      ],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F01",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F01_原生启动与平台HAL.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "30af96fa755c9c1249e72d03468d653a2e2b1244062bb4953980fe3c6ce77b98",
+      "output_path": "01_功能设计/F01_原生启动与平台HAL.md",
+      "output_sha256": "c9f8d89f9b94e67e1a66db7ba93e8fd5b15bb72b867eb8602a1224c8cc771792",
+      "semantic_patch_ids": [],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F02",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F02_CPU调度与进程管理.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "2cba48037c9e03bb65d4d433757bebe86415d401c3646abb32363aad170a258e",
+      "output_path": "01_功能设计/F02_CPU调度与进程管理.md",
+      "output_sha256": "ac2d0a983229a04c373ef92b2d6bc8da6dbb6ada9459259283bd4e943f4b5d37",
+      "semantic_patch_ids": [],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F03",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F03_内存管理与地址空间.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "8bc99b8f01b1eddf61db218a640eeced8fdc00cf753420d252643ef1c6ad728b",
+      "output_path": "01_功能设计/F03_内存管理与地址空间.md",
+      "output_sha256": "9cef24b66556ee5506819d050d5b1fc9cf351b68beeaa44b919f1b1017e7decf",
+      "semantic_patch_ids": [],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F04",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F04_系统调用与IPC.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "eb61047724d6b881496348b7a537693f2bbc47d86b5419aa10625bff22163069",
+      "output_path": "01_功能设计/F04_系统调用与IPC.md",
+      "output_sha256": "9d436b87e33232594fc31382ad43fa17aafc18b76f83bdc34c712fbc32844216",
+      "semantic_patch_ids": [
+        "V303-CORE02",
+        "V303-CORE02"
+      ],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F05",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F05_文件系统与持久事务.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "14ca6862dd5c4c9d7c922fce1d48d7945b9ed6374fc81a53dc8d82090ece1fc9",
+      "output_path": "01_功能设计/F05_文件系统与持久事务.md",
+      "output_sha256": "2811b8bb8bf4ad04d304cada4f85e19218b6b55e97c906e6022f0b3a5b198346",
+      "semantic_patch_ids": [
+        "V303-DATA-01",
+        "V303-DATA-02"
+      ],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F06",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F06_不可变快照与可信恢复.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "ca902a98a71b4ca93eca4a693fb648b24386a832d151fedf45d74ece2f4aba5a",
+      "output_path": "01_功能设计/F06_不可变快照与可信恢复.md",
+      "output_sha256": "6c5a66973dd7a102a8e57493783a92e46d07b63571ad80ed06875d8e4b2f45be",
+      "semantic_patch_ids": [],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F07",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F07_原生网络与认证隔离.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "f7f23fd6dcbb8f898a1be97405712ead4ed4d63abc406e9237646cb2597c918a",
+      "output_path": "01_功能设计/F07_原生网络与认证隔离.md",
+      "output_sha256": "f5ba0def57fbea6c855b866826d78f04cda6cf5ad8a9324f793fe31ee4df62a7",
+      "semantic_patch_ids": [
+        "AR303-SEC-05"
+      ],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "5bef984886db7ad632c3762667504aecad72a36d8082e8a79f0ff6388308173c",
+      "output_path": "01_功能设计/F08_设备驱动中断与IO.md",
+      "output_sha256": "82bd761e17f93c761085079c011063b003c3f27f787e79ca023941dd015c209e",
+      "semantic_patch_ids": [
+        "V303-CORE01",
+        "V303-CORE03",
+        "V303-CORE04",
+        "V303-CORE05",
+        "V303-CORE05",
+        "V303-CORE07"
+      ],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F09",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F09_时钟与定时器.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "a6d0f7eb37b1fc56b47c91d2542b70d80beed5da6980684871515bb91b5f0ace",
+      "output_path": "01_功能设计/F09_时钟与定时器.md",
+      "output_sha256": "b745f39659ada178e2e43d6e52e63ca50d91af5bc8a78f237a77fffc5740e2a3",
+      "semantic_patch_ids": [
+        "V303-CORE03"
+      ],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F10",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F10_能耗代理与后台预算.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "1d301c21e049c37de601b3d6659923527e55bf2191ec4780d14003bdbfab8d7a",
+      "output_path": "01_功能设计/F10_能耗代理与后台预算.md",
+      "output_sha256": "7c1ca6ee3908e00c4f53e1c5a5acf01dd788b299ee3a260e8f7732b23371e32d",
+      "semantic_patch_ids": [],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F11",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F11_AI控制平面与策略闭环.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "7713bd5f7a3ecb9c65d3f7e676941cbce8b8efa68816171dbc3bfbb27fae6172",
+      "output_path": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "output_sha256": "5c1b62c0781c0f16a4285c4f1bbe10f7e7b1809fb183365c74fb073d15632991",
+      "semantic_patch_ids": [
+        "AR303-SEC-02",
+        "AR303-SEC-03a",
+        "AR303-SEC-03b"
+      ],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F12",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F12_并发机制与分片资源账本.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "9cb14fe5528bf4ba8814ede720de40145cfeb6b396de267edf1de8f10e147a1f",
+      "output_path": "01_功能设计/F12_并发机制与分片资源账本.md",
+      "output_sha256": "30a71a79d4a4d3afeb3801b79ff642e5826bd013374c541593823c3390955717",
+      "semantic_patch_ids": [
+        "V303-CORE06"
+      ],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F13",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F13_统一安全底座与审计.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "86380242920bf8d51a51f7fe4896b0a037287da86415f22dc239eacd722b9a4b",
+      "output_path": "01_功能设计/F13_统一安全底座与审计.md",
+      "output_sha256": "4bf04f02fb4bf22e79297e58094f83c3dd35b77e7bce46b23ad60b142ce30bdd",
+      "semantic_patch_ids": [
+        "AR303-SEC-01a",
+        "AR303-SEC-01b",
+        "AR303-SEC-04"
+      ],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F14",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "65569bc4975a51b2188e004e9c2cbcea2fba4fc83f592a1daed5773c48835455",
+      "output_path": "01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "output_sha256": "144087c3c3750783664454f4d839a5c4bf060afd77cf9206cd8e2e3957c27f64",
+      "semantic_patch_ids": [
+        "AR303-SEC-06",
+        "AR303-SEC-02-F14"
+      ],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    },
+    {
+      "document": "F15",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "source_sha256": "a433abdb20f245bbf1a7e7e10465f22e52d332f85d0899efa7010a4d38e709d1",
+      "output_path": "01_功能设计/F15_验证验收与工程交付.md",
+      "output_sha256": "c5566fb04a12d02bc87a757f7efc537cd0a4db21c7b64734659d1f74e9416b69",
+      "semantic_patch_ids": [
+        "V303-DATA-03",
+        "V303-DATA-04",
+        "V303-DATA-05",
+        "V303-DATA-06"
+      ],
+      "version_normalisation": "封面、现行标题与历史指示语定向更新；协议/测试/历史版号保留",
+      "addition": true
+    }
+  ]
+}

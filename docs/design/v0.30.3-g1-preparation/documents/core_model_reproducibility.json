@@ -1,0 +1,176 @@
+{
+  "deterministic_repeat_equal": true,
+  "state_limit_returns_incomplete": true,
+  "native_runtime_status": "NOT_RUN",
+  "script_sha256": "c33bf139457e295e2ee4e57de20bd36ba5c398d6978708792989ec6a263bea21",
+  "correction": {
+    "scope": "A model-only transition bug identified during cross-review; not a CyxiaOS source finding.",
+    "previous_guard": "(bind_issued or effect_invocations) and not receipt_durable and not unknown",
+    "corrected_guard": "((bind_issued and not bound_confirmed) or (effect_invocations > 0 and not receipt_durable)) and not unknown",
+    "previous_guard_reconstruction": {
+      "status": "NO_COUNTEREXAMPLE_IN_FINITE_MODEL",
+      "reachable_states": 37,
+      "examined_edges": 92,
+      "closure_complete": true,
+      "depth_cutoff": null,
+      "reachable_state_set_sha256": "f6957e27a218eb1be36e22af881b49031f37d1472761fe398e8575e34a62568a",
+      "explored_edges_sha256": "161788d8a66c08c5ac18abc1cda131c0ff66c617aa7fc063078c2ae59442bc6f",
+      "nonvacuity_witnesses": {},
+      "missing_witnesses": [],
+      "terminal_path_check": {
+        "scope": "Existence of a path to a declared terminal from every reachable state; not scheduling fairness or bounded-time liveness.",
+        "terminal_states": 3,
+        "states_with_terminal_path": 35,
+        "states_without_terminal_path": 2,
+        "first_blocked_state_trace": [
+          {
+            "action": "INITIAL",
+            "state": {
+              "authority_open": true,
+              "prepared": false,
+              "receipt_reserved": false,
+              "admitted": false,
+              "rejected": false,
+              "bind_issued": false,
+              "bound_media": false,
+              "bound_confirmed": false,
+              "effect_invocations": 0,
+              "committed_media": false,
+              "commit_confirmed": false,
+              "unknown": false,
+              "receipt_durable": false,
+              "protected_complete": false,
+              "retired": false
+            }
+          },
+          {
+            "action": "prepare_and_reserve_receipt",
+            "state": {
+              "authority_open": true,
+              "prepared": true,
+              "receipt_reserved": true,
+              "admitted": false,
+              "rejected": false,
+              "bind_issued": false,
+              "bound_media": false,
+              "bound_confirmed": false,
+              "effect_invocations": 0,
+              "committed_media": false,
+              "commit_confirmed": false,
+              "unknown": false,
+              "receipt_durable": false,
+              "protected_complete": false,
+              "retired": false
+            }
+          },
+          {
+            "action": "admit_under_authority_gate",
+            "state": {
+              "authority_open": true,
+              "prepared": true,
+              "receipt_reserved": true,
+              "admitted": true,
+              "rejected": false,
+              "bind_issued": false,
+              "bound_media": false,
+              "bound_confirmed": false,
+              "effect_invocations": 0,
+              "committed_media": false,
+              "commit_confirmed": false,
+              "unknown": false,
+              "receipt_durable": false,
+              "protected_complete": false,
+              "retired": false
+            }
+          },
+          {
+            "action": "submit_original_bound_record",
+            "state": {
+              "authority_open": true,
+              "prepared": true,
+              "receipt_reserved": true,
+              "admitted": true,
+              "rejected": false,
+              "bind_issued": true,
+              "bound_media": false,
+              "bound_confirmed": false,
+              "effect_invocations": 0,
+              "committed_media": false,
+              "commit_confirmed": false,
+              "unknown": false,
+              "receipt_durable": false,
+              "protected_complete": false,
+              "retired": false
+            }
+          },
+          {
+            "action": "bound_becomes_durable",
+            "state": {
+              "authority_open": true,
+              "prepared": true,
+              "receipt_reserved": true,
+              "admitted": true,
+              "rejected": false,
+              "bind_issued": true,
+              "bound_media": true,
+              "bound_confirmed": false,
+              "effect_invocations": 0,
+              "committed_media": false,
+              "commit_confirmed": false,
+              "unknown": false,
+              "receipt_durable": false,
+              "protected_complete": false,
+              "retired": false
+            }
+          },
+          {
+            "action": "confirm_or_reconcile_bound",
+            "state": {
+              "authority_open": true,
+              "prepared": true,
+              "receipt_reserved": true,
+              "admitted": true,
+              "rejected": false,
+              "bind_issued": true,
+              "bound_media": true,
+              "bound_confirmed": true,
+              "effect_invocations": 0,
+              "committed_media": false,
+              "commit_confirmed": false,
+              "unknown": false,
+              "receipt_durable": false,
+              "protected_complete": false,
+              "retired": false
+            }
+          },
+          {
+            "action": "wait_timeout_report_unknown",
+            "state": {
+              "authority_open": true,
+              "prepared": true,
+              "receipt_reserved": true,
+              "admitted": true,
+              "rejected": false,
+              "bind_issued": true,
+              "bound_media": true,
+              "bound_confirmed": true,
+              "effect_invocations": 0,
+              "committed_media": false,
+              "commit_confirmed": false,
+              "unknown": true,
+              "receipt_durable": false,
+              "protected_complete": false,
+              "retired": false
+            }
+          }
+        ]
+      }
+    },
+    "corrected_models_states_without_terminal_path": {
+      "timer_work_shutdown": 0,
+      "durable_admit_bound_unknown": 0,
+      "layered_resource_and_record_retirement": 0
+    },
+    "terminal_path_check_scope": "Existence of at least one path, not fairness or completion deadline."
+  }
+}

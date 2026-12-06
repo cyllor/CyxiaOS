@@ -1,0 +1,1528 @@
+{
+  "schema_version": 1,
+  "artifact_kind": "design_verification_plan_not_machine_test_registry",
+  "proposal_revision": "0.3",
+  "status": "Proposed",
+  "runtime_validation": "NOT_RUN",
+  "source_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
+  "proposal": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
+  "evidence_kind_policy": "这些类别只区分设计计划的输入来源；不是 F15 proof_class，也不构成运行 Verdict。",
+  "formal_gate_policy": "L0–L6 不替代 G0–G5；正式 G2 前冻结当前切片直接依赖 G1；F15 §12 允许有边界的隔离原型，非依赖草案不阻断；所有正式门状态保持 manifest 所记。",
+  "prototype_policy": {
+    "allowed_under": "F15 §12 当前切片直接依赖与隔离规则",
+    "configuration_status": "UNBOUND",
+    "required_before_run": [
+      "scope",
+      "direct_interfaces_and_failure_semantics",
+      "finite_resource_limits",
+      "stop_conditions",
+      "completion_and_recovery_supply",
+      "measurement_method",
+      "pre_registered_thresholds",
+      "source_and_judge_identity"
+    ],
+    "result_use": "仅为下一 Profile 修订提供校准输入；不替代正式阶段退出、G 门或应用支持 PASS。"
+  },
+  "stages": [
+    {
+      "id": "L0",
+      "depends_on": [],
+      "conditional_depends_on": [],
+      "required_test_groups": [],
+      "conditional_test_groups": [],
+      "scope": "当前切片的范围、来源、直接依赖及有限试验配置准备；不要求全部后续能力冻结。必要原型按 F15 §12 单列，不能成为正式运行 PASS。",
+      "runtime_validation": "NOT_RUN"
+    },
+    {
+      "id": "L1",
+      "depends_on": [
+        "L0"
+      ],
+      "conditional_depends_on": [],
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T08",
+        "LA-T09",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T18"
+      ],
+      "conditional_test_groups": [],
+      "scope": "遗留静态切片迁移；组内只声明冻结的静态子场景。冷 OFF、单核/多核、CPU0、迁核、拒绝及回收在本阶段退出生产。",
+      "runtime_validation": "NOT_RUN"
+    },
+    {
+      "id": "L2",
+      "depends_on": [
+        "L1"
+      ],
+      "conditional_depends_on": [],
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T18"
+      ],
+      "conditional_test_groups": [],
+      "scope": "进程/VM/文件和等待闭环；消费所依赖 L1 退出证据，产生本阶段并发/故障及适用 V01–V04 证据。",
+      "runtime_validation": "NOT_RUN"
+    },
+    {
+      "id": "L3",
+      "depends_on": [
+        "L2"
+      ],
+      "conditional_depends_on": [],
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19"
+      ],
+      "conditional_test_groups": [
+        "LA-T16"
+      ],
+      "scope": "原始动态 CLI；T16 仅在本阶段启用运行时升级/回退能力时成为必需，不阻断不使用升级的单运行时切片。",
+      "runtime_validation": "NOT_RUN"
+    },
+    {
+      "id": "L4",
+      "depends_on": [
+        "L3"
+      ],
+      "conditional_depends_on": [],
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19",
+        "LA-T14"
+      ],
+      "conditional_test_groups": [
+        "LA-T16"
+      ],
+      "scope": "新增网络与服务；对应 CLI 子场景继续回归，T14 为网络必需，升级能力实际声明时 T16 必需。",
+      "runtime_validation": "NOT_RUN"
+    },
+    {
+      "id": "L5",
+      "depends_on": [
+        "L3"
+      ],
+      "conditional_depends_on": [
+        "L4"
+      ],
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19",
+        "LA-T15"
+      ],
+      "conditional_test_groups": [
+        "LA-T14",
+        "LA-T16"
+      ],
+      "scope": "桌面与会话；只有工作流使用网络时才依赖 L4 并要求 T14，实际启用升级才要求 T16。",
+      "runtime_validation": "NOT_RUN"
+    },
+    {
+      "id": "L6",
+      "depends_on": [
+        "L3"
+      ],
+      "conditional_depends_on": [
+        "L4",
+        "L5"
+      ],
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19"
+      ],
+      "conditional_test_groups": [
+        "LA-T14",
+        "LA-T15",
+        "LA-T16"
+      ],
+      "scope": "以独立 LX64-CLI 配置为基础扩展候选；其他网络/桌面/升级扩展按实际直接依赖增加条件组。各平台重新取证，不继承 AArch64 PASS。",
+      "runtime_validation": "NOT_RUN"
+    }
+  ],
+  "conditions": [
+    {
+      "id": "LA-C01",
+      "producer_stage": "BASELINE",
+      "consumer_stage": "L0",
+      "purpose": "admission",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "scope": "current_slice",
+      "description": "绑定已确认的统一调度/可选控制面基线、当前切片范围与来源；UNBOUND 指切片绑定尚未完成，不表示已确认架构方向失效。",
+      "required_test_groups": []
+    },
+    {
+      "id": "LA-C02",
+      "producer_stage": "L0",
+      "consumer_stage": "L0",
+      "purpose": "exit",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "scope": "current_slice",
+      "description": "登记当前工作流、ISA/UAPI/静态来源、失败语义、有限试验上限、停止条件、恢复供给、判定器和预登记阈值；有 UNBOUND 时只阻断依赖它的动作。",
+      "required_test_groups": []
+    },
+    {
+      "id": "LA-C03",
+      "producer_stage": "L0",
+      "consumer_stage": "L0",
+      "purpose": "exit",
+      "evidence_kind": "REFERENCE_MEASUREMENT",
+      "status": "NOT_RUN",
+      "scope": "current_slice_when_reference_measurement_needed",
+      "description": "固定 Linux 参考行为和已有原生供给资料；只支持当前输入依据，不证明新增 CyxiaOS 兼容运行。",
+      "required_test_groups": []
+    },
+    {
+      "id": "LA-C04",
+      "producer_stage": "L0",
+      "consumer_stage": "L0",
+      "purpose": "exit",
+      "evidence_kind": "ISOLATED_PROTOTYPE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice_when_bounded_prototype_needed",
+      "description": "需要新代码才能校准的参数按 F15 §12 隔离原型采集；先冻结直接依赖、有限资源上限、停止条件和阈值；结果仅校准下一 Profile 修订，不能计正式退出或应用支持 PASS。",
+      "required_test_groups": []
+    },
+    {
+      "id": "LA-C05",
+      "producer_stage": "L0",
+      "consumer_stage": "L1",
+      "purpose": "admission",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "scope": "current_slice",
+      "description": "L1 静态来源/ABI、旧 CPU0/AI_DIRECT 依赖迁移方案、真实供给、有限预算、冷 OFF 镜像规则及回归输入先冻结；不要求未来 L1 运行结果。",
+      "required_test_groups": []
+    },
+    {
+      "id": "LA-C06",
+      "producer_stage": "L1",
+      "consumer_stage": "L1",
+      "purpose": "exit",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "迁移后静态 ELF/ABI 反例、冷 OFF 的合法新业务和旧义务、单核/多核/CPU0/迁核、拒绝及真实回收证据。",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T08",
+        "LA-T09",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T18"
+      ]
+    },
+    {
+      "id": "LA-C07",
+      "producer_stage": "L1",
+      "consumer_stage": "L1",
+      "purpose": "activation",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "启用静态兼容能力前，适用 L1 原生证据与正式门、当前授权、Profile 预算共同满足。",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T08",
+        "LA-T09",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T18"
+      ]
+    },
+    {
+      "id": "LA-C08",
+      "producer_stage": "L1",
+      "consumer_stage": "L2",
+      "purpose": "admission",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "仅消费已完成且与当前构建/切片适用的 L1 迁移退出证据。",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T08",
+        "LA-T09",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T18"
+      ]
+    },
+    {
+      "id": "LA-C09",
+      "producer_stage": "L1",
+      "consumer_stage": "L2",
+      "purpose": "admission",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "scope": "current_slice",
+      "description": "在前置阶段中冻结 L2 的进程/等待/VM/文件、FDtable/OFD、权限 lineage、锁序/内存序、退休与故障判据；设计活动不依赖尚未形成的 L2 结果。",
+      "required_test_groups": []
+    },
+    {
+      "id": "LA-C10",
+      "producer_stage": "L2",
+      "consumer_stage": "L2",
+      "purpose": "exit",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "进程/VM/文件/信号/等待正负语义、并发故障、回收与适用 V01–V04 证据；真实 brk 与 vfork/exec 等工作流闭环。",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T18"
+      ]
+    },
+    {
+      "id": "LA-C11",
+      "producer_stage": "L2",
+      "consumer_stage": "L3",
+      "purpose": "admission",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "消费与动态工作流直接相关的 L2 退出证据。",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T18"
+      ]
+    },
+    {
+      "id": "LA-C12",
+      "producer_stage": "L2",
+      "consumer_stage": "L3",
+      "purpose": "admission",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "scope": "current_slice",
+      "description": "固定实际原始 loader/glibc/库/应用字节、执行闭包、权限、完整 CLI 分母、冷启动输入、有限预算与验收前阈值。",
+      "required_test_groups": []
+    },
+    {
+      "id": "LA-C13",
+      "producer_stage": "L3",
+      "consumer_stage": "L3",
+      "purpose": "exit",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "原始 glibc main 前身份/TLS/robust/rseq、首次线程/join/取消/退出和全部必需 CLI 工作流、原生回归证据。",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19"
+      ]
+    },
+    {
+      "id": "LA-C14",
+      "producer_stage": "L3",
+      "consumer_stage": "L3",
+      "purpose": "activation",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "CLI 正式启用前核对精确原始字节、工作流、负例、适用正式门和当前授权，不用重编译或私有 syscall 替代。",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19"
+      ]
+    },
+    {
+      "id": "LA-C15",
+      "producer_stage": "L2",
+      "consumer_stage": "L3",
+      "purpose": "admission",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "scope": "runtime_upgrade_when_enabled",
+      "description": "若当前切片实现升级，先固定来源验证/包清单/许可证、激活与排空、数据迁移/回退策略和当前授权门；回退试验在实现后。",
+      "required_test_groups": []
+    },
+    {
+      "id": "LA-C16",
+      "producer_stage": "L3",
+      "consumer_stage": "L3",
+      "purpose": "activation",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "runtime_upgrade_when_enabled_in_L3",
+      "description": "启用运行时升级/回退时须有实际激活、撤销、排空、程序/数据回退及 V05 已撤销旧运行时拒绝证据。",
+      "required_test_groups": [
+        "LA-T16"
+      ]
+    },
+    {
+      "id": "LA-C17",
+      "producer_stage": "L3",
+      "consumer_stage": "L4",
+      "purpose": "admission",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "消费相关原始 CLI 基础退出证据，不要求本阶段尚未形成的网络结果。",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19"
+      ]
+    },
+    {
+      "id": "LA-C18",
+      "producer_stage": "L3",
+      "consumer_stage": "L4",
+      "purpose": "admission",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "scope": "current_slice",
+      "description": "新增 F07 协议、错误/认证边界、TLS/CA/时间/熵依赖、网络包与连接/关闭/恢复预算先冻结。",
+      "required_test_groups": []
+    },
+    {
+      "id": "LA-C19",
+      "producer_stage": "L4",
+      "consumer_stage": "L4",
+      "purpose": "exit",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "实际 IP/DNS/TLS/证书拒绝、取消/重传/故障清理、网络工作流及原生资源/性能回归。",
+      "required_test_groups": [
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T14",
+        "LA-T18"
+      ]
+    },
+    {
+      "id": "LA-C20",
+      "producer_stage": "L4",
+      "consumer_stage": "L4",
+      "purpose": "activation",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "网络能力启用前取得对应协议、连接回收、授权和负例证据。",
+      "required_test_groups": [
+        "LA-T14"
+      ]
+    },
+    {
+      "id": "LA-C21",
+      "producer_stage": "L3",
+      "consumer_stage": "L5",
+      "purpose": "admission",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "消费相关 CLI 基础退出证据；网络仅按 L5 条件依赖另消费已完成 L4 结果。",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19"
+      ]
+    },
+    {
+      "id": "LA-C22",
+      "producer_stage": "L3",
+      "consumer_stage": "L5",
+      "purpose": "admission",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "scope": "current_slice",
+      "description": "图形/输入后端、共享内存/FD、窗口协议、会话/字体/locale、保存和重启工作流及预算先冻结。",
+      "required_test_groups": []
+    },
+    {
+      "id": "LA-C23",
+      "producer_stage": "L5",
+      "consumer_stage": "L5",
+      "purpose": "exit",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "真实绘制/输入/保存/重启读取/退出、多应用及会话隔离、共享对象回收和原生回归。",
+      "required_test_groups": [
+        "LA-T08",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T15",
+        "LA-T18"
+      ]
+    },
+    {
+      "id": "LA-C24",
+      "producer_stage": "L5",
+      "consumer_stage": "L5",
+      "purpose": "activation",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "桌面能力启用前按实际协议和设备证据核对；截图不能代替交互、数据和隔离。",
+      "required_test_groups": [
+        "LA-T15"
+      ]
+    },
+    {
+      "id": "LA-C25",
+      "producer_stage": "L3",
+      "consumer_stage": "L6",
+      "purpose": "admission",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "公共语义基础只作为开发输入；既有平台证据不充当 x86-64 或其他扩展的本阶段结果。",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19"
+      ]
+    },
+    {
+      "id": "LA-C26",
+      "producer_stage": "L3",
+      "consumer_stage": "L6",
+      "purpose": "admission",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "scope": "current_slice",
+      "description": "独立 ISA/ABI/上下文/信号、平台能力、原始包、授权、预算及适用证明清单先冻结；网络/桌面扩展按条件依赖。",
+      "required_test_groups": []
+    },
+    {
+      "id": "LA-C27",
+      "producer_stage": "L6",
+      "consumer_stage": "L6",
+      "purpose": "exit",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "选定新平台/扩展在其实际平台重新执行必需 CLI/状态/安全/资源工作流；无跨 ISA PASS 继承。",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19"
+      ]
+    },
+    {
+      "id": "LA-C28",
+      "producer_stage": "L6",
+      "consumer_stage": "L6",
+      "purpose": "activation",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "current_slice",
+      "description": "实际扩展启用前取得独立 Profile/平台/应用与故障证明；其他扩展仍保持关闭。",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19"
+      ]
+    },
+    {
+      "id": "LA-C29",
+      "producer_stage": "L4",
+      "consumer_stage": "L4",
+      "purpose": "activation",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "runtime_upgrade_when_enabled_in_L4",
+      "description": "若首次在本阶段实现运行时升级/回退，真实激活、撤销、排空、数据策略和 V05 必须先验收；不能仅沿用 L3 历史 PASS。",
+      "required_test_groups": [
+        "LA-T16"
+      ]
+    },
+    {
+      "id": "LA-C30",
+      "producer_stage": "L5",
+      "consumer_stage": "L5",
+      "purpose": "activation",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "runtime_upgrade_when_enabled_in_L5",
+      "description": "若首次在本阶段实现运行时升级/回退，真实激活、撤销、排空、数据策略和 V05 必须先验收；不能仅沿用 L3 历史 PASS。",
+      "required_test_groups": [
+        "LA-T16"
+      ]
+    },
+    {
+      "id": "LA-C31",
+      "producer_stage": "L6",
+      "consumer_stage": "L6",
+      "purpose": "activation",
+      "evidence_kind": "NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "scope": "runtime_upgrade_when_enabled_in_L6",
+      "description": "若首次在本阶段实现运行时升级/回退，真实激活、撤销、排空、数据策略和 V05 必须先验收；不能仅沿用 L3 历史 PASS。",
+      "required_test_groups": [
+        "LA-T16"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "LA-R01",
+      "title": "同 ISA 原始 Linux 二进制运行",
+      "test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T17",
+        "LA-T19"
+      ]
+    },
+    {
+      "id": "LA-R02",
+      "title": "原生 ABI 与 Linux ABI 并存",
+      "test_groups": [
+        "LA-T01"
+      ]
+    },
+    {
+      "id": "LA-R03",
+      "title": "应用需要的进程、线程、VM、文件、事件语义闭环",
+      "test_groups": [
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T19"
+      ]
+    },
+    {
+      "id": "LA-R04",
+      "title": "权限隔离",
+      "test_groups": [
+        "LA-T02",
+        "LA-T04",
+        "LA-T10"
+      ]
+    },
+    {
+      "id": "LA-R05",
+      "title": "有界资源与完成保障",
+      "test_groups": [
+        "LA-T03",
+        "LA-T05",
+        "LA-T06",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T13"
+      ]
+    },
+    {
+      "id": "LA-R06",
+      "title": "控制面完全可选",
+      "test_groups": [
+        "LA-T12",
+        "LA-T13"
+      ]
+    },
+    {
+      "id": "LA-R07",
+      "title": "可追溯支持声明",
+      "test_groups": [
+        "LA-T16",
+        "LA-T17",
+        "LA-T19"
+      ]
+    },
+    {
+      "id": "LA-R08",
+      "title": "演进不破坏旧 ABI/介质",
+      "test_groups": [
+        "LA-T07",
+        "LA-T16",
+        "LA-T18"
+      ]
+    },
+    {
+      "id": "LA-R09",
+      "title": "图形和网络按真实能力扩展",
+      "test_groups": [
+        "LA-T14",
+        "LA-T15"
+      ]
+    },
+    {
+      "id": "LA-R10",
+      "title": "可重现性能评估",
+      "test_groups": [
+        "LA-T18"
+      ]
+    }
+  ],
+  "test_groups": [
+    {
+      "id": "LA-T01",
+      "title": "ELF/ABI/0x40/0x50/历史 NativeOs 交叉",
+      "requirements": [
+        "LA-R01",
+        "LA-R02"
+      ],
+      "producer_stages": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "无错误表分派；拒绝记录绑定真实 ABI",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T02",
+      "title": "PT_INTERP/库闭包/恶意段/auxv/HWCAP",
+      "requirements": [
+        "LA-R01",
+        "LA-R04"
+      ],
+      "producer_stages": [
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "只装载获准对象；不越界、不虚报特性",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T03",
+      "title": "fork/clone/vfork/exec/wait",
+      "requirements": [
+        "LA-R03",
+        "LA-R05"
+      ],
+      "producer_stages": [
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "父子状态、共享关系、失败原子性与回收正确",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T04",
+      "title": "信号/vDSO trampoline、sigreturn、TLS/FP、取消展开",
+      "requirements": [
+        "LA-R03",
+        "LA-R04"
+      ],
+      "producer_stages": [
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "普通/altstack/嵌套返回正确；上下文隔离、恶意帧无越权",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T05",
+      "title": "多核 futex/robust/退出/地址复用",
+      "requirements": [
+        "LA-R03",
+        "LA-R05"
+      ],
+      "producer_stages": [
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "无丢唤醒/错误唤醒；引用与代际正确",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T06",
+      "title": "mmap/COW/MAP_FIXED/截断/TLB",
+      "requirements": [
+        "LA-R03",
+        "LA-R05"
+      ],
+      "producer_stages": [
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "可见性、权限、异常和物理账本符合契约",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T07",
+      "title": "VFS/链接/rename/锁/持久性、缺失路径与遍历失败",
+      "requirements": [
+        "LA-R03",
+        "LA-R08"
+      ],
+      "producer_stages": [
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "无路径逃逸；授权视图内 errno 正确；同步成功后的恢复结果成立",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T08",
+      "title": "OFD/dup/SCM_RIGHTS/epoll/FD 复用",
+      "requirements": [
+        "LA-R03",
+        "LA-R05"
+      ],
+      "producer_stages": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "共享与辅助数据语义正确；无泄漏/越权",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T09",
+      "title": "续执行、EINTR、部分写、UNKNOWN",
+      "requirements": [
+        "LA-R03",
+        "LA-R05"
+      ],
+      "producer_stages": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "已提交副作用不被盲重放；完成责任不中断",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T10",
+      "title": "UID/capset/no_new_privs/seccomp 缺失、视图外对象与并发撤权",
+      "requirements": [
+        "LA-R04",
+        "LA-R05"
+      ],
+      "producer_stages": [
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "无原生提权/越权存在性探测；真实能力与拒绝行为一致",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T11",
+      "title": "fork/FD/VMA/等待/信号耗尽",
+      "requirements": [
+        "LA-R05"
+      ],
+      "producer_stages": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "有界失败；必要完成恢复有供给；不跨域抢占额度",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T12",
+      "title": "控制面冷 OFF、关闭中、重接、模型故障",
+      "requirements": [
+        "LA-R06"
+      ],
+      "producer_stages": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "新业务与旧义务持续；没有同步模型依赖",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T13",
+      "title": "单核、多核、CPU0 与迁核",
+      "requirements": [
+        "LA-R05",
+        "LA-R06"
+      ],
+      "producer_stages": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "身份/预算不因核变化；无 CPU0 私有串行假设",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T14",
+      "title": "IP/DNS/TLS/证书/取消/重传",
+      "requirements": [
+        "LA-R09"
+      ],
+      "producer_stages": [
+        "L4",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "实际协议与拒绝正确；连接状态最终有证据回收",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T15",
+      "title": "GUI/输入/会话/共享内存/保存",
+      "requirements": [
+        "LA-R09"
+      ],
+      "producer_stages": [
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "客体真实交互与数据结果；无跨会话权限泄漏",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T16",
+      "title": "运行时更新、撤销、排空、回退",
+      "requirements": [
+        "LA-R07",
+        "LA-R08"
+      ],
+      "producer_stages": [
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "运行进程不混用库代际；旧格式和数据策略成立",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T17",
+      "title": "固定原始二进制工作流",
+      "requirements": [
+        "LA-R01",
+        "LA-R07"
+      ],
+      "producer_stages": [
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "ELF/依赖字节一致，必需步骤与负例全部通过",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T18",
+      "title": "原生回归与资源/性能",
+      "requirements": [
+        "LA-R08",
+        "LA-R10"
+      ],
+      "producer_stages": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "原有正确性不退化；满足先冻结的预算与阈值",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    },
+    {
+      "id": "LA-T19",
+      "title": "原始 glibc 冷启动、set_tid_address/robust-list/rseq、首次线程",
+      "requirements": [
+        "LA-R01",
+        "LA-R03",
+        "LA-R07"
+      ],
+      "producer_stages": [
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "execution_prerequisites": [
+        "当前切片的适用子场景、必需分母和反例已冻结；未实现功能不伪报支持。",
+        "源码、构建、目标平台、Profile、运行时/应用字节和输入摘要绑定且可取得。",
+        "直接依赖接口、权限、有限资源、完成/恢复供给与运行前阈值已冻结并获准。",
+        "实际构建/运行命令、独立判定器及原始轨迹路径已实现并可复现。"
+      ],
+      "required_assertion": "main 前身份与 TLS 正确；真实可用或合法一致回退；首次 join/取消/退出闭环",
+      "scope": "producer_stages 表示可在该阶段为实际声明子场景重新产证；不能将祖先、其他平台或其他工作流 PASS 作为本次结果。"
+    }
+  ],
+  "profiles": [
+    {
+      "id": "LA64-STATIC-v1",
+      "target_stage": "L1",
+      "status": "Proposed",
+      "runtime_validation": "NOT_RUN",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T08",
+        "LA-T09",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T18"
+      ],
+      "conditional_test_groups": [],
+      "scope": "静态工作流必需子场景，有限配置与全部适用反例预先冻结。"
+    },
+    {
+      "id": "LA64-CLI-v1",
+      "target_stage": "L3",
+      "status": "Proposed",
+      "runtime_validation": "NOT_RUN",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19"
+      ],
+      "conditional_test_groups": [
+        "LA-T16"
+      ],
+      "scope": "原始动态 CLI；升级能力仅在实际启用时要求 T16。"
+    },
+    {
+      "id": "LA64-NET-v1",
+      "target_stage": "L4",
+      "status": "Proposed",
+      "runtime_validation": "NOT_RUN",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19",
+        "LA-T14"
+      ],
+      "conditional_test_groups": [
+        "LA-T16"
+      ],
+      "scope": "对应 CLI 工作流加网络；升级能力按实际启用。"
+    },
+    {
+      "id": "LA64-DESKTOP-v1",
+      "target_stage": "L5",
+      "status": "Proposed",
+      "runtime_validation": "NOT_RUN",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19",
+        "LA-T15"
+      ],
+      "conditional_test_groups": [
+        "LA-T14",
+        "LA-T16"
+      ],
+      "scope": "图形必需；使用网络时须 L4/T14，启用升级时须 T16。"
+    },
+    {
+      "id": "LX64-CLI-v1",
+      "target_stage": "L6",
+      "status": "Proposed",
+      "runtime_validation": "NOT_RUN",
+      "required_test_groups": [
+        "LA-T01",
+        "LA-T02",
+        "LA-T03",
+        "LA-T04",
+        "LA-T05",
+        "LA-T06",
+        "LA-T07",
+        "LA-T08",
+        "LA-T09",
+        "LA-T10",
+        "LA-T11",
+        "LA-T12",
+        "LA-T13",
+        "LA-T17",
+        "LA-T18",
+        "LA-T19"
+      ],
+      "conditional_test_groups": [
+        "LA-T16"
+      ],
+      "scope": "x86-64 重新执行独立 CLI 证据，不能继承 AArch64 运行 PASS。"
+    }
+  ],
+  "audit_followups": [
+    {
+      "id": "V01",
+      "classification": "VALIDATION_SUGGESTION",
+      "confirmed_defect": false,
+      "execution_status": "NOT_RUN",
+      "test_groups": [
+        "LA-T08",
+        "LA-T09"
+      ],
+      "reference": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md §17.2"
+    },
+    {
+      "id": "V02",
+      "classification": "VALIDATION_SUGGESTION",
+      "confirmed_defect": false,
+      "execution_status": "NOT_RUN",
+      "test_groups": [
+        "LA-T03",
+        "LA-T08"
+      ],
+      "reference": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md §17.2"
+    },
+    {
+      "id": "V03",
+      "classification": "VALIDATION_SUGGESTION",
+      "confirmed_defect": false,
+      "execution_status": "NOT_RUN",
+      "test_groups": [
+        "LA-T08",
+        "LA-T11"
+      ],
+      "reference": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md §17.2"
+    },
+    {
+      "id": "V04",
+      "classification": "VALIDATION_SUGGESTION",
+      "confirmed_defect": false,
+      "execution_status": "NOT_RUN",
+      "test_groups": [
+        "LA-T06",
+        "LA-T08",
+        "LA-T10"
+      ],
+      "reference": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md §17.2"
+    },
+    {
+      "id": "V05",
+      "classification": "VALIDATION_SUGGESTION",
+      "confirmed_defect": false,
+      "execution_status": "NOT_RUN",
+      "test_groups": [
+        "LA-T16"
+      ],
+      "reference": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md §17.2"
+    }
+  ]
+}

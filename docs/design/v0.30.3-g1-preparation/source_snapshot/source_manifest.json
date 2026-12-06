@@ -1,0 +1,160 @@
+{
+  "repository": "cyllor/CyxiaOS",
+  "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+  "tree_truncated": false,
+  "selected_files": [
+    {
+      "path": "VERSION",
+      "git_blob_sha1": "821e1683106218b6c9d4c918637b1ec74124bb89",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/VERSION",
+      "bytes": 11,
+      "sha256": "2a7277272fe2f84d53410c9fdca304b047db0cd5c7ac4627848ceb4d42d5e80b",
+      "git_blob_verified": true
+    },
+    {
+      "path": "Cargo.toml",
+      "git_blob_sha1": "9818d9aee12c16e1af74d728019664e3b3c9cf6d",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/Cargo.toml",
+      "bytes": 1356,
+      "sha256": "abcf243611b7bf262065efde41dfadbf7924b9e50e49be54b05e3e5360159124",
+      "git_blob_verified": true
+    },
+    {
+      "path": "rust-toolchain.toml",
+      "git_blob_sha1": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/rust-toolchain.toml",
+      "bytes": 176,
+      "sha256": "2e1127f012533c789851133a83e45b057b124f963797d21889b4be2e88a7aabf",
+      "git_blob_verified": true
+    },
+    {
+      "path": "docs/implementation/v0302-refactor.md",
+      "git_blob_sha1": "1583a4e4d6a363d98efc5ee13bf1ed47aa346563",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/docs/implementation/v0302-refactor.md",
+      "bytes": 11045,
+      "sha256": "d6872591259b4237338885c7622e215b7cbc903da5ac8ae886c1863f86ce73e4",
+      "git_blob_verified": true
+    },
+    {
+      "path": "docs/implementation/v0302-layout-inheritance-review.md",
+      "git_blob_sha1": "17ef9e2ec282e3da9e7500f7e70b4c94ae258616",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/docs/implementation/v0302-layout-inheritance-review.md",
+      "bytes": 10786,
+      "sha256": "349e4e8d00cd5c68475191bf76e26def11d490507c70a352a6a2394e51058c96",
+      "git_blob_verified": true
+    },
+    {
+      "path": "crates/kernel-core/src/v0302/configuration.rs",
+      "git_blob_sha1": "f38d767407cbe02c5332b3909dd044f0df038498",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/crates/kernel-core/src/v0302/configuration.rs",
+      "bytes": 14655,
+      "sha256": "0c21ad51d378f0a9a5466ef37cf603c1a7c87569ac239dff571486f11fc61cb8",
+      "git_blob_verified": true
+    },
+    {
+      "path": "crates/kernel-core/src/v0302/budget.rs",
+      "git_blob_sha1": "ec3f3cb7c20636f022f38f3a4cf1a065e52a7442",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/crates/kernel-core/src/v0302/budget.rs",
+      "bytes": 24140,
+      "sha256": "6051f6c04df286f5fcef7a48206db80589124c24034a6c5492a1addcc5f91a0d",
+      "git_blob_verified": true
+    },
+    {
+      "path": "crates/kernel-core/src/control_plane/advice_envelope_v1.rs",
+      "git_blob_sha1": "e13de1782e5b77cbd1963348c6422c5abe59d96b",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/crates/kernel-core/src/control_plane/advice_envelope_v1.rs",
+      "bytes": 10449,
+      "sha256": "10cb8dda5ceb33930c10c3ffdbd062077fad2d7c0814149376df60a406aa5879",
+      "git_blob_verified": true
+    },
+    {
+      "path": "crates/kernel-core/src/control_plane/advice_disposition_v1.rs",
+      "git_blob_sha1": "1e379874554d94f51c9b18f03c0c82cffb533cfa",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/crates/kernel-core/src/control_plane/advice_disposition_v1.rs",
+      "bytes": 18960,
+      "sha256": "30e1c8ad4feb96a6a25639a0bbd725cb2ab2e20dbc8ce4c8002a000ff9b6e2a1",
+      "git_blob_verified": true
+    },
+    {
+      "path": "crates/kernel-core/src/control_plane/security_finding.rs",
+      "git_blob_sha1": "fafde5c3a65c61041c0ac6b81de780a6f68afa62",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/crates/kernel-core/src/control_plane/security_finding.rs",
+      "bytes": 52332,
+      "sha256": "d3690a42e47c79841fbc954f91224c19464e1cb95a90f6d0c952c2fe4a9eb311",
+      "git_blob_verified": true
+    },
+    {
+      "path": "crates/kernel-core/src/security/verdict_v4.rs",
+      "git_blob_sha1": "41d535b5e1852fa033a0651ca440cbcf91489d04",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/crates/kernel-core/src/security/verdict_v4.rs",
+      "bytes": 6637,
+      "sha256": "18a49fc73651eca13cebe86720042ac4886925bf7dbc8179e2096d4533a5ed07",
+      "git_blob_verified": true
+    },
+    {
+      "path": "crates/kernel-core/src/security/file_admission_flow_v1.rs",
+      "git_blob_sha1": "92fe889bc99e313b85fba7198cd406a742791ee6",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/crates/kernel-core/src/security/file_admission_flow_v1.rs",
+      "bytes": 57462,
+      "sha256": "041dc1b22e78d9b2b34660b1337fb99eeeb083ca1282f2e4589545f5b649826b",
+      "git_blob_verified": true
+    },
+    {
+      "path": "tools/verify_v0302_control_attachment.py",
+      "git_blob_sha1": "ab4c69474b934b0b90286fbc20828ea3af2efc9f",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/tools/verify_v0302_control_attachment.py",
+      "bytes": 12388,
+      "sha256": "cb663f2c53cbbc742e9c2142a7b9ba9110f191bc2024b3f96fc9b1d2edb7e25b",
+      "git_blob_verified": true
+    },
+    {
+      "path": "tools/verify_v0302_test_registry_candidate.py",
+      "git_blob_sha1": "666295287e37cfadd629d7bffc844977c2089699",
+      "source_url": "https://github.com/cyllor/CyxiaOS/blob/b06c713e544daf81187bd61d62436b00780cc599/tools/verify_v0302_test_registry_candidate.py",
+      "bytes": 7952,
+      "sha256": "308f980330e0ccc1d8448c4a265567e237e3fe3f16e30dd36cc723d8cb57456e",
+      "git_blob_verified": true
+    }
+  ],
+  "scope": "Selected source and tooling integration reading; no repository build/runtime execution",
+  "pr_snapshot": {
+    "url": "https://github.com/cyllor/CyxiaOS/pull/262",
+    "number": 262,
+    "state": "open",
+    "merged": false,
+    "mergeable": true,
+    "draft": true,
+    "body": "按用户确认的方向同步两套设计文档。保留 `docs/design/v0.30.2/` attachment-r2 原目录树（16 册 Markdown / Word、历史、SHA-256）；新增 `docs/design/v0.30.2-attachment-r3-cdcf/` 独立 R3 完整 Markdown 候选（16 册、16 个经 SHA-256 验证的增量片段、历史归档、索引、来源映射与验收矩阵）。总导航 `docs/design/v0.30.2-revisions.md`。\n\n核对 16 个 R2 源 Markdown 与原校验清单、16 个 R3 增量原散列、唯一替换锚点、171 个继承测试 ID + 28 个未冻结候选 ID；Git diff 仅新增 54 个设计文件，R2 原目录树不变。R3 Word/逐页渲染、完整语义复审、正式 G1/验证工具适配、实现与运行验收未执行；未修改代码、CI、Schema 或机器 TestRegistry，也不自动切换工程基线。G0 REVIEW_PENDING；G1 NOT_READY；运行 NOT_RUN。请评审后再决定合入。",
+    "title": "docs(v0.30.2): R2/R3 并存及 CDCF 设计同步",
+    "base": "work/v0302-unified-cpu-refactor",
+    "base_sha": "3951672790a14e8d2f3af423234b8873cb8da8a7",
+    "head": "docs/v0302-r2-r3-cdcf-sync-20261206",
+    "head_sha": "b06c713e544daf81187bd61d62436b00780cc599",
+    "head_repo_id": 1431204720,
+    "head_repo_full_name": "cyllor/CyxiaOS",
+    "merge_commit_sha": "0763d2a5839e205d02085355f23e3629206af0e9",
+    "user": {
+      "login": "cyllor",
+      "name": "cyllor",
+      "email": null,
+      "avatar_url": "https://avatars.githubusercontent.com/u/45630989?v=4",
+      "id": 45630989
+    },
+    "requested_reviewers": null,
+    "requested_team_reviewers": null,
+    "diff": null,
+    "comments": null,
+    "created_at": "2026-12-06T00:10:00Z",
+    "updated_at": "2026-12-06T00:10:00Z",
+    "closed_at": null,
+    "merged_at": null,
+    "commits": 1,
+    "changed_files": 54,
+    "additions": 18618,
+    "deletions": 0,
+    "display_url": "https://github.com/cyllor/CyxiaOS/pull/262",
+    "display_title": "docs(v0.30.2): R2/R3 并存及 CDCF 设计同步"
+  },
+  "selected_file_count": 14,
+  "selected_bytes": 228349
+}

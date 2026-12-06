@@ -1,5 +1,7 @@
 # CyxiaOS 文档
 
+- V0.30.3 完整设计与 G1 准备：统一 CPU 调度、控制面可选接入；G1 `NOT_READY`，正式运行 `NOT_RUN`。 [完整设计](design/v0.30.3/README_设计文档索引.md) · [契约与验证准备](design/v0.30.3-g1-preparation/README_G1准备索引.md) · [首次同步记录](implementation/v0303-design-skills-ci-sync.md) · [准备检查 CI](../.github/workflows/v0303-preparation.yml)
+- V0.30.3 主包已纳入 Linux 应用兼容修订 0.3：专章与分册、治理材料和合订本同步；设计准入与运行退出分开，0.1/0.2 历史对象保留。`Proposed`，新增兼容运行 `NOT_RUN`。 [当前专章](design/v0.30.3/04_Linux应用兼容/README.md) · [主包合入与复现](implementation/v0303-linux-compatibility-integration.md) · [集成前 0.2 快照](design/v0.30.3-linux-app-compatibility/README.md)
 - 最新设计草案、当前验收基线和历史设计。 [设计文档](design/README.md)
 - 构建、实施和验证记录。 [实施记录](implementation/) · [V0.17 历史实施路线](implementation/CyxiaOS-code-implementation-plan.md) · [COSMIC 移植计划](implementation/CyxiaOS-COSMIC-port-plan.md)
 - 版本变更和逐项验收状态。 [版本说明](releases/) · [V0.20](releases/v0.20.md)

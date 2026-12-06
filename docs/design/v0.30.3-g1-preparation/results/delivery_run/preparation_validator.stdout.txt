@@ -1,0 +1,1 @@
+{"structure_valid": true, "gate": "NOT_READY", "identity_count": 207, "open_freeze_gap_count": 72, "selftest_cases": 28, "selftests_ok": true, "exit_code": 0}

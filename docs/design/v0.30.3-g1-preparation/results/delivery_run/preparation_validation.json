@@ -1,0 +1,724 @@
+{
+  "artifact_kind": "preparation_validation_result_not_runtime_verdict",
+  "format_version": 1,
+  "input_hashes": {
+    "register": "525a4407f6425a4450241a6ca0c373edc96997b4e980550e01932fd8400a66cd",
+    "inventory": "fbd0011656bde1cc64372bb556c84efd73d7427cddcee4378bfe9fd224343d70",
+    "candidates": "7adc3547bd95f78b80abf831cfc35b330bf23f6be324dca0245da307bf3a679a",
+    "records": "9d6eb9806163499b0eed4c9a9dc616ab1c2fcfc48217db0a8dab3a9b60352b1e",
+    "validator": "28b47d829f057ab13ce49efb10d8212fdcbb77b1aa52f80fd80e97f1f0c0f337"
+  },
+  "structure_valid": true,
+  "identity_count": 207,
+  "legacy_v4_identity_count": 127,
+  "interface_family_count": 9,
+  "open_freeze_gap_count": 72,
+  "gate": "NOT_READY",
+  "formal_gate_promotion": false,
+  "formal_test_results_modified": false,
+  "errors": [],
+  "blocked": [
+    {
+      "family": "G1-IF-01",
+      "gap": "semantic_fields",
+      "reason": "CPU 实例 identity/generation 与 topology/config 分别定义；资格位的未知态和派发前重验依赖明确"
+    },
+    {
+      "family": "G1-IF-01",
+      "gap": "authority",
+      "reason": "只有本地平台管理入口与获准执行器可改变实际资格；CPU ID 不授予角色权限"
+    },
+    {
+      "family": "G1-IF-01",
+      "gap": "lifecycle_and_linearization",
+      "reason": "online/suspect/draining/offline、计划下线和硬故障分别建模；无可靠停止不转移旧 owner"
+    },
+    {
+      "family": "G1-IF-01",
+      "gap": "encoding_and_compatibility",
+      "reason": "资格快照、CPU ID 集合、版本与能力记录的宽度、端序、对齐、最大元素数待逐后端冻结"
+    },
+    {
+      "family": "G1-IF-01",
+      "gap": "finite_capacity",
+      "reason": "合格 CPU 集合、每核可用供给、IRQ/恢复保留、主体配额由实际 profile 给出有限值并校验派生式"
+    },
+    {
+      "family": "G1-IF-01",
+      "gap": "positive_negative_vectors",
+      "reason": "单核、CPU0 业务、稀疏 ID、空资格、代际耗尽、guest pause 的正负向量"
+    },
+    {
+      "family": "G1-IF-01",
+      "gap": "independent_oracle",
+      "reason": "调度轨迹独立判定 owner 唯一、资格有效、CPU 计费守恒；实体停止另证"
+    },
+    {
+      "family": "G1-IF-01",
+      "gap": "migration_and_retirement",
+      "reason": "迁核不改变服务/权威代际；能力降级保持旧义务，当前 effective 与 desired 分开报告"
+    },
+    {
+      "family": "G1-IF-02",
+      "gap": "semantic_fields",
+      "reason": "受保护 subject/scope、cap、对象/owner 代际、稳定命令副本、请求原键及两维账本"
+    },
+    {
+      "family": "G1-IF-02",
+      "gap": "authority",
+      "reason": "专业局部门是唯一受理权威；模型与可选控制来源无资源写权"
+    },
+    {
+      "family": "G1-IF-02",
+      "gap": "lifecycle_and_linearization",
+      "reason": "准备/受理线性化/执行/UNKNOWN/终态/ACK/退休分开；跨资源预留按冻结顺序提交"
+    },
+    {
+      "family": "G1-IF-02",
+      "gap": "encoding_and_compatibility",
+      "reason": "对象、请求、票据和回执布局独立于旧句柄；不得窄化 generation 或占用旧 reserved"
+    },
+    {
+      "family": "G1-IF-02",
+      "gap": "finite_capacity",
+      "reason": "physical 与 subject 额度双重满足；reserved+inflight+queued≤capacity，必要完成/恢复池单列"
+    },
+    {
+      "family": "G1-IF-02",
+      "gap": "positive_negative_vectors",
+      "reason": "撤销与受理交错、同键异摘要、稳定副本与写别名、额度耗尽、失败退还向量"
+    },
+    {
+      "family": "G1-IF-02",
+      "gap": "independent_oracle",
+      "reason": "独立账本重算与状态机轨迹判定零双花、零重复副作用、无未登记完成责任"
+    },
+    {
+      "family": "G1-IF-02",
+      "gap": "migration_and_retirement",
+      "reason": "迁移先 fence 旧所有者并保管旧义务；缩容拒绝超额新受理，旧消费不清零"
+    },
+    {
+      "family": "G1-IF-03",
+      "gap": "semantic_fields",
+      "reason": "持久 enable 意图、真实 attachment/session/scope、config desired/effective 分离；消息来源由可信入口绑定"
+    },
+    {
+      "family": "G1-IF-03",
+      "gap": "authority",
+      "reason": "当前本地管理权批准开关；目标配置或模型不能批准自身；父/全局关闭约束子域"
+    },
+    {
+      "family": "G1-IF-03",
+      "gap": "lifecycle_and_linearization",
+      "reason": "OFF 与新受理同门排序；DETACHING 不假报 DETACHED；旧查询/回执/ACK 与本地新业务继续"
+    },
+    {
+      "family": "G1-IF-03",
+      "gap": "encoding_and_compatibility",
+      "reason": "开关持久编码、会话键及发现返回布局待冻结；旧 syscall、reserved 和默认值不暗改"
+    },
+    {
+      "family": "G1-IF-03",
+      "gap": "finite_capacity",
+      "reason": "会话/订阅/导出引用/旧义务均有上界；关闭工作不依赖可选服务响应或普通池空闲"
+    },
+    {
+      "family": "G1-IF-03",
+      "gap": "positive_negative_vectors",
+      "reason": "冷不装载、快速切换、错来源/会话、失联、旧义务与本地新工作交错向量"
+    },
+    {
+      "family": "G1-IF-03",
+      "gap": "independent_oracle",
+      "reason": "新 OFF 判定器须逐请求绑定真实来源、受理线性化与本地 role2/8/11 的合法新业务；旧 check_serial 仅允许签名 lifecycle role progress 位图中的 Supervisor，同时另要求 business CPU 持续进度；capture_off 无条件要求 role2/8 保护探针为零，ordinary Decision totals 仅在符号存在时检查全零。该历史夹具不直接满足 V303-ARCH-104 或 CP01；保留原范围，不据静态差异声称运行漏洞"
+    },
+    {
+      "family": "G1-IF-03",
+      "gap": "migration_and_retirement",
+      "reason": "重接入从本地一致视图同步并重验；已确认 false 跨故障保持；热切换能力未知则拒绝"
+    },
+    {
+      "family": "G1-IF-04",
+      "gap": "semantic_fields",
+      "reason": "运营 advisor_epoch 与安全 security_epoch 独立；原流键、seq、摘要、受保护视图、期限与动作族"
+    },
+    {
+      "family": "G1-IF-04",
+      "gap": "authority",
+      "reason": "双脑只写各自建议通道；高分与 Finding severity 不构成授权；可见性按 scope/cap"
+    },
+    {
+      "family": "G1-IF-04",
+      "gap": "lifecycle_and_linearization",
+      "reason": "未退休同键同摘要查询原状态、异摘要拒绝；退休水位独立于槽；耗尽关闭可选新建议"
+    },
+    {
+      "family": "G1-IF-04",
+      "gap": "encoding_and_compatibility",
+      "reason": "语义字段映射、摘要域、seq 宽度和旧别名唯一映射待冻结；不建立第二 security 计数器"
+    },
+    {
+      "family": "G1-IF-04",
+      "gap": "finite_capacity",
+      "reason": "stream 元数据/活动槽/退休水位均有限；高水位不回绕，必要本地供给独立"
+    },
+    {
+      "family": "G1-IF-04",
+      "gap": "positive_negative_vectors",
+      "reason": "槽回收后迟到、同键异摘要、乱序较小 seq、单脑重启、OFF 门、权限尝试向量"
+    },
+    {
+      "family": "G1-IF-04",
+      "gap": "independent_oracle",
+      "reason": "独立事件判定不重复裁决/复核、不恢复旧授权；共享代码故障与真实权限隔离另证"
+    },
+    {
+      "family": "G1-IF-04",
+      "gap": "migration_and_retirement",
+      "reason": "旧来源 fence 后建立新流；重启不清已批准义务或提升 controller/authority；敏感数据不入视图"
+    },
+    {
+      "family": "G1-IF-05",
+      "gap": "semantic_fields",
+      "reason": "RuleProfile、受保护 DecisionRecord、scope 任期、发布版本及 apply 原键，各自含义不混用"
+    },
+    {
+      "family": "G1-IF-05",
+      "gap": "authority",
+      "reason": "唯一有效 publisher/authority 发布经独立规则批准的计划；AI 无最终提交权"
+    },
+    {
+      "family": "G1-IF-05",
+      "gap": "lifecycle_and_linearization",
+      "reason": "VALIDATED/PREPARED/COMMITTED/DRAINING/ACTIVE 与 PUBLISH/APPLY 分离；跨 scope 原子能力需明确"
+    },
+    {
+      "family": "G1-IF-05",
+      "gap": "encoding_and_compatibility",
+      "reason": "Plan/Envelope 旧版保持原布局；扩展 Schema、域/索引/摘要和负向解析独立冻结"
+    },
+    {
+      "family": "G1-IF-05",
+      "gap": "finite_capacity",
+      "reason": "未发布窗口、跨 scope 参与者、预留、回执与旧版本保管额度有限且先预留"
+    },
+    {
+      "family": "G1-IF-05",
+      "gap": "positive_negative_vectors",
+      "reason": "发布者失效、租约过期但未 fence、部分 APPLY、预算撤销与模型切换向量"
+    },
+    {
+      "family": "G1-IF-05",
+      "gap": "independent_oracle",
+      "reason": "独立判定每 scope 单权威、提交不虚报应用、关联真实执行回执；多源因果分开"
+    },
+    {
+      "family": "G1-IF-05",
+      "gap": "migration_and_retirement",
+      "reason": "提交前可 ABORT；提交后撤回为新事务，已发生副作用不回滚假消失"
+    },
+    {
+      "family": "G1-IF-06",
+      "gap": "semantic_fields",
+      "reason": "可信 descriptor 影子关联、设备/队列/对象代际、submit_id、方向/长度和 DMA 所有权"
+    },
+    {
+      "family": "G1-IF-06",
+      "gap": "authority",
+      "reason": "已准入 DriverProfile 与 cap 决定 MMIO/DMA/IRQ/复位权限；签名或来源不自动进入 TCB"
+    },
+    {
+      "family": "G1-IF-06",
+      "gap": "lifecycle_and_linearization",
+      "reason": "受理/提交/观察完成/停止证明/引用退休分层；IRQ 仅通知，used 不自带本地代际"
+    },
+    {
+      "family": "G1-IF-06",
+      "gap": "encoding_and_compatibility",
+      "reason": "CDI 与后端 wire 映射、对象类型/宽度、内存对齐、scatter/gather 限额和错误枚举逐后端冻结"
+    },
+    {
+      "family": "G1-IF-06",
+      "gap": "finite_capacity",
+      "reason": "队列描述符、映射、pin 页、IRQ 事件、完成 credit、重试与恢复保留均有限"
+    },
+    {
+      "family": "G1-IF-06",
+      "gap": "positive_negative_vectors",
+      "reason": "旧/重复 used、错误方向/长度、IRQ 重新开放窗口、DMA 缓存、复位不充分向量"
+    },
+    {
+      "family": "G1-IF-06",
+      "gap": "independent_oracle",
+      "reason": "独立影子表/账本/停止轨迹判定；缓存、TLB、IOMMU 和可靠停止使用目标平台证明"
+    },
+    {
+      "family": "G1-IF-06",
+      "gap": "migration_and_retirement",
+      "reason": "旧队列隔离并保管硬件/结果/收据义务后再复用；不以时间或设备完成替代持久完成"
+    },
+    {
+      "family": "G1-IF-07",
+      "gap": "semantic_fields",
+      "reason": "ADMIT、持久 BOUND、完整事务原键、提交链/收据、快照根与保留水位"
+    },
+    {
+      "family": "G1-IF-07",
+      "gap": "authority",
+      "reason": "FILE_AUTH 与专业持久门共同准入；撤销阻止新操作，已受理完成按原义务处理"
+    },
+    {
+      "family": "G1-IF-07",
+      "gap": "lifecycle_and_linearization",
+      "reason": "副作用前满足所需 ADMIT/BOUND；设备完成≠持久提交；UNKNOWN 查询/对账不重执行业务"
+    },
+    {
+      "family": "G1-IF-07",
+      "gap": "encoding_and_compatibility",
+      "reason": "D7/系统对象、日志/收据/快照布局及旧介质升级策略、版本拒绝与黄金镜像冻结"
+    },
+    {
+      "family": "G1-IF-07",
+      "gap": "finite_capacity",
+      "reason": "日志/空间/COW/保留根/回执与恢复元数据预留有上界；保留义务不因空间满丢弃"
+    },
+    {
+      "family": "G1-IF-07",
+      "gap": "positive_negative_vectors",
+      "reason": "每写入/FLUSH 边界断电、BOUND 不确定、重放再断电、旧句柄权限、介质替换向量"
+    },
+    {
+      "family": "G1-IF-07",
+      "gap": "independent_oracle",
+      "reason": "独立只读镜像检查器验证完整提交链、分配唯一、无泄漏与已确认 fsync 语义"
+    },
+    {
+      "family": "G1-IF-07",
+      "gap": "migration_and_retirement",
+      "reason": "原始 after-image 重放与业务重做分离；介质变更不能丢根/水位或复活旧权限"
+    },
+    {
+      "family": "G1-IF-08",
+      "gap": "semantic_fields",
+      "reason": "clock domain、绝对截止、对象与 arm 代际、事件/回调身份；计时与 CPU 预算分离"
+    },
+    {
+      "family": "G1-IF-08",
+      "gap": "authority",
+      "reason": "回调只持获准对象操作能力；到期本身不扩权或延长授权"
+    },
+    {
+      "family": "G1-IF-08",
+      "gap": "lifecycle_and_linearization",
+      "reason": "先关闭所有新生产者和 rearm，再 drain 排队/正在运行回调；cancel 与最终 shutdown 分开"
+    },
+    {
+      "family": "G1-IF-08",
+      "gap": "encoding_and_compatibility",
+      "reason": "timer/work 对象及关闭结果、arm 计数宽度/溢出、时间单位/时钟不连续返回需冻结"
+    },
+    {
+      "family": "G1-IF-08",
+      "gap": "finite_capacity",
+      "reason": "timer 槽、每队列事件、最大并发 callback、依赖图与关闭工作额度有限"
+    },
+    {
+      "family": "G1-IF-08",
+      "gap": "positive_negative_vectors",
+      "reason": "cancel 返回后 rearm、timer↔work 互投、晚到 callback、guest pause 与代际耗尽向量"
+    },
+    {
+      "family": "G1-IF-08",
+      "gap": "independent_oracle",
+      "reason": "独立轨迹判定关闭后无新生产者、无回收后回调、必要完成无丢失；实际时延另测"
+    },
+    {
+      "family": "G1-IF-08",
+      "gap": "migration_and_retirement",
+      "reason": "最终关闭只在回调及引用可证排空后生效；不能持普通锁等待由同锁保护的回调"
+    },
+    {
+      "family": "G1-IF-09",
+      "gap": "semantic_fields",
+      "reason": "原 boot/cpu/generation 审计段、真实 writer、确认水位、恢复意图/原键、尝试与终态"
+    },
+    {
+      "family": "G1-IF-09",
+      "gap": "authority",
+      "reason": "只有真实审计消费者可 ACK；恢复执行受专业白名单/能力约束，模型无恢复写权"
+    },
+    {
+      "family": "G1-IF-09",
+      "gap": "lifecycle_and_linearization",
+      "reason": "段关闭/fence/消费/引用退休分别证明；Busy、超时、尝试预算耗尽不擦除合法意图"
+    },
+    {
+      "family": "G1-IF-09",
+      "gap": "encoding_and_compatibility",
+      "reason": "RecoveryProof、审计记录与恢复返回编码、校验/摘要域、缺失状态和查询布局待冻结"
+    },
+    {
+      "family": "G1-IF-09",
+      "gap": "finite_capacity",
+      "reason": "普通与应急供给独立、旧段和嵌套恢复上界明确；不能承诺无限故障下日志不丢"
+    },
+    {
+      "family": "G1-IF-09",
+      "gap": "positive_negative_vectors",
+      "reason": "普通审计满、CPU 下线/重建、旧写者、嵌套事件、未知效果、重复通知与预算耗尽向量"
+    },
+    {
+      "family": "G1-IF-09",
+      "gap": "independent_oracle",
+      "reason": "独立消费/引用/恢复轨迹和平台停止证明；公平进度在显式调度假设下另验"
+    },
+    {
+      "family": "G1-IF-09",
+      "gap": "migration_and_retirement",
+      "reason": "原段身份保留到消费和引用都退休；证据不足记 UNKNOWN/丢失事实并按故障模型闭门或停止"
+    }
+  ],
+  "records": [
+    {
+      "record_id": "PLAN-V303-ARCH-101",
+      "metadata_valid": true,
+      "observed_result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-102",
+      "metadata_valid": true,
+      "observed_result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-103",
+      "metadata_valid": true,
+      "observed_result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-104",
+      "metadata_valid": true,
+      "observed_result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-105",
+      "metadata_valid": true,
+      "observed_result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-106",
+      "metadata_valid": true,
+      "observed_result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-107",
+      "metadata_valid": true,
+      "observed_result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-108",
+      "metadata_valid": true,
+      "observed_result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "HOST-timer_work_shutdown",
+      "metadata_valid": true,
+      "observed_result": "PASS",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "HOST-durable_admit_bound_unknown",
+      "metadata_valid": true,
+      "observed_result": "PASS",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "HOST-layered_resource_and_record_retirement",
+      "metadata_valid": true,
+      "observed_result": "PASS",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "HOST-optional_source_gate",
+      "metadata_valid": true,
+      "observed_result": "PASS",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "HOST-independent_brain_epochs",
+      "metadata_valid": true,
+      "observed_result": "PASS",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    },
+    {
+      "record_id": "HOST-bounded_suggestion_retirement",
+      "metadata_valid": true,
+      "observed_result": "PASS",
+      "formal_verdict": "NOT_RUN",
+      "error_codes": []
+    }
+  ],
+  "limits": [
+    "Checks declared metadata, traceability and local file hashes only.",
+    "Does not independently prove a trace truthful, re-run a model, approve a contract or validate native code.",
+    "Host-model PASS is scoped auxiliary information; formal proof_class and runtime verdict remain untouched."
+  ],
+  "validator_selftest": {
+    "kind": "synthetic_validator_selftest_not_system_verification",
+    "cases": [
+      {
+        "name": "valid_planned_not_run",
+        "expected_behavior_observed": true,
+        "expected_valid": true,
+        "observed_error_codes": []
+      },
+      {
+        "name": "valid_auxiliary_metadata",
+        "expected_behavior_observed": true,
+        "expected_valid": true,
+        "observed_error_codes": []
+      },
+      {
+        "name": "host_cannot_claim_formal_pass",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "FORMAL_VERDICT_FORBIDDEN"
+        ]
+      },
+      {
+        "name": "host_cannot_use_model_check_class",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "AUXILIARY_PROOF_CLASS_FORBIDDEN"
+        ]
+      },
+      {
+        "name": "missing_checker_hash",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "CHECKER_HASH_REQUIRED"
+        ]
+      },
+      {
+        "name": "missing_profile",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "PROFILE_REQUIRED"
+        ]
+      },
+      {
+        "name": "missing_source_sha",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "SOURCE_COMMIT_MISMATCH"
+        ]
+      },
+      {
+        "name": "source_commit_drift",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "SOURCE_COMMIT_MISMATCH"
+        ]
+      },
+      {
+        "name": "unknown_test_identity",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "UNKNOWN_TEST_ID"
+        ]
+      },
+      {
+        "name": "duplicate_test_identity",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "DUPLICATE_TEST_ID"
+        ]
+      },
+      {
+        "name": "empty_test_identity",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "TEST_IDS_REQUIRED"
+        ]
+      },
+      {
+        "name": "legacy_v4_new_id",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "LEGACY_V4_ID_FORBIDDEN",
+          "WIRE_OUTPUT_FORBIDDEN"
+        ]
+      },
+      {
+        "name": "unfrozen_record_cannot_be_frozen",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "FREEZE_CLAIM_FORBIDDEN"
+        ]
+      },
+      {
+        "name": "empty_evidence_on_pass",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "ARTIFACTS_REQUIRED"
+        ]
+      },
+      {
+        "name": "evidence_digest_mismatch",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "ARTIFACT_HASH_MISMATCH"
+        ]
+      },
+      {
+        "name": "evidence_path_escape",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "ARTIFACT_PATH_INVALID"
+        ]
+      },
+      {
+        "name": "evidence_file_missing",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "ARTIFACT_FILE_MISSING"
+        ]
+      },
+      {
+        "name": "checker_file_hash_mismatch",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "CHECKER_HASH_MISMATCH"
+        ]
+      },
+      {
+        "name": "planned_cannot_report_execution",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "ARTIFACTS_REQUIRED",
+          "CHECKER_HASH_REQUIRED",
+          "CHECKER_PATH_INVALID",
+          "CLAIM_SCOPE_REQUIRED",
+          "DESIGN_REF_MISMATCH",
+          "INPUT_HASH_REQUIRED",
+          "INPUT_PATH_INVALID",
+          "PLANNED_RESULT_INVALID",
+          "PROFILE_REQUIRED"
+        ]
+      },
+      {
+        "name": "invented_proof_class",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "AUXILIARY_PROOF_CLASS_FORBIDDEN",
+          "UNKNOWN_PROOF_CLASS"
+        ]
+      },
+      {
+        "name": "unknown_design_digest",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "DESIGN_REF_MISMATCH"
+        ]
+      },
+      {
+        "name": "input_file_missing",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "INPUT_FILE_MISSING"
+        ]
+      },
+      {
+        "name": "input_hash_mismatch",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "INPUT_HASH_MISMATCH"
+        ]
+      },
+      {
+        "name": "missing_input_hash",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "INPUT_HASH_REQUIRED"
+        ]
+      },
+      {
+        "name": "empty_design_reference",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "DESIGN_REF_MISMATCH"
+        ]
+      },
+      {
+        "name": "unknown_design_and_null_digest",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "DESIGN_REF_MISMATCH"
+        ]
+      },
+      {
+        "name": "empty_model_bounds",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "MODEL_BOUNDS_REQUIRED"
+        ]
+      },
+      {
+        "name": "missing_model_bounds",
+        "expected_behavior_observed": true,
+        "expected_valid": false,
+        "observed_error_codes": [
+          "MODEL_BOUNDS_REQUIRED"
+        ]
+      }
+    ],
+    "case_count": 28,
+    "all_expected_behaviors_observed": true
+  }
+}

@@ -1,0 +1,695 @@
+[
+  {
+    "path": "docs/design/v0.30.2-architecture-audit.md",
+    "git_blob_sha": "a7227c2efc8519a5c3eda221a82fed79d80169be",
+    "expected_bytes": 9558,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 9558,
+    "sha256": "fc5c86f9c562b8eee307834a2b873478f0bd7b729d5f2f87e8ed1d74a797391a",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F01_原生启动与平台HAL.md",
+    "git_blob_sha": "3a8e1325ad0e2239921e58052decea207058fa3d",
+    "expected_bytes": 49492,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 49492,
+    "sha256": "30af96fa755c9c1249e72d03468d653a2e2b1244062bb4953980fe3c6ce77b98",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F02_CPU调度与进程管理.md",
+    "git_blob_sha": "3ee1bc98c72d22da0b617c0d1948e46c71983371",
+    "expected_bytes": 23505,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 23505,
+    "sha256": "2cba48037c9e03bb65d4d433757bebe86415d401c3646abb32363aad170a258e",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F03_内存管理与地址空间.md",
+    "git_blob_sha": "cdcbdee548298617a796c71d934c3fc79ac3ae64",
+    "expected_bytes": 21141,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 21141,
+    "sha256": "8bc99b8f01b1eddf61db218a640eeced8fdc00cf753420d252643ef1c6ad728b",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F04_系统调用与IPC.md",
+    "git_blob_sha": "bd6dafad3b71f1c2a02797710787095b50384ab0",
+    "expected_bytes": 40117,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 40117,
+    "sha256": "eb61047724d6b881496348b7a537693f2bbc47d86b5419aa10625bff22163069",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F05_文件系统与持久事务.md",
+    "git_blob_sha": "38184c3c476eea7f60cb5b9df07e532bbb7d69f4",
+    "expected_bytes": 60215,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 60215,
+    "sha256": "14ca6862dd5c4c9d7c922fce1d48d7945b9ed6374fc81a53dc8d82090ece1fc9",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F06_不可变快照与可信恢复.md",
+    "git_blob_sha": "ed7922aba427ba07ab9cea8a79ebb606582f3f31",
+    "expected_bytes": 31478,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 31478,
+    "sha256": "ca902a98a71b4ca93eca4a693fb648b24386a832d151fedf45d74ece2f4aba5a",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F07_原生网络与认证隔离.md",
+    "git_blob_sha": "a0fbb533df896b0a52b2d363fefc64dd2884dee2",
+    "expected_bytes": 36140,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 36140,
+    "sha256": "f7f23fd6dcbb8f898a1be97405712ead4ed4d63abc406e9237646cb2597c918a",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+    "git_blob_sha": "b7bf5287217bbf208435d23ed274f92987e0917b",
+    "expected_bytes": 46867,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 46867,
+    "sha256": "5bef984886db7ad632c3762667504aecad72a36d8082e8a79f0ff6388308173c",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F09_时钟与定时器.md",
+    "git_blob_sha": "8614a2345841bda653ce47bb7ec0e763b643197a",
+    "expected_bytes": 7991,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 7991,
+    "sha256": "a6d0f7eb37b1fc56b47c91d2542b70d80beed5da6980684871515bb91b5f0ace",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F10_能耗代理与后台预算.md",
+    "git_blob_sha": "3ad3205852e88adb6e3856a17550fcd26af714e5",
+    "expected_bytes": 7900,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 7900,
+    "sha256": "1d301c21e049c37de601b3d6659923527e55bf2191ec4780d14003bdbfab8d7a",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F11_AI控制平面与策略闭环.md",
+    "git_blob_sha": "98687bc8fda15c9efb07d335fa12e6df7b241e96",
+    "expected_bytes": 103011,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 103011,
+    "sha256": "7713bd5f7a3ecb9c65d3f7e676941cbce8b8efa68816171dbc3bfbb27fae6172",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F12_并发机制与分片资源账本.md",
+    "git_blob_sha": "5aad4f69a0bca3818abbb277e1cf414a0c5ddaea",
+    "expected_bytes": 41390,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 41390,
+    "sha256": "9cb14fe5528bf4ba8814ede720de40145cfeb6b396de267edf1de8f10e147a1f",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F13_统一安全底座与审计.md",
+    "git_blob_sha": "7ef8a9de1235100bca7be0da69e655b8586bba0c",
+    "expected_bytes": 87118,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 87118,
+    "sha256": "86380242920bf8d51a51f7fe4896b0a037287da86415f22dc239eacd722b9a4b",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F14_诊断故障恢复与安全执行.md",
+    "git_blob_sha": "5a7f51faffedcfc9223828fdc45ae42312e203c6",
+    "expected_bytes": 22239,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 22239,
+    "sha256": "65569bc4975a51b2188e004e9c2cbcea2fba4fc83f592a1daed5773c48835455",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+    "git_blob_sha": "f53f9988337a1e2080709c7656d48cc9b85d5b83",
+    "expected_bytes": 86734,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 86734,
+    "sha256": "a433abdb20f245bbf1a7e7e10465f22e52d332f85d0899efa7010a4d38e709d1",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/SHA256SUMS.txt",
+    "git_blob_sha": "4b38473b97e6a5343485f81b2d472730427db0f6",
+    "expected_bytes": 5387,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 5387,
+    "sha256": "d8522346807d2b1a42b2e1b8a3e41505cb3b15d1feb6734d84ec2af47459daa6",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/README.md",
+    "git_blob_sha": "39e42083df317e5f25576da1f0e908b3254892bc",
+    "expected_bytes": 2040,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 2040,
+    "sha256": "6b8f4f0792669c5e3e679056cecdaa58d21cd4bce5e45e3231de73251af4d05a",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r1-SHA256SUMS.txt",
+    "git_blob_sha": "de198e4b359efbec754d597eace8998bcc514b2a",
+    "expected_bytes": 4651,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 4651,
+    "sha256": "370384fcb374fc318c6ed68d57797e46e12d7695d9ff46003804d70a1033c667",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r1-review.md",
+    "git_blob_sha": "2d7f7901be7e5e50b8ebf27eec7d67674f6033d4",
+    "expected_bytes": 7401,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 7401,
+    "sha256": "155ef3c7505e8a366cbd12a848a12abe10a2d3531fed60f1e7e8b38d9166fb49",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-SHA256SUMS.txt",
+    "git_blob_sha": "3577634bb2003f2b3d58a24323c8c27ed220c84c",
+    "expected_bytes": 4997,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 4997,
+    "sha256": "a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-compatibility.md",
+    "git_blob_sha": "a38c6cbee66c109b54c6b06446f00dc2b8378ba9",
+    "expected_bytes": 8699,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 8699,
+    "sha256": "e0dc7b1f33c6286ecb52a746a461f8df6654085d3e99fa60c64cf40f655840a6",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-review.md",
+    "git_blob_sha": "51d69fdcf6d1399433895ea0ed726350fec17125",
+    "expected_bytes": 5059,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 5059,
+    "sha256": "268436a5560439fd86563ce9f6828d591aa7acead96820cd4460fffbb896219d",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-test-matrix.md",
+    "git_blob_sha": "d78d84b44bb2a2abc218fdbb19f34508fb2e61ce",
+    "expected_bytes": 69038,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 69038,
+    "sha256": "54a8594be56cf3ec901d89193169e7aaab6f2c67e52bc2382ff6374a1acfa864",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/initial-v0302-SHA256SUMS.txt",
+    "git_blob_sha": "ae9b4b7d45387c96db328b8ff6c2355ce28fe402",
+    "expected_bytes": 4205,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 4205,
+    "sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/initial-v0302-review.md",
+    "git_blob_sha": "e01d36d185ffbe77b7a49157025bf5f4436196d3",
+    "expected_bytes": 6004,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 6004,
+    "sha256": "cee02a0f2a56c85ebd16631f6d89b2c6a3023af21218926fd8424255b0bcc036",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/修订复核说明.md",
+    "git_blob_sha": "14a66f3c7847d8bead5989c2bc38ec5a03207b19",
+    "expected_bytes": 5048,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 5048,
+    "sha256": "961052c42986c001970d4b89d0c7d433efb8fab9dd0d7fb57b71088193203880",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/复核报告.md",
+    "git_blob_sha": "b20aa7bc380eb9f08e7a8010fec80f9289e9e250",
+    "expected_bytes": 1420,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 1420,
+    "sha256": "ad80c410c37cc8f2a36e175339b0b84b4e9067888444aab841bdc579841961df",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/文档映射.json",
+    "git_blob_sha": "dafd19c6a2fac213582303aa17354052953b2002",
+    "expected_bytes": 15635,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 15635,
+    "sha256": "67e5a1ecd73cb49f5d9b3506d31a89e24e19e42c1a4b65524d2838a9748afbec",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/新增验收矩阵.md",
+    "git_blob_sha": "d5210c978d5c3f87fa8dc426d6472d420f4dcf79",
+    "expected_bytes": 4378,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 4378,
+    "sha256": "80b2d1ad76f74eb792c6bd91a4bf637a36ec1bde3c5655c73b9e0f27ad539152",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/版本兼容矩阵.md",
+    "git_blob_sha": "76f6cc36e2fdd3daae29691525a7dfaa7fbe24c7",
+    "expected_bytes": 10558,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 10558,
+    "sha256": "482a6dd1082400b9b5d29826cd8d4f8118b34dc248eaa486b0cf504dfa4cfc36",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/验收矩阵.md",
+    "git_blob_sha": "d169d5793208627f68dd9beab0f92093aa3d59a1",
+    "expected_bytes": 73468,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 73468,
+    "sha256": "48f5adce8a93007b7341907f1f4fe3034abc04699b1a828d96caf34944baa92c",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/README_设计文档索引.md",
+    "git_blob_sha": "daf5403c63dc3979b03a99962b3f95382c306e69",
+    "expected_bytes": 48569,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 48569,
+    "sha256": "aaef078d5c77afd0e2c7b1c5a51e92d99eb6623c0e9ba7426d9b2f480afd9873",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/SAD-00_总体架构设计.md",
+    "git_blob_sha": "192870285a8a9a3d7666de67e251a143ffe33ac6",
+    "expected_bytes": 62596,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 62596,
+    "sha256": "107f7d9fc744d69e8a53dd95dfc548a15a70272e28a984e4e5202e6324e5d41a",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F01.md",
+    "git_blob_sha": "3cf463a91bd68a3d519229f167ad33768a7ecb9a",
+    "expected_bytes": 1445,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 1445,
+    "sha256": "3ee7d6d963a2b7686b91ce45b78c57246ae4c0b6954485b3b6689bc47cc95ca1",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F02.md",
+    "git_blob_sha": "c9a6188e62f177eedf9d31594a062933837e220e",
+    "expected_bytes": 1133,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 1133,
+    "sha256": "0cd5f1bf3cdad07a51debdf60ec41496a73dc9012d9a670002fa1b918a588db5",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F03.md",
+    "git_blob_sha": "38a38e5008dbd00b6592abc600c052dfc2c6222f",
+    "expected_bytes": 1194,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 1194,
+    "sha256": "ec128b1301a5681e50f537534be09fba154020376547622f0da6116e9b199708",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F04.md",
+    "git_blob_sha": "99f732b74c5d5816b971835b60859f6f2f7f33d3",
+    "expected_bytes": 1172,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 1172,
+    "sha256": "9d0280dbd8cf377d0e1adc08991c16529ab6b0dc303006fac3f2d35709b2a41e",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F05.md",
+    "git_blob_sha": "7003704aeafac0bd749cb5f4d2ef4e8166030244",
+    "expected_bytes": 1058,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 1058,
+    "sha256": "4d674fc08308c97927dd8817c429e0f7ab019b345b57e681c0d9ce56a10c2717",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F06.md",
+    "git_blob_sha": "fe1c1a59dcc22ab52a1b6cda11634860ad5447e0",
+    "expected_bytes": 798,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 798,
+    "sha256": "1c1547d2e0d81b59e7f198a29916f3a871e2ef8f8230f56e2fcf63eed3b0b5a2",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F07.md",
+    "git_blob_sha": "8dd241e4bd6fb1a77fa3dfea50c904910456083e",
+    "expected_bytes": 803,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 803,
+    "sha256": "86b3f1e27bc499a13d067706230c65769e6db13934c99b2fe7c0087cc47570a5",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F08.md",
+    "git_blob_sha": "6fa6207b691b02c129dcb512b268114bfbc15e8b",
+    "expected_bytes": 23738,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 23738,
+    "sha256": "e3a3bb2fa6e2946cb7a85e97604f79abaa751973db7cf83da3e82cf05f6cc8d3",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F09.md",
+    "git_blob_sha": "43ff1c50e3aecd0c8ecd5f40dc7fd3e4fb10140d",
+    "expected_bytes": 703,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 703,
+    "sha256": "38f469811ea2cc4c8349cedcb7b26c343cd3ffc148c1c6d8f3b3b9057bb61ab3",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F10.md",
+    "git_blob_sha": "3780128399d59e0b00075b595a54ae8ba53d0484",
+    "expected_bytes": 632,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 632,
+    "sha256": "de139022ef33de0aa0101dcbe39c94bab2aeb7f022348655829825c6c2ae85e5",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F11.md",
+    "git_blob_sha": "6e92c9ac5778b393582a6bde9b29a2d3ab38835d",
+    "expected_bytes": 1775,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 1775,
+    "sha256": "b9034e5b8c737bcea5bd5ff74c9055095524e2ad417e0a540bb0fe65156b83ab",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F12.md",
+    "git_blob_sha": "30a31cc9b2c650c4422d7744c6df2e09b255875c",
+    "expected_bytes": 3569,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 3569,
+    "sha256": "3e7469254849f52c0fcfbcbbbbc25b365ac5446d4d03387ab3003fca5bc9cc59",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F13.md",
+    "git_blob_sha": "d7f6698b2e80e1ed66a4df6825936e894b74b76f",
+    "expected_bytes": 2861,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 2861,
+    "sha256": "b624f155d6dcacb43da7b4a70205a28880f04fdddb20372d46f5a38bf9039668",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F14.md",
+    "git_blob_sha": "3dc95d29343edf0c2a9f2b819fe9130efd655e9f",
+    "expected_bytes": 1554,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 1554,
+    "sha256": "54a007eceefa13ed08547194e41aeab6e60467c20b9687fee9827a51e627ad9c",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F15.md",
+    "git_blob_sha": "223f34331101eaa7065c829fef736edecc61abed",
+    "expected_bytes": 4752,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 4752,
+    "sha256": "199f653131412680b2a16b2ecb04833f19455f5bbcda7ef5a5a0664277eaa06e",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/SAD-00.md",
+    "git_blob_sha": "0ba6ca78cc71741280154542427b12739325769c",
+    "expected_bytes": 5269,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 5269,
+    "sha256": "d79f51e5f2d3acb839ff7e4e74601b6881b8532477fb23ee7ba65ebe5dc3ad24",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-attachment-r3-cdcf/合订增量设计.md",
+    "git_blob_sha": "876069425bae5dc0e9b9c589d0906f3c8bf2ff7a",
+    "expected_bytes": 53420,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 53420,
+    "sha256": "8e4d165c99b3480a6abbca55dbe3c2933c4ecb23a8155b738b0eaa4f65d99793",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-control-plane-performance.md",
+    "git_blob_sha": "8a4ff7d164e22f94d9dfa8164ff0345f593e17c1",
+    "expected_bytes": 6976,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 6976,
+    "sha256": "6406cb7996dd8ad9f88e9d8fa93ccee6f8fc4ab4114c52f5dad6935263196b2a",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-g0-source-review.md",
+    "git_blob_sha": "413d6e509ea9f720040c43dd8b310d18741709c3",
+    "expected_bytes": 5273,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 5273,
+    "sha256": "bf5206694fa5a1cef16bb2ae4772d53b9630eaf30eb451ce38ae5ebb9fadfec5",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-g1-test-registry-candidate.md",
+    "git_blob_sha": "9386dc3ca0ae9c92165a8a51d8ce39c9d1cb6be2",
+    "expected_bytes": 2598,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 2598,
+    "sha256": "a947767913a1f987c9293b5cdea1a3352bf82c3da4c0ca0ae22f3491849725a8",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-revisions.md",
+    "git_blob_sha": "bd29ded9e36968bf1338f18c64bc1e0f66b089ab",
+    "expected_bytes": 787,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 787,
+    "sha256": "e74514e16718bf70e4f94d15ef52961dd703f430a21be0928635646cc8b54421",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2-test-registry-candidate.json",
+    "git_blob_sha": "49501620bd0c3980c9ef4aadb0dbf4175dc30bb6",
+    "expected_bytes": 64111,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 64111,
+    "sha256": "4b19a37b31bfe5ff86e361237c2d7c116c7efa0e4dae62e58f5e357d0fdd35b4",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F01_原生启动与平台HAL.md",
+    "git_blob_sha": "89fab2dd3a49d44e0fcb4ae41ad5823243ab2c76",
+    "expected_bytes": 47623,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 47623,
+    "sha256": "8902b89b79fe38a934fba22c1cbf710ccecb27d736333127f538d11e0aa6e41a",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F02_CPU调度与进程管理.md",
+    "git_blob_sha": "824a373a48fc04f77f951062cffe0fde0947b169",
+    "expected_bytes": 21948,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 21948,
+    "sha256": "473d3c72c4c75ab1be524875a49e2060fe7791e2770fbfe60e2ca84383b5dacc",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F03_内存管理与地址空间.md",
+    "git_blob_sha": "1cce94e82b6d68261b6219042127968f8c36955b",
+    "expected_bytes": 19523,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 19523,
+    "sha256": "c2628ce2d047a47a4be5e4c40a5fb69896da6331493fb6cce9b4b5f7305301e7",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F04_系统调用与IPC.md",
+    "git_blob_sha": "abb3b0377f5b16b83a005203507f23837d86448d",
+    "expected_bytes": 38521,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 38521,
+    "sha256": "01d447807a2b7fea800c90da4fa16c88cc54c6d2e20ce835e9cdb312f71bd563",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F05_文件系统与持久事务.md",
+    "git_blob_sha": "cc9bb45cbdb55e05c7c8bf33913e01caa737ab62",
+    "expected_bytes": 58733,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 58733,
+    "sha256": "9dc14ef780922ce7464619461b3bac99ca6bd79bdefa99330c970f3ebe5246e7",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F06_不可变快照与可信恢复.md",
+    "git_blob_sha": "8a8119e8cff8bed0aedc46ce4556551e8d6483c4",
+    "expected_bytes": 30256,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 30256,
+    "sha256": "15bc55f9ee4c86b9cf2d98b42c4b10932b6d19a0a531bc40c8da90ffdfe618e3",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F07_原生网络与认证隔离.md",
+    "git_blob_sha": "e7e1ee4f808322d0e0a88441a8a514d0976ef650",
+    "expected_bytes": 34913,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 34913,
+    "sha256": "ddfeb5921cdcb5514d071d5a483251b6cd215f0c4f68b57b6e28a6c37adffc54",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F08_设备驱动中断与IO.md",
+    "git_blob_sha": "a167f82935799159f656c3447fe55302189d66a0",
+    "expected_bytes": 22625,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 22625,
+    "sha256": "5ebb83686998fec26ca65717e05bf9a07aa34b44d7a1315fc6542e4cd514f562",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F09_时钟与定时器.md",
+    "git_blob_sha": "cf0efe6dbc94f9931dfa1dbe1e9bca296153c7d5",
+    "expected_bytes": 6864,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 6864,
+    "sha256": "5259127e9043f8b371cff2f0dbe580d27e3e2ac814763b42b56630cc847bc951",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F10_能耗代理与后台预算.md",
+    "git_blob_sha": "994df577c96fb6078d6bf86f3fa5adbb25847cb2",
+    "expected_bytes": 6844,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 6844,
+    "sha256": "1cb5856ec8bbdada98016dea1c2785228ad0a5ffe927c171789bfaa6a2140b87",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F11_AI控制平面与策略闭环.md",
+    "git_blob_sha": "2be95f9574b7466d1cc2a9c87392eac7b358b29a",
+    "expected_bytes": 100812,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 100812,
+    "sha256": "e240a4e0fc6184cca947cffb02a947be0409008e197faa72080dc2acd110f2b3",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F12_并发机制与分片资源账本.md",
+    "git_blob_sha": "9279371f942e6c3f7ff8c47ae7d9926cc763e90e",
+    "expected_bytes": 37369,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 37369,
+    "sha256": "c3614b09114ec45b1217796206c2fd56edb604a7a7418a2fd2ce44ed846db2f9",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F13_统一安全底座与审计.md",
+    "git_blob_sha": "e7491384b9e0b732204b06ebf840069ce3ebd4c8",
+    "expected_bytes": 83817,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 83817,
+    "sha256": "a7feb665b84061d5227891b433acbdc9578285fe540a0ef084f2167862d3754d",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F14_诊断故障恢复与安全执行.md",
+    "git_blob_sha": "6c9c293c7db2097ca0ec657dff3deef049643db0",
+    "expected_bytes": 20261,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 20261,
+    "sha256": "c1172d6549ce45f6044f0fd30580ab3fdd56bee397064172406da853131e181e",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/01_功能设计/F15_验证验收与工程交付.md",
+    "git_blob_sha": "3201ca0fdb7ac1ebab0b9b7efb0d05fa311ee352",
+    "expected_bytes": 81541,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 81541,
+    "sha256": "ababcd943e77027da3c131e318ca6413371835399ee0face17a965c145ed767f",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/02_复核附件/SHA256SUMS.txt",
+    "git_blob_sha": "3577634bb2003f2b3d58a24323c8c27ed220c84c",
+    "expected_bytes": 4997,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 4997,
+    "sha256": "a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/02_复核附件/复核报告.md",
+    "git_blob_sha": "51d69fdcf6d1399433895ea0ed726350fec17125",
+    "expected_bytes": 5059,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 5059,
+    "sha256": "268436a5560439fd86563ce9f6828d591aa7acead96820cd4460fffbb896219d",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/02_复核附件/版本兼容矩阵.md",
+    "git_blob_sha": "a38c6cbee66c109b54c6b06446f00dc2b8378ba9",
+    "expected_bytes": 8699,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 8699,
+    "sha256": "e0dc7b1f33c6286ecb52a746a461f8df6654085d3e99fa60c64cf40f655840a6",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/02_复核附件/验收矩阵.md",
+    "git_blob_sha": "d78d84b44bb2a2abc218fdbb19f34508fb2e61ce",
+    "expected_bytes": 69038,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 69038,
+    "sha256": "54a8594be56cf3ec901d89193169e7aaab6f2c67e52bc2382ff6374a1acfa864",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/README_设计文档索引.md",
+    "git_blob_sha": "6b6bebdb082ec4db6a591f61ceccd929cd0a761d",
+    "expected_bytes": 45368,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 45368,
+    "sha256": "635c93e1d98b66a92c85211f22a0a645ec3b7afff7f7811d9f7d54e74512173c",
+    "git_blob_match": true
+  },
+  {
+    "path": "docs/design/v0.30.2/SAD-00_总体架构设计.md",
+    "git_blob_sha": "944d3583a2d4bdf8fd6ff49b30a02118190bd6fa",
+    "expected_bytes": 56816,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "actual_bytes": 56816,
+    "sha256": "536a88d2be6a713bf3e3c98cf91593ee3fb3bd677790ab6471cf8faac094ac0a",
+    "git_blob_match": true
+  }
+]

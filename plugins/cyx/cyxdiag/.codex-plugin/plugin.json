@@ -1,0 +1,40 @@
+{
+  "author": {
+    "email": "cyllor@gmail.com",
+    "name": "Robbin Ha"
+  },
+  "description": "CyxiaOS Diagnostics: evidence-driven fault isolation, reproduction, root cause analysis, observability and regression verification.",
+  "interface": {
+    "brandColor": "#203C70",
+    "capabilities": [],
+    "category": "Productivity",
+    "defaultPrompt": [
+      "使用 CyxDiag 对此 CyxiaOS 故障进行证据驱动的根因分析，区分症状、假设与已确认根因。",
+      "使用 CyxDiag 结合日志、转储及源码定位内核或并发问题，并给出最小复现与回归判据。",
+      "使用 CyxDiag 对 AI 控制面或异构自治集群异常进行诊断，检查统一架构基线和故障传播路径。"
+    ],
+    "developerName": "Robbin Ha",
+    "displayName": "CyxDiag",
+    "longDescription": "个人私有诊断插件，覆盖根因、内核、内存、并发、性能、硬件、分布式、AI、系统服务、日志遥测、构建链接、回归及故障复现验证。以证据、可证伪假设和统一架构基线为核心，默认只读诊断。",
+    "shortDescription": "CyxiaOS 专属问题定位与故障诊断"
+  },
+  "keywords": [
+    "cyxiaos",
+    "diagnostics",
+    "root-cause-analysis",
+    "debugging",
+    "kernel",
+    "memory",
+    "concurrency",
+    "performance",
+    "hardware",
+    "distributed-systems",
+    "ai-control-plane",
+    "telemetry",
+    "build",
+    "regression"
+  ],
+  "name": "cyxdiag",
+  "skills": "./skills/",
+  "version": "1.2.1"
+}

@@ -1,0 +1,11 @@
+[
+  {
+    "id": "AR303-SEC-02-COMPAT",
+    "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/版本兼容矩阵.md",
+    "old": "| advisor_epoch | 分析者实例 | 确定性授权、发布或已受理义务 |",
+    "new": "| advisor_epoch / security_epoch | 运营脑 / 安全脑各自实例 | 确定性授权、发布或已受理义务 |",
+    "reason": "配套摘要同步双脑独立代际，唯一详细语义仍归F11；不增加wire字段。",
+    "status": "PROPOSED_TEXT_INTEGRATED",
+    "runtime_status": "NOT_RUN"
+  }
+]
