@@ -3,7 +3,7 @@
 @@ -117,6 +117,14 @@
          }
      }
- 
+
 +    pub(super) fn size(&self) -> (i32, i32) {
 +        (self.width, self.height)
 +    }
@@ -19,14 +19,14 @@
 +++ b/src/wayland/mod.rs
 @@ -16,6 +16,7 @@
  };
- 
+
  mod buffer;
 +mod damage;
  use buffer::WaylandBuffer;
- 
+
  struct State;
 @@ -269,16 +270,22 @@
- 
+
      pub fn present(self) -> Result<(), SoftBufferError> {
          let imp = self.stack.into_container();
 -        let (width, height) = imp
@@ -57,4 +57,5 @@
 +        imp.present_with_damage(region.as_slice())
      }
  }
- 
+
+# End of patch

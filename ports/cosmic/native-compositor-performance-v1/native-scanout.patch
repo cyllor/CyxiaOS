@@ -31,7 +31,7 @@
 @@ -142,6 +144,11 @@
          self.observe_first_frame = observe;
      }
- 
+
 +    /// Pixman provides native B,G,R,unused bytes for the fixed XRGB scanout.
 +    pub fn use_native_bgrx(&mut self) {
 +        self.native_bgrx = true;

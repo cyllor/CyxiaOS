@@ -4,7 +4,7 @@
   "before": "1cd212203921b09a0ea713783c59ad02cb0847b1066b9980aabcd662d05f251e",
   "after": "bea3ccca2e6d663df3fa9a431536d85dab4105ebb88aa04343f32dbc1dc89184",
   "manifest_sha256": "a7913cc3c00920112bfb7fc74e0bc658a5501fab83ef278a69f9fac4949d8cb4",
-  "patch_sha256": "0d8ea1e80db599f2c485351b22097c24e6a04ae7ca7a9f50cb79e42fa00a6805",
+  "patch_sha256": "3eec5a41e8d025e183e6778cfb0336a463b4ea3f96b317cb5489e0724a2b6c44",
   "projects": {
     "app": {
       "Cargo.toml": {
