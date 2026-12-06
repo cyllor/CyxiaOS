@@ -105,7 +105,10 @@ def rng_completions(path, base, *, rejected):
             elif "memory_region_ops_write " in line:
                 row = TRACE.search(line)
                 if row and int(row[2], 16) == base + 0x70:
-                    active = int(row[3], 16) == 15
+                    next_active = int(row[3], 16) == 15
+                    if active and not next_active:
+                        require(not any(pending.values()), "unmatched RNG pop at active interval boundary")
+                    active = next_active
     if not rejected:
         require(len(sources) == 1 and returned, "no positive-length entropy descriptor returned by QEMU")
     return returned
@@ -134,14 +137,45 @@ def check_accepted_ring(writes, mode):
             f"driver feature writes disagree with {mode}: low={low} high={high}")
     statuses = [value for offset, value in writes if offset == 0x70]
     require(statuses == [0, 3, 11, 15, 0], f"RNG did not negotiate, activate and reset: {statuses}")
-    setup = writes[writes.index((0x70, 11)) + 1:writes.index((0x70, 15))]
+    negotiation = writes.index((0x70, 3))
+    features_ok = writes.index((0x70, 11))
+    driver_ok = writes.index((0x70, 15))
+    reset = next(index for index in range(driver_ok + 1, len(writes)) if writes[index] == (0x70, 0))
+    setup = writes[features_ok + 1:driver_ok]
+    # This diagnostic observes a single split-ring queue, not a general
+    # transport policy. A queue-zero selection for reset readback is legal.
+    config_offsets = QUEUE_ADDRESSES | {0x38, 0x44}
+    for index, (offset, value) in enumerate(writes):
+        if offset in (0x20, 0x24):
+            require(negotiation < index < features_ok, "driver features written outside negotiation")
+        elif offset in config_offsets:
+            require(features_ok < index < driver_ok, "queue configuration outside setup")
+        elif offset == 0x30:
+            require(value == 0, "RNG selected a different queue")
+        elif offset == 0x50:
+            require(driver_ok < index < reset and value == 0,
+                    "RNG notified outside its active queue")
     require([(offset, value) for offset, value in setup if offset == 0x30] == [(0x30, 0)]
             and setup[-1:] == [(0x44, 1)], "RNG queue zero was not selected and armed before DRIVER_OK")
-    registers = dict(setup[setup.index((0x30, 0)) + 1:])
-    require(QUEUE_ADDRESSES <= registers.keys() and registers.get(0x38, 0) > 0,
-            "RNG ring size or addresses were not programmed")
+    selection = setup.index((0x30, 0))
+    require(not any(offset in config_offsets for offset, _ in setup[:selection]),
+            "RNG programmed queue before selection")
+    programmed = [(offset, value) for offset, value in setup[selection + 1:] if offset in config_offsets]
+    require(len(programmed) == len(config_offsets) and {offset for offset, _ in programmed} == config_offsets,
+            "RNG queue registers missing or repeated")
+    registers = dict(programmed)
+    require(all(0 <= word < 2**32 for word in registers.values()), "RNG register word out of range")
+    size = registers[0x38]
+    require(0 < size <= 32768 and size & (size - 1) == 0, "invalid split-ring size")
     addresses = [registers[lo] | (registers[lo + 4] << 32) for lo in (0x80, 0x90, 0xa0)]
-    require(len(set(addresses)) == 3 and all(addresses), "RNG ring addresses are empty or overlap")
+    event_bytes = 2 if mode == "linux-event-idx" else 0
+    lengths = (16 * size, 4 + 2 * size + event_bytes, 4 + 8 * size + event_bytes)
+    require(all(address and address % align == 0 and address + length <= 2**64
+                for address, align, length in zip(addresses, (16, 2, 4), lengths)),
+            "invalid split-ring address, alignment or extent")
+    ranges = sorted((address, address + length) for address, length in zip(addresses, lengths))
+    require(all(left[1] <= right[0] for left, right in zip(ranges, ranges[1:])),
+            "RNG split-ring extents overlap")
 
 
 def rng_address(qmp):
