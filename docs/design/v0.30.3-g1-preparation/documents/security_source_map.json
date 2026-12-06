@@ -1,0 +1,50 @@
+{
+  "date": "2026-12-06",
+  "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+  "direction": "统一 CPU 调度、控制面可选接入；仅此用户方向 Accepted",
+  "inputs": [
+    {
+      "path": "v0303_work/output/CyxiaOS-V0.30.3/01_功能设计/F11_AI控制平面与策略闭环.md",
+      "bytes": 108118,
+      "sha256": "5c1b62c0781c0f16a4285c4f1bbe10f7e7b1809fb183365c74fb073d15632991",
+      "use": "F11 §6.4–6.7、§13.1；建议流、接入与双脑所有者"
+    },
+    {
+      "path": "v0303_work/output/CyxiaOS-V0.30.3/01_功能设计/F13_统一安全底座与审计.md",
+      "bytes": 92263,
+      "sha256": "4bf04f02fb4bf22e79297e58094f83c3dd35b77e7bce46b23ad60b142ce30bdd",
+      "use": "F13 安0.14／安0.17；真实来源和权限门"
+    },
+    {
+      "path": "v0303_work/output/CyxiaOS-V0.30.3/01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "bytes": 25513,
+      "sha256": "144087c3c3750783664454f4d839a5c4bf060afd77cf9206cd8e2e3957c27f64",
+      "use": "F14 §10.9；恢复意图与原义务"
+    },
+    {
+      "path": "v0303_work/output/CyxiaOS-V0.30.3/02_架构审核/ICD_跨册接口契约.md",
+      "bytes": 5428,
+      "sha256": "dfb52997809e125951a58d21c755d2ade6b453db706f8b107065b69e5b1595b2",
+      "use": "语义接口和冻结条件"
+    },
+    {
+      "path": "v0303_work/output/CyxiaOS-V0.30.3/02_架构审核/AVP_架构验证计划.md",
+      "bytes": 7964,
+      "sha256": "372038548c1ae8f588dfaa62acc0b27522a0dcbbd6134b7553fd9815b672c088",
+      "use": "V303-ARCH-102／103／104／108"
+    },
+    {
+      "path": "v0303_work/output/CyxiaOS-V0.30.3/02_架构审核/新增架构验证候选.json",
+      "bytes": 6150,
+      "sha256": "7adc3547bd95f78b80abf831cfc35b330bf23f6be324dca0245da307bf3a679a",
+      "use": "原 8 项候选身份，未改状态"
+    },
+    {
+      "path": "v0303_g1_work/sources/git/crates/kernel-core/src/control_plane/security_finding.rs",
+      "bytes": 52332,
+      "sha256": "d3690a42e47c79841fbc954f91224c19464e1cb95a90f6d0c952c2fe4a9eb311",
+      "use": "真实源码观察：FindingKey／FindingCustody／high_water；未运行"
+    }
+  ],
+  "limitations": "引用上一轮完整设计及固定源码；新增契约 Proposed，模型与源码未建立精化证明。"
+}

@@ -1,5 +1,29 @@
 # CyxiaOS 设计文档
 
+## V0.30.3 完整设计与 G1 准备
+
+最新完整设计包括 SAD-00、F01–F15、Word/Markdown、架构审核和来源追溯，延续用户确认的统一 CPU 调度、控制面可选接入方向。 [V0.30.3 设计索引](v0.30.3/README_设计文档索引.md) · [G1 准备索引](v0.30.3-g1-preparation/README_G1准备索引.md)
+
+方向为 Accepted；细化契约为 Proposed。G0 `REVIEW_PENDING`、G1 `NOT_READY`，正式 `MODEL_CHECK`、G2/G3/G4-QEMU/G5-ARCH 仍为 `NOT_RUN`。准备包保留 207 项设计身份、九个接口族的 72 项冻结核对条件和 14 个未绑定部署参数；附带六个有限模型及其辅助运行记录，不将其提升为正式或原生验收。
+
+主包现采用 Linux 应用兼容纳入修订，当前文件身份以主包清单与散列为准；原完整包、审核与修订证据按各自原始对象保留追溯。G1 准备包、V0.30.2 R2/R3 与下列历史代码和验收基线保留。文档合入不更改软件 `VERSION`、旧 wire/media、机器 TestRegistry 或历史运行结论。 [主包合入与复现](../implementation/v0303-linux-compatibility-integration.md) · [首次同步记录](../implementation/v0303-design-skills-ci-sync.md) · [准备检查 CI](../../.github/workflows/v0303-preparation.yml) · [R2/R3 并存入口](v0.30.2-revisions.md)
+
+从仓库根目录复现准备检查：
+
+```sh
+python3 -B docs/design/v0.30.3-g1-preparation/tools/run_all.py --output results/reproduced
+```
+
+使用 Python 3.10+ 标准库。输出位于准备包内新的或空的子目录，命令成功不代表 G1 冻结完成。
+
+## V0.30.3 Linux 应用兼容专章
+
+兼容专章已纳入 V0.30.3 主设计包，采用同 ISA Linux 用户 ABI 前端、固定运行时和原生资源后端，候选目标先形成原始动态 CLI，再分别验收网络、桌面和平台扩展。当前修订 0.3 的变化为主包归属、来源定位与分册同步，技术方案延续 0.2；状态保持 `Proposed`，新增兼容运行全部 `NOT_RUN`。
+
+修订 0.2 对原审计 P2 `LAC-AUD-001` 拆分当前切片实现前设计/来源/有限试验配置冻结与阶段退出/能力启用的运行证明，修订 0.3 保留该边界。原审计始终绑定 0.1，0.2 的定点静态复核不冒绑新对象；正式关闭登记独立进行。V01–V05 仍为待运行补证场景。机器清单核对文件摘要、对象身份、阶段依赖和需求/测试映射，不替代兼容验收或正式工程门。
+
+[专章索引](v0.30.3/04_Linux应用兼容/README.md) · [当前提案 0.3](v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md) · [修订对照](v0.30.3/04_Linux应用兼容/REVISION_NOTES.md) · [机器清单](v0.30.3/04_Linux应用兼容/manifest.json) · [主包合入与复现](../implementation/v0303-linux-compatibility-integration.md) · [集成前 0.2 快照](v0.30.3-linux-app-compatibility/README.md)
+
 ## V0.30.2 设计草案
 
 当前设计入口包含总体架构、15份功能分册及复核附件，Word与Markdown同步。`attachment-r2`（2026-12-05）根据架构审核补齐本地底座与可选接入、原生统一调度、恢复及验收边界；所有合格CPU可跑业务，容量由能力与部署配置约束。状态为`DRAFT`，G1为`NOT_READY`，运行验收均`NOT_RUN`。 [V0.30.2 文档索引](v0.30.2/README_设计文档索引.md)

@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "artifact_kind": "linux_application_compatibility_design_chapter",
+  "package_id": "CyxiaOS-V0.30.3-LAC",
+  "proposal_revision": "0.3",
+  "date": "2026-12-06",
+  "status": "Proposed",
+  "runtime_validation": "NOT_RUN",
+  "source_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
+  "formal_gates": {
+    "G0": "REVIEW_PENDING",
+    "G1": "NOT_READY",
+    "G2": "NOT_RUN",
+    "G3": "NOT_RUN",
+    "G4-QEMU": "NOT_RUN",
+    "G5-ARCH": "NOT_RUN",
+    "MODEL_CHECK": "NOT_RUN"
+  },
+  "proposal": {
+    "path": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
+    "revision": "0.3",
+    "sha256": "8f72b9140396295c3c46b85a87a319be33ddcbb0994e0360d3ed204c9d1617c2"
+  },
+  "audit": {
+    "path": "CyxiaOS-V0.30.3-Linux-App-Compatibility-CyxAudit.md",
+    "source_history_path": "history/cyxaudit-r0.1.md",
+    "source_sha256": "e63084069dc4e1d67c239297ad9069f3a7335b1d02433eff34cbf58b6fb7198a",
+    "reviewed_proposal": {
+      "path": "history/proposal-r0.1.md",
+      "revision": "0.1",
+      "sha256": "39494e95309bc2d34c8f7745efe0993c4eda13214430521ac6bb9d8402e6cf8e"
+    },
+    "findings": [
+      {
+        "id": "LAC-AUD-001",
+        "severity": "P2",
+        "original_status": "OPEN",
+        "revision_status": "STATIC_CLOSURE_CANDIDATE",
+        "closure_review": "PENDING",
+        "reference": "REVISION_NOTES.md"
+      }
+    ]
+  },
+  "source_inputs": [
+    {
+      "kind": "proposal",
+      "original_filename": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
+      "history_path": "history/proposal-r0.1.md",
+      "sha256": "39494e95309bc2d34c8f7745efe0993c4eda13214430521ac6bb9d8402e6cf8e",
+      "bytes": 70528
+    },
+    {
+      "kind": "audit",
+      "original_filename": "CyxiaOS-V0.30.3-Linux-App-Compatibility-CyxAudit.md",
+      "history_path": "history/cyxaudit-r0.1.md",
+      "sha256": "e63084069dc4e1d67c239297ad9069f3a7335b1d02433eff34cbf58b6fb7198a",
+      "bytes": 22773
+    }
+  ],
+  "verification_plan": {
+    "path": "verification_plan.json",
+    "sha256": "f71d7c9a03282a20956241647469c50c759358017817efe9c2794e2fd7f38339"
+  },
+  "preserved_baselines": [
+    {
+      "repository_path": "docs/design/v0.30.3-g1-preparation",
+      "tracked_file_count": 66,
+      "policy": "BYTE_IDENTICAL_TO_SOURCE_COMMIT"
+    }
+  ],
+  "static_validation_scope": "资料身份、摘要、计划状态、阶段依赖与引用映射；不证明自然语言全部语义、实现、运行兼容或正式门。",
+  "excluded_self_referential_files": [
+    "manifest.json",
+    "SHA256SUMS.txt"
+  ],
+  "files": [
+    {
+      "path": "CyxiaOS-V0.30.3-Linux-App-Compatibility-CyxAudit.md",
+      "bytes": 23675,
+      "sha256": "40b78c666be8a9b0c24ca73c38bcfc48cd44ae0e71dd3386a36358586a11d463"
+    },
+    {
+      "path": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.docx",
+      "bytes": 90402,
+      "sha256": "4807a69d753cc9e06f31dc553d84c7fcb7fbbef883876a188244da69477b813b"
+    },
+    {
+      "path": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
+      "bytes": 85961,
+      "sha256": "8f72b9140396295c3c46b85a87a319be33ddcbb0994e0360d3ed204c9d1617c2"
+    },
+    {
+      "path": "INTEGRATION_NOTES.md",
+      "bytes": 2230,
+      "sha256": "311dcb144600b59254bb4cd017b397ac893f5af806626c441373efe29580d6f6"
+    },
+    {
+      "path": "README.md",
+      "bytes": 2252,
+      "sha256": "f1d06ff3ccaf1b8493482b93a59e28e47cd5479a86858f46d30be34a13a4eebb"
+    },
+    {
+      "path": "REVISION_NOTES.md",
+      "bytes": 6972,
+      "sha256": "2e87dd2822ad3df34602a42f38c6a8f2899a5bfcfe028beb2b2ee5f486183883"
+    },
+    {
+      "path": "history/README.md",
+      "bytes": 1613,
+      "sha256": "47db1b09227e33a2b60f853b87f1138214cd941b1ee2754b00fdff30b37ad224"
+    },
+    {
+      "path": "history/SHA256SUMS-r0.2.txt",
+      "bytes": 831,
+      "sha256": "c37f44cf30079976e71f1c2a8f7642770e5b5f28d4c1f7ee949d19196cce2ac6"
+    },
+    {
+      "path": "history/cyxaudit-r0.1.md",
+      "bytes": 22773,
+      "sha256": "e63084069dc4e1d67c239297ad9069f3a7335b1d02433eff34cbf58b6fb7198a"
+    },
+    {
+      "path": "history/manifest-r0.2.json",
+      "bytes": 4012,
+      "sha256": "414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc"
+    },
+    {
+      "path": "history/proposal-r0.1.md",
+      "bytes": 70528,
+      "sha256": "39494e95309bc2d34c8f7745efe0993c4eda13214430521ac6bb9d8402e6cf8e"
+    },
+    {
+      "path": "history/proposal-r0.2.md",
+      "bytes": 85582,
+      "sha256": "dead27a062f90add8404f22fd240287477f0026c22edeb021fd347d4d35d7abd"
+    },
+    {
+      "path": "history/verification-plan-r0.2.json",
+      "bytes": 49394,
+      "sha256": "a2d743be426a6ab97a5205eb30aeccc16d58cfcc106ea24b658e55a4aebb81ec"
+    },
+    {
+      "path": "verification_plan.json",
+      "bytes": 49394,
+      "sha256": "f71d7c9a03282a20956241647469c50c759358017817efe9c2794e2fd7f38339"
+    }
+  ],
+  "integration": {
+    "revision": "linux-app-integration-r1",
+    "source_commit": "786c3243b25cfa4c96f4bc5f22876cb4da3dd76e",
+    "parent_package": "docs/design/v0.30.3",
+    "original_package_path": "docs/design/v0.30.3-linux-app-compatibility",
+    "original_manifest_sha256": "414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc",
+    "tracking_record": "../03_来源与追溯/Linux兼容合入记录.json",
+    "history_proposal_0_2": "history/proposal-r0.2.md",
+    "history_verification_plan_0_2": "history/verification-plan-r0.2.json",
+    "current_review": "../02_架构审核/Linux兼容合入复核.md",
+    "review_status": "STATIC_INTEGRATION_REVIEW_COMPLETED"
+  }
+}

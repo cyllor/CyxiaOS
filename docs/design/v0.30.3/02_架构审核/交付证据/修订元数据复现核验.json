@@ -1,0 +1,139 @@
+{
+  "issue": "V303-DATA-06 post-patch summary changed by assembler; exact edit metadata stale",
+  "body_sha256_before": "c5566fb04a12d02bc87a757f7efc537cd0a4db21c7b64734659d1f74e9416b69",
+  "actions": [
+    {
+      "path": "v0303_work/review/data_patches.json",
+      "previous_new": "职责与范围：保留原127个稳定ID、初版32个V302用例及R1引入的12个V302-CP用例；汇入R3的8个V302-DB与20个CDCF候选，形成199项设计验收目录。统一CPU、控制面可选接入、本地独立运行、配置/权限/预算/故障、容器/虚拟化、确定性底座及驱动兼容的证明分别登记；新增机器编码仍待冻结，全部本版运行结果NOT_RUN。",
+      "final_new": "职责与范围：保留原127个稳定ID、初版32个V302用例及R1引入的12个V302-CP用例；汇入R3的8个V302-DB与20个CDCF候选，形成199项继承设计验收目录；另列本轮8项V303候选，总计207项设计条目。统一CPU、控制面可选接入、本地独立运行、配置/权限/预算/故障、容器/虚拟化、确定性底座及驱动兼容的证明分别登记；新增机器编码仍待冻结，全部本版运行结果NOT_RUN。",
+      "new_sha256": "84a5b01128278b66911e61eadbe70e8e8645f57136fc99fbb9731d1f28c1836b"
+    },
+    {
+      "path": "03_来源与追溯/精确修订记录.json",
+      "previous_new": "职责与范围：保留原127个稳定ID、初版32个V302用例及R1引入的12个V302-CP用例；汇入R3的8个V302-DB与20个CDCF候选，形成199项设计验收目录。统一CPU、控制面可选接入、本地独立运行、配置/权限/预算/故障、容器/虚拟化、确定性底座及驱动兼容的证明分别登记；新增机器编码仍待冻结，全部本版运行结果NOT_RUN。",
+      "final_new": "职责与范围：保留原127个稳定ID、初版32个V302用例及R1引入的12个V302-CP用例；汇入R3的8个V302-DB与20个CDCF候选，形成199项继承设计验收目录；另列本轮8项V303候选，总计207项设计条目。统一CPU、控制面可选接入、本地独立运行、配置/权限/预算/故障、容器/虚拟化、确定性底座及驱动兼容的证明分别登记；新增机器编码仍待冻结，全部本版运行结果NOT_RUN。",
+      "new_sha256": "84a5b01128278b66911e61eadbe70e8e8645f57136fc99fbb9731d1f28c1836b"
+    }
+  ],
+  "assembler_change": "Removed the unrecorded F15 summary post-replacement; the final wording now comes directly from data_patches.json. Added a final exact-new occurrence assertion before output.",
+  "body_sha256_after": "c5566fb04a12d02bc87a757f7efc537cd0a4db21c7b64734659d1f74e9416b69",
+  "in_memory_generation_check": {
+    "all_16_markdown_byte_identical": true,
+    "all_27_exact_edit_records_equal": true,
+    "filesystem_write_function_replaced_with_memory_capture": true,
+    "documents": [
+      {
+        "document": "SAD-00",
+        "path": "SAD-00_总体架构设计.md",
+        "reproduced_sha256": "9b08ceafb1412473be080003645d747211c3e5e5f3214c18451135aeb9949222",
+        "existing_sha256": "9b08ceafb1412473be080003645d747211c3e5e5f3214c18451135aeb9949222",
+        "byte_identical": true
+      },
+      {
+        "document": "F01",
+        "path": "01_功能设计/F01_原生启动与平台HAL.md",
+        "reproduced_sha256": "c9f8d89f9b94e67e1a66db7ba93e8fd5b15bb72b867eb8602a1224c8cc771792",
+        "existing_sha256": "c9f8d89f9b94e67e1a66db7ba93e8fd5b15bb72b867eb8602a1224c8cc771792",
+        "byte_identical": true
+      },
+      {
+        "document": "F02",
+        "path": "01_功能设计/F02_CPU调度与进程管理.md",
+        "reproduced_sha256": "ac2d0a983229a04c373ef92b2d6bc8da6dbb6ada9459259283bd4e943f4b5d37",
+        "existing_sha256": "ac2d0a983229a04c373ef92b2d6bc8da6dbb6ada9459259283bd4e943f4b5d37",
+        "byte_identical": true
+      },
+      {
+        "document": "F03",
+        "path": "01_功能设计/F03_内存管理与地址空间.md",
+        "reproduced_sha256": "9cef24b66556ee5506819d050d5b1fc9cf351b68beeaa44b919f1b1017e7decf",
+        "existing_sha256": "9cef24b66556ee5506819d050d5b1fc9cf351b68beeaa44b919f1b1017e7decf",
+        "byte_identical": true
+      },
+      {
+        "document": "F04",
+        "path": "01_功能设计/F04_系统调用与IPC.md",
+        "reproduced_sha256": "9d436b87e33232594fc31382ad43fa17aafc18b76f83bdc34c712fbc32844216",
+        "existing_sha256": "9d436b87e33232594fc31382ad43fa17aafc18b76f83bdc34c712fbc32844216",
+        "byte_identical": true
+      },
+      {
+        "document": "F05",
+        "path": "01_功能设计/F05_文件系统与持久事务.md",
+        "reproduced_sha256": "2811b8bb8bf4ad04d304cada4f85e19218b6b55e97c906e6022f0b3a5b198346",
+        "existing_sha256": "2811b8bb8bf4ad04d304cada4f85e19218b6b55e97c906e6022f0b3a5b198346",
+        "byte_identical": true
+      },
+      {
+        "document": "F06",
+        "path": "01_功能设计/F06_不可变快照与可信恢复.md",
+        "reproduced_sha256": "6c5a66973dd7a102a8e57493783a92e46d07b63571ad80ed06875d8e4b2f45be",
+        "existing_sha256": "6c5a66973dd7a102a8e57493783a92e46d07b63571ad80ed06875d8e4b2f45be",
+        "byte_identical": true
+      },
+      {
+        "document": "F07",
+        "path": "01_功能设计/F07_原生网络与认证隔离.md",
+        "reproduced_sha256": "f5ba0def57fbea6c855b866826d78f04cda6cf5ad8a9324f793fe31ee4df62a7",
+        "existing_sha256": "f5ba0def57fbea6c855b866826d78f04cda6cf5ad8a9324f793fe31ee4df62a7",
+        "byte_identical": true
+      },
+      {
+        "document": "F08",
+        "path": "01_功能设计/F08_设备驱动中断与IO.md",
+        "reproduced_sha256": "82bd761e17f93c761085079c011063b003c3f27f787e79ca023941dd015c209e",
+        "existing_sha256": "82bd761e17f93c761085079c011063b003c3f27f787e79ca023941dd015c209e",
+        "byte_identical": true
+      },
+      {
+        "document": "F09",
+        "path": "01_功能设计/F09_时钟与定时器.md",
+        "reproduced_sha256": "b745f39659ada178e2e43d6e52e63ca50d91af5bc8a78f237a77fffc5740e2a3",
+        "existing_sha256": "b745f39659ada178e2e43d6e52e63ca50d91af5bc8a78f237a77fffc5740e2a3",
+        "byte_identical": true
+      },
+      {
+        "document": "F10",
+        "path": "01_功能设计/F10_能耗代理与后台预算.md",
+        "reproduced_sha256": "7c1ca6ee3908e00c4f53e1c5a5acf01dd788b299ee3a260e8f7732b23371e32d",
+        "existing_sha256": "7c1ca6ee3908e00c4f53e1c5a5acf01dd788b299ee3a260e8f7732b23371e32d",
+        "byte_identical": true
+      },
+      {
+        "document": "F11",
+        "path": "01_功能设计/F11_AI控制平面与策略闭环.md",
+        "reproduced_sha256": "5c1b62c0781c0f16a4285c4f1bbe10f7e7b1809fb183365c74fb073d15632991",
+        "existing_sha256": "5c1b62c0781c0f16a4285c4f1bbe10f7e7b1809fb183365c74fb073d15632991",
+        "byte_identical": true
+      },
+      {
+        "document": "F12",
+        "path": "01_功能设计/F12_并发机制与分片资源账本.md",
+        "reproduced_sha256": "30a71a79d4a4d3afeb3801b79ff642e5826bd013374c541593823c3390955717",
+        "existing_sha256": "30a71a79d4a4d3afeb3801b79ff642e5826bd013374c541593823c3390955717",
+        "byte_identical": true
+      },
+      {
+        "document": "F13",
+        "path": "01_功能设计/F13_统一安全底座与审计.md",
+        "reproduced_sha256": "4bf04f02fb4bf22e79297e58094f83c3dd35b77e7bce46b23ad60b142ce30bdd",
+        "existing_sha256": "4bf04f02fb4bf22e79297e58094f83c3dd35b77e7bce46b23ad60b142ce30bdd",
+        "byte_identical": true
+      },
+      {
+        "document": "F14",
+        "path": "01_功能设计/F14_诊断故障恢复与安全执行.md",
+        "reproduced_sha256": "144087c3c3750783664454f4d839a5c4bf060afd77cf9206cd8e2e3957c27f64",
+        "existing_sha256": "144087c3c3750783664454f4d839a5c4bf060afd77cf9206cd8e2e3957c27f64",
+        "byte_identical": true
+      },
+      {
+        "document": "F15",
+        "path": "01_功能设计/F15_验证验收与工程交付.md",
+        "reproduced_sha256": "c5566fb04a12d02bc87a757f7efc537cd0a4db21c7b64734659d1f74e9416b69",
+        "existing_sha256": "c5566fb04a12d02bc87a757f7efc537cd0a4db21c7b64734659d1f74e9416b69",
+        "byte_identical": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,500 @@
+{
+  "status": "PASS",
+  "plugins": [
+    {
+      "name": "cyxarch",
+      "plugin": {
+        "plugin_id": "plugins_6b085051c0ac8191bfd9f3952ca7b446",
+        "name": "cyxarch",
+        "description": "CyxiaOS Architecture Design: system and subsystem architecture, native platform, AI isolation, interfaces, quality attributes, evolution and governance.",
+        "version": "1.2.1",
+        "current_release_id": "pluginrel_6b1541f327c881919d3633fc64afe2ef",
+        "scope": "USER",
+        "discoverability": "PRIVATE"
+      },
+      "exact_content_match": true,
+      "file_count": 113,
+      "changed_file_count": 20,
+      "checks": [
+        {
+          "path": ".codex-plugin/plugin.json",
+          "sha256": "5e74b77cdb7ab072a8339e5a65f9ade1c898867718edcf2ca3b19a449ecf42ee"
+        },
+        {
+          "path": "README.md",
+          "sha256": "7f1a68bdd117398d57d6a9190987e0cfd572a683b735a861aea9b33a0430d081"
+        },
+        {
+          "path": "skills/cyx-ai-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-architecture-governance/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-communication-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-data-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-distributed-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-evolution-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-hal-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-interface-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-kernel-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-observability-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-overall-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-realtime-performance-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-reliability-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-resource-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-security-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-service-architecture/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyxarch/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyxarch/references/linux-app-compatibility.md",
+          "sha256": "9c5f6c658e24bf5e30b2bf2657aba6670295c025e30603bfc54d16c5ef508d3f"
+        }
+      ]
+    },
+    {
+      "name": "cyxaudit",
+      "plugin": {
+        "plugin_id": "plugins_6b085e9d2e2c8191a9abf935c81597dc",
+        "name": "cyxaudit",
+        "description": "CyxiaOS Architecture Audit: independent architecture review, requirements traceability, conformance, risk assessment, verification evidence and remediation review.",
+        "version": "1.2.1",
+        "current_release_id": "pluginrel_6b1542080514819183e521c9a4f4e333",
+        "scope": "USER",
+        "discoverability": "PRIVATE"
+      },
+      "exact_content_match": true,
+      "file_count": 110,
+      "changed_file_count": 20,
+      "checks": [
+        {
+          "path": ".codex-plugin/plugin.json",
+          "sha256": "8d61a3ff80492f6c6f4bb93a2f256ae92a8ffc30061471c5c1a7d253252dca7b"
+        },
+        {
+          "path": "README.md",
+          "sha256": "0965c4ece5315ed9ed7fa0f72b7d238492881a503f29bc3c6605307565a2cdb2"
+        },
+        {
+          "path": "skills/cyx-ai-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-communication-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-data-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-decision-verification-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-distributed-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-evolution-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-hal-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-interface-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-kernel-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-observability-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-overall-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-realtime-performance-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-reliability-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-resource-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-security-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-service-audit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyxaudit/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyxaudit/references/linux-app-compatibility.md",
+          "sha256": "9c5f6c658e24bf5e30b2bf2657aba6670295c025e30603bfc54d16c5ef508d3f"
+        }
+      ]
+    },
+    {
+      "name": "cyxdev",
+      "plugin": {
+        "plugin_id": "plugins_6b084270b6bc8191b9065ad8d3cd23ef",
+        "name": "cyxdev",
+        "description": "CyxiaOS Development: native kernel and systems implementation, platform adaptation, build, test, debug, refactoring, and version engineering.",
+        "version": "1.2.1",
+        "current_release_id": "pluginrel_6b15421c4a908191855dd42d07f64d01",
+        "scope": "USER",
+        "discoverability": "PRIVATE"
+      },
+      "exact_content_match": true,
+      "file_count": 39,
+      "changed_file_count": 15,
+      "checks": [
+        {
+          "path": ".codex-plugin/plugin.json",
+          "sha256": "1c0fda5d870c1726b6d279bfd1af3feedcc17d8f59b00de275a1d327e4ef4568"
+        },
+        {
+          "path": "README.md",
+          "sha256": "8a332775d448dd9474d10d0369ef2604fab5793e1e0f32e47ed9d92ce947e6aa"
+        },
+        {
+          "path": "skills/cyx-ai-systems-dev/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-build-dev/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-debug-dev/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-distributed-dev/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-hardware-dev/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-low-level-dev/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-native-kernel-dev/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-refactor-dev/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-system-services-dev/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-test-dev/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-version-dev/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyxdev/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyxdev/references/linux-app-compatibility.md",
+          "sha256": "9c5f6c658e24bf5e30b2bf2657aba6670295c025e30603bfc54d16c5ef508d3f"
+        }
+      ]
+    },
+    {
+      "name": "cyxreview",
+      "plugin": {
+        "plugin_id": "plugins_6b0840ce2570819193d3748c97959b2c",
+        "name": "cyxreview",
+        "description": "CyxiaOS Code Review: evidence-driven native systems, security, concurrency, performance, architecture and regression review.",
+        "version": "1.2.1",
+        "current_release_id": "pluginrel_6b15422da6cc8191bd78c06223f7e188",
+        "scope": "USER",
+        "discoverability": "PRIVATE"
+      },
+      "exact_content_match": true,
+      "file_count": 31,
+      "changed_file_count": 10,
+      "checks": [
+        {
+          "path": ".codex-plugin/plugin.json",
+          "sha256": "66d4d4eefbc4f568ad2b382abaad15821dea7c747412917b861381b3929b7218"
+        },
+        {
+          "path": "README.md",
+          "sha256": "53b4f0fcab10d1f32a5b4ee5a04e215bec0b1cdc04f01624aa5d045ce6ed2a8a"
+        },
+        {
+          "path": "skills/cyx-architecture-review/references/architecture-baseline.md",
+          "sha256": "7add66ca69f73ad39726b172d95894dcbe47acadf83d9675ed3afc3c8b12e443"
+        },
+        {
+          "path": "skills/cyx-concurrency-review/references/architecture-baseline.md",
+          "sha256": "7add66ca69f73ad39726b172d95894dcbe47acadf83d9675ed3afc3c8b12e443"
+        },
+        {
+          "path": "skills/cyx-correctness-review/references/architecture-baseline.md",
+          "sha256": "7add66ca69f73ad39726b172d95894dcbe47acadf83d9675ed3afc3c8b12e443"
+        },
+        {
+          "path": "skills/cyx-performance-review/references/architecture-baseline.md",
+          "sha256": "7add66ca69f73ad39726b172d95894dcbe47acadf83d9675ed3afc3c8b12e443"
+        },
+        {
+          "path": "skills/cyx-security-review/references/architecture-baseline.md",
+          "sha256": "7add66ca69f73ad39726b172d95894dcbe47acadf83d9675ed3afc3c8b12e443"
+        },
+        {
+          "path": "skills/cyx-test-review/references/architecture-baseline.md",
+          "sha256": "7add66ca69f73ad39726b172d95894dcbe47acadf83d9675ed3afc3c8b12e443"
+        },
+        {
+          "path": "skills/cyxreview/references/architecture-baseline.md",
+          "sha256": "7add66ca69f73ad39726b172d95894dcbe47acadf83d9675ed3afc3c8b12e443"
+        },
+        {
+          "path": "skills/cyxreview/references/linux-app-compatibility.md",
+          "sha256": "9c5f6c658e24bf5e30b2bf2657aba6670295c025e30603bfc54d16c5ef508d3f"
+        }
+      ]
+    },
+    {
+      "name": "cyxdiag",
+      "plugin": {
+        "plugin_id": "plugins_6b0843e4d24481919cfddd6c8a3076d3",
+        "name": "cyxdiag",
+        "description": "CyxiaOS Diagnostics: evidence-driven fault isolation, reproduction, root cause analysis, observability and regression verification.",
+        "version": "1.2.1",
+        "current_release_id": "pluginrel_6b15423deb888191bc90f0e40edd81df",
+        "scope": "USER",
+        "discoverability": "PRIVATE"
+      },
+      "exact_content_match": true,
+      "file_count": 45,
+      "changed_file_count": 17,
+      "checks": [
+        {
+          "path": ".codex-plugin/plugin.json",
+          "sha256": "e4cfa94cb58a73b0c565487a47f7093e9c0ae5170dbb3f0d049c7c9d3f46fde9"
+        },
+        {
+          "path": "README.md",
+          "sha256": "9c17a8852baddb2ca0e60371ca4be884de1ad44b3ecb1b1d1b52f43ad6006ea7"
+        },
+        {
+          "path": "skills/cyx-ai-systems-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-build-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-concurrency-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-distributed-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-hardware-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-kernel-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-memory-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-observability-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-performance-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-regression-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-repro-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-root-cause-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyx-service-diag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyxdiag/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyxdiag/references/linux-app-compatibility.md",
+          "sha256": "9c5f6c658e24bf5e30b2bf2657aba6670295c025e30603bfc54d16c5ef508d3f"
+        }
+      ]
+    },
+    {
+      "name": "cyxiadep",
+      "plugin": {
+        "plugin_id": "plugins_6b0801aadf608191ad09dfd9514fe162",
+        "name": "cyxiadep",
+        "description": "CyxiaOS Algorithm Engineering: algorithm design, native systems engineering, correctness, performance, and architecture governance.",
+        "version": "1.2.1",
+        "current_release_id": "pluginrel_6b15424f8ec881918aa62917e6d6c72b",
+        "scope": "USER",
+        "discoverability": "PRIVATE"
+      },
+      "exact_content_match": true,
+      "file_count": 29,
+      "changed_file_count": 16,
+      "checks": [
+        {
+          "path": ".codex-plugin/plugin.json",
+          "sha256": "d0eb1946a93377da5248f9dc865b2b7f31b33710eef9625fd6cfea251fa4776c"
+        },
+        {
+          "path": "README.md",
+          "sha256": "240807debf4cc21e23bbac307a80702b1fc20075a1259f2c2ec24adb4e5164d4"
+        },
+        {
+          "path": "skills/ai-system-engineering/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/algorithm-design/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/architecture-governance/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/concurrent-programming/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyxiadep/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/cyxiadep/references/linux-app-compatibility.md",
+          "sha256": "9c5f6c658e24bf5e30b2bf2657aba6670295c025e30603bfc54d16c5ef508d3f"
+        },
+        {
+          "path": "skills/distributed-algorithms/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/formal-verification/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/implementation-and-review/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/mathematical-modeling/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/native-kernel-engineering/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/performance-engineering/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/resource-management/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        },
+        {
+          "path": "skills/security-engineering/references/architecture-baseline.md",
+          "sha256": "415d473773de44bc8177471be60efa53281ef6d0d31e200fb0946715a44172e5"
+        }
+      ]
+    }
+  ],
+  "verified_changed_files": 98
+}

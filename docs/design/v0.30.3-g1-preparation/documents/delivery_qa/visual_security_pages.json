@@ -1,0 +1,62 @@
+{
+  "reviewer": "g1_security_contracts",
+  "date": "2026-12-06",
+  "method": "实际逐页查看原分辨率 page-11.png 至 page-14.png；未用纯文本提取或缩略图替代。",
+  "docx": "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/CyxiaOS-V0.30.3_G1契约与验证准备.docx",
+  "docx_sha256": "1ced9071eea1a611f22f7998160c94a67e21762a3d2e91c098f4baf1065dcd0b",
+  "pdf": "/workspace/scratch/0c4d84b809bd/v0303_g1_work/render/CyxiaOS-V0.30.3_G1契约与验证准备.pdf",
+  "pdf_sha256": "ee88ad67a8dc164ba7027da5cb9a91f05013c6345218fa0253b5293382a5d82e",
+  "viewed_pages": [
+    11,
+    12,
+    13,
+    14
+  ],
+  "all_assigned_pages_actually_viewed": true,
+  "blocking_issues": 0,
+  "minor_issues": 0,
+  "observations": [],
+  "pages": [
+    {
+      "page": 11,
+      "png_sha256": "43a4c17f2d9a2f154088ef6197d0504b60adb82b602dfbfde8e88f2782dd30cd",
+      "pixels": [
+        1414,
+        2000
+      ],
+      "status": "NO_OBSERVED_LAYOUT_DEFECT",
+      "notes": "正文、表格与边界段落完整可读；未见截断、重叠、缺字或错误换行。"
+    },
+    {
+      "page": 12,
+      "png_sha256": "6122747b4d02bc4b7fb333315c9363301ed88def6aa1fd11e4eb92ca6b8da94d",
+      "pixels": [
+        1414,
+        2000
+      ],
+      "status": "NO_OBSERVED_LAYOUT_DEFECT",
+      "notes": "正文、表格与边界段落完整可读；未见截断、重叠、缺字或错误换行。"
+    },
+    {
+      "page": 13,
+      "png_sha256": "151b302cb6ac00ceb08c350e05e0b3a026d3d56283402cc422de561dcccb4847",
+      "pixels": [
+        1414,
+        2000
+      ],
+      "status": "NO_OBSERVED_LAYOUT_DEFECT",
+      "notes": "正文、表格与边界段落完整可读；未见截断、重叠、缺字或错误换行。"
+    },
+    {
+      "page": 14,
+      "png_sha256": "b557374d4a9fc186b5056f7f01099ffd3867c82a4e3a16e70cc571a45c793276",
+      "pixels": [
+        1414,
+        2000
+      ],
+      "status": "NO_OBSERVED_LAYOUT_DEFECT",
+      "notes": "正文、表格与边界段落完整可读；未见截断、重叠、缺字或错误换行。"
+    }
+  ],
+  "scope": "4 assigned pages of final 17-page document; document layout only, no native implementation validation."
+}

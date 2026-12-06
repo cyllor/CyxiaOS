@@ -1,0 +1,118 @@
+{
+  "artifact_kind": "preparation_evidence_records_not_verdict",
+  "preparation_format_version": 1,
+  "records": [
+    {
+      "record_id": "PLAN-V303-ARCH-101",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-101"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-102",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-102"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-103",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-103"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-104",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-104"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-105",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-105"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-106",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-106"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-107",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-107"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-108",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-108"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    }
+  ]
+}

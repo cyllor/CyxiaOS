@@ -1,0 +1,510 @@
+{
+  "kind": "bounded_read_only_delivery_consistency_check",
+  "date": "2026-12-06",
+  "scope": "Final preparation package counts, identities, input hashes, source snapshots, formal-status boundaries, and entry links. No models or source tests re-executed.",
+  "main_markdown_sha256": "fb5f91ea3550f49fd602a24cf035bfff5834ef4b70f15770ac9a569a9a80aade",
+  "main_docx_sha256": "1ced9071eea1a611f22f7998160c94a67e21762a3d2e91c098f4baf1065dcd0b",
+  "run_summary_sha256": "3a777624c575946d151aeb1e5621dfcf5d5d479d8cd6ae96f658ff08a8a7ea95",
+  "assertion_count": 38,
+  "passed_count": 38,
+  "blocking_issues": [],
+  "checks": [
+    {
+      "check": "runner_hash_matches_current_script",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "core_script_hash_matches_report",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "security_script_hash_matches_report",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "core_timer_work_shutdown_finite_complete",
+      "passed": true,
+      "details": {
+        "states": 34,
+        "edges": 122
+      }
+    },
+    {
+      "check": "core_timer_work_shutdown_mutations_retained",
+      "passed": true,
+      "details": {
+        "mutations": 2
+      }
+    },
+    {
+      "check": "core_durable_admit_bound_unknown_finite_complete",
+      "passed": true,
+      "details": {
+        "states": 35,
+        "edges": 87
+      }
+    },
+    {
+      "check": "core_durable_admit_bound_unknown_mutations_retained",
+      "passed": true,
+      "details": {
+        "mutations": 2
+      }
+    },
+    {
+      "check": "core_layered_resource_and_record_retirement_finite_complete",
+      "passed": true,
+      "details": {
+        "states": 106,
+        "edges": 277
+      }
+    },
+    {
+      "check": "core_layered_resource_and_record_retirement_mutations_retained",
+      "passed": true,
+      "details": {
+        "mutations": 2
+      }
+    },
+    {
+      "check": "security_optional_source_gate_finite_complete",
+      "passed": true,
+      "details": {
+        "states": 14336,
+        "edges": 181248
+      }
+    },
+    {
+      "check": "security_optional_source_gate_mutations_retained",
+      "passed": true,
+      "details": {
+        "mutations": 2
+      }
+    },
+    {
+      "check": "security_independent_brain_epochs_finite_complete",
+      "passed": true,
+      "details": {
+        "states": 288,
+        "edges": 7776
+      }
+    },
+    {
+      "check": "security_independent_brain_epochs_mutations_retained",
+      "passed": true,
+      "details": {
+        "mutations": 4
+      }
+    },
+    {
+      "check": "security_bounded_suggestion_retirement_finite_complete",
+      "passed": true,
+      "details": {
+        "states": 8577,
+        "edges": 145509
+      }
+    },
+    {
+      "check": "security_bounded_suggestion_retirement_mutations_retained",
+      "passed": true,
+      "details": {
+        "mutations": 4
+      }
+    },
+    {
+      "check": "summary_counts_match_six_raw_models",
+      "passed": true,
+      "details": {
+        "models": 6,
+        "finite_reachable_states": 23376,
+        "finite_edges_checked": 335019,
+        "deliberate_mutations_detected": 16
+      }
+    },
+    {
+      "check": "raw_models_formal_results_not_promoted",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "summary_formal_gates_unchanged",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "command_core_result_and_logs",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "command_security_result_and_logs",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "command_preparation_validator_result_and_logs",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "command_cli_negative_checks_result_and_logs",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "all_207_identities_unique_and_bound",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "199_plus_8_input_hashes_preserved",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "baseline_zip_hash_preserved",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "199_plus_8_bytes_match_archived_baseline",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "all_19_design_refs_match_baseline_archive",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "source_snapshot_file_set_exact",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "source_snapshot_all_hashes_sizes_and_blobs",
+      "passed": true,
+      "details": {
+        "bytes": 228349,
+        "files": 14
+      }
+    },
+    {
+      "check": "fixed_source_identity_consistent",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "records_keep_formal_not_run",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "six_auxiliary_records_bind_actual_artifacts_and_bounds",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "preparation_validation_binds_current_files",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "validator_28_cases_and_72_open_preserved",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "three_cli_rejections_preserved",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "profile_hash_matches_run",
+      "passed": true,
+      "details": null
+    },
+    {
+      "check": "no_unintended_bytecode_or_caches",
+      "passed": true,
+      "details": []
+    },
+    {
+      "check": "main_and_readme_relative_links_resolve",
+      "passed": true,
+      "details": {
+        "checked": 16,
+        "expected_pending": 0
+      }
+    }
+  ],
+  "model_counts": [
+    {
+      "model": "timer_work_shutdown",
+      "states": 34,
+      "edges": 122,
+      "mutations": 2
+    },
+    {
+      "model": "durable_admit_bound_unknown",
+      "states": 35,
+      "edges": 87,
+      "mutations": 2
+    },
+    {
+      "model": "layered_resource_and_record_retirement",
+      "states": 106,
+      "edges": 277,
+      "mutations": 2
+    },
+    {
+      "model": "optional_source_gate",
+      "states": 14336,
+      "edges": 181248,
+      "mutations": 2
+    },
+    {
+      "model": "independent_brain_epochs",
+      "states": 288,
+      "edges": 7776,
+      "mutations": 4
+    },
+    {
+      "model": "bounded_suggestion_retirement",
+      "states": 8577,
+      "edges": 145509,
+      "mutations": 4
+    }
+  ],
+  "source_file_checks": [
+    {
+      "path": "VERSION",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "Cargo.toml",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "rust-toolchain.toml",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "docs/implementation/v0302-refactor.md",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "docs/implementation/v0302-layout-inheritance-review.md",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "crates/kernel-core/src/v0302/configuration.rs",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "crates/kernel-core/src/v0302/budget.rs",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "crates/kernel-core/src/control_plane/advice_envelope_v1.rs",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "crates/kernel-core/src/control_plane/advice_disposition_v1.rs",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "crates/kernel-core/src/control_plane/security_finding.rs",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "crates/kernel-core/src/security/verdict_v4.rs",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "crates/kernel-core/src/security/file_admission_flow_v1.rs",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "tools/verify_v0302_control_attachment.py",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    },
+    {
+      "path": "tools/verify_v0302_test_registry_candidate.py",
+      "exists": true,
+      "sha256_matches": true,
+      "git_blob_matches": true,
+      "bytes_match": true
+    }
+  ],
+  "record_bindings": [
+    {
+      "record_id": "HOST-timer_work_shutdown",
+      "hashes_and_actual_bounds_match": true
+    },
+    {
+      "record_id": "HOST-durable_admit_bound_unknown",
+      "hashes_and_actual_bounds_match": true
+    },
+    {
+      "record_id": "HOST-layered_resource_and_record_retirement",
+      "hashes_and_actual_bounds_match": true
+    },
+    {
+      "record_id": "HOST-optional_source_gate",
+      "hashes_and_actual_bounds_match": true
+    },
+    {
+      "record_id": "HOST-independent_brain_epochs",
+      "hashes_and_actual_bounds_match": true
+    },
+    {
+      "record_id": "HOST-bounded_suggestion_retirement",
+      "hashes_and_actual_bounds_match": true
+    }
+  ],
+  "entry_links": [
+    {
+      "file": "README_G1准备索引.md",
+      "target": "CyxiaOS-V0.30.3_G1契约与验证准备.md",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "README_G1准备索引.md",
+      "target": "CyxiaOS-V0.30.3_G1契约与验证准备.docx",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "README_G1准备索引.md",
+      "target": "运行结果与复现.md",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "README_G1准备索引.md",
+      "target": "contracts/freeze_register.json",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "README_G1准备索引.md",
+      "target": "contracts/profile_candidate.json",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "README_G1准备索引.md",
+      "target": "results/delivery_run/run_summary.json",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "README_G1准备索引.md",
+      "target": "baseline/CyxiaOS-V0.30.3_设计文档包.zip",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "CyxiaOS-V0.30.3_G1契约与验证准备.md",
+      "target": "baseline/CyxiaOS-V0.30.3_设计文档包.zip",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "CyxiaOS-V0.30.3_G1契约与验证准备.md",
+      "target": "source_snapshot/git/crates/kernel-core/src/v0302/configuration.rs",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "CyxiaOS-V0.30.3_G1契约与验证准备.md",
+      "target": "source_snapshot/git/crates/kernel-core/src/control_plane/advice_disposition_v1.rs",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "CyxiaOS-V0.30.3_G1契约与验证准备.md",
+      "target": "source_snapshot/git/crates/kernel-core/src/control_plane/security_finding.rs",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "CyxiaOS-V0.30.3_G1契约与验证准备.md",
+      "target": "source_snapshot/git/crates/kernel-core/src/security/verdict_v4.rs",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "CyxiaOS-V0.30.3_G1契约与验证准备.md",
+      "target": "source_snapshot/git/tools/verify_v0302_test_registry_candidate.py",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "CyxiaOS-V0.30.3_G1契约与验证准备.md",
+      "target": "source_snapshot/git/tools/verify_v0302_control_attachment.py",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "CyxiaOS-V0.30.3_G1契约与验证准备.md",
+      "target": "source_snapshot/git/rust-toolchain.toml",
+      "exists": true,
+      "expected_pending": false
+    },
+    {
+      "file": "CyxiaOS-V0.30.3_G1契约与验证准备.md",
+      "target": "source_snapshot/git/Cargo.toml",
+      "exists": true,
+      "expected_pending": false
+    }
+  ],
+  "notes": [
+    "交付复核记录及包清单由主任务后续加入，未要求此时存在。",
+    "检查范围不包含重新执行模型、源码构建、正式 MODEL_CHECK 或原生运行。"
+  ]
+}

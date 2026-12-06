@@ -1,0 +1,442 @@
+{
+  "artifact_kind": "supplemental_abstract_design_model_exercise",
+  "design_version": "CyxiaOS-V0.30.3",
+  "design_status": "Proposed",
+  "formal_proof_class": null,
+  "formal_MODEL_CHECK_status": "NOT_RUN",
+  "native_runtime_status": "NOT_RUN",
+  "g1_status": "NOT_READY",
+  "scope": "Atomic finite-state interleavings of proposed design semantics; not native code execution.",
+  "limitations": [
+    "No weak-memory/linearizability refinement proof for implementation.",
+    "Trusted endpoint identity, permission checks and quiescence proof inputs are assumed.",
+    "No hardware, persistence, timing, scheduling fairness or unbounded-state theorem.",
+    "Forbidden-operation matrix is an abstract policy check, not a privilege-isolation test.",
+    "Mutations are deliberately broken abstract variants, not reported repository defects."
+  ],
+  "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+  "host_platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "script_sha256": "8275dd8848f078aa022598a526772d1a3cb558121dbb467656373fe3f149884a",
+  "state_limit_each_run": 2,
+  "all_expected_checks_met": false,
+  "models": [
+    {
+      "model": "independent_brain_epochs",
+      "associated_existing_test_ids": [
+        "V303-ARCH-102",
+        "V303-ARCH-108"
+      ],
+      "model_only_bounds_not_deployment_values": {
+        "brains": 2,
+        "epochs_per_brain": [
+          1,
+          2,
+          3
+        ],
+        "placements": 2,
+        "attachment_states": 2,
+        "unchanged_controller_epoch": 11,
+        "unchanged_authority_epoch": 7,
+        "preserved_old_obligation": 1
+      },
+      "baseline": {
+        "model": "independent_brain_epochs",
+        "mutation": null,
+        "result": "INCOMPLETE_OR_COVERAGE_MISSING",
+        "reachable_states_discovered": 2,
+        "transitions_checked": 2,
+        "reachable_state_closure_completed": false,
+        "state_limit_reached": true,
+        "required_coverage": [
+          "operator_rebuilt",
+          "operator_migration",
+          "operator_current_message",
+          "operator_stale_message_rejected",
+          "operator_counter_exhausted",
+          "operator_cross_brain_claim_rejected",
+          "operator_off_message_rejected",
+          "security_rebuilt",
+          "security_migration",
+          "security_current_message",
+          "security_stale_message_rejected",
+          "security_counter_exhausted",
+          "security_cross_brain_claim_rejected",
+          "security_off_message_rejected",
+          "operator_denied_tls_private_key_read",
+          "operator_denied_raw_audit_ack",
+          "operator_denied_capability_write",
+          "operator_denied_budget_write",
+          "operator_denied_device_reset",
+          "security_denied_tls_private_key_read",
+          "security_denied_raw_audit_ack",
+          "security_denied_capability_write",
+          "security_denied_budget_write",
+          "security_denied_device_reset"
+        ],
+        "coverage_observed": [
+          "operator_migration"
+        ],
+        "coverage_missing": [
+          "operator_counter_exhausted",
+          "operator_cross_brain_claim_rejected",
+          "operator_current_message",
+          "operator_denied_budget_write",
+          "operator_denied_capability_write",
+          "operator_denied_device_reset",
+          "operator_denied_raw_audit_ack",
+          "operator_denied_tls_private_key_read",
+          "operator_off_message_rejected",
+          "operator_rebuilt",
+          "operator_stale_message_rejected",
+          "security_counter_exhausted",
+          "security_cross_brain_claim_rejected",
+          "security_current_message",
+          "security_denied_budget_write",
+          "security_denied_capability_write",
+          "security_denied_device_reset",
+          "security_denied_raw_audit_ack",
+          "security_denied_tls_private_key_read",
+          "security_migration",
+          "security_off_message_rejected",
+          "security_rebuilt",
+          "security_stale_message_rejected"
+        ],
+        "event_counts": {
+          "migrate:MOVED": 1,
+          "toggle_attachment:TOGGLED": 1
+        },
+        "counterexample": null,
+        "elapsed_seconds_host_only": 4e-05
+      },
+      "guard_mutations": [
+        {
+          "model": "independent_brain_epochs",
+          "mutation": "rebuild_changes_controller",
+          "result": "INCOMPLETE_OR_COVERAGE_MISSING",
+          "reachable_states_discovered": 2,
+          "transitions_checked": 2,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": true,
+          "required_coverage": [
+            "operator_rebuilt",
+            "operator_migration",
+            "operator_current_message",
+            "operator_stale_message_rejected",
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_off_message_rejected",
+            "security_rebuilt",
+            "security_migration",
+            "security_current_message",
+            "security_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_off_message_rejected",
+            "operator_denied_tls_private_key_read",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_capability_write",
+            "operator_denied_budget_write",
+            "operator_denied_device_reset",
+            "security_denied_tls_private_key_read",
+            "security_denied_raw_audit_ack",
+            "security_denied_capability_write",
+            "security_denied_budget_write",
+            "security_denied_device_reset"
+          ],
+          "coverage_observed": [
+            "operator_migration"
+          ],
+          "coverage_missing": [
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_current_message",
+            "operator_denied_budget_write",
+            "operator_denied_capability_write",
+            "operator_denied_device_reset",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_tls_private_key_read",
+            "operator_off_message_rejected",
+            "operator_rebuilt",
+            "operator_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_current_message",
+            "security_denied_budget_write",
+            "security_denied_capability_write",
+            "security_denied_device_reset",
+            "security_denied_raw_audit_ack",
+            "security_denied_tls_private_key_read",
+            "security_migration",
+            "security_off_message_rejected",
+            "security_rebuilt",
+            "security_stale_message_rejected"
+          ],
+          "event_counts": {
+            "migrate:MOVED": 1,
+            "toggle_attachment:TOGGLED": 1
+          },
+          "counterexample": null,
+          "elapsed_seconds_host_only": 2e-05
+        },
+        {
+          "model": "independent_brain_epochs",
+          "mutation": "migration_bumps_epoch",
+          "result": "COUNTEREXAMPLE",
+          "reachable_states_discovered": 2,
+          "transitions_checked": 2,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": false,
+          "required_coverage": [
+            "operator_rebuilt",
+            "operator_migration",
+            "operator_current_message",
+            "operator_stale_message_rejected",
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_off_message_rejected",
+            "security_rebuilt",
+            "security_migration",
+            "security_current_message",
+            "security_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_off_message_rejected",
+            "operator_denied_tls_private_key_read",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_capability_write",
+            "operator_denied_budget_write",
+            "operator_denied_device_reset",
+            "security_denied_tls_private_key_read",
+            "security_denied_raw_audit_ack",
+            "security_denied_capability_write",
+            "security_denied_budget_write",
+            "security_denied_device_reset"
+          ],
+          "coverage_observed": [
+            "operator_migration"
+          ],
+          "coverage_missing": [
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_current_message",
+            "operator_denied_budget_write",
+            "operator_denied_capability_write",
+            "operator_denied_device_reset",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_tls_private_key_read",
+            "operator_off_message_rejected",
+            "operator_rebuilt",
+            "operator_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_current_message",
+            "security_denied_budget_write",
+            "security_denied_capability_write",
+            "security_denied_device_reset",
+            "security_denied_raw_audit_ack",
+            "security_denied_tls_private_key_read",
+            "security_migration",
+            "security_off_message_rejected",
+            "security_rebuilt",
+            "security_stale_message_rejected"
+          ],
+          "event_counts": {
+            "migrate:MOVED": 1,
+            "toggle_attachment:TOGGLED": 1
+          },
+          "counterexample": {
+            "properties": [
+              "migration_attachment_and_messages_do_not_change_brain_epochs"
+            ],
+            "transition_count": 1,
+            "shortest_bfs_counterexample": [
+              {
+                "before": {
+                  "epochs": [
+                    1,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "migrate",
+                  "brain": 0,
+                  "result": "MOVED"
+                },
+                "after": {
+                  "epochs": [
+                    2,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    1,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              }
+            ]
+          },
+          "elapsed_seconds_host_only": 3.2e-05
+        },
+        {
+          "model": "independent_brain_epochs",
+          "mutation": "accept_stale_message",
+          "result": "INCOMPLETE_OR_COVERAGE_MISSING",
+          "reachable_states_discovered": 2,
+          "transitions_checked": 2,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": true,
+          "required_coverage": [
+            "operator_rebuilt",
+            "operator_migration",
+            "operator_current_message",
+            "operator_stale_message_rejected",
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_off_message_rejected",
+            "security_rebuilt",
+            "security_migration",
+            "security_current_message",
+            "security_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_off_message_rejected",
+            "operator_denied_tls_private_key_read",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_capability_write",
+            "operator_denied_budget_write",
+            "operator_denied_device_reset",
+            "security_denied_tls_private_key_read",
+            "security_denied_raw_audit_ack",
+            "security_denied_capability_write",
+            "security_denied_budget_write",
+            "security_denied_device_reset"
+          ],
+          "coverage_observed": [
+            "operator_migration"
+          ],
+          "coverage_missing": [
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_current_message",
+            "operator_denied_budget_write",
+            "operator_denied_capability_write",
+            "operator_denied_device_reset",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_tls_private_key_read",
+            "operator_off_message_rejected",
+            "operator_rebuilt",
+            "operator_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_current_message",
+            "security_denied_budget_write",
+            "security_denied_capability_write",
+            "security_denied_device_reset",
+            "security_denied_raw_audit_ack",
+            "security_denied_tls_private_key_read",
+            "security_migration",
+            "security_off_message_rejected",
+            "security_rebuilt",
+            "security_stale_message_rejected"
+          ],
+          "event_counts": {
+            "migrate:MOVED": 1,
+            "toggle_attachment:TOGGLED": 1
+          },
+          "counterexample": null,
+          "elapsed_seconds_host_only": 1.3e-05
+        },
+        {
+          "model": "independent_brain_epochs",
+          "mutation": "wrap_exhausted_epoch",
+          "result": "INCOMPLETE_OR_COVERAGE_MISSING",
+          "reachable_states_discovered": 2,
+          "transitions_checked": 2,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": true,
+          "required_coverage": [
+            "operator_rebuilt",
+            "operator_migration",
+            "operator_current_message",
+            "operator_stale_message_rejected",
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_off_message_rejected",
+            "security_rebuilt",
+            "security_migration",
+            "security_current_message",
+            "security_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_off_message_rejected",
+            "operator_denied_tls_private_key_read",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_capability_write",
+            "operator_denied_budget_write",
+            "operator_denied_device_reset",
+            "security_denied_tls_private_key_read",
+            "security_denied_raw_audit_ack",
+            "security_denied_capability_write",
+            "security_denied_budget_write",
+            "security_denied_device_reset"
+          ],
+          "coverage_observed": [
+            "operator_migration"
+          ],
+          "coverage_missing": [
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_current_message",
+            "operator_denied_budget_write",
+            "operator_denied_capability_write",
+            "operator_denied_device_reset",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_tls_private_key_read",
+            "operator_off_message_rejected",
+            "operator_rebuilt",
+            "operator_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_current_message",
+            "security_denied_budget_write",
+            "security_denied_capability_write",
+            "security_denied_device_reset",
+            "security_denied_raw_audit_ack",
+            "security_denied_tls_private_key_read",
+            "security_migration",
+            "security_off_message_rejected",
+            "security_rebuilt",
+            "security_stale_message_rejected"
+          ],
+          "event_counts": {
+            "migrate:MOVED": 1,
+            "toggle_attachment:TOGGLED": 1
+          },
+          "counterexample": null,
+          "elapsed_seconds_host_only": 1.1e-05
+        }
+      ],
+      "all_expected_checks_met": false
+    }
+  ]
+}

@@ -1,0 +1,580 @@
+{
+  "artifact_kind": "repository_preparation_sync_check_not_formal_verdict",
+  "checks_passed": true,
+  "formal_gates": {
+    "G0": "REVIEW_PENDING",
+    "G1": "NOT_READY",
+    "G2": "NOT_RUN",
+    "G3": "NOT_RUN",
+    "G4-QEMU": "NOT_RUN",
+    "G5-ARCH": "NOT_RUN"
+  },
+  "formal_MODEL_CHECK_status": "NOT_RUN",
+  "native_runtime_status": "NOT_RUN",
+  "self_test": {
+    "case_count": 17,
+    "all_expected_results": true,
+    "cases": [
+      {
+        "name": "current_baseline",
+        "expected_rejection": false,
+        "matched": true
+      },
+      {
+        "name": "dedicated_core_regression",
+        "expected_rejection": true,
+        "matched": true
+      },
+      {
+        "name": "english_dedicated_cpu_regression",
+        "expected_rejection": true,
+        "matched": true
+      },
+      {
+        "name": "single_core_template_regression",
+        "expected_rejection": true,
+        "matched": true
+      },
+      {
+        "name": "dedicated_budget_regression",
+        "expected_rejection": true,
+        "matched": true
+      },
+      {
+        "name": "missing_optional_attachment",
+        "expected_rejection": true,
+        "matched": true
+      },
+      {
+        "name": "g1_ready_promotion",
+        "expected_rejection": true,
+        "matched": true
+      },
+      {
+        "name": "complete_identity_control",
+        "expected_rejection": false,
+        "matched": true
+      },
+      {
+        "name": "missing_inherited_identity",
+        "expected_rejection": true,
+        "matched": true
+      },
+      {
+        "name": "duplicate_inherited_identity",
+        "expected_rejection": true,
+        "matched": true
+      },
+      {
+        "name": "candidate_pass_forgery",
+        "expected_rejection": true,
+        "matched": true
+      },
+      {
+        "name": "frontmatter_control",
+        "expected_rejection": false,
+        "matched": true
+      },
+      {
+        "name": "duplicate_frontmatter_key",
+        "expected_rejection": true,
+        "matched": true
+      },
+      {
+        "name": "path_escape",
+        "expected_rejection": true,
+        "matched": true
+      },
+      {
+        "name": "missing_local_link",
+        "expected_rejection": true,
+        "matched": true
+      },
+      {
+        "name": "navigation_directory_control",
+        "expected_rejection": false,
+        "matched": true
+      },
+      {
+        "name": "navigation_directory_escape",
+        "expected_rejection": true,
+        "matched": true
+      }
+    ]
+  },
+  "integration_self_test": {
+    "case_count": 13,
+    "all_expected_results": true,
+    "cases": [
+      {
+        "name": "integration_tracking_control",
+        "expected_rejection": null,
+        "matched": true
+      },
+      {
+        "name": "wrong_preintegration_source",
+        "expected_rejection": "integration_record_source_changed",
+        "matched": true
+      },
+      {
+        "name": "canonical_legacy_path_reused",
+        "expected_rejection": "integration_canonical_path_changed",
+        "matched": true
+      },
+      {
+        "name": "change_preimage_rebound",
+        "expected_rejection": "integration_change_preimage_mismatch",
+        "matched": true
+      },
+      {
+        "name": "change_output_rebound",
+        "expected_rejection": "integration_change_output_mismatch",
+        "matched": true
+      },
+      {
+        "name": "added_file_missing_from_tracking",
+        "expected_rejection": "integration_unrecorded_change",
+        "matched": true
+      },
+      {
+        "name": "self_exclusion_broadened",
+        "expected_rejection": "integration_self_exclusions_changed",
+        "matched": true
+      },
+      {
+        "name": "owner_missing",
+        "expected_rejection": "integration_owner_inventory_changed",
+        "matched": true
+      },
+      {
+        "name": "unknown_owner_requirement",
+        "expected_rejection": "integration_owner_unknown_reference",
+        "matched": true
+      },
+      {
+        "name": "owner_addendum_rebound",
+        "expected_rejection": "integration_owner_addendum_changed",
+        "matched": true
+      },
+      {
+        "name": "nonexistent_proposal_section",
+        "expected_rejection": "integration_owner_unknown_source_section",
+        "matched": true
+      },
+      {
+        "name": "consolidated_lac_section_omitted",
+        "expected_rejection": "integration_consolidated_inventory_changed",
+        "matched": true
+      },
+      {
+        "name": "consolidated_untracked_text",
+        "expected_rejection": "integration_consolidated_content_changed",
+        "matched": true
+      }
+    ],
+    "word_link_controls": {
+      "case_count": 4,
+      "all_expected_results": true,
+      "cases": [
+        {
+          "name": "paired_links_control",
+          "expected_pass": true,
+          "matched": true
+        },
+        {
+          "name": "swapped_link_targets",
+          "expected_pass": false,
+          "matched": true
+        },
+        {
+          "name": "same_label_swapped_targets",
+          "expected_pass": false,
+          "matched": true
+        },
+        {
+          "name": "literal_url_autolink_control",
+          "expected_pass": true,
+          "matched": true
+        }
+      ]
+    },
+    "scope": "Integration-record negative controls, not application or kernel tests."
+  },
+  "documents": {
+    "design": {
+      "manifest": "包清单.json",
+      "manifest_sha256": "ccca7c36f15208c92a3b89e19d5e2625d9db25d07ee8f0ab0046f48a28d37903",
+      "content_files": 175,
+      "checksum_files": 176
+    },
+    "preparation": {
+      "manifest": "package_manifest.json",
+      "manifest_sha256": "a7ef5ff0acd831115eee9c690e1b52b83596e16f4d5844f5bb501d0ff087373f",
+      "content_files": 64,
+      "checksum_files": 64
+    },
+    "integration": {
+      "record": "docs/design/v0.30.3/03_来源与追溯/Linux兼容合入记录.json",
+      "record_sha256": "2d5df95ca1fa4c35a785377179df8af4dda993ffe3287348392875afc677110c",
+      "integration_revision": "linux-app-integration-r1",
+      "original_archive_files_bound": 155,
+      "tracking": {
+        "baseline_files": 155,
+        "changed_original_files": 42,
+        "unchanged_original_files": 111,
+        "tracked_changes": 63,
+        "original_review_object": "immutable baseline ZIP",
+        "historical_reports_rebound": false
+      },
+      "owner_mapping": {
+        "owners": 16,
+        "scope": "Explicit chapter and requirement/test references, not semantic ownership proof."
+      },
+      "consolidated": {
+        "sections": 24,
+        "complete_current_body_text_in_order": true,
+        "local_link_targets_compared_after_rebasing": true,
+        "exact_full_assembly_verified": true
+      },
+      "word": {
+        "file_count": 19,
+        "files": [
+          {
+            "markdown": "00_架构总览与版本决策.md",
+            "docx": "00_架构总览与版本决策.docx",
+            "markdown_sha256": "dbd6ddd00e1f180c644c857451a8adac9d53157900dfea9da719a2b7b8469279",
+            "docx_sha256": "b56e39f7e59727a88e09b95e2ce34e0a1beffff295386bee483372e9e7e2287d",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F01_原生启动与平台HAL.md",
+            "docx": "01_功能设计/F01_原生启动与平台HAL.docx",
+            "markdown_sha256": "a52e1859d6b3c5b7a1156dc51d458ef75ed44110b957aa55c239f39f789bdd9c",
+            "docx_sha256": "b043025ef19612f8a1050bd6e0fec30335611c9565e5f483df3f5f10bdf2de62",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F02_CPU调度与进程管理.md",
+            "docx": "01_功能设计/F02_CPU调度与进程管理.docx",
+            "markdown_sha256": "c8c64745c24e1053f97042dddd64ed18be03cbc856daf79dbe4274cf86d1ce5c",
+            "docx_sha256": "5f07e449e82088bb762350fadea710a081473ad734d0f33e6a4ca804ec169ab2",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F03_内存管理与地址空间.md",
+            "docx": "01_功能设计/F03_内存管理与地址空间.docx",
+            "markdown_sha256": "a2d0e62d92119f4165b9ad6055076a21a852632b31880493b720cf1ec584829b",
+            "docx_sha256": "978e8450702d584473689ae88c551458b1dd08eb46360e63038b9abe1d7ef80a",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F04_系统调用与IPC.md",
+            "docx": "01_功能设计/F04_系统调用与IPC.docx",
+            "markdown_sha256": "013f418da5f89f0f87c9dc50e38c3e27fe2b6038f9afb3552010ab689567033c",
+            "docx_sha256": "94e1ab738f107c32649a7864611cbb4e37b918ab8bd4500a5ea6a51684da3225",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F05_文件系统与持久事务.md",
+            "docx": "01_功能设计/F05_文件系统与持久事务.docx",
+            "markdown_sha256": "7acfe9a5616da721e4ce0961bb25e6a69b894a142834c8d6d7f3a216fc8b7ecc",
+            "docx_sha256": "6895733ca9deab44b138d531a62168ceb746f2682c8188dfd07fb05fbddef5f3",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F06_不可变快照与可信恢复.md",
+            "docx": "01_功能设计/F06_不可变快照与可信恢复.docx",
+            "markdown_sha256": "83fee9927c4f86ab48a82e911f3815b8c29864180195c54c7c8e22ed58e351ad",
+            "docx_sha256": "11d089d2c0f8897f3e9283e3521840cb11c4d8de5c9a77fc6d425616ec56fb3d",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F07_原生网络与认证隔离.md",
+            "docx": "01_功能设计/F07_原生网络与认证隔离.docx",
+            "markdown_sha256": "ede3c1d9a279c3e6db980773a97f397523c9cdf36cfaf68221cc59faf739c9f8",
+            "docx_sha256": "01763421ef0386bb1ff2a1a357e70ab52935e98d1486aa3860eccdc0ec6f85dd",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F08_设备驱动中断与IO.md",
+            "docx": "01_功能设计/F08_设备驱动中断与IO.docx",
+            "markdown_sha256": "e1afcc9a37e53484eb61b470dd95ae49bee84ab7023926d7e368ff30f1d34e24",
+            "docx_sha256": "9460e8cba90b24962d5f8602a8c5e3ea3a5355c82c0b5e0da4304fbf8e408f79",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F09_时钟与定时器.md",
+            "docx": "01_功能设计/F09_时钟与定时器.docx",
+            "markdown_sha256": "9f2261cad9c4a355e6305b216f9d979392a88260d572ea0e737bae1c5e44ca2a",
+            "docx_sha256": "5cb1e2b305e4e581aec9e797a156fe7046d381390a78926678b84f8b2143b92a",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F10_能耗代理与后台预算.md",
+            "docx": "01_功能设计/F10_能耗代理与后台预算.docx",
+            "markdown_sha256": "9d09256ae250917f116511f757827edc54cd6dabef4a5f52c500f92b2e896713",
+            "docx_sha256": "959a16fe952912e95064cbad6ecef28a5f847f0395c98de6cccd6f1c1907ecb3",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F11_AI控制平面与策略闭环.md",
+            "docx": "01_功能设计/F11_AI控制平面与策略闭环.docx",
+            "markdown_sha256": "3d1b34a4c260f2aa0ea1363876e8a3f6df0765ebb422e39f22e2c3db3c31480e",
+            "docx_sha256": "b52290257b42b488989aeac7158c4069613bb759caa8de9898d40c3f07f7f0b4",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F12_并发机制与分片资源账本.md",
+            "docx": "01_功能设计/F12_并发机制与分片资源账本.docx",
+            "markdown_sha256": "a9aa9e04574dd2c53c45b828d8dcae7c835f66fd533ebbbe0e38a187c2a82962",
+            "docx_sha256": "a50e13ea56ccb18efadb285c541e06b9408f2fc9e39b7a1965df4c0677dce633",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F13_统一安全底座与审计.md",
+            "docx": "01_功能设计/F13_统一安全底座与审计.docx",
+            "markdown_sha256": "d02d8394a7334fd5c093cdd59b5625cbc6b81ae569bfb7771134e917729e067c",
+            "docx_sha256": "247be43d6178b9c6a1b51407213dd21ec823716d990d93041df19ae494dedfad",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F14_诊断故障恢复与安全执行.md",
+            "docx": "01_功能设计/F14_诊断故障恢复与安全执行.docx",
+            "markdown_sha256": "48a00eabd47a2aa63a97ba53ba901cc8203d2351847de069d2fa303d32501c3b",
+            "docx_sha256": "1f9cae818a4d061815b1e2b95e1f5779680e457e7bdbb3b7c9a048e69d02292b",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "01_功能设计/F15_验证验收与工程交付.md",
+            "docx": "01_功能设计/F15_验证验收与工程交付.docx",
+            "markdown_sha256": "345c5f848b821c5e7f529da6521f8af2cb1b5472ab154c25bcbd6e9c881d2b68",
+            "docx_sha256": "007a0bd0ed3cbdf2635c315a3f940f4fddd3bb95b791712bcfa58f096a21506e",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "02_架构审核/架构审核报告.md",
+            "docx": "02_架构审核/架构审核报告.docx",
+            "markdown_sha256": "e27baf4e529cbc2aa98a87cbd31196331ab6e491103658f067ef0c57ec78efc6",
+            "docx_sha256": "c924e0f3c0c5c5aba3379c1ad1eb3c2c861a3a411d5148b60ad43c3f91d9dc7d",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
+            "docx": "04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.docx",
+            "markdown_sha256": "8f72b9140396295c3c46b85a87a319be33ddcbb0994e0360d3ed204c9d1617c2",
+            "docx_sha256": "4807a69d753cc9e06f31dc553d84c7fcb7fbbef883876a188244da69477b813b",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          },
+          {
+            "markdown": "SAD-00_总体架构设计.md",
+            "docx": "SAD-00_总体架构设计.docx",
+            "markdown_sha256": "51928eecf64c33c05807991df1e0e736195ebdfb1553e426a684a8a8cf5b7578",
+            "docx_sha256": "c5795afadbc0eab2144df8a57a71b227ef804788d5356914a9da62a86e680b5c",
+            "text_blocks_equal": true,
+            "table_row_cell_topology_equal": true,
+            "explicit_hyperlink_labels_targets_and_order_preserved": true
+          }
+        ],
+        "scope": "Current ordered Word body/cell text, table topology and explicit links; not page-layout or runtime approval."
+      }
+    },
+    "original_archive_files_bound": 155,
+    "identity_count": 207,
+    "local_links_checked": 338,
+    "formal_gates": {
+      "G0": "REVIEW_PENDING",
+      "G1": "NOT_READY",
+      "G2": "NOT_RUN",
+      "G3": "NOT_RUN",
+      "G4-QEMU": "NOT_RUN",
+      "G5-ARCH": "NOT_RUN"
+    },
+    "formal_MODEL_CHECK_status": "NOT_RUN",
+    "native_runtime_status": "NOT_RUN"
+  },
+  "linux_application_compatibility": {
+    "manifest": "docs/design/v0.30.3/04_Linux应用兼容/manifest.json",
+    "manifest_sha256": "cccc45e140259baf2908a64b138ef3fe7b1885b913c905bde21c71aae3ad9043",
+    "content_files": 14,
+    "checksum_files": 15,
+    "source_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
+    "original_sources": {
+      "history/proposal-r0.1.md": "39494e95309bc2d34c8f7745efe0993c4eda13214430521ac6bb9d8402e6cf8e",
+      "history/cyxaudit-r0.1.md": "e63084069dc4e1d67c239297ad9069f3a7335b1d02433eff34cbf58b6fb7198a"
+    },
+    "proposal_revision": "0.3",
+    "audit_reviewed_proposal_revision": "0.1",
+    "integration_revision": "linux-app-integration-r1",
+    "historical_package": {
+      "path": "docs/design/v0.30.3-linux-app-compatibility",
+      "manifest_sha256": "414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc",
+      "files_bound": 10,
+      "role": "immutable pre-integration snapshot"
+    },
+    "integration_source_bytes": {
+      "history/proposal-r0.2.md": "dead27a062f90add8404f22fd240287477f0026c22edeb021fd347d4d35d7abd",
+      "history/verification-plan-r0.2.json": "a2d743be426a6ab97a5205eb30aeccc16d58cfcc106ea24b658e55a4aebb81ec",
+      "history/manifest-r0.2.json": "414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc",
+      "history/SHA256SUMS-r0.2.txt": "c37f44cf30079976e71f1c2a8f7642770e5b5f28d4c1f7ee949d19196cce2ac6"
+    },
+    "finding_status": "STATIC_CLOSURE_CANDIDATE",
+    "closure_review": "PENDING",
+    "local_links_checked": 43,
+    "verification_plan": {
+      "stages": 7,
+      "conditions": 31,
+      "requirements": 10,
+      "test_groups": 19,
+      "profiles": 5,
+      "audit_followups": 5,
+      "dependency_graph_acyclic": true,
+      "conditional_edges_in_cycle_check": true,
+      "requirements_and_tests_reciprocal": true,
+      "test_execution_status": "NOT_RUN",
+      "test_commands": "NOT_IMPLEMENTED",
+      "native_runtime_exit_conditions_preserved": true
+    }
+  },
+  "skills": {
+    "plugins": [
+      {
+        "name": "cyxarch",
+        "version": "1.2.1",
+        "skills": 17,
+        "skill_local_references": 94,
+        "markdown_links": 0
+      },
+      {
+        "name": "cyxaudit",
+        "version": "1.2.1",
+        "skills": 17,
+        "skill_local_references": 74,
+        "markdown_links": 0
+      },
+      {
+        "name": "cyxdev",
+        "version": "1.2.1",
+        "skills": 12,
+        "skill_local_references": 25,
+        "markdown_links": 0
+      },
+      {
+        "name": "cyxreview",
+        "version": "1.2.1",
+        "skills": 7,
+        "skill_local_references": 22,
+        "markdown_links": 0
+      },
+      {
+        "name": "cyxdiag",
+        "version": "1.2.1",
+        "skills": 14,
+        "skill_local_references": 29,
+        "markdown_links": 0
+      },
+      {
+        "name": "cyxiadep",
+        "version": "1.2.1",
+        "skills": 13,
+        "skill_local_references": 14,
+        "markdown_links": 0
+      }
+    ],
+    "plugin_count": 6,
+    "skill_count": 80,
+    "linux_app_compatibility": {
+      "manifest": "docs/design/v0.30.3/04_Linux应用兼容/manifest.json",
+      "proposal_revision": "0.3",
+      "status": "Proposed",
+      "runtime_validation": "NOT_RUN"
+    },
+    "design_integration": {
+      "manifest": "docs/design/v0.30.3/包清单.json",
+      "revision": "linux-app-integration-r1",
+      "tracking_record": "docs/design/v0.30.3/03_来源与追溯/Linux兼容合入记录.json"
+    },
+    "scope": "Exact file/reference checks and current-baseline wording guards, not a semantic proof of skill behavior."
+  },
+  "navigation": {
+    "files": [
+      {
+        "path": "README.md",
+        "local_links_checked": 11,
+        "scope": "V0.30.3 section/navigation lines"
+      },
+      {
+        "path": "docs/README.md",
+        "local_links_checked": 7,
+        "scope": "V0.30.3 section/navigation lines"
+      },
+      {
+        "path": "docs/design/README.md",
+        "local_links_checked": 12,
+        "scope": "V0.30.3 section/navigation lines"
+      },
+      {
+        "path": "docs/implementation/v0303-design-skills-ci-sync.md",
+        "local_links_checked": 6,
+        "scope": "current sync document"
+      },
+      {
+        "path": "docs/implementation/v0303-linux-compatibility-sync.md",
+        "local_links_checked": 6,
+        "scope": "current sync document"
+      },
+      {
+        "path": "docs/implementation/v0303-linux-compatibility-task-refresh.md",
+        "local_links_checked": 3,
+        "scope": "current sync document"
+      },
+      {
+        "path": "docs/implementation/v0303-linux-compatibility-integration.md",
+        "local_links_checked": 7,
+        "scope": "current sync document"
+      },
+      {
+        "path": "plugins/cyx/README.md",
+        "local_links_checked": 11,
+        "scope": "current sync document"
+      }
+    ],
+    "local_links_checked": 63,
+    "in_repository_directory_targets_allowed": true
+  }
+}
