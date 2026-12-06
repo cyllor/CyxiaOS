@@ -119,6 +119,24 @@ def cold_read(build, qemu, directory, disk, generation):
     return dict(generation=generation, slot=slot, disk_sha256=before, qmp=usage)
 
 
+def observe_seed_stats(qmp, result, stage):
+    """Retain diagnostic counters; unavailable observation is not completion."""
+    try:
+        observation = dict(status='OBSERVED', counters=stats(qmp))
+    except Exception as error:
+        observation = dict(status='UNKNOWN', error=f'{type(error).__name__}: {error}')
+    result.setdefault('seed_blockstats', {})[stage] = observation
+
+
+def observe_seed_image(path, result):
+    """Bind the observed seed bytes after the guest context has exited."""
+    try:
+        observation = dict(status='OBSERVED', bytes=path.stat().st_size, sha256=pc.sha(path))
+    except Exception as error:
+        observation = dict(status='UNKNOWN', error=f'{type(error).__name__}: {error}')
+    result['seed_image_observed'] = observation
+
+
 def run(build, output, qemu):
     build = Path(build).resolve(strict=True)
     manifest = os_x86.validate_build(build)
@@ -137,11 +155,17 @@ def run(build, output, qemu):
         with native_lease(DEFAULT_NATIVE_LOCK):
             idle_native_host()
             seed = create_disk(output / 'committed.raw')
-            with guest(output / 'seed', build, seed, qemu) as (console, _qmp):
+            with guest(output / 'seed', build, seed, qemu) as (console, qmp):
                 console.until(rb'STORAGE_EMPTY BOOTSTRAP')
                 console.command('write /cdcf-state ' + OLD)
-                pc.require(os_smoke.storage_checkpoint(console) ==
-                           dict(generation=1, flushes=2, reused=False), 'seed not durable')
+                observe_seed_stats(qmp, result, 'before_checkpoint')
+                stage = 'after_failure'
+                try:
+                    pc.require(os_smoke.storage_checkpoint(console) ==
+                               dict(generation=1, flushes=2, reused=False), 'seed not durable')
+                    stage = 'after_success'
+                finally:
+                    observe_seed_stats(qmp, result, stage)
             old = snapshot(seed, 1, 0)
             stable, full, schedule = capture_nbd(build, qemu, output / 'complete', seed)
             new = snapshot(stable, 2, 1, expected=NEW, excluded=OLD)
@@ -185,6 +209,7 @@ def run(build, output, qemu):
         result['error'] = f'{type(error).__name__}: {error}'
         raise
     finally:
+        observe_seed_image(output / 'committed.raw', result)
         result['evidence_sha256'] = {str(p.relative_to(output)): pc.sha(p) for p in sorted(output.rglob('*'))
                                      if p.is_file() and p.name not in ('disk.raw', 'committed.raw')}
         pc.write_json(output / 'summary.json', result)
