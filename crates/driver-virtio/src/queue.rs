@@ -1,6 +1,6 @@
 //! Independent pinned split-ring chains, with one publication per bounded batch.
 //! Prepared chains are private; published/unknown chains are never cancelled.
-use crate::dma::{Direction, QueueDma};
+use crate::dma::{DmaSync, QueueDma};
 use crate::{DiagnosticStage as Stage, Error, Page, Platform, Transport, transport::InstanceId};
 
 pub const MAX_CHAINS: usize = 8;
@@ -120,6 +120,7 @@ pub struct BatchQueue {
     dma: QueueDma<MAX_CHAINS>,
     notification: crate::transport::Notification,
     size: u16,
+    stride: u16,
     available: u16,
     used: u16,
     slots: [Slot; MAX_CHAINS],
@@ -136,17 +137,53 @@ pub struct BatchQueue {
     #[cfg(feature = "linux-ring-compat")]
     event_irqs: Option<bool>,
 }
+/// Owns the existing mutable backing. Only a stopped driver can transfer the
+/// physical admission, and only to the same function and hardware queue.
+pub(crate) struct BatchBacking {
+    memory: &'static mut BatchMemory,
+    previous: Option<(usize, u32, u32, u64)>,
+}
+impl BatchBacking {
+    pub(crate) fn fresh(memory: &'static mut BatchMemory) -> Self {
+        Self {
+            memory,
+            previous: None,
+        }
+    }
+}
 impl BatchQueue {
+    pub(crate) fn irq_progress(
+        &self,
+        t: &Transport,
+        mapping: usize,
+    ) -> Result<(u32, u32, u64), Error> {
+        if self.poisoned || t.owner() != mapping {
+            return Err(Error::Queue);
+        }
+        let (device, queue) = t.live_queue_generations(self.notification, self.instance)?;
+        Ok((device, queue, self.stats.completed))
+    }
     pub fn configure(
         t: &mut Transport,
         memory: &'static mut BatchMemory,
         index: u32,
         p: &impl Platform,
     ) -> Result<Self, Error> {
-        #[cfg(feature = "linux-ring-compat")]
-        if !t.event_idx || index != 0 {
-            t.require_native_profile()?;
+        Self::configure_backing(t, BatchBacking::fresh(memory), index, p)
+    }
+    pub(crate) fn configure_backing(
+        t: &mut Transport,
+        backing: BatchBacking,
+        index: u32,
+        p: &impl Platform,
+    ) -> Result<Self, Error> {
+        let BatchBacking { memory, previous } = backing;
+        if previous.is_some_and(|(owner, device, queue, _)| {
+            (owner, device, queue) != (t.owner(), t.device_id(), index)
+        }) {
+            return Err(Error::Device);
         }
+        t.require_batch_profile(index)?;
         t.select_queue(index)?;
         p.barrier();
         let max = t.queue_max_size();
@@ -165,7 +202,14 @@ impl BatchQueue {
         let notification = t.queue_notification(index)?;
         let instance = InstanceId::allocate()?;
         let bytes = core::mem::size_of::<BatchMemory>();
-        let dma = QueueDma::admit(t, index, memory as *mut _ as usize, bytes, p)?;
+        let dma = QueueDma::map(
+            t,
+            index,
+            memory as *mut _ as usize,
+            bytes,
+            p,
+            previous.map(|(_, _, _, base)| base),
+        )?;
         memory.desc.clear();
         memory.avail.clear();
         memory.used.clear();
@@ -186,7 +230,8 @@ impl BatchQueue {
         } else {
             memory.avail.put16(0, 1);
         }
-        unsafe { p.sync(memory as *mut _ as usize, bytes) };
+        let stride = dma.batch_stride(size as u16);
+        unsafe { dma.sync(memory as *mut _ as usize, bytes, DmaSync::PrepareWrite, p) };
         t.set_queue_size(size)?;
         dma.install_rings(t);
         p.barrier();
@@ -201,6 +246,7 @@ impl BatchQueue {
             dma,
             notification,
             size: size as u16,
+            stride,
             available: 0,
             used: 0,
             slots: [EMPTY; MAX_CHAINS],
@@ -219,10 +265,23 @@ impl BatchQueue {
         })
     }
     pub fn capacity(&self) -> usize {
-        usize::from(self.size / 2)
+        usize::from(self.size / self.stride)
     }
     pub(crate) fn instance_id(&self) -> InstanceId {
         self.instance
+    }
+    /// Consume the old queue. Its owner has confirmed hardware cessation
+    /// and retained any unresolved operation before reinitializing these pages.
+    pub(crate) fn into_stopped_backing(self, transport: &Transport) -> BatchBacking {
+        BatchBacking {
+            memory: self.memory,
+            previous: Some((
+                transport.owner(),
+                transport.device_id(),
+                self.notification.index(),
+                self.dma.base(),
+            )),
+        }
     }
     /// Only a healthy queue with every descriptor released proves that old
     /// DMA/completion custody ended. Timeout or poison never manufactures idle.
@@ -288,7 +347,10 @@ impl BatchQueue {
             return;
         }
         self.memory.avail.put16(0, if enabled { 0 } else { 1 });
-        unsafe { p.sync(self.memory.avail.address(), 2) };
+        unsafe {
+            self.dma
+                .sync(self.memory.avail.address(), 2, DmaSync::Publish, p)
+        };
         p.barrier();
     }
     #[cfg(feature = "linux-ring-compat")]
@@ -300,7 +362,10 @@ impl BatchQueue {
             self.used.wrapping_sub(1)
         };
         self.memory.avail.put16(at, event);
-        unsafe { p.sync(self.memory.avail.address() + at, 2) };
+        unsafe {
+            self.dma
+                .sync(self.memory.avail.address() + at, 2, DmaSync::Publish, p)
+        };
         p.barrier();
     }
 
@@ -308,12 +373,18 @@ impl BatchQueue {
         #[cfg(feature = "linux-ring-compat")]
         if self.event_irqs.is_some() {
             let at = 4 + usize::from(self.size) * 8;
-            unsafe { p.sync(self.memory.used.address() + at, 2) };
+            unsafe {
+                self.dma
+                    .sync(self.memory.used.address() + at, 2, DmaSync::Acquire, p)
+            };
             p.barrier();
             let event = self.memory.used.get16(at);
             return crate::linux_ring::vring_need_event(event, self.available, _old);
         }
-        unsafe { p.sync(self.memory.used.address(), 4) };
+        unsafe {
+            self.dma
+                .sync(self.memory.used.address(), 4, DmaSync::Acquire, p)
+        };
         p.barrier();
         self.memory.used.get16(0) & 1 == 0
     }
@@ -362,7 +433,10 @@ impl BatchQueue {
             .ok_or(Error::Response)
     }
     fn validate_returned(&mut self, t: &mut Transport, p: &impl Platform) -> Result<(), Error> {
-        unsafe { p.sync(self.memory.used.address(), 4) };
+        unsafe {
+            self.dma
+                .sync(self.memory.used.address(), 4, DmaSync::Acquire, p)
+        };
         p.barrier();
         let end = self.memory.used.get16(2);
         let delta = end.wrapping_sub(self.used);
@@ -384,15 +458,18 @@ impl BatchQueue {
             // used.idx is the device publication. Acquire each returned record
             // after observing that index; the rest of the 4 KiB ring is neither
             // data for this completion nor part of this ownership transition.
-            unsafe { p.sync(self.memory.used.address() + at, 8) };
+            unsafe {
+                self.dma
+                    .sync(self.memory.used.address() + at, 8, DmaSync::Acquire, p)
+            };
             p.barrier();
             let id = self.memory.used.get32(at);
             let len = self.memory.used.get32(at + 4);
-            if !id.is_multiple_of(2) || id >= u32::from(self.size) {
+            if !id.is_multiple_of(u32::from(self.stride)) || id >= u32::from(self.size) {
                 self.poison(t, p);
                 return Err(Error::Queue);
             }
-            let index = id as usize / 2;
+            let index = id as usize / usize::from(self.stride);
             if seen & (1 << index) != 0
                 || self.slots[index].state != State::Published
                 || len > u32::from(self.slots[index].writable)
@@ -463,6 +540,9 @@ impl BatchQueue {
             .position(|s| s.state == State::Free && s.generation != u64::MAX)
             .ok_or(Error::Busy)?;
         let m = &self.memory;
+        let chain = self.dma.chain(at, readable, writable, self.stride)?;
+        let head = at as u16 * self.stride;
+        let desc = usize::from(head) * 16;
         m.request[at].copy_prefix_from(0, header);
         m.request[at].copy_prefix_from(header.len(), payload);
         // A Free slot is either zero-initialized or has passed through
@@ -473,28 +553,19 @@ impl BatchQueue {
         if let Some(value) = tail {
             m.response[at].put8(writable - 1, value);
         }
-        let head = at * 2;
-        let desc = head * 16;
-        let descriptors = u16::from(readable != 0) + u16::from(writable != 0);
-        if readable != 0 {
-            self.dma
-                .segment(Direction::DeviceReads, at, 0, readable)?
-                .write(&m.desc, desc, (writable != 0).then_some((head + 1) as u16));
-        }
-        if writable != 0 {
-            let d = desc + if readable == 0 { 0 } else { 16 };
-            self.dma
-                .segment(Direction::DeviceWrites, at, 0, writable)?
-                .write(&m.desc, d, None);
-        }
+        let descriptors = chain.count;
+        chain.write(&m.desc, head, self.size);
         unsafe {
-            if readable != 0 {
-                p.sync(m.request[at].address(), readable);
-            }
-            if writable != 0 {
-                p.sync(m.response[at].address(), writable);
-            }
-            p.sync(m.desc.address() + desc, usize::from(descriptors) * 16)
+            self.dma
+                .sync(m.request[at].address(), readable, DmaSync::Publish, p);
+            self.dma
+                .sync(m.response[at].address(), writable, DmaSync::PrepareWrite, p);
+            self.dma.sync(
+                m.desc.address() + desc,
+                usize::from(descriptors) * 16,
+                DmaSync::Publish,
+                p,
+            );
         };
         let now = p.now_ns();
         if self.count == 0 {
@@ -558,17 +629,19 @@ impl BatchQueue {
             }
             self.memory.avail.put16(
                 4 + usize::from(self.available % self.size) * 2,
-                u16::from(token.slot) * 2,
+                u16::from(token.slot) * self.stride,
             );
             self.available = self.available.wrapping_add(1);
             s.state = State::Published;
         }
         // Publish complete ring elements before the release of avail.idx.
-        unsafe { p.sync(self.memory.avail.address() + 4, usize::from(self.size) * 2) };
-        p.barrier();
-        self.memory.avail.put16(2, self.available);
-        unsafe { p.sync(self.memory.avail.address() + 2, 2) };
-        p.barrier();
+        self.dma.publish_index(
+            &self.memory.avail,
+            4,
+            usize::from(self.size) * 2,
+            self.available,
+            p,
+        );
         if self.device_wants_notification(self.available.wrapping_sub(count as u16), p) {
             if let Err(error) = t.notify(self.notification) {
                 self.poison(t, p);
@@ -637,7 +710,10 @@ impl BatchQueue {
         self.flush_due(t, p)?;
         checkpoint();
         p.diagnostic_stage(Stage::QueueUsedSync as u64);
-        unsafe { p.sync(self.memory.used.address(), 4) };
+        unsafe {
+            self.dma
+                .sync(self.memory.used.address(), 4, DmaSync::Acquire, p)
+        };
         p.barrier();
         let end = self.memory.used.get16(2);
         checkpoint();
@@ -649,7 +725,10 @@ impl BatchQueue {
         }
         let at = 4 + usize::from(self.used % self.size) * 8;
         p.diagnostic_stage(Stage::QueueElementSync as u64);
-        unsafe { p.sync(self.memory.used.address() + at, 8) };
+        unsafe {
+            self.dma
+                .sync(self.memory.used.address() + at, 8, DmaSync::Acquire, p)
+        };
         // Cache acquisition and field decoding are independent bounded pieces.
         // No DMA slice escapes and the queue remains exclusively borrowed.
         checkpoint();
@@ -665,13 +744,13 @@ impl BatchQueue {
             .filter(|s| s.state == State::Published)
             .count();
         if usize::from(end.wrapping_sub(self.used)) > owned
-            || !id.is_multiple_of(2)
+            || !id.is_multiple_of(u32::from(self.stride))
             || id >= u32::from(self.size)
         {
             self.poison(t, p);
             return Err(Error::Queue);
         }
-        let index = id as usize / 2;
+        let index = id as usize / usize::from(self.stride);
         let s = self.slots[index];
         if s.state != State::Published || len > u32::from(s.writable) {
             self.poison(t, p);
@@ -683,7 +762,14 @@ impl BatchQueue {
         checkpoint();
         if len != 0 {
             p.diagnostic_stage(Stage::QueuePayloadSync as u64);
-            unsafe { p.sync(self.memory.response[index].address(), len as usize) };
+            unsafe {
+                self.dma.sync(
+                    self.memory.response[index].address(),
+                    len as usize,
+                    DmaSync::Acquire,
+                    p,
+                )
+            };
             p.barrier();
         }
         // DMA cache acquisition can be the cold part of a native QEMU turn.
@@ -780,6 +866,238 @@ mod tests {
         q.memory.used.put32(at, id);
         q.memory.used.put32(at + 4, len);
         q.memory.used.put16(2, index.wrapping_add(1));
+    }
+
+    struct MappedHost {
+        cache: crate::DmaCache,
+        limits: crate::DmaSegmentLimits,
+        admissions: Cell<usize>,
+    }
+
+    // SAFETY: all test memory is pinned; the synchronous observer never runs
+    // concurrently with the owner. The effective cache profile stays fixed.
+    unsafe impl Platform for MappedHost {
+        fn physical(&self, addr: usize, _: usize) -> Result<u64, Error> {
+            Ok(addr as u64)
+        }
+        fn dma_cache(&self, _: u32) -> crate::DmaCache {
+            self.cache
+        }
+        fn dma_segment_limits(&self, _: u32) -> crate::DmaSegmentLimits {
+            self.limits
+        }
+        fn admit_queue_dma(&self, _: usize, _: u32, _: u32, _: u64, _: usize) -> Result<(), Error> {
+            self.admissions.set(self.admissions.get() + 1);
+            Ok(())
+        }
+        unsafe fn sync(&self, _: usize, _: usize) {
+            panic!("non-coherent DMA must use its recorded maintenance operations");
+        }
+        fn barrier(&self) {}
+        fn now_ms(&self) -> u64 {
+            0
+        }
+    }
+
+    std::thread_local! {
+        static TRANSFERS: RefCell<std::vec::Vec<(usize, usize, DmaSync)>> = const { RefCell::new(std::vec::Vec::new()) };
+        static RESPONSE: Cell<usize> = const { Cell::new(0) };
+    }
+
+    unsafe fn observe_cache(addr: usize, bytes: usize, line: usize, op: DmaSync) {
+        assert_eq!(line, 64);
+        assert!(addr.is_multiple_of(line) && bytes.is_multiple_of(line));
+        TRANSFERS.with_borrow_mut(|log| log.push((addr, bytes, op)));
+        if op == DmaSync::Acquire && addr == RESPONSE.get() {
+            // The device's byte is visible to the CPU only on invalidation.
+            unsafe { core::ptr::write_volatile(addr as *mut u8, 0xa5) };
+        }
+    }
+
+    impl MappedHost {
+        fn restricted() -> Self {
+            Self {
+                cache: crate::DmaCache::NonCoherent {
+                    line_bytes: 64,
+                    maintain: observe_cache,
+                },
+                limits: crate::DmaSegmentLimits {
+                    max_bytes: 800,
+                    boundary_bytes: 1024,
+                    max_segments: 4,
+                },
+                admissions: Cell::new(0),
+            }
+        }
+    }
+
+    fn modern_block() -> (&'static Page, Transport) {
+        let m = Box::leak(Box::new(Page::zeroed()));
+        m.put32(0, 0x74726976);
+        m.put32(4, 2);
+        m.put32(8, 2);
+        m.put32(0x34, 16);
+        m.put32(0x70, 15);
+        let t = unsafe { Transport::attach(m.address(), 4096).unwrap() };
+        (m, t)
+    }
+
+    #[test]
+    fn invalid_dma_profiles_cannot_claim_or_publish_device_addresses() {
+        let no_cache = MappedHost {
+            cache: crate::DmaCache::Unavailable,
+            ..MappedHost::restricted()
+        };
+        let bad_line = MappedHost {
+            cache: crate::DmaCache::NonCoherent {
+                line_bytes: 96,
+                maintain: observe_cache,
+            },
+            ..MappedHost::restricted()
+        };
+        let mut bad_boundary = MappedHost::restricted();
+        bad_boundary.limits.boundary_bytes = 768;
+        let mut no_segments = MappedHost::restricted();
+        no_segments.limits.max_segments = 0;
+        for (p, error) in [
+            (no_cache, Error::Unsupported),
+            (bad_line, Error::Unsupported),
+            (bad_boundary, Error::Address),
+            (no_segments, Error::Address),
+        ] {
+            let (m, mut t) = modern_block();
+            let result =
+                BatchQueue::configure(&mut t, Box::leak(Box::new(BatchMemory::zeroed())), 0, &p);
+            assert_eq!(result.err(), Some(error));
+            assert_eq!(p.admissions.get(), 0);
+            for address in [0x38, 0x44, 0x80, 0x90, 0xa0] {
+                assert_eq!(m.get32(address), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn segmented_dma_validates_the_whole_chain_and_syncs_in_ownership_order() {
+        let (_, mut t) = modern_block();
+        let p = MappedHost::restricted();
+        let mut q =
+            BatchQueue::configure(&mut t, Box::leak(Box::new(BatchMemory::zeroed())), 0, &p)
+                .unwrap();
+        assert_eq!(q.capacity(), 4);
+        let request = q.memory.request[0].address();
+        let response = q.memory.response[0].address();
+        let desc = q.memory.desc.address();
+        let avail = q.memory.avail.address();
+        let used_addr = q.memory.used.address();
+        RESPONSE.set(response);
+        TRANSFERS.with_borrow_mut(std::vec::Vec::clear);
+        assert_eq!(
+            q.enqueue(&mut t, &[1; 1400], 900, false, true, &p),
+            Err(Error::Exhausted)
+        );
+        assert_eq!(
+            (
+                q.memory.request[0].get8(0),
+                q.memory.avail.get16(2),
+                q.stats().descriptors
+            ),
+            (0, 0, 0)
+        );
+        let token = q.enqueue(&mut t, &[1; 1400], 1, false, true, &p).unwrap();
+        for (idx, (address, len, flags, next)) in [
+            (request, 800, 1, 1),
+            (request + 800, 224, 1, 2),
+            (request + 1024, 376, 1, 3),
+            (response, 1, 2, 0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let off = 16 * idx;
+            let actual =
+                u64::from(q.memory.desc.get32(off)) | u64::from(q.memory.desc.get32(off + 4)) << 32;
+            assert_eq!(
+                (
+                    actual,
+                    q.memory.desc.get32(off + 8),
+                    q.memory.desc.get16(off + 12),
+                    q.memory.desc.get16(off + 14)
+                ),
+                (address as u64, len, flags, next)
+            );
+        }
+        TRANSFERS.with_borrow(|log| {
+            assert!(log.windows(5).any(|s| s
+                == [
+                    (request, 1408, DmaSync::Publish),
+                    (response, 64, DmaSync::PrepareWrite),
+                    (desc, 64, DmaSync::Publish),
+                    (avail, 64, DmaSync::Publish),
+                    (avail, 64, DmaSync::Publish),
+                ]))
+        });
+        TRANSFERS.with_borrow_mut(std::vec::Vec::clear);
+        used(&mut q, 0, 1);
+        let mut out = [0];
+        assert_eq!(q.poll(&mut t, &mut out, &p).unwrap().unwrap().token, token);
+        assert_eq!(out, [0xa5]);
+        TRANSFERS.with_borrow(|log| {
+            assert_eq!(
+                log.as_slice(),
+                [
+                    (used_addr, 64, DmaSync::Acquire),
+                    (used_addr, 64, DmaSync::Acquire),
+                    (response, 64, DmaSync::Acquire),
+                ]
+            )
+        });
+        q.release(token).unwrap();
+        RESPONSE.set(0);
+    }
+
+    #[test]
+    fn normal_queue_exhaustion_preserves_each_completion_and_recovery_slot() {
+        let (_, mut t) = modern_block();
+        let p = MappedHost::restricted();
+        let mut q =
+            BatchQueue::configure(&mut t, Box::leak(Box::new(BatchMemory::zeroed())), 0, &p)
+                .unwrap();
+        let tokens: std::vec::Vec<_> = (0..q.capacity())
+            .map(|_| q.enqueue(&mut t, &[1; 1400], 1, false, true, &p).unwrap())
+            .collect();
+        assert_eq!((q.free(), q.stats().descriptors), (0, 16));
+        assert_eq!(
+            q.enqueue(&mut t, &[2], 1, false, true, &p),
+            Err(Error::Busy)
+        );
+        assert_eq!(q.memory.avail.get16(2), 4);
+        let (unresolved, completed) = tokens.split_last().unwrap();
+        for (i, &token) in completed.iter().enumerate() {
+            used(&mut q, (i * 4) as u32, 1);
+            assert_eq!(q.poll(&mut t, &mut [0], &p).unwrap().unwrap().token, token);
+        }
+        q.fence();
+        let retained = q.retained_chains();
+        for &token in completed {
+            assert_eq!(
+                retained[usize::from(token.slot())],
+                Some(RetainedChain {
+                    token,
+                    state: RetainedState::Complete
+                })
+            );
+            q.release(token).unwrap();
+            assert!(q.release(token).is_err());
+        }
+        assert_eq!(
+            retained[usize::from(unresolved.slot())],
+            Some(RetainedChain {
+                token: *unresolved,
+                state: RetainedState::Published
+            })
+        );
+        assert_eq!(q.release(*unresolved), Err(Error::Busy));
+        assert_eq!(q.stats().descriptors, 4);
     }
     #[cfg(feature = "linux-ring-compat")]
     #[test]

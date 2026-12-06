@@ -34,6 +34,7 @@ class DriverBuildTests(unittest.TestCase):
         self.assertEqual({row['driver_id'] for row in before['drivers']},
                          {'cyxia.virtio.' + name for name in ('net', 'block', 'rng', 'gpu', 'input')})
         self.assertEqual(before['linux_compat']['apis'], ['vring_need_event'])
+        self.assertEqual(before['port_rust_registration']['driver_id'], 'cyxia.virtio.rng.port-rust')
         file = self.root / 'crates/driver-virtio/src/net.rs'
         file.write_bytes(file.read_bytes() + b'\n// changed local source\n')
         with self.assertRaisesRegex(ValueError, 'review cyxia-driver-virtio inputs'):
@@ -61,6 +62,8 @@ class DriverBuildTests(unittest.TestCase):
         required = {dpt.POLICY, dpt.CATALOG, dpt.COMPAT_CATALOG, 'tools/cdcf_compiler_inputs.py',
                     'tools/cdcf_dpt.py', 'tools/elf64.py', 'kernel/build.rs',
                     dpt.COMPAT + '/profile.json', inputs['linux_compat']['license_notice']}
+        required.update({dpt.PORT_CATALOG, 'tools/cdcf_benchmark_source.py', 'tools/build_sources.py',
+                         *(dpt.PORT + '/' + n for n in ('profile.json', 'GPL-2.0.txt', 'virtio-rng.c'))})
         for package in inputs['packages'].values():
             required.update(package['sources'])
             required.add(package['path'] + '/Cargo.toml')
@@ -77,6 +80,7 @@ class DriverBuildTests(unittest.TestCase):
         header.write_bytes(original_header + b'\n')
         with self.assertRaisesRegex(ValueError, 'upstream'):
             self.inputs()
+
         forged = json.loads(original)
         forged['upstream_sha256'] = hashlib.sha256(header.read_bytes()).hexdigest()
         profile.write_text(json.dumps(forged))
@@ -87,6 +91,20 @@ class DriverBuildTests(unittest.TestCase):
         (self.root / forged['implementation']).write_text('pub fn pretend() -> bool { true }')
         with self.assertRaisesRegex(ValueError, 'adapter'):
             self.inputs()
+
+    def test_rust_port_depends_on_fixed_original_and_license_notice(self):
+        for name in ('virtio-rng.c', 'GPL-2.0.txt', 'profile.json'):
+            path = self.root / dpt.PORT / name
+            old = path.read_bytes()
+            if name == 'profile.json':
+                profile = json.loads(old)
+                profile['license'] = 'NOASSERTION'
+                path.write_text(json.dumps(profile))
+            else:
+                path.write_bytes(old + b'\n')
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'entropy port inputs'):
+                self.inputs()
+            path.write_bytes(old)
 
     def test_unapproved_build_hook_foreign_object_and_dependency_are_rejected(self):
         pkg = self.root / 'crates/driver-virtio'
@@ -225,8 +243,13 @@ class DriverBuildTests(unittest.TestCase):
         receipt = dpt.artifact(raw, self.root, toolchain)
         self.assertEqual(receipt['kernel_elf_sha256'], hashlib.sha256(raw).hexdigest())
         self.assertEqual(receipt['build'], record)
-        self.assertEqual(receipt['configuration'], {'linux_ring_compat_compiled': True, 'control_plane': 'off',
+        self.assertEqual(receipt['configuration'], {'linux_ring_compat_compiled': True, 'port_rust_rng_compiled': False, 'control_plane': 'off',
                          'compiled_compat_registrations': ['cyxia.virtio.rng.linux-event-idx']})
+        port = bytearray(raw)
+        port[256] = 2
+        self.assertEqual(dpt.artifact(bytes(port), self.root, toolchain)['configuration'],
+                         {'linux_ring_compat_compiled': False, 'port_rust_rng_compiled': True,
+                          'control_plane': 'off', 'compiled_compat_registrations': ['cyxia.virtio.rng.port-rust']})
         receipt['rustc_inputs'] = compiler_inputs.expected(receipt['build'], receipt['configuration'])
         dpt.verify_receipt(raw, self.root, toolchain, receipt)
         with self.assertRaisesRegex(ValueError, 'control-plane configuration'):

@@ -327,6 +327,17 @@ pub(crate) fn claim_static_dma(
     native_ledger()?.claim_static_dma(span, owner)
 }
 
+pub(crate) fn confirms_static_dma(
+    span: core::ops::Range<u64>,
+    owner: Owner,
+) -> Result<(), LedgerError> {
+    if native_ledger()?.confirms_static_dma(span, owner) {
+        Ok(())
+    } else {
+        Err(LedgerError::Conflict)
+    }
+}
+
 /// Registered static pages: the class tallies, never the unregistered gaps.
 #[cfg(not(all(
     feature = "prototype-memory",

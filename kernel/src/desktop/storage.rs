@@ -55,6 +55,9 @@ struct Service {
     blank: [bool; 2],
     active: Option<(usize, Header)>,
     commit: Option<Commit>,
+    // A reset cannot settle this checkpoint. Keep the caller's old result
+    // separate from later read-only verification of previously durable data.
+    uncertain_generation: Option<u64>,
     ledger: BoundedGrantLedger<2>,
     lease: Option<RedemptionId>,
     grants: u64,
@@ -78,6 +81,7 @@ impl Service {
             blank: [false; 2],
             active: None,
             commit: None,
+            uncertain_generation: None,
             ledger: BoundedGrantLedger::new(PageCount(BUFFER_PAGES)),
             lease: None,
             grants: 0,
@@ -135,23 +139,35 @@ impl Service {
         }
     }
     fn fail(&mut self, buffer: &mut [u8], out: &mut impl Write, error: Error) {
+        let mut rebound = false;
         if let Some(block) = self.block.as_mut() {
             block.abandon(error);
             if let Some(key) = self.pending
-                && let Ok(recovery) = block.recover_mmio(key, &Board)
+                && let Ok(recovery) = block.recover(key, &Board)
             {
                 let _ = writeln!(
                     out,
-                    "STORAGE_RECOVERY operation={:?} result=unknown dma_stop={:?}\r",
-                    recovery.operation, recovery.reset
+                    "STORAGE_RECOVERY operation={:?} result=unknown dma_stop={:?} backend={:?}\r",
+                    recovery.operation, recovery.reset, recovery.backend
                 );
+                rebound = recovery.reset.is_ok() && block.rebind_for_reads(key, &Board).is_ok();
             }
         }
         self.failures = self.failures.saturating_add(1);
         self.allowance.invalidate();
         self.phase = Phase::Failed;
-        self.commit = None;
+        if let Some(commit) = self.commit.take() {
+            self.uncertain_generation = Some(commit.header.generation);
+        }
         self.release(buffer);
+        if rebound && self.acquire(true).is_ok() {
+            self.headers = [None; 2];
+            self.blank = [false; 2];
+            self.pending = None;
+            self.phase = Phase::Header(0);
+            let _ = writeln!(out, "STORAGE_REBIND mode=read-only\r");
+            return;
+        }
         let _ = writeln!(
             out,
             "STORAGE_ERROR {error:?} MECHANISM; disk retained; restart required\r"
@@ -252,6 +268,19 @@ impl Service {
                     let n = (header.length - offset).min(512);
                     buffer[offset..offset + n].copy_from_slice(&sector[..n]);
                     if offset + n == header.length {
+                        if self.uncertain_generation.is_some() {
+                            header
+                                .verify(&buffer[..header.length])
+                                .map_err(|_| Error::Response)?;
+                            self.phase = Phase::Ready;
+                            self.release(buffer);
+                            let _ = writeln!(
+                                out,
+                                "STORAGE_VERIFIED_READ_ONLY generation={} slot={slot}\r",
+                                header.generation
+                            );
+                            return Ok(());
+                        }
                         if header.verify(&buffer[..header.length]).is_ok()
                             && fs.restore_snapshot(&buffer[..header.length]).is_ok()
                         {
@@ -296,7 +325,22 @@ impl Service {
             return Ok(());
         }
         if self.phase == Phase::Choose {
-            if let Some(slot) = snapshot::preferred(self.headers) {
+            if self.uncertain_generation.is_some() {
+                // The attempted header can already be readable before the final
+                // FLUSH. Only the exact header from the last durable commit
+                // qualifies for verification; the live RAMFS stays untouched.
+                if let Some((slot, expected)) = self.active {
+                    if self.headers[slot] != Some(expected) {
+                        return Err(Error::Response);
+                    }
+                    self.phase = Phase::Payload(slot, 0);
+                } else {
+                    self.phase = Phase::Ready;
+                    self.release(buffer);
+                    let _ = writeln!(out, "STORAGE_READ_ONLY prior_checkpoint=absent\r");
+                    return Ok(());
+                }
+            } else if let Some(slot) = snapshot::preferred(self.headers) {
                 self.phase = Phase::Payload(slot, 0);
             } else if self.blank == [true, true] {
                 self.phase = Phase::Ready;
@@ -472,6 +516,9 @@ pub fn start_checkpoint(fs: &mut FileSystem) -> Result<u64, cyxia_posix::Errno> 
     use cyxia_posix::Errno;
     // SAFETY: the syscall runs only in CPU0 foreground; poll is not reentrant.
     let service = unsafe { &mut *core::ptr::addr_of_mut!(SERVICE) };
+    if service.uncertain_generation.is_some() && service.phase != Phase::Ready {
+        return Err(Errno::Io);
+    }
     match service.phase {
         Phase::Absent => return Err(Errno::Nodev),
         Phase::Failed => return Err(Errno::Io),
@@ -500,6 +547,9 @@ pub fn checkpoint_complete(generation: u64) -> Result<u64, cyxia_posix::Errno> {
         return Err(Errno::Nodev);
     }
     if service.phase == Phase::Failed {
+        return Err(Errno::Io);
+    }
+    if service.uncertain_generation == Some(generation) {
         return Err(Errno::Io);
     }
     let durable = service.active.map_or(0, |(_, header)| header.generation);

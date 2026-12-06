@@ -271,6 +271,38 @@ fn a_failed_final_flush_never_acknowledges_the_staged_generation() {
 }
 
 #[test]
+fn read_only_rebind_checks_prior_media_without_replacing_live_files_or_replaying_writes() {
+    let disk = blank_disk();
+    let mut shell = boot(&disk);
+    let path = Path::resolve(Path::ROOT, "/document").unwrap();
+    shell.fs_mut().write(path, b"old", false).unwrap();
+    assert_eq!(storage::start_checkpoint(shell.fs_mut()), Ok(1));
+    assert_eq!(finish(&mut shell, 1), Ok(1));
+    shell.fs_mut().write(path, b"new", false).unwrap();
+    disk.borrow_mut().fail_flush = Some(4);
+    assert_eq!(storage::start_checkpoint(shell.fs_mut()), Ok(2));
+    assert_eq!(finish(&mut shell, 2), Err(Errno::Io));
+    let (writes, flushes) = (disk.borrow().writes, disk.borrow().flushes);
+    let mut audit = String::new();
+    for _ in 0..50 {
+        storage::poll(&mut shell, &mut audit);
+    }
+    assert!(
+        audit.contains("STORAGE_VERIFIED_READ_ONLY generation=1"),
+        "{audit}"
+    );
+    assert_eq!(storage::checkpoint_complete(2), Err(Errno::Io));
+    assert_eq!(storage::start_checkpoint(shell.fs_mut()), Err(Errno::Rofs));
+    let mut data = [0; 3];
+    assert_eq!(shell.fs_mut().read(path, &mut data), Ok(3));
+    assert_eq!(data, *b"new");
+    assert_eq!(
+        (disk.borrow().writes, disk.borrow().flushes),
+        (writes, flushes)
+    );
+}
+
+#[test]
 fn recovery_reuses_only_the_payload_that_passed_validation() {
     let disk = blank_disk();
     let mut shell = boot(&disk);

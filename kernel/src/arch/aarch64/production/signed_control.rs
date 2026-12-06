@@ -41,6 +41,20 @@ use cyxia_kernel_core::{
 const AUDIT_RIGHTS: u64 = AUDIT_READ | AUDIT_ACK;
 const ASSISTED_BYTES: usize = DECISION_BYTES + DISPOSITION_BYTES;
 
+pub(super) const fn optional_source(role: Role) -> bool {
+    matches!(
+        role,
+        Role::Operations | Role::Security | Role::Validator | Role::ModelManager | Role::Learner
+    )
+}
+
+#[cfg(cyxia_business_package)]
+pub(super) const fn carries_advice(role: Role, operation: Syscall, len: u64) -> bool {
+    matches!(role, Role::DeterministicController)
+        && matches!(operation, Syscall::ServiceCall)
+        && len == ASSISTED_BYTES as u64
+}
+
 #[cfg(any(cyxia_business_package, cyxia_role_services))]
 pub(super) fn requires_deterministic_control(
     grants: cyxia_kernel_core::security::startup_catalog_v0199::role_services::RoleServices,
@@ -377,6 +391,12 @@ fn authenticated_call(
     selector: u64,
     call: ValidatedCall,
 ) -> bool {
+    #[cfg(cyxia_business_package)]
+    if carries_advice(caller.member.role, call.operation, call.args[2])
+        && caller.advice_session.is_none()
+    {
+        return false;
+    }
     caller.registered()
         && authorized(
             caller.member,
@@ -392,6 +412,7 @@ fn authenticated_call(
 struct DecisionServiceBinding {
     holder: cyxia_kernel_core::control_plane::Identity,
     root_asid: u64,
+    advice_session: Option<cyxia_kernel_core::control_plane::attachment::Session>,
     call: ValidatedCall,
 }
 
@@ -415,6 +436,7 @@ impl DecisionServiceBinding {
         Ok(Self {
             holder: caller.member.actor,
             root_asid: caller.root_asid(),
+            advice_session: caller.advice_session,
             call,
         })
     }

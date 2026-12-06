@@ -22,6 +22,30 @@ fn build_driver_manifest() {
         println!("cargo:rerun-if-changed={path}");
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
+    if env::var_os("CARGO_FEATURE_V0302_CDCF_BENCH_SELFTEST").is_some() {
+        for path in [
+            "src",
+            "build",
+            "Cargo.toml",
+            "../crates",
+            "../user",
+            "../ports",
+            "../vendor",
+            "../.cargo",
+            "../Cargo.toml",
+            "../rust-toolchain.toml",
+            "../tools/build_sources.py",
+            "../tools/cdcf_benchmark_source.py",
+        ] {
+            println!("cargo:rerun-if-changed={path}");
+        }
+        let result = Command::new("python3")
+            .args(["-E", "-s", "-B", "../tools/cdcf_benchmark_source.py"])
+            .arg(out.join("cdcf-benchmark.sha256"))
+            .status()
+            .expect("fingerprint benchmark inputs");
+        assert!(result.success(), "benchmark source fingerprint failed");
+    }
     let result = Command::new("python3")
         .args([
             "-E",

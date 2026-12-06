@@ -21,6 +21,9 @@ from verify_v020_resident import verify_boot_topology
 EVENT_IDX = 1 << 29
 UNSUPPORTED = b"CDCF_RING feature=EVENT_IDX result=unsupported"
 BOUND = b"CDCF_BIND el0=denied direct=denied native=active"
+REBOUND = b"CDCF_PORT stopped=observed old_read=denied reprobe=completed"
+DRIVERS = {"native": "cyxia.virtio.rng", "linux-event-idx": "cyxia.virtio.rng.linux-event-idx",
+           "port-rust-rng": "cyxia.virtio.rng.port-rust"}
 QUEUE_ADDRESSES = {0x80, 0x84, 0x90, 0x94, 0xa0, 0xa4}
 TRACE = re.compile(r"memory_region_ops_write cpu (-?\d+) mr 0x[0-9a-f]+ addr (0x[0-9a-f]+) "
                    r"value (0x[0-9a-f]+) size (\d+) name 'virtio-mmio'")
@@ -32,9 +35,7 @@ RNG_PUSH = re.compile(r"virtio_rng_pushed rng (0x[0-9a-f]+): (\d+) bytes pushed"
 
 def check_serial(serial, mode, *, rejected=False):
     lines = serial.splitlines()
-    driver = b"CDCF_DRIVER id=cyxia.virtio.rng"
-    if mode == "linux-event-idx":
-        driver += b".linux-event-idx"
+    driver = b"CDCF_DRIVER id=" + DRIVERS[mode].encode("ascii")
     outcome = UNSUPPORTED if rejected else f"CDCF_RING mode={mode} entropy=completed".encode()
     require([line for line in lines if line.startswith(b"CDCF_DRIVER")] == [driver],
             "guest did not select exactly the expected RNG driver")
@@ -42,6 +43,12 @@ def check_serial(serial, mode, *, rejected=False):
             and lines.index(driver) < lines.index(outcome), "missing or out-of-order CDCF ring result")
     require([line for line in lines if line.startswith(b"CDCF_BIND")] == ([] if rejected else [BOUND]),
             "unexpected cold-domain binding result")
+    port = mode == "port-rust-rng" and not rejected
+    require([line for line in lines if line.startswith(b"CDCF_PORT")] == ([REBOUND] if port else []),
+            "unexpected port remove/reprobe result")
+    if port:
+        require(lines.index(driver) < lines.index(REBOUND) < lines.index(outcome),
+                "reprobe proof outside its driver session")
     return driver.removeprefix(b"CDCF_DRIVER id=").decode("ascii")
 
 
@@ -79,7 +86,7 @@ def rng_writes(path, base, *, driver_id=None):
     return writes
 
 
-def rng_completions(path, base, *, rejected):
+def rng_completions(path, base, *, rejected, epoch_minimum=(1,)):
     # QEMU can deliver a doorbell through ioeventfd without calling the
     # MemoryRegion write callback. Observe descriptor consumption in the RNG
     # device model itself and bind it to the active guest MMIO interval.
@@ -87,6 +94,7 @@ def rng_completions(path, base, *, rejected):
     pending = {}
     sources = set()
     returned = []
+    counts = []
     with path.open(encoding="ascii") as stream:
         for line in stream:
             if "virtio_rng_popped " in line:
@@ -102,12 +110,20 @@ def rng_completions(path, base, *, rejected):
                 require(pending.get(source, 0) > 0 and int(size) > 0, "RNG return lacks a matching pop")
                 pending[source] -= 1
                 returned.append(int(size))
+                counts[-1] += 1
             elif "memory_region_ops_write " in line:
                 row = TRACE.search(line)
                 if row and int(row[2], 16) == base + 0x70:
-                    active = int(row[3], 16) == 15
+                    enabled = int(row[3], 16) == 15
+                    if enabled and not active:
+                        counts.append(0)
+                    if active and not enabled:
+                        pending.clear()
+                    active = enabled
     if not rejected:
         require(len(sources) == 1 and returned, "no positive-length entropy descriptor returned by QEMU")
+        require(len(counts) == len(epoch_minimum) and all(n >= limit for n, limit in zip(counts, epoch_minimum)),
+                "missing entropy completion in a driver activation")
     return returned
 
 
@@ -123,6 +139,12 @@ def check_rejected_ring(writes):
 
 
 def check_accepted_ring(writes, mode):
+    if mode == "port-rust-rng":
+        resets = [i for i, write in enumerate(writes) if write == (0x70, 0)]
+        require(len(resets) == 4, "port must stop its old instance before reprobe and terminal reset")
+        check_accepted_ring(writes[:resets[2]], "native")
+        check_accepted_ring(writes[resets[2]:], "native")
+        return
     bank, low, high = None, [], []
     for offset, value in writes:
         if offset == 0x24:
@@ -134,7 +156,15 @@ def check_accepted_ring(writes, mode):
             f"driver feature writes disagree with {mode}: low={low} high={high}")
     statuses = [value for offset, value in writes if offset == 0x70]
     require(statuses == [0, 3, 11, 15, 0], f"RNG did not negotiate, activate and reset: {statuses}")
-    setup = writes[writes.index((0x70, 11)) + 1:writes.index((0x70, 15))]
+    negotiated = writes.index((0x70, 11))
+    active = writes.index((0x70, 15))
+    stopped = len(writes) - 1 - writes[::-1].index((0x70, 0))
+    for i, (offset, _) in enumerate(writes):
+        if offset in QUEUE_ADDRESSES | {0x38, 0x44}:
+            require(negotiated < i < active, "RNG queue programmed outside setup")
+        if offset == 0x50:
+            require(active < i < stopped, "RNG doorbell outside active generation")
+    setup = writes[negotiated + 1:active]
     require([(offset, value) for offset, value in setup if offset == 0x30] == [(0x30, 0)]
             and setup[-1:] == [(0x44, 1)], "RNG queue zero was not selected and armed before DRIVER_OK")
     registers = dict(setup[setup.index((0x30, 0)) + 1:])
@@ -249,7 +279,7 @@ def observe_denial(elf, output, qemu_digest, timeout, report):
 
 
 def verify(elf, output, qemu_digest, mode, without_event_idx=False, timeout=40):
-    require(mode in ("native", "linux-event-idx") and (not without_event_idx or mode == "linux-event-idx"),
+    require(mode in DRIVERS and (not without_event_idx or mode == "linux-event-idx"),
             "feature rejection requires the Linux EVENT_IDX diagnostic")
     require(1 <= timeout <= 120, "invalid test deadline")
     output.mkdir(parents=True, exist_ok=False)
@@ -272,7 +302,12 @@ def verify(elf, output, qemu_digest, mode, without_event_idx=False, timeout=40):
                           qemu_version=stop["qemu_version"], rng_register_writes=writes,
                           mmio_trace_sha256=sha(trace), serial_sha256=sha(terminal / "serial.txt"))
             check_accepted_ring(writes, mode)
-            report["rng_backend_return_lengths"] = rng_completions(trace, rng["mmio_pa"], rejected=False)
+            port = mode == "port-rust-rng"
+            lengths = rng_completions(trace, rng["mmio_pa"], rejected=False, epoch_minimum=(4, 1) if port else (1,))
+            if port:
+                require(all(n == 64 for n in lengths), "unexpected port descriptor length")
+                report["observed_activations"] = 2
+            report["rng_backend_return_lengths"] = lengths
         require(sha(elf) == report["elf_sha256"], "ELF changed during capture")
         report["status"] = "PASS"
     except (OSError, TimeoutError, ValueError, RuntimeError) as error:
@@ -286,7 +321,7 @@ def main():
     parser.add_argument("--elf", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--qemu-sha256", required=True)
-    parser.add_argument("--mode", choices=("native", "linux-event-idx"), required=True)
+    parser.add_argument("--mode", choices=tuple(DRIVERS), required=True)
     parser.add_argument("--without-event-idx", action="store_true")
     parser.add_argument("--timeout", type=float, default=40)
     args = parser.parse_args()

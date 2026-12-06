@@ -39,12 +39,12 @@ macro_rules! native_catalog {
 }
 include!("virtio/native_catalog.rs");
 
-#[cfg(feature = "linux-ring-compat")]
-macro_rules! compat_catalog {
-    ($(($kind:ident, $device:literal, $id:literal, $source:ident, $domain:ident,
+#[cfg(any(feature = "linux-ring-compat", feature = "port-rust-rng"))]
+macro_rules! source_catalog {
+    ($table:ident; $(($kind:ident, $device:literal, $id:literal, $source:ident, $domain:ident,
         $version:literal, $vendor:literal, $bit:literal, $digest:literal)),+ $(,)?) => {
         $(const _: () = assert!(NativeDevice::$kind.device_id() == $device);)+
-        static COMPAT_DRIVERS: &[DriverProfile] = &[
+        static $table: &[DriverProfile] = &[
             $(DriverProfile {
                 id: $id,
                 source: DriverSource::$source,
@@ -62,9 +62,22 @@ macro_rules! compat_catalog {
     };
 }
 #[cfg(feature = "linux-ring-compat")]
+macro_rules! compat_catalog {
+    ($($entries:tt)*) => { source_catalog!(COMPAT_DRIVERS; $($entries)*); };
+}
+#[cfg(feature = "linux-ring-compat")]
 include!("virtio/compat_catalog.rs");
 #[cfg(not(feature = "linux-ring-compat"))]
 const COMPAT_DRIVERS: &[DriverProfile] = &[];
+
+#[cfg(feature = "port-rust-rng")]
+macro_rules! port_catalog {
+    ($($entries:tt)*) => { source_catalog!(PORT_DRIVERS; $($entries)*); };
+}
+#[cfg(feature = "port-rust-rng")]
+include!("virtio/port_catalog.rs");
+#[cfg(not(feature = "port-rust-rng"))]
+const PORT_DRIVERS: &[DriverProfile] = &[];
 
 /// Immutable bus header values from discovery. PCI identity packs the vendor
 /// and device words exactly as returned by configuration read zero.
@@ -124,6 +137,10 @@ impl Deployment {
     };
     pub const LINUX_EVENT_INDEX: Self = Self {
         source: DriverSource::LkcSource,
+        domain: DriverDomain::Kernel,
+    };
+    pub const PORT_RUST_RNG: Self = Self {
+        source: DriverSource::PortRust,
         domain: DriverDomain::Kernel,
     };
 
@@ -191,7 +208,11 @@ impl Registration {
         observed: VirtioFunction,
         deployment: Deployment,
     ) -> Result<Self, RegistryError> {
-        Self::select(observed, deployment, DRIVERS.iter().chain(COMPAT_DRIVERS))
+        Self::select(
+            observed,
+            deployment,
+            DRIVERS.iter().chain(COMPAT_DRIVERS).chain(PORT_DRIVERS),
+        )
     }
 
     fn select(

@@ -202,6 +202,7 @@ version = "0.1.0"
 dependencies = [
  "cyxia-contracts",
  "cyxia-driver-virtio",
+ "cyxia-kernel-core",
  "getrandom",
  "ring",
  "rustls",

@@ -344,7 +344,9 @@ impl Gpu {
         // SAFETY: show established permanent exclusive ownership of this
         // complete backing, and the caller's CPU writes have now finished.
         unsafe {
-            platform.sync(backing, FRAME_BYTES);
+            self.queue
+                .dma
+                .sync(backing, FRAME_BYTES, crate::DmaSync::Publish, platform);
         }
         platform.barrier();
     }

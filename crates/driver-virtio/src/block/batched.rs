@@ -9,8 +9,8 @@ use core::num::NonZeroU64;
 
 use crate::{
     Error, Platform, Transport,
-    queue::{BatchMemory, BatchQueue, MAX_CHAINS, NotifyStats, Token},
-    reset::{DeviceState, ResetProof},
+    queue::{BatchBacking, BatchMemory, BatchQueue, MAX_CHAINS, NotifyStats, Token},
+    reset::{BlockResetBackend, DeviceState, ResetProof},
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BlockCompletion {
@@ -29,12 +29,17 @@ pub struct RetainedBlock {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BlockTerminalCustody {
-    /// A confirmed MMIO stop or its error. Neither proves a WRITE or FLUSH.
+    /// A confirmed transport stop or its error. Neither proves a WRITE or FLUSH.
     pub reset: Option<Result<u64, Error>>,
     pub requests: [Option<RetainedBlock>; MAX_CHAINS],
 }
 
 pub type BatchedBlock = BatchedBlockIo<SECTOR_BYTES>;
+
+enum Startup {
+    Cold { mmio_reset_ns: Option<u64> },
+    AfterProvenStop,
+}
 
 /// A queue whose read and write commands transfer a fixed whole number of
 /// sectors. The header or status and the data must fit in their DMA page.
@@ -47,6 +52,7 @@ pub struct BatchedBlockIo<const BYTES: usize> {
     pending: [Option<(Token, Operation, u64)>; MAX_CHAINS],
     state: DeviceState,
     initial_mmio_reset_ns: Option<u64>,
+    first_generation: bool,
     reset: Option<Result<u64, Error>>,
     last_completed: u64,
 }
@@ -133,6 +139,28 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
             }
             None
         };
+        Self::attach_after_reset(
+            t,
+            BatchBacking::fresh(memory),
+            expected_read_only,
+            expected_sectors,
+            p,
+            Startup::Cold {
+                mmio_reset_ns: initial_mmio_reset_ns,
+            },
+            checkpoint,
+        )
+    }
+
+    fn attach_after_reset(
+        mut t: Transport,
+        memory: BatchBacking,
+        expected_read_only: Option<bool>,
+        expected_sectors: Option<u64>,
+        p: &impl Platform,
+        startup: Startup,
+        checkpoint: Option<&mut dyn FnMut() -> Result<(), Error>>,
+    ) -> Result<Self, Error> {
         t.set_status(3);
         t.select_device_features(1);
         p.barrier();
@@ -174,8 +202,18 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
         if let Some(checkpoint) = checkpoint {
             checkpoint()?;
         }
-        let queue = BatchQueue::configure(&mut t, memory, 0, p)?;
+        if matches!(startup, Startup::AfterProvenStop) {
+            t.recheck_block_binding(p)?;
+        }
+        let queue = BatchQueue::configure_backing(&mut t, memory, 0, p)?;
+        if matches!(startup, Startup::AfterProvenStop) {
+            t.recheck_block_binding(p)?;
+        }
         t.start(p)?;
+        let initial_mmio_reset_ns = match startup {
+            Startup::Cold { mmio_reset_ns } => mmio_reset_ns,
+            Startup::AfterProvenStop => None,
+        };
         Ok(Self {
             transport: t,
             queue,
@@ -185,6 +223,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
             pending: [None; MAX_CHAINS],
             state: DeviceState::Live,
             initial_mmio_reset_ns,
+            first_generation: matches!(startup, Startup::Cold { .. }),
             reset: None,
             last_completed: 0,
         })
@@ -280,6 +319,9 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
     /// supplies the current boot's verified epoch. Request and durability
     /// obligations are unchanged by the proof.
     pub fn reset_proof(&self, boot_epoch: NonZeroU64) -> Option<ResetProof> {
+        if self.reset_backend() != BlockResetBackend::ModernMmio || !self.first_generation {
+            return None;
+        }
         let observed = self.reset?.ok()?;
         Some(ResetProof::for_first_generation(
             boot_epoch.get(),
@@ -366,6 +408,44 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
         let result = self.transport.observe_mmio_reset(2, &[0], p, checkpoint);
         self.reset = Some(result);
         Some(result)
+    }
+
+    pub(crate) fn reset_backend(&self) -> BlockResetBackend {
+        self.transport.block_reset_backend()
+    }
+
+    pub(crate) fn stop_failed_block(&mut self, p: &impl Platform) {
+        if self.reset_backend() == BlockResetBackend::ModernMmio {
+            self.stop_failed_mmio(p);
+        } else if matches!(
+            self.state,
+            DeviceState::Failed | DeviceState::RecoveryFenced
+        ) {
+            self.state = DeviceState::ResetAttempted;
+            self.queue.fence();
+            self.reset = Some(self.transport.observe_pci_block_reset(p));
+        }
+    }
+
+    /// The caller owns the original operation record after transfer. Recheck
+    /// the old hardware queue immediately before reusing its pinned backing.
+    pub(crate) fn rebind_stopped(mut self, p: &impl Platform) -> Result<Self, Error> {
+        if self.state != DeviceState::ResetAttempted || !matches!(self.reset, Some(Ok(_))) {
+            return Err(Error::Busy);
+        }
+        if !self.transport.block_queue_stopped(p)? {
+            return Err(Error::Device);
+        }
+        let memory = self.queue.into_stopped_backing(&self.transport);
+        Self::attach_after_reset(
+            self.transport,
+            memory,
+            Some(self.read_only),
+            Some(self.sectors),
+            p,
+            Startup::AfterProvenStop,
+            None,
+        )
     }
     fn read_capacity(t: &Transport, p: &impl Platform) -> Result<(u32, u64), Error> {
         for _ in 0..8 {
@@ -695,6 +775,7 @@ mod tests {
                 pending: [None; 8],
                 state: DeviceState::Live,
                 initial_mmio_reset_ns: None,
+                first_generation: true,
                 reset: None,
                 last_completed: 0,
             },

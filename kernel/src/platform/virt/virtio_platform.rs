@@ -23,10 +23,100 @@ static CLAIMED: [AtomicU64; FUNCTION_SLOTS.div_ceil(64)] =
 #[cfg(feature = "v020-production")]
 #[path = "virtio_dma_stop.rs"]
 mod dma_stop;
+#[cfg(feature = "v0302-cdcf-device-irqs")]
+#[path = "virtio_irq.rs"]
+pub(crate) mod irq;
 #[cfg(feature = "v020-production")]
 pub(crate) use dma_stop::{DMA_STOP_DEVICES, registered_dma, reset_registered_dma};
 
 pub struct Board;
+
+fn dma_line_bytes() -> usize {
+    let ctr: u64;
+    unsafe { core::arch::asm!("mrs {}, ctr_el0", out(reg) ctr, options(nomem, nostack)) };
+    4usize << ((ctr >> 16) & 15)
+}
+
+/// The caller supplies whole mapped lines with a single writer. Driver-owned
+/// descriptors and device-owned used records occupy separate physical pages.
+unsafe fn maintain_dma(first: usize, bytes: usize, line: usize, op: cyxia_driver_virtio::DmaSync) {
+    use cyxia_driver_virtio::DmaSync;
+    for at in (first..first + bytes).step_by(line) {
+        unsafe {
+            match op {
+                DmaSync::Publish => core::arch::asm!("dc cvac, {}", in(reg) at, options(nostack)),
+                DmaSync::PrepareWrite => {
+                    core::arch::asm!("dc civac, {}", in(reg) at, options(nostack))
+                }
+                DmaSync::Acquire => core::arch::asm!("dc ivac, {}", in(reg) at, options(nostack)),
+            }
+        }
+    }
+    Board.barrier();
+}
+#[cfg(feature = "v020-production")]
+fn board_queue_dma(
+    transport: usize,
+    device: u32,
+    index: u32,
+    pa: u64,
+    len: usize,
+    retained: bool,
+) -> Result<(), Error> {
+    let transport_pa = (transport as u64)
+        .checked_sub(crate::HIGH)
+        .ok_or(Error::Address)?;
+    if !VIRTIO_MMIO.contains(&transport_pa)
+        || !transport_pa.is_multiple_of(4)
+        || transport_pa + VIRTIO_MMIO_BYTES as u64 > VIRTIO_MMIO.end
+    {
+        return Err(Error::Address);
+    }
+    if !matches!((device, index), (1, 0 | 1) | (2 | 4, 0)) {
+        return Err(Error::Unsupported);
+    }
+    #[cfg(any(feature = "v020-production-diagnostic", cyxia_startup_catalog))]
+    {
+        let offset = (transport_pa - VIRTIO_MMIO.start) as u32;
+        let owner = Owner {
+            // Device slots are separate from task slots. The low bits of
+            // the register-aligned offset distinguish the two net queues.
+            slot: 0x8000_0000 | offset | index,
+            // The permanent aperture owner survives proven queue resets.
+            generation: 1,
+        };
+        let arena = dma_arena()?;
+        let end = pa.checked_add(len as u64).ok_or(Error::Address)?;
+        if pa < arena.start || end > arena.end {
+            return Err(Error::Address);
+        }
+        let claim = if retained {
+            crate::smp::production::frames::confirms_static_dma(pa..end, owner)
+        } else {
+            crate::smp::production::frames::claim_static_dma(pa..end, owner)
+        };
+        claim.map_err(|error| match error {
+            LedgerError::Busy => Error::Busy,
+            _ => Error::Address,
+        })?;
+    }
+    #[cfg(not(any(feature = "v020-production-diagnostic", cyxia_startup_catalog)))]
+    let _ = (pa, len);
+    if retained {
+        let mask = 1u16 << index;
+        if !dma_stop::registered_dma()
+            .iter()
+            .flatten()
+            .any(|r| r.mmio_pa == transport_pa && r.device_id == device && r.queues & mask != 0)
+        {
+            return Err(Error::Device);
+        }
+    } else {
+        dma_stop::register(transport_pa, device, index)?;
+    }
+    Ok(())
+}
+
 // SAFETY: CPU0 admits statically pinned DMA pools through bounded kernel RAM
 // aliases. The FrameMeta admission below assigns a physical owner to each span.
 unsafe impl Platform for Board {
@@ -51,61 +141,40 @@ unsafe impl Platform for Board {
         pa: u64,
         len: usize,
     ) -> Result<(), Error> {
-        let transport_pa = (transport as u64)
-            .checked_sub(crate::HIGH)
-            .ok_or(Error::Address)?;
-        if !VIRTIO_MMIO.contains(&transport_pa)
-            || !transport_pa.is_multiple_of(4)
-            || transport_pa + VIRTIO_MMIO_BYTES as u64 > VIRTIO_MMIO.end
-        {
-            return Err(Error::Address);
+        board_queue_dma(transport, device, index, pa, len, false)
+    }
+    #[cfg(feature = "v020-production")]
+    fn recheck_queue_dma(
+        &self,
+        transport: usize,
+        device: u32,
+        index: u32,
+        pa: u64,
+        len: usize,
+    ) -> Result<(), Error> {
+        board_queue_dma(transport, device, index, pa, len, true)
+    }
+    fn dma_cache(&self, _device: u32) -> cyxia_driver_virtio::DmaCache {
+        cyxia_driver_virtio::DmaCache::NonCoherent {
+            line_bytes: dma_line_bytes(),
+            maintain: maintain_dma,
         }
-        if !matches!((device, index), (1, 0 | 1) | (2 | 4, 0)) {
-            return Err(Error::Unsupported);
-        }
-        #[cfg(any(feature = "v020-production-diagnostic", cyxia_startup_catalog))]
-        {
-            let offset = (transport_pa - VIRTIO_MMIO.start) as u32;
-            let owner = Owner {
-                // Device slots are separate from task slots. The low bits of
-                // the register-aligned offset distinguish the two net queues.
-                slot: 0x8000_0000 | offset | index,
-                // The block queue is one-shot even before BootEpoch publication.
-                generation: 1,
-            };
-            let arena = dma_arena()?;
-            let end = pa.checked_add(len as u64).ok_or(Error::Address)?;
-            if pa < arena.start || end > arena.end {
-                return Err(Error::Address);
-            }
-            #[cfg(any(feature = "v020-production-diagnostic", cyxia_startup_catalog))]
-            let claim = crate::smp::production::frames::claim_static_dma(pa..end, owner);
-            claim.map_err(|error| match error {
-                LedgerError::Busy => Error::Busy,
-                _ => Error::Address,
-            })?;
-        }
-        #[cfg(not(any(feature = "v020-production-diagnostic", cyxia_startup_catalog)))]
-        let _ = (pa, len);
-        #[cfg(feature = "v020-production")]
-        dma_stop::register(transport_pa, device, index)?;
-        Ok(())
     }
     unsafe fn sync(&self, address: usize, len: usize) {
-        let ctr: u64;
-        unsafe {
-            core::arch::asm!("mrs {}, ctr_el0", out(reg) ctr);
-        }
-        let line = 4usize << ((ctr >> 16) & 15);
-        let mut at = address & !(line - 1);
-        let end = address + len;
-        while at < end {
+        // Legacy users supply an exclusively owned mapped range.
+        if len != 0 {
+            let line = dma_line_bytes();
+            let first = address & !(line - 1);
+            let last = (address + len - 1) & !(line - 1);
             unsafe {
-                core::arch::asm!("dc civac, {}", in(reg) at, options(nostack));
-            }
-            at += line;
+                maintain_dma(
+                    first,
+                    last - first + line,
+                    line,
+                    cyxia_driver_virtio::DmaSync::PrepareWrite,
+                )
+            };
         }
-        self.barrier();
     }
     fn barrier(&self) {
         unsafe {
@@ -164,6 +233,21 @@ impl MmioDevice {
 
     pub(crate) fn bind(self) -> Result<Transport, Error> {
         self.bind_for(Deployment::NATIVE)
+    }
+
+    #[cfg(feature = "v0302-cdcf-device-irqs")]
+    pub(crate) fn bind_with_irq(
+        self,
+        gic: &cyxia_driver_gicv2::Gic,
+    ) -> Result<(Transport, irq::DeviceIrq), Error> {
+        if self.driver.kind() != NativeDevice::Entropy {
+            return Err(Error::Unsupported);
+        }
+        let resource = self.resource;
+        let transport = self.bind()?;
+        let irq =
+            irq::DeviceIrq::claim(resource.irq, (crate::HIGH + resource.base.0) as usize, gic)?;
+        Ok((transport, irq))
     }
 
     pub(crate) fn bind_for(self, deployment: Deployment) -> Result<Transport, Error> {

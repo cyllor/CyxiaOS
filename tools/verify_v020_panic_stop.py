@@ -239,15 +239,15 @@ def fixture_argv(binary, elf, ram_mib, path, cpus, dtb, disk, *, rng_event_idx=T
 CDCF_TRACE_EVENTS = ("memory_region_ops_write", "virtio_rng_popped", "virtio_rng_pushed")
 
 
-def cdcf_trace_argv(output):
+def cdcf_trace_argv(output, *, extra=()):
     args = []
-    for event in CDCF_TRACE_EVENTS:
+    for event in (*CDCF_TRACE_EVENTS, *extra):
         args.extend(("-trace", f"enable={event}"))
     return [*args, "-D", str(output / "mmio-writes.log")]
 
 
 def verify(elf, output, qemu_digest, timeout, late_peer=False, with_dma=False,
-           cpus=4, dtb=None, *, mmio_trace=False):
+           cpus=4, dtb=None, *, mmio_trace=False, extra_trace=()):
     require(cpus in RESIDENT_CPU_COUNTS, "unsupported resident CPU count")
     require(cpus == 4 or not (late_peer or with_dma),
             "late-peer and DMA fixtures require their four-CPU profile")
@@ -283,7 +283,7 @@ def verify(elf, output, qemu_digest, timeout, late_peer=False, with_dma=False,
         if dtb is not None:
             report["dtb_sha256"] = sha(dtb)
         if mmio_trace:
-            argv += cdcf_trace_argv(output)
+            argv += cdcf_trace_argv(output, extra=extra_trace)
         report["argv"] = argv
         proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=err)
         qmp = None
