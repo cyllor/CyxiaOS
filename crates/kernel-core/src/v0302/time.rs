@@ -183,6 +183,11 @@ impl Timer {
     }
 
     fn issue(&mut self, cpu: CpuRef, deadline: Instant, class: TimerClass) -> Result<Arm, Error> {
+        // Validate the full deferred interval before publishing a new arm or
+        // consuming its sequence. Hard deadlines have implicit zero slack.
+        if let TimerClass::Deferred { slack } = class {
+            deadline.time.0.checked_add(slack.0).ok_or(Error::Clock)?;
+        }
         let sequence = self
             .sequence
             .checked_add(1)
