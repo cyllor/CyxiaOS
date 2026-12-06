@@ -1,6 +1,20 @@
 # CyxiaOS
 
-[文档总目录](docs/README.md) · [V0.30.1 模块化设计（草案）](docs/design/v0.30.1/README_设计文档索引.md)
+[文档总目录](docs/README.md) · [V0.30.3 完整设计（草案）](docs/design/v0.30.3/README_设计文档索引.md) · [G1 契约与验证准备](docs/design/v0.30.3-g1-preparation/README_G1准备索引.md)
+
+## V0.30.3 设计与验证准备
+
+V0.30.3 延续已确认的统一 CPU 调度、控制面可选接入方向。完整设计、审核与追溯资料已按原字节同步到版本化目录；R2/R3 和各历史冻结件继续保留。新契约为 Proposed，G0 `REVIEW_PENDING`、G1 `NOT_READY`；正式 `MODEL_CHECK`、QEMU 与实体运行均未因此变为通过。软件 `VERSION` 仍按现有代码维护，文档版号不代表系统发布。
+
+[同步范围与复现说明](docs/implementation/v0303-design-skills-ci-sync.md) · [准备检查 CI](.github/workflows/v0303-preparation.yml)
+
+在仓库根目录可执行以下准备检查，仅需 Python 3.10+ 标准库；输出是有限抽象模型与资料校验结果，不是原生验收。
+
+```sh
+python3 -B docs/design/v0.30.3-g1-preparation/tools/run_all.py --output results/reproduced
+```
+
+输出目录相对准备包根目录，必须为新的或空的目录。重跑时使用不同的 `--output` 路径，保留原交付证据。
 
 ## V0.30.2 单机开发候选
 

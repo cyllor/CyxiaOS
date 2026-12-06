@@ -1,0 +1,2146 @@
+{
+  "artifact": "CyxiaOS-V0.30.3 core contract design exploration",
+  "artifact_status": "Proposed",
+  "evidence_kind": "HOST_ABSTRACT_DESIGN_EXPLORATION",
+  "formal_proof_class_claim": null,
+  "formal_gates": {
+    "G0": "REVIEW_PENDING",
+    "G1": "NOT_READY"
+  },
+  "native_runtime_status": "NOT_RUN",
+  "official_model_check_submission_status": "NOT_RUN",
+  "python_version": "3.12.16",
+  "script_sha256": "c33bf139457e295e2ee4e57de20bd36ba5c398d6978708792989ec6a263bea21",
+  "exploration_algorithm": "BFS, full reachable-state closure, no depth limit, all edges checked",
+  "state_limit_per_run": 50000,
+  "finite_bounds_are_deployment_values": false,
+  "models": [
+    {
+      "model": "timer_work_shutdown",
+      "source_contracts": [
+        "F09: V0.30.3 定时器最终关闭与回调依赖",
+        "F08: 8.11A.12",
+        "F02: 驱动续执行与必要工作供给"
+      ],
+      "mapped_test_ids": [
+        "CDCF-T02",
+        "CDCF-T11",
+        "V302-DB03",
+        "V302-DB05"
+      ],
+      "finite_domain": {
+        "objects": 1,
+        "timer_queue_slots": 1,
+        "work_queue_slots": 1,
+        "running_timer_callbacks": 1,
+        "running_workers": 1
+      },
+      "assumptions": [
+        "Each transition is an atomic semantic event at a shared object gate.",
+        "Queue slots coalesce duplicate posts; currently running callbacks may have one future item queued.",
+        "Ending a callback also ends that modeled callback reference."
+      ],
+      "not_modeled": [
+        "ISA memory ordering, IRQ hardware, real locks, self-wait detection, CPU migration, fairness or deadline guarantees.",
+        "Generation replacement and upstream Linux API equivalence."
+      ],
+      "baseline": {
+        "status": "NO_COUNTEREXAMPLE_IN_FINITE_MODEL",
+        "reachable_states": 34,
+        "examined_edges": 122,
+        "closure_complete": true,
+        "depth_cutoff": null,
+        "reachable_state_set_sha256": "d2577a287ade25a77f5a49f361093528d6a1619e6aca949db7f30c72d4dd944a",
+        "explored_edges_sha256": "f71f79329c5bea1d4aa4f7e92a5b0b97c537497c0fff55d747bf649a0a9db1c2",
+        "nonvacuity_witnesses": {
+          "closed_with_existing_work_to_drain": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "gate_open": true,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "post_work",
+              "state": {
+                "gate_open": true,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": true,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "worker_starts",
+              "state": {
+                "gate_open": true,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": true,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "close_producers",
+              "state": {
+                "gate_open": false,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": true,
+                "close_ack": false,
+                "retired": false
+              }
+            }
+          ],
+          "retired_after_complete_drain": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "gate_open": true,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "close_producers",
+              "state": {
+                "gate_open": false,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "acknowledge_final_close",
+              "state": {
+                "gate_open": false,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": false,
+                "close_ack": true,
+                "retired": false
+              }
+            },
+            {
+              "action": "retire_object",
+              "state": {
+                "gate_open": false,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": false,
+                "close_ack": true,
+                "retired": true
+              }
+            }
+          ],
+          "timer_and_worker_running_together": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "gate_open": true,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "arm",
+              "state": {
+                "gate_open": true,
+                "timer_queued": true,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "post_work",
+              "state": {
+                "gate_open": true,
+                "timer_queued": true,
+                "timer_running": false,
+                "work_queued": true,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "timer_callback_starts",
+              "state": {
+                "gate_open": true,
+                "timer_queued": false,
+                "timer_running": true,
+                "work_queued": true,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "worker_starts",
+              "state": {
+                "gate_open": true,
+                "timer_queued": false,
+                "timer_running": true,
+                "work_queued": false,
+                "work_running": true,
+                "close_ack": false,
+                "retired": false
+              }
+            }
+          ]
+        },
+        "missing_witnesses": [],
+        "terminal_path_check": {
+          "scope": "Existence of a path to a declared terminal from every reachable state; not scheduling fairness or bounded-time liveness.",
+          "terminal_states": 1,
+          "states_with_terminal_path": 34,
+          "states_without_terminal_path": 0,
+          "first_blocked_state_trace": null
+        }
+      },
+      "negative_controls": [
+        {
+          "mutation": "omit_rearm_gate",
+          "same_invariant_function": true,
+          "status": "COUNTEREXAMPLE",
+          "violations": [
+            "TIMER_NO_NEW_PRODUCER_AFTER_CLOSE"
+          ],
+          "trace": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "gate_open": true,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "post_work",
+              "state": {
+                "gate_open": true,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": true,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "worker_starts",
+              "state": {
+                "gate_open": true,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": true,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "close_producers",
+              "state": {
+                "gate_open": false,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": true,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "worker_rearms_timer",
+              "state": {
+                "gate_open": false,
+                "timer_queued": true,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": true,
+                "close_ack": false,
+                "retired": false
+              }
+            }
+          ],
+          "reachable_states": 25,
+          "examined_edges": 58,
+          "closure_complete": false,
+          "shortest_counterexample_edges": 4
+        },
+        {
+          "mutation": "omit_drain_guard",
+          "same_invariant_function": true,
+          "status": "COUNTEREXAMPLE",
+          "violations": [
+            "TIMER_CLOSE_ACK_REQUIRES_CLOSED_AND_DRAINED"
+          ],
+          "trace": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "gate_open": true,
+                "timer_queued": false,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "arm",
+              "state": {
+                "gate_open": true,
+                "timer_queued": true,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "close_producers",
+              "state": {
+                "gate_open": false,
+                "timer_queued": true,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": false,
+                "close_ack": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "acknowledge_final_close",
+              "state": {
+                "gate_open": false,
+                "timer_queued": true,
+                "timer_running": false,
+                "work_queued": false,
+                "work_running": false,
+                "close_ack": true,
+                "retired": false
+              }
+            }
+          ],
+          "reachable_states": 15,
+          "examined_edges": 25,
+          "closure_complete": false,
+          "shortest_counterexample_edges": 3
+        }
+      ],
+      "host_exercise_succeeded": true
+    },
+    {
+      "model": "durable_admit_bound_unknown",
+      "source_contracts": [
+        "F05: 9.6.1 ADMIT v3 / BOUND / COMPLETE",
+        "F05: 9.14.1–9.14.2",
+        "F12: 3.7"
+      ],
+      "mapped_test_ids": [
+        "SEC-F02",
+        "SEC-F06",
+        "SEC-F11",
+        "J03",
+        "V302-CP06",
+        "CDCF-T17"
+      ],
+      "finite_domain": {
+        "request_keys": 1,
+        "frozen_business_effects": 1,
+        "receipt_slots": 1,
+        "submission_count_domain": [
+          0,
+          1,
+          2
+        ]
+      },
+      "assumptions": [
+        "One already valid durable ticket, one immutable prepared operation, and one original admission identity.",
+        "Media truth and received confirmations are separate; timeout changes knowledge only.",
+        "Commit evidence abstracts a valid original redo/COMMIT/FLUSH chain; it is not synthesized by timeout.",
+        "Post-admission work uses the original immutable operation; new authorization is not recreated.",
+        "The second submission count exists only to expose the retry mutation."
+      ],
+      "not_modeled": [
+        "Actual media byte layout, torn writes, multi-segment FSYNC, PARTIAL/NO_EFFECT, reboot reconstruction or complete crash consistency.",
+        "Cryptographic verification, capability lookup implementation, ACL publication concurrency and hardware persistence."
+      ],
+      "baseline": {
+        "status": "NO_COUNTEREXAMPLE_IN_FINITE_MODEL",
+        "reachable_states": 35,
+        "examined_edges": 87,
+        "closure_complete": true,
+        "depth_cutoff": null,
+        "reachable_state_set_sha256": "fc6255824278424b46fe77c0fcb5dd8daa744074d0b8f6c50565937dcf753bbf",
+        "explored_edges_sha256": "91477e1a5300db43acb1cbead103e11b7d804eae6f757bd1b79fe51256244750",
+        "nonvacuity_witnesses": {
+          "revocation_rejected_before_admit": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "authority_open": true,
+                "prepared": false,
+                "receipt_reserved": false,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "revoke_new_admission",
+              "state": {
+                "authority_open": false,
+                "prepared": false,
+                "receipt_reserved": false,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "prepare_and_reserve_receipt",
+              "state": {
+                "authority_open": false,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "reject_unadmitted",
+              "state": {
+                "authority_open": false,
+                "prepared": false,
+                "receipt_reserved": false,
+                "admitted": false,
+                "rejected": true,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            }
+          ],
+          "durable_bound_confirmation_lost": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "authority_open": true,
+                "prepared": false,
+                "receipt_reserved": false,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "prepare_and_reserve_receipt",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "admit_under_authority_gate",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "submit_original_bound_record",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "bound_becomes_durable",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "wait_timeout_report_unknown",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": true,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            }
+          ],
+          "committed_effect_but_caller_unknown": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "authority_open": true,
+                "prepared": false,
+                "receipt_reserved": false,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "prepare_and_reserve_receipt",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "admit_under_authority_gate",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "submit_original_bound_record",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "bound_becomes_durable",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "confirm_or_reconcile_bound",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "submit_frozen_business_effect",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "business_commit_becomes_durable",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": true,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "wait_timeout_report_unknown",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": true,
+                "commit_confirmed": false,
+                "unknown": true,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            }
+          ],
+          "old_obligation_completed_after_revocation": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "authority_open": true,
+                "prepared": false,
+                "receipt_reserved": false,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "prepare_and_reserve_receipt",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "admit_under_authority_gate",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "revoke_new_admission",
+              "state": {
+                "authority_open": false,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "submit_original_bound_record",
+              "state": {
+                "authority_open": false,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "bound_becomes_durable",
+              "state": {
+                "authority_open": false,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "confirm_or_reconcile_bound",
+              "state": {
+                "authority_open": false,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "submit_frozen_business_effect",
+              "state": {
+                "authority_open": false,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "business_commit_becomes_durable",
+              "state": {
+                "authority_open": false,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": true,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "verify_original_commit_chain",
+              "state": {
+                "authority_open": false,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": true,
+                "commit_confirmed": true,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "confirm_durable_terminal_receipt",
+              "state": {
+                "authority_open": false,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": true,
+                "commit_confirmed": true,
+                "unknown": false,
+                "receipt_durable": true,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "complete_original_admission",
+              "state": {
+                "authority_open": false,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": true,
+                "commit_confirmed": true,
+                "unknown": false,
+                "receipt_durable": true,
+                "protected_complete": true,
+                "retired": false
+              }
+            }
+          ],
+          "retired_terminal_request": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "authority_open": true,
+                "prepared": false,
+                "receipt_reserved": false,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "prepare_and_reserve_receipt",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "admit_under_authority_gate",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "submit_original_bound_record",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "bound_becomes_durable",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "confirm_or_reconcile_bound",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "submit_frozen_business_effect",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "business_commit_becomes_durable",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": true,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "verify_original_commit_chain",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": true,
+                "commit_confirmed": true,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "confirm_durable_terminal_receipt",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": true,
+                "commit_confirmed": true,
+                "unknown": false,
+                "receipt_durable": true,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "complete_original_admission",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": true,
+                "commit_confirmed": true,
+                "unknown": false,
+                "receipt_durable": true,
+                "protected_complete": true,
+                "retired": false
+              }
+            },
+            {
+              "action": "authorized_ack_and_contiguous_retire",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": false,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": true,
+                "commit_confirmed": true,
+                "unknown": false,
+                "receipt_durable": true,
+                "protected_complete": true,
+                "retired": true
+              }
+            }
+          ]
+        },
+        "missing_witnesses": [],
+        "terminal_path_check": {
+          "scope": "Existence of a path to a declared terminal from every reachable state; not scheduling fairness or bounded-time liveness.",
+          "terminal_states": 3,
+          "states_with_terminal_path": 35,
+          "states_without_terminal_path": 0,
+          "first_blocked_state_trace": null
+        }
+      },
+      "negative_controls": [
+        {
+          "mutation": "omit_bound_guard",
+          "same_invariant_function": true,
+          "status": "COUNTEREXAMPLE",
+          "violations": [
+            "DURABLE_EFFECT_REQUIRES_ADMIT_AND_CONFIRMED_BOUND"
+          ],
+          "trace": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "authority_open": true,
+                "prepared": false,
+                "receipt_reserved": false,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "prepare_and_reserve_receipt",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "admit_under_authority_gate",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "submit_frozen_business_effect",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 1,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            }
+          ],
+          "reachable_states": 8,
+          "examined_edges": 10,
+          "closure_complete": false,
+          "shortest_counterexample_edges": 3
+        },
+        {
+          "mutation": "retry_unknown_effect",
+          "same_invariant_function": true,
+          "status": "COUNTEREXAMPLE",
+          "violations": [
+            "DURABLE_ORIGINAL_KEY_HAS_AT_MOST_ONE_BUSINESS_SUBMISSION"
+          ],
+          "trace": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "authority_open": true,
+                "prepared": false,
+                "receipt_reserved": false,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "prepare_and_reserve_receipt",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": false,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "admit_under_authority_gate",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": false,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "submit_original_bound_record",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": false,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "bound_becomes_durable",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": false,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "confirm_or_reconcile_bound",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 0,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "submit_frozen_business_effect",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": false,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "wait_timeout_report_unknown",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 1,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": true,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            },
+            {
+              "action": "retry_business_effect_after_timeout",
+              "state": {
+                "authority_open": true,
+                "prepared": true,
+                "receipt_reserved": true,
+                "admitted": true,
+                "rejected": false,
+                "bind_issued": true,
+                "bound_media": true,
+                "bound_confirmed": true,
+                "effect_invocations": 2,
+                "committed_media": false,
+                "commit_confirmed": false,
+                "unknown": true,
+                "receipt_durable": false,
+                "protected_complete": false,
+                "retired": false
+              }
+            }
+          ],
+          "reachable_states": 25,
+          "examined_edges": 55,
+          "closure_complete": false,
+          "shortest_counterexample_edges": 8
+        }
+      ],
+      "host_exercise_succeeded": true
+    },
+    {
+      "model": "layered_resource_and_record_retirement",
+      "source_contracts": [
+        "F03: 9.1D",
+        "F04: 分层回执",
+        "F08: 8.11A.12",
+        "F12: 3.7"
+      ],
+      "mapped_test_ids": [
+        "SEC-D04",
+        "SEC-D05",
+        "CDCF-T08",
+        "CDCF-T12",
+        "CDCF-T17"
+      ],
+      "finite_domain": {
+        "admitted_requests": 1,
+        "hardware_resource_units": 1,
+        "source_record_slots": 1,
+        "recovery_record_slots": 1,
+        "dma_cpu_references": 1,
+        "logical_data_references": 1
+      },
+      "assumptions": [
+        "Initially one accepted UNKNOWN operation, one real source record and separate DMA/logical references.",
+        "Stop, invalidation and logical-result evidence are independent trusted inputs to this abstract model.",
+        "Record transfer has an atomic ownership change after reserving a real replacement slot.",
+        "Final identity retirement here owns all represented layers; a narrower receipt-slot retirement requires its own ownership contract."
+      ],
+      "not_modeled": [
+        "Actual reliable-stop proof, IOMMU/TLB invalidation, concurrent readers during record transfer, audit encoding, watermark wrap or adversarial hardware.",
+        "Multi-request capacity, fairness and recovery performance."
+      ],
+      "baseline": {
+        "status": "NO_COUNTEREXAMPLE_IN_FINITE_MODEL",
+        "reachable_states": 106,
+        "examined_edges": 277,
+        "closure_complete": true,
+        "depth_cutoff": null,
+        "reachable_state_set_sha256": "6c54436bb30fe707391420b4f7278dd27bbb6a21c01e54a4b4e3dd9b8eb944ae",
+        "explored_edges_sha256": "da81b333aafb866a20bab985a8a643daf971a17b1e3399f5a923b4daf4bd8afa",
+        "nonvacuity_witnesses": {
+          "unknown_record_transferred_to_reserved_recovery_slot": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "dma_live": true,
+                "stop_proved": false,
+                "mapping_active": true,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "reserve_real_recovery_capacity",
+              "state": {
+                "dma_live": true,
+                "stop_proved": false,
+                "mapping_active": true,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": true,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "atomic_record_transfer",
+              "state": {
+                "dma_live": true,
+                "stop_proved": false,
+                "mapping_active": true,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": false,
+                "recovery_reserved": true,
+                "recovery_record": true,
+                "identity_retired": false
+              }
+            }
+          ],
+          "hardware_released_while_result_unknown": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "dma_live": true,
+                "stop_proved": false,
+                "mapping_active": true,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "prove_actual_hardware_stop",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": true,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "confirm_mapping_invalidation",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "terminate_dma_cpu_reference",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": false,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "release_only_hardware_resources",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": false,
+                "logical_data_reference": true,
+                "hardware_released": true,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            }
+          ],
+          "final_identity_retired": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "dma_live": true,
+                "stop_proved": false,
+                "mapping_active": true,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "prove_actual_hardware_stop",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": true,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "confirm_mapping_invalidation",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "terminate_dma_cpu_reference",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": false,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "release_only_hardware_resources",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": false,
+                "logical_data_reference": true,
+                "hardware_released": true,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "verify_original_logical_result",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": false,
+                "logical_data_reference": true,
+                "hardware_released": true,
+                "result_known": true,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "terminate_logical_data_reference",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": false,
+                "logical_data_reference": false,
+                "hardware_released": true,
+                "result_known": true,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "deliver_proven_result",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": false,
+                "logical_data_reference": false,
+                "hardware_released": true,
+                "result_known": true,
+                "result_delivered": true,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "record_authorized_ack",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": false,
+                "logical_data_reference": false,
+                "hardware_released": true,
+                "result_known": true,
+                "result_delivered": true,
+                "authorized_ack": true,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "retire_final_request_identity",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": false,
+                "logical_data_reference": false,
+                "hardware_released": true,
+                "result_known": true,
+                "result_delivered": true,
+                "authorized_ack": true,
+                "source_record": false,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": true
+              }
+            }
+          ]
+        },
+        "missing_witnesses": [],
+        "terminal_path_check": {
+          "scope": "Existence of a path to a declared terminal from every reachable state; not scheduling fairness or bounded-time liveness.",
+          "terminal_states": 1,
+          "states_with_terminal_path": 106,
+          "states_without_terminal_path": 0,
+          "first_blocked_state_trace": null
+        }
+      },
+      "negative_controls": [
+        {
+          "mutation": "retire_unknown_after_stop",
+          "same_invariant_function": true,
+          "status": "COUNTEREXAMPLE",
+          "violations": [
+            "RETIRE_UNKNOWN_RETAINS_LOGICAL_OBLIGATION",
+            "RETIRE_FINAL_IDENTITY_REQUIRES_ALL_OWNED_OBLIGATIONS_ENDED"
+          ],
+          "trace": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "dma_live": true,
+                "stop_proved": false,
+                "mapping_active": true,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "prove_actual_hardware_stop",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": true,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "confirm_mapping_invalidation",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "terminate_dma_cpu_reference",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": false,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "release_only_hardware_resources",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": false,
+                "logical_data_reference": true,
+                "hardware_released": true,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "retire_identity_using_only_stop_proof",
+              "state": {
+                "dma_live": false,
+                "stop_proved": true,
+                "mapping_active": false,
+                "dma_cpu_reference": false,
+                "logical_data_reference": true,
+                "hardware_released": true,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": false,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": true
+              }
+            }
+          ],
+          "reachable_states": 42,
+          "examined_edges": 78,
+          "closure_complete": false,
+          "shortest_counterexample_edges": 5
+        },
+        {
+          "mutation": "free_before_record_transfer",
+          "same_invariant_function": true,
+          "status": "COUNTEREXAMPLE",
+          "violations": [
+            "RETIRE_UNFINISHED_IDENTITY_RETAINS_QUERYABLE_RECORD"
+          ],
+          "trace": [
+            {
+              "action": "INITIAL",
+              "state": {
+                "dma_live": true,
+                "stop_proved": false,
+                "mapping_active": true,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": true,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            },
+            {
+              "action": "free_source_without_replacement_record",
+              "state": {
+                "dma_live": true,
+                "stop_proved": false,
+                "mapping_active": true,
+                "dma_cpu_reference": true,
+                "logical_data_reference": true,
+                "hardware_released": false,
+                "result_known": false,
+                "result_delivered": false,
+                "authorized_ack": false,
+                "source_record": false,
+                "recovery_reserved": false,
+                "recovery_record": false,
+                "identity_retired": false
+              }
+            }
+          ],
+          "reachable_states": 4,
+          "examined_edges": 4,
+          "closure_complete": false,
+          "shortest_counterexample_edges": 1
+        }
+      ],
+      "host_exercise_succeeded": true
+    }
+  ],
+  "all_host_exercises_succeeded": true
+}

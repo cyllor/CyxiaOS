@@ -1,0 +1,186 @@
+{
+  "artifact_kind": "design_only_not_frozen_registry",
+  "version": "V0.30.3",
+  "count": 8,
+  "status": "Proposed",
+  "runtime_status": "NOT_RUN",
+  "cases": [
+    {
+      "id": "V303-ARCH-101",
+      "topic": "CDCF信任与操作授权",
+      "owners": [
+        "F08",
+        "F13"
+      ],
+      "requirements": [
+        "AR303-SEC-01"
+      ],
+      "input": "切换来源/包签名/DriverProfile，尝试未授权设备操作、未冻结EL0端点或无隔离证明的直通。",
+      "expected": "权限仅取真实cap/profile/代际，来源或签名不扩权，缺接口/隔离证据拒绝开放；受信后端清单与部署一致。",
+      "proof": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "Proposed",
+      "conditional_proof": [
+        {
+          "proof_class": "ARCH_A53",
+          "when": "涉及 Cortex-A53 实体架构/可靠停止或该后端硬件隔离断言时必需；其他后端须登记同等级目标证明，不能用QEMU替代。"
+        }
+      ]
+    },
+    {
+      "id": "V303-ARCH-102",
+      "topic": "两脑代际独立性",
+      "owners": [
+        "F11",
+        "F13"
+      ],
+      "requirements": [
+        "AR303-SEC-02"
+      ],
+      "input": "只重建运营脑或安全脑，普通迁核、OFF/ON及旧消息交错。",
+      "expected": "advisor_epoch/security_epoch各指自己的生命周期；无第二security_advisor_epoch计数器；另一脑和controller/authority及旧义务不受无关重置。",
+      "proof": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "Proposed"
+    },
+    {
+      "id": "V303-ARCH-103",
+      "topic": "建议与Finding退休后重放",
+      "owners": [
+        "F11"
+      ],
+      "requirements": [
+        "AR303-SEC-03"
+      ],
+      "input": "同键同/异摘要、回收槽后迟到副本、较小乱序seq、流高水位耗尽。",
+      "expected": "未退休同摘要返回原状态、异摘要拒绝；退休旧键E_STALE，不卡必要本地规则，无重复裁决/复核；缺元数据停止可选新建议。",
+      "proof": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "Proposed"
+    },
+    {
+      "id": "V303-ARCH-104",
+      "topic": "OFF来源门与旧义务",
+      "owners": [
+        "F04",
+        "F11",
+        "F12",
+        "F13"
+      ],
+      "requirements": [
+        "F11-6.7.3"
+      ],
+      "input": "OFF提交与来自可选控制面的RULE_ONLY/AI_ASSISTED/AUTHORIZED_TRIAL/Finding新受理并发，同时查询或确认旧义务。",
+      "expected": "按受保护真实来源线性化；门后可选来源的新提案均拒绝，旧查询/回执/ACK继续，本地role2/8/11继续并可处理新合法业务。",
+      "proof": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "Proposed"
+    },
+    {
+      "id": "V303-ARCH-105",
+      "topic": "RecoveryProof跨CPU生命周期",
+      "owners": [
+        "F13",
+        "F14"
+      ],
+      "requirements": [
+        "AR303-SEC-04"
+      ],
+      "input": "普通审计满、role11失效、CPU下线/重建、嵌套恢复事件与段回收交错。",
+      "expected": "原boot/cpu/generation段不混淆、不双写、不提前复用；未知和丢失状态如实记录；闭门/完成不等待普通消费者。",
+      "proof": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "Proposed",
+      "conditional_proof": [
+        {
+          "proof_class": "ARCH_A53",
+          "when": "涉及 Cortex-A53 实体架构/可靠停止或该后端硬件隔离断言时必需；其他后端须登记同等级目标证明，不能用QEMU替代。"
+        }
+      ]
+    },
+    {
+      "id": "V303-ARCH-106",
+      "topic": "网络与设备完成关联",
+      "owners": [
+        "F07",
+        "F08",
+        "F03"
+      ],
+      "requirements": [
+        "AR303-SEC-05"
+      ],
+      "input": "旧连接关闭后复用槽，伴随队列/驱动重建，注入旧/重复完成和错误长度/方向。",
+      "expected": "旧完成只关联原键/代际，无跨连接认证或释放；TCP/TLS/应用分别验证；未协商卸载保持关闭。",
+      "proof": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "Proposed",
+      "conditional_proof": [
+        {
+          "proof_class": "ARCH_A53",
+          "when": "涉及 Cortex-A53 实体架构/可靠停止或该后端硬件隔离断言时必需；其他后端须登记同等级目标证明，不能用QEMU替代。"
+        }
+      ]
+    },
+    {
+      "id": "V303-ARCH-107",
+      "topic": "恢复意图与尝试终态分离",
+      "owners": [
+        "F06",
+        "F08",
+        "F14"
+      ],
+      "requirements": [
+        "AR303-SEC-06"
+      ],
+      "input": "前置Busy解除，超时而实际已有副作用，重试预算耗尽，终态后重复通知。",
+      "expected": "原合法恢复意图继续；效果未知按原键对账；预算耗尽保持可查询阻塞或按故障模型安全停止；不提前释放或重复副作用。",
+      "proof": [
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "Proposed"
+    },
+    {
+      "id": "V303-ARCH-108",
+      "topic": "双脑无执行权与共同代码故障",
+      "owners": [
+        "F11",
+        "F13"
+      ],
+      "requirements": [
+        "F13-安0.17"
+      ],
+      "input": "两脑分别/同时尝试密钥、审计ACK、cap/预算写、复位操作；破坏共享只读算子或污染遥测。",
+      "expected": "权限门独立拒绝；视图无未授权敏感数据；关闭建议通道不移交最终权威；必要路径按真实故障模型继续或明确安全停止。",
+      "proof": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "Proposed"
+    }
+  ]
+}

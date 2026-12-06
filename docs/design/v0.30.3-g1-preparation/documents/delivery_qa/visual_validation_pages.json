@@ -1,0 +1,41 @@
+{
+  "kind": "word_visual_review",
+  "reviewer": "g1_validation_contracts",
+  "date": "2026-12-06",
+  "scope": "Final Word rendered pages 15–17",
+  "method": "每页分别通过 view_image 加载原始分辨率页面 PNG 并实际目视；没有以抽样或纯文本代替。",
+  "docx": "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/CyxiaOS-V0.30.3_G1契约与验证准备.docx",
+  "docx_sha256": "1ced9071eea1a611f22f7998160c94a67e21762a3d2e91c098f4baf1065dcd0b",
+  "pdf": "/workspace/scratch/0c4d84b809bd/v0303_g1_work/render/CyxiaOS-V0.30.3_G1契约与验证准备.pdf",
+  "pdf_sha256": "ee88ad67a8dc164ba7027da5cb9a91f05013c6345218fa0253b5293382a5d82e",
+  "pdf_pages": 17,
+  "pages_viewed": [
+    15,
+    16,
+    17
+  ],
+  "all_assigned_pages_viewed": true,
+  "blocking_issues": 0,
+  "minor_observations": 0,
+  "page_notes": [
+    {
+      "page": 15,
+      "result": "续表重复列头正常；长代码标识与正文完整，无重叠或缺字。"
+    },
+    {
+      "page": 16,
+      "result": "辅助记录字段表完整可读；长字段与枚举正常换行，行和单元格无截断。"
+    },
+    {
+      "page": 17,
+      "result": "两组多行命令完整显示，行末反斜杠可见；末段正文与页码无重叠或截断。"
+    }
+  ],
+  "page_png_sha256": {
+    "15": "df1ad788e3e969b6b8bf86a6ce13ab548fdf2f652b7eab96c881fb28029e4e72",
+    "16": "03b84f69d4fdd23f2a00cc942cd53afec0931e3d26308329e5009341e62db52e",
+    "17": "1019001848bb0153282acd9648fa815cf45da18efa691eecd7b54cced3e3e153"
+  },
+  "status": "VISUAL_REVIEW_COMPLETE_NO_ISSUES",
+  "changes_made": false
+}

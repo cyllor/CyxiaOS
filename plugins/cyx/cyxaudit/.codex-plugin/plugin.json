@@ -1,0 +1,37 @@
+{
+  "author": {
+    "email": "cyllor@gmail.com",
+    "name": "Robbin Ha"
+  },
+  "description": "CyxiaOS Architecture Audit: independent architecture review, requirements traceability, conformance, risk assessment, verification evidence and remediation review.",
+  "interface": {
+    "brandColor": "#203C70",
+    "capabilities": [],
+    "category": "Productivity",
+    "defaultPrompt": [
+      "使用 CyxAudit 审核这份 CyxiaOS 架构方案，逐条检查统一基线并输出风险及整改复审条件。",
+      "使用 CyxAudit 对照设计、接口和验证记录，分别评估设计符合性、实现一致性与验证充分性。",
+      "使用 CyxAudit 复审这些架构整改，按原问题编号核对新版本证据、残余风险及关闭条件。"
+    ],
+    "developerName": "Robbin Ha",
+    "displayName": "CyxAudit",
+    "longDescription": "个人私有架构审核插件：16项专业技能、1项统一入口、6类审核模板。继承统一架构基线，分阶段检查设计符合性、实现一致性及验证证据，输出风险、整改要求和复审建议。默认只读，可独立使用。",
+    "shortDescription": "CyxiaOS 专属架构审核与验证证据评估"
+  },
+  "keywords": [
+    "cyxiaos",
+    "architecture-audit",
+    "architecture-review",
+    "requirements-traceability",
+    "kernel",
+    "hal",
+    "distributed-systems",
+    "ai-control-plane",
+    "security",
+    "verification",
+    "adr"
+  ],
+  "name": "cyxaudit",
+  "skills": "./skills/",
+  "version": "1.1.0"
+}

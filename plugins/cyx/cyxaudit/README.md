@@ -1,0 +1,43 @@
+# CyxAudit — CyxiaOS Architecture Audit
+
+版本 1.1.0。个人私有技能型架构审核插件。包含 16 项专业技能、1 项统一入口和 6 类标准 Markdown 审核模板。
+
+本版基线：V0.30.3（2026-12-06），统一 CPU 调度、控制面可选接入；原生运行、双脑隔离与仅建议、各域同等架构地位保持。依据仓库 `docs/design/v0.30.3` 与 `docs/design/v0.30.3-g1-preparation`。本轮 G1 NOT_READY 是文档快照；后续提升需真实证据与批准，插件更新本身不批准接口或运行结果。
+
+选择 CyxAudit 并提供架构文档、范围与阶段；也可直接选择专业技能。方案、实现和运行验证各自要求相应证据。每个技能自带一致的基线与审核契约，不依赖其他插件或外部服务。
+
+基线来源：用户确认的 V0.30.3 方向与版本化项目文档；共用基线 SHA-256：`174aaff25858c9f185b37d4973f68dd6ba655a2d519424572c0e0946758469c8`。已确认新版取代旧快照，无需重复批准；其余状态依对应版本证据与批准记录。
+
+## 专业技能
+
+| 领域 | 技能 |
+|---|---|
+| 总体架构审核 | cyx-overall-audit |
+| 内核架构审核 | cyx-kernel-audit |
+| 硬件抽象架构审核 | cyx-hal-audit |
+| 资源管理架构审核 | cyx-resource-audit |
+| 系统服务架构审核 | cyx-service-audit |
+| 分布式架构审核 | cyx-distributed-audit |
+| AI 系统架构审核 | cyx-ai-audit |
+| 安全架构审核 | cyx-security-audit |
+| 通信架构审核 | cyx-communication-audit |
+| 数据架构审核 | cyx-data-audit |
+| 高可靠架构审核 | cyx-reliability-audit |
+| 实时与性能架构审核 | cyx-realtime-performance-audit |
+| 接口与契约审核 | cyx-interface-audit |
+| 可观测性架构审核 | cyx-observability-audit |
+| 架构演进审核 | cyx-evolution-audit |
+| 架构决策与验证审核 | cyx-decision-verification-audit |
+
+## 文档模板
+
+- 架构审核报告
+- 架构合规矩阵
+- 需求—设计—接口—验证追踪矩阵
+- 风险与问题登记表
+- 验证缺口与补充验证计划
+- 整改与复审记录
+
+## 能力边界
+
+插件提供审核工作流和模板；不自带编译器、调试器、形式验证引擎或独立认证。审核建议不等同正式批准，实际执行取决于授权资料和可用工具。已证实问题、待验证风险和改进建议分开；验证执行状态据实记录。

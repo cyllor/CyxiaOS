@@ -1,5 +1,6 @@
 # CyxiaOS 文档
 
+- V0.30.3 完整设计与 G1 准备：统一 CPU 调度、控制面可选接入；G1 `NOT_READY`，正式运行 `NOT_RUN`。 [完整设计](design/v0.30.3/README_设计文档索引.md) · [契约与验证准备](design/v0.30.3-g1-preparation/README_G1准备索引.md) · [本轮同步与复现](implementation/v0303-design-skills-ci-sync.md) · [准备检查 CI](../.github/workflows/v0303-preparation.yml)
 - 最新设计草案、当前验收基线和历史设计。 [设计文档](design/README.md)
 - 构建、实施和验证记录。 [实施记录](implementation/) · [V0.17 历史实施路线](implementation/CyxiaOS-code-implementation-plan.md) · [COSMIC 移植计划](implementation/CyxiaOS-COSMIC-port-plan.md)
 - 版本变更和逐项验收状态。 [版本说明](releases/) · [V0.20](releases/v0.20.md)

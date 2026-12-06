@@ -1,0 +1,4 @@
+# Preserve hash-bound delivered text and literal diff context lines byte-for-byte.
+docs/design/v0.30.3/03_来源与追溯/正文差异/*.diff whitespace=-blank-at-eol
+docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/合订增量设计.md whitespace=-blank-at-eof
+docs/design/v0.30.3-g1-preparation/CyxiaOS-V0.30.3_G1契约与验证准备.md whitespace=-blank-at-eof

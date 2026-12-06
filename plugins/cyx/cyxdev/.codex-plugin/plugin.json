@@ -1,0 +1,38 @@
+{
+  "author": {
+    "email": "cyllor@gmail.com",
+    "name": "Robbin Ha"
+  },
+  "description": "CyxiaOS Development: native kernel and systems implementation, platform adaptation, build, test, debug, refactoring, and version engineering.",
+  "interface": {
+    "brandColor": "#203C70",
+    "capabilities": [],
+    "category": "Productivity",
+    "defaultPrompt": [
+      "使用 CyxDev 将已确认的 CyxiaOS 技术规范实现为可测试的原生系统代码。",
+      "使用 CyxDev 修复目标模块的构建或运行问题，先复现、最小修复并执行回归测试。",
+      "使用 CyxDev 为此模块完成硬件适配、测试与开发交付，明确验证范围及架构约束。"
+    ],
+    "developerName": "Robbin Ha",
+    "displayName": "CyxDev",
+    "longDescription": "独立私有开发插件，覆盖原生内核、底层语言、硬件适配、系统服务、分布式与 AI 系统开发、构建、测试、调试、重构和版本工程。遵循统一架构基线，实施最小可验证改动，并交付可复现证据及独立审核所需材料。",
+    "shortDescription": "CyxiaOS 专属原生系统开发与工程实现"
+  },
+  "keywords": [
+    "cyxiaos",
+    "native-development",
+    "kernel",
+    "drivers",
+    "hardware-abstraction",
+    "distributed-systems",
+    "ai-control-plane",
+    "build",
+    "testing",
+    "debugging",
+    "refactoring",
+    "version-control"
+  ],
+  "name": "cyxdev",
+  "skills": "./skills/",
+  "version": "1.1.0"
+}

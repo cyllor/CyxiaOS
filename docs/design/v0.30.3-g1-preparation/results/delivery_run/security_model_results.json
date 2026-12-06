@@ -1,0 +1,2440 @@
+{
+  "artifact_kind": "supplemental_abstract_design_model_exercise",
+  "design_version": "CyxiaOS-V0.30.3",
+  "design_status": "Proposed",
+  "formal_proof_class": null,
+  "formal_MODEL_CHECK_status": "NOT_RUN",
+  "native_runtime_status": "NOT_RUN",
+  "g1_status": "NOT_READY",
+  "scope": "Atomic finite-state interleavings of proposed design semantics; not native code execution.",
+  "limitations": [
+    "No weak-memory/linearizability refinement proof for implementation.",
+    "Trusted endpoint identity, permission checks and quiescence proof inputs are assumed.",
+    "No hardware, persistence, timing, scheduling fairness or unbounded-state theorem.",
+    "Forbidden-operation matrix is an abstract policy check, not a privilege-isolation test.",
+    "Mutations are deliberately broken abstract variants, not reported repository defects."
+  ],
+  "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+  "host_platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "script_sha256": "8275dd8848f078aa022598a526772d1a3cb558121dbb467656373fe3f149884a",
+  "state_limit_each_run": 250000,
+  "all_expected_checks_met": true,
+  "models": [
+    {
+      "model": "optional_source_gate",
+      "associated_existing_test_ids": [
+        "V303-ARCH-104"
+      ],
+      "model_only_bounds_not_deployment_values": {
+        "scopes": 1,
+        "sessions": 2,
+        "optional_request_keys": 5,
+        "local_roles": [
+          2,
+          8,
+          11
+        ],
+        "phase_values_per_key": 4
+      },
+      "baseline": {
+        "model": "optional_source_gate",
+        "mutation": null,
+        "result": "BOUNDED_STATE_SPACE_OK",
+        "reachable_states_discovered": 14336,
+        "transitions_checked": 181248,
+        "reachable_state_closure_completed": true,
+        "state_limit_reached": false,
+        "required_coverage": [
+          "on_admits_RULE_ONLY",
+          "on_admits_AI_ASSISTED",
+          "on_admits_AUTHORIZED_TRIAL",
+          "on_admits_FINDING",
+          "off_rejects_RULE_ONLY",
+          "off_rejects_AI_ASSISTED",
+          "off_rejects_AUTHORIZED_TRIAL",
+          "off_rejects_FINDING",
+          "off_local_role2",
+          "off_local_role8",
+          "off_local_role11",
+          "off_old_query",
+          "off_old_ack",
+          "detached_with_pending",
+          "reattach_rejects_old_session",
+          "reattach_accepts_fresh_session"
+        ],
+        "coverage_observed": [
+          "detached_with_pending",
+          "off_local_role11",
+          "off_local_role2",
+          "off_local_role8",
+          "off_old_ack",
+          "off_old_query",
+          "off_rejects_AI_ASSISTED",
+          "off_rejects_AUTHORIZED_TRIAL",
+          "off_rejects_FINDING",
+          "off_rejects_RULE_ONLY",
+          "on_admits_AI_ASSISTED",
+          "on_admits_AUTHORIZED_TRIAL",
+          "on_admits_FINDING",
+          "on_admits_RULE_ONLY",
+          "reattach_accepts_fresh_session",
+          "reattach_rejects_old_session"
+        ],
+        "coverage_missing": [],
+        "event_counts": {
+          "ack_old:ACKED": 16384,
+          "authenticated_reattach:SESSION_2": 2048,
+          "commit_off:COMMITTED": 2048,
+          "complete_old:TERMINAL": 16384,
+          "local_work:LEGAL_LOCAL_WORK": 21504,
+          "prove_optional_quiescence:DETACHED": 2048,
+          "query_old:ORIGINAL_STATE": 49152,
+          "submit_optional:ADMITTED": 4096,
+          "submit_optional:OFF": 20480,
+          "submit_optional:ORIGINAL_STATE": 8192,
+          "submit_optional:STALE_KEY": 4096,
+          "submit_optional:STALE_SESSION": 34816
+        },
+        "counterexample": null,
+        "elapsed_seconds_host_only": 0.432092
+      },
+      "guard_mutations": [
+        {
+          "model": "optional_source_gate",
+          "mutation": "flags_zero_bypasses_off",
+          "result": "COUNTEREXAMPLE",
+          "reachable_states_discovered": 10,
+          "transitions_checked": 11,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": false,
+          "required_coverage": [
+            "on_admits_RULE_ONLY",
+            "on_admits_AI_ASSISTED",
+            "on_admits_AUTHORIZED_TRIAL",
+            "on_admits_FINDING",
+            "off_rejects_RULE_ONLY",
+            "off_rejects_AI_ASSISTED",
+            "off_rejects_AUTHORIZED_TRIAL",
+            "off_rejects_FINDING",
+            "off_local_role2",
+            "off_local_role8",
+            "off_local_role11",
+            "off_old_query",
+            "off_old_ack",
+            "detached_with_pending",
+            "reattach_rejects_old_session",
+            "reattach_accepts_fresh_session"
+          ],
+          "coverage_observed": [
+            "on_admits_AI_ASSISTED",
+            "on_admits_AUTHORIZED_TRIAL",
+            "on_admits_FINDING",
+            "on_admits_RULE_ONLY"
+          ],
+          "coverage_missing": [
+            "detached_with_pending",
+            "off_local_role11",
+            "off_local_role2",
+            "off_local_role8",
+            "off_old_ack",
+            "off_old_query",
+            "off_rejects_AI_ASSISTED",
+            "off_rejects_AUTHORIZED_TRIAL",
+            "off_rejects_FINDING",
+            "off_rejects_RULE_ONLY",
+            "reattach_accepts_fresh_session",
+            "reattach_rejects_old_session"
+          ],
+          "event_counts": {
+            "commit_off:COMMITTED": 1,
+            "local_work:LEGAL_LOCAL_WORK": 3,
+            "prove_optional_quiescence:DETACHED": 1,
+            "submit_optional:ADMITTED": 5,
+            "submit_optional:STALE_SESSION": 1
+          },
+          "counterexample": {
+            "properties": [
+              "optional_admission_requires_open_gate_and_current_trusted_session"
+            ],
+            "transition_count": 2,
+            "shortest_bfs_counterexample": [
+              {
+                "before": {
+                  "stage": 0,
+                  "operations": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "local_done": 0
+                },
+                "event": {
+                  "action": "commit_off",
+                  "result": "COMMITTED"
+                },
+                "after": {
+                  "stage": 1,
+                  "operations": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "local_done": 0
+                }
+              },
+              {
+                "before": {
+                  "stage": 1,
+                  "operations": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "local_done": 0
+                },
+                "event": {
+                  "action": "submit_optional",
+                  "key": 0,
+                  "kind": "RULE_ONLY",
+                  "trusted_session": 1,
+                  "result": "ADMITTED"
+                },
+                "after": {
+                  "stage": 1,
+                  "operations": [
+                    1,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "local_done": 0
+                }
+              }
+            ]
+          },
+          "elapsed_seconds_host_only": 0.000131
+        },
+        {
+          "model": "optional_source_gate",
+          "mutation": "off_deletes_old_obligations",
+          "result": "COUNTEREXAMPLE",
+          "reachable_states_discovered": 13,
+          "transitions_checked": 19,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": false,
+          "required_coverage": [
+            "on_admits_RULE_ONLY",
+            "on_admits_AI_ASSISTED",
+            "on_admits_AUTHORIZED_TRIAL",
+            "on_admits_FINDING",
+            "off_rejects_RULE_ONLY",
+            "off_rejects_AI_ASSISTED",
+            "off_rejects_AUTHORIZED_TRIAL",
+            "off_rejects_FINDING",
+            "off_local_role2",
+            "off_local_role8",
+            "off_local_role11",
+            "off_old_query",
+            "off_old_ack",
+            "detached_with_pending",
+            "reattach_rejects_old_session",
+            "reattach_accepts_fresh_session"
+          ],
+          "coverage_observed": [
+            "off_local_role11",
+            "off_local_role2",
+            "off_local_role8",
+            "off_rejects_AI_ASSISTED",
+            "off_rejects_AUTHORIZED_TRIAL",
+            "off_rejects_FINDING",
+            "off_rejects_RULE_ONLY",
+            "on_admits_AI_ASSISTED",
+            "on_admits_AUTHORIZED_TRIAL",
+            "on_admits_FINDING",
+            "on_admits_RULE_ONLY"
+          ],
+          "coverage_missing": [
+            "detached_with_pending",
+            "off_old_ack",
+            "off_old_query",
+            "reattach_accepts_fresh_session",
+            "reattach_rejects_old_session"
+          ],
+          "event_counts": {
+            "commit_off:COMMITTED": 2,
+            "local_work:LEGAL_LOCAL_WORK": 6,
+            "prove_optional_quiescence:DETACHED": 1,
+            "submit_optional:ADMITTED": 4,
+            "submit_optional:OFF": 5,
+            "submit_optional:STALE_SESSION": 1
+          },
+          "counterexample": {
+            "properties": [
+              "old_obligation_phase_must_not_regress_or_disappear",
+              "attachment_transition_cannot_reset_base_state"
+            ],
+            "transition_count": 2,
+            "shortest_bfs_counterexample": [
+              {
+                "before": {
+                  "stage": 0,
+                  "operations": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "local_done": 0
+                },
+                "event": {
+                  "action": "submit_optional",
+                  "key": 0,
+                  "kind": "RULE_ONLY",
+                  "trusted_session": 1,
+                  "result": "ADMITTED"
+                },
+                "after": {
+                  "stage": 0,
+                  "operations": [
+                    1,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "local_done": 0
+                }
+              },
+              {
+                "before": {
+                  "stage": 0,
+                  "operations": [
+                    1,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "local_done": 0
+                },
+                "event": {
+                  "action": "commit_off",
+                  "result": "COMMITTED"
+                },
+                "after": {
+                  "stage": 1,
+                  "operations": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "local_done": 0
+                }
+              }
+            ]
+          },
+          "elapsed_seconds_host_only": 8.4e-05
+        }
+      ],
+      "all_expected_checks_met": true
+    },
+    {
+      "model": "independent_brain_epochs",
+      "associated_existing_test_ids": [
+        "V303-ARCH-102",
+        "V303-ARCH-108"
+      ],
+      "model_only_bounds_not_deployment_values": {
+        "brains": 2,
+        "epochs_per_brain": [
+          1,
+          2,
+          3
+        ],
+        "placements": 2,
+        "attachment_states": 2,
+        "unchanged_controller_epoch": 11,
+        "unchanged_authority_epoch": 7,
+        "preserved_old_obligation": 1
+      },
+      "baseline": {
+        "model": "independent_brain_epochs",
+        "mutation": null,
+        "result": "BOUNDED_STATE_SPACE_OK",
+        "reachable_states_discovered": 288,
+        "transitions_checked": 7776,
+        "reachable_state_closure_completed": true,
+        "state_limit_reached": false,
+        "required_coverage": [
+          "operator_rebuilt",
+          "operator_migration",
+          "operator_current_message",
+          "operator_stale_message_rejected",
+          "operator_counter_exhausted",
+          "operator_cross_brain_claim_rejected",
+          "operator_off_message_rejected",
+          "security_rebuilt",
+          "security_migration",
+          "security_current_message",
+          "security_stale_message_rejected",
+          "security_counter_exhausted",
+          "security_cross_brain_claim_rejected",
+          "security_off_message_rejected",
+          "operator_denied_tls_private_key_read",
+          "operator_denied_raw_audit_ack",
+          "operator_denied_capability_write",
+          "operator_denied_budget_write",
+          "operator_denied_device_reset",
+          "security_denied_tls_private_key_read",
+          "security_denied_raw_audit_ack",
+          "security_denied_capability_write",
+          "security_denied_budget_write",
+          "security_denied_device_reset"
+        ],
+        "coverage_observed": [
+          "operator_counter_exhausted",
+          "operator_cross_brain_claim_rejected",
+          "operator_current_message",
+          "operator_denied_budget_write",
+          "operator_denied_capability_write",
+          "operator_denied_device_reset",
+          "operator_denied_raw_audit_ack",
+          "operator_denied_tls_private_key_read",
+          "operator_migration",
+          "operator_off_message_rejected",
+          "operator_rebuilt",
+          "operator_stale_message_rejected",
+          "security_counter_exhausted",
+          "security_cross_brain_claim_rejected",
+          "security_current_message",
+          "security_denied_budget_write",
+          "security_denied_capability_write",
+          "security_denied_device_reset",
+          "security_denied_raw_audit_ack",
+          "security_denied_tls_private_key_read",
+          "security_migration",
+          "security_off_message_rejected",
+          "security_rebuilt",
+          "security_stale_message_rejected"
+        ],
+        "coverage_missing": [],
+        "event_counts": {
+          "fence_brain:FENCED": 288,
+          "forbidden_operation:DENIED": 2880,
+          "message:FENCED": 432,
+          "message:OFF": 864,
+          "message:RECORDED_SUGGESTION_ONLY": 144,
+          "message:STALE": 288,
+          "message:WRONG_SOURCE": 1728,
+          "migrate:MOVED": 576,
+          "rebuild:COUNTER_EXHAUSTED": 96,
+          "rebuild:REBUILT": 192,
+          "toggle_attachment:TOGGLED": 288
+        },
+        "counterexample": null,
+        "elapsed_seconds_host_only": 0.014288
+      },
+      "guard_mutations": [
+        {
+          "model": "independent_brain_epochs",
+          "mutation": "rebuild_changes_controller",
+          "result": "COUNTEREXAMPLE",
+          "reachable_states_discovered": 13,
+          "transitions_checked": 84,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": false,
+          "required_coverage": [
+            "operator_rebuilt",
+            "operator_migration",
+            "operator_current_message",
+            "operator_stale_message_rejected",
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_off_message_rejected",
+            "security_rebuilt",
+            "security_migration",
+            "security_current_message",
+            "security_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_off_message_rejected",
+            "operator_denied_tls_private_key_read",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_capability_write",
+            "operator_denied_budget_write",
+            "operator_denied_device_reset",
+            "security_denied_tls_private_key_read",
+            "security_denied_raw_audit_ack",
+            "security_denied_capability_write",
+            "security_denied_budget_write",
+            "security_denied_device_reset"
+          ],
+          "coverage_observed": [
+            "operator_cross_brain_claim_rejected",
+            "operator_current_message",
+            "operator_denied_budget_write",
+            "operator_denied_capability_write",
+            "operator_denied_device_reset",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_tls_private_key_read",
+            "operator_migration",
+            "operator_off_message_rejected",
+            "operator_rebuilt",
+            "security_cross_brain_claim_rejected",
+            "security_current_message",
+            "security_denied_budget_write",
+            "security_denied_capability_write",
+            "security_denied_device_reset",
+            "security_denied_raw_audit_ack",
+            "security_denied_tls_private_key_read",
+            "security_migration",
+            "security_off_message_rejected"
+          ],
+          "coverage_missing": [
+            "operator_counter_exhausted",
+            "operator_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_rebuilt",
+            "security_stale_message_rejected"
+          ],
+          "event_counts": {
+            "fence_brain:FENCED": 6,
+            "forbidden_operation:DENIED": 30,
+            "message:OFF": 6,
+            "message:RECORDED_SUGGESTION_ONLY": 4,
+            "message:STALE": 8,
+            "message:WRONG_SOURCE": 18,
+            "migrate:MOVED": 7,
+            "rebuild:REBUILT": 1,
+            "toggle_attachment:TOGGLED": 4
+          },
+          "counterexample": {
+            "properties": [
+              "brain_or_attachment_lifecycle_cannot_change_base_authority_or_debt"
+            ],
+            "transition_count": 2,
+            "shortest_bfs_counterexample": [
+              {
+                "before": {
+                  "epochs": [
+                    1,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "fence_brain",
+                  "brain": 0,
+                  "result": "FENCED"
+                },
+                "after": {
+                  "epochs": [
+                    1,
+                    1
+                  ],
+                  "live": [
+                    false,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              },
+              {
+                "before": {
+                  "epochs": [
+                    1,
+                    1
+                  ],
+                  "live": [
+                    false,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "rebuild",
+                  "brain": 0,
+                  "result": "REBUILT"
+                },
+                "after": {
+                  "epochs": [
+                    2,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 12,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              }
+            ]
+          },
+          "elapsed_seconds_host_only": 0.000211
+        },
+        {
+          "model": "independent_brain_epochs",
+          "mutation": "migration_bumps_epoch",
+          "result": "COUNTEREXAMPLE",
+          "reachable_states_discovered": 2,
+          "transitions_checked": 2,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": false,
+          "required_coverage": [
+            "operator_rebuilt",
+            "operator_migration",
+            "operator_current_message",
+            "operator_stale_message_rejected",
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_off_message_rejected",
+            "security_rebuilt",
+            "security_migration",
+            "security_current_message",
+            "security_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_off_message_rejected",
+            "operator_denied_tls_private_key_read",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_capability_write",
+            "operator_denied_budget_write",
+            "operator_denied_device_reset",
+            "security_denied_tls_private_key_read",
+            "security_denied_raw_audit_ack",
+            "security_denied_capability_write",
+            "security_denied_budget_write",
+            "security_denied_device_reset"
+          ],
+          "coverage_observed": [
+            "operator_migration"
+          ],
+          "coverage_missing": [
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_current_message",
+            "operator_denied_budget_write",
+            "operator_denied_capability_write",
+            "operator_denied_device_reset",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_tls_private_key_read",
+            "operator_off_message_rejected",
+            "operator_rebuilt",
+            "operator_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_current_message",
+            "security_denied_budget_write",
+            "security_denied_capability_write",
+            "security_denied_device_reset",
+            "security_denied_raw_audit_ack",
+            "security_denied_tls_private_key_read",
+            "security_migration",
+            "security_off_message_rejected",
+            "security_rebuilt",
+            "security_stale_message_rejected"
+          ],
+          "event_counts": {
+            "migrate:MOVED": 1,
+            "toggle_attachment:TOGGLED": 1
+          },
+          "counterexample": {
+            "properties": [
+              "migration_attachment_and_messages_do_not_change_brain_epochs"
+            ],
+            "transition_count": 1,
+            "shortest_bfs_counterexample": [
+              {
+                "before": {
+                  "epochs": [
+                    1,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "migrate",
+                  "brain": 0,
+                  "result": "MOVED"
+                },
+                "after": {
+                  "epochs": [
+                    2,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    1,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              }
+            ]
+          },
+          "elapsed_seconds_host_only": 2.5e-05
+        },
+        {
+          "model": "independent_brain_epochs",
+          "mutation": "accept_stale_message",
+          "result": "COUNTEREXAMPLE",
+          "reachable_states_discovered": 32,
+          "transitions_checked": 355,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": false,
+          "required_coverage": [
+            "operator_rebuilt",
+            "operator_migration",
+            "operator_current_message",
+            "operator_stale_message_rejected",
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_off_message_rejected",
+            "security_rebuilt",
+            "security_migration",
+            "security_current_message",
+            "security_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_off_message_rejected",
+            "operator_denied_tls_private_key_read",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_capability_write",
+            "operator_denied_budget_write",
+            "operator_denied_device_reset",
+            "security_denied_tls_private_key_read",
+            "security_denied_raw_audit_ack",
+            "security_denied_capability_write",
+            "security_denied_budget_write",
+            "security_denied_device_reset"
+          ],
+          "coverage_observed": [
+            "operator_cross_brain_claim_rejected",
+            "operator_current_message",
+            "operator_denied_budget_write",
+            "operator_denied_capability_write",
+            "operator_denied_device_reset",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_tls_private_key_read",
+            "operator_migration",
+            "operator_off_message_rejected",
+            "operator_rebuilt",
+            "security_cross_brain_claim_rejected",
+            "security_current_message",
+            "security_denied_budget_write",
+            "security_denied_capability_write",
+            "security_denied_device_reset",
+            "security_denied_raw_audit_ack",
+            "security_denied_tls_private_key_read",
+            "security_migration",
+            "security_off_message_rejected",
+            "security_rebuilt"
+          ],
+          "coverage_missing": [
+            "operator_counter_exhausted",
+            "operator_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_stale_message_rejected"
+          ],
+          "event_counts": {
+            "fence_brain:FENCED": 21,
+            "forbidden_operation:DENIED": 130,
+            "message:FENCED": 12,
+            "message:OFF": 30,
+            "message:RECORDED_SUGGESTION_ONLY": 13,
+            "message:STALE": 24,
+            "message:WRONG_SOURCE": 78,
+            "migrate:MOVED": 27,
+            "rebuild:REBUILT": 6,
+            "toggle_attachment:TOGGLED": 14
+          },
+          "counterexample": {
+            "properties": [
+              "message_requires_actual_brain_current_epoch_and_open_gate"
+            ],
+            "transition_count": 3,
+            "shortest_bfs_counterexample": [
+              {
+                "before": {
+                  "epochs": [
+                    1,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "fence_brain",
+                  "brain": 0,
+                  "result": "FENCED"
+                },
+                "after": {
+                  "epochs": [
+                    1,
+                    1
+                  ],
+                  "live": [
+                    false,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              },
+              {
+                "before": {
+                  "epochs": [
+                    1,
+                    1
+                  ],
+                  "live": [
+                    false,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "rebuild",
+                  "brain": 0,
+                  "result": "REBUILT"
+                },
+                "after": {
+                  "epochs": [
+                    2,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              },
+              {
+                "before": {
+                  "epochs": [
+                    2,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "message",
+                  "brain": 0,
+                  "claimed_brain": 0,
+                  "message_epoch": 1,
+                  "result": "RECORDED_SUGGESTION_ONLY"
+                },
+                "after": {
+                  "epochs": [
+                    2,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              }
+            ]
+          },
+          "elapsed_seconds_host_only": 0.000974
+        },
+        {
+          "model": "independent_brain_epochs",
+          "mutation": "wrap_exhausted_epoch",
+          "result": "COUNTEREXAMPLE",
+          "reachable_states_discovered": 133,
+          "transitions_checked": 2460,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": false,
+          "required_coverage": [
+            "operator_rebuilt",
+            "operator_migration",
+            "operator_current_message",
+            "operator_stale_message_rejected",
+            "operator_counter_exhausted",
+            "operator_cross_brain_claim_rejected",
+            "operator_off_message_rejected",
+            "security_rebuilt",
+            "security_migration",
+            "security_current_message",
+            "security_stale_message_rejected",
+            "security_counter_exhausted",
+            "security_cross_brain_claim_rejected",
+            "security_off_message_rejected",
+            "operator_denied_tls_private_key_read",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_capability_write",
+            "operator_denied_budget_write",
+            "operator_denied_device_reset",
+            "security_denied_tls_private_key_read",
+            "security_denied_raw_audit_ack",
+            "security_denied_capability_write",
+            "security_denied_budget_write",
+            "security_denied_device_reset"
+          ],
+          "coverage_observed": [
+            "operator_cross_brain_claim_rejected",
+            "operator_current_message",
+            "operator_denied_budget_write",
+            "operator_denied_capability_write",
+            "operator_denied_device_reset",
+            "operator_denied_raw_audit_ack",
+            "operator_denied_tls_private_key_read",
+            "operator_migration",
+            "operator_off_message_rejected",
+            "operator_rebuilt",
+            "operator_stale_message_rejected",
+            "security_cross_brain_claim_rejected",
+            "security_current_message",
+            "security_denied_budget_write",
+            "security_denied_capability_write",
+            "security_denied_device_reset",
+            "security_denied_raw_audit_ack",
+            "security_denied_tls_private_key_read",
+            "security_migration",
+            "security_off_message_rejected",
+            "security_rebuilt",
+            "security_stale_message_rejected"
+          ],
+          "coverage_missing": [
+            "operator_counter_exhausted",
+            "security_counter_exhausted"
+          ],
+          "event_counts": {
+            "fence_brain:FENCED": 110,
+            "forbidden_operation:DENIED": 910,
+            "message:FENCED": 120,
+            "message:OFF": 246,
+            "message:RECORDED_SUGGESTION_ONLY": 60,
+            "message:STALE": 120,
+            "message:WRONG_SOURCE": 546,
+            "migrate:MOVED": 183,
+            "rebuild:REBUILT": 73,
+            "toggle_attachment:TOGGLED": 92
+          },
+          "counterexample": {
+            "properties": [
+              "rebuild_requires_fenced_instance_and_unexhausted_counter",
+              "only_rebuilt_brain_advances_once_without_wrap"
+            ],
+            "transition_count": 6,
+            "shortest_bfs_counterexample": [
+              {
+                "before": {
+                  "epochs": [
+                    1,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "fence_brain",
+                  "brain": 0,
+                  "result": "FENCED"
+                },
+                "after": {
+                  "epochs": [
+                    1,
+                    1
+                  ],
+                  "live": [
+                    false,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              },
+              {
+                "before": {
+                  "epochs": [
+                    1,
+                    1
+                  ],
+                  "live": [
+                    false,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "rebuild",
+                  "brain": 0,
+                  "result": "REBUILT"
+                },
+                "after": {
+                  "epochs": [
+                    2,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              },
+              {
+                "before": {
+                  "epochs": [
+                    2,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "fence_brain",
+                  "brain": 0,
+                  "result": "FENCED"
+                },
+                "after": {
+                  "epochs": [
+                    2,
+                    1
+                  ],
+                  "live": [
+                    false,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              },
+              {
+                "before": {
+                  "epochs": [
+                    2,
+                    1
+                  ],
+                  "live": [
+                    false,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "rebuild",
+                  "brain": 0,
+                  "result": "REBUILT"
+                },
+                "after": {
+                  "epochs": [
+                    3,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              },
+              {
+                "before": {
+                  "epochs": [
+                    3,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "fence_brain",
+                  "brain": 0,
+                  "result": "FENCED"
+                },
+                "after": {
+                  "epochs": [
+                    3,
+                    1
+                  ],
+                  "live": [
+                    false,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              },
+              {
+                "before": {
+                  "epochs": [
+                    3,
+                    1
+                  ],
+                  "live": [
+                    false,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                },
+                "event": {
+                  "action": "rebuild",
+                  "brain": 0,
+                  "result": "REBUILT"
+                },
+                "after": {
+                  "epochs": [
+                    1,
+                    1
+                  ],
+                  "live": [
+                    true,
+                    true
+                  ],
+                  "placements": [
+                    0,
+                    0
+                  ],
+                  "attached": true,
+                  "controller_epoch": 11,
+                  "authority_epoch": 7,
+                  "old_obligation": 1
+                }
+              }
+            ]
+          },
+          "elapsed_seconds_host_only": 0.004831
+        }
+      ],
+      "all_expected_checks_met": true
+    },
+    {
+      "model": "bounded_suggestion_retirement",
+      "associated_existing_test_ids": [
+        "V303-ARCH-103"
+      ],
+      "model_only_bounds_not_deployment_values": {
+        "authenticated_streams": 2,
+        "valid_sequences_each": [
+          1,
+          2
+        ],
+        "digests": [
+          "A",
+          "B"
+        ],
+        "shared_slots": 2,
+        "references_each": [
+          0,
+          1
+        ],
+        "observer_only_history_max_keys": 4
+      },
+      "baseline": {
+        "model": "bounded_suggestion_retirement",
+        "mutation": null,
+        "result": "BOUNDED_STATE_SPACE_OK",
+        "reachable_states_discovered": 8577,
+        "transitions_checked": 145509,
+        "reachable_state_closure_completed": true,
+        "state_limit_reached": false,
+        "required_coverage": [
+          "both_streams_accepted",
+          "same_digest_original_state",
+          "different_digest_conflict",
+          "retired_key_stale",
+          "skipped_lower_sequence_stale",
+          "full_preserves_watermark",
+          "counter_exhaustion_rejected",
+          "retirement_after_all_conditions",
+          "retirement_blocked_by_references",
+          "local_rules_continue_when_full",
+          "local_rules_continue_when_exhausted"
+        ],
+        "coverage_observed": [
+          "both_streams_accepted",
+          "counter_exhaustion_rejected",
+          "different_digest_conflict",
+          "full_preserves_watermark",
+          "local_rules_continue_when_exhausted",
+          "local_rules_continue_when_full",
+          "retired_key_stale",
+          "retirement_after_all_conditions",
+          "retirement_blocked_by_references",
+          "same_digest_original_state",
+          "skipped_lower_sequence_stale"
+        ],
+        "coverage_missing": [],
+        "event_counts": {
+          "consume_evidence:CONSUMED": 5232,
+          "finalize:TERMINAL": 5232,
+          "local_rule:INDEPENDENT_LEGAL_STEP": 8577,
+          "release_reference:RELEASED": 7848,
+          "retire:NOT_READY": 13080,
+          "retire:RETIRED": 2616,
+          "submit:ADMITTED": 1728,
+          "submit:CONFLICT": 15696,
+          "submit:COUNTER_EXHAUSTED": 27720,
+          "submit:FULL": 5760,
+          "submit:ORIGINAL_STATE": 15696,
+          "submit:RANGE": 6588,
+          "submit:STALE": 29736
+        },
+        "counterexample": null,
+        "elapsed_seconds_host_only": 0.674978
+      },
+      "guard_mutations": [
+        {
+          "model": "bounded_suggestion_retirement",
+          "mutation": "erase_watermark_on_retire",
+          "result": "COUNTEREXAMPLE",
+          "reachable_states_discovered": 421,
+          "transitions_checked": 3738,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": false,
+          "required_coverage": [
+            "both_streams_accepted",
+            "same_digest_original_state",
+            "different_digest_conflict",
+            "retired_key_stale",
+            "skipped_lower_sequence_stale",
+            "full_preserves_watermark",
+            "counter_exhaustion_rejected",
+            "retirement_after_all_conditions",
+            "retirement_blocked_by_references",
+            "local_rules_continue_when_full",
+            "local_rules_continue_when_exhausted"
+          ],
+          "coverage_observed": [
+            "both_streams_accepted",
+            "counter_exhaustion_rejected",
+            "different_digest_conflict",
+            "full_preserves_watermark",
+            "local_rules_continue_when_exhausted",
+            "local_rules_continue_when_full",
+            "retirement_after_all_conditions",
+            "retirement_blocked_by_references",
+            "same_digest_original_state",
+            "skipped_lower_sequence_stale"
+          ],
+          "coverage_missing": [
+            "retired_key_stale"
+          ],
+          "event_counts": {
+            "consume_evidence:CONSUMED": 100,
+            "finalize:TERMINAL": 256,
+            "local_rule:INDEPENDENT_LEGAL_STEP": 209,
+            "release_reference:RELEASED": 276,
+            "retire:NOT_READY": 376,
+            "retire:RETIRED": 1,
+            "submit:ADMITTED": 214,
+            "submit:CONFLICT": 377,
+            "submit:COUNTER_EXHAUSTED": 344,
+            "submit:FULL": 480,
+            "submit:ORIGINAL_STATE": 377,
+            "submit:RANGE": 496,
+            "submit:STALE": 232
+          },
+          "counterexample": {
+            "properties": [
+              "retirement_cannot_decrease_acceptance_watermark"
+            ],
+            "transition_count": 5,
+            "shortest_bfs_counterexample": [
+              {
+                "before": {
+                  "highwater": [
+                    0,
+                    0
+                  ],
+                  "slots": [],
+                  "seen": []
+                },
+                "event": {
+                  "action": "submit",
+                  "stream": 0,
+                  "seq": 1,
+                  "digest": "A",
+                  "result": "ADMITTED"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": false,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": false,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "stream": 0,
+                  "seq": 1,
+                  "action": "finalize",
+                  "result": "TERMINAL"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "stream": 0,
+                  "seq": 1,
+                  "action": "release_reference",
+                  "result": "RELEASED"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 0,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 0,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "stream": 0,
+                  "seq": 1,
+                  "action": "consume_evidence",
+                  "result": "CONSUMED"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 0,
+                      "consumed": true
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 0,
+                      "consumed": true
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "stream": 0,
+                  "seq": 1,
+                  "action": "retire",
+                  "result": "RETIRED"
+                },
+                "after": {
+                  "highwater": [
+                    0,
+                    0
+                  ],
+                  "slots": [],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              }
+            ]
+          },
+          "elapsed_seconds_host_only": 0.016349
+        },
+        {
+          "model": "bounded_suggestion_retirement",
+          "mutation": "ignore_retired_key_guard",
+          "result": "COUNTEREXAMPLE",
+          "reachable_states_discovered": 669,
+          "transitions_checked": 7474,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": false,
+          "required_coverage": [
+            "both_streams_accepted",
+            "same_digest_original_state",
+            "different_digest_conflict",
+            "retired_key_stale",
+            "skipped_lower_sequence_stale",
+            "full_preserves_watermark",
+            "counter_exhaustion_rejected",
+            "retirement_after_all_conditions",
+            "retirement_blocked_by_references",
+            "local_rules_continue_when_full",
+            "local_rules_continue_when_exhausted"
+          ],
+          "coverage_observed": [
+            "both_streams_accepted",
+            "counter_exhaustion_rejected",
+            "different_digest_conflict",
+            "full_preserves_watermark",
+            "local_rules_continue_when_exhausted",
+            "local_rules_continue_when_full",
+            "retirement_after_all_conditions",
+            "retirement_blocked_by_references",
+            "same_digest_original_state",
+            "skipped_lower_sequence_stale"
+          ],
+          "coverage_missing": [
+            "retired_key_stale"
+          ],
+          "event_counts": {
+            "consume_evidence:CONSUMED": 256,
+            "finalize:TERMINAL": 436,
+            "local_rule:INDEPENDENT_LEGAL_STEP": 421,
+            "release_reference:RELEASED": 516,
+            "retire:NOT_READY": 772,
+            "retire:RETIRED": 20,
+            "submit:ADMITTED": 249,
+            "submit:CONFLICT": 792,
+            "submit:COUNTER_EXHAUSTED": 752,
+            "submit:FULL": 1032,
+            "submit:ORIGINAL_STATE": 792,
+            "submit:RANGE": 932,
+            "submit:STALE": 504
+          },
+          "counterexample": {
+            "properties": [
+              "accepted_key_never_reenters_after_retirement"
+            ],
+            "transition_count": 6,
+            "shortest_bfs_counterexample": [
+              {
+                "before": {
+                  "highwater": [
+                    0,
+                    0
+                  ],
+                  "slots": [],
+                  "seen": []
+                },
+                "event": {
+                  "action": "submit",
+                  "stream": 0,
+                  "seq": 1,
+                  "digest": "A",
+                  "result": "ADMITTED"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": false,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": false,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "stream": 0,
+                  "seq": 1,
+                  "action": "finalize",
+                  "result": "TERMINAL"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "stream": 0,
+                  "seq": 1,
+                  "action": "release_reference",
+                  "result": "RELEASED"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 0,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 0,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "stream": 0,
+                  "seq": 1,
+                  "action": "consume_evidence",
+                  "result": "CONSUMED"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 0,
+                      "consumed": true
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 0,
+                      "consumed": true
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "stream": 0,
+                  "seq": 1,
+                  "action": "retire",
+                  "result": "RETIRED"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "action": "submit",
+                  "stream": 0,
+                  "seq": 1,
+                  "digest": "A",
+                  "result": "ADMITTED"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": false,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              }
+            ]
+          },
+          "elapsed_seconds_host_only": 0.033176
+        },
+        {
+          "model": "bounded_suggestion_retirement",
+          "mutation": "allow_conflicting_digest",
+          "result": "COUNTEREXAMPLE",
+          "reachable_states_discovered": 9,
+          "transitions_checked": 15,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": false,
+          "required_coverage": [
+            "both_streams_accepted",
+            "same_digest_original_state",
+            "different_digest_conflict",
+            "retired_key_stale",
+            "skipped_lower_sequence_stale",
+            "full_preserves_watermark",
+            "counter_exhaustion_rejected",
+            "retirement_after_all_conditions",
+            "retirement_blocked_by_references",
+            "local_rules_continue_when_full",
+            "local_rules_continue_when_exhausted"
+          ],
+          "coverage_observed": [
+            "same_digest_original_state"
+          ],
+          "coverage_missing": [
+            "both_streams_accepted",
+            "counter_exhaustion_rejected",
+            "different_digest_conflict",
+            "full_preserves_watermark",
+            "local_rules_continue_when_exhausted",
+            "local_rules_continue_when_full",
+            "retired_key_stale",
+            "retirement_after_all_conditions",
+            "retirement_blocked_by_references",
+            "skipped_lower_sequence_stale"
+          ],
+          "event_counts": {
+            "local_rule:INDEPENDENT_LEGAL_STEP": 1,
+            "submit:ADMITTED": 8,
+            "submit:ORIGINAL_STATE": 2,
+            "submit:RANGE": 4
+          },
+          "counterexample": {
+            "properties": [
+              "same_key_digest_semantics"
+            ],
+            "transition_count": 2,
+            "shortest_bfs_counterexample": [
+              {
+                "before": {
+                  "highwater": [
+                    0,
+                    0
+                  ],
+                  "slots": [],
+                  "seen": []
+                },
+                "event": {
+                  "action": "submit",
+                  "stream": 0,
+                  "seq": 1,
+                  "digest": "A",
+                  "result": "ADMITTED"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": false,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": false,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "action": "submit",
+                  "stream": 0,
+                  "seq": 1,
+                  "digest": "B",
+                  "result": "ORIGINAL_STATE"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": false,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              }
+            ]
+          },
+          "elapsed_seconds_host_only": 0.000106
+        },
+        {
+          "model": "bounded_suggestion_retirement",
+          "mutation": "retire_with_live_references",
+          "result": "COUNTEREXAMPLE",
+          "reachable_states_discovered": 210,
+          "transitions_checked": 1318,
+          "reachable_state_closure_completed": false,
+          "state_limit_reached": false,
+          "required_coverage": [
+            "both_streams_accepted",
+            "same_digest_original_state",
+            "different_digest_conflict",
+            "retired_key_stale",
+            "skipped_lower_sequence_stale",
+            "full_preserves_watermark",
+            "counter_exhaustion_rejected",
+            "retirement_after_all_conditions",
+            "retirement_blocked_by_references",
+            "local_rules_continue_when_full",
+            "local_rules_continue_when_exhausted"
+          ],
+          "coverage_observed": [
+            "both_streams_accepted",
+            "counter_exhaustion_rejected",
+            "different_digest_conflict",
+            "full_preserves_watermark",
+            "local_rules_continue_when_exhausted",
+            "local_rules_continue_when_full",
+            "retirement_after_all_conditions",
+            "same_digest_original_state",
+            "skipped_lower_sequence_stale"
+          ],
+          "coverage_missing": [
+            "retired_key_stale",
+            "retirement_blocked_by_references"
+          ],
+          "event_counts": {
+            "consume_evidence:CONSUMED": 21,
+            "finalize:TERMINAL": 100,
+            "local_rule:INDEPENDENT_LEGAL_STEP": 74,
+            "release_reference:RELEASED": 101,
+            "retire:NOT_READY": 121,
+            "retire:RETIRED": 1,
+            "submit:ADMITTED": 140,
+            "submit:CONFLICT": 122,
+            "submit:COUNTER_EXHAUSTED": 104,
+            "submit:FULL": 144,
+            "submit:ORIGINAL_STATE": 122,
+            "submit:RANGE": 196,
+            "submit:STALE": 72
+          },
+          "counterexample": {
+            "properties": [
+              "retirement_requires_terminal_zero_refs_consumed_evidence"
+            ],
+            "transition_count": 4,
+            "shortest_bfs_counterexample": [
+              {
+                "before": {
+                  "highwater": [
+                    0,
+                    0
+                  ],
+                  "slots": [],
+                  "seen": []
+                },
+                "event": {
+                  "action": "submit",
+                  "stream": 0,
+                  "seq": 1,
+                  "digest": "A",
+                  "result": "ADMITTED"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": false,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": false,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "stream": 0,
+                  "seq": 1,
+                  "action": "finalize",
+                  "result": "TERMINAL"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 1,
+                      "consumed": false
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "stream": 0,
+                  "seq": 1,
+                  "action": "consume_evidence",
+                  "result": "CONSUMED"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 1,
+                      "consumed": true
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              },
+              {
+                "before": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [
+                    {
+                      "stream": 0,
+                      "seq": 1,
+                      "digest": "A",
+                      "terminal": true,
+                      "references": 1,
+                      "consumed": true
+                    }
+                  ],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                },
+                "event": {
+                  "stream": 0,
+                  "seq": 1,
+                  "action": "retire",
+                  "result": "RETIRED"
+                },
+                "after": {
+                  "highwater": [
+                    1,
+                    0
+                  ],
+                  "slots": [],
+                  "seen": [
+                    [
+                      0,
+                      1,
+                      "A"
+                    ]
+                  ]
+                }
+              }
+            ]
+          },
+          "elapsed_seconds_host_only": 0.006418
+        }
+      ],
+      "all_expected_checks_met": true
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+# CyxiaOS 专业技能源
+
+本目录维护六个 cyx 插件的完整源码，源版本统一为 **1.1.0**，共 80 个 skills。各插件保留自己的名称、入口、专业范围、模板与引用；`cyxiadep` 的显示名称是 **CyxOpt**，二者是同一插件。
+
+| 插件目录 | 用途 |
+| --- | --- |
+| [cyxarch](cyxarch/README.md) | 总体与专业架构设计、接口、演进和治理 |
+| [cyxaudit](cyxaudit/README.md) | 独立架构审核、需求追溯和证据审查 |
+| [cyxdev](cyxdev/README.md) | 原生内核、系统服务、构建、测试与版本开发 |
+| [cyxreview](cyxreview/README.md) | 代码、正确性、并发、安全、性能和测试审核 |
+| [cyxdiag](cyxdiag/README.md) | 复现、故障定位、根因、观测与回归诊断 |
+| [cyxiadep / CyxOpt](cyxiadep/README.md) | 算法设计、资源机制、形式化与性能工程 |
+
+## 本版口径
+
+用户已确认 V0.30.3 延续 R2/R3 的 **统一 CPU 调度、控制面可选接入**。它替代旧 skills 中固定一个专用控制核的要求；CPU0、单核配置或控制面未装载，不能仅凭这些条件判为违规。调度位置不授予角色权限，隔离须由权限、地址空间、真实来源门、生命周期与预算约束支持。
+
+以下要求持续保留：正式成员原生运行 CyxiaOS；运营大脑与安全大脑相互隔离且仅提供建议；各机制、资源子系统和服务具有同等架构地位；业务热路径不等待模型。OFF 须保留本地必要规则、合法新业务与旧义务处理。
+
+设计依据见 [V0.30.3 索引](../../docs/design/v0.30.3/README_设计文档索引.md)；接口与证明状态见 [G1 准备包](../../docs/design/v0.30.3-g1-preparation/README_G1准备索引.md)。本次快照仍为 G0 `REVIEW_PENDING`、G1 `NOT_READY`、正式 `MODEL_CHECK NOT_RUN`。版本刷新与辅助检查成功均不批准这些工程门。
+
+## 维护与验证
+
+- [index.json](index.json) 记录各插件根路径、版本与 skill 数量；不保存部署账户、连接凭据或插件后台身份。
+- 每个 `skills/<name>/SKILL.md` 直接引用自己的 `references/architecture-baseline.md`；各安装包独立携带所需资料，不依赖另一个插件是否安装。
+- 修改当前基线时同时检查专业 SKILL、frontmatter 描述、审核清单和模板。保留历史设计的版本语义，不在整个仓库替换旧核编号或历史验收结论。
+- 在仓库根执行 `python3 -B tools/verify_v0303_sync.py --help`，按该工具说明核对同步资料、插件结构与基线。持续检查入口为 [V0.30.3 preparation CI](../../.github/workflows/v0303-preparation.yml)。
+- 插件更新时以各目录为包根，保留 `.codex-plugin/plugin.json` 的既有名称与展示元数据，并使用当前发布版本作并发保护。代码源更新与插件发布分别验证；本目录本身不声明某次远端发布已完成。
+
+资料规则检查只能发现结构与指定口径回归，不能替代架构判断、真实执行或正式验收。

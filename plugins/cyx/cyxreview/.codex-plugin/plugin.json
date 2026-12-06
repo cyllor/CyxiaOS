@@ -1,0 +1,36 @@
+{
+  "author": {
+    "email": "cyllor@gmail.com",
+    "name": "Robbin Ha"
+  },
+  "description": "CyxiaOS Code Review: evidence-driven native systems, security, concurrency, performance, architecture and regression review.",
+  "interface": {
+    "brandColor": "#203C70",
+    "capabilities": [],
+    "category": "Productivity",
+    "defaultPrompt": [
+      "使用 CyxReview 审核这份代码，按严重程度报告缺陷、证据和修复建议。",
+      "使用 CyxReview 审核这个 PR 的架构合规性、并发正确性、内存安全和回归风险。",
+      "使用 CyxReview 对内核模块做深度审核，列出测试证据和未验证项。"
+    ],
+    "developerName": "Robbin Ha",
+    "displayName": "CyxReview",
+    "longDescription": "面向 CyxiaOS 原生内核、驱动、系统服务、异构集群和 AI 强化机制的私有代码审核插件。提供证据驱动的正确性、安全、并发、性能、架构合规及测试回归审查；默认只读，输出可定位、可复现、可验证的风险与修复建议。",
+    "shortDescription": "CyxiaOS 专属代码审核与风险评估"
+  },
+  "keywords": [
+    "cyxiaos",
+    "code-review",
+    "kernel",
+    "security",
+    "concurrency",
+    "performance",
+    "architecture",
+    "regression",
+    "代码审核",
+    "代码审计"
+  ],
+  "name": "cyxreview",
+  "skills": "./skills/",
+  "version": "1.1.0"
+}

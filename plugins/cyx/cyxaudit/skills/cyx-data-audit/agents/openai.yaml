@@ -1,0 +1,4 @@
+interface:
+  display_name: "数据架构审核"
+  short_description: "审核CyxiaOS架构，核查真实版本证据、统一约束和可验证的整改复审条件"
+  default_prompt: "使用 $cyx-data-audit 审核这份 CyxiaOS 架构材料，给出证据、风险和整改复审条件。"
