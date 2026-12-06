@@ -21,3 +21,7 @@ description: "Design isolated AI control plane, two advisory brains, validated p
 - `references/templates/TM.md`
 - `references/templates/ACM.md`
 - `references/templates/AVP.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，将应用遥测和建议接入已有异步控制面；冷 OFF 下应用启动、fork/exec、I/O、新业务和既有恢复均有本地供给，不保留历史 CPU0 串行或 AI_DIRECT 授权依赖；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

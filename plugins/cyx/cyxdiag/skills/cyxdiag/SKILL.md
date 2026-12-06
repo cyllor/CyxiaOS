@@ -28,3 +28,7 @@ description: "Use when CyxDiag is selected or when diagnosing, locating, reprodu
 | 故障复现与验证 | `cyx-repro-diag` |
 
 统一流程：故障判据与影响 → 采集证据/正常基线 → 复现与最小化 → 候选假设 → 逐一验证 → 根因状态与因果链 → 最小修复建议 → 回归判据及移交。只读优先；未授权不执行修改。若没有复现条件或证据，给出下一步诊断计划而非宣称已经定位。
+
+## Linux 应用兼容增量
+
+涉及 Linux 应用兼容、运行时、ABI 或对应迁移/审核/验证时，读取本目录 `references/linux-app-compatibility.md`。固定构建、ABI/Profile、runtime/app 与工作流，沿装载、ABI、续执行及原生后端找首次失效；V01–V05 用作可证伪诊断场景，不直接当作已确认根因。

@@ -17,3 +17,7 @@ description: "Use when designing or optimizing algorithms, data structures, sear
 6. 输出：规格、候选比较、选型理由、伪代码/实现、正确性论证、复杂度及测试。
 
 示例：优化任务优先队列时，比较无序数组扫描 O(n) 与二叉堆 O(log n) 插入/删除，检查更新/取消的句柄成本、相同优先级稳定性、最坏等待与锁竞争，不只比较大 O。
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，比较 syscall 分派、FD/VMA 索引、等待队列及 SCM 在途图的可行算法；给真实有限容量、最坏工作量、分批推进和失败语义。哈希平均 O(1)、引用计数或 COW 不能单独证明全生命周期有界。

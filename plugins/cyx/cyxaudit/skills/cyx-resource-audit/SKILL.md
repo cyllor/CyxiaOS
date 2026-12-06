@@ -34,3 +34,7 @@ description: "Use when auditing CyxiaOS resource ownership, allocation, quotas, 
 ## 交付与完成条件
 
 按审核契约报告建议结论、阶段/版本、证据、覆盖和未验证项。每个重要主张须关联证据或明确缺口，整改须有可检查的复审判据。记录问题时读取 `references/templates/findings-register.md`；编制补证计划时读取 `references/templates/verification-gap-plan.md`。需要全领域报告时使用本插件统一入口；本技能本身也可独立完成所辖范围的审核。
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，按实际审核阶段核对：为 FDtable/OFD、COW 承诺、共享映射、等待/信号及 SCM 在途图定义所有者、有限额度和推进供给；保持原生页/文件总账唯一权威，完成和恢复额度不随 OFF 或进程退出消失。方案阶段评估契约与验证可行性；只有实现路径、明确矛盾或真实结果足够支持时才登记已证实缺陷。

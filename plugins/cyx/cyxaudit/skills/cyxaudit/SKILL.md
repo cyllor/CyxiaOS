@@ -50,3 +50,7 @@ description: "Use when CyxAudit is selected or when auditing CyxiaOS architectur
 ## 角色边界
 
 CyxArch 负责架构设计，CyxOpt 负责算法机制与优化，CyxDev 负责实现，CyxReview 负责代码审核，CyxDiag 提供故障诊断。CyxAudit 可独立审核系统结构和设计主张，按需形成交接材料；不要求安装或自动调用其他插件。
+
+## Linux 应用兼容增量
+
+涉及 Linux 应用兼容、运行时、ABI 或对应迁移/审核/验证时，读取本目录 `references/linux-app-compatibility.md`。先区分方案、实现与运行阶段，再核对冻结和产证依赖。审计补证场景不预判缺陷；LAC-AUD-001 依修订后的静态证据单独复审，运行证明继续独立保留。

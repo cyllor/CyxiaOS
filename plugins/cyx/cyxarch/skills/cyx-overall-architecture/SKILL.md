@@ -20,3 +20,7 @@ description: "Design CyxiaOS system context, decomposition, layers, deployment, 
 - `references/templates/SAD.md`
 - `references/templates/ADR.md`
 - `references/templates/ACM.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，明确 ABI 前端、固定运行时与原生后端的职责、依赖和唯一资源权威；保持原生配置可不装载兼容组件，把 CLI、网络、桌面及其他 ISA 的支持声明分别绑定工作流；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

@@ -20,3 +20,7 @@ description: "Design kernel organization, privilege boundaries, boot, exceptions
 - `references/templates/HLD.md`
 - `references/templates/LLD.md`
 - `references/templates/AVP.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，从可信进程 ABI 绑定追踪入口、编号分派和有限 continuation；覆盖 0x40/0x50 冲突、fork/exec 提交、信号返回与 main 前线程初始化，保持原生调度唯一权威；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

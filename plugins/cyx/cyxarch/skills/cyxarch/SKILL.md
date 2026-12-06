@@ -52,3 +52,7 @@ description: "Use when CyxArch is selected or when designing, documenting, compa
 ## 交接
 
 CyxOpt 接收算法/机制约束；CyxDev 接收经确认规范、ICD、验收与待决策条件；CyxReview 接收基线、ADR、代码与验证映射；CyxDiag 接收故障模型、可观测接口及运行不变量。所有交接由用户控制。
+
+## Linux 应用兼容增量
+
+涉及 Linux 应用兼容、运行时、ABI 或对应迁移/审核/验证时，读取本目录 `references/linux-app-compatibility.md`。把候选能力映射到现有分册与 ADR，给出 ABI/权限/资源职责、切片准入和阶段退出的无环依赖；所有设计选择仍按实际批准记录定状态。

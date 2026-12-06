@@ -20,3 +20,7 @@ description: "Design logs, metrics, telemetry, tracing, crash evidence, observab
 - `references/templates/HLD.md`
 - `references/templates/ICD.md`
 - `references/templates/AVP.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，为兼容调用、续执行、FD/OFD、页/映射和运行时代际提供可关联的原键与版本证据；保留丢失/截断和探针扰动，证据绑定构建、Profile、包与工作流，不能从截图推定通过；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

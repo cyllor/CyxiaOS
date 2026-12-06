@@ -20,3 +20,7 @@ description: "Design native system services, dependency graphs, supervision, lif
 - `references/templates/HLD.md`
 - `references/templates/ICD.md`
 - `references/templates/AVP.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，区分原生服务与 Linux 应用视图，列文件/网络/设备/图形后端能力、认证与会话边界；为兼容任务、运行时代际和未决完成定义启动、排空、退出及恢复责任；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

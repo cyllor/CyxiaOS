@@ -1,6 +1,6 @@
 # CyxiaOS
 
-[文档总目录](docs/README.md) · [V0.30.3 完整设计（草案）](docs/design/v0.30.3/README_设计文档索引.md) · [G1 契约与验证准备](docs/design/v0.30.3-g1-preparation/README_G1准备索引.md)
+[文档总目录](docs/README.md) · [V0.30.3 完整设计（草案）](docs/design/v0.30.3/README_设计文档索引.md) · [G1 契约与验证准备](docs/design/v0.30.3-g1-preparation/README_G1准备索引.md) · [Linux 应用兼容增量](docs/design/v0.30.3-linux-app-compatibility/README.md)
 
 ## V0.30.3 设计与验证准备
 
@@ -15,6 +15,12 @@ python3 -B docs/design/v0.30.3-g1-preparation/tools/run_all.py --output results/
 ```
 
 输出目录相对准备包根目录，必须为新的或空的目录。重跑时使用不同的 `--output` 路径，保留原交付证据。
+
+## Linux 应用兼容增量提案（修订 0.2）
+
+独立增量目录提供当前提案、审计对象 0.1 的逐字节历史、修订对照及可校验阶段/测试映射。修订 0.2 将当前切片实现前的来源、接口和有限试验配置冻结，与实现后阶段退出/能力启用证明分开；保留 F15 隔离原型规则。提案保持 `Proposed`，所有新增兼容运行为 `NOT_RUN`；静态 CI 不代表 Linux 应用已支持，也不提升既有 G0/G1 或运行门。
+
+[增量索引](docs/design/v0.30.3-linux-app-compatibility/README.md) · [方案 0.2](docs/design/v0.30.3-linux-app-compatibility/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md) · [历史审计与整改对照](docs/design/v0.30.3-linux-app-compatibility/REVISION_NOTES.md) · [本轮同步与复现](docs/implementation/v0303-linux-compatibility-sync.md)
 
 ## V0.30.2 单机开发候选
 

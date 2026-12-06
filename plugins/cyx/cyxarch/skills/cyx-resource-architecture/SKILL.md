@@ -20,3 +20,7 @@ description: "Design OS resource ownership, allocation, quotas, accounting, recl
 - `references/templates/HLD.md`
 - `references/templates/ICD.md`
 - `references/templates/AVP.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，为 FDtable/OFD、COW 承诺、共享映射、等待/信号及 SCM 在途图定义所有者、有限额度和推进供给；保持原生页/文件总账唯一权威，完成和恢复额度不随 OFF 或进程退出消失；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

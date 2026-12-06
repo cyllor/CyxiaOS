@@ -15,3 +15,11 @@ Select CyxOpt and describe a task, or select a specific skill. Each skill includ
 - Request synchronous model decisions in execution hot path: propose asynchronous validated policies and deterministic baseline.
 - Request benchmark numbers or a proof without execution/evidence: label estimates or unverified status explicitly.
 - Request code implementation with unknown repository or target ISA: do not invent repo or ISA; offer reference implementation and assumptions.
+
+## Linux 应用兼容增量（1.2.0）
+
+同步 `docs/design/v0.30.3-linux-app-compatibility` 修订 0.2：同 ISA ABI 前端、固定运行时、原生唯一权威；状态仍为 Proposed，新增运行验证 NOT_RUN。入口提供独立参考，专业技能按职责补充检查；不改变模板、权限、身份或既有能力。
+
+- 实现准入按当前切片直接依赖冻结，有限原型与阶段退出证明分开；文档同步不关闭审计问题或提升正式门。
+- 分开原始二进制、Linux 重新构建和源码移植，保护 ABI 绑定及 0x40/0x50 冲突；历史 PASS 不继承。
+- V01–V05 作为补证场景；无运行证据不自动构成方案缺陷。手工验收与模型端到端场景仍须分别实际执行。

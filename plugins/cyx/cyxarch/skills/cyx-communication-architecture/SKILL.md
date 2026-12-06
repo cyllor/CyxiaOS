@@ -20,3 +20,7 @@ description: "Design native IPC, transport and message contracts, flow control a
 - `references/templates/HLD.md`
 - `references/templates/ICD.md`
 - `references/templates/AVP.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，定义 Linux socket/SCM_RIGHTS 到原生对象的语义、转移白名单和配额；覆盖 V03 自环/循环在途引用、取消与接收发布竞争，应用网络不放宽原生认证端点；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

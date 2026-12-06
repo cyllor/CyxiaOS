@@ -20,3 +20,7 @@ description: "Design HAL, board/platform abstraction, device boundaries, portabi
 - `references/templates/HLD.md`
 - `references/templates/ICD.md`
 - `references/templates/AVP.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，分别绑定目标 ISA、页大小、端序、CPU 特征及可用原子/屏障；将用户态 Linux ABI 与原生驱动/HAL 分开，ioctl 按白名单，不继承其他 ISA 的运行结论或加载 .ko；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

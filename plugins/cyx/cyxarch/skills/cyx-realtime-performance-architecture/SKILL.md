@@ -20,3 +20,7 @@ description: "Design latency and throughput budgets, predictability, scalability
 - `references/templates/HLD.md`
 - `references/templates/AVP.md`
 - `references/templates/ADR.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，按真实平台冻结有限试验配置、预登记阈值及原生业务供给，分析 syscall、fork/COW、FD/VMA/等待结构的最坏工作量；原型校准形成新 Profile，不以 QEMU 或均值证明实体最坏时延；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

@@ -27,3 +27,7 @@ description: "Use when CyxOpt is selected, or when working on CyxiaOS algorithm 
 | 架构决策、一致性审查、技术调研 | architecture-governance |
 
 工作流：确定任务与已知事实 → 选择技能 → 检查架构约束 → 定义接口、不变量和指标 → 设计并对比 → 实现/证明/测试（按需） → 汇报证据与残余风险。对于跨领域工作依次检查接口和不变量，不把各专业技能视为架构优先级。只在用户授权范围内操作代码。
+
+## Linux 应用兼容增量
+
+涉及 Linux 应用兼容、运行时、ABI 或对应迁移/审核/验证时，读取本目录 `references/linux-app-compatibility.md`。围绕原生唯一权威比较算法与机制，明确有限容量、最坏工作量、授权/完成不变量和精化关系；将模型、原型测量与目标运行证据分别交付。

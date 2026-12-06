@@ -33,3 +33,7 @@ description: "Use when reviewing CyxiaOS architecture changes, staged migration,
 ## 交付与完成条件
 
 按审核契约报告建议结论、阶段/版本、证据、覆盖和未验证项。每个重要主张须关联证据或明确缺口，整改须有可检查的复审判据。记录问题时读取 `references/templates/findings-register.md`；编制补证计划时读取 `references/templates/verification-gap-plan.md`。需要全领域报告时使用本插件统一入口；本技能本身也可独立完成所辖范围的审核。
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，按实际审核阶段核对：把 F02–F05 等原生范围扩展登记为独立增量，按 L0–L6 的直接依赖推进；程序与数据回退分别判断，当前执行授权不得由历史 PASS 恢复，保留运行时代际和撤销水位。方案阶段评估契约与验证可行性；只有实现路径、明确矛盾或真实结果足够支持时才登记已证实缺陷。

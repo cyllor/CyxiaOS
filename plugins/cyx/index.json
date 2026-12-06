@@ -15,38 +15,44 @@
     {
       "name": "cyxarch",
       "path": "plugins/cyx/cyxarch",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "skill_count": 17
     },
     {
       "name": "cyxaudit",
       "path": "plugins/cyx/cyxaudit",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "skill_count": 17
     },
     {
       "name": "cyxdev",
       "path": "plugins/cyx/cyxdev",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "skill_count": 12
     },
     {
       "name": "cyxreview",
       "path": "plugins/cyx/cyxreview",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "skill_count": 7
     },
     {
       "name": "cyxdiag",
       "path": "plugins/cyx/cyxdiag",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "skill_count": 14
     },
     {
       "name": "cyxiadep",
       "path": "plugins/cyx/cyxiadep",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "skill_count": 13
     }
-  ]
+  ],
+  "linux_app_compatibility": {
+    "manifest": "docs/design/v0.30.3-linux-app-compatibility/manifest.json",
+    "proposal_revision": "0.2",
+    "status": "Proposed",
+    "runtime_validation": "NOT_RUN"
+  }
 }

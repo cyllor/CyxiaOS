@@ -14,3 +14,7 @@ description: "Use for CyxiaOS kernel panic, boot faults, traps, exceptions, inte
 3. 区分异常触发点与先前破坏源：向前追踪非法状态来源、对象所有权、边界校验和故障恢复路径；转储缺失或符号不匹配则明确限制。
 4. 用授权的模拟器或测试硬件复现，验证最小触发输入、异常语义、错误路径和恢复；严禁为诊断绕过权限隔离或关闭关键保护。
 5. 输出可信调用链、故障指令/位置（若可确认）、首个失效不变量、复现及修复验证条件。
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，追踪受保护 ABI 绑定、0x40/0x50 分派、装载到 main 前初始化及阻塞 continuation；检查 fork/exec、信号/TLS/futex 与原生调度交界，避免用旧 CPU0/AI_DIRECT 假设解释当前行为。

@@ -17,6 +17,8 @@ import tempfile
 from urllib.parse import unquote, urlsplit
 import zipfile
 
+import verify_linux_app_compatibility as lac
+
 DESIGN = "docs/design/v0.30.3"
 PREPARATION = "docs/design/v0.30.3-g1-preparation"
 PLUGIN_ROOT = "plugins/cyx"
@@ -178,7 +180,10 @@ def version_navigation(text: str) -> str:
 def verify_navigation(root: Path) -> dict:
     rows = []
     shared = ("README.md", "docs/README.md", "docs/design/README.md")
-    current = ("docs/implementation/v0303-design-skills-ci-sync.md", "plugins/cyx/README.md")
+    current = ("docs/implementation/v0303-design-skills-ci-sync.md",
+               "docs/implementation/v0303-linux-compatibility-sync.md",
+               "docs/implementation/v0303-linux-compatibility-task-refresh.md",
+               "plugins/cyx/README.md")
     for relative in shared + current:
         path = contained_file(root, relative)
         text = path.read_text(encoding="utf-8")
@@ -292,6 +297,8 @@ def verify_documents(root: Path) -> dict:
 
 def verify_plugins(root: Path) -> dict:
     index = load(root / PLUGIN_ROOT / "index.json")
+    require(isinstance(index, dict) and index.get("linux_app_compatibility") == lac.PLUGIN_BINDING,
+            "Plugin index must bind the current Proposed/NOT_RUN LAC package")
     rows = index.get("plugins") if isinstance(index, dict) else index
     require(isinstance(rows, list), "Plugin index requires a plugins array")
     require(len(rows) == len(PLUGIN_COUNTS) and {p.get("name") for p in rows} == set(PLUGIN_COUNTS),
@@ -312,6 +319,9 @@ def verify_plugins(root: Path) -> dict:
         require(row["skill_count"] == PLUGIN_COUNTS[name] == len(skills), "Missing/unindexed skills: " + name)
         references = 0
         all_markdown = list(base.rglob("*.md"))
+        entry = contained_file(base, "skills/" + name + "/SKILL.md")
+        require("references/linux-app-compatibility.md" in entry.read_text(encoding="utf-8"),
+                "Plugin entry does not load its LAC design boundary: " + name)
         for skill in skills:
             validate_frontmatter(skill)
             text = skill.read_text(encoding="utf-8")
@@ -332,6 +342,7 @@ def verify_plugins(root: Path) -> dict:
                         "markdown_links": check_links(all_markdown, root)})
     return {"plugins": results, "plugin_count": len(results),
             "skill_count": sum(p["skills"] for p in results),
+            "linux_app_compatibility": index["linux_app_compatibility"],
             "scope": "Exact file/reference checks and current-baseline wording guards, not a semantic proof of skill behavior."}
 
 
@@ -416,6 +427,7 @@ def main() -> int:
         if args.self_test:
             report["self_test"] = self_test()
         report["documents"] = verify_documents(root)
+        report["linux_application_compatibility"] = lac.verify_package(root)
         report["skills"] = verify_plugins(root)
         report["navigation"] = verify_navigation(root)
         if args.run_summary:

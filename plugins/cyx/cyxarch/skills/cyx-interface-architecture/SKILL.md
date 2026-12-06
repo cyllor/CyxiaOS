@@ -20,3 +20,7 @@ description: "Design module interfaces, APIs, ABIs, protocol contracts, compatib
 - `references/templates/ICD.md`
 - `references/templates/LLD.md`
 - `references/templates/AVP.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，冻结受保护 ABI 绑定、0x40/0x50 冲突、结构体布局、errno、副作用及重启语义；保护原生 19 个调用号和旧 wire/reserved，明确 V01 close 后置状态及 V02 FDtable/OFD/exec 关系；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

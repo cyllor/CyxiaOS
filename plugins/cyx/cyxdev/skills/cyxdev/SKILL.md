@@ -26,3 +26,7 @@ description: "Use when CyxDev is selected or the user asks to implement, build, 
 | 版本工程 | cyx-version-dev |
 
 按开发契约执行：确认需求及范围 → 架构检查 → 可验证计划 → RED → GREEN → 构建和测试 → 自检 → 审核移交。仅在用户授权范围内修改仓库；无仓库时提供参考实现、明确假设和验证方法。CyxOpt 提供设计优化，CyxReview 进行独立审核；CyxDev 可独立使用，不假设其他插件已调用。
+
+## Linux 应用兼容增量
+
+涉及 Linux 应用兼容、运行时、ABI 或对应迁移/审核/验证时，读取本目录 `references/linux-app-compatibility.md`。按当前切片直接依赖准备有界实现与行为判据，保护原生接口、授权和唯一资源权威；把阶段退出、能力启用和当前真实运行结果分别交付。

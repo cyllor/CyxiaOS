@@ -20,3 +20,7 @@ description: "Design native heterogeneous autonomous cluster membership, distrib
 - `references/templates/SAD.md`
 - `references/templates/ICD.md`
 - `references/templates/AVP.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，区分原生正式成员与其承载的 Linux 用户态应用；普通 socket、DNS/TLS 和 Linux 身份不形成原生服务授权，跨节点重试和未知完成保留原键、作用域与恢复责任；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

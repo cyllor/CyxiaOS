@@ -33,3 +33,7 @@ description: "Use when auditing CyxiaOS HAL boundaries, board support architectu
 ## 交付与完成条件
 
 按审核契约报告建议结论、阶段/版本、证据、覆盖和未验证项。每个重要主张须关联证据或明确缺口，整改须有可检查的复审判据。记录问题时读取 `references/templates/findings-register.md`；编制补证计划时读取 `references/templates/verification-gap-plan.md`。需要全领域报告时使用本插件统一入口；本技能本身也可独立完成所辖范围的审核。
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，按实际审核阶段核对：分别绑定目标 ISA、页大小、端序、CPU 特征及可用原子/屏障；将用户态 Linux ABI 与原生驱动/HAL 分开，ioctl 按白名单，不继承其他 ISA 的运行结论或加载 .ko。方案阶段评估契约与验证可行性；只有实现路径、明确矛盾或真实结果足够支持时才登记已证实缺陷。

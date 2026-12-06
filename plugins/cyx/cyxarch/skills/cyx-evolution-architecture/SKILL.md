@@ -21,3 +21,7 @@ description: "Design compatible architecture changes, migration, versioning, sta
 - `references/templates/ICD.md`
 - `references/templates/AVP.md`
 - `references/templates/ACM.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，把 F02–F05 等原生范围扩展登记为独立增量，按 L0–L6 的直接依赖推进；程序与数据回退分别判断，当前执行授权不得由历史 PASS 恢复，保留运行时代际和撤销水位；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

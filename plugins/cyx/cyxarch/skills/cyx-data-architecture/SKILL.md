@@ -20,3 +20,7 @@ description: "Design data models, ownership, state lifecycles, persistence, sche
 - `references/templates/HLD.md`
 - `references/templates/LLD.md`
 - `references/templates/AVP.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，保持原生文件脏状态、回写与物理页唯一权威，定义链接/目录同步/映射/锁的持久语义；不可变运行时与可变应用数据分开，介质 schema 和程序/数据回退分别举证；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

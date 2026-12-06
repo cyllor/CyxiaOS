@@ -21,3 +21,7 @@ description: "Govern ADRs, technical choices, architecture compliance, traceabil
 - `references/templates/ACM.md`
 - `references/templates/AVP.md`
 - `references/templates/SAD.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，分开已确认方向、LA-ADR 提案、实现状态与运行证据；建立切片冻结、证据生产阶段、退出消费阶段的无环映射，不用 skills/CI 文档成功提升正式门或自动关闭 LAC-AUD-001；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

@@ -15,3 +15,7 @@ description: "Use when designing atomics, synchronization, lock-free or wait-fre
 4. 说明 ABA、对象生命周期与回收（epoch/hazard pointers/RCU 等候选）、溢出、取消和回压。确保对象无并发释放后使用。
 5. 用最小反例交错、litmus test、模型检查、竞争检测、压力与长时测试；检测工具的覆盖限制需说明。
 6. 输出 API、状态/线性化点、内存序与理由、进展论证、回收协议、最坏情形及验证证据。
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，为 exec 提交/FD 表解除共享、close 错误后复用、SCM 循环引用与受理/撤销建立线性化点、锁序、内存序和退休条件；用 V01–V04 的可达交错检查，不能仅用无锁名称或计数归零证明安全。

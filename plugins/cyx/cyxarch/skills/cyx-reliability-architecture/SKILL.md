@@ -20,3 +20,7 @@ description: "Design resilience, fault domains, containment, degraded modes, rec
 - `references/templates/HLD.md`
 - `references/templates/AVP.md`
 - `references/templates/ADR.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，区分进程退出、物理停止、引用退休和逻辑 UNKNOWN；组合写入受理后丢回复、信号、退出、额度耗尽及 OFF，保留原键、冻结数据、保管者与恢复供给；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。

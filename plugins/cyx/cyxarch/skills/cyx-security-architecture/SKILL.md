@@ -20,3 +20,7 @@ description: "Design trust boundaries, privilege, identity, authorization, isola
 - `references/templates/TM.md`
 - `references/templates/ICD.md`
 - `references/templates/AVP.md`
+
+## Linux 应用兼容增量
+
+涉及 LAC 时，按当前原生授权交集约束 Linux UID/capset、FD 转移、执行闭包与路径视图；核对 V04 映射撤销和 V05 已撤销旧运行时回退，分别证明拒绝新受理、硬件失效与安全复用；将相关设计、直接依赖和阶段退出判据写入适用模板，未批准选择保持 Proposed。
