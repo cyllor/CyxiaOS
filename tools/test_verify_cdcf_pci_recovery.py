@@ -58,7 +58,7 @@ class QemuVersionTests(unittest.TestCase):
 
 
 class SeedCustodyTests(unittest.TestCase):
-    def exercise(self, mode):
+    def exercise(self, mode, *, exit_unknown=False, summary_failure=False):
         from contextlib import contextmanager, nullcontext
         import hashlib
         import json
@@ -87,7 +87,11 @@ class SeedCustodyTests(unittest.TestCase):
 
             @contextmanager
             def guest(*args, **kwargs):
-                yield console, qmp
+                try:
+                    yield console, qmp
+                finally:
+                    if 'exit_observation' in kwargs and not exit_unknown:
+                        kwargs['exit_observation'].update(status='OBSERVED', returncode=0)
 
             def create_seed(path):
                 path.write_bytes(seed_bytes)
@@ -105,6 +109,11 @@ class SeedCustodyTests(unittest.TestCase):
                     raise disconnected
                 return after
 
+            def write_json(path, obj):
+                if summary_failure and path.name == 'summary.json':
+                    raise OSError('summary failed')
+                path.write_text(json.dumps(obj))
+
             expected = (disconnected if mode == 'success_missing_stats' else later_failure
                         if mode == 'success' else failure)
             with patch.multiple(pci, native_lease=lambda *_: nullcontext(),
@@ -118,12 +127,15 @@ class SeedCustodyTests(unittest.TestCase):
                     patch.multiple(pci.pc, require=require, executable=lambda path: path,
                                    qemu_identity=lambda path: dict(version='QEMU emulator version 10.2.2'),
                                    fresh_output=lambda path: path,
-                                   write_json=lambda path, obj: path.write_text(json.dumps(obj)),
+                                   write_json=write_json,
                                    sha=lambda path: hashlib.sha256(path.read_bytes()).hexdigest()):
                 with self.assertRaises(type(expected)) as observed:
                     pci.run(build, output, 'fixture-qemu')
                 self.assertIs(observed.exception, expected)
                 checkpoint.assert_called_once_with(console)
+                if summary_failure:
+                    self.assertTrue(any('summary failed' in note for note in observed.exception.__notes__))
+                    return
                 summary = json.loads((output / 'summary.json').read_text())
                 self.assertEqual(summary['status'], 'FAIL')
                 self.assertFalse(summary['formal_verdict'])
@@ -136,9 +148,13 @@ class SeedCustodyTests(unittest.TestCase):
                 else:
                     self.assertEqual(summary['seed_blockstats'][stage],
                                      dict(status='OBSERVED', counters=after))
-                self.assertEqual(summary['seed_image_observed'], dict(
-                    status='OBSERVED', bytes=len(seed_bytes),
-                    sha256=hashlib.sha256(seed_bytes).hexdigest()))
+                if exit_unknown:
+                    self.assertEqual(summary['seed_image_observed']['status'], 'UNKNOWN')
+                    self.assertNotIn('sha256', summary['seed_image_observed'])
+                else:
+                    self.assertEqual(summary['seed_image_observed'], dict(
+                        status='OBSERVED', bytes=len(seed_bytes),
+                        sha256=hashlib.sha256(seed_bytes).hexdigest()))
                 self.assertEqual(pci.stats.call_count, 2)
                 self.assertEqual((output / 'committed.raw').read_bytes(), seed_bytes)
 
@@ -153,3 +169,129 @@ class SeedCustodyTests(unittest.TestCase):
 
     def test_successful_receipt_requires_backend_statistics(self):
         self.exercise('success_missing_stats')
+
+    def test_seed_wait_unknown_does_not_publish_disk_hash(self):
+        self.exercise('failure', exit_unknown=True)
+
+    def test_summary_write_failure_preserves_original_checkpoint_error(self):
+        self.exercise('failure', summary_failure=True)
+
+
+class GuestExitCustodyTests(unittest.TestCase):
+    def exercise(self, *, primary=False, quit_failure=False, wait_failure=False,
+                 close_failure=False, forced=False, cleanup_write_failure=False):
+        import hashlib
+        import json
+        from pathlib import Path
+        import subprocess
+        import tempfile
+        from unittest.mock import Mock, patch
+        import verify_cdcf_pci_recovery as pci
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            directory, disk = root / 'seed', root / 'committed.raw'
+            disk.write_bytes(b'fixture')
+            process, console, qmp = Mock(), Mock(), Mock()
+            process.poll.return_value = None
+            process.wait.return_value = 0
+            console.commands = [{'command': 'storage checkpoint'}]
+            qmp.receive.return_value = {'QMP': {}}
+            qmp.transcript = [{'direction': 'receive', 'message': {'QMP': {}}}]
+            original = ValueError('checkpoint failed')
+            quit_error = OSError('quit disconnected')
+            wait_error = OSError('wait failed')
+            close_error = OSError('console close failed')
+            write_error = OSError('cleanup write failed')
+            if quit_failure:
+                def execute(command):
+                    if command == 'quit':
+                        raise quit_error
+                qmp.execute.side_effect = execute
+            if wait_failure:
+                process.wait.side_effect = wait_error
+            if forced:
+                process.wait.side_effect = [subprocess.TimeoutExpired('qemu', 3), -9]
+            if close_failure:
+                console.sock.close.side_effect = close_error
+            def write_json(path, value):
+                if cleanup_write_failure and path.name == 'cleanup.json':
+                    raise write_error
+                path.write_text(json.dumps(value))
+            receipt = {}
+            with patch.multiple(pci.os_smoke, Console=lambda *a: console,
+                                connect=lambda *a: None, PROMPT=b'>'), \
+                    patch.object(pci.os_x86, 'launch_argv', return_value=['qemu', '-serial', 'stdio']), \
+                    patch.multiple(pci.pc, write_json=write_json, env=lambda: {},
+                                   sha=lambda p: hashlib.sha256(p.read_bytes()).hexdigest()), \
+                    patch.object(pci.subprocess, 'Popen', return_value=process), \
+                    patch.object(pci, 'Qmp', return_value=qmp):
+                expected = (original if primary else quit_error if quit_failure else
+                            wait_error if wait_failure else close_error if close_failure else
+                            write_error if cleanup_write_failure else None)
+                def run_guest():
+                    with pci.guest(directory, root, disk, 'qemu', exit_observation=receipt):
+                        if primary:
+                            raise original
+                if expected is None:
+                    run_guest()
+                else:
+                    with self.assertRaises(type(expected)) as observed:
+                        run_guest()
+                    self.assertIs(observed.exception, expected)
+                self.assertTrue((directory / 'commands.json').is_file())
+                self.assertTrue((directory / 'qmp.json').is_file())
+                expected_receipt = (dict(status='UNKNOWN', returncode=None) if wait_failure else
+                                    dict(status='OBSERVED', returncode=-9 if forced else 0))
+                self.assertEqual(receipt, expected_receipt)
+                if not cleanup_write_failure:
+                    cleanup = json.loads((directory / 'cleanup.json').read_text())
+                    self.assertEqual(cleanup['process_exit'], expected_receipt)
+                    self.assertEqual(cleanup['process_stopped'], not wait_failure)
+                    self.assertEqual(cleanup['status'], 'FAIL' if any((quit_failure, wait_failure, close_failure)) else 'PASS')
+                else:
+                    self.assertTrue(any('cleanup write failed' in note for note in expected.__notes__))
+                if forced:
+                    process.kill.assert_called_once()
+
+    def test_normal_exit_receipt(self):
+        self.exercise()
+
+    def test_primary_and_quit_failure(self):
+        self.exercise(primary=True, quit_failure=True)
+
+    def test_cleanup_only_failure(self):
+        self.exercise(quit_failure=True)
+
+    def test_wait_failure_keeps_transcripts_and_unknown_exit(self):
+        self.exercise(primary=True, quit_failure=True, wait_failure=True)
+
+    def test_close_failure_keeps_qmp(self):
+        self.exercise(primary=True, close_failure=True)
+
+    def test_forced_exit_records_nonzero_code(self):
+        self.exercise(forced=True)
+
+    def test_cleanup_write_failure_preserves_primary(self):
+        self.exercise(primary=True, cleanup_write_failure=True)
+
+    def test_temporary_resource_cleanup_preserves_body_failure(self):
+        from contextlib import contextmanager
+        import verify_cdcf_pci_recovery as pci
+        original = ValueError('body failed')
+        cleanup = OSError('temporary cleanup failed')
+        @contextmanager
+        def resource():
+            try:
+                yield None
+            finally:
+                raise cleanup
+        with self.assertRaises(ValueError) as observed:
+            with pci.preserve_primary_cleanup(resource(), 'temporary directory'):
+                raise original
+        self.assertIs(observed.exception, original)
+        self.assertIn('temporary cleanup failed', pci.diagnostic_error(original))
+        with self.assertRaises(OSError) as observed:
+            with pci.preserve_primary_cleanup(resource(), 'temporary directory'):
+                pass
+        self.assertIs(observed.exception, cleanup)

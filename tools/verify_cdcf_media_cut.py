@@ -13,7 +13,7 @@ import os_x86
 from storage import create_disk
 from v13_fault_disk import Backend, Server
 from verify_cdcf_pci_recovery import (
-    OLD, NEW, SLOT, SECTOR, guest, observe_seed_image, observe_seed_stats,
+    OLD, NEW, SLOT, SECTOR, guest, diagnostic_error, finalize_evidence, observe_seed_stats,
     require_pinned_qemu_version, show_file, snapshot, stats,
 )
 import x86_64 as pc
@@ -134,11 +134,13 @@ def run(build, output, qemu):
                   build_manifest_sha256=pc.sha(build / 'build-manifest.json'),
                   kernel_sha256=pc.sha(build / 'kernel.elf'), qemu=identity,
                   producer_inputs=os_x86.producer_sources(__file__))
+    primary = None
     try:
         with native_lease(DEFAULT_NATIVE_LOCK):
             idle_native_host()
             seed = create_disk(output / 'committed.raw')
-            with guest(output / 'seed', build, seed, qemu) as (console, qmp):
+            with guest(output / 'seed', build, seed, qemu,
+                       exit_observation=result.setdefault('seed_process_exit', {})) as (console, qmp):
                 console.until(rb'STORAGE_EMPTY BOOTSTRAP')
                 console.command('write /cdcf-state ' + OLD)
                 observe_seed_stats(qmp, result, 'before_checkpoint', reader=stats)
@@ -188,14 +190,13 @@ def run(build, output, qemu):
                                              torn_sector_sha256=pc.sha_bytes(mixed), cold=cold)
             pc.require(seed.read_bytes() == preimage and stable.read_bytes() == completed, 'reference images changed')
             result.update(status='PASS', seed_disk_sha256=pc.sha(seed), stable_disk_sha256=pc.sha(stable))
-    except Exception as error:
+    except BaseException as error:
+        primary = error
         result['error'] = f'{type(error).__name__}: {error}'
         raise
     finally:
-        observe_seed_image(output / 'committed.raw', result)
-        result['evidence_sha256'] = {str(p.relative_to(output)): pc.sha(p) for p in sorted(output.rglob('*'))
-                                     if p.is_file() and p.name not in ('disk.raw', 'committed.raw')}
-        pc.write_json(output / 'summary.json', result)
+        finalize_evidence(output, result, (p for p in output.rglob('*')
+                                         if p.name not in ('disk.raw', 'committed.raw')), primary)
     return result
 
 
@@ -208,4 +209,4 @@ if __name__ == '__main__':
     try:
         print(run(args.build, args.output, args.qemu)['status'])
     except (ValueError, OSError, RuntimeError, TimeoutError, KeyError) as error:
-        sys.exit(str(error))
+        sys.exit(diagnostic_error(error))
