@@ -42,6 +42,38 @@ mod dma_fixture;
 static TARGETS: CpuTargets = CpuTargets::new();
 #[cfg(feature = "v020-production")]
 static REGISTERED_CPUS: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "v0302-cdcf-device-irqs")]
+static IRQ_CLOCK_VERIFIED: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(feature = "v0302-cdcf-device-irqs")]
+pub(crate) fn irq_cpu(slot: usize) -> Option<u64> {
+    let row = CYXIA_STOP_EVIDENCE.cpus.get(slot)?;
+    (CYXIA_STOP_EVIDENCE.ready.load(Ordering::Acquire) != 0
+        && REGISTERED_CPUS.load(Ordering::Acquire) & (1 << slot) != 0
+        && IRQ_CLOCK_VERIFIED.load(Ordering::Acquire) & (1 << slot) != 0
+        && TARGETS.target(slot).is_some())
+    .then(|| row.affinity.load(Ordering::Relaxed))
+}
+
+#[cfg(feature = "v0302-cdcf-device-irqs")]
+pub(crate) fn route_device_spi(
+    gic: &Gic,
+    id: u32,
+    slot: usize,
+    healthy: u64,
+    draining: u64,
+) -> Result<u8, cyxia_contracts::PlatformError> {
+    if cpu::exception_admission_closed() {
+        return Err(cyxia_contracts::PlatformError::Again);
+    }
+    gic.route_eligible_spi(
+        id,
+        slot,
+        &TARGETS,
+        healthy & REGISTERED_CPUS.load(Ordering::Acquire),
+        draining,
+    )
+}
 
 #[cfg(feature = "v020-production")]
 #[repr(C)]
@@ -215,6 +247,10 @@ pub(crate) fn register_cpu(gic: &Gic, slot: usize, only_cpu: bool) {
     };
     row.affinity.store(cpu::affinity(), Ordering::Relaxed);
     row.target.store(u64::from(target), Ordering::Relaxed);
+    #[cfg(feature = "v0302-cdcf-device-irqs")]
+    if timer::frequency() != 0 {
+        IRQ_CLOCK_VERIFIED.fetch_or(1 << slot, Ordering::Release);
+    }
     REGISTERED_CPUS.fetch_or(1 << slot, Ordering::Release);
 }
 

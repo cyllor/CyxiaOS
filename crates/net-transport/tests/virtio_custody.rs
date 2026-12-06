@@ -154,6 +154,54 @@ fn tcp_config() -> Config {
 // ---- custody / evidence logic ----------------------------------------------
 
 #[test]
+fn cdcf_optional_session_rotation_preserves_inflight_tx() {
+    use cyxia_kernel_core::control_plane::{Error, Identity, attachment::Attachment};
+
+    let (mut device, host, tx) = fixture();
+    let actor = Identity {
+        id: 6,
+        generation: 3,
+    };
+    let next = Identity {
+        generation: 4,
+        ..actor
+    };
+    let boot = 11;
+    let selector = (boot << 16) | 0xc000;
+    let mut attachment = Attachment::bind(boot, actor, selector).unwrap();
+    let ingress = attachment.capture(actor, selector).unwrap();
+    device.send_queued(&[0x48; 64], &host).unwrap();
+    device.flush_tx(&host).unwrap();
+    let charged = device.inner().notify_stats();
+    assert!(charged.doorbells > 0 && !device.tx_quiescent());
+    assert_eq!(device.poll_receipt(&host).unwrap(), None);
+
+    attachment.detach(actor, selector).unwrap();
+    assert_eq!(attachment.validate(ingress), Err(Error::Stale));
+    attachment.restore(boot, actor, next, selector + 1).unwrap();
+    assert_eq!(attachment.validate(ingress), Err(Error::Stale));
+    assert_eq!(attachment.capture(actor, selector), Err(Error::Stale));
+    let fresh = attachment.capture(next, selector + 1).unwrap();
+    assert_ne!(ingress, fresh);
+    assert_eq!(attachment.validate(fresh), Ok(()));
+    assert_eq!(charged, device.inner().notify_stats());
+    assert!(!device.tx_quiescent());
+
+    // The local owner alone settles this original TX from its used-ring entry.
+    unsafe { complete_tx(tx) };
+    let receipt = device.poll_receipt(&host).unwrap().unwrap();
+    assert_eq!(device.held_receipt(), Some(receipt));
+    assert!(device.reconcile(&host).unwrap());
+    assert!(device.tx_quiescent());
+    assert_eq!(device.reconciled_count(), 1);
+    assert!(!device.reconcile(&host).unwrap());
+    let settled = device.inner().notify_stats();
+    assert_eq!(settled.doorbells, charged.doorbells);
+    assert_eq!(settled.published, charged.published);
+    assert_eq!(settled.completed, charged.completed + 1);
+}
+
+#[test]
 fn custody_initially_quiescent_with_no_transmit() {
     let (c, _h, _tx) = fixture();
     assert!(c.tx_quiescent());

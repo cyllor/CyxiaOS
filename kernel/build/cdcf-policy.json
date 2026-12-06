@@ -7,17 +7,20 @@
     "cyxia-driver-virtio": {
       "path": "crates/driver-virtio",
       "license": "NOASSERTION",
-      "inputs_sha256": "a19b8cfbadd95efa430cb7b11a388580ac3ff0c580bd815d281307a6b908716b"
+      "inputs_sha256": "7eaa161cf0699e08b9ccdfe0fe36c27119a0fb4e7745ed2ee7bebc42123ff499"
     },
     "cyxia-contracts": {
       "path": "crates/contracts",
       "license": "NOASSERTION",
-      "inputs_sha256": "bf8f786d6fe0c0f8fb5463fa3cd130235a0dce0d7736a85ec04d95293f0f4d52"
+      "inputs_sha256": "605f59b0bc59b61e030998a7d0a953877b295590ff97ef029433fc554d6a0d91"
     }
   },
   "linux_compat": {
     "profile_sha256": "3436028c4fd44e0cb85f228bb67fa365b89b2ffd797242e2e4425150ed0020b5",
     "implementation_sha256": "ec6b1aa4b5c1fa95d310af4daca7130f2764e197be4628ead1509fcc475094c9"
+  },
+  "port_rust_rng": {
+    "profile_sha256": "9ce51668054a62631be96a0537cc40903f30cc5060cb7cae352938fce4ee84f9"
   },
   "firmware": {}
 }

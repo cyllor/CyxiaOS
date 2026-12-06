@@ -32,6 +32,8 @@ class Test(unittest.TestCase):
             'before_selection': before(w,(0x70,11),(0x38,16)),
             'late_feature': [x for x in w if x!=(0x20,1)][:],
             'late_notify': w+[(0x50,0)],
+            'wrong_doorbell': [((0x50,1) if x==(0x50,0) else x) for x in w],
+            'config_before_selection': w[:w.index((0x70,11))+1]+[(0x38,16)]+w[w.index((0x70,11))+1:],
             'extent_overflow':ring(addresses=((1<<64)-16,0x40001000,0x40002000)),
             'same_address':ring(addresses=(0x40000000,0x40000000,0x40002000)),
         }
@@ -40,23 +42,31 @@ class Test(unittest.TestCase):
             with self.subTest(case=name),self.assertRaises(ValueError): check(rows,'native')
         with self.subTest(case="event_idx_tail_overlap"), self.assertRaises(ValueError):
             check(ring('linux-event-idx',addresses=(0x40000000,0x40000100,0x40000124)),'linux-event-idx')
+    def test_port_requires_both_activations_valid(self):
+        good=ring()
+        bad=ring(addresses=(0x40000000,0x40000004,0x40002000))
+        check(good+good, 'port-rust-rng')
+        for writes in (bad+good, good+bad, good):
+            with self.subTest(writes=len(writes)),self.assertRaises(ValueError):
+                check(writes, 'port-rust-rng')
     def test_completion_epoch(self):
         def status(n): return f"memory_region_ops_write cpu 0 mr 0xee addr 0xa003a70 value {n:#x} size 4 name 'virtio-mmio'\n"
         pop='virtio_rng_popped rng 0xee: elem popped\n'; push='virtio_rng_pushed rng 0xee: 8 bytes pushed\n'
         with tempfile.TemporaryDirectory() as d:
             path=pathlib.Path(d)/'trace'
-            for label, trace, expected in (
-                ('complete', status(15)+pop+push+status(0), [8]),
-                ('stale', status(15)+pop+status(0)+status(15)+push, None),
-                ('fresh_after_reset', status(15)+pop+push+status(0)+status(15)+pop+push, [8,8]),
+            for label, trace, expected, minimum in (
+                ('complete', status(15)+pop+push+status(0), [8], (1,)),
+                ('stale', status(15)+pop+push+pop+status(0)+status(15)+push, None, (1,1)),
+                ('fresh_after_reset', status(15)+pop+push+pop+status(0)+status(15)+pop+push+status(0), [8,8], (1,1)),
+                ('missing_second_completion', status(15)+pop+push+status(0)+status(15)+status(0), None, (1,1)),
             ):
                 with self.subTest(case=label):
                     path.write_text(trace)
                     if expected is None:
                         with self.assertRaises(ValueError):
-                            completions(path, 0xa003a00, rejected=False)
+                            completions(path, 0xa003a00, rejected=False, epoch_minimum=minimum)
                     else:
-                        self.assertEqual(completions(path, 0xa003a00, rejected=False), expected)
+                        self.assertEqual(completions(path, 0xa003a00, rejected=False, epoch_minimum=minimum), expected)
 
 
 if __name__ == "__main__":

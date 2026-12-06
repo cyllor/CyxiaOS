@@ -1,6 +1,7 @@
 //! Kernel-local CDI v1 for an exclusive, single-request block service.
 //! Keys live only in the current boot. The caller holds the session and passes
 //! its existing staging grant; request fields never establish new authority.
+pub use crate::reset::BlockResetBackend;
 use crate::{
     Error, Platform, Transport,
     block::{BatchedBlock, Operation, SECTOR_BYTES},
@@ -39,6 +40,7 @@ pub struct BlockRecoveryV1 {
     pub key: BlockRequestKeyV1,
     pub operation: Operation,
     pub original_token: Token,
+    pub backend: BlockResetBackend,
     /// Only hardware cessation is observed. The original operation stays unknown.
     pub reset: Result<u64, Error>,
 }
@@ -69,13 +71,19 @@ struct Entry {
     status: RequestStatus,
 }
 
+struct StoppedRequest {
+    entry: Entry,
+    receipt: BlockRecoveryV1,
+}
+
 pub struct BlockSessionV1 {
-    device: BatchedBlock,
+    device: Option<BatchedBlock>,
     holder: TaskId,
     generation: Generation,
     last_issued: u64,
     closed: Option<Error>,
     entry: Option<Entry>,
+    stopped: Option<StoppedRequest>,
 }
 
 impl BlockSessionV1 {
@@ -96,21 +104,22 @@ impl BlockSessionV1 {
         generation: Generation,
     ) -> Self {
         Self {
-            device,
+            device: Some(device),
             holder,
             generation,
             last_issued: 0,
             closed: None,
             entry: None,
+            stopped: None,
         }
     }
 
     pub fn sectors(&self) -> u64 {
-        self.device.sectors()
+        self.device.as_ref().map_or(0, BatchedBlock::sectors)
     }
 
     pub fn read_only(&self) -> bool {
-        self.device.read_only()
+        self.stopped.is_some() || self.device.as_ref().is_none_or(BatchedBlock::read_only)
     }
 
     /// Reserve one local request for the caller's current grant. A sequence
@@ -124,7 +133,7 @@ impl BlockSessionV1 {
         }
         let sequence = self.last_issued.checked_add(1).ok_or(Error::Exhausted)?;
         let key = BlockRequestKeyV1 {
-            queue_instance: self.device.queue_instance(),
+            queue_instance: self.device.as_ref().ok_or(Error::Device)?.queue_instance(),
             holder: self.holder,
             holder_generation: self.generation,
             grant,
@@ -144,8 +153,15 @@ impl BlockSessionV1 {
         self.entry
             .as_ref()
             .filter(|entry| entry.key == key)
+            .or_else(|| self.stopped_request(key).map(|stopped| &stopped.entry))
             .map(|entry| entry.status)
             .ok_or(Error::Response)
+    }
+
+    fn stopped_request(&self, key: BlockRequestKeyV1) -> Option<&StoppedRequest> {
+        self.stopped
+            .as_ref()
+            .filter(|stopped| stopped.entry.key == key)
     }
 
     /// Bind the operation, stable input and original absolute deadline before
@@ -157,6 +173,13 @@ impl BlockSessionV1 {
         data: &[u8; SECTOR_BYTES],
         deadline_ns: u64,
     ) -> Result<RequestStatus, Error> {
+        if let Some(stopped) = self.stopped_request(key) {
+            let original = stopped.entry.request.as_ref().ok_or(Error::Response)?;
+            return original
+                .matches(operation, data, deadline_ns)
+                .then_some(stopped.entry.status)
+                .ok_or(Error::Response);
+        }
         let entry = self
             .entry
             .as_mut()
@@ -172,6 +195,12 @@ impl BlockSessionV1 {
                 deadline_ns,
                 write_data: matches!(operation, Operation::Write(_)).then(|| *data),
             });
+            if self.stopped.is_some()
+                && !matches!(operation, Operation::Read(_))
+                && entry.status == RequestStatus::Prepared
+            {
+                entry.status = RequestStatus::Rejected(Error::Unsupported);
+            }
         }
         Ok(entry.status)
     }
@@ -193,6 +222,9 @@ impl BlockSessionV1 {
         key: BlockRequestKeyV1,
         p: &impl Platform,
     ) -> Result<RequestStatus, Error> {
+        if let Some(stopped) = self.stopped_request(key) {
+            return Ok(stopped.entry.status);
+        }
         let entry = self
             .entry
             .as_mut()
@@ -207,16 +239,15 @@ impl BlockSessionV1 {
             return Ok(entry.status);
         }
         let input = request.write_data.as_ref().unwrap_or(&[0; SECTOR_BYTES]);
-        let result = self
-            .device
-            .begin_recorded(request.operation, input, true, p, |token| {
-                entry.token = Some(token);
-            });
+        let device = self.device.as_mut().ok_or(Error::Device)?;
+        let result = device.begin_recorded(request.operation, input, true, p, |token| {
+            entry.token = Some(token);
+        });
         entry.status = match result {
             Ok(_) => RequestStatus::Pending,
             Err(error) if entry.token.is_some() => {
                 self.closed = Some(error);
-                self.device.fence_for_recovery();
+                device.fence_for_recovery();
                 RequestStatus::Unknown(error)
             }
             Err(Error::Busy) => return Err(Error::Busy),
@@ -233,6 +264,13 @@ impl BlockSessionV1 {
         output: &mut [u8; SECTOR_BYTES],
         p: &impl Platform,
     ) -> Result<Option<Operation>, Error> {
+        if let Some(stopped) = self.stopped_request(key) {
+            return match stopped.entry.status {
+                RequestStatus::Unknown(error) => Err(error),
+                _ => Err(Error::Response),
+            };
+        }
+        let device = self.device.as_mut().ok_or(Error::Device)?;
         let entry = self
             .entry
             .as_mut()
@@ -243,7 +281,7 @@ impl BlockSessionV1 {
             RequestStatus::Rejected(error) | RequestStatus::Unknown(error) => return Err(error),
             RequestStatus::Completed(operation) => {
                 if matches!(operation, Operation::Read(_)) {
-                    self.device.copy_retained_read(
+                    device.copy_retained_read(
                         entry.token.ok_or(Error::Response)?,
                         operation,
                         output,
@@ -254,13 +292,12 @@ impl BlockSessionV1 {
             RequestStatus::Pending => {}
         }
         let request = entry.request.as_ref().ok_or(Error::Response)?;
-        let error = match self.device.poll_retained(p) {
+        let error = match device.poll_retained(p) {
             Ok(Some(done))
                 if Some(done.token) == entry.token && done.operation == request.operation =>
             {
                 if matches!(done.operation, Operation::Read(_)) {
-                    self.device
-                        .copy_retained_read(done.token, done.operation, output)?;
+                    device.copy_retained_read(done.token, done.operation, output)?;
                 }
                 entry.status = RequestStatus::Completed(done.operation);
                 return Ok(Some(done.operation));
@@ -272,11 +309,14 @@ impl BlockSessionV1 {
         };
         entry.status = RequestStatus::Unknown(error);
         self.closed = Some(error);
-        self.device.fence_for_recovery();
+        device.fence_for_recovery();
         Err(error)
     }
 
     pub fn acknowledge(&mut self, key: BlockRequestKeyV1) -> Result<(), Error> {
+        if self.stopped_request(key).is_some() {
+            return Err(Error::Busy);
+        }
         let entry = self
             .entry
             .as_ref()
@@ -286,6 +326,8 @@ impl BlockSessionV1 {
             return Err(Error::Busy);
         }
         self.device
+            .as_mut()
+            .ok_or(Error::Device)?
             .acknowledge(entry.token.ok_or(Error::Response)?)?;
         self.entry = None;
         Ok(())
@@ -311,27 +353,60 @@ impl BlockSessionV1 {
                 RequestStatus::Prepared => entry.status = RequestStatus::Rejected(reason),
                 RequestStatus::Pending => {
                     entry.status = RequestStatus::Unknown(reason);
-                    self.device.fence_for_recovery();
+                    if let Some(device) = self.device.as_mut() {
+                        device.fence_for_recovery();
+                    }
                 }
                 _ => {}
             }
         }
     }
 
-    /// A single attempt, using the backend's actual MMIO stop procedure.
+    /// A single attempt scoped to the original MMIO protocol.
     pub fn recover_mmio(
         &mut self,
         key: BlockRequestKeyV1,
         p: &impl Platform,
     ) -> Result<BlockRecoveryV1, Error> {
+        self.recover_on(key, p, true)
+    }
+
+    /// Fence and observe a stop on the owning transport. Querying the same
+    /// recovery again returns its recorded outcome without issuing another reset.
+    pub fn recover(
+        &mut self,
+        key: BlockRequestKeyV1,
+        p: &impl Platform,
+    ) -> Result<BlockRecoveryV1, Error> {
+        self.recover_on(key, p, false)
+    }
+
+    fn recover_on(
+        &mut self,
+        key: BlockRequestKeyV1,
+        p: &impl Platform,
+        mmio_only: bool,
+    ) -> Result<BlockRecoveryV1, Error> {
+        if let Some(stopped) = self.stopped_request(key) {
+            let mut receipt = stopped.receipt;
+            if mmio_only && receipt.backend != BlockResetBackend::ModernMmio {
+                receipt.reset = Err(Error::Unsupported);
+            }
+            return Ok(receipt);
+        }
         if !matches!(self.query(key)?, RequestStatus::Unknown(_)) {
             return Err(Error::Busy);
         }
         let entry = self.entry.as_ref().ok_or(Error::Response)?;
         let original_token = entry.token.ok_or(Error::Response)?;
         let operation = entry.request.as_ref().ok_or(Error::Response)?.operation;
-        self.device.stop_failed_mmio(p);
-        let custody = self.device.terminal_custody().ok_or(Error::Device)?;
+        let device = self.device.as_mut().ok_or(Error::Device)?;
+        let backend = device.reset_backend();
+        let supported = !mmio_only || backend == BlockResetBackend::ModernMmio;
+        if supported {
+            device.stop_failed_block(p);
+        }
+        let custody = device.terminal_custody().ok_or(Error::Device)?;
         let retained =
             custody.requests[usize::from(original_token.slot())].ok_or(Error::Response)?;
         if retained.token != original_token || retained.operation != operation {
@@ -341,7 +416,46 @@ impl BlockSessionV1 {
             key,
             operation,
             original_token,
-            reset: custody.reset.ok_or(Error::Device)?,
+            backend,
+            reset: if supported {
+                custody.reset.ok_or(Error::Device)?
+            } else {
+                Err(Error::Unsupported)
+            },
         })
+    }
+
+    /// Establish a new queue generation for independent inspection of the media.
+    /// The original key keeps its bytes, deadline and UNKNOWN outcome; the
+    /// recovery session cannot publish a write or FLUSH under any key.
+    pub fn rebind_for_reads(
+        &mut self,
+        key: BlockRequestKeyV1,
+        p: &impl Platform,
+    ) -> Result<(), Error> {
+        if self.stopped_request(key).is_some() {
+            return self.closed.map_or(Ok(()), Err);
+        }
+        if self.stopped.is_some() {
+            return Err(Error::Busy);
+        }
+        let receipt = self.recover(key, p)?;
+        receipt.reset?;
+        let device = self.device.take().ok_or(Error::Device)?;
+        self.stopped = Some(StoppedRequest {
+            entry: self.entry.take().ok_or(Error::Response)?,
+            receipt,
+        });
+        match device.rebind_stopped(p) {
+            Ok(rebound) => {
+                self.device = Some(rebound);
+                self.closed = None;
+                Ok(())
+            }
+            Err(error) => {
+                self.closed = Some(error);
+                Err(error)
+            }
+        }
     }
 }

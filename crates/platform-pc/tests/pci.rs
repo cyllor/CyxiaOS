@@ -526,3 +526,34 @@ fn assigned_bar_cannot_disappear_or_change_type_in_size_observation() {
         assert!(!fake.probing.iter().any(|p| *p));
     }
 }
+
+#[test]
+fn recovery_requires_the_same_polling_function_without_any_config_write() {
+    let bdf = Bdf::new(0, 5, 0).unwrap();
+    let device = pci::parse_virtio(bdf, &config(), &bars()).unwrap();
+    let mut good = FakeConfig::new();
+    pci::enable_polling(&mut good, &device).unwrap();
+    good.writes.clear();
+    pci::recheck_polling_binding(&mut good, &device).unwrap();
+    assert!(good.writes.is_empty());
+    for changed in [4, 0x20, 0x60, 0x74] {
+        let mut bus = FakeConfig::new();
+        pci::enable_polling(&mut bus, &device).unwrap();
+        bus.writes.clear();
+        match changed {
+            4 => bus.words[1] ^= 1 << 10,
+            0x20 => bus.words[8] ^= 1 << 20,
+            0x60 => bus.words[0x60 / 4] += 4,
+            _ => {
+                // The function gained a reachable enabled MSI after admission.
+                bus.words[0x74 / 4] |= 0x90 << 8;
+                bus.words[0x90 / 4] = 5 | (1 << 16);
+            }
+        }
+        assert!(
+            pci::recheck_polling_binding(&mut bus, &device).is_err(),
+            "{changed:#x}"
+        );
+        assert!(bus.writes.is_empty());
+    }
+}

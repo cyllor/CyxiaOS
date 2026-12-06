@@ -4,6 +4,14 @@ pub const RESET_PROOF_BYTES: usize = 64;
 pub(crate) const RESET_DEADLINE_NS: u64 = 100_000_000;
 pub(crate) const RESET_POLL_LIMIT: usize = 1 << 20;
 
+/// Transport protocol under which a particular block queue was observed stopped.
+/// A PCI observation never populates the legacy SEC-D MMIO proof encoding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BlockResetBackend {
+    ModernMmio,
+    ModernPci,
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum DeviceState {
     Live,

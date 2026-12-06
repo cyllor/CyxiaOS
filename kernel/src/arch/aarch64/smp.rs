@@ -392,7 +392,7 @@ fn report_payload<'a>(data: &'a mut [u8], label: &str, a: u64, b: u64, c: u64) -
     data[used] = b'\n';
     &data[..=used]
 }
-fn report(label: &str, a: u64, b: u64, c: u64) {
+pub(crate) fn report(label: &str, a: u64, b: u64, c: u64) {
     // CPU0 alone owns the framed UART writer; secondary CPUs publish atomics.
     let mut data = [0; 192];
     super::log(report_payload(&mut data, label, a, b, c));
@@ -478,6 +478,8 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
             timer_irq,
         );
         match ack {
+            #[cfg(feature = "v0302-cdcf-device-irqs")]
+            IrqAck::Active { .. } if crate::virtio_platform::irq::handle(gic, slot, ack) => return,
             IrqAck::Active { id, .. } if id == timer_irq => {
                 let period = None;
                 #[cfg(cyxia_business_package)]

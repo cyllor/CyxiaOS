@@ -161,6 +161,8 @@ PRODUCTION_SOURCES = [
     "kernel/build/cdcf-policy.json",
     "tools/cdcf_dpt.py",
     "tools/cdcf_compiler_inputs.py",
+    "tools/build_sources.py",
+    "tools/cdcf_benchmark_source.py",
     "tools/elf64.py",
     "crates/kernel-core/src/control_plane/pie_image_v0199.rs",
     "crates/kernel-core/src/control_plane/role_manifest_v0199.rs",
@@ -1080,6 +1082,9 @@ def source_manifest() -> dict:
         names[package["path"] + "/Cargo.toml"] = package["manifest_sha256"]
     names[cdcf_dpt.COMPAT + "/profile.json"] = sha(ROOT / cdcf_dpt.COMPAT / "profile.json")
     names[drivers["linux_compat"]["license_notice"]] = drivers["linux_compat"]["upstream_sha256"]
+    for name in ("profile.json", "virtio-rng.c", "GPL-2.0.txt"):
+        key = cdcf_dpt.PORT + "/" + name
+        names[key] = sha(ROOT / key)
     names.update({name: row["sha256"] for name, row in drivers["firmware"].items()})
     return names
 

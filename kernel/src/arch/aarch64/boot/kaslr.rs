@@ -66,6 +66,9 @@ unsafe impl Platform for BootRngBoard {
         }
         Board.physical(address, len)
     }
+    fn dma_cache(&self, device: u32) -> cyxia_driver_virtio::DmaCache {
+        Board.dma_cache(device)
+    }
     unsafe fn sync(&self, address: usize, len: usize) {
         // SAFETY: the queue owner vouches for the registered region's length.
         unsafe { Board.sync(address, len) };

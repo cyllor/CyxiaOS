@@ -2,6 +2,11 @@
 use crate::{Error, Platform, Queue, Transport};
 mod batched;
 pub use batched::BatchedRng;
+#[cfg(feature = "port-rust-rng")]
+#[forbid(unsafe_code)]
+mod port;
+#[cfg(feature = "port-rust-rng")]
+pub use port::PortRng;
 pub struct Rng {
     transport: Transport,
     queue: Queue,

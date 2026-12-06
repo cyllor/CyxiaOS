@@ -31,7 +31,8 @@ class CdcfEvidence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_accepted_ring(writes, wrong)
             for invalid in [[(offset, 0 if offset in QUEUE_ADDRESSES else word) for offset, word in writes],
-                            [(0x44, 1), *[write for write in writes if write != (0x44, 1)]]]:
+                            [(0x44, 1), *[write for write in writes if write != (0x44, 1)]],
+                            [(0x50, 0), *writes], [*writes, (0x50, 0)], [*writes, (0x80, 8192)]]:
                 with self.assertRaises(ValueError):
                     check_accepted_ring(invalid, mode)
 
@@ -75,6 +76,21 @@ class CdcfEvidence(unittest.TestCase):
                 path.write_text(rows)
                 with self.assertRaises(ValueError):
                     rng_completions(path, 0xa003a00, rejected=False)
+
+    def test_stopped_descriptor_cannot_supply_the_next_activations_completion(self):
+        active = "memory_region_ops_write cpu 0 mr 0xaa addr 0xa003a70 value 0xf size 4 name 'virtio-mmio'\n"
+        reset = active.replace("value 0xf", "value 0x0")
+        pop = "virtio_rng_popped rng 0xee: elem popped\n"
+        done = "virtio_rng_pushed rng 0xee: 64 bytes pushed\n"
+        first = active + (pop + done) * 4 + pop + reset
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "trace"
+            trace.write_text(first + active + pop + done + reset)
+            self.assertEqual(rng_completions(trace, 0xa003a00, rejected=False, epoch_minimum=(4, 1)), [64] * 5)
+            for suffix in [active + done + reset, active + reset, reset]:
+                trace.write_text(first + suffix)
+                with self.assertRaises(ValueError):
+                    rng_completions(trace, 0xa003a00, rejected=False, epoch_minimum=(4, 1))
 
     def test_healthy_serial_cannot_mix_or_repeat_modes(self):
         driver = b"CDCF_DRIVER id=cyxia.virtio.rng\n"

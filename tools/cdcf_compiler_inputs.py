@@ -17,6 +17,9 @@ def expected(build, configuration):
     if not active:
         files['cyxia-driver-virtio'].remove(build['inputs']['linux_compat']['implementation'])
         files['cyxia-contracts'].discard('crates/contracts/src/virtio/compat_catalog.rs')
+    if not configuration.get('port_rust_rng_compiled', False):
+        files['cyxia-driver-virtio'].remove(build['inputs']['port_rust_rng']['implementation'])
+        files['cyxia-contracts'].discard('crates/contracts/src/virtio/port_catalog.rs')
     return {name: sorted(paths) for name, paths in files.items()}
 
 
@@ -82,6 +85,8 @@ def validate(messages_path, root, raw, build, configuration):
                 'rlib outside selected kernel build ' + name)
         require(('linux-ring-compat' in features) == configuration['linux_ring_compat_compiled'],
                 'Cargo capability differs from ELF ' + name)
+        require(('port-rust-rng' in features) == configuration.get('port_rust_rng_compiled', False),
+                'Cargo port capability differs from ELF ' + name)
         dep_info = rlib.with_name(rlib.stem.removeprefix('lib') + '.d')
         require(dep_info.resolve(strict=True) == dep_info, 'linked dep-info ' + name)
         check_unit(root, dep_info, required[name], name)

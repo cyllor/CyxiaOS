@@ -89,6 +89,31 @@ fn source_and_domain_are_independent_cold_admission_checks() {
 }
 
 #[test]
+fn rust_port_selects_only_its_own_modern_qemu_rng() {
+    let port = Deployment {
+        source: DriverSource::PortRust,
+        domain: DriverDomain::Kernel,
+    };
+    let result = Registration::resolve(mmio(4), port);
+    if cfg!(feature = "port-rust-rng") {
+        let r = result.unwrap();
+        assert_eq!(r.driver_id(), "cyxia.virtio.rng.port-rust");
+        assert_eq!(
+            r.admit(Deployment::NATIVE),
+            Err(RegistryError::SourceUnregistered)
+        );
+        assert_eq!(
+            r.admit(Deployment::LINUX_EVENT_INDEX),
+            Err(RegistryError::SourceUnregistered)
+        );
+    } else {
+        assert_eq!(result, Err(RegistryError::SourceUnregistered));
+    }
+    assert!(Registration::resolve(pci(4, 0), port).is_err());
+    assert!(Registration::resolve(mmio(2), port).is_err());
+}
+
+#[test]
 fn only_an_explicit_compiled_profile_admits_the_linux_rng() {
     let linux = Deployment::LINUX_EVENT_INDEX;
     let native = Registration::resolve(mmio(4), Deployment::NATIVE).unwrap();

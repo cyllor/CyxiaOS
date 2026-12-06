@@ -9,11 +9,13 @@ use core::{
 pub mod block;
 pub mod cdi;
 mod dma;
+pub use dma::{DmaCache, DmaSegmentLimits, DmaSync};
 #[cfg(feature = "linux-ring-compat")]
 #[forbid(unsafe_code)]
 mod linux_ring;
 /// Build provenance. A negotiated per-queue feature is still required to use the adapter.
 pub const LINUX_RING_COMPAT_COMPILED: bool = cfg!(feature = "linux-ring-compat");
+pub const PORT_RUST_RNG_COMPILED: bool = cfg!(feature = "port-rust-rng");
 pub mod gpu;
 pub mod input_buffer;
 pub mod net;
@@ -79,10 +81,25 @@ pub unsafe trait Platform {
     /// borrow a device/owner, read clocks or alter DMA custody here.
     fn diagnostic_stage(&self, _stage: u64) {}
     fn physical(&self, address: usize, len: usize) -> Result<u64, Error>;
+    /// Confirm that this live PCI mapping still belongs to the exclusively
+    /// claimed block function with its original BAR windows and polling mode.
+    /// A platform which cannot re-read that binding cannot recover it in place.
+    fn recheck_pci_block_binding(&self, _common: usize) -> Result<(), Error> {
+        Err(Error::Unsupported)
+    }
     /// Highest address bitmask accepted by this function on the board DMA bus.
     /// The built-in modern transports accept 64-bit addresses unless restricted.
     fn dma_address_mask(&self, _device: u32) -> u64 {
         u64::MAX
+    }
+    fn dma_segment_limits(&self, _device: u32) -> DmaSegmentLimits {
+        DmaSegmentLimits::NATIVE
+    }
+    /// The default retains the coherent platform's existing sync hook.
+    /// Non-coherent boards must supply cache operations or return Unavailable.
+    /// This choice and the mapping stay valid for the lifetime of the queue.
+    fn dma_cache(&self, _device: u32) -> DmaCache {
+        DmaCache::Coherent
     }
     /// Authorize the exact split-ring and bounce-page range for this queue
     /// before publishing any DMA address. The assignment survives a failed
@@ -96,6 +113,18 @@ pub unsafe trait Platform {
         _len: usize,
     ) -> Result<(), Error> {
         Ok(())
+    }
+    /// Revalidate an existing permanent pin for the identical stopped queue.
+    /// Backends with a one-shot ledger must check their retained admission.
+    fn recheck_queue_dma(
+        &self,
+        transport: usize,
+        device: u32,
+        index: u32,
+        pa: u64,
+        len: usize,
+    ) -> Result<(), Error> {
+        self.admit_queue_dma(transport, device, index, pa, len)
     }
     /// Synchronize an exclusively owned DMA region before CPU access or after writes.
     /// # Safety
@@ -281,7 +310,12 @@ impl Queue {
         memory.response.clear();
         memory.avail.put16(0, 1); // Polling: NO_INTERRUPT, still acknowledge delivered IRQ status.
         unsafe {
-            platform.sync(memory as *mut _ as usize, size);
+            dma.sync(
+                memory as *mut _ as usize,
+                size,
+                DmaSync::PrepareWrite,
+                platform,
+            );
         }
         transport.set_queue_size(queue_size)?;
         dma.install_rings(transport);
@@ -321,7 +355,10 @@ impl Queue {
         transport: &mut Transport,
         platform: &impl Platform,
     ) -> Result<(), Error> {
-        unsafe { platform.sync(self.memory.used.address(), 4) };
+        unsafe {
+            self.dma
+                .sync(self.memory.used.address(), 4, DmaSync::Acquire, platform)
+        };
         platform.barrier();
         if self.memory.used.get16(2) != self.used {
             self.poisoned = true;
@@ -351,33 +388,36 @@ impl Queue {
         }
         transport.check_active()?;
         self.validate_idle_used(transport, platform)?;
+        let chain = self.dma.chain(0, request.len(), writable, self.size)?;
         let m = &self.memory;
-        let response = self
-            .dma
-            .segment(dma::Direction::DeviceWrites, 0, 0, writable)?;
         m.request.copy_prefix_from(0, request);
-        let response_descriptor = if request.is_empty() { 0 } else { 16 };
-        if !request.is_empty() {
-            self.dma
-                .segment(dma::Direction::DeviceReads, 0, 0, request.len())?
-                .write(&m.desc, 0, Some(1));
-        }
-        response.write(&m.desc, response_descriptor, None);
+        chain.write(&m.desc, 0, self.size);
         // The device cannot touch request/response until the available index is published.
         unsafe {
-            platform.sync(m.request.address(), 4096);
-            platform.sync(m.response.address(), 4096);
-            platform.sync(m.desc.address(), 4096);
+            self.dma.sync(
+                m.request.address(),
+                request.len(),
+                DmaSync::Publish,
+                platform,
+            );
+            self.dma.sync(
+                m.response.address(),
+                writable,
+                DmaSync::PrepareWrite,
+                platform,
+            );
+            self.dma.sync(
+                m.desc.address(),
+                usize::from(chain.count) * 16,
+                DmaSync::Publish,
+                platform,
+            );
         }
-        m.avail
-            .put16(4 + usize::from(self.available % self.size) * 2, 0);
+        let at = 4 + usize::from(self.available % self.size) * 2;
+        m.avail.put16(at, 0);
         self.available = self.available.wrapping_add(1);
-        platform.barrier();
-        m.avail.put16(2, self.available);
-        unsafe {
-            platform.sync(m.avail.address(), 4096);
-        }
-        platform.barrier();
+        self.dma
+            .publish_index(&m.avail, at, 2, self.available, platform);
         self.writable = writable as u32;
         self.pending = true;
         if let Err(error) = transport.notify(self.notification) {
@@ -407,7 +447,8 @@ impl Queue {
         transport.check_active()?;
         let m = &self.memory;
         unsafe {
-            platform.sync(m.used.address(), 4096);
+            self.dma
+                .sync(m.used.address(), 4, DmaSync::Acquire, platform);
         }
         platform.barrier();
         let index = m.used.get16(2);
@@ -417,11 +458,12 @@ impl Queue {
         // Acquire the published used index before reading the used element.
         // A pre-index cache invalidation can race the device's final writes.
         platform.barrier();
-        unsafe {
-            platform.sync(m.used.address(), 4096);
-        }
-        platform.barrier();
         let at = 4 + usize::from(self.used % self.size) * 8;
+        unsafe {
+            self.dma
+                .sync(m.used.address() + at, 8, DmaSync::Acquire, platform)
+        };
+        platform.barrier();
         let length = m.used.get32(at + 4);
         if index.wrapping_sub(self.used) != 1 || m.used.get32(at) != 0 || length > self.writable {
             self.poisoned = true;
@@ -429,7 +471,12 @@ impl Queue {
             return Err(Error::Queue);
         }
         unsafe {
-            platform.sync(m.response.address(), 4096);
+            self.dma.sync(
+                m.response.address(),
+                self.writable as usize,
+                DmaSync::Acquire,
+                platform,
+            );
         }
         platform.barrier();
         m.response.copy_prefix_to(output, length as usize);
@@ -503,15 +550,26 @@ impl EventQueue {
             queue.memory.avail.put16(4 + slot * 2, slot as u16);
         }
         unsafe {
-            platform.sync(queue.memory.desc.address(), 4096);
-            platform.sync(queue.memory.response.address(), 4096);
+            queue.dma.sync(
+                queue.memory.desc.address(),
+                usize::from(queue.size) * 16,
+                DmaSync::Publish,
+                platform,
+            );
+            queue.dma.sync(
+                queue.memory.response.address(),
+                usize::from(queue.size) * 8,
+                DmaSync::PrepareWrite,
+                platform,
+            );
         }
-        platform.barrier();
-        queue.memory.avail.put16(2, queue.size);
-        unsafe {
-            platform.sync(queue.memory.avail.address(), 4096);
-        }
-        platform.barrier();
+        queue.dma.publish_index(
+            &queue.memory.avail,
+            4,
+            usize::from(queue.size) * 2,
+            queue.size,
+            platform,
+        );
         queue.available = queue.size;
         if let Err(error) = transport.notify(queue.notification) {
             // The handle is dropped, but its static DMA pages remain pinned.
@@ -532,7 +590,8 @@ impl EventQueue {
         }
         transport.check_active()?;
         unsafe {
-            platform.sync(q.memory.used.address(), 4096);
+            q.dma
+                .sync(q.memory.used.address(), 4, DmaSync::Acquire, platform);
         }
         platform.barrier();
         let end = q.memory.used.get16(2);
@@ -542,7 +601,12 @@ impl EventQueue {
         // As above, invalidate elements again after acquiring the device's index.
         platform.barrier();
         unsafe {
-            platform.sync(q.memory.used.address(), 4096);
+            q.dma.sync(
+                q.memory.used.address(),
+                4 + usize::from(q.size) * 8,
+                DmaSync::Acquire,
+                platform,
+            );
         }
         platform.barrier();
         // Snapshot the entire currently completed batch before re-posting any
@@ -570,7 +634,14 @@ impl EventQueue {
         }
         let slot = first_slot;
         unsafe {
-            platform.sync(q.memory.response.address(), 4096);
+            // All events share this device-write-only page. The CPU only
+            // reads returned events and never dirties a neighbouring slot.
+            q.dma.sync(
+                q.memory.response.address() + slot * 8,
+                8,
+                DmaSync::Acquire,
+                platform,
+            );
         }
         platform.barrier();
         let event = InputEvent {
@@ -579,16 +650,11 @@ impl EventQueue {
             value: q.memory.response.get32(slot * 8 + 4) as i32,
         };
         q.used = q.used.wrapping_add(1);
-        q.memory
-            .avail
-            .put16(4 + usize::from(q.available % q.size) * 2, slot as u16);
+        let at = 4 + usize::from(q.available % q.size) * 2;
+        q.memory.avail.put16(at, slot as u16);
         q.available = q.available.wrapping_add(1);
-        platform.barrier();
-        q.memory.avail.put16(2, q.available);
-        unsafe {
-            platform.sync(q.memory.avail.address(), 4096);
-        }
-        platform.barrier();
+        q.dma
+            .publish_index(&q.memory.avail, at, 2, q.available, platform);
         if let Err(error) = transport.notify(q.notification) {
             q.poisoned = true;
             transport.fail();
@@ -1007,14 +1073,15 @@ mod tests {
             fn physical(&self, p: usize, _: usize) -> Result<u64, Error> {
                 Ok(p as u64)
             }
-            unsafe fn sync(&self, p: usize, _: usize) {
-                if p == self.used {
+            unsafe fn sync(&self, p: usize, len: usize) {
+                if p >= self.used && p < self.used + 4096 {
                     let count = self.synchronizations.get() + 1;
                     self.synchronizations.set(count);
                     if count == 2 {
                         // Device metadata becomes visible only on post-index sync.
+                        assert!(p <= self.used + 8 && self.used + 12 <= p + len);
                         unsafe {
-                            core::ptr::write_volatile((p + 8) as *mut u32, 4_u32.to_le());
+                            core::ptr::write_volatile((self.used + 8) as *mut u32, 4_u32.to_le());
                         }
                     }
                 }

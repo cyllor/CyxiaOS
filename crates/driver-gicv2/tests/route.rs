@@ -120,3 +120,38 @@ fn concurrent_duplicate_target_registration_has_one_owner() {
         1
     );
 }
+
+#[test]
+fn sparse_routes_include_cpu_zero_and_exclude_draining_offline_and_fixed_lines() {
+    let mut dist = Box::new([0u32; 1024]);
+    let mut interface = Box::new([0u32; 1024]);
+    dist[1] = 3 | (3 << 5);
+    let gic = unsafe {
+        Gic::new(GicResource {
+            distributor: PhysAddr(dist.as_mut_ptr() as u64),
+            distributor_len: 4096,
+            cpu: PhysAddr(interface.as_mut_ptr() as u64),
+            cpu_len: 4096,
+        })
+    }
+    .unwrap();
+    let targets = CpuTargets::new();
+    targets.register(0, 4).unwrap();
+    targets.register(5, 1).unwrap();
+    let route =
+        |id, slot, healthy, draining| gic.route_eligible_spi(id, slot, &targets, healthy, draining);
+    route(40, 0, 0x21, 0).unwrap();
+    assert_eq!(gic.spi_target_mask(40), Ok(4));
+    for (id, slot, healthy, draining) in [
+        (40, 5, 0x21, 0x20),
+        (40, 5, 1, 0),
+        (40, 3, 0xff, 0),
+        (27, 5, 0x21, 0),
+        (15, 0, 1, 0),
+    ] {
+        assert!(route(id, slot, healthy, draining).is_err());
+        assert_eq!(gic.spi_target_mask(40), Ok(4));
+    }
+    route(40, 5, 0x20, 1).unwrap();
+    assert_eq!(gic.spi_target_mask(40), Ok(1));
+}

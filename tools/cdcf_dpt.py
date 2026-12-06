@@ -23,6 +23,8 @@ POLICY = 'kernel/build/cdcf-policy.json'
 CATALOG = 'crates/contracts/src/virtio/native_catalog.rs'
 COMPAT_CATALOG = 'crates/contracts/src/virtio/compat_catalog.rs'
 COMPAT = 'crates/driver-virtio/compat/linux-v6.6'
+PORT = 'crates/driver-virtio/compat/port-rust-rng-v6.6'
+PORT_CATALOG = 'crates/contracts/src/virtio/port_catalog.rs'
 SYMBOL = 'CYXIA_CDCF_BUILD_V1'
 TARGETS = {62: 'x86_64-unknown-none', 183: 'aarch64-unknown-none-softfloat'}
 ROOT_PACKAGE = 'cyxia-driver-virtio'
@@ -30,7 +32,7 @@ CATALOG_ROW = re.compile(
     r'\(\s*([A-Za-z][A-Za-z0-9]*),\s*(\d+),\s*"([a-z0-9.\-]+)",'
     r'\s*(\d+),\s*(Singleton|Multiple)\s*\),')
 COMPAT_ROW = re.compile(
-    r'\(\s*(\w+),\s*(\d+),\s*"([a-z0-9.\-]+)",\s*LkcSource,\s*Kernel,'
+    r'\(\s*(\w+),\s*(\d+),\s*"([a-z0-9.\-]+)",\s*(LkcSource|PortRust),\s*Kernel,'
     r'\s*(\d+),\s*(0x[0-9a-fA-F]+),\s*(\d+),\s*"([0-9a-f]{64})"\s*\),')
 
 
@@ -90,17 +92,18 @@ def registrations(path):
     return drivers
 
 
-def compatibility_registration(path, profile_hash, native):
-    rows = catalog_rows(path, 'compat_catalog')
+def compatibility_registration(path, profile_hash, native, *, port=False):
+    rows = catalog_rows(path, 'port_catalog' if port else 'compat_catalog')
     require(len(rows) == 1, 'unapproved compatibility registration count')
     match = COMPAT_ROW.fullmatch(rows[0])
     require(match is not None, 'invalid compatibility registration')
-    kind, number, driver, version, vendor, bit, approved = match.groups()
-    require((kind, int(number), int(version), int(vendor, 16), int(bit), approved) ==
-            ('Entropy', 4, 2, 0x554d4551, 29, profile_hash)
+    kind, number, driver, source, version, vendor, bit, approved = match.groups()
+    require((kind, int(number), int(version), int(vendor, 16), int(bit), approved, source) ==
+            ('Entropy', 4, 2, 0x554d4551, 32 if port else 29, profile_hash,
+             'PortRust' if port else 'LkcSource')
             and driver not in {entry['driver_id'] for entry in native},
             'unapproved compatibility registration')
-    return dict(kind=kind, virtio_class=int(number), driver_id=driver, source_mode='LKC_SOURCE',
+    return dict(kind=kind, virtio_class=int(number), driver_id=driver, source_mode='PORT_RUST' if port else 'LKC_SOURCE',
                 protection_domain='trusted-kernel', mmio_version=int(version), vendor=int(vendor, 16),
                 required_feature_bit=int(bit), linux_profile_sha256=approved)
 
@@ -137,8 +140,9 @@ def packages(root, policy):
                 and set(manifest.get('lib', {})) <= {'path'}
                 and manifest.get('lib', {}).get('path', 'src/lib.rs') == 'src/lib.rs',
                 'unapproved dependency, target or library form in ' + name)
-        forwarded = ['cyxia-contracts/linux-ring-compat'] if name == ROOT_PACKAGE else []
-        require(manifest.get('features') == {'linux-ring-compat': forwarded},
+        features = {f: ['cyxia-contracts/' + f] if name == ROOT_PACKAGE else []
+                    for f in ('linux-ring-compat', 'port-rust-rng')}
+        require(manifest.get('features') == features,
                 'unapproved compatibility feature wiring in ' + name)
         version = package['version']
         if version == {'workspace': True}:
@@ -179,7 +183,7 @@ def source_manifest(root):
     policy_file = material(root, POLICY)
     policy = read_json(policy_file)
     require(set(policy) == {'version', 'source_mode', 'protection_domain', 'distribution_review',
-                            'packages', 'linux_compat', 'firmware'}
+                            'packages', 'linux_compat', 'port_rust_rng', 'firmware'}
             and type(policy['version']) is int and policy['version'] == 1
             and policy['source_mode'] == 'NATIVE'
             and policy['protection_domain'] == 'trusted-kernel'
@@ -210,6 +214,14 @@ def source_manifest(root):
         firmware[name] = approved
     drivers = registrations(material(root, CATALOG))
     compatibility = compatibility_registration(material(root, COMPAT_CATALOG), digest(profile), drivers)
+    port = read_json(material(root, PORT + '/profile.json'))
+    require(digest(port) == policy['port_rust_rng']['profile_sha256']
+            and port['license'] == 'GPL-2.0-or-later'
+            and sha(material(root, PORT + '/virtio-rng.c')) == port['upstream_sha256']
+            and sha(material(root, PORT + '/GPL-2.0.txt')) == port['license_file_sha256']
+            and port['implementation'] in pkg[ROOT_PACKAGE]['sources'], 'unapproved Rust entropy port inputs')
+    port_driver = compatibility_registration(material(root, PORT_CATALOG), digest(port),
+                                             [*drivers, compatibility], port=True)
     for name, package in pkg.items():
         # Only these compiled libraries are pinned. Hash sorted compact UTF-8 JSON of
         # the Cargo manifest SHA-256 and {repository-relative Rust path: file SHA-256}.
@@ -220,6 +232,7 @@ def source_manifest(root):
                 distribution_review=policy['distribution_review'], policy_sha256=sha(policy_file),
                 workspace_manifest_sha256=sha(material(root, 'Cargo.toml')),
                 packages=pkg, drivers=drivers, compatibility_registration=compatibility, firmware=firmware,
+                port_rust_rng=port, port_rust_registration=port_driver,
                 linux_compat=dict(**profile, implementation_sha256=adapter_hash,
                                   license_notice=COMPAT + '/virtio_ring.h'))
 
@@ -251,20 +264,8 @@ def has_stamp(raw):
     return True
 
 
-def artifact(raw, root, toolchain, *, expected_control_plane=None):
-    header = elf64.decode(raw)
-    target = TARGETS.get(header['machine'])
-    require(target is not None and (header['kind'] == 2 or header['kind'] == 3 and header['machine'] == 183)
-            and not any(s['type'] == 3 for s in header['segments']), 'unsupported driver kernel ELF')
-    build = build_manifest(source_manifest(root), target, toolchain)
-    expected = bytes.fromhex(digest(build))
-    loads = [s for s in header['segments'] if s['type'] == 1]
-    entry = [s for s in loads if s['va'] <= header['entry'] < s['va'] + s['mem']]
-    require(len(entry) == 1 and entry[0]['flags'] == 5 and
-            header['entry'] < entry[0]['va'] + entry[0]['size'],
-            'kernel entry is not in a file-backed executable load')
-    sym = elf64.symbol(raw, SYMBOL, loads)
-    stamp_len = len(expected) + 2
+def readonly_stamp(raw, loads, name, stamp_len):
+    sym = elf64.symbol(raw, name, loads)
     require(sym['size'] == stamp_len, 'invalid build stamp size')
     segments = [s for s in loads if s['va'] <= sym['va'] and
                 sym['va'] + stamp_len <= s['va'] + s['mem']]
@@ -283,16 +284,34 @@ def artifact(raw, root, toolchain, *, expected_control_plane=None):
                 require(end // 4096 < first // 4096 or last // 4096 < start // 4096,
                         'CDCF stamp shares a page with different permissions')
     start = seg['offset'] + offset
-    require(raw[start:start + len(expected)] == expected, 'ELF does not match approved build inputs')
-    adapter, plane = raw[start + len(expected):start + stamp_len]
-    require(adapter in (0, 1) and plane in (0, 1), 'invalid compiled driver configuration')
+    return raw[start:start + stamp_len]
+
+
+def artifact(raw, root, toolchain, *, expected_control_plane=None):
+    header = elf64.decode(raw)
+    target = TARGETS.get(header['machine'])
+    require(target is not None and (header['kind'] == 2 or header['kind'] == 3 and header['machine'] == 183)
+            and not any(s['type'] == 3 for s in header['segments']), 'unsupported driver kernel ELF')
+    build = build_manifest(source_manifest(root), target, toolchain)
+    expected = bytes.fromhex(digest(build))
+    loads = [s for s in header['segments'] if s['type'] == 1]
+    entry = [s for s in loads if s['va'] <= header['entry'] < s['va'] + s['mem']]
+    require(len(entry) == 1 and entry[0]['flags'] == 5 and
+            header['entry'] < entry[0]['va'] + entry[0]['size'],
+            'kernel entry is not in a file-backed executable load')
+    stamp = readonly_stamp(raw, loads, SYMBOL, len(expected) + 2)
+    require(stamp[:-2] == expected, 'ELF does not match approved build inputs')
+    adapter, plane = stamp[-2:]
+    require(adapter & ~3 == 0 and plane in (0, 1), 'invalid compiled driver configuration')
     mode = 'on' if plane else 'off'
     require(expected_control_plane is None or mode == expected_control_plane,
             'ELF control-plane configuration mismatch')
-    registration = build['inputs']['compatibility_registration']['driver_id']
+    registrations = [build['inputs'][key]['driver_id'] for bit, key in
+                     ((1, 'compatibility_registration'), (2, 'port_rust_registration')) if adapter & bit]
     return dict(version=1, build=build, embedded_build_sha256=expected.hex(),
-                configuration=dict(linux_ring_compat_compiled=bool(adapter), control_plane=mode,
-                                   compiled_compat_registrations=[registration] if adapter else []),
+                configuration=dict(linux_ring_compat_compiled=bool(adapter & 1),
+                                   port_rust_rng_compiled=bool(adapter & 2), control_plane=mode,
+                                   compiled_compat_registrations=registrations),
                 kernel_elf_sha256=hashlib.sha256(raw).hexdigest())
 
 

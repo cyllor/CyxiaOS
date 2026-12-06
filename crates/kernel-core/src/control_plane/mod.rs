@@ -13,6 +13,7 @@ pub mod advice_envelope_v1;
 pub mod advice_ledger_v0199;
 pub mod advisory;
 pub mod apply_report_v1;
+pub mod attachment;
 pub mod budget;
 pub mod cores;
 pub mod decision_record_v3;

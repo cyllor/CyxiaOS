@@ -553,7 +553,11 @@ fn recheck_identity(
         .map_err(|_| Error::Unsupported)
 }
 
-fn verify_binding(config: &mut impl ConfigAccess, device: &VirtioPciDevice) -> Result<(), Error> {
+fn verify_binding(
+    config: &mut impl ConfigAccess,
+    device: &VirtioPciDevice,
+    polling: bool,
+) -> Result<(), Error> {
     // A BDF may be reused. Reject changes to the enumerated identity or BAR
     // assignments before writing to the function or enabling bus mastering.
     recheck_identity(config, device.bdf, device.driver)?;
@@ -577,7 +581,20 @@ fn verify_binding(config: &mut impl ConfigAccess, device: &VirtioPciDevice) -> R
             return Err(Error::Unsupported);
         }
     }
-    verify_virtio_windows(config, device)
+    verify_virtio_windows(config, device, polling)
+}
+
+/// Recheck the original function and polling-mode gates without writing PCI
+/// configuration or probing BAR sizes. A reset must not target a changed BAR.
+pub fn recheck_polling_binding(
+    config: &mut impl ConfigAccess,
+    device: &VirtioPciDevice,
+) -> Result<(), Error> {
+    verify_binding(config, device, true)?;
+    if config.read_u32(device.bdf, 4)? & 0x407 != 0x406 {
+        return Err(Error::Access);
+    }
+    Ok(())
 }
 
 /// A function may retain its identity and BAR bases while moving the registers
@@ -585,8 +602,11 @@ fn verify_binding(config: &mut impl ConfigAccess, device: &VirtioPciDevice) -> R
 fn verify_virtio_windows(
     config: &mut impl ConfigAccess,
     device: &VirtioPciDevice,
+    polling: bool,
 ) -> Result<(), Error> {
     let bdf = device.bdf;
+    let mut msi = device.msi_capability;
+    let mut msix = device.msix_capability;
     let mut remaining = [
         Some(device.common),
         Some(device.notify),
@@ -605,7 +625,14 @@ fn verify_virtio_windows(
         }
         seen |= slot;
         let at = u16::from(pointer);
-        let [id, next, bytes, kind] = config.read_u32(bdf, at)?.to_le_bytes();
+        let header = config.read_u32(bdf, at)?;
+        let [id, next, bytes, kind] = header.to_le_bytes();
+        if polling
+            && ((id == 5 && (msi.take() != Some(pointer) || header & (1 << 16) != 0))
+                || (id == 0x11 && (msix.take() != Some(pointer) || header & (3 << 30) != 1 << 30)))
+        {
+            return Err(Error::Access);
+        }
         pointer = next;
         // The optional PCI_CFG capability contains an indirect data register.
         // Only read the window definitions that this driver actually maps.
@@ -627,7 +654,7 @@ fn verify_virtio_windows(
             return Err(Error::Unsupported);
         }
     }
-    if remaining.iter().any(Option::is_some) {
+    if remaining.iter().any(Option::is_some) || (polling && (msi.is_some() || msix.is_some())) {
         return Err(Error::Missing);
     }
     Ok(())
@@ -667,7 +694,7 @@ pub fn enable_polling_for(
         .driver
         .admit(deployment)
         .map_err(|_| Error::Unsupported)?;
-    verify_binding(config, device)?;
+    verify_binding(config, device, false)?;
     // BAR discovery restores the original command register. Do not assume the
     // function entered this transaction with address decode and BM disabled.
     let command = match config.read_u32(device.bdf, 4) {
