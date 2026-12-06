@@ -124,6 +124,13 @@ def finalize_evidence(output, result, paths, primary):
         result['error_notes'] = list(primary.__notes__)
     errors = []
     first_error = None
+    if primary is not None:
+        result['status'] = 'FAIL'
+    if result.get('status') == 'PASS':
+        observed = result['seed_image_observed']
+        if observed['status'] != 'OBSERVED' or observed.get('sha256') != result.get('seed_disk_sha256'):
+            first_error = RuntimeError('final seed image identity unavailable or changed')
+            errors.append(dict(path='committed.raw', error=str(first_error)))
     digests = {}
     try:
         for path in sorted(paths):

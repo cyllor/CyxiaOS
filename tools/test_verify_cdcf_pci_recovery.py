@@ -295,3 +295,64 @@ class GuestExitCustodyTests(unittest.TestCase):
             with pci.preserve_primary_cleanup(resource(), 'temporary directory'):
                 pass
         self.assertIs(observed.exception, cleanup)
+
+
+class FinalSeedIdentityTests(unittest.TestCase):
+    def exercise(self, mode):
+        import hashlib
+        import json
+        from pathlib import Path
+        import tempfile
+        from unittest.mock import patch
+        import verify_cdcf_pci_recovery as pci
+
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp)
+            seed = output / 'committed.raw'
+            seed.write_bytes(b'seed')
+            expected = hashlib.sha256(b'seed').hexdigest()
+            result = dict(status='PASS', seed_disk_sha256=expected,
+                          seed_process_exit=dict(status='OBSERVED', returncode=0))
+            if mode == 'changed':
+                seed.write_bytes(b'changed')
+            if mode == 'unknown_exit':
+                result['seed_process_exit'] = dict(status='UNKNOWN', returncode=None)
+            primary = ValueError('original failure') if mode == 'primary' else None
+            if primary is not None:
+                result['status'] = 'FAIL'
+
+            def sha(path):
+                if mode in ('hash_failure', 'primary'):
+                    raise OSError('seed hash failed')
+                return hashlib.sha256(path.read_bytes()).hexdigest()
+
+            with patch.multiple(pci.pc, sha=sha,
+                                write_json=lambda path, value: path.write_text(json.dumps(value))):
+                if mode in ('hash_failure', 'changed', 'unknown_exit'):
+                    with self.assertRaises(RuntimeError):
+                        pci.finalize_evidence(output, result, (), None)
+                else:
+                    pci.finalize_evidence(output, result, (), primary)
+            saved = json.loads((output / 'summary.json').read_text())
+            self.assertEqual(saved['status'], 'PASS' if mode == 'normal' else 'FAIL')
+            self.assertEqual(saved['seed_disk_sha256'], expected)
+            if mode in ('hash_failure', 'changed', 'unknown_exit'):
+                self.assertEqual(saved['evidence_errors'][0]['path'], 'committed.raw')
+            if mode == 'primary':
+                self.assertEqual(saved['seed_image_observed']['status'], 'UNKNOWN')
+                self.assertEqual(str(primary), 'original failure')
+
+    def test_final_seed_identity_matches(self):
+        self.exercise('normal')
+
+    def test_final_seed_hash_failure_cannot_pass(self):
+        self.exercise('hash_failure')
+
+    def test_final_seed_changed_cannot_pass(self):
+        self.exercise('changed')
+
+    def test_final_seed_unknown_exit_cannot_pass(self):
+        self.exercise('unknown_exit')
+
+    def test_final_seed_failure_preserves_primary(self):
+        self.exercise('primary')
