@@ -1,0 +1,60 @@
+{
+  "artifact_kind": "delivery_document_quality_record_not_formal_verdict",
+  "date": "2026-12-06",
+  "docx": "CyxiaOS-V0.30.3_G1契约与验证准备.docx",
+  "docx_sha256": "1ced9071eea1a611f22f7998160c94a67e21762a3d2e91c098f4baf1065dcd0b",
+  "markdown_sha256": "fb5f91ea3550f49fd602a24cf035bfff5834ef4b70f15770ac9a569a9a80aade",
+  "render_pdf_sha256": "ee88ad67a8dc164ba7027da5cb9a91f05013c6345218fa0253b5293382a5d82e",
+  "render_pdf_pages": 17,
+  "actual_full_resolution_pages_viewed": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+  ],
+  "all_pages_viewed": true,
+  "review_records": [
+    {
+      "path": "visual_root_pages.json",
+      "sha256": "de810fcb26a1ac68f2f6c214cdd3210a01d78a3d646bb3804935787b23e99d7f"
+    },
+    {
+      "path": "visual_core_pages.json",
+      "sha256": "1bb1fe38634d417f7a1ea76ecf4885fd4b64c0496ec611b5c47dc262d7fa230d"
+    },
+    {
+      "path": "visual_security_pages.json",
+      "sha256": "21af2a3fb4c0dae46bb943af597ebc9446e397524455778a9e71bd6ac6350c9f"
+    },
+    {
+      "path": "visual_validation_pages.json",
+      "sha256": "3eb5b0dda0e1ce2bcfbeb11026c4cd83d5724d178eca4a26daa40b30c2af61a0"
+    }
+  ],
+  "blocking_layout_issues": 0,
+  "minor_observations": [
+    {
+      "pages": [
+        9,
+        10
+      ],
+      "description": "CDCF-T02在连字符后跨页，字符完整，不阻塞阅读。"
+    }
+  ],
+  "ordered_text_and_table_fidelity_passed": true,
+  "fidelity_record_sha256": "d76b60f0752b58a2e6cf7e1c23e9d78bfb715f44de54953e34fbff76ef040d7b",
+  "scope": "Document rendering and content fidelity only. No native implementation or formal gate claim."
+}

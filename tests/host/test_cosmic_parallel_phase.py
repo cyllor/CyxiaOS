@@ -19,11 +19,13 @@ class CosmicParallelPhase(unittest.TestCase):
     def test_fast_peer_cannot_truncate_the_session_child_quantum(self):
         source = (ROOT / 'kernel/src/desktop/user/parallel.rs').read_text()
         phase = function(source, 'if tickets.iter().any(Option::is_some)')
+        first_cpu = source.index('const FIRST_PHASE_CPU:')
+        cpu_mapping = source[first_cpu:source.index(';', first_cpu) + 1]
         template = (ROOT / 'tests/host/cosmic_parallel_phase_harness.rs').read_text()
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             rust = directory / 'phase.rs'
-            rust.write_text(template.replace('// PRODUCTION_PHASE', phase))
+            rust.write_text(cpu_mapping + '\n' + template.replace('// PRODUCTION_PHASE', phase))
             for session in (True, False):
                 with self.subTest(session=session):
                     binary = directory / ('session' if session else 'legacy')

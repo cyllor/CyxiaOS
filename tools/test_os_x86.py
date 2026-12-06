@@ -23,6 +23,19 @@ def runtime_elf():
     return bytes(raw)
 
 class RuntimeElf(unittest.TestCase):
+    def test_legacy_os_images_keep_their_original_format_and_cannot_claim_driver_evidence(self):
+        features = ['os-runtime']
+        legacy = os_x86.build_argv('cargo', 'release', features, version=3)
+        self.assertNotIn('--message-format=json-render-diagnostics', legacy)
+        self.assertIn('--message-format=json-render-diagnostics',
+                      os_x86.build_argv('cargo', 'release', features))
+        # A physical/virtual image accepted by the legacy loader may have no section table.
+        os_x86.validate_driver_evidence(runtime_elf(), dict(version=3, sources={}), None)
+        for manifest in (dict(version=3, sources={}, cdcf={}),
+                         dict(version=3, sources={os_x86.cdcf_dpt.POLICY: '0' * 64})):
+            with self.assertRaisesRegex(ValueError, 'legacy OS manifest'):
+                os_x86.validate_driver_evidence(runtime_elf(), manifest, None)
+
     def test_larger_catalog_file_read_requires_the_explicit_runtime_bound(self):
         raw = runtime_elf() + bytes(256 * 1024**2 + 1 - len(runtime_elf()))
         with self.assertRaisesRegex(ValueError, 'file budget'):

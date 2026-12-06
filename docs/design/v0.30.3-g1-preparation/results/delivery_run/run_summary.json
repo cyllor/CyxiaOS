@@ -1,0 +1,103 @@
+{
+  "artifact_kind": "preparation_run_not_formal_verdict",
+  "run_id": "V303-preparation-20261206T082220Z",
+  "prepared_at_utc": "2026-12-06T08:22:21.985825+00:00",
+  "python_version": "3.12.16",
+  "runner_sha256": "7ebc8fe01f4efc5b237fb96a879e9dbbd5154bfcd383eb66d961cd2d44c65304",
+  "auxiliary_execution_succeeded": true,
+  "models": 6,
+  "finite_reachable_states": 23376,
+  "finite_edges_checked": 335019,
+  "deliberate_mutations_detected": 16,
+  "preparation_metadata_valid": true,
+  "validator_fixture_count": 28,
+  "cli_negative_cases": 3,
+  "identity_count": 207,
+  "open_freeze_check_items": 72,
+  "unbound_deployment_parameters": 14,
+  "formal_MODEL_CHECK_status": "NOT_RUN",
+  "native_runtime_status": "NOT_RUN",
+  "formal_gates": {
+    "G0": "REVIEW_PENDING",
+    "G1": "NOT_READY",
+    "G2": "NOT_RUN",
+    "G3": "NOT_RUN",
+    "G4-QEMU": "NOT_RUN",
+    "G5-ARCH": "NOT_RUN"
+  },
+  "commands": [
+    {
+      "stage": "core",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/models/core_models.py",
+        "--output",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/results/delivery_run/core_model_results.json"
+      ],
+      "returncode": 0,
+      "stdout_sha256": "934ec9ba7d3f929e015e9860f82fcbc95d5cee2d1c4200cefce432c720ab67ee",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "security",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/models/security_models.py",
+        "--output",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/results/delivery_run/security_model_results.json"
+      ],
+      "returncode": 0,
+      "stdout_sha256": "b82d8f35c22f56623a6feeee10fbea8433861aabb88a804adcf8efe73a688296",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "preparation_validator",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/tools/validate_preparation.py",
+        "--register",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/contracts/freeze_register.json",
+        "--inventory",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/contracts/inherited_199.json",
+        "--candidates",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/contracts/candidates_8.json",
+        "--records",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/results/delivery_run/preparation_records.json",
+        "--evidence-root",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包",
+        "--self-test",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/contracts/fixtures.json",
+        "--output",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/results/delivery_run/preparation_validation.json"
+      ],
+      "returncode": 0,
+      "stdout_sha256": "68f93e8acce90d9a656d1fbc67697be0c2b6286aa8b350fc6e1f4b3f37ac4495",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "cli_negative_checks",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/tools/check_cli_fail_closed.py",
+        "--inputs-dir",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/contracts",
+        "--validator",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/tools/validate_preparation.py",
+        "--output",
+        "/workspace/scratch/0c4d84b809bd/v0303_g1_work/output/CyxiaOS-V0.30.3_G1准备包/results/delivery_run/cli_negative_results.json"
+      ],
+      "returncode": 0,
+      "stdout_sha256": "56e95f685578a71088e94f874f2b0469c2d7557e3c080a4d33ba5b1fe6f4b575",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "notes": [
+    "State/edge counts describe six reduced models, not system performance or proof at arbitrary scale.",
+    "The 72 open entries are nine interface families times eight check dimensions, not 72 distinct defects.",
+    "Model and property checker share a file; formal independent-oracle and native evidence remain open."
+  ]
+}

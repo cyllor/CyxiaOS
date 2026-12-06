@@ -6,13 +6,14 @@ import ast
 import os
 from pathlib import Path
 import subprocess
+import cdcf_dpt
 import x86_64 as pc
 import cosmic_applet_object_profile_v1 as applet_objects
 from build_sources import code_source_map, build_cache_context
 from native_session import native_lease, idle_native_host, DEFAULT_NATIVE_LOCK
 
 ROOT = pc.ROOT
-VERSION = 3
+VERSION = 4
 CONTROL_PLANE_ENV = 'CYXIA_CONTROL_PLANE'
 # The high-half image needs the large code model, but encoded flags replace
 # Cargo's tracked target rustflags, including its required serial crypto backend.
@@ -64,11 +65,13 @@ def cache_sources(sources, features, prefix, inputs, control_plane):
                 features=features, sysroot=prefix, control_plane=control_plane)),
             **{'@os-input/' + name: digest for name, digest in inputs.items()}}
 
-def build_argv(cargo, profile, features):
+def build_argv(cargo, profile, features, *, version=VERSION):
     pc.require(profile in ('dev', 'release'), 'unsupported OS build profile')
     command = [cargo, 'build', '--locked', '--offline', '-p', 'cyxia-kernel',
                '--bin', 'cyxia-kernel', '--target', pc.TARGET, '--no-default-features',
                '--features', ','.join(features)]
+    if version >= 4:
+        command.append('--message-format=json-render-diagnostics')
     return command + (['--release'] if profile == 'release' else [])
 
 def build_environment(cache, cc, prefix, *, control_plane='on'):
@@ -151,14 +154,29 @@ def build(output, *, profile='dev', graphics=False, ported=False, extras=(), sys
                         build_argv=command, cache=cache, ram_mib=1024, cpus=4,
                         elf=pc.inspect_elf(raw, runtime=True, max_file_bytes=kernel_file_limit(features)),
                         artifacts={'kernel.elf': pc.sha_bytes(raw), 'boot.bin': pc.sha_bytes(flat)},
+                        cdcf=cdcf_dpt.package_receipt(raw, ROOT, cdcf_dpt.compiler(rustc),
+                                                     output / 'build.log', expected_control_plane=control_plane),
                         full_os_verified=False, cosmic_session_verified=False)
         pc.write_json(output / 'build-manifest.json', manifest)
         return manifest
 
+def validate_driver_evidence(raw, manifest, rustc):
+    if manifest['version'] == 3:
+        # Historical evidence may predate the stamp. The caller requires the
+        # exact original source, producer, toolchain, command and artifact bytes.
+        pc.require('cdcf' not in manifest and cdcf_dpt.POLICY not in manifest['sources']
+                   and not cdcf_dpt.has_stamp(raw),
+                   'legacy OS manifest cannot claim or downgrade CDCF evidence')
+        return
+    pc.require(manifest['version'] == VERSION, 'unsupported OS build contract')
+    cdcf_dpt.verify_receipt(raw, ROOT, cdcf_dpt.compiler(rustc), manifest.get('cdcf'),
+                            expected_control_plane=manifest['control_plane'])
+
 def validate_build(directory, *, cc='clang'):
     directory = Path(directory).resolve(strict=True)
     manifest = pc.read_json(directory / 'build-manifest.json')
-    pc.require(manifest.get('version') == VERSION and manifest.get('target') == pc.TARGET
+    version = manifest.get('version')
+    pc.require(version in (3, VERSION) and manifest.get('target') == pc.TARGET
                and manifest.get('status') == 'BUILT_NOT_RUN' and manifest.get('rustflags') == RUSTFLAGS
                and manifest.get('ram_mib') == 1024 and manifest.get('cpus') == 4,
                'unsupported OS build contract')
@@ -193,13 +211,15 @@ def validate_build(directory, *, cc='clang'):
     pc.require(manifest.get('cc') == dict(path=cc_path, sha256=pc.sha(cc_path), version=pc.version(cc_path)),
                'OS C compiler mismatch')
     build_environment(cache, cc_path, prefix, control_plane=control_plane)
-    pc.require(manifest.get('build_argv') == build_argv(cargo, manifest.get('profile'), features), 'OS build argv mismatch')
+    pc.require(manifest.get('build_argv') == build_argv(cargo, manifest.get('profile'), features, version=version),
+               'OS build argv mismatch')
     raw = pc.bounded_bytes(directory / 'kernel.elf', kernel_file_limit(features))
     flat = pc.boot_image(raw, runtime=True, max_file_bytes=kernel_file_limit(features))
     pc.require(pc.bounded_bytes(directory / 'boot.bin', 512 * 1024 * 1024) == flat, 'OS load image mismatch')
     pc.require(manifest.get('elf') == pc.inspect_elf(raw, runtime=True, max_file_bytes=kernel_file_limit(features)) and
                manifest.get('artifacts') == {'kernel.elf': pc.sha_bytes(raw), 'boot.bin': pc.sha_bytes(flat)},
                'OS ELF identity mismatch')
+    validate_driver_evidence(raw, manifest, rustc)
     return manifest
 
 def launch_argv(qemu, image, *, accel='tcg', display='none', disk=None, qmp=None,

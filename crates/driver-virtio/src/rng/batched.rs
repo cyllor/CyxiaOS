@@ -12,6 +12,7 @@ pub struct BatchedRng {
     ready: [Option<(Token, usize, usize)>; MAX_CHAINS],
     pool: [[u8; 256]; MAX_CHAINS],
     failed: bool,
+    payload_copy_bytes: u64,
     last_completed: u64,
     hooks: Option<(NotifyRequest, NotifyFeedback)>,
     command_version: u64,
@@ -38,12 +39,25 @@ impl BatchedRng {
         Self::attach_native_with_checkpoint(t, memory, p, &mut || Ok(()))
     }
 
+    /// Diagnostic split-ring port on a separately claimed modern MMIO entropy
+    /// function. Missing EVENT_IDX fails negotiation before any queue is armed.
+    #[cfg(feature = "linux-ring-compat")]
+    pub fn attach_linux_event_index(
+        mut transport: Transport,
+        memory: &'static mut BatchMemory,
+        platform: &impl Platform,
+    ) -> Result<Self, Error> {
+        transport.negotiate_linux_event_index(platform)?;
+        Self::activate(transport, memory, platform)
+    }
+
     pub fn attach_native_with_checkpoint(
         mut t: Transport,
         memory: &'static mut BatchMemory,
         p: &impl Platform,
         checkpoint: &mut dyn FnMut() -> Result<(), Error>,
     ) -> Result<Self, Error> {
+        t.require_native_profile()?;
         t.observe_mmio_reset(4, &[0], p, &mut *checkpoint)?;
         checkpoint()?;
         t.negotiate_version_one(p)?;
@@ -65,6 +79,7 @@ impl BatchedRng {
             ready: [None; MAX_CHAINS],
             pool: [[0; 256]; MAX_CHAINS],
             failed: false,
+            payload_copy_bytes: 0,
             last_completed: 0,
             hooks: None,
             command_version: 0,
@@ -80,6 +95,18 @@ impl BatchedRng {
     }
     pub fn capacity(&self) -> usize {
         self.queue.capacity()
+    }
+    /// Live device generation, queue generation and verified used-ring
+    /// completions for the interrupt supervisor of this exact mapped function.
+    pub fn irq_progress(&self, mapping: usize) -> Result<(u32, u32, u64), Error> {
+        if self.failed {
+            return Err(Error::Device);
+        }
+        self.queue.irq_progress(&self.transport, mapping)
+    }
+    /// CPU copies of valid entropy payload, excluding DMA and buffer clearing.
+    pub fn payload_copy_bytes(&self) -> u64 {
+        self.payload_copy_bytes
     }
     pub fn current_batch(&self, now: u64) -> u8 {
         self.queue.current_batch(now)
@@ -160,6 +187,8 @@ impl BatchedRng {
                 }
             };
             let at = usize::from(c.token.slot);
+            // Queue::poll has copied the returned descriptor into out.
+            self.payload_copy_bytes = self.payload_copy_bytes.saturating_add(c.len as u64);
             if c.len == 0
                 || !self.pending[at].is_some_and(|(t, _)| t == c.token)
                 || self.ready[at].is_some()
@@ -169,6 +198,7 @@ impl BatchedRng {
             }
             self.pending[at] = None;
             self.pool[at][..c.len].copy_from_slice(&out[..c.len]);
+            self.payload_copy_bytes = self.payload_copy_bytes.saturating_add(c.len as u64);
             out.fill(0);
             self.ready[at] = Some((c.token, 0, c.len));
             self.last_completed = self.last_completed.max(c.version);
@@ -205,6 +235,7 @@ impl BatchedRng {
             };
             let n = (out.len() - done).min(available);
             out[done..done + n].copy_from_slice(&self.pool[at][offset..offset + n]);
+            self.payload_copy_bytes = self.payload_copy_bytes.saturating_add(n as u64);
             self.pool[at][offset..offset + n].fill(0);
             done += n;
             if n == available {
@@ -218,6 +249,14 @@ impl BatchedRng {
             }
         }
         self.report(p, false);
+        if done != 0 && self.queue.free() == self.capacity() {
+            // The last consumer released the entire wave. Let the device refill
+            // during the interval before the next nonblocking reader arrives.
+            // Bytes already delivered remain valid if the next submission fails.
+            if self.prefetch(p).is_err() {
+                self.fail(p);
+            }
+        }
         Ok(done)
     }
     pub fn fill(&mut self, out: &mut [u8], p: &impl Platform) -> Result<(), Error> {
@@ -243,6 +282,7 @@ impl BatchedRng {
             core::hint::spin_loop();
         }
         out.copy_from_slice(&staged[..done]);
+        self.payload_copy_bytes = self.payload_copy_bytes.saturating_add(done as u64);
         staged.fill(0);
         Ok(())
     }
@@ -299,6 +339,7 @@ mod tests {
                 ready: [None; 8],
                 pool: [[0; 256]; 8],
                 failed: false,
+                payload_copy_bytes: 0,
                 last_completed: 0,
                 hooks: None,
                 command_version: 0,
@@ -391,6 +432,22 @@ mod tests {
         assert_eq!(r.try_fill(&mut out, &p), Ok(32));
         assert_eq!(out[31], 31);
         assert_eq!(r.queue.free(), 0);
+    }
+    #[test]
+    fn last_consumed_byte_starts_next_wave_without_a_reader() {
+        let (mut rng, platform, memory) = fixture();
+        rng.prefetch(&platform).unwrap();
+        unsafe { all_complete(memory) };
+        for slot in 0..rng.capacity() {
+            let mut bytes = [0; 256];
+            assert_eq!(rng.try_fill(&mut bytes, &platform), Ok(256));
+            assert_eq!(bytes[0], (slot * 17) as u8);
+        }
+        assert!(rng.pending.iter().take(rng.capacity()).all(Option::is_some));
+        assert!(rng.ready.iter().all(Option::is_none));
+        let mut untouched = [0xa5; 8];
+        assert_eq!(rng.try_fill(&mut untouched, &platform), Ok(0));
+        assert_eq!(untouched, [0xa5; 8]);
     }
     #[test]
     fn silent_device_retains_all_dma_and_never_fills_output() {

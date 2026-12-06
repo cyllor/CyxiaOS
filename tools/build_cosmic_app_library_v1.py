@@ -10,6 +10,7 @@ import build_cosmic as base
 from build_cosmic_bg_v1 import prepare_wayland
 from build_cosmic_comp_linux import metadata_identity
 import cosmic_applet_hosts_v1 as applet_hosts
+import cosmic_native_client_damage as client_damage
 from cosmic_notifications_elf import inspect_full_os_elf
 import cosmic_notifications_static_v1 as static_source
 from native_session import DEFAULT_NATIVE_LOCK, idle_native_host, native_lease
@@ -93,6 +94,7 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         report = base.perform_build(source, record, recipe, RECIPE, output, sdk, cache, profile, 2,
                                     prepare_source=prepare_native, inspect_dependencies=metadata_identity,
+                                    post_patch_source=lambda stage, cache: client_damage.apply(stage, cache, 'app'),
                                     bundle_static_archives=True,
                                     inspect_image=lambda path: inspect_full_os_elf(path, profile)['executable'])
         verify_launch_adapter(report)

@@ -1,0 +1,48 @@
+{
+  "normalized_graph_sha256": "c1e03a07b414daaa0872790078c2dcdb33a9a6e22e5797f060c5b42817f711da",
+  "compositor_commit": "41497b42d9744d9963c4c6d17e8add49489b45ee",
+  "smithay_source": "git+https://github.com/smithay/smithay.git?rev=e3d461a#e3d461a057ba244d213a8498ec372b0799cca103",
+  "damage_module": "src/backend/renderer/damage/mod.rs",
+  "damage_before": "2a45d5e4b5c9f5446297a12694ac755a2c4672ff07117e890bbfc2e34035283f",
+  "damage_after": "d6ac6c3ed2f3ab9bc5775162ded8b91c4adf254879c8a417a60686fff32f7b42",
+  "sampler_module": "src/backend/renderer/pixman/mod.rs",
+  "sampler_before": "86c2a2e73c8300ef9c9594742e6b3a4e287cab0c8d578ae69c0ac972a0679cb9",
+  "sampler_after": "174ee75e0683dc172d8f05e5c07e81e15d408294db4e14e9cae2c95bab613f06",
+  "compositor_sources": {
+    "src/backend/cyxia/mod.rs": {
+      "before": "5993fe73a985f09dba242dd71af8b7e19084601f7a9005d0363757bff4207782",
+      "after": "c173ec118cb685bb35eedca23b4381cd29a7c06b55813a06dc06f4ad5f5b08f6"
+    },
+    "src/backend/render/mod.rs": {
+      "before": "accc284af55616f27b55298f2ffe3352caa64600478ccd9c7fe0c24064a18b58",
+      "after": "3dc8d84879cd9172938f08cef641d6e851b4bf55bcab4ed319829015788e6802"
+    },
+    "src/wayland/handlers/image_copy_capture/mod.rs": {
+      "before": "6ae024c7e9467f7d21b92c4832583c48e49b74e4ec29bb62444eb930bd3ceea4",
+      "after": "e6cd66c7e6089e074d4c2c9d67800ad31dc1081a0f51ce7c8fca706f37b12058"
+    },
+    "src/wayland/handlers/image_copy_capture/user_data.rs": {
+      "before": "233f3f0f39fbda1d2f692e772185ad49fcb49940afc8afd02c341499c9d92d57",
+      "after": "0b2def5a8dfdc31debd1eb0b027b52e7dce75811f146f1936c01baa9430b32e4"
+    },
+    "Cargo.toml": {
+      "before": "482b372acc5c20a0f487607b36ac69b4754d6b212f678b6a8e61d3f64ef16ad3",
+      "after": "9aa62fc0fbf8cca158239c8ce7e9d2433ddd9a308a612fe7bdcc2efbe69048e3"
+    },
+    "Cargo.lock": {
+      "before": "ecfa6705314e3821534170a01afd5014478fd4800bd699abb7ccd04b7dfb34b8",
+      "after": "47ad0e1a9b127f3d61e27fab61c4eb1c1d10bad48cc1806d7d034949c6347127"
+    }
+  },
+  "scanout_sources": {
+    "src/backend/cyxia/mod.rs": {
+      "before": "c173ec118cb685bb35eedca23b4381cd29a7c06b55813a06dc06f4ad5f5b08f6",
+      "after": "445dca70cedd6c11dc05596c4a9cbb3ad7bbc6725c147dd37ea951044bb13718"
+    },
+    "src/backend/cyxia/native/presentation.rs": {
+      "before": "0da87ba736cc376b5a8466ed6143bbe44ee5300f3066e2a23cf93a9a9bef9338",
+      "after": "da7fb66c1c2262e22ad20b9742e362a2c93f2364194e7f3d592e61d47f467185"
+    }
+  },
+  "scanout_sha256": "f19f13081ec2d597fd9c0a6f793a1f7ae55e493790e98c07396c79baea217880"
+}

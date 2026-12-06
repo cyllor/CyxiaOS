@@ -261,9 +261,54 @@ fn runtime_batch_actual_rx_prepass_failure_does_not_publish_that_table() {
     for page in 3..5 { assert_eq!(runtime::current_phase(PA + page * 4096), Phase::Transition); }
     assert!(!runtime::zero_eligible(PA, 5 * 4096));
     drop(owner);
-    runtime::fail_fence_at(u64::MAX);
+    runtime::clear_observations();
     crate::production_process_arch::make_writable(crate::HIGH + PA, 5 * 4096).unwrap();
+    assert_eq!(runtime::operations(), (4, 4)); // The writable hole splits two transactions.
     assert!(runtime::zero_eligible(PA, 5 * 4096));
+}
+
+#[test]
+fn runtime_batch_retiring_long_code_runs_bounds_each_transaction_and_recovers_after_a_tail_timeout() {
+    let _lock = runtime::TEST.lock().unwrap();
+    runtime::reset();
+    let base = crate::HIGH + PA;
+    let bytes = 513 * 4096;
+    crate::production_process_arch::publish_code(base, bytes).unwrap();
+    runtime::clear_observations();
+    runtime::fail_fence_at(4); // The second fence for the final page.
+    assert_eq!(crate::production_process_arch::make_writable(base, bytes), Err(crate::Errno::Io));
+    assert_eq!(runtime::operations(), (513, 4));
+    assert!(runtime::zero_eligible(PA, 512 * 4096));
+    let tail = PA + 512 * 4096;
+    assert_eq!(runtime::current_phase(tail), Phase::Transition);
+    assert_eq!(runtime::writable_views(tail), (true, true, false));
+    assert!(!runtime::zero_eligible(PA, bytes));
+    runtime::clear_observations();
+    crate::production_process_arch::make_writable(base, bytes).unwrap();
+    assert_eq!(runtime::operations(), (1, 2));
+    assert!(runtime::zero_eligible(PA, bytes));
+}
+
+#[test]
+fn runtime_batch_retirement_checks_the_last_executable_alias_before_changing_any_page() {
+    let _lock = runtime::TEST.lock().unwrap();
+    runtime::reset();
+    let base = crate::HIGH + PA;
+    let bytes = 3 * 4096;
+    crate::production_process_arch::publish_code(base, bytes).unwrap();
+    let (_memory, mut space) = new_space(8);
+    space.map(VA, PA + 8192, UserPermissions::RX).unwrap();
+    runtime::clear_observations();
+    assert_eq!(crate::production_process_arch::make_writable(base, bytes), Err(crate::Errno::Io));
+    assert_eq!(runtime::operations(), (0, 0));
+    for page in 0..3 {
+        assert_eq!(runtime::current_phase(PA + page * 4096), Phase::StableSealed);
+        assert_eq!(runtime::writable_views(PA + page * 4096), (false, false, false));
+    }
+    drop(space);
+    crate::production_process_arch::make_writable(base, bytes).unwrap();
+    assert_eq!(runtime::operations(), (3, 2));
+    assert!(runtime::zero_eligible(PA, bytes));
 }
 
 #[test]
@@ -395,7 +440,7 @@ fn runtime_batch_rx_partial_hardware_failures_keep_whole_range_pending_until_rec
         assert!(!runtime::zero_eligible(PA, 12288));
         runtime::clear_observations();
         crate::production_process_arch::make_writable(crate::HIGH + PA, 12288).unwrap();
-        assert_eq!(runtime::operations(), (3, 6)); // Both real protocol fences per page.
+        assert_eq!(runtime::operations(), (3, 2)); // Both protocol fences span the contiguous run.
         assert!(runtime::zero_eligible(PA, 12288));
         // This fixture observes zero eligibility, not a real GrantLedger/free.
         // The separate actual-clear harness verifies fatal-before-zero/release.

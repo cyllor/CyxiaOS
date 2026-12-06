@@ -102,13 +102,24 @@ pub fn run(info: &PcBootInfo) -> ! {
         .expect("PC PCI discovery");
     let _ = writeln!(out, "PCI_READY virtio={} completion=polling", devices.count());
     crate::clock::init();
-    crate::entropy::init_transport(devices.take(4).expect("RNG PCI resources"));
-    crate::storage::init_transports(devices.take(2).expect("block PCI resources"));
+    use cyxia_contracts::virtio::NativeDevice;
+    let mut take = |kind| match devices.take(kind) {
+        Ok(transport) => transport,
+        Err(crate::devices::BindError::Ambiguous) => {
+            let _ = writeln!(out, "PCI_BIND_REJECTED kind={kind:?} error=Ambiguous");
+            None
+        }
+        Err(crate::devices::BindError::Hardware(error)) => {
+            panic!("PCI bind {kind:?} failed with {error:?}")
+        }
+    };
+    crate::entropy::init_transport(take(NativeDevice::Entropy));
+    crate::storage::init_transports(take(NativeDevice::Block));
     #[cfg(feature = "graphics")]
     {
-        let display = devices.take(16).expect("GPU PCI resources");
-        let keyboard = devices.take(18).expect("input PCI resources");
-        let pointer = devices.take(18).expect("input PCI resources");
+        let display = take(NativeDevice::Display);
+        let keyboard = take(NativeDevice::Input);
+        let pointer = take(NativeDevice::Input);
         crate::graphics::init_transports([display, keyboard, pointer].into_iter().flatten());
     }
     crate::machine::runtime::release_aps(crate::machine::dispatch::worker).expect("OS CPU release");

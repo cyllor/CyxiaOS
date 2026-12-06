@@ -15,6 +15,25 @@ impl FrameMeta {
 }
 
 impl Ledger<'_> {
+    /// Read-only confirmation for a stopped device retaining its permanent DMA
+    /// aperture. Rebinding cannot change the physical owner or pin counters.
+    pub fn confirms_static_dma(&self, span: Range<u64>, owner: Owner) -> bool {
+        if !owner.valid()
+            || !span.start.is_multiple_of(PAGE)
+            || !span.end.is_multiple_of(PAGE)
+            || !self.statically_pinned(span.clone(), StaticClass::Arena)
+        {
+            return false;
+        }
+        let first = ((span.start - self.base) / PAGE) as usize;
+        let last = ((span.end - self.base) / PAGE) as usize;
+        self.rows[first..last].iter().all(|row| {
+            row.is_static_dma()
+                && row.owner_slot == owner.slot
+                && row.owner_generation == owner.generation
+        })
+    }
+
     /// Assign the exact, permanently reserved queue pages to one device
     /// generation before it can observe their addresses. The DMA reference
     /// accounts for the queue's permanently assigned aperture. The queue
@@ -94,7 +113,18 @@ mod tests {
         let mut ledger = Ledger::initialize_static_sparse(&mut rows, BASE, &regions).unwrap();
         let before = ledger.inventory().unwrap();
         let rx = BASE..BASE + 2 * PAGE;
+        assert!(!ledger.confirms_static_dma(rx.clone(), NET_RX));
         assert_eq!(ledger.claim_static_dma(rx.clone(), NET_RX), Ok(()));
+        assert!(ledger.confirms_static_dma(rx.clone(), NET_RX));
+        assert!(!ledger.confirms_static_dma(rx.clone(), NET_TX));
+        assert!(!ledger.confirms_static_dma(
+            rx.clone(),
+            Owner {
+                generation: 2,
+                ..NET_RX
+            }
+        ));
+        assert!(!ledger.confirms_static_dma(BASE..BASE + 3 * PAGE, NET_RX));
         assert!(ledger.statically_pinned(rx.clone(), StaticClass::Arena));
         assert_eq!(ledger.claim_static_dma(rx, NET_RX), Err(Error::Conflict));
         assert_eq!(

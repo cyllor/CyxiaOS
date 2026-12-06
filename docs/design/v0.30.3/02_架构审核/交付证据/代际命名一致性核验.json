@@ -1,0 +1,180 @@
+{
+  "scope": "16 current volumes plus generated compatibility summary; historical sources unchanged",
+  "files_scanned": 16,
+  "match_count": 29,
+  "status": "FINAL_NAMING_CLOSURE_COMPLETE",
+  "matches": [
+    {
+      "file": "SAD-00_总体架构设计.md",
+      "line": 161,
+      "text": "控制器或发布者故障按 scope 提升 authority_epoch 并使旧凭证失效；保护域重建恢复同一逻辑职责，CPU 位置可以变化。新持有者在所有相关执行门确认 fencing、在途义务对账及预算预留完成后取得权利；租约超时本身不是 fencing。运营脑或安全脑独立崩溃后，其受保护重建分别更新 advisor_epoch 或 security_epoch；不提升 controller_epoch，不获得裁决权，也不取消已批准义务。"
+    },
+    {
+      "file": "SAD-00_总体架构设计.md",
+      "line": 340,
+      "text": "14.3 版本字段。cpu_generation 表示 CPU 实例生命周期；topology_epoch 表示拓扑快照；config_epoch 表示已发布配置；authority_epoch 表示授权持有者任期；owner_epoch 表示资源/服务所有者代际；object_generation 防止对象重用；advisor_epoch 仅表示运营脑实例，security_epoch 仅表示安全脑实例。不得相互替代或因重启回绕。语义字段为本版 ICD 设计名，冻结前不假定现有封包已有空间。"
+    },
+    {
+      "file": "01_功能设计/F04_系统调用与IPC.md",
+      "line": 267,
+      "text": "ATTACH先按本地权威一致视图同步有效配置、资源/配额账本、对象/主体代际、权限撤销、计划版本及在途/UNKNOWN，再在实际生效点重验相关版本。同步可用受保护分页及稳定引用，页数/批次受能力与预算限制，变化时重取受影响范围；控制面旧缓存或旧session消息不得恢复已撤销权或重复执行。重接不重置BootEpoch、预算或本地owner/authority/controller；是否新增接入代际字段由独立Schema冻结，不能借用advisor_epoch。"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 31,
+      "text": "| 5 EPOCH_ALLOC / role11 | target_role:u16,reserved:6B,old_role_gen:u64,stop_proof_digest:32B (48B) | new_role_gen:u64,controller_epoch:u64 (16B) | EPOCH_ALLOC 仅允许受保护监督角色按已授权 scope 与角色实例请求；监督角色自身由独立 EL1 恢复入口处理。普通迁核只交接唯一任务 owner，不改变 advisor/security/controller/consumer epoch。实例重建、发布权转移或审计接管必须先 fence 旧能力并按相应协议推进 authority_epoch、owner_epoch 或该实例代际；同一恢复请求幂等。不同作用域或无关角色不得因 CPU 编号变化共同重置。具体新载荷及失败码待版本化 Schema 冻结，旧布局不能直接表达扩展授权。 role11的必要监督和代际管理由本地底座独立承载；普通接入或脱离不触发资源权威、controller或owner代际重置。 |"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 177,
+      "text": "LEGACY-V0301-WIRE AdviceEnvelope v1 固定布局如下；100 ms 是参考期限，旧字段自身不含完整 scope/config/authority/budget 绑定。新部署必须通过 §6.4 的已冻结 ControlBinding 与端点能力关联并验证；缺关联、跨配置混用或未知 Schema 拒绝，不占用 reserved 位补造字段。AdviceEnvelope v1通过有界本地IPC提交，小端无填充固定152字节：magic:u32=0x43594131、abi:u16=1、header_len:u16=152；随后按序为advisor_epoch、advice_seq、snapshot_seq、target_id、target_generation、ledger_generation、core_generation、expires_local_ns、active_model_generation共9个u64；domain_id、action_kind、recommended_index、candidate_count共4个u16；最后model_hash与candidate_set_hash各32字节。无尾部；candidate_count为1..32，推荐索引须在已登记候选集中，expires_local_ns≤快照采集时刻+100 ms。advisor_epoch由受保护监督者在建议服务实例建立时分配，advice_seq在该实例内单调且不回绕；模型不能自授或复用代际。AdviceKey=(boot_epoch,advisor_epoch,advice_seq)，同键异摘要拒绝，旧代际或过期建议不采用。来源由受保护发送端点确定，正文的角色名或键不授予能力；回执只表示ADVICE_RECORDED、REJECTED或EXPIRED，不能写成APPLIED。输入、整数得分和推理计费按AdviceKey另记有界证据。"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 189,
+      "text": "advice_present=0时advisor_epoch、advice_seq、advice_model_generation全0，recommended_index=0xffff；为1时均有效非零，推荐索引匹配已登记AdviceEnvelope、当前Active且未过期。allowed_mask bit i对应本次candidate_set_hash所绑定的索引i，超出candidate_count的位全0，非空；fallback_index与selected_index均置位。choice_policy=2时集合仅含许可下一候选、fallback=selected。source0选择fallback；source1选择recommended且在集合中；任何不满足则拒绝登记或按新RULE_ONLY记录回退。登记及PUBLISH均重算集合与fallback并逐字段匹配；改变状态导致集合变化则E_STALE重新裁决，不修改旧决定。RULE_ONLY/AUTHORIZED_TRIAL flags=0且模型字段0；AI_ASSISTED flags=1。同计划不混装。"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 201,
+      "text": "| 16–23 | advisor_epoch:u64 | AdviceKey |"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 240,
+      "text": "| 112–151 | advisor_epoch；advice_seq；advice_model_generation；trial_permit_id；decision_expires_local_ns | 五个u64；AdviceKey隐含同boot_epoch；最后一项等于对应PolicyEnvelope受理期限 |"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 322,
+      "text": "模型发布门按模型/作用域的实际依赖集组织；多个 scope 共享一个模型时覆盖该共享依赖，独立模型不要求全系统单门。下列 100/300 窗为 REF-A53-QEMU-4 许可模板值。独立模型管理角色与EL1登记单调且不回绕的active_model_generation，它与controller_epoch、advisor_epoch、core_generation分别计数。模型晋升/回退及引用模型证据的计划PUBLISH在同一提交门核验，原子更新Active模型hash并提升generation；旧代际未采用建议及未发布辅助计划返回E_STALE，即使模型A→B→A且hash相同也不能复活。flags=0的规则/授权试验计划不依赖模型代际，模型切换不得阻止本地合法规则路径；这不豁免控制面来源新提案的接入校验，RULE_ONLY和AUTHORIZED_TRIAL均不得在OFF提交后借flags=0新受理。已发布计划及义务仍按原DecisionRecord和apply_id完成。AI_ASSISTED仅引用当前Active。Canary候选在独立TrialPermit下采用source=AUTHORIZED_TRIAL、flags=0；候选评分仅供评估，不以试验固定顺序冒称AI因果生效。许可绑定候选模型hash/代际、D15目标、固定候选顺序和窗口；100窗/100次，延长累计300窗/300次，每窗一次。Shadow无动作许可。"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 330,
+      "text": "| 运营 AI 大脑（EL0 独立域） | 对已登记 D01–D15 及未来经版本化准入的领域做遥测分析、候选评分和运营建议；保存独立 advisor_epoch / 模型 hash，不能自行扩展领域或能力。 | 提交计划、授资源、创造 CPU 类型/独占核、变更授权拓扑或越过 RuleProfile/独立裁决。 |"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 337,
+      "text": "SecurityFinding 仅为有界安全建议，真实 role7 端点绑定独立 security_epoch、finding_seq、boot_epoch、scope、主体/对象代际、config/authority 依赖、预算 grant 和期限，具体绑定依 §6.4。参考旧 Finding v2 布局仍固定；新能力需独立 Schema。REF-A53-QEMU-4 可配置安全分析 8 ms CPU 时间/100 ms、单项 2 ms、每窗至多 4 条；全部 CPU 聚合，非每核各领一份。过载只丢可选建议。双脑无规则写、授权、发布、执行或私钥权限。"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 343,
+      "text": "| SecurityBrainConfig v2: 0–31（仅旧档，不用于本版调度授权） | LEGACY-V0301-WIRE 原字节：magic:u32=0x43595342；version:u16=2；len:u16=128；boot_epoch:u64；security_epoch:u64；cpu_id:u16=0；mode:u16；max_findings:u16=4；reserved:u16=0。cpu_id=0 为旧不兼容配置含义，本版不得使用该条件固定或授权 CPU；新 Config 必须去除核号授权并版本化。 | 旧模式 0 DISABLED / 1 SHADOW / 2 ASSISTED 保留语义；本版目标配置与资源参数由已授权 DeploymentProfile 绑定，模型不能提升模式或预算。 |"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 346,
+      "text": "| SecurityFinding v2: 0–39 | magic:u32=0x43594644；ver:u16=2；len:u16=192；boot_epoch:u64；security_epoch:u64；finding_seq:u64；snapshot_seq:u64 | 实际端点来源校验、seq单调、不回绕 |"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 353,
+      "text": "FindingDisposition v2固定128B：0 magic:u32=0x43594650，4 ver:u16=2，6 len:u16=128，8 boot_epoch:u64，16 security_epoch:u64，24 finding_seq:u64，32 snapshot_seq:u64，40 processed_ns:u64，48 state:u16，50 reason_code:u16，52 reserved:u32=0，56 model_hash:32B，88 finding_digest:32B，120 reserved:8B=0。仅受保护消费者写入。唯一处置对：(1 RECORDED,0仅观察)；(2 IGNORED,1策略忽略/2背压)；(3 EXPIRED,3超时)；(4 INVALID,4来源epoch不符/5格式摘要不符/6目标快照失效)；(5 REVIEWED,7独立规则不成立/8独立规则成立并进入正常裁决)。真实来源未验证的消息只计DENY，不冒充FindingKey。state5不是批准或APPLIED；独立审计轨迹按FindingKey关联原始证据、匹配rule_id、可空DecisionKey及实际回执；证据缺失不宣称建议促成执行。每键最终处置幂等；记录退休后的迟到副本按 §6.7 的受理水位与保留窗口拒绝，不能因槽已回收而重新排入复核。16槽每槽≤512B（Finding192+Disposition128+≤192索引/待复核元数据），8KiB从512KiB安全工作区中分离为EL1保护预算；满时丢新建议，硬门/恢复照常。遥测仅授权域/局部对象匿名索引、时间窗、计数/容量/时延/错误类别、存在位/摘要；无私钥、正文、其他组身份或全局精确审计/源桶计数。 已受理Finding的受保护处置记录属于底座义务；从安全模型工作区分离的保护预算不得随可选分析进程退出一并释放，须依真实记录寿命退休。"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 361,
+      "text": "以下为保护视图独立候选 Schema，所有 Config 必须取消 CPU 编号授权，并有完整 scope/config/authority/预算绑定；所谓原长度仅候选封包宽度，不表示旧核号语义可复用。8 ms/4 条/16 槽是 REF-A53-QEMU-4 共享聚合预算。保护模型候选SecurityBrainSchema v3：64维形状、量化算子、kind/domain one-hot、公共项、存在位和输出severity映射沿用v2；28..31映射专用field24..27，32..43存在位保留，44..63全0。v3专用Config、ModelManifest、Finding、Disposition保持原长度候选但独立version/hash、输入视图及模型包绑定；不把旧v2模型换头复用。原v2普通风险路径和新v3保护评估可在同一role7内独立配置（无第三AI角色），每窗合计≤8ms、每项≤2ms、至多4条Finding、16×512B评估/复核槽共享，期限与身份绑定不变；按真实来源、view版本、epoch、seq、target_gen、model/config/hash与证据摘要严格核验。每security_epoch的finding_seq跨两个版本统一单调，旧键重试不重复处置。"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 415,
+      "text": "运营 AI 与安全大脑分别由受保护 supervisor 分配独立的 advisor_epoch 与 security_epoch；安全脑代际的规范语义名统一为 security_epoch，与本册 SecurityFinding、Config 和处置记录一致，历史称谓 security_advisor_epoch 不建立第二计数器或新 wire 字段。两脑复用经过分别验证的只读推理代码与受保护采集接口，但仍使用不同端点、模型散列、配置散列、只读快照与不共享的可写工作区。安全 finding 伪造/重放或高严重度不构成授权；验证至少覆盖 SEC-P13、SEC-S12、SEC-N16 和 A03 的跨脑负向断言：一个脑崩溃、洪泛、旧 epoch、模型损坏或尝试篡改另一个脑的建议，不能影响确定性决策/恢复/已授权计划。"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 475,
+      "text": "运营脑实例代际统一称 advisor_epoch，安全脑实例代际统一称 security_epoch。advisor_epoch、security_epoch、接入会话、controller_epoch、authority_epoch 和设备/任务 owner_epoch 分别表示不同生命周期，不能互换。旧文 security_advisor_epoch 仅为历史称谓，不产生第二计数器。普通 CPU 迁移与接入开关不重置这些实例的既有义务；确需重建者依其停止与授权协议更新自己的代际。"
+    },
+    {
+      "file": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "line": 477,
+      "text": "一个建议流的受保护身份包括 boot_epoch、真实发送者/代际、消息类别、分析实例代际及已登记 scope/接入绑定；完整键和摘要由真实端点与 §6.4 上下文建立，不能以模型自报的角色名或 flags 补全。已有 AdviceKey/FindingKey 的 wire 字节保持，新增语义通过独立版本化绑定关联。安全脑 v2/v3 视图仍共享该 security_epoch 下单调 finding_seq，不各开可碰撞的序列。"
+    },
+    {
+      "file": "01_功能设计/F12_并发机制与分片资源账本.md",
+      "line": 227,
+      "text": "ATTACH对当前实际配置、硬容量、各级配额/消费/债务、对象与主体代际、撤销链、desired/applied版本、在途及UNKNOWN构造有界一致视图。采用稳定引用和受保护捕获/分页/增量校验，在提交门重验相关读集与依赖；变化则重采相应范围，不把CP缓存当权威。新的受保护接入会话拒绝旧会话重放；是否需新字段、会话唯一性与跨重启规则由G1冻结，不挪用advisor_epoch或旧reserved位，也不重置owner/authority/controller及预算。"
+    },
+    {
+      "file": "01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "line": 38,
+      "text": "| 运营 AI 辅助服务崩溃或超时 | 本地底座确定性控制器/发布者、合法本地业务、IPC、计时、中断、I/O、必要审计与恢复 | 该服务代际的新建议与未采纳建议；不改变控制器发布权 | 在仍允许且实际接入的控制面内转AI_DISABLED，底座按RuleProfile继续；可按授权隔离/重建辅助服务并更新其advisor_epoch，自检后先回SHADOW，不提升controller_epoch。若desired=false或正在脱离，不因模型故障恢复自动重启整个控制面或改回true；重接入必须另走当前有效接入事务。 |"
+    },
+    {
+      "file": "01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "line": 91,
+      "text": "故障记录区分：模型实例失败仅关闭该建议通道并按许可重建advisor/security epoch；可选控制面会话失效关闭其新提案入口、保留底座本地规则和旧义务；本地底座控制器/发布者真实失效才关闭其scope不安全新计划并恢复必要权威；物理 CPU 失败需枚举其 running/queued 任务、持锁/临界区、per-CPU IRQ/mailbox、设备和引用影响集。不能从“CPU0 故障”推断所有角色都失效，也不能从“有其他 CPU”推断所有状态可迁移。"
+    },
+    {
+      "file": "01_功能设计/F15_验证验收与工程交付.md",
+      "line": 38,
+      "text": "| A15 | 推理超时/建议洪泛、双脑分别停止；跨核并行时分别停止某 scope 的 controller、publisher、role11 与普通预算 allocator。 | 模型故障只隔离对应 advisor/security epoch；正常确定性规则与其他业务继续。控制角色故障在权威门 fence 其旧能力、关闭依赖的新准入、保留在途，按必要范围推进代际并 SAFE_EXEC；role11/allocator 故障不阻断独立闭门/完成/恢复入口。恢复仅重建必要实例，真实停止/锁状态证实后才重派，普通迁核不提升 controller epoch。IRQ 目标可含 CPU0，但必须健康、online、非 draining 且具备能力；旧计划按原键完成/对账，AI 不接管。 |"
+    },
+    {
+      "file": "01_功能设计/F15_验证验收与工程交付.md",
+      "line": 184,
+      "text": "| Judge-P v2 | 本版证据清单还必须关联 scope、subject/object-generation、config/topology/authority/owner epochs、hardware/profile/capability hash 及 semantic_revision；它们放入独立规范证据包，不塞入旧固定 Verdict reserved。可信包清单 hash、task/cap 原始身份、代际、异常 ESR、运行队列；强制 test_id、evidence_class、input_hash、rule_hash、boot_epoch、control_epoch、security_epoch(无则0)、object/stream_generation、原始计数、运行证据路径 | 跨权限、唯一任务 owner、scope/代际和异常断言；原 127 ID 可按声明的 Verdict v4 格式输出；新增 V302 编码使用独立 TestRegistry/Verdict 候选版本，未冻结不伪造 wire 结果。 |"
+    },
+    {
+      "file": "01_功能设计/F15_验证验收与工程交付.md",
+      "line": 185,
+      "text": "| Judge-F v2 | 本版证据清单还必须关联 scope、subject/object-generation、config/topology/authority/owner epochs、hardware/profile/capability hash 及 semantic_revision；它们放入独立规范证据包，不塞入旧固定 Verdict reserved。inode/bitmap/extent/目录完整扫描、txn COMMIT/FLUSH、持久收据；强制 test_id、evidence_class、input_hash、rule_hash、boot_epoch、control_epoch、security_epoch(无则0)、object/stream_generation、原始计数、运行证据路径 | 持久真实状态/目录引用断言；输出 Verdict v4 {test_id, verdict(PASS/FAIL/NOT_RUN), proof_class, checker_version, evidence_digest, reason_code} |"
+    },
+    {
+      "file": "01_功能设计/F15_验证验收与工程交付.md",
+      "line": 186,
+      "text": "| Judge-M v2 | 本版证据清单还必须关联 scope、subject/object-generation、config/topology/authority/owner epochs、hardware/profile/capability hash 及 semantic_revision；它们放入独立规范证据包，不塞入旧固定 Verdict reserved。PTE/ASID/stack guard、页账本、shootdown ACK、pin；强制 test_id、evidence_class、input_hash、rule_hash、boot_epoch、control_epoch、security_epoch(无则0)、object/stream_generation、原始计数、运行证据路径 | 越界/重用/TLB 断言；输出 Verdict v4 {test_id, verdict(PASS/FAIL/NOT_RUN), proof_class, checker_version, evidence_digest, reason_code} |"
+    },
+    {
+      "file": "01_功能设计/F15_验证验收与工程交付.md",
+      "line": 187,
+      "text": "| Judge-N v2 | 本版证据清单还必须关联 scope、subject/object-generation、config/topology/authority/owner epochs、hardware/profile/capability hash 及 semantic_revision；它们放入独立规范证据包，不塞入旧固定 Verdict reserved。SYN-cookie 统计、D12 令牌/源表 LRU、TLS 证据与连接时延；强制 test_id、evidence_class、input_hash、rule_hash、boot_epoch、control_epoch、security_epoch(无则0)、object/stream_generation、原始计数、运行证据路径 | 接入公平/资源限额/身份断言；输出 Verdict v4 {test_id, verdict(PASS/FAIL/NOT_RUN), proof_class, checker_version, evidence_digest, reason_code} |"
+    },
+    {
+      "file": "01_功能设计/F15_验证验收与工程交付.md",
+      "line": 188,
+      "text": "| Judge-D v2 | 本版证据清单还必须关联 scope、subject/object-generation、config/topology/authority/owner epochs、hardware/profile/capability hash 及 semantic_revision；它们放入独立规范证据包，不塞入旧固定 Verdict reserved。协商特性、used ring/提交表、ResetProof、IRQ 轨迹；强制 test_id、evidence_class、input_hash、rule_hash、boot_epoch、control_epoch、security_epoch(无则0)、object/stream_generation、原始计数、运行证据路径 | 设备完成/复位与持页断言；输出 Verdict v4 {test_id, verdict(PASS/FAIL/NOT_RUN), proof_class, checker_version, evidence_digest, reason_code} |"
+    },
+    {
+      "file": "01_功能设计/F15_验证验收与工程交付.md",
+      "line": 189,
+      "text": "| Judge-S v2 | 本版证据清单还必须关联 scope、subject/object-generation、config/topology/authority/owner epochs、hardware/profile/capability hash 及 semantic_revision；它们放入独立规范证据包，不塞入旧固定 Verdict reserved。syscall 保存帧、copy 记录、cap 判定、请求回执；强制 test_id、evidence_class、input_hash、rule_hash、boot_epoch、control_epoch、security_epoch(无则0)、object/stream_generation、原始计数、运行证据路径 | 越权/副作用幂等/泄漏断言；输出 Verdict v4 {test_id, verdict(PASS/FAIL/NOT_RUN), proof_class, checker_version, evidence_digest, reason_code} |"
+    },
+    {
+      "file": "01_功能设计/F15_验证验收与工程交付.md",
+      "line": 208,
+      "text": "| 056–063 | security_epoch:u64（缺省0，不代表可伪造来源） | 必须匹配冻结输入证据 |"
+    }
+  ],
+  "compatibility_summary_matches": [
+    {
+      "file": "02_架构审核/版本兼容矩阵.md",
+      "line": 45,
+      "text": "| advisor_epoch / security_epoch | 运营脑 / 安全脑各自实例 | 确定性授权、发布或已受理义务 |"
+    }
+  ],
+  "source_sha256": {
+    "SAD-00_总体架构设计.md": "9b08ceafb1412473be080003645d747211c3e5e5f3214c18451135aeb9949222",
+    "01_功能设计/F01_原生启动与平台HAL.md": "c9f8d89f9b94e67e1a66db7ba93e8fd5b15bb72b867eb8602a1224c8cc771792",
+    "01_功能设计/F02_CPU调度与进程管理.md": "ac2d0a983229a04c373ef92b2d6bc8da6dbb6ada9459259283bd4e943f4b5d37",
+    "01_功能设计/F03_内存管理与地址空间.md": "9cef24b66556ee5506819d050d5b1fc9cf351b68beeaa44b919f1b1017e7decf",
+    "01_功能设计/F04_系统调用与IPC.md": "9d436b87e33232594fc31382ad43fa17aafc18b76f83bdc34c712fbc32844216",
+    "01_功能设计/F05_文件系统与持久事务.md": "2811b8bb8bf4ad04d304cada4f85e19218b6b55e97c906e6022f0b3a5b198346",
+    "01_功能设计/F06_不可变快照与可信恢复.md": "6c5a66973dd7a102a8e57493783a92e46d07b63571ad80ed06875d8e4b2f45be",
+    "01_功能设计/F07_原生网络与认证隔离.md": "f5ba0def57fbea6c855b866826d78f04cda6cf5ad8a9324f793fe31ee4df62a7",
+    "01_功能设计/F08_设备驱动中断与IO.md": "82bd761e17f93c761085079c011063b003c3f27f787e79ca023941dd015c209e",
+    "01_功能设计/F09_时钟与定时器.md": "b745f39659ada178e2e43d6e52e63ca50d91af5bc8a78f237a77fffc5740e2a3",
+    "01_功能设计/F10_能耗代理与后台预算.md": "7c1ca6ee3908e00c4f53e1c5a5acf01dd788b299ee3a260e8f7732b23371e32d",
+    "01_功能设计/F11_AI控制平面与策略闭环.md": "5c1b62c0781c0f16a4285c4f1bbe10f7e7b1809fb183365c74fb073d15632991",
+    "01_功能设计/F12_并发机制与分片资源账本.md": "30a71a79d4a4d3afeb3801b79ff642e5826bd013374c541593823c3390955717",
+    "01_功能设计/F13_统一安全底座与审计.md": "4bf04f02fb4bf22e79297e58094f83c3dd35b77e7bce46b23ad60b142ce30bdd",
+    "01_功能设计/F14_诊断故障恢复与安全执行.md": "144087c3c3750783664454f4d839a5c4bf060afd77cf9206cd8e2e3957c27f64",
+    "01_功能设计/F15_验证验收与工程交付.md": "c5566fb04a12d02bc87a757f7efc537cd0a4db21c7b64734659d1f74e9416b69",
+    "02_架构审核/版本兼容矩阵.md": "a196056b2a2e1f0ed0a51f027a3b597c935954841972ebd84ade64c00b9d9abd"
+  },
+  "conclusion": "All 29 current-volume matching lines reviewed. SAD sections 4.2 and 14.3 now distinguish operator advisor_epoch from safety security_epoch; F14 failure-table label is operator-specific; compatibility summary matches. Remaining uses are operator Advice context, explicit paired shorthand, prohibition on reuse, canonical security fields, or historical-alias explanation. No remaining generic dual-brain advisor_epoch assignment or second security brain counter definition found. This is document consistency review, not runtime validation."
+}

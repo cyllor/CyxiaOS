@@ -149,7 +149,8 @@ def _interaction(console, qmp, output, *, workspace_x=None, workspace_first_x=28
             qmp.execute('input-send-event', {'events': [{'type': 'btn', 'data': {'button': 'left', 'down': False}}]})
             held = round(time.monotonic() - pressed, 3)
             pump(.15)
-        elapsed = round(time.monotonic() - started, 3)
+        # Preserve raw host monotonic elapsed time for the deadline verdict.
+        elapsed = time.monotonic() - started
         result[label] = dict(matched=matched, elapsed_seconds=elapsed, pressed_seconds=held,
             deadline_seconds=15, within_deadline=matched and elapsed <= 15,
             gesture='press_until_original_popup_present_then_release',
@@ -171,7 +172,8 @@ def _interaction(console, qmp, output, *, workspace_x=None, workspace_first_x=28
             if expected(snapshot):
                 matched = True; break
             pump(.5)
-        elapsed = round(time.monotonic() - started, 3)
+        # Preserve raw host monotonic elapsed time for the deadline verdict.
+        elapsed = time.monotonic() - started
         result[label] = dict(matched=matched, elapsed_seconds=elapsed, deadline_seconds=15,
                              within_deadline=matched and elapsed <= 15, observations=snapshots,
                              input_scanout=input_scanout,
@@ -223,7 +225,8 @@ def _interaction(console, qmp, output, *, workspace_x=None, workspace_first_x=28
             comparison = compare_shared_resources(baseline, snapshot)
             if (hidden and comparison['nonincreasing']) or time.monotonic() - started >= 60: break
             pump(.5)
-        elapsed = round(time.monotonic() - started, 3)
+        # Preserve raw host monotonic elapsed time for the deadline verdict.
+        elapsed = time.monotonic() - started
         matched = hidden and comparison['nonincreasing']
         return snapshot, dict(matched=matched, elapsed_seconds=elapsed, deadline_seconds=15,
             observation_limit_seconds=60, pressed_seconds=held,

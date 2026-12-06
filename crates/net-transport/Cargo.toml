@@ -25,3 +25,6 @@ smoltcp = { version = "=0.14.0", default-features = false, features = ["medium-e
 rustls = { version = "=0.23.45", default-features = false, features = ["ring"], optional = true }
 ring = { version = "=0.17.14", default-features = false, features = ["alloc", "less-safe-getrandom-custom-or-rdrand"], optional = true }
 getrandom = { version = "=0.2.17", default-features = false, features = ["custom"], optional = true }
+
+[dev-dependencies]
+cyxia-kernel-core = { path = "../kernel-core" }

@@ -1,0 +1,43 @@
+{
+  "artifact_kind": "auxiliary_record_template_not_evidence",
+  "instructions": [
+    "只提取 record_template 并填写实际运行结果、散列和模型界限；本模板自身不是验证结果。",
+    "脚本就是实际输入时 input_path 与 checker_path 可相同；同文件模型/不变量不是正式独立 Judge。",
+    "profile.sha256 按去掉自身 sha256 后的 Unicode/sort_keys/compact JSON 计算。"
+  ],
+  "record_template": {
+    "record_id": "replace-with-unique-record-id",
+    "run_id": "replace-with-unique-run-id",
+    "test_ids": [
+      "CDCF-T11"
+    ],
+    "evidence_kind": "HOST_ABSTRACT_MODEL",
+    "result": "NOT_RUN",
+    "formal_verdict": "NOT_RUN",
+    "proof_class": null,
+    "contract_frozen": false,
+    "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+    "reason": "填写实际观察与有界探索退出原因",
+    "claim_scope": "填写实际有限边界、抽象假设及未覆盖性质；同文件辅助判定，不是正式独立 Judge",
+    "checker_path": "tools/core_models.py",
+    "checker_sha256": null,
+    "input_path": "tools/core_models.py",
+    "input_sha256": null,
+    "design_ref": {
+      "path": "01_功能设计/F09_时钟与定时器.md",
+      "sha256": "b745f39659ada178e2e43d6e52e63ca50d91af5bc8a78f237a77fffc5740e2a3"
+    },
+    "profile": {
+      "id": "replace-with-explicit-model-scope",
+      "kind": "ABSTRACT_MODEL_BOUND",
+      "bounds": null,
+      "sha256": null
+    },
+    "artifacts": [
+      {
+        "path": "results/core_results.json",
+        "sha256": null
+      }
+    ]
+  }
+}

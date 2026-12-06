@@ -1,7 +1,8 @@
 """Execute actual code-permission wrappers and executable cleanup on host fixtures.
 
-The production transaction helper, make_writable, publish_code, trace_entry_error
-and clear are read from this checkout at test time. The real bounded diagnostic
+The x86 permission branches of make_writable and publish_code, the transaction
+helper, trace_entry_error and clear are read from this checkout at test time.
+The real bounded diagnostic
 formatter writes to an explicit host-only byte sink, not a UART. PTE/TLB operations
 and the owner ledger are explicit test doubles; these tests do not execute an OS,
 replace real AP fences,
@@ -37,9 +38,13 @@ def production_program():
     arch = (ROOT / "kernel/src/desktop/process_arch.rs").read_text()
     executable = (ROOT / "kernel/src/desktop/memory/exec_memory.rs").read_text()
     space = (ROOT / "crates/arch-x86_64/src/space.rs").read_text()
+    wrappers = "\n".join(function(arch, signature) for signature in (
+        "pub fn make_writable(", "pub fn publish_code("))
+    # Select the x86 transaction on every host, as in the page-map batch fixture.
+    # The AArch64 cache-maintenance instructions require a privileged guest.
+    wrappers = wrappers.replace('target_arch = "aarch64"', 'any()').replace('target_arch = "x86_64"', 'all()')
     pieces = {
-        "@WRAPPERS@": "\n".join(function(arch, signature) for signature in (
-            "pub fn make_writable(", "pub fn publish_code(")),
+        "@WRAPPERS@": wrappers,
         "@TRACE_ENTRY_ERROR@": function(arch, "pub fn trace_entry_error("),
         "@CLEAR@": function(executable, "pub fn clear(&mut self)"),
         "@ERROR@": function(space, "pub enum Error {"),
@@ -228,11 +233,16 @@ fn actual_publish_cache_requires_every_page_stable_sealed() {
 #[test]
 fn actual_unseal_final_fence_failure_cannot_be_cached_as_rx_or_writable() {
     let (_buffer, image, charged, _) = fixture(Phase::StableSealed);
-    with_hw(|h| h.fail = Some(3)); // Per-page recovery: flush, PTE RW, failed final flush.
+    with_hw(|h| h.fail = Some(5)); // Flush, three writable PTEs, failed final peer ACK.
     assert_eq!(process_arch::make_writable(image.base, 12288), Err(Errno::Io));
-    assert_eq!(with_hw(|h| h.pte[0]), true);
-    assert!(!x86_runtime_code_sealed(image.base));
-    assert!(!machine::runtime::is_user_code_writable(image.base));
+    assert_eq!(with_hw(|h| h.pte), [true; 3]);
+    assert_eq!(with_hw(|h| h.local), [true; 3]);
+    assert_eq!(with_hw(|h| h.peer), [false; 3]);
+    for page in 0..3 {
+        let address = image.base + page * 4096;
+        assert!(!x86_runtime_code_sealed(address));
+        assert!(!machine::runtime::is_user_code_writable(address));
+    }
     assert!(charged.get());
     with_hw(|h| h.fail = None);
     process_arch::publish_code(image.base, 12288).unwrap();

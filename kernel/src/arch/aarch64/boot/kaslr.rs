@@ -2,7 +2,8 @@
 use core::{arch::asm, mem::size_of, ptr::addr_of};
 use cyxia_arch_aarch64::timer;
 use cyxia_contracts::BootInfo;
-use cyxia_driver_virtio::{Error, Platform, Queue, QueueMemory, rng::Rng};
+use cyxia_contracts::virtio::NativeDevice;
+use cyxia_driver_virtio::{Error, Platform, QueueMemory, rng::Rng};
 use cyxia_kernel_core::security::network::entropy::{
     HEALTH_STARTUP_SAMPLES, INIT_SEED_BYTES, RawHealth, el1_placement_sample,
 };
@@ -10,7 +11,7 @@ use cyxia_platform_virt::{ENTRY, KERNEL_POOL_END, RAM_BASE, RANDOM_ALIGNMENT, ke
 use zeroize::Zeroizing;
 
 use super::HIGH;
-use crate::virtio_platform::{Board, find_transport};
+use crate::virtio_platform::{Board, find_mmio};
 
 const PAGE: u64 = 4096;
 const MAX_TABLES: u64 = (KERNEL_POOL_END - ENTRY).div_ceil(RANDOM_ALIGNMENT);
@@ -64,6 +65,9 @@ unsafe impl Platform for BootRngBoard {
             return Err(Error::Address);
         }
         Board.physical(address, len)
+    }
+    fn dma_cache(&self, device: u32) -> cyxia_driver_virtio::DmaCache {
+        Board.dma_cache(device)
     }
     unsafe fn sync(&self, address: usize, len: usize) {
         // SAFETY: the queue owner vouches for the registered region's length.
@@ -126,19 +130,11 @@ fn early_rng(info: &BootInfo) -> Result<u8, Error> {
     let platform = BootRngBoard {
         started: Board.now_ms(),
     };
-    let mut transport = find_transport(info, 4)?;
-    transport.negotiate(&platform)?;
-    // SAFETY: there is one CPU0 call, before all secondary and device owners.
-    // The backing never leaves this permanent kernel reservation.
-    let storage = unsafe { &mut *core::ptr::addr_of_mut!(ENTROPY_QUEUE) };
-    let queue = Queue::configure(&mut transport, storage, 0, &platform)?;
-    // If DRIVER_OK fails, the permanent pages still contain any unknown DMA
-    // and the caller stays in trusted recovery with no other RNG owner.
-    transport.start(&platform)?;
-    let mut source = Rng::new(transport, queue)?;
-    let sample = take_seed(&mut source, &platform);
-    source.close_boot_source(&platform)?;
-    sample
+    let device = find_mmio(info, NativeDevice::Entropy)?.ok_or(Error::Device)?;
+    // SAFETY: the only boot owner borrows this permanent reservation after
+    // claiming the hardware function and before releasing secondary CPUs.
+    let storage = || unsafe { &mut *core::ptr::addr_of_mut!(ENTROPY_QUEUE) };
+    device.sample_boot_entropy(storage, &platform, |source| take_seed(source, &platform))
 }
 
 #[repr(C)]

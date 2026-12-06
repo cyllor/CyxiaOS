@@ -49,10 +49,27 @@ jobs:
             tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
             tools.test_boot_disk_consumers test_prototype_entrypoints test_prototype_validation_lanes \
             tools.test_verify_v0302_design_custody tools.test_reconcile_v0302_proof_review \
-            tools.test_verify_v0302_test_registry_candidate \
+            tools.test_verify_v0302_test_registry_candidate test_pair_probe_payload test_cosmic_patch_serialization test_cosmic_interaction_deadline \
             2>&1 | tee artifacts/v0302-host/python.log
           python3 -B -m tools.verify_v0302_test_registry_candidate --check \
             2>&1 | tee artifacts/v0302-host/registry-review.log
+      - name: Verify CDCF default, optional source profiles, and receipts
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p cyxia-contracts -p cyxia-driver-virtio -p cyxia-platform-pc \
+            2>&1 | tee artifacts/v0302-host/cdcf-native.log
+          cargo test --locked --offline -p cyxia-contracts -p cyxia-driver-virtio -p cyxia-platform-pc \
+            --features cyxia-driver-virtio/linux-ring-compat,cyxia-driver-virtio/port-rust-rng \
+            2>&1 | tee artifacts/v0302-host/cdcf-compat.log
+          cargo test --locked --offline -p cyxia-kernel-core --lib control_plane::attachment:: \
+            2>&1 | tee artifacts/v0302-host/cdcf-attachment.log
+          cargo test --locked --offline -p cyxia-net-transport --features smoltcp --test virtio_custody \
+            2>&1 | tee artifacts/v0302-host/cdcf-attachment-net.log
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_cdcf_dpt \
+            tools.test_verify_cdcf_devices tools.test_cdcf_ring_evidence_boundary tools.test_verify_cdcf_irq tools.test_verify_cdcf_pci_recovery \
+            tools.test_verify_cdcf_media_cut tools.test_benchmark_cdcf_rng test_cdcf_port_rng \
+            test_cdcf_linux_ring test_checkpoint_reuse \
+            2>&1 | tee artifacts/v0302-host/cdcf-judges.log
       - name: Run inherited compatibility and evidence checks
         run: |
           set -euo pipefail
@@ -146,6 +163,32 @@ jobs:
           python3 -B tools/verify_v0199_local_link_graph.py \
             artifacts/v0302-native/x86-os-runtime.tree \
             --output artifacts/v0302-native/x86-os-runtime.json
+      - name: Build CDCF device profiles and verify compiler inputs before reusing the target
+        run: |
+          set -euo pipefail
+          target=aarch64-unknown-none-softfloat
+          for profile in native-off native-on linux-off linux-on port-off port-on irq-off irq-storm-off; do
+            case "$profile" in
+              native-*) feature=v0302-cdcf-bench-selftest ;;
+              linux-*) feature=v0302-cdcf-ring-selftest,v0302-cdcf-bench-selftest ;;
+              port-*) feature=v0302-cdcf-port-rng-selftest,v0302-cdcf-bench-selftest ;;
+              irq-off) feature=v0302-cdcf-irq-selftest ;;
+              irq-storm-off) feature=v0302-cdcf-irq-storm-selftest ;;
+            esac
+            plane="${profile##*-}"
+            out="artifacts/v0302-native/cdcf/$profile"
+            mkdir -p "$out"
+            CYXIA_CONTROL_PLANE="$plane" cargo build --locked --offline -p cyxia-kernel \
+              --target "$target" --release --no-default-features --features "$feature" \
+              --message-format=json-render-diagnostics > "$out/cargo.jsonl" 2> "$out/build.log"
+            cp "target/$target/release/cyxia-kernel" "$out/kernel.elf"
+            python3 -B tools/cdcf_dpt.py artifact --elf "$out/kernel.elf" \
+              --cargo-messages "$out/cargo.jsonl" --output "$out/receipt.json"
+            python3 -B tools/cdcf_dpt.py verify --elf "$out/kernel.elf" --receipt "$out/receipt.json"
+            python3 -B -c 'import json,sys; assert json.load(open(sys.argv[1]))["configuration"]["control_plane"] == sys.argv[2]' \
+              "$out/receipt.json" "$plane"
+            (cd "$out" && sha256sum kernel.elf receipt.json > SHA256SUMS)
+          done
       - name: Build the A06 reference register profile
         run: |
           set -euo pipefail
@@ -193,7 +236,7 @@ jobs:
         with:
           name: v0302-native-builds-${{ github.sha }}
           path: artifacts
-      - name: Build the pinned stock AArch64 QEMU
+      - name: Build the pinned ARM and PC QEMU targets
         run: |
           set -euo pipefail
           mkdir -p artifacts/v0302-registers
@@ -209,13 +252,70 @@ jobs:
           git -C "$qsrc" rev-parse HEAD > artifacts/v0302-registers/qemu-source.txt
           (
             cd "$qsrc"
-            ./configure --target-list=aarch64-softmmu --enable-slirp --disable-docs \
+            ./configure --target-list=aarch64-softmmu,x86_64-softmmu --enable-slirp --disable-docs \
               --disable-gtk --disable-sdl --disable-opengl --disable-werror \
               2>&1 | tee "$GITHUB_WORKSPACE/artifacts/v0302-registers/configure.log"
-            ninja -C build qemu-system-aarch64 \
+            ninja -C build qemu-system-aarch64 qemu-system-x86_64 \
               2>&1 | tee "$GITHUB_WORKSPACE/artifacts/v0302-registers/build.log"
           )
           sha256sum "$qsrc/build/qemu-system-aarch64" > artifacts/v0302-registers/qemu.sha256
+          sha256sum "$qsrc/build/qemu-system-x86_64" "$qsrc/pc-bios/bios-256k.bin" \
+            > artifacts/v0302-registers/qemu-x86.sha256
+      - name: Observe CDCF queues and refusal on pinned QEMU
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/qemu-source/build:$PATH"
+          sha256sum -c artifacts/v0302-registers/qemu.sha256
+          digest="$(cut -d' ' -f1 artifacts/v0302-registers/qemu.sha256)"
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update
+          for profile in native-off native-on linux-off linux-on port-off port-on; do
+            case "$profile" in
+              native-*) mode=native ;;
+              linux-*) mode=linux-event-idx ;;
+              port-*) mode=port-rust-rng ;;
+            esac
+            src="artifacts/v0302-native/cdcf/$profile"
+            out="artifacts/v0302-registers/cdcf/$profile"
+            (cd "$src" && sha256sum -c SHA256SUMS)
+            python3 -B tools/verify_cdcf_devices.py --elf "$src/kernel.elf" \
+              --output "$out/available" --mode "$mode" --qemu-sha256 "$digest" --timeout 90
+            if [[ "$profile" = linux-off ]]; then
+              python3 -B tools/verify_cdcf_devices.py --elf "$src/kernel.elf" \
+                --output "$out/unavailable" --mode "$mode" --without-event-idx --qemu-sha256 "$digest" --timeout 90
+            fi
+          done
+          src=artifacts/v0302-native/cdcf/irq-off
+          (cd "$src" && sha256sum -c SHA256SUMS)
+          python3 -B tools/verify_cdcf_irq.py --elf "$src/kernel.elf" \
+            --output artifacts/v0302-registers/cdcf/irq-off --qemu-sha256 "$digest"
+          src=artifacts/v0302-native/cdcf/irq-storm-off
+          (cd "$src" && sha256sum -c SHA256SUMS)
+          python3 -B tools/verify_cdcf_irq.py --storm --elf "$src/kernel.elf" \
+            --output artifacts/v0302-registers/cdcf/irq-storm-off --qemu-sha256 "$digest"
+          for plane in off on; do
+            python3 -B tools/benchmark_cdcf_rng.py \
+              --native "artifacts/v0302-native/cdcf/native-$plane" \
+              --compat "artifacts/v0302-native/cdcf/linux-$plane" \
+              --qemu-sha256 "$digest" --rounds 2 --output "artifacts/v0302-registers/cdcf/benchmark-$plane"
+            python3 -B tools/benchmark_cdcf_rng.py \
+              --native "artifacts/v0302-native/cdcf/native-$plane" --port "artifacts/v0302-native/cdcf/port-$plane" \
+              --qemu-sha256 "$digest" --rounds 2 --output "artifacts/v0302-registers/cdcf/port-benchmark-$plane"
+          done
+      - name: Recover from a real PCI FLUSH failure and interrupted checkpoints
+        run: |
+          set -euo pipefail
+          qsrc="$RUNNER_TEMP/qemu-source"
+          out=artifacts/v0302-registers/cdcf/x86-off
+          mkdir -p "$out"
+          sha256sum -c artifacts/v0302-registers/qemu-x86.sha256
+          rustup target add x86_64-unknown-none
+          cargo fetch --locked
+          export CYXIA_PINNED_QEMU_FIRMWARE="$qsrc/pc-bios"
+          CYXIA_CONTROL_PLANE=off python3 -B tools/os_x86.py build --graphics --profile release --output "$out/build"
+          python3 -B tools/verify_cdcf_pci_recovery.py --build "$out/build" --qemu "$qsrc/build/qemu-system-x86_64" \
+            --output "$out/pci-recovery"
+          python3 -B tools/verify_cdcf_media_cut.py --build "$out/build" --qemu "$qsrc/build/qemu-system-x86_64" \
+            --output "$out/media-cut"
       - name: Capture and independently replay the A06 register subcase
         run: |
           set -euo pipefail

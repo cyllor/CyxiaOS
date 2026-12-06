@@ -1,4 +1,5 @@
 //! Bounded modern VirtIO Ethernet driver (one RX and one TX credit).
+use crate::dma::{Direction, DmaSync, QueueDma};
 use crate::{Error, Platform, QueueMemory, Transport};
 mod batched;
 pub use batched::{BatchedNet, TxReceipt};
@@ -15,7 +16,8 @@ struct Ring {
     used: u16,
     id: u16,
     pending: bool,
-    buffer_pa: u64,
+    dma: QueueDma<1>,
+    direction: Direction,
     notification: crate::transport::Notification,
 }
 
@@ -33,20 +35,28 @@ impl Ring {
         }
         let notification = t.queue_notification(index)?;
         let size = core::mem::size_of::<QueueMemory>();
-        let pa = platform.physical(memory as *mut _ as usize, size)?;
-        if !pa.is_multiple_of(4096) || pa.checked_add(size as u64).is_none() {
-            return Err(Error::Address);
-        }
-        platform.admit_queue_dma(t.owner(), t.device_id(), index, pa, size)?;
+        let direction = match index {
+            0 => Direction::DeviceWrites,
+            1 => Direction::DeviceReads,
+            _ => return Err(Error::Queue),
+        };
+        let dma = QueueDma::admit(t, index, memory as *mut _ as usize, size, platform)?;
         memory.desc.clear();
         memory.avail.clear();
         memory.used.clear();
         memory.request.clear();
         memory.response.clear();
         memory.avail.put16(0, 1); // Polling, NO_INTERRUPT.
-        unsafe { platform.sync(memory as *mut _ as usize, size) };
+        unsafe {
+            dma.sync(
+                memory as *mut _ as usize,
+                size,
+                DmaSync::PrepareWrite,
+                platform,
+            )
+        };
         t.set_queue_size(8)?;
-        t.set_queue_addresses(pa, pa + 4096, pa + 8192);
+        dma.install_rings(t);
         platform.barrier();
         t.enable_queue();
         platform.barrier();
@@ -59,46 +69,46 @@ impl Ring {
             used: 0,
             id: 0,
             pending: false,
-            buffer_pa: pa + if index == 0 { 16384 } else { 12288 },
+            dma,
+            direction,
             notification,
         })
     }
 
     /// Caller holds exclusive CPU ownership of the packet page until publication.
     /// A single readable TX or writable RX descriptor; no artificial response.
-    fn post(&mut self, rx: bool, length: usize, p: &impl Platform) {
+    fn post(&mut self, length: usize, p: &impl Platform) -> Result<(), Error> {
         debug_assert!(!self.pending);
-        self.id = self.available % 8;
-        let at = usize::from(self.id) * 16;
-        self.memory.desc.put64(at, self.buffer_pa);
-        self.memory.desc.put32(at + 8, length as u32);
-        self.memory.desc.put16(at + 12, if rx { 2 } else { 0 });
-        self.memory.desc.put16(at + 14, 0);
-        let buffer = if rx {
-            &self.memory.response
-        } else {
-            &self.memory.request
+        let (readable, writable, buffer, op) = match self.direction {
+            Direction::DeviceWrites => (0, length, &self.memory.response, DmaSync::PrepareWrite),
+            Direction::DeviceReads => (length, 0, &self.memory.request, DmaSync::Publish),
         };
+        let chain = self.dma.chain(0, readable, writable, 8)?;
+        self.id = self.available % 8;
+        chain.write(&self.memory.desc, self.id, 8);
         // SAFETY: packet/descriptor storage is pinned and CPU-owned. After the
         // avail publication it is not touched again until a validated used entry.
         unsafe {
-            p.sync(buffer.address(), 4096);
-            p.sync(self.memory.desc.address(), 4096);
+            self.dma.sync(buffer.address(), length, op, p);
+            // The at-most-eight-entry chain may wrap the table.
+            self.dma
+                .sync(self.memory.desc.address(), 8 * 16, DmaSync::Publish, p);
         }
-        self.memory
-            .avail
-            .put16(4 + usize::from(self.available % 8) * 2, self.id);
+        let entry = 4 + usize::from(self.available % 8) * 2;
+        self.memory.avail.put16(entry, self.id);
         self.available = self.available.wrapping_add(1);
-        p.barrier();
-        self.memory.avail.put16(2, self.available);
-        unsafe { p.sync(self.memory.avail.address(), 4096) };
-        p.barrier();
+        self.dma
+            .publish_index(&self.memory.avail, entry, 2, self.available, p);
         self.pending = true;
+        Ok(())
     }
 
     fn poll(&mut self, rx: bool, p: &impl Platform) -> Result<Option<usize>, Error> {
         // SAFETY: used is device-owned, pinned storage. Synchronize before reads.
-        unsafe { p.sync(self.memory.used.address(), 4096) };
+        unsafe {
+            self.dma
+                .sync(self.memory.used.address(), 4, DmaSync::Acquire, p)
+        };
         p.barrier();
         let end = self.memory.used.get16(2);
         if end == self.used {
@@ -112,7 +122,10 @@ impl Ring {
         p.barrier();
         // SAFETY: this bounded entry belongs to the pinned device-owned used
         // page; invalidate its complete ID+length after the publication acquire.
-        unsafe { p.sync(self.memory.used.address() + at, 8) };
+        unsafe {
+            self.dma
+                .sync(self.memory.used.address() + at, 8, DmaSync::Acquire, p)
+        };
         p.barrier();
         let length = self.memory.used.get32(at + 4) as usize;
         if !self.pending
@@ -171,7 +184,7 @@ impl Net {
         };
         // Populate before DRIVER_OK, but do not notify until DRIVER_OK. Both
         // queues retain their own packet page on success and every error path.
-        net.rx.post(true, BUFFER, platform);
+        net.rx.post(BUFFER, platform)?;
         if let Err(e) = net.transport.start(platform) {
             net.fail(platform);
             return Err(e);
@@ -330,7 +343,7 @@ impl Net {
         self.completion(false, platform)?;
         self.tx.memory.request.clear_prefix(HEADER);
         self.tx.memory.request.copy_prefix_from(HEADER, frame);
-        self.tx.post(false, HEADER + frame.len(), platform);
+        self.tx.post(HEADER + frame.len(), platform)?;
         if let Err(error) = self.transport.notify(self.tx.notification) {
             self.fail(platform);
             return Err(error);
@@ -347,7 +360,14 @@ impl Net {
     pub fn poll_rx(&mut self, platform: &impl Platform) -> Result<bool, Error> {
         if let Some(length) = self.completion(true, platform)? {
             // SAFETY: a validated used record has returned the single RX buffer.
-            unsafe { platform.sync(self.rx.memory.response.address(), 4096) };
+            unsafe {
+                self.rx.dma.sync(
+                    self.rx.memory.response.address(),
+                    length,
+                    DmaSync::Acquire,
+                    platform,
+                )
+            };
             platform.barrier();
             let m = &self.rx.memory.response;
             // Modern virtio_net_hdr always includes num_buffers, even without
@@ -390,7 +410,7 @@ impl Net {
             };
         }
         self.received = None;
-        self.rx.post(true, BUFFER, platform);
+        self.rx.post(BUFFER, platform)?;
         if let Err(error) = self.transport.notify(self.rx.notification) {
             self.fail(platform);
             return Err(error);
@@ -611,13 +631,7 @@ mod tests {
             usize::from(owned)
         );
         for (slot, chain) in custody[0].iter().flatten().enumerate() {
-            assert_eq!(
-                chain.token,
-                crate::queue::Token {
-                    slot: slot as u8,
-                    generation: 1
-                }
-            );
+            assert_eq!((chain.token.slot, chain.token.generation), (slot as u8, 1));
             assert_eq!(chain.state, crate::queue::RetainedState::Published);
         }
         assert_eq!(custody[1][0].unwrap().token.generation, 1);
@@ -912,13 +926,13 @@ mod tests {
             self.host.physical(address, len)
         }
         unsafe fn sync(&self, address: usize, len: usize) {
+            let index = self.used.address() + 2;
             let entry = self.used.address() + 60;
-            if address <= entry && address.saturating_add(len) >= entry + 8 {
-                match self.phase.get() {
-                    0 => self.phase.set(1), // First invalidate precedes publication.
-                    3 => self.phase.set(4), // Invalidate again after acquiring idx.
-                    _ => {}
-                }
+            let end = address.saturating_add(len);
+            if self.phase.get() == 0 && address <= index && end >= index + 2 {
+                self.phase.set(1);
+            } else if self.phase.get() == 3 && address <= entry && end >= entry + 8 {
+                self.phase.set(4);
             }
         }
         fn now_ms(&self) -> u64 {

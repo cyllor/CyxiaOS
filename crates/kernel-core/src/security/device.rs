@@ -421,8 +421,8 @@ impl FlushGate {
 /// 普通 EOI; Timer/IPI/关键异常不参与可选限流), 安§0.8 (L6989–6991: 唯一阈值
 /// 1000 次无进展/100ms), 主§8.6 / A04.
 ///
-/// Contract-only model of the mask/recover decision; the native GICv2
-/// mask/EOI path (smp.rs, driver-gicv2 acknowledge/end) is wired separately.
+/// The legacy entry checks its CPU-role policy. CDCF calls the same counter
+/// after a real registered GIC receipt has passed its topology admission.
 /// Fail-closed choices documented where the baseline is silent: the 1000th
 /// no-progress IRQ itself is blocked once the mask engages, and any observed
 /// activity (including blocked attempts) restarts the quiet period.
@@ -560,6 +560,17 @@ impl<const N: usize> SpiStormGate<N> {
         ) {
             return Err(Error::Unauthorized);
         }
+        self.observe_registered_spi(irq_id, now_ms, progress)
+    }
+
+    /// Observe a registered ordinary SPI after its trusted controller has
+    /// authenticated the IRQ token. Its delivery CPU does not grant authority.
+    pub fn observe_registered_spi(
+        &mut self,
+        irq_id: u16,
+        now_ms: u64,
+        progress: bool,
+    ) -> Result<IrqDisposition, Error> {
         let src = self.source_mut(irq_id)?;
         if now_ms < src.last_seen_ms {
             return Err(Error::Invalid);
@@ -584,6 +595,33 @@ impl<const N: usize> SpiStormGate<N> {
             return Err(Error::Unauthorized);
         }
         Ok(IrqDisposition::Delivered)
+    }
+
+    /// Update only the route identity. An active no-progress window and
+    /// degradation history survive migration; a masked source cannot migrate.
+    pub fn advance_route(
+        &mut self,
+        irq_id: u16,
+        device: u64,
+        queue: u64,
+        old: u64,
+        new: u64,
+    ) -> Result<(), Error> {
+        let src = self.source_mut(irq_id)?;
+        if src.masked {
+            return Err(Error::Busy);
+        }
+        if (
+            src.device_generation,
+            src.queue_generation,
+            src.route_generation,
+        ) != (device, queue, old)
+            || old.checked_add(1) != Some(new)
+        {
+            return Err(Error::Stale);
+        }
+        src.route_generation = new;
+        Ok(())
     }
     /// Supervisor recovery: at least 1000ms of quiet since the last observed
     /// activity AND matching device/queue/route generations. The degradation
@@ -886,6 +924,28 @@ mod tests {
         let mut gate = SpiStormGate::<2>::new();
         gate.register(40, 1, 1, 1).unwrap();
         gate
+    }
+
+    #[test]
+    fn cdcf_ordinary_spi_counts_authenticated_cpu0_receipts_without_resetting_on_route_change() {
+        let mut gate = storm_gate();
+        for _ in 0..999 {
+            gate.observe_registered_spi(40, 10, false).unwrap();
+        }
+        assert_eq!(gate.advance_route(40, 1, 2, 1, 2), Err(Error::Stale));
+        gate.advance_route(40, 1, 1, 1, 2).unwrap();
+        assert!(gate.observe_registered_spi(40, 10, false).is_err());
+        assert_eq!(gate.is_masked(40), Ok(true));
+        assert_eq!(gate.advance_route(40, 1, 1, 2, 3), Err(Error::Busy));
+        assert_eq!(gate.try_recover(40, 1009, 1, 1, 2), Err(Error::Busy));
+        for (dev, queue, route) in [(2, 1, 2), (1, 2, 2), (1, 1, 1)] {
+            assert_eq!(
+                gate.try_recover(40, 1010, dev, queue, route),
+                Err(Error::Stale)
+            );
+        }
+        gate.try_recover(40, 1010, 1, 1, 2).unwrap();
+        assert_eq!(gate.is_degraded(40), Ok(true));
     }
 
     #[test]

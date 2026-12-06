@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "revision": "ffc253263a1375a65fa6c9f62a893e9767fbebfa",
+  "upstream_path": "drivers/char/hw_random/virtio-rng.c",
+  "upstream_sha256": "9cae2e7942ba01731d2d3711d815c343a901c35202ecb9b7c60391347e90d061",
+  "license": "GPL-2.0-or-later",
+  "license_file_sha256": "eb13661e0fdb1bfe0eaab53b646592a13fc6943721b4bbe5c46d67959713b34e",
+  "configuration": "modern QEMU virtio MMIO v2, one input virtqueue, 64-byte buffer, foreground polling",
+  "operations": [
+    "probe",
+    "request_entropy",
+    "random_recv_done",
+    "copy_data",
+    "virtio_read",
+    "remove_common"
+  ],
+  "implementation": "crates/driver-virtio/src/rng/port.rs",
+  "exclusions": [
+    "Linux hwrng registration",
+    "PM sleep",
+    "Linux kernel binary ABI"
+  ]
+}

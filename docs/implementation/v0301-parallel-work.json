@@ -1,13 +1,13 @@
 {
   "schema": "cyxia-v0301-parallel-work/v1",
-  "status": "DRAFT scheduling record; not an acceptance ledger or G1 freeze; V302 only production development and L1 branch",
+  "status": "DRAFT scheduling record; not an acceptance ledger or G1 freeze; V302 only production development and L1 branch; published V0.30.3 review baseline",
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0302-unified-cpu-refactor",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "eb2ca3cd9d1fe20bcb16e0b3e1f03361211b4264",
-  "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
+  "base_sha": "1efa40872422c6c242475efabad948b56a82361d",
+  "design_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R157: exact V302 source eb2ca3cd9d1fe20bcb16e0b3e1f03361211b4264 tree 5c903ab5d13c4ce337ae8eada461ea5ddddb2154; historical entries are provenance, not V302 grants",
+  "head_binding": "R184: exact V302 source 1efa40872422c6c242475efabad948b56a82361d tree 4c7ded7601c258e316be3072172c114724f2c237; only R157 CPU package is rebound by this proposal; all other package bindings and historical checkpoints retain their own design/source identities; no implicit grant.",
   "global_prohibitions": [
     "No public repository write or duplicate CI by workers; existing private candidate handoff exception is unchanged",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -3297,10 +3297,10 @@
       "package_id": "R157-CPU-V302-TIMER-ARM-BOUNDS-01",
       "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
       "role": "CPU 并发机制",
-      "base_sha": "eb2ca3cd9d1fe20bcb16e0b3e1f03361211b4264",
-      "base_tree": "5c903ab5d13c4ce337ae8eada461ea5ddddb2154",
-      "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
-      "design_refs": "F09 §8.7/D07 checked addition and V302 timer lifetime; SAD-00 §14; F02 owner generation; F15 §11.9",
+      "base_sha": "1efa40872422c6c242475efabad948b56a82361d",
+      "base_tree": "4c7ded7601c258e316be3072172c114724f2c237",
+      "design_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
+      "design_refs": "V0.30.3 F09 §8.7/D07 (checked addition/conversion; original slack and absolute deadline), F09 scalable time and timer execution/attachment transition sections, F02 unified scheduling and owner generation, SAD-00 §14/§16, F15 inherited evidence. G1 preparation G1-IF-08 Proposed/NOT_READY: no new interface freeze or enabled capability.",
       "authority_objects": [
         "existing logical Timer arm interval validation; no scheduling/HAL/budget authority change"
       ],
@@ -3314,17 +3314,41 @@
         "crates/kernel-core/src/v0302/time.rs",
         "crates/kernel-core/tests/v0302_timer_bounds.rs"
       ],
-      "shared_interface_version": "Existing exact base source only; DRAFT; no new shared API/ABI/schema",
+      "shared_interface_version": "Existing exact feature-gated v0302-candidate only; V0.30.3 published design review, no new ABI/schema or default enablement",
       "dependencies": [],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
-      "scope": "Reproduce Deferred deadline+slack representability at Timer::arm; reject overflow before mutating sequence or active state; use existing error if applicable; preserve hard/zero-slack maximum boundary, same deadline on retarget, original token custody, duplicate rejection and Busy/Ineligible/Stale behavior. Independent boundary and negative tests. No changes to scheduling/budget/topology/shared API/Cargo/CI/#246/#250. Existing feature-gated candidate stays isolated; no new production enablement. Actual RED/GREEN, adjacent regression, cross-ISA and native NOT_RUN if unavailable.",
-      "activation": "Effective only after this exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and current compatible HEAD/tree, all preimages, new-file absence, dependency closure, and no competing file/authority owner are rechecked. Otherwise read-only. No public writes, duplicate Actions, new shared interface/ABI/schema, G1 freeze or formal verdict.",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
+      "scope": "Reproduce Deferred deadline+slack representability at Timer::arm; reject overflow before mutating sequence or active state; use existing error if applicable; preserve hard/zero-slack maximum boundary, same deadline on retarget, original token custody, duplicate rejection and Busy/Ineligible/Stale behavior. Independent boundary and negative tests. No changes to scheduling/budget/topology/shared API/Cargo/CI/#246/#250. Existing feature-gated candidate stays isolated; no new production enablement. Actual RED/GREEN, adjacent regression, cross-ISA and native NOT_RUN if unavailable. V0.30.3 published F09 §8.7 explicitly requires checked addition; keep this as an isolated component correction only. Preserve original sequence/token and reject overflow before mutating. Reuse recovered original R166 patch only after full byte verification; if unavailable, record that limitation and reproduce within this exact authorized scope. Do not implement the new timer/work shutdown interface or claim G1-IF-08 delivery. R190: PR #269 is merged and its post-merge CI passed. Do not recreate this isolated candidate or use this historical grant for further writes; new native timer integration requires separate scoped authorization and evidence.",
+      "activation": "This rebind replaces only the prior R157 CPU binding after the exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor and applicable CI succeeds. Re-read current compatible HEAD/tree, all write and read-only preimages, new-file absence, sole owner and absence of a competing or incomplete prior delivery before activation. Preserve prior run and candidate identities; if an earlier delivery arrives, review and migrate rather than duplicate. Otherwise read-only. Private candidate only; no public writes, duplicate Actions, G1 freeze or formal verdict.",
       "delivery": {
-        "state": "NOT_RUN",
+        "state": "L1_MERGED_NATIVE_DEBT",
         "observed_base_blobs": {
           "crates/kernel-core/src/v0302/time.rs": "bb5a83da5eb9dec453be8db6c253ac9171d32e4c"
         },
-        "private_ref": null
+        "private_ref": null,
+        "code_commit": "b9ebb7fe597774e6c5ad9eacaa76e8c36f1e0b15",
+        "code_tree": "8517495a62c7d3637466a234c4b9e32e3d665fdc",
+        "merge_commit": "ca644d6611dde0d5fce9870f4360b3dac26238e5",
+        "verified_tree": "8517495a62c7d3637466a234c4b9e32e3d665fdc",
+        "pr": 269,
+        "red_ci_run": 47670232546,
+        "ci_run": 47670787797,
+        "post_merge_ci_run": 47676658514,
+        "patch_bytes": 6640,
+        "patch_sha256": "bd28c10e1c00944869d6cf176583fbb0aaaaa113f255e45c2b4256c4c201cab9",
+        "main_checks": "R188 true Rust RED: 50 cases, 20 overflow mismatches; R189 true GREEN: 2/2 methods, zero mismatches; final candidate and merge trees identical. R190 post-merge host, native-builds and reference-registers all success; both named timer tests executed. Nine read-only dependency blobs unchanged. Existing feature-gated component only.",
+        "debt": "Dedicated native timer execution and integration with real task/owner migration, hardware callback retirement and physical timing remain NOT_RUN. No G1-IF-08 freeze, no L2/L3 closure, no formal Verdict.",
+        "formal_closed": 0
+      },
+      "read_only_preimages": {
+        "crates/kernel-core/src/v0302/topology.rs": "c8562b338e5a5c86a96a5a17f680f540741854c5",
+        "crates/kernel-core/src/v0302/mod.rs": "2eb23f6b986126fb5e42539cbb462cad11a8ee20",
+        "crates/kernel-core/src/lib.rs": "c5a429d4d4a1e2d6ee196b66900fb6792798b8c1",
+        "crates/kernel-core/Cargo.toml": "c486fce0acbfb048732c13b2756ba752173b693d",
+        "crates/kernel-core/src/time.rs": "9766fde5fa34a5a300b99c41ec1393cf3cc455fe",
+        "crates/contracts/src/lib.rs": "c07c2133240c8f18793d3c934f0f5678e9bfc306",
+        "crates/contracts/src/ids.rs": "1dc5b5b2ae188c6f4650046fa1528a5a6d5151f3",
+        "crates/contracts/Cargo.toml": "fad567100773d7bc22889b8aec1e1846b4da5bb5",
+        "Cargo.lock": "eedb9cc23ca73560effd19a93a949961aa8709e5"
       }
     },
     {
@@ -3362,6 +3386,97 @@
           "crates/net-transport/src/tcp.rs": "1124b12c2d87fd142cc36ba34f2992baa4e94394",
           "crates/net-transport/src/local_echo_tcp.rs": "d2113e82e116fd59c67d26604a9ae6ae0252a209",
           "crates/net-transport/tests/tcp_contract.rs": "d76a662fd5c3e96da1b92536ee84dd412a15e331"
+        },
+        "private_ref": null
+      }
+    },
+    {
+      "package_id": "R164-PHYS-V302-ANON-REVOKE-CUSTODY-01",
+      "task_id": "Automation_cfbfd23e5914819188ef9a2d75fc62e3",
+      "role": "物理页与回收",
+      "base_sha": "441ac23ccd3d967bd16b7bab7e8a392e0bff97e1",
+      "base_tree": "4f32d07ebefd1bfabcce5d0d86663147e22aa758",
+      "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
+      "design_refs": "Initial V302 F03 §8.3/§9.1/安3 SEC-M01/M02/M09/M14; F12 resource conservation; F13 original identity; F15 §11.9, runtime proof remains open",
+      "authority_objects": [
+        "existing Heap allocation/redemption, frame handles and revoke/release completion custody; no new physical or quota authority"
+      ],
+      "existing_files": [
+        "kernel/src/desktop/memory/user_heap.rs",
+        "kernel/src/desktop/memory/user_heap/pool.rs",
+        "kernel/src/desktop/memory/user_heap/transaction.rs"
+      ],
+      "new_files": [
+        "tests/host/v0302_anon_revoke_custody_harness.rs",
+        "tests/host/test_v0302_anon_revoke_custody.py"
+      ],
+      "file_whitelist": [
+        "kernel/src/desktop/memory/user_heap.rs",
+        "kernel/src/desktop/memory/user_heap/pool.rs",
+        "kernel/src/desktop/memory/user_heap/transaction.rs",
+        "tests/host/v0302_anon_revoke_custody_harness.rs",
+        "tests/host/test_v0302_anon_revoke_custody.py"
+      ],
+      "shared_interface_version": "Existing exact base source only; DRAFT; no new shared API/ABI/schema",
+      "dependencies": [],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Reproduce the full-os Heap::unmap_slot_with_revoke path where VM slots are freed before all frame releases; use actual component code with fault injection after each release and during begin/zero/finish, plus rollback and process teardown. Retain original per-allocation identity, unreleased physical handles and logical/grant charge until proved completion; no overwrite/reuse of pending slot, no double release, no false receipt, no replay of unknown device work. Bounded safe recovery must distinguish pre-effect rejection from unknown/partial effect. Do not change public VM/FrameMeta/grant interfaces, budget, CPU role rules or pretend a leak/safe stop is successful recovery; if required producer or contract change exceeds this whitelist, report exact dependency and stop for main. No AI admission policy edits in user_heap, no edits to #250, no new default feature. Run real Rust RED/GREEN, adjacent tests, full-os feature builds on applicable ISA and directed native evidence or NOT_RUN. Retain R57 parked; no reconstruction claimed for unavailable historical patch.",
+      "read_only_preimages": {
+        "crates/posix/src/vm.rs": "7e4536f36d441dddfb9033cc2360c7a19db6527e",
+        "crates/kernel-core/src/frames.rs": "801a9d71c14c5ec17fc32ff3745aa2634e6bc132",
+        "crates/kernel-core/src/frame_meta_v0199.rs": "77f4eb93e8bfe025f9c45ca0bdc4658553152375",
+        "crates/kernel-core/src/grants.rs": "9889f457c8219ecf342be3a0e22dd7682edd1d1b",
+        "kernel/src/desktop/user.rs": "65d5fcdfeba5b93951ebf2dcada0de50e4861e22",
+        "kernel/src/desktop/user/linux.rs": "8e2f13dd7edff5456974fa11d08786059ef1cf5a"
+      },
+      "activation": "Effective only after this exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and current compatible HEAD/tree, all listed preimages (including read-only dependency changes), new-file absence, dependency closure and sole file/object ownership are rechecked. Otherwise read-only. Use private candidate/<task-id>/<package-id> per current schema; exact patch/log bytes and hashes, no public writes or duplicate Actions. No G1 freeze/formal verdict. Stop for main if shared interfaces, conflicting changes or unapproved design are required.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "kernel/src/desktop/memory/user_heap.rs": "a4eb77548af2bddf5ce70959444f9c21ed7e7fc5",
+          "kernel/src/desktop/memory/user_heap/pool.rs": "c39b387069d89a135657f138f5c2b161e87904db",
+          "kernel/src/desktop/memory/user_heap/transaction.rs": "25c3c0d0b20abb834dc1b946d047cd87112dca46"
+        },
+        "private_ref": null
+      }
+    },
+    {
+      "package_id": "R164-AI-V302-PROCESS-HOTPATH-01",
+      "task_id": "Automation_c3e231a7a9a881918c39deeff3ffa2dd",
+      "role": "AI 控制隔离",
+      "base_sha": "441ac23ccd3d967bd16b7bab7e8a392e0bff97e1",
+      "base_tree": "4f32d07ebefd1bfabcce5d0d86663147e22aa758",
+      "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
+      "design_refs": "Initial V302 SAD-00 deterministic policy and asynchronous advice; F02 unified scheduling continuation; F11 §6.4 and independent deterministic decision; F13 scope/authority; F15 §11.9",
+      "authority_objects": [
+        "existing local process selection only; existing authorized scheduler/decision evidence; no new rule, budget, accounting, role or publish authority"
+      ],
+      "existing_files": [
+        "kernel/src/desktop/user.rs"
+      ],
+      "new_files": [
+        "tests/host/v0302_process_hotpath_harness.rs",
+        "tests/host/test_v0302_process_hotpath.py"
+      ],
+      "file_whitelist": [
+        "kernel/src/desktop/user.rs",
+        "tests/host/v0302_process_hotpath_harness.rs",
+        "tests/host/test_v0302_process_hotpath.py"
+      ],
+      "shared_interface_version": "Existing exact base source only; DRAFT; no new shared API/ABI/schema",
+      "dependencies": [],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Narrow AR-02 process selector only, do not edit thread ranking, quantum, anonymous-memory admission or #250 parallel.rs/threads.rs. Recover exact caller and existing authorized deterministic fallback/profile, reproduce synchronous model selection (including oldest-age ties), and produce bounded private candidate using only already validated policy/fallback and actual eligibility. No model execution in selector, no fabricated model identifier or false AiDirect/SafetyGuard provenance, no weakened starvation or budget guarantee. If current authoritative fallback/provenance cannot represent the result without a shared contract or caller modification, report exact dependency and leave production unchanged; may deliver isolated test prototype only. No new default feature, no broad fixed time or CPU counts. Check existing call sites and reference feature profiles including ported/full-os; real Rust RED/GREEN, negative and adjacent regression, cross-ISA/native applicability. Main separately owns #250 rebase and acceptance. No new interface freeze.",
+      "read_only_preimages": {
+        "kernel/src/desktop/user/parallel.rs": "8ec64ab02635e783cbe61eb74ea093aaf46276f2",
+        "kernel/src/desktop/user/threads.rs": "6715f7420c2c258b67a32b85ae5bfc036b65f5f4",
+        "crates/ai-runtime/src/lib.rs": "0af30c31b873269147a00c7af58a512111b08a12"
+      },
+      "activation": "Effective only after this exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and current compatible HEAD/tree, all listed preimages (including read-only dependency changes), new-file absence, dependency closure and sole file/object ownership are rechecked. Otherwise read-only. Use private candidate/<task-id>/<package-id> per current schema; exact patch/log bytes and hashes, no public writes or duplicate Actions. No G1 freeze/formal verdict. Stop for main if shared interfaces, conflicting changes or unapproved design are required.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "kernel/src/desktop/user.rs": "65d5fcdfeba5b93951ebf2dcada0de50e4861e22"
         },
         "private_ref": null
       }
@@ -5111,5 +5226,128 @@
       }
     ],
     "formal_gates": "unchanged; no new verdict"
+  },
+  "r164_dispatch_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "source_head": "441ac23ccd3d967bd16b7bab7e8a392e0bff97e1",
+    "source_tree": "4f32d07ebefd1bfabcce5d0d86663147e22aa758",
+    "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
+    "manifest_sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88",
+    "new_packages": [
+      "R164-PHYS-V302-ANON-REVOKE-CUSTODY-01",
+      "R164-AI-V302-PROCESS-HOTPATH-01"
+    ],
+    "scope": "Two independent private candidate grants, retain original 88 packages and 68 DAG edges; no ABI/production/acceptance changes in this PR",
+    "next_conditional_reviews": [
+      {
+        "round_offset": 1,
+        "condition": "Exact ledger merge plus preimage recheck",
+        "items": [
+          "R164-PHYS-V302-ANON-REVOKE-CUSTODY-01",
+          "R164-AI-V302-PROCESS-HOTPATH-01"
+        ]
+      },
+      {
+        "round_offset": 2,
+        "condition": "Verified patch bytes and appropriate true runtime/profile proof; no overlap",
+        "items": [
+          "PHYS original allocation custody / full-os tests",
+          "AI deterministic process selection or exact shared prerequisite",
+          "R157 IPC/CPU/NET original handoffs",
+          "AR04 signed recovery evidence"
+        ]
+      },
+      {
+        "round_offset": 3,
+        "condition": "Resolve shared authority through main, preserve known counterexamples",
+        "items": [
+          "F03/F12/F13 pairing",
+          "AR02 thread/quantum authority",
+          "G0/G1 owner freeze",
+          "complete local-only closure"
+        ]
+      }
+    ],
+    "activation": "Effective only after this exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and current compatible HEAD/tree, all listed preimages (including read-only dependency changes), new-file absence, dependency closure and sole file/object ownership are rechecked. Otherwise read-only. Use private candidate/<task-id>/<package-id> per current schema; exact patch/log bytes and hashes, no public writes or duplicate Actions. No G1 freeze/formal verdict. Stop for main if shared interfaces, conflicting changes or unapproved design are required."
+  },
+  "r184_v303_adoption_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "source_head": "1efa40872422c6c242475efabad948b56a82361d",
+    "source_tree": "4c7ded7601c258e316be3072172c114724f2c237",
+    "published_design_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
+    "design_root": "docs/design/v0.30.3/",
+    "design_manifest_sha256": "5c7fdb244276bd754e6eb2f23305b11ae03cc611e5cef42b08b3b37fed005dff",
+    "preparation_manifest_sha256": "a7ef5ff0acd831115eee9c690e1b52b83596e16f4d5844f5bb501d0ff087373f",
+    "linux_application_compatibility": "SOURCE_PENDING for new design input; Proposed, no new ABI, capability, production scope or test denominator authorized",
+    "prior_root": {
+      "base_sha": "eb2ca3cd9d1fe20bcb16e0b3e1f03361211b4264",
+      "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
+      "head_binding": "R157: exact V302 source eb2ca3cd9d1fe20bcb16e0b3e1f03361211b4264 tree 5c903ab5d13c4ce337ae8eada461ea5ddddb2154; historical entries are provenance, not V302 grants",
+      "status": "DRAFT scheduling record; not an acceptance ledger or G1 freeze; V302 only production development and L1 branch",
+      "ledger_blob": "9c25e4a222ba32550405e7ad3a85804b829cd2e3"
+    },
+    "prior_cpu_binding": {
+      "package_id": "R157-CPU-V302-TIMER-ARM-BOUNDS-01",
+      "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
+      "role": "CPU 并发机制",
+      "base_sha": "eb2ca3cd9d1fe20bcb16e0b3e1f03361211b4264",
+      "base_tree": "5c903ab5d13c4ce337ae8eada461ea5ddddb2154",
+      "design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
+      "design_refs": "F09 §8.7/D07 checked addition and V302 timer lifetime; SAD-00 §14; F02 owner generation; F15 §11.9",
+      "authority_objects": [
+        "existing logical Timer arm interval validation; no scheduling/HAL/budget authority change"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/v0302/time.rs"
+      ],
+      "new_files": [
+        "crates/kernel-core/tests/v0302_timer_bounds.rs"
+      ],
+      "file_whitelist": [
+        "crates/kernel-core/src/v0302/time.rs",
+        "crates/kernel-core/tests/v0302_timer_bounds.rs"
+      ],
+      "shared_interface_version": "Existing exact base source only; DRAFT; no new shared API/ABI/schema",
+      "dependencies": [],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Reproduce Deferred deadline+slack representability at Timer::arm; reject overflow before mutating sequence or active state; use existing error if applicable; preserve hard/zero-slack maximum boundary, same deadline on retarget, original token custody, duplicate rejection and Busy/Ineligible/Stale behavior. Independent boundary and negative tests. No changes to scheduling/budget/topology/shared API/Cargo/CI/#246/#250. Existing feature-gated candidate stays isolated; no new production enablement. Actual RED/GREEN, adjacent regression, cross-ISA and native NOT_RUN if unavailable.",
+      "activation": "Effective only after this exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and current compatible HEAD/tree, all preimages, new-file absence, dependency closure, and no competing file/authority owner are rechecked. Otherwise read-only. No public writes, duplicate Actions, new shared interface/ABI/schema, G1 freeze or formal verdict.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/v0302/time.rs": "bb5a83da5eb9dec453be8db6c253ac9171d32e4c"
+        },
+        "private_ref": null
+      }
+    },
+    "rebound_package": "R157-CPU-V302-TIMER-ARM-BOUNDS-01",
+    "prior_package_count": 90,
+    "prior_dependency_edges": 68,
+    "activation": "This rebind replaces only the prior R157 CPU binding after the exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor and applicable CI succeeds. Re-read current compatible HEAD/tree, all write and read-only preimages, new-file absence, sole owner and absence of a competing or incomplete prior delivery before activation. Preserve prior run and candidate identities; if an earlier delivery arrives, review and migrate rather than duplicate. Otherwise read-only. Private candidate only; no public writes, duplicate Actions, G1 freeze or formal verdict.",
+    "other_bindings": "All 89 other package objects and all 68 dependency edges unchanged; no activation or retirement implied. Historical evidence kept.",
+    "conditional_queue": [
+      {
+        "order": 1,
+        "package": "R157-CPU-V302-TIMER-ARM-BOUNDS-01",
+        "condition": "Merged ledger + latest applicable CI + exact preimages + no prior in-flight/candidate conflict; isolated checked-add correction only."
+      },
+      {
+        "order": 2,
+        "packages": [
+          "R157-IPC-V302-D05-EFFECT-PORT-01",
+          "R157-NET-V302-TCP-RETIREMENT-PORT-01"
+        ],
+        "condition": "Recover full original candidates and validate current V0.30.3 dependencies, proof and file scope; no grant by this checkpoint."
+      },
+      {
+        "order": 3,
+        "packages": [
+          "R164-PHYS-V302-ANON-REVOKE-CUSTODY-01",
+          "R164-AI-V302-PROCESS-HOTPATH-01"
+        ],
+        "condition": "Resolve changed user.rs, user/linux.rs and user/parallel.rs and shared custody/authority interfaces; no grant by this checkpoint."
+      }
+    ],
+    "formal_gates": "unchanged; no new Verdict or G1 freeze"
   }
 }

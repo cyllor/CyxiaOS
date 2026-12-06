@@ -35,6 +35,8 @@ use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
 use core::sync::atomic::AtomicU64;
 #[cfg(cyxia_startup_catalog)]
+use cyxia_kernel_core::control_plane::attachment::{Attachment, Session};
+#[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::control_plane::role_budget_v0199::{RecoveryOrder, RecoveryWork};
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::control_plane::security_finding::{
@@ -310,6 +312,7 @@ struct Task {
 struct StoppedDecisionSvc {
     actor: Identity,
     root_asid: u64,
+    advice_session: Option<Session>,
     phase: DecisionServicePhase,
     startup_snapshot: bool,
     startup_register: bool,
@@ -346,6 +349,9 @@ pub(super) struct SignedCaller {
     pub(super) index: usize,
     pub(super) member: NativeRole,
     root_asid: u64,
+    session: Option<Session>,
+    #[cfg(cyxia_business_package)]
+    pub(super) advice_session: Option<Session>,
 }
 
 #[cfg(cyxia_startup_catalog)]
@@ -364,6 +370,8 @@ struct Services {
     selectors: [u64; ROLE_COUNT],
     #[cfg(cyxia_startup_catalog)]
     next_selector: u32,
+    #[cfg(cyxia_startup_catalog)]
+    attachments: [Option<Attachment>; ROLE_COUNT],
     #[cfg(cyxia_startup_catalog)]
     objects: Option<signed_syscalls::Objects>,
     #[cfg(cyxia_startup_catalog)]
@@ -423,6 +431,8 @@ impl Services {
             #[cfg(cyxia_startup_catalog)]
             next_selector: 0xc000 + ROLE_COUNT as u32,
             #[cfg(cyxia_startup_catalog)]
+            attachments: [const { None }; ROLE_COUNT],
+            #[cfg(cyxia_startup_catalog)]
             objects: None,
             #[cfg(cyxia_startup_catalog)]
             snapshots: None,
@@ -435,6 +445,39 @@ impl Services {
 
     fn selector(&self, index: usize) -> u64 {
         self.selectors[index]
+    }
+
+    #[cfg(cyxia_startup_catalog)]
+    fn caller(&self, index: usize, member: NativeRole, root_asid: u64) -> SignedCaller {
+        SignedCaller {
+            index,
+            member,
+            root_asid,
+            session: self.attachments[index]
+                .as_ref()
+                .and_then(|gate| gate.capture(member.actor, self.selector(index)).ok()),
+            #[cfg(cyxia_business_package)]
+            advice_session: None,
+        }
+    }
+
+    #[cfg(cyxia_startup_catalog)]
+    fn admits_control(&self, caller: &SignedCaller) -> bool {
+        !signed_control::optional_source(caller.member.role)
+            || self.attachments[caller.index]
+                .as_ref()
+                .zip(caller.session)
+                .is_some_and(|(gate, captured)| gate.validate(captured).is_ok())
+    }
+
+    #[cfg(cyxia_business_package)]
+    fn advice_session(&self) -> Option<Session> {
+        use cyxia_kernel_core::control_plane::role_manifest_v0199::SEND_ADVICE;
+        let index = ROLES.iter().position(|&role| role == Role::Operations)?;
+        if self.grants.control_caps(index) & SEND_ADVICE == 0 {
+            return None;
+        }
+        self.attachments[index].as_ref()?.current()
     }
 
     fn snapshot_startup_arg(&self, index: usize, boot_epoch: u64) -> u64 {
@@ -470,6 +513,17 @@ impl Services {
 
     #[cfg(cyxia_startup_catalog)]
     fn retire(&mut self, index: usize, old: NativeRole) -> Result<(), SvcError> {
+        let selector = self.selector(index);
+        if let Some(gate) = &mut self.attachments[index] {
+            gate.detach(old.actor, selector)
+                .map_err(|_| SvcError::Stale)?;
+            report_recovery(
+                "V0302_SIGNED_SOURCE_DETACHED",
+                old.actor.id,
+                old.actor.generation,
+                selector,
+            );
+        }
         suspend_finding_role(old).map_err(|_| SvcError::Unauthorized)?;
         if let Some(objects) = self.objects.as_mut() {
             objects.retire(index);
@@ -510,6 +564,16 @@ impl Services {
                 Error::Stale => SvcError::Stale,
                 _ => SvcError::Unauthorized,
             })?;
+        }
+        if let Some(gate) = &mut self.attachments[index] {
+            gate.restore(policy.boot_epoch(), old.actor, next.actor, selector)
+                .map_err(|_| SvcError::Stale)?;
+            report_recovery(
+                "V0302_SIGNED_SOURCE_REATTACHED",
+                next.actor.id,
+                next.actor.generation,
+                selector,
+            );
         }
         self.selectors[index] = selector;
         Ok(())
@@ -569,6 +633,16 @@ impl Services {
             );
         }
         for (index, member) in members.iter().copied().enumerate() {
+            let selector = self.selector(index);
+            if signed_control::optional_source(member.role) && selector != 0 {
+                if ROLES[index] != member.role
+                    || policy.service_generation(member.role) != Ok(member.actor.generation)
+                {
+                    return Err(Error::Denied);
+                }
+                self.attachments[index] =
+                    Some(Attachment::bind(boot_epoch, member.actor, selector)?);
+            }
             signed_control::bind_audit(
                 member,
                 self.grants.control_caps(index),
@@ -631,13 +705,16 @@ impl Services {
                 .objects
                 .as_ref()
                 .is_some_and(|objects| objects.permits(index, operation, selector)),
-            CallOwner::Control => signed_control::authorized(
-                caller.member,
-                self.grants.control_caps(index),
-                self.selector(index),
-                operation,
-                selector,
-            ),
+            CallOwner::Control => {
+                self.admits_control(caller)
+                    && signed_control::authorized(
+                        caller.member,
+                        self.grants.control_caps(index),
+                        self.selector(index),
+                        operation,
+                        selector,
+                    )
+            }
         }
     }
 
@@ -661,12 +738,17 @@ impl Services {
                 .objects
                 .as_mut()
                 .map_or(E_AUTH, |objects| objects.dispatch(caller, call, now_ns())),
-            CallOwner::Control => signed_control::dispatch(
-                caller,
-                self.grants.control_caps(index),
-                self.selector(index),
-                call,
-            ),
+            CallOwner::Control => {
+                if !self.admits_control(caller) {
+                    return E_AUTH;
+                }
+                signed_control::dispatch(
+                    caller,
+                    self.grants.control_caps(index),
+                    self.selector(index),
+                    call,
+                )
+            }
             CallOwner::Lifecycle | CallOwner::TaskGroup | CallOwner::VirtualMemory => E_AUTH,
         }
     }
@@ -1223,10 +1305,16 @@ impl Task {
         #[cfg(not(cyxia_startup_catalog))]
         let _ = (services, policy);
         #[cfg(cyxia_startup_catalog)]
+        let caller = services.caller(index, member, captured_ttbr0);
+        #[cfg(cyxia_business_package)]
         let caller = SignedCaller {
-            index,
-            member,
-            root_asid: captured_ttbr0,
+            // A new Operations attachment between trap and any resumed phase
+            // cannot bless the old copied or still-unread assisted request.
+            advice_session: self
+                .decision_svc
+                .and_then(|stopped| stopped.advice_session)
+                .filter(|captured| Some(*captured) == services.advice_session()),
+            ..caller
         };
         let ctx = &mut self.context;
         #[cfg(cyxia_startup_catalog)]
@@ -2199,11 +2287,7 @@ fn run_quantum(
                         && member.role == Role::DeterministicController
                         && matches!(number, 0x40 | 0x50)
                     {
-                        let caller = SignedCaller {
-                            index,
-                            member,
-                            root_asid: captured_ttbr0,
-                        };
+                        let caller = services.caller(index, member, captured_ttbr0);
                         decode_aarch64_authorized_svc_v3(
                             syscall_abi,
                             task.context.esr,
@@ -2220,6 +2304,20 @@ fn run_quantum(
                     task.decision_svc = Some(StoppedDecisionSvc {
                         actor: member.actor,
                         root_asid: captured_ttbr0,
+                        advice_session: if cyxia_kernel_core::security::syscall::decode_syscall(
+                            number,
+                        )
+                        .is_ok_and(|operation| {
+                            signed_control::carries_advice(
+                                member.role,
+                                operation,
+                                task.context.regs[2],
+                            )
+                        }) {
+                            services.advice_session()
+                        } else {
+                            None
+                        },
                         phase: DecisionServicePhase::Ingress,
                         startup_snapshot: startup_controller_call
                             .is_some_and(|call| call.operation == Syscall::ReadSnapshot),

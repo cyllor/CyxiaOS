@@ -5,9 +5,10 @@ from tempfile import TemporaryDirectory
 import unittest
 from zlib import crc32
 
+from verify_v020_role_recovery import PROBE_MAGIC, PROBE_OFFSET, ROLE_BYTES
 from verify_v0302_control_attachment import (
     AUDIT_DEGRADED, BOOT, BUSINESS, BUSINESS_READY, CONTROL_READY, MEDIA, PROGRESS, ROLE, ROLE_STOP,
-    ROLES, STATE, check_serial, decode_serial,
+    ROLES, STATE, check_rotation, check_serial, decode_serial,
 )
 
 
@@ -30,6 +31,32 @@ def frame(line, sequence):
 
 
 class SignedControlAttachment(unittest.TestCase):
+    def test_rotation_requires_exact_source_lifecycle_and_stopped_el0_readback(self):
+        epoch = 2
+        role = 6
+        first, next_selector = (epoch << 16) + 0xc000, (epoch << 16) + 0xc008
+        events = [f"V0302_SIGNED_SOURCE_DETACHED a=6 b=1 c={first}",
+                  "V020_SIGNED_ROLE_STOP a=6 b=1 c=2",
+                  f"V0302_SIGNED_SOURCE_REATTACHED a=6 b=2 c={next_selector}",
+                  "V020_SIGNED_ROLE_RESTART a=6 b=2 c=80"]
+        backing = bytearray(ROLE_BYTES * len(ROLES))
+        probe = [PROBE_MAGIC | role, epoch, 2, next_selector, 3, 7, 10, 20] + [0] * 8
+        probe[13] = 2**64 - 1
+        struct.pack_into("<16Q", backing, PROBE_OFFSET, *probe)
+        capture = examples("on-unconfigured") + events
+        self.assertEqual(check_rotation(capture, backing, epoch, role)["snapshot_sequence"], 7)
+        with self.assertRaises(ValueError):
+            check_rotation(capture[:-1], backing, epoch, role)
+        with self.assertRaises(ValueError):
+            check_rotation(capture[:-4] + [events[2], events[1], events[0], events[3]], backing, epoch, role)
+        with self.assertRaises(ValueError):
+            check_rotation(events + examples("on-unconfigured"), backing, epoch, role)
+        for offset, value in ((0, 0), (3, first), (4, 2), (13, 0), (15, 3)):
+            damaged = backing[:]
+            struct.pack_into("<Q", damaged, PROBE_OFFSET + 8 * offset, value)
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                check_rotation(capture, damaged, epoch, role)
+
     def test_off_and_both_on_configurations_require_their_actual_state(self):
         for expect in ("off", "on-unconfigured", "on-attached"):
             with self.subTest(expect=expect):

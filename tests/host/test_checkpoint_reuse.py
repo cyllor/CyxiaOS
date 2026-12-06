@@ -34,7 +34,8 @@ pub(super) fn reboot() {
             subprocess.run(['cargo', 'test', '--offline', '--features', 'ported', '--lib',
                             '--', '--test-threads=1'], cwd=directory, check=True, timeout=90,
                            env=dict(os.environ, CARGO_INCREMENTAL='0', RUST_MIN_STACK='33554432',
-                                    CARGO_TARGET_DIR=str(ROOT / 'target/host-checkpoint-reuse')))
+                                    CARGO_TARGET_DIR=os.environ.get(
+                                        'CARGO_TARGET_DIR', str(ROOT / 'target/host-checkpoint-reuse'))))
 
 
 if __name__ == '__main__':

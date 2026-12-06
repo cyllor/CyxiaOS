@@ -1,0 +1,1 @@
+{"models": 3, "baseline_states": 175, "baseline_edges": 486, "negative_controls_detected": 6, "host_exercise_succeeded": true, "native_runtime_status": "NOT_RUN"}

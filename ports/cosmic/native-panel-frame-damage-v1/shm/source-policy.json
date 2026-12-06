@@ -1,0 +1,19 @@
+{
+  "patch_sha256": "e77b50383595d9ad63a498a9cefd53a0d3b9935080a65f345154cd348189800a",
+  "modules": {
+    "native_layer.rs": "467e0a653b872b288d746dd2c83bf83647d64bf8bd9dbeac47ae64613b46929c",
+    "native_popup.rs": "ca4df835f91f17d0ca9e25c150fc3adb8e661fdbe117cd7daaaee275aef4db57"
+  },
+  "exports": {
+    "base": {
+      "before": "a5ac78375d539ec6f3ef700b3dd1c7d3f4e14048da33d1f8718992c1dbf6b40a",
+      "after": "1ae85b32656afb04c04961b006ac7626d83265a61b1a94bf83fd0cee4bd2c429",
+      "modes": "ddafd4fde1131b05091fc712e486872778b9e0eb1aa3538e9fb208af72bfd61e"
+    },
+    "popup": {
+      "before": "014f40666fb0f0f2a8279fb708cc336c892ac92d9cf302301216adc942f46c71",
+      "after": "63adc05bd97bb92c929e3a914e73437495fdb5f0fb570cf7167202ac4e5b56da",
+      "modes": "ddafd4fde1131b05091fc712e486872778b9e0eb1aa3538e9fb208af72bfd61e"
+    }
+  }
+}

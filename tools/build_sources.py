@@ -7,6 +7,9 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 CODE_ROOTS = {'kernel', 'crates', 'user', 'ports', '.cargo', 'vendor'}
 ROOT_BUILD_FILES = {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rust-toolchain'}
+# The kernel build script executes the offline driver validator before link.
+ROOT_BUILD_FILES.update({'tools/cdcf_dpt.py', 'tools/cdcf_compiler_inputs.py', 'tools/elf64.py'})
+ROOT_BUILD_FILES.update({'tools/build_sources.py', 'tools/cdcf_benchmark_source.py'})
 MUTABLE_COMPONENTS = {'target', '__pycache__', '.git'}
 EXCLUDED_COMPONENTS = MUTABLE_COMPONENTS | {'tests', 'docs'}
 

@@ -1,0 +1,101 @@
+{
+  "baseline_archive_sha256": "43ffa8915acfd3c9af356a15342166fff158c6c8d30f392f5bc7cf23a6c89324",
+  "design_documents_checked": [
+    {
+      "path": "SAD-00_总体架构设计.md",
+      "sha256": "9b08ceafb1412473be080003645d747211c3e5e5f3214c18451135aeb9949222"
+    },
+    {
+      "path": "01_功能设计/F01_原生启动与平台HAL.md",
+      "sha256": "c9f8d89f9b94e67e1a66db7ba93e8fd5b15bb72b867eb8602a1224c8cc771792"
+    },
+    {
+      "path": "01_功能设计/F02_CPU调度与进程管理.md",
+      "sha256": "ac2d0a983229a04c373ef92b2d6bc8da6dbb6ada9459259283bd4e943f4b5d37"
+    },
+    {
+      "path": "01_功能设计/F03_内存管理与地址空间.md",
+      "sha256": "9cef24b66556ee5506819d050d5b1fc9cf351b68beeaa44b919f1b1017e7decf"
+    },
+    {
+      "path": "01_功能设计/F04_系统调用与IPC.md",
+      "sha256": "9d436b87e33232594fc31382ad43fa17aafc18b76f83bdc34c712fbc32844216"
+    },
+    {
+      "path": "01_功能设计/F05_文件系统与持久事务.md",
+      "sha256": "2811b8bb8bf4ad04d304cada4f85e19218b6b55e97c906e6022f0b3a5b198346"
+    },
+    {
+      "path": "01_功能设计/F06_不可变快照与可信恢复.md",
+      "sha256": "6c5a66973dd7a102a8e57493783a92e46d07b63571ad80ed06875d8e4b2f45be"
+    },
+    {
+      "path": "01_功能设计/F07_原生网络与认证隔离.md",
+      "sha256": "f5ba0def57fbea6c855b866826d78f04cda6cf5ad8a9324f793fe31ee4df62a7"
+    },
+    {
+      "path": "01_功能设计/F08_设备驱动中断与IO.md",
+      "sha256": "82bd761e17f93c761085079c011063b003c3f27f787e79ca023941dd015c209e"
+    },
+    {
+      "path": "01_功能设计/F09_时钟与定时器.md",
+      "sha256": "b745f39659ada178e2e43d6e52e63ca50d91af5bc8a78f237a77fffc5740e2a3"
+    },
+    {
+      "path": "01_功能设计/F10_能耗代理与后台预算.md",
+      "sha256": "7c1ca6ee3908e00c4f53e1c5a5acf01dd788b299ee3a260e8f7732b23371e32d"
+    },
+    {
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "sha256": "5c1b62c0781c0f16a4285c4f1bbe10f7e7b1809fb183365c74fb073d15632991"
+    },
+    {
+      "path": "01_功能设计/F12_并发机制与分片资源账本.md",
+      "sha256": "30a71a79d4a4d3afeb3801b79ff642e5826bd013374c541593823c3390955717"
+    },
+    {
+      "path": "01_功能设计/F13_统一安全底座与审计.md",
+      "sha256": "4bf04f02fb4bf22e79297e58094f83c3dd35b77e7bce46b23ad60b142ce30bdd"
+    },
+    {
+      "path": "01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "sha256": "144087c3c3750783664454f4d839a5c4bf060afd77cf9206cd8e2e3957c27f64"
+    },
+    {
+      "path": "01_功能设计/F15_验证验收与工程交付.md",
+      "sha256": "c5566fb04a12d02bc87a757f7efc537cd0a4db21c7b64734659d1f74e9416b69"
+    },
+    {
+      "path": "02_架构审核/ICD_跨册接口契约.md",
+      "sha256": "dfb52997809e125951a58d21c755d2ade6b453db706f8b107065b69e5b1595b2"
+    },
+    {
+      "path": "02_架构审核/AVP_架构验证计划.md",
+      "sha256": "372038548c1ae8f588dfaa62acc0b27522a0dcbbd6134b7553fd9815b672c088"
+    },
+    {
+      "path": "02_架构审核/ACM_合规与未决矩阵.md",
+      "sha256": "44a0192a3a9e1ec5b782d48d353203b949749bc6f1bc07aee5d77b8d5c99d4d4"
+    }
+  ],
+  "selected_repository_files_checked": 14,
+  "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+  "unbound_profile_parameters": [
+    "eligible_cpu_count",
+    "accounting_period_ns",
+    "cpu_budget_total_ns",
+    "recovery_cpu_reserve_ns",
+    "admission_capacity",
+    "completion_capacity",
+    "recovery_record_capacity",
+    "advice_active_capacity",
+    "advice_stream_capacity",
+    "audit_segment_capacity",
+    "dma_descriptor_capacity",
+    "irq_disabled_budget_ns",
+    "result_retention_ns",
+    "counter_bit_width"
+  ],
+  "profile_sha256": "1cc46bb464b02ee75f66d0f8d72ccff222bf065c3def0dbc06b4cb4162b7d57b",
+  "runtime_implementation_executed": false
+}

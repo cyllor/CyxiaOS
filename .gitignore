@@ -6,3 +6,6 @@ target/
 __pycache__/
 *.pyc
 .DS_Store
+/docs/design/v0.30.3-g1-preparation/results/ci-*/
+/docs/design/v0.30.3-g1-preparation/results/reproduced/
+/docs/design/v0.30.3-g1-preparation/results/recheck-*/

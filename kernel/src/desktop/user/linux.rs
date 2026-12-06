@@ -1099,16 +1099,19 @@ impl Runner {
                 if f != (n * 4) as u64 {
                     return Err(Errno::Inval);
                 }
-                self.validate(e, n * 4, false)?;
                 // CPU0 foreground serializes these calls; IRQs never access
                 // DRAW. The display service copies into its own pending buffer
                 // before returning; it retains no reference to this buffer.
                 let pixels = unsafe { &mut *core::ptr::addr_of_mut!(DRAW) };
-                for (index, chunk) in pixels[..n].chunks_mut(256).enumerate() {
-                    self.copy_from(e + (index * 1024) as u64, &mut bytes[..chunk.len() * 4])?;
-                    for (pixel, raw) in chunk.iter_mut().zip(bytes.chunks_exact(4)) {
-                        *pixel = u32::from_le_bytes(raw.try_into().map_err(|_| Errno::Inval)?);
-                    }
+                // copy_from validates the whole user range before copying its page
+                // fragments. Every bit pattern is valid for the initialized u32 slot.
+                let raw = unsafe {
+                    core::slice::from_raw_parts_mut(pixels.as_mut_ptr().cast::<u8>(), n * 4)
+                };
+                self.copy_from(e, raw)?;
+                #[cfg(target_endian = "big")]
+                for pixel in &mut pixels[..n] {
+                    *pixel = u32::from_le(*pixel);
                 }
                 super::super::graphics::begin_blit(
                     self.status.pid,
