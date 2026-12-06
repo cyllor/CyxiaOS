@@ -5,7 +5,8 @@
  pub(crate) mod phase;
  mod scheduling;
 +mod software;
- 
+-
++
  use crate::{
      backend::render::{self, CursorMode, ScreenFilterStorage, init_shaders},
 @@ -33,7 +34,7 @@
@@ -29,7 +30,8 @@
 @@ -80,8 +81,19 @@
      Ok(())
  }
- 
+-
++
 +enum FrameMapping {
 +    Gles(GlesMapping),
 +    Shm(std::rc::Rc<software::ShmFramebuffer>),
@@ -212,7 +214,8 @@
 +            states,
 +        })
      }
- 
+-
++
      fn advance_presentation(&mut self, common: &mut Common) -> Result<()> {
 @@ -290,10 +369,12 @@
          if frame.presentation.observes_first_frame() {
@@ -266,7 +269,8 @@
 @@ -629,7 +629,7 @@
      LayerShellOnly,
  }
- 
+-
++
 -#[cfg(feature = "backend-kms")]
 +#[cfg(any(feature = "backend-kms", feature = "backend-cyxia"))]
  pub fn output_elements<R>(
@@ -285,7 +289,8 @@
 --- a/src/wayland/handlers/image_copy_capture/mod.rs
 +++ b/src/wayland/handlers/image_copy_capture/mod.rs
 @@ -42,6 +42,8 @@
- 
+-
++
  mod render;
  mod user_data;
 +#[cfg(feature = "backend-cyxia")]
@@ -309,16 +314,19 @@
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -8,6 +8,7 @@
- 
+-
++
  [workspace]
  members = ["cosmic-comp-config"]
 +exclude = ["cyxia-smithay"]
- 
+-
++
  [dependencies]
  anyhow = { version = "1.0.102", features = ["backtrace"] }
 @@ -149,5 +150,10 @@
  cosmic-protocols = { git = "https://github.com/pop-os//cosmic-protocols", branch = "main" }
- 
+-
++
  [patch.crates-io]
 -smithay = { git = "https://github.com/smithay/smithay.git", rev = "e3d461a" }
 +smithay = { path = "cyxia-smithay" }

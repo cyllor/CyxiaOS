@@ -28,7 +28,8 @@
          self.last_instances
 @@ -499,6 +499,19 @@
          let mut element_damage = std::mem::take(&mut self.element_damage);
- 
+-
++
          let mut element_visible_area_workhouse = std::mem::take(&mut self.element_visible_area_workhouse);
 +        // Inserting or removing a layer damages its own geometry. The indices of
 +        // lower layers may shift even though their relative stacking is unchanged.
@@ -59,11 +60,13 @@
 +++ b/src/backend/renderer/pixman/mod.rs
 @@ -594,7 +594,8 @@
              };
- 
+-
++
              src_image.set_filter(filter, &[])?;
 -            src_image.set_repeat(Repeat::None);
 +            // The native GLES texture path clamps scaled edge samples to the last texel.
 +            src_image.set_repeat(Repeat::Pad);
- 
+-
++
              let has_alpha = DrmFourcc::try_from(src_image.format())
                  .ok()
