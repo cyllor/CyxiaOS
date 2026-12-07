@@ -17,8 +17,8 @@ from native_session import DEFAULT_NATIVE_LOCK, idle_native_host, native_lease
 
 TURN = re.compile(
     rb"^USER_(BSP|AP) cpu=(\d+) enters=(\d+) cancelled=\d+ preemptions=\d+"
-    rb" syscalls=(\d+) faults=(\d+) last_pid=\d+ last_tid=\d+ entered_ns=\d+"
-    rb" returned_ns=\d+ local_syscalls=\d+ source=HPET_WALL cpu_billing=false\r?$",
+    rb" syscalls=(\d+) faults=(\d+) last_pid=\d+ last_tid=\d+ entered_ns=(\d+)"
+    rb" returned_ns=(\d+) local_syscalls=\d+ source=HPET_WALL cpu_billing=false\r?$",
     re.MULTILINE,
 )
 CONTROL_LABEL = b"CYXIA_CONTROL_PLANE"
@@ -112,12 +112,16 @@ def cpu_receipts(raw, cpus):
                and all(apic_id < 2**32 and 0 < generation < 2**64
                        for _, apic_id, generation in ready), "invalid qualified CPU inventory")
     rows = {}
-    for label, slot, enters, syscalls, faults in TURN.findall(raw):
+    turns = TURN.findall(raw)
+    pc.require(len(re.findall(rb"^USER_(?:BSP|AP)\b", raw, re.MULTILINE)) == len(turns),
+               "malformed CPU execution receipt")
+    for label, slot, enters, syscalls, faults, entered_ns, returned_ns in turns:
         cpu, entries, calls, faults = map(int, (slot, enters, syscalls, faults))
         pc.require(cpu not in rows and (label == b"BSP") == (cpu == 0),
                    "duplicate or inconsistent CPU receipt")
         pc.require(faults == 0 and calls <= entries and (cpu < cpus or entries == 0),
                    "invalid CPU execution receipt")
+        pc.require(int(entered_ns) <= int(returned_ns), "CPU receipt time order invalid")
         rows[cpu] = calls
     pc.require(set(range(cpus)) <= rows.keys() and rows[0] > 0,
                "qualified CPU execution receipt missing")

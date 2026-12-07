@@ -52,5 +52,23 @@ class CpuReceiptTests(unittest.TestCase):
             cpu_receipts(self.boot + self.peer + execution("BSP", 0, 2) + execution("AP", 1, 0), 2)
 
 
+    def test_rejects_malformed_extra_execution_receipts(self):
+        raw = self.boot + self.peer + self.calls
+        for extra in (execution("AP", 1, 3).replace(b"faults=0", b"faults=bad"),
+                      b"USER_AP cpu=2 bad\r\n", b"USER_BSP bad\n"):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "malformed CPU"):
+                cpu_receipts(raw + extra, 2)
+
+    def test_rejects_reversed_execution_receipt_times(self):
+        raw = self.boot + self.peer + self.calls.replace(b"entered_ns=1", b"entered_ns=3")
+        with self.assertRaisesRegex(ValueError, "time order"):
+            cpu_receipts(raw, 2)
+
+    def test_allows_equal_times_and_unqualified_idle_placeholder(self):
+        raw = self.boot + self.peer + self.calls.replace(b"entered_ns=1", b"entered_ns=2")
+        raw += execution("AP", 2, 0).replace(b"entered_ns=1 returned_ns=2", b"entered_ns=0 returned_ns=0")
+        self.assertEqual(cpu_receipts(raw, 2)["user_syscalls"], {0: 2, 1: 3, 2: 0})
+
+
 if __name__ == "__main__":
     unittest.main()
