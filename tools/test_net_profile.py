@@ -66,6 +66,8 @@ class NetProfileTool(unittest.TestCase):
                 ['--ip', '10.0.2.15', '--prefix', '24', '--gateway', '10.0.3.2'],
                 ['--ip', '10.0.2.15', '--prefix', '24'],
                 ['--dhcp', '--active', '17'],
+                ['--dhcp', '--sources', '0'],
+                ['--dhcp', '--sources', '33'],
                 ['--dhcp', '--egress-ip', '10.0.2.2'],
                 ['--dhcp', '--egress-ip', '999.0.0.1', '--egress-port', '7'],
             ):
@@ -76,6 +78,14 @@ class NetProfileTool(unittest.TestCase):
     def test_deny_all_egress_is_allowed(self):
         data = self.generate('--dhcp', '--egress-ip', '0.0.0.0', '--egress-port', '0')
         self.assertEqual(data[40:46], bytes(6))
+
+    def test_lower_d12_source_limit_roundtrips_in_an_app_profile(self):
+        from net_profile import Profile
+        data = self.generate('--dhcp', '--egress-ip', '0.0.0.0', '--egress-port', '0',
+                             '--sources', '1', '--buffer', '64')
+        profile = Profile.from_wire(data)
+        self.assertEqual((profile.source_limit, profile.conn_buffer_bytes), (1, 64))
+        self.assertEqual(profile.to_wire(), data)
 
     def test_self_test(self):
         result = run('--self-test')

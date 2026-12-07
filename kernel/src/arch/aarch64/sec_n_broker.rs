@@ -120,8 +120,7 @@ pub(crate) static GUEST_ELF: &[u8] =
 // (cargo build --release -p cyxia-net-user --features guest
 // --target aarch64-unknown-none before this kernel feature is compiled).
 #[cfg(feature = "v0303-app-net")]
-pub(crate) static GUEST_ELF: &[u8] =
-    include_bytes!("../../../../target/aarch64-unknown-none/release/netconfig");
+pub(crate) static GUEST_ELF: &[u8] = include_bytes!(env!("CYXIA_APP_NET_GUEST_ELF"));
 #[cfg(feature = "v020-production-signer-capacity")]
 pub(crate) static GUEST_ELF: &[u8] = include_bytes!(
     "../../../../target/aarch64-unknown-none/release/cyxia-signer-capacity-verifier"

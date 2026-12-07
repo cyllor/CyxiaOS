@@ -77,9 +77,9 @@ fn drain_and_close(sock: i32) -> Step<()> {
 
 fn open(ip: [u8; 4], port: u16) -> Step<i32> {
     let sock = sys::socket().map_err(|e| (&b"socket"[..], e))?;
-    if let Err(errno) = sys::connect(sock, ip, port) {
+    if let Err(error) = retry(b"connect", || sys::connect(sock, ip, port)) {
         let _ = sys::close(sock);
-        return Err((b"connect", errno));
+        return Err(error);
     }
     Ok(sock)
 }
@@ -88,6 +88,53 @@ fn echo(cmd: Command) -> Step<u64> {
     let sock = open(cmd.ip, cmd.port)?;
     let bytes = exchange(sock)?;
     drain_and_close(sock)?;
+    Ok(bytes)
+}
+
+// The host half-closes after its challenge. Read through FIN before sending
+// the reversed bytes, so a host-side echo cannot satisfy the oracle.
+fn answer_client(sock: i32) -> Step<u64> {
+    let mut bytes = [0u8; 128];
+    let mut used = 0;
+    while used < bytes.len() {
+        let n = retry(b"recv", || sys::recv(sock, &mut bytes[used..]))?;
+        if n == 0 {
+            break;
+        }
+        used += n;
+    }
+    if used == 0 || used == bytes.len() {
+        return Err((b"challenge-length", 0));
+    }
+    bytes[..used].reverse();
+    let mut sent = 0;
+    while sent < used {
+        let n = retry(b"send", || sys::send(sock, &bytes[sent..used]))?;
+        if n == 0 {
+            return Err((b"short-write", 0));
+        }
+        sent += n;
+    }
+    retry(b"shutdown", || sys::shutdown_write(sock))?;
+    sys::close(sock).map_err(|e| (&b"close-client"[..], e))?;
+    Ok(used as u64)
+}
+
+fn probe_passive(cmd: Command) -> Step<u64> {
+    let listener = sys::socket().map_err(|e| (&b"socket"[..], e))?;
+    sys::bind(listener, cmd.port).map_err(|e| (&b"bind"[..], e))?;
+    sys::listen_bound(listener).map_err(|e| (&b"listen"[..], e))?;
+    expect_err(b"empty-accept", sys::accept(listener), EAGAIN)?;
+    sys::log(b"APPNET_LISTEN_READY\n");
+    let mut bytes = 0;
+    for client in 0..cmd.count {
+        let sock = retry(b"accept", || sys::accept(listener))?;
+        if client + 1 == cmd.count {
+            // Closing the listener must leave the accepted stream usable.
+            sys::close(listener).map_err(|e| (&b"close-listener"[..], e))?;
+        }
+        bytes += answer_client(sock)?;
+    }
     Ok(bytes)
 }
 
@@ -185,7 +232,9 @@ extern "C" fn _start() -> ! {
         CMD_PROBE_DOMAIN => report(b"APPNET_DOMAIN", probe_domain()),
         CMD_PROBE_EGRESS => report(b"APPNET_EGRESS", probe_egress(cmd)),
         CMD_PROBE_QUOTA => report(b"APPNET_QUOTA", probe_quota(cmd)),
-        _ => report(b"APPNET_UNAUTHORIZED", probe_unauthorized()),
+        CMD_PROBE_UNAUTHORIZED => report(b"APPNET_UNAUTHORIZED", probe_unauthorized()),
+        CMD_PROBE_PASSIVE => report(b"APPNET_PASSIVE", probe_passive(cmd)),
+        _ => 64,
     };
     sys::exit(code)
 }

@@ -29,6 +29,8 @@ pub struct NetworkProfile {
     pub gateway: [u8; 4],
     pub active_limit: u16,
     pub pending_limit: u16,
+    /// F07 D12 source-table bound. This application-only image consumes
+    /// zero entries because it does not instantiate the authenticated service.
     pub source_limit: u16,
     pub conn_buffer_bytes: u32,
     /// The only active-open target this slice admits; `0.0.0.0:0` denies all.

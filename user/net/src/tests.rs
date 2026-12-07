@@ -62,6 +62,14 @@ fn status_roundtrip() {
 }
 
 #[test]
+fn invalid_error_words_do_not_become_valid_errno() {
+    let out_of_range = -(i64::from(i32::MAX)) - 1;
+    for word in [out_of_range as u64, i64::MIN as u64] {
+        assert_eq!(decode_status(word), Err(EIO));
+    }
+}
+
+#[test]
 fn config_view_roundtrip_has_fixed_length() {
     let view = NetConfigView {
         address_mode: ADDRESS_MODE_DHCP,
@@ -151,11 +159,12 @@ fn show_formats_dhcp_pending_and_assigned() {
 }
 
 #[test]
-fn set_refusal_names_the_signed_host_profile() {
+fn set_refusal_names_the_build_input() {
     assert!(SET_REFUSAL.starts_with(b"netconfig: set refused:"));
     assert!(SET_REFUSAL.ends_with(b"\n"));
     let text = core::str::from_utf8(SET_REFUSAL).unwrap();
     assert!(text.contains("read-only") && text.contains("host profile"));
+    assert!(!text.contains("signed"));
 }
 
 #[test]

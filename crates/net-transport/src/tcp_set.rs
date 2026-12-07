@@ -9,7 +9,7 @@
 use crate::device::{Ethernet, Port};
 use smoltcp::{
     iface::{Config as InterfaceConfig, Interface, SocketHandle, SocketSet},
-    socket::tcp::{Socket, SocketBuffer, State},
+    socket::tcp::{RecvError, Socket, SocketBuffer, State},
     time::{Duration, Instant},
     wire::{EthernetAddress, IpAddress, IpCidr, Ipv4Address},
 };
@@ -34,6 +34,8 @@ pub enum Error {
     Capacity,
     Configuration,
     NoAddress,
+    AddressInUse,
+    Reset,
     Busy,
     Clock,
     Device,
@@ -168,8 +170,33 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         tx: &'a mut [[u8; SLOT_BUFFER_SIZE]; N],
         storage: &'a mut [SocketStorage<'a>],
     ) -> Result<Self, Error> {
+        Self::new_with_buffer_limit(
+            port,
+            link,
+            source,
+            now_ms,
+            rx,
+            tx,
+            storage,
+            SLOT_BUFFER_SIZE,
+        )
+    }
+
+    /// Expose only the per-direction capacity admitted by the profile to TCP.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_buffer_limit(
+        port: P,
+        link: Link,
+        source: AddressSource,
+        now_ms: u64,
+        rx: &'a mut [[u8; SLOT_BUFFER_SIZE]; N],
+        tx: &'a mut [[u8; SLOT_BUFFER_SIZE]; N],
+        storage: &'a mut [SocketStorage<'a>],
+        buffer_bytes: usize,
+    ) -> Result<Self, Error> {
         let mac = EthernetAddress(link.mac);
         if N == 0
+            || !(1..=SLOT_BUFFER_SIZE).contains(&buffer_bytes)
             || storage.len() != N + 1
             || !mac.is_unicast()
             || link.mac == [0; 6]
@@ -190,8 +217,8 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         let mut handles = [None; N];
         for ((handle, rx), tx) in handles.iter_mut().zip(rx.iter_mut()).zip(tx.iter_mut()) {
             let mut socket = Socket::new(
-                SocketBuffer::new(&mut rx[..]),
-                SocketBuffer::new(&mut tx[..]),
+                SocketBuffer::new(&mut rx[..buffer_bytes]),
+                SocketBuffer::new(&mut tx[..buffer_bytes]),
             );
             socket.set_timeout(Some(Duration::from_secs(IDLE_TIMEOUT_SECS)));
             socket.set_nagle_enabled(false);
@@ -257,11 +284,28 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
     }
 
     pub fn connect(&mut self, slot: usize, remote: [u8; 4], port: u16) -> Result<(), Error> {
+        self.connect_from(slot, remote, port, None, &|_| false)
+    }
+
+    /// A bound descriptor owns its local port. Automatic selection also skips
+    /// ports reserved by descriptors that have not reached the transport yet.
+    pub fn connect_from(
+        &mut self,
+        slot: usize,
+        remote: [u8; 4],
+        port: u16,
+        bound: Option<u16>,
+        reserved: &dyn Fn(u16) -> bool,
+    ) -> Result<(), Error> {
         self.claimable(slot)?;
-        if !unicast(remote) || port == 0 {
+        if !unicast(remote) || port == 0 || bound == Some(0) {
             return Err(Error::Configuration);
         }
-        let local = self.ephemeral_port();
+        let local = match bound {
+            Some(port) if self.port_in_use(port) => return Err(Error::AddressInUse),
+            Some(port) => port,
+            None => self.ephemeral_port(reserved)?,
+        };
         let handle = self.handles[slot];
         self.sockets
             .get_mut::<Socket>(handle)
@@ -277,6 +321,9 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
 
     pub fn send(&mut self, slot: usize, bytes: &[u8]) -> Result<usize, Error> {
         let socket = self.open_socket(slot)?;
+        if bytes.is_empty() {
+            return Ok(0);
+        }
         if !socket.may_send() {
             return Err(Error::Closed);
         }
@@ -289,13 +336,14 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
     /// `Ok(0)` is end-of-stream: the peer closed and every byte was read.
     pub fn recv(&mut self, slot: usize, buf: &mut [u8]) -> Result<usize, Error> {
         let socket = self.open_socket(slot)?;
-        if socket.can_recv() {
-            return socket.recv_slice(buf).map_err(|_| Error::Socket);
+        if buf.is_empty() {
+            return Ok(0);
         }
-        if socket.may_recv() {
-            Err(Error::WouldBlock)
-        } else {
-            Ok(0)
+        match socket.recv_slice(buf) {
+            Ok(0) => Err(Error::WouldBlock),
+            Ok(n) => Ok(n),
+            Err(RecvError::Finished) => Ok(0),
+            Err(RecvError::InvalidState) => Err(Error::Reset),
         }
     }
 
@@ -313,7 +361,8 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         let handle = self.handles[slot];
         let socket = self.sockets.get_mut::<Socket>(handle);
         match socket.state() {
-            State::Listen | State::SynSent | State::Closed | State::TimeWait => socket.abort(),
+            State::Listen | State::SynSent => socket.abort(),
+            State::TimeWait | State::Closed => {}
             _ => socket.close(),
         }
         self.slots[slot] = Use::Draining;
@@ -328,6 +377,8 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
             return Err(Error::Clock);
         }
         self.last_ms = now_ms;
+        #[cfg(feature = "dhcpv4")]
+        self.expire_dhcp(now_ms);
         let now = instant(now_ms);
         for _ in 0..TURN_FRAME_BUDGET {
             self.service()?;
@@ -410,20 +461,42 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         Ok(self.sockets.get_mut::<Socket>(self.handles[slot]))
     }
 
-    /// The next ephemeral port not bound by any occupied slot. At most N
-    /// ports are taken and the range is far larger, so this terminates.
-    fn ephemeral_port(&mut self) -> u16 {
-        loop {
+    /// Includes both passive sockets with no 4-tuple yet, and active or
+    /// closing sockets that still own a tuple.
+    pub fn port_in_use(&self, port: u16) -> bool {
+        (0..N).any(|slot| {
+            if self.slots[slot] == Use::Free {
+                return false;
+            }
+            let socket = self.socket(slot);
+            socket.local_endpoint().is_some_and(|e| e.port == port)
+                || (socket.state() == State::Listen && socket.listen_endpoint().port == port)
+        })
+    }
+
+    /// A closed descriptor still owes its active charge while TCP must send
+    /// or acknowledge data/FIN. TIME_WAIT retains the tuple and physical slot.
+    pub fn close_pending(&self, slot: usize) -> bool {
+        if self.slots.get(slot) != Some(&Use::Draining) {
+            return false;
+        }
+        let socket = self.socket(slot);
+        match socket.state() {
+            State::TimeWait => false,
+            State::Closed => socket.remote_endpoint().is_some(),
+            _ => true,
+        }
+    }
+
+    fn ephemeral_port(&mut self, reserved: &dyn Fn(u16) -> bool) -> Result<u16, Error> {
+        for _ in EPHEMERAL_FIRST..=u16::MAX {
             let port = self.next_port;
             self.next_port = port.checked_add(1).unwrap_or(EPHEMERAL_FIRST);
-            let taken = (0..N).any(|slot| {
-                self.slots[slot] != Use::Free
-                    && self.socket(slot).local_endpoint().map(|e| e.port) == Some(port)
-            });
-            if !taken {
-                return port;
+            if !reserved(port) && !self.port_in_use(port) {
+                return Ok(port);
             }
         }
+        Err(Error::Capacity)
     }
 
     fn reap(&mut self) {
@@ -432,8 +505,7 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
                 continue;
             }
             let socket = self.sockets.get_mut::<Socket>(self.handles[slot]);
-            if matches!(socket.state(), State::Closed | State::TimeWait) {
-                socket.abort();
+            if socket.state() == State::Closed && socket.remote_endpoint().is_none() {
                 self.slots[slot] = Use::Free;
             }
         }

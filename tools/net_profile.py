@@ -150,7 +150,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument('--epoch', type=int, default=1)
     parser.add_argument('--active', type=int, default=REFERENCE_ACTIVE)
     parser.add_argument('--pending', type=int, default=REFERENCE_PENDING)
-    parser.add_argument('--sources', type=int, default=REFERENCE_SOURCES)
+    parser.add_argument('--sources', type=int, default=REFERENCE_SOURCES,
+                        help=f'F07 D12 source-table limit (1..{REFERENCE_SOURCES}); '
+                             'this application-only image uses zero D12 entries')
     parser.add_argument('--buffer', type=int, default=REFERENCE_CONN_BUFFER)
     parser.add_argument('--out', type=Path)
     args = parser.parse_args(argv)

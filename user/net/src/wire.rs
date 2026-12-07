@@ -32,6 +32,7 @@ pub const OP_LOG: u32 = 0x20;
 pub const OP_EXIT: u32 = 0x21;
 
 pub const EPERM: i32 = 1;
+pub const EIO: i32 = 5;
 pub const EAGAIN: i32 = 11;
 pub const EACCES: i32 = 13;
 pub const EPROTONOSUPPORT: i32 = 93;
@@ -131,9 +132,11 @@ pub const fn encode_status(result: Result<u64, i32>) -> u64 {
 
 pub const fn decode_status(word: u64) -> Result<u64, i32> {
     let signed = word as i64;
-    if signed < 0 {
+    if signed >= 0 {
+        Ok(word)
+    } else if signed >= -(i32::MAX as i64) {
         Err((-signed) as i32)
     } else {
-        Ok(word)
+        Err(EIO)
     }
 }

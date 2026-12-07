@@ -12,6 +12,8 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
+import re
 import shutil
 import socket
 import struct
@@ -25,20 +27,24 @@ from pathlib import Path
 import verify_smp
 from run_qemu import Qmp
 from transport import FrameDecoder
-from v020_production_qemu import NATIVE_MAC, connect_qmp, free_port, sha, shutdown
+from v020_production_qemu import NATIVE_MAC, connect_qmp, sha, shutdown
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "aarch64-unknown-none-softfloat"
-KERNEL = ROOT / "target" / TARGET / "debug" / "cyxia-kernel"
 COMPLETION = b"V020_PRODUCTION_SKELETON_PASS"
+RUN_MARKER = "V0303_APP_NET_RUN "
 RAM = "1024M"  # prototype-memory topology
 RUN_TIMEOUT = 300.0
 GATEWAY = "10.0.2.2"
 ECHO_BYTES = 30  # len(b"cyxia-app-net-echo-0123456789\n")
+GUEST_IP = "10.0.2.15"
+LISTEN_PORT = 18080
+PASSIVE_LENGTHS = (37, 83)
 ACTIVE_LIMIT = 2
 W_DEVICE = 138
 W_STARTED, W_REJECTED, W_PEAK, W_EGRESS, W_UNAUTH, W_RECLAIM, W_DHCP, W_QUOTA = range(200, 208)
 NOT_RUN = ("latency", "pmu", "irq_off")
+REQUIRED_ASSERTIONS = frozenset(range(1, 13))
 
 
 def run_cmd(argv: list[str], env: dict | None = None, log: Path | None = None) -> int:
@@ -78,16 +84,23 @@ class EchoPeer(threading.Thread):
                 while True:
                     data = conn.recv(4096)
                     if not data:
-                        record["eof"] = True  # peer half-closed and every byte was read
+                        with self.lock:
+                            record["eof"] = True
                         break
                     conn.sendall(data)
-                    record["echoed"] += len(data)
+                    with self.lock:
+                        record["echoed"] += len(data)
             except OSError:
                 pass
 
     def stop(self) -> None:
         self.stopping.set()
         self.server.close()
+        self.join()
+
+    def snapshot(self, start: int = 0) -> list[dict]:
+        with self.lock:
+            return [r.copy() for r in self.connections[start:]]
 
 
 @dataclass
@@ -97,6 +110,45 @@ class Boot:
     words: dict[int, int] = field(default_factory=dict)
     completed: bool = False
     seconds: float = 0.0
+    passive: list[dict] = field(default_factory=list)
+
+
+def passive_client(qmp: Qmp, result: Boot) -> None:
+    # QEMU binds an ephemeral loopback port atomically. Discover the actual
+    # forwarding rule only after EL0 reports that bind/listen succeeded.
+    listing = qmp.execute("human-monitor-command", {"command-line": "info usernet"})
+    pattern = rf"TCP\[HOST_FORWARD\]\s+\d+\s+127\.0\.0\.1\s+(\d+)\s+{re.escape(GUEST_IP)}\s+{LISTEN_PORT}\b"
+    ports = re.findall(pattern, listing)
+    if len(ports) != 1:
+        result.passive.append({"error": "missing unique loopback forward", "usernet": listing})
+        return
+    for size in PASSIVE_LENGTHS:
+        payload = os.urandom(size)
+        record = {"sent_hex": payload.hex(), "host_port": int(ports[0]), "eof": False}
+        result.passive.append(record)
+        received = bytearray()
+        try:
+            end = time.monotonic() + 8
+            with socket.create_connection(("127.0.0.1", int(ports[0])), timeout=8) as conn:
+                conn.sendall(payload)
+                conn.shutdown(socket.SHUT_WR)
+                # One extra byte detects unexpected data; a successful read
+                # through FIN proves that the accepted socket was shut down.
+                while len(received) <= size:
+                    remaining = end - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("host client deadline")
+                    conn.settimeout(remaining)
+                    data = conn.recv(size + 1 - len(received))
+                    if not data:
+                        record["eof"] = True
+                        break
+                    received.extend(data)
+        except OSError as exc:
+            record["error"] = str(exc)
+        record["reply_hex"] = received.hex()
+        if "error" in record:
+            break
 
 
 def qemu_args(binary: str, qmp: str, elf: Path, netdev: str) -> list[str]:
@@ -109,7 +161,7 @@ def qemu_args(binary: str, qmp: str, elf: Path, netdev: str) -> list[str]:
             "-qmp", f"unix:{qmp},server=on,wait=off", "-kernel", str(elf), "-no-reboot"]
 
 
-def boot(name: str, binary: str, elf: Path, out: Path, netdev: str) -> Boot:
+def boot(name: str, binary: str, elf: Path, out: Path, netdev: str, *, passive: bool = False) -> Boot:
     result = Boot(name)
     decoder = FrameDecoder()
     decoded = bytearray()
@@ -123,7 +175,7 @@ def boot(name: str, binary: str, elf: Path, out: Path, netdev: str) -> Boot:
         try:
             proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=err)
             end = started + RUN_TIMEOUT
-            qmp = Qmp(connect_qmp(proc, path, end))
+            qmp = Qmp(connect_qmp(proc, path, end), deadline=end)
             qmp.receive(end)
             qmp.execute("qmp_capabilities")
             while time.monotonic() < end and proc.poll() is None:
@@ -131,6 +183,8 @@ def boot(name: str, binary: str, elf: Path, out: Path, netdev: str) -> Boot:
                     "ringbuf-read", {"device": "cyxlog", "size": 1048576, "format": "base64"}))
                 for frame in decoder.feed(data):
                     decoded.extend(frame)
+                if passive and not result.passive and b"APPNET_LISTEN_READY\n" in decoded:
+                    passive_client(qmp, result)
                 if COMPLETION in decoded:
                     result.completed = True
                     break
@@ -145,9 +199,12 @@ def boot(name: str, binary: str, elf: Path, out: Path, netdev: str) -> Boot:
                 result.words = {w: struct.unpack_from("<Q", page, w * 8)[0]
                                 for w in (W_DEVICE, *range(200, 208))}
         finally:
-            shutdown(proc, qmp)
+            (out / f"{name}-serial.log").write_bytes(bytes(decoded))
+            if proc is not None:
+                shutdown(proc, qmp)
+            if qmp is not None:
+                qmp.sock.close()
     result.seconds = round(time.monotonic() - started, 1)
-    (out / f"{name}-serial.log").write_bytes(bytes(decoded))
     result.lines = decoded.decode("ascii", "replace").splitlines()
     return result
 
@@ -160,9 +217,11 @@ class Checks:
         self.rows.append({"assertion": number, "label": label, "pass": bool(ok), "detail": detail})
         print(f"[{'PASS' if ok else 'FAIL'}] {number:2d} {label} {detail}".rstrip())
 
-    @property
-    def passed(self) -> bool:
-        return bool(self.rows) and all(r["pass"] for r in self.rows)
+    def status(self, skipped: set[int]) -> str:
+        ran = sorted(r["assertion"] for r in self.rows)
+        if ran != sorted(REQUIRED_ASSERTIONS - skipped) or not all(r["pass"] for r in self.rows):
+            return "FAIL"
+        return "PARTIAL" if skipped else "PASS"
 
 
 def has(boot_: Boot, text: str) -> bool:
@@ -176,28 +235,60 @@ def profile_file(out: Path, name: str, args: list[str]) -> Path:
     return path
 
 
-def build_kernel(out: Path, name: str, profile: Path) -> Path | None:
-    env = {**__import__("os").environ, "CYXIA_NET_PROFILE_FILE": str(profile)}
+def build_kernel(out: Path, name: str, profile: Path, target_dir: Path, guest: Path,
+                 *, passive: bool = False) -> Path | None:
+    env = {**os.environ, "CYXIA_NET_PROFILE_FILE": str(profile),
+           "CYXIA_APP_NET_GUEST_ELF": str(guest)}
     env.pop("CYXIA_STARTUP_CATALOG_DIR", None)
-    code = run_cmd(["cargo", "build", "-p", "cyxia-kernel", "--target", TARGET,
-                    "--features", "v0303-app-net"], env, out / f"{name}-build.log")
+    code = run_cmd(["cargo", "build", "--locked", "-p", "cyxia-kernel", "--target", TARGET,
+                    "--features", "v0303-app-net-passive-probe" if passive else "v0303-app-net"],
+                   env, out / f"{name}-build.log")
     if code != 0:
         return None
     elf = out / f"{name}-kernel.elf"
-    shutil.copyfile(KERNEL, elf)
+    shutil.copyfile(target_dir / TARGET / "debug" / "cyxia-kernel", elf)
+    image = elf.read_bytes()
+    verify_smp.require(guest.read_bytes() in image and profile.read_bytes() in image,
+                       f"{name} kernel does not contain this run's EL0 image and profile")
     return elf
 
 
-def static_checks(c: Checks, b: Boot, peer: EchoPeer, number_show: int, number_echo: int) -> None:
-    c.check(number_show, f"{b.name}: netconfig show matches the signed static profile",
+def static_checks(c: Checks, b: Boot, conns: list[dict], number_show: int, number_echo: int) -> None:
+    c.check(number_show, f"{b.name}: netconfig show matches the build-staged static profile",
             has(b, "netconfig: mode=static ipv4=10.0.2.15/24 gateway=10.0.2.2"))
-    with peer.lock:
-        conns = list(peer.connections)
     full = [x for x in conns if x["echoed"] == ECHO_BYTES and x["eof"]]
     c.check(number_echo, f"{b.name}: TCP echo, half-close drained by the peer, close",
-            has(b, f"APPNET_ECHO ok=1 value={ECHO_BYTES}") and len(full) >= 1
+            has(b, f"APPNET_ECHO ok=1 value={ECHO_BYTES}") and len(full) == 2
             and has(b, "netconfig: set refused:"),
             f"peer_connections={conns}")
+
+
+def passive_passed(b: Boot) -> bool:
+    if len(b.passive) != len(PASSIVE_LENGTHS):
+        return False
+    for record, size in zip(b.passive, PASSIVE_LENGTHS):
+        sent = bytes.fromhex(record.get("sent_hex", ""))
+        if len(sent) != size or not record["eof"] or record.get("reply_hex") != sent[::-1].hex():
+            return False
+    return f"APPNET_PASSIVE ok=1 value={sum(PASSIVE_LENGTHS)}" in b.lines
+
+
+def guest_runs(b: Boot) -> list[str]:
+    return [line.removeprefix(RUN_MARKER) for line in b.lines if line.startswith(RUN_MARKER)]
+
+
+def run_exits(b: Boot, expected: list[tuple[int, int]]) -> bool:
+    return b.completed and guest_runs(b) == [f"a={kind} b={code} c=0" for kind, code in expected]
+
+
+def boot_record(b: Boot, elf: Path, profile: Path, peers: list[dict]) -> dict:
+    page = elf.parent / f"{b.name}-evidence-page.bin"
+    return {"words": b.words, "seconds": b.seconds, "completed": b.completed, "guest_runs": guest_runs(b),
+            "kernel_sha256": sha(elf), "profile_sha256": sha(profile),
+            "serial_sha256": sha(elf.parent / f"{b.name}-serial.log"),
+            "argv_sha256": sha(elf.parent / f"{b.name}-argv.json"),
+            "evidence_page_sha256": sha(page) if page.is_file() else None,
+            "host_echo": peers, "host_clients": b.passive}
 
 
 def main() -> int:
@@ -209,28 +300,39 @@ def main() -> int:
     ns = parser.parse_args()
     binary = shutil.which(ns.qemu)
     verify_smp.require(binary is not None, "qemu-system-aarch64 is missing")
-    out = ns.out.resolve() / time.strftime("run-%Y%m%dT%H%M%S")
-    out.mkdir(parents=True)
+    destination = ns.out.resolve()
+    destination.mkdir(parents=True, exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix=time.strftime("run-%Y%m%dT%H%M%S-"), dir=destination))
     report: dict = {"scope": "v0303-app-net-slice1 candidate (G1-pending)", "gate_claims": [],
                     "qemu": subprocess.check_output([binary, "--version"], text=True).splitlines()[0],
                     "not_run": {k: "NOT_RUN (stock QEMU is functional only)" for k in NOT_RUN}}
     c = Checks()
-    verify_smp.require(run_cmd(["cargo", "build", "--release", "-p", "cyxia-net-user", "--features",
+    metadata = subprocess.check_output(
+        ["cargo", "metadata", "--locked", "--format-version", "1", "--no-deps"], cwd=ROOT)
+    target_dir = Path(json.loads(metadata)["target_directory"])
+    verify_smp.require(run_cmd(["cargo", "build", "--locked", "--release", "-p", "cyxia-net-user", "--features",
                                 "guest", "--target", "aarch64-unknown-none"],
                                log=out / "guest-build.log") == 0, "guest build failed")
+    guest = out / "netconfig.elf"
+    shutil.copyfile(target_dir / "aarch64-unknown-none/release/netconfig", guest)
+    report["guest_sha256"] = sha(guest)
+    report["source_head"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    report["source_dirty"] = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
     peer = EchoPeer()
     peer.start()
     egress = ["--egress-ip", GATEWAY, "--egress-port", str(peer.port), "--active", str(ACTIVE_LIMIT)]
     user_net = "user,id=n0"
     try:
         # 1-5, 7, 11: static profile on the dhcpv4-capable kernel.
-        static = profile_file(out, "static", ["--ip", "10.0.2.15", "--prefix", "24",
-                                               "--gateway", GATEWAY, *egress])
-        elf = build_kernel(out, "static", static)
+        static = profile_file(out, "static", ["--ip", GUEST_IP, "--prefix", "24",
+                                               "--gateway", GATEWAY, "--buffer", "64", *egress])
+        elf = build_kernel(out, "static", static, target_dir, guest, passive=True)
         verify_smp.require(elf is not None, "static kernel build failed")
-        b = boot("static", binary, elf, out, user_net)
-        report["static"] = {"words": b.words, "seconds": b.seconds, "completed": b.completed}
-        static_checks(c, b, peer, 1, 2)
+        forward = f"{user_net},hostfwd=tcp:127.0.0.1:0-{GUEST_IP}:{LISTEN_PORT}"
+        b = boot("static", binary, elf, out, forward, passive=True)
+        conns = peer.snapshot()
+        report["static"] = boot_record(b, elf, static, conns)
+        static_checks(c, b, conns, 1, 2)
         c.check(3, "unauthorized SVC 0x46 refused, counted, nothing created",
                 has(b, "APPNET_UNAUTHORIZED ok=1") and b.words.get(W_UNAUTH, 0) >= 2,
                 f"word204={b.words.get(W_UNAUTH)}")
@@ -243,14 +345,20 @@ def main() -> int:
         c.check(7, "connect outside the egress registration refused (EACCES) and counted",
                 has(b, "APPNET_EGRESS ok=1") and b.words.get(W_EGRESS, 0) >= 1,
                 f"word203={b.words.get(W_EGRESS)}")
-        c.check(11, "static mode on the dhcpv4 kernel: dhcp_state n/a, boot completes",
-                b.completed and b.words.get(W_STARTED) == 1 and b.words.get(W_DHCP) == 0
-                and b.words.get(W_DEVICE) == 1)
+        normal_exits = [(1, 0), (2, 2), (4, 0), (5, 0), (3, 0), (6, 0), (7, 0)]
+        c.check(11, "static mode: all guest commands exit as expected and NIC reset completes",
+                run_exits(b, [*normal_exits, (8, 0)])
+                and b.words.get(W_STARTED) == 1 and b.words.get(W_DHCP) == 0
+                and b.words.get(W_DEVICE) == 1 and has(b, "V0303_APP_NET_RESET_CUSTODY a=1 "))
+        c.check(12, "EL0 bind/listen, accept two loopback host clients, replies after EOF and close",
+                passive_passed(b) and b.words.get(W_RECLAIM) == 6
+                and run_exits(b, [*normal_exits, (8, 0)]),
+                f"clients={len(b.passive)} reclaims={b.words.get(W_RECLAIM)}")
 
         # 6: a wrong-size profile fails the build.
         short = out / "short.bin"
         short.write_bytes(static.read_bytes()[:63])
-        failed = build_kernel(out, "short", short) is None
+        failed = build_kernel(out, "short", short, target_dir, guest) is None
         c.check(6, "wrong-size net-profile.bin fails the kernel build",
                 failed and "NetworkProfile must be a regular 64-byte file"
                 in (out / "short-build.log").read_text())
@@ -258,45 +366,55 @@ def main() -> int:
         # 8: right size, corrupt magic: boot continues, no worker.
         corrupt = out / "corrupt.bin"
         corrupt.write_bytes(b"X" + static.read_bytes()[1:])
-        elf = build_kernel(out, "corrupt", corrupt)
+        elf = build_kernel(out, "corrupt", corrupt, target_dir, guest)
         verify_smp.require(elf is not None, "corrupt-profile kernel build failed")
         b = boot("corrupt", binary, elf, out, user_net)
-        report["corrupt"] = {"words": b.words, "seconds": b.seconds, "completed": b.completed}
+        report["corrupt"] = boot_record(b, elf, corrupt, [])
         c.check(8, "corrupt-magic profile: boot continues, worker not started, rejection recorded",
-                b.completed and b.words.get(W_REJECTED) == 1 and b.words.get(W_STARTED) == 0
+                run_exits(b, []) and b.words.get(W_REJECTED) == 1 and b.words.get(W_STARTED) == 0
                 and has(b, "V0303_APP_NET_PROFILE_REJECTED") and not has(b, "netconfig:"))
 
         # 9: DHCP positive through QEMU user-net.
         dhcp = profile_file(out, "dhcp", ["--dhcp", *egress])
-        elf = build_kernel(out, "dhcp", dhcp)
+        elf = build_kernel(out, "dhcp", dhcp, target_dir, guest)
         verify_smp.require(elf is not None, "dhcp kernel build failed")
+        first_conn = len(peer.snapshot())
         b = boot("dhcp", binary, elf, out, user_net)
-        report["dhcp"] = {"words": b.words, "seconds": b.seconds, "completed": b.completed}
+        conns = peer.snapshot(first_conn)
+        report["dhcp"] = boot_record(b, elf, dhcp, conns)
+        pending = "netconfig: mode=dhcp dhcp=pending ipv4=0.0.0.0/0 gateway=0.0.0.0"
+        assigned = f"netconfig: mode=dhcp dhcp=assigned ipv4={GUEST_IP}/24 gateway={GATEWAY}"
         c.check(9, "DHCP assigns 10.0.2.15/24 gw 10.0.2.2, then the TCP echo passes",
-                has(b, "netconfig: mode=dhcp dhcp=assigned ipv4=10.0.2.15/24 gateway=10.0.2.2")
-                and has(b, f"APPNET_ECHO ok=1 value={ECHO_BYTES}") and b.words.get(W_DHCP) == 2)
+                [s for s in b.lines if s.startswith("netconfig: mode=")] == [pending, assigned]
+                and has(b, f"APPNET_ECHO ok=1 value={ECHO_BYTES}") and b.words.get(W_DHCP) == 2
+                and b.words.get(W_RECLAIM) == 3 and run_exits(b, [(1, 0), *normal_exits])
+                and has(b, "V0303_APP_NET_RESET_CUSTODY a=1 ")
+                and sum(r["echoed"] == ECHO_BYTES and r["eof"] for r in conns) == 2)
 
         # 10: DHCP negative on an isolated netdev with no server.
         if ns.skip_dhcp_negative:
             report["dhcp_negative"] = "SKIPPED by --skip-dhcp-negative"
         else:
-            lonely = f"socket,id=n0,listen=127.0.0.1:{free_port()}"
+            lonely = "socket,id=n0,listen=127.0.0.1:0"
             b = boot("dhcp-isolated", binary, elf, out, lonely)
-            report["dhcp_isolated"] = {"words": b.words, "seconds": b.seconds,
-                                       "completed": b.completed}
+            report["dhcp_isolated"] = boot_record(b, elf, dhcp, [])
             c.check(10, "no DHCP server: bounded retry ends failed, connect refused, boot completes",
-                    b.completed and b.words.get(W_DHCP) == 3
-                    and has(b, "netconfig: mode=dhcp dhcp=failed ipv4=0.0.0.0/0")
+                    run_exits(b, [(1, 0), (1, 0), (2, 2), (4, 0), (5, 1), (3, 1), (6, 1), (7, 0)])
+                    and b.words.get(W_DHCP) == 3 and b.words.get(W_RECLAIM) == 0
+                    and has(b, "V0303_APP_NET_RESET_CUSTODY a=1 ")
+                    and [s for s in b.lines if s.startswith("netconfig: mode=")] == [
+                        pending, "netconfig: mode=dhcp dhcp=failed ipv4=0.0.0.0/0 gateway=0.0.0.0"]
                     and has(b, "APPNET_ECHO ok=0 stage=connect errno=101"))
     finally:
         peer.stop()
-    report["assertions"] = c.rows
-    report["status"] = "PASS" if c.passed else "FAIL"
+    report["required_assertions"] = sorted(REQUIRED_ASSERTIONS)
+    report["assertions"] = sorted(c.rows, key=lambda row: row["assertion"])
+    report["status"] = c.status({10} if ns.skip_dhcp_negative else set())
     (out / "summary.json").write_text(json.dumps(report, indent=2, default=str) + "\n")
     for key in NOT_RUN:
         print(f"[NOT_RUN] {key}")
-    print(f"{report['status']}: {sum(r['pass'] for r in c.rows)}/{len(c.rows)} -> {out}")
-    return 0 if c.passed else 1
+    print(f"{report['status']}: {sum(r['pass'] for r in c.rows)}/{len(REQUIRED_ASSERTIONS)} -> {out}")
+    return {"PASS": 0, "FAIL": 1, "PARTIAL": 2}[report["status"]]
 
 
 if __name__ == "__main__":

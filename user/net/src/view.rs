@@ -18,10 +18,11 @@ pub const CMD_PROBE_DOMAIN: u8 = 4;
 pub const CMD_PROBE_EGRESS: u8 = 5;
 pub const CMD_PROBE_QUOTA: u8 = 6;
 pub const CMD_PROBE_UNAUTHORIZED: u8 = 7;
-const CMD_LAST: u8 = CMD_PROBE_UNAUTHORIZED;
+pub const CMD_PROBE_PASSIVE: u8 = 8;
+const CMD_LAST: u8 = CMD_PROBE_PASSIVE;
 
 pub const SET_REFUSAL: &[u8] = b"netconfig: set refused: guest configuration is read-only; \
-update the signed host profile (tools/net_profile.py) instead\n";
+update the host profile (tools/net_profile.py) and rebuild the image\n";
 
 /// GETCONFIG answer: address mode, DHCP state and the effective address
 /// (all zero while no address is assigned).
@@ -63,7 +64,7 @@ impl NetConfigView {
     }
 }
 
-/// One kernel-staged guest command. `count` is the quota probe's depth.
+/// One kernel-staged guest command. `count` is the number of fixture connections.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Command {
     pub kind: u8,

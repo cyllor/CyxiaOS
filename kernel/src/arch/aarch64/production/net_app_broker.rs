@@ -122,12 +122,13 @@ impl<P: Port> Session<'_, '_, '_, P> {
                 Flow::Resume(status(Err(Errno::Perm)))
             }
             _ => {
-                // A failed turn poisons the set; later calls then fail closed.
-                let _ = self
-                    .sockets
-                    .backend_mut()
-                    .set()
-                    .poll(sec_n_broker::now_ms());
+                // Closing a descriptor still releases its owner reference on
+                // transport failure. Other operations must observe the error.
+                if let Err(errno) = self.sockets.backend_mut().poll(sec_n_broker::now_ms())
+                    && request.op != OP_CLOSE
+                {
+                    return Flow::Resume(status(Err(errno)));
+                }
                 let result = self.serve(&request);
                 if result == Err(Errno::Again) {
                     pace(AGAIN_PACE_MS);

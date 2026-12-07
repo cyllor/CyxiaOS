@@ -81,6 +81,16 @@ fn rejects_over_reference_capacity() {
 }
 
 #[test]
+fn application_slice_preserves_smaller_d12_source_and_buffer_limits() {
+    let profile = NetworkProfile {
+        source_limit: 1,
+        conn_buffer_bytes: 64,
+        ..NetworkProfile::reference()
+    };
+    assert_eq!(NetworkProfile::parse(&profile.to_wire()), Ok(profile));
+}
+
+#[test]
 fn rejects_bad_ipv4() {
     let good = NetworkProfile::reference().to_wire();
     for (at, value) in [

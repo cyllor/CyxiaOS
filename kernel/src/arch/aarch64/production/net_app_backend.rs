@@ -29,11 +29,21 @@ struct Listener {
     slot: Option<usize>,
 }
 
+/// One charge per physical socket. Closing descriptors retain their original
+/// quota until TCP has finished its data and FIN obligations.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Charge {
+    None,
+    Pending,
+    Active,
+    ClosingPending,
+    ClosingActive,
+}
+
 pub(super) struct Backend<'s, 'a, P: Port> {
     set: &'s mut TcpSet<'a, P, SLOTS>,
     profile: NetworkProfile,
-    streams: [bool; SLOTS],
-    listening: [bool; SLOTS],
+    charges: [Charge; SLOTS],
     listeners: [Option<Listener>; LISTENERS],
     pub(super) stats: Stats,
 }
@@ -43,6 +53,8 @@ fn errno(error: tcp_set::Error) -> Errno {
         tcp_set::Error::NoAddress => Errno::Netunreach,
         tcp_set::Error::WouldBlock => Errno::Again,
         tcp_set::Error::Capacity | tcp_set::Error::Busy => Errno::Nobufs,
+        tcp_set::Error::AddressInUse => Errno::Addrinuse,
+        tcp_set::Error::Reset => Errno::Connreset,
         tcp_set::Error::Configuration => Errno::Inval,
         tcp_set::Error::Closed => Errno::Pipe,
         tcp_set::Error::Clock | tcp_set::Error::Device | tcp_set::Error::Socket => Errno::Io,
@@ -54,15 +66,19 @@ impl<'s, 'a, P: Port> Backend<'s, 'a, P> {
         Self {
             set,
             profile,
-            streams: [false; SLOTS],
-            listening: [false; SLOTS],
+            charges: [Charge::None; SLOTS],
             listeners: [None; LISTENERS],
             stats: Stats::default(),
         }
     }
 
-    pub(super) fn set(&mut self) -> &mut TcpSet<'a, P, SLOTS> {
-        self.set
+    pub(super) fn poll(&mut self, now_ms: u64) -> Result<(), Errno> {
+        // A descriptor close can free a slot before ingress, and an ACK or
+        // renewed lease can make another slot usable during ingress.
+        self.refresh_listeners();
+        self.set.poll(now_ms).map_err(errno)?;
+        self.refresh_listeners();
+        Ok(())
     }
 
     pub(super) fn set_ref(&self) -> &TcpSet<'a, P, SLOTS> {
@@ -73,12 +89,18 @@ impl<'s, 'a, P: Port> Backend<'s, 'a, P> {
         &self.profile
     }
 
-    fn active(&self) -> usize {
-        self.streams.iter().filter(|&&s| s).count()
+    fn charged(&self, open: Charge, closing: Charge) -> usize {
+        (0..SLOTS)
+            .filter(|&s| {
+                self.charges[s] == open || (self.charges[s] == closing && self.set.close_pending(s))
+            })
+            .count()
     }
 
     fn admit_stream(&mut self) -> Result<(), Errno> {
-        if self.active() >= usize::from(self.profile.active_limit) {
+        if self.charged(Charge::Active, Charge::ClosingActive)
+            >= usize::from(self.profile.active_limit)
+        {
             self.stats.quota_denials += 1;
             return Err(Errno::Nobufs);
         }
@@ -86,19 +108,20 @@ impl<'s, 'a, P: Port> Backend<'s, 'a, P> {
     }
 
     fn claim(&mut self, slot: usize) {
-        self.streams[slot] = true;
-        self.stats.active_peak = self.stats.active_peak.max(self.active() as u64);
+        self.charges[slot] = Charge::Active;
+        self.stats.active_peak = self
+            .stats
+            .active_peak
+            .max(self.charged(Charge::Active, Charge::ClosingActive) as u64);
     }
 
     fn free_slot(&self) -> Option<usize> {
-        (0..SLOTS).find(|&s| {
-            !self.streams[s] && !self.listening[s] && self.set.state(s) == SlotState::Free
-        })
+        (0..SLOTS).find(|&slot| self.set.state(slot) == SlotState::Free)
     }
 
     fn slot(&self, id: ConnId) -> Result<usize, Errno> {
         let slot = id.0 as usize;
-        if slot < SLOTS && self.streams[slot] {
+        if self.charges.get(slot) == Some(&Charge::Active) {
             Ok(slot)
         } else {
             Err(Errno::Badf)
@@ -110,13 +133,18 @@ impl<'s, 'a, P: Port> Backend<'s, 'a, P> {
         let Some(listener) = self.listeners[index] else {
             return;
         };
-        if listener.slot.is_some() {
+        // A previous slot can still owe a FIN or RST after it was detached
+        // from this listener. Charge physical sockets on every re-arm.
+        if listener.slot.is_some()
+            || self.charged(Charge::Pending, Charge::ClosingPending)
+                >= usize::from(self.profile.pending_limit)
+        {
             return;
         }
         if let Some(slot) = self.free_slot()
             && self.set.listen(slot, listener.port).is_ok()
         {
-            self.listening[slot] = true;
+            self.charges[slot] = Charge::Pending;
             self.listeners[index] = Some(Listener {
                 slot: Some(slot),
                 ..listener
@@ -124,24 +152,49 @@ impl<'s, 'a, P: Port> Backend<'s, 'a, P> {
         }
     }
 
-    fn release(&mut self, slot: usize) {
-        self.set.close(slot);
-        self.streams[slot] = false;
-        self.listening[slot] = false;
-        self.stats.reclaims += 1;
+    fn refresh_listeners(&mut self) {
+        for index in 0..LISTENERS {
+            self.refresh_listener(index);
+        }
     }
 
-    /// Before SYN-ACK, data calls wait instead of reading a closed window.
-    fn ready(&self, slot: usize) -> Result<(), Errno> {
-        match self.set.state(slot) {
-            SlotState::Connecting => Err(Errno::Again),
-            _ => Ok(()),
+    fn refresh_listener(&mut self, index: usize) {
+        if let Some(Listener {
+            slot: Some(slot),
+            port,
+        }) = self.listeners[index]
+            && matches!(self.set.state(slot), SlotState::Free | SlotState::Closed)
+        {
+            self.set.close(slot);
+            self.charges[slot] = Charge::ClosingPending;
+            self.listeners[index] = Some(Listener { port, slot: None });
         }
+        self.arm(index);
+    }
+
+    fn release(&mut self, slot: usize) {
+        self.charges[slot] = match self.charges[slot] {
+            Charge::Active => Charge::ClosingActive,
+            Charge::Pending => Charge::ClosingPending,
+            _ => return,
+        };
+        self.set.close(slot);
+        self.stats.reclaims += 1;
     }
 }
 
 impl<P: Port> InetBackend for Backend<'_, '_, P> {
-    fn connect(&mut self, remote: [u8; 4], port: u16) -> Result<ConnId, Errno> {
+    fn port_in_use(&self, port: u16) -> bool {
+        self.set.port_in_use(port)
+    }
+
+    fn connect(
+        &mut self,
+        remote: [u8; 4],
+        port: u16,
+        bound: Option<u16>,
+        reserved: &dyn Fn(u16) -> bool,
+    ) -> Result<ConnId, Errno> {
         if self.set.acquired().is_none() {
             return Err(Errno::Netunreach);
         }
@@ -154,24 +207,29 @@ impl<P: Port> InetBackend for Backend<'_, '_, P> {
             self.stats.quota_denials += 1;
             return Err(Errno::Nobufs);
         };
-        self.set.connect(slot, remote, port).map_err(errno)?;
+        self.set
+            .connect_from(slot, remote, port, bound, reserved)
+            .map_err(errno)?;
         self.claim(slot);
         Ok(ConnId(slot as u32))
+    }
+
+    fn connect_status(&self, id: ConnId) -> Result<(), Errno> {
+        match self.set.state(self.slot(id)?) {
+            SlotState::Connecting => Err(Errno::Again),
+            SlotState::Established => Ok(()),
+            _ => Err(Errno::Connrefused),
+        }
     }
 
     fn listen(&mut self, port: u16) -> Result<ConnId, Errno> {
         if self.set.acquired().is_none() {
             return Err(Errno::Netunreach);
         }
-        let open = self.listeners.iter().flatten().count();
         let Some(index) = self.listeners.iter().position(Option::is_none) else {
             self.stats.quota_denials += 1;
             return Err(Errno::Nobufs);
         };
-        if open >= usize::from(self.profile.pending_limit) {
-            self.stats.quota_denials += 1;
-            return Err(Errno::Nobufs);
-        }
         if self.listeners.iter().flatten().any(|l| l.port == port) {
             return Err(Errno::Addrinuse);
         }
@@ -192,53 +250,36 @@ impl<P: Port> InetBackend for Backend<'_, '_, P> {
             .map(|i| i as usize)
             .filter(|&i| i < LISTENERS)
             .ok_or(Errno::Badf)?;
+        self.refresh_listener(index);
         let entry = self.listeners[index].ok_or(Errno::Badf)?;
         let Some(slot) = entry.slot else {
-            self.arm(index);
             return Ok(None);
         };
-        match self.set.state(slot) {
-            SlotState::Established => {
-                self.admit_stream()?;
-                self.listening[slot] = false;
-                self.claim(slot);
-                self.listeners[index] = Some(Listener {
-                    slot: None,
-                    ..entry
-                });
-                self.arm(index);
-                Ok(Some(ConnId(slot as u32)))
-            }
-            SlotState::Closed | SlotState::Free => {
-                // The half-open peer went away before accept: recycle.
-                self.set.close(slot);
-                self.listening[slot] = false;
-                self.listeners[index] = Some(Listener {
-                    slot: None,
-                    ..entry
-                });
-                self.arm(index);
-                Ok(None)
-            }
-            SlotState::Listening | SlotState::Connecting => Ok(None),
+        if self.set.state(slot) != SlotState::Established {
+            return Ok(None);
         }
+        self.admit_stream()?;
+        self.claim(slot);
+        self.listeners[index] = Some(Listener {
+            slot: None,
+            ..entry
+        });
+        self.arm(index);
+        Ok(Some(ConnId(slot as u32)))
     }
 
     fn send(&mut self, id: ConnId, bytes: &[u8]) -> Result<usize, Errno> {
         let slot = self.slot(id)?;
-        self.ready(slot)?;
         self.set.send(slot, bytes).map_err(errno)
     }
 
     fn recv(&mut self, id: ConnId, buf: &mut [u8]) -> Result<usize, Errno> {
         let slot = self.slot(id)?;
-        self.ready(slot)?;
         self.set.recv(slot, buf).map_err(errno)
     }
 
     fn shutdown_write(&mut self, id: ConnId) -> Result<(), Errno> {
         let slot = self.slot(id)?;
-        self.ready(slot)?;
         self.set.shutdown_write(slot).map_err(errno)
     }
 

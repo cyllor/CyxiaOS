@@ -37,7 +37,15 @@ fn call(request: Request) -> Result<u64, i32> {
 }
 
 fn fd(value: u64) -> Result<i32, i32> {
-    i32::try_from(value).map_err(|_| EPERM)
+    i32::try_from(value).map_err(|_| EIO)
+}
+
+fn transfer(request: Request) -> Result<usize, i32> {
+    let count = call(request)?;
+    if count > u64::from(request.len) {
+        return Err(EIO);
+    }
+    Ok(count as usize)
 }
 
 /// The command the kernel staged for this run, if any.
@@ -59,10 +67,16 @@ pub fn socket() -> Result<i32, i32> {
 pub fn bind(sock: i32, port: u16) -> Result<(), i32> {
     call(Request::bind(sock as u32, port)).map(drop)
 }
-pub fn listen(sock: i32, port: u16) -> Result<(), i32> {
-    bind(sock, port)?;
+/// Start listening on a socket previously bound with `bind`.
+pub fn listen_bound(sock: i32) -> Result<(), i32> {
     call(Request::listen(sock as u32)).map(drop)
 }
+/// Bind a fresh socket and listen. A retry after binding uses `listen_bound`.
+pub fn listen(sock: i32, port: u16) -> Result<(), i32> {
+    bind(sock, port)?;
+    listen_bound(sock)
+}
+/// On EAGAIN, retry the same socket and destination to finish its handshake.
 pub fn connect(sock: i32, ip: [u8; 4], port: u16) -> Result<(), i32> {
     call(Request::connect(sock as u32, ip, port)).map(drop)
 }
@@ -72,12 +86,12 @@ pub fn accept(sock: i32) -> Result<i32, i32> {
 pub fn send(sock: i32, bytes: &[u8]) -> Result<usize, i32> {
     let bytes = &bytes[..bytes.len().min(MAX_PAYLOAD)];
     put(bytes);
-    call(Request::send(sock as u32, bytes.len() as u32)).map(|n| n as usize)
+    transfer(Request::send(sock as u32, bytes.len() as u32))
 }
 /// `Ok(0)` is end-of-stream.
 pub fn recv(sock: i32, buf: &mut [u8]) -> Result<usize, i32> {
     let limit = buf.len().min(MAX_PAYLOAD);
-    let n = (call(Request::recv(sock as u32, limit as u32))? as usize).min(limit);
+    let n = transfer(Request::recv(sock as u32, limit as u32))?;
     take(&mut buf[..n]);
     Ok(n)
 }
@@ -88,10 +102,12 @@ pub fn close(sock: i32) -> Result<(), i32> {
     call(Request::close(sock as u32)).map(drop)
 }
 pub fn getconfig() -> Result<NetConfigView, i32> {
-    call(Request::getconfig())?;
+    if call(Request::getconfig())? != CONFIG_VIEW_LEN as u64 {
+        return Err(EIO);
+    }
     let mut bytes = [0u8; CONFIG_VIEW_LEN];
     take(&mut bytes);
-    NetConfigView::from_bytes(&bytes).ok_or(EPERM)
+    NetConfigView::from_bytes(&bytes).ok_or(EIO)
 }
 pub fn log(line: &[u8]) {
     let line = &line[..line.len().min(MAX_PAYLOAD)];

@@ -48,6 +48,17 @@ impl<P: Port, const N: usize> TcpSet<'_, P, N> {
         self.dhcp.deadline_ms = now_ms.saturating_add(DHCP_ACQUIRE_DEADLINE_MS);
     }
 
+    /// Stop the DHCP socket before a late protocol turn can send or apply a lease.
+    pub(super) fn expire_dhcp(&mut self, now_ms: u64) {
+        if self.dhcp.state == DhcpState::Pending
+            && now_ms >= self.dhcp.deadline_ms
+            && let Some(handle) = self.dhcp.handle.take()
+        {
+            self.sockets.remove(handle);
+            self.dhcp.state = DhcpState::Failed;
+        }
+    }
+
     pub(super) fn poll_dhcp(&mut self, now_ms: u64) {
         let Some(handle) = self.dhcp.handle else {
             return;
@@ -74,6 +85,9 @@ impl<P: Port, const N: usize> TcpSet<'_, P, N> {
         };
         match outcome {
             Some(Outcome::Lease(Some(config), dns, count)) => {
+                if self.acquired.is_some_and(|old| old.ipv4 != config.ipv4) {
+                    self.unapply();
+                }
                 self.apply(config);
                 self.dhcp.dns = dns;
                 self.dhcp.dns_count = count;
@@ -82,18 +96,18 @@ impl<P: Port, const N: usize> TcpSet<'_, P, N> {
             Some(Outcome::Lease(None, ..)) => {
                 // A lease this set cannot use is never applied; rediscover.
                 self.sockets.get_mut::<DhcpSocket>(handle).reset();
+                self.lose_lease(now_ms);
             }
-            Some(Outcome::Lost) => {
-                self.unapply();
-                self.dhcp.state = DhcpState::Pending;
-                self.dhcp.deadline_ms = now_ms.saturating_add(DHCP_ACQUIRE_DEADLINE_MS);
-            }
+            Some(Outcome::Lost) => self.lose_lease(now_ms),
             None => {}
         }
-        if self.dhcp.state == DhcpState::Pending && now_ms >= self.dhcp.deadline_ms {
-            self.sockets.remove(handle);
-            self.dhcp.handle = None;
-            self.dhcp.state = DhcpState::Failed;
+    }
+
+    fn lose_lease(&mut self, now_ms: u64) {
+        if self.dhcp.state == DhcpState::Assigned {
+            self.unapply();
+            self.dhcp.state = DhcpState::Pending;
+            self.dhcp.deadline_ms = now_ms.saturating_add(DHCP_ACQUIRE_DEADLINE_MS);
         }
     }
 

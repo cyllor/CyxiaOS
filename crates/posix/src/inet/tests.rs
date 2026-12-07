@@ -7,6 +7,8 @@ struct Log {
     next: u32,
     closed: Vec<ConnId>,
     deny_connect: bool,
+    connecting: bool,
+    last_bound: Option<u16>,
     pending_accept: Option<ConnId>,
 }
 
@@ -22,11 +24,28 @@ impl Mock {
 }
 
 impl InetBackend for Mock {
-    fn connect(&mut self, _: [u8; 4], _: u16) -> Result<ConnId, Errno> {
+    fn port_in_use(&self, _: u16) -> bool {
+        false
+    }
+    fn connect(
+        &mut self,
+        _: [u8; 4],
+        _: u16,
+        bound: Option<u16>,
+        _: &dyn Fn(u16) -> bool,
+    ) -> Result<ConnId, Errno> {
+        self.0.borrow_mut().last_bound = bound;
         if self.0.borrow().deny_connect {
             return Err(Errno::Access);
         }
         Ok(self.fresh())
+    }
+    fn connect_status(&self, _: ConnId) -> Result<(), Errno> {
+        if self.0.borrow().connecting {
+            Err(Errno::Again)
+        } else {
+            Ok(())
+        }
     }
     fn listen(&mut self, _: u16) -> Result<ConnId, Errno> {
         Ok(self.fresh())
@@ -175,4 +194,41 @@ fn egress_denied_propagates() {
 fn network_unreachable_uses_the_linux_errno() {
     // An endpoint with no assigned address (DHCP pending/failed) fails closed.
     assert_eq!(Errno::Netunreach as i32, 101);
+}
+
+#[test]
+fn bind_reserves_the_port_across_owners_until_close() {
+    let (mut s, _) = sockets(4);
+    let a = s.socket(1, SOCK_STREAM).unwrap();
+    let b = s.socket(2, SOCK_STREAM).unwrap();
+    s.bind(1, a, 5050).unwrap();
+    assert_eq!(s.bind(2, b, 5050), Err(Errno::Addrinuse));
+    s.listen(1, a).unwrap();
+    assert_eq!(s.bind(2, b, 5050), Err(Errno::Addrinuse));
+    s.close(1, a).unwrap();
+    s.bind(2, b, 5050).unwrap();
+}
+
+#[test]
+fn bound_connect_preserves_port_and_retries_the_same_handshake() {
+    let (mut s, mock) = sockets(4);
+    let a = s.socket(1, SOCK_STREAM).unwrap();
+    s.bind(1, a, 5050).unwrap();
+    mock.0.borrow_mut().connecting = true;
+    assert_eq!(s.connect(1, a, [10, 0, 0, 2], 80), Err(Errno::Again));
+    mock.0.borrow_mut().connecting = false;
+    s.connect(1, a, [10, 0, 0, 2], 80).unwrap();
+    assert_eq!(mock.0.borrow().last_bound, Some(5050));
+    assert_eq!(mock.0.borrow().next, 1);
+}
+
+#[test]
+fn exhausted_descriptor_generation_moves_to_a_representable_free_slot() {
+    let (mut s, _) = sockets(2);
+    s.generations[0] = GEN_MAX;
+    let last = s.socket(1, SOCK_STREAM).unwrap();
+    assert!(last.raw() <= i32::MAX as u64);
+    s.close(1, last).unwrap();
+    let next = s.socket(1, SOCK_STREAM).unwrap();
+    assert_eq!(next.raw(), 257);
 }

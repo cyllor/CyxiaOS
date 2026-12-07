@@ -62,6 +62,8 @@ const CMD_PROBE_DOMAIN: u8 = 4;
 const CMD_PROBE_EGRESS: u8 = 5;
 const CMD_PROBE_QUOTA: u8 = 6;
 const CMD_PROBE_UNAUTHORIZED: u8 = 7;
+#[cfg(feature = "v0303-app-net-passive-probe")]
+const CMD_PROBE_PASSIVE: u8 = 8;
 
 #[cfg_attr(feature = "v020-production", unsafe(link_section = ".bss.sec_n"))]
 static mut RX: [[u8; SLOT_BUFFER_SIZE]; SLOTS] = [[0; SLOT_BUFFER_SIZE]; SLOTS];
@@ -174,8 +176,10 @@ fn run_command(
 
 fn wait_for_address(sockets: &mut InetSockets<Backend<'_, '_, Nic<'_>>>) {
     for _ in 0..DHCP_WAIT_TURNS {
-        let set = sockets.backend_mut().set();
-        if set.poll(sec_n_broker::now_ms()).is_err() || set.dhcp_state() != DhcpState::Pending {
+        let backend = sockets.backend_mut();
+        if backend.poll(sec_n_broker::now_ms()).is_err()
+            || backend.set_ref().dhcp_state() != DhcpState::Pending
+        {
             return;
         }
         pace();
@@ -184,12 +188,7 @@ fn wait_for_address(sockets: &mut InetSockets<Backend<'_, '_, Nic<'_>>>) {
 
 fn settle(sockets: &mut InetSockets<Backend<'_, '_, Nic<'_>>>) {
     for _ in 0..SETTLE_TURNS {
-        if sockets
-            .backend_mut()
-            .set()
-            .poll(sec_n_broker::now_ms())
-            .is_err()
-        {
+        if sockets.backend_mut().poll(sec_n_broker::now_ms()).is_err() {
             return;
         }
         pace();
@@ -225,7 +224,7 @@ fn serve_device(dev: &mut BatchedNet, profile: NetworkProfile) -> AppOutcome {
             &mut *core::ptr::addr_of_mut!(SCRATCH),
         )
     };
-    let mut set = match TcpSet::new(
+    let mut set = match TcpSet::new_with_buffer_limit(
         port,
         link,
         source,
@@ -233,6 +232,7 @@ fn serve_device(dev: &mut BatchedNet, profile: NetworkProfile) -> AppOutcome {
         rx,
         tx,
         &mut storage,
+        profile.conn_buffer_bytes as usize,
     ) {
         Ok(set) => set,
         Err(error) => {
@@ -272,6 +272,19 @@ fn serve_device(dev: &mut BatchedNet, profile: NetworkProfile) -> AppOutcome {
     for command in rest {
         run_command(&layout, &mut sockets, scratch, command);
     }
+    #[cfg(feature = "v0303-app-net-passive-probe")]
+    run_command(
+        &layout,
+        &mut sockets,
+        scratch,
+        &Command {
+            kind: CMD_PROBE_PASSIVE,
+            ip: [0; 4],
+            port: 18080,
+            count: 2,
+            authorized: true,
+        },
+    );
     settle(&mut sockets);
     outcome.dhcp_state = dhcp_code(sockets.backend().set_ref().dhcp_state());
     outcome.stats = sockets.backend().stats;

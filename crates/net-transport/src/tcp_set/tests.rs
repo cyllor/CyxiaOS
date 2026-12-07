@@ -14,6 +14,7 @@ enum ServerMode {
     Normal,
     Silent,
     BadXid,
+    UnusableRouter,
     Truncated,
 }
 
@@ -22,6 +23,8 @@ struct Hub {
     to_a: VecDeque<Vec<u8>>,
     to_b: VecDeque<Vec<u8>>,
     dhcp: Option<ServerMode>,
+    delay_dhcp: bool,
+    delayed_reply: Option<Vec<u8>>,
 }
 type Shared = Rc<RefCell<Hub>>;
 
@@ -37,7 +40,11 @@ impl Port for HubPort {
             if let Some(mode) = hub.dhcp
                 && let Some(reply) = dhcp_reply(frame, mode)
             {
-                hub.to_a.push_back(reply);
+                if hub.delay_dhcp {
+                    hub.delayed_reply = Some(reply);
+                } else {
+                    hub.to_a.push_back(reply);
+                }
             }
             return Ok(());
         }
@@ -99,7 +106,11 @@ fn dhcp_reply(frame: &[u8], mode: ServerMode) -> Option<Vec<u8>> {
         client_ip: Ipv4Address::UNSPECIFIED,
         your_ip: Ipv4Address::new(10, 0, 2, 15),
         server_ip: server,
-        router: Some(server),
+        router: Some(if mode == ServerMode::UnusableRouter {
+            Ipv4Address::new(10, 9, 9, 1)
+        } else {
+            server
+        }),
         subnet_mask: Some(Ipv4Address::new(255, 255, 255, 0)),
         relay_agent_ip: Ipv4Address::UNSPECIFIED,
         broadcast: false,
@@ -187,9 +198,18 @@ fn link(mac: [u8; 6], seed: u64) -> Link {
 }
 
 fn static_set<const N: usize>(hub: &Shared, a: bool, ip: [u8; 4]) -> TcpSet<'static, HubPort, N> {
+    static_with_limit(hub, a, ip, SLOT_BUFFER_SIZE).unwrap()
+}
+
+fn static_with_limit<const N: usize>(
+    hub: &Shared,
+    a: bool,
+    ip: [u8; 4],
+    buffer_bytes: usize,
+) -> Result<TcpSet<'static, HubPort, N>, Error> {
     let (rx, tx, storage) = arena::<N>();
     let config = NetConfig::checked(ip, 24, [0; 4]).unwrap();
-    TcpSet::new(
+    TcpSet::new_with_buffer_limit(
         HubPort {
             hub: hub.clone(),
             a,
@@ -200,8 +220,8 @@ fn static_set<const N: usize>(hub: &Shared, a: bool, ip: [u8; 4]) -> TcpSet<'sta
         rx,
         tx,
         storage,
+        buffer_bytes,
     )
-    .unwrap()
 }
 
 fn pump<const N: usize, const M: usize>(
@@ -320,6 +340,96 @@ fn half_close_drains() {
 }
 
 #[test]
+fn refused_connection_is_not_orderly_eof() {
+    let hub = Shared::default();
+    let mut a = static_set::<2>(&hub, true, [10, 0, 0, 1]);
+    let mut b = static_set::<2>(&hub, false, [10, 0, 0, 2]);
+    a.connect(0, [10, 0, 0, 2], 5050).unwrap();
+    pump(&mut a, &mut b, &mut 0, 20);
+    assert_eq!(a.state(0), SlotState::Closed);
+    assert_eq!(a.recv(0, &mut [0; 8]), Err(Error::Reset));
+}
+
+#[test]
+fn ephemeral_port_does_not_alias_a_listener() {
+    let hub = Shared::default();
+    let mut set = static_set::<2>(&hub, true, [10, 0, 0, 1]);
+    set.listen(0, EPHEMERAL_FIRST).unwrap();
+    set.connect(1, [10, 0, 0, 2], 80).unwrap();
+    assert_ne!(
+        set.socket(1).local_endpoint().unwrap().port,
+        EPHEMERAL_FIRST
+    );
+}
+
+#[test]
+fn admitted_buffer_caps_the_actual_rx_window_and_tx_queue() {
+    let hub = Shared::default();
+    let mut a = static_with_limit::<2>(&hub, true, [10, 0, 0, 1], 64).unwrap();
+    let mut b = static_set::<2>(&hub, false, [10, 0, 0, 2]);
+    a.listen(0, 7).unwrap();
+    b.connect(0, [10, 0, 0, 1], 7).unwrap();
+    let mut now = 0;
+    pump(&mut a, &mut b, &mut now, 30);
+    assert_eq!(a.send(0, &[0xa7; 128]), Ok(64));
+    assert_eq!(a.send(0, &[1]), Err(Error::WouldBlock));
+    assert_eq!(b.send(0, &[0xb4; 128]), Ok(128));
+    pump(&mut a, &mut b, &mut now, 30);
+    let mut buf = [0; 128];
+    assert_eq!(a.recv(0, &mut buf), Ok(64));
+    assert!(buf[..64].iter().all(|&x| x == 0xb4));
+    assert_eq!(a.recv(0, &mut buf), Err(Error::WouldBlock));
+    assert!(matches!(
+        static_with_limit::<1>(&hub, true, [10, 0, 0, 1], 0),
+        Err(Error::Configuration)
+    ));
+    assert!(matches!(
+        static_with_limit::<1>(&hub, true, [10, 0, 0, 1], SLOT_BUFFER_SIZE + 1),
+        Err(Error::Configuration)
+    ));
+}
+
+#[test]
+fn closing_retains_the_charge_until_fin_exchange_and_tuple_through_time_wait() {
+    let hub = Shared::default();
+    let mut now = 0;
+    let (mut a, mut b) = established_pair(&hub, &mut now);
+    b.close(0);
+    pump(&mut a, &mut b, &mut now, 20);
+    assert!(b.close_pending(0));
+    assert_eq!(a.recv(0, &mut [0; 1]), Ok(0));
+    a.close(0);
+    pump(&mut a, &mut b, &mut now, 20);
+    assert!(!b.close_pending(0));
+    assert_ne!(b.state(0), SlotState::Free);
+    assert!(b.port_in_use(EPHEMERAL_FIRST));
+    // Let smoltcp's TIME_WAIT expire normally.
+    pump(&mut a, &mut b, &mut now, 1_100);
+    assert_eq!(b.state(0), SlotState::Free);
+    assert!(!b.port_in_use(EPHEMERAL_FIRST));
+}
+
+#[test]
+fn assigned_and_automatic_connections_respect_local_port_reservations() {
+    let hub = Shared::default();
+    let mut set = static_set::<3>(&hub, true, [10, 0, 0, 1]);
+    let peer = [10, 0, 0, 2];
+    set.connect_from(0, peer, 7, Some(4096), &|p| p == 4096)
+        .unwrap();
+    assert_eq!(set.socket(0).local_endpoint().unwrap().port, 4096);
+    assert_eq!(
+        set.connect_from(1, peer, 7, Some(4096), &|_| false),
+        Err(Error::AddressInUse)
+    );
+    set.connect_from(1, peer, 7, None, &|p| p == EPHEMERAL_FIRST)
+        .unwrap();
+    assert_eq!(
+        set.socket(1).local_endpoint().unwrap().port,
+        EPHEMERAL_FIRST + 1
+    );
+}
+
+#[test]
 fn close_of_free_slot_is_a_no_op() {
     let hub = Shared::default();
     let mut set = static_set::<2>(&hub, true, [10, 0, 0, 1]);
@@ -414,6 +524,37 @@ mod dhcp {
         drive(&mut a, &mut now, 1000, 30);
         assert_eq!(a.dhcp_state(), DhcpState::Failed);
         assert_eq!(a.acquired(), None);
+    }
+
+    #[test]
+    fn unusable_leases_share_the_original_acquisition_deadline() {
+        let hub = Shared::default();
+        hub.borrow_mut().dhcp = Some(ServerMode::UnusableRouter);
+        hub.borrow_mut().delay_dhcp = true;
+        let mut a = dhcp_set(&hub);
+        let mut replies = 0;
+        for now in (0..=DHCP_ACQUIRE_DEADLINE_MS).step_by(100) {
+            let mut wire = hub.borrow_mut();
+            if let Some(reply) = wire.delayed_reply.take() {
+                wire.to_a.push_back(reply);
+                replies += 1;
+            }
+            drop(wire);
+            a.poll(now).unwrap();
+        }
+        assert!(replies > 4, "multiple unusable leases reached the client");
+        assert_eq!(a.acquired(), None);
+        assert_eq!(a.dhcp_state(), DhcpState::Failed);
+    }
+
+    #[test]
+    fn late_first_poll_cannot_restart_acquisition() {
+        let hub = Shared::default();
+        hub.borrow_mut().dhcp = Some(ServerMode::Normal);
+        let mut a = dhcp_set(&hub);
+        a.poll(DHCP_ACQUIRE_DEADLINE_MS).unwrap();
+        assert_eq!(a.acquired(), None);
+        assert_eq!(a.dhcp_state(), DhcpState::Failed);
     }
 
     #[test]
