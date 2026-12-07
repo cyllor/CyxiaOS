@@ -316,6 +316,27 @@ jobs:
             --output "$out/pci-recovery"
           python3 -B tools/verify_cdcf_media_cut.py --build "$out/build" --qemu "$qsrc/build/qemu-system-x86_64" \
             --output "$out/media-cut"
+      - name: Capture and independently replay the A06 register subcase
+        run: |
+          set -euo pipefail
+          qsrc="$RUNNER_TEMP/qemu-source"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum -c artifacts/v0302-registers/qemu.sha256
+          python3 -B tools/run_v15_registers.py --build artifacts/v0302-native/register-build \
+            --output artifacts/v0302-registers/capture --qemu "$qsrc/build/qemu-system-aarch64" \
+            --qemu-source "$qsrc" --timeout 60 | tee artifacts/v0302-registers/capture.log
+          python3 -B tools/verify_v15_registers.py artifacts/v0302-registers/capture \
+            --build artifacts/v0302-native/register-build --source-root "$GITHUB_WORKSPACE" \
+            --qemu-source "$qsrc" | tee artifacts/v0302-registers/replay.json
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+
+          receipt = json.loads(Path('artifacts/v0302-registers/replay.json').read_text())
+          assert receipt['status'] == 'PASS' and receipt['native_execution_verified'] is True
+          assert receipt['register_subcase_status'] == 'PASS' and receipt['full_a06_verified'] is False
+          assert receipt['native_acceptance_status'] == 'NOT_RUN' and receipt['runtime_truth_attested'] is False
+          PY
       - name: Collect paused x86 AP paging structures (development evidence)
         run: |
           set -euo pipefail
@@ -331,13 +352,13 @@ jobs:
           import struct
           import subprocess
           import time
-          
+
           import os_x86
           import x86_64 as pc
           from native_session import DEFAULT_NATIVE_LOCK, idle_native_host, native_lease
           from storage import create_disk
           from verify_cdcf_pci_recovery import guest, require_pinned_qemu_version
-          
+
           # This is a public, disposable reference guest with a new blank test disk.
           # Capture only paging structures, not arbitrary process or device buffers.
           # CAPTURED is not a safety verdict or proof of TLB/retirement.
@@ -441,8 +462,7 @@ jobs:
                               assert hashlib.sha256(dump(pa,"recheck")).hexdigest()==digest, "changed page"
                           after=observe()
                           write("after.json",after)
-                          # Ignore instruction-pointer text changes only if parsed
-                          # registers AND the full register text are identical.
+                          # Require identical parsed registers and full register text.
                           assert before==after, "CPU state changed during capture"
                           receipt["status"]="CAPTURED"
                       finally:
@@ -454,27 +474,6 @@ jobs:
               receipt["page_sha256"]={hex(pa):digest for pa,digest in pages.items()}
               write("capture-receipt.json",receipt)
               print(json.dumps(receipt,indent=2))
-          PY
-      - name: Capture and independently replay the A06 register subcase
-        run: |
-          set -euo pipefail
-          qsrc="$RUNNER_TEMP/qemu-source"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          sha256sum -c artifacts/v0302-registers/qemu.sha256
-          python3 -B tools/run_v15_registers.py --build artifacts/v0302-native/register-build \
-            --output artifacts/v0302-registers/capture --qemu "$qsrc/build/qemu-system-aarch64" \
-            --qemu-source "$qsrc" --timeout 60 | tee artifacts/v0302-registers/capture.log
-          python3 -B tools/verify_v15_registers.py artifacts/v0302-registers/capture \
-            --build artifacts/v0302-native/register-build --source-root "$GITHUB_WORKSPACE" \
-            --qemu-source "$qsrc" | tee artifacts/v0302-registers/replay.json
-          python3 -B - <<'PY'
-          import json
-          from pathlib import Path
-
-          receipt = json.loads(Path('artifacts/v0302-registers/replay.json').read_text())
-          assert receipt['status'] == 'PASS' and receipt['native_execution_verified'] is True
-          assert receipt['register_subcase_status'] == 'PASS' and receipt['full_a06_verified'] is False
-          assert receipt['native_acceptance_status'] == 'NOT_RUN' and receipt['runtime_truth_attested'] is False
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
