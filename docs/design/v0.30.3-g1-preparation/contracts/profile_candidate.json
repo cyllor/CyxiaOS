@@ -1,0 +1,103 @@
+{
+  "artifact_format": "cyxia-g1-preparation-profile/v1",
+  "status": "Proposed",
+  "deployment_profile_id": null,
+  "deployment_profile_sha256": null,
+  "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+  "parameters_are_runtime_schema": false,
+  "finite_model_constants_are_deployment_values": false,
+  "parameters": {
+    "eligible_cpu_count": {
+      "value": null,
+      "unit": "count",
+      "meaning": "当前准入配置中可执行该工作负载的CPU数",
+      "status": "UNBOUND"
+    },
+    "accounting_period_ns": {
+      "value": null,
+      "unit": "ns",
+      "meaning": "跨CPU同一授权预算的计账窗口",
+      "status": "UNBOUND"
+    },
+    "cpu_budget_total_ns": {
+      "value": null,
+      "unit": "ns",
+      "meaning": "该窗口内所有合格CPU聚合的已授执行额度",
+      "status": "UNBOUND"
+    },
+    "recovery_cpu_reserve_ns": {
+      "value": null,
+      "unit": "ns",
+      "meaning": "总额度内单独保留的必要恢复供给",
+      "status": "UNBOUND"
+    },
+    "admission_capacity": {
+      "value": null,
+      "unit": "records",
+      "meaning": "真实受理身份与去重记录容量",
+      "status": "UNBOUND"
+    },
+    "completion_capacity": {
+      "value": null,
+      "unit": "records",
+      "meaning": "副作用前可预留的真实完成记录容量",
+      "status": "UNBOUND"
+    },
+    "recovery_record_capacity": {
+      "value": null,
+      "unit": "records",
+      "meaning": "迁移UNKNOWN前实际预留的恢复记录容量",
+      "status": "UNBOUND"
+    },
+    "advice_active_capacity": {
+      "value": null,
+      "unit": "records",
+      "meaning": "可选建议及Finding未退休记录容量",
+      "status": "UNBOUND"
+    },
+    "advice_stream_capacity": {
+      "value": null,
+      "unit": "streams",
+      "meaning": "受保护建议流及退休水位元数据上限",
+      "status": "UNBOUND"
+    },
+    "audit_segment_capacity": {
+      "value": null,
+      "unit": "segments",
+      "meaning": "包括旧CPU代际在内的审计段保留容量",
+      "status": "UNBOUND"
+    },
+    "dma_descriptor_capacity": {
+      "value": null,
+      "unit": "descriptors",
+      "meaning": "具体后端物理描述符可用上界",
+      "status": "UNBOUND"
+    },
+    "irq_disabled_budget_ns": {
+      "value": null,
+      "unit": "ns",
+      "meaning": "目标平台声明的最大连续关中断预算",
+      "status": "UNBOUND"
+    },
+    "result_retention_ns": {
+      "value": null,
+      "unit": "ns",
+      "meaning": "终态查询/回执的有界保留政策参数",
+      "status": "UNBOUND"
+    },
+    "counter_bit_width": {
+      "value": null,
+      "unit": "bits",
+      "meaning": "需分别绑定每类实际计数器的候选宽度；不自动改变旧wire",
+      "status": "UNBOUND"
+    }
+  },
+  "necessary_constraints_not_sufficiency_proof": [
+    "每个启用能力所依赖的参数必须有有限、类型正确、带单位和来源的值；null 不代表零或无限。",
+    "recovery_cpu_reserve_ns <= cpu_budget_total_ns <= eligible_cpu_count * accounting_period_ns 仅为必要容量界；不代替可调度性或宿主供给证明。",
+    "reserved + in_flight + queued <= capacity 按每类互斥计账户独立检查。",
+    "counter_bit_width 需逐对象绑定并冻结 checked 溢出策略，不能以单一宽度覆盖全部旧封包。",
+    "实际CPU/对象/队列/恢复记录总内存另需按冻结布局计量；本表不宣称可部署。"
+  ],
+  "G1": "NOT_READY"
+}

@@ -1,0 +1,37 @@
+{
+  "author": {
+    "email": "cyllor@gmail.com",
+    "name": "Robbin Ha"
+  },
+  "description": "CyxiaOS Architecture Design: system and subsystem architecture, native platform, AI isolation, interfaces, quality attributes, evolution and governance.",
+  "interface": {
+    "brandColor": "#203C70",
+    "capabilities": [],
+    "category": "Productivity",
+    "defaultPrompt": [
+      "使用 CyxArch 为 CyxiaOS 设计总体架构，提供 SAD、关键接口和待决策 ADR。",
+      "使用 CyxArch 审查此子系统设计对统一架构基线的符合性，输出 ACM 和验证计划。",
+      "使用 CyxArch 比较架构候选并编写 ADR、ICD 和迁移回退方案。"
+    ],
+    "developerName": "Robbin Ha",
+    "displayName": "CyxArch",
+    "longDescription": "独立个人私有架构技能插件，覆盖16项专业架构设计领域及统一入口，提供SAD、HLD、LLD、ADR、ICD、TM、AVP、ACM模板。继承统一架构基线，以证据、方案权衡、决策状态和可验证契约支撑架构设计。",
+    "shortDescription": "CyxiaOS 专属系统架构设计与治理"
+  },
+  "keywords": [
+    "cyxiaos",
+    "architecture",
+    "operating-system",
+    "kernel",
+    "hal",
+    "distributed-systems",
+    "ai-control-plane",
+    "security",
+    "interface-contracts",
+    "adr",
+    "governance"
+  ],
+  "name": "cyxarch",
+  "skills": "./skills/",
+  "version": "1.2.1"
+}

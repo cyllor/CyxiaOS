@@ -1,0 +1,419 @@
+{
+  "artifact_kind": "preparation_evidence_records_not_verdict",
+  "preparation_format_version": 1,
+  "records": [
+    {
+      "record_id": "PLAN-V303-ARCH-101",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-101"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-102",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-102"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-103",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-103"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-104",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-104"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-105",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-105"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-106",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-106"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-107",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-107"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "PLAN-V303-ARCH-108",
+      "run_id": "not-run",
+      "test_ids": [
+        "V303-ARCH-108"
+      ],
+      "evidence_kind": "PLANNED_CHECK",
+      "result": "NOT_RUN",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "候选断言已登记；机器编码、profile、冻结判定器及全部原生适用证据未齐。辅助模型结果另列且不回写本条正式状态。"
+    },
+    {
+      "record_id": "HOST-timer_work_shutdown",
+      "run_id": "V303-preparation-20261206T082220Z",
+      "test_ids": [
+        "CDCF-T02",
+        "CDCF-T11",
+        "V302-DB03",
+        "V302-DB05"
+      ],
+      "evidence_kind": "HOST_ABSTRACT_MODEL",
+      "result": "PASS",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "实际运行有限抽象设计模型及故意错误变异；未执行内核源码。",
+      "claim_scope": "模型 timer_work_shutdown 的有限原子交错、边不变量与所列覆盖。参数与同文件辅助判定器均编码在脚本内；不是正式独立 Judge。V303-ARCH-108 的关联仅是抽象拒绝策略，不覆盖真实隔离或共同代码故障。",
+      "checker_path": "models/core_models.py",
+      "checker_sha256": "c33bf139457e295e2ee4e57de20bd36ba5c398d6978708792989ec6a263bea21",
+      "input_path": "models/core_models.py",
+      "input_sha256": "c33bf139457e295e2ee4e57de20bd36ba5c398d6978708792989ec6a263bea21",
+      "input_description": "The actual transition system, invariants and finite input domain are encoded in this script.",
+      "design_ref": {
+        "path": "01_功能设计/F09_时钟与定时器.md",
+        "sha256": "b745f39659ada178e2e43d6e52e63ca50d91af5bc8a78f237a77fffc5740e2a3"
+      },
+      "profile": {
+        "id": "finite-design-timer_work_shutdown",
+        "kind": "ABSTRACT_MODEL_BOUND",
+        "bounds": {
+          "objects": 1,
+          "timer_queue_slots": 1,
+          "work_queue_slots": 1,
+          "running_timer_callbacks": 1,
+          "running_workers": 1
+        },
+        "parameters_encoded_in_model_script": true,
+        "deployment_profile": false,
+        "sha256": "12615a5404aaf87953c154da2332a7340cf96f176d24b6adf9a0851e3cbe650c"
+      },
+      "artifacts": [
+        {
+          "path": "results/delivery_run/core_model_results.json",
+          "sha256": "c9c4c90677c99125e1b7ddda2f6ac44542c2342e1ec20383da320a7778cf3a71"
+        }
+      ]
+    },
+    {
+      "record_id": "HOST-durable_admit_bound_unknown",
+      "run_id": "V303-preparation-20261206T082220Z",
+      "test_ids": [
+        "SEC-F02",
+        "SEC-F06",
+        "SEC-F11",
+        "J03",
+        "V302-CP06",
+        "CDCF-T17"
+      ],
+      "evidence_kind": "HOST_ABSTRACT_MODEL",
+      "result": "PASS",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "实际运行有限抽象设计模型及故意错误变异；未执行内核源码。",
+      "claim_scope": "模型 durable_admit_bound_unknown 的有限原子交错、边不变量与所列覆盖。参数与同文件辅助判定器均编码在脚本内；不是正式独立 Judge。V303-ARCH-108 的关联仅是抽象拒绝策略，不覆盖真实隔离或共同代码故障。",
+      "checker_path": "models/core_models.py",
+      "checker_sha256": "c33bf139457e295e2ee4e57de20bd36ba5c398d6978708792989ec6a263bea21",
+      "input_path": "models/core_models.py",
+      "input_sha256": "c33bf139457e295e2ee4e57de20bd36ba5c398d6978708792989ec6a263bea21",
+      "input_description": "The actual transition system, invariants and finite input domain are encoded in this script.",
+      "design_ref": {
+        "path": "01_功能设计/F05_文件系统与持久事务.md",
+        "sha256": "2811b8bb8bf4ad04d304cada4f85e19218b6b55e97c906e6022f0b3a5b198346"
+      },
+      "profile": {
+        "id": "finite-design-durable_admit_bound_unknown",
+        "kind": "ABSTRACT_MODEL_BOUND",
+        "bounds": {
+          "request_keys": 1,
+          "frozen_business_effects": 1,
+          "receipt_slots": 1,
+          "submission_count_domain": [
+            0,
+            1,
+            2
+          ]
+        },
+        "parameters_encoded_in_model_script": true,
+        "deployment_profile": false,
+        "sha256": "4a66e1756952acb6f53720799640e031a19662f07c795dbbe8b736a0a390f5fb"
+      },
+      "artifacts": [
+        {
+          "path": "results/delivery_run/core_model_results.json",
+          "sha256": "c9c4c90677c99125e1b7ddda2f6ac44542c2342e1ec20383da320a7778cf3a71"
+        }
+      ]
+    },
+    {
+      "record_id": "HOST-layered_resource_and_record_retirement",
+      "run_id": "V303-preparation-20261206T082220Z",
+      "test_ids": [
+        "SEC-D04",
+        "SEC-D05",
+        "CDCF-T08",
+        "CDCF-T12",
+        "CDCF-T17"
+      ],
+      "evidence_kind": "HOST_ABSTRACT_MODEL",
+      "result": "PASS",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "实际运行有限抽象设计模型及故意错误变异；未执行内核源码。",
+      "claim_scope": "模型 layered_resource_and_record_retirement 的有限原子交错、边不变量与所列覆盖。参数与同文件辅助判定器均编码在脚本内；不是正式独立 Judge。V303-ARCH-108 的关联仅是抽象拒绝策略，不覆盖真实隔离或共同代码故障。",
+      "checker_path": "models/core_models.py",
+      "checker_sha256": "c33bf139457e295e2ee4e57de20bd36ba5c398d6978708792989ec6a263bea21",
+      "input_path": "models/core_models.py",
+      "input_sha256": "c33bf139457e295e2ee4e57de20bd36ba5c398d6978708792989ec6a263bea21",
+      "input_description": "The actual transition system, invariants and finite input domain are encoded in this script.",
+      "design_ref": {
+        "path": "01_功能设计/F08_设备驱动中断与IO.md",
+        "sha256": "82bd761e17f93c761085079c011063b003c3f27f787e79ca023941dd015c209e"
+      },
+      "profile": {
+        "id": "finite-design-layered_resource_and_record_retirement",
+        "kind": "ABSTRACT_MODEL_BOUND",
+        "bounds": {
+          "admitted_requests": 1,
+          "hardware_resource_units": 1,
+          "source_record_slots": 1,
+          "recovery_record_slots": 1,
+          "dma_cpu_references": 1,
+          "logical_data_references": 1
+        },
+        "parameters_encoded_in_model_script": true,
+        "deployment_profile": false,
+        "sha256": "3fa80305c1c178d62909b6e5063cf5f2dbc681cce8cd11102a8ce0a8be9c5d10"
+      },
+      "artifacts": [
+        {
+          "path": "results/delivery_run/core_model_results.json",
+          "sha256": "c9c4c90677c99125e1b7ddda2f6ac44542c2342e1ec20383da320a7778cf3a71"
+        }
+      ]
+    },
+    {
+      "record_id": "HOST-optional_source_gate",
+      "run_id": "V303-preparation-20261206T082220Z",
+      "test_ids": [
+        "V303-ARCH-104"
+      ],
+      "evidence_kind": "HOST_ABSTRACT_MODEL",
+      "result": "PASS",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "实际运行有限抽象设计模型及故意错误变异；未执行内核源码。",
+      "claim_scope": "模型 optional_source_gate 的有限原子交错、边不变量与所列覆盖。参数与同文件辅助判定器均编码在脚本内；不是正式独立 Judge。V303-ARCH-108 的关联仅是抽象拒绝策略，不覆盖真实隔离或共同代码故障。",
+      "checker_path": "models/security_models.py",
+      "checker_sha256": "8275dd8848f078aa022598a526772d1a3cb558121dbb467656373fe3f149884a",
+      "input_path": "models/security_models.py",
+      "input_sha256": "8275dd8848f078aa022598a526772d1a3cb558121dbb467656373fe3f149884a",
+      "input_description": "The actual transition system, invariants and finite input domain are encoded in this script.",
+      "design_ref": {
+        "path": "01_功能设计/F11_AI控制平面与策略闭环.md",
+        "sha256": "5c1b62c0781c0f16a4285c4f1bbe10f7e7b1809fb183365c74fb073d15632991"
+      },
+      "profile": {
+        "id": "finite-design-optional_source_gate",
+        "kind": "ABSTRACT_MODEL_BOUND",
+        "bounds": {
+          "scopes": 1,
+          "sessions": 2,
+          "optional_request_keys": 5,
+          "local_roles": [
+            2,
+            8,
+            11
+          ],
+          "phase_values_per_key": 4
+        },
+        "parameters_encoded_in_model_script": true,
+        "deployment_profile": false,
+        "sha256": "47b6643ab1fd70eba052ee7f301cba41aca7c8ad529d567f06e664384899ebe2"
+      },
+      "artifacts": [
+        {
+          "path": "results/delivery_run/security_model_results.json",
+          "sha256": "11b45e591c8ab2406a0b9001b3abb456d1053df76a6f3cb0dd325fdcd2e56565"
+        }
+      ]
+    },
+    {
+      "record_id": "HOST-independent_brain_epochs",
+      "run_id": "V303-preparation-20261206T082220Z",
+      "test_ids": [
+        "V303-ARCH-102",
+        "V303-ARCH-108"
+      ],
+      "evidence_kind": "HOST_ABSTRACT_MODEL",
+      "result": "PASS",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "实际运行有限抽象设计模型及故意错误变异；未执行内核源码。",
+      "claim_scope": "模型 independent_brain_epochs 的有限原子交错、边不变量与所列覆盖。参数与同文件辅助判定器均编码在脚本内；不是正式独立 Judge。V303-ARCH-108 的关联仅是抽象拒绝策略，不覆盖真实隔离或共同代码故障。",
+      "checker_path": "models/security_models.py",
+      "checker_sha256": "8275dd8848f078aa022598a526772d1a3cb558121dbb467656373fe3f149884a",
+      "input_path": "models/security_models.py",
+      "input_sha256": "8275dd8848f078aa022598a526772d1a3cb558121dbb467656373fe3f149884a",
+      "input_description": "The actual transition system, invariants and finite input domain are encoded in this script.",
+      "design_ref": {
+        "path": "01_功能设计/F13_统一安全底座与审计.md",
+        "sha256": "4bf04f02fb4bf22e79297e58094f83c3dd35b77e7bce46b23ad60b142ce30bdd"
+      },
+      "profile": {
+        "id": "finite-design-independent_brain_epochs",
+        "kind": "ABSTRACT_MODEL_BOUND",
+        "bounds": {
+          "brains": 2,
+          "epochs_per_brain": [
+            1,
+            2,
+            3
+          ],
+          "placements": 2,
+          "attachment_states": 2,
+          "unchanged_controller_epoch": 11,
+          "unchanged_authority_epoch": 7,
+          "preserved_old_obligation": 1
+        },
+        "parameters_encoded_in_model_script": true,
+        "deployment_profile": false,
+        "sha256": "2a4ee11c399742d64c3fe2c577680b9886fbb393c2b5c6545b2ef061615ed340"
+      },
+      "artifacts": [
+        {
+          "path": "results/delivery_run/security_model_results.json",
+          "sha256": "11b45e591c8ab2406a0b9001b3abb456d1053df76a6f3cb0dd325fdcd2e56565"
+        }
+      ]
+    },
+    {
+      "record_id": "HOST-bounded_suggestion_retirement",
+      "run_id": "V303-preparation-20261206T082220Z",
+      "test_ids": [
+        "V303-ARCH-103"
+      ],
+      "evidence_kind": "HOST_ABSTRACT_MODEL",
+      "result": "PASS",
+      "formal_verdict": "NOT_RUN",
+      "proof_class": null,
+      "contract_frozen": false,
+      "source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+      "reason": "实际运行有限抽象设计模型及故意错误变异；未执行内核源码。",
+      "claim_scope": "模型 bounded_suggestion_retirement 的有限原子交错、边不变量与所列覆盖。参数与同文件辅助判定器均编码在脚本内；不是正式独立 Judge。V303-ARCH-108 的关联仅是抽象拒绝策略，不覆盖真实隔离或共同代码故障。",
+      "checker_path": "models/security_models.py",
+      "checker_sha256": "8275dd8848f078aa022598a526772d1a3cb558121dbb467656373fe3f149884a",
+      "input_path": "models/security_models.py",
+      "input_sha256": "8275dd8848f078aa022598a526772d1a3cb558121dbb467656373fe3f149884a",
+      "input_description": "The actual transition system, invariants and finite input domain are encoded in this script.",
+      "design_ref": {
+        "path": "01_功能设计/F11_AI控制平面与策略闭环.md",
+        "sha256": "5c1b62c0781c0f16a4285c4f1bbe10f7e7b1809fb183365c74fb073d15632991"
+      },
+      "profile": {
+        "id": "finite-design-bounded_suggestion_retirement",
+        "kind": "ABSTRACT_MODEL_BOUND",
+        "bounds": {
+          "authenticated_streams": 2,
+          "valid_sequences_each": [
+            1,
+            2
+          ],
+          "digests": [
+            "A",
+            "B"
+          ],
+          "shared_slots": 2,
+          "references_each": [
+            0,
+            1
+          ],
+          "observer_only_history_max_keys": 4
+        },
+        "parameters_encoded_in_model_script": true,
+        "deployment_profile": false,
+        "sha256": "1f429a68d8a316eacae18f52e7aec62dba3aa4433c137e12d41db0443f8c6076"
+      },
+      "artifacts": [
+        {
+          "path": "results/delivery_run/security_model_results.json",
+          "sha256": "11b45e591c8ab2406a0b9001b3abb456d1053df76a6f3cb0dd325fdcd2e56565"
+        }
+      ]
+    }
+  ]
+}

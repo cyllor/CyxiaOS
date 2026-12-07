@@ -91,6 +91,16 @@ fn private_check(pid: u64) {
         }
     }
 }
+// Reference fixture only: each aligned two-byte record identifies its
+// position and round. Echo the same bytes; no protocol or capacity change.
+fn pair_probe_byte(index: usize, round: usize) -> u8 {
+    let pair = (index / 2) as u8;
+    if index % 2 == 0 {
+        pair
+    } else {
+        pair ^ (round as u8) ^ 0xa5
+    }
+}
 fn exchange(channel: u64, bytes: &mut [u8], send: bool, pid: u64, deadline: u64) {
     let mut done = 0;
     while done < bytes.len() {
@@ -172,18 +182,18 @@ pub extern "C" fn _start(mode: u64, channel: u64) -> ! {
     for round in 0..32 {
         if mode == 3 {
             for (i, byte) in bytes.iter_mut().enumerate() {
-                *byte = (i + round) as u8;
+                *byte = pair_probe_byte(i, round);
             }
             exchange(channel, &mut bytes, true, pid, deadline);
             bytes.fill(0);
             exchange(channel, &mut bytes, false, pid, deadline);
             for (i, byte) in bytes.iter().enumerate() {
-                require(*byte == (i + round) as u8);
+                require(*byte == pair_probe_byte(i, round));
             }
         } else {
             exchange(channel, &mut bytes, false, pid, deadline);
             for (i, byte) in bytes.iter().enumerate() {
-                require(*byte == (i + round) as u8);
+                require(*byte == pair_probe_byte(i, round));
             }
             exchange(channel, &mut bytes, true, pid, deadline);
         }

@@ -83,9 +83,11 @@ def phase_policy():
     return policy
 
 
-def resolution(metadata, stage):
+def resolution(metadata, stage, *, graph_sha256=None):
     """Preserve the actual 468-package graph, features, edges and workspace."""
     expected = phase_policy()["preserved_resolution"]
+    if graph_sha256 is not None:
+        expected = {**expected, "normalized_graph_sha256": graph_sha256}
     graph = files.normalized_resolution(metadata)
     require(len(graph) == expected["package_count"]
             and files.canonical_hash(graph) == expected["normalized_graph_sha256"],
@@ -158,10 +160,10 @@ def source_key(spec):
     return parsed.scheme, parsed.netloc, parsed.path, query, parsed.fragment
 
 
-def metadata_identity(metadata, stage, cache, recipe):
+def metadata_identity(metadata, stage, cache, recipe, *, graph_sha256=None):
     """Validate locked packages and canonical Git blobs, including tracked links."""
     stage, cache = base.no_symlink_path(stage), base.no_symlink_path(cache)
-    resolution(metadata, stage)
+    resolution(metadata, stage, graph_sha256=graph_sha256)
     packages = metadata.get('packages', [])
     require(metadata.get('version') == 1 and packages, 'Missing compositor metadata')
     ids = {p['id'] for p in packages}
@@ -208,15 +210,16 @@ def metadata_identity(metadata, stage, cache, recipe):
     return records
 
 
-def export_canonical(original, stage, expected_commit):
+def export_canonical(original, stage, expected_commit, *, cargo_configs=None):
     """Materialize verified canonical blobs without consulting replacement refs."""
     original = base.no_symlink_path(original)
     identity = git_identity(original, expected_commit)
     stage.mkdir(parents=True, exist_ok=False)
     for name, item in identity['files'].items():
         relative = base.dependencies.relative_path(name)
-        require(not ('.cargo' in relative.parts and relative.name in ('config','config.toml')),
-                'Source Cargo configuration requires explicit review')
+        if '.cargo' in relative.parts and relative.name in ('config', 'config.toml'):
+            require((cargo_configs or {}).get(name) == item['sha256'],
+                    'Source Cargo configuration requires explicit review')
         destination = stage / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         if item['mode'] == '120000':
@@ -393,21 +396,21 @@ def perform(action, recipe_path, profile_path, output, sysroot, source_cache, ca
 
 
 def compile_selected(report, cargo, env, control, stage, output, common, features,
-                     bounds, budget, recipe, cache, profile, sysroot, deadline):
+                     bounds, budget, recipe, cache, profile, sysroot, deadline, *, graph_sha256=None):
     metadata_command = [str(cargo), 'metadata', '--format-version', '1', '--filter-platform', recipe['target'], *common, *features]
     report['metadata_command'] = metadata_command
     base.run_bounded(metadata_command, control, env, output / 'metadata.json',
                      *remaining_bounds(deadline, bounds),
                      stderr_log=output / 'metadata.stderr.log', **budget)
     metadata = base.load_json(output / 'metadata.json')
-    report['cargo_dependencies'] = metadata_identity(metadata, stage, cache, recipe)
-    report['preserved_resolution'] = resolution(metadata, stage)
+    report['cargo_dependencies'] = metadata_identity(metadata, stage, cache, recipe, graph_sha256=graph_sha256)
+    report['preserved_resolution'] = resolution(metadata, stage, graph_sha256=graph_sha256)
     command = [str(cargo), 'build', '--release', '--target', recipe['target'], '--jobs', str(report['jobs']),
                '--package', 'cosmic-comp', '--bin', 'cosmic-comp', *common, *features]
     report['command'] = command
     base.run_bounded(command, control, env, output / 'cargo.log',
                      *remaining_bounds(deadline, bounds), **budget)
-    require(metadata_identity(metadata, stage, cache, recipe) == report['cargo_dependencies'], 'Dependency source changed')
+    require(metadata_identity(metadata, stage, cache, recipe, graph_sha256=graph_sha256) == report['cargo_dependencies'], 'Dependency source changed')
     require(base.tree_identity(sysroot / 'sysroot') == report['sysroot_before'], 'Target SDK changed')
     for entry in recipe['native_inputs']:
         require(base.digest(sysroot / entry['path']) == entry['sha256'], 'Native archive changed')

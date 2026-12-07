@@ -1,0 +1,251 @@
+{
+  "artifact_kind": "linux_app_compatibility_static_preparation_check_not_formal_verdict",
+  "checks_passed": true,
+  "proposal_status": "Proposed",
+  "formal_gates": {
+    "G0": "REVIEW_PENDING",
+    "G1": "NOT_READY",
+    "G2": "NOT_RUN",
+    "G3": "NOT_RUN",
+    "G4-QEMU": "NOT_RUN",
+    "G5-ARCH": "NOT_RUN",
+    "MODEL_CHECK": "NOT_RUN"
+  },
+  "checker_sha256": "fc38fce9248d1cc958351346f41d3a864c6ed858f5a8963f06a259ec1198aae7",
+  "formal_MODEL_CHECK_status": "NOT_RUN",
+  "native_runtime_status": "NOT_RUN",
+  "limitations": [
+    "Checks explicit metadata, source bytes, links, mappings and stage dependencies.",
+    "Does not prove prose semantics, native behavior or compatibility.",
+    "Does not close LAC-AUD-001 or promote any formal gate."
+  ],
+  "package": {
+    "manifest": "docs/design/v0.30.3/04_Linux应用兼容/manifest.json",
+    "manifest_sha256": "cccc45e140259baf2908a64b138ef3fe7b1885b913c905bde21c71aae3ad9043",
+    "content_files": 14,
+    "checksum_files": 15,
+    "source_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
+    "original_sources": {
+      "history/proposal-r0.1.md": "39494e95309bc2d34c8f7745efe0993c4eda13214430521ac6bb9d8402e6cf8e",
+      "history/cyxaudit-r0.1.md": "e63084069dc4e1d67c239297ad9069f3a7335b1d02433eff34cbf58b6fb7198a"
+    },
+    "proposal_revision": "0.3",
+    "audit_reviewed_proposal_revision": "0.1",
+    "integration_revision": "linux-app-integration-r1",
+    "historical_package": {
+      "path": "docs/design/v0.30.3-linux-app-compatibility",
+      "manifest_sha256": "414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc",
+      "files_bound": 10,
+      "role": "immutable pre-integration snapshot"
+    },
+    "integration_source_bytes": {
+      "history/proposal-r0.2.md": "dead27a062f90add8404f22fd240287477f0026c22edeb021fd347d4d35d7abd",
+      "history/verification-plan-r0.2.json": "a2d743be426a6ab97a5205eb30aeccc16d58cfcc106ea24b658e55a4aebb81ec",
+      "history/manifest-r0.2.json": "414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc",
+      "history/SHA256SUMS-r0.2.txt": "c37f44cf30079976e71f1c2a8f7642770e5b5f28d4c1f7ee949d19196cce2ac6"
+    },
+    "finding_status": "STATIC_CLOSURE_CANDIDATE",
+    "closure_review": "PENDING",
+    "local_links_checked": 43,
+    "verification_plan": {
+      "stages": 7,
+      "conditions": 31,
+      "requirements": 10,
+      "test_groups": 19,
+      "profiles": 5,
+      "audit_followups": 5,
+      "dependency_graph_acyclic": true,
+      "conditional_edges_in_cycle_check": true,
+      "requirements_and_tests_reciprocal": true,
+      "test_execution_status": "NOT_RUN",
+      "test_commands": "NOT_IMPLEMENTED",
+      "native_runtime_exit_conditions_preserved": true
+    }
+  },
+  "self_test": {
+    "case_count": 31,
+    "all_expected_results": true,
+    "cases": [
+      {
+        "name": "current_package_control",
+        "expected_rejection": null,
+        "matched": true
+      },
+      {
+        "name": "current_plan_control",
+        "expected_rejection": null,
+        "matched": true
+      },
+      {
+        "name": "historical_audit_bound_to_new_revision",
+        "expected_rejection": "audit_object_rebound",
+        "matched": true
+      },
+      {
+        "name": "rewritten_historical_source_hash",
+        "expected_rejection": "original_source_hash_rewritten",
+        "matched": true
+      },
+      {
+        "name": "audit_finding_self_closed",
+        "expected_rejection": "audit_finding_self_approved",
+        "matched": true
+      },
+      {
+        "name": "formal_g1_promoted",
+        "expected_rejection": "formal_gate_promotion",
+        "matched": true
+      },
+      {
+        "name": "proposal_accepted_without_approval",
+        "expected_rejection": "proposal_status_promotion",
+        "matched": true
+      },
+      {
+        "name": "native_runtime_pass_reused",
+        "expected_rejection": "runtime_status_promotion",
+        "matched": true
+      },
+      {
+        "name": "historical_test_pass_reused",
+        "expected_rejection": "test_result_reused_or_promoted",
+        "matched": true
+      },
+      {
+        "name": "invented_runtime_command",
+        "expected_rejection": "unimplemented_test_command_claim",
+        "matched": true
+      },
+      {
+        "name": "profile_pass_reused",
+        "expected_rejection": "profile_status_promoted",
+        "matched": true
+      },
+      {
+        "name": "followup_pass_reused",
+        "expected_rejection": "audit_followup_result_promoted",
+        "matched": true
+      },
+      {
+        "name": "suggestion_misclassified_as_defect",
+        "expected_rejection": "audit_followup_misclassified",
+        "matched": true
+      },
+      {
+        "name": "prototype_configuration_marked_frozen",
+        "expected_rejection": "prototype_configuration_promoted",
+        "matched": true
+      },
+      {
+        "name": "mandatory_dependency_cycle",
+        "expected_rejection": "stage_dependency_cycle",
+        "matched": true
+      },
+      {
+        "name": "conditional_dependency_cycle",
+        "expected_rejection": "stage_dependency_cycle",
+        "matched": true
+      },
+      {
+        "name": "unknown_dependency",
+        "expected_rejection": "unknown_stage_dependency",
+        "matched": true
+      },
+      {
+        "name": "same_stage_runtime_required_for_admission",
+        "expected_rejection": "runtime_required_before_implementation",
+        "matched": true
+      },
+      {
+        "name": "future_runtime_required_for_admission",
+        "expected_rejection": "future_evidence_dependency",
+        "matched": true
+      },
+      {
+        "name": "l6_native_runtime_cannot_reuse_ancestor_glibc_test",
+        "expected_rejection": "native_runtime_test_producer_mismatch",
+        "matched": true
+      },
+      {
+        "name": "runtime_exit_replaced_by_design_check",
+        "expected_rejection": "missing_native_runtime_exit_condition",
+        "matched": true
+      },
+      {
+        "name": "requirements_mapping_not_reciprocal",
+        "expected_rejection": "nonreciprocal_requirement_mapping",
+        "matched": true
+      },
+      {
+        "name": "missing_test_group",
+        "expected_rejection": "identity_inventory_changed",
+        "matched": true
+      },
+      {
+        "name": "network_claimed_before_network_stage",
+        "expected_rejection": "network_produced_before_extension",
+        "matched": true
+      },
+      {
+        "name": "cli_requires_future_network",
+        "expected_rejection": "test_consumed_before_production",
+        "matched": true
+      },
+      {
+        "name": "cli_requires_future_gui",
+        "expected_rejection": "test_consumed_before_production",
+        "matched": true
+      },
+      {
+        "name": "path_traversal",
+        "expected_rejection": "unsafe_path",
+        "matched": true
+      },
+      {
+        "name": "integration_source_control",
+        "expected_rejection": null,
+        "matched": true
+      },
+      {
+        "name": "integration_source_rebound",
+        "expected_rejection": "integration_source_rebound",
+        "matched": true
+      },
+      {
+        "name": "integration_plan_control",
+        "expected_rejection": null,
+        "matched": true
+      },
+      {
+        "name": "integration_plan_semantics_changed",
+        "expected_rejection": "integration_plan_semantics_changed",
+        "matched": true
+      }
+    ],
+    "cli_negative_tests": {
+      "case_count": 3,
+      "all_expected_nonzero_exits_observed": true,
+      "cases": [
+        {
+          "name": "wrong_audit_object",
+          "exit_code": 1,
+          "expected_error": "audit_object_rebound",
+          "observed_error": "audit_object_rebound"
+        },
+        {
+          "name": "reused_test_pass",
+          "exit_code": 1,
+          "expected_error": "test_result_reused_or_promoted",
+          "observed_error": "test_result_reused_or_promoted"
+        },
+        {
+          "name": "circular_stage_dependency",
+          "exit_code": 1,
+          "expected_error": "stage_dependency_cycle",
+          "observed_error": "stage_dependency_cycle"
+        }
+      ]
+    },
+    "scope": "Static validator controls; none are Linux application or native execution tests."
+  }
+}

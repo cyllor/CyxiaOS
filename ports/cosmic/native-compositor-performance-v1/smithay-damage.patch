@@ -1,0 +1,69 @@
+--- a/src/backend/renderer/damage/mod.rs
++++ b/src/backend/renderer/damage/mod.rs
+@@ -142,14 +142,14 @@
+         geometry: Rectangle<i32, Physical>,
+         transform: Transform,
+         alpha: f32,
+-        z_index: usize,
++        z_index: Option<usize>,
+         is_framebuffer_effect: bool,
+     ) -> bool {
+         self.last_src == src
+             && self.last_geometry == geometry
+             && self.last_transform == transform
+             && self.last_alpha == alpha
+-            && self.last_z_index == z_index
++            && z_index.is_none_or(|index| self.last_z_index == index)
+             && self.last_is_framebuffer_effect == is_framebuffer_effect
+     }
+ }
+@@ -168,7 +168,7 @@
+         geometry: Rectangle<i32, Physical>,
+         transform: Transform,
+         alpha: f32,
+-        z_index: usize,
++        z_index: Option<usize>,
+         is_framebuffer_effect: bool,
+     ) -> bool {
+         self.last_instances
+@@ -499,6 +499,19 @@
+         let mut element_damage = std::mem::take(&mut self.element_damage);
+
+         let mut element_visible_area_workhouse = std::mem::take(&mut self.element_visible_area_workhouse);
++        // Inserting or removing a layer damages its own geometry. The indices of
++        // lower layers may shift even though their relative stacking is unchanged.
++        // Repeated instances and genuine reorders keep the conservative index check.
++        let mut previous_index = None;
++        let retained_order = elements
++            .iter()
++            .filter_map(|element| self.last_state.elements.get_full(element.id()))
++            .all(|(index, _, state)| {
++                let ordered = state.last_instances.len() == 1
++                    && previous_index.is_none_or(|previous| previous < index);
++                previous_index = Some(index);
++                ordered
++            });
+         let mut render_element_z_index = 0;
+         for element in elements.iter() {
+             let element_id = element.id();
+@@ -549,7 +562,7 @@
+                         element_geometry,
+                         element_transform,
+                         element_alpha,
+-                        render_element_z_index,
++                        (!retained_order).then_some(render_element_z_index),
+                         element_is_framebuffer_effect,
+                     )
+                 })
+--- a/src/backend/renderer/pixman/mod.rs
++++ b/src/backend/renderer/pixman/mod.rs
+@@ -594,7 +594,8 @@
+             };
+
+             src_image.set_filter(filter, &[])?;
+-            src_image.set_repeat(Repeat::None);
++            // The native GLES texture path clamps scaled edge samples to the last texel.
++            src_image.set_repeat(Repeat::Pad);
+
+             let has_alpha = DrmFourcc::try_from(src_image.format())
+                 .ok()

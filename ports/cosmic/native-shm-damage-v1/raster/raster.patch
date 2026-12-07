@@ -1,0 +1,416 @@
+--- a/src/engine.rs
++++ b/src/engine.rs
+@@ -17,4 +17,24 @@
+     #[cfg(feature = "svg")]
+     pub(crate) vector_pipeline: crate::vector::Pipeline,
++}
++
++/// Materialize the current rectangular clip only when a draw actually samples it.
++pub(crate) struct Clip<'a> {
++    mask: &'a mut tiny_skia::Mask,
++    bounds: Option<Rectangle>,
++}
++
++impl<'a> Clip<'a> {
++    pub(crate) fn new(mask: &'a mut tiny_skia::Mask) -> Self {
++        Self { mask, bounds: None }
++    }
++
++    fn get(&mut self, bounds: Rectangle) -> &tiny_skia::Mask {
++        if self.bounds != Some(bounds) {
++            adjust_clip_mask(self.mask, bounds);
++            self.bounds = Some(bounds);
++        }
++        self.mask
++    }
+ }
+
+@@ -36,5 +56,5 @@
+         transformation: Transformation,
+         pixels: &mut tiny_skia::PixmapMut<'_>,
+-        clip_mask: &mut tiny_skia::Mask,
++        clip_mask: &mut Clip<'_>,
+         clip_bounds: Rectangle,
+     ) {
+@@ -45,6 +65,25 @@
+         }
+
+-        let clip_mask = (!physical_bounds.is_within_strict(&clip_bounds))
+-            .then_some(clip_mask as &_);
++        if let Background::Color(color) = background {
++            if color.a == 0.0 && quad.border.width == 0.0 {
++                return;
++            }
++            if quad.border.width == 0.0 && <[f32; 4]>::from(quad.border.radius) == [0.0; 4]
++                && transformation.scale_factor() > 0.0
++                && integer_edges(physical_bounds) && integer_edges(clip_bounds) {
++                let bounds = physical_bounds.intersection(&clip_bounds).unwrap();
++                if let Some(rect) = tiny_skia::Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height) {
++                    pixels.fill_rect(rect, &tiny_skia::Paint {
++                        shader: tiny_skia::Shader::SolidColor(into_color(*color)),
++                        anti_alias: false,
++                        ..Default::default()
++                    }, tiny_skia::Transform::identity(), None);
++                }
++                return;
++            }
++        }
++
++        let clip_mask = (!(physical_bounds.is_within_strict(&clip_bounds) || (integer_edges(clip_bounds) && physical_bounds.is_within(&clip_bounds))))
++            .then(|| clip_mask.get(clip_bounds));
+
+         let transform = into_transform(transformation);
+@@ -338,5 +377,5 @@
+         transformation: Transformation,
+         pixels: &mut tiny_skia::PixmapMut<'_>,
+-        clip_mask: &mut tiny_skia::Mask,
++        clip_mask: &mut Clip<'_>,
+         clip_bounds: Rectangle,
+     ) {
+@@ -368,6 +407,5 @@
+                         true => None,
+                         false => {
+-                            adjust_clip_mask(clip_mask, clip_bounds);
+-                            Some(clip_mask as &_)
++                            Some(clip_mask.get(clip_bounds))
+                         }
+                     };
+@@ -407,6 +445,5 @@
+                         true => None,
+                         false => {
+-                            adjust_clip_mask(clip_mask, clip_bounds);
+-                            Some(clip_mask as &_)
++                            Some(clip_mask.get(clip_bounds))
+                         }
+                     };
+@@ -443,6 +480,5 @@
+                         true => None,
+                         false => {
+-                            adjust_clip_mask(clip_mask, clip_bounds);
+-                            Some(clip_mask as &_)
++                            Some(clip_mask.get(clip_bounds))
+                         }
+                     };
+@@ -487,5 +523,5 @@
+
+                 let clip_mask = (!physical_bounds.is_within(&clip_bounds))
+-                    .then_some(clip_mask as &_);
++                    .then(|| clip_mask.get(clip_bounds));
+
+                 self.text_pipeline.draw_raw(
+@@ -506,5 +542,5 @@
+         transformation: Transformation,
+         pixels: &mut tiny_skia::PixmapMut<'_>,
+-        clip_mask: &mut tiny_skia::Mask,
++        clip_mask: &mut Clip<'_>,
+         clip_bounds: Rectangle,
+     ) {
+@@ -527,5 +563,5 @@
+
+                 let clip_mask = (!physical_bounds.is_within(&clip_bounds))
+-                    .then_some(clip_mask as &_);
++                    .then(|| clip_mask.get(clip_bounds));
+
+                 pixels.fill_path(
+@@ -558,5 +594,5 @@
+
+                 let clip_mask = (!physical_bounds.is_within(&clip_bounds))
+-                    .then_some(clip_mask as &_);
++                    .then(|| clip_mask.get(clip_bounds));
+
+                 pixels.stroke_path(
+@@ -576,5 +612,5 @@
+         _transformation: Transformation,
+         _pixels: &mut tiny_skia::PixmapMut<'_>,
+-        _clip_mask: &mut tiny_skia::Mask,
++        _clip_mask: &mut Clip<'_>,
+         _clip_bounds: Rectangle,
+     ) {
+@@ -589,5 +625,5 @@
+
+                 let clip_mask = (!physical_bounds.is_within(&_clip_bounds))
+-                    .then_some(_clip_mask as &_);
++                    .then(|| _clip_mask.get(_clip_bounds));
+
+                 let center = physical_bounds.center();
+@@ -620,5 +656,5 @@
+
+                 let clip_mask = (!physical_bounds.is_within(&_clip_bounds))
+-                    .then_some(_clip_mask as &_);
++                    .then(|| _clip_mask.get(_clip_bounds));
+
+                 let center = physical_bounds.center();
+@@ -853,5 +889,36 @@
+ }
+
++fn integer_edges(bounds: Rectangle) -> bool {
++    [bounds.x, bounds.y, bounds.width, bounds.height]
++        .into_iter().all(|value| value.fract() == 0.0)
++}
++
+ pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
++    if integer_edges(bounds) {
++        // A non-antialiased, pixel-aligned rectangle is a binary mask. Include
++        // the intersection with the pixmap and clear every pixel outside it.
++        let width = clip_mask.width() as usize;
++        let height = clip_mask.height() as usize;
++        let left = (bounds.x as usize).min(width);
++        let right = ((bounds.x + bounds.width) as usize).min(width);
++        let top = (bounds.y as usize).min(height);
++        let bottom = ((bounds.y + bounds.height) as usize).min(height);
++        let mask = clip_mask.data_mut();
++        if left >= right || top >= bottom { mask.fill(0); return; }
++        let (above, rest) = mask.split_at_mut(top * width);
++        let (inside, below) = rest.split_at_mut((bottom - top) * width);
++        above.fill(0);
++        below.fill(0);
++        if left == 0 && right == width {
++            inside.fill(255);
++        } else {
++            for row in inside.chunks_exact_mut(width) {
++                row[..left].fill(0);
++                row[left..right].fill(255);
++                row[right..].fill(0);
++            }
++        }
++        return;
++    }
+     clip_mask.clear();
+
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -47,14 +47,19 @@
+     default_text_size: Pixels,
+     layers: layer::Stack,
+-    engine: Engine, // TODO: Shared engine
++    engine: std::rc::Rc<std::cell::RefCell<Engine>>,
+ }
+
+ impl Renderer {
+     pub fn new(default_font: Font, default_text_size: Pixels) -> Self {
++        Self::with_engine(default_font, default_text_size, std::rc::Rc::new(std::cell::RefCell::new(Engine::new())))
++    }
++
++    fn with_engine(default_font: Font, default_text_size: Pixels,
++                   engine: std::rc::Rc<std::cell::RefCell<Engine>>) -> Self {
+         Self {
+             default_font,
+             default_text_size,
+             layers: layer::Stack::new(),
+-            engine: Engine::new(),
++            engine,
+         }
+     }
+@@ -77,31 +82,39 @@
+         self.layers.flush();
+
++        let mut engine = self.engine.borrow_mut();
++        let mut clip = engine::Clip::new(clip_mask);
+         for &damage_bounds in damage {
+             let damage_bounds = damage_bounds * scale_factor;
+
+-            let path = tiny_skia::PathBuilder::from_rect(
+-                tiny_skia::Rect::from_xywh(
+-                    damage_bounds.x,
+-                    damage_bounds.y,
+-                    damage_bounds.width,
+-                    damage_bounds.height,
+-                )
+-                .expect("Create damage rectangle"),
+-            );
+-
+-            pixels.fill_path(
+-                &path,
+-                &tiny_skia::Paint {
+-                    shader: tiny_skia::Shader::SolidColor(engine::into_color(
+-                        background_color,
+-                    )),
+-                    anti_alias: false,
+-                    blend_mode: tiny_skia::BlendMode::Source,
+-                    ..Default::default()
+-                },
+-                tiny_skia::FillRule::default(),
+-                tiny_skia::Transform::identity(),
+-                None,
+-            );
++            if damage_bounds.x <= 0.0 && damage_bounds.y <= 0.0
++                && damage_bounds.x + damage_bounds.width >= pixels.width() as f32
++                && damage_bounds.y + damage_bounds.height >= pixels.height() as f32 {
++                pixels.fill(engine::into_color(background_color));
++            } else {
++                let path = tiny_skia::PathBuilder::from_rect(
++                    tiny_skia::Rect::from_xywh(
++                        damage_bounds.x,
++                        damage_bounds.y,
++                        damage_bounds.width,
++                        damage_bounds.height,
++                    )
++                    .expect("Create damage rectangle"),
++                );
++
++                pixels.fill_path(
++                    &path,
++                    &tiny_skia::Paint {
++                        shader: tiny_skia::Shader::SolidColor(engine::into_color(
++                            background_color,
++                        )),
++                        anti_alias: false,
++                        blend_mode: tiny_skia::BlendMode::Source,
++                        ..Default::default()
++                    },
++                    tiny_skia::FillRule::default(),
++                    tiny_skia::Transform::identity(),
++                    None,
++                );
++            }
+
+             for layer in self.layers.iter() {
+@@ -112,15 +125,13 @@
+                 };
+
+-                engine::adjust_clip_mask(clip_mask, layer_bounds);
+-
+                 if !layer.quads.is_empty() {
+                     let render_span = debug::render(debug::Primitive::Quad);
+                     for (quad, background) in &layer.quads {
+-                        self.engine.draw_quad(
++                        engine.draw_quad(
+                             quad,
+                             background,
+                             Transformation::scale(scale_factor),
+                             pixels,
+-                            clip_mask,
++                            &mut clip,
+                             layer_bounds,
+                         );
+@@ -140,18 +151,15 @@
+                         };
+
+-                        engine::adjust_clip_mask(clip_mask, group_bounds);
+-
+                         for primitive in group.as_slice() {
+-                            self.engine.draw_primitive(
++                            engine.draw_primitive(
+                                 primitive,
+                                 Transformation::scale(scale_factor)
+                                     * group.transformation(),
+                                 pixels,
+-                                clip_mask,
++                                &mut clip,
+                                 group_bounds,
+                             );
+                         }
+
+-                        engine::adjust_clip_mask(clip_mask, layer_bounds);
+                     }
+
+@@ -163,9 +171,9 @@
+
+                     for image in &layer.images {
+-                        self.engine.draw_image(
++                        engine.draw_image(
+                             image,
+                             Transformation::scale(scale_factor),
+                             pixels,
+-                            clip_mask,
++                            &mut clip,
+                             layer_bounds,
+                         );
+@@ -180,10 +188,10 @@
+                     for group in &layer.text {
+                         for text in group.as_slice() {
+-                            self.engine.draw_text(
++                            engine.draw_text(
+                                 text,
+                                 Transformation::scale(scale_factor)
+                                     * group.transformation(),
+                                 pixels,
+-                                clip_mask,
++                                &mut clip,
+                                 layer_bounds,
+                             );
+@@ -196,5 +204,5 @@
+         }
+
+-        self.engine.trim();
++        engine.trim();
+     }
+ }
+@@ -240,5 +248,5 @@
+         #[allow(unsafe_code)]
+         // TODO: Concurrency
+-        callback(self.engine.raster_pipeline.load(_handle));
++        { let result = self.engine.borrow_mut().raster_pipeline.load(_handle); callback(result); }
+
+         #[cfg(not(feature = "image"))]
+@@ -392,5 +400,5 @@
+         handle: &Self::Handle,
+     ) -> Result<core::image::Allocation, core::image::Error> {
+-        self.engine.raster_pipeline.load(handle)
++        self.engine.borrow_mut().raster_pipeline.load(handle)
+     }
+
+@@ -399,5 +407,5 @@
+         handle: &Self::Handle,
+     ) -> Option<crate::core::Size<u32>> {
+-        self.engine.raster_pipeline.dimensions(handle)
++        self.engine.borrow_mut().raster_pipeline.dimensions(handle)
+     }
+
+@@ -419,5 +427,5 @@
+         handle: &core::svg::Handle,
+     ) -> crate::core::Size<u32> {
+-        self.engine.vector_pipeline.viewport_dimensions(handle)
++        self.engine.borrow_mut().vector_pipeline.viewport_dimensions(handle)
+     }
+
+--- a/src/window/compositor.rs
++++ b/src/window/compositor.rs
+@@ -12,4 +12,5 @@
+     context: softbuffer::Context<Box<dyn compositor::Display>>,
+     settings: Settings,
++    engine: std::rc::Rc<std::cell::RefCell<crate::engine::Engine>>,
+ }
+
+@@ -23,4 +24,5 @@
+     background_color: Color,
+     max_age: u8,
++    configured_size: Option<(u32, u32)>,
+ }
+
+@@ -50,7 +52,8 @@
+
+     fn create_renderer(&self) -> Self::Renderer {
+-        Renderer::new(
++        Renderer::with_engine(
+             self.settings.default_font,
+             self.settings.default_text_size,
++            self.engine.clone(),
+         )
+     }
+@@ -74,4 +77,5 @@
+             background_color: Color::TRANSPARENT,
+             max_age: 0,
++            configured_size: None,
+         };
+
+@@ -89,4 +93,5 @@
+         height: u32,
+     ) {
++        if surface.configured_size == Some((width, height)) { return; }
+         surface
+             .window
+@@ -100,4 +105,5 @@
+             tiny_skia::Mask::new(width, height).expect("Create clip mask");
+         surface.layer_stack.clear();
++        surface.configured_size = Some((width, height));
+     }
+
+@@ -144,5 +150,5 @@
+         .expect("Create softbuffer context");
+
+-    Compositor { context, settings }
++    Compositor { context, settings, engine: std::rc::Rc::new(std::cell::RefCell::new(crate::engine::Engine::new())) }
+ }
+
+# End of patch

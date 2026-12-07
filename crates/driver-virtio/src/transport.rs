@@ -4,7 +4,26 @@ use crate::{
     Error, Platform,
     reset::{RESET_DEADLINE_NS, RESET_POLL_LIMIT},
 };
-use core::ptr::{read_volatile, write_volatile};
+use core::{
+    num::NonZeroU32,
+    ptr::{read_volatile, write_volatile},
+    sync::atomic::{AtomicU32, Ordering},
+};
+
+/// Boot-local identity allocated only during binding. Exhaustion closes new
+/// bindings; polling, acknowledgement and terminal reset need no allocation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct InstanceId(NonZeroU32);
+
+impl InstanceId {
+    pub(crate) fn allocate() -> Result<Self, Error> {
+        static LAST: AtomicU32 = AtomicU32::new(0);
+        let last = LAST
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .map_err(|_| Error::Exhausted)?;
+        Ok(Self(NonZeroU32::new(last + 1).unwrap()))
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MappedRegion {
@@ -30,6 +49,54 @@ impl MappedRegion {
     }
 }
 
+/// A read-only snapshot of a modern MMIO function's identification registers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MmioProbe {
+    registers: MappedRegion,
+    device_id: u32,
+    vendor_id: u32,
+}
+
+impl MmioProbe {
+    pub fn device_id(&self) -> u32 {
+        self.device_id
+    }
+
+    pub fn function(&self) -> cyxia_contracts::virtio::VirtioFunction {
+        // Construction required the actual MMIO magic and version 2 header.
+        cyxia_contracts::virtio::VirtioFunction::Mmio {
+            version: 2,
+            vendor: self.vendor_id,
+            device: self.device_id,
+        }
+    }
+
+    /// # Safety
+    /// The board must own the function and its register mapping exclusively.
+    pub unsafe fn bind(self) -> Result<Transport, Error> {
+        use cyxia_contracts::virtio::{Deployment, Registration};
+        let registration = Registration::resolve(self.function(), Deployment::NATIVE)
+            .map_err(|_| Error::Unsupported)?;
+        unsafe { self.bind_registered(registration) }
+    }
+
+    /// # Safety
+    /// The board owns the function and its mapping exclusively through handoff.
+    pub unsafe fn bind_registered(
+        self,
+        registration: cyxia_contracts::virtio::Registration,
+    ) -> Result<Transport, Error> {
+        registration
+            .recheck(self.function())
+            .map_err(|_| Error::Device)?;
+        let current = unsafe { Transport::probe_mmio(self.registers)? };
+        registration
+            .recheck(current.function())
+            .map_err(|_| Error::Device)?;
+        Ok(Transport::mmio(self.registers, Some(registration)))
+    }
+}
+
 /// Mapped, exclusively owned regions discovered from PCI vendor capabilities.
 /// These are separate hardware resources, never an emulated MMIO register page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,20 +113,30 @@ struct PciTransport {
     regions: PciRegions,
 }
 enum Backend {
-    Mmio(MappedRegion),
+    Mmio(MappedRegion, Option<cyxia_contracts::virtio::Registration>),
     Pci(PciTransport),
 }
 pub struct Transport {
     backend: Backend,
+    binding: Option<InstanceId>,
+    #[cfg(feature = "linux-ring-compat")]
+    pub(crate) event_idx: bool,
+    #[cfg(feature = "port-rust-rng")]
+    port_ready: bool,
 }
 
 /// Created before a queue is enabled; publication never discovers a bad offset.
 #[derive(Clone, Copy)]
 pub(crate) struct Notification {
-    owner: usize,
+    owner: InstanceId,
     address: usize,
     value: u32,
     pci: bool,
+}
+impl Notification {
+    pub(crate) fn index(self) -> u32 {
+        self.value
+    }
 }
 
 unsafe fn read8(address: usize) -> u8 {
@@ -82,18 +159,52 @@ unsafe fn write32(address: usize, value: u32) {
 }
 
 impl Transport {
+    /// The stable cold registration selected for this MMIO function.
+    pub fn registered_driver_id(&self) -> Option<&'static str> {
+        match self.backend {
+            Backend::Mmio(_, Some(driver)) => Some(driver.driver_id()),
+            _ => None,
+        }
+    }
+
     /// Attach the original modern MMIO transport.
     /// # Safety
     /// Caller owns the mapped device resource for the driver's entire lifetime,
     /// including failures, and serializes all queue/configuration accesses.
     pub unsafe fn attach(base: usize, len: usize) -> Result<Self, Error> {
         let region = MappedRegion { base, len };
+        unsafe { Self::probe_mmio(region)? };
+        Ok(Self::mmio(region, None))
+    }
+
+    fn mmio(
+        region: MappedRegion,
+        registration: Option<cyxia_contracts::virtio::Registration>,
+    ) -> Self {
+        Self {
+            backend: Backend::Mmio(region, registration),
+            binding: None,
+            #[cfg(feature = "linux-ring-compat")]
+            event_idx: false,
+            #[cfg(feature = "port-rust-rng")]
+            port_ready: false,
+        }
+    }
+
+    /// Read the immutable transport header without taking queue ownership.
+    /// # Safety
+    /// The caller supplies a live mapped VirtIO MMIO resource. Reads of its
+    /// identification registers must be permitted throughout this call.
+    pub unsafe fn probe_mmio(region: MappedRegion) -> Result<MmioProbe, Error> {
         region.validate(0x200, 4)?;
+        let base = region.base;
         if unsafe { read32(base) } != 0x74726976 || unsafe { read32(base + 4) } != 2 {
             return Err(Error::Unsupported);
         }
-        Ok(Self {
-            backend: Backend::Mmio(region),
+        Ok(MmioProbe {
+            registers: region,
+            device_id: unsafe { read32(base + 8) },
+            vendor_id: unsafe { read32(base + 12) },
         })
     }
 
@@ -106,14 +217,9 @@ impl Transport {
         regions.common.validate(56, 4)?;
         regions.notify.validate(2, 2)?;
         regions.isr.validate(1, 1)?;
-        let config_minimum = match regions.device_id {
-            1 => 6,
-            2 => 8,
-            4 => 0,
-            16 => 16,
-            18 => 136,
-            _ => return Err(Error::Unsupported),
-        };
+        let config_minimum = cyxia_contracts::virtio::NativeDevice::from_id(regions.device_id)
+            .ok_or(Error::Unsupported)?
+            .minimum_config_bytes();
         if let Some(device) = regions.device {
             device.validate(config_minimum.max(1), 4)?;
         } else if config_minimum != 0 {
@@ -136,65 +242,82 @@ impl Transport {
         }
         Ok(Self {
             backend: Backend::Pci(PciTransport { regions }),
+            binding: None,
+            #[cfg(feature = "linux-ring-compat")]
+            event_idx: false,
+            #[cfg(feature = "port-rust-rng")]
+            port_ready: false,
         })
     }
     pub(crate) fn owner(&self) -> usize {
         match &self.backend {
-            Backend::Mmio(r) => r.base,
+            Backend::Mmio(r, _) => r.base,
             Backend::Pci(p) => p.regions.common.base,
         }
     }
     pub fn device_id(&self) -> u32 {
         match &self.backend {
-            Backend::Mmio(r) => unsafe { read32(r.base + 8) },
+            Backend::Mmio(r, _) => unsafe { read32(r.base + 8) },
             Backend::Pci(p) => p.regions.device_id,
         }
     }
     pub(crate) fn status(&self) -> u32 {
         match &self.backend {
-            Backend::Mmio(r) => unsafe { read32(r.base + 0x70) },
+            Backend::Mmio(r, _) => unsafe { read32(r.base + 0x70) },
             Backend::Pci(p) => u32::from(unsafe { read8(p.regions.common.base + 20) }),
         }
     }
     pub(crate) fn set_status(&mut self, value: u32) {
+        if value == 0 {
+            // A reset attempt fences every old queue even if readback fails.
+            self.binding = None;
+            #[cfg(feature = "linux-ring-compat")]
+            {
+                self.event_idx = false;
+            }
+            #[cfg(feature = "port-rust-rng")]
+            {
+                self.port_ready = false;
+            }
+        }
         match &self.backend {
-            Backend::Mmio(r) => unsafe { write32(r.base + 0x70, value) },
+            Backend::Mmio(r, _) => unsafe { write32(r.base + 0x70, value) },
             Backend::Pci(p) => unsafe { write8(p.regions.common.base + 20, value as u8) },
         }
     }
     pub(crate) fn select_device_features(&mut self, bank: u32) {
         match &self.backend {
-            Backend::Mmio(r) => unsafe { write32(r.base + 0x14, bank) },
+            Backend::Mmio(r, _) => unsafe { write32(r.base + 0x14, bank) },
             Backend::Pci(p) => unsafe { write32(p.regions.common.base, bank) },
         }
     }
     pub(crate) fn device_features(&self) -> u32 {
         match &self.backend {
-            Backend::Mmio(r) => unsafe { read32(r.base + 0x10) },
+            Backend::Mmio(r, _) => unsafe { read32(r.base + 0x10) },
             Backend::Pci(p) => unsafe { read32(p.regions.common.base + 4) },
         }
     }
     pub(crate) fn select_driver_features(&mut self, bank: u32) {
         match &self.backend {
-            Backend::Mmio(r) => unsafe { write32(r.base + 0x24, bank) },
+            Backend::Mmio(r, _) => unsafe { write32(r.base + 0x24, bank) },
             Backend::Pci(p) => unsafe { write32(p.regions.common.base + 8, bank) },
         }
     }
     pub(crate) fn set_driver_features(&mut self, value: u32) {
         match &self.backend {
-            Backend::Mmio(r) => unsafe { write32(r.base + 0x20, value) },
+            Backend::Mmio(r, _) => unsafe { write32(r.base + 0x20, value) },
             Backend::Pci(p) => unsafe { write32(p.regions.common.base + 12, value) },
         }
     }
     pub(crate) fn config_generation(&self) -> u32 {
         match &self.backend {
-            Backend::Mmio(r) => unsafe { read32(r.base + 0xfc) },
+            Backend::Mmio(r, _) => unsafe { read32(r.base + 0xfc) },
             Backend::Pci(p) => u32::from(unsafe { read8(p.regions.common.base + 21) }),
         }
     }
     fn config(&self) -> Result<MappedRegion, Error> {
         match &self.backend {
-            Backend::Mmio(r) => Ok(MappedRegion {
+            Backend::Mmio(r, _) => Ok(MappedRegion {
                 base: r.base + 0x100,
                 len: r.len - 0x100,
             }),
@@ -212,7 +335,7 @@ impl Transport {
     }
     pub(crate) fn select_queue(&mut self, index: u32) -> Result<(), Error> {
         match &self.backend {
-            Backend::Mmio(r) => unsafe { write32(r.base + 0x30, index) },
+            Backend::Mmio(r, _) => unsafe { write32(r.base + 0x30, index) },
             Backend::Pci(p) => unsafe {
                 write16(
                     p.regions.common.base + 22,
@@ -224,19 +347,19 @@ impl Transport {
     }
     pub(crate) fn queue_max_size(&self) -> u32 {
         match &self.backend {
-            Backend::Mmio(r) => unsafe { read32(r.base + 0x34) },
+            Backend::Mmio(r, _) => unsafe { read32(r.base + 0x34) },
             Backend::Pci(p) => u32::from(unsafe { read16(p.regions.common.base + 24) }),
         }
     }
     pub(crate) fn queue_enabled(&self) -> bool {
         match &self.backend {
-            Backend::Mmio(r) => unsafe { read32(r.base + 0x44) != 0 },
+            Backend::Mmio(r, _) => unsafe { read32(r.base + 0x44) != 0 },
             Backend::Pci(p) => unsafe { read16(p.regions.common.base + 28) != 0 },
         }
     }
     pub(crate) fn set_queue_size(&mut self, size: u32) -> Result<(), Error> {
         match &self.backend {
-            Backend::Mmio(r) => unsafe { write32(r.base + 0x38, size) },
+            Backend::Mmio(r, _) => unsafe { write32(r.base + 0x38, size) },
             Backend::Pci(p) => unsafe {
                 write16(
                     p.regions.common.base + 24,
@@ -251,7 +374,7 @@ impl Transport {
             [(0x80, 32, desc), (0x90, 40, avail), (0xa0, 48, used)]
         {
             let address = match &self.backend {
-                Backend::Mmio(r) => r.base + mmio_offset,
+                Backend::Mmio(r, _) => r.base + mmio_offset,
                 Backend::Pci(p) => p.regions.common.base + pci_offset,
             };
             unsafe {
@@ -260,9 +383,9 @@ impl Transport {
             }
         }
     }
-    pub(crate) fn queue_notification(&self, index: u32) -> Result<Notification, Error> {
+    pub(crate) fn queue_notification(&mut self, index: u32) -> Result<Notification, Error> {
         let (address, pci) = match &self.backend {
-            Backend::Mmio(r) => (r.base + 0x50, false),
+            Backend::Mmio(r, _) => (r.base + 0x50, false),
             Backend::Pci(p) => {
                 let selected = unsafe { read16(p.regions.common.base + 22) };
                 if u32::from(selected) != index {
@@ -278,8 +401,12 @@ impl Transport {
                 (address, true)
             }
         };
+        let owner = match self.binding {
+            Some(id) => id,
+            None => *self.binding.insert(InstanceId::allocate()?),
+        };
         Ok(Notification {
-            owner: self.owner(),
+            owner,
             address,
             value: index,
             pci,
@@ -287,16 +414,28 @@ impl Transport {
     }
     pub(crate) fn enable_queue(&mut self) {
         match &self.backend {
-            Backend::Mmio(r) => unsafe { write32(r.base + 0x44, 1) },
+            Backend::Mmio(r, _) => unsafe { write32(r.base + 0x44, 1) },
             Backend::Pci(p) => unsafe { write16(p.regions.common.base + 28, 1) },
         }
     }
-    pub(crate) fn notify(&mut self, notification: Notification) -> Result<(), Error> {
-        if notification.owner != self.owner()
-            || notification.pci != matches!(self.backend, Backend::Pci(_))
-        {
-            return Err(Error::Queue);
+    pub(crate) fn check_queue(&self, notification: Notification) -> Result<(), Error> {
+        (self.binding == Some(notification.owner))
+            .then_some(())
+            .ok_or(Error::Queue)
+    }
+    pub(crate) fn live_queue_generations(
+        &self,
+        notification: Notification,
+        queue: InstanceId,
+    ) -> Result<(u32, u32), Error> {
+        self.check_queue(notification)?;
+        if self.status() != 15 {
+            return Err(Error::Device);
         }
+        Ok((notification.owner.0.get(), queue.0.get()))
+    }
+    pub(crate) fn notify(&mut self, notification: Notification) -> Result<(), Error> {
+        self.check_queue(notification)?;
         if notification.pci {
             unsafe {
                 write16(notification.address, notification.value as u16);
@@ -312,7 +451,7 @@ impl Transport {
     /// callers must consume these returned facts rather than peek a PCI ISR.
     pub fn acknowledge_interrupt(&mut self) -> u8 {
         match &self.backend {
-            Backend::Mmio(r) => {
+            Backend::Mmio(r, _) => {
                 let flags = unsafe { read32(r.base + 0x60) } & 3;
                 unsafe {
                     write32(r.base + 0x64, flags);
@@ -323,6 +462,7 @@ impl Transport {
         }
     }
     pub fn negotiate(&mut self, platform: &impl Platform) -> Result<(), Error> {
+        self.require_native_profile()?;
         self.set_status(0);
         platform.barrier();
         let start = platform.now_ms();
@@ -335,16 +475,120 @@ impl Transport {
     }
     /// Negotiate VERSION_1 after a serialized reset proved the old queues off.
     pub(crate) fn negotiate_version_one(&mut self, platform: &impl Platform) -> Result<(), Error> {
+        self.negotiate_split_ring(platform, 0)
+    }
+
+    /// Raw MMIO, PCI and registered native functions retain their native
+    /// protocol. A selected Linux implementation must use its own negotiation.
+    pub(crate) fn require_native_profile(&self) -> Result<(), Error> {
+        #[cfg(any(feature = "linux-ring-compat", feature = "port-rust-rng"))]
+        if let Backend::Mmio(_, Some(driver)) = self.backend
+            && driver.linux_profile().is_some()
+        {
+            return Err(Error::Unsupported);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn require_batch_profile(&self, index: u32) -> Result<(), Error> {
+        if index == 0 {
+            #[cfg(feature = "linux-ring-compat")]
+            if self.event_idx {
+                return Ok(());
+            }
+            #[cfg(feature = "port-rust-rng")]
+            if self.port_ready {
+                return Ok(());
+            }
+        }
+        self.require_native_profile()
+    }
+
+    /// Only the opt-in dedicated entropy test function selects EVENT_IDX. Other
+    /// native drivers retain their registered feature set in the same image.
+    #[cfg(feature = "linux-ring-compat")]
+    pub(crate) fn negotiate_linux_event_index(
+        &mut self,
+        platform: &impl Platform,
+    ) -> Result<(), Error> {
+        self.negotiate_registered_rng(
+            cyxia_contracts::virtio::Deployment::LINUX_EVENT_INDEX,
+            platform,
+        )?;
+        self.event_idx = true;
+        Ok(())
+    }
+
+    #[cfg(feature = "port-rust-rng")]
+    pub(crate) fn negotiate_port_rng(&mut self, platform: &impl Platform) -> Result<(), Error> {
+        self.negotiate_registered_rng(
+            cyxia_contracts::virtio::Deployment::PORT_RUST_RNG,
+            platform,
+        )?;
+        self.port_ready = true;
+        Ok(())
+    }
+
+    #[cfg(any(feature = "linux-ring-compat", feature = "port-rust-rng"))]
+    fn negotiate_registered_rng(
+        &mut self,
+        deployment: cyxia_contracts::virtio::Deployment,
+        platform: &impl Platform,
+    ) -> Result<(), Error> {
+        let registration = self.check_registered_rng(deployment)?;
+        let profile = registration.linux_profile().ok_or(Error::Unsupported)?;
+        if profile.required_features >> 33 != 0 {
+            return Err(Error::Features);
+        }
+        let required = profile.required_features as u32;
+        self.observe_mmio_reset(registration.kind().device_id(), &[0], platform, || Ok(()))?;
+        self.negotiate_split_ring(platform, required)
+    }
+
+    #[cfg(any(feature = "linux-ring-compat", feature = "port-rust-rng"))]
+    pub(crate) fn check_registered_rng(
+        &self,
+        deployment: cyxia_contracts::virtio::Deployment,
+    ) -> Result<cyxia_contracts::virtio::Registration, Error> {
+        let Backend::Mmio(region, Some(registration)) = self.backend else {
+            return Err(Error::Unsupported);
+        };
+        registration
+            .admit(deployment)
+            .map_err(|_| Error::Unsupported)?;
+        // SAFETY: this transport still owns the mapping returned by the board.
+        let probe = unsafe { Self::probe_mmio(region)? };
+        registration
+            .recheck(probe.function())
+            .map_err(|_| Error::Device)?;
+        Ok(registration)
+    }
+
+    fn negotiate_split_ring(
+        &mut self,
+        platform: &impl Platform,
+        required_low: u32,
+    ) -> Result<(), Error> {
         self.set_status(3);
         self.select_device_features(1);
+        platform.barrier();
         if self.device_features() & 1 == 0 {
             self.fail();
             return Err(Error::Features);
         }
+        if required_low != 0 {
+            self.select_device_features(0);
+            platform.barrier();
+            if self.device_features() & required_low != required_low {
+                self.fail();
+                return Err(Error::Features);
+            }
+        }
         self.select_driver_features(0);
-        self.set_driver_features(0);
+        self.set_driver_features(required_low);
         self.select_driver_features(1);
         self.set_driver_features(1);
+        platform.barrier();
         self.set_status(11);
         platform.barrier();
         if self.status() & (8 | 64 | 128) != 8 {
@@ -354,6 +598,13 @@ impl Transport {
         Ok(())
     }
     pub fn start(&mut self, platform: &impl Platform) -> Result<(), Error> {
+        self.require_batch_profile(0)?;
+        match self.status() {
+            15 => return Ok(()),
+            11 => (),
+            status if status & (64 | 128) != 0 => return Err(Error::Device),
+            _ => return Err(Error::Features),
+        }
         self.set_status(15);
         platform.barrier();
         if self.status() != 15 {
@@ -402,6 +653,95 @@ impl Transport {
         self.observe_mmio_reset_since(device_id, queues, platform, platform.now_ns(), checkpoint)
     }
 
+    pub(crate) fn block_reset_backend(&self) -> crate::reset::BlockResetBackend {
+        match self.backend {
+            Backend::Mmio(..) => crate::reset::BlockResetBackend::ModernMmio,
+            Backend::Pci(_) => crate::reset::BlockResetBackend::ModernPci,
+        }
+    }
+
+    pub(crate) fn recheck_block_binding(&self, p: &impl Platform) -> Result<(), Error> {
+        match self.backend {
+            Backend::Pci(ref pci) if pci.regions.device_id == 2 => {
+                p.recheck_pci_block_binding(pci.regions.common.base)
+            }
+            Backend::Mmio(region, registration) => {
+                // SAFETY: the block session retains exclusive custody of this mapping.
+                let current = unsafe { Self::probe_mmio(region)? };
+                if current.device_id() != 2 {
+                    return Err(Error::Device);
+                }
+                if let Some(driver) = registration {
+                    driver
+                        .recheck(current.function())
+                        .map_err(|_| Error::Device)?;
+                }
+                Ok(())
+            }
+            _ => Err(Error::Device),
+        }
+    }
+
+    /// The exclusive block driver negotiates a single request queue, index 0.
+    /// Re-read its identity and selection; a missing PCI queue reads as disabled.
+    pub(crate) fn block_queue_stopped(&mut self, p: &impl Platform) -> Result<bool, Error> {
+        self.recheck_block_binding(p)?;
+        if self.status() != 0 {
+            return Ok(false);
+        }
+        self.select_queue(0)?;
+        p.barrier();
+        if let Backend::Pci(ref pci) = self.backend {
+            let base = pci.regions.common.base;
+            let count = unsafe { read16(base + 18) };
+            if count == 0 || count == u16::MAX || unsafe { read16(base + 22) } != 0 {
+                return Err(Error::Queue);
+            }
+        }
+        let size = self.queue_max_size();
+        if size < 2 || !size.is_power_of_two() {
+            return Err(Error::Queue);
+        }
+        let disabled = !self.queue_enabled();
+        p.barrier();
+        self.recheck_block_binding(p)?;
+        Ok(disabled && self.status() == 0)
+    }
+
+    /// VirtIO 1.2 §4.1.4.3.1–2, whole-function reset of the polled PCI
+    /// block profile. Only the device may clear queue_enable. A fixed poll
+    /// bound also handles clocks that stop advancing.
+    pub(crate) fn observe_pci_block_reset(&mut self, p: &impl Platform) -> Result<u64, Error> {
+        if !matches!(self.backend, Backend::Pci(_)) {
+            return Err(Error::Unsupported);
+        }
+        let started = p.now_ns();
+        self.recheck_block_binding(p)?;
+        if p.now_ns()
+            .checked_sub(started)
+            .is_none_or(|dt| dt >= RESET_DEADLINE_NS)
+        {
+            return Err(Error::Timeout);
+        }
+        self.set_status(0);
+        p.barrier();
+        for _ in 0..RESET_POLL_LIMIT {
+            let stopped = self.block_queue_stopped(p)?;
+            let now = p.now_ns();
+            if now
+                .checked_sub(started)
+                .is_none_or(|elapsed| elapsed >= RESET_DEADLINE_NS)
+            {
+                return Err(Error::Timeout);
+            }
+            if stopped {
+                return Ok(now);
+            }
+            core::hint::spin_loop();
+        }
+        Err(Error::Timeout)
+    }
+
     fn observe_mmio_reset_since(
         &mut self,
         device_id: u32,
@@ -410,7 +750,7 @@ impl Transport {
         started: u64,
         mut checkpoint: impl FnMut() -> Result<(), Error>,
     ) -> Result<u64, Error> {
-        if !matches!(self.backend, Backend::Mmio(_)) {
+        if !matches!(self.backend, Backend::Mmio(..)) {
             return Err(Error::Unsupported);
         }
         let now_within_deadline = || {
@@ -450,11 +790,7 @@ impl Transport {
         Err(Error::Timeout)
     }
 
-    pub(crate) fn check(&self) -> Result<(), Error> {
-        if self.status() & (64 | 128) != 0 {
-            Err(Error::Device)
-        } else {
-            Ok(())
-        }
+    pub(crate) fn check_active(&self) -> Result<(), Error> {
+        (self.status() == 15).then_some(()).ok_or(Error::Device)
     }
 }

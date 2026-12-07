@@ -22,10 +22,12 @@ class V0302SourceReview(unittest.TestCase):
         cls.registry = registry.verify(ROOT, (ROOT / registry.CANDIDATE).read_bytes())
 
     def test_review_matches_pinned_sources_and_stays_pending(self):
-        for key in ("document_revision", "source_commit", "initial_design_commit",
-                    "initial_manifest_sha256", "f15_sha256"):
+        base = self.registry["inherited_registry_source"]
+        for key in ("document_revision", "source_commit", "f15_sha256"):
+            self.assertEqual(self.review[key], base[key])
+        for key in ("initial_design_commit", "initial_manifest_sha256"):
             self.assertEqual(self.review[key], self.registry[key])
-        self.assertEqual(self.review["manifest_sha256"], self.registry["design_manifest_sha256"])
+        self.assertEqual(self.review["manifest_sha256"], base["design_manifest_sha256"])
         self.assertEqual(self.review["historical_inventory_sha256"], self.registry["legacy_inventory_sha256"])
         self.assertEqual(self.review["revision_source_paragraph_sha256"],
                          self.registry["explicit_revision_source_sha256"])

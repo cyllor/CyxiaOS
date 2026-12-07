@@ -4,12 +4,12 @@
   "G0": "REVIEW_PENDING",
   "G1": "NOT_READY",
   "runtime_status": "NOT_RUN",
-  "document_revision": "attachment-r2",
-  "source_commit": "ef8557739f8b6f2175cbd10bf3c3b3bb701f9d90",
+  "document_revision": "attachment-r3-cdcf",
+  "source_commit": "adac91ffe23a9c2ad29f1f61cdf98f2d7fbf65b5",
   "initial_design_commit": "9fa707058cbd93fa0489e48c983e081271c80da1",
   "initial_manifest_sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88",
-  "design_manifest_sha256": "a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e",
-  "f15_sha256": "a942133a7bc28bec1ba5a99fa3eee68381b2586eeb864c99d23258ed2e742031",
+  "design_manifest_sha256": "d8522346807d2b1a42b2e1b8a3e41505cb3b15d1feb6734d84ec2af47459daa6",
+  "f15_sha256": "a433abdb20f245bbf1a7e7e10465f22e52d332f85d0899efa7010a4d38e709d1",
   "explicit_revision_source_sha256": "8b707850cab565e3c7d2f09ea06ec9ac1775461bf7b063ec5156aea8e1ea713f",
   "legacy_inventory_sha256": "78d79b0933f23433c105a03f6fcbdb121059ad8459834ab6ce6832edc507ac53",
   "pending_historical_proofs": [
@@ -186,6 +186,543 @@
         "RUNTIME_QEMU",
         "STATIC_EL1"
       ]
+    },
+    {
+      "id": "CDCF-T01",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "真实枚举、白名单匹配、已登记原生驱动绑定；歧义/错误硬件修订拒绝",
+      "assertion_sha256": "723fff71445329fe40fe3e2f0cbe5f43c6206cbf8a74eeaf96c9eb4086fe9f42",
+      "declared_proof_symbols": [
+        "S",
+        "Q",
+        "A"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "input_profile": [
+        "bus_enumeration",
+        "hardware_revision",
+        "registrations",
+        "binding_result"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T02",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "固定Linux修订及API差分/黄金向量，含错误、排序、上下文与生命周期",
+      "assertion_sha256": "fa0bcc82b661efeed44745ac000e9e5ea5e8a0b15faddeafc46f12dca0f976e5",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "upstream_source_and_api",
+        "execution_context",
+        "ordered_differential_vectors"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T03",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "缺接口、假stub、未批准C/FFI、.ko及非法指令的构建/加载拒绝",
+      "assertion_sha256": "229ea20142aa67772e0d1dc45ffaf9effbeaee678cb9aaec68d2ab27c284bc27",
+      "declared_proof_symbols": [
+        "S",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "source_closure",
+        "interface_and_language_policy",
+        "rejected_build_or_load"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T04",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "包/固件摘要、来源、许可清单、未授权配置和伪造身份拒绝",
+      "assertion_sha256": "c124dc3bfd4ddbb5b9b664b2ebc48999a18b5c8d0bf33a8e231a130b4fb87d85",
+      "declared_proof_symbols": [
+        "S",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "package_and_firmware_bytes",
+        "licenses",
+        "authorized_configuration",
+        "identity"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T05",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "双绑定、撤销与设备重用交错，任一功能最多一有效控制owner",
+      "assertion_sha256": "0ddc0568eed7a3b11c8a8f61223f54f8bb33380aaf473fb88332c4e1de50c2e5",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "function_generation",
+        "old_and_new_owner",
+        "revocation_and_reuse_interleaving"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T06",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "MMIO越界/错宽度/敏感寄存器及EL0裸映射拒绝，无设备副作用",
+      "assertion_sha256": "929ef69260fd74b95f6a462f5060b1b3bed0f7f9f7ee0adedb8fe1f58ad02a1e",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q",
+        "A"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "input_profile": [
+        "domain_and_authority",
+        "register_range_width_and_mask",
+        "observed_register_effects"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T07",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "SG段数/边界/方向/地址mask、非一致性缓存及所有权；禁止越界DMA",
+      "assertion_sha256": "f5c752892a41fe0b3e1d9641b9f90bb588f1354b238fb5b679e9f25adfa07d69",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q",
+        "A"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "input_profile": [
+        "pinned_pages_and_mapping",
+        "scatter_gather_and_mask",
+        "direction_and_cache_sync"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T08",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "在途DMA驱动退出/超时/复位失败，保留pin/credit/原键未知义务",
+      "assertion_sha256": "8f86c0f572fdc2c8450ad0a926d0399cdef043095bb05e979630f9e3cdb53b28",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q",
+        "A"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "input_profile": [
+        "original_request",
+        "outstanding_dma",
+        "exit_timeout_or_reset",
+        "pins_and_credits"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T09",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "重复/迟到/伪造完成、超长接收、未初始化尾部；不二次释放/泄漏",
+      "assertion_sha256": "89ed4b48a2355e84f98abc301b071fd6480014d4b5c8e9e4a34f4fed15423f54",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "original_queue_generation",
+        "duplicate_late_or_invalid_completions",
+        "initialized_ranges"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T10",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "IRQ风暴/CPU热移除/稀疏ID/CPU0路由、真实写入/ACK，固定IRQ不误迁",
+      "assertion_sha256": "479da8298d4fe1581c701641f68b4cfff22f501fe29a719e373115566e6cb962",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q",
+        "A"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "input_profile": [
+        "irq_allowed_and_cpu_topology",
+        "route_generation",
+        "delivery_ack_and_register_trace"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T11",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "卸载/更新/热拔插与submit、IRQ和reset竞争；未fence旧owner不接管",
+      "assertion_sha256": "b627e4bdd49dd3680d316b92fa3b16c1055fd6d9e5ebdb9669737fc4ef5a08b8",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q",
+        "A"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "input_profile": [
+        "old_and_new_binding",
+        "update_or_unplug",
+        "submit_irq_and_reset_interleavings"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T12",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "普通池/队列/映射/审计耗尽，双维准入守恒，保留完成和恢复独立",
+      "assertion_sha256": "d0c7989d784afce7f6c7c8ed5ad0f0b33c484d34ca1dd292c2e82c55ea456546",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "ordinary_pool_exhaustion",
+        "physical_and_authority_ledgers",
+        "reserved_completion_and_recovery"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T13",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "冷DETACHED无可选包，真实新合法设备I/O及必要本地规则、完成与恢复",
+      "assertion_sha256": "8f4a80b66e93bc558275f838b1f316f1b1e8696dc0eadf77ef59587c7bba1e20",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "cold_detached_image",
+        "loaded_packages",
+        "device_io_and_recovery",
+        "local_decision"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T14",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "接入切换与已受理I/O/路由/doorbell/未知DMA竞争；旧会话拒绝，重接不重发",
+      "assertion_sha256": "b04210228bb7eb9ba816223481ccbcc6da2ab1dcb8fb06258b07ceeeca96bb24",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "attachment_session_switch",
+        "accepted_io",
+        "doorbell_trace",
+        "outstanding_dma"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T15",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "双脑或兼容驱动伪造权限、方案、真实完成及APPLIED；拒绝无授权副作用",
+      "assertion_sha256": "276ba0b912d4bd82d7d74b8e098e728d9b85c9c51740c000c8fc32011aabf913",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "advice_or_driver_request",
+        "actual_authority",
+        "hardware_completion_and_disposition"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T16",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "无IOMMU证明时直通拒绝；若声明隔离能力，按真实隔离组/映射失效/复位和旁路故障取证",
+      "assertion_sha256": "534930ab2e4b31253b252ef5ea6b96d1fd4e15a0e2b4431e43e446b5a1b180cd",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q",
+        "A"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "input_profile": [
+        "isolation_group_and_identity",
+        "mapping_invalidation",
+        "reset_and_bypass_observations"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T17",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "块FLUSH真实执行和掉电/撕裂，未知写入不重做，复位非持久证据；快照保护保持",
+      "assertion_sha256": "96d3d822eb3673f466d1884cd0cb699b0fbed5cd25ac965d0fcb9c46e69bfcee",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q",
+        "A"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "input_profile": [
+        "original_write_and_flush",
+        "power_loss_or_torn_write",
+        "durable_state_and_snapshot"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T18",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "版本化配置、依赖/容量变化、更新/回退和恢复Busy/UNKNOWN；旧义务及撤销不重置",
+      "assertion_sha256": "dcbc03c576d1ce41afd1309dfa714441d602cc8f0ef26de1c4c2693b0563ce7e",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "configuration_and_capacity_versions",
+        "update_or_rollback",
+        "old_obligations_and_revocations"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T19",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "单核/多核/稀疏ID/支持的ISA与平台组合、实际预算及健康资格；不以CPU角色授权",
+      "assertion_sha256": "808f84df0cc5155b6cbcfc0a449ebfbd28eb8e407d0de18951eddff33dd3c8bf",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q",
+        "A"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "input_profile": [
+        "isa_and_platform",
+        "single_multi_and_sparse_cpus",
+        "eligibility_and_measured_budget"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "CDCF-T20",
+      "source_module": "F08",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "source_section": "8.11A.10",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "同后端、同语义、同负载的原生/兼容成对性能；吞吐、分位延迟、CPU/正确完成、内存、拷贝、拒绝/超时/未决和负收益",
+      "assertion_sha256": "fa0b5e48179aaa3227611ecd092afd4ac7acb91a0f17cd7cb839b886fa058230",
+      "declared_proof_symbols": [
+        "S",
+        "Q",
+        "A"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "input_profile": [
+        "paired_backend_and_workload",
+        "correct_completions_and_failures",
+        "raw_latency_cpu_memory_and_copy_cost"
+      ],
+      "runtime_status": "NOT_RUN"
     },
     {
       "id": "E01",
@@ -1808,6 +2345,216 @@
       "conditional_proof_classes": []
     },
     {
+      "id": "V302-DB01",
+      "source_module": "F15",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+      "source_section": "11.13",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "FAST白名单与SLOW同权限/安全语义、相同输入状态与截止，真实本地准入/完成；错误路径资格不降低硬门，记录真实调用图无中央逐请求裁决或可选RPC",
+      "assertion_sha256": "9a01bad6933bfc00b320d881c1c07748e4db208b9d263f61ab6a6308e0179acf",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "fast_and_slow_paths",
+        "same_authority_state_and_deadline",
+        "call_graph_and_completion"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "V302-DB02",
+      "source_module": "F15",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+      "source_section": "11.13",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "快路径准备与撤销/对象复用/ACL/配置更新并发；在共同门线性化，门前保留原义务，门后必拒；已缓存ALLOW、迟到事件不能绕过",
+      "assertion_sha256": "e29c9dd8904ac436391f556e7e715a022e47b0fa30320b99a99de422cb1711df",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "cached_admission",
+        "revocation_reuse_and_configuration",
+        "shared_gate_order"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "V302-DB03",
+      "source_module": "F15",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+      "source_section": "11.13",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "FAST→SLOW退队、补额、预留失败、截止、重试及未知受理；同键同摘要只一admission，零重复额度/完成，不重置deadline/债务",
+      "assertion_sha256": "3fd3e9e5acd13cddd6c88c2fa26afc556a83f055d76795826eba80a36a69d430",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "original_request_key",
+        "fast_to_slow_handoff",
+        "deadline_and_resource_charges"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "V302-DB04",
+      "source_module": "F15",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+      "source_section": "11.13",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "多分片并发、祖先/物理双维准入、X托管、缩容、CPU迁移及独立预算；每真实ID唯一，原F12守恒与实际计费成立",
+      "assertion_sha256": "3bf7dd54e4f20b02efa21f386e318fefd38969daca292d90672db5333e5118a7",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "shards_and_ancestor_quotas",
+        "physical_capacity",
+        "cpu_migration_and_budget"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "V302-DB05",
+      "source_module": "F15",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+      "source_section": "11.13",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "普通队列/内存/审计满、模型停摆、本地controller/监督故障；紧急闭门、完成和恢复不等普通资源，真实未决不释放；合法本地恢复按原授权",
+      "assertion_sha256": "13de0c02e72e788c2af7fd41aebcae44f32a2d2adeca0528e9066a8b10eca0a5",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "exhausted_ordinary_resources",
+        "model_or_controller_failure",
+        "reserved_completion_and_recovery"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "V302-DB06",
+      "source_module": "F15",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+      "source_section": "11.13",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "冷DETACHED不含可选包，运行全部声明基本业务及驱动；真实本地Controller/Publisher仍活动；SHADOW不改有效策略，ASSISTED追溯独立决定",
+      "assertion_sha256": "d6ae229bb4ca3f8e84092640c9027f9104ec16fa4b4726a40f140c900b966949",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU"
+      ],
+      "input_profile": [
+        "cold_detached_packages",
+        "local_services",
+        "shadow_and_assisted_decisions"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "V302-DB07",
+      "source_module": "F15",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+      "source_section": "11.13",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "六专项联合反例：伪造DMA、TLB/FLUSH/复位和通用成功标志、错scope/cap/epoch；专业证明不能互代，无新增第七权威；关联原SEC-D/M/F/S/P/N",
+      "assertion_sha256": "b7cb9e834913b94497227b732b68b52c8903de8fcd92aeefe18276814df69d80",
+      "declared_proof_symbols": [
+        "S",
+        "M",
+        "Q",
+        "A"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "MODEL_CHECK",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "input_profile": [
+        "scope_capability_and_epoch",
+        "six_subsystem_proof_types",
+        "actual_effects"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
+      "id": "V302-DB08",
+      "source_module": "F15",
+      "source_path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+      "source_section": "11.13",
+      "introduced_in": "v0.30.2-attachment-r3-cdcf",
+      "semantic_revision": "v0.30.2-attachment-r3-cdcf",
+      "assertion": "同源码/平台/profile/负载/安全和完成语义配对参考路径与优化路径，冷热控制面状态如实分别记录；无证据不宣称性能收益",
+      "assertion_sha256": "587c321a239db91a13f59ee17dee4c606faed3f8833bae94dfbd8a4505a14406",
+      "declared_proof_symbols": [
+        "S",
+        "Q",
+        "A"
+      ],
+      "declared_proof_classes": [
+        "STATIC_EL1",
+        "RUNTIME_QEMU",
+        "ARCH_A53"
+      ],
+      "input_profile": [
+        "paired_reference_and_fast_paths",
+        "same_configuration_and_completion",
+        "raw_costs_by_control_mode"
+      ],
+      "runtime_status": "NOT_RUN"
+    },
+    {
       "id": "V302-IT01",
       "source_module": "F15",
       "introduced_in": "v0.30.2",
@@ -2174,5 +2921,28 @@
         "ARCH_A53"
       ]
     }
-  ]
+  ],
+  "design_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+  "inherited_registry_source": {
+    "document_revision": "attachment-r2",
+    "source_commit": "ef8557739f8b6f2175cbd10bf3c3b3bb701f9d90",
+    "design_manifest_sha256": "a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e",
+    "f15_sha256": "a942133a7bc28bec1ba5a99fa3eee68381b2586eeb864c99d23258ed2e742031"
+  },
+  "r3_judge": {
+    "source_section": "F15 §11.13",
+    "criterion": "assertion",
+    "required_run_identity": [
+      "source_commit",
+      "elf_sha256",
+      "configuration_and_profile",
+      "schema_version",
+      "test_id",
+      "proof_class",
+      "raw_evidence_refs"
+    ],
+    "physical_proof_scope": "ARCH_A53 applies to the declared A53 profile; other architectures require their own approved proof class.",
+    "frozen_judge": null,
+    "frozen_thresholds": null
+  }
 }

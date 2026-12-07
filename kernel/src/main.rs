@@ -1,5 +1,23 @@
 #![no_std]
 #![no_main]
+
+/// Internal read-only ELF record used by the offline packager.
+#[repr(C)]
+struct DriverBuildStamp {
+    inputs: [u8; 32],
+    driver_features: u8,
+    control_plane_enabled: u8,
+}
+
+#[unsafe(no_mangle)]
+#[used]
+static CYXIA_CDCF_BUILD_V1: DriverBuildStamp = DriverBuildStamp {
+    inputs: *include_bytes!(concat!(env!("OUT_DIR"), "/cdcf-build.sha256")),
+    driver_features: cyxia_driver_virtio::LINUX_RING_COMPAT_COMPILED as u8
+        | ((cyxia_driver_virtio::PORT_RUST_RNG_COMPILED as u8) << 1),
+    control_plane_enabled: !cfg!(cyxia_control_plane_disabled) as u8,
+};
+
 #[cfg(all(feature = "v0199-local-native", feature = "prototype-runtime"))]
 compile_error!("prototype-runtime requires an isolated --no-default-features diagnostic build");
 #[cfg(all(feature = "full-os", not(target_arch = "x86_64")))]

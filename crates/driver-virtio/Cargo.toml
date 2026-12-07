@@ -4,3 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+cyxia-contracts = { path = "../contracts" }
+
+[features]
+linux-ring-compat = ["cyxia-contracts/linux-ring-compat"]
+port-rust-rng = ["cyxia-contracts/port-rust-rng"]

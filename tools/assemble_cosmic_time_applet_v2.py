@@ -5,8 +5,10 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 
 import cosmic_time_applet_v2 as clock
+import cosmic_native_client_damage as shm_damage
 import os_x86
 from native_session import DEFAULT_NATIVE_LOCK, idle_native_host, native_lease
 
@@ -19,6 +21,17 @@ ASSETS = {
     'LICENSE': 'usr/share/doc/cosmic-applet-time/LICENSE',
     'native-deps/xkbcommon-dl/LICENSE': 'usr/share/doc/cosmic-applet-time/xkbcommon-dl-LICENSE',
 }
+
+
+def verify_clock_overlay(source, original, cache, receipt):
+    require(shm_damage.apply(original, cache, 'clock', presentation='presentation' in receipt,
+                             raster='raster' in receipt) == receipt,
+            'Clock SHM source overlay changed')
+    retained = clock.files.read_tree(source)
+    require(retained == clock.files.read_tree(original)
+            and all((source / name).stat().st_mode == (original / name).stat().st_mode
+                    for name in retained['files']), 'Retained clock differs from the patched canonical export')
+    return retained
 
 
 def validate(build):
@@ -41,13 +54,20 @@ def validate(build):
         require(base.digest(build / name) == digest, 'Clock build evidence changed: ' + name)
     inputs = report['source_inputs']
     source = build / 'source'
-    require(clock.verify_export(source, inputs) == report['source_tree'], 'Retained full clock source changed')
     metadata = base.load_json(build / 'metadata.json')
     registry_package = next(p for p in metadata['packages'] if (p.get('source') or '').startswith('registry+'))
     cache = Path(registry_package['manifest_path']).parents[4]
-    require(clock.original_inputs(Path(inputs['originals']['applets']['path']).parent,
-                                 base.ROOT / 'artifacts/cosmic-native-sources', cache) == inputs,
-            'Clock canonical source/native bindings changed')
+    source_cache = Path(inputs['originals']['applets']['path']).parent
+    native_cache = base.ROOT / 'artifacts/cosmic-native-sources'
+    if 'source_overlay' in report:
+        with tempfile.TemporaryDirectory(dir='/private/tmp') as scratch:
+            original = Path(scratch) / 'source'
+            canonical_inputs, _ = clock.export(source_cache, native_cache, cache, original)
+            tree = verify_clock_overlay(source, original, cache, report['source_overlay'])
+    else:
+        canonical_inputs = clock.original_inputs(source_cache, native_cache, cache)
+        tree = clock.verify_export(source, inputs)
+    require(tree == report['source_tree'] and canonical_inputs == inputs, 'Clock source or native bindings changed')
     original_stage = report['original_export_root']
     rebound = json.loads(json.dumps(metadata).replace(original_stage, str(source)))
     expected = json.loads(json.dumps(report['cargo_dependencies']).replace(original_stage, str(source)))

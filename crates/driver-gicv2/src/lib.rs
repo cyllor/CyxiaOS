@@ -179,6 +179,22 @@ impl Gic {
             unsafe { self.write(self.cpu, 0x10, token) }
         }
     }
+    /// Mask a level-triggered device SPI before EOIR. The queue owner clears
+    /// the device level later. The original IAR token, including its upper
+    /// bits, must be returned to this same CPU interface.
+    pub fn end_masked_spi(&self, ack: IrqAck) -> Result<(), PlatformError> {
+        let IrqAck::Active { id, .. } = ack else {
+            return Err(PlatformError::Unsupported);
+        };
+        if !(32..self.lines).contains(&id) {
+            return Err(PlatformError::Unsupported);
+        }
+        self.mask(id)?;
+        Self::routing_barrier();
+        self.end(ack);
+        Self::routing_barrier();
+        Ok(())
+    }
     pub fn mask(&self, id: u32) -> Result<(), PlatformError> {
         if id >= self.lines {
             return Err(PlatformError::Invalid);
@@ -216,6 +232,24 @@ impl Gic {
             return Err(PlatformError::Unsupported);
         }
         self.route_masked_spi_target(id, 1u8 << cpu)
+    }
+    /// The routing owner serializes its health/DRAIN snapshot and ordinary
+    /// IRQ delivery. Translate through the target actually reported by this
+    /// logical CPU and commit only to an inactive, masked SPI.
+    pub fn route_eligible_spi(
+        &self,
+        id: u32,
+        slot: usize,
+        targets: &CpuTargets,
+        healthy: u64,
+        draining: u64,
+    ) -> Result<u8, PlatformError> {
+        if slot >= 8 || healthy & !draining & (1 << slot) == 0 {
+            return Err(PlatformError::Unsupported);
+        }
+        let target = targets.target(slot).ok_or(PlatformError::Unsupported)?;
+        self.route_masked_spi_target(id, target)?;
+        Ok(target)
     }
     pub fn route_masked_spi_target(&self, id: u32, mask: u8) -> Result<(), PlatformError> {
         if !(32..self.lines).contains(&id) || mask.count_ones() != 1 {

@@ -40,29 +40,17 @@ pub fn scanout_bytes() -> usize {
 
 #[cfg(target_arch = "aarch64")]
 pub fn init(info: &cyxia_contracts::BootInfo) {
-    let transports = info.virtio[..info.virtio_count]
-        .iter()
-        .filter_map(|resource| {
-            // entry.S maps this board-specific 2 MiB Device window. Discovery remains
-            // DTB-based, and resources outside the window are never dereferenced.
-            if resource.base.0 < 0x0a000000
-                || resource
-                    .base
-                    .0
-                    .checked_add(resource.len)
-                    .is_none_or(|end| end > 0x0a200000)
-            {
-                return None;
-            }
-            unsafe {
-                Transport::attach(
-                    (super::HIGH + resource.base.0) as usize,
-                    resource.len as usize,
-                )
-            }
-            .ok()
-        });
-    init_transports(transports);
+    use crate::virtio_platform::{find_transport, mmio_devices};
+    use cyxia_contracts::virtio::NativeDevice;
+
+    let display = find_transport(info, NativeDevice::Display).ok();
+    let input = mmio_devices(info)
+        .into_iter()
+        .flatten()
+        .filter(|(kind, _)| *kind == NativeDevice::Input)
+        .filter_map(|(_, device)| device.bind().ok())
+        .take(cyxia_driver_virtio::input_buffer::SOURCES);
+    init_transports(display.into_iter().chain(input));
 }
 
 /// Attach the existing display/input services to real board-discovered devices.
@@ -173,15 +161,16 @@ pub fn begin_blit(
             display_policy::Error::Exhausted => Error::Exhausted,
             _ => Error::Timeout,
         })?;
-    // A committed plan owns the only staging slot through completion, even if
-    // the originating process dies. Subsequent calls cannot replace it.
+    if pacer.ready(now) {
+        // The syscall already owns this validated snapshot. The driver copies
+        // it into pinned scanout before returning, so it needs no staging copy.
+        return submit_pixels(rect, pixels);
+    }
+    // A delayed plan must retain its bytes after the syscall returns.
     unsafe {
         let staged = &mut *core::ptr::addr_of_mut!(STAGED);
         staged[..pixels.len()].copy_from_slice(pixels);
         *core::ptr::addr_of_mut!(RECT) = rect;
-    }
-    if pacer.ready(now) {
-        submit_staged()?;
     }
     Ok(())
 }
@@ -189,14 +178,19 @@ pub fn begin_blit(
 /// Submit the sole admitted rectangle. The pacing decision has already run;
 /// copying pixels and issuing the exact GPU protocol are deterministic work.
 fn submit_staged() -> Result<(), Error> {
+    let rect = unsafe { *core::ptr::addr_of!(RECT) };
+    let (_, _, width, height) = rect.bounds();
+    let pixels = unsafe { &*core::ptr::addr_of!(STAGED) };
+    submit_pixels(rect, &pixels[..width * height])
+}
+
+fn submit_pixels(rect: UpdateRect, pixels: &[u32]) -> Result<(), Error> {
     let pacer = unsafe { &mut *core::ptr::addr_of_mut!(PACER) };
     let now = Board.now_ms();
     if !pacer.ready(now) {
         return Err(Error::Busy);
     }
-    let rect = unsafe { *core::ptr::addr_of!(RECT) };
     let (x, y, width, height) = rect.bounds();
-    let pixels = unsafe { &*core::ptr::addr_of!(STAGED) };
     // SAFETY: the single CPU foreground serializes all calls. No IRQ handler
     // touches these statics. Gpu guards CPU access against in-flight DMA.
     let slot = unsafe { &mut *core::ptr::addr_of_mut!(GPU) };
@@ -207,6 +201,11 @@ fn submit_staged() -> Result<(), Error> {
     let result = gpu.submit_update_rect(
         rect,
         |frame| {
+            if width == WIDTH {
+                let start = y * WIDTH;
+                frame[start..start + pixels.len()].copy_from_slice(pixels);
+                return;
+            }
             for row in 0..height {
                 let destination = (y + row) * WIDTH + x;
                 let source = row * width;

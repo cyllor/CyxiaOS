@@ -1,0 +1,52 @@
+{
+  "baseline": "CyxiaOS-V0.30.3 DRAFT",
+  "date": "2026-12-06",
+  "source_repository_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+  "scope": "The SHA-256 below identifies the actual V0.30.3 design files read; the repository commit identifies their inherited R2/R3 source, not these generated V0.30.3 output bytes.",
+  "files": [
+    {
+      "path": "01_功能设计/F01_原生启动与平台HAL.md",
+      "sha256": "c9f8d89f9b94e67e1a66db7ba93e8fd5b15bb72b867eb8602a1224c8cc771792"
+    },
+    {
+      "path": "01_功能设计/F02_CPU调度与进程管理.md",
+      "sha256": "ac2d0a983229a04c373ef92b2d6bc8da6dbb6ada9459259283bd4e943f4b5d37"
+    },
+    {
+      "path": "01_功能设计/F03_内存管理与地址空间.md",
+      "sha256": "9cef24b66556ee5506819d050d5b1fc9cf351b68beeaa44b919f1b1017e7decf"
+    },
+    {
+      "path": "01_功能设计/F04_系统调用与IPC.md",
+      "sha256": "9d436b87e33232594fc31382ad43fa17aafc18b76f83bdc34c712fbc32844216"
+    },
+    {
+      "path": "01_功能设计/F05_文件系统与持久事务.md",
+      "sha256": "2811b8bb8bf4ad04d304cada4f85e19218b6b55e97c906e6022f0b3a5b198346"
+    },
+    {
+      "path": "01_功能设计/F06_不可变快照与可信恢复.md",
+      "sha256": "6c5a66973dd7a102a8e57493783a92e46d07b63571ad80ed06875d8e4b2f45be"
+    },
+    {
+      "path": "01_功能设计/F08_设备驱动中断与IO.md",
+      "sha256": "82bd761e17f93c761085079c011063b003c3f27f787e79ca023941dd015c209e"
+    },
+    {
+      "path": "01_功能设计/F09_时钟与定时器.md",
+      "sha256": "b745f39659ada178e2e43d6e52e63ca50d91af5bc8a78f237a77fffc5740e2a3"
+    },
+    {
+      "path": "01_功能设计/F12_并发机制与分片资源账本.md",
+      "sha256": "30a71a79d4a4d3afeb3801b79ff642e5826bd013374c541593823c3390955717"
+    },
+    {
+      "path": "02_架构审核/ICD_跨册接口契约.md",
+      "sha256": "dfb52997809e125951a58d21c755d2ade6b453db706f8b107065b69e5b1595b2"
+    },
+    {
+      "path": "02_架构审核/AVP_架构验证计划.md",
+      "sha256": "372038548c1ae8f588dfaa62acc0b27522a0dcbbd6134b7553fd9815b672c088"
+    }
+  ]
+}

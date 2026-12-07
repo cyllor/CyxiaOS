@@ -5,7 +5,7 @@
 use super::*;
 use crate::virtio_platform::Board;
 use cyxia_driver_virtio::{
-    QueueMemory, Transport,
+    QueueMemory,
     block::{Block, Operation, SECTOR_BYTES},
 };
 use cyxia_kernel_core::control_plane::role_manifest_v0199::{ROLES, Role};
@@ -134,32 +134,11 @@ impl EpochBlockIo for Disk {
     }
 }
 fn attach(info: &BootInfo) -> Disk {
-    let mut selected = None;
-    for resource in &info.virtio[..info.virtio_count] {
-        if resource.base.0 < 0x0a000000
-            || resource
-                .base
-                .0
-                .checked_add(resource.len)
-                .is_none_or(|e| e > 0x0a200000)
-        {
-            continue;
-        }
-        let Ok(t) = (unsafe {
-            Transport::attach(
-                (crate::HIGH + resource.base.0) as usize,
-                resource.len as usize,
-            )
-        }) else {
-            continue;
-        };
-        if t.device_id() == 2 {
-            assert!(selected.is_none());
-            selected = Some(t);
-        }
-    }
+    let transport =
+        crate::virtio_platform::find_transport(info, cyxia_contracts::virtio::NativeDevice::Block)
+            .expect("one dedicated scratch block device");
     let device = Block::attach(
-        selected.expect("one dedicated scratch block device"),
+        transport,
         unsafe { &mut *core::ptr::addr_of_mut!(QUEUE) },
         &Board,
     )

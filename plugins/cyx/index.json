@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "design_baseline": "V0.30.3",
+  "confirmed_direction": [
+    "统一 CPU 调度",
+    "控制面可选接入"
+  ],
+  "design_source_commit": "b06c713e544daf81187bd61d62436b00780cc599",
+  "formal_gate_snapshot": {
+    "G0": "REVIEW_PENDING",
+    "G1": "NOT_READY",
+    "MODEL_CHECK": "NOT_RUN"
+  },
+  "plugins": [
+    {
+      "name": "cyxarch",
+      "path": "plugins/cyx/cyxarch",
+      "version": "1.2.1",
+      "skill_count": 17
+    },
+    {
+      "name": "cyxaudit",
+      "path": "plugins/cyx/cyxaudit",
+      "version": "1.2.1",
+      "skill_count": 17
+    },
+    {
+      "name": "cyxdev",
+      "path": "plugins/cyx/cyxdev",
+      "version": "1.2.1",
+      "skill_count": 12
+    },
+    {
+      "name": "cyxreview",
+      "path": "plugins/cyx/cyxreview",
+      "version": "1.2.1",
+      "skill_count": 7
+    },
+    {
+      "name": "cyxdiag",
+      "path": "plugins/cyx/cyxdiag",
+      "version": "1.2.1",
+      "skill_count": 14
+    },
+    {
+      "name": "cyxiadep",
+      "path": "plugins/cyx/cyxiadep",
+      "version": "1.2.1",
+      "skill_count": 13
+    }
+  ],
+  "linux_app_compatibility": {
+    "manifest": "docs/design/v0.30.3/04_Linux应用兼容/manifest.json",
+    "proposal_revision": "0.3",
+    "status": "Proposed",
+    "runtime_validation": "NOT_RUN"
+  },
+  "design_integration": {
+    "manifest": "docs/design/v0.30.3/包清单.json",
+    "revision": "linux-app-integration-r1",
+    "tracking_record": "docs/design/v0.30.3/03_来源与追溯/Linux兼容合入记录.json"
+  }
+}

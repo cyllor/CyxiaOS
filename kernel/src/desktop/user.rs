@@ -1283,16 +1283,7 @@ impl Supervisor {
         // Read-only boot assets retain their bytes in kernel ROM mappings.
         // Directories use the real RAM filesystem and its ordinary AI admission.
         let mut directories = Process::empty(objects::table(), 0);
-        for path in ["/dev", "/tmp", "/var", "/var/log"]
-            .into_iter()
-            .chain(ROOT_FILES.iter().map(|(path, _)| *path))
-        {
-            for (index, _) in path.match_indices('/').skip(1) {
-                match directories.mkdir(fs, &path[..index], 0o755) {
-                    Ok(()) | Err(Errno::Exist) => {}
-                    Err(error) => return Err(error),
-                }
-            }
+        for path in ["/dev", "/tmp", "/var", "/var/log"] {
             if !ROOT_FILES.iter().any(|(file, _)| *file == path) {
                 match directories.mkdir(fs, path, if path == "/dev" { 0o755 } else { 0o777 }) {
                     Ok(()) | Err(Errno::Exist) => {}
@@ -1300,9 +1291,29 @@ impl Supervisor {
                 }
             }
         }
-        for (path, _) in ROOT_FILES {
-            let path = cyxia_ai_fs::Path::resolve(cyxia_ai_fs::Path::ROOT, path)?;
-            fs.register_boot_file(path)?;
+        let mut last_parent = None;
+        for &(path, _) in ROOT_FILES {
+            let parent = path.rsplit_once('/').ok_or(Errno::Inval)?.0;
+            if last_parent == Some(parent) {
+                continue;
+            }
+            for (index, _) in path.match_indices('/').skip(1) {
+                match directories.mkdir(fs, &path[..index], 0o755) {
+                    Ok(()) | Err(Errno::Exist) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            last_parent = Some(parent);
+        }
+        last_parent = None;
+        for &(path, _) in ROOT_FILES {
+            let parent = path.rsplit_once('/').ok_or(Errno::Inval)?.0;
+            // register_boot_file marks the parent as containing immutable
+            // assets. Siblings in the catalog share this single directory bit.
+            if last_parent != Some(parent) {
+                fs.register_boot_file(cyxia_ai_fs::Path::resolve(cyxia_ai_fs::Path::ROOT, path)?)?;
+                last_parent = Some(parent);
+            }
         }
         fs.register_boot_file(cyxia_ai_fs::Path::resolve(
             cyxia_ai_fs::Path::ROOT,
@@ -1400,7 +1411,11 @@ impl Supervisor {
             b"XDG_CONFIG_HOME=/run/user/0/.config",
             b"XDG_STATE_HOME=/run/user/0/.local/state",
             b"WAYLAND_DISPLAY=wayland-1",
-            b"RUST_LOG=debug",
+            if image_name == "cosmic-app-library" && !cfg!(feature = "abi-trace") {
+                b"RUST_LOG=warn"
+            } else {
+                b"RUST_LOG=debug"
+            },
         ];
         let config_argv: &[&[u8]] = &[
             path.as_bytes(),
@@ -1715,6 +1730,18 @@ impl Supervisor {
             }
         }
     }
+    #[cfg(feature = "graphics")]
+    fn poll_display(&mut self, time: u64) {
+        if let Some((pid, tid)) = self.display_owner
+            && let Some(result) = super::graphics::poll_blit()
+        {
+            self.display_owner = None;
+            if let Some(runner) = self.runners.iter_mut().find(|r| r.status.pid == pid) {
+                runner.complete_display(tid, result.is_ok(), time);
+            }
+        }
+    }
+
     fn poll(&mut self, shell: &mut cyxia_shell::Shell, out: &mut impl Write) {
         // Shell mutations and final OFD releases feed the same committed journal.
         objects::table().observe_filesystem(shell.fs_mut());
@@ -1799,14 +1826,7 @@ impl Supervisor {
         #[cfg(feature = "ported")]
         objects::table().expire_timers(|| time_ns);
         #[cfg(feature = "graphics")]
-        if let Some((pid, tid)) = self.display_owner
-            && let Some(result) = super::graphics::poll_blit()
-        {
-            self.display_owner = None;
-            if let Some(runner) = self.runners.iter_mut().find(|r| r.status.pid == pid) {
-                runner.complete_display(tid, result.is_ok(), time);
-            }
-        }
+        self.poll_display(time);
         for runner in &mut self.runners {
             runner.prepare_threads(time, &mut self.ipc);
         }
@@ -1877,6 +1897,12 @@ impl Supervisor {
                 self.service_signals(index);
             }
             self.collect_children();
+        }
+        // Check a freshly submitted transfer, or the flush from the earlier poll,
+        // before the foreground goes idle. Each check consumes at most one response.
+        #[cfg(feature = "graphics")]
+        if self.display_owner.is_some() {
+            self.poll_display(now());
         }
         let free = self.ledger.snapshot().free;
         for runner in &mut self.runners {

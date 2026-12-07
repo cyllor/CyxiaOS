@@ -8,7 +8,7 @@ use super::{
     *,
 };
 use crate::virtio_platform::Board;
-use cyxia_driver_virtio::{Platform, Transport, queue::BatchMemory, rng::BatchedRng};
+use cyxia_driver_virtio::{Platform, queue::BatchMemory, rng::BatchedRng};
 use cyxia_kernel_core::control_plane::{
     Error, Identity,
     action_schema_v2::ActionV2,
@@ -62,33 +62,12 @@ static V0199_D11_EVIDENCE: Evidence = Evidence {
 fn attach(info: &BootInfo) -> (u64, BatchedRng) {
     assert_eq!(cpu::slot(), 0);
     assert!(!CLAIMED.swap(true, Ordering::AcqRel));
-    let mut found = None;
-    for resource in info
-        .virtio
-        .get(..info.virtio_count)
-        .expect("parsed VirtIO resources")
-    {
-        let pa = resource.base.0;
-        if pa < 0x0a00_0000
-            || pa
-                .checked_add(resource.len)
-                .is_none_or(|end| end > 0x0a20_0000)
-        {
-            continue;
-        }
-        let Ok(transport) =
-            (unsafe { Transport::attach((crate::HIGH + pa) as usize, resource.len as usize) })
-        else {
-            continue;
-        };
-        if transport.device_id() == 4 {
-            assert!(
-                found.replace((pa, transport)).is_none(),
-                "dedicated RNG must be unique"
-            );
-        }
-    }
-    let (pa, transport) = found.expect("D11 needs a dedicated real VirtIO RNG");
+    let device =
+        crate::virtio_platform::find_mmio(info, cyxia_contracts::virtio::NativeDevice::Entropy)
+            .expect("unique RNG enumeration")
+            .expect("D11 needs a dedicated real VirtIO RNG");
+    let pa = device.resource().base.0;
+    let transport = device.bind().expect("RNG changed since discovery");
     // CPU0 claims this pinned diagnostic pool once. No live block driver
     // or bus peer can acquire these pages, even after a failed completion.
     let dma = unsafe { &mut *core::ptr::addr_of_mut!(V0199_D11_DMA) };
