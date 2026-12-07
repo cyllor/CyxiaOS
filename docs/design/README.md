@@ -6,7 +6,7 @@
 
 方向为 Accepted；细化契约为 Proposed。G0 `REVIEW_PENDING`、G1 `NOT_READY`，正式 `MODEL_CHECK`、G2/G3/G4-QEMU/G5-ARCH 仍为 `NOT_RUN`。准备包保留 207 项设计身份、九个接口族的 72 项冻结核对条件和 14 个未绑定部署参数；附带六个有限模型及其辅助运行记录，不将其提升为正式或原生验收。
 
-主包现采用 Linux 应用兼容纳入修订，当前文件身份以主包清单与散列为准；原完整包、审核与修订证据按各自原始对象保留追溯。G1 准备包、V0.30.2 R2/R3 与下列历史代码和验收基线保留。文档合入不更改软件 `VERSION`、旧 wire/media、机器 TestRegistry 或历史运行结论。 [主包合入与复现](../implementation/v0303-linux-compatibility-integration.md) · [首次同步记录](../implementation/v0303-design-skills-ci-sync.md) · [准备检查 CI](../../.github/workflows/v0303-preparation.yml) · [R2/R3 并存入口](v0.30.2-revisions.md)
+主包现采用浏览器移植纳入修订 `browser-port-integration-r1`，继承 Linux 兼容整合，当前文件身份以主包清单与散列为准；原完整包、审核与修订证据按各自原始对象保留追溯。G1 准备包、V0.30.2 R2/R3 与下列历史代码和验收基线保留。文档合入不更改软件 `VERSION`、旧 wire/media、机器 TestRegistry 或历史运行结论。 [浏览器合入与复现](../implementation/v0303-browser-port-integration.md) · [Linux 兼容合入记录](../implementation/v0303-linux-compatibility-integration.md) · [首次同步记录](../implementation/v0303-design-skills-ci-sync.md) · [准备检查 CI](../../.github/workflows/v0303-preparation.yml) · [R2/R3 并存入口](v0.30.2-revisions.md)
 
 从仓库根目录复现准备检查：
 
@@ -23,6 +23,12 @@ python3 -B docs/design/v0.30.3-g1-preparation/tools/run_all.py --output results/
 修订 0.2 对原审计 P2 `LAC-AUD-001` 拆分当前切片实现前设计/来源/有限试验配置冻结与阶段退出/能力启用的运行证明，修订 0.3 保留该边界。原审计始终绑定 0.1，0.2 的定点静态复核不冒绑新对象；正式关闭登记独立进行。V01–V05 仍为待运行补证场景。机器清单核对文件摘要、对象身份、阶段依赖和需求/测试映射，不替代兼容验收或正式工程门。
 
 [专章索引](v0.30.3/04_Linux应用兼容/README.md) · [当前提案 0.3](v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md) · [修订对照](v0.30.3/04_Linux应用兼容/REVISION_NOTES.md) · [机器清单](v0.30.3/04_Linux应用兼容/manifest.json) · [主包合入与复现](../implementation/v0303-linux-compatibility-integration.md) · [集成前 0.2 快照](v0.30.3-linux-app-compatibility/README.md)
+
+## V0.30.3 浏览器移植专章
+
+修订 0.2 将 CyxAudit BA-01–BA-07 的设计响应纳入主包。候选 Chromium SOURCE_PORT 消费同 ISA LAC 与原生后端，明确 VA 布局、全部 JIT 写入/发布/退休、受保护 ABI 安全入口、zygote 继承缩权及可信网页主体生命周期。首版 28 项需求/28 个验证组、124 个候选子场景与 38 项未绑定配置分别追踪；设计 `Proposed`、配置 `UNBOUND`、运行 `NOT_RUN`。
+
+SAD-00、F01/F02/F03/F04/F13/F15、总览及 ICD/TM/AVP/ACM 同步责任，Word 与完整合订同步。原方案与审计保留，文档响应属于 `STATIC_CLOSURE_CANDIDATE`，不把未运行风险登记为正式关闭。[专章索引](v0.30.3/05_浏览器移植/README.md) · [方案 0.2](v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) · [主包同步记录](../implementation/v0303-browser-port-integration.md)
 
 ## V0.30.2 设计草案
 

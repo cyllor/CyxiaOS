@@ -465,3 +465,16 @@ F01/F02/F03/F04/F08/F09/F12共同细化CDCF的执行栈、稳定输入、DMA/IRQ
 首个动态工作流目标为 AArch64 固定 glibc CLI；原始二进制、Linux 重新构建与源码移植分别登记。网络、桌面与 x86-64 扩展按实际依赖和独立 Profile 验收。所有支持声明绑定程序、依赖、平台、完整工作流和真实证据。
 
 设计来源：[Linux 应用兼容专章](04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md) §0、§3、§4、§13、§18；需求 LA-R01、LA-R02、LA-R04、LA-R05、LA-R06、LA-R07、LA-R08、LA-R09、LA-R10；对应候选测试 LA-T01、LA-T10、LA-T11、LA-T12、LA-T13、LA-T17、LA-T18。输入冻结、原型和退出条件分别按专章 §19.2 与本版 F15 执行，不能由文档纳入自动启用能力。
+
+
+## 浏览器移植纳入（BROWSER）
+
+本增补属于 V0.30.3 主包整合修订 browser-port-integration-r1。浏览器专章修订 0.2；技术选择与新增契约 Proposed，具体配置 UNBOUND，运行 NOT_RUN。
+
+浏览器作为独立可选应用配置纳入 V0.30.3。候选主线为 Chromium 源码移植，消费同 ISA Linux/POSIX 用户态能力，并适配 CyxiaOS 原生沙箱与平台边界。首目标 AArch64，先多进程 content_shell，再完整 Chromium；Ozone/X11 与软件呈现须复验，实际构建和 BrowserProfile 尚未冻结。SOURCE_PORT 与原始 Linux 二进制兼容分别登记。
+
+Browser/UI、renderer、network 与图形/utility 的实际拓扑以固定构建为准。所有进程使用同一原生调度、页/对象所有者、当前授权和资源总账；可选 AI 控制面仅建议，不承担网页热路径、最终授权或完成责任。冷 OFF 下合法新浏览器、新标签、网络与保存业务仍须可用。
+
+LAC 的轻量桌面验收不自动覆盖浏览器。浏览器单列 BR-01–BR-28 和 BP-T01–BP-T28，以 B0–B5 组织工作，不替代正式 G0–G5。VA、JIT、ABI 安全入口、zygote 继承和可信网页主体是新增细化契约，未经当前切片冻结和对应证据，不提升为已支持。
+
+设计来源：[浏览器移植专章](05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) §1、§4、§6、§7、§8.1；需求 BR-18、BR-20、BR-24、BR-25、BR-26、BR-28；候选测试 BP-T18、BP-T20、BP-T24、BP-T25、BP-T26、BP-T28。具体输入、判据和证据依赖见[验证计划](05_浏览器移植/verification_plan.json)，变更追溯见[合入记录](03_来源与追溯/浏览器移植合入记录.json)。

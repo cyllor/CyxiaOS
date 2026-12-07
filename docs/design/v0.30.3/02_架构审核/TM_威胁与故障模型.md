@@ -23,3 +23,21 @@
 新增输入包括恶意ELF/动态依赖/信号帧、调用号重叠、fork与COW耗尽、FD复用和SCM引用环、路径或映射撤权竞争、网络/设备取消、运行时撤销后回退。对应威胁沿现有身份、能力、所有者和有限资源边界处理；Linux root、包签名和模型建议不能提升原生授权。V01–V05是待验证场景，不直接作为已发生漏洞；每个失败保留真实提交状态、未知结果与完成/恢复供给。
 
 完整内容与版本化计划见[Linux兼容专章](../04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md)及[verification_plan.json](../04_Linux应用兼容/verification_plan.json)。本次变更身份见[合入记录](../03_来源与追溯/Linux兼容合入记录.json)。
+
+
+## 浏览器移植纳入（BROWSER）
+
+威胁前提是 renderer 已受网页控制，且存在并发导航/撤权、部分启动失败、进程崩溃和资源耗尽；下表是待执行验证范围，不表示已发现实现漏洞或已抵御攻击。
+
+| 边界 | 攻击或故障 | 必需控制与判据 |
+| --- | --- | --- |
+| VA 与 JIT | 预留不相容、guard 缺失、可写别名、执行中 patch、ACK 缺失 | 完整布局或明确拒绝；全部写接点接入原生发布/退休，不以 JIT-less 结果代替 |
+| ABI 与原生入口 | 0x40/0x50 冲突、伪造 ABI/角色、直接调用、策略安装失败 | 先消费受保护绑定；合法受限入口可用，未知/未授权入口拒绝且不放行不可信执行 |
+| 继承与撤权 | fork 无 exec、隐含 FD/映射/capability、接收发布与撤权竞争 | 模板白名单和受保护最终放行；CLOEXEC 不充当 fork 清理；保留真实完成责任 |
+| 网页主体 | 自报 origin/路径、导航后重放、跨 Profile、旧 network factory | 可信 frame/worker/分区及当前用户授权映射；site 不冒充 origin；旧端点不能产生新授权 |
+| 显示/资料/网络 | X11 会话侧读、任意文件代理、假证书或跨站资料 | 可信/独立显示会话、renderer 无通用凭据；获准对象视图；真实 Web PKI 与资料分区 |
+| 预算与故障恢复 | fork/连接/共享页耗尽，迁核重置，退出后未知副作用 | 有界拒绝和唯一账本；必要完成/回执/恢复保留；真实停止与引用证明后退休 |
+
+BP-T17–BP-T22 覆盖五项关键适配，BP-T01–BP-T16 与 BP-T23–BP-T28 覆盖实际交互、持久、故障、OFF、多核和更新。正常结果和负例都需绑定固定构建，当前均 NOT_RUN。
+
+完整契约见[浏览器方案](../05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md)，验证与配置见[verification_plan.json](../05_浏览器移植/verification_plan.json)及[profile_candidate.json](../05_浏览器移植/profile_candidate.json)，响应与原件见[审计响应](../05_浏览器移植/audit_response.json)。

@@ -261,3 +261,16 @@ HAL提供经验证的总线类型/枚举身份、真实MMIO资源、IRQ路由、
 AArch64 与 x86-64 各自绑定入口寄存器、结构布局、TLS/FP/信号上下文及平台 Profile。公共前端复用不等于跨 ISA 执行，也不继承另一平台 PASS。必要上下文和原生回归证据在对应实现阶段退出或启用前取得。
 
 设计来源：[Linux 应用兼容专章](../04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md) §5、§6、§7、§8.2、§18；需求 LA-R01、LA-R02、LA-R04、LA-R08；对应候选测试 LA-T01、LA-T02、LA-T04、LA-T13、LA-T18、LA-T19。输入冻结、原型和退出条件分别按专章 §19.2 与本版 F15 执行，不能由文档纳入自动启用能力。
+
+
+## 浏览器移植纳入（BROWSER）
+
+本增补属于 V0.30.3 主包整合修订 browser-port-integration-r1。浏览器专章修订 0.2；技术选择与新增契约 Proposed，具体配置 UNBOUND，运行 NOT_RUN。
+
+浏览器必须绑定实际 ISA、HAL 修订、用户 VA 位宽/区间、页大小、加载规则和平台特征。REF-A53-QEMU-4 的 39-bit EL0 总 VA 为 512 GiB，既有匿名候选窗跨度 192 GiB；这一参考布局不泛化到其他后端。是否容纳 V8 sandbox/cage/code range、guard、对齐以及其余映射，须按完整包含/不相交布局证明，不能只比较单个预留数字。
+
+浏览器 JIT 发布消费本册已有原生协议。REF-A53 路线保持 UCI 限制及 CTR_EL0 受限只读模拟；按 DC CVAU/CIVAC、IC IALLUIS、RW 别名撤销、必要 TLB 处理和目标 CPU ISB/ACK 完成发布。应用层写入 scope、单次 mprotect 或 FlushICache 调用不构成这些完成证据。
+
+正常 JIT 必须覆盖首次生成、后续 patch/优化/去优化/重定位、GC 退休，以及构建启用的 Wasm lazy/tier-up/并发 patch。新代际在发布确认前不可执行；缺 ACK 或退出后按真实停止与引用证据收尾。QEMU 流程证据与实体缓存/发布证据分开，迁核与 CPU 集合变化不得丢失发布约束。
+
+设计来源：[浏览器移植专章](../05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) §5.3.1、§5.3.2、§6.1、§7.1；需求 BR-17、BR-18、BR-22、BR-26；候选测试 BP-T17、BP-T18、BP-T22、BP-T26。具体输入、判据和证据依赖见[验证计划](../05_浏览器移植/verification_plan.json)，变更追溯见[合入记录](../03_来源与追溯/浏览器移植合入记录.json)。

@@ -1,6 +1,6 @@
 # CyxiaOS
 
-[文档总目录](docs/README.md) · [V0.30.3 完整设计（草案）](docs/design/v0.30.3/README_设计文档索引.md) · [G1 契约与验证准备](docs/design/v0.30.3-g1-preparation/README_G1准备索引.md) · [Linux 应用兼容专章](docs/design/v0.30.3/04_Linux应用兼容/README.md)
+[文档总目录](docs/README.md) · [V0.30.3 完整设计（草案）](docs/design/v0.30.3/README_设计文档索引.md) · [G1 契约与验证准备](docs/design/v0.30.3-g1-preparation/README_G1准备索引.md) · [Linux 应用兼容专章](docs/design/v0.30.3/04_Linux应用兼容/README.md) · [浏览器移植专章](docs/design/v0.30.3/05_浏览器移植/README.md)
 
 ## V0.30.3 设计与验证准备
 
@@ -21,6 +21,12 @@ python3 -B docs/design/v0.30.3-g1-preparation/tools/run_all.py --output results/
 主设计包内的专章提供兼容方案、分册责任映射和可校验阶段/测试计划。修订 0.3 纳入主包并更新来源定位，延续 0.2 的设计准入与运行退出分离规则；0.1 审计对象和 0.2 修订原件分别保留。提案保持 `Proposed`，所有新增兼容运行为 `NOT_RUN`；静态 CI 不代表 Linux 应用已支持，也不提升既有 G0/G1 或运行门。
 
 [当前专章索引](docs/design/v0.30.3/04_Linux应用兼容/README.md) · [方案 0.3](docs/design/v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md) · [主包合入记录](docs/implementation/v0303-linux-compatibility-integration.md) · [集成前 0.2 快照](docs/design/v0.30.3-linux-app-compatibility/README.md)
+
+## V0.30.3 浏览器移植设计（修订 0.2）
+
+浏览器方案已按 CyxAudit 建议纳入主包：候选路线为 AArch64 Chromium 源码移植、同 ISA Linux/POSIX 能力与 CyxiaOS 原生沙箱，先多进程 content_shell 和软件呈现，再完整浏览器。五项关键适配契约与 28 项需求、28 个验证组、124 个候选子场景逐项关联；实际构建和 38 项配置绑定仍为 `UNBOUND`，新增运行 `NOT_RUN`。
+
+主包修订为 `browser-port-integration-r1`，同步 Markdown/Word、相关分册、治理附件、合订本及清单；合入前快照和原审计保留，静态校验不提升正式工程门。[浏览器方案](docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) · [验证计划](docs/design/v0.30.3/05_浏览器移植/verification_plan.json) · [合入与复现](docs/implementation/v0303-browser-port-integration.md)
 
 ## V0.30.2 单机开发候选
 

@@ -10,6 +10,8 @@ on:
       - 'docs/design/README.md'
       - 'docs/implementation/v0303-design-skills-ci-sync.md'
       - 'docs/implementation/v0303-linux-compatibility-*.md'
+      - 'docs/implementation/v0303-browser-port-integration.md'
+      - 'docs/implementation/v0303-browser-integration-*-check.json'
       - 'docs/design/v0.30.3/**'
       - 'docs/design/v0.30.3-g1-preparation/**'
       - 'docs/design/v0.30.3-linux-app-compatibility/**'
@@ -19,6 +21,8 @@ on:
       - 'tools/verify_v0303_integration.py'
       - 'tools/verify_design_docx_content.py'
       - 'tools/integrate_v0303_linux_design.py'
+      - 'tools/integrate_v0303_browser_design.py'
+      - 'tools/verify_v0303_browser_integration.py'
       - '.github/workflows/v0303-preparation.yml'
   pull_request:
     paths:
@@ -29,6 +33,8 @@ on:
       - 'docs/design/README.md'
       - 'docs/implementation/v0303-design-skills-ci-sync.md'
       - 'docs/implementation/v0303-linux-compatibility-*.md'
+      - 'docs/implementation/v0303-browser-port-integration.md'
+      - 'docs/implementation/v0303-browser-integration-*-check.json'
       - 'docs/design/v0.30.3/**'
       - 'docs/design/v0.30.3-g1-preparation/**'
       - 'docs/design/v0.30.3-linux-app-compatibility/**'
@@ -38,6 +44,8 @@ on:
       - 'tools/verify_v0303_integration.py'
       - 'tools/verify_design_docx_content.py'
       - 'tools/integrate_v0303_linux_design.py'
+      - 'tools/integrate_v0303_browser_design.py'
+      - 'tools/verify_v0303_browser_integration.py'
       - '.github/workflows/v0303-preparation.yml'
   workflow_dispatch:
 

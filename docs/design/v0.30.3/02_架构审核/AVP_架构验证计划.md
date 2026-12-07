@@ -136,3 +136,14 @@ ON/ATTACHED与OFF/DETACHED、FAST与合法基线路径、原生与兼容后端�
 | LA-T17 | 固定原始二进制工作流；ELF/依赖字节一致，必需步骤与负例全部通过 | NOT_RUN / NOT_IMPLEMENTED |
 | LA-T18 | 原生回归与资源/性能；原有正确性不退化；满足先冻结的预算与阈值 | NOT_RUN / NOT_IMPLEMENTED |
 | LA-T19 | 原始 glibc 冷启动、set_tid_address/robust-list/rseq、首次线程；main 前身份与 TLS 正确；真实可用或合法一致回退；首次 join/取消/退出闭环 | NOT_RUN / NOT_IMPLEMENTED |
+
+
+## 浏览器移植纳入（BROWSER）
+
+浏览器的 BR-01–BR-28 与 BP-T01–BP-T28 独立于原 199+8 目录和 LAC 10/19 目录。28 项首版需求逐项有生产阶段、配置输入、判定器要求和证据；IME 的组合/提交/取消/焦点及资料的 Cookie/站点存储/书签/历史分别验证，正常 JIT、剪贴板、上传和下载不可遗漏。
+
+B0 绑定当前切片设计、源码/构建身份、有限配置、分母、负载和判据；B1–B4 生产其实现所需的真实运行/故障/性能证据。依赖表显式写出 producer、consumer、purpose、evidence_kind，区分既有 LAC/G 门退出证据与本轮尚未生产的结果，避免先要求实现结果才能进入实现的循环。未绑定字段保持 UNBOUND，不使用宿主值或无穷默认数补空。
+
+每个测试组仍 NOT_RUN，候选命令未实现不写成可运行指令。JIT-less 诊断、QEMU 流程、实体缓存证明和文档静态检查各有适用范围；不互相提升、不自动推进 G0–G5。B4 完整工作流在已生产的适用单项前置证据和当前切片准入下执行，新增结果供相应正式门消费；首版启用再独立核对适用正式门，不取代单项覆盖。首版未启用的 Wasm 子场景须按配置记录明确不适用依据，不能删除条件项。
+
+完整契约见[浏览器方案](../05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md)，验证与配置见[verification_plan.json](../05_浏览器移植/verification_plan.json)及[profile_candidate.json](../05_浏览器移植/profile_candidate.json)，响应与原件见[审计响应](../05_浏览器移植/audit_response.json)。

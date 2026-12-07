@@ -1,0 +1,346 @@
+{
+  "schema_version": 1,
+  "artifact_kind": "browser_profile_design_candidate_not_registered_abi",
+  "proposal_revision": "0.2",
+  "status": "Proposed",
+  "binding_status": "UNBOUND",
+  "runtime_validation": "NOT_RUN",
+  "logical_name": "BrowserProfile-V0.30.3-candidate",
+  "official_profile_id": null,
+  "candidate_direction": {
+    "application": "Chromium",
+    "source_classification": "SOURCE_PORT",
+    "preferred_isa": "AArch64",
+    "initial_display": "Ozone/X11 software presentation",
+    "selection_state": "Proposed; preferences are not a bound build or deployment"
+  },
+  "baseline": {
+    "repository": "cyllor/CyxiaOS",
+    "commit": "01cc758cb0d9cb3c909de3f3a62a11c9d9b2a567",
+    "version": "v0.30.3"
+  },
+  "binding_policy": [
+    "每个具体 value 当前均为 null/UNBOUND，不表示零、无限、已批准或已实现。",
+    "只阻断消费该字段的动作；未来 B5 设备/媒体能力不阻断当前有界原型。",
+    "已有设计方向不等于配置已冻结；记录字段责任方、当前切片、批准/来源与具体版本后才可绑定。",
+    "不得通过把未实现能力标为关闭来移除首版 BR-01..BR-28 必需承诺；条件场景按真实构建与声明范围决定。",
+    "候选键名仅供设计追踪，不分配 syscall、wire、reserved、权限位或正式 TestRegistry 编号。"
+  ],
+  "bindings": {
+    "build.chromium_revision": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "浏览器构建维护者",
+      "required_before": "B0 当前切片冻结",
+      "validation_rule": "固定完整提交及源码来源；不能用 main、latest 或版本范围替代。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "build.v8_revision": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "浏览器构建维护者",
+      "required_before": "B0 当前切片冻结",
+      "validation_rule": "从选定 Chromium DEPS 核对实际 V8 提交及本地补丁摘要。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "build.toolchain_and_arguments": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "构建维护者",
+      "required_before": "相应构建开始前",
+      "validation_rule": "工具链、sysroot、target、ISA 特征、GN 参数及补丁完整绑定。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "build.runtime_closure": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "构建与运行时维护者",
+      "required_before": "相应装载/运行前",
+      "validation_rule": "固定当前切片实际执行的 loader/libc、ICU/字体（使用时）及全部实际依赖、ELF/包摘要；该闭包只读。最小探针不必预先具备尚未使用的完整浏览器包。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "platform.hal_profile": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F01/HAL 所有者",
+      "required_before": "相关平台原型运行前",
+      "validation_rule": "绑定真实 ISA、CPU 能力、页粒度、VA 位宽和后端；AArch64 候选不自动等于 REF-A53。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "platform.va_layout": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F01/F03 所有者",
+      "required_before": "BA-01/B1 VA 原型运行前",
+      "validation_rule": "完整地址窗、保留区、对齐、guard、包含关系及 ASLR 候选；区间不溢出/重叠，嵌套预留不重复计数。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "v8.reservation_layout": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "V8 与 F03 适配者",
+      "required_before": "BA-01/B1 VA 原型运行前",
+      "validation_rule": "固定 sandbox/cage/code-range、guard、allocator、库/栈/共享映射布局和碰撞失败语义。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "v8.sandbox_security_profile": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "V8 与安全所有者",
+      "required_before": "选定 V8 配置启用前",
+      "validation_rule": "明确完整/部分预留及各安全属性；禁止容量不足时静默弱化后继承原结论。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "v8.jit_write_inventory": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "V8 移植维护者",
+      "required_before": "BA-02 当前 JIT 切片实现前",
+      "validation_rule": "列出选定构建所有启用的分配、写入 scope、重定位、patch、flush 和退休调用点。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "v8.publication_contract": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F01/F03/F13 所有者与 V8 维护者",
+      "required_before": "BA-02 当前 JIT 切片实现前",
+      "validation_rule": "冻结停止执行/写入、别名撤销、权限转换、缓存维护、目标 CPU 代际 ACK、失败隔离和退休协议。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "features.wasm_scope": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "浏览器产品与 V8 维护者",
+      "required_before": "B0 选定 Web 能力范围",
+      "validation_rule": "记录实际启用状态和 JS/Wasm 支持范围；启用则所有相关 patch/发布反例成为必需。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "security.abi_native_bridge": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F04/F13 与启动器所有者",
+      "required_before": "BA-03 当前接口实现前",
+      "validation_rule": "进程 ABI、安装者、受保护入口、当前授权检查与失败语义；不得新增隐含调用号或混表回退。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "security.process_templates": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F02/F13 与浏览器维护者",
+      "required_before": "相关子进程原型运行前",
+      "validation_rule": "按角色与包代际绑定最小对象视图、权限、预算和安装失败行为；用户可写角色字符串不能授权。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "security.inheritance_matrix": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F02/F03/F04/F13 与启动器所有者",
+      "required_before": "BA-04 当前派生切片实现前",
+      "validation_rule": "每种派生关系逐项绑定 FD/OFD、Mojo、映射、capability、显示凭据、运行时代际和预算；CLOEXEC 与 fork 净化分开。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "security.web_principal_binding": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "浏览器安全策略与 F13 所有者",
+      "required_before": "BA-05 对应 broker 接口实现前",
+      "validation_rule": "可信 frame/worker、origin、Profile/StoragePartition、导航/权限代际到原生对象映射；禁止仅凭 PID/角色授权。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "security.revocation_and_retirement": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F12/F13 与对象所有者",
+      "required_before": "涉及撤权/退出的切片实现前",
+      "validation_rule": "分别约束新受理关闭、硬件失效、页/引用退休及原请求结果/收据/恢复义务。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "ipc.transport_and_schema": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "Mojo/F04/F12 所有者",
+      "required_before": "对应 IPC 原型运行前",
+      "validation_rule": "按实际构建固定 socket/SCM/memfd/seal/共享页/事件语义、稳定输入边界和来源/代际检查。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "graphics.backend_and_surface": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "显示/输入与浏览器维护者",
+      "required_before": "B2 图形原型运行前",
+      "validation_rule": "固定 Ozone/X11 软件路径、真实进程拓扑、像素/缓冲/呈现/销毁协议和共享对象所有者。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "graphics.session_policy": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "显示会话与安全所有者",
+      "required_before": "B2 显示接入前",
+      "validation_rule": "列出可信会话成员、连接持有者、输入与剪贴板权限；renderer 不得持通用 X server 凭据。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "input.font_locale_ime_clipboard": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "输入服务与浏览器维护者",
+      "required_before": "B2 输入原型运行前",
+      "validation_rule": "固定字体/locale/IME 协议、组合/提交/取消/焦点及剪贴板边界和测试语料。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "network.protocol_dns_proxy_address_family": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F07 与 Network Service 维护者",
+      "required_before": "B3 网络试验前",
+      "validation_rule": "固定 TCP、DNS 路径、地址族、代理、非阻塞与取消；UDP/HTTP3 仅实际启用时增加能力证明。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "network.pki_time_entropy": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F07/F09/F13 与 Network Service 维护者",
+      "required_before": "B3 HTTPS 试验前",
+      "validation_rule": "固定 CA/信任配置、证书链/主机名规则、熵和时间来源及失效行为；不复用原生固定认证身份作为 Web PKI。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "storage.profile_and_durability": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F05/F06 与 Profile 维护者",
+      "required_before": "B3 资料/文件试验前",
+      "validation_rule": "Cookie、站点存储、书签、历史及下载分别定义持久承诺、同步返回点和重启/故障期望。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "storage.file_selection_authority": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F05/F13 与浏览器 broker 维护者",
+      "required_before": "B3 文件授权试验前",
+      "validation_rule": "明确用户选择凭据、对象范围、有效期、重放与撤销语义；路径字符串不等于授权。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "update.runtime_and_data_policy": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F06/F13 与更新维护者",
+      "required_before": "更新能力实现/试验前",
+      "validation_rule": "固定不可变代码闭包、父子代际、数据迁移/回退和当前撤销授权规则。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "budget.processes_and_threads": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F02/F12 所有者",
+      "required_before": "使用进程/线程的原型运行前",
+      "validation_rule": "绑定有限进程/线程/标签上限、派生额度与拒绝策略；数量需与实际对象元数据/恢复供给一致。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "budget.physical_commit_and_metadata": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F03/F12 所有者",
+      "required_before": "使用 VM 的原型运行前",
+      "validation_rule": "分别绑定物理页、提交承诺、页表和元数据上限；共享物理页只计一次，引用和权限分账。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "budget.virtual_ranges_and_mappings": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F03/F12 所有者",
+      "required_before": "使用 VM 的原型运行前",
+      "validation_rule": "绑定有限 VA/VMA/映射及转换记录上限；null 不表示无限。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "budget.fd_ipc_and_shared_objects": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F04/F12 所有者",
+      "required_before": "使用 IPC/FD 的原型运行前",
+      "validation_rule": "绑定 FD/OFD、IPC 大小、附件、共享对象、在途引用、等待/事件记录和扫描批量的有限上限。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "budget.surfaces_and_input": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "图形/输入与 F12 所有者",
+      "required_before": "B2 试验前",
+      "validation_rule": "绑定 surface、缓冲、像素容量、输入/IME/剪贴板消息和队列上限。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "budget.network": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F07/F12 所有者",
+      "required_before": "B3 网络试验前",
+      "validation_rule": "绑定连接、DNS/请求、流、缓冲、取消/重试和相关恢复上限。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "budget.profile_cache_temp_download": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F05/F12 与 Profile 维护者",
+      "required_before": "B3 文件/资料试验前",
+      "validation_rule": "分别绑定 Profile、cache、temporary、download 的有限空间和对象配额；保留必要持久完成供给。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "budget.completion_and_recovery": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F12/F14 与各对象所有者",
+      "required_before": "任何原型运行前",
+      "validation_rule": "对所用对象冻结独立的必要完成、撤权、恢复供给及停止条件；普通额度耗尽不能耗尽已受理义务供给。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "budget.pending_results_and_retirement": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "F12/F14 与各对象所有者",
+      "required_before": "涉及异步/UNKNOWN 的试验前",
+      "validation_rule": "绑定未知结果、收据、保管者重建、退休水位与原键保留的有限上界；不得用超时推定底层停止。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "verification.workflows_and_denominator": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "产品与验证负责人",
+      "required_before": "对应工作流开始前",
+      "validation_rule": "固定 BR-01..BR-28 必需分母、条件场景及负例；不得删除失败项改善通过率。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "verification.inputs_and_judges": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "验证负责人",
+      "required_before": "相应测试运行前",
+      "validation_rule": "固定输入/故障种子、独立判定器版本、命令、期望数据/轨迹和证据路径。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "verification.thresholds_and_measurement": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "性能与验证负责人",
+      "required_before": "相应测量运行前",
+      "validation_rule": "冻结负载、预热/重复、测量位置、观测扰动、时延/容量/恢复阈值；校准后形成新 Profile 修订。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING"
+    },
+    "verification.prior_evidence_selection": {
+      "value": null,
+      "binding_status": "UNBOUND",
+      "owner": "集成与验证负责人",
+      "required_before": "正式消费前置能力前",
+      "validation_rule": "仅选择当前切片实际依赖且与版本/平台/Profile 相符的 LAC/浏览器前置退出证据；未来证据不作为 B0 准入。",
+      "evidence_kind": "PRIOR_EVIDENCE_BINDING"
+    }
+  },
+  "runtime_result_fields": {
+    "build_id": null,
+    "platform_measurement_id": null,
+    "raw_evidence_manifest": null,
+    "execution_status": "NOT_RUN"
+  },
+  "links": {
+    "proposal": "CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+    "verification_plan": "verification_plan.json",
+    "lac_plan": "../04_Linux应用兼容/verification_plan.json"
+  }
+}
