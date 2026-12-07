@@ -1,0 +1,20 @@
+[package]
+name = "cyxia-net-user"
+version = "0.1.0"
+edition = "2024"
+build = "build.rs"
+
+# EL0 application-network client (candidate, G1-pending). No TLS, rustls or
+# ring: the guest only speaks the kernel's SVC 0x46 socket broker.
+[features]
+default = []
+guest = []
+
+[dependencies]
+
+[[bin]]
+name = "netconfig"
+path = "src/bin/netconfig.rs"
+test = false
+bench = false
+required-features = ["guest"]
