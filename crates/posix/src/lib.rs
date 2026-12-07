@@ -14,6 +14,8 @@ pub mod epoll;
 pub mod executable;
 pub mod flock;
 pub mod image;
+#[cfg(feature = "inet-sockets")]
+pub mod inet;
 pub mod inotify;
 pub mod ipc;
 pub mod limits;
@@ -64,7 +66,9 @@ pub enum Errno {
     Loop = 40,
     Overflow = 75,
     Noprotoopt = 92,
+    Protonosupport = 93,
     Opnotsupp = 95,
+    Afnotsupport = 97,
     Addrinuse = 98,
     Nobufs = 105,
     Isconn = 106,

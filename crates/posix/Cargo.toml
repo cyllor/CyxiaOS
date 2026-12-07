@@ -14,6 +14,9 @@ cosmic-session = ["full-os"]
 cosmic-applets-v1 = ["cosmic-session"]
 cosmic-notifications-applet-v1 = ["cosmic-applets-v1"]
 cosmic-app-library-v1 = ["cosmic-notifications-applet-v1"]
+# Candidate (G1-pending) owner-scoped AF_INET stream sockets for the opt-in
+# v0303 application network slice. Pure semantics; the transport is a backend.
+inet-sockets = []
 
 [dependencies]
 cyxia-ai-fs = { path = "../ai-fs" }
