@@ -170,3 +170,9 @@ fn egress_denied_propagates() {
     assert!(mock.0.borrow().closed.is_empty());
     assert_eq!(s.open_count(), 0);
 }
+
+#[test]
+fn network_unreachable_uses_the_linux_errno() {
+    // An endpoint with no assigned address (DHCP pending/failed) fails closed.
+    assert_eq!(Errno::Netunreach as i32, 101);
+}

@@ -74,3 +74,36 @@ pub(super) fn build(default_catalog: bool) {
     );
     println!("cargo:rustc-cfg=cyxia_resident_net");
 }
+
+/// Opt-in V0.30.3 app-net slice: stage the 64-byte NetworkProfile wire from a
+/// dedicated absolute path. Size is the only build-time check; magic and
+/// field bounds are parsed at boot so a corrupt profile fails closed there.
+/// Never reads CYXIA_STARTUP_CATALOG_DIR (that would select authorized.rs).
+pub(super) fn app_net_profile() {
+    const PROFILE: &str = "CYXIA_NET_PROFILE_FILE";
+    const WIRE_LEN: u64 = 64;
+    println!("cargo:rerun-if-env-changed={PROFILE}");
+    if env::var_os("CARGO_FEATURE_V0303_APP_NET").is_none() {
+        return;
+    }
+    let path =
+        PathBuf::from(env::var_os(PROFILE).expect("v0303-app-net requires CYXIA_NET_PROFILE_FILE"));
+    assert!(
+        path.is_absolute(),
+        "CYXIA_NET_PROFILE_FILE must be absolute"
+    );
+    let metadata = fs::symlink_metadata(&path).expect("missing NetworkProfile file");
+    assert!(
+        metadata.is_file() && metadata.len() == WIRE_LEN,
+        "NetworkProfile must be a regular {WIRE_LEN}-byte file"
+    );
+    println!("cargo:rerun-if-changed={}", path.display());
+    let bytes = fs::read(&path).expect("read NetworkProfile");
+    assert_eq!(
+        bytes.len() as u64,
+        WIRE_LEN,
+        "NetworkProfile changed while read"
+    );
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("build output directory"));
+    fs::write(out.join("net-profile.bin"), bytes).expect("stage NetworkProfile");
+}

@@ -44,6 +44,7 @@ pub fn build() {
     let default_catalog = startup_catalog::build();
     business_package::build(default_catalog);
     network_deployment::build(default_catalog);
+    network_deployment::app_net_profile();
     role_services::build(default_catalog);
     if default_catalog
         || env::var_os("CARGO_FEATURE_V0199_CONTROL_BRINGUP").is_some()

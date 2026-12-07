@@ -69,6 +69,7 @@ pub enum Errno {
     Protonosupport = 93,
     Opnotsupp = 95,
     Afnotsupport = 97,
+    Netunreach = 101,
     Addrinuse = 98,
     Nobufs = 105,
     Isconn = 106,
