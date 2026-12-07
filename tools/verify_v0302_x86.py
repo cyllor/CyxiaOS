@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import select
+import signal
 import subprocess
 import time
 
@@ -33,6 +34,14 @@ FILE_CONTENTS = re.compile(rb"^hello from EL0\r?\n", re.MULTILINE)
 VOLATILE_PATH = "/v0302-volatile"
 NOT_FOUND = re.compile(rb"^error: NotFound\r?\n", re.MULTILINE)
 DISK_BYTES = 2 * 1024 * 1024
+SERIAL_LIMIT = 1024 * 1024
+CLEANUP_TIMEOUT = 2
+POSIX_OK = b"POSIX EL0 C program: PASS"
+IPC_SERVER_OK = b"NATIVE_IPC_SERVER_PASS"
+IPC_CLIENT_OK = b"NATIVE_IPC_CLIENT_PASS"
+REPORT_END = b"AI_SYSTEM_END"
+USER_EXIT = re.compile(rb"USER pid=(\d+) Exited code=(-?\d+) free_pages=\d+"
+                       rb" fault=0x[0-9a-fA-F]+ far=0x[0-9a-fA-F]+")
 
 
 def verify_control_state(serial: bytes, mode: str) -> None:
@@ -56,7 +65,7 @@ class Serial:
         data = os.read(self.vm.stdout.fileno(), 65536)
         pc.require(data, f"QEMU exited waiting for {expected!r}")
         self.capture.extend(data)
-        pc.require(len(self.capture) <= 1024 * 1024, "guest serial exceeded 1 MiB")
+        pc.require(len(self.capture) <= SERIAL_LIMIT, "guest serial exceeded 1 MiB")
 
     def wait_for(self, *markers: bytes, start: int = 0) -> None:
         while any(self.capture.find(marker, start) == -1 for marker in markers):
@@ -67,38 +76,113 @@ class Serial:
             self.receive(pattern.pattern)
         return outcome
 
+    def wait_line(self, marker, start=0):
+        return self.until(re.compile(rb"^" + re.escape(marker) + rb"\r?\n", re.MULTILINE), start)
+
+    def wait_exit(self, pid, start=0):
+        pattern = rb"^USER pid=" + str(pid).encode() + rb" Exited code=0 free_pages=\d+"
+        return self.until(re.compile(pattern + rb" fault=0x[0-9a-fA-F]+ far=0x[0-9a-fA-F]+\r?\n",
+                                     re.MULTILINE), start)
+
+    def drain(self, deadline):
+        """Read until actual pipe EOF, without extending the cleanup deadline."""
+        while True:
+            remaining = deadline - time.monotonic()
+            pc.require(remaining > 0 and select.select([self.vm.stdout], [], [], remaining)[0],
+                       "QEMU UART drain timeout")
+            data = os.read(self.vm.stdout.fileno(), 65536)
+            if not data:
+                return
+            self.capture.extend(data)
+            pc.require(len(self.capture) <= SERIAL_LIMIT, "guest serial exceeded 1 MiB during drain")
+
     def command(self, line: str) -> int:
         start = len(self.capture)
         self.vm.stdin.write(line.encode("ascii") + b"\n")
         return start
 
 
-def execute(binary, image, output, cpus, disk, timeout, check, *, control_plane):
+def finish_host(serial, result, stderr_path):
+    """Host-only cleanup. No implication about Guest resource retirement."""
+    vm = serial.vm
+    result.update(host_terminate_requested=False, host_forced_kill=False,
+                  host_uart_eof=False, host_returncode=None)
+    try:
+        pc.require(vm.poll() is None, "QEMU exited before requested cleanup")
+        vm.terminate()
+        result["host_terminate_requested"] = True
+        deadline = time.monotonic() + CLEANUP_TIMEOUT
+        serial.drain(deadline)
+        result["host_uart_eof"] = True
+        vm.wait(timeout=max(0, deadline - time.monotonic()))
+        result["host_returncode"] = vm.returncode
+        if vm.returncode == 0:
+            # QEMU can handle SIGTERM and return zero. Require its own explicit
+            # termination diagnostic, bound to the requesting host process.
+            with stderr_path.open("rb") as stream:
+                diagnostic = stream.read(SERIAL_LIMIT + 1)
+            expected = rb"^[^:\r\n]+: terminating on signal 15 from pid " + str(os.getpid()).encode() + rb"(?: \([^\r\n]*\))?\r?$"
+            pc.require(len(diagnostic) <= SERIAL_LIMIT and len(re.findall(expected, diagnostic, re.MULTILINE)) == 1,
+                       "zero QEMU exit without requested termination diagnostic")
+        else:
+            pc.require(vm.returncode == -signal.SIGTERM, "unexpected QEMU cleanup exit")
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        result["host_cleanup_error"] = str(error)
+    finally:
+        if vm.poll() is None:
+            result["host_forced_kill"] = True
+            try:
+                vm.kill()
+                vm.wait(timeout=CLEANUP_TIMEOUT)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                result["host_kill_error"] = str(error)
+        result["host_returncode"] = vm.poll()
+        # Even a spontaneous exit or forced kill can leave diagnostic bytes.
+        # Preserve them if the pipe permits; never turn that path into PASS.
+        if not result["host_uart_eof"] and len(serial.capture) <= SERIAL_LIMIT:
+            try:
+                serial.drain(time.monotonic() + CLEANUP_TIMEOUT)
+                result["host_uart_eof"] = True
+            except (OSError, ValueError) as error:
+                result["host_drain_error"] = str(error)
+    pc.require("host_cleanup_error" not in result and not result["host_forced_kill"]
+               and result["host_uart_eof"] and result["host_returncode"] is not None,
+               "QEMU host cleanup did not complete as requested")
+
+
+def execute(binary, image, output, cpus, disk, timeout, check, *, control_plane, final_check=None):
     output.mkdir()
     argv = os_x86.launch_argv(binary, image, cpus=cpus, disk=disk)
     result = {"cpus": cpus, "command": argv, "status": "FAIL"}
-    with (output / "qemu-stderr.log").open("xb") as stderr, subprocess.Popen(
-        argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, bufsize=0
-    ) as vm:
+    stderr_path = output / "qemu-stderr.log"
+    with stderr_path.open("xb") as stderr:
+        vm = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, bufsize=0)
         serial = Serial(vm, timeout)
         try:
             serial.wait_for(b"CYXIA_OS_BOOT architecture=x86_64 profile=os-runtime", PROMPT)
             verify_control_state(bytes(serial.capture), control_plane)
             check(serial, result)
-            result.update(status="PASS", control_plane=control_plane, control_rpc_attached=False)
         except (OSError, ValueError) as error:
             result["error"] = str(error)
         finally:
-            if vm.poll() is None:
-                vm.terminate()
-                try:
-                    vm.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    vm.kill()
-                    vm.wait()
+            try:
+                finish_host(serial, result, stderr_path)
+            except (OSError, ValueError) as error:
+                result["cleanup_error"] = str(error)
+            # Do not let Popen.__exit__ perform a second unbounded wait if
+            # even forced host cleanup could not obtain a return code.
+            vm.stdin.close()
+            vm.stdout.close()
             (output / "uart.log").write_bytes(serial.capture)
+        if "error" not in result and "cleanup_error" not in result:
+            try:
+                if final_check is not None:
+                    final_check(bytes(serial.capture), result)
+                result.update(status="PASS", control_plane=control_plane, control_rpc_attached=False)
+            except (OSError, ValueError) as error:
+                result["error"] = str(error)
     result.update(uart_sha256=pc.sha(output / "uart.log"),
-                  qemu_stderr_sha256=pc.sha(output / "qemu-stderr.log"),
+                  qemu_stderr_sha256=pc.sha(stderr_path),
                   disk_sha256=pc.sha(disk))
     return result
 
@@ -132,6 +216,49 @@ def cpu_receipts(raw, cpus):
                                 for slot, apic_id, generation in ready], user_syscalls=rows)
 
 
+def verify_business_terminal(raw, cpus, control_plane):
+    """Validate all complete terminal records after host UART EOF."""
+    parts = raw.split(b"\n")
+    lines = [line.removesuffix(b"\r") for line in parts[:-1]]
+    markers = (POSIX_OK, IPC_SERVER_OK, IPC_CLIENT_OK, REPORT_END)
+    pc.require(PROMPT.startswith(parts[-1]), "unterminated business terminal record")
+    required = {POSIX_OK, REPORT_END}
+    if cpus > 1:
+        required.update((IPC_SERVER_OK, IPC_CLIENT_OK))
+    for marker in markers:
+        matching = [line for line in lines if marker in line]
+        pc.require(matching == ([marker] if marker in required else []),
+                   f"invalid business terminal marker {marker!r}")
+    exits = {}
+    for index, line in enumerate(lines):
+        if b"USER pid=" in line and b"Exited" in line:
+            match = USER_EXIT.fullmatch(line)
+            pc.require(match is not None, "malformed user exit record")
+            pid, code = map(int, match.groups())
+            pc.require(pid not in exits and code == 0, "duplicate or unsuccessful user exit")
+            exits[pid] = index
+    pc.require(set(exits) == ({1, 2, 3} if cpus > 1 else {1}), "user exit identity mismatch")
+    headers = [i for i, line in enumerate(lines) if b"AI_SYSTEM schema=" in line]
+    prefix = f"AI_SYSTEM schema=1 architecture=x86_64 cpus={cpus} ".encode()
+    end = lines.index(REPORT_END)
+    pc.require(len(headers) == 1 and lines[headers[0]].startswith(prefix)
+               and len(lines[headers[0]]) > len(prefix) and max(exits.values()) < headers[0] < end,
+               "invalid AI report boundary")
+    pc.require(lines.index(POSIX_OK) < exits[1], "POSIX success not before its exit")
+    if cpus > 1:
+        pc.require(exits[1] < lines.index(IPC_SERVER_OK) < exits[2]
+                   and exits[1] < lines.index(IPC_CLIENT_OK) < exits[3], "IPC role terminal order invalid")
+    report = b"\n".join(lines[headers[0]:end + 1]) + b"\n"
+    verify_control_state(report, control_plane)
+    # Reject receipt labels outside the complete report as well as duplicates within it.
+    for index, line in enumerate(lines):
+        if any(label in line for label in (b"USER_CPU_READY", b"USER_BSP", b"USER_AP")):
+            pc.require(headers[0] < index < end and
+                       (READY.fullmatch(line) is not None or TURN.fullmatch(line) is not None),
+                       "malformed CPU receipt or receipt outside AI report")
+    return cpu_receipts(report, cpus)
+
+
 def checkpoint(serial, disk):
     at = serial.command("storage checkpoint")
     generation, slot, size, flushes = map(int, serial.until(DURABLE, at).groups())
@@ -149,16 +276,18 @@ def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float,
     def check(serial, result):
         serial.wait_for(b"STORAGE_EMPTY BOOTSTRAP")
         at = serial.command("posix run demo")
-        serial.wait_for(b"POSIX EL0 C program: PASS", b"USER pid=1 Exited code=0 ", start=at)
+        serial.wait_line(POSIX_OK, start=at)
+        serial.wait_exit(1, start=at)
         if cpus > 1:
             at = serial.command("posix pair")
-            serial.wait_for(b"NATIVE_IPC_SERVER_PASS", b"NATIVE_IPC_CLIENT_PASS",
-                            b"USER pid=2 Exited code=0 ", b"USER pid=3 Exited code=0 ", start=at)
+            serial.wait_line(IPC_SERVER_OK, start=at)
+            serial.wait_line(IPC_CLIENT_OK, start=at)
+            serial.wait_exit(2, start=at)
+            serial.wait_exit(3, start=at)
         at = serial.command("ai system")
-        serial.wait_for(f"AI_SYSTEM schema=1 architecture=x86_64 cpus={cpus} ".encode(),
-                        b"AI_SYSTEM_END", start=at)
+        serial.wait_line(REPORT_END, start=at)
         verify_control_state(bytes(serial.capture[at:]), control_plane)
-        result.update(cpu_receipts(serial.capture[at:], cpus), native_ipc_verified=cpus > 1)
+        cpu_receipts(serial.capture[at:], cpus)
         if cpus == 4:
             serial.until(FILE_CONTENTS, serial.command("cat /posix-result"))
             result["checkpoint"] = checkpoint(serial, disk)
@@ -166,7 +295,14 @@ def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float,
     disk = output.parent / f"scratch-{cpus}.raw"
     with disk.open("xb") as stream:
         stream.truncate(DISK_BYTES)
-    return execute(binary, image, output, cpus, disk, timeout, check, control_plane=control_plane)
+    def final_check(raw, result):
+        result.update(verify_business_terminal(raw, cpus, control_plane), native_ipc_verified=cpus > 1)
+        if cpus == 4:
+            pc.require(pc.sha(disk) == result["checkpoint"]["disk_sha256"],
+                       "final disk differs from the durable receipt")
+
+    return execute(binary, image, output, cpus, disk, timeout, check,
+                   control_plane=control_plane, final_check=final_check)
 
 
 def recovery(binary, image, output, disk, receipt, timeout, *, control_plane):
@@ -179,15 +315,25 @@ def recovery(binary, image, output, disk, receipt, timeout, *, control_plane):
         result.update(generation=generation, slot=slot, durable_file="/posix-result",
                       volatile_file_absent=VOLATILE_PATH)
 
+    error_marker = b"STORAGE_ERROR Response MECHANISM; disk retained; restart required"
+
     def reject(serial, result):
-        serial.wait_for(b"STORAGE_ERROR Response MECHANISM; disk retained; restart required")
+        serial.wait_line(error_marker)
         serial.until(NOT_FOUND, serial.command("cat /posix-result"))
         pc.require(RECOVERED.search(serial.capture) is None, "corrupt header was accepted")
         result["corrupt_header_rejected"] = True
 
     pc.require(pc.sha(disk) == receipt["disk_sha256"], "reboot disk differs from the durable receipt")
+    def final_reopen(raw, result):
+        records = RECOVERED.findall(raw)
+        pc.require(len(records) == 1 and raw.count(b"STORAGE_RECOVERED") == 1
+                   and tuple(map(int, records[0])) == (receipt["generation"], receipt["slot"]),
+                   "final UART recovery receipt differs from the committed generation and slot")
+
     runs = [execute(binary, image, output / "cold-reboot", 4, disk, timeout, reopen,
-                    control_plane=control_plane)]
+                    control_plane=control_plane, final_check=final_reopen)]
+    if runs[0]["host_returncode"] is None:
+        return runs  # Do not launch another VM with unknown host termination.
     pc.require(pc.sha(disk) == receipt["disk_sha256"], "cold reopen changed the committed disk")
     clone = output / "corrupt-header.raw"
     raw = bytearray(pc.bounded_bytes(disk, DISK_BYTES))
@@ -197,8 +343,14 @@ def recovery(binary, image, output, disk, receipt, timeout, *, control_plane):
     raw[508] ^= 1  # Damage only slot zero's header checksum on a disposable copy.
     clone.write_bytes(raw)
     clone_digest = pc.sha(clone)
+    def final_reject(raw, result):
+        pc.require(b"STORAGE_RECOVERED" not in raw, "corrupt header was accepted in final UART")
+        lines = raw.split(b"\n")[:-1]
+        pc.require([line.removesuffix(b"\r") for line in lines if b"STORAGE_ERROR" in line]
+                   == [error_marker], "invalid final storage rejection record")
+
     runs.append(execute(binary, image, output / "corrupt-reboot", 4, clone, timeout, reject,
-                        control_plane=control_plane))
+                        control_plane=control_plane, final_check=final_reject))
     pc.require(pc.sha(clone) == clone_digest, "rejecting the corrupt header modified the input")
     return runs
 
@@ -234,11 +386,15 @@ def main() -> int:
             "qemu_version": pc.version(binary),
             "verifier_sha256": pc.sha(__file__),
         }
-        result["runs"] = [run_case(binary, image, output / str(cpus), cpus, args.timeout,
-                                   control_plane=args.control_plane)
-                          for cpus in (1, 2, 4)]
+        result["runs"] = []
+        for cpus in (1, 2, 4):
+            run = run_case(binary, image, output / str(cpus), cpus, args.timeout,
+                           control_plane=args.control_plane)
+            result["runs"].append(run)
+            if run["host_returncode"] is None:
+                break  # Preserve the failed run; do not start another VM.
         cold = result["runs"][-1]
-        if cold["status"] == "PASS":
+        if len(result["runs"]) == 3 and cold["status"] == "PASS":
             try:
                 result["runs"].extend(recovery(binary, image, output, output / "scratch-4.raw",
                                                cold["checkpoint"], args.timeout,

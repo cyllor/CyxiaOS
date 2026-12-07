@@ -1,5 +1,12 @@
 """Control plane mode receipts must be complete, exact and unique."""
+import signal
+import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
+
+import verify_v0302_x86 as v
 
 from verify_v0302_x86 import cpu_receipts, verify_control_state
 
@@ -68,6 +75,84 @@ class CpuReceiptTests(unittest.TestCase):
         raw = self.boot + self.peer + self.calls.replace(b"entered_ns=1", b"entered_ns=2")
         raw += execution("AP", 2, 0).replace(b"entered_ns=1 returned_ns=2", b"entered_ns=0 returned_ns=0")
         self.assertEqual(cpu_receipts(raw, 2)["user_syscalls"], {0: 2, 1: 3, 2: 0})
+
+
+class BusinessTerminal(unittest.TestCase):
+    def setUp(self):
+        self.raw = (b"POSIX EL0 C program: PASS\r\n"
+                    b"USER pid=1 Exited code=0 free_pages=64 fault=0x0 far=0x0\r\n"
+                    b"NATIVE_IPC_CLIENT_PASS\n"
+                    b"USER pid=3 Exited code=0 free_pages=56 fault=0x0 far=0x0\n"
+                    b"NATIVE_IPC_SERVER_PASS\n"
+                    b"USER pid=2 Exited code=0 free_pages=64 fault=0x0 far=0x0\n"
+                    b"AI_SYSTEM schema=1 architecture=x86_64 cpus=2 ram_bytes=1\n"
+                    + ON + b"\nUSER_CPU_READY slot=0 apic_id=1 generation=1\n"
+                    b"USER_CPU_READY slot=1 apic_id=4 generation=2\n"
+                    + execution("BSP", 0, 2) + execution("AP", 1, 3) + b"AI_SYSTEM_END\r\n")
+
+    def test_complete_business_terminal_and_partial_prompt(self):
+        for tail in (b"", b"cyx", b"cyxia:/> "):
+            with self.subTest(tail=tail):
+                self.assertEqual(v.verify_business_terminal(self.raw + tail, 2, "on")["user_syscalls"],
+                                 {0: 2, 1: 3})
+
+    def test_rejects_negation_duplication_truncation_and_late_receipts(self):
+        for raw in (self.raw.replace(b"POSIX EL0", b"NOT POSIX EL0"),
+                    self.raw.replace(b"NATIVE_IPC_CLIENT_PASS", b"NOT NATIVE_IPC_CLIENT_PASS"),
+                    self.raw.replace(b"USER pid=1 Exited", b"NOT USER pid=1 Exited"),
+                    self.raw.replace(b"AI_SYSTEM_END", b"AI_SYSTEM_END_INVALID"),
+                    self.raw[:-1], self.raw + b"AI_SYSTEM_EN",
+                    self.raw + b"USER pid=1 Exited code=9 free_pages=64 fault=0x0 far=0x0\n",
+                    self.raw + b"AI_SYSTEM_END\n", self.raw + execution("AP", 1, 3),
+                    self.raw.replace(b"USER_CPU_READY slot=1", b"BAD USER_CPU_READY slot=1")):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                v.verify_business_terminal(raw, 2, "on")
+
+
+class HostTermination(unittest.TestCase):
+    def run_child(self, action, expected, late=False):
+        # Real child process; fake launch argv, not a QEMU or Guest proof.
+        boot = b"CYXIA_OS_BOOT architecture=x86_64 profile=os-runtime\n" + ON + b"\ncyxia:/> "
+        program = "import os,sys,signal,time\n" + action + f"\nos.write(1,{boot!r})\n"
+        program += "sys.exit(7)\n" if action == "#early" else "time.sleep(10)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            disk = root / "disk"
+            disk.write_bytes(b"fixture")
+            def check(serial, result):
+                if action == "#early":
+                    serial.vm.wait(timeout=1)
+            def final(raw, result):
+                if b"CONTRADICT" in raw:
+                    raise ValueError("late contradiction")
+            with mock.patch.object(v.os_x86, "launch_argv", return_value=[sys.executable, "-u", "-c", program]):
+                result = v.execute(None, None, root / "out", 1, disk, 2, check,
+                                   control_plane="on", final_check=final)
+            self.assertEqual(result["status"], expected)
+            if expected == "PASS":
+                self.assertTrue(result["host_uart_eof"])
+                self.assertTrue(result["host_terminate_requested"])
+                self.assertFalse(result["host_forced_kill"])
+            if late:
+                self.assertEqual(result.get("error"), "late contradiction")
+                self.assertIn(b"CONTRADICT", (root / "out" / "uart.log").read_bytes())
+            return result
+
+    def test_requested_signal_and_unexpected_exit(self):
+        self.assertEqual(self.run_child("", "PASS")["host_returncode"], -signal.SIGTERM)
+        self.assertEqual(self.run_child("#early", "FAIL")["host_returncode"], 7)
+        self.assertEqual(self.run_child("signal.signal(signal.SIGTERM, lambda *a: sys.exit(7))", "FAIL")["host_returncode"], 7)
+
+    def test_zero_exit_requires_bound_diagnostic_and_checks_late_bytes(self):
+        self.run_child("signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))", "FAIL")
+        handler = ('def stop(*a):\n os.write(2,f"qemu: terminating on signal 15 from pid {os.getppid()} (python3)\\n".encode())\n'
+                   ' os.write(1,b"CONTRADICT\\n")\n sys.exit(0)\nsignal.signal(signal.SIGTERM,stop)')
+        self.run_child(handler, "FAIL", late=True)
+
+    def test_forced_kill_cannot_pass(self):
+        result = self.run_child("signal.signal(signal.SIGTERM,signal.SIG_IGN)", "FAIL")
+        self.assertTrue(result["host_forced_kill"])
+        self.assertEqual(result["host_returncode"], -signal.SIGKILL)
 
 
 if __name__ == "__main__":
