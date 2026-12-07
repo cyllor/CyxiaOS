@@ -20,8 +20,25 @@ from transport import FrameDecoder
 from check_elf import boot_profile
 
 
+NIC_MAC = '02:00:00:00:00:01'
+
+
+def nic_args(net):
+    """QEMU NIC arguments. `none` keeps the historical no-NIC guest; `user`
+    attaches one virtio-net device on QEMU user networking (its built-in
+    DHCP server assigns 10.0.2.15/24, gateway 10.0.2.2)."""
+    if net == 'none':
+        return ['-nic', 'none']
+    if net == 'user':
+        return ['-netdev', 'user,id=net0',
+                '-device', f'virtio-net-device,netdev=net0,mac={NIC_MAC}']
+    raise ValueError(f'unsupported --net mode {net!r}')
+
+
 class Guest:
-    def __init__(self, elf, output, graphics=False, display="none", rng=False, disk=None, disk_readonly=False):
+    def __init__(self, elf, output, graphics=False, display="none", rng=False, disk=None, disk_readonly=False,
+                 net='none'):
+        self.nic = nic_args(net)
         self.graphics = graphics
         self.rng = rng
         self.display = display
@@ -47,7 +64,7 @@ class Guest:
             args = [shutil.which('qemu-system-aarch64', path=env()['PATH']),
                     '-machine', 'virt-10.2,gic-version=2,secure=off,virtualization=off',
                     '-cpu', 'cortex-a53', '-smp', '1', '-m', f"{self.boot_profile['ram_mib']}M", '-accel', 'tcg',
-                    '-display', self.display, '-monitor', 'none', '-nic', 'none',
+                    '-display', self.display, '-monitor', 'none', *self.nic,
                     '-chardev', f'socket,id=cyxlog,path={uart_path},server=on,wait=on', '-serial', 'chardev:cyxlog',
                     '-qmp', f'unix:{socket_path},server=on,wait=off', '-kernel', str(self.elf), '-no-reboot']
             if self.graphics:
@@ -55,13 +72,15 @@ class Guest:
                          "-device", "virtio-gpu-device",
                          "-device", "virtio-keyboard-device",
                          "-device", "virtio-mouse-device"]
+            if self.nic != nic_args('none') and not self.graphics:
+                args += ["-global", "virtio-mmio.force-legacy=false"]
             if self.rng:
-                if not self.graphics:
+                if not self.graphics and self.nic == nic_args('none'):
                     args += ["-global", "virtio-mmio.force-legacy=false"]
                 args += ["-object", "rng-random,id=cyxentropy,filename=/dev/urandom",
                          "-device", "virtio-rng-device,rng=cyxentropy"]
             if self.disk is not None:
-                if not self.graphics and not self.rng:
+                if not self.graphics and not self.rng and self.nic == nic_args('none'):
                     args += ["-global", "virtio-mmio.force-legacy=false"]
                 args += ["-blockdev", json.dumps({"driver": "file", "node-name": "cyxfile", "filename": str(self.disk), "read-only": self.disk_readonly}),
                          "-blockdev", json.dumps({"driver": "raw", "node-name": "cyxdisk", "file": "cyxfile", "read-only": self.disk_readonly}),
@@ -231,6 +250,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--elf', type=Path)
     parser.add_argument('--disk', type=Path, help='Existing dedicated raw disk; save with guest storage checkpoint')
+    parser.add_argument('--net', choices=('none', 'user'), default='none',
+                        help='user: attach virtio-net on QEMU user networking (DHCP 10.0.2.15/24)')
     parser.add_argument('--output', type=Path, default=ROOT / 'artifacts' / ('shell-' + str(time.time_ns())))
     args = parser.parse_args()
     if not sys.stdin.isatty():
@@ -241,7 +262,7 @@ def main():
         from build import build
         elf = build('release', selftest=False)
     print('CyxiaOS ARM guest console. Ctrl+] exits QEMU. Use storage checkpoint to save to an attached disk.', flush=True)
-    with Guest(elf, args.output, disk=args.disk) as guest:
+    with Guest(elf, args.output, disk=args.disk, net=args.net) as guest:
         boot = guest.until(b'cyxia:/> ')
         guest.state('running', shell_ready=True)
         sys.stdout.buffer.write(boot)
