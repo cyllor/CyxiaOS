@@ -9,6 +9,10 @@ tls = ["dep:cyxia-contracts", "dep:rustls", "dep:ring", "dep:getrandom", "smoltc
 # Bounded native Ethernet/IPv4/TCP. The TLS feature includes the SEC-N
 # NativeSocket implementation over this stack.
 smoltcp = ["dep:smoltcp", "dep:cyxia-driver-virtio"]
+# Candidate (G1-pending) DHCPv4 client for the opt-in v0303 application network
+# slice only. Adds smoltcp's dedicated DHCP dispatch path (UDP 67/68); never the
+# general UDP socket. The SEC-N closure above stays unchanged.
+dhcpv4 = ["smoltcp", "smoltcp/socket-dhcpv4"]
 
 [[test]]
 name = "virtio_custody"
