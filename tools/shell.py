@@ -20,7 +20,8 @@ from transport import FrameDecoder
 from check_elf import boot_profile
 
 
-NIC_MAC = '02:00:00:00:00:01'
+# Must equal the native driver's expected MAC (net_device::NATIVE_MAC).
+NIC_MAC = '52:54:00:12:34:56'
 
 
 def nic_args(net):

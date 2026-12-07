@@ -91,7 +91,7 @@ class LauncherNic(unittest.TestCase):
         from shell import nic_args
         args = nic_args('user')
         self.assertIn('user,id=net0', args)
-        self.assertIn('virtio-net-device,netdev=net0,mac=02:00:00:00:00:01', args)
+        self.assertIn('virtio-net-device,netdev=net0,mac=52:54:00:12:34:56', args)
         self.assertNotIn('-nic', args)
 
     def test_unknown_mode_rejected(self):
