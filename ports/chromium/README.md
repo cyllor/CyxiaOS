@@ -1,0 +1,58 @@
+# Chromium source port — V0.30.3 foundation
+
+这是 [V0.30.3 浏览器移植方案](../../docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) 的首个实现增量，路线为 AArch64、Chromium `SOURCE_PORT`、多进程 `content_shell`、软件呈现及 CyxiaOS 原生沙箱。代码基线是 `6c3899fc0e9536d385507f19fbfa556a02b74888`；它保留软件版本 `0.20.0-dev`，设计版号不充当软件发布号。
+
+当前交付包含真实上游 V8 补丁、固定源码切片的准备工具，以及接入现有 AArch64 原生角色加载/分派路径的受保护 ABI 选择。**尚未生成 Chromium/V8 完整目标二进制，也未在 CyxiaOS 运行浏览器。** 本目录的来源绑定是实施记录，不把冻结设计包中的 38 个候选字段或 124 个运行场景改成通过。
+
+## 来源与补丁
+
+固定 Chromium `158.0.8127.107` / `03768130ff041b65ae5b9ec12e4f1902756ffb44`，V8 `87d7094b57ea42ac78cc43b88db46808eca9829f`。来源、原始字节摘要、补丁及产出摘要由 [upstream.lock.json](upstream.lock.json) 和 [source_inventory.json](source_inventory.json) 维护；获取的上游文件保留原有版权头。
+
+V8 补丁新增默认关闭的 `v8_cyxiaos_require_secure_sandbox` 构建选择。开启时要求固定的 Linux ABI / AArch64 源码移植配置，并把完整 V8 sandbox 预留要求固定在编译路径：不能借运行时 flag 放行 partial reservation，不能在完整预留失败后降级。默认关闭时保留原上游行为。该选项不等于 CyxiaOS 原生进程沙箱或 JIT 发布接口已经实现。
+
+当前普通 Linux/AArch64 V8 配置需要 **1,376 GiB** 的完整预留：1 TiB sandbox、前后各 64 GiB guard、224 GiB trailing guard。参考平台的 39-bit EL0 总空间为 512 GiB，既有匿名窗口为 192 GiB；这个组合不能放行。补丁选择明确拒绝，后续须形成经过安全和平台验证的新 VA/Profile。不能借 Android/ChromeOS 宏、关闭 V8 sandbox 或静默缩小范围消除这一缺口。
+
+## 原生 ABI 分派增量
+
+`crates/kernel-core/src/security/syscall_binding.rs` 提供内部类型化绑定；现有角色注册所有者仍负责包验证、主体代际、地址空间、调度所有权和退休。`LifecycleBinding`、`role_loader` 与 `signed_resident` 消费这个绑定，在解释调用号之前核对受保护的当前状态。
+
+- Native ABI v3 的 19 个调用及其参数、保留位、权限检查继续使用原实现。
+- Linux/AArch64 分支目前没有可用的生产包加载入口或系统调用后端；内部拒绝路径返回 Linux `-ENOSYS`，不尝试 Native v3 或历史 `NativeOs` 表。
+- `0x40`、`0x50`、用户提供的寄存器、ELF 标签和角色字符串均不能改变已安装的 ABI；CPU 编号不作为本绑定的授权来源。
+- 当前接口是 Rust 内部契约，没有新增 syscall 号码、外部 wire 格式或旧 `reserved` 含义。
+
+这完成的是浏览器/LAC 前置接口的一部分。它不等于已接通 Linux 进程，也不构成 BR-18/BP-T18 的完整原生沙箱验收。
+
+## 构建与验证入口
+
+从仓库根目录运行以下命令，每轮选择新的输出目录。`fetch-slice` 是显式联网动作，示例指定官方 GitHub 镜像；省略 `--source` 则使用固定 Gitiles 来源，工具不会自动切换。其余步骤离线运行。
+
+```sh
+python3 -B tools/chromium_port.py fetch-slice --source github-mirror --output artifacts/chromium/reproduce-fetch
+python3 -B tools/chromium_port.py verify --source-root artifacts/chromium/reproduce-fetch/source
+python3 -B tools/chromium_port.py prepare --source-root artifacts/chromium/reproduce-fetch/source --output artifacts/chromium/reproduce-prepared
+python3 -B tests/host/test_chromium_sandbox_flow.py --source-root artifacts/chromium/reproduce-prepared/source --report artifacts/chromium/reproduce-sandbox-flow.json -v
+python3 -B -m unittest tests.host.test_chromium_port -v
+python3 -B tools/chromium_port.py build-plan
+```
+
+准备动作针对固定的 34 份原件导出新切片，实际应用补丁并核对全部产出字节；不会把该切片当作完整 Chromium checkout，也不执行上游 hooks。`build-plan` 输出 GN 参数、构建命令和当前缺失前置，不执行构建。V8 测试需要 `g++`；它编译实际初始化方法体及受控接缝，完整 V8 构建另行验证。
+
+内核改动的定向验证入口为：
+
+```sh
+cargo test --locked --offline -p cyxia-kernel-core --lib security::syscall_binding
+cargo test --locked --offline -p cyxia-kernel-core --features v0302-candidate
+cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v0302-candidate
+```
+
+使用仓库 CI 固定的 Rust 1.95.0，并预先获取 `Cargo.lock` 中的依赖及相应 target。首次准备依赖的联网动作和后续离线构建应分别记录。完整命令、实际结果及证据边界见 [首批实施记录](../../docs/implementation/v0303-chromium-port-foundation.md)。
+
+## 下一个可执行增量
+
+1. 冻结实际 AArch64 loader/libc/libc++/依赖闭包和 BrowserProfile，形成可链接的目标 SDK。
+2. 完成与所选 V8 一致的大地址空间、按需物理提交和有限元数据预算；落实全部 JIT 写入、发布、修改与退休接点。
+3. 在原生进程所有者接入 Linux 包加载与受限服务入口，实现进程派生、继承净化及不可绕过的沙箱安装。
+4. 达到相应出口后才构建并运行多进程 `content_shell`，随后接入软件显示、网络、输入和资料工作流。
+
+宿主行为测试、目标内核链接、原生运行及实体缓存验证分别记账。`--no-sandbox`、`--single-process`、宿主 Linux 启动或 `jitless` 演示不能代替设计要求的浏览器运行结果。

@@ -34,6 +34,7 @@ pub mod memory;
 pub mod network;
 pub mod process;
 pub mod syscall;
+pub mod syscall_binding;
 pub mod syscall_v3;
 pub mod verdict_v4;
 

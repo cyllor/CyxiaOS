@@ -19,3 +19,6 @@ docs/design/v0.30.3/CyxiaOS-V0.30.3_完整合订设计.md whitespace=-blank-at-e
 docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md whitespace=-blank-at-eol
 docs/design/v0.30.3/05_浏览器移植/history/cyxaudit-r0.1.md whitespace=-blank-at-eol
 docs/design/v0.30.3/05_浏览器移植/history/proposal-r0.1.md whitespace=-blank-at-eol,-blank-at-eof
+# This fixed upstream patch contains literal single-space blank context lines.
+# git apply --whitespace=error-all still checks its actual added source lines.
+ports/chromium/patches/v8/0001-cyxiaos-require-full-sandbox.patch whitespace=-blank-at-eol,-blank-at-eof

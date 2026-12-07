@@ -30,6 +30,10 @@ python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/
 
 主包修订为 `browser-port-integration-r1`，同步 Markdown/Word、相关分册、治理附件、合订本及清单；合入前快照和原审计保留，静态校验不提升正式工程门。[浏览器方案](docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) · [验证计划](docs/design/v0.30.3/05_浏览器移植/verification_plan.json) · [合入与复现](docs/implementation/v0303-browser-port-integration.md)
 
+### Chromium 首批实现
+
+已开始按该设计实施：固定 Chromium/V8 来源，提供真实 V8 沙箱预留补丁和源码准备工具，并把受保护 ABI 选择接入 AArch64 原生角色注册与分派路径。当前交付为 B0/B1 的有界实现增量；完整 Chromium 构建、Linux 包准入和浏览器原生运行尚未完成。源码、复现命令、验证范围和下一步缺口见 [Chromium 移植入口](ports/chromium/README.md) 与 [首批实施记录](docs/implementation/v0303-chromium-port-foundation.md)。
+
 ## V0.30.2 单机开发候选
 
 当前开发分支支持单核与多核启动。本机网络提供认证只读 Echo，集群节点、传输、计费及远端任务入口已从可构建配置中退役。旧介质按原格式做离线识别，新统一卷使用八个本机系统对象。 [V0.30.2 实现与验证](docs/implementation/v0302-refactor.md)

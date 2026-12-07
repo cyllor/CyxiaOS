@@ -1,0 +1,409 @@
+{
+  "schema_version": 1,
+  "retrieved_at": "2026-12-08",
+  "entries": [
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "DEPS",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/DEPS",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/DEPS",
+      "git_blob_sha": "d4bbab8a0b91458e39dc214f54441e05e87302b8",
+      "sha256": "8cd97bf5d05e75580f6e69d24ddbd8cb2a53570e05ff4f58950fd02332c511dc",
+      "bytes": 191941
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "content/shell/BUILD.gn",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/content/shell/BUILD.gn",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/content/shell/BUILD.gn",
+      "git_blob_sha": "8b637148169c240b17fe3e2091645d752074bb51",
+      "sha256": "cc8607b11c8895a384aaa3f4ededb08f82794fd71a09474ab86ae2eada772e65",
+      "bytes": 38602
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "build/config/ozone.gni",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/config/ozone.gni",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/config/ozone.gni",
+      "git_blob_sha": "f75adeef2d9f635f971da1c2eb2dbf334134babe",
+      "sha256": "eadbb83efa2c1f06b3684eeb513d2fba0297ff53f02ab0ba385cbfdcb7a2880f",
+      "bytes": 3930
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "tools/clang/scripts/update.py",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/tools/clang/scripts/update.py",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/tools/clang/scripts/update.py",
+      "git_blob_sha": "a8bfafb0d8e40319a5de4cd40492d0084003e07e",
+      "sha256": "2b1df80b299dcda2d2351251dedef222a52a56bd3f4b977ce171d58897f34cfa",
+      "bytes": 14960
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "build/linux/sysroot_scripts/sysroots.json",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/linux/sysroot_scripts/sysroots.json",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/linux/sysroot_scripts/sysroots.json",
+      "git_blob_sha": "177e3e11e7e9dc037bdea240e4a00d790083766d",
+      "sha256": "342c30d7655acf687baa8febcbb1117765a4ec2dd1baf742197c20eb47644ca7",
+      "bytes": 2835
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "sandbox/policy/linux/sandbox_linux.cc",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/sandbox/policy/linux/sandbox_linux.cc",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/sandbox/policy/linux/sandbox_linux.cc",
+      "git_blob_sha": "7e1dfcd1732a7fa15450f9a17de17ebcbc256e3e",
+      "sha256": "35c62d065e2f2f8eab5cfe9d75c83c6285581ffac9d3f23be710652eb7736567",
+      "bytes": 23580,
+      "inspected_symbols": [
+        "SandboxLinux::PreinitializeSandbox",
+        "SandboxLinux::InitializeSandbox",
+        "SandboxLinux::StartSeccompBPF"
+      ]
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "content/zygote/zygote_main_linux.cc",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/content/zygote/zygote_main_linux.cc",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/content/zygote/zygote_main_linux.cc",
+      "git_blob_sha": "7565fb0641dc44c78f583c5e759af67ba15c2eff",
+      "sha256": "fd674e4477fe0b686b942a5fbf50eb9c890c8306dd758a4cd4518ec5c4322c91",
+      "bytes": 8373,
+      "inspected_symbols": [
+        "ZygoteMain",
+        "EnterLayerOneSandbox"
+      ]
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "BUILD.gn",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/BUILD.gn",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/BUILD.gn",
+      "git_blob_sha": "d0531ca88958cabd830c45dd8ee4248c7d3ffbac",
+      "sha256": "5af036de65dae2f993abf6d472b5d0097a0626337124b672a173c7061eb871f6",
+      "bytes": 326902
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "include/v8-internal.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/include/v8-internal.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/include/v8-internal.h",
+      "git_blob_sha": "2c9ab67760bcb423c44ca601b4258b05b76488fb",
+      "sha256": "dff56cf6ae6757e195a959c992b437cb6490081f022545bb3761e50cafa92f32",
+      "bytes": 77825,
+      "inspected_symbols": [
+        "kSandboxSize",
+        "kSandboxAlignment",
+        "kSandboxGuardRegionSize",
+        "kAdditionalTrailingGuardRegionSize",
+        "kPtrComprCageReservationSize"
+      ]
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/sandbox/sandbox.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/sandbox/sandbox.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/sandbox/sandbox.cc",
+      "git_blob_sha": "717b7213ffb0fc39b95dc04f8756b45ca8b46323",
+      "sha256": "cfd7ded0597364e15a6980ce9144b4f3bf718542b6bb5ab3fa4c65c7b91a01f6",
+      "bytes": 28227,
+      "inspected_symbols": [
+        "Sandbox::Initialize(Platform*, VirtualAddressSpace*)",
+        "DetermineAddressSpaceLimit",
+        "Sandbox::InitializeAsPartiallyReservedSandbox",
+        "Sandbox::FinishInitialization"
+      ]
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/common/code-memory-access-inl.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/common/code-memory-access-inl.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/common/code-memory-access-inl.h",
+      "git_blob_sha": "959227786f0dcd6d59014f6f697b79e9fb515aef",
+      "sha256": "0d9c74d392f41f64d155eadf8e4e2cbae2e9ddab2b7396eaa741e98aab9ec85a",
+      "bytes": 14134,
+      "inspected_symbols": [
+        "RwxMemoryWriteScope::IsSupported",
+        "RwxMemoryWriteScope::SetWritable",
+        "RwxMemoryWriteScope::SetExecutable",
+        "WritableJitAllocation::CopyCode"
+      ]
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/codegen/arm64/cpu-arm64.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/arm64/cpu-arm64.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/arm64/cpu-arm64.cc",
+      "git_blob_sha": "50715ebcb8b210b2ce6f8276932e6490d0258e3a",
+      "sha256": "578dfb0b43604cdceca77d24d704019041c6c5312d66f3bfa3a095f5bc7054c9",
+      "bytes": 4943,
+      "inspected_symbols": [
+        "CpuFeatures::FlushICache",
+        "CacheLineSizes"
+      ]
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "ui/ozone/ozone.gni",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/ui/ozone/ozone.gni",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/ui/ozone/ozone.gni",
+      "git_blob_sha": "608f5a82d887a1ffcaef9b7811316eb80f8c7b9f",
+      "sha256": "6916805b2434f89589f88cc6b8c1d74e16aebdd8394176917ef05d17d0b823de",
+      "bytes": 423
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "content/app/content_main_runner_impl.cc",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/content/app/content_main_runner_impl.cc",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/content/app/content_main_runner_impl.cc",
+      "git_blob_sha": "5efc20926c9e3350f802c681206b8bac4407eb3c",
+      "sha256": "2c37183a2e0ad673c68019c18a9906b8e81849ccdae2e55d7350d07958403516",
+      "bytes": 58849
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "content/zygote/zygote_linux.cc",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/content/zygote/zygote_linux.cc",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/content/zygote/zygote_linux.cc",
+      "git_blob_sha": "da555a1907755d4a85810747d693a49a4a5d4ca5",
+      "sha256": "9e9b398cbe6d77f7c33d6b90260348eebc74f6e0298878a7fe8c8e4e79786212",
+      "bytes": 24015
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "sandbox/policy/sandbox.cc",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/sandbox/policy/sandbox.cc",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/sandbox/policy/sandbox.cc",
+      "git_blob_sha": "1ba20dade5a950c772feaded329d6a5a2d771c89",
+      "sha256": "995cfaa6e056e20798f37d3036ae2a0e8545a78a4d6cd8407177915f05e05ddd",
+      "bytes": 5443
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "docs/linux/build_instructions.md",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/docs/linux/build_instructions.md",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/docs/linux/build_instructions.md",
+      "git_blob_sha": "c444bd1fc095db30d2d162f02a36ab3ff9e1ee2a",
+      "sha256": "e626e291dd5a9f0648ac12a54324ad5cf7a215ec13dee45f7570da8d7338fdc6",
+      "bytes": 35323
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "build/config/ui.gni",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/config/ui.gni",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/config/ui.gni",
+      "git_blob_sha": "9b879a7e4c080798a79a06c1b54c9b4159781e51",
+      "sha256": "9e53423f68f869a6110b906749e6d8ea9c8b93b775626b1a742e0570adcd26e1",
+      "bytes": 1830
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "build/config/sysroot.gni",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/config/sysroot.gni",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/config/sysroot.gni",
+      "git_blob_sha": "e7aaa18479d47958d6407f4d22bbe7ea939e1f92",
+      "sha256": "321f44b7a38a780fda2796c6fef5b80e04fbffbc551d9bea35b57fb14c3c7a0a",
+      "bytes": 2725
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "build/config/c++/c++.gni",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/config/c++/c++.gni",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/config/c%2B%2B/c%2B%2B.gni",
+      "git_blob_sha": "cd07de0717f3846f1060848cfd1c21c7f4342a4d",
+      "sha256": "19fe86f58887317c952a29678d201789af43fd0994e5e8609e5b6ed3e82945dd",
+      "bytes": 8834
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/base/platform/platform-posix.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/base/platform/platform-posix.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/base/platform/platform-posix.cc",
+      "git_blob_sha": "f8c5b3e5a5cdbe2cf23feb339531354b0d7c4bb3",
+      "sha256": "aeb86fdbe0f1f8366e01ad35febb75f747277174f2a33e15ad6ae34742dcfedd",
+      "bytes": 48904,
+      "inspected_symbols": [
+        "OS::Allocate",
+        "OS::SetPermissions",
+        "OS::RecommitPages",
+        "OS::DecommitPages"
+      ]
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/base/platform/platform-linux.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/base/platform/platform-linux.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/base/platform/platform-linux.cc",
+      "git_blob_sha": "e299b03dc7335926ba9f785ae6cf3e0bbe16a91a",
+      "sha256": "97a5334a993f3af4adc7c9fc86e5eb75f1bee7dea8f83a39da1b3683af91021f",
+      "bytes": 14461
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/heap/code-range.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/heap/code-range.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/heap/code-range.cc",
+      "git_blob_sha": "2035801ea6f8e4627a91b9cce5b69a6cd361370f",
+      "sha256": "04aed2f014739d152986e835facc4e642a7d7398c7925b7a17019b9af5cb90a0",
+      "bytes": 27383,
+      "inspected_symbols": [
+        "CodeRange::InitReservation"
+      ]
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/common/code-memory-access.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/common/code-memory-access.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/common/code-memory-access.h",
+      "git_blob_sha": "7dbaa89748a8be6ad7eee59e3a0c196b6be9f5e9",
+      "sha256": "680be0454500976e88475bf4ae418d955e5c7ae2368ef3e0f10ff70f49d20332",
+      "bytes": 26048
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/wasm/wasm-code-manager.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/wasm-code-manager.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/wasm-code-manager.cc",
+      "git_blob_sha": "36815750ecef3282466e782e30ce770350768377",
+      "sha256": "82c93a868e3db2573bc8239a109de0665edb7578745c41f664292fa37fe4da99",
+      "bytes": 130299
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/flags/flag-definitions.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/flags/flag-definitions.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/flags/flag-definitions.h",
+      "git_blob_sha": "100223f13fece8da39a9a58d57d48f6a092807cf",
+      "sha256": "91cb528d2d1424dec4c30e3ae4f965cff62f1ae29620d6f029b42d6717bd36ef",
+      "bytes": 216536,
+      "inspected_symbols": [
+        "sandbox_prohibit_insecure_mode"
+      ]
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "gni/v8.gni",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/gni/v8.gni",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/gni/v8.gni",
+      "git_blob_sha": "d4b4ac3a8f5c9a6968cdf6ea0d9304e41b0e404b",
+      "sha256": "0e83a48b393460f7e6b1e3334f8e1926b34487166edbe89a80166c9e7a01709c",
+      "bytes": 21516
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "gni/snapshot_toolchain.gni",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/gni/snapshot_toolchain.gni",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/gni/snapshot_toolchain.gni",
+      "git_blob_sha": "37ed262640d048a6fa5923279ae0388c1c0ae766",
+      "sha256": "a991fe1579543cc75e60335b7a0f8e9c95a52956406004aa8528aeb4787ec3d7",
+      "bytes": 5765
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "include/v8-platform.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/include/v8-platform.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/include/v8-platform.h",
+      "git_blob_sha": "96ed8e66107f14c29615ebfde591d882c9dae5bf",
+      "sha256": "350d888ae07e6e314d9d61843e8ca37cef566a90e4e395c7ee4d94f98b0b3e19",
+      "bytes": 58661
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/libplatform/default-platform.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/libplatform/default-platform.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/libplatform/default-platform.h",
+      "git_blob_sha": "a886536fe87ae4d7bd9280fc5e16f05ed55bb860",
+      "sha256": "f98b9e57c4ad3e0e6d097bd0047c8d6e14ffcd719a3921707d607fe5b1ab6d68",
+      "bytes": 4430
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "build/toolchain/toolchain.gni",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/toolchain/toolchain.gni",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/toolchain/toolchain.gni",
+      "git_blob_sha": "9aafac89f7fc34b817a35bd0b1fd7f8bd9ba981b",
+      "sha256": "924cfc2b735e8cfa96c71b213a87e130ec675997ca6ca968b4769cfd855a16fe",
+      "bytes": 5022
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/libplatform/default-platform.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/libplatform/default-platform.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/libplatform/default-platform.cc",
+      "git_blob_sha": "0e6e9611c3662eace1c73c875d4c864e519bf13d",
+      "sha256": "bc5bbe8a9e20606b385af2a22dab19207ed4af4878bc8e9a86a7f99fd5ce0abb",
+      "bytes": 11194
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "build/config/v8_target_cpu.gni",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/config/v8_target_cpu.gni",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/config/v8_target_cpu.gni",
+      "git_blob_sha": "6c41226a657e9ec369ee1e897daad1412c61e5a2",
+      "sha256": "a889740994c041e96d049eacf51673e598e967ffa85f21a667dc9b2610be17a8",
+      "bytes": 2692
+    },
+    {
+      "repository": "chromium",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "path": "build/toolchain/linux/BUILD.gn",
+      "source_url": "https://chromium.googlesource.com/chromium/src/+/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/toolchain/linux/BUILD.gn",
+      "mirror_url": "https://github.com/chromium/chromium/blob/03768130ff041b65ae5b9ec12e4f1902756ffb44/build/toolchain/linux/BUILD.gn",
+      "git_blob_sha": "fa3d1ba0cb4ea11312bf94cf482e0152f59225e4",
+      "sha256": "663b6cb9f1e12073e4e9313047bb8945e10a502f9461c13274e4d7fb94fd5ddb",
+      "bytes": 7304
+    }
+  ],
+  "postimages": [
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "BUILD.gn",
+      "sha256": "5806f83c751905f6617d566d9ac4fa34026994b8762086787063a8806a811f9d",
+      "bytes": 327597
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/sandbox/sandbox.cc",
+      "sha256": "55a7760ad2dca1f568763e0bcce8457b22fec6cafac1a0c24cdf7ec79c03afe8",
+      "bytes": 28850
+    }
+  ],
+  "inspection_scope": "Pinned source inventory for the first source-port slice; no Chromium build or target execution.",
+  "source_bytes_verified": "Each UTF-8 source copy matches the upstream Git blob SHA-1; SHA-256 additionally recorded.",
+  "jit_integration_state": "INCOMPLETE: source entry points inspected; native publication/rewrite/retirement remain UNBOUND."
+}

@@ -1,0 +1,175 @@
+name: Chromium port foundation
+
+on:
+  push:
+    branches: ['work/v0303-*', 'work/v0302-unified-cpu-refactor']
+    paths:
+      - 'ports/chromium/**'
+      - 'tools/chromium_*.py'
+      - 'tests/host/test_chromium_*.py'
+      - 'tests/host/chromium_sandbox_flow_harness.cc.in'
+      - 'crates/kernel-core/src/security/syscall_binding*'
+      - 'crates/kernel-core/src/security/syscall_binding/**'
+      - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
+      - 'kernel/src/arch/aarch64/production/role_loader.rs'
+      - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'tools/test_v19_native_security_source.py'
+      - '.github/workflows/chromium-port-foundation.yml'
+  pull_request:
+    paths:
+      - 'ports/chromium/**'
+      - 'tools/chromium_*.py'
+      - 'tests/host/test_chromium_*.py'
+      - 'tests/host/chromium_sandbox_flow_harness.cc.in'
+      - 'crates/kernel-core/src/security/syscall_binding*'
+      - 'crates/kernel-core/src/security/syscall_binding/**'
+      - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
+      - 'kernel/src/arch/aarch64/production/role_loader.rs'
+      - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'tools/test_v19_native_security_source.py'
+      - '.github/workflows/chromium-port-foundation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  source-and-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bind source and test source preparation
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/chromium-ci
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD HEAD^{tree} > artifacts/chromium-ci/source.txt
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_port tools.test_v19_native_security_source \
+            2>&1 | tee artifacts/chromium-ci/python-tests.log
+      - name: Fetch fixed source files and apply the real patch
+        run: |
+          set -euo pipefail
+          python3 -B tools/chromium_port.py fetch-slice --source github-mirror \
+            --output artifacts/chromium-ci/fetched > artifacts/chromium-ci/fetch.json
+          python3 -B tools/chromium_port.py verify \
+            --source-root artifacts/chromium-ci/fetched/source > artifacts/chromium-ci/verify.json
+          python3 -B tools/chromium_port.py prepare \
+            --source-root artifacts/chromium-ci/fetched/source \
+            --output artifacts/chromium-ci/prepared > artifacts/chromium-ci/prepare.json
+          python3 -B tests/host/test_chromium_sandbox_flow.py \
+            --source-root artifacts/chromium-ci/prepared/source \
+            --report artifacts/chromium-ci/sandbox-flow.json -v \
+            2>&1 | tee artifacts/chromium-ci/sandbox-flow.log
+          python3 -B tools/chromium_port.py build-plan > artifacts/chromium-ci/build-plan.json
+      - name: Run native core host regression
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --component rustfmt
+          cargo fetch --locked
+          cargo fmt --all -- --check
+          cargo test --locked --offline -p cyxia-kernel-core --features v0302-candidate \
+            2>&1 | tee artifacts/chromium-ci/kernel-core.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: chromium-foundation-host-${{ github.sha }}
+          path: |
+            artifacts/chromium-ci/*.json
+            artifacts/chromium-ci/*.log
+            artifacts/chromium-ci/*.txt
+            artifacts/chromium-ci/fetched/receipt.json
+            artifacts/chromium-ci/prepared/receipt.json
+          retention-days: 14
+
+  native-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare the fixed Rust and Clang tools
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/chromium-native
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD HEAD^{tree} > artifacts/chromium-native/source.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update \
+            --target aarch64-unknown-none-softfloat
+          cargo fetch --locked
+          python3 -B - <<'PY'
+          import hashlib, json, tarfile, urllib.request
+          from pathlib import Path
+          tool = json.loads(Path('ports/chromium/upstream.lock.json').read_text())['tools']['clang']
+          archive = Path('artifacts/chromium-native/clang.tar.xz')
+          url = 'https://commondatastorage.googleapis.com/' + tool['bucket'] + '/' + tool['object_name']
+          digest = hashlib.sha256()
+          size = 0
+          with urllib.request.urlopen(url, timeout=60) as response, archive.open('wb') as output:
+              while chunk := response.read(1024 * 1024):
+                  size += len(chunk)
+                  if size > tool['archive_bytes']:
+                      raise ValueError('Clang archive exceeds the fixed bound')
+                  output.write(chunk)
+                  digest.update(chunk)
+          if size != tool['archive_bytes'] or digest.hexdigest() != tool['archive_sha256']:
+              raise ValueError('Clang archive identity mismatch')
+          with tarfile.open(archive) as package:
+              package.extractall('artifacts/chromium-native/clang', filter='data')
+          archive.unlink()
+          PY
+      - name: Link the ordinary AArch64 candidate
+        run: |
+          set -euo pipefail
+          cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+            --features v0302-candidate --message-format=json-render-diagnostics \
+            > artifacts/chromium-native/default-build.jsonl 2> artifacts/chromium-native/default-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/default.elf
+      - name: Compile the real catalog and deferred syscall consumer
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          python3 -B tools/chromium_native_compile_fixture.py --output artifacts/chromium-native/fixture \
+            --clang "$CYXIA_CC" --rustc "$(command -v rustc)" --with-task-services \
+            > artifacts/chromium-native/fixture.json
+          CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$PWD/artifacts/chromium-native/fixture/catalog" \
+            cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+              --features v0302-candidate,prototype-memory --message-format=json-render-diagnostics \
+              > artifacts/chromium-native/catalog-build.jsonl 2> artifacts/chromium-native/catalog-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/catalog.elf
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path('artifacts/chromium-native/catalog-build.jsonl').read_text().splitlines()]
+          cfgs = {cfg for row in rows if row.get('reason') == 'build-script-executed'
+                  and 'cyxia-kernel' in row.get('package_id', '') for cfg in row['cfgs']}
+          expected = {'cyxia_startup_catalog', 'cyxia_signed_resident', 'cyxia_business_package', 'cyxia_business_task_services'}
+          if not expected.issubset(cfgs):
+              raise ValueError('Actual kernel build did not compile the expected protected dispatch consumers')
+          Path('artifacts/chromium-native/cfg-coverage.json').write_text(json.dumps({'expected': sorted(expected), 'actual': sorted(cfgs), 'guest_execution': False}, indent=2) + '\n')
+          PY
+          sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
+          rustc -vV > artifacts/chromium-native/rustc.txt
+          "$CYXIA_CC" --version > artifacts/chromium-native/clang.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: chromium-foundation-native-build-${{ github.sha }}
+          path: |
+            artifacts/chromium-native/*.json
+            artifacts/chromium-native/*.jsonl
+            artifacts/chromium-native/*.log
+            artifacts/chromium-native/*.txt
+            artifacts/chromium-native/*.sha256
+            artifacts/chromium-native/*.elf
+            artifacts/chromium-native/fixture/
+          retention-days: 14
