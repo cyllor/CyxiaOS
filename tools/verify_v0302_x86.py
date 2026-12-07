@@ -52,6 +52,17 @@ def verify_control_state(serial: bytes, mode: str) -> None:
     pc.require(observed == [expected], f"expected one x86 control state for {mode}, got {observed!r}")
 
 
+def verify_final_control_state(raw: bytes, mode: str, count: int) -> None:
+    """Fixed-mode candidate only: no authorized attachment transition in this run."""
+    pc.require(mode in ("on", "off"), "invalid control plane expectation")
+    enabled = b"true" if mode == "on" else b"false"
+    expected = CONTROL_LABEL + b" enabled=" + enabled + b" attachment=absent"
+    parts = raw.split(b"\n")
+    pc.require(CONTROL_LABEL not in parts[-1], "unterminated control state")
+    observed = [line.removesuffix(b"\r") for line in parts[:-1] if CONTROL_LABEL in line]
+    pc.require(observed == [expected] * count, "invalid final control state receipts")
+
+
 class Serial:
     def __init__(self, vm, timeout):
         self.vm = vm
@@ -150,7 +161,7 @@ def finish_host(serial, result, stderr_path):
                "QEMU host cleanup did not complete as requested")
 
 
-def execute(binary, image, output, cpus, disk, timeout, check, *, control_plane, final_check=None):
+def execute(binary, image, output, cpus, disk, timeout, check, *, control_plane, final_check=None, control_records=1):
     output.mkdir()
     argv = os_x86.launch_argv(binary, image, cpus=cpus, disk=disk)
     result = {"cpus": cpus, "command": argv, "status": "FAIL"}
@@ -176,8 +187,10 @@ def execute(binary, image, output, cpus, disk, timeout, check, *, control_plane,
             (output / "uart.log").write_bytes(serial.capture)
         if "error" not in result and "cleanup_error" not in result:
             try:
+                raw = bytes(serial.capture)
+                verify_final_control_state(raw, control_plane, control_records)
                 if final_check is not None:
-                    final_check(bytes(serial.capture), result)
+                    final_check(raw, result)
                 result.update(status="PASS", control_plane=control_plane, control_rpc_attached=False)
             except (OSError, ValueError) as error:
                 result["error"] = str(error)
@@ -245,9 +258,18 @@ def verify_business_terminal(raw, cpus, control_plane):
                and len(lines[headers[0]]) > len(prefix) and max(exits.values()) < headers[0] < end,
                "invalid AI report boundary")
     pc.require(lines.index(POSIX_OK) < exits[1], "POSIX success not before its exit")
+    # Fixed posix-pair fixture: bind the producer's role record to the
+    # already-required exit identities, without treating it as owner proof.
+    pair_label = b"USER IPC pair"
+    pair_expected = b"USER IPC pair server=2 client=3 memory AI_DIRECT model=8193"
+    pairs = [(i, line) for i, line in enumerate(lines) if pair_label in line]
     if cpus > 1:
-        pc.require(exits[1] < lines.index(IPC_SERVER_OK) < exits[2]
-                   and exits[1] < lines.index(IPC_CLIENT_OK) < exits[3], "IPC role terminal order invalid")
+        pc.require(len(pairs) == 1 and pairs[0][1] == pair_expected,
+                   "invalid IPC role pair receipt")
+        pc.require(exits[1] < pairs[0][0] < lines.index(IPC_SERVER_OK) < exits[2]
+                   and pairs[0][0] < lines.index(IPC_CLIENT_OK) < exits[3], "IPC role terminal order invalid")
+    else:
+        pc.require(not pairs, "unexpected IPC role pair receipt")
     report = b"\n".join(lines[headers[0]:end + 1]) + b"\n"
     verify_control_state(report, control_plane)
     # Reject receipt labels outside the complete report as well as duplicates within it.
@@ -302,7 +324,7 @@ def run_case(binary: str, image: Path, output: Path, cpus: int, timeout: float,
                        "final disk differs from the durable receipt")
 
     return execute(binary, image, output, cpus, disk, timeout, check,
-                   control_plane=control_plane, final_check=final_check)
+                   control_plane=control_plane, final_check=final_check, control_records=2)
 
 
 def recovery(binary, image, output, disk, receipt, timeout, *, control_plane):
@@ -329,6 +351,8 @@ def recovery(binary, image, output, disk, receipt, timeout, *, control_plane):
         pc.require(len(records) == 1 and raw.count(b"STORAGE_RECOVERED") == 1
                    and tuple(map(int, records[0])) == (receipt["generation"], receipt["slot"]),
                    "final UART recovery receipt differs from the committed generation and slot")
+        pc.require(b"STORAGE_ERROR" not in raw, "storage error in final recovery UART")
+        pc.require(PROMPT.startswith(raw.rsplit(b"\n", 1)[-1]), "unterminated recovery UART record")
 
     runs = [execute(binary, image, output / "cold-reboot", 4, disk, timeout, reopen,
                     control_plane=control_plane, final_check=final_reopen)]
@@ -345,8 +369,9 @@ def recovery(binary, image, output, disk, receipt, timeout, *, control_plane):
     clone_digest = pc.sha(clone)
     def final_reject(raw, result):
         pc.require(b"STORAGE_RECOVERED" not in raw, "corrupt header was accepted in final UART")
-        lines = raw.split(b"\n")[:-1]
-        pc.require([line.removesuffix(b"\r") for line in lines if b"STORAGE_ERROR" in line]
+        parts = raw.split(b"\n")
+        pc.require(PROMPT.startswith(parts[-1]), "unterminated rejection UART record")
+        pc.require([line.removesuffix(b"\r") for line in parts[:-1] if b"STORAGE_ERROR" in line]
                    == [error_marker], "invalid final storage rejection record")
 
     runs.append(execute(binary, image, output / "corrupt-reboot", 4, clone, timeout, reject,

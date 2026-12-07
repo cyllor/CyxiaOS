@@ -81,6 +81,7 @@ class BusinessTerminal(unittest.TestCase):
     def setUp(self):
         self.raw = (b"POSIX EL0 C program: PASS\r\n"
                     b"USER pid=1 Exited code=0 free_pages=64 fault=0x0 far=0x0\r\n"
+                    b"USER IPC pair server=2 client=3 memory AI_DIRECT model=8193\n"
                     b"NATIVE_IPC_CLIENT_PASS\n"
                     b"USER pid=3 Exited code=0 free_pages=56 fault=0x0 far=0x0\n"
                     b"NATIVE_IPC_SERVER_PASS\n"
@@ -95,6 +96,16 @@ class BusinessTerminal(unittest.TestCase):
             with self.subTest(tail=tail):
                 self.assertEqual(v.verify_business_terminal(self.raw + tail, 2, "on")["user_syscalls"],
                                  {0: 2, 1: 3})
+
+    def test_ipc_pair_identity_and_order(self):
+        pair = b"USER IPC pair server=2 client=3 memory AI_DIRECT model=8193\n"
+        without = self.raw.replace(pair, b"")
+        for raw in (without, self.raw.replace(pair, pair.replace(b"server=2 client=3", b"server=3 client=2")),
+                    self.raw.replace(pair, pair.replace(b"server=2", b"server=8")),
+                    self.raw.replace(pair, pair + pair), self.raw.replace(pair, b"NOT " + pair),
+                    without + pair):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                v.verify_business_terminal(raw, 2, "on")
 
     def test_rejects_negation_duplication_truncation_and_late_receipts(self):
         for raw in (self.raw.replace(b"POSIX EL0", b"NOT POSIX EL0"),
@@ -148,6 +159,17 @@ class HostTermination(unittest.TestCase):
         handler = ('def stop(*a):\n os.write(2,f"qemu: terminating on signal 15 from pid {os.getppid()} (python3)\\n".encode())\n'
                    ' os.write(1,b"CONTRADICT\\n")\n sys.exit(0)\nsignal.signal(signal.SIGTERM,stop)')
         self.run_child(handler, "FAIL", late=True)
+
+    def test_late_control_state_cannot_pass(self):
+        for late in (b"\nCYXIA_CONTROL_PLANE enabled=false attachment=absent\n",
+                     b"\nCYXIA_CONTROL_PLANE enabled=true attachment=absent\n",
+                     b"\nCYXIA_CONTROL_PLANE enabled=true attachment=absent"):
+            handler = ('def stop(*a):\n os.write(2,f"qemu: terminating on signal 15 from pid {os.getppid()} (python3)\\n".encode())\n'
+                       f' os.write(1,{late!r})\n sys.exit(0)\nsignal.signal(signal.SIGTERM,stop)')
+            with self.subTest(late=late):
+                result = self.run_child(handler, "FAIL")
+                self.assertTrue(result["host_uart_eof"])
+                self.assertIn("control state", result["error"])
 
     def test_forced_kill_cannot_pass(self):
         result = self.run_child("signal.signal(signal.SIGTERM,signal.SIG_IGN)", "FAIL")
