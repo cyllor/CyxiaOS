@@ -1,10 +1,10 @@
 # V0.30.3 应用网络 Slice 1 实施台账（候选，G1-pending）
 
-状态：**候选实现 + stock QEMU 功能证据**。不宣布任何 G 门通过（G0 REVIEW_PENDING、G1 NOT_READY、G4 NOT_RUN 不变），不宣布 G1/SecurityProfile 冻结。
+**候选实现已完成全分支独立代码评审和 AArch64 stock QEMU 功能验收，固定 12 项全部通过。** G0 为 REVIEW_PENDING，G1 为 NOT_READY，G4 为 NOT_RUN。
 
 - 计划：`docs/superpowers/plans/2026-12-07-v0303-app-net-slice1.md`
-- 规格：`docs/design/v0.30.3/01_功能设计/F07_原生网络与认证隔离.md`（§2.4/§2.4.1/§2.4.2，REF-A53-QEMU-4）；`docs/design/v0.30.3-linux-app-compatibility/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md` §10.2/§10.3/LA-T14
-- 分支：`work/v0303-app-net-slice1-01`（自 `f5c88d21`），未推送、未开 PR
+- 规格：`docs/design/v0.30.3/01_功能设计/F07_原生网络与认证隔离.md`（§2.4/§2.4.1/§2.4.2，REF-A53-QEMU-4）；`docs/design/v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md` §10.2/§10.3/LA-T14
+- 分支：`work/v0303-app-net-slice1-01`（自 `f5c88d21`），跟踪 `github/work/v0303-app-net-slice1-01`
 
 ## 1. 交付物与提交
 
@@ -18,13 +18,14 @@
 | T5 | `fc36b851` | `user/net`（`cyxia-net-user`）：SVC 0x46 客户端库 + `netconfig` EL0 程序 |
 | T4 | `34f2d081` | 内核 opt-in `v0303-app-net`：`production/net_app*.rs`、`sec_n_broker/app_guest.rs`、构建期 profile 暂存、证据字 200..207 |
 | T7 | `964e6c13` | `tools/verify_app_net.py` stock QEMU 功能验收 |
-| T8 | 本文件提交 | 实施台账 |
+| T8 | `c3424f20` | 原实施台账及 P8–P26 裁定 |
+| 合并前复核 | `35ebaba1` | 修复 TCP 生命周期与配额，验证 EL0 被动打开，固定验收分母 |
 
 ## 2. §10.2（LA64-NET-v1）契约映射
 
 | 契约 | 状态 | 依据 |
 |---|---|---|
-| 1 TCP 全动作（socket/bind/listen/connect/accept/send/recv/shutdown/close） | ✅ 候选 | T3 语义 + T4 后端；T7 断言 2（connect/send/recv/shutdown_write/对端读尽/close）。listen/accept 后端已实现，本切片验收未覆盖被动打开（见 §6） |
+| 1 TCP 全动作（socket/bind/listen/connect/accept/send/recv/shutdown/close） | ✅ 候选 | 断言 2 覆盖主动连接和半关闭。断言 12 覆盖显式绑定、监听、两次接受、反向传输、双方 EOF 和关闭 |
 | 2 通用 UDP / 应用 DNS 解析 | NOT_BUILT → Slice 2 | `SOCK_DGRAM` 真实失败 `EPROTONOSUPPORT`；未启用 smoltcp `socket-udp` |
 | 3 复用原生栈、分别计账 | ✅ 候选 | 同一 smoltcp/VirtIO 驱动，独立 `TcpSet` 实例与独立证据字块 200..207 |
 | 4 应用 TLS / Web PKI | NOT_BUILT → Slice 2 | EL1 保持 soft-float，未引入 rustls/ring/NEON |
@@ -55,7 +56,7 @@
   | 202 | active 峰值 |
   | 203 | egress 拒绝 |
   | 204 | 未授权拒绝 |
-  | 205 | 槽回收（显式 close 加 owner 回收） |
+  | 205 | 显式关闭或 owner 退出时交还给传输层的占用槽次数。物理槽在 TCP 退役后释放 |
   | 206 | dhcp_state（0 不适用、1 pending、2 assigned、3 failed） |
   | 207 | 配额拒绝 |
 
@@ -64,9 +65,9 @@
   - 构建期只做尺寸校验，来源为环境变量 `CYXIA_NET_PROFILE_FILE`（绝对路径，恰好 64B）。
   - 运行期由 `NetworkProfile::parse` 校验魔数、保留字、边界和 egress。
   - 解析失败则不启动工作者，boot 继续，并记入字 201。
-- **容量**（REF-A53-QEMU-4）：`TcpSet` 16 槽，每槽 Rx/Tx 各 16 KiB（`.bss.sec_n` 静态 arena）。active 不超过 profile.active_limit（1..=16），pending 不超过 profile.pending_limit（0..=4），InetSockets 端点上限 32。配额拒绝在占用槽之前判定，不影响既有流。
+- `TcpSet` 有 16 个物理槽，每槽预留 Rx/Tx 各 16 KiB，实际提供给 TCP 的每方向缓冲长度取 `conn_buffer_bytes`。`active_limit` 范围为 1..16，`pending_limit` 为 0..4，`InetSockets` 最多容纳 32 个描述符。关闭中的传输继续占相应额度，TIME_WAIT 保留物理槽和端口。`source_limit` 是 F07 D12 来源表上界（1..32），本应用诊断镜像占用 0 个 D12 表项。
 - **DHCP 预算**：
-  - 获取期限 `DHCP_ACQUIRE_DEADLINE_MS=60_000`，从启动或每次 Deconfigured 起算；到期后移除 DHCP socket 并进入 Failed，不再复活。
+  - 获取期限 `DHCP_ACQUIRE_DEADLINE_MS=60_000`，从启动或丢失已分配租约时起算。反复收到无效租约共用同一期限，到期后移除 DHCP socket 并进入 Failed。
   - 租约上限 `DHCP_MAX_LEASE_SECS=300`。
   - RetryConfig：discover 10 s；request 5 s，重试 3 次；renew 60–120 s。
   - 不可用租约（未通过 `NetConfig::checked`）不会应用，客户端随即复位。
@@ -78,11 +79,11 @@
 
 ## 5. stock QEMU 功能证据（Task 7）
 
-原始输出：`artifacts/v0303-app-net-slice1/run-20261207T133948/`（gitignored；含各场景 `*-serial.log`、`*-evidence-page.bin`、`*-argv.json`、`summary.json`）。QEMU 10.2.2 stock，`virt-10.2`，4×Cortex-A53，1024M。
+独立评审核对了最初的 11 项证据（`run-20261207T133948`）。下表来自修订后的 `35ebaba1`，使用 QEMU 10.2.2、`virt-10.2`、4×Cortex-A53 和 1024 MiB 内存。复跑命令为 `python3 tools/verify_app_net.py`。本机原始串口、证据页、QEMU 参数、构建输入及 ELF 保存在 `artifacts/v0303-app-net-slice1/run-20261207T135924-vi75ml9p/`。版本库中的报告记录各场景的 SHA-256、来宾退出码判据、证据字和宿主收发字节。[本次验收报告](v0303-app-net-slice1-acceptance.json)
 
 | # | 断言 | 结果 |
 |---|---|---|
-| 1 | `netconfig show` 与签核静态 profile 一致 | PASS |
+| 1 | `netconfig show` 与构建时装入的静态 profile 一致 | PASS |
 | 2 | 宿主对端 TCP echo，shutdown_write 后对端读尽，close | PASS |
 | 3 | 未授权 SVC 0x46 被拒，计数（字 204=2），无对象 | PASS |
 | 4 | 超 active 配额有界拒绝（字 207=1，峰值=2），既有流继续 | PASS |
@@ -92,7 +93,10 @@
 | 8 | 魔数损坏：boot 继续、工作者不启动、字 201=1 | PASS |
 | 9 | DHCP：先 pending，再 assigned（10.0.2.15/24，网关 10.0.2.2），随后 echo 通过 | PASS |
 | 10 | 无 DHCP 服务器：约 60.7 s 后 failed，connect 返回 101，boot 完成 | PASS |
-| 11 | 带 dhcpv4 代码的内核运行静态模式，行为与断言 1/2 一致 | PASS |
+| 11 | 静态模式的来宾命令按预期退出，设备复位完成 | PASS |
+| 12 | EL0 显式 bind/listen 同一端口，两次 accept，宿主与来宾完成收发、半关闭和 EOF | PASS |
+
+静态测试启用 `v0303-app-net-passive-probe`。QEMU 只在宿主回环地址分配临时转发端口。来宾确认空队列返回 `EAGAIN` 后通知宿主，两次连接各发送 37 B 和 83 B 随机内容。来宾读到 EOF 才反转并回传字节，第二次在回传前关闭监听描述符。宿主逐字节核对两次响应并读到 EOF。此轮每方向 TCP 缓冲为 64 B，字 205 为 6。
 
 ## 6. NOT_RUN / NOT_BUILT 登记
 
@@ -101,7 +105,6 @@
 - G1 冻结、SecurityProfile 冻结：NOT_RUN（本切片为候选差异）。
 - §10.3 完成条件（curl/git/nginx）：NOT_RUN。
 - 真实网络 DHCP 服务器互操作：NOT_RUN（只验证了 QEMU user-net 内置服务器，以及无服务器的负向场景）。
-- 被动打开（listen/accept）端到端：后端已实现，本切片的验收未覆盖。
 - 通用 UDP、应用 DNS、应用 TLS：NOT_BUILT（Slice 2）。
 
 ## 7. 裁定
@@ -127,3 +130,23 @@
 - Task 4: Ruling P24: the app-net run also accounts device custody (terminal_custody → V0303_APP_NET_RESET_CUSTODY) and writes W11 words 138..142 as device=1, Echo words 0 — keeps net.rs's reset/custody discipline and the W11 seal honest — if wrong: none.
 - Task 7: Ruling P25: acceptance profiles use --active 2 (quota probe opens 2 streams, the 3rd is refused) instead of the reference 16 — keeps the over-quota proof bounded against one host peer; the 1..=16 profile bound itself is unit-tested in Task 2 — if wrong: rerun with --active 16 (17 host connections).
 - Task 7: Ruling P26: assertion 10's isolated netdev is `-netdev socket,id=n0,listen=127.0.0.1:<free port>` with no peer (no DHCP server on the wire) — the plan named "-netdev socket 无对端" — if wrong: none.
+
+## 8. 合并前独立评审
+
+一名未改写代码的评审代理通读了 `f5c88d21..c3424f20` 的 12 个提交、39 个文件。另两名评审分别核对了传输与资源生命周期，以及配置、构建和 EL0 接口。首位评审复核了后续修订和四次启动的原始证据，在本候选切片范围内未发现仍阻塞合并的 P1/P2。
+
+| 原问题 | 修订与复核 |
+|---|---|
+| 显式绑定后无法监听，主动连接可能丢失所绑定的源端口 | `listen_bound` 使用已绑定的描述符，原有 `listen(fd, port)` 便利接口继续可用。端口预留阻止冲突，握手完成才报告连接成功。宿主回归和 QEMU 断言 12 覆盖实际路径。 |
+| 配置的缓冲长度、关闭中连接和待发送复位的监听槽未按实际状态计费 | TCP 收发队列按配置限长，待发送数据、FIN 和 RST 保留额度。TIME_WAIT 保留物理槽和四元组。宿主测试在发送受阻时关闭监听器，验证配额拒绝和恢复后的两次接受。 |
+| 失效租约可反复延长 DHCP 获取期限，TCP 复位可被读取为正常 EOF | 重试共享获取期限，只有失去已分配的租约才启动新期限。接收路径区分 `EAGAIN`、有序 FIN 和 `ECONNRESET`。设备轮询出错仍可执行关闭。 |
+| 自定义 Cargo 目录可能选到旧 ELF，跳过场景也可得到整组 PASS | 验收从 Cargo 读取输出目录并绑定实际 guest ELF 和 profile，检查每个内核包含相应字节。判定器逐场景核对命令退出、宿主对端和证据页，12 个编号各需出现一次。跳过无 DHCP 服务器场景时为 PARTIAL，退出码 2。 |
+
+在空 Cargo 目标目录中重新构建并运行了全部 QEMU 场景。四个相关 Rust 包的宿主回归共通过 1,371 项，0 项失败，1 项按仓库设置忽略（导出冷启动测试输入）。Python 配置及判定器测试通过 12 项。默认 AArch64 内核完成 `cargo check`。普通诊断和 resident-net 两种配置均只启用 TCP，应用网络配置另启用 DHCPv4 专用支持。
+
+```sh
+cargo test --locked -p cyxia-kernel-core -p cyxia-posix -p cyxia-net-transport -p cyxia-net-user --features cyxia-posix/inet-sockets,cyxia-net-transport/dhcpv4
+python3 -m unittest discover -s tools -p test_net_profile.py
+python3 -m unittest discover -s tools -p test_verify_app_net.py
+python3 tools/verify_app_net.py
+```
