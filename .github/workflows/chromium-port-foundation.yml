@@ -139,7 +139,7 @@ jobs:
           set -euo pipefail
           export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
           python3 -B tools/chromium_native_compile_fixture.py --output artifacts/chromium-native/fixture \
-            --clang "$CYXIA_CC" --rustc "$(command -v rustc)" --with-task-services \
+            --clang "$CYXIA_CC" --rustc "$(rustup which rustc)" --with-task-services \
             > artifacts/chromium-native/fixture.json
           CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$PWD/artifacts/chromium-native/fixture/catalog" \
             cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
