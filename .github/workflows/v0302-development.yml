@@ -337,6 +337,144 @@ jobs:
           assert receipt['register_subcase_status'] == 'PASS' and receipt['full_a06_verified'] is False
           assert receipt['native_acceptance_status'] == 'NOT_RUN' and receipt['runtime_truth_attested'] is False
           PY
+      - name: Collect paused x86 AP paging structures (development evidence)
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum -c artifacts/v0302-registers/qemu-x86.sha256
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu-source/pc-bios"
+          PYTHONPATH=tools python3 -B - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import struct
+          import subprocess
+          import time
+
+          import os_x86
+          import x86_64 as pc
+          from native_session import DEFAULT_NATIVE_LOCK, idle_native_host, native_lease
+          from storage import create_disk
+          from verify_cdcf_pci_recovery import guest, require_pinned_qemu_version
+
+          # This is a public, disposable reference guest with a new blank test disk.
+          # Capture only paging structures, not arbitrary process or device buffers.
+          # CAPTURED is not a safety verdict or proof of TLB/retirement.
+          out = Path("artifacts/v0302-registers/ap-alias-capture").resolve()
+          out.mkdir(exist_ok=False)
+          build = Path("artifacts/v0302-registers/cdcf/x86-off/build").resolve()
+          qemu = Path(os.environ["RUNNER_TEMP"]) / "qemu-source/build/qemu-system-x86_64"
+          def sha(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+          def write(name, value):
+              (out / name).write_text(json.dumps(value, indent=2) + "\n")
+          receipt = dict(status="UNKNOWN", formal_verdict=False,
+                         scope="paused reference guest, active roots only",
+                         source_commit=os.environ["GITHUB_SHA"],
+                         source_tree=subprocess.check_output(["git","rev-parse","HEAD^{tree}"],text=True).strip(),
+                         design_commit="82081bf009310850100be8c6bddaa1b64631dc67",
+                         run_id=os.environ["GITHUB_RUN_ID"], attempt=os.environ["GITHUB_RUN_ATTEMPT"],
+                         expected_cpus=4, ram_bytes=256*1024*1024, max_tables=2048,
+                         max_visits=8192, capture_seconds=180)
+          mask = ((1 << 52) - 1) & ~4095
+          pages = {}
+          try:
+              manifest = os_x86.validate_build(build)
+              receipt.update(build_manifest_sha256=sha(build/"build-manifest.json"),
+                             boot_sha256=sha(build/"boot.bin"), elf_sha256=sha(build/"kernel.elf"),
+                             qemu=pc.qemu_identity(str(qemu)), qemu_sha256=sha(qemu),
+                             control_plane=manifest["control_plane"], features=manifest["features"])
+              require_pinned_qemu_version(receipt["qemu"]["version"])
+              assert receipt["control_plane"] == "off" and "graphics" in receipt["features"]
+              with native_lease(DEFAULT_NATIVE_LOCK):
+                  idle_native_host()
+                  disk = create_disk(out/"blank.raw")
+                  with guest(out/"guest", build, disk, str(qemu)) as (console, qmp):
+                      assert re.search(rb"SYSTEM_CAPACITY[^\r\n]*\bcpus=4\s+dispatch_aps=3\b", console.raw)
+                      qmp.execute("stop")
+                      qmp.deadline = time.monotonic() + receipt["capture_seconds"]
+                      try:
+                          def observe():
+                              state = qmp.execute("query-status")
+                              assert state["status"] == "paused" and state["running"] is False
+                              inv = sorted(qmp.execute("query-cpus-fast"),key=lambda x:x["cpu-index"])
+                              assert [x["cpu-index"] for x in inv] == [0,1,2,3]
+                              assert len({x["qom-path"] for x in inv}) == 4
+                              regs = []
+                              for item in inv:
+                                  idx = item["cpu-index"]
+                                  raw = qmp.execute("human-monitor-command",{"command-line":"info registers","cpu-index":idx})
+                                  row = {"cpu_index":idx,"raw":raw}
+                                  for k in ("CR0","CR3","CR4","EFER"):
+                                      values = re.findall(r"(?<!\w)"+k+r"\s*=\s*([0-9a-fA-F]{1,16})(?!\w)",raw)
+                                      assert len(values)==1, "missing/ambiguous "+k
+                                      row[k.lower()] = int(values[0],16)
+                                  assert row["cr0"] & (1<<31) and row["cr4"] & (1<<5)
+                                  assert not row["cr4"] & (1<<12) and row["efer"] & (1<<10)
+                                  regs.append(row)
+                              return {"state":state,"inventory":inv,"registers":regs}
+                          before=observe()
+                          write("before.json",before)
+                          # Record what QEMU exposes. Missing or zero phys-bits does
+                          # not authorize assuming an effective CPUID address width.
+                          widths=[]
+                          for item in before["inventory"]:
+                              try:
+                                  widths.append({"cpu_index":item["cpu-index"],"value":qmp.execute("qom-get",{"path":item["qom-path"],"property":"phys-bits"})})
+                              except RuntimeError as exc:
+                                  widths.append({"cpu_index":item["cpu-index"],"error":str(exc)})
+                          write("physical-width-observations.json",widths)
+                          def dump(pa,prefix):
+                              assert 0 < pa <= receipt["ram_bytes"]-4096 and pa%4096==0
+                              dest=out/f"{prefix}-{pa:016x}.bin"
+                              assert not dest.exists()
+                              qmp.execute("pmemsave",{"val":pa,"size":4096,"filename":str(dest)})
+                              assert dest.is_file() and dest.stat().st_size==4096
+                              return dest.read_bytes()
+                          visited=set()
+                          active=set()
+                          def walk(pa,level):
+                              assert (pa,level) not in active, "recursive table"
+                              if (pa,level) in visited:
+                                  return
+                              assert len(visited)<receipt["max_visits"]
+                              visited.add((pa,level)); active.add((pa,level))
+                              if pa not in pages:
+                                  assert len(pages)<receipt["max_tables"]
+                                  raw=dump(pa,"table")
+                                  pages[pa]=hashlib.sha256(raw).hexdigest()
+                              else:
+                                  raw=(out/f"table-{pa:016x}.bin").read_bytes()
+                              if level>1:
+                                  for entry in struct.unpack("<512Q",raw):
+                                      if not entry&1:
+                                          continue
+                                      assert level!=4 or not entry&128, "invalid root PS"
+                                      if level in (2,3) and entry&128:
+                                          continue
+                                      walk(entry&mask,level-1)
+                              active.remove((pa,level))
+                          for row in before["registers"]:
+                              walk(row["cr3"]&mask,4)
+                          for pa,digest in pages.items():
+                              assert hashlib.sha256(dump(pa,"recheck")).hexdigest()==digest, "changed page"
+                          after=observe()
+                          write("after.json",after)
+                          # Require identical parsed registers and full register text.
+                          assert before==after, "CPU state changed during capture"
+                          receipt["status"]="CAPTURED"
+                      finally:
+                          qmp.deadline=None
+          except Exception as exc:
+              receipt["error"]=repr(exc)
+              raise
+          finally:
+              receipt["page_sha256"]={hex(pa):digest for pa,digest in pages.items()}
+              write("capture-receipt.json",receipt)
+              print(json.dumps(receipt,indent=2))
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
