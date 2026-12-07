@@ -15,3 +15,7 @@ docs/design/v0.30.3/04_Linux应用兼容/history/cyxaudit-r0.1.md whitespace=-bl
 docs/design/v0.30.3/04_Linux应用兼容/history/proposal-r0.1.md whitespace=-blank-at-eol,-blank-at-eof
 docs/design/v0.30.3/04_Linux应用兼容/history/proposal-r0.2.md whitespace=-blank-at-eol,-blank-at-eof
 docs/design/v0.30.3/CyxiaOS-V0.30.3_完整合订设计.md whitespace=-blank-at-eol,-blank-at-eof
+# Browser Markdown hard breaks and the hash-bound original EOF remain semantic bytes.
+docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md whitespace=-blank-at-eol
+docs/design/v0.30.3/05_浏览器移植/history/cyxaudit-r0.1.md whitespace=-blank-at-eol
+docs/design/v0.30.3/05_浏览器移植/history/proposal-r0.1.md whitespace=-blank-at-eol,-blank-at-eof

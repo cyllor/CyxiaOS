@@ -80,3 +80,11 @@ python3 -B tools/integrate_v0303_browser_design.py --finalize
 完整静态报告为 [浏览器整合检查](v0303-browser-integration-browser-check.json)、[综合同步检查](v0303-browser-integration-sync-check.json)和 [Linux 兼容检查](v0303-browser-integration-lac-check.json)。报告放在主包之外，避免包含自身摘要的循环；其中的主包清单、追溯记录和输入身份均绑定本轮最终字节。三条检查命令均以 0 退出；这些控制验证的是文档检查器，不计作浏览器运行 case。
 
 本轮尚未构建 Chromium、执行浏览器/沙箱攻击负例、运行原生 QEMU 或实机。正式状态保持：G0 `REVIEW_PENDING`、G1 `NOT_READY`，G2/G3/G4-QEMU/G5-ARCH `NOT_RUN`。
+
+## CI 集成修正
+
+首次远端提交 `5a0b672792d1d9f62cb493a8409bb796f1c28b14` 的静态设计、LAC 和辅助模型步骤通过，但模型输出落在规范 G1 包内，使后续精确目录复核返回 `browser_inventory_incomplete`。准备工作流现将已核验的 G1 包完整复制到 `artifacts/v0303-preparation/package`，在该副本内运行原有 `run_all.py` 并消费新结果；规范包仍保持全部 66 个文件的精确身份和目录检查。副本、原始日志及结果一起保留为 CI artifact。
+
+同次开发检查的空白检查将当前方案与两份历史 Markdown 的硬换行，以及原方案末尾空行，识别为格式错误。沿用仓库既有文档规则，在 `.gitattributes` 中仅为这三个精确路径声明对应空白语义；原审计对象字节、摘要检查和代码文件的空白检查均保留。修正只涉及 CI 输入/输出位置及文档空白属性，不改变浏览器方案、Word、验证用例或正式门状态。
+
+根目录和设计目录的当前复现命令同步使用独立副本。本地按该流程执行六个有限模型，检查 23,376 个有限可达状态、335,019 条边并检出 16 个故意变异；随后 fresh-result 检查通过，规范 66 文件逐字节及目录均保持不变。独立临时 Git index 的代码尾空格负控仍返回 2，证明文档属性没有关闭代码空白检查。这些结果仍属于辅助模型与 CI 流程验证。

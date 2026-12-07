@@ -11,10 +11,12 @@
 从仓库根目录复现准备检查：
 
 ```sh
-python3 -B docs/design/v0.30.3-g1-preparation/tools/run_all.py --output results/reproduced
+python3 -B -c 'import shutil; shutil.copytree("docs/design/v0.30.3-g1-preparation", "artifacts/v0303-preparation/manual-package")'
+python3 -B artifacts/v0303-preparation/manual-package/tools/run_all.py --output results/reproduced
+python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/manual-package/results/reproduced/run_summary.json
 ```
 
-使用 Python 3.10+ 标准库。输出位于准备包内新的或空的子目录，命令成功不代表 G1 冻结完成。
+使用 Python 3.10+ 标准库。每轮选择新的副本目录，输出位于副本内新的或空的子目录；规范准备包的 66 个文件保持不变。命令成功不代表 G1 冻结完成。
 
 ## V0.30.3 Linux 应用兼容专章
 

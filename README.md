@@ -11,10 +11,12 @@ V0.30.3 延续已确认的统一 CPU 调度、控制面可选接入方向。Linu
 在仓库根目录可执行以下准备检查，仅需 Python 3.10+ 标准库；输出是有限抽象模型与资料校验结果，不是原生验收。
 
 ```sh
-python3 -B docs/design/v0.30.3-g1-preparation/tools/run_all.py --output results/reproduced
+python3 -B -c 'import shutil; shutil.copytree("docs/design/v0.30.3-g1-preparation", "artifacts/v0303-preparation/manual-package")'
+python3 -B artifacts/v0303-preparation/manual-package/tools/run_all.py --output results/reproduced
+python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/manual-package/results/reproduced/run_summary.json
 ```
 
-输出目录相对准备包根目录，必须为新的或空的目录。重跑时使用不同的 `--output` 路径，保留原交付证据。
+每轮使用新的副本目录（示例为 `manual-package`）；输出目录相对副本根目录，必须为新的或空的目录。规范准备包保持 66 个文件的精确身份，运行输出和原交付证据分别保留。
 
 ## V0.30.3 Linux 应用兼容设计（修订 0.3）
 
