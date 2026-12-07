@@ -25,3 +25,22 @@
 兼容配置继承原生成员、统一调度、双脑仅建议、可选控制面、唯一原生权威和有限资源义务。新增需求的当前结论是设计已纳入、技术决策Proposed、实现及运行NOT_RUN；实际发行版包摘要、ABI矩阵/结构布局、权限、锁序、容量、输入与判定器仍按切片冻结。运行时旧PASS不能授权已撤销包回退。LAC-AUD-001保持STATIC_CLOSURE_CANDIDATE/PENDING；历史定点复核不代替0.3复审或正式签核。
 
 完整内容与版本化计划见[Linux兼容专章](../04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md)及[verification_plan.json](../04_Linux应用兼容/verification_plan.json)。本次变更身份见[合入记录](../03_来源与追溯/Linux兼容合入记录.json)。
+
+
+## 浏览器移植纳入（BROWSER）
+
+浏览器设计修订 0.2 已纳入相关所有者分册和验证目录，技术状态仍 Proposed。当前 Chromium/V8 修订、工具链、HAL/VA 布局、JIT 实际接点、安全 transport/接口、继承白名单、网页策略映射和有限预算均需按 B0 当前切片绑定；任何未绑定项只阻断其直接依赖。
+
+| 原审计项 | 文档响应 | 剩余实现/运行义务 |
+| --- | --- | --- |
+| BA-01 | 完整 VA 区域及条件冲突、BR-22/BP-T22 | 绑定实际配置并取得布局/VM/计账与失败证据 |
+| BA-02 | 全写入口、发布/修改/退休、BR-17/BP-T17 | 实际源码接点及全部启用路径、QEMU 与适用实体证据 |
+| BA-03 | 受保护 ABI/入口矩阵、BR-18/BP-T18 | 冻结 transport/编码/受理门并执行正负例 |
+| BA-04 | 继承白名单与缩权提交、BR-19/BP-T19 | fork/COW 前置证据、真实继承视图及撤权并发 |
+| BA-05 | 可信网页主体与端点失效、BR-20/BP-T20 | 固定上游策略映射和伪造/重放/重建负例 |
+| BA-06 | 28 项需求到测试逐项追踪 | 绑定场景分母/判定器、执行并收集对应原始结果 |
+| BA-07 | fork/COW 前置证据措辞消歧 | 在真实适配准入时核验匹配版本证据 |
+
+这些响应登记为 STATIC_CLOSURE_CANDIDATE，独立复审/正式关闭 PENDING；BA-01–BA-05 的运行风险保持待验证。原审计只适用于其原始 0.1 方案字节，不自动覆盖本修订。当前运行 NOT_RUN，G0 REVIEW_PENDING、G1 NOT_READY、G2/G3/G4-QEMU/G5-ARCH NOT_RUN。
+
+完整契约见[浏览器方案](../05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md)，验证与配置见[verification_plan.json](../05_浏览器移植/verification_plan.json)及[profile_candidate.json](../05_浏览器移植/profile_candidate.json)，响应与原件见[审计响应](../05_浏览器移植/audit_response.json)。

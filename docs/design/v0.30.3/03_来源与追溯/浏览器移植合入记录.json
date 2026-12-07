@@ -1,0 +1,1485 @@
+{
+  "schema_version": 1,
+  "integration_revision": "browser-port-integration-r1",
+  "source_commit": "01cc758cb0d9cb3c909de3f3a62a11c9d9b2a567",
+  "status": "DRAFT",
+  "canonical_browser_package": "docs/design/v0.30.3/05_浏览器移植",
+  "baseline_archive_path": "docs/design/v0.30.3/03_来源与追溯/浏览器合入前/CyxiaOS-V0.30.3_设计文档包.zip",
+  "baseline_archive_sha256": "6382ad2e336c23b0555774d615669821d7312c0e9fe38f1e092b2f6db3ee09a2",
+  "baseline_manifest_sha256": "ccca7c36f15208c92a3b89e19d5e2625d9db25d07ee8f0ab0046f48a28d37903",
+  "baseline_files": [
+    {
+      "path": "00_架构总览与版本决策.docx",
+      "bytes": 46149,
+      "sha256": "b56e39f7e59727a88e09b95e2ce34e0a1beffff295386bee483372e9e7e2287d"
+    },
+    {
+      "path": "00_架构总览与版本决策.md",
+      "bytes": 12875,
+      "sha256": "dbd6ddd00e1f180c644c857451a8adac9d53157900dfea9da719a2b7b8469279"
+    },
+    {
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx",
+      "bytes": 66835,
+      "sha256": "b043025ef19612f8a1050bd6e0fec30335611c9565e5f483df3f5f10bdf2de62"
+    },
+    {
+      "path": "01_功能设计/F01_原生启动与平台HAL.md",
+      "bytes": 52258,
+      "sha256": "a52e1859d6b3c5b7a1156dc51d458ef75ed44110b957aa55c239f39f789bdd9c"
+    },
+    {
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx",
+      "bytes": 53582,
+      "sha256": "5f07e449e82088bb762350fadea710a081473ad734d0f33e6a4ca804ec169ab2"
+    },
+    {
+      "path": "01_功能设计/F02_CPU调度与进程管理.md",
+      "bytes": 26726,
+      "sha256": "c8c64745c24e1053f97042dddd64ed18be03cbc856daf79dbe4274cf86d1ce5c"
+    },
+    {
+      "path": "01_功能设计/F03_内存管理与地址空间.docx",
+      "bytes": 52525,
+      "sha256": "978e8450702d584473689ae88c551458b1dd08eb46360e63038b9abe1d7ef80a"
+    },
+    {
+      "path": "01_功能设计/F03_内存管理与地址空间.md",
+      "bytes": 23933,
+      "sha256": "a2d0e62d92119f4165b9ad6055076a21a852632b31880493b720cf1ec584829b"
+    },
+    {
+      "path": "01_功能设计/F04_系统调用与IPC.docx",
+      "bytes": 63769,
+      "sha256": "94e1ab738f107c32649a7864611cbb4e37b918ab8bd4500a5ea6a51684da3225"
+    },
+    {
+      "path": "01_功能设计/F04_系统调用与IPC.md",
+      "bytes": 43821,
+      "sha256": "013f418da5f89f0f87c9dc50e38c3e27fe2b6038f9afb3552010ab689567033c"
+    },
+    {
+      "path": "01_功能设计/F05_文件系统与持久事务.docx",
+      "bytes": 73106,
+      "sha256": "6895733ca9deab44b138d531a62168ceb746f2682c8188dfd07fb05fbddef5f3"
+    },
+    {
+      "path": "01_功能设计/F05_文件系统与持久事务.md",
+      "bytes": 65700,
+      "sha256": "7acfe9a5616da721e4ce0961bb25e6a69b894a142834c8d6d7f3a216fc8b7ecc"
+    },
+    {
+      "path": "01_功能设计/F06_不可变快照与可信恢复.docx",
+      "bytes": 56740,
+      "sha256": "11d089d2c0f8897f3e9283e3521840cb11c4d8de5c9a77fc6d425616ec56fb3d"
+    },
+    {
+      "path": "01_功能设计/F06_不可变快照与可信恢复.md",
+      "bytes": 34761,
+      "sha256": "83fee9927c4f86ab48a82e911f3815b8c29864180195c54c7c8e22ed58e351ad"
+    },
+    {
+      "path": "01_功能设计/F07_原生网络与认证隔离.docx",
+      "bytes": 61133,
+      "sha256": "01763421ef0386bb1ff2a1a357e70ab52935e98d1486aa3860eccdc0ec6f85dd"
+    },
+    {
+      "path": "01_功能设计/F07_原生网络与认证隔离.md",
+      "bytes": 40214,
+      "sha256": "ede3c1d9a279c3e6db980773a97f397523c9cdf36cfaf68221cc59faf739c9f8"
+    },
+    {
+      "path": "01_功能设计/F08_设备驱动中断与IO.docx",
+      "bytes": 70582,
+      "sha256": "9460e8cba90b24962d5f8602a8c5e3ea3a5355c82c0b5e0da4304fbf8e408f79"
+    },
+    {
+      "path": "01_功能设计/F08_设备驱动中断与IO.md",
+      "bytes": 54933,
+      "sha256": "e1afcc9a37e53484eb61b470dd95ae49bee84ab7023926d7e368ff30f1d34e24"
+    },
+    {
+      "path": "01_功能设计/F09_时钟与定时器.docx",
+      "bytes": 44697,
+      "sha256": "5cb1e2b305e4e581aec9e797a156fe7046d381390a78926678b84f8b2143b92a"
+    },
+    {
+      "path": "01_功能设计/F09_时钟与定时器.md",
+      "bytes": 10891,
+      "sha256": "9f2261cad9c4a355e6305b216f9d979392a88260d572ea0e737bae1c5e44ca2a"
+    },
+    {
+      "path": "01_功能设计/F10_能耗代理与后台预算.docx",
+      "bytes": 44631,
+      "sha256": "959a16fe952912e95064cbad6ecef28a5f847f0395c98de6cccd6f1c1907ecb3"
+    },
+    {
+      "path": "01_功能设计/F10_能耗代理与后台预算.md",
+      "bytes": 10680,
+      "sha256": "9d09256ae250917f116511f757827edc54cd6dabef4a5f52c500f92b2e896713"
+    },
+    {
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.docx",
+      "bytes": 96508,
+      "sha256": "b52290257b42b488989aeac7158c4069613bb759caa8de9898d40c3f07f7f0b4"
+    },
+    {
+      "path": "01_功能设计/F11_AI控制平面与策略闭环.md",
+      "bytes": 109277,
+      "sha256": "3d1b34a4c260f2aa0ea1363876e8a3f6df0765ebb422e39f22e2c3db3c31480e"
+    },
+    {
+      "path": "01_功能设计/F12_并发机制与分片资源账本.docx",
+      "bytes": 62176,
+      "sha256": "a50e13ea56ccb18efadb285c541e06b9408f2fc9e39b7a1965df4c0677dce633"
+    },
+    {
+      "path": "01_功能设计/F12_并发机制与分片资源账本.md",
+      "bytes": 44992,
+      "sha256": "a9aa9e04574dd2c53c45b828d8dcae7c835f66fd533ebbbe0e38a187c2a82962"
+    },
+    {
+      "path": "01_功能设计/F13_统一安全底座与审计.docx",
+      "bytes": 89779,
+      "sha256": "247be43d6178b9c6a1b51407213dd21ec823716d990d93041df19ae494dedfad"
+    },
+    {
+      "path": "01_功能设计/F13_统一安全底座与审计.md",
+      "bytes": 93504,
+      "sha256": "d02d8394a7334fd5c093cdd59b5625cbc6b81ae569bfb7771134e917729e067c"
+    },
+    {
+      "path": "01_功能设计/F14_诊断故障恢复与安全执行.docx",
+      "bytes": 53312,
+      "sha256": "1f9cae818a4d061815b1e2b95e1f5779680e457e7bdbb3b7c9a048e69d02292b"
+    },
+    {
+      "path": "01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "bytes": 26656,
+      "sha256": "48a00eabd47a2aa63a97ba53ba901cc8203d2351847de069d2fa303d32501c3b"
+    },
+    {
+      "path": "01_功能设计/F15_验证验收与工程交付.docx",
+      "bytes": 87229,
+      "sha256": "007a0bd0ed3cbdf2635c315a3f940f4fddd3bb95b791712bcfa58f096a21506e"
+    },
+    {
+      "path": "01_功能设计/F15_验证验收与工程交付.md",
+      "bytes": 92565,
+      "sha256": "345c5f848b821c5e7f529da6521f8af2cb1b5472ab154c25bcbd6e9c881d2b68"
+    },
+    {
+      "path": "02_架构审核/ACM_合规与未决矩阵.md",
+      "bytes": 3697,
+      "sha256": "fc134291860053a9c0a7ae132b770f39f138355b5998f5d3235fa815dd3d11a9"
+    },
+    {
+      "path": "02_架构审核/ADR_架构决策记录.md",
+      "bytes": 6058,
+      "sha256": "9024f007e395ed5207d71d72ad7dd42aec365b2f4f40c60cbe1155e03269bcb0"
+    },
+    {
+      "path": "02_架构审核/AVP_架构验证计划.md",
+      "bytes": 11679,
+      "sha256": "bd245c5c9f4ae77b5e55ee627047361bb39af8fd224ece5af6823997f9c98b6d"
+    },
+    {
+      "path": "02_架构审核/ICD_跨册接口契约.md",
+      "bytes": 6394,
+      "sha256": "cbbccd212b79c9f2a0a1d456ca10aba6213d67eaf090609f4ad67ab09fde2f29"
+    },
+    {
+      "path": "02_架构审核/Linux兼容合入复核.md",
+      "bytes": 7250,
+      "sha256": "f29ed1cacf24189402724ce07678e1f7debdde25933122976b424483cfcf41e0"
+    },
+    {
+      "path": "02_架构审核/TM_威胁与故障模型.md",
+      "bytes": 3902,
+      "sha256": "9c264d5931c004c1c035e079b64f2cfeffec2e60f28a096bf71b98fad2a1e412"
+    },
+    {
+      "path": "02_架构审核/专项报告/AI安全与恢复.md",
+      "bytes": 9034,
+      "sha256": "7cf547ee5ca8ad7fc91af410512c84ea142e52156edd65ebf13027c488c7d4e2"
+    },
+    {
+      "path": "02_架构审核/专项报告/数据与验收.md",
+      "bytes": 7681,
+      "sha256": "8d55f229ab8c1410e59e1d2021b0387c85b1372a81ef1a883c9e53d8514f033e"
+    },
+    {
+      "path": "02_架构审核/专项报告/核心与CDCF.md",
+      "bytes": 13639,
+      "sha256": "414bb24f11300bb1024ffaaec8b440d4fa4fc36e67ad311b557e467d6c1042c6"
+    },
+    {
+      "path": "02_架构审核/交付复核记录.md",
+      "bytes": 6989,
+      "sha256": "f2879beecf8d0edc69170a8099f86d92619dcc529f94753dcaa7549000f8c890"
+    },
+    {
+      "path": "02_架构审核/交付证据/Linux兼容纳入_MD_Word保真.json",
+      "bytes": 12975,
+      "sha256": "dfce67b8ce71354d3ea4913ba5a83c6f986e9ffa1f204adc9e27ff519fc75455"
+    },
+    {
+      "path": "02_架构审核/交付证据/Linux兼容纳入_Word渲染核验.json",
+      "bytes": 136372,
+      "sha256": "de96f9675317f0e5c63aa897e70163f99a4e154a571581be91ef378040639111"
+    },
+    {
+      "path": "02_架构审核/交付证据/Markdown_Word内容保真核验.json",
+      "bytes": 11536,
+      "sha256": "43ee2e1f5fbe4e9c409ce701af46f572abe08cf0b2dd03441b4a2b761637033d"
+    },
+    {
+      "path": "02_架构审核/交付证据/Word逐页目视核验.json",
+      "bytes": 43657,
+      "sha256": "9fd82aed9d99a641ca534bf10ab92af23d8261a4a2840f0cfd651298fbc0ce3d"
+    },
+    {
+      "path": "02_架构审核/交付证据/代际命名一致性核验.json",
+      "bytes": 25077,
+      "sha256": "b1cacd2c819a8cf607d21a42c7dd6e2858095e59289932aefd10f4fd103d0d97"
+    },
+    {
+      "path": "02_架构审核/交付证据/修订元数据复现核验.json",
+      "bytes": 8227,
+      "sha256": "20fbd47d5babb0a67bd50a8588f58a46bdafe5f870f1cbc3ad4a1f3fc2882c26"
+    },
+    {
+      "path": "02_架构审核/交付证据/静态结构与追溯核验.json",
+      "bytes": 247683,
+      "sha256": "49d62ec897f90c8d02e12e47cf84fe858a689b9e1fb3f97bc3e5804ccba462e6"
+    },
+    {
+      "path": "02_架构审核/新增架构验证候选.json",
+      "bytes": 6150,
+      "sha256": "7adc3547bd95f78b80abf831cfc35b330bf23f6be324dca0245da307bf3a679a"
+    },
+    {
+      "path": "02_架构审核/架构审核报告.docx",
+      "bytes": 55794,
+      "sha256": "c924e0f3c0c5c5aba3379c1ad1eb3c2c861a3a411d5148b60ad43c3f91d9dc7d"
+    },
+    {
+      "path": "02_架构审核/架构审核报告.md",
+      "bytes": 32814,
+      "sha256": "e27baf4e529cbc2aa98a87cbd31196331ab6e491103658f067ef0c57ec78efc6"
+    },
+    {
+      "path": "02_架构审核/版本兼容矩阵.md",
+      "bytes": 11692,
+      "sha256": "217dc4ae94a62b0fe4cec19d8f7df28e49718376beae31c93c18ccfa05b21255"
+    },
+    {
+      "path": "02_架构审核/继承验收目录_199项.json",
+      "bytes": 96142,
+      "sha256": "fbd0011656bde1cc64372bb556c84efd73d7427cddcee4378bfe9fd224343d70"
+    },
+    {
+      "path": "02_架构审核/继承验收矩阵_199项.md",
+      "bytes": 73675,
+      "sha256": "e403b6f57934b41042c2883616fc4c2d3cbe1842c58ac205d200336c8d8a4cf7"
+    },
+    {
+      "path": "03_来源与追溯/Linux兼容合入前/SHA256SUMS.txt",
+      "bytes": 21583,
+      "sha256": "d404738536efa3e7ad489ded1602c9c8dbc506ce2540ab7803b952345c0bc476"
+    },
+    {
+      "path": "03_来源与追溯/Linux兼容合入前/包清单.json",
+      "bytes": 32895,
+      "sha256": "5c7fdb244276bd754e6eb2f23305b11ae03cc611e5cef42b08b3b37fed005dff"
+    },
+    {
+      "path": "03_来源与追溯/Linux兼容合入记录.json",
+      "bytes": 69082,
+      "sha256": "2d5df95ca1fa4c35a785377179df8af4dda993ffe3287348392875afc677110c"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-architecture-audit.md",
+      "bytes": 9558,
+      "sha256": "fc5c86f9c562b8eee307834a2b873478f0bd7b729d5f2f87e8ed1d74a797391a"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F01_原生启动与平台HAL.md",
+      "bytes": 49492,
+      "sha256": "30af96fa755c9c1249e72d03468d653a2e2b1244062bb4953980fe3c6ce77b98"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F02_CPU调度与进程管理.md",
+      "bytes": 23505,
+      "sha256": "2cba48037c9e03bb65d4d433757bebe86415d401c3646abb32363aad170a258e"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F03_内存管理与地址空间.md",
+      "bytes": 21141,
+      "sha256": "8bc99b8f01b1eddf61db218a640eeced8fdc00cf753420d252643ef1c6ad728b"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F04_系统调用与IPC.md",
+      "bytes": 40117,
+      "sha256": "eb61047724d6b881496348b7a537693f2bbc47d86b5419aa10625bff22163069"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F05_文件系统与持久事务.md",
+      "bytes": 60215,
+      "sha256": "14ca6862dd5c4c9d7c922fce1d48d7945b9ed6374fc81a53dc8d82090ece1fc9"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F06_不可变快照与可信恢复.md",
+      "bytes": 31478,
+      "sha256": "ca902a98a71b4ca93eca4a693fb648b24386a832d151fedf45d74ece2f4aba5a"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F07_原生网络与认证隔离.md",
+      "bytes": 36140,
+      "sha256": "f7f23fd6dcbb8f898a1be97405712ead4ed4d63abc406e9237646cb2597c918a"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "bytes": 46867,
+      "sha256": "5bef984886db7ad632c3762667504aecad72a36d8082e8a79f0ff6388308173c"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F09_时钟与定时器.md",
+      "bytes": 7991,
+      "sha256": "a6d0f7eb37b1fc56b47c91d2542b70d80beed5da6980684871515bb91b5f0ace"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F10_能耗代理与后台预算.md",
+      "bytes": 7900,
+      "sha256": "1d301c21e049c37de601b3d6659923527e55bf2191ec4780d14003bdbfab8d7a"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F11_AI控制平面与策略闭环.md",
+      "bytes": 103011,
+      "sha256": "7713bd5f7a3ecb9c65d3f7e676941cbce8b8efa68816171dbc3bfbb27fae6172"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F12_并发机制与分片资源账本.md",
+      "bytes": 41390,
+      "sha256": "9cb14fe5528bf4ba8814ede720de40145cfeb6b396de267edf1de8f10e147a1f"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F13_统一安全底座与审计.md",
+      "bytes": 87118,
+      "sha256": "86380242920bf8d51a51f7fe4896b0a037287da86415f22dc239eacd722b9a4b"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "bytes": 22239,
+      "sha256": "65569bc4975a51b2188e004e9c2cbcea2fba4fc83f592a1daed5773c48835455"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+      "bytes": 86734,
+      "sha256": "a433abdb20f245bbf1a7e7e10465f22e52d332f85d0899efa7010a4d38e709d1"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/SHA256SUMS.txt",
+      "bytes": 5387,
+      "sha256": "d8522346807d2b1a42b2e1b8a3e41505cb3b15d1feb6734d84ec2af47459daa6"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/README.md",
+      "bytes": 2040,
+      "sha256": "6b8f4f0792669c5e3e679056cecdaa58d21cd4bce5e45e3231de73251af4d05a"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r1-SHA256SUMS.txt",
+      "bytes": 4651,
+      "sha256": "370384fcb374fc318c6ed68d57797e46e12d7695d9ff46003804d70a1033c667"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r1-review.md",
+      "bytes": 7401,
+      "sha256": "155ef3c7505e8a366cbd12a848a12abe10a2d3531fed60f1e7e8b38d9166fb49"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-SHA256SUMS.txt",
+      "bytes": 4997,
+      "sha256": "a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-compatibility.md",
+      "bytes": 8699,
+      "sha256": "e0dc7b1f33c6286ecb52a746a461f8df6654085d3e99fa60c64cf40f655840a6"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-review.md",
+      "bytes": 5059,
+      "sha256": "268436a5560439fd86563ce9f6828d591aa7acead96820cd4460fffbb896219d"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-test-matrix.md",
+      "bytes": 69038,
+      "sha256": "54a8594be56cf3ec901d89193169e7aaab6f2c67e52bc2382ff6374a1acfa864"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/initial-v0302-SHA256SUMS.txt",
+      "bytes": 4205,
+      "sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/initial-v0302-review.md",
+      "bytes": 6004,
+      "sha256": "cee02a0f2a56c85ebd16631f6d89b2c6a3023af21218926fd8424255b0bcc036"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/修订复核说明.md",
+      "bytes": 5048,
+      "sha256": "961052c42986c001970d4b89d0c7d433efb8fab9dd0d7fb57b71088193203880"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/复核报告.md",
+      "bytes": 1420,
+      "sha256": "ad80c410c37cc8f2a36e175339b0b84b4e9067888444aab841bdc579841961df"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/文档映射.json",
+      "bytes": 15635,
+      "sha256": "67e5a1ecd73cb49f5d9b3506d31a89e24e19e42c1a4b65524d2838a9748afbec"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/新增验收矩阵.md",
+      "bytes": 4378,
+      "sha256": "80b2d1ad76f74eb792c6bd91a4bf637a36ec1bde3c5655c73b9e0f27ad539152"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/版本兼容矩阵.md",
+      "bytes": 10558,
+      "sha256": "482a6dd1082400b9b5d29826cd8d4f8118b34dc248eaa486b0cf504dfa4cfc36"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/验收矩阵.md",
+      "bytes": 73468,
+      "sha256": "48f5adce8a93007b7341907f1f4fe3034abc04699b1a828d96caf34944baa92c"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/README_设计文档索引.md",
+      "bytes": 48569,
+      "sha256": "aaef078d5c77afd0e2c7b1c5a51e92d99eb6623c0e9ba7426d9b2f480afd9873"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/SAD-00_总体架构设计.md",
+      "bytes": 62596,
+      "sha256": "107f7d9fc744d69e8a53dd95dfc548a15a70272e28a984e4e5202e6324e5d41a"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F01.md",
+      "bytes": 1445,
+      "sha256": "3ee7d6d963a2b7686b91ce45b78c57246ae4c0b6954485b3b6689bc47cc95ca1"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F02.md",
+      "bytes": 1133,
+      "sha256": "0cd5f1bf3cdad07a51debdf60ec41496a73dc9012d9a670002fa1b918a588db5"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F03.md",
+      "bytes": 1194,
+      "sha256": "ec128b1301a5681e50f537534be09fba154020376547622f0da6116e9b199708"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F04.md",
+      "bytes": 1172,
+      "sha256": "9d0280dbd8cf377d0e1adc08991c16529ab6b0dc303006fac3f2d35709b2a41e"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F05.md",
+      "bytes": 1058,
+      "sha256": "4d674fc08308c97927dd8817c429e0f7ab019b345b57e681c0d9ce56a10c2717"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F06.md",
+      "bytes": 798,
+      "sha256": "1c1547d2e0d81b59e7f198a29916f3a871e2ef8f8230f56e2fcf63eed3b0b5a2"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F07.md",
+      "bytes": 803,
+      "sha256": "86b3f1e27bc499a13d067706230c65769e6db13934c99b2fe7c0087cc47570a5"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F08.md",
+      "bytes": 23738,
+      "sha256": "e3a3bb2fa6e2946cb7a85e97604f79abaa751973db7cf83da3e82cf05f6cc8d3"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F09.md",
+      "bytes": 703,
+      "sha256": "38f469811ea2cc4c8349cedcb7b26c343cd3ffc148c1c6d8f3b3b9057bb61ab3"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F10.md",
+      "bytes": 632,
+      "sha256": "de139022ef33de0aa0101dcbe39c94bab2aeb7f022348655829825c6c2ae85e5"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F11.md",
+      "bytes": 1775,
+      "sha256": "b9034e5b8c737bcea5bd5ff74c9055095524e2ad417e0a540bb0fe65156b83ab"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F12.md",
+      "bytes": 3569,
+      "sha256": "3e7469254849f52c0fcfbcbbbbc25b365ac5446d4d03387ab3003fca5bc9cc59"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F13.md",
+      "bytes": 2861,
+      "sha256": "b624f155d6dcacb43da7b4a70205a28880f04fdddb20372d46f5a38bf9039668"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F14.md",
+      "bytes": 1554,
+      "sha256": "54a007eceefa13ed08547194e41aeab6e60467c20b9687fee9827a51e627ad9c"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F15.md",
+      "bytes": 4752,
+      "sha256": "199f653131412680b2a16b2ecb04833f19455f5bbcda7ef5a5a0664277eaa06e"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/SAD-00.md",
+      "bytes": 5269,
+      "sha256": "d79f51e5f2d3acb839ff7e4e74601b6881b8532477fb23ee7ba65ebe5dc3ad24"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/合订增量设计.md",
+      "bytes": 53420,
+      "sha256": "8e4d165c99b3480a6abbca55dbe3c2933c4ecb23a8155b738b0eaa4f65d99793"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-control-plane-performance.md",
+      "bytes": 6976,
+      "sha256": "6406cb7996dd8ad9f88e9d8fa93ccee6f8fc4ab4114c52f5dad6935263196b2a"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-g0-source-review.md",
+      "bytes": 5273,
+      "sha256": "bf5206694fa5a1cef16bb2ae4772d53b9630eaf30eb451ce38ae5ebb9fadfec5"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-g1-test-registry-candidate.md",
+      "bytes": 2598,
+      "sha256": "a947767913a1f987c9293b5cdea1a3352bf82c3da4c0ca0ae22f3491849725a8"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-revisions.md",
+      "bytes": 787,
+      "sha256": "e74514e16718bf70e4f94d15ef52961dd703f430a21be0928635646cc8b54421"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2-test-registry-candidate.json",
+      "bytes": 64111,
+      "sha256": "4b19a37b31bfe5ff86e361237c2d7c116c7efa0e4dae62e58f5e357d0fdd35b4"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F01_原生启动与平台HAL.md",
+      "bytes": 47623,
+      "sha256": "8902b89b79fe38a934fba22c1cbf710ccecb27d736333127f538d11e0aa6e41a"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F02_CPU调度与进程管理.md",
+      "bytes": 21948,
+      "sha256": "473d3c72c4c75ab1be524875a49e2060fe7791e2770fbfe60e2ca84383b5dacc"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F03_内存管理与地址空间.md",
+      "bytes": 19523,
+      "sha256": "c2628ce2d047a47a4be5e4c40a5fb69896da6331493fb6cce9b4b5f7305301e7"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F04_系统调用与IPC.md",
+      "bytes": 38521,
+      "sha256": "01d447807a2b7fea800c90da4fa16c88cc54c6d2e20ce835e9cdb312f71bd563"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F05_文件系统与持久事务.md",
+      "bytes": 58733,
+      "sha256": "9dc14ef780922ce7464619461b3bac99ca6bd79bdefa99330c970f3ebe5246e7"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F06_不可变快照与可信恢复.md",
+      "bytes": 30256,
+      "sha256": "15bc55f9ee4c86b9cf2d98b42c4b10932b6d19a0a531bc40c8da90ffdfe618e3"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F07_原生网络与认证隔离.md",
+      "bytes": 34913,
+      "sha256": "ddfeb5921cdcb5514d071d5a483251b6cd215f0c4f68b57b6e28a6c37adffc54"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F08_设备驱动中断与IO.md",
+      "bytes": 22625,
+      "sha256": "5ebb83686998fec26ca65717e05bf9a07aa34b44d7a1315fc6542e4cd514f562"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F09_时钟与定时器.md",
+      "bytes": 6864,
+      "sha256": "5259127e9043f8b371cff2f0dbe580d27e3e2ac814763b42b56630cc847bc951"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F10_能耗代理与后台预算.md",
+      "bytes": 6844,
+      "sha256": "1cb5856ec8bbdada98016dea1c2785228ad0a5ffe927c171789bfaa6a2140b87"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F11_AI控制平面与策略闭环.md",
+      "bytes": 100812,
+      "sha256": "e240a4e0fc6184cca947cffb02a947be0409008e197faa72080dc2acd110f2b3"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F12_并发机制与分片资源账本.md",
+      "bytes": 37369,
+      "sha256": "c3614b09114ec45b1217796206c2fd56edb604a7a7418a2fd2ce44ed846db2f9"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F13_统一安全底座与审计.md",
+      "bytes": 83817,
+      "sha256": "a7feb665b84061d5227891b433acbdc9578285fe540a0ef084f2167862d3754d"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "bytes": 20261,
+      "sha256": "c1172d6549ce45f6044f0fd30580ab3fdd56bee397064172406da853131e181e"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F15_验证验收与工程交付.md",
+      "bytes": 81541,
+      "sha256": "ababcd943e77027da3c131e318ca6413371835399ee0face17a965c145ed767f"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/02_复核附件/SHA256SUMS.txt",
+      "bytes": 4997,
+      "sha256": "a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/02_复核附件/复核报告.md",
+      "bytes": 5059,
+      "sha256": "268436a5560439fd86563ce9f6828d591aa7acead96820cd4460fffbb896219d"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/02_复核附件/版本兼容矩阵.md",
+      "bytes": 8699,
+      "sha256": "e0dc7b1f33c6286ecb52a746a461f8df6654085d3e99fa60c64cf40f655840a6"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/02_复核附件/验收矩阵.md",
+      "bytes": 69038,
+      "sha256": "54a8594be56cf3ec901d89193169e7aaab6f2c67e52bc2382ff6374a1acfa864"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/README_设计文档索引.md",
+      "bytes": 45368,
+      "sha256": "635c93e1d98b66a92c85211f22a0a645ec3b7afff7f7811d9f7d54e74512173c"
+    },
+    {
+      "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/SAD-00_总体架构设计.md",
+      "bytes": 56816,
+      "sha256": "536a88d2be6a713bf3e3c98cf91593ee3fb3bd677790ab6471cf8faac094ac0a"
+    },
+    {
+      "path": "03_来源与追溯/文档映射.json",
+      "bytes": 11269,
+      "sha256": "67005c07031e856cc8cc185367bf7997e141e02b470c27fa161b4e33500dea1f"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F01.diff",
+      "bytes": 10186,
+      "sha256": "d53378a2a91bd42ed4b6f0d1ea17dbd9391ef52bc7302038a7c9e599dd05f95a"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F02.diff",
+      "bytes": 8297,
+      "sha256": "23457e96effce50e8b3460290eb52c76b744a18bf4466f0e8e1086928d581a1e"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F03.diff",
+      "bytes": 7038,
+      "sha256": "951de8d71d4f12f6393c24041fdd4705b77a60cbb21819f174cf6b8e3f9c1f72"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F04.diff",
+      "bytes": 10888,
+      "sha256": "eae5761a856267cb6685127371e0c6878d866a5af529a9484da24cce869678dd"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F05.diff",
+      "bytes": 11329,
+      "sha256": "bf148f776e17ec57119f1cae67311b7ba5fb72faadf140ff8c5a7ee114d470fc"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F06.diff",
+      "bytes": 7110,
+      "sha256": "16bff1cf62ff1bbf65736e44d9e87aede774feedc4ca5fd4656096eb97fd0bdd"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F07.diff",
+      "bytes": 8796,
+      "sha256": "6fc807a17ff6ccb3cf1456ba831c367b0d3ca7cd5606463d16235e5bf295b0b3"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F08.diff",
+      "bytes": 20104,
+      "sha256": "628d1259cbfe473fccd5c5c13b8e6fbccc8d602b94114e97ea2194267674f13a"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F09.diff",
+      "bytes": 7769,
+      "sha256": "b14e24b90644c536fca233244ebc8ce4dac38b4d7c3a9be1cefaceca0e0775b1"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F10.diff",
+      "bytes": 5024,
+      "sha256": "f335ca4709843dbb737d8c20681d9f01fe0e303b3611d00ba5e761995ad1b734"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F11.diff",
+      "bytes": 21887,
+      "sha256": "0ab218ebef80abb0359d03cac8a5233c3f8a8a4b2cd7e0aaa28152483ee5ac48"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F12.diff",
+      "bytes": 11739,
+      "sha256": "d6d07fdd9fe6a02b7b54e606511349cf995698b7a3b49d74b59f8ae1c17c7514"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F13.diff",
+      "bytes": 20205,
+      "sha256": "21f04c083b28b8e9b388bb2b82b00fada422e0cd4d7dc47d05ac0b3aaeb3a9b4"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F14.diff",
+      "bytes": 12394,
+      "sha256": "d9047e73e3171543d608cebd3ea764d6aa1f7b56b2f7891cc777cacf486dd5bf"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/F15.diff",
+      "bytes": 19199,
+      "sha256": "477d22b88625fe4d5fe6ea8f3c2dff08971c2e901d64184c3d2507edb6b90ec0"
+    },
+    {
+      "path": "03_来源与追溯/正文差异/SAD-00.diff",
+      "bytes": 22933,
+      "sha256": "becd073c2dbea936d6134bca36cc6f5a236cce3300d8fb913a341f1683283a8a"
+    },
+    {
+      "path": "03_来源与追溯/源文件清单.json",
+      "bytes": 29828,
+      "sha256": "0a825e815b440ecb52db13a07f0732da8a7bf4f49f6ded69da6e1077bdfa63ca"
+    },
+    {
+      "path": "03_来源与追溯/精确修订记录.json",
+      "bytes": 31147,
+      "sha256": "163426f245dac0b89ed7329c023dbeda888fe7b202b4d2510e73ab4788bf2b3f"
+    },
+    {
+      "path": "03_来源与追溯/附件修订记录.json",
+      "bytes": 552,
+      "sha256": "1fe294d9aaf39f221a102417c3191f2f3cf790f5f1b33838d14189185895ab44"
+    },
+    {
+      "path": "04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-CyxAudit.md",
+      "bytes": 23675,
+      "sha256": "40b78c666be8a9b0c24ca73c38bcfc48cd44ae0e71dd3386a36358586a11d463"
+    },
+    {
+      "path": "04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.docx",
+      "bytes": 90402,
+      "sha256": "4807a69d753cc9e06f31dc553d84c7fcb7fbbef883876a188244da69477b813b"
+    },
+    {
+      "path": "04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
+      "bytes": 85961,
+      "sha256": "8f72b9140396295c3c46b85a87a319be33ddcbb0994e0360d3ed204c9d1617c2"
+    },
+    {
+      "path": "04_Linux应用兼容/INTEGRATION_NOTES.md",
+      "bytes": 2230,
+      "sha256": "311dcb144600b59254bb4cd017b397ac893f5af806626c441373efe29580d6f6"
+    },
+    {
+      "path": "04_Linux应用兼容/README.md",
+      "bytes": 2252,
+      "sha256": "f1d06ff3ccaf1b8493482b93a59e28e47cd5479a86858f46d30be34a13a4eebb"
+    },
+    {
+      "path": "04_Linux应用兼容/REVISION_NOTES.md",
+      "bytes": 6972,
+      "sha256": "2e87dd2822ad3df34602a42f38c6a8f2899a5bfcfe028beb2b2ee5f486183883"
+    },
+    {
+      "path": "04_Linux应用兼容/SHA256SUMS.txt",
+      "bytes": 1418,
+      "sha256": "120f22f1b50df08065dc30c7d9b773a4231e6372284e0c1dcb08a0d931e4d483"
+    },
+    {
+      "path": "04_Linux应用兼容/history/README.md",
+      "bytes": 1613,
+      "sha256": "47db1b09227e33a2b60f853b87f1138214cd941b1ee2754b00fdff30b37ad224"
+    },
+    {
+      "path": "04_Linux应用兼容/history/SHA256SUMS-r0.2.txt",
+      "bytes": 831,
+      "sha256": "c37f44cf30079976e71f1c2a8f7642770e5b5f28d4c1f7ee949d19196cce2ac6"
+    },
+    {
+      "path": "04_Linux应用兼容/history/cyxaudit-r0.1.md",
+      "bytes": 22773,
+      "sha256": "e63084069dc4e1d67c239297ad9069f3a7335b1d02433eff34cbf58b6fb7198a"
+    },
+    {
+      "path": "04_Linux应用兼容/history/manifest-r0.2.json",
+      "bytes": 4012,
+      "sha256": "414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc"
+    },
+    {
+      "path": "04_Linux应用兼容/history/proposal-r0.1.md",
+      "bytes": 70528,
+      "sha256": "39494e95309bc2d34c8f7745efe0993c4eda13214430521ac6bb9d8402e6cf8e"
+    },
+    {
+      "path": "04_Linux应用兼容/history/proposal-r0.2.md",
+      "bytes": 85582,
+      "sha256": "dead27a062f90add8404f22fd240287477f0026c22edeb021fd347d4d35d7abd"
+    },
+    {
+      "path": "04_Linux应用兼容/history/verification-plan-r0.2.json",
+      "bytes": 49394,
+      "sha256": "a2d743be426a6ab97a5205eb30aeccc16d58cfcc106ea24b658e55a4aebb81ec"
+    },
+    {
+      "path": "04_Linux应用兼容/manifest.json",
+      "bytes": 5556,
+      "sha256": "cccc45e140259baf2908a64b138ef3fe7b1885b913c905bde21c71aae3ad9043"
+    },
+    {
+      "path": "04_Linux应用兼容/verification_plan.json",
+      "bytes": 49394,
+      "sha256": "f71d7c9a03282a20956241647469c50c759358017817efe9c2794e2fd7f38339"
+    },
+    {
+      "path": "CyxiaOS-V0.30.3_完整合订设计.md",
+      "bytes": 943149,
+      "sha256": "6eaf527ba27a9f60adedc6ec6b65345e15735d7e72cc7d0d4d155dd4e3207e4d"
+    },
+    {
+      "path": "README_设计文档索引.md",
+      "bytes": 6155,
+      "sha256": "16df8dc3ff2bd57dded308ee719db05a252fc8b2385be1dcd62c148fba145e3d"
+    },
+    {
+      "path": "SAD-00_总体架构设计.docx",
+      "bytes": 76144,
+      "sha256": "c5795afadbc0eab2144df8a57a71b227ef804788d5356914a9da62a86e680b5c"
+    },
+    {
+      "path": "SAD-00_总体架构设计.md",
+      "bytes": 65999,
+      "sha256": "51928eecf64c33c05807991df1e0e736195ebdfb1553e426a684a8a8cf5b7578"
+    },
+    {
+      "path": "SHA256SUMS.txt",
+      "bytes": 24150,
+      "sha256": "b1ee29c9a048507e28a9350e124d579811f27eb97219f5a7e5547b21c8854de6"
+    },
+    {
+      "path": "包清单.json",
+      "bytes": 37889,
+      "sha256": "ccca7c36f15208c92a3b89e19d5e2625d9db25d07ee8f0ab0046f48a28d37903"
+    }
+  ],
+  "self_referential_exclusions": [
+    "包清单.json",
+    "SHA256SUMS.txt",
+    "03_来源与追溯/浏览器移植合入记录.json"
+  ],
+  "excluded_files_binding": "Current main manifest and SHA256SUMS bind this tracking record; SHA256SUMS binds the main manifest. Neither manifest nor checksum hashes itself.",
+  "changes": [
+    {
+      "path": "00_架构总览与版本决策.docx",
+      "before_sha256": "b56e39f7e59727a88e09b95e2ce34e0a1beffff295386bee483372e9e7e2287d",
+      "after_sha256": "ae7a9d2f0d719e8909d8f210c4712abd93160f6b276b63be5dbdf272452be966",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "00_架构总览与版本决策.md",
+      "before_sha256": "dbd6ddd00e1f180c644c857451a8adac9d53157900dfea9da719a2b7b8469279",
+      "after_sha256": "c16d7034e34d64f02d99968a7ed39b965ae8f269e54fcf75dbdf85d6ce6bda23",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "01_功能设计/F01_原生启动与平台HAL.docx",
+      "before_sha256": "b043025ef19612f8a1050bd6e0fec30335611c9565e5f483df3f5f10bdf2de62",
+      "after_sha256": "8bd1fa041bc120065bed57feb034cfd46b21c46177da0e129e81dff157ab5adf",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "01_功能设计/F01_原生启动与平台HAL.md",
+      "before_sha256": "a52e1859d6b3c5b7a1156dc51d458ef75ed44110b957aa55c239f39f789bdd9c",
+      "after_sha256": "0d6c5bd6d53213448d503b7bf75894dd0fe3c6863ade32684ffdee4a288984c0",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "01_功能设计/F02_CPU调度与进程管理.docx",
+      "before_sha256": "5f07e449e82088bb762350fadea710a081473ad734d0f33e6a4ca804ec169ab2",
+      "after_sha256": "4914bfaf27b7d53d3369320140431cde9c6457976a0235ebdeae2cea227b4420",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "01_功能设计/F02_CPU调度与进程管理.md",
+      "before_sha256": "c8c64745c24e1053f97042dddd64ed18be03cbc856daf79dbe4274cf86d1ce5c",
+      "after_sha256": "01796b1d80b0285c33aae745f438357d25a1d292a326285b95d14f6b56ba9027",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "01_功能设计/F03_内存管理与地址空间.docx",
+      "before_sha256": "978e8450702d584473689ae88c551458b1dd08eb46360e63038b9abe1d7ef80a",
+      "after_sha256": "6737aacd4899847aac8b1d5ec6ba374bf7e0ed821b431beede02c5267e1e4eb5",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "01_功能设计/F03_内存管理与地址空间.md",
+      "before_sha256": "a2d0e62d92119f4165b9ad6055076a21a852632b31880493b720cf1ec584829b",
+      "after_sha256": "5fb08885a2bbde49bae925631fb4d5a21c945025b1fa2e386ff312c38638f888",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "01_功能设计/F04_系统调用与IPC.docx",
+      "before_sha256": "94e1ab738f107c32649a7864611cbb4e37b918ab8bd4500a5ea6a51684da3225",
+      "after_sha256": "9a8b5ee4decf215846a01fb3afc7b76308a2bcb20e5960c69fe94f2e7f036be9",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "01_功能设计/F04_系统调用与IPC.md",
+      "before_sha256": "013f418da5f89f0f87c9dc50e38c3e27fe2b6038f9afb3552010ab689567033c",
+      "after_sha256": "af65558aa26cbc3a390f96390163056f1ed59d61e04650eec7c893b8f3de5834",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "01_功能设计/F13_统一安全底座与审计.docx",
+      "before_sha256": "247be43d6178b9c6a1b51407213dd21ec823716d990d93041df19ae494dedfad",
+      "after_sha256": "a87a1ba57cd8af92a420fbb4a662ad0bd0fa8c0d3388c623090f37b91ad3a0fb",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "01_功能设计/F13_统一安全底座与审计.md",
+      "before_sha256": "d02d8394a7334fd5c093cdd59b5625cbc6b81ae569bfb7771134e917729e067c",
+      "after_sha256": "60dee7af5084d3a9c6be63b00056a871d4de7c92919f3fec0da2f868e9657e80",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "01_功能设计/F15_验证验收与工程交付.docx",
+      "before_sha256": "007a0bd0ed3cbdf2635c315a3f940f4fddd3bb95b791712bcfa58f096a21506e",
+      "after_sha256": "ead5f2ed61e6b8a2481fd9571cb0dfe85b28398d68c5c1964b3066ab78be3509",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "01_功能设计/F15_验证验收与工程交付.md",
+      "before_sha256": "345c5f848b821c5e7f529da6521f8af2cb1b5472ab154c25bcbd6e9c881d2b68",
+      "after_sha256": "cc6d5b994a99a71ca3146261037514a1aac23f0c5fb217eb01f9032db389e99a",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "02_架构审核/ACM_合规与未决矩阵.md",
+      "before_sha256": "fc134291860053a9c0a7ae132b770f39f138355b5998f5d3235fa815dd3d11a9",
+      "after_sha256": "9f96fd776343386fea938fa60eabc16caea3e24259c803b743ed19e1ce4b758c",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "02_架构审核/AVP_架构验证计划.md",
+      "before_sha256": "bd245c5c9f4ae77b5e55ee627047361bb39af8fd224ece5af6823997f9c98b6d",
+      "after_sha256": "b9c07ee6d88e2fc9380dd8ae57e8a2911595d83aa109fd6479ae9c8e31b052f6",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "02_架构审核/ICD_跨册接口契约.md",
+      "before_sha256": "cbbccd212b79c9f2a0a1d456ca10aba6213d67eaf090609f4ad67ab09fde2f29",
+      "after_sha256": "26ecf255f8a012c0f57e1349a293aeea92f69297ff3be3d4ecde10141fa3f44a",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "02_架构审核/TM_威胁与故障模型.md",
+      "before_sha256": "9c264d5931c004c1c035e079b64f2cfeffec2e60f28a096bf71b98fad2a1e412",
+      "after_sha256": "013af94ce6331d125abc00e74b1601e66511fd38eab13ae7ddee4b5df49d9af6",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "02_架构审核/交付证据/浏览器纳入_MD_Word保真.json",
+      "before_sha256": null,
+      "after_sha256": "0c9aade595f4ff53d1779ddc6172251f1fc50090f922da6ed105a31e41b7ac3a",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "02_架构审核/交付证据/浏览器纳入_Word渲染核验.json",
+      "before_sha256": null,
+      "after_sha256": "2ca8930e0290f2c94105702836780d26b621405e42442ec7b06e790a7516c21d",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "03_来源与追溯/浏览器合入前/CyxiaOS-V0.30.3_设计文档包.zip",
+      "before_sha256": null,
+      "after_sha256": "6382ad2e336c23b0555774d615669821d7312c0e9fe38f1e092b2f6db3ee09a2",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.docx",
+      "before_sha256": null,
+      "after_sha256": "3915b4adb2b97ef1a34e09c2b805f49c038e95a04c5e618c4477feae98f7a5b3",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+      "before_sha256": null,
+      "after_sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "05_浏览器移植/README.md",
+      "before_sha256": null,
+      "after_sha256": "a07458d63b36327c68dd70ed2d980e4d9d9f357d162beb07b4a06ae4dc3c43f7",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "05_浏览器移植/SHA256SUMS.txt",
+      "before_sha256": null,
+      "after_sha256": "6713ef29cb6cd6a926953198f42c35f69de09d41c9b5387c2789e5792bbf57ef",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "05_浏览器移植/audit_response.json",
+      "before_sha256": null,
+      "after_sha256": "81bfd583493e400e8977ff868a4801eb50fbc8b253cedd154f77a93695c62e90",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "05_浏览器移植/history/cyxaudit-evidence-r0.1.json",
+      "before_sha256": null,
+      "after_sha256": "9d6b0eb60700871d29b82c981937e5c4eeb68ca03b7b640b0f7461e9f997a190",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "05_浏览器移植/history/cyxaudit-r0.1.md",
+      "before_sha256": null,
+      "after_sha256": "739e80b7e71e353aa81075a796892003bdc74d110bbd12399a9d832bfd7cb34d",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "05_浏览器移植/history/proposal-r0.1.md",
+      "before_sha256": null,
+      "after_sha256": "e7fb63745ba9f4b7a5f1db005b19f8ea395dd5f978e3f44d1ad67ba3102b3820",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "05_浏览器移植/manifest.json",
+      "before_sha256": null,
+      "after_sha256": "a8fb30a4ba3d7d488226305cdf1a21573abaefd09233e2f4270610ecc7b98c39",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "05_浏览器移植/profile_candidate.json",
+      "before_sha256": null,
+      "after_sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "05_浏览器移植/verification_plan.json",
+      "before_sha256": null,
+      "after_sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18",
+      "change_kind": "ADDED"
+    },
+    {
+      "path": "CyxiaOS-V0.30.3_完整合订设计.md",
+      "before_sha256": "6eaf527ba27a9f60adedc6ec6b65345e15735d7e72cc7d0d4d155dd4e3207e4d",
+      "after_sha256": "ba6eb9b4294043adc92385d9af4b7c3a2a6a34341ab0827b308106ce0cc1bd85",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "README_设计文档索引.md",
+      "before_sha256": "16df8dc3ff2bd57dded308ee719db05a252fc8b2385be1dcd62c148fba145e3d",
+      "after_sha256": "2dfd5938c8e1770d2a13d73c38ff1aa35e3ea49246f5fa92993d0e4cc940c1c1",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "SAD-00_总体架构设计.docx",
+      "before_sha256": "c5795afadbc0eab2144df8a57a71b227ef804788d5356914a9da62a86e680b5c",
+      "after_sha256": "50e8cbff81d7e5badb30a40671a6c0d4b0823a405b9f37137730f2d1eb885eff",
+      "change_kind": "MODIFIED"
+    },
+    {
+      "path": "SAD-00_总体架构设计.md",
+      "before_sha256": "51928eecf64c33c05807991df1e0e736195ebdfb1553e426a684a8a8cf5b7578",
+      "after_sha256": "2a2fac8f40c02c049390e168232ef3870d829d78fc612f4f56e107d2f2b3a7ad",
+      "change_kind": "MODIFIED"
+    }
+  ],
+  "owner_mapping": [
+    {
+      "owner": "SAD-00",
+      "path": "SAD-00_总体架构设计.md",
+      "section": "浏览器移植纳入（BROWSER）",
+      "source_sections": [
+        "1",
+        "4",
+        "6",
+        "7",
+        "8.1"
+      ],
+      "requirements": [
+        "BR-18",
+        "BR-20",
+        "BR-24",
+        "BR-25",
+        "BR-26",
+        "BR-28"
+      ],
+      "test_groups": [
+        "BP-T18",
+        "BP-T20",
+        "BP-T24",
+        "BP-T25",
+        "BP-T26",
+        "BP-T28"
+      ],
+      "appended_text_sha256": "1f1a66402097dea088b6d793f3fc492a5dcef84358c8236298c51fbd53ac6936"
+    },
+    {
+      "owner": "F01",
+      "path": "01_功能设计/F01_原生启动与平台HAL.md",
+      "section": "浏览器移植纳入（BROWSER）",
+      "source_sections": [
+        "5.3.1",
+        "5.3.2",
+        "6.1",
+        "7.1"
+      ],
+      "requirements": [
+        "BR-17",
+        "BR-18",
+        "BR-22",
+        "BR-26"
+      ],
+      "test_groups": [
+        "BP-T17",
+        "BP-T18",
+        "BP-T22",
+        "BP-T26"
+      ],
+      "appended_text_sha256": "915d079cad259da01bae9a5c1a90a4ced1a6215b5a9e98e8f3e0105ef18d8b6a"
+    },
+    {
+      "owner": "F02",
+      "path": "01_功能设计/F02_CPU调度与进程管理.md",
+      "section": "浏览器移植纳入（BROWSER）",
+      "source_sections": [
+        "5.1",
+        "5.1.1",
+        "6.1",
+        "8.1"
+      ],
+      "requirements": [
+        "BR-18",
+        "BR-19",
+        "BR-24",
+        "BR-25",
+        "BR-26",
+        "BR-27"
+      ],
+      "test_groups": [
+        "BP-T18",
+        "BP-T19",
+        "BP-T24",
+        "BP-T25",
+        "BP-T26",
+        "BP-T27"
+      ],
+      "appended_text_sha256": "7f919fda8961fcb924da589e2f5d831047021d59603d952485b4eec9e08e2eee"
+    },
+    {
+      "owner": "F03",
+      "path": "01_功能设计/F03_内存管理与地址空间.md",
+      "section": "浏览器移植纳入（BROWSER）",
+      "source_sections": [
+        "5.2",
+        "5.3.1",
+        "5.3.2",
+        "8.1"
+      ],
+      "requirements": [
+        "BR-17",
+        "BR-19",
+        "BR-21",
+        "BR-22",
+        "BR-24"
+      ],
+      "test_groups": [
+        "BP-T17",
+        "BP-T19",
+        "BP-T21",
+        "BP-T22",
+        "BP-T24"
+      ],
+      "appended_text_sha256": "71966279661beb2c65b19c5d68658590fd4fe0d09513f45ce93d4a675ef6ce3c"
+    },
+    {
+      "owner": "F04",
+      "path": "01_功能设计/F04_系统调用与IPC.md",
+      "section": "浏览器移植纳入（BROWSER）",
+      "source_sections": [
+        "5.2",
+        "6.1",
+        "6.2",
+        "7.1"
+      ],
+      "requirements": [
+        "BR-18",
+        "BR-19",
+        "BR-20",
+        "BR-21"
+      ],
+      "test_groups": [
+        "BP-T18",
+        "BP-T19",
+        "BP-T20",
+        "BP-T21"
+      ],
+      "appended_text_sha256": "3fa0933b8c72760b7ecb94277d9d0a940751dc8b31d27b4f3df5ad7126bbfd8f"
+    },
+    {
+      "owner": "F13",
+      "path": "01_功能设计/F13_统一安全底座与审计.md",
+      "section": "浏览器移植纳入（BROWSER）",
+      "source_sections": [
+        "4",
+        "5.1.1",
+        "6.1",
+        "6.2",
+        "8.1"
+      ],
+      "requirements": [
+        "BR-10",
+        "BR-15",
+        "BR-16",
+        "BR-18",
+        "BR-19",
+        "BR-20",
+        "BR-27"
+      ],
+      "test_groups": [
+        "BP-T10",
+        "BP-T15",
+        "BP-T16",
+        "BP-T18",
+        "BP-T19",
+        "BP-T20",
+        "BP-T27"
+      ],
+      "appended_text_sha256": "60d314bec17602d8a91927bb52dd6fbcac006aabf1c7ff8f53edec1c19ea8aa5"
+    },
+    {
+      "owner": "F15",
+      "path": "01_功能设计/F15_验证验收与工程交付.md",
+      "section": "浏览器移植纳入（BROWSER）",
+      "source_sections": [
+        "7",
+        "7.1",
+        "8",
+        "8.1",
+        "10",
+        "11"
+      ],
+      "requirements": [
+        "BR-01",
+        "BR-02",
+        "BR-03",
+        "BR-04",
+        "BR-05",
+        "BR-06",
+        "BR-07",
+        "BR-08",
+        "BR-09",
+        "BR-10",
+        "BR-11",
+        "BR-12",
+        "BR-13",
+        "BR-14",
+        "BR-15",
+        "BR-16",
+        "BR-17",
+        "BR-18",
+        "BR-19",
+        "BR-20",
+        "BR-21",
+        "BR-22",
+        "BR-23",
+        "BR-24",
+        "BR-25",
+        "BR-26",
+        "BR-27",
+        "BR-28"
+      ],
+      "test_groups": [
+        "BP-T01",
+        "BP-T02",
+        "BP-T03",
+        "BP-T04",
+        "BP-T05",
+        "BP-T06",
+        "BP-T07",
+        "BP-T08",
+        "BP-T09",
+        "BP-T10",
+        "BP-T11",
+        "BP-T12",
+        "BP-T13",
+        "BP-T14",
+        "BP-T15",
+        "BP-T16",
+        "BP-T17",
+        "BP-T18",
+        "BP-T19",
+        "BP-T20",
+        "BP-T21",
+        "BP-T22",
+        "BP-T23",
+        "BP-T24",
+        "BP-T25",
+        "BP-T26",
+        "BP-T27",
+        "BP-T28"
+      ],
+      "appended_text_sha256": "92beecc51cde8686fd88574e815d85a34f14c77bd47a9cedb7c2c91ab797a26d"
+    }
+  ],
+  "scope_replacements": [],
+  "historical_evidence_scope": {
+    "original_revision_records": "原 27 处修订、77 份来源及 199+8 目录保持原字节和原快照身份。浏览器整合独立记录，不回写历史。",
+    "original_word_reviews": "初版及 Linux 合入时的 Word 保真/目视记录只适用各自历史快照；本轮重新核验当前对象并单列页面范围。",
+    "linux_integration_records": "04_Linux应用兼容 全部文件和旧 Linux 兼容合入记录保持原字节。旧校验器对本次合入前 177 文件快照完整执行，不能把旧 owner hash 套到已追加的现文。",
+    "browser_audit": "history 中原 0.1 方案、CyxAudit 和证据保持原字节。0.2 设计响应不继承原结论或运行 PASS。"
+  },
+  "consolidated": {
+    "path": "CyxiaOS-V0.30.3_完整合订设计.md",
+    "header": "# CyxiaOS V0.30.3 完整合订设计\n\n日期：2026-12-07。主包整合修订：browser-port-integration-r1。DRAFT；统一 CPU 调度、控制面可选接入继续成立。G0 REVIEW_PENDING；G1 NOT_READY；新增运行 NOT_RUN。本文完整收录总览、SAD-00、F01–F15、治理附件、Linux 应用兼容及浏览器移植专章；保留独立来源标记，可逐册复算。浏览器专章修订 0.2，技术选择与新增契约 Proposed；纳入文档不等于能力启用、B0 冻结或运行验收。\n\n",
+    "link_transform": "rebase_local_inline_and_reference_links_to_package_root",
+    "block_format": "<!-- BEGIN SOURCE: {path} -->\n\n{rebased_content.rstrip()}\n\n<!-- END SOURCE: {path} -->\n\n",
+    "sections": [
+      {
+        "path": "00_架构总览与版本决策.md",
+        "sha256": "c16d7034e34d64f02d99968a7ed39b965ae8f269e54fcf75dbdf85d6ce6bda23"
+      },
+      {
+        "path": "SAD-00_总体架构设计.md",
+        "sha256": "2a2fac8f40c02c049390e168232ef3870d829d78fc612f4f56e107d2f2b3a7ad"
+      },
+      {
+        "path": "01_功能设计/F01_原生启动与平台HAL.md",
+        "sha256": "0d6c5bd6d53213448d503b7bf75894dd0fe3c6863ade32684ffdee4a288984c0"
+      },
+      {
+        "path": "01_功能设计/F02_CPU调度与进程管理.md",
+        "sha256": "01796b1d80b0285c33aae745f438357d25a1d292a326285b95d14f6b56ba9027"
+      },
+      {
+        "path": "01_功能设计/F03_内存管理与地址空间.md",
+        "sha256": "5fb08885a2bbde49bae925631fb4d5a21c945025b1fa2e386ff312c38638f888"
+      },
+      {
+        "path": "01_功能设计/F04_系统调用与IPC.md",
+        "sha256": "af65558aa26cbc3a390f96390163056f1ed59d61e04650eec7c893b8f3de5834"
+      },
+      {
+        "path": "01_功能设计/F05_文件系统与持久事务.md",
+        "sha256": "7acfe9a5616da721e4ce0961bb25e6a69b894a142834c8d6d7f3a216fc8b7ecc"
+      },
+      {
+        "path": "01_功能设计/F06_不可变快照与可信恢复.md",
+        "sha256": "83fee9927c4f86ab48a82e911f3815b8c29864180195c54c7c8e22ed58e351ad"
+      },
+      {
+        "path": "01_功能设计/F07_原生网络与认证隔离.md",
+        "sha256": "ede3c1d9a279c3e6db980773a97f397523c9cdf36cfaf68221cc59faf739c9f8"
+      },
+      {
+        "path": "01_功能设计/F08_设备驱动中断与IO.md",
+        "sha256": "e1afcc9a37e53484eb61b470dd95ae49bee84ab7023926d7e368ff30f1d34e24"
+      },
+      {
+        "path": "01_功能设计/F09_时钟与定时器.md",
+        "sha256": "9f2261cad9c4a355e6305b216f9d979392a88260d572ea0e737bae1c5e44ca2a"
+      },
+      {
+        "path": "01_功能设计/F10_能耗代理与后台预算.md",
+        "sha256": "9d09256ae250917f116511f757827edc54cd6dabef4a5f52c500f92b2e896713"
+      },
+      {
+        "path": "01_功能设计/F11_AI控制平面与策略闭环.md",
+        "sha256": "3d1b34a4c260f2aa0ea1363876e8a3f6df0765ebb422e39f22e2c3db3c31480e"
+      },
+      {
+        "path": "01_功能设计/F12_并发机制与分片资源账本.md",
+        "sha256": "a9aa9e04574dd2c53c45b828d8dcae7c835f66fd533ebbbe0e38a187c2a82962"
+      },
+      {
+        "path": "01_功能设计/F13_统一安全底座与审计.md",
+        "sha256": "60dee7af5084d3a9c6be63b00056a871d4de7c92919f3fec0da2f868e9657e80"
+      },
+      {
+        "path": "01_功能设计/F14_诊断故障恢复与安全执行.md",
+        "sha256": "48a00eabd47a2aa63a97ba53ba901cc8203d2351847de069d2fa303d32501c3b"
+      },
+      {
+        "path": "01_功能设计/F15_验证验收与工程交付.md",
+        "sha256": "cc6d5b994a99a71ca3146261037514a1aac23f0c5fb217eb01f9032db389e99a"
+      },
+      {
+        "path": "02_架构审核/ADR_架构决策记录.md",
+        "sha256": "9024f007e395ed5207d71d72ad7dd42aec365b2f4f40c60cbe1155e03269bcb0"
+      },
+      {
+        "path": "02_架构审核/ICD_跨册接口契约.md",
+        "sha256": "26ecf255f8a012c0f57e1349a293aeea92f69297ff3be3d4ecde10141fa3f44a"
+      },
+      {
+        "path": "02_架构审核/TM_威胁与故障模型.md",
+        "sha256": "013af94ce6331d125abc00e74b1601e66511fd38eab13ae7ddee4b5df49d9af6"
+      },
+      {
+        "path": "02_架构审核/AVP_架构验证计划.md",
+        "sha256": "b9c07ee6d88e2fc9380dd8ae57e8a2911595d83aa109fd6479ae9c8e31b052f6"
+      },
+      {
+        "path": "02_架构审核/ACM_合规与未决矩阵.md",
+        "sha256": "9f96fd776343386fea938fa60eabc16caea3e24259c803b743ed19e1ce4b758c"
+      },
+      {
+        "path": "02_架构审核/版本兼容矩阵.md",
+        "sha256": "217dc4ae94a62b0fe4cec19d8f7df28e49718376beae31c93c18ccfa05b21255"
+      },
+      {
+        "path": "04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
+        "sha256": "8f72b9140396295c3c46b85a87a319be33ddcbb0994e0360d3ed204c9d1617c2"
+      },
+      {
+        "path": "05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+        "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d"
+      }
+    ]
+  },
+  "word_fidelity_report": "02_架构审核/交付证据/浏览器纳入_MD_Word保真.json",
+  "word_render_report": "02_架构审核/交付证据/浏览器纳入_Word渲染核验.json",
+  "formal_gates": {
+    "G0": "REVIEW_PENDING",
+    "G1": "NOT_READY",
+    "G2": "NOT_RUN",
+    "G3": "NOT_RUN",
+    "G4-QEMU": "NOT_RUN",
+    "G5-ARCH": "NOT_RUN"
+  },
+  "runtime_tests_executed": false
+}

@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "package_id": "CyxiaOS-V0.30.3-BROWSER",
+  "proposal_revision": "0.2",
+  "source_commit": "01cc758cb0d9cb3c909de3f3a62a11c9d9b2a567",
+  "artifact_kind": "browser_source_port_design_chapter",
+  "status": "Proposed",
+  "runtime_validation": "NOT_RUN",
+  "runtime_tests_executed": false,
+  "excluded_self_referential_files": [
+    "manifest.json",
+    "SHA256SUMS.txt"
+  ],
+  "proposal": {
+    "path": "CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+    "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d"
+  },
+  "verification_plan": {
+    "path": "verification_plan.json",
+    "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18"
+  },
+  "profile_candidate": {
+    "path": "profile_candidate.json",
+    "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796"
+  },
+  "counts": {
+    "browser_requirements": 28,
+    "browser_test_groups": 28
+  },
+  "audit_response": {
+    "path": "audit_response.json",
+    "status": "STATIC_CLOSURE_CANDIDATE",
+    "review_status": "PENDING"
+  },
+  "integration": {
+    "revision": "browser-port-integration-r1",
+    "tracking_record": "../03_来源与追溯/浏览器移植合入记录.json"
+  },
+  "files": [
+    {
+      "path": "CyxiaOS-V0.30.3-Browser-Port-Plan.docx",
+      "bytes": 67525,
+      "sha256": "3915b4adb2b97ef1a34e09c2b805f49c038e95a04c5e618c4477feae98f7a5b3"
+    },
+    {
+      "path": "CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+      "bytes": 46874,
+      "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d"
+    },
+    {
+      "path": "README.md",
+      "bytes": 6096,
+      "sha256": "a07458d63b36327c68dd70ed2d980e4d9d9f357d162beb07b4a06ae4dc3c43f7"
+    },
+    {
+      "path": "audit_response.json",
+      "bytes": 5148,
+      "sha256": "81bfd583493e400e8977ff868a4801eb50fbc8b253cedd154f77a93695c62e90"
+    },
+    {
+      "path": "history/cyxaudit-evidence-r0.1.json",
+      "bytes": 17651,
+      "sha256": "9d6b0eb60700871d29b82c981937e5c4eeb68ca03b7b640b0f7461e9f997a190"
+    },
+    {
+      "path": "history/cyxaudit-r0.1.md",
+      "bytes": 28614,
+      "sha256": "739e80b7e71e353aa81075a796892003bdc74d110bbd12399a9d832bfd7cb34d"
+    },
+    {
+      "path": "history/proposal-r0.1.md",
+      "bytes": 18583,
+      "sha256": "e7fb63745ba9f4b7a5f1db005b19f8ea395dd5f978e3f44d1ad67ba3102b3820"
+    },
+    {
+      "path": "profile_candidate.json",
+      "bytes": 16646,
+      "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796"
+    },
+    {
+      "path": "verification_plan.json",
+      "bytes": 176825,
+      "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18"
+    }
+  ]
+}

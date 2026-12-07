@@ -274,7 +274,8 @@ def verify_word(design: Path) -> dict:
             "scope": "Current ordered Word body/cell text, table topology and explicit links; not page-layout or runtime approval."}
 
 
-def verify_integration(root: Path) -> dict:
+def verify_lac_integration(root: Path) -> dict:
+    """Verify the original LAC revision, without accepting later body changes."""
     design = root / DESIGN
     record = lac.load(lac.contained_file(design, RECORD))
     original = baseline_files(root)
@@ -315,7 +316,7 @@ def verify_integration(root: Path) -> dict:
             "owner_mapping": mapping, "consolidated": consolidated, "word": words}
 
 
-def self_test(root: Path) -> dict:
+def lac_self_test(root: Path) -> dict:
     design = root / DESIGN
     record = lac.load(design / RECORD)
     baseline = baseline_files(root)
@@ -373,3 +374,20 @@ def self_test(root: Path) -> dict:
     return {"case_count": len(results), "all_expected_results": True, "cases": results,
             "word_link_controls": word.self_test(),
             "scope": "Integration-record negative controls, not application or kernel tests."}
+
+
+def verify_integration(root: Path) -> dict:
+    """Select a traced revision; each revision retains its own strict checks."""
+    manifest = lac.load(lac.contained_file(root / DESIGN, "包清单.json"))
+    if manifest.get("delivery_revision") == "browser-port-integration-r1":
+        import verify_v0303_browser_integration as browser
+        return browser.verify_integration(root)
+    return verify_lac_integration(root)
+
+
+def self_test(root: Path) -> dict:
+    manifest = lac.load(lac.contained_file(root / DESIGN, "包清单.json"))
+    if manifest.get("delivery_revision") == "browser-port-integration-r1":
+        import verify_v0303_browser_integration as browser
+        return browser.self_test(root)
+    return lac_self_test(root)

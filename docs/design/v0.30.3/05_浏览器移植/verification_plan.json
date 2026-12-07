@@ -1,0 +1,5306 @@
+{
+  "schema_version": 1,
+  "artifact_kind": "design_verification_plan_not_machine_test_registry",
+  "proposal_revision": "0.2",
+  "status": "Proposed",
+  "runtime_validation": "NOT_RUN",
+  "source_classification": "SOURCE_PORT",
+  "baseline": {
+    "repository": "cyllor/CyxiaOS",
+    "commit": "01cc758cb0d9cb3c909de3f3a62a11c9d9b2a567",
+    "version": "v0.30.3",
+    "lac_revision": "0.3"
+  },
+  "proposal": "CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+  "profile_candidate": "profile_candidate.json",
+  "identifier_policy": "BR、BP-T、BP-C 和 BA 为本专章设计/审计追踪标签，不是已注册 ABI、正式 TestRegistry、权限位或机器编码。",
+  "evidence_kind_policy": {
+    "DESIGN_INPUT": "契约、状态机、威胁/故障模型与有限配置；不产生运行 Verdict。",
+    "SOURCE_IDENTITY": "固定源/包/工具链/判定器身份；不证明功能可用。",
+    "PRIOR_NATIVE_RUNTIME": "已完成且与当前消费范围匹配的前置运行证据；原始执行状态独立保存。",
+    "NEW_NATIVE_RUNTIME": "当前实现阶段产生的退出/启用证据，不回写为同阶段开工前提。",
+    "NATIVE_QEMU_RUNTIME": "原生 CyxiaOS 在所声明模拟硬件上的运行；不替代实体缓存/DMA/图形性能。",
+    "NATIVE_HARDWARE_RUNTIME": "所声明真实硬件、固件、设备和配置下的运行；不继承其他 ISA/平台结果。",
+    "ISOLATED_PROTOTYPE_RUNTIME": "按 F15 §12 有界原型的校准/排障结果，不能冒充正式运行 PASS。"
+  },
+  "formal_gate_policy": "B0–B5 不替代 LAC L0–L6、主线 L1/L2/L3 或 G0–G5。正式 G2/相应合入前冻结实际依赖 G1 契约；有界原型按 F15 §12 单列。正式门状态以真实登记及证据为准，本计划不提升任何门。",
+  "binding_policy": "UNBOUND 仅阻断消费该字段的动作；无关未来能力不阻断当前切片。测试开始前固定实际命令、输入、独立判定器、有限预算、停止条件和阈值；null 不是零/无限或批准。",
+  "coverage_policy": "首版 BR-01..BR-28 全部必需，组内场景不能因失败被删除。条件场景由选定构建真实能力和声明范围决定；未实现 API 真实报告不支持。BP-T28 不能替代其他独立组分母。",
+  "prototype_policy": {
+    "configuration_status": "UNBOUND",
+    "runtime_validation": "NOT_RUN",
+    "required_before_run": [
+      "current_slice",
+      "direct_interfaces_and_failure_semantics",
+      "source_and_judge_identity",
+      "finite_limits",
+      "stop_conditions",
+      "completion_recovery_supply",
+      "pre_registered_measurement_thresholds"
+    ],
+    "effect": "仅产生指定范围的原型证据，支持后续修订，不改变正式支持结论。"
+  },
+  "stages": [
+    {
+      "id": "B0",
+      "title": "冻结浏览器目标和当前切片",
+      "status": "Proposed",
+      "runtime_validation": "NOT_RUN",
+      "admission_conditions": [
+        "BP-C01"
+      ],
+      "exit_conditions": [
+        "BP-C02",
+        "BP-C03"
+      ],
+      "case_evidence_produced": [],
+      "scope": "当前切片；case 的生产阶段只定位出口，不把尚未生产结果写回该阶段实现准入。"
+    },
+    {
+      "id": "B1",
+      "title": "运行时与隔离基础",
+      "status": "Proposed",
+      "runtime_validation": "NOT_RUN",
+      "admission_conditions": [
+        "BP-C04",
+        "BP-C05"
+      ],
+      "exit_conditions": [
+        "BP-C06"
+      ],
+      "case_evidence_produced": [
+        "BP-T17-01",
+        "BP-T17-02",
+        "BP-T17-03",
+        "BP-T18-01",
+        "BP-T18-02",
+        "BP-T18-03",
+        "BP-T18-04",
+        "BP-T19-01",
+        "BP-T19-02",
+        "BP-T19-03",
+        "BP-T19-04",
+        "BP-T21-01",
+        "BP-T21-03",
+        "BP-T22-01",
+        "BP-T22-02",
+        "BP-T22-03",
+        "BP-T22-04",
+        "BP-T22-05",
+        "BP-T24-01",
+        "BP-T25-05",
+        "BP-T26-01"
+      ],
+      "scope": "当前切片；case 的生产阶段只定位出口，不把尚未生产结果写回该阶段实现准入。"
+    },
+    {
+      "id": "B2",
+      "title": "多进程 content_shell",
+      "status": "Proposed",
+      "runtime_validation": "NOT_RUN",
+      "admission_conditions": [
+        "BP-C07",
+        "BP-C08"
+      ],
+      "exit_conditions": [
+        "BP-C09"
+      ],
+      "case_evidence_produced": [
+        "BP-T01-01",
+        "BP-T02-01",
+        "BP-T02-02",
+        "BP-T02-03",
+        "BP-T02-04",
+        "BP-T02-05",
+        "BP-T03-01",
+        "BP-T03-02",
+        "BP-T03-03",
+        "BP-T04-01",
+        "BP-T04-02",
+        "BP-T04-03",
+        "BP-T05-01",
+        "BP-T05-02",
+        "BP-T05-03",
+        "BP-T06-01",
+        "BP-T06-02",
+        "BP-T06-03",
+        "BP-T07-01",
+        "BP-T07-02",
+        "BP-T07-03",
+        "BP-T08-01",
+        "BP-T08-02",
+        "BP-T08-03",
+        "BP-T17-06",
+        "BP-T18-05",
+        "BP-T20-02",
+        "BP-T21-04",
+        "BP-T23-01",
+        "BP-T23-03",
+        "BP-T24-04",
+        "BP-T24-06",
+        "BP-T26-02",
+        "BP-T26-04"
+      ],
+      "scope": "当前切片；case 的生产阶段只定位出口，不把尚未生产结果写回该阶段实现准入。"
+    },
+    {
+      "id": "B3",
+      "title": "完整 Chromium 工作流",
+      "status": "Proposed",
+      "runtime_validation": "NOT_RUN",
+      "admission_conditions": [
+        "BP-C10",
+        "BP-C11"
+      ],
+      "exit_conditions": [
+        "BP-C12"
+      ],
+      "case_evidence_produced": [
+        "BP-T01-02",
+        "BP-T01-03",
+        "BP-T01-04",
+        "BP-T01-05",
+        "BP-T01-06",
+        "BP-T09-01",
+        "BP-T09-02",
+        "BP-T09-03",
+        "BP-T09-04",
+        "BP-T10-01",
+        "BP-T10-02",
+        "BP-T10-03",
+        "BP-T10-04",
+        "BP-T10-05",
+        "BP-T11-01",
+        "BP-T11-02",
+        "BP-T12-01",
+        "BP-T12-02",
+        "BP-T13-01",
+        "BP-T13-02",
+        "BP-T14-01",
+        "BP-T14-02",
+        "BP-T15-01",
+        "BP-T15-03",
+        "BP-T16-01",
+        "BP-T16-02",
+        "BP-T20-01",
+        "BP-T20-03",
+        "BP-T20-04",
+        "BP-T20-05",
+        "BP-T23-02",
+        "BP-T24-07",
+        "BP-T24-08",
+        "BP-T25-01",
+        "BP-T25-02",
+        "BP-T27-01"
+      ],
+      "scope": "当前切片；case 的生产阶段只定位出口，不把尚未生产结果写回该阶段实现准入。"
+    },
+    {
+      "id": "B4",
+      "title": "首版验收",
+      "status": "Proposed",
+      "runtime_validation": "NOT_RUN",
+      "admission_conditions": [
+        "BP-C13"
+      ],
+      "exit_conditions": [
+        "BP-C14"
+      ],
+      "case_evidence_produced": [
+        "BP-T11-03",
+        "BP-T11-04",
+        "BP-T12-03",
+        "BP-T12-04",
+        "BP-T13-03",
+        "BP-T13-04",
+        "BP-T14-03",
+        "BP-T14-04",
+        "BP-T15-02",
+        "BP-T15-04",
+        "BP-T16-03",
+        "BP-T16-04",
+        "BP-T16-05",
+        "BP-T17-04",
+        "BP-T17-05",
+        "BP-T19-05",
+        "BP-T21-02",
+        "BP-T21-05",
+        "BP-T23-04",
+        "BP-T24-02",
+        "BP-T24-03",
+        "BP-T24-05",
+        "BP-T25-03",
+        "BP-T25-04",
+        "BP-T26-03",
+        "BP-T27-02",
+        "BP-T27-03",
+        "BP-T27-04",
+        "BP-T27-05",
+        "BP-T28-01",
+        "BP-T28-02",
+        "BP-T28-03",
+        "BP-T28-04"
+      ],
+      "scope": "当前切片；case 的生产阶段只定位出口，不把尚未生产结果写回该阶段实现准入。"
+    },
+    {
+      "id": "B5",
+      "title": "独立扩展",
+      "status": "Proposed",
+      "runtime_validation": "NOT_RUN",
+      "admission_conditions": [],
+      "exit_conditions": [
+        "BP-C15"
+      ],
+      "case_evidence_produced": [],
+      "scope": "当前切片；case 的生产阶段只定位出口，不把尚未生产结果写回该阶段实现准入。"
+    }
+  ],
+  "conditions": [
+    {
+      "id": "BP-C01",
+      "producer_stage": "BASELINE",
+      "consumer_stage": "B0",
+      "purpose": "admission",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "description": "绑定已确认版本、当前切片范围和规范所有者；不要求后续浏览器运行结果。"
+    },
+    {
+      "id": "BP-C02",
+      "producer_stage": "B0",
+      "consumer_stage": "B0",
+      "purpose": "exit",
+      "evidence_kind": "SOURCE_IDENTITY",
+      "status": "UNBOUND",
+      "description": "固定当前切片源码/依赖/工具链/Profile/工作流分母/判定器身份；尚未选择的实际值继续 UNBOUND。"
+    },
+    {
+      "id": "BP-C03",
+      "producer_stage": "B0",
+      "consumer_stage": "B0",
+      "purpose": "exit",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "description": "形成 BA-01..05 的当前切片接口、状态/权限/失败语义、VA 图、JIT 接点、继承矩阵、网页主体映射及有限试验配置。"
+    },
+    {
+      "id": "BP-C04",
+      "producer_stage": "LAC_APPLICABLE_EXIT",
+      "consumer_stage": "B1",
+      "purpose": "formal_admission",
+      "evidence_kind": "PRIOR_NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "description": "正式消费所需进程/VM/loader/FD 语义时，选择匹配当前切片的已完成 LAC 退出证据；不是要求整套 L2–L5 所有工作流先通过。无证据时可依 F15 §12 作隔离原型，但不能宣称正式能力或阶段已通过。"
+    },
+    {
+      "id": "BP-C05",
+      "producer_stage": "B0",
+      "consumer_stage": "B1",
+      "purpose": "admission",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "description": "只冻结 B1 实际用到的接口、来源、有限预算、停止条件、恢复供给和 oracle；需要新实现产生的运行证据放在 B1 或后续相应 case 出口。"
+    },
+    {
+      "id": "BP-C06",
+      "producer_stage": "B1",
+      "consumer_stage": "B1",
+      "purpose": "exit",
+      "evidence_kind": "NEW_NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "description": "生产 cases.producer_stage=B1 的 VA/JIT/ABI/派生/Mojo 子场景真实证据。"
+    },
+    {
+      "id": "BP-C07",
+      "producer_stage": "B1",
+      "consumer_stage": "B2",
+      "purpose": "admission",
+      "evidence_kind": "PRIOR_NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "description": "消费本地内容引擎直接依赖且已完成的 B1 case 证据；配置/实现变化时按影响重新验证。"
+    },
+    {
+      "id": "BP-C08",
+      "producer_stage": "B0",
+      "consumer_stage": "B2",
+      "purpose": "admission",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "description": "固定 B2 软件图形/输入/会话/surface 当前配置；复用 LAC 图形能力时另选择其实际所需退出证据，新增图形证据在实现后产生。"
+    },
+    {
+      "id": "BP-C09",
+      "producer_stage": "B2",
+      "consumer_stage": "B2",
+      "purpose": "exit",
+      "evidence_kind": "NEW_NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "description": "生产 cases.producer_stage=B2 的引擎、图形输入及局部故障证据；保持真实多进程/沙箱，不用截图替代。"
+    },
+    {
+      "id": "BP-C10",
+      "producer_stage": "B2",
+      "consumer_stage": "B3",
+      "purpose": "admission",
+      "evidence_kind": "PRIOR_NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "description": "消费联网完整浏览器依赖的既有隔离与图形 case 证据；网络引用 LAC 实际前置能力，不要求尚未完成的 B3 网络结果。"
+    },
+    {
+      "id": "BP-C11",
+      "producer_stage": "B0",
+      "consumer_stage": "B3",
+      "purpose": "admission",
+      "evidence_kind": "DESIGN_INPUT",
+      "status": "UNBOUND",
+      "description": "固定网络/证书/时间/熵、Profile、用户文件授权和持久语义，以及相关有限预算、故障与判定器。"
+    },
+    {
+      "id": "BP-C12",
+      "producer_stage": "B3",
+      "consumer_stage": "B3",
+      "purpose": "exit",
+      "evidence_kind": "NEW_NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "description": "生产 cases.producer_stage=B3 的完整 UI、网络、四类 Profile、上传下载、网页主体及网络恢复证据。"
+    },
+    {
+      "id": "BP-C13",
+      "producer_stage": "B3",
+      "source_stages": [
+        "B1",
+        "B2",
+        "B3"
+      ],
+      "consumer_stage": "B4",
+      "purpose": "admission",
+      "evidence_kind": "PRIOR_NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "description": "仅汇入匹配最终构建和功能分母的既有证据；历史配置 PASS 不自动继承。"
+    },
+    {
+      "id": "BP-C14",
+      "producer_stage": "B4",
+      "consumer_stage": "B4",
+      "purpose": "exit_and_activation",
+      "evidence_kind": "NEW_NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "description": "补齐全部首版必需 case、条件 case、组合故障/压力/OFF/多核/更新和端到端结果，并独立满足适用正式 G 门与当前授权。"
+    },
+    {
+      "id": "BP-C15",
+      "producer_stage": "B5",
+      "consumer_stage": "B5",
+      "purpose": "exit_and_activation",
+      "evidence_kind": "NEW_NATIVE_RUNTIME",
+      "status": "NOT_RUN",
+      "description": "GPU/媒体/新 ISA 等扩展使用独立 Profile、分母、设备权限和平台证据；不继承首版或其他扩展 PASS。"
+    }
+  ],
+  "condition_definitions": {
+    "selected_build_enables_wasm": {
+      "binding_key": "features.wasm_scope",
+      "when_true": "相关 Wasm 子场景均为必需；包括 lazy/tier-up/并发 patch 的实际启用路径。",
+      "when_false": "记录构建事实及不支持范围，不据旧版 JIT-less 文档推断当前行为。",
+      "state": "UNBOUND"
+    }
+  },
+  "requirements": [
+    {
+      "id": "BR-01",
+      "title": "窗口、地址栏、导航、标签与缩放",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T01"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-02",
+      "title": "固定 HTML/CSS/JS、图片与 Canvas 2D",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T02"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-03",
+      "title": "中文字体和基础中英文输入",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T03"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-04",
+      "title": "IME 组合",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T04"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-05",
+      "title": "IME 提交",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T05"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-06",
+      "title": "IME 取消",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T06"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-07",
+      "title": "IME 焦点转移",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T07"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-08",
+      "title": "剪贴板",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T08"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-09",
+      "title": "DNS、HTTP 与非阻塞取消",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T09"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-10",
+      "title": "HTTPS、证书与熵/时间/信任配置",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T10"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-11",
+      "title": "登录态与 Cookie",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T11"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-12",
+      "title": "站点存储",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T12"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-13",
+      "title": "书签",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T13"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-14",
+      "title": "历史",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T14"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-15",
+      "title": "经用户选择的文件上传",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T15"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-16",
+      "title": "下载、保存与重启读取",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T16"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-17",
+      "title": "正常 JIT 的写入、发布与退休",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T17"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-18",
+      "title": "原生沙箱及受保护 ABI 入口",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T18"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-19",
+      "title": "zygote 继承、线程与进程生命周期",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T19"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-20",
+      "title": "站点隔离与可信网页主体授权",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T20"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-21",
+      "title": "Mojo、共享页、FD 与事件语义",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T21"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-22",
+      "title": "完整 VA 布局、按需提交与回收",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T22"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-23",
+      "title": "renderer/network/graphics 故障隔离与重建",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T23"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-24",
+      "title": "配额拒绝、真实回收与必要完成恢复",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T24"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-25",
+      "title": "控制面冷 OFF 合法新业务",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T25"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-26",
+      "title": "单核、多核、CPU0 与迁核",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T26"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-27",
+      "title": "更新、撤销、回退与运行时代际",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T27"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    },
+    {
+      "id": "BR-28",
+      "title": "全首版端到端工作流",
+      "obligation": "REQUIRED_FIRST_RELEASE",
+      "status": "Proposed",
+      "test_groups": [
+        "BP-T28"
+      ],
+      "source": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §3、§5、§8",
+      "scope_rule": "首版必需；若受限原型暂未覆盖，仅限制原型声明，不从首版分母删除。"
+    }
+  ],
+  "test_groups": [
+    {
+      "id": "BP-T01",
+      "title": "窗口、地址栏、导航、标签与缩放",
+      "requirements": [
+        "BR-01"
+      ],
+      "owner": "浏览器 UI / 图形输入",
+      "audit_findings": [],
+      "producer_stages": [
+        "B2",
+        "B3"
+      ],
+      "consumer_stages": [
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "真实窗口可操作；地址栏提交、前进/后退、刷新、多标签和缩放达到固定工作流预期。",
+        "negative_oracle": "无效导航、关闭中 resize、输入焦点失配不得挂死或影响无关标签；拒绝有界可观测。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "graphics.backend_and_surface",
+        "input.font_locale_ime_clipboard"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T01-01",
+          "scenario": "窗口创建/resize",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T01-02",
+          "scenario": "地址栏提交",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T01-03",
+          "scenario": "前进/后退",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T01-04",
+          "scenario": "刷新",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T01-05",
+          "scenario": "多标签切换/关闭",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T01-06",
+          "scenario": "页面缩放",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T01-01",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T01-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T01-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T01-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T01-04",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T01-05",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T01-06",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T01-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T01-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T01-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T01-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T01-05",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T01-06",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T02",
+      "title": "固定 HTML/CSS/JS、图片与 Canvas 2D",
+      "requirements": [
+        "BR-02"
+      ],
+      "owner": "Blink/V8 / 图形适配",
+      "audit_findings": [],
+      "producer_stages": [
+        "B2"
+      ],
+      "consumer_stages": [
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "各声明 Web 子集在固定页面和判定器下产生预期 DOM、脚本结果和像素/绘制结果。",
+        "negative_oracle": "畸形文档、脚本异常、图片解码失败和超限 Canvas 得到一致错误/拒绝，不能误报未实现能力成功。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "graphics.backend_and_surface",
+        "v8.publication_contract"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T02-01",
+          "scenario": "HTML",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T02-02",
+          "scenario": "CSS",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T02-03",
+          "scenario": "JavaScript",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T02-04",
+          "scenario": "图片",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T02-05",
+          "scenario": "Canvas 2D",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T02-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T02-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T02-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T02-04",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T02-05",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T02-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T02-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T02-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T02-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T02-05",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T02-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T02-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T02-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T02-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T02-05",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T03",
+      "title": "中文字体和基础中英文输入",
+      "requirements": [
+        "BR-03"
+      ],
+      "owner": "字体/输入服务 / 浏览器",
+      "audit_findings": [],
+      "producer_stages": [
+        "B2"
+      ],
+      "consumer_stages": [
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "冻结字体和编码下中英文本、键盘输入和光标位置符合预期。",
+        "negative_oracle": "缺字体/无效输入序列有明确降级或错误，不跨窗口发送输入。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "input.font_locale_ime_clipboard"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T03-01",
+          "scenario": "中文字体与字形",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T03-02",
+          "scenario": "基础英文输入",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T03-03",
+          "scenario": "基础中文文本与编码",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T03-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T03-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T03-03",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T03-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T03-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T03-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T03-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T03-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T03-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T04",
+      "title": "IME 组合",
+      "requirements": [
+        "BR-04"
+      ],
+      "owner": "输入服务 / 浏览器",
+      "audit_findings": [],
+      "producer_stages": [
+        "B2"
+      ],
+      "consumer_stages": [
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "组合串更新、候选与 preedit 状态依冻结协议对应同一获准编辑上下文。",
+        "negative_oracle": "乱序/重复/超限组合消息和失效上下文不产生错误提交或跨字段输入。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "input.font_locale_ime_clipboard"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T04-01",
+          "scenario": "多轮组合更新",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T04-02",
+          "scenario": "候选/光标位置",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T04-03",
+          "scenario": "乱序与超限组合",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T04-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T04-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T04-03",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T04-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T04-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T04-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T04-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T04-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T04-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T05",
+      "title": "IME 提交",
+      "requirements": [
+        "BR-05"
+      ],
+      "owner": "输入服务 / 浏览器",
+      "audit_findings": [],
+      "producer_stages": [
+        "B2"
+      ],
+      "consumer_stages": [
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "一次有效提交只改变目标编辑对象一次，文本与选择范围准确。",
+        "negative_oracle": "重复提交、已取消会话提交、旧代际提交不产生重复文本或旁路。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "input.font_locale_ime_clipboard"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T05-01",
+          "scenario": "正常提交",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T05-02",
+          "scenario": "重复提交",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T05-03",
+          "scenario": "旧代际提交",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T05-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T05-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T05-03",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T05-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T05-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T05-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T05-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T05-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T05-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T06",
+      "title": "IME 取消",
+      "requirements": [
+        "BR-06"
+      ],
+      "owner": "输入服务 / 浏览器",
+      "audit_findings": [],
+      "producer_stages": [
+        "B2"
+      ],
+      "consumer_stages": [
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "取消清除组合态，已承诺的文档内容与协议规则一致。",
+        "negative_oracle": "取消后迟到事件不得重新创建旧组合或提交；窗口退出保留应完成义务。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "input.font_locale_ime_clipboard"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T06-01",
+          "scenario": "主动取消",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T06-02",
+          "scenario": "取消后迟到事件",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T06-03",
+          "scenario": "组合期间关闭窗口",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T06-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T06-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T06-03",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T06-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T06-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T06-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T06-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T06-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T06-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T07",
+      "title": "IME 焦点转移",
+      "requirements": [
+        "BR-07"
+      ],
+      "owner": "输入服务 / 浏览器",
+      "audit_findings": [],
+      "producer_stages": [
+        "B2"
+      ],
+      "consumer_stages": [
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "字段、frame、窗口间切换按可信焦点状态归属输入。",
+        "negative_oracle": "旧焦点的组合/提交不能落到新目标；跨会话输入被拒绝。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "input.font_locale_ime_clipboard",
+        "graphics.session_policy"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T07-01",
+          "scenario": "同窗口字段转移",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T07-02",
+          "scenario": "跨 frame/窗口转移",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T07-03",
+          "scenario": "旧焦点重放",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T07-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T07-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T07-03",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T07-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T07-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T07-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T07-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T07-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T07-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T08",
+      "title": "剪贴板",
+      "requirements": [
+        "BR-08"
+      ],
+      "owner": "会话/剪贴板服务 / 浏览器",
+      "audit_findings": [],
+      "producer_stages": [
+        "B2"
+      ],
+      "consumer_stages": [
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "获准复制/粘贴遵守格式、大小、会话和用户交互要求。",
+        "negative_oracle": "无授权读取、跨会话、超限/畸形数据和旧 owner 请求被拒绝或按契约失败。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "input.font_locale_ime_clipboard",
+        "graphics.session_policy"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T08-01",
+          "scenario": "获准复制与粘贴",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T08-02",
+          "scenario": "owner 退出/转移",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T08-03",
+          "scenario": "跨会话与超限",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T08-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T08-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T08-03",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T08-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T08-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T08-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T08-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T08-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T08-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T09",
+      "title": "DNS、HTTP 与非阻塞取消",
+      "requirements": [
+        "BR-09"
+      ],
+      "owner": "Network Service / F07",
+      "audit_findings": [],
+      "producer_stages": [
+        "B3"
+      ],
+      "consumer_stages": [
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "固定 DNS/HTTP 工作流可用，非阻塞连接和取消状态可对账。",
+        "negative_oracle": "DNS 失败、连接拒绝、迟到完成和取消重试不产生无界等待或双重副作用。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "network.protocol_dns_proxy_address_family",
+        "budget.network"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T09-01",
+          "scenario": "DNS 成功/失败",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T09-02",
+          "scenario": "HTTP 请求/重定向",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T09-03",
+          "scenario": "连接非阻塞",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T09-04",
+          "scenario": "取消与迟到完成",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T09-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T09-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T09-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T09-04",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T09-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T09-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T09-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T09-04",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T10",
+      "title": "HTTPS、证书与熵/时间/信任配置",
+      "requirements": [
+        "BR-10"
+      ],
+      "owner": "Network Service / F07/F09/F13",
+      "audit_findings": [],
+      "producer_stages": [
+        "B3"
+      ],
+      "consumer_stages": [
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "合法证书链与主机名通过真实校验，熵/时间/CA 来源和版本受控。",
+        "negative_oracle": "错误证书、主机名不符、异常时间、熵不足及未授权信任配置不能被绕过或假成功。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "network.pki_time_entropy",
+        "budget.network"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T10-01",
+          "scenario": "合法 HTTPS",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T10-02",
+          "scenario": "证书链错误",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T10-03",
+          "scenario": "主机名不符",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T10-04",
+          "scenario": "时间异常",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T10-05",
+          "scenario": "熵/信任配置失败",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T10-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T10-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T10-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T10-04",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T10-05",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T10-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T10-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T10-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T10-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T10-05",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T11",
+      "title": "登录态与 Cookie",
+      "requirements": [
+        "BR-11"
+      ],
+      "owner": "Profile / F05/F13",
+      "audit_findings": [],
+      "producer_stages": [
+        "B3",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "固定登录/Cookie 流程、重启和声明持久点后的状态符合受保护 Profile 与站点规则。",
+        "negative_oracle": "跨 Profile/站点越权、满盘、短 I/O、崩溃/断电按所声明结果恢复；诊断不自动向 AI 开放 Cookie。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "storage.profile_and_durability",
+        "budget.profile_cache_temp_download"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T11-01",
+          "scenario": "登录和 Cookie 写读",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T11-02",
+          "scenario": "重启持久结果",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T11-03",
+          "scenario": "满盘/短 I/O",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T11-04",
+          "scenario": "崩溃/断电与越权",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T11-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T11-02",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T11-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T11-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T11-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T11-04",
+              "purpose": "exit"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T12",
+      "title": "站点存储",
+      "requirements": [
+        "BR-12"
+      ],
+      "owner": "Profile/StoragePartition / F05/F13",
+      "audit_findings": [],
+      "producer_stages": [
+        "B3",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "所声明站点存储 API 的写读、事务及持久点遵循固定工作流和分区边界。",
+        "negative_oracle": "跨源/跨分区、配额耗尽、短 I/O、崩溃/断电不能伪造成功或损坏无关存储。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "storage.profile_and_durability",
+        "budget.profile_cache_temp_download"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T12-01",
+          "scenario": "站点存储写读",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T12-02",
+          "scenario": "分区/源隔离",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T12-03",
+          "scenario": "配额与短 I/O",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T12-04",
+          "scenario": "崩溃/断电恢复",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T12-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T12-02",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T12-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T12-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T12-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T12-04",
+              "purpose": "exit"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T13",
+      "title": "书签",
+      "requirements": [
+        "BR-13"
+      ],
+      "owner": "Profile / F05",
+      "audit_findings": [],
+      "producer_stages": [
+        "B3",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "创建、修改、删除和重启后的书签与声明持久点相符。",
+        "negative_oracle": "满盘/短 I/O 和崩溃/断电按可判定契约恢复；无关 Profile 不被修改。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "storage.profile_and_durability",
+        "budget.profile_cache_temp_download"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T13-01",
+          "scenario": "创建/修改/删除",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T13-02",
+          "scenario": "重启读取",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T13-03",
+          "scenario": "满盘/短 I/O",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T13-04",
+          "scenario": "崩溃/断电恢复",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T13-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T13-02",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T13-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T13-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T13-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T13-04",
+              "purpose": "exit"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T14",
+      "title": "历史",
+      "requirements": [
+        "BR-14"
+      ],
+      "owner": "Profile / F05/F13",
+      "audit_findings": [],
+      "producer_stages": [
+        "B3",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "历史记录与删除在所声明持久语义下可重启验证。",
+        "negative_oracle": "满盘/短 I/O、崩溃/断电和越权访问不会泄漏或破坏其他 Profile；不因诊断向 AI 自动开放。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "storage.profile_and_durability",
+        "budget.profile_cache_temp_download"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T14-01",
+          "scenario": "历史记录/删除",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T14-02",
+          "scenario": "重启读取",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T14-03",
+          "scenario": "满盘/短 I/O",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T14-04",
+          "scenario": "崩溃/断电与隐私",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T14-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T14-02",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T14-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T14-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T14-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T14-04",
+              "purpose": "exit"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T15",
+      "title": "经用户选择的文件上传",
+      "requirements": [
+        "BR-15"
+      ],
+      "owner": "文件 broker / F05/F13",
+      "audit_findings": [
+        "BA-05"
+      ],
+      "producer_stages": [
+        "B3",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "仅对真实用户选择且仍获准的对象提供限定访问，上传字节和取消结果可核对。",
+        "negative_oracle": "伪造路径/origin、符号链接/rename 竞态、旧令牌、撤权、短 I/O 与文件变化不能扩大权限。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "storage.file_selection_authority",
+        "security.web_principal_binding",
+        "budget.fd_ipc_and_shared_objects"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T15-01",
+          "scenario": "用户选择对象上传",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T15-02",
+          "scenario": "路径/对象竞态",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T15-03",
+          "scenario": "导航/撤权后重放",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T15-04",
+          "scenario": "短 I/O/取消/文件变化",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T15-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T15-03",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T15-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T15-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T15-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T15-04",
+              "purpose": "exit"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T16",
+      "title": "下载、保存与重启读取",
+      "requirements": [
+        "BR-16"
+      ],
+      "owner": "下载 broker / F05/F13",
+      "audit_findings": [
+        "BA-05"
+      ],
+      "producer_stages": [
+        "B3",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "获准下载保存，字节摘要、完成返回点和重启读取符合持久承诺。",
+        "negative_oracle": "取消、满盘、短写、rename/锁冲突与崩溃/断电保留真实结果和清理义务；不得向任意路径写入。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "storage.file_selection_authority",
+        "storage.profile_and_durability",
+        "budget.profile_cache_temp_download"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T16-01",
+          "scenario": "下载与保存",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T16-02",
+          "scenario": "重启字节核对",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T16-03",
+          "scenario": "取消/短写/满盘",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T16-04",
+          "scenario": "锁/rename 冲突",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T16-05",
+          "scenario": "崩溃/断电恢复",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T16-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T16-02",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T16-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T16-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T16-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T16-04",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T16-05",
+              "purpose": "exit"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T17",
+      "title": "正常 JIT 的写入、发布与退休",
+      "requirements": [
+        "BR-17"
+      ],
+      "owner": "V8 / F01/F03/F13",
+      "audit_findings": [
+        "BA-02"
+      ],
+      "producer_stages": [
+        "B1",
+        "B2",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B1",
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "全部启用代码写入口均接入受控转换；写别名撤销、目标 CPU 发布确认、执行引用及退休可追踪。",
+        "negative_oracle": "未经发布执行、可写执行别名、缺 ACK、超时、并发改写及过早回收必须被阻断或隔离；JIT-less 不关闭本项。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "v8.jit_write_inventory",
+        "v8.publication_contract",
+        "v8.sandbox_security_profile",
+        "features.wasm_scope",
+        "budget.physical_commit_and_metadata"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "F01 参考 A53 后端的缓存/代码发布要求必须取得对应实体 ARCH_A53 证据；QEMU 仅支持流程核查。其他后端按其独立契约取证。",
+      "cases": [
+        {
+          "id": "BP-T17-01",
+          "scenario": "首次编译/发布",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T17-02",
+          "scenario": "优化/重编译/去优化",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T17-03",
+          "scenario": "重定位/代码回收",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T17-04",
+          "scenario": "并发执行/迁核",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T17-05",
+          "scenario": "ACK 缺失/超时/退出",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T17-06",
+          "scenario": "启用 Wasm 的 lazy/tier-up/并发 patch",
+          "obligation": "CONDITIONAL",
+          "condition": "selected_build_enables_wasm",
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B1",
+          "cases": [
+            {
+              "case_id": "BP-T17-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T17-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T17-03",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T17-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T17-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T17-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T17-06",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T17-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T17-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T17-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T17-06",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T17-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T17-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T17-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T17-04",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T17-05",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T17-06",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T18",
+      "title": "原生沙箱及受保护 ABI 入口",
+      "requirements": [
+        "BR-18"
+      ],
+      "owner": "启动器 / F04/F13",
+      "audit_findings": [
+        "BA-03"
+      ],
+      "producer_stages": [
+        "B1",
+        "B2"
+      ],
+      "consumer_stages": [
+        "B1",
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "合法受限请求可经唯一授权路径执行，限制在首条不可信指令前生效。",
+        "negative_oracle": "0x40/0x50 混表、伪造角色/ABI、原始旁路调用、未知策略、安装失败和撤权不能授权；不得假成功 Linux 安全接口。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "security.abi_native_bridge",
+        "security.process_templates"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T18-01",
+          "scenario": "合法策略安装",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T18-02",
+          "scenario": "0x40/0x50 撞号",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T18-03",
+          "scenario": "伪造 ABI/角色与原始调用",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T18-04",
+          "scenario": "未知/失败安装",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T18-05",
+          "scenario": "受控 renderer 越权反例",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B1",
+          "cases": [
+            {
+              "case_id": "BP-T18-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T18-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T18-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T18-04",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T18-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T18-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T18-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T18-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T18-05",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T18-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T18-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T18-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T18-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T18-05",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T18-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T18-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T18-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T18-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T18-05",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T19",
+      "title": "zygote 继承、线程与进程生命周期",
+      "requirements": [
+        "BR-19"
+      ],
+      "owner": "启动器 / F02/F03/F04/F13",
+      "audit_findings": [
+        "BA-04"
+      ],
+      "producer_stages": [
+        "B1",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B1",
+        "B2",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "仅派生获准模板；FD/OFD、映射、能力、运行时代际和预算继承准确；线程/信号/等待/退出闭环。",
+        "negative_oracle": "模板外句柄/显示凭据、CLOEXEC 误用、并发 fork/撤权、策略失败和 FD 发布竞态不能扩权或丢失旧义务。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "security.inheritance_matrix",
+        "security.process_templates",
+        "security.revocation_and_retirement",
+        "budget.processes_and_threads"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T19-01",
+          "scenario": "fork/COW 与净化提交",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T19-02",
+          "scenario": "FD/OFD/映射/capability 白名单",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T19-03",
+          "scenario": "CLOEXEC 与不执行 exec 的路径",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T19-04",
+          "scenario": "线程/TLS/futex/信号/altstack/wait",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T19-05",
+          "scenario": "派生/撤权/失败交错",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B1",
+          "cases": [
+            {
+              "case_id": "BP-T19-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T19-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T19-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T19-04",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T19-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T19-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T19-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T19-04",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T19-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T19-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T19-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T19-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T19-05",
+              "purpose": "exit"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T20",
+      "title": "站点隔离与可信网页主体授权",
+      "requirements": [
+        "BR-20"
+      ],
+      "owner": "浏览器安全策略 / F13",
+      "audit_findings": [
+        "BA-05"
+      ],
+      "producer_stages": [
+        "B2",
+        "B3"
+      ],
+      "consumer_stages": [
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "按固定上游规则选择进程与 broker；可信 frame/worker、origin、partition、导航和权限代际保持。",
+        "negative_oracle": "跨站 iframe、伪造来源、导航/worker 终止后重放和旧 factory 不能产生新授权；不把 site 等同 origin。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "security.web_principal_binding",
+        "security.revocation_and_retirement"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T20-01",
+          "scenario": "两站点与跨站 iframe",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T20-02",
+          "scenario": "frame/worker 来源绑定",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T20-03",
+          "scenario": "导航/终止后重放",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T20-04",
+          "scenario": "旧 network factory 与撤权",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T20-05",
+          "scenario": "预算不足时保留隔离",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T20-02",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T20-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T20-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T20-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T20-04",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T20-05",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T20-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T20-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T20-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T20-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T20-05",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T21",
+      "title": "Mojo、共享页、FD 与事件语义",
+      "requirements": [
+        "BR-21"
+      ],
+      "owner": "Mojo / F03/F04/F12",
+      "audit_findings": [
+        "BA-05",
+        "BA-03",
+        "BA-04"
+      ],
+      "producer_stages": [
+        "B1",
+        "B2",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B1",
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "真实消息/附件/共享对象、事件唤醒与关闭通知符合冻结语义，物理页与各主体引用分别计账。",
+        "negative_oracle": "畸形/超限消息、输入并发改写、旧对象/FD 复用、SCM 在途引用和撤权竞态不越权或丢失完成责任。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "ipc.transport_and_schema",
+        "security.revocation_and_retirement",
+        "budget.fd_ipc_and_shared_objects"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T21-01",
+          "scenario": "消息/附件/事件正常闭环",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T21-02",
+          "scenario": "稳定输入与并发改写",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T21-03",
+          "scenario": "FD 复用/SCM/关闭",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T21-04",
+          "scenario": "共享页/seal/引用",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T21-05",
+          "scenario": "额度耗尽和在途退出",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B1",
+          "cases": [
+            {
+              "case_id": "BP-T21-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T21-03",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T21-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T21-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T21-04",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T21-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T21-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T21-04",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T21-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T21-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T21-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T21-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T21-05",
+              "purpose": "exit"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T22",
+      "title": "完整 VA 布局、按需提交与回收",
+      "requirements": [
+        "BR-22"
+      ],
+      "owner": "V8 / F01/F03/F12",
+      "audit_findings": [
+        "BA-01"
+      ],
+      "producer_stages": [
+        "B1"
+      ],
+      "consumer_stages": [
+        "B1",
+        "B2",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "实际预留/对齐/guard/ASLR 与完整布局一致；物理提交、页表及元数据按真实所有者计账。",
+        "negative_oracle": "碰撞、容量不足、越界、guard 访问和预留失败不会静默弱化安全配置；释放须有映射/引用证明。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "platform.va_layout",
+        "v8.reservation_layout",
+        "v8.sandbox_security_profile",
+        "budget.virtual_ranges_and_mappings",
+        "budget.physical_commit_and_metadata"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T22-01",
+          "scenario": "完整预留与对齐",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T22-02",
+          "scenario": "guard/ASLR",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T22-03",
+          "scenario": "按需提交与分账",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T22-04",
+          "scenario": "碰撞/不足/溢出",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T22-05",
+          "scenario": "释放和再预留",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B1",
+          "cases": [
+            {
+              "case_id": "BP-T22-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T22-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T22-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T22-04",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T22-05",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T22-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T22-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T22-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T22-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T22-05",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T22-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T22-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T22-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T22-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T22-05",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T23",
+      "title": "renderer/network/graphics 故障隔离与重建",
+      "requirements": [
+        "BR-23"
+      ],
+      "owner": "浏览器 / 网络 / 图形 / F12/F14",
+      "audit_findings": [
+        "BA-05"
+      ],
+      "producer_stages": [
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "各声明故障按范围隔离；新实例/连接有新代际，旧对象和已受理请求可完成或恢复对账。",
+        "negative_oracle": "进程退出/重启、迟到完成、旧 factory/surface 不能复活权限或双重执行；杀进程不等于底层停止。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "security.revocation_and_retirement",
+        "graphics.backend_and_surface",
+        "budget.pending_results_and_retirement"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T23-01",
+          "scenario": "renderer 崩溃/其他标签继续",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T23-02",
+          "scenario": "Network Service 崩溃/重连",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T23-03",
+          "scenario": "graphics 崩溃/surface 重建",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T23-04",
+          "scenario": "退出/迟到完成/UNKNOWN 组合",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T23-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T23-03",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T23-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T23-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T23-03",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T23-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T23-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T23-03",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T23-04",
+              "purpose": "exit"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T24",
+      "title": "配额拒绝、真实回收与必要完成恢复",
+      "requirements": [
+        "BR-24"
+      ],
+      "owner": "F02–F14 资源与对象所有者",
+      "audit_findings": [],
+      "producer_stages": [
+        "B1",
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B1",
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "冻结上界内合法工作可完成；耗尽时有界拒绝，UI、必要完成、撤权和恢复仍有供给。",
+        "negative_oracle": "标签/线程/内存/FD/连接/磁盘耗尽，退出与回复丢失组合不产生无界记录、预算重置或假退休。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "budget.processes_and_threads",
+        "budget.physical_commit_and_metadata",
+        "budget.virtual_ranges_and_mappings",
+        "budget.fd_ipc_and_shared_objects",
+        "budget.surfaces_and_input",
+        "budget.network",
+        "budget.profile_cache_temp_download",
+        "budget.pending_results_and_retirement"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "流程与资源计账可在匹配的原生 QEMU 环境验证；实体输入/图形性能、缓存/DMA 等主张必须取得实际目标硬件证据。",
+      "cases": [
+        {
+          "id": "BP-T24-01",
+          "scenario": "当前 B1 进程/线程/VM/FD 额度耗尽",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T24-02",
+          "scenario": "普通额度耗尽后的完成/恢复",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T24-03",
+          "scenario": "UNKNOWN 与物理退休分离",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T24-04",
+          "scenario": "UI 响应与恢复时界",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T24-05",
+          "scenario": "原生回归和测量",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T24-06",
+          "scenario": "图形/输入/surface 额度耗尽",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T24-07",
+          "scenario": "网络连接/请求额度耗尽",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T24-08",
+          "scenario": "Profile/cache/temp/download 额度耗尽",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B1",
+          "cases": [
+            {
+              "case_id": "BP-T24-01",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T24-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T24-04",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T24-06",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T24-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T24-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T24-06",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T24-07",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T24-08",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T24-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T24-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T24-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T24-04",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T24-05",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T24-06",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T24-07",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T24-08",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T25",
+      "title": "控制面冷 OFF 合法新业务",
+      "requirements": [
+        "BR-25"
+      ],
+      "owner": "浏览器 / F11/F12/F14",
+      "audit_findings": [],
+      "producer_stages": [
+        "B1",
+        "B3",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B1",
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "未装载可选控制面包/模型时能新启浏览器、新标签、联网、输入、保存并完成旧义务。",
+        "negative_oracle": "关闭中、模型拒绝/失联、重接及压力组合不能引入同步模型等待或按角色编号停掉必要本地职责。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T25-01",
+          "scenario": "冷 OFF 完整启动",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T25-02",
+          "scenario": "OFF 新标签/联网/保存",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T25-03",
+          "scenario": "关闭中与模型失联",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T25-04",
+          "scenario": "重接验源与旧义务",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T25-05",
+          "scenario": "冷 OFF 最小运行时及受限子进程合法新受理",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B1",
+          "cases": [
+            {
+              "case_id": "BP-T25-05",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T25-05",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T25-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T25-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T25-05",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T25-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T25-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T25-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T25-04",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T25-05",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T26",
+      "title": "单核、多核、CPU0 与迁核",
+      "requirements": [
+        "BR-26"
+      ],
+      "owner": "F01/F02/F12/F13 与浏览器",
+      "audit_findings": [],
+      "producer_stages": [
+        "B1",
+        "B2",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B1",
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "在所声明可执行 CPU 集合内授权、预算和对象代际不因核编号或迁移改变。",
+        "negative_oracle": "核不满足能力/发布 ACK 时拒绝相应派发；迁核不复制 owner、重置累计额度或丢完成。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "v8.publication_contract",
+        "budget.processes_and_threads"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T26-01",
+          "scenario": "单核与 CPU0",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B1",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T26-02",
+          "scenario": "多核并发",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T26-03",
+          "scenario": "迁核与累计预算",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T26-04",
+          "scenario": "不合格 CPU/缺发布 ACK",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B2",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B1",
+          "cases": [
+            {
+              "case_id": "BP-T26-01",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B2",
+          "cases": [
+            {
+              "case_id": "BP-T26-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T26-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T26-04",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T26-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T26-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T26-04",
+              "purpose": "prior_evidence"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T26-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T26-02",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T26-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T26-04",
+              "purpose": "prior_evidence"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T27",
+      "title": "更新、撤销、回退与运行时代际",
+      "requirements": [
+        "BR-27"
+      ],
+      "owner": "更新 / F06/F12/F13",
+      "audit_findings": [],
+      "producer_stages": [
+        "B3",
+        "B4"
+      ],
+      "consumer_stages": [
+        "B3",
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "会话及子进程使用同一不可变代码闭包；激活、排空和数据策略按当前授权执行。",
+        "negative_oracle": "新旧库混装、已撤销版本回退、旧代际重放、数据迁移失败不能恢复旧权限或倒退保护水位。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "update.runtime_and_data_policy",
+        "security.revocation_and_retirement",
+        "storage.profile_and_durability"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T27-01",
+          "scenario": "新子进程与会话代际",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B3",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T27-02",
+          "scenario": "激活/排空",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T27-03",
+          "scenario": "撤销后拒绝回退",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T27-04",
+          "scenario": "数据迁移/回退失败",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T27-05",
+          "scenario": "安全补丁回归输入",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B3",
+          "cases": [
+            {
+              "case_id": "BP-T27-01",
+              "purpose": "exit"
+            }
+          ]
+        },
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T27-01",
+              "purpose": "prior_evidence"
+            },
+            {
+              "case_id": "BP-T27-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T27-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T27-04",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T27-05",
+              "purpose": "exit"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    },
+    {
+      "id": "BP-T28",
+      "title": "全首版端到端工作流",
+      "requirements": [
+        "BR-28"
+      ],
+      "owner": "浏览器集成与验证负责人",
+      "audit_findings": [],
+      "producer_stages": [
+        "B4"
+      ],
+      "consumer_stages": [
+        "B4"
+      ],
+      "execution_status": "NOT_RUN",
+      "command": null,
+      "command_status": "NOT_IMPLEMENTED",
+      "input_manifest": null,
+      "judge": {
+        "implementation": null,
+        "status": "NOT_IMPLEMENTED",
+        "positive_oracle": "冷 OFF→浏览器→两个需隔离站点→中英文输入/滚动→下载保存→终止 renderer 其他标签继续→重启核对资料与文件，全程维持声明安全语义。",
+        "negative_oracle": "证书错误、沙箱安装失败、取消/满盘及资料权限反例明确拒绝；截图、单进程、禁用沙箱或诊断 JIT-less 不构成完成。"
+      },
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "verification.thresholds_and_measurement"
+      ],
+      "finite_resource_rule": "运行前绑定当前场景消费的有限配置及停止条件；null/UNBOUND 阻断相应运行，不阻断不依赖该字段的设计工作。",
+      "evidence_kinds": [
+        "NATIVE_QEMU_RUNTIME",
+        "NATIVE_HARDWARE_RUNTIME"
+      ],
+      "platform_rule": "按实际声明平台独立取证；模拟器结果不继承为实体结果。",
+      "cases": [
+        {
+          "id": "BP-T28-01",
+          "scenario": "完整正常工作流",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T28-02",
+          "scenario": "安全/证书拒绝工作流",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T28-03",
+          "scenario": "取消/满盘/恢复工作流",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        },
+        {
+          "id": "BP-T28-04",
+          "scenario": "所有独立需求分母汇总",
+          "obligation": "REQUIRED",
+          "condition": null,
+          "producer_stage": "B4",
+          "execution_status": "NOT_RUN",
+          "result": null,
+          "evidence_refs": []
+        }
+      ],
+      "group_verdict_rule": "所有当前声明范围内必需及已满足条件的 case 均有匹配证据后才可给组结论；早期单 case 成功不能给整组 PASS。",
+      "consumer_scope": "先按 case 消费与当前切片匹配的已生产证据；完整组结论必须覆盖全部适用 case。",
+      "revalidation_stages": [
+        "B4"
+      ],
+      "binding_scope": "只绑定该 case 实际执行闭包和直接依赖。组内未来能力的配置不阻断当前不消费它的原型；声明完整组通过时补齐全组配置和证据。",
+      "case_consumption": [
+        {
+          "consumer_stage": "B4",
+          "cases": [
+            {
+              "case_id": "BP-T28-01",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T28-02",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T28-03",
+              "purpose": "exit"
+            },
+            {
+              "case_id": "BP-T28-04",
+              "purpose": "exit"
+            }
+          ]
+        }
+      ],
+      "case_consumption_policy": "下列仅为阶段消费资格集合，不代表证据已取得或运行已通过。相同生产阶段的 case 只作为本阶段出口；较早阶段的 case 仅在实际完成且配置/条件匹配后作为前置证据。条件 case 仍按 condition 判断适用性。"
+    }
+  ],
+  "result_binding_required": [
+    "CyxiaOS source_commit",
+    "kernel/image digest",
+    "Chromium/V8 revisions and patch digest",
+    "build arguments and toolchain",
+    "application/runtime closure digests",
+    "ISA/HAL/platform/firmware/device identity",
+    "BrowserProfile revision and digest",
+    "applicable schema/interface revisions",
+    "test/case IDs and frozen denominator",
+    "input/fault/seed digest",
+    "command and independent judge revision",
+    "measurement method and pre_registered thresholds",
+    "raw logs/traces/object states/durable data digests",
+    "execution state and actual result",
+    "declared limitation and cleanup/rollback record"
+  ],
+  "execution_state_policy": {
+    "initial": "NOT_RUN",
+    "allowed": [
+      "NOT_RUN",
+      "RUNNING",
+      "PASS",
+      "FAIL",
+      "BLOCKED",
+      "NOT_APPLICABLE"
+    ],
+    "not_applicable_rule": "只用于经固定构建证实不满足条件的条件 case；首版必需项不得借此移出分母。",
+    "pass_rule": "必须实际执行且证据匹配；静态文档检查、模板完成、缺环境、未实现或旧构建 PASS 都不产生本次运行 PASS。"
+  },
+  "audit_followups": [
+    {
+      "id": "BA-01",
+      "requirements": [
+        "BR-22"
+      ],
+      "test_groups": [
+        "BP-T22"
+      ],
+      "confirmed_defect": false,
+      "design_response": "ADDRESSED_IN_DESIGN_DRAFT",
+      "verification_status": "NOT_RUN",
+      "finding_status": "OPEN",
+      "description": "VA 图、V8 配置及容量失败规则；实现/目标运行仍待验证"
+    },
+    {
+      "id": "BA-02",
+      "requirements": [
+        "BR-17"
+      ],
+      "test_groups": [
+        "BP-T17"
+      ],
+      "confirmed_defect": false,
+      "design_response": "ADDRESSED_IN_DESIGN_DRAFT",
+      "verification_status": "NOT_RUN",
+      "finding_status": "OPEN",
+      "description": "全部启用 JIT 写入口、发布/退休及平台证据；运行风险未关闭"
+    },
+    {
+      "id": "BA-03",
+      "requirements": [
+        "BR-18",
+        "BR-21"
+      ],
+      "test_groups": [
+        "BP-T18",
+        "BP-T21"
+      ],
+      "confirmed_defect": false,
+      "design_response": "ADDRESSED_IN_DESIGN_DRAFT",
+      "verification_status": "NOT_RUN",
+      "finding_status": "OPEN",
+      "description": "受保护 ABI→原生入口矩阵及误分派反例；运行风险未关闭"
+    },
+    {
+      "id": "BA-04",
+      "requirements": [
+        "BR-19",
+        "BR-21"
+      ],
+      "test_groups": [
+        "BP-T19",
+        "BP-T21"
+      ],
+      "confirmed_defect": false,
+      "design_response": "ADDRESSED_IN_DESIGN_DRAFT",
+      "verification_status": "NOT_RUN",
+      "finding_status": "OPEN",
+      "description": "继承白名单、CLOEXEC 边界、撤权交错；运行风险未关闭"
+    },
+    {
+      "id": "BA-05",
+      "requirements": [
+        "BR-15",
+        "BR-16",
+        "BR-20",
+        "BR-21",
+        "BR-23"
+      ],
+      "test_groups": [
+        "BP-T15",
+        "BP-T16",
+        "BP-T20",
+        "BP-T21",
+        "BP-T23"
+      ],
+      "confirmed_defect": false,
+      "design_response": "ADDRESSED_IN_DESIGN_DRAFT",
+      "verification_status": "NOT_RUN",
+      "finding_status": "OPEN",
+      "description": "可信网页主体及能力生命周期映射；运行风险未关闭"
+    },
+    {
+      "id": "BA-06",
+      "requirements": [
+        "BR-01",
+        "BR-02",
+        "BR-03",
+        "BR-04",
+        "BR-05",
+        "BR-06",
+        "BR-07",
+        "BR-08",
+        "BR-09",
+        "BR-10",
+        "BR-11",
+        "BR-12",
+        "BR-13",
+        "BR-14",
+        "BR-15",
+        "BR-16",
+        "BR-17",
+        "BR-18",
+        "BR-19",
+        "BR-20",
+        "BR-21",
+        "BR-22",
+        "BR-23",
+        "BR-24",
+        "BR-25",
+        "BR-26",
+        "BR-27",
+        "BR-28"
+      ],
+      "test_groups": [
+        "BP-T01",
+        "BP-T02",
+        "BP-T03",
+        "BP-T04",
+        "BP-T05",
+        "BP-T06",
+        "BP-T07",
+        "BP-T08",
+        "BP-T09",
+        "BP-T10",
+        "BP-T11",
+        "BP-T12",
+        "BP-T13",
+        "BP-T14",
+        "BP-T15",
+        "BP-T16",
+        "BP-T17",
+        "BP-T18",
+        "BP-T19",
+        "BP-T20",
+        "BP-T21",
+        "BP-T22",
+        "BP-T23",
+        "BP-T24",
+        "BP-T25",
+        "BP-T26",
+        "BP-T27",
+        "BP-T28"
+      ],
+      "confirmed_defect": false,
+      "design_response": "ADDRESSED_IN_DESIGN_DRAFT",
+      "verification_status": "NOT_RUN",
+      "finding_status": "PENDING_DESIGN_RECHECK",
+      "description": "逐需求—阶段—配置—oracle—证据类型追踪已写入本设计草稿；最终冻结仍待 B0"
+    },
+    {
+      "id": "BA-07",
+      "requirements": [
+        "BR-19"
+      ],
+      "test_groups": [
+        "BP-T19"
+      ],
+      "confirmed_defect": false,
+      "design_response": "ADDRESSED_IN_DESIGN_DRAFT",
+      "verification_status": "NOT_RUN",
+      "finding_status": "PENDING_DESIGN_RECHECK",
+      "description": "主方案把 LAC fork/COW 已验证表述改为取得对应版本证据后的前置条件；此项不构成运行通过"
+    }
+  ],
+  "references": {
+    "lac_plan": "../04_Linux应用兼容/verification_plan.json",
+    "lac_proposal": "../04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
+    "F01": "../01_功能设计/F01_原生启动与平台HAL.md",
+    "F15": "../01_功能设计/F15_验证验收与工程交付.md"
+  },
+  "changes": "落实 CyxAudit BA-01..BA-07 的设计响应与验证追踪；没有运行浏览器或关闭运行风险。"
+}
