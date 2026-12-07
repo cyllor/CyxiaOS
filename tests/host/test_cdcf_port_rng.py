@@ -61,11 +61,17 @@ int main(void) {
             subprocess.run([os.environ.get('CC', 'cc'), '-std=gnu11', '-O2', 'read.c', '-o', 'oracle'],
                            cwd=work, check=True, timeout=30)
             reference = subprocess.check_output([work / 'oracle'], text=True, timeout=10)
-        driver = subprocess.check_output(
+        # Capture per-test stdout in libtest and display it after the tests finish.
+        # Live --nocapture output can share a line with another test's status.
+        driver = subprocess.run(
             ['cargo', 'test', '--offline', '--locked', '-p', 'cyxia-driver-virtio', '--features',
-             'port-rust-rng', '--test', 'port_rng', '--', '--nocapture'], cwd=ROOT, text=True)
+             'port-rust-rng', '--test', 'port_rng', '--', '--show-output'], cwd=ROOT,
+            text=True, capture_output=True)
+        diagnostic = f"Cargo stdout:\n{driver.stdout}\nCargo stderr:\n{driver.stderr}"
+        self.assertEqual(driver.returncode, 0, diagnostic)
         self.assertEqual([s.rstrip() for s in reference.splitlines()],
-                         [s.rstrip() for s in driver.splitlines() if s.startswith('PORT_VECTOR ')])
+                         [s.rstrip() for s in driver.stdout.splitlines() if s.startswith('PORT_VECTOR ')],
+                         diagnostic)
 
 
 if __name__ == '__main__':
