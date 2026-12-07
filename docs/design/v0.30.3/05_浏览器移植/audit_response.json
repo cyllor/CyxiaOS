@@ -1,0 +1,217 @@
+{
+  "schema_version": 1,
+  "proposal_revision": "0.2",
+  "audit_object": {
+    "path": "history/proposal-r0.1.md",
+    "sha256": "e7fb63745ba9f4b7a5f1db005b19f8ea395dd5f978e3f44d1ad67ba3102b3820"
+  },
+  "audit_report": {
+    "path": "history/cyxaudit-r0.1.md",
+    "sha256": "739e80b7e71e353aa81075a796892003bdc74d110bbd12399a9d832bfd7cb34d"
+  },
+  "status": "STATIC_CLOSURE_CANDIDATE",
+  "review_status": "PENDING",
+  "runtime_validation": "NOT_RUN",
+  "runtime_tests_executed": false,
+  "findings": [
+    {
+      "id": "BA-01",
+      "response_sections": [
+        "5.3.1"
+      ],
+      "requirements": [
+        "BR-22"
+      ],
+      "test_groups": [
+        "BP-T22"
+      ],
+      "design_response": "IMPLEMENTED_IN_DOCUMENT",
+      "closure_status": "STATIC_CLOSURE_CANDIDATE",
+      "review_status": "PENDING",
+      "remaining_evidence": [
+        "固定Chromium/V8/HAL配置及完整布局绑定",
+        "目标VM预留/提交/释放、guard及计账失败证据"
+      ]
+    },
+    {
+      "id": "BA-02",
+      "response_sections": [
+        "5.3.2"
+      ],
+      "requirements": [
+        "BR-17"
+      ],
+      "test_groups": [
+        "BP-T17"
+      ],
+      "design_response": "IMPLEMENTED_IN_DOCUMENT",
+      "closure_status": "STATIC_CLOSURE_CANDIDATE",
+      "review_status": "PENDING",
+      "remaining_evidence": [
+        "全部实际源码写接点和受保护发布/修改/退休协议",
+        "启用路径的并发、迁核、缺ACK和退出证据；适用实体缓存证据"
+      ]
+    },
+    {
+      "id": "BA-03",
+      "response_sections": [
+        "6.1"
+      ],
+      "requirements": [
+        "BR-18",
+        "BR-21"
+      ],
+      "test_groups": [
+        "BP-T18",
+        "BP-T21"
+      ],
+      "design_response": "IMPLEMENTED_IN_DOCUMENT",
+      "closure_status": "STATIC_CLOSURE_CANDIDATE",
+      "review_status": "PENDING",
+      "remaining_evidence": [
+        "实际transport、入口、编码/权限/提交契约冻结",
+        "直接调用、ABI撞号、安装失败和撤权等正负例"
+      ]
+    },
+    {
+      "id": "BA-04",
+      "response_sections": [
+        "5.1.1"
+      ],
+      "requirements": [
+        "BR-19",
+        "BR-21"
+      ],
+      "test_groups": [
+        "BP-T19",
+        "BP-T21"
+      ],
+      "design_response": "IMPLEMENTED_IN_DOCUMENT",
+      "closure_status": "STATIC_CLOSURE_CANDIDATE",
+      "review_status": "PENDING",
+      "remaining_evidence": [
+        "对应版本LAC fork/COW证据与真实继承盘点",
+        "首条不可信指令前对象视图及安装失败/撤权并发轨迹"
+      ]
+    },
+    {
+      "id": "BA-05",
+      "response_sections": [
+        "6.2"
+      ],
+      "requirements": [
+        "BR-15",
+        "BR-16",
+        "BR-20",
+        "BR-21",
+        "BR-23"
+      ],
+      "test_groups": [
+        "BP-T15",
+        "BP-T16",
+        "BP-T20",
+        "BP-T21",
+        "BP-T23"
+      ],
+      "design_response": "IMPLEMENTED_IN_DOCUMENT",
+      "closure_status": "STATIC_CLOSURE_CANDIDATE",
+      "review_status": "PENDING",
+      "remaining_evidence": [
+        "固定上游策略及可信主体/原生权限映射",
+        "导航/worker终止重放、旧factory、可变输入和越权负例"
+      ]
+    },
+    {
+      "id": "BA-06",
+      "response_sections": [
+        "7.1",
+        "8.1"
+      ],
+      "requirements": [
+        "BR-01",
+        "BR-02",
+        "BR-03",
+        "BR-04",
+        "BR-05",
+        "BR-06",
+        "BR-07",
+        "BR-08",
+        "BR-09",
+        "BR-10",
+        "BR-11",
+        "BR-12",
+        "BR-13",
+        "BR-14",
+        "BR-15",
+        "BR-16",
+        "BR-17",
+        "BR-18",
+        "BR-19",
+        "BR-20",
+        "BR-21",
+        "BR-22",
+        "BR-23",
+        "BR-24",
+        "BR-25",
+        "BR-26",
+        "BR-27",
+        "BR-28"
+      ],
+      "test_groups": [
+        "BP-T01",
+        "BP-T02",
+        "BP-T03",
+        "BP-T04",
+        "BP-T05",
+        "BP-T06",
+        "BP-T07",
+        "BP-T08",
+        "BP-T09",
+        "BP-T10",
+        "BP-T11",
+        "BP-T12",
+        "BP-T13",
+        "BP-T14",
+        "BP-T15",
+        "BP-T16",
+        "BP-T17",
+        "BP-T18",
+        "BP-T19",
+        "BP-T20",
+        "BP-T21",
+        "BP-T22",
+        "BP-T23",
+        "BP-T24",
+        "BP-T25",
+        "BP-T26",
+        "BP-T27",
+        "BP-T28"
+      ],
+      "design_response": "IMPLEMENTED_IN_DOCUMENT",
+      "closure_status": "STATIC_CLOSURE_CANDIDATE",
+      "review_status": "PENDING",
+      "remaining_evidence": [
+        "实际构建、场景分母、判定器、负载与阈值绑定",
+        "28项需求对应原始运行证据及适用正式门"
+      ]
+    },
+    {
+      "id": "BA-07",
+      "response_sections": [
+        "5.1"
+      ],
+      "requirements": [
+        "BR-19"
+      ],
+      "test_groups": [
+        "BP-T19"
+      ],
+      "design_response": "IMPLEMENTED_IN_DOCUMENT",
+      "closure_status": "STATIC_CLOSURE_CANDIDATE",
+      "review_status": "PENDING",
+      "remaining_evidence": [
+        "实际zygote适配准入时核对版本匹配的fork/COW前置证据"
+      ]
+    }
+  ]
+}

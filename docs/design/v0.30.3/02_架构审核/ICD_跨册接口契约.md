@@ -50,3 +50,20 @@
 兼容前端与原生后端的接口由原所有者共同冻结：F01 负责平台上下文，F02 负责进程/线程/exec/信号，F03 负责页/COW/映射，F04 负责受保护ABI分派、错误、续执行和FD传递，F05/F06 负责文件/持久与不可变包数据，F07/F08/F09负责网络/设备/时间，F12负责唯一计账和引用生命周期，F13负责当前授权。F10/F11/F14/F15分别接续预算、异步建议、恢复及验收职责。每个具体入口固定布局、原请求键、提交点、可见副作用、取消/UNKNOWN、拒绝错误和退休条件；不新增隐式syscall或挪用旧reserved。
 
 完整内容与版本化计划见[Linux兼容专章](../04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md)及[verification_plan.json](../04_Linux应用兼容/verification_plan.json)。本次变更身份见[合入记录](../03_来源与追溯/Linux兼容合入记录.json)。
+
+
+## 浏览器移植纳入（BROWSER）
+
+以下为 Proposed 契约索引，具体入口、编码、布局、锁序、数量与阈值尚待当前切片冻结。不得把语义名当作已经登记的 ABI 或服务接口。
+
+| 契约 | 唯一原生责任与消费方 | 必需冻结点 | 对应验证 |
+| --- | --- | --- | --- |
+| 完整 VA 布局 | F01/F03；V8、allocator、loader | 所有区域的包含/不相交、guard/对齐、VA/物理/元数据预算、失败 | BR-22 / BP-T22 |
+| JIT 写入与发布/退休 | F03/F01；V8 全写入口 | 所有别名/执行集合、代码代际、写执行排他、缓存/TLB/ACK、引用退休 | BR-17 / BP-T17 |
+| Linux ABI 到原生安全入口 | F04/F13；可信 launcher/broker | AbiBinding 先分派、transport/服务身份、稳定输入、授权交集、提交/撤权与失败 | BR-18 / BP-T18 |
+| zygote 继承与放行 | F02/F03/F04/F13；父子进程 | FD/OFD/端点/映射/capability/显示凭据/包/预算白名单及最终放行门 | BR-19 / BP-T19 |
+| 网页主体与端点生命周期 | F13/F04；上游可信 browser policy | frame/worker/origin/partition/导航/用户授权来源，旧端点失效及旧义务收尾 | BR-20 / BP-T20 |
+
+原生所有者保留最终授权、页/对象和计账责任；上游可信浏览器策略先决定网页权限，再与当前原生权限相交。新准入和旧完成分离；端点、请求或超时不能消除已提交义务。原生 19 个调用及 reserved 原义保持，新增接口另行 Proposed 冻结，不以撞号、隐式 fallback 或假成功 stub 接通。
+
+完整契约见[浏览器方案](../05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md)，验证与配置见[verification_plan.json](../05_浏览器移植/verification_plan.json)及[profile_candidate.json](../05_浏览器移植/profile_candidate.json)，响应与原件见[审计响应](../05_浏览器移植/audit_response.json)。

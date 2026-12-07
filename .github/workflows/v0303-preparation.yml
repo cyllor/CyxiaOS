@@ -10,6 +10,8 @@ on:
       - 'docs/design/README.md'
       - 'docs/implementation/v0303-design-skills-ci-sync.md'
       - 'docs/implementation/v0303-linux-compatibility-*.md'
+      - 'docs/implementation/v0303-browser-port-integration.md'
+      - 'docs/implementation/v0303-browser-integration-*-check.json'
       - 'docs/design/v0.30.3/**'
       - 'docs/design/v0.30.3-g1-preparation/**'
       - 'docs/design/v0.30.3-linux-app-compatibility/**'
@@ -19,6 +21,8 @@ on:
       - 'tools/verify_v0303_integration.py'
       - 'tools/verify_design_docx_content.py'
       - 'tools/integrate_v0303_linux_design.py'
+      - 'tools/integrate_v0303_browser_design.py'
+      - 'tools/verify_v0303_browser_integration.py'
       - '.github/workflows/v0303-preparation.yml'
   pull_request:
     paths:
@@ -29,6 +33,8 @@ on:
       - 'docs/design/README.md'
       - 'docs/implementation/v0303-design-skills-ci-sync.md'
       - 'docs/implementation/v0303-linux-compatibility-*.md'
+      - 'docs/implementation/v0303-browser-port-integration.md'
+      - 'docs/implementation/v0303-browser-integration-*-check.json'
       - 'docs/design/v0.30.3/**'
       - 'docs/design/v0.30.3-g1-preparation/**'
       - 'docs/design/v0.30.3-linux-app-compatibility/**'
@@ -38,6 +44,8 @@ on:
       - 'tools/verify_v0303_integration.py'
       - 'tools/verify_design_docx_content.py'
       - 'tools/integrate_v0303_linux_design.py'
+      - 'tools/integrate_v0303_browser_design.py'
+      - 'tools/verify_v0303_browser_integration.py'
       - '.github/workflows/v0303-preparation.yml'
   workflow_dispatch:
 
@@ -51,6 +59,7 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   PREPARATION_ROOT: docs/design/v0.30.3-g1-preparation
+  PREPARATION_WORK: artifacts/v0303-preparation/package
   PREPARATION_OUTPUT: results/ci-${{ github.run_id }}-${{ github.run_attempt }}
   ARTIFACT_ROOT: artifacts/v0303-preparation
 
@@ -93,7 +102,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -B "$PREPARATION_ROOT/tools/run_all.py" \
+          # run_all requires results inside its package; keep the canonical input immutable.
+          python3 -B -c 'import os, shutil; shutil.copytree(os.environ["PREPARATION_ROOT"], os.environ["PREPARATION_WORK"])'
+          python3 -B "$PREPARATION_WORK/tools/run_all.py" \
             --output "$PREPARATION_OUTPUT" \
             2>&1 | tee "$ARTIFACT_ROOT/preparation.log"
       - name: Check fresh results without promoting formal gates
@@ -101,7 +112,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B tools/verify_v0303_sync.py \
-            --run-summary "$PREPARATION_ROOT/$PREPARATION_OUTPUT/run_summary.json" \
+            --run-summary "$PREPARATION_WORK/$PREPARATION_OUTPUT/run_summary.json" \
             --output "$ARTIFACT_ROOT/fresh-result-check.json" \
             2>&1 | tee "$ARTIFACT_ROOT/fresh-result-check.log"
           git diff --exit-code HEAD
@@ -112,6 +123,5 @@ jobs:
           name: v0303-preparation-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ env.ARTIFACT_ROOT }}/
-            ${{ env.PREPARATION_ROOT }}/${{ env.PREPARATION_OUTPUT }}/
           if-no-files-found: error
           retention-days: 14

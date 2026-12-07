@@ -288,7 +288,10 @@ def verify_documents(root: Path) -> dict:
                                         for p in parameters.values()), "Deployment values require separate evidence")
     docs = [f for folder in (design, prep) for f in folder.rglob("*.md")
             if "历史原文" not in f.parts and "source_snapshot" not in f.parts
-            and not f.is_relative_to(design / "04_Linux应用兼容" / "history")]
+            and not f.is_relative_to(design / "04_Linux应用兼容" / "history")
+            # The browser verifier pins these original bytes and their audit
+            # object; historical relative links are not current navigation.
+            and not f.is_relative_to(design / "05_浏览器移植" / "history")]
     return {"design": design_result, "preparation": preparation_result,
             "integration": integration_result,
             "original_archive_files_bound": bound, "identity_count": 207,
