@@ -1,0 +1,69 @@
+name: Exact-source FP validation
+on:
+  push:
+    branches: ['work/r219-fp-validation']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  fp-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6c3899fc0e9536d385507f19fbfa556a02b74888
+          persist-credentials: false
+      - name: Run exact-source host regression
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/fp-host
+          test "$(git rev-parse HEAD)" = 6c3899fc0e9536d385507f19fbfa556a02b74888
+          test "$(git rev-parse HEAD^{tree})" = 04ede22f0c69dce07ea69b1fbb858858ecb50cd1
+          git rev-parse HEAD HEAD^{tree} > artifacts/fp-host/source.txt
+          python3 --version > artifacts/fp-host/toolchain.txt
+          python3 -B -m unittest -v tools.test_check_v0199_el1_fp 2>&1 | tee artifacts/fp-host/test.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: fp-host-exact-source
+          path: artifacts/fp-host/
+          retention-days: 7
+  fp-elf-custody:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6c3899fc0e9536d385507f19fbfa556a02b74888
+          persist-credentials: false
+      - name: Build and preserve exact candidate ELF
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/fp-elf
+          test "$(git rev-parse HEAD)" = 6c3899fc0e9536d385507f19fbfa556a02b74888
+          test "$(git rev-parse HEAD^{tree})" = 04ede22f0c69dce07ea69b1fbb858858ecb50cd1
+          git rev-parse HEAD HEAD^{tree} > artifacts/fp-elf/source.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat
+          if ! command -v clang >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends clang
+          fi
+          rustc -vV > artifacts/fp-elf/toolchain.txt
+          cargo -V >> artifacts/fp-elf/toolchain.txt
+          clang --version >> artifacts/fp-elf/toolchain.txt
+          cargo fetch --locked
+          cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v0302-candidate 2>&1 | tee artifacts/fp-elf/build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/fp-elf/candidate.elf
+          sha256sum artifacts/fp-elf/candidate.elf | tee artifacts/fp-elf/actual.sha256
+          printf '%s  %s\n' 9931333cdd0bc53a51408f18573273e3f3a5b08000fcb3c3e9b22d23eed8d84b artifacts/fp-elf/candidate.elf > artifacts/fp-elf/expected.sha256
+          sha256sum -c artifacts/fp-elf/expected.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: fp-elf-exact-source
+          path: artifacts/fp-elf/
+          retention-days: 7
