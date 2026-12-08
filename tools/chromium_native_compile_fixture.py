@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 
 from elf64 import decode, require
+from package_v020_file_owner import prepare as prepare_file_owner
 from package_v020_file_volume import prepare as prepare_volume
 from test_v020_signed_scratch_vector import LABEL, sign_scratch_fixture, unsigned_bytes
 import v020_task_vm_fixture as business_fixture
@@ -62,7 +63,44 @@ def tool_identity(path, version_args):
         [str(path), *version_args], text=True, timeout=15).strip()}
 
 
-def generate(output, clang, rustc, with_task_services=False):
+def compile_file_owner(output, config, rustc, linker):
+    """Compile the existing read-only role12 fixture without creating a disk.
+
+    This is the ELF-only part of build_v020_file_read_fixture.py. The full
+    builder also emits storage and lifecycle inputs, which are outside this
+    compile-only fixture's authority.
+    """
+    root = Path(__file__).resolve().parents[1]
+    output.mkdir()
+    package = output / "file-owner.elf"
+    environment = dict(os.environ, CYXIA_FIXTURE_FS_UUID_HEX=config[16:32].hex())
+    environment.pop("CYXIA_FIXTURE_WRITE_BOOT", None)
+    command = [
+        str(rustc), str(root / "user/v0199-control/file_owner_read_fixture.rs"),
+        "--edition=2024", "--target", "aarch64-unknown-none-softfloat",
+        "--crate-name", "cyxia_file_reader", "-C", "opt-level=2", "-C", "panic=abort",
+        "-C", "relocation-model=pic", "-C", "overflow-checks=yes", "-C", "strip=debuginfo",
+        "-C", f"linker={linker}", "-C", "link-arg=-pie", "-C", "link-arg=--no-dynamic-linker",
+        "-C", "link-arg=-Bsymbolic", "-C", "link-arg=--no-undefined",
+        "-C", "link-arg=--build-id=none", "-C", "link-arg=-zmax-page-size=4096",
+        "-C", "link-arg=-zcommon-page-size=4096",
+        "-C", f"link-arg=-T{root / 'user/v0199-control/linker.ld'}", "-o", str(package),
+    ]
+    result = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=120)
+    (output / "compile.stdout").write_text(result.stdout, encoding="utf-8")
+    (output / "compile.stderr").write_text(result.stderr, encoding="utf-8")
+    record = {"command": command, "exit_code": result.returncode,
+              "environment": {"CYXIA_FIXTURE_FS_UUID_HEX": environment["CYXIA_FIXTURE_FS_UUID_HEX"],
+                              "CYXIA_FIXTURE_WRITE_BOOT": "UNSET"}}
+    (output / "compile.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    result.check_returncode()
+    elf = decode(package.read_bytes())
+    require((elf["kind"], elf["machine"], elf["entry"]) == (3, 183, 4096),
+            "file-owner fixture must be an AArch64 static PIE at the frozen entry")
+    return package, elf, record
+
+
+def generate(output, clang, rustc, with_task_services=False, with_file_owner=False):
     output = output.absolute()
     clang, rustc = clang.resolve(strict=True), rustc.resolve(strict=True)
     require(clang.is_file() and os.access(clang, os.X_OK), "clang is not executable")
@@ -87,6 +125,7 @@ def generate(output, clang, rustc, with_task_services=False):
         config[offset:offset + 32] = sha256(data).digest()
     (catalog / "key-generation.txt").write_text("1\n", encoding="ascii")
     proofs = []
+    file_owner_receipt = None
 
     with tempfile.TemporaryDirectory(prefix="cyx-public-key-signing-") as directory:
         scratch = Path(directory)
@@ -135,12 +174,37 @@ def generate(output, clang, rustc, with_task_services=False):
                 sign_and_verify("business-task-services", message))
             for name in ("business-task-services.bin", "business-task-services.sig"):
                 shutil.copyfile(business / name, catalog / name)
+        if with_file_owner:
+            file_owner = output / "file-owner"
+            path, parsed, compile_record = compile_file_owner(file_owner, signed_config, rustc, linker)
+            owner_package = path.read_bytes()
+            grant, message = prepare_file_owner(signed_config, owner_package, 12_000_000)
+            require(len(grant) == 24 and any(grant), "invalid file-owner fixture length")
+            require(message == b"CYX/STARTUP-FILE-OWNER/v1" + sha256(signed_config).digest()
+                    + sha256(owner_package).digest() + grant,
+                    "file-owner message does not bind this config, ELF and grant")
+            (file_owner / "file-owner.bin").write_bytes(grant)
+            (file_owner / "file-owner-to-sign.bin").write_bytes(message)
+            (file_owner / "file-owner.sig").write_bytes(sign_and_verify("file-owner", message))
+            for name in ("file-owner.elf", "file-owner.bin", "file-owner.sig"):
+                shutil.copyfile(file_owner / name, catalog / name)
+            file_owner_receipt = {
+                "kind": parsed["kind"], "machine": parsed["machine"], "entry": parsed["entry"],
+                "segments": parsed["segments"], "budget_ns": 12_000_000,
+                "validation": "EXISTING_READ_FIXTURE_SOURCE_AND_ELF64_READER",
+                "compile": compile_record, "file_client_created": False,
+            }
 
     sources = [Path(__file__).resolve(), *(
         Path(__file__).with_name(name) for name in (
             "test_v020_g1_genesis.py", "test_v020_signed_scratch_vector.py",
             "package_v020_file_volume.py", "v020_task_vm_fixture.py", "elf64.py",
             "verify_ed25519.py")), Path(__file__).with_name("fixtures") / "v020-task-vm.S"]
+    if with_file_owner:
+        root = Path(__file__).resolve().parents[1]
+        sources.extend([Path(__file__).with_name("package_v020_file_owner.py"),
+                        *(root / "user/v0199-control" / name for name in (
+                            "file_owner_read_fixture.rs", "audit_hash.rs", "linker.ld"))])
     tools = {"clang": tool_identity(clang, ["--version"]),
              "rustc": tool_identity(rustc, ["-vV"]),
              "rust_lld": tool_identity(linker, ["-flavor", "gnu", "--version"]),
@@ -153,10 +217,12 @@ def generate(output, clang, rustc, with_task_services=False):
                         "public_key_hex": PUBLIC_KEY.hex(), "production_key_used": False},
         "fs_uuid": FIXTURE_UUID.hex(), "root_principal": {"id": 2, "generation": 1},
         "with_task_services": with_task_services,
+        "with_file_owner": with_file_owner,
         "catalog_env": {"CYXIA_STARTUP_CATALOG_DIR": str(catalog)},
         "compile_cfg_expected": ["cyxia_startup_catalog", "cyxia_signed_resident", "cyxia_business_package"]
-            + (["cyxia_business_task_services"] if with_task_services else []),
-        "compile_cfg_note": "Build-script inputs only; no kernel build or runtime claim. Task services require prototype-memory.",
+            + (["cyxia_business_task_services"] if with_task_services else [])
+            + (["cyxia_file_owner_package"] if with_file_owner else []),
+        "compile_cfg_note": "Build-script inputs only; no kernel build or runtime claim. Task services and file owner require prototype-memory.",
         "sources": [{"path": str(p.resolve()), **file_identity(p)} for p in sources],
         "tools": tools, "signature_checks": proofs,
         "business_elf": {"kind": elf["kind"], "machine": elf["machine"],
@@ -165,6 +231,8 @@ def generate(output, clang, rustc, with_task_services=False):
         "outputs": [{"path": str(p.relative_to(output)), **file_identity(p)}
                     for p in sorted(output.rglob("*")) if p.is_file()],
     }
+    if file_owner_receipt is not None:
+        receipt["file_owner_elf"] = file_owner_receipt
     (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     return receipt
 
@@ -175,9 +243,12 @@ def main():
     parser.add_argument("--clang", required=True, type=Path)
     parser.add_argument("--rustc", required=True, type=Path)
     parser.add_argument("--with-task-services", action="store_true")
+    parser.add_argument("--with-file-owner", action="store_true",
+                        help="compile and sign the public-test role12 reader fixture; creates no disk")
     args = parser.parse_args()
     try:
-        receipt = generate(args.output, args.clang, args.rustc, args.with_task_services)
+        receipt = generate(args.output, args.clang, args.rustc, args.with_task_services,
+                           args.with_file_owner)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"compile fixture failed: {error}\n")
     print(json.dumps({"status": receipt["status"], "guest_execution": False,

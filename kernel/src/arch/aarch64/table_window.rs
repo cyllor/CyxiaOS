@@ -9,13 +9,13 @@ use core::{arch::asm, marker::PhantomData, ptr};
 use cyxia_arch_aarch64::{cpu, mmu};
 use cyxia_contracts::{PagePermissions, PhysAddr};
 use cyxia_kernel_core::security::{Error, memory::PAGE_SIZE};
-use cyxia_platform_virt::{KERNEL_POOL_END, USER_RAM_END};
+use cyxia_platform_virt::{KERNEL_POOL_END, RAM_BASE, USER_RAM_END};
 
-use super::kernel_address::PageAliases;
+use super::{kernel_address::PageAliases, window_path};
 
 // Slot zero belongs to the user-copy window. Both entry points check the
 // other slot while DAIF is masked, so neither can nest inside the other.
-pub(super) const TABLE_SLOT: usize = 1;
+pub(super) const TABLE_SLOT: usize = window_path::TABLE_SLOT;
 const COPY_WINDOW_VA: u64 = super::HIGH + 0x8000_0000;
 const WINDOW_VA: u64 = COPY_WINDOW_VA + TABLE_SLOT as u64 * PAGE_SIZE;
 const LOCAL_TLBI: u64 = (WINDOW_VA >> 12) & ((1 << 44) - 1);
@@ -37,31 +37,6 @@ const _: () = {
 
 unsafe extern "C" {
     static empty_l1: u8;
-    static high_l1: u8;
-    static __copy_window_l3: u8;
-    static __copy_secondary_l1: u8;
-    static __copy_secondary_l3: u8;
-}
-
-fn slot_path(slot: usize) -> Option<(u64, *mut u64)> {
-    let (root, leaf) = match slot {
-        0 => (
-            ptr::addr_of!(high_l1) as u64,
-            ptr::addr_of!(__copy_window_l3) as u64,
-        ),
-        1..=super::SECONDARY_COPY_WINDOWS => {
-            let offset = (slot as u64 - 1) * PAGE_SIZE;
-            (
-                ptr::addr_of!(__copy_secondary_l1) as u64 + offset,
-                ptr::addr_of!(__copy_secondary_l3) as u64 + offset,
-            )
-        }
-        _ => return None,
-    };
-    Some((
-        root,
-        ptr::without_provenance_mut((super::HIGH + leaf) as usize),
-    ))
 }
 
 /// Exact direct-map and temporary-window leaves for this bounded operation.
@@ -70,6 +45,23 @@ fn descriptors(physical: u64, index: usize) -> Result<(u64, u64), Error> {
         return Err(Error::Invalid);
     }
     if !(KERNEL_POOL_END..USER_RAM_END).contains(&physical) {
+        return Err(Error::Unauthorized);
+    }
+    let encode = |write| {
+        let rights = PagePermissions::new(write, false).map_err(|_| Error::Invalid)?;
+        mmu::encode_leaf(PhysAddr(physical), rights, mmu::MemoryAttr::Normal)
+            .map_err(|_| Error::Invalid)
+    };
+    Ok((encode(false)?, encode(true)? | NON_GLOBAL))
+}
+
+/// Static tables have a distinct authority and never enter the ordinary
+/// allocator's Handle/Pin path. This range check alone grants no ownership.
+fn static_descriptors(physical: u64, index: usize) -> Result<(u64, u64), Error> {
+    if !physical.is_multiple_of(PAGE_SIZE) || index >= ENTRIES {
+        return Err(Error::Invalid);
+    }
+    if !(RAM_BASE..KERNEL_POOL_END).contains(&physical) {
         return Err(Error::Unauthorized);
     }
     let encode = |write| {
@@ -117,7 +109,12 @@ pub(crate) fn closed() -> bool {
     let Some(slot) = cpu::registered_slot() else {
         return false;
     };
-    let Some((root, copy_entry)) = slot_path(slot) else {
+    let Some(path) = window_path::for_cpu(slot) else {
+        return false;
+    };
+    let (Ok(copy_entry), Ok(table_entry)) =
+        (path.entry(window_path::COPY_SLOT), path.entry(TABLE_SLOT))
+    else {
         return false;
     };
     let (root0, root1, daif, tcr): (u64, u64, u64, u64);
@@ -129,7 +126,7 @@ pub(crate) fn closed() -> bool {
     }
     if validate_context(
         ptr::addr_of!(empty_l1) as u64,
-        root,
+        path.root(),
         root0,
         root1,
         daif,
@@ -139,10 +136,13 @@ pub(crate) fn closed() -> bool {
     {
         return false;
     }
-    // SAFETY: root validation selected this CPU's pinned descriptor page.
-    unsafe {
-        copy_entry.read_volatile() == 0 && copy_entry.wrapping_add(TABLE_SLOT).read_volatile() == 0
+    // SAFETY: the checked hardware context selected this CPU's boot-pinned
+    // path with DAIF masked. Its parent links and aliases are immutable here.
+    if unsafe { path.validate() }.is_err() {
+        return false;
     }
+    // SAFETY: path validation checked both parent links and the L3 RAM alias.
+    unsafe { copy_entry.read_volatile() == 0 && table_entry.read_volatile() == 0 }
 }
 
 struct MaskDaif(u64);
@@ -215,10 +215,54 @@ pub(crate) unsafe fn with_entry<R>(
     operation: impl for<'a> FnOnce(&mut Entry<'a>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     let (readonly, writable) = descriptors(physical, index)?;
+    // SAFETY: the caller retains the canonical ordinary-frame Pin and all
+    // ownership, publication and callback obligations stated above.
+    unsafe { with_descriptors(physical, index, readonly, writable, operation) }
+}
+
+/// Edit one permanently pinned, statically registered table descriptor.
+///
+/// # Safety
+/// The caller holds a strict canonical `StaticPage` proof for this exact
+/// permanent, non-DMA Arena page and verifies the known `Backing` table role,
+/// owner, root and live epoch. It validates all supported aliases as RO/NX,
+/// excludes every concurrent table/alias writer, and controls the stopped
+/// root's publication and retirement. A physical address, Arena range check,
+/// or generic static/DMA proof alone is insufficient. This entry point grants
+/// no ordinary Handle, Pin, allocation, transfer or reclamation authority.
+/// Replacement descriptors and BBM/walk/TLB obligations remain the caller's.
+/// The callback must not reenter either window, enter EL0, block, or invoke
+/// untrusted code. Every returning path, including callback failure, revokes
+/// the temporary alias before the caller releases its static authority.
+pub(crate) unsafe fn with_static_entry<R>(
+    physical: u64,
+    index: usize,
+    operation: impl for<'a> FnOnce(&mut Entry<'a>) -> Result<R, Error>,
+) -> Result<R, Error> {
+    let (readonly, writable) = static_descriptors(physical, index)?;
+    // SAFETY: the caller retains the distinct strict static-table authority
+    // and all ownership, publication and callback obligations stated above.
+    unsafe { with_descriptors(physical, index, readonly, writable, operation) }
+}
+
+/// The two authority paths share only the bounded hardware lease.
+///
+/// # Safety
+/// Descriptors and index came from the corresponding checked helper. The
+/// caller fulfills either with_entry's ordinary Pin contract or the strict
+/// static-table contract of with_static_entry for this physical page.
+unsafe fn with_descriptors<R>(
+    physical: u64,
+    index: usize,
+    readonly: u64,
+    writable: u64,
+    operation: impl for<'a> FnOnce(&mut Entry<'a>) -> Result<R, Error>,
+) -> Result<R, Error> {
     let _mask = MaskDaif::all();
     let slot = cpu::registered_slot().ok_or(Error::Unauthorized)?;
-    let (root, copy_entry) = slot_path(slot).ok_or(Error::Unauthorized)?;
-    let table_entry = copy_entry.wrapping_add(TABLE_SLOT);
+    let path = window_path::for_cpu(slot).ok_or(Error::Unauthorized)?;
+    let copy_entry = path.entry(window_path::COPY_SLOT)?;
+    let table_entry = path.entry(TABLE_SLOT)?;
     let (root0, root1, daif, tcr): (u64, u64, u64, u64);
     // SAFETY: these observations refer only to the executing CPU.
     unsafe {
@@ -228,13 +272,16 @@ pub(crate) unsafe fn with_entry<R>(
     }
     validate_context(
         ptr::addr_of!(empty_l1) as u64,
-        root,
+        path.root(),
         root0,
         root1,
         daif,
         tcr,
     )?;
-    // SAFETY: the checked TTBR1 root selects this CPU's dedicated L3 page.
+    // SAFETY: the checked CPU context has the exact boot TTBR1 path, an empty
+    // TTBR0 and fully masked DAIF; boot aliases and parents cannot race here.
+    unsafe { path.validate() }?;
+    // SAFETY: path validation checked both parents and the exact L3 alias.
     // Never tear down somebody else's already-open lease. A conflict stops
     // with its pin/descriptor obligations retained and cannot return to EL0.
     unsafe {
@@ -242,12 +289,12 @@ pub(crate) unsafe fn with_entry<R>(
             crate::smp::fatal(FATAL_TABLE_WINDOW);
         }
     }
-    // Ordinary-pool pages start at KERNEL_POOL_END. kernel_address's checked
-    // relocated-image span ends at or before that bound, so these pages have
-    // no image alias. Still use PageAliases to validate all supported aliases.
+    // Ordinary frames have only the direct alias. Static Backing pages can
+    // also have a relocated-image alias: PageAliases requires both to match.
     validate_alias(readonly, unsafe { PageAliases::for_page(physical).read() })?;
-    // SAFETY: the caller holds the canonical Pin, the alias is exactly RO/NX,
-    // both temporary slots were empty, and DAIF remains fully masked.
+    // SAFETY: the caller retains the canonical ordinary Pin or strict static
+    // table authority, every supported alias is exactly RO/NX, both temporary
+    // slots were empty, and DAIF remains fully masked.
     unsafe {
         table_entry.write_volatile(writable);
         asm!("dsb ishst", "isb", options(nostack, preserves_flags));

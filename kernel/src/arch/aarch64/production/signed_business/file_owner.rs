@@ -2,8 +2,8 @@
 
 use super::{
     Backing, CPU_BUDGET_NS, Error, Identity, Layout, ObjectKey, PAGE, ROLE_STACK_BYTES, RunState,
-    ThreadSpec, VerifiedOfflineConfig, addr_of, addr_of_mut, cpu, enter, high_leaf,
-    invalidate_user_asid, layout, lifecycle_call, mmu, now_ns, pa, poll_later, signed_exec_trap,
+    ThreadSpec, VerifiedOfflineConfig, addr_of, addr_of_mut, clear_fixed_root, cpu, enter,
+    fixed_tables, high_leaf, layout, lifecycle_call, mmu, now_ns, pa, poll_later, signed_exec_trap,
     stage_isolated_pie, startup_catalog, try_scheduler, user,
 };
 use core::{
@@ -32,7 +32,7 @@ pub(super) mod client_read;
 #[path = "file_owner/durable.rs"]
 pub(super) mod durable;
 
-const ASID: u8 = 0xB5;
+pub(super) const ASID: u8 = 0xB5;
 const AUTH_TAG: u64 = 0xf200;
 pub(super) const EXIT_MARGIN_NS: u64 = 500_000;
 const PACKAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/startup-catalog/file-owner.elf"));
@@ -76,7 +76,7 @@ pub(super) fn qualify(config: &VerifiedOfflineConfig<'_>) -> Result<ApprovedPack
 struct Owner {
     actor: Identity,
     window: Layout,
-    root: u64,
+    tables: fixed_tables::Root,
     selector: u64,
     context: user::Context,
     sleeping_until: Option<u64>,
@@ -94,7 +94,7 @@ static LIVE: AtomicU64 = AtomicU64::new(0);
 #[unsafe(export_name = "V020_SIGNED_FILE_OWNER_EVIDENCE")]
 static EVIDENCE: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
 
-fn backing() -> *mut Backing {
+pub(super) fn backing() -> *mut Backing {
     addr_of_mut!(BACKING)
 }
 
@@ -123,8 +123,19 @@ pub(super) fn prepare(
     args[..8].copy_from_slice(&epoch.to_le_bytes());
     args[8..16].copy_from_slice(&generation.to_le_bytes());
     args[16..].copy_from_slice(&selector.to_le_bytes());
-    let context = stage_isolated_pie(backing(), PACKAGE, package.image, window, &args)?;
-    let root = pa(unsafe { addr_of!((*backing()).root).cast() }).0;
+    let (context, tables) = stage_isolated_pie(
+        backing(),
+        PACKAGE,
+        package.image,
+        window,
+        &args,
+        fixed_tables::Binding {
+            actor,
+            epoch,
+            slot: CPU,
+            asid: ASID,
+        },
+    )?;
     let key = ObjectKey {
         id: actor.id,
         generation,
@@ -153,7 +164,7 @@ pub(super) fn prepare(
         (*addr_of_mut!(OWNER)).write(Owner {
             actor,
             window,
-            root,
+            tables,
             selector,
             context,
             sleeping_until: None,
@@ -192,7 +203,7 @@ impl Owner {
         StoppedStack::new(
             backing(),
             self.window.stack_top,
-            self.root,
+            self.tables.address(),
             self.actor,
             ASID,
         )
@@ -442,17 +453,19 @@ pub(super) fn drive(
     epoch: u64,
     exec: signed_exec_trap::Execution,
     deadline: u64,
-) -> RunState {
+) -> (RunState, bool) {
     let mut fault = None;
+    let mut entered = false;
     let state = with_owner(slot, epoch, |owner| {
-        let state = match enter(
-            CPU - 1,
-            &mut owner.context,
-            owner.root,
-            ASID,
-            exec,
-            deadline,
-        ) {
+        if !owner.tables.bound_to(backing(), owner.actor, CPU, ASID) {
+            super::fatal(super::BUSINESS_FAULT);
+        }
+        let Some(returned) = enter(CPU - 1, &mut owner.context, owner.tables, exec, deadline)
+        else {
+            return RunState::Runnable;
+        };
+        entered = true;
+        let state = match returned {
             signed_exec_trap::Return::Timer
             | signed_exec_trap::Return::Yield
             | signed_exec_trap::Return::Emulated => RunState::Runnable,
@@ -469,7 +482,7 @@ pub(super) fn drive(
             for (row, value) in [
                 owner.actor.id,
                 owner.actor.generation,
-                owner.root,
+                owner.tables.address(),
                 u64::from(ASID),
             ]
             .into_iter()
@@ -489,21 +502,31 @@ pub(super) fn drive(
         super::recovery::record_business_failure(actor, esr, far)
             .unwrap_or_else(|_| super::fatal(super::BUSINESS_FAULT));
     }
-    state
+    (state, entered)
 }
 
 pub(super) fn retire(slot: usize, epoch: u64) {
-    let Some(key) = thread(slot, epoch) else {
+    let Some((key, tables)) = with_owner(slot, epoch, |owner| (owner.key(), owner.tables)) else {
         return;
     };
+    if !tables.bound_to(
+        backing(),
+        Identity {
+            id: key.id,
+            generation: key.generation,
+        },
+        CPU,
+        ASID,
+    ) {
+        super::fatal(super::BUSINESS_FAULT);
+    }
     LIVE.store(0, Ordering::Release);
     #[cfg(cyxia_file_read_client)]
     client_read::fence(epoch, key.generation);
     PREPARED.store(0, Ordering::Release);
-    // SAFETY: the only CPU that could enter this owner has returned to EL1
-    // and stopped the scheduler path. This backing is never restaged in boot.
-    unsafe { addr_of_mut!((*backing()).root).write_volatile(super::Page::ZERO) };
-    invalidate_user_asid(ASID);
+    // This token binds the independently confirmed FILE_SERVICE generation
+    // and its own ASID. Complete root disconnection before dropping Owner.
+    clear_fixed_root(tables);
     unsafe { (*addr_of_mut!(OWNER)).assume_init_drop() };
     loop {
         if let Some(result) = try_scheduler(|scheduler| scheduler.remove(key)) {

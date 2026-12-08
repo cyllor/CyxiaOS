@@ -20,8 +20,14 @@ pub(crate) mod copy_window;
 mod exceptions;
 pub(crate) mod kernel_address;
 pub(crate) mod panic_stop;
-#[cfg(cyxia_business_task_services)]
+#[cfg(cyxia_business_package)]
 pub(crate) mod table_window;
+#[cfg(any(
+    cyxia_startup_catalog,
+    cyxia_business_package,
+    feature = "v020-production-diagnostic"
+))]
+mod window_path;
 #[cfg(any(
     feature = "v020-production-signed-resident",
     all(
@@ -42,7 +48,7 @@ pub(crate) const SOFTWARE_PAN: u8 = cfg!(feature = "v020-production") as u8;
 // Every executing secondary with pointer-bearing syscalls has a private
 // TTBR1 copy descriptor and performs its own window invalidation.
 pub(crate) const SECONDARY_COPY_WINDOWS: usize =
-    if cfg!(any(cyxia_business_task_services, cyxia_file_owner_package)) {
+    if cfg!(any(cyxia_business_package, cyxia_file_owner_package)) {
         cyxia_contracts::BOOT_CPUS - 1
     } else {
         0

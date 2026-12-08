@@ -2,9 +2,9 @@
 //! ledger. Node records bind table purpose, parent generation and logical
 //! task/group responsibility; they contain no second physical free pool.
 //!
-//! The static root/image/stack tables remain pinned boot storage and are
-//! charged by the group's budget constructor. Only dynamic anonymous tables
-//! use these ordinary-pool handles and the dedicated write window.
+//! The sealed root/image/stack tables retain permanent canonical proofs and
+//! their fixed logical charge. Root and ordinary-table writes both use the
+//! dedicated window, with separate static and ordinary ownership contracts.
 use super::*;
 use crate::machine::table_window::{self, Entry};
 use cyxia_kernel_core::security::memory::table_budget::{Account, Charge, TableBudget};
@@ -80,6 +80,7 @@ pub(super) struct Tables {
     space: Space,
     owner: Owner,
     root: u64,
+    fixed: fixed_tables::Root,
     region: placement::AnonymousRegion,
     group: Identity,
     account: Account,
@@ -270,6 +271,7 @@ impl Tables {
         region: placement::AnonymousRegion,
         budget: &TableBudget<2>,
         account: Account,
+        ledger: &Ledger<'_>,
     ) -> Result<Self, SvcError> {
         if cpu::registered_slot() != Some(0)
             || EPOCH.load(Ordering::Acquire) != 0
@@ -289,10 +291,18 @@ impl Tables {
         if root == 0 || root >= 1 << 48 || !root.is_multiple_of(PAGE as u64) {
             return Err(SvcError::Invalid);
         }
+        let fixed = space.tables.ok_or(SvcError::Unauthorized)?;
+        if !fixed.bound_to(space.backing, space.actor, GROUP_CPU, space.asid)
+            || fixed.address() != root
+        {
+            return Err(SvcError::Stale);
+        }
+        fixed.validate_ready(ledger)?;
         let result = Self {
             space,
             owner,
             root,
+            fixed,
             region,
             group: budget.group(),
             account,
@@ -325,6 +335,13 @@ impl Tables {
             || self.space.actor.id != u64::from(self.owner.slot)
             || self.space.actor.generation != self.owner.generation
             || self.space.asid != OWNER_ASID
+            || !self.fixed.bound_to(
+                self.space.backing,
+                self.space.actor,
+                GROUP_CPU,
+                self.space.asid,
+            )
+            || self.fixed.address() != self.root
             || self.space.layout.anonymous != Some(self.region)
         {
             return Err(SvcError::Stale);
@@ -351,14 +368,14 @@ impl Tables {
         (self.region.base() >> 30) as u16..=((self.region.end() - 1) >> 30) as u16
     }
 
-    fn root_entry(&self, index: u16) -> Result<*mut u64, SvcError> {
+    fn root_entry(&self, index: u16) -> Result<*const u64, SvcError> {
         if index as usize >= ENTRIES || !self.root_slots().contains(&index) {
             return Err(SvcError::Invalid);
         }
         // SAFETY: the authenticated owner retains this pinned static root;
         // checked versioned geometry bounds every selected root slot.
         Ok(unsafe {
-            addr_of_mut!((*self.space.backing).root.0)
+            addr_of!((*self.space.backing).root.0)
                 .cast::<u64>()
                 .add(index as usize)
         })
@@ -535,18 +552,40 @@ impl Tables {
                     return Err(SvcError::Stale);
                 }
                 let parent = self.root_entry(index)?;
+                self.fixed.validate(ledger)?;
+                if unsafe { parent.read_volatile() } != 0 {
+                    return Err(SvcError::Conflict);
+                }
+                // Retain the child's Mapping before publishing reachability.
+                // During the actual static window the ledger is only shared,
+                // so safe callbacks cannot invalidate its permanent proof.
                 ledger.retain(node.frame.handle, Reference::Mapping, |address| {
-                    if address != node.frame.address || unsafe { parent.read_volatile() } != 0 {
-                        return Err(SvcError::Conflict);
+                    if address != node.frame.address {
+                        return Err(SvcError::Stale);
                     }
-                    readonly(address)?;
-                    // SAFETY: every new child's counted link and RO table is
-                    // ready. The static root is owned here. No fallible work
-                    // follows this store inside the Mapping callback.
-                    unsafe { parent.write_volatile(address | 3) };
+                    readonly(address).map(|_| ())
+                })?;
+                let result = self.fixed.with_entry(ledger, index as usize, |entry| {
+                    entry.compare_replace(0, node.frame.address | 3)?;
                     invalidate_user_asid(OWNER_ASID);
                     Ok(())
-                })
+                });
+                if result.is_err() {
+                    // A returning failure has not published the root link.
+                    // Release only this temporary reference, preserving the
+                    // staged node/frame/charge in existing fail-stop custody.
+                    ledger
+                        .release_ref(node.frame.handle, Reference::Mapping, |address| {
+                            if address != node.frame.address
+                                || unsafe { parent.read_volatile() } != 0
+                            {
+                                return Err(SvcError::Conflict);
+                            }
+                            Ok(())
+                        })
+                        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                }
+                result
             }
             Parent::Managed { frame, index } => {
                 link_managed(ledger, frame, index as usize, node.frame, true)
@@ -744,16 +783,17 @@ impl Tables {
                 if root != self.root {
                     fatal(BUSINESS_FAULT);
                 }
-                let parent = self
-                    .root_entry(index)
+                self.root_entry(index)
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                if unsafe { parent.read_volatile() } != frame.address | 3 {
-                    fatal(BUSINESS_FAULT);
-                }
-                // SAFETY: the full preflight proved an empty owned subtree.
-                // Remove reachability before completing walk/TLB invalidation.
-                unsafe { parent.write_volatile(0) };
-                invalidate_user_asid(OWNER_ASID);
+                self.fixed
+                    .with_entry(ledger, index as usize, |entry| {
+                        // Disconnect the checked empty subtree before releasing
+                        // the child's Mapping or reclaiming its physical frame.
+                        entry.compare_replace(frame.address | 3, 0)?;
+                        invalidate_user_asid(OWNER_ASID);
+                        Ok(())
+                    })
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             }
             Parent::Managed {
                 frame: parent,

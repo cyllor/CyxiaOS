@@ -126,7 +126,7 @@ _start:
  ldr x11, =__exception_stacks_end_phys
 .if {software_pan}
  ldr x13, =empty_l1
- ldr x14, =__copy_window_l2
+ ldr x14, =high_l1
  ldr x15, =.Lcopy_ancestors_end
 .endif
 6: ldr x8, =0x0060000000000703
@@ -144,7 +144,8 @@ _start:
  b.eq 10f
 .Lordinary_boot_page:
 .if {software_pan}
- // The zeroed translation root keeps a read-only, execute-never alias.
+ // The empty root and every window root/middle table keep read-only,
+ // execute-never aliases. The mutable window L3 pages follow this range.
  cmp x1, x13
  b.eq .Lreadonly_boot_page
  cmp x1, x14
@@ -205,6 +206,10 @@ _start:
  mov sp, x0
  ldr x0, =high_entry
  br x0
+// The KASLR fault-vector assembly can reside in another Rust codegen unit.
+// Export the stop target for that object while keeping it non-preemptible.
+.global boot_halt
+.hidden boot_halt
 boot_halt:
  wfe
  b boot_halt
@@ -225,6 +230,7 @@ __copy_window_l2: .skip 4096
 .global __copy_secondary_l1
 __copy_secondary_l1: .skip {secondary_copy_roots} * 4096
 .if {secondary_copy_windows}
+.global __copy_secondary_l2
 __copy_secondary_l2: .skip {secondary_copy_windows} * 4096
 .endif
 .Lcopy_ancestors_end:

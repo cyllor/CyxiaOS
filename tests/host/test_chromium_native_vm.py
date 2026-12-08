@@ -150,6 +150,8 @@ def execute(source, name, filters=()):
                 "real_pte_tlb_execution": False,
                 "real_table_owner_executed": False,
                 "real_table_budget_executed": False,
+                "prepare_method_executed": False,
+                "fixed_root_sealing_executed": False,
                 "pte_markers_are_sparse_host_seams": True,
                 "fault_method_executed_with_counted_seams": result is not None and not filters,
                 "unmap_retire_methods_executed": False,

@@ -4,19 +4,46 @@
 const HIGH: u64 = 0x1000_0000_0000;
 
 mod machine {
+    pub(crate) const HIGH: u64 = crate::HIGH;
+    pub(crate) const SECONDARY_COPY_WINDOWS: usize = 3;
+    pub(crate) mod kernel_address {
+        // ACTUAL_PAGE_ALIASES
+        impl PageAliases {
+            // Linker-symbol selection/translation is a host seam. Production
+            // read/write implementations below execute both alias accesses.
+            pub(crate) fn for_page(physical: u64) -> Self {
+                let (direct, image) = crate::production::alias_pointers(physical);
+                Self { direct, image }
+            }
+            // ACTUAL_ALIAS_READ_WRITE
+        }
+    }
+    // ACTUAL_WINDOW_PATH
+    pub(crate) mod window_path;
     pub mod table_window {
         use core::{marker::PhantomData, ptr};
         use cyxia_arch_aarch64::mmu;
         use cyxia_contracts::{PagePermissions, PhysAddr};
         use cyxia_kernel_core::security::{Error, memory::PAGE_SIZE};
-        use cyxia_platform_virt::{KERNEL_POOL_END, USER_RAM_END};
+        use cyxia_platform_virt::{KERNEL_POOL_END, RAM_BASE, USER_RAM_END};
         // ACTUAL_WINDOW_CONSTANTS
         // ACTUAL_WINDOW_HELPERS_AND_ENTRY
+        pub(crate) fn closed() -> bool { crate::production::windows_closed() }
 
         /// Host backing and events; actual pure predicates/Entry methods above.
         // ACTUAL_WINDOW_FUNCTION_SIGNATURE
         {
             let (readonly, _) = descriptors(physical, index)?;
+            unsafe { host_window(physical, index, readonly, operation) }
+        }
+        // ACTUAL_WINDOW_STATIC_FUNCTION_SIGNATURE
+        {
+            let (readonly, _) = static_descriptors(physical, index)?;
+            unsafe { host_window(physical, index, readonly, operation) }
+        }
+        unsafe fn host_window<R>(physical: u64, index: usize, readonly: u64,
+            operation: impl for<'a> FnOnce(&mut Entry<'a>) -> Result<R, Error>) -> Result<R, Error>
+        {
             validate_alias(readonly, crate::production::alias_value(physical))?;
             crate::production::open_window(physical, index)?;
             struct Close(u64, usize);
@@ -25,7 +52,7 @@ mod machine {
             }
             let _close = Close(physical, index);
             let mut entry = Entry {
-                pointer: ptr::without_provenance_mut((crate::HIGH + physical + index as u64 * 8) as usize),
+                pointer: crate::production::physical_pointer(physical).wrapping_add(index),
                 _window: PhantomData,
             };
             operation(&mut entry)
@@ -41,6 +68,18 @@ mod machine {
             assert_eq!(descriptors(KERNEL_POOL_END - PAGE_SIZE, 0), Err(Error::Unauthorized));
             assert_eq!(descriptors(USER_RAM_END, 0), Err(Error::Unauthorized));
             assert!(descriptors(USER_RAM_END - PAGE_SIZE, 511).is_ok());
+        }
+        #[test]
+        fn actual_static_and_dynamic_windows_have_disjoint_physical_domains() {
+            let (ro, rw) = static_descriptors(RAM_BASE, 511).unwrap();
+            assert_eq!(ro, RAM_BASE | 0x0060_0000_0000_0783);
+            assert_eq!(rw, RAM_BASE | 0x0060_0000_0000_0f03);
+            assert_eq!(static_descriptors(RAM_BASE - PAGE_SIZE, 0), Err(Error::Unauthorized));
+            assert_eq!(static_descriptors(KERNEL_POOL_END, 0), Err(Error::Unauthorized));
+            assert_eq!(static_descriptors(RAM_BASE + 1, 0), Err(Error::Invalid));
+            assert_eq!(static_descriptors(RAM_BASE, 512), Err(Error::Invalid));
+            assert!(static_descriptors(KERNEL_POOL_END - PAGE_SIZE, 511).is_ok());
+            assert_eq!(descriptors(KERNEL_POOL_END - PAGE_SIZE, 511), Err(Error::Unauthorized));
         }
         #[test]
         fn actual_context_predicate_rejects_asid_roots_a1_and_unmasked_daif() {
@@ -71,12 +110,14 @@ mod machine {
 
 mod production {
     use core::{ptr::{addr_of, addr_of_mut}, sync::atomic::{AtomicU64, AtomicUsize, Ordering}};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use cyxia_arch_aarch64::mmu;
     use cyxia_contracts::{MemoryRegion, PagePermissions, PhysAddr, RegionKind};
     use cyxia_kernel_core::{
-        control_plane::{Identity, control_rpc_v1::Error as Errno, pie_image_v0199::placement},
-        frame_meta_v0199::{self, FrameMeta, Handle, Ledger, Owner, Reference, Inventory},
+        control_plane::{Identity, control_rpc_v1::Error as Errno,
+            cpu0_v0199::BUSINESS_THREAD_ID_BASE, pie_image_v0199::{ROLE_STACK_BYTES, placement}},
+        frame_meta_v0199::{self, FrameMeta, Handle, Ledger, Owner, Reference, Inventory,
+            StaticClass, StaticRegion},
         security::{Error as SvcError, memory::table_budget::{TableBudget, SubjectLimit, Account, Charge, Usage}},
     };
     use cyxia_platform_virt::{RAM_BASE, USER_RAM_END, KERNEL_POOL_END};
@@ -86,51 +127,166 @@ mod production {
     // ACTUAL_FRAME_FOR
     // ACTUAL_TABLES_PATH
     mod tables;
+    // ACTUAL_FIXED_PATH
+    mod fixed_tables;
 
     static EPOCH: AtomicU64 = AtomicU64::new(0);
     static PUBLISHED: AtomicU64 = AtomicU64::new(0);
     static SLOT: AtomicUsize = AtomicUsize::new(0);
+    // ACTUAL_EXECUTION_ROUTINES
     mod cpu {
         pub(super) fn registered_slot() -> Option<usize> {
             match super::SLOT.load(super::Ordering::Relaxed) { usize::MAX => None, slot => Some(slot) }
         }
+        pub(super) unsafe fn disable_timer() { super::effects(|e| e.events.push(super::Event::TimerDisable)); }
     }
-    // Minimal parent context: only the fields consumed by actual Tables.
-    #[repr(C, align(4096))]
-    struct Page([u64; 512]);
-    #[repr(C, align(4096))]
-    struct Backing { root: Page }
-    #[derive(Clone, Copy)]
-    struct Layout { anonymous: Option<AnonymousRegion> }
-    #[derive(Clone, Copy)]
-    struct Space { actor: Identity, backing: *mut Backing, layout: Layout, asid: u8 }
-    impl Space { fn root(self) -> u64 { self.backing as u64 - crate::HIGH } }
+    mod timer {
+        pub(super) unsafe fn arm(deadline: u64) { super::effects(|e| e.events.push(super::Event::TimerArm(deadline))); }
+    }
+    mod user {
+        // ACTUAL_USER_CONTEXT
+        // The transition and trap-retirement protocol is an explicit seam.
+        // No EL0 instruction, physical timer or architectural register runs.
+        pub(super) unsafe fn enter_owned_until_retired(context: &mut Context, root: u64, asid: u8) {
+            let index = super::cpu::registered_slot().unwrap() - 1;
+            assert_eq!(super::ACTIVE[index].load(super::Ordering::Acquire), root | u64::from(asid) << 48);
+            assert_eq!(context.kind, 0);
+            super::effects(|e| e.events.push(super::Event::UserEnter(root, asid)));
+            context.kind = 9; context.status = 0;
+            super::ACTIVE[index].store(0, super::Ordering::Release);
+        }
+    }
+    mod signed_exec_trap {
+        use super::user;
+        use cyxia_kernel_core::security::process::{
+            SavedEl0Frame, TrapDecision, TrapKind, TrapSource, decide_trap, resume_frame,
+        };
+        // ACTUAL_EXECUTION_TYPE
+        impl Execution {
+            pub(super) fn host_execution() -> Self { Self { ctr: 0 } }
+            // ACTUAL_EXECUTION_RETURN_HANDLER
+        }
+    }
+    // ACTUAL_PARENT_LAYOUTS
+    // Fixed storage addresses replace native linker symbols only. All member
+    // offsets, whitelist decisions and ledger registration checks are real.
+    const BACKING_PA: u64 = RAM_BASE + 2 * 1024 * 1024;
+    const CHILD_PA: u64 = RAM_BASE + 3 * 1024 * 1024;
+    const FILE_PA: u64 = RAM_BASE + 4 * 1024 * 1024;
+    fn backing(index: usize) -> *mut Backing {
+        assert!(index < BUSINESS_CORES);
+        (crate::HIGH + BACKING_PA + (index * core::mem::size_of::<Backing>()) as u64) as *mut Backing
+    }
+    mod task_services {
+        use super::*;
+        // ACTUAL_CHILD_CONSTANTS
+        pub(super) static mut CHILD_BACKING: Backing = Backing::ZERO;
+    }
+    mod file_owner {
+        use super::*;
+        // ACTUAL_FILE_CONSTANTS
+        pub(super) fn backing() -> *mut Backing { (crate::HIGH + FILE_PA) as *mut Backing }
+    }
+    fn pa(pointer: *const u8) -> PhysAddr {
+        let child = addr_of!(task_services::CHILD_BACKING) as u64;
+        let address = pointer as u64;
+        PhysAddr(if (child..child + core::mem::size_of::<Backing>() as u64).contains(&address) {
+            CHILD_PA + address - child
+        } else { address - crate::HIGH })
+    }
+    pub(crate) fn physical_pointer(address: u64) -> *mut u64 {
+        if (CHILD_PA..CHILD_PA + core::mem::size_of::<Backing>() as u64).contains(&address) {
+            addr_of_mut!(task_services::CHILD_BACKING).cast::<u8>()
+                .wrapping_add((address - CHILD_PA) as usize).cast()
+        } else { (crate::HIGH + address) as *mut u64 }
+    }
 
     #[derive(Clone, Debug, PartialEq)]
     enum Event {
         Zero(u64), DirectInvalidate(u64, u64),
-        AsidInvalidate { observed_links: Vec<u64> },
+        AllInvalidate { aliases: Vec<(u64, u64, u64)> },
+        AsidInvalidate { asid: u8, observed_links: Vec<u64> },
         WindowOpen(u64, usize), WindowClose(u64, usize),
+        TimerArm(u64), TimerDisable, UserEnter(u64, u8),
     }
     struct Effects {
-        aliases: Vec<u64>, events: Vec<Event>, window: bool,
+        aliases: Vec<u64>, image_aliases: Vec<u64>, events: Vec<Event>, window: bool,
         zero_calls: usize, fail_zero: Option<usize>,
         window_calls: usize, fail_window: Option<usize>,
+        gate_attempts: usize, gate_callbacks: usize, gate_busy: usize,
+        gate_failure: Option<SvcError>, close_before_gate_callback: bool,
+        close_after_gate_callback: bool, polls: usize,
     }
     thread_local! { static EFFECTS: RefCell<Option<Effects>> = const { RefCell::new(None) }; }
     fn effects<R>(f: impl FnOnce(&mut Effects) -> R) -> R {
         EFFECTS.with(|cell| f(cell.borrow_mut().as_mut().expect("host fixture installed")))
     }
     fn events() -> Vec<Event> { effects(|e| e.events.clone()) }
+    pub(crate) fn windows_closed() -> bool { effects(|e| !e.window) }
+    thread_local! {
+        static GATE_LEDGER: Cell<*const Ledger<'static>> = const { Cell::new(core::ptr::null()) };
+    }
+    fn scoped_gate<R>(ledger: &Ledger<'_>, body: impl FnOnce() -> R) -> R {
+        // A synchronous host-only loan bridges native Ledger<'static>. The
+        // actual canonical Ledger stays immutably borrowed until all calls
+        // return; no pointer or borrowed result may escape these test bodies.
+        // Drop restores the scope on unwind as well as ordinary completion.
+        struct Restore(*const Ledger<'static>);
+        impl Drop for Restore { fn drop(&mut self) { GATE_LEDGER.with(|p| p.set(self.0)); } }
+        let previous = GATE_LEDGER.with(|p| p.replace((ledger as *const Ledger<'_>).cast::<Ledger<'static>>()));
+        assert!(previous.is_null(), "nested host ledger loan"); let _restore = Restore(previous);
+        body()
+    }
+    fn with_static_table_ledger<T>(operation: impl FnOnce(&Ledger<'static>) -> Result<T, SvcError>) -> Result<T, SvcError> {
+        let refusal = effects(|e| {
+            e.gate_attempts += 1;
+            if e.gate_busy != 0 { e.gate_busy -= 1; Some(SvcError::Busy) } else { e.gate_failure }
+        });
+        if let Some(error) = refusal { return Err(error); }
+        let pointer = GATE_LEDGER.with(Cell::get); assert!(!pointer.is_null(), "missing host ledger scope");
+        effects(|e| { e.gate_callbacks += 1; if e.close_before_gate_callback { EPOCH.store(CLOSED, Ordering::Release); } });
+        // SAFETY: scoped_gate holds the genuine Ledger's immutable borrow;
+        // this seam invokes the production operation exactly synchronously.
+        let result = operation(unsafe { &*pointer });
+        effects(|e| { if e.close_after_gate_callback { EPOCH.store(CLOSED, Ordering::Release); } });
+        result
+    }
+    fn poll_later() { effects(|e| e.polls += 1); }
     fn direct_leaf(address: u64) -> Result<*mut u64, SvcError> {
         if address % PAGE as u64 != 0 { return Err(SvcError::Invalid); }
         if !(KERNEL_POOL_END..USER_RAM_END).contains(&address) { return Err(SvcError::Unauthorized); }
         Ok(effects(|e| e.aliases.as_mut_ptr().wrapping_add(((address - RAM_BASE) / PAGE as u64) as usize)))
     }
-    pub(crate) fn alias_value(address: u64) -> Option<u64> {
-        direct_leaf(address).ok().map(|p| unsafe { p.read_volatile() })
+    pub(crate) fn alias_pointers(address: u64) -> (*mut u64, Option<*mut u64>) {
+        assert!(address.is_multiple_of(PAGE as u64) && (RAM_BASE..USER_RAM_END).contains(&address));
+        let index = ((address - RAM_BASE) / PAGE as u64) as usize;
+        effects(|e| (e.aliases.as_mut_ptr().wrapping_add(index),
+            (address < KERNEL_POOL_END).then(|| e.image_aliases.as_mut_ptr().wrapping_add(index))))
     }
-    fn set_alias(address: u64, value: u64) { unsafe { direct_leaf(address).unwrap().write_volatile(value) }; }
+    pub(crate) fn alias_value(address: u64) -> Option<u64> {
+        unsafe { crate::machine::kernel_address::PageAliases::for_page(address).read() }
+    }
+    fn set_alias(address: u64, value: u64) {
+        unsafe { crate::machine::kernel_address::PageAliases::for_page(address).write(value) };
+    }
+    fn set_one_alias(address: u64, image: bool, value: u64) {
+        let pair = alias_pointers(address);
+        unsafe { if image { pair.1.unwrap() } else { pair.0 }.write_volatile(value) };
+    }
+    fn table_addresses(storage: *mut Backing) -> [u64; 5] {
+        [core::mem::offset_of!(Backing, root), core::mem::offset_of!(Backing, image_middle),
+            core::mem::offset_of!(Backing, stack_middle), core::mem::offset_of!(Backing, image_leaf),
+            core::mem::offset_of!(Backing, stack_leaf)].map(|offset| pa(storage.cast::<u8>().wrapping_add(offset)).0)
+    }
+    fn tlbi() {
+        let aliases = (0..BUSINESS_CORES).map(backing)
+            .chain([addr_of_mut!(task_services::CHILD_BACKING), file_owner::backing()])
+            .flat_map(table_addresses).map(|address| {
+                let pair = alias_pointers(address);
+                (address, unsafe { pair.0.read_volatile() }, unsafe { pair.1.unwrap().read_volatile() })
+            }).collect();
+        effects(|e| e.events.push(Event::AllInvalidate { aliases }));
+    }
     fn zero(address: u64) -> Result<(), SvcError> {
         if alias_value(address) != Some(address | DIRECT_FLAGS) { return Err(SvcError::Unauthorized); }
         let fail = effects(|e| { e.zero_calls += 1; e.events.push(Event::Zero(address)); e.fail_zero == Some(e.zero_calls) });
@@ -141,24 +297,20 @@ mod production {
         let value = alias_value(address).unwrap(); effects(|e| e.events.push(Event::DirectInvalidate(address, value)));
     }
     fn invalidate_user_asid(asid: u8) {
-        assert_eq!(asid, OWNER_ASID);
+        assert!([0xB1, OWNER_ASID, 0xB3, task_services::CHILD_ASID, file_owner::ASID].contains(&asid));
         effects(|e| {
             let mut observed_links = Vec::new();
-            for i in 0..512 {
-                let value = unsafe { *((crate::HIGH + RAM_BASE + 2 * 1024 * 1024) as *const u64).add(i) };
-                if value != 0 { observed_links.push(value); }
-            }
             // Snapshot nonzero words of known RO table-page backing. No
             // descriptor-controlled address is dereferenced by this seam.
             for (i, alias) in e.aliases.iter().enumerate() {
                 if alias & (1 << 7) == 0 { continue; }
                 let address = RAM_BASE + i as u64 * PAGE as u64;
                 for slot in 0..512 {
-                    let value = unsafe { *((crate::HIGH + address) as *const u64).add(slot) };
+                    let value = unsafe { physical_pointer(address).add(slot).read_volatile() };
                     if value != 0 { observed_links.push(value); }
                 }
             }
-            e.events.push(Event::AsidInvalidate { observed_links });
+            e.events.push(Event::AsidInvalidate { asid, observed_links });
         });
     }
     pub(crate) fn open_window(address: u64, index: usize) -> Result<(), SvcError> {
@@ -187,15 +339,20 @@ mod production {
             assert_eq!(actual, at, "sparse mmap backing unavailable: {}", std::io::Error::last_os_error());
             EFFECTS.with(|cell| *cell.borrow_mut() = Some(Effects {
                 aliases: (0..frame_meta_v0199::COUNT).map(|i| RAM_BASE + i as u64 * PAGE as u64 | DIRECT_FLAGS).collect(),
+                image_aliases: (0..frame_meta_v0199::COUNT).map(|i| RAM_BASE + i as u64 * PAGE as u64 | DIRECT_FLAGS).collect(),
                 events: Vec::new(), window: false, zero_calls: 0, fail_zero: None,
                 window_calls: 0, fail_window: None,
+                gate_attempts: 0, gate_callbacks: 0, gate_busy: 0, gate_failure: None,
+                close_before_gate_callback: false, close_after_gate_callback: false, polls: 0,
             }));
-            EPOCH.store(0, Ordering::Relaxed); PUBLISHED.store(0, Ordering::Relaxed); SLOT.store(0, Ordering::Relaxed); Self
+            unsafe { addr_of_mut!(task_services::CHILD_BACKING).write(Backing::ZERO) };
+            EPOCH.store(0, Ordering::Relaxed); PUBLISHED.store(0, Ordering::Relaxed); SLOT.store(0, Ordering::Relaxed);
+            for active in &ACTIVE { active.store(0, Ordering::Relaxed); } Self
         }
         fn space(&self, region: AnonymousRegion) -> Space {
-            Space { actor: Identity { id: 9, generation: 7 },
-                backing: (crate::HIGH + RAM_BASE + 2 * 1024 * 1024) as *mut Backing,
-                layout: Layout { anonymous: Some(region) }, asid: OWNER_ASID }
+            Space { actor: SUBJECT, backing: backing(GROUP_CPU - 1),
+                layout: Layout { image: 0x1000, stack_top: 1 << 39, child: None,
+                    anonymous: Some(region), file_owner: None }, asid: OWNER_ASID, tables: None }
         }
     }
     impl Drop for Memory {
@@ -204,21 +361,33 @@ mod production {
             assert_eq!(unsafe { munmap((crate::HIGH + RAM_BASE) as *mut _, frame_meta_v0199::RAM_BYTES as usize) }, 0);
         }
     }
-    const OWNER: Owner = Owner { slot: 9, generation: 7 };
+    const OWNER: Owner = Owner { slot: (BUSINESS_THREAD_ID_BASE + GROUP_CPU as u64) as u32, generation: 7 };
     const BASE: u64 = 0x10_0000_0000;
     const ORDINARY: u64 = RAM_BASE + 90 * 1024 * 1024;
     fn ledger(rows: &mut [FrameMeta], remaining: Option<u64>) -> Ledger<'_> {
+        ledger_with_class(rows, remaining, Some(StaticClass::Arena))
+    }
+    fn ledger_with_class(rows: &mut [FrameMeta], remaining: Option<u64>, class: Option<StaticClass>) -> Ledger<'_> {
         let region = |offset, len| MemoryRegion { start: PhysAddr(RAM_BASE + offset), len, kind: RegionKind::Reserved };
         let firmware = remaining.map(|n| MemoryRegion { start: PhysAddr(ORDINARY + n * PAGE as u64),
             len: USER_RAM_END - ORDINARY - n * PAGE as u64, kind: RegionKind::Reserved });
-        Ledger::initialize(rows, MemoryRegion { kind: RegionKind::Ram, ..region(0, frame_meta_v0199::RAM_BYTES) },
+        let mut ledger = Ledger::initialize(rows, MemoryRegion { kind: RegionKind::Ram, ..region(0, frame_meta_v0199::RAM_BYTES) },
             [region(0, 64 * 1024 * 1024), region(64 * 1024 * 1024, frame_meta_v0199::TABLE_BYTES as u64),
              region(74 * 1024 * 1024, frame_meta_v0199::POOL_BYTES), region(82 * 1024 * 1024, frame_meta_v0199::POOL_BYTES)],
-            firmware.as_slice()).unwrap()
+            firmware.as_slice()).unwrap();
+        if let Some(class) = class { ledger.register_arena_statics(&[
+            StaticRegion { region: MemoryRegion { start: PhysAddr(BACKING_PA),
+                len: (BUSINESS_CORES * core::mem::size_of::<Backing>()) as u64, kind: RegionKind::Reserved }, class },
+            StaticRegion { region: MemoryRegion { start: PhysAddr(CHILD_PA),
+                len: core::mem::size_of::<Backing>() as u64, kind: RegionKind::Reserved }, class },
+            StaticRegion { region: MemoryRegion { start: PhysAddr(FILE_PA),
+                len: core::mem::size_of::<Backing>() as u64, kind: RegionKind::Reserved }, class },
+        ]).unwrap(); }
+        ledger
     }
     const GROUP: Identity = Identity { id: 100, generation: 7 };
-    const SUBJECT: Identity = Identity { id: 9, generation: 7 };
-    const CHILD: Identity = Identity { id: 10, generation: 7 };
+    const SUBJECT: Identity = Identity { id: BUSINESS_THREAD_ID_BASE + GROUP_CPU as u64, generation: 7 };
+    const CHILD: Identity = Identity { id: task_services::CHILD_ID, generation: 7 };
     fn budget(limit: u16) -> TableBudget<2> {
         TableBudget::new(GROUP, limit + 5, [
             SubjectLimit { subject: SUBJECT, limit, fixed: 5 },
@@ -235,10 +404,30 @@ mod production {
         let mut rows = vec![FrameMeta::ZERO; frame_meta_v0199::COUNT];
         let mut ledger = ledger(&mut rows, free);
         let mut budget = budget(limit); let account = budget.account(SUBJECT).unwrap();
-        test(memory.space(region), &mut ledger, &mut budget, account);
+        let mut space = memory.space(region);
+        space.tables = Some(stage_fixed(space.backing, fixed_binding(space), &ledger));
+        effects(|e| { e.events.clear(); e.window_calls = 0; });
+        test(space, &mut ledger, &mut budget, account);
     }
-    fn empty(space: Space, budget: &TableBudget<2>, account: Account) -> tables::Tables {
-        tables::Tables::prepare(space, OWNER, space.layout.anonymous.unwrap(), budget, account).unwrap()
+    fn fixed_binding(space: Space) -> fixed_tables::Binding {
+        fixed_tables::Binding { actor: space.actor, epoch: 7, slot: GROUP_CPU, asid: space.asid }
+    }
+    fn unsealed_fixture(test: impl FnOnce(Space, &mut Ledger<'_>)) {
+        let memory = Memory::new();
+        let mut rows = vec![FrameMeta::ZERO; frame_meta_v0199::COUNT];
+        let mut ledger = ledger(&mut rows, None);
+        test(memory.space(AnonymousRegion::new(AnonymousGeometry::Trial2GiBV1, BASE).unwrap()), &mut ledger);
+    }
+    fn stage_fixed(storage: *mut Backing, binding: fixed_tables::Binding, ledger: &Ledger<'_>) -> fixed_tables::Root {
+        let stage = fixed_tables::Staging::prepare(storage, binding, ledger).unwrap();
+        let pages = table_addresses(storage);
+        // Table bytes stand in for ELF image encoding. The production Backing
+        // layout and immutable root links are required by the real seal.
+        set_word(pages[0], 0, pages[1] | 3); set_word(pages[0], 511, pages[2] | 3);
+        stage.seal(ledger).unwrap()
+    }
+    fn empty(space: Space, ledger: &Ledger<'_>, budget: &TableBudget<2>, account: Account) -> tables::Tables {
+        tables::Tables::prepare(space, OWNER, space.layout.anonymous.unwrap(), budget, account, ledger).unwrap()
     }
     fn grow(tables: &mut tables::Tables, ledger: &mut Ledger<'_>, budget: &mut TableBudget<2>, first: u64, pages: u64) -> Result<(), SvcError> {
         tables.prepare_range(ledger, budget, first, pages, 0, || Ok(())).map(|frames| { assert!(frames.iter().all(Option::is_none)); })
@@ -248,10 +437,421 @@ mod production {
         ledger.reclaim(frame.handle, zero).unwrap();
     }
     fn root(space: Space, base: u64) -> u64 { unsafe { (*space.backing).root.0[(base >> 30) as usize] } }
-    fn word(address: u64, index: usize) -> u64 { unsafe { *((crate::HIGH + address) as *const u64).add(index) } }
-    fn set_word(address: u64, index: usize, next: u64) { unsafe { *((crate::HIGH + address) as *mut u64).add(index) = next; } }
+    fn word(address: u64, index: usize) -> u64 { unsafe { physical_pointer(address).add(index).read_volatile() } }
+    fn set_word(address: u64, index: usize, next: u64) { unsafe { physical_pointer(address).add(index).write_volatile(next); } }
     fn assert_no_effects(ledger: &Ledger<'_>, before: Inventory, space: Space) {
         assert_eq!(ledger.inventory().unwrap(), before); assert_eq!(root(space, BASE), 0); assert!(events().is_empty());
+    }
+
+    #[test]
+    fn fixed_layout_proofs_and_five_page_alias_batch_use_actual_production() { unsealed_fixture(|space, ledger| {
+        assert_eq!(core::mem::offset_of!(Backing, root), IMAGE_BYTES + ROLE_STACK_BYTES);
+        assert_eq!(core::mem::size_of::<Backing>(), IMAGE_BYTES + ROLE_STACK_BYTES + 5 * PAGE);
+        assert_eq!(core::mem::size_of::<FrameMeta>(), 40);
+        let before = ledger.inventory().unwrap();
+        let pages = table_addresses(space.backing);
+        let image = pa(space.backing.cast()).0;
+        let stack = image + IMAGE_BYTES as u64;
+        unsafe { space.backing.cast::<u8>().write(0x5a); space.backing.cast::<u8>().add(IMAGE_BYTES).write(0xa5); }
+        for page in pages {
+            let proof = ledger.static_page(page, StaticClass::Arena).unwrap();
+            assert_eq!(ledger.validate_static_page(proof), Ok(page));
+        }
+        let fixed = stage_fixed(space.backing, fixed_binding(space), ledger);
+        assert_eq!(fixed.address(), space.root()); assert_eq!(fixed.asid(), OWNER_ASID);
+        assert_eq!(fixed.validate_ready(ledger), Ok(()));
+        let trace = events();
+        assert_eq!(trace.len(), 2, "one complete break and one make invalidation are required");
+        for (phase, event) in trace.iter().enumerate() {
+            let Event::AllInvalidate { aliases } = event else { panic!("unexpected seal effect") };
+            for address in pages {
+                let (_, direct, image) = aliases.iter().find(|p| p.0 == address).unwrap();
+                let expected = if phase == 0 { 0 } else { address | DIRECT_FLAGS | (1 << 7) };
+                assert_eq!((*direct, *image), (expected, expected), "all five alias pairs must complete each seal phase");
+            }
+        }
+        for page in pages { assert_eq!(alias_value(page), Some(page | DIRECT_FLAGS | (1 << 7))); }
+        assert_eq!(alias_value(image), Some(image | DIRECT_FLAGS));
+        assert_eq!(alias_value(stack), Some(stack | DIRECT_FLAGS));
+        assert_eq!(unsafe { space.backing.cast::<u8>().read() }, 0x5a);
+        assert_eq!(unsafe { space.backing.cast::<u8>().add(IMAGE_BYTES).read() }, 0xa5);
+        assert_eq!(ledger.inventory().unwrap(), before, "sealing cannot allocate or charge permanent pages twice");
+        effects(|e| e.events.clear());
+        assert!(fixed_tables::Staging::prepare(space.backing, fixed_binding(space), ledger).is_err());
+        assert!(events().is_empty());
+    }); }
+
+    #[test]
+    fn fixed_prepare_checks_each_member_alias_and_zero_page_before_writes() { unsealed_fixture(|space, ledger| {
+        let pages = table_addresses(space.backing); let before = ledger.inventory().unwrap();
+        for address in pages {
+            for image in [false, true] {
+                for bad in [0, address | DIRECT_FLAGS | (1 << 7),
+                    (address + PAGE as u64) | DIRECT_FLAGS, (address | DIRECT_FLAGS) ^ (1 << 53)] {
+                    set_one_alias(address, image, bad);
+                    assert!(fixed_tables::Staging::prepare(space.backing, fixed_binding(space), ledger).is_err());
+                    assert!(events().is_empty(), "failed preflight changed an alias");
+                    set_alias(address, address | DIRECT_FLAGS);
+                }
+            }
+            set_word(address, 511, 3);
+            assert!(matches!(fixed_tables::Staging::prepare(space.backing, fixed_binding(space), ledger), Err(SvcError::Conflict)));
+            set_word(address, 511, 0);
+        }
+        assert!(fixed_tables::Staging::prepare(space.backing, fixed_binding(space), ledger).is_ok());
+        assert_eq!(ledger.inventory().unwrap(), before); assert!(events().is_empty());
+    }); }
+
+    #[test]
+    fn fixed_seal_rechecks_last_alias_and_provenance_before_any_bbm() { unsealed_fixture(|space, ledger| {
+        let pages = table_addresses(space.backing);
+        for address in pages {
+            for image in [false, true] {
+                let stage = fixed_tables::Staging::prepare(space.backing, fixed_binding(space), ledger).unwrap();
+                set_word(pages[0], 0, pages[1] | 3); set_word(pages[0], 511, pages[2] | 3);
+                set_one_alias(address, image, 0);
+                let before = effects(|e| (e.aliases.clone(), e.image_aliases.clone()));
+                assert!(matches!(stage.seal(ledger), Err(SvcError::Unauthorized)));
+                assert!(events().is_empty());
+                assert_eq!(effects(|e| (e.aliases.clone(), e.image_aliases.clone())), before,
+                    "seal failure partially changed an alias pair");
+                set_alias(address, address | DIRECT_FLAGS);
+                set_word(pages[0], 0, 0); set_word(pages[0], 511, 0);
+            }
+        }
+        let stage = fixed_tables::Staging::prepare(space.backing, fixed_binding(space), ledger).unwrap();
+        set_word(pages[0], 0, pages[1] | 3); set_word(pages[0], 511, pages[2] | 3);
+        ledger.claim_static_dma(pages[4]..pages[4] + PAGE as u64, Owner { slot: 0x8000_0000, generation: 1 }).unwrap();
+        assert!(matches!(stage.seal(ledger), Err(SvcError::Conflict))); assert!(events().is_empty());
+    }); }
+
+    #[test]
+    fn fixed_whitelist_and_binding_reject_arbitrary_registered_arena_pages() { unsealed_fixture(|space, ledger| {
+        let valid = fixed_binding(space); let before = ledger.inventory().unwrap();
+        for bad in [fixed_tables::Binding { actor: CHILD, ..valid },
+            fixed_tables::Binding { actor: Identity { generation: 8, ..SUBJECT }, ..valid },
+            fixed_tables::Binding { epoch: 0, ..valid }, fixed_tables::Binding { epoch: CLOSED, ..valid },
+            fixed_tables::Binding { slot: 0, ..valid }, fixed_tables::Binding { slot: 3, ..valid },
+            fixed_tables::Binding { asid: task_services::CHILD_ASID, ..valid }] {
+            assert!(fixed_tables::Staging::prepare(space.backing, bad, ledger).is_err());
+        }
+        // An image/stack page can have genuine Arena provenance; that alone
+        // never makes it a whitelisted five-table Backing or root editor.
+        for offset in [PAGE, IMAGE_BYTES, IMAGE_BYTES + ROLE_STACK_BYTES] {
+            let arbitrary = space.backing.cast::<u8>().wrapping_add(offset);
+            assert!(ledger.static_page(pa(arbitrary).0, StaticClass::Arena).is_ok());
+            assert!(fixed_tables::Staging::prepare(arbitrary.cast(), valid, ledger).is_err());
+        }
+        assert!(fixed_tables::Staging::prepare((crate::HIGH + ORDINARY) as *mut Backing, valid, ledger).is_err());
+        assert_eq!(ledger.inventory().unwrap(), before); assert!(events().is_empty());
+    }); }
+
+    #[test]
+    fn fixed_prepare_needs_explicit_arena_class_not_permanent_reservation_alone() {
+        for class in [None, Some(StaticClass::Metadata), Some(StaticClass::Control), Some(StaticClass::Progress)] {
+            let memory = Memory::new(); let mut rows = vec![FrameMeta::ZERO; frame_meta_v0199::COUNT];
+            let ledger = ledger_with_class(&mut rows, None, class);
+            let space = memory.space(AnonymousRegion::new(AnonymousGeometry::Trial2GiBV1, BASE).unwrap());
+            let before = ledger.inventory().unwrap();
+            assert!(matches!(fixed_tables::Staging::prepare(space.backing, fixed_binding(space), &ledger), Err(SvcError::Unauthorized)));
+            assert_eq!(ledger.inventory().unwrap(), before); assert!(events().is_empty());
+        }
+    }
+
+    #[test]
+    fn r6_rw_root_must_be_refused_before_dynamic_tables_prepare() { fixture(|space, ledger, budget, account| {
+        let before = ledger.inventory().unwrap();
+        set_alias(space.root(), space.root() | DIRECT_FLAGS);
+        assert!(tables::Tables::prepare(space, OWNER, space.layout.anonymous.unwrap(), budget, account, ledger).is_err(),
+            "a root with writable direct/image aliases must not be admitted");
+        assert!(tables::Tables::prepare(Space { tables: None, ..space }, OWNER, space.layout.anonymous.unwrap(), budget, account, ledger).is_err());
+        assert_eq!(ledger.inventory().unwrap(), before); assert!(events().is_empty());
+    }); }
+
+    #[test]
+    fn r6_root_parent_publication_must_use_protected_window() { fixture(|space, ledger, budget, account| {
+        let mut t = empty(space, ledger, budget, account); grow(&mut t, ledger, budget, 0, 1).unwrap();
+        assert_ne!(root(space, BASE), 0);
+        assert!(events().iter().any(|event| matches!(event, Event::WindowOpen(pa, _) if *pa == space.root())),
+            "static root publication must use the protected static window");
+        assert_eq!(alias_value(space.root()), Some(space.root() | DIRECT_FLAGS | (1 << 7)));
+        effects(|e| e.events.clear()); t.retire(ledger, budget).unwrap();
+        assert!(events().iter().any(|event| matches!(event, Event::WindowOpen(pa, _) if *pa == space.root())),
+            "static root removal must use the protected static window");
+        assert_eq!(root(space, BASE), 0);
+    }); }
+
+    #[test]
+    fn static_root_editor_keeps_provenance_and_revokes_on_callback_error() { fixture(|space, ledger, _, _| {
+        let fixed = space.tables.unwrap(); let before = ledger.inventory().unwrap();
+        for error in [false, true] {
+            let result = fixed.with_entry(ledger, 64, |entry| {
+                assert!(effects(|e| e.window)); assert_eq!(entry.read(), 0);
+                if error { Err(SvcError::Invalid) } else { Ok(42) }
+            });
+            assert_eq!(result, if error { Err(SvcError::Invalid) } else { Ok(42) });
+            assert!(!effects(|e| e.window));
+            let trace = events();
+            assert!(matches!(trace.last(), Some(Event::WindowClose(pa, 64)) if *pa == space.root()));
+        }
+        effects(|e| e.events.clear());
+        assert_eq!(fixed.with_entry(ledger, 512, |_| Ok(())), Err(SvcError::Invalid));
+        assert!(events().is_empty()); assert_eq!(ledger.inventory().unwrap(), before);
+        for page in table_addresses(space.backing) {
+            assert!(ledger.static_page(page, StaticClass::Arena).is_ok());
+            assert_eq!(alias_value(page), Some(page | DIRECT_FLAGS | (1 << 7)));
+        }
+    }); }
+
+    #[test]
+    fn static_root_revalidates_foreign_ledger_dma_and_either_alias_before_window() { fixture(|space, ledger, _, _| {
+        let fixed = space.tables.unwrap();
+        let mut rows = vec![FrameMeta::ZERO; frame_meta_v0199::COUNT];
+        let other = self::ledger(&mut rows, None);
+        assert_eq!(fixed.validate(&other), Err(SvcError::Stale));
+        assert_eq!(fixed.with_entry(&other, 64, |_| Ok(())), Err(SvcError::Stale));
+        for address in table_addresses(space.backing) {
+            for image in [false, true] {
+                set_one_alias(address, image, address | DIRECT_FLAGS);
+                let mut called = false;
+                assert_eq!(fixed.with_entry(ledger, 64, |_| { called = true; Ok(()) }), Err(SvcError::Unauthorized));
+                assert!(!called); assert!(events().is_empty());
+                set_alias(address, address | DIRECT_FLAGS | (1 << 7));
+            }
+        }
+        let dma = table_addresses(space.backing)[4];
+        ledger.claim_static_dma(dma..dma + PAGE as u64, Owner { slot: 0x8000_0000, generation: 1 }).unwrap();
+        assert_eq!(fixed.validate(ledger), Err(SvcError::Conflict));
+        assert_eq!(fixed.with_entry(ledger, 64, |_| Ok(())), Err(SvcError::Conflict));
+        assert_eq!(fixed.clear(ledger), Err(SvcError::Conflict));
+        assert!(events().is_empty());
+    }); }
+
+    #[test]
+    fn static_clear_uses_two_windows_then_asid_and_copied_token_cannot_enter() { fixture(|space, ledger, _, _| {
+        let fixed = space.tables.unwrap(); let copied = fixed; let before = ledger.inventory().unwrap();
+        fixed.clear(ledger).unwrap();
+        let trace = events();
+        assert_eq!(trace.iter().filter(|e| matches!(e, Event::WindowOpen(..))).count(), 2);
+        assert_eq!(trace.iter().filter(|e| matches!(e, Event::WindowClose(..))).count(), 2);
+        assert!(matches!(trace.last(), Some(Event::AsidInvalidate { .. })));
+        for index in 0..512 { assert_eq!(word(space.root(), index), 0); }
+        assert_eq!(copied.validate_ready(ledger), Err(SvcError::Stale));
+        SLOT.store(GROUP_CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
+        assert_eq!(copied.validate_for_enter(ledger), Err(SvcError::Stale));
+        assert_eq!(ledger.inventory().unwrap(), before);
+        for address in table_addresses(space.backing) { assert_eq!(alias_value(address), Some(address | DIRECT_FLAGS | (1 << 7))); }
+    }); }
+
+    #[test]
+    fn static_clear_failure_keeps_cleanup_debt_and_completes_asid_before_return() { fixture(|space, ledger, _, _| {
+        let fixed = space.tables.unwrap(); let before = ledger.inventory().unwrap();
+        effects(|e| e.fail_window = Some(2));
+        assert_eq!(fixed.clear(ledger), Err(SvcError::Unauthorized));
+        assert_eq!(word(space.root(), 0), 0); assert_ne!(word(space.root(), 511), 0);
+        assert!(!effects(|e| e.window)); assert!(matches!(events().last(), Some(Event::AsidInvalidate { .. })));
+        assert_eq!(fixed.validate_ready(ledger), Err(SvcError::Stale));
+        effects(|e| { e.fail_window = None; e.events.clear(); });
+        EPOCH.store(CLOSED, Ordering::Relaxed);
+        fixed.clear(ledger).unwrap();
+        assert_eq!(word(space.root(), 511), 0); assert_eq!(ledger.inventory().unwrap(), before);
+        assert_eq!(events().iter().filter(|e| matches!(e, Event::WindowOpen(..))).count(), 1);
+        assert!(matches!(events().last(), Some(Event::AsidInvalidate { .. })));
+    }); }
+
+    #[test]
+    fn fixed_all_business_cpus_and_file_generation_bind_entry_and_closed_cleanup() {
+        for slot in 1..=BUSINESS_CORES {
+            unsealed_fixture(|_, ledger| {
+                let storage = backing(slot - 1);
+                let binding = fixed_tables::Binding { actor: Identity { id: BUSINESS_THREAD_ID_BASE + slot as u64, generation: 7 },
+                    epoch: 7, slot, asid: 0xB0 + slot as u8 };
+                let fixed = stage_fixed(storage, binding, ledger);
+                assert_eq!(fixed.validate_ready(ledger), Ok(()));
+                assert!(fixed.validate_for_enter(ledger).is_err(), "CPU0 staging is not an EL0 entry context");
+                EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed); SLOT.store(slot, Ordering::Relaxed);
+                assert_eq!(fixed.validate_for_enter(ledger), Ok(()));
+                SLOT.store(if slot == 3 { 1 } else { slot + 1 }, Ordering::Relaxed);
+                assert_eq!(fixed.validate(ledger), Err(SvcError::Unauthorized));
+                SLOT.store(slot, Ordering::Relaxed); PUBLISHED.store(8, Ordering::Relaxed);
+                assert_eq!(fixed.validate_for_enter(ledger), Err(SvcError::Unauthorized));
+                PUBLISHED.store(7, Ordering::Relaxed); EPOCH.store(CLOSED, Ordering::Relaxed);
+                assert_eq!(fixed.validate_for_enter(ledger), Err(SvcError::Unauthorized));
+                assert_eq!(fixed.validate(ledger), Ok(())); fixed.clear(ledger).unwrap();
+                assert!(matches!(events().last(), Some(Event::AsidInvalidate { asid, .. }) if *asid == binding.asid));
+            });
+        }
+        unsealed_fixture(|_, ledger| {
+            let binding = fixed_tables::Binding { actor: Identity {
+                id: cyxia_kernel_core::security::file_auth_v3::FILE_SERVICE_ROLE, generation: 41 },
+                epoch: 7, slot: file_owner::CPU, asid: file_owner::ASID };
+            let fixed = stage_fixed(file_owner::backing(), binding, ledger);
+            SLOT.store(file_owner::CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
+            assert_eq!(fixed.validate_for_enter(ledger), Ok(()), "role generation must remain separate from publication epoch");
+            EPOCH.store(CLOSED, Ordering::Relaxed);
+            assert_eq!(fixed.validate_for_enter(ledger), Err(SvcError::Unauthorized)); fixed.clear(ledger).unwrap();
+            assert!(matches!(events().last(), Some(Event::AsidInvalidate { asid, .. }) if *asid == binding.asid));
+        });
+    }
+
+
+    #[test]
+    fn actual_fixed_ledger_gate_retries_only_before_one_operation_runs() {
+        for slot in [0, GROUP_CPU] { fixture(|space, ledger, _, _| {
+            let fixed = space.tables.unwrap(); SLOT.store(slot, Ordering::Relaxed);
+            if slot != 0 { EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed); }
+            effects(|e| e.gate_busy = 2); let mut operations = 0;
+            let result = scoped_gate(ledger, || with_fixed_table_ledger(|ledger| {
+                operations += 1; fixed.validate(ledger)?; Ok(42)
+            }));
+            assert_eq!(result, Ok(42)); assert_eq!(operations, 1);
+            assert_eq!(effects(|e| (e.gate_attempts, e.gate_callbacks, e.polls)),
+                (3, 1, if slot == 0 { 0 } else { 2 }));
+            assert!(events().is_empty());
+        }); }
+    }
+    #[test]
+    fn actual_fixed_ledger_callback_busy_is_returned_once_without_replay() { fixture(|_, ledger, _, _| {
+        SLOT.store(GROUP_CPU, Ordering::Relaxed); effects(|e| e.gate_busy = 1);
+        let mut operations = 0;
+        let result: Result<(), SvcError> = scoped_gate(ledger, || with_fixed_table_ledger(|_| {
+            operations += 1; Err(SvcError::Busy)
+        }));
+        assert_eq!(result, Err(SvcError::Busy)); assert_eq!(operations, 1);
+        assert_eq!(effects(|e| (e.gate_attempts, e.gate_callbacks, e.polls)), (2, 1, 1));
+        effects(|e| { e.gate_attempts = 0; e.gate_callbacks = 0; e.polls = 0; e.gate_busy = 1; });
+        SLOT.store(usize::MAX, Ordering::Relaxed);
+        assert_eq!(scoped_gate(ledger, || with_fixed_table_ledger(|_| { operations += 1; Ok(()) })), Err(SvcError::Unauthorized));
+        assert_eq!(operations, 1); assert_eq!(effects(|e| (e.gate_attempts, e.gate_callbacks, e.polls)), (1, 0, 0));
+    }); }
+    #[test]
+    fn actual_enter_busy_and_closed_leave_active_context_and_el0_untouched() { fixture(|space, ledger, _, _| {
+        let fixed = space.tables.unwrap(); let index = GROUP_CPU - 1;
+        SLOT.store(GROUP_CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
+        let mut context = user::Context::empty(); context.kind = 77; context.pc = 0x1234; context.regs[3] = 91;
+        for scenario in 0..4 {
+            EPOCH.store(7, Ordering::Relaxed); ACTIVE[index].store(0xfeed, Ordering::Relaxed);
+            effects(|e| { e.events.clear(); e.gate_attempts = 0; e.gate_callbacks = 0; e.polls = 0;
+                e.gate_busy = usize::from(scenario == 0); e.close_before_gate_callback = scenario == 2;
+                e.close_after_gate_callback = scenario == 3; });
+            if scenario == 1 { EPOCH.store(CLOSED, Ordering::Relaxed); }
+            let result = scoped_gate(ledger, || enter(index, &mut context, fixed,
+                signed_exec_trap::Execution::host_execution(), 500));
+            assert!(result.is_none(), "unentered or closed dispatch must report None");
+            assert_eq!(ACTIVE[index].load(Ordering::Relaxed), 0xfeed, "refused enter touched ACTIVE");
+            assert_eq!((context.kind, context.pc, context.regs[3]), (77, 0x1234, 91));
+            assert!(events().is_empty(), "refused enter invoked timer or EL0 seam");
+            assert_eq!(effects(|e| e.polls), 0, "a refused dispatch must return to its caller");
+            assert_eq!(effects(|e| e.gate_attempts), usize::from(scenario != 1));
+        }
+        EPOCH.store(7, Ordering::Relaxed); ACTIVE[index].store(0, Ordering::Relaxed);
+        effects(|e| { e.close_before_gate_callback = false; e.close_after_gate_callback = false; });
+        let result = scoped_gate(ledger, || enter(index, &mut context, fixed,
+            signed_exec_trap::Execution::host_execution(), 500));
+        assert!(matches!(result, Some(signed_exec_trap::Return::Timer)));
+        assert_eq!(events(), vec![Event::TimerArm(500), Event::UserEnter(fixed.address(), fixed.asid()), Event::TimerDisable]);
+        assert_eq!(ACTIVE[index].load(Ordering::Relaxed), 0); assert_eq!(context.kind, 9);
+    }); }
+    #[test]
+    fn failed_static_root_publication_releases_only_temporary_mapping_and_keeps_custody() { fixture(|space, ledger, budget, account| {
+        let before = ledger.inventory().unwrap(); let mut t = empty(space, ledger, budget, account);
+        // One detached middle-to-leaf write succeeds, then the new static
+        // root window refuses. Production preserves staged fail-stop debt.
+        effects(|e| e.fail_window = Some(2));
+        let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            grow(&mut t, ledger, budget, 0, 1)
+        }));
+        assert!(failure.is_err(), "publication frontier must preserve fail-stop custody");
+        assert_eq!(root(space, BASE), 0); assert!(!effects(|e| e.window));
+        let nodes = tables::observe_nodes(&t); assert_eq!(nodes.len(), 2);
+        let middle = nodes.iter().find(|n| n.0 == 2).unwrap().3;
+        let leaf = nodes.iter().find(|n| n.0 == 3).unwrap().3;
+        assert_eq!(ledger.release_ref(middle.handle, Reference::Mapping, |_| Ok(())), Err(SvcError::Conflict),
+            "failed root publication retained its temporary Mapping");
+        assert_eq!(ledger.release_ref(leaf.handle, Reference::Mapping, |_| Ok(())), Ok(()));
+        ledger.retain(leaf.handle, Reference::Mapping, |_| Ok(())).unwrap();
+        assert_eq!(word(middle.address, 0), leaf.address | 3);
+        assert_eq!(ledger.inventory().unwrap().allocated, before.allocated + 2);
+        assert_eq!(budget.snapshot(account).unwrap().dynamic, 2, "fail-stop staged charges were incorrectly refunded");
+        assert_eq!(events().iter().filter(|e| matches!(e, Event::Zero(_))).count(), 2);
+        // This deliberately fail-stopped fixture does not claim successful
+        // native retirement; host teardown is only byte-backing teardown.
+    }); }
+
+    #[test]
+    fn actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias() {
+        let _memory = Memory::new(); let address = BACKING_PA;
+        let pair = alias_pointers(address);
+        assert_eq!(alias_value(address), Some(address | DIRECT_FLAGS));
+        set_one_alias(address, true, 0);
+        assert_eq!(alias_value(address), None, "mismatching relocated alias must reject");
+        set_alias(address, 0);
+        assert_eq!(unsafe { (pair.0.read_volatile(), pair.1.unwrap().read_volatile()) }, (0, 0),
+            "both alias writes must happen during break");
+        let ro = address | DIRECT_FLAGS | (1 << 7); set_alias(address, ro);
+        assert_eq!(unsafe { (pair.0.read_volatile(), pair.1.unwrap().read_volatile()) }, (ro, ro),
+            "both alias writes must happen during make");
+        assert_eq!(alias_value(address), Some(ro));
+        let ordinary = alias_pointers(ORDINARY); assert!(ordinary.1.is_none());
+        set_alias(ORDINARY, 0); assert_eq!(alias_value(ORDINARY), Some(0));
+        set_alias(ORDINARY, ORDINARY | DIRECT_FLAGS); assert_eq!(alias_value(ORDINARY), Some(ORDINARY | DIRECT_FLAGS));
+    }
+
+    fn boot_path_fixture() -> [u64; 3] {
+        let root = RAM_BASE + 5 * 1024 * 1024; let middle = root + PAGE as u64; let leaf = middle + PAGE as u64;
+        set_alias(root, root | DIRECT_FLAGS | (1 << 7));
+        set_alias(middle, middle | DIRECT_FLAGS | (1 << 7));
+        // The window L3 deliberately remains RW; r6 seals its ancestors only.
+        set_alias(leaf, leaf | DIRECT_FLAGS);
+        set_word(root, 258, middle | 3); set_word(middle, 0, leaf | 3);
+        [root, middle, leaf]
+    }
+    fn path_valid([root, middle, leaf]: [u64; 3]) -> Result<(), SvcError> {
+        unsafe { crate::machine::window_path::observe_validate(root, middle, leaf) }
+    }
+    #[test]
+    fn actual_window_path_requires_both_ro_ancestors_and_exact_rw_control_leaf() {
+        let _memory = Memory::new(); let pages = boot_path_fixture();
+        assert_eq!(path_valid(pages), Ok(()));
+        for (index, address) in pages.into_iter().enumerate() {
+            let expected = address | DIRECT_FLAGS | if index == 2 { 0 } else { 1 << 7 };
+            for image in [false, true] {
+                for bad in [0, expected ^ (1 << 7), expected ^ (1 << 53), expected + PAGE as u64] {
+                    set_one_alias(address, image, bad);
+                    assert_eq!(path_valid(pages), Err(SvcError::Unauthorized));
+                    set_alias(address, expected);
+                }
+            }
+            // Both aliases can agree and still carry the wrong permission.
+            set_alias(address, expected ^ (1 << 7));
+            assert_eq!(path_valid(pages), Err(SvcError::Unauthorized));
+            set_alias(address, expected);
+        }
+        assert_eq!(path_valid(pages), Ok(())); assert!(events().is_empty());
+    }
+    #[test]
+    fn actual_window_path_rejects_wrong_parent_links_and_physical_geometry() {
+        let _memory = Memory::new(); let [root, middle, leaf] = boot_path_fixture();
+        for bad in [0, leaf | 3, (middle | 3) | (1 << 53), middle | 1] {
+            set_word(root, 258, bad);
+            assert_eq!(path_valid([root, middle, leaf]), Err(SvcError::Unauthorized));
+        }
+        set_word(root, 258, middle | 3);
+        for bad in [0, root | 3, (leaf | 3) | (1 << 53), leaf | 1] {
+            set_word(middle, 0, bad);
+            assert_eq!(path_valid([root, middle, leaf]), Err(SvcError::Unauthorized));
+        }
+        set_word(middle, 0, leaf | 3);
+        for pages in [[root, root, leaf], [root, middle, root], [root, middle, middle],
+            [root + 1, middle, leaf], [RAM_BASE - PAGE as u64, middle, leaf],
+            [root, KERNEL_POOL_END, leaf], [root, middle, u64::MAX]] {
+            assert_eq!(path_valid(pages), Err(SvcError::Unauthorized));
+        }
+        assert_eq!(path_valid([root, middle, leaf]), Ok(()));
+        assert_eq!(crate::machine::window_path::observe_entry(root, middle, leaf, 511),
+            Ok((crate::HIGH + leaf + 511 * 8) as usize));
+        assert_eq!(crate::machine::window_path::observe_entry(root, middle, leaf, 512), Err(SvcError::Invalid));
+        assert!(events().is_empty());
     }
 
     #[test]
@@ -259,7 +859,7 @@ mod production {
         for geometry in [AnonymousGeometry::Legacy2MiB, AnonymousGeometry::Trial2GiBV1] {
             fixture_at(BASE, geometry, None, 123, |space, ledger, budget, account| {
                 let inventory = ledger.inventory().unwrap(); let usage = budget.snapshot(account).unwrap();
-                let mut t = empty(space, budget, account);
+                let mut t = empty(space, ledger, budget, account);
                 assert!(tables::observe_frames(&t).is_empty());
                 assert_eq!(t.read_leaf(0), Ok(0));
                 assert_eq!(t.read_leaf(space.layout.anonymous.unwrap().pages() - 1), Ok(0));
@@ -273,7 +873,7 @@ mod production {
     }
     #[test]
     fn same_owner_crosses_l3_l2_and_charges_only_missing_real_tables() { fixture(|space, ledger, budget, account| {
-        let before = ledger.inventory().unwrap(); let mut t = empty(space, budget, account);
+        let before = ledger.inventory().unwrap(); let mut t = empty(space, ledger, budget, account);
         for (first, total) in [(0, 2), (1, 2), (512, 3), (262_144, 5)] {
             grow(&mut t, ledger, budget, first, 1).unwrap();
             assert_eq!(tables::observe_frames(&t).len(), total);
@@ -293,7 +893,7 @@ mod production {
     #[test]
     fn nonaligned_base_uses_absolute_va_level_indices() {
         fixture_at(BASE + placement::EL0_LEAF_BYTES, AnonymousGeometry::Trial2GiBV1, None, 123, |space, ledger, budget, account| {
-            let mut t = empty(space, budget, account); let base = space.layout.anonymous.unwrap().base();
+            let mut t = empty(space, ledger, budget, account); let base = space.layout.anonymous.unwrap().base();
             let first = ((BASE + (1 << 30)) - base) / PAGE as u64 - 1;
             grow(&mut t, ledger, budget, first, 2).unwrap();
             assert_eq!(tables::observe_frames(&t).len(), 4);
@@ -306,7 +906,7 @@ mod production {
     #[test]
     fn insufficient_budget_refuses_complete_four_page_path_before_reservation() {
         fixture_at(BASE, AnonymousGeometry::Trial2GiBV1, None, 8, |space, ledger, budget, account| {
-            let before = ledger.inventory().unwrap(); let usage = budget.snapshot(account).unwrap(); let mut t = empty(space, budget, account);
+            let before = ledger.inventory().unwrap(); let usage = budget.snapshot(account).unwrap(); let mut t = empty(space, ledger, budget, account);
             let mut admitted = false;
             let result = t.prepare_range(ledger, budget, 262_143, 2, 0, || { admitted = true; Ok(()) });
             assert!(matches!(result, Err(SvcError::Capacity))); assert!(!admitted);
@@ -318,7 +918,7 @@ mod production {
     #[test]
     fn three_physical_frames_cannot_partially_publish_a_four_table_path() {
         fixture_at(BASE, AnonymousGeometry::Trial2GiBV1, Some(3), 123, |space, ledger, budget, account| {
-            let before = ledger.inventory().unwrap(); let usage = budget.snapshot(account).unwrap(); let mut t = empty(space, budget, account);
+            let before = ledger.inventory().unwrap(); let usage = budget.snapshot(account).unwrap(); let mut t = empty(space, ledger, budget, account);
             assert_eq!(grow(&mut t, ledger, budget, 262_143, 2), Err(SvcError::Capacity));
             assert_no_effects(ledger, before, space); assert_eq!(budget.snapshot(account).unwrap(), usage);
             let handles = ledger.reserve_batch::<3>(3, OWNER).unwrap();
@@ -329,7 +929,7 @@ mod production {
     fn data_and_tables_share_one_atomic_physical_batch_and_only_tables_charge() {
         for free in [5, 6] {
             fixture_at(BASE, AnonymousGeometry::Trial2GiBV1, Some(free), 123, |space, ledger, budget, account| {
-                let before = ledger.inventory().unwrap(); let usage = budget.snapshot(account).unwrap(); let mut t = empty(space, budget, account);
+                let before = ledger.inventory().unwrap(); let usage = budget.snapshot(account).unwrap(); let mut t = empty(space, ledger, budget, account);
                 let result = t.prepare_range(ledger, budget, 262_143, 2, 2, || Ok(()));
                 if free == 5 {
                     assert!(matches!(result, Err(SvcError::Capacity)));
@@ -349,7 +949,7 @@ mod production {
     }
     #[test]
     fn admission_denial_leaves_both_new_and_existing_paths_and_budget_unchanged() { fixture(|space, ledger, budget, account| {
-        let mut t = empty(space, budget, account);
+        let mut t = empty(space, ledger, budget, account);
         for existing in [false, true] {
             if existing { grow(&mut t, ledger, budget, 0, 1).unwrap(); }
             let before = ledger.inventory().unwrap(); let usage = budget.snapshot(account).unwrap(); let frames = tables::observe_frames(&t);
@@ -369,21 +969,27 @@ mod production {
             SubjectLimit { subject: SUBJECT, limit: 123, fixed: 5 },
             SubjectLimit { subject: CHILD, limit: 5, fixed: 5 },
         ]), Err(SvcError::Capacity)));
-        let mut t = empty(space, budget, account); grow(&mut t, ledger, budget, 0, 1).unwrap();
-        let child_space = Space { actor: CHILD, backing: space.backing.wrapping_add(1), ..space };
+        let mut t = empty(space, ledger, budget, account); grow(&mut t, ledger, budget, 0, 1).unwrap();
+        let mut child_space = Space { actor: CHILD,
+            backing: addr_of_mut!(task_services::CHILD_BACKING), asid: task_services::CHILD_ASID, tables: None, ..space };
+        child_space.tables = Some(stage_fixed(child_space.backing, fixed_binding(child_space), ledger));
         let child_owner = Owner { slot: CHILD.id as u32, generation: CHILD.generation };
-        let mut child = tables::Tables::prepare(child_space, child_owner, space.layout.anonymous.unwrap(), budget, child_account).unwrap();
-        assert_eq!(grow(&mut child, ledger, budget, 0, 1), Err(SvcError::Capacity));
+        // The actual child has CHILD_ASID and only its fixed allowance. The
+        // native dynamic-table owner does not admit a child/owner-ASID hybrid.
+        assert!(tables::Tables::prepare(child_space, child_owner, space.layout.anonymous.unwrap(), budget, child_account, ledger).is_err());
+        assert_eq!(budget.preflight(child_account, 1), Err(SvcError::Capacity));
         let parent_usage = budget.snapshot(account).unwrap(); let child_usage = budget.snapshot(child_account).unwrap();
         assert_eq!((parent_usage.dynamic, child_usage.dynamic, child_usage.group_dynamic), (2, 0, 2));
         assert_eq!(ledger.inventory().unwrap().free, before.free - 2, "logical parent attribution double-charged physical frames");
-        child.retire(ledger, budget).unwrap(); t.retire(ledger, budget).unwrap();
+        child_space.tables.unwrap().clear(ledger).unwrap();
+        assert!(matches!(events().last(), Some(Event::AsidInvalidate { asid, .. }) if *asid == task_services::CHILD_ASID));
+        t.retire(ledger, budget).unwrap();
         assert_eq!(ledger.inventory().unwrap(), before); assert_eq!(budget.snapshot(account).unwrap(), fixed);
     }); }
     #[test]
     fn every_initial_table_zero_failure_cleans_full_table_and_data_batch() {
         for fail in 1..=4 { fixture(|space, ledger, budget, account| {
-            let before = ledger.inventory().unwrap(); let usage = budget.snapshot(account).unwrap(); let mut t = empty(space, budget, account);
+            let before = ledger.inventory().unwrap(); let usage = budget.snapshot(account).unwrap(); let mut t = empty(space, ledger, budget, account);
             unsafe { core::ptr::write_bytes((crate::HIGH + ORDINARY) as *mut u8, 0xa5, PAGE * 6) };
             effects(|e| e.fail_zero = Some(fail));
             assert!(matches!(t.prepare_range(ledger, budget, 262_143, 2, 2, || Ok(())), Err(SvcError::Invalid)));
@@ -398,7 +1004,7 @@ mod production {
     #[test]
     fn denied_detached_prelink_window_reclaims_all_table_charges() {
         for fail in [1, 2] { fixture(|space, ledger, budget, account| {
-            let before = ledger.inventory().unwrap(); let usage = budget.snapshot(account).unwrap(); let mut t = empty(space, budget, account);
+            let before = ledger.inventory().unwrap(); let usage = budget.snapshot(account).unwrap(); let mut t = empty(space, ledger, budget, account);
             effects(|e| e.fail_window = Some(fail));
             assert_eq!(grow(&mut t, ledger, budget, 262_143, 2), Err(SvcError::Unauthorized));
             assert_eq!(ledger.inventory().unwrap(), before); assert_eq!(budget.snapshot(account).unwrap(), usage);
@@ -407,7 +1013,7 @@ mod production {
     }
     #[test]
     fn eager_retained_pages_keep_empty_paths_until_real_claim_is_released() { fixture(|space, ledger, budget, account| {
-        let before = ledger.inventory().unwrap(); let mut t = empty(space, budget, account);
+        let before = ledger.inventory().unwrap(); let mut t = empty(space, ledger, budget, account);
         let frame = t.prepare_range(ledger, budget, 0, 1, 1, || Ok(())).unwrap()[0].unwrap();
         let live = ledger.inventory().unwrap(); effects(|e| e.events.clear());
         t.prune_empty(ledger, budget, &[0]).unwrap();
@@ -422,7 +1028,7 @@ mod production {
     }); }
     #[test]
     fn prune_reclaims_only_empty_sibling_then_last_leaf_and_middle() { fixture(|space, ledger, budget, account| {
-        let before = ledger.inventory().unwrap(); let mut t = empty(space, budget, account);
+        let before = ledger.inventory().unwrap(); let mut t = empty(space, ledger, budget, account);
         grow(&mut t, ledger, budget, 0, 1).unwrap(); grow(&mut t, ledger, budget, 512, 1).unwrap();
         t.with_leaf(ledger, 0, |_, e| e.compare_replace(0, 0x123003)).unwrap();
         t.prune_empty(ledger, budget, &[]).unwrap(); assert_eq!(tables::observe_frames(&t).len(), 2);
@@ -435,7 +1041,7 @@ mod production {
     }); }
     #[test]
     fn actual_pin_is_held_inside_window_and_released_after_both_results() { fixture(|space, ledger, budget, account| {
-        let mut t = empty(space, budget, account); grow(&mut t, ledger, budget, 0, 1).unwrap();
+        let mut t = empty(space, ledger, budget, account); grow(&mut t, ledger, budget, 0, 1).unwrap();
         let leaf = tables::observe_nodes(&t).into_iter().find(|n| n.0 == 3).unwrap().3;
         for error in [false, true] {
             let result = t.with_leaf(ledger, 0, |ledger, entry| {
@@ -451,7 +1057,7 @@ mod production {
     }); }
     #[test]
     fn live_parent_refs_and_foreign_ledger_fence_table_custody() { fixture(|space, ledger, budget, account| {
-        let mut t = empty(space, budget, account); grow(&mut t, ledger, budget, 0, 1).unwrap();
+        let mut t = empty(space, ledger, budget, account); grow(&mut t, ledger, budget, 0, 1).unwrap();
         let mut rows = vec![FrameMeta::ZERO; frame_meta_v0199::COUNT]; let mut other = self::ledger(&mut rows, None);
         effects(|e| e.events.clear()); assert_eq!(t.with_leaf(&mut other, 0, |_, _| Ok(())), Err(SvcError::Stale)); assert!(events().is_empty());
         for frame in tables::observe_frames(&t) {
@@ -466,15 +1072,15 @@ mod production {
     fn owner_root_subject_and_budget_registration_are_exact() { fixture(|space, ledger, budget, account| {
         let before = ledger.inventory().unwrap(); let region = space.layout.anonymous.unwrap();
         for owner in [Owner { slot: 10, ..OWNER }, Owner { generation: 8, ..OWNER }, Owner { generation: 0, ..OWNER }] {
-            assert!(tables::Tables::prepare(space, owner, region, budget, account).is_err());
+            assert!(tables::Tables::prepare(space, owner, region, budget, account, ledger).is_err());
         }
         for bad in [0, RAM_BASE + 1, 1 << 48] {
             let wrong = Space { backing: (crate::HIGH + bad) as *mut Backing, ..space };
-            assert!(tables::Tables::prepare(wrong, OWNER, region, budget, account).is_err());
+            assert!(tables::Tables::prepare(wrong, OWNER, region, budget, account, ledger).is_err());
         }
-        assert!(tables::Tables::prepare(Space { asid: OWNER_ASID + 1, ..space }, OWNER, region, budget, account).is_err());
-        let child = budget.account(CHILD).unwrap(); assert!(tables::Tables::prepare(space, OWNER, region, budget, child).is_err());
-        let mut t = empty(space, budget, account); let mut other = self::budget(123);
+        assert!(tables::Tables::prepare(Space { asid: OWNER_ASID + 1, ..space }, OWNER, region, budget, account, ledger).is_err());
+        let child = budget.account(CHILD).unwrap(); assert!(tables::Tables::prepare(space, OWNER, region, budget, child, ledger).is_err());
+        let mut t = empty(space, ledger, budget, account); let mut other = self::budget(123);
         assert!(grow(&mut t, ledger, &mut other, 0, 1).is_err()); assert_no_effects(ledger, before, space);
         assert_eq!(other.account(Identity { generation: 8, ..SUBJECT }), Err(SvcError::Stale));
         grow(&mut t, ledger, budget, 0, 1).unwrap(); let frames = tables::observe_frames(&t);
@@ -484,7 +1090,7 @@ mod production {
     }); }
     #[test]
     fn missing_paths_are_distinct_from_corrupt_parent_or_writable_alias() { fixture(|space, ledger, budget, account| {
-        let mut t = empty(space, budget, account); grow(&mut t, ledger, budget, 0, 1).unwrap();
+        let mut t = empty(space, ledger, budget, account); grow(&mut t, ledger, budget, 0, 1).unwrap();
         let nodes = tables::observe_nodes(&t); let middle = nodes.iter().find(|n| n.0 == 2).unwrap().3; let leaf = nodes.iter().find(|n| n.0 == 3).unwrap().3;
         set_word(middle.address, 0, (leaf.address + PAGE as u64) | 3); effects(|e| e.events.clear());
         assert!(t.read_leaf(0).is_err()); assert!(t.fault_level(space, BASE).is_err()); assert!(events().is_empty());
@@ -494,14 +1100,14 @@ mod production {
     }); }
     #[test]
     fn fault_levels_and_region_edges_match_actual_missing_path() { fixture(|space, ledger, budget, account| {
-        let mut t = empty(space, budget, account); let region = space.layout.anonymous.unwrap();
+        let mut t = empty(space, ledger, budget, account); let region = space.layout.anonymous.unwrap();
         assert_eq!(t.fault_level(space, BASE), Ok(Some(5))); grow(&mut t, ledger, budget, 0, 1).unwrap();
         assert_eq!(t.fault_level(space, BASE), Ok(Some(7)));
         assert_eq!(t.fault_level(space, BASE + placement::EL0_LEAF_BYTES), Ok(Some(6)));
         assert_eq!(t.fault_level(space, BASE + (1 << 30)), Ok(Some(5)));
         t.with_leaf(ledger, 0, |_, e| e.compare_replace(0, 0x123003)).unwrap(); assert_eq!(t.fault_level(space, BASE), Ok(None));
         for other in [Space { actor: CHILD, ..space }, Space { backing: space.backing.wrapping_add(1), ..space },
-                      Space { asid: OWNER_ASID + 1, ..space }, Space { layout: Layout { anonymous: None }, ..space }] {
+                      Space { asid: OWNER_ASID + 1, ..space }, Space { layout: Layout { anonymous: None, ..space.layout }, ..space }] {
             assert!(t.fault_level(other, BASE).is_err()); assert!(t.leaf(other, BASE).is_err());
         }
         assert!(t.fault_level(space, region.end()).is_err()); assert!(t.leaf(space, region.end()).is_err());
@@ -512,25 +1118,25 @@ mod production {
     }); }
     #[test]
     fn live_context_and_cpu0_closed_abort_finish_existing_obligations() { fixture(|space, ledger, budget, account| {
-        let before = ledger.inventory().unwrap(); let mut t = empty(space, budget, account); grow(&mut t, ledger, budget, 0, 1).unwrap();
+        let before = ledger.inventory().unwrap(); let mut t = empty(space, ledger, budget, account); grow(&mut t, ledger, budget, 0, 1).unwrap();
         EPOCH.store(OWNER.generation, Ordering::Relaxed); PUBLISHED.store(OWNER.generation, Ordering::Relaxed);
         assert_eq!(t.read_leaf(0), Err(SvcError::Unauthorized)); SLOT.store(GROUP_CPU, Ordering::Relaxed); assert_eq!(t.read_leaf(0), Ok(0));
         PUBLISHED.store(OWNER.generation + 1, Ordering::Relaxed); assert_eq!(t.read_leaf(0), Err(SvcError::Unauthorized));
         PUBLISHED.store(OWNER.generation, Ordering::Relaxed); EPOCH.store(CLOSED, Ordering::Relaxed); t.retire(ledger, budget).unwrap();
         EPOCH.store(0, Ordering::Relaxed); PUBLISHED.store(0, Ordering::Relaxed); SLOT.store(0, Ordering::Relaxed);
-        let mut staged = empty(space, budget, account); grow(&mut staged, ledger, budget, 0, 1).unwrap(); EPOCH.store(CLOSED, Ordering::Relaxed);
+        let mut staged = empty(space, ledger, budget, account); grow(&mut staged, ledger, budget, 0, 1).unwrap(); EPOCH.store(CLOSED, Ordering::Relaxed);
         staged.retire(ledger, budget).unwrap(); assert_eq!(ledger.inventory().unwrap(), before); assert_eq!(budget.snapshot(account).unwrap().dynamic, 0);
-        assert!(tables::Tables::prepare(space, OWNER, space.layout.anonymous.unwrap(), budget, account).is_err());
+        assert!(tables::Tables::prepare(space, OWNER, space.layout.anonymous.unwrap(), budget, account, ledger).is_err());
     }); }
     #[test]
     fn retire_records_parent_unlink_and_asid_before_each_physical_reclaim() { fixture(|space, ledger, budget, account| {
-        let mut t = empty(space, budget, account); grow(&mut t, ledger, budget, 262_143, 2).unwrap(); let frames = tables::observe_frames(&t);
+        let mut t = empty(space, ledger, budget, account); grow(&mut t, ledger, budget, 262_143, 2).unwrap(); let frames = tables::observe_frames(&t);
         effects(|e| e.events.clear()); t.retire(ledger, budget).unwrap(); let trace = events(); let mut open = false; let mut proof: Option<&Vec<u64>> = None; let mut reclaimed = 0;
         for event in &trace {
             match event {
                 Event::WindowOpen(..) => { assert!(!open); open = true; },
                 Event::WindowClose(..) => { assert!(open); open = false; },
-                Event::AsidInvalidate { observed_links } => proof = Some(observed_links),
+                Event::AsidInvalidate { observed_links, .. } => proof = Some(observed_links),
                 Event::Zero(pa) if frames.iter().any(|f| f.address == *pa) => {
                     assert!(!open, "table reclaimed with write window still open");
                     let links = proof.expect("ASID retirement must precede physical table reclaim");

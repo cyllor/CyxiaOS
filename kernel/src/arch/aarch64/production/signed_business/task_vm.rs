@@ -332,14 +332,11 @@ impl Vm {
             ],
         ))?;
         let account = managed(table_budget.account(space.actor))?;
-        let tables = managed(tables::Tables::prepare(
-            space,
-            owner,
-            region,
-            &table_budget,
-            account,
-        ))?;
-        let owned = managed(with_business_ledger(|ledger| {
+        let (owned, tables) = managed(with_business_ledger(|ledger| {
+            // Reuse this canonical borrow for the permanent root proofs and
+            // ordinary allocations; a nested static-ledger gate is forbidden.
+            let tables =
+                tables::Tables::prepare(space, owner, region, &table_budget, account, ledger)?;
             let frames = ledger
                 .reserve_batch::<MAX_PAGES>(page_count, owner)?
                 .map(|handle| handle.map(|h| frame_for(ledger, h)));
@@ -353,7 +350,7 @@ impl Vm {
                     return Err(error);
                 }
             }
-            Ok(frames)
+            Ok((frames, tables))
         }))?;
         Ok(Self {
             base,

@@ -299,6 +299,24 @@ fn native_ledger() -> Result<NativeLedgerGuard, LedgerError> {
     acquire_ledger(0)
 }
 
+/// Read-only access to canonical static-page provenance on a business CPU.
+/// The fixed-table owner separately checks its exact Backing, role, identity,
+/// epoch and stopped context. CPU registration is not page-table authority,
+/// and this closure cannot reserve, release or claim DMA pages.
+#[cfg(cyxia_business_package)]
+pub(super) fn with_static_table_ledger<T>(
+    access: impl FnOnce(&Ledger<'static>) -> Result<T, LedgerError>,
+) -> Result<T, LedgerError> {
+    let slot = cyxia_arch_aarch64::cpu::registered_slot().ok_or(LedgerError::Unauthorized)?;
+    // CPU0 stages/aborts; the legacy signed-business slice executes on
+    // slots 1..=BUSINESS_CORES. This is a slice boundary, not a global CPU role.
+    if slot > super::signed_business::BUSINESS_CORES {
+        return Err(LedgerError::Unauthorized);
+    }
+    let ledger = acquire_ledger(slot)?;
+    access(&ledger)
+}
+
 #[cfg(cyxia_business_task_services)]
 pub(super) fn with_business_ledger<T>(
     access: impl FnOnce(&mut Ledger<'static>) -> Result<T, LedgerError>,

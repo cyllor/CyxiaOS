@@ -40,6 +40,8 @@ use core::cell::Cell;
 
 mod runtime_pool;
 pub use runtime_pool::{Pin, RuntimePool};
+mod static_pages;
+pub use static_pages::StaticPage;
 
 pub const PAGE: u64 = 4096;
 pub const COUNT: usize = 262144;

@@ -70,7 +70,7 @@
     "source_evidence": [
       {
         "path": "crates/arch-aarch64/src/entry.S",
-        "sha256": "de049d937e736dde86476bc704c881d96a181899fc410c80fe90236fcb9b27ae"
+        "sha256": "74a8fd52b3f4f9dc3d653bbdce509e6159950f75ec2ee3a7592a493028ca170a"
       },
       {
         "path": "crates/arch-aarch64/src/user.rs",
@@ -83,6 +83,22 @@
       {
         "path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
         "sha256": "794a04ea45c8d07df938e6987e9adeab0d5d9fd2cce1b227e1780ee3ecd85b07"
+      },
+      {
+        "path": "crates/kernel-core/src/frame_meta_v0199.rs",
+        "sha256": "b48a29d4c5674cc4a6d0a1fc3eda020541ed29f1452b49d3439828fc4555eb52"
+      },
+      {
+        "path": "crates/kernel-core/src/frame_meta_v0199/dma.rs",
+        "sha256": "f4b28bd2c3b77b58300ccde6f336f8b6e1f73debccecf3bf899f519775e8e9c5"
+      },
+      {
+        "path": "crates/kernel-core/src/frame_meta_v0199/runtime_pool.rs",
+        "sha256": "dfff5ee393fbf13368ccc6789a9fce15dcb6f4ffee919d7c5fdb1ec90e58b122"
+      },
+      {
+        "path": "crates/kernel-core/src/frame_meta_v0199/static_pages.rs",
+        "sha256": "331fba9cfd21872cb116ef294b0a37c0382d4214267f6bf2f493a9e21703ea19"
       },
       {
         "path": "crates/kernel-core/src/security/memory.rs",
@@ -110,31 +126,51 @@
       },
       {
         "path": "kernel/src/arch/aarch64/copy_window.rs",
-        "sha256": "7031776074a2f999eb5c2863a302e3f8c2902042c1b3e5b96cb87c074b9d9115"
+        "sha256": "c858f2f3b412eaaa26156016bc67833df8cd8160e8d8c95b99634663b1750e65"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/kernel_address.rs",
+        "sha256": "1fed8f256b0375705542eb0eef5dcb4ea50c696db75d605065715d09851a9e1b"
       },
       {
         "path": "kernel/src/arch/aarch64/mod.rs",
-        "sha256": "e87a23827b42101e5c805e632f11135d99a4b3cdf669cee8f48fb620b243c255"
+        "sha256": "9225f1fe106827f03fb8ea47364ca0285588afa6c6da8488b5026ab60bd7b14d"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/frames.rs",
+        "sha256": "c3c301472e993dae47837fc847e13d41f5bbdd76be3398367e76e64b80d18365"
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business.rs",
-        "sha256": "f98843464edf1afde20608fd77f1d9c818ddf2f162e1c1017312f0f6e51909b1"
+        "sha256": "0c298dae463c24ab77fa73d43d27ec729a5d3dbb011dfafedd922e753d6655ed"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
+        "sha256": "cf2f8460e02b55e1c0390d60ddc9d16a00e0ef8965bfd6126479401fb83d451e"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs",
+        "sha256": "5311b4bbb1b50f9bf5e18a8b7e5122d20123d755c690da5cf81692964a34fd76"
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
-        "sha256": "bc20c8fc7900109e7b4c8350366fea6ac85ce645cfbe43d3b7589d8980d72bd9"
+        "sha256": "9b38c952660f0f9c1d9dabc16c0c4e826dd4be2392adf475eff92fad82cf3bac"
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-        "sha256": "4b1e9210702beda01d789e786e30c08aee1ff4b01f056a7022187b7886e7e103"
+        "sha256": "ed8cff4c6d968fcef7797a5bed392578f7f30e607eff8ae4de2a3273c0bff806"
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
-        "sha256": "52975dca68f2c8e47c99ddb094e76bfb5e705a4a643a271374d17aaa2b8b7a4e"
+        "sha256": "674c2049b5e90bbb4ada46be9b5b0397bb66920e34f96b79836bcc8859b4f069"
       },
       {
         "path": "kernel/src/arch/aarch64/table_window.rs",
-        "sha256": "0e57dc60a4bf5dd300cfd533aa7b798688c851c80d71c1eb2c7f00f4f87d1321"
+        "sha256": "eca32707d0df1bd2bcd6c4fc0a4a98724c2f803ba8dae313d8aa16bf03d91e75"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/window_path.rs",
+        "sha256": "8a268312702af89afcbc2c46deb87281fbb5d9bd133e4ed9720a3fcf333dda1c"
       }
     ],
     "notes": [

@@ -12,7 +12,7 @@ V8 补丁新增默认关闭的 `v8_cyxiaos_require_secure_sandbox` 构建选择�
 
 普通 Linux/AArch64 配置仍需要 **1,376 GiB 虚拟地址预留**。新增的默认关闭选项 `v8_cyxiaos_small_va_sandbox` 显式采用 128 GiB sandbox、前后各 64 GiB guard，并启用上游三个 typed-array 访问路径的掩码，完整预留为 **256 GiB**。公开宏按照 `v8_current_cpu` 同时传播到目标、embedder 和 arm64 snapshot 生成器；普通 x64 宿主工具保留原布局。特性 JSON 记录各工具链实际生效值。没有改用 Android/ChromeOS 身份，JIT 与严格完整预留要求保持。
 
-这仍是实验源码配置。参考平台的 39-bit EL0 总范围为 512 GiB，匿名选址窗口为 192 GiB；默认业务 VM 的地址区域仍为 **2 MiB**；显式内核特性 `v0303-vm-table-trial` 提供 **2 GiB** 内部试验区域，两者的最大 VM 预留配额均为 **8 页**。窗口大小不等于已经具备的 `mmap` 容量。两种 V8 配置都被 `layout-check` 明确拒绝；256 GiB 配置尚未成为可运行的 BrowserProfile。完整来源见 [第二批实施记录](../../docs/implementation/v0303-chromium-small-va.md)，后续原生接线见 [第三批实施记录](../../docs/implementation/v0303-chromium-native-vm.md) 、[第四批动态表页记录](../../docs/implementation/v0303-chromium-table-pages.md) 和 [第五批按需多级表记录](../../docs/implementation/v0303-chromium-demand-tables.md)。
+这仍是实验源码配置。参考平台的 39-bit EL0 总范围为 512 GiB，匿名选址窗口为 192 GiB；默认业务 VM 的地址区域仍为 **2 MiB**；显式内核特性 `v0303-vm-table-trial` 提供 **2 GiB** 内部试验区域，两者的最大 VM 预留配额均为 **8 页**。窗口大小不等于已经具备的 `mmap` 容量。两种 V8 配置都被 `layout-check` 明确拒绝；256 GiB 配置尚未成为可运行的 BrowserProfile。完整来源见 [第二批实施记录](../../docs/implementation/v0303-chromium-small-va.md)，后续原生接线见 [第三批实施记录](../../docs/implementation/v0303-chromium-native-vm.md) 、[第四批动态表页记录](../../docs/implementation/v0303-chromium-table-pages.md) 、[第五批按需多级表记录](../../docs/implementation/v0303-chromium-demand-tables.md) 和 [第六批固定表封存记录](../../docs/implementation/v0303-chromium-fixed-tables.md)。
 
 ## 原生 ABI 分派增量
 
@@ -37,7 +37,11 @@ V8 补丁新增默认关闭的 `v8_cyxiaos_require_secure_sandbox` 构建选择�
 
 每张动态表持有不可复制的预算 charge 和准确父链接身份。已认证 SecurityProfile 的每组 128 页上限包含 owner/child 各 5 张固定表；owner 获 123 页额度（含固定 5 页），child 获固定 5 页额度，合计不重复使用父级余额。当前覆盖这个真实任务家庭的任务→组两级；其他地址空间、任意祖先链与完整 BrowserProfile 的预算仍待接入。
 
-unmap 完成数据 Mapping、Pin、ACK 与 transition 后才回收空表。仍持有 eager reserved frame 的真实 page state 会保留对应路径；可回收表依次完成断父链接、用户 ASID 失效、释放 Mapping、FrameMeta 清零回收，最后退还页表预算。固定 root/image/stack 及 bootstrap 窗口控制表的旧写别名仍需迁移；本批没有证明全内核页表保护或目标 TLB 执行已完成。详见 [第五批实施记录](../../docs/implementation/v0303-chromium-demand-tables.md)；[第四批记录](../../docs/implementation/v0303-chromium-table-pages.md) 保留其当时的两页实现与证据。
+unmap 完成数据 Mapping、Pin、ACK 与 transition 后才回收空表。仍持有 eager reserved frame 的真实 page state 会保留对应路径；可回收表依次完成断父链接、用户 ASID 失效、释放 Mapping、FrameMeta 清零回收，最后退还页表预算。详见 [第五批实施记录](../../docs/implementation/v0303-chromium-demand-tables.md)；[第四批记录](../../docs/implementation/v0303-chromium-table-pages.md) 保留其当时的两页实现与证据。
+
+第六批把签名业务包、child 与启用的 file owner 各自五张固定 root/image/stack 表在初次建表后封存为 RO/NX，同时处理直映和 KASLR 镜像别名。严格 StaticPage 来源校验与确切 Backing/角色/代际/ASID 绑定共同约束写入；运行期根表增删和退休清零通过静态表专用窗口，回调不能修改账本。EL0 入场核对固定表、live epoch 和实际窗口关闭状态，正常账本争用按未入场处理。
+
+启动 high_l1 及窗口 L2 祖先保持只读，copy/edit 路径共同核对精确父链接与别名。窗口 L3 仍为 RW/NX，负责开关槽位；其只读迁移需要后续维护地址空间协议。控制角色固定表、其他 bootstrap/RAM 映射表和全内核写保护仍未完成，目标硬件 RO/TLB 验证仍为 NOT_RUN。详见 [第六批实施记录](../../docs/implementation/v0303-chromium-fixed-tables.md)。
 
 ## 构建与验证入口
 

@@ -18,9 +18,9 @@ mod vm;
 pub(in super::super) const BBM_PROTECTED_BYTES: usize = vm::BBM_PROTECTED_BYTES;
 pub(in super::super) const LOCK_TICKET_PROTECTED_BYTES: usize = vm::LOCK_TICKET_PROTECTED_BYTES;
 pub(in super::super) const GROUP_CPU: usize = 2;
-const CHILD_ASID: u8 = 0xB4;
+pub(super) const CHILD_ASID: u8 = 0xB4;
 const OWNER_ASID: u8 = 0xB0 + GROUP_CPU as u8;
-const CHILD_ID: u64 = BUSINESS_THREAD_ID_BASE + 0x20;
+pub(super) const CHILD_ID: u64 = BUSINESS_THREAD_ID_BASE + 0x20;
 // These protected slots name the signed owner's SPAWN_GROUP/bit 0 grant,
 // its child's TASK/QUERY+JOIN grant, and its own rights-zero page set.
 const SPAWN_SLOT: u32 = 0x400;
@@ -127,6 +127,8 @@ struct Space {
     backing: *mut Backing,
     layout: Layout,
     asid: u8,
+    // A child has no token until its complete five-page set is sealed.
+    tables: Option<fixed_tables::Root>,
 }
 
 impl Space {
@@ -306,7 +308,7 @@ pub(super) struct Group {
 }
 
 #[unsafe(link_section = ".bss.sec_n")]
-static mut CHILD_BACKING: Backing = Backing::ZERO;
+pub(super) static mut CHILD_BACKING: Backing = Backing::ZERO;
 static mut GROUP: core::mem::MaybeUninit<Group> = core::mem::MaybeUninit::uninit();
 static mut D02: d02::Owner = d02::Owner::empty();
 static GROUP_PREPARED: AtomicBool = AtomicBool::new(false);
@@ -343,6 +345,7 @@ pub(super) fn prepare(
     grant: Grant,
     root_layout: Layout,
     storage: *mut Backing,
+    tables: fixed_tables::Root,
 ) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
     if cpu::slot() != 0 || GROUP_PREPARED.load(Ordering::Acquire) {
@@ -358,6 +361,7 @@ pub(super) fn prepare(
         backing: storage,
         layout: root_layout,
         asid: OWNER_ASID,
+        tables: Some(tables),
     };
     let child = Space {
         actor: Identity {
@@ -374,6 +378,7 @@ pub(super) fn prepare(
             file_owner: None,
         },
         asid: CHILD_ASID,
+        tables: None,
     };
     // SAFETY: CPU0 is the only writer until the shared epoch opens. Setup
     // records carry no in-flight requests until then.
@@ -416,7 +421,12 @@ pub(super) fn abort_prepared() {
         // SAFETY: only CPU0 can reach a staged group before handoff; the
         // unpublished root has never run and carries no EL0 references.
         let group = unsafe { (&mut *addr_of_mut!(GROUP)).assume_init_mut() };
+        // The child may not have reached staging. Only an existing sealed
+        // token authorizes a root edit; an unstaged zero Backing needs none.
+        group.disconnect_child();
         group.vm.retire();
+        let tables = group.owner.tables.unwrap_or_else(|| fatal(BUSINESS_FAULT));
+        clear_fixed_root(tables);
     }
 }
 
@@ -437,7 +447,20 @@ pub(super) fn prepare_child(
     // SAFETY: the parent root and grant were staged by this CPU, and the
     // EPOCH is closed to every secondary until this child image is sealed.
     let group = unsafe { (&mut *addr_of_mut!(GROUP)).assume_init_mut() };
-    group.child_context = stage_package(group.child.backing, package, group.child.layout, &[])?;
+    let (context, tables) = stage_package(
+        group.child.backing,
+        package,
+        group.child.layout,
+        &[],
+        fixed_tables::Binding {
+            actor: group.child.actor,
+            epoch,
+            slot: GROUP_CPU,
+            asid: CHILD_ASID,
+        },
+    )?;
+    group.child_context = context;
+    group.child.tables = Some(tables);
     GROUP_READY.store(epoch, Ordering::Release);
     Ok(())
 }
@@ -876,25 +899,30 @@ impl Group {
         &mut self,
         exec: signed_exec_trap::Execution,
         deadline: u64,
-    ) -> (RunState, i32) {
+    ) -> (RunState, i32, bool) {
         if !self.has_child() || self.child_sleep.is_some() {
             fatal(BUSINESS_FAULT);
         }
         let context = &mut self.child_context;
-        let root = self.child.root();
-        let returned = enter(GROUP_CPU - 1, context, root, CHILD_ASID, exec, deadline);
+        let tables = self.child.tables.unwrap_or_else(|| fatal(BUSINESS_FAULT));
+        if !tables.bound_to(self.child.backing, self.child.actor, GROUP_CPU, CHILD_ASID) {
+            fatal(BUSINESS_FAULT);
+        }
+        let Some(returned) = enter(GROUP_CPU - 1, context, tables, exec, deadline) else {
+            return (RunState::Runnable, 0, false);
+        };
         let exit = context.regs[0] as i32;
         let state = match returned {
             signed_exec_trap::Return::Syscall => lifecycle_syscall(context, &mut self.child_sleep),
             signed_exec_trap::Return::TerminateTask => {
                 recovery::record_business_failure(self.child.actor, context.esr, context.far)
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                return (RunState::Exited, Errno::Fault as i32);
+                return (RunState::Exited, Errno::Fault as i32, true);
             }
             signed_exec_trap::Return::FailStop => fatal(BUSINESS_FAULT),
             _ => RunState::Runnable,
         };
-        (state, exit)
+        (state, exit, true)
     }
 
     pub(super) fn fault(&mut self, context: &user::Context) -> bool {
@@ -902,11 +930,15 @@ impl Group {
     }
 
     fn disconnect_child(&mut self) {
-        // SAFETY: the same core owns the root and observed the child's return
-        // from EL0, or never opened it. No other core or DMA path can hold a
-        // reference to it.
-        unsafe { addr_of_mut!((*self.child.backing).root).write_volatile(Page::ZERO) };
-        invalidate_user_asid(CHILD_ASID);
+        if let Some(tables) = self.child.tables {
+            if !tables.bound_to(self.child.backing, self.child.actor, GROUP_CPU, CHILD_ASID) {
+                fatal(BUSINESS_FAULT);
+            }
+            // clear closes each edit window and completes this child's ASID
+            // invalidation before any admission or receipt can be retired.
+            clear_fixed_root(tables);
+            self.child.tables = None;
+        }
         self.child_context = user::Context::empty();
         self.child_sleep = None;
     }

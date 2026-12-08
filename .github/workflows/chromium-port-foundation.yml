@@ -17,6 +17,7 @@ on:
       - 'crates/arch-aarch64/src/user.rs'
       - 'crates/arch-aarch64/src/mmu.rs'
       - 'crates/kernel-core/src/frame_meta_v0199.rs'
+      - 'crates/kernel-core/src/frame_meta_v0199/**'
       - 'kernel/src/arch/aarch64/production/frames.rs'
       - 'kernel/src/arch/aarch64/kernel_address.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
@@ -33,10 +34,13 @@ on:
       - 'kernel/src/arch/aarch64/production/signed_business/task_vm.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_vm/**'
       - 'kernel/src/arch/aarch64/table_window.rs'
+      - 'kernel/src/arch/aarch64/window_path.rs'
       - 'kernel/src/arch/aarch64/copy_window.rs'
       - 'kernel/src/arch/aarch64/mod.rs'
       - 'kernel/src/arch/aarch64/production/signed_business.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_services.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/file_owner.rs'
       - 'tools/test_v19_native_security_source.py'
       - '.github/workflows/chromium-port-foundation.yml'
   pull_request:
@@ -54,6 +58,7 @@ on:
       - 'crates/arch-aarch64/src/user.rs'
       - 'crates/arch-aarch64/src/mmu.rs'
       - 'crates/kernel-core/src/frame_meta_v0199.rs'
+      - 'crates/kernel-core/src/frame_meta_v0199/**'
       - 'kernel/src/arch/aarch64/production/frames.rs'
       - 'kernel/src/arch/aarch64/kernel_address.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
@@ -70,10 +75,13 @@ on:
       - 'kernel/src/arch/aarch64/production/signed_business/task_vm.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_vm/**'
       - 'kernel/src/arch/aarch64/table_window.rs'
+      - 'kernel/src/arch/aarch64/window_path.rs'
       - 'kernel/src/arch/aarch64/copy_window.rs'
       - 'kernel/src/arch/aarch64/mod.rs'
       - 'kernel/src/arch/aarch64/production/signed_business.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_services.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/file_owner.rs'
       - 'tools/test_v19_native_security_source.py'
       - '.github/workflows/chromium-port-foundation.yml'
   workflow_dispatch:
@@ -253,6 +261,25 @@ jobs:
             --features v0302-candidate --message-format=json-render-diagnostics \
             > artifacts/chromium-native/default-build.jsonl 2> artifacts/chromium-native/default-build.log
           cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/default.elf
+      - name: Compile the CPU0 diagnostic window check
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+            --features v0302-candidate,v020-production-diagnostic --message-format=json-render-diagnostics \
+            > artifacts/chromium-native/diagnostic-build.jsonl 2> artifacts/chromium-native/diagnostic-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/diagnostic.elf
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path('artifacts/chromium-native/diagnostic-build.jsonl').read_text().splitlines()]
+          binaries = [row for row in rows if row.get('reason') == 'compiler-artifact'
+                      and row.get('target', {}).get('name') == 'cyxia-kernel' and row.get('executable')]
+          if len(binaries) != 1 or 'v020-production-diagnostic' not in binaries[0]['features']:
+              raise ValueError('Actual kernel artifact lacks the CPU0 diagnostic window check')
+          Path('artifacts/chromium-native/diagnostic-coverage.json').write_text(json.dumps({
+              'features': binaries[0]['features'], 'guest_execution': False}, indent=2) + '\n')
+          PY
       - name: Compile the real catalog and deferred syscall consumer
         run: |
           set -euo pipefail
@@ -306,6 +333,68 @@ jobs:
               'fixture_authority': 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'}, indent=2) + '\n')
           PY
           sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
+      - name: Compile fixed tables with relocated image aliases
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          python3 -B tools/chromium_native_compile_fixture.py --output artifacts/chromium-native/file-owner-fixture \
+            --clang "$CYXIA_CC" --rustc "$(rustup which rustc)" --with-task-services --with-file-owner \
+            > artifacts/chromium-native/file-owner-fixture.json
+          export RUSTFLAGS='-C relocation-model=pic -C code-model=small'
+          CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$PWD/artifacts/chromium-native/file-owner-fixture/catalog" \
+            cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+              --features v0303-vm-table-trial,v020-el1-kaslr --message-format=json-render-diagnostics \
+              > artifacts/chromium-native/kaslr-build.jsonl 2> artifacts/chromium-native/kaslr-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/kaslr.elf
+          python3 -B - <<'PY'
+          import json, os
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path('artifacts/chromium-native/kaslr-build.jsonl').read_text().splitlines()]
+          cfgs = {cfg for row in rows if row.get('reason') == 'build-script-executed'
+                  and 'cyxia-kernel' in row.get('package_id', '') for cfg in row['cfgs']}
+          expected = {'cyxia_startup_catalog', 'cyxia_signed_resident', 'cyxia_business_package',
+                      'cyxia_business_task_services', 'cyxia_file_owner_package'}
+          binaries = [row for row in rows if row.get('reason') == 'compiler-artifact'
+                      and row.get('target', {}).get('name') == 'cyxia-kernel' and row.get('executable')]
+          features = {'v0303-vm-table-trial', 'v020-el1-kaslr', 'prototype-memory'}
+          if not expected.issubset(cfgs) or len(binaries) != 1 or not features.issubset(binaries[0]['features']):
+              raise ValueError('Actual kernel artifact lacks the KASLR fixed-table consumer')
+          Path('artifacts/chromium-native/kaslr-coverage.json').write_text(json.dumps({
+              'expected_cfgs': sorted(expected), 'actual_cfgs': sorted(cfgs),
+              'features': binaries[0]['features'], 'rustflags': os.environ['RUSTFLAGS'],
+              'guest_execution': False, 'fixture_authority': 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'}, indent=2) + '\n')
+          PY
+          sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
+      - name: Compile the business family with the sparse static ledger
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          python3 -B tools/chromium_native_compile_fixture.py --output artifacts/chromium-native/static-fixture \
+            --clang "$CYXIA_CC" --rustc "$(rustup which rustc)" \
+            > artifacts/chromium-native/static-fixture.json
+          CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$PWD/artifacts/chromium-native/static-fixture/catalog" \
+            cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+              --features v0302-candidate --message-format=json-render-diagnostics \
+              > artifacts/chromium-native/static-build.jsonl 2> artifacts/chromium-native/static-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/static.elf
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path('artifacts/chromium-native/static-build.jsonl').read_text().splitlines()]
+          cfgs = {cfg for row in rows if row.get('reason') == 'build-script-executed'
+                  and 'cyxia-kernel' in row.get('package_id', '') for cfg in row['cfgs']}
+          expected = {'cyxia_startup_catalog', 'cyxia_signed_resident', 'cyxia_business_package'}
+          binaries = [row for row in rows if row.get('reason') == 'compiler-artifact'
+                      and row.get('target', {}).get('name') == 'cyxia-kernel' and row.get('executable')]
+          if (not expected.issubset(cfgs) or 'cyxia_business_task_services' in cfgs
+                  or len(binaries) != 1 or 'prototype-memory' in binaries[0]['features']):
+              raise ValueError('Actual kernel artifact did not compile the sparse static business family')
+          Path('artifacts/chromium-native/static-coverage.json').write_text(json.dumps({
+              'expected_cfgs': sorted(expected), 'actual_cfgs': sorted(cfgs),
+              'features': binaries[0]['features'], 'guest_execution': False,
+              'fixture_authority': 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'}, indent=2) + '\n')
+          PY
+          sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -318,4 +407,6 @@ jobs:
             artifacts/chromium-native/*.sha256
             artifacts/chromium-native/*.elf
             artifacts/chromium-native/fixture/
+            artifacts/chromium-native/static-fixture/
+            artifacts/chromium-native/file-owner-fixture/
           retention-days: 14

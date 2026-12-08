@@ -20,12 +20,21 @@ REFERENCE_SOURCES = frozenset((
     "crates/kernel-core/src/security/memory/table_budget.rs",
     "crates/kernel-core/src/security/startup_catalog_v0199.rs",
     "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
+    "crates/kernel-core/src/frame_meta_v0199.rs",
+    "crates/kernel-core/src/frame_meta_v0199/static_pages.rs",
+    "crates/kernel-core/src/frame_meta_v0199/runtime_pool.rs",
+    "crates/kernel-core/src/frame_meta_v0199/dma.rs",
     "kernel/Cargo.toml",
     "kernel/src/arch/aarch64/production/signed_business.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
+    "kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs",
+    "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
+    "kernel/src/arch/aarch64/production/frames.rs",
+    "kernel/src/arch/aarch64/kernel_address.rs",
     "kernel/src/arch/aarch64/table_window.rs",
+    "kernel/src/arch/aarch64/window_path.rs",
     "kernel/src/arch/aarch64/copy_window.rs",
     "kernel/src/arch/aarch64/mod.rs",
 ))
@@ -189,7 +198,7 @@ def load_profiles(contract):
     reference = document.get("reference_backend")
     require(isinstance(reference, dict), "Reference backend is missing")
     evidence = reference.get("source_evidence")
-    require(isinstance(evidence, list) and 1 <= len(evidence) <= 24, "Reference source evidence is missing")
+    require(isinstance(evidence, list) and 1 <= len(evidence) <= 32, "Reference source evidence is missing")
     require(all(isinstance(item, dict) and isinstance(item.get("path"), str) for item in evidence),
             "Invalid reference source entry")
     require(len(evidence) == len(REFERENCE_SOURCES)
