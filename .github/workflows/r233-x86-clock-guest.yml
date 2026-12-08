@@ -1,0 +1,149 @@
+name: R233 x86 execution clock Guest capability smoke
+on:
+  push:
+    branches: ['work/r233-x86-clock-guest']
+permissions:
+  contents: read
+  actions: read
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+jobs:
+  clock-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a3d6c639cb2181c21a8cefc6c6ab1c60f5c9d140
+          persist-credentials: false
+      - name: Bind source and previously built emulator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          o=artifacts/r233-clock-guest
+          mkdir -p "$o"
+          test "$(git rev-parse HEAD)" = a3d6c639cb2181c21a8cefc6c6ab1c60f5c9d140
+          test "$(git rev-parse HEAD^{tree})" = cf000a4cb4601f57aaa7611306e49225296849e6
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git rev-parse HEAD HEAD^{tree} > "$o/source.txt"
+          printf 'run=%s\nattempt=%s\nworkflow=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > "$o/run.txt"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang libglib2.0-0t64 libpixman-1-0
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target x86_64-unknown-none
+          rustc -Vv > "$o/rustc.txt"
+          cargo fetch --locked
+          curl --fail --silent --show-error --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16165775988/zip -o "$RUNNER_TEMP/clock-backend.zip"
+          echo "799c265a12103a2aec1b2884f6bf080a6b742d01dbe0aa5ceb94336080842676  $RUNNER_TEMP/clock-backend.zip" | sha256sum -c | tee "$o/archive-check.log"
+          mkdir "$RUNNER_TEMP/clock-backend"
+          unzip -q "$RUNNER_TEMP/clock-backend.zip" -d "$RUNNER_TEMP/clock-backend"
+          (cd "$RUNNER_TEMP/clock-backend"; sha256sum -c SHA256SUMS) | tee "$o/backend-check.log"
+          qemu="$RUNNER_TEMP/clock-backend/qemu-system-x86_64"
+          echo "2efcb4cf789c0b8bbe6c9cb9c1c299850bcc06a98e1f50ff08ef7826db246288  $qemu" | sha256sum -c
+          chmod 700 "$qemu"
+          "$qemu" --version > "$o/qemu-version.txt"
+          sha256sum "$qemu" > "$o/qemu.sha256"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$RUNNER_TEMP/qemu-source"
+          test "$(git -C "$RUNNER_TEMP/qemu-source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          echo "ae6f6aa973aaccc143f57aa960fb035fd9de4daee4ad0cd713322f8c259e7650  $RUNNER_TEMP/qemu-source/pc-bios/bios-256k.bin" | sha256sum -c
+          sha256sum "$RUNNER_TEMP/qemu-source/pc-bios/bios-256k.bin" > "$o/firmware.sha256"
+      - name: Build isolated BSP mechanism diagnostic
+        run: |
+          set -euo pipefail
+          o=artifacts/r233-clock-guest
+          test "$(git hash-object kernel/src/arch/x86_64/boot.rs)" = fc554b41260320ee76afac8883a65c06453faf20
+          test "$(git hash-object crates/arch-x86_64/src/accounting.rs)" = 2aeb9abe8a83c7088c984e8517f85cb6bc84fea3
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path("kernel/src/arch/x86_64/boot.rs")
+          raw=p.read_text()
+          anchor='    log(b"TIMER_IRQ_OK");'
+          assert raw.count(anchor)==1
+          diagnostic=r'''
+              // Isolated BSP diagnostic: no scheduler debit, no production authority.
+              {
+                  use arch::accounting::{ClockError, ExecutionClock, elapsed_ns};
+                  let apic = arch::apic::initial_id().expect("APIC identity");
+                  assert!(matches!(unsafe { ExecutionClock::init(0, apic ^ 1) }, Err(ClockError::Cpu)));
+                  log(b"X86_CLOCK_WRONG_CPU_REJECTED");
+                  match unsafe { ExecutionClock::init(0, apic) } {
+                      Err(ClockError::Capability) => log(b"X86_CLOCK_CAPABILITY_REJECTED"),
+                      Ok(mut clock) => {
+                          let m0=unsafe { clock.monotonic() }.expect("monotonic start");
+                          let a=unsafe { clock.sample() }.expect("execution start");
+                          unsafe {
+                              core::arch::asm!("2:", "dec rcx", "jnz 2b", inout("rcx") 100000u64 => _, options(nomem, nostack));
+                          }
+                          let b=unsafe { clock.sample() }.expect("execution end");
+                          let m1=unsafe { clock.monotonic() }.expect("monotonic end");
+                          assert_eq!(a.cpu, 0);
+                          assert_eq!(b.cpu, 0);
+                          assert!(elapsed_ns(a,b).expect("same CPU source") > 0);
+                          assert!(m1.ns >= m0.ns);
+                          let mut out = *b"X86_CLOCK_SAMPLES 0000000000000000 0000000000000000 0000000000000000 0000000000000000";
+                          for (i, v) in [a.ns,b.ns,m0.ns,m1.ns].into_iter().enumerate() {
+                              for j in 0..16 {
+                                  out[18+i*17+j]=b"0123456789abcdef"[((v >> ((15-j)*4)) & 15) as usize];
+                              }
+                          }
+                          log(&out);
+                      }
+                      Err(e) => panic!("unexpected clock initialization: {:?}", e),
+                  }
+              }
+          '''
+          p.write_text(raw.replace(anchor,anchor+"\n"+diagnostic))
+          PY
+          git add kernel/src/arch/x86_64/boot.rs
+          git diff --cached --binary > "$o/instrumentation.diff"
+          git write-tree > "$o/instrumented-tree.txt"
+          sha256sum "$o/instrumentation.diff" > "$o/instrumentation.sha256"
+          python3 -B tools/x86_64.py build --profile release --mechanism bsp --output "$o/build"
+      - name: Run actual positive and negative Guest capability probes
+        run: |
+          set -euo pipefail
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu-source/pc-bios"
+          PYTHONPATH=tools python3 -B - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          import x86_64 as pc
+          root=Path("artifacts/r233-clock-guest")
+          qemu=Path(os.environ["RUNNER_TEMP"])/"clock-backend/qemu-system-x86_64"
+          outcomes={}
+          for mode in ("multi","single"):
+              out=root/mode
+              out.mkdir()
+              argv=pc.launch_argv(qemu,root/"build/boot.bin","tcg","bsp")
+              argv[argv.index("-accel")+1]="tcg,thread="+mode
+              (out/"argv.json").write_text(json.dumps(argv,indent=2))
+              try:
+                  with (out/"serial.raw").open("wb") as stdout,(out/"stderr.log").open("wb") as stderr:
+                      completed=subprocess.run(argv,stdout=stdout,stderr=stderr,timeout=45)
+                  rc=completed.returncode
+                  (out/"exit.txt").write_text(str(rc)+"\n")
+                  _,chunks,decoder=pc.decoded_serial((out/"serial.raw").read_bytes())
+                  lines=[b.decode("ascii") for b in chunks]
+                  (out/"frames.json").write_text(json.dumps(lines,indent=2))
+                  samples=[l for l in lines if l.startswith("X86_CLOCK_SAMPLES ")]
+                  base=[l for l in lines if l in pc.MARKERS]
+                  checks={"debug_exit":rc==33,"terminal":lines[-1]=="X86_SELFTEST_OK","base_markers":base==list(pc.MARKERS),"wrong_cpu":lines.count("X86_CLOCK_WRONG_CPU_REJECTED")==1,"no_failure":not any("X86_FAIL" in l or "PANIC" in l for l in lines)}
+                  if mode=="multi":
+                      assert len(samples)==1 and re.fullmatch(r"X86_CLOCK_SAMPLES(?: [0-9a-f]{16}){4}",samples[0])
+                      a,b,m0,m1=map(lambda v:int(v,16),samples[0].split()[1:])
+                      checks["clock"]=b>a and m1>=m0 and "X86_CLOCK_CAPABILITY_REJECTED" not in lines
+                  else:
+                      checks["clock"]=not samples and lines.count("X86_CLOCK_CAPABILITY_REJECTED")==1
+                  outcomes[mode]={"checks":checks,"exit":rc,"frames":decoder.frames}
+              except Exception as e:
+                  outcomes[mode]={"checks":{"evidence":False},"error":repr(e)}
+          (root/"result.json").write_text(json.dumps(outcomes,indent=2)+"\n")
+          print(json.dumps(outcomes,indent=2))
+          raise SystemExit(0 if all(all(v["checks"].values()) for v in outcomes.values()) else 1)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r233-x86-clock-guest
+          path: artifacts/r233-clock-guest/
+          retention-days: 7
