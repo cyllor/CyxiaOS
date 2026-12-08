@@ -1,0 +1,129 @@
+name: AP permission rejection instrumented diagnostic
+
+on:
+  push:
+    branches: ['work/r223-ap-permission-probe']
+    paths: ['.github/workflows/r223-ap-permission-probe.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  ap-permission-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6a5d74d5877caaba7731b51dbe1fdcdadf95556c
+          persist-credentials: false
+      - name: Bind exact base and instrument disposable boot only
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 6a5d74d5877caaba7731b51dbe1fdcdadf95556c
+          test "$(git rev-parse HEAD^{tree})" = 58b8e6bd23b877db26577218b3b406ea438904c8
+          mkdir -p artifacts/v0302-registers
+          git rev-parse HEAD HEAD^{tree} > artifacts/v0302-registers/source.txt
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path("kernel/src/arch/x86_64/runtime.rs")
+          src=p.read_text()
+          marker="    KERNEL_ROOT.store(root, Ordering::Release);"
+          assert src.count(marker)==1
+          probe = """    // Disposable diagnostic: no change to permission implementation.
+              // Before secondary launch, BSP is the only executing CPU.
+              let probe_read = |va: u64| -> u64 {
+                  let mut table = root;
+                  for shift in [39, 30, 21] {
+                      let offset = ((va >> shift) & 511) * 8;
+                      let item = unsafe {
+                          core::ptr::read_volatile((KERNEL_BASE + table + offset) as *const u64)
+                      };
+                      assert!(item & 1 != 0 && item & 128 == 0);
+                      table = item & 0x000f_ffff_ffff_f000;
+                  }
+                  unsafe {
+                      core::ptr::read_volatile(
+                          (KERNEL_BASE + table + ((va >> 12) & 511) * 8) as *const u64,
+                      )
+                  }
+              };
+              let pa = arch::ap_boot::TRAMPOLINE_PHYSICAL;
+              let low = probe_read(pa);
+              let high = probe_read(KERNEL_BASE + pa);
+              assert!(low & 3 == 1 && low >> 63 == 0);
+              assert!(high & 3 == 1 && high >> 63 == 1);
+              assert_eq!(low & 0x000f_ffff_ffff_f000, pa);
+              assert_eq!(high & 0x000f_ffff_ffff_f000, pa);
+              for writable in [true, false] {
+                  assert!(matches!(
+                      unsafe { arch::kernel_space::set_direct_permissions(pa, writable) },
+                      Err(arch::space::Error::Address)
+                  ));
+                  assert_eq!(probe_read(pa), low);
+                  assert_eq!(probe_read(KERNEL_BASE + pa), high);
+              }
+              log(b"AP_PERMISSION_PROBE_BOTH_DENIED_PTES_UNCHANGED\\n");
+          """
+          p.write_text(src.replace(marker,probe+marker,1))
+          PY
+          git diff --check
+          git diff -- kernel/src/arch/x86_64/runtime.rs > artifacts/v0302-registers/instrumentation.patch
+          git add kernel/src/arch/x86_64/runtime.rs
+          git write-tree > artifacts/v0302-registers/instrumented-tree.txt
+          sha256sum artifacts/v0302-registers/instrumentation.patch kernel/src/arch/x86_64/runtime.rs > artifacts/v0302-registers/instrumentation.sha256
+          test "$(git diff --cached --name-only)" = kernel/src/arch/x86_64/runtime.rs
+      - name: Build isolated diagnostic image
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target x86_64-unknown-none
+          cargo fetch --locked
+          rustc -vV > artifacts/v0302-registers/rustc.txt
+          CYXIA_CONTROL_PLANE=off python3 -B tools/os_x86.py build --profile release --graphics --output artifacts/v0302-registers/cdcf/x86-off/build
+      - name: Build pinned PC QEMU
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv
+          qsrc="$RUNNER_TEMP/qemu-source"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qsrc"
+          test "$(git -C "$qsrc" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$qsrc" rev-parse HEAD > artifacts/v0302-registers/qemu-source.txt
+          (
+            cd "$qsrc"
+            ./configure --target-list=x86_64-softmmu --enable-slirp --disable-docs --disable-gtk --disable-sdl --disable-opengl --disable-werror 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/v0302-registers/configure.log"
+            ninja -C build qemu-system-x86_64 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/v0302-registers/build.log"
+          )
+          sha256sum "$qsrc/build/qemu-system-x86_64" "$qsrc/pc-bios/bios-256k.bin" > artifacts/v0302-registers/qemu-x86.sha256
+      - name: Execute probe and independently collect active roots
+        run: |
+          set -euo pipefail
+          sha256sum -c artifacts/v0302-registers/qemu-x86.sha256
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu-source/pc-bios"
+          PYTHONPATH=tools python3 -B - <<'PY'
+          import pathlib, textwrap
+          source=pathlib.Path(".github/workflows/v0302-development.yml").read_text()
+          step=source.split("      - name: Collect paused x86 AP paging structures (development evidence)",1)[1]
+          script=textwrap.dedent(step.split("          PYTHONPATH=tools python3 -B - <<'PY'\n",1)[1].split("\n          PY\n",1)[0])
+          for before,after in [
+              ('source_commit=os.environ["GITHUB_SHA"]','source_commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(), instrumented_tree=Path("artifacts/v0302-registers/instrumented-tree.txt").read_text().strip()'),
+              ('with native_lease(DEFAULT_NATIVE_LOCK):','with native_lease(pc.prepare_native_lock(DEFAULT_NATIVE_LOCK)):'),
+              ('qmp.execute("stop")','assert console.raw.count(b"AP_PERMISSION_PROBE_BOTH_DENIED_PTES_UNCHANGED")==1, "missing or duplicate runtime probe"; qmp.execute("stop")'),
+          ]:
+              assert script.count(before)==1
+              script=script.replace(before,after,1)
+          pathlib.Path("artifacts/v0302-registers/capture-executed.py").write_text(script)
+          exec(compile(script,"public-instrumented-reference-capture","exec"),{})
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ap-permission-instrumented-evidence
+          path: artifacts/v0302-registers/
+          retention-days: 7
