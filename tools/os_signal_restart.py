@@ -25,9 +25,17 @@ def rights_snapshot(console):
     output = bytes(console.raw[at:])
 
     def row(prefix, required):
-        rows = re.findall(rb'^' + re.escape(prefix) + rb' ([^\r\n]+)\r?$', output, re.MULTILINE)
+        rows = re.findall(rb'^' + re.escape(prefix) + rb'(?=[ \t]|\r?$)([^\r\n]*)\r?$',
+                          output, re.MULTILINE)
         pc.require(len(rows) == 1, 'missing or ambiguous guest receipt: ' + repr(prefix))
-        values = {key.decode(): int(value) for key, value in re.findall(rb'(\w+)=(\d+)', rows[0])}
+        pc.require(rows[0].startswith(b' '), 'malformed guest receipt: ' + repr(prefix))
+        values = {}
+        for token in rows[0][1:].split(b' '):
+            field = re.fullmatch(rb'([A-Za-z_][A-Za-z0-9_]*)=([0-9]+)', token)
+            pc.require(field is not None, 'malformed guest receipt field: ' + repr(token))
+            key = field.group(1).decode('ascii')
+            pc.require(key not in values, 'duplicate guest receipt field: ' + key)
+            values[key] = int(field.group(2))
         pc.require(set(required) <= values.keys(), 'incomplete guest receipt: ' + repr(prefix))
         return values
 
