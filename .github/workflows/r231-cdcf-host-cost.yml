@@ -1,0 +1,127 @@
+name: Exact AArch64 CDCF host cost diagnostic
+on:
+  push:
+    branches: ['work/r231-cdcf-host-cost']
+permissions:
+  contents: read
+  actions: read
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+jobs:
+  cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 3695bc6166a199e0e6812805681ec20dfeba9b0f
+          persist-credentials: false
+      - name: Verify checkout and reuse digest-pinned native build archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          o=artifacts/f14-host-cost
+          mkdir -p "$o"
+          test "$(git rev-parse HEAD)" = 3695bc6166a199e0e6812805681ec20dfeba9b0f
+          test "$(git rev-parse HEAD^{tree})" = 37967527508564cf8518fe499f5d938a19b52c24
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree} > "$o/source.txt"
+          curl --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 180 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            --output "$o/native.zip" \
+            https://api.github.com/repos/cyllor/CyxiaOS/actions/artifacts/16148155169/zip
+          printf '%s  %s\n' d3d05eb4574f30a3c20ae8028cb6b8db8b8a5c8591a4f13213dcabf89378f691 "$o/native.zip" > "$o/native.zip.sha256"
+          sha256sum -c "$o/native.zip.sha256"
+          python3 -B - <<'PY'
+          import zipfile, stat
+          from pathlib import Path, PurePosixPath
+          p = Path("artifacts/f14-host-cost/native.zip")
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              entries=z.infolist()
+              assert len(entries)==62 and len({x.filename for x in entries})==62
+              assert sum(x.file_size for x in entries)<128*1024*1024
+              for x in entries:
+                  q=PurePosixPath(x.filename)
+                  assert not q.is_absolute() and ".." not in q.parts and "\\" not in x.filename
+                  assert q.parts[0] in ("v0302-native", "v0302-x86")
+                  assert not stat.S_ISLNK(x.external_attr >> 16)
+              z.extractall("artifacts")
+          PY
+          test "$(sed -n '1p' artifacts/v0302-native/source.txt)" = "$(git rev-parse HEAD)"
+          test "$(sed -n '2p' artifacts/v0302-native/source.txt)" = "$(git rev-parse HEAD^{tree})"
+          for d in native-off native-on linux-off linux-on port-off port-on; do
+            (cd "artifacts/v0302-native/cdcf/$d"; sha256sum -c SHA256SUMS)
+          done
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat --component llvm-tools-preview
+          rustc -vV > "$o/rustc.txt"
+          cargo --version > "$o/cargo.txt"
+      - name: Build pinned AArch64 QEMU on measurement runner
+        run: |
+          set -euo pipefail
+          o="$GITHUB_WORKSPACE/artifacts/f14-host-cost"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv time
+          qsrc="$RUNNER_TEMP/qemu-source"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qsrc"
+          test "$(git -C "$qsrc" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$qsrc" rev-parse HEAD > "$o/qemu-source.txt"
+          (
+            cd "$qsrc"
+            ./configure --target-list=aarch64-softmmu,x86_64-softmmu --enable-slirp --disable-docs --disable-gtk --disable-sdl --disable-opengl --disable-werror 2>&1 | tee "$o/configure.log"
+            ninja -C build qemu-system-aarch64 2>&1 | tee "$o/qemu-build.log"
+          )
+          sha256sum "$qsrc/build/qemu-system-aarch64" > "$o/qemu.sha256"
+          "$qsrc/build/qemu-system-aarch64" --version > "$o/qemu-version.txt"
+          grep -Fx 'QEMU emulator version 10.2.2 (v10.2.2)' "$o/qemu-version.txt"
+          (cd "$qsrc/pc-bios"; find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$o/firmware.sha256"
+          /usr/bin/time --version > "$o/time-version.txt"
+          lscpu > "$o/lscpu.txt"
+          uname -a > "$o/uname.txt"
+          cat /proc/self/cgroup /proc/self/status > "$o/process.txt"
+      - name: Measure four diagnostic configurations serially on one runner
+        run: |
+          set -euo pipefail
+          o=artifacts/f14-host-cost
+          n=artifacts/v0302-native/cdcf
+          export PATH="$RUNNER_TEMP/qemu-source/build:$PATH"
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu-source/pc-bios"
+          snap() {
+            for f in /proc/stat /proc/loadavg /proc/pressure/cpu /proc/pressure/memory /proc/self/cgroup \
+              /sys/fs/cgroup/cpu.max /sys/fs/cgroup/cpu.stat /sys/fs/cgroup/memory.max \
+              /sys/fs/cgroup/memory.current /sys/fs/cgroup/cpuset.cpus.effective; do
+              printf '\n=== %s ===\n' "$f"
+              cat "$f" || true
+            done
+          }
+          digest="$(cut -d' ' -f1 "$o/qemu.sha256")"
+          overall=0
+          for scenario in linux-off linux-on port-on port-off; do
+            sha256sum -c "$o/qemu.sha256"
+            (cd "$RUNNER_TEMP/qemu-source/pc-bios"; sha256sum -c "$GITHUB_WORKSPACE/$o/firmware.sha256") >/dev/null
+            plane="${scenario#*-}"
+            driver=--compat
+            if [[ "$scenario" == port-* ]]; then driver=--port; fi
+            d="$o/$scenario"
+            mkdir "$d"
+            snap > "$d/before.txt" 2>&1
+            rc=0
+            argv=(python3 -B tools/benchmark_cdcf_rng.py --native "$n/native-$plane" "$driver" "$n/$scenario" --qemu-sha256 "$digest" --rounds 2 --output "$d/run")
+            printf '%q ' "${argv[@]}" > "$d/command.txt"; printf '\n' >> "$d/command.txt"
+            /usr/bin/time -v -o "$d/host-time.txt" timeout --kill-after=10s 210s "${argv[@]}" > "$d/stdout.txt" 2> "$d/stderr.txt" || rc=$?
+            printf '%s\n' "$rc" > "$d/exit.txt"
+            snap > "$d/after.txt" 2>&1
+            sha256sum -c "$o/qemu.sha256"
+            (cd "$RUNNER_TEMP/qemu-source/pc-bios"; sha256sum -c "$GITHUB_WORKSPACE/$o/firmware.sha256") >/dev/null
+            if [[ "$rc" != 0 ]]; then overall=1; fi
+          done
+          exit "$overall"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: exact-cdcf-host-cost-diagnostic
+          path: artifacts/f14-host-cost/
+          retention-days: 7
