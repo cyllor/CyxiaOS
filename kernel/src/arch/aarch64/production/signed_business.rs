@@ -838,13 +838,21 @@ fn enter(
     exec: signed_exec_trap::Execution,
     deadline: u64,
 ) -> signed_exec_trap::Return {
+    #[cfg(cyxia_business_task_services)]
+    if !crate::machine::table_window::closed() {
+        fatal(BUSINESS_FAULT);
+    }
     context.kind = 0;
     ACTIVE[index].store(root | u64::from(asid) << 48, Ordering::Release);
-    // SAFETY: this is the pinned, uniquely assigned address space and
-    // ASID. The interrupt bounds the outstanding dispatch grant.
+    // SAFETY: the appointed worker alone runs this root and boot-unique ASID.
+    // Native VM edits occur only in its stopped EL1 turn. The table owner
+    // holds parent references and completes descriptor/TLB changes before
+    // returning; the actual local copy/edit slots above are empty. Retirement
+    // disconnects each managed subtree before reclaim and then the root.
+    // The timer still bounds the outstanding dispatch grant.
     unsafe {
         timer::arm(deadline);
-        user::enter_pinned_until_retired(context, root, asid);
+        user::enter_owned_until_retired(context, root, asid);
         cpu::disable_timer();
     }
     if ACTIVE[index].swap(0, Ordering::AcqRel) != 0 || context.kind == 0 {

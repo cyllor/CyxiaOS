@@ -90,7 +90,7 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business.rs",
-        "sha256": "1f072713be0ef39ff0d0bcca4da9ae4f94957f9b29248457990af835c2d5ec39"
+        "sha256": "654f83a37ec9bda407ae4a97491db140cd770bd6634156639a3fdb215b9f5e62"
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
@@ -98,7 +98,27 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-        "sha256": "c870487e07a8be35baa5d6a6c026812eb944d00b2fbec8cd0a0b2feb45ef2010"
+        "sha256": "8560bb61092eb4dbb912944b9edbf62f53d96f46e0ac6604b8f01c9a2d01be7d"
+      },
+      {
+        "path": "crates/arch-aarch64/src/user.rs",
+        "sha256": "2c06af2f3d2f36c45ca1b830e73be802dd54a48114e551772b74fc8e659ee2ef"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/copy_window.rs",
+        "sha256": "7031776074a2f999eb5c2863a302e3f8c2902042c1b3e5b96cb87c074b9d9115"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/mod.rs",
+        "sha256": "e87a23827b42101e5c805e632f11135d99a4b3cdf669cee8f48fb620b243c255"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
+        "sha256": "d1202e46a42d7bbfadd031068faddb8237051056103fbaa12108bb5c1ba3cca2"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/table_window.rs",
+        "sha256": "0e57dc60a4bf5dd300cfd533aa7b798688c851c80d71c1eb2c7f00f4f87d1321"
       }
     ],
     "notes": [
@@ -106,7 +126,8 @@
       "The 8-page vm_pages grant limits VA reservation and anonymous commitment. A separate owned_pages set can hold up to 8 additional frames. Neither number includes page-table, metadata, image or stack memory, or represents measured occupancy.",
       "This legacy signed-task owner is CPU2-bound and does not establish unified migratable Linux process support.",
       "Image and stack windows are conservative exclusions, not a complete Chromium mapping inventory.",
-      "The native owner uses fixed-capacity live extents and sparse backing rows. This changes metadata representation only: its 2 MiB aperture, 8-page VM grant, independent owned frame set and CPU2 execution restriction remain in force."
+      "The native owner uses fixed-capacity live extents and sparse backing rows. This changes metadata representation only: its 2 MiB aperture, 8-page VM grant, independent owned frame set and CPU2 execution restriction remain in force.",
+      "The existing anonymous subtree now holds exactly two dynamic FrameMeta table frames with RO direct aliases, a temporary write window and disconnect-before-reclaim retirement. This is an internal two-page subtree budget; root/image/stack boot tables and the complete browser page-table budget remain separate. The aperture, VM grant and CPU2 execution restriction are unchanged."
     ]
   },
   "evidence_scope": {

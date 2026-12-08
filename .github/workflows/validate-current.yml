@@ -35,7 +35,8 @@ jobs:
       - name: Prepare pinned host test inputs
         run: python3 -B tools/prepare_host_tests.py --fetch
       - name: Run host Python tests
-        run: python3 -B -m unittest discover -s tests/host -p 'test_*.py' -v
+        run: |
+          RUSTC="$(rustup which rustc)" python3 -B -m unittest discover -s tests/host -p 'test_*.py' -v
       - name: Run native evidence tool tests
         run: python3 -B -m unittest discover -s tools -p 'test_*.py' -v
       - name: Capture exact source

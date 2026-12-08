@@ -20,6 +20,8 @@ pub(crate) mod copy_window;
 mod exceptions;
 pub(crate) mod kernel_address;
 pub(crate) mod panic_stop;
+#[cfg(cyxia_business_task_services)]
+pub(crate) mod table_window;
 #[cfg(any(
     feature = "v020-production-signed-resident",
     all(

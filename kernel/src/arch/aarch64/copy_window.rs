@@ -242,6 +242,12 @@ fn copy_fragment<R>(
     // SAFETY: the observed TTBR1 uses this CPU's dedicated descriptor.
     // DAIF is masked and the same CPU cannot re-enter the copy path.
     unsafe {
+        #[cfg(cyxia_business_task_services)]
+        if entry.add(super::table_window::TABLE_SLOT).read_volatile() != 0 {
+            // The table window owns its descriptor and canonical frame Pin.
+            // Do not revoke another lease or return to EL0 on reentry.
+            crate::smp::fatal(FATAL_WINDOW);
+        }
         if entry.read_volatile() != 0 {
             cyxia_revoke_copy_window(entry);
             crate::smp::fatal(FATAL_WINDOW);

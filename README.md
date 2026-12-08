@@ -30,9 +30,9 @@ python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/
 
 主包修订为 `browser-port-integration-r1`，同步 Markdown/Word、相关分册、治理附件、合订本及清单；合入前快照和原审计保留，静态校验不提升正式工程门。[浏览器方案](docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) · [验证计划](docs/design/v0.30.3/05_浏览器移植/verification_plan.json) · [合入与复现](docs/implementation/v0303-browser-port-integration.md)
 
-### Chromium 首批实现
+### Chromium 移植实现
 
-已开始按该设计实施：固定 Chromium/V8 来源，提供真实 V8 沙箱预留补丁和源码准备工具，并把受保护 ABI 选择接入 AArch64 原生角色注册与分派路径。当前交付为 B0/B1 的有界实现增量；完整 Chromium 构建、Linux 包准入和浏览器原生运行尚未完成。后续已加入显式 256 GiB 完整虚拟预留候选、V8 访问掩码/公开配置传播及原生 VA 准入检查，并将区间预留与稀疏页状态接入真实 VM owner；原生仍受 2 MiB aperture、8 页 VM grant 限制，继续阻止浏览器运行。源码、复现命令与验证边界见 [Chromium 移植入口](ports/chromium/README.md)、[首批实施记录](docs/implementation/v0303-chromium-port-foundation.md)、[小 VA 实施记录](docs/implementation/v0303-chromium-small-va.md) 和 [原生 VM 实施记录](docs/implementation/v0303-chromium-native-vm.md)。
+已开始按该设计实施：固定 Chromium/V8 来源，提供真实 V8 沙箱预留补丁和源码准备工具，并把受保护 ABI 选择接入 AArch64 原生角色注册与分派路径。当前交付为 B0/B1 的有界实现增量；完整 Chromium 构建、Linux 包准入和浏览器原生运行尚未完成。后续已加入显式 256 GiB 完整虚拟预留候选、V8 访问掩码/公开配置传播及原生 VA 准入检查，并将区间预留、稀疏页状态、两张 FrameMeta 动态表页及临时页表写窗口接入真实 VM owner；原生仍受 2 MiB aperture、8 页 VM grant 限制，继续阻止浏览器运行。源码、复现命令与验证边界见 [Chromium 移植入口](ports/chromium/README.md)、[首批实施记录](docs/implementation/v0303-chromium-port-foundation.md)、[小 VA 实施记录](docs/implementation/v0303-chromium-small-va.md)、[原生 VM 实施记录](docs/implementation/v0303-chromium-native-vm.md) 和 [动态表页实施记录](docs/implementation/v0303-chromium-table-pages.md)。
 
 ## V0.30.2 单机开发候选
 

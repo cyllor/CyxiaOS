@@ -29,7 +29,8 @@ jobs:
       - name: Python host tests
         run: |
           set -o pipefail
-          python3 -B -m unittest discover -s tests/host -v 2>&1 | tee "$RUNNER_TEMP/python-tests.log"
+          RUSTC="$(rustup which rustc)" python3 -B -m unittest discover -s tests/host -v \
+            2>&1 | tee "$RUNNER_TEMP/python-tests.log"
       - name: Prototype catalogue integrity (not native runtime acceptance)
         run: |
           set -o pipefail

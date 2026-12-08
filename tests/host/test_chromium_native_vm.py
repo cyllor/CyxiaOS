@@ -3,7 +3,9 @@
 The reservation and sparse-page implementation is included from kernel-core.
 Native structs, constants and method bodies are extracted verbatim on every run.
 FrameMeta allocation/commit/retain, admission, user-copy and leaf publication are counted
-facades: this is not a guest, real FrameMeta lifecycle or PTE/TLB acceptance test.
+facades. Tables is a seam here; test_chromium_page_tables separately exercises
+the real table owner with the canonical Ledger. This is not a guest, real
+FrameMeta lifecycle or PTE/TLB acceptance test.
 Run after installing the pinned Rust toolchain; no Cargo/network fetch is needed.
 """
 import hashlib
@@ -141,6 +143,7 @@ def execute(source, name, filters=()):
                 "guest_execution": False,
                 "real_frame_meta_lifecycle": False,
                 "real_pte_tlb_execution": False,
+                "real_table_owner_executed": False,
                 "fault_method_executed_with_counted_seams": result is not None and not filters,
                 "unmap_retire_methods_executed": False,
                 "input_sha256": {str(item.relative_to(ROOT)): hashlib.sha256(item.read_bytes()).hexdigest()

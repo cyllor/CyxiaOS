@@ -1,5 +1,6 @@
 //! Host execution of actual native VM ownership/receipt/reserve/map/fault code.
 //! Hardware, admission, user-copy and ledger effects below are bounded seams.
+//! Tables is also a seam here; its real owner has a separate Ledger-backed test.
 //! No native unmap/retire, FrameMeta lifecycle, PTE format or TLBI claim.
 #![allow(dead_code)]
 
@@ -17,7 +18,37 @@ mod placement {
     // ACTUAL_APERTURE
 }
 
+mod machine {
+    pub mod table_window {
+        use crate::security::Error;
+        use core::marker::PhantomData;
+
+        // A host-only view of the existing opaque leaf-marker array. This
+        // does not implement or verify the real temporary write window.
+        pub struct Entry<'a> {
+            pointer: *mut u64,
+            borrow: PhantomData<&'a mut u64>,
+        }
+        impl<'a> Entry<'a> {
+            pub unsafe fn from_raw(pointer: *mut u64) -> Self {
+                Self { pointer, borrow: PhantomData }
+            }
+            pub fn read(&self) -> u64 {
+                unsafe { self.pointer.read_volatile() }
+            }
+            pub fn compare_replace(&mut self, expected: u64, next: u64) -> Result<(), Error> {
+                if self.read() != expected {
+                    return Err(Error::Conflict);
+                }
+                unsafe { self.pointer.write_volatile(next) };
+                Ok(())
+            }
+        }
+    }
+}
+
 mod production {
+    use crate::machine::table_window::Entry;
     use super::security::memory::virtual_ranges::{SparsePages, VirtualReservation, first_fit};
     use super::{placement, rpc::Error as Errno, security::Error as SvcError};
     use std::{cell::RefCell, marker::PhantomData, ptr::addr_of};
@@ -52,6 +83,34 @@ mod production {
                 return Err(Errno::Fault);
             }
             Ok(unsafe { page_entry(offset / PAGE as u64).read_volatile() })
+        }
+    }
+    mod tables {
+        use super::*;
+
+        pub(super) struct Tables;
+        impl Tables {
+            pub(super) fn read_leaf(&self, index: u64) -> Result<u64, SvcError> {
+                if index >= VM_PAGES as u64 {
+                    return Err(SvcError::Invalid);
+                }
+                Ok(unsafe { page_entry(index).read_volatile() })
+            }
+            pub(super) fn leaf(&self, space: Space, address: u64) -> Result<u64, Errno> {
+                space.leaf(address, core::ptr::null(), core::ptr::null())
+            }
+            pub(super) fn with_leaf<R>(
+                &self,
+                ledger: &mut Ledger<'_>,
+                index: u64,
+                operation: impl FnOnce(&mut Ledger<'_>, &mut Entry<'_>) -> Result<R, SvcError>,
+            ) -> Result<R, SvcError> {
+                if index >= VM_PAGES as u64 {
+                    return Err(SvcError::Invalid);
+                }
+                let mut entry = unsafe { Entry::from_raw(page_entry(index)) };
+                operation(ledger, &mut entry)
+            }
         }
     }
     mod user {
@@ -219,10 +278,10 @@ mod production {
                 .wrapping_add((relative / PAGE as u64) as usize)
         }))
     }
-    fn publish_leaf(entry: *mut u64, mapping: Mapping) -> Result<(), SvcError> {
+    fn publish_leaf(entry: &mut Entry<'_>, mapping: Mapping) -> Result<(), SvcError> {
         // Opaque nonzero marker only: deliberately not an AArch64 descriptor.
         // The boxes remain allocated and each test owns its thread-local seam.
-        unsafe { entry.write_volatile(u64::from(mapping.frame.handle.index) + 1) };
+        entry.compare_replace(0, u64::from(mapping.frame.handle.index) + 1)?;
         EFFECTS.with(|effects| effects.borrow_mut().publications += 1);
         Ok(())
     }
@@ -269,6 +328,7 @@ mod production {
             Vm {
                 base: 64 << 30,
                 owner,
+                tables: tables::Tables,
                 quota: MAX_PAGES,
                 page_count: 2,
                 owned,

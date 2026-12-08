@@ -10,9 +10,15 @@ on:
       - 'tests/host/chromium_sandbox_flow_harness.cc.in'
       - 'tests/host/chromium_sandbox_layout_harness.cc.in'
       - 'tests/host/chromium_native_vm_harness.rs.in'
+      - 'tests/host/chromium_page_tables_harness.rs.in'
       - 'crates/kernel-core/src/security/memory.rs'
       - 'crates/kernel-core/src/security/memory/**'
       - 'crates/arch-aarch64/src/entry.S'
+      - 'crates/arch-aarch64/src/user.rs'
+      - 'crates/arch-aarch64/src/mmu.rs'
+      - 'crates/kernel-core/src/frame_meta_v0199.rs'
+      - 'kernel/src/arch/aarch64/production/frames.rs'
+      - 'kernel/src/arch/aarch64/kernel_address.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'
       - 'crates/kernel-core/src/security/syscall_binding*'
@@ -21,6 +27,10 @@ on:
       - 'kernel/src/arch/aarch64/production/role_loader.rs'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_vm.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_vm/**'
+      - 'kernel/src/arch/aarch64/table_window.rs'
+      - 'kernel/src/arch/aarch64/copy_window.rs'
+      - 'kernel/src/arch/aarch64/mod.rs'
       - 'kernel/src/arch/aarch64/production/signed_business.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_services.rs'
       - 'tools/test_v19_native_security_source.py'
@@ -33,9 +43,15 @@ on:
       - 'tests/host/chromium_sandbox_flow_harness.cc.in'
       - 'tests/host/chromium_sandbox_layout_harness.cc.in'
       - 'tests/host/chromium_native_vm_harness.rs.in'
+      - 'tests/host/chromium_page_tables_harness.rs.in'
       - 'crates/kernel-core/src/security/memory.rs'
       - 'crates/kernel-core/src/security/memory/**'
       - 'crates/arch-aarch64/src/entry.S'
+      - 'crates/arch-aarch64/src/user.rs'
+      - 'crates/arch-aarch64/src/mmu.rs'
+      - 'crates/kernel-core/src/frame_meta_v0199.rs'
+      - 'kernel/src/arch/aarch64/production/frames.rs'
+      - 'kernel/src/arch/aarch64/kernel_address.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'
       - 'crates/kernel-core/src/security/syscall_binding*'
@@ -44,6 +60,10 @@ on:
       - 'kernel/src/arch/aarch64/production/role_loader.rs'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_vm.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_vm/**'
+      - 'kernel/src/arch/aarch64/table_window.rs'
+      - 'kernel/src/arch/aarch64/copy_window.rs'
+      - 'kernel/src/arch/aarch64/mod.rs'
       - 'kernel/src/arch/aarch64/production/signed_business.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_services.rs'
       - 'tools/test_v19_native_security_source.py'
@@ -156,6 +176,12 @@ jobs:
           RUSTC="$(rustup which rustc)" CYX_NATIVE_VM_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/native-vm" \
             python3 -B -m unittest -v tests.host.test_chromium_native_vm \
             2>&1 | tee artifacts/chromium-ci/native-vm.log
+      - name: Execute the production table owner with the canonical FrameMeta ledger
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" CYX_PAGE_TABLE_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/page-tables" \
+            python3 -B -m unittest -v tests.host.test_chromium_page_tables \
+            2>&1 | tee artifacts/chromium-ci/page-tables.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -169,6 +195,10 @@ jobs:
             artifacts/chromium-ci/native-vm/**/*.json
             artifacts/chromium-ci/native-vm/**/*.log
             artifacts/chromium-ci/native-vm/**/*.rs
+            artifacts/chromium-ci/page-tables/**/*.json
+            artifacts/chromium-ci/page-tables/**/*.jsonl
+            artifacts/chromium-ci/page-tables/**/*.log
+            artifacts/chromium-ci/page-tables/**/*.rs
           retention-days: 14
 
   native-build:

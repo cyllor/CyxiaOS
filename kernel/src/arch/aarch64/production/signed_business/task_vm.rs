@@ -19,6 +19,10 @@ use cyxia_kernel_core::security::memory::virtual_ranges::{
 };
 use zeroize::Zeroize;
 
+#[path = "task_vm/tables.rs"]
+mod tables;
+use crate::machine::table_window::Entry;
+
 pub(super) const MAX_PAGES: usize = 8;
 pub(super) const BBM_PROTECTED_BYTES: usize = BBM_TRANSITION_PAGE_BYTES;
 pub(super) const LOCK_TICKET_PROTECTED_BYTES: usize = LOCK_TICKET_PAGE_BYTES;
@@ -30,10 +34,6 @@ const REPLY_BYTES: usize = 32;
 const VM_PAGES: usize = (placement::EL0_LEAF_BYTES as usize) / PAGE;
 const DIRECT_FLAGS: u64 = 0x0060_0000_0000_0703;
 
-#[unsafe(link_section = ".bss.sec_n")]
-static mut VM_MIDDLE: Page = Page::ZERO;
-#[unsafe(link_section = ".bss.sec_n")]
-static mut VM_LEAF: Page = Page::ZERO;
 #[unsafe(no_mangle)]
 #[unsafe(link_section = ".bss.sec_n")]
 static mut V020_TASK_VM_BBM: TransitionPage = TransitionPage::new();
@@ -163,6 +163,7 @@ struct PendingUnmap {
 pub(super) struct Vm {
     base: u64,
     owner: Owner,
+    tables: tables::Tables,
     quota: usize,
     page_count: usize,
     owned: [Option<Frame>; MAX_PAGES],
@@ -250,26 +251,18 @@ fn reclaim(ledger: &mut Ledger<'_>, frame: Frame) -> Result<(), SvcError> {
     })
 }
 
-fn page_entry(index: u64) -> *mut u64 {
-    // Index is checked against the designated 2 MiB aperture on all paths.
-    assert!(index < VM_PAGES as u64);
-    addr_of_mut!(VM_LEAF)
-        .cast::<u64>()
-        .wrapping_add(index as usize)
-}
-
-fn publish_leaf(entry: *mut u64, mapping: Mapping) -> Result<(), SvcError> {
+fn publish_leaf(entry: &mut Entry<'_>, mapping: Mapping) -> Result<(), SvcError> {
     let address = mapping.frame.address;
-    if unsafe { entry.read_volatile() } != 0
+    if entry.read() != 0
         || unsafe { direct_leaf(address)?.read_volatile() } != 0
     {
         return Err(SvcError::Conflict);
     }
     let leaf = mmu::encode_user_leaf(PhysAddr(address), mapping.write, false)
         .map_err(|_| SvcError::Unauthorized)?;
-    // SAFETY: checked absent entry in this stopped root. The frame has
-    // already lost the high alias and this map is always UXN/PXN/non-global.
-    unsafe { entry.write_volatile(leaf) };
+    // The table's FrameMeta pin and temporary write window remain held.
+    // The data frame has no high alias; this leaf is UXN/PXN/non-global.
+    entry.compare_replace(0, leaf)?;
     invalidate_user_asid(OWNER_ASID);
     Ok(())
 }
@@ -302,29 +295,20 @@ impl Vm {
         if !placement::valid_anonymous_aperture(base) {
             return Err(Errno::Auth);
         }
-        // SAFETY: CPU0 owns the unpublished tables. The private aperture is
-        // disjoint from every permitted PIE and stack L1 index.
-        let (upper, lower) = unsafe {
-            let upper = addr_of_mut!((*space.backing).root.0)
-                .cast::<u64>()
-                .add((base >> 30) as usize);
-            let lower = addr_of_mut!(VM_MIDDLE.0)
-                .cast::<u64>()
-                .add((base >> 21 & 511) as usize);
-            if upper.read_volatile() != 0 || lower.read_volatile() != 0 {
-                return Err(Errno::Conflict);
-            }
-            (upper, lower)
-        };
         let page_count = usize::from(grant.owned_pages);
         let owner = Owner {
             slot: space.actor.id as u32,
             generation: space.actor.generation,
         };
-        let owned = managed(with_business_ledger(|ledger| {
-            let frames = ledger
-                .reserve_batch::<MAX_PAGES>(page_count, owner)?
-                .map(|handle| handle.map(|handle| frame_for(ledger, handle)));
+        let (owned, tables) = managed(with_business_ledger(|ledger| {
+            let mut tables = tables::Tables::prepare(ledger, space, owner, base)?;
+            let frames = match ledger.reserve_batch::<MAX_PAGES>(page_count, owner) {
+                Ok(frames) => frames.map(|handle| handle.map(|h| frame_for(ledger, h))),
+                Err(error) => {
+                    tables.retire(ledger).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    return Err(error);
+                }
+            };
             for frame in frames.iter().flatten().copied() {
                 if let Err(error) = commit_frame(ledger, frame) {
                     // None of these frames was published to a runnable root.
@@ -332,20 +316,16 @@ impl Vm {
                     for reserved in frames.iter().flatten().copied() {
                         reclaim(ledger, reserved).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     }
+                    tables.retire(ledger).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     return Err(error);
                 }
             }
-            Ok(frames)
+            Ok((frames, tables))
         }))?;
-        // SAFETY: the preflighted empty entries still belong solely to CPU0.
-        unsafe {
-            lower.write_volatile(pa(addr_of!(VM_LEAF).cast()).0 | 3);
-            upper.write_volatile(pa(addr_of!(VM_MIDDLE).cast()).0 | 3);
-        }
-        tlbi();
         Ok(Self {
             base,
             owner,
+            tables,
             quota: usize::from(grant.vm_pages),
             page_count,
             owned,
@@ -582,8 +562,7 @@ impl Vm {
         managed(with_business_ledger(|ledger| {
             for (n, i) in range.clone().enumerate() {
                 let frame = self.owned[n].ok_or(SvcError::Conflict)?;
-                let pte = page_entry(region.start() + i);
-                if unsafe { pte.read_volatile() } != 0
+                if self.tables.read_leaf(region.start() + i)? != 0
                     || unsafe { direct_leaf(frame.address)?.read_volatile() } != 0
                 {
                     return Err(SvcError::Conflict);
@@ -597,9 +576,11 @@ impl Vm {
                     owned: true,
                     write: flags == 2,
                 };
-                ledger
-                    .retain(frame.handle, Reference::Mapping, |_| {
-                        publish_leaf(page_entry(region.start() + i), mapping)
+                self.tables
+                    .with_leaf(ledger, region.start() + i, |ledger, entry| {
+                        ledger.retain(frame.handle, Reference::Mapping, |_| {
+                            publish_leaf(entry, mapping)
+                        })
                     })
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                 let mut state = self.states.get(index, i).copied().unwrap_or_default();
@@ -652,9 +633,9 @@ impl Vm {
         let remaining = managed(region.removed(range.clone()))?;
         let mut requests = [None; MAX_PAGES];
         for (n, i) in range.clone().enumerate() {
-            let entry = page_entry(region.start() + i);
             requests[n] = managed(self.unmap_request(index, &region, i))?;
-            if unsafe { entry.read_volatile() } != requests[n].map_or(0, |request| request.old_pte)
+            if managed(self.tables.read_leaf(region.start() + i))?
+                != requests[n].map_or(0, |request| request.old_pte)
             {
                 fatal(BUSINESS_FAULT);
             }
@@ -670,30 +651,36 @@ impl Vm {
                         &requests,
                     )?;
                     V020_TASK_VM_TRANSITION_GENERATION.store(sequence, Ordering::Release);
-                    for (_, i) in range
+                    for (n, i) in range
                         .clone()
                         .enumerate()
                         .filter(|&(n, _)| tickets[n].is_some())
                     {
                         let frame = self.states.get(index, i).unwrap().mapping.unwrap().frame;
-                        ledger
-                            .retain(frame.handle, Reference::Pin, |pa| {
-                                if pa != frame.address {
-                                    return Err(SvcError::Stale);
-                                }
-                                Ok(())
+                        self.tables
+                            .with_leaf(ledger, region.start() + i, |ledger, entry| {
+                                ledger.retain(frame.handle, Reference::Pin, |pa| {
+                                    if pa != frame.address {
+                                        return Err(SvcError::Stale);
+                                    }
+                                    Ok(())
+                                })?;
+                                entry.compare_replace(requests[n].unwrap().old_pte, 0)
                             })
                             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                        // SAFETY: exact valid descriptor, pinned FrameMeta, stopped
-                        // root and exclusive CPU2 address-space ownership.
-                        unsafe { page_entry(region.start() + i).write_volatile(0) };
                     }
                     // SAFETY: complete the break stores before publishing WAIT_ACK.
                     unsafe { core::arch::asm!("dsb ishst", options(nostack, preserves_flags)) };
                     for (n, i) in range.clone().enumerate() {
                         if let Some(ticket) = tickets[n] {
-                            let observed =
-                                unsafe { page_entry(region.start() + i).read_volatile() };
+                            // Breaks and Pins already exist, but pending_unmap
+                            // has not been published. An unexpected table
+                            // identity failure cannot return as an ordinary
+                            // retry and leave those obligations untracked.
+                            let observed = self
+                                .tables
+                                .read_leaf(region.start() + i)
+                                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                             transitions
                                 .wait_ack(ticket, observed)
                                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -760,13 +747,12 @@ impl Vm {
             with_transitions(|transitions| {
                 for (n, i) in (pending.first..pending.end).enumerate() {
                     let state = self.states.get(index, i).copied().unwrap_or_default();
-                    let entry = page_entry(region.start() + i);
+                    let page = region.start() + i;
                     if let (Some(ticket), Some(mapping)) = (pending.tickets[n], state.mapping) {
                         let request = self
                             .unmap_request(index, &region, i)?
                             .ok_or(SvcError::Conflict)?;
-                        transitions
-                            .verify_invalid(ticket, request, unsafe { entry.read_volatile() })?;
+                        transitions.verify_invalid(ticket, request, self.tables.read_leaf(page)?)?;
                         ledger.release_ref(mapping.frame.handle, Reference::Mapping, |pa| {
                             if pa != mapping.frame.address {
                                 return Err(SvcError::Stale);
@@ -777,10 +763,10 @@ impl Vm {
                         if !mapping.owned {
                             reclaim(ledger, mapping.frame)?;
                         }
-                        transitions.finish(ticket, request, unsafe { entry.read_volatile() })?;
+                        transitions.finish(ticket, request, self.tables.read_leaf(page)?)?;
                     } else if pending.tickets[n].is_some()
                         || state.mapping.is_some()
-                        || unsafe { entry.read_volatile() } != 0
+                        || self.tables.read_leaf(page)? != 0
                     {
                         return Err(SvcError::Conflict);
                     }
@@ -809,28 +795,28 @@ impl Vm {
 
     fn drop_page(
         ledger: &mut Ledger<'_>,
+        tables: &tables::Tables,
         region: &Region,
         i: u64,
         state: PageState,
     ) -> Result<(), SvcError> {
-        let entry = page_entry(region.start() + i);
+        let page = region.start() + i;
         if let Some(mapping) = state.mapping {
-            ledger.release_ref(mapping.frame.handle, Reference::Mapping, |pa| {
-                let expected = mmu::encode_user_leaf(PhysAddr(pa), mapping.write, false)
-                    .map_err(|_| SvcError::Conflict)?;
-                if unsafe { entry.read_volatile() } != expected {
-                    return Err(SvcError::Conflict);
-                }
-                // SAFETY: synchronous fault/syscall owner is stopped. The
-                // broadcast DSB/TLBI completes on all PEs before release.
-                unsafe { entry.write_volatile(0) };
-                invalidate_user_asid(OWNER_ASID);
-                Ok(())
+            tables.with_leaf(ledger, page, |ledger, entry| {
+                ledger.release_ref(mapping.frame.handle, Reference::Mapping, |pa| {
+                    let expected = mmu::encode_user_leaf(PhysAddr(pa), mapping.write, false)
+                        .map_err(|_| SvcError::Conflict)?;
+                    entry.compare_replace(expected, 0)?;
+                    // The stopped root and table pin remain held until this
+                    // user-ASID invalidation and window revocation complete.
+                    invalidate_user_asid(OWNER_ASID);
+                    Ok(())
+                })
             })?;
             if !mapping.owned {
                 reclaim(ledger, mapping.frame)?;
             }
-        } else if unsafe { entry.read_volatile() } != 0 {
+        } else if tables.read_leaf(page)? != 0 {
             return Err(SvcError::Conflict);
         }
         if let Some(frame) = state.reserved {
@@ -868,7 +854,7 @@ impl Vm {
         let offset = address - self.base;
         let index = offset / PAGE as u64;
         let mapping = self.mapping(index).ok_or(Errno::Fault)?;
-        let entry = space.leaf(address, addr_of!(VM_MIDDLE), addr_of!(VM_LEAF))?;
+        let entry = self.tables.leaf(space, address)?;
         let physical = mmu::checked_user_leaf_span(
             entry,
             PhysAddr(mapping.frame.address),
@@ -921,7 +907,7 @@ impl Vm {
             .states
             .get(slot, offset)
             .is_some_and(|state| state.mapping.is_some())
-            || space.leaf(context.far, addr_of!(VM_MIDDLE), addr_of!(VM_LEAF)) != Ok(0)
+            || self.tables.leaf(space, context.far) != Ok(0)
         {
             return false;
         }
@@ -957,9 +943,11 @@ impl Vm {
                 owned: false,
                 write: true,
             };
-            ledger
-                .retain(frame.handle, Reference::Mapping, |_| {
-                    publish_leaf(page_entry(index), mapping)
+            self.tables
+                .with_leaf(ledger, index, |ledger, entry| {
+                    ledger.retain(frame.handle, Reference::Mapping, |_| {
+                        publish_leaf(entry, mapping)
+                    })
                 })
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             state.mapping = Some(mapping);
@@ -997,7 +985,7 @@ impl Vm {
                                 .removed(i..i + 1)
                                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                             let state = self.states.get(slot, i).copied().unwrap_or_default();
-                            Self::drop_page(ledger, &region, i, state)
+                            Self::drop_page(ledger, &self.tables, &region, i, state)
                                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                             self.states.remove(slot, i);
                             region = remaining;
@@ -1008,6 +996,10 @@ impl Vm {
                 for frame in self.owned.iter_mut().filter_map(Option::take) {
                     reclaim(ledger, frame).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                 }
+                // The outer signed-business retire clears the remaining root
+                // only after this method returns. Detach this exact subtree
+                // and complete its walker/TLB retirement before freeing tables.
+                self.tables.retire(ledger).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                 Ok(())
             });
             match outcome {
