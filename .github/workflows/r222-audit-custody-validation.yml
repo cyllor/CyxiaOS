@@ -1,0 +1,69 @@
+name: Recovery audit custody host diagnostic
+on:
+  push:
+    branches: ['work/r222-audit-custody-validation']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  audit-custody:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6c3899fc0e9536d385507f19fbfa556a02b74888
+          persist-credentials: false
+      - name: Bind source and locked tools
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/audit-custody
+          test "$(git rev-parse HEAD)" = 6c3899fc0e9536d385507f19fbfa556a02b74888
+          test "$(git rev-parse HEAD^{tree})" = 04ede22f0c69dce07ea69b1fbb858858ecb50cd1
+          test "$(git hash-object tools/test_v0301_volatile_audit_custody.py)" = 16c00f3489b7962f1782ce2bce9c682f2515031a
+          test "$(git hash-object tools/v0301_volatile_audit_custody_probe.rs)" = 65440b0c99b0104bb7a4e2fe3eb02491ca279fd0
+          test "$(git hash-object kernel/src/arch/aarch64/production/observations/audit_record.rs)" = 783d7d93203a35b6b016a4cad2c9adb3991768b7
+          test "$(git hash-object user/v0199-control/audit.rs)" = b0448c100836940db5a8b28aa1c92a80984b938a
+          git rev-parse HEAD HEAD^{tree} > artifacts/audit-custody/source.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/audit-custody/run.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update
+          rustc -vV > artifacts/audit-custody/toolchain.txt
+          cargo -V >> artifacts/audit-custody/toolchain.txt
+          cargo fetch --locked 2>&1 | tee artifacts/audit-custody/fetch.log
+      - name: Execute existing host probe with subprocess evidence
+        run: |
+          set -euo pipefail
+          set +e
+          timeout --kill-after=10s 1800s python3 -B - <<'PY' 2>&1 | tee artifacts/audit-custody/test.log
+          import json, subprocess, unittest
+          from pathlib import Path
+          original = subprocess.run
+          evidence = Path("artifacts/audit-custody/subprocess.jsonl")
+          def record(*args, **kwargs):
+              try:
+                  result = original(*args, **kwargs)
+              except subprocess.CalledProcessError as exc:
+                  with evidence.open("a") as stream:
+                      stream.write(json.dumps({"argv": exc.cmd, "returncode": exc.returncode, "stdout": exc.stdout, "stderr": exc.stderr}, default=str) + "\n")
+                  raise
+              with evidence.open("a") as stream:
+                  stream.write(json.dumps({"argv": result.args, "returncode": result.returncode, "stdout": result.stdout, "stderr": result.stderr}, default=str) + "\n")
+              return result
+          subprocess.run = record
+          unittest.main(module=None, argv=["unittest", "-v", "tools.test_v0301_volatile_audit_custody"])
+          PY
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${codes[@]}" > artifacts/audit-custody/exit-status.txt
+          test "${codes[0]}" = 0
+          test "${codes[1]}" = 0
+          git diff --exit-code HEAD --
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: recovery-audit-custody-host
+          path: artifacts/audit-custody/
+          retention-days: 7
