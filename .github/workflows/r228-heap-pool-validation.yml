@@ -33,7 +33,38 @@ jobs:
       - name: Build pinned target C library and probe
         run: |
           set -euo pipefail
-          python3 -B tools/build_sysroot.py build --arch x86_64 --fetch --jobs 4 2>&1 | tee artifacts/heap-pool-diagnostic/sysroot.log
+          # Alternate HTTPS transport; keep the exact checked-in archive pins and existing cache verifier.
+          curl --version > artifacts/heap-pool-diagnostic/curl-version.txt
+          PYTHONPATH=tools python3 -B - <<'PY' 2>&1 | tee artifacts/heap-pool-diagnostic/source-acquisition.log
+          import hashlib, json, subprocess, tempfile
+          from pathlib import Path
+          import desktop_ports
+          packages = json.loads(Path("ports/libc/manifest.json").read_text())["packages"]
+          with tempfile.TemporaryDirectory() as tmp:
+              for package in packages:
+                  name = package["name"]
+                  url = package["source_url"]
+                  expected = package["expected_sha256"]
+                  print("acquire", name, url, "expected_sha256", expected, flush=True)
+                  path = Path(tmp) / (name + ".archive")
+                  command = ["curl", "--fail", "--location", "--proto", "=https",
+                             "--proto-redir", "=https", "--connect-timeout", "30",
+                             "--max-time", "180", "--retry", "2", "--retry-delay", "3",
+                             "--max-filesize", str(8*1024*1024), "--output", str(path), url]
+                  print("argv", json.dumps(command), flush=True)
+                  rc = subprocess.run(command).returncode
+                  print("curl_exit", name, rc, flush=True)
+                  if rc != 0:
+                      raise SystemExit(rc)
+                  assert path.stat().st_size <= 8*1024*1024
+                  actual = hashlib.sha256(path.read_bytes()).hexdigest()
+                  print("actual_sha256", name, actual, flush=True)
+                  if actual != expected:
+                      raise SystemExit("archive digest mismatch")
+                  print(json.dumps(desktop_ports.fetch(package, desktop_ports.DEFAULT_CACHE,
+                        offline_file=path, max_bytes=8*1024*1024), sort_keys=True), flush=True)
+          PY
+          python3 -B tools/build_sysroot.py build --arch x86_64 --jobs 4 2>&1 | tee artifacts/heap-pool-diagnostic/sysroot.log
           python3 -B tools/build_sysroot.py probes --arch x86_64 --probe heap-pool-probe --jobs 4 2>&1 | tee artifacts/heap-pool-diagnostic/probe.log
           sdk=artifacts/sysroot/x86_64-musl
           test -s "$sdk/heap-pool-probe.elf"
