@@ -8,7 +8,8 @@ All networking is an explicit QEMU usernet forward on host 127.0.0.1. Host SSH
 controls the test and never substitutes for the guest sshd, auth or Bash ELF.
 The internal-sftp stage transfers and deletes a fresh 3073-byte binary fixture.
 No daemon is installed or left running. Optional --with-pty adds a separately
-counted real interactive Bash/PTY exercise; production remains NOT_RUN.
+counted real interactive Bash/PTY exercise. --with-job-control adds eight real
+Bash jobs cases without changing either existing denominator; production remains NOT_RUN.
 ARM uses the explicitly limited CPU0 legacy fixture, not unified production.
 """
 from __future__ import annotations
@@ -126,6 +127,24 @@ def terminal(raw, pid, state="Exited", code=0, *, architecture="x86_64"):
                       raw, re.M)
     require(rows == [(terminal_label(architecture), state.encode(), str(code).encode())],
             "missing, wrong-architecture or duplicate same-PID terminal receipt")
+
+
+def observe_job_exit(console, pid, parent, code, exit_signal, modules, architecture):
+    """Observe each job before a later fork can reuse its bounded Runner slot."""
+    _, _, _, _, _, ported, _, _ = modules
+    require(type(pid) is int and pid > 0 and type(parent) is int and parent > 0
+            and (code, exit_signal) in ((0, 0), (130, 2)), "unexpected Bash job terminal contract")
+    console.until(rb"^" + terminal_label(architecture) + rb" pid=" + str(pid).encode()
+                  + rb" Exited code=" + str(code).encode() + rb"\b", timeout=10)
+    terminal(bytes(console.raw), pid, code=code, architecture=architecture)
+    at = console.command("posix list")
+    row = ported.parse_processes(bytes(console.raw[at:])).get(pid, {})
+    require(row.get("state") == "Exited" and row.get("code") == code
+            and row.get("exit_signal") == exit_signal and row.get("parent_pid") == parent
+            and row.get("syscalls", 0) > 0, "Bash job lacks matching native PID/parent/signal evidence")
+    require(all(row.get(name) == 0 for name in ("heap_pages", "image_pages", "thread_count")),
+            "Bash job retained native process resources")
+    return row
 
 
 def launch_record(raw, architecture):
@@ -480,7 +499,7 @@ def finish_capture(console, vm, architecture, *, with_pty=False):
         require_terminal_modes(console.raw)
 
 
-def finalize_status(report, stages, *, with_pty=False):
+def finalize_status(report, stages, *, with_pty=False, with_job_control=False):
     """A successful payload cannot override a failed final capture/identity gate."""
     report.update(summary(stages))
     if report.get("capture_failure") or report.get("identity_failure"):
@@ -494,12 +513,18 @@ def finalize_status(report, stages, *, with_pty=False):
             report["pty"] = "FAIL"
             report["pty_validation"].update(status="FAIL", finalization_failure=
                 report.get("capture_failure") or report["identity_failure"])
+        if report.get("job_control") == "PASS":
+            report["job_control"] = "FAIL"
+            report["job_control_validation"].update(status="FAIL", finalization_failure=
+                report.get("capture_failure") or report["identity_failure"])
     if with_pty and report["pty"] != "PASS":
+        report["status"] = "FAIL"
+    if with_job_control and report.get("job_control") != "PASS":
         report["status"] = "FAIL"
     return report
 
 
-def run(build, output, client_key, *, cc="clang", architecture=None, with_pty=False):
+def run(build, output, client_key, *, cc="clang", architecture=None, with_pty=False, with_job_control=False):
     from verify_openssh_guest import runtime_modules, observe_reclamation
     modules = runtime_modules()
     pipe, session, smoke, os_x86, storage, ported, _, pc = modules
@@ -507,7 +532,8 @@ def run(build, output, client_key, *, cc="clang", architecture=None, with_pty=Fa
     client_key = Path(client_key).absolute()
     require(client_key.is_file() and not client_key.is_symlink()
             and client_key.stat().st_mode & 0o077 == 0, "require a private dedicated test client key file")
-    identities = validate_inputs(build, modules, cc, architecture, with_pty=with_pty)
+    uses_terminal = with_pty or with_job_control
+    identities = validate_inputs(build, modules, cc, architecture, with_pty=uses_terminal)
     architecture = identities["architecture"]
     label = terminal_label(architecture)
     arm = None
@@ -533,14 +559,15 @@ def run(build, output, client_key, *, cc="clang", architecture=None, with_pty=Fa
         ("ssh", ssh), ("ssh-keygen", keygen), ("sftp", sftp))}
     tool_identity["ssh"]["version"] = subprocess.run([str(ssh), "-V"], capture_output=True, env=env,
                                                     timeout=10, check=True).stderr.decode().strip()
-    stages, service_pids = {}, []
+    stages, service_pids, service_exit_codes = {}, [], {}
     report = dict(schema=ARM_SCHEMA if arm else SCHEMA, evidence_class="UPSTREAM_SERVICE_RUNTIME_QEMU", architecture=architecture,
                   identities=identities, host_control_tools=tool_identity, service_scope=identities["scope"],
                   transport="real-framed-uart-stdio" if arm else "real-uart-stdio",
                   publickey_login="NOT_RUN", ssh_handshake="NOT_RUN", remote_bash="NOT_RUN",
-                  wrong_key_rejection="NOT_RUN", pty="NOT_RUN", sftp="NOT_RUN", production_verified=False,
+                  wrong_key_rejection="NOT_RUN", pty="NOT_RUN", job_control="NOT_RUN", sftp="NOT_RUN", production_verified=False,
                   formal_gate=False, native_authority="COMPAT_FOREGROUND", private_key_bytes_exported=False)
     report["interactive_pty_requested"] = with_pty
+    report["job_control_requested"] = with_job_control
     if arm:
         report.update(unified_cpu_verified=False, architecture_gate_passed=False,
                       control_plane=dict(mode="off", evidence="validated build manifest and CDCF stamp",
@@ -610,10 +637,10 @@ def run(build, output, client_key, *, cc="clang", architecture=None, with_pty=Fa
                 stages[current_stage] = dict(status="PASS", pid=key_pid, guest_exit_code=0,
                                              host_key_fingerprint=fingerprint(host_public), reclamation=key_cleanup)
                 current_stage = "listener"
-                initial = snapshot(console, modules, architecture, with_pty=with_pty)
+                initial = snapshot(console, modules, architecture, with_pty=uses_terminal)
                 require(network_empty(initial["network"]) and initial["rights"]["objects"]["live"] == 0,
                         "service did not start from reclaimed native ownership")
-                if with_pty:
+                if uses_terminal:
                     require_pty_empty(initial["ptys"])
                 at = console.command("posix exec sshd-foreground")
                 console.until(rb"^ELF pid=[1-9][0-9]* started;[^\r\n]*\r?\n", at)
@@ -709,13 +736,35 @@ def run(build, output, client_key, *, cc="clang", architecture=None, with_pty=Fa
                         pty_result["guest_processes"] = native_processes
                     pc.write_json(output / "pty_interactive/summary.json", pty_result)
                     pc.write_json(output / "summary.json", report)
+                if with_job_control:
+                    import openssh_jobs
+                    current_stage = "bash_job_control"
+                    nonce = secrets.token_hex(16)
+                    argv_client = pty_client_argv(ssh, port, client_key, known_hosts)
+
+                    def observe_job(pid, parent, code, exit_signal):
+                        require(pid not in service_pids and pid != daemon_pid,
+                                "Bash job reused an earlier native process identity")
+                        row = observe_job_exit(console, pid, parent, code, exit_signal, modules, architecture)
+                        service_pids.append(pid)
+                        service_exit_codes[pid] = code
+                        return row
+
+                    jobs_result = openssh_jobs.run(argv_client, console, output / current_stage, env, nonce,
+                                                   observe_exit=observe_job)
+                    report["job_control_validation"] = jobs_result
+                    report["job_control"] = jobs_result["status"]
+                    pc.write_json(output / "summary.json", report)
                 current_stage = "reclamation"
                 stages[current_stage] = dict(status="PASS", **reclaim(console, daemon_pid, modules, initial, capacity,
-                                                                     architecture, with_pty=with_pty))
+                                                                     architecture, with_pty=uses_terminal))
             except Exception as error:
                 if current_stage == "pty_interactive":
                     report["pty"] = "FAIL"
                     report.setdefault("pty_validation", {}).update(status="FAIL", native_evidence_failure=str(error))
+                elif current_stage == "bash_job_control":
+                    report["job_control"] = "FAIL"
+                    report.setdefault("job_control_validation", {}).update(status="FAIL", native_evidence_failure=str(error))
                 else:
                     stages[current_stage] = dict(status="FAIL", error=str(error))
                 if current_stage == "sftp_roundtrip":
@@ -739,9 +788,9 @@ def run(build, output, client_key, *, cc="clang", architecture=None, with_pty=Fa
                     report["qemu_exit_code"] = vm.returncode
                     if console is not None:
                         try:
-                            finish_capture(console, vm, architecture, with_pty=with_pty)
+                            finish_capture(console, vm, architecture, with_pty=uses_terminal)
                             for pid in service_pids:
-                                terminal(bytes(console.raw), pid, architecture=architecture)
+                                terminal(bytes(console.raw), pid, code=service_exit_codes.get(pid, 0), architecture=architecture)
                             if stages.get("host_key_generation", {}).get("status") == "PASS":
                                 terminal(bytes(console.raw), stages["host_key_generation"]["pid"], architecture=architecture)
                             report["uart_eof_drained"] = True
@@ -755,16 +804,18 @@ def run(build, output, client_key, *, cc="clang", architecture=None, with_pty=Fa
                                                      corrupt=console.decoder.corrupt, pending_bytes=len(console.decoder.buffer))
                     vm.stdin.close(); vm.stdout.close()
     try:
-        require(validate_inputs(build, modules, cc, architecture, with_pty=with_pty) == identities,
+        require(validate_inputs(build, modules, cc, architecture, with_pty=uses_terminal) == identities,
                 "service source/build/catalog changed during run")
         require((arm.qemu_identity() if arm else pc.qemu_identity(qemu["path"])) == qemu,
                 "QEMU identity changed during service execution")
         require(all(pc.sha(Path(tool["path"])) == tool["sha256"] for tool in tool_identity.values()), "host control binary changed")
     except Exception as error:
         report["identity_failure"] = str(error)
-    finalize_status(report, stages, with_pty=with_pty)
+    finalize_status(report, stages, with_pty=with_pty, with_job_control=with_job_control)
     if "pty_validation" in report:
         pc.write_json(output / "pty_interactive/summary.json", report["pty_validation"])
+    if "job_control_validation" in report:
+        pc.write_json(output / "bash_job_control/summary.json", report["job_control_validation"])
     report["service_support"] = "VERIFIED_ISOLATED_TEST_FIXTURE" if report["status"] == "PASS" else "NOT_VERIFIED"
     report["guest_disk_removed"] = disk is not None and not Path(disk).exists()
     pc.write_json(output / "summary.json", report)
@@ -782,9 +833,11 @@ def main():
                         help="optional assertion; the validated kernel target selects the runtime")
     parser.add_argument("--with-pty", action="store_true",
                         help="also verify real interactive Bash, controlling terminal, signals and window changes")
+    parser.add_argument("--with-job-control", action="store_true",
+                        help="also verify eight independent real Bash stop/bg/fg/TTY/interrupt cases")
     args = parser.parse_args()
     result = run(args.build, args.output, args.client_key, cc=args.cc, architecture=args.architecture,
-                 with_pty=args.with_pty)
+                 with_pty=args.with_pty, with_job_control=args.with_job_control)
     print("OPENSSH_SERVICE status=" + result["status"], flush=True)
     return 0 if result["status"] == "PASS" else 2
 

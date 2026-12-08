@@ -2,26 +2,31 @@
 
 ## 当前范围与状态
 
-本切片完成 x86_64、AArch64 的真实源码构建，并把 OpenSSH 所需的 TCP、凭据、
+原 OpenSSH 切片完成 x86_64、AArch64 的真实源码构建，并把 OpenSSH 所需的 TCP、凭据、
 文件权限、chroot、资源限制、seccomp、会话信号和受限交互 PTY 接入现有 Linux
-personality。两种客体均通过真实公钥认证执行 `/bin/bash`，UID/EUID/GID=1000；
+personality。在该历史验收中，两种客体均通过真实公钥认证执行 `/bin/bash`，UID/EUID/GID=1000；
 非 PTY 命令、3073 B 二进制 SFTP 和默认交互登录 shell 分别验收。
 
-**两种架构在同一最终源码上，均通过八项依赖、七项 SSH/SFTP 和独立七项交互
-PTY 验收。** 当前 x86 使用 kernel-pty-x86_64-05，ARM 使用 kernel-pty-aarch64-02。
+**此前两种架构在同一份冻结源码上，均通过八项依赖、七项 SSH/SFTP 和独立七项
+交互 PTY 验收。** 该轮 x86 使用 kernel-pty-x86_64-05，ARM 使用 kernel-pty-aarch64-02。
 终端必须实际协商不同于默认值的 Backspace/B19200，随后验证输入编辑、前台
 SIGINT、窗口变化、EOF、返回 Bash 和三份原生 PID 正常退出。完整串口没有
 终端模式协商错误，PTY、TCP、OFD、SCM 和其他服务资源完成回收。
 
-最终源码 SHA-256 为
+该历史源码 SHA-256 为
 `65e2cb6494513799f13434ffd63e6efbca34b179fa821e83e9f5670a139b1325`。
-当前精确结果见 [PTY 验收汇总](openssh-pty-validation.json)；原非 PTY 阶段的
-[历史汇总](openssh-validation.json) 及失败记录继续保留，不替代本轮结果。
+精确历史结果见 [PTY 验收汇总](openssh-pty-validation.json)；原非 PTY 阶段的
+[历史汇总](openssh-validation.json) 及失败记录继续保留。
+
+当前孤儿组、后台 TTY、termios 编辑、信号非局部返回和真实 Bash 作业流程
+采用后续源码，入口与实际结果统一见
+[posix-job-control-phase2.md](posix-job-control-phase2.md)。旧 host、依赖及 SSH/PTY
+回执只覆盖各自绑定源码，不直接作为该增量的运行证据。
 
 本次复用 Bash PR [#278](https://github.com/cyllor/CyxiaOS/pull/278) 的
 `99f4e4d75ac0bfbc6b10ebc33fb57f9d93be8353` 基线：eager-copy fork、同 PID
 staged exec、CLOEXEC、共享 OFD 与失败回收均继续使用已有实现。
-真实 Bash 5.3.20 重新按当前构建输入生成回执，再加入相同目标目录。
+真实 Bash 5.3.20 的每次新构建须按实际构建输入生成回执，再加入相同目标目录。
 不能把 Bash 已完成的进程基础重新列为本次阻塞。
 
 v0.30.3 是设计基线，未据此修改仓库 `VERSION`。移植分类为 `LINUX_REBUILD`，
@@ -64,10 +69,13 @@ OpenSSL 只构建静态 libcrypto，不包含 libssl、共享 provider、FIPS �
 也不把交叉编译当成上游测试通过。
 
 AArch64 明确使用 OpenSSL 上游 `no-asm` C 实现。原 ARM 可选指令探测使用
-SIGILL + siglongjmp，当前兼容层不能回收这种跳过 sigreturn 的 signal frame；
-第五次探测曾耗尽四层 frame 上限并真实 Fault。此选择避免触发该路径，
-保持真实 libcrypto/getrandom，不伪造 HWCAP，不宣称一般 siglongjmp 已修复，
-也不继承 x86 汇编优化的性能结论。配置由 [构建器](../../tools/build_openssh.py) 检查。
+SIGILL + siglongjmp，跳过 sigreturn 后遗留当时的私有 frame 记录；第五次探测
+曾耗尽四层上限并真实 Fault，该失败作为历史证据保留。当前信号返回实现已删除
+该私有 LIFO 寿命约束，相关独立验证见
+[信号与作业流程增量](posix-job-control-phase2.md)。本次仍保留 `no-asm` 配方，
+没有重启或验证 OpenSSL 汇编探测路径。继续使用真实 libcrypto/getrandom，
+不伪造 HWCAP，也不继承 x86 汇编优化的性能结论。
+配置由 [构建器](../../tools/build_openssh.py) 检查。
 
 ## 已实现机制及安全边界
 
@@ -92,13 +100,16 @@ SIGILL + siglongjmp，当前兼容层不能回收这种跳过 sigreturn 的 sign
   FIN/TIME_WAIT 仍计费。服务权威只允许端口 2222，已有连接 FD 可继承，
   Bash 不继承新建监听权威；IPv6、UDP、DNS 和通用外连不在本范围。
 - **信号和 I/O：** ITIMER_REAL、ppoll 临时 mask、会话/进程组信号及必要的
-  SA_RESTART 接入真实等待路径。普通 RAMFS write 可在单次 syscall 写满现有
+  SA_RESTART 接入真实等待路径。信号返回在完整检查 Linux ABI 用户帧、寄存器
+  权限与映射后提交 mask/altstack/context，不再依赖私有四层帧链。
+  普通 RAMFS write 可在单次 syscall 写满现有
   FILE_BYTES 容量内的请求，先完整检查用户范围；FSIZE/容量仍产生真实短写或错误。
   pipe/TCP 的部分 I/O 语义没有为 SFTP 改写。
 - **交互终端：** 独立 PTY endpoint、实际从端权限、SCM_RIGHTS 共享引用、session
   控制终端、前台进程组、停止/继续与 wait、Ctrl-C/窗口信号和 EOF 具有明确实现。
   使用范围及终端模式协商见 [PTY 契约](openssh-pty.md) 和
-  [作业控制契约](openssh-job-control.md)，不扩展为完整 POSIX job control。
+  [作业控制契约](openssh-job-control.md)。后台自动信号、孤儿组及后续验收入口见
+  [当前增量](posix-job-control-phase2.md)，不构成完整 POSIX 认证。
 
 当前 fixture 为 64 个 RAMFS 节点、单文件 4096 B；SFTP 验收只覆盖 3073 B
 二进制 put/get/rm，不推出任意大文件、属性保留或断点续传能力。写入 helper
@@ -136,7 +147,12 @@ QEMU 必须为项目固定的 10.2.2 配方并支持 usernet/libslirp；仅有 `
 x86 使用 modern `virtio-net-pci`，ARM 使用 `virtio-net-device`/MMIO。
 ARM 仍须满足现有 `upstream.txt`、`patch.sha256`、`binary.sha256` 来源检查。
 
-## 复现命令
+## 原 OpenSSH 增量的复现命令
+
+本节保留原移植的构建和运行过程；冻结 Bash worktree 与历史回执对应原源码。
+当前增量的新构建、catalog 和两种架构运行入口以
+[posix-job-control-phase2.md](posix-job-control-phase2.md) 为准，不能把旧 ELF
+或旧运行记录重新标记为当前源码的验收。
 
 从仓库根目录运行。准备 Rust/Cargo 1.95.0、llvm-tools-preview、两个 bare-metal
 目标、Clang、对应静态 musl SDK 和上述 QEMU；宿主另需 ssh、ssh-keygen、sftp。
@@ -221,20 +237,27 @@ SFTP 使用 `-B4096`，传输含 NUL 与全部字节值的 3073 B nonce 文件�
 VERASE=8 与 B19200；全段 UART 包括 EOF drain 都不能有终端模式协商错误。
 三份目标 PID 生命周期和 PTY 全池回收也必须成立，不能仅凭打印的标记通过。
 
-### 当前完整验收
+`--with-job-control` 增加独立八项真实 Bash 作业流程：交互身份、Ctrl-Z/`jobs`、
+后台读取 SIGTTIN、`fg` 读取完成、后台写入 SIGTTOU 与前台恢复、八次提示符
+Ctrl-C、前台子进程 Ctrl-C、空作业列表和正常 shell 退出。原 SSH 七项与 PTY
+七项分母均保持不变。一般信号非局部跳转由独立八阶段 `signal-unwind-probe`
+验证，不能从当前关闭 readline 的 Bash 提示符中断推定；这些新增工作流的
+源码绑定结果见 [当前增量](posix-job-control-phase2.md)。
 
-| 架构 | 依赖 | SSH/SFTP | 交互 PTY | 当前证据 |
+### 历史 OpenSSH/PTY 完整验收
+
+| 架构 | 依赖 | SSH/SFTP | 交互 PTY | 历史证据 |
 | --- | ---: | ---: | ---: | --- |
 | x86_64 | 8/8 | 7/7 | 7/7 | [依赖](../../artifacts/openssh/native-pty-x86_64-05/summary.json)、[服务](../../artifacts/openssh/service-pty-x86_64-05/summary.json)、[PTY](../../artifacts/openssh/service-pty-x86_64-05/pty_interactive/summary.json) |
 | AArch64 | 8/8 | 7/7 | 7/7 | [依赖](../../artifacts/openssh/native-pty-aarch64-02/summary.json)、[服务](../../artifacts/openssh/service-pty-aarch64-02/summary.json)、[PTY](../../artifacts/openssh/service-pty-aarch64-02/pty_interactive/summary.json) |
 
-两架构当前均为 0 FAIL、0 NOT_RUN，ARM 另有 `sshd-version` PASS。
-POSIX 宿主全套 [423 项](../../artifacts/openssh/pty-posix-host-04/receipt.json)
+在上表绑定源码的该轮运行中，两架构均为 0 FAIL、0 NOT_RUN，ARM 另有 `sshd-version` PASS。
+该轮 POSIX 宿主全套 [423 项](../../artifacts/openssh/pty-posix-host-04/receipt.json)
 通过；OpenSSH 构建/来源、准备及验证工具的
 [84 项](../../artifacts/openssh/pty-host-reference-06/test-suite-result.json) 通过。
 后者包含真实 Linux PTY 参考及旧模式/旧速率/错误权限反例，明确是宿主证据。
 
-本轮先修复 PTY SCM_RIGHTS 类型遗漏，再修复 CIBAUD 字段和上游 musl 禁用字符
+该轮先修复 PTY SCM_RIGHTS 类型遗漏，再修复 CIBAUD 字段和上游 musl 禁用字符
 转换；中途“交互通过但设置未生效”的旧报告旁附 superseded 说明，不纳入本表。
 详细过程见 [PTY 契约](openssh-pty.md)，原始日志及独立复核随交付保留。
 
@@ -274,6 +297,7 @@ active/pending/draining 全部归零；supervisor 显式停止 daemon 单独记�
 以免改变已有跨编译输入绑定。实际运行结论以本节和对应 validation/summary
 回执为准；host 测试、交叉构建、依赖探针和服务端到端结果不能互相替代。
 
-交互 PTY 限于明确测试的终端 profile。尚不覆盖完整 job control、生产密钥持久化与轮换、真实设备部署、
+交互 PTY 限于明确测试的终端 profile，后续作业控制与 termios 范围由当前增量单独记录。
+尚不覆盖完整 POSIX 认证、生产密钥持久化与轮换、真实设备部署、
 自动启动、公网开放、并发容量/性能认证或控制面 ON。移除可选服务配置/目录和
 启动入口可停止使用本候选；Bash 既有进程基础不因此回退。

@@ -13,6 +13,7 @@ pub struct Identity {
     group: u32,
     session: u32,
     executed: bool,
+    terminal_detached: bool,
 }
 
 impl Identity {
@@ -25,6 +26,7 @@ impl Identity {
             group: pid,
             session: pid,
             executed: true,
+            terminal_detached: false,
         })
     }
 
@@ -67,6 +69,21 @@ impl Identity {
         self.session
     }
 
+    /// A non-leader can relinquish its controlling terminal without detaching
+    /// the rest of the session. Fork and exec retain this per-process state.
+    pub const fn terminal_detached(&self) -> bool {
+        self.terminal_detached
+    }
+
+    pub fn detach_terminal(&mut self) {
+        self.terminal_detached = true;
+    }
+
+    /// The caller must first successfully claim the terminal for this session.
+    pub fn attach_terminal(&mut self) {
+        self.terminal_detached = false;
+    }
+
     pub fn getpgid(&self, pid: i32) -> Result<u32, Errno> {
         self.require_self(pid)?;
         Ok(self.group)
@@ -87,6 +104,7 @@ impl Identity {
         }
         self.group = self.pid;
         self.session = self.pid;
+        self.terminal_detached = false;
         Ok(self.pid)
     }
 
@@ -162,6 +180,46 @@ impl Identity {
     }
 }
 
+/// A supervisor-owned snapshot. Only live process records belong in this
+/// array; retained exit receipts do not establish a living parent relationship.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Membership {
+    pub identity: Identity,
+    pub parent_pid: u32,
+}
+
+/// POSIX orphaned-process-group definition: no member has a living parent in
+/// the same session and a different group. Empty groups are vacuously orphaned,
+/// but cannot generate a transition notification (see `newly_orphaned_group`).
+pub fn orphaned_group(members: &[Option<Membership>], session: u32, group: u32) -> bool {
+    !members.iter().flatten().any(|member| {
+        member.identity.session() == session
+            && member.identity.group() == group
+            && members.iter().flatten().any(|parent| {
+                parent.identity.pid() == member.parent_pid
+                    && parent.identity.session() == session
+                    && parent.identity.group() != group
+            })
+    })
+}
+
+/// Identify one non-orphaned -> orphaned transition in a group that remains
+/// populated. The supervisor separately checks the cause and stopped members
+/// before generating SIGHUP followed by SIGCONT.
+pub fn newly_orphaned_group(
+    before: &[Option<Membership>],
+    after: &[Option<Membership>],
+    session: u32,
+    group: u32,
+) -> bool {
+    after
+        .iter()
+        .flatten()
+        .any(|member| member.identity.session() == session && member.identity.group() == group)
+        && !orphaned_group(before, session, group)
+        && orphaned_group(after, session, group)
+}
+
 fn validate_pid(pid: u32) -> Result<(), Errno> {
     if pid == 0 || pid > i32::MAX as u32 {
         Err(Errno::Inval)
@@ -228,6 +286,8 @@ impl ChildChange {
 pub struct JobControl {
     stopped: Option<u8>,
     change: Option<ChildChange>,
+    membership: Option<Membership>,
+    orphaned: bool,
 }
 impl Default for JobControl {
     fn default() -> Self {
@@ -239,7 +299,21 @@ impl JobControl {
         Self {
             stopped: None,
             change: None,
+            membership: None,
+            orphaned: true,
         }
+    }
+    pub const fn orphaned(&self) -> bool {
+        self.orphaned
+    }
+    pub const fn membership(&self) -> Option<Membership> {
+        self.membership
+    }
+    /// Publish only at the serialized lifecycle boundary, before user entry.
+    /// This cache grants no authority and holds no independent PID registry.
+    pub fn publish_membership(&mut self, membership: Option<Membership>, orphaned: bool) {
+        self.membership = membership;
+        self.orphaned = orphaned;
     }
     pub const fn stopped(&self) -> bool {
         self.stopped.is_some()

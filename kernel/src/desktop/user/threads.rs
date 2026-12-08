@@ -37,6 +37,11 @@ pub(super) struct Thread {
     pub retry_syscall: bool,
     #[cfg(feature = "ported")]
     pub retry_descriptor: Option<(i32, u64)>, // FD + global OFD generation, weak binding
+    // A noncanonical read owns its timer across readiness retries. A real
+    // job-control stop restarts the read's timeout when it resumes.
+    // Neither another thread nor a reused integer FD may inherit that deadline.
+    #[cfg(feature = "ported")]
+    pub pty_read: Option<(i32, u64, cyxia_posix::pty::ReadTimer)>,
     #[cfg(feature = "ported")]
     pub poll_snapshot: super::linux::PollSnapshot,
     // One interrupted poll owns its original mask until ordinary completion
@@ -66,6 +71,8 @@ impl Thread {
             #[cfg(feature = "ported")]
             retry_descriptor: None,
             #[cfg(feature = "ported")]
+            pty_read: None,
+            #[cfg(feature = "ported")]
             poll_snapshot: super::linux::PollSnapshot::new(),
             #[cfg(feature = "ported")]
             poll_saved_mask: None,
@@ -87,6 +94,7 @@ impl Thread {
             self.clear_tid = 0;
             self.retry_syscall = false;
             self.retry_descriptor = None;
+            self.pty_read = None;
             self.poll_snapshot.invalidate();
             self.poll_saved_mask = None;
         }
@@ -538,6 +546,7 @@ mod linux_threads {
             self.thread.waiting = None;
             self.thread.retry_syscall = false;
             self.thread.retry_descriptor = None;
+            self.thread.pty_read = None;
             self.thread.poll_saved_mask = None;
             self.status.thread_count = self.live_threads() as u32;
             if self.status.thread_count == 0 {
@@ -565,6 +574,7 @@ mod linux_threads {
                 thread.waiting = None;
                 thread.retry_syscall = false;
                 thread.retry_descriptor = None;
+                thread.pty_read = None;
                 thread.poll_saved_mask = None;
             }
             self.threads.shared.parked_active = 0;

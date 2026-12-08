@@ -14,6 +14,21 @@ pub fn encode_timespec(ns: u64) -> [u8; 16] {
     bytes
 }
 
+/// rt_sigpending returns blocked pending signals for the calling thread,
+/// including process-directed signals still waiting in the shared queue.
+/// Neither queue is consumed; other threads' private queues are not inputs.
+/// Both admitted Linux ABIs use an eight-byte kernel sigset_t.
+pub fn encode_sigpending(
+    thread: &crate::signal::Signals,
+    process: &crate::signal::Signals,
+    set_size: u64,
+) -> Result<[u8; 8], Errno> {
+    if set_size != 8 {
+        return Err(Errno::Inval);
+    }
+    Ok(((thread.pending() | process.pending()) & thread.mask()).to_le_bytes())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Call {
     Readlinkat,
@@ -116,6 +131,7 @@ pub enum Call {
     Renameat,
     Renameat2,
     RtSigaction,
+    RtSigpending,
     RtSigprocmask,
     RtSigreturn,
     SchedYield,
@@ -324,6 +340,7 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             132 => Call::Sigaltstack,
             134 => Call::RtSigaction,
             135 => Call::RtSigprocmask,
+            136 => Call::RtSigpending,
             139 => Call::RtSigreturn,
             143 => Call::Setregid,
             144 => Call::Setgid,
@@ -469,6 +486,7 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             120 => Call::Getresgid,
             121 => Call::Getpgid,
             124 => Call::Getsid,
+            127 => Call::RtSigpending,
             131 => Call::Sigaltstack,
             158 => Call::ArchPrctl,
             186 => Call::Gettid,

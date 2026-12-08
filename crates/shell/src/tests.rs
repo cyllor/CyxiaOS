@@ -55,6 +55,17 @@ fn bash_probe_catalog_commands_reach_the_process_supervisor() {
     }
 }
 #[test]
+fn job_control_probe_commands_reach_the_process_supervisor() {
+    let mut shell = Shell::new();
+    for name in ["job-control-probe", "signal-unwind-probe", "termios-edit-probe", "pty-probe", "cyxia-sh"] {
+        let output = send(&mut shell, std::format!("posix exec {name}\r").as_bytes());
+        assert!(!output.contains("error:"), "{output}");
+        assert_eq!(shell.take_user_request(), Some(cyxia_posix::UserRequest::Execute(name)));
+    }
+    assert!(send(&mut shell, b"posix exec job-control-probe extra\r").contains("invalid arguments"));
+    assert_eq!(shell.take_user_request(), None);
+}
+#[test]
 fn storage_requests_are_bounded_and_do_not_claim_durability() {
     let mut shell = Shell::new();
     let first = send(&mut shell, b"storage checkpoint\rstorage status\r");

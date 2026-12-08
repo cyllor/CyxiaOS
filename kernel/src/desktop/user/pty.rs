@@ -89,6 +89,62 @@ pub(super) fn device_path(path: &str) -> bool {
 }
 
 impl super::Runner {
+    /// Check the calling thread against its own controlling terminal before
+    /// any bytes or attributes change. Master endpoints and detached/non-
+    /// controlling slaves remain ordinary descriptor capabilities.
+    pub(super) fn pty_access(
+        &mut self,
+        descriptor: i32,
+        access: cyxia_posix::tty_job_control::Access,
+    ) -> Result<Option<u64>, Errno> {
+        use cyxia_posix::tty_job_control::{Context, Decision, check};
+        let Some(handle) = self.process.pty(descriptor)? else {
+            return Ok(None);
+        };
+        let owner = self.process.backend_owner(descriptor)?;
+        let flags = inspect(|pool| pool.flags(owner, handle))?;
+        if (access == cyxia_posix::tty_job_control::Access::Read
+            && flags & 3 == cyxia_posix::O_WRONLY)
+            || (access == cyxia_posix::tty_job_control::Access::Write
+                && flags & 3 == cyxia_posix::O_RDONLY)
+        {
+            return Err(Errno::Badf);
+        }
+        let identity = self.identity.ok_or(Errno::Io)?;
+        if handle & 1 == 0 || identity.terminal_detached() {
+            return Ok(None);
+        }
+        let (session, foreground, termios) = inspect(|pool| {
+            Ok((
+                pool.session(owner, handle)?,
+                pool.foreground(owner, handle)?,
+                pool.termios(owner, handle)?,
+            ))
+        })?;
+        let signal = access.signal();
+        let decision = check(
+            access,
+            Context {
+                background: session == identity.session() && foreground != identity.group(),
+                orphaned: self.threads.shared.job.orphaned(),
+                blocked: self.thread.signals.mask() & (1u64 << (signal - 1)) != 0,
+                ignored: self.threads.shared.actions.action(signal)?.handler == 1,
+                tostop: termios.local & cyxia_posix::pty::TOSTOP != 0,
+            },
+        );
+        match decision {
+            Decision::Allow => Ok(None),
+            Decision::IoError => Err(Errno::Io),
+            Decision::Signal(signal) => self
+                .request_terminal_group_signal(
+                    descriptor,
+                    identity.session(),
+                    identity.group(),
+                    signal,
+                )
+                .map(Some),
+        }
+    }
     fn install_pty(&mut self, handle: u64, flags: u32) -> Result<i32, Errno> {
         match self.process.install_pty_mode(
             handle,
@@ -191,7 +247,7 @@ impl super::Runner {
             && inspect(|p| p.controlling_index(identity.session())) == Err(Errno::Nxio)
             && inspect(|p| p.session(self.status.pid, handle)) == Ok(0)
         {
-            let _ = with(|p| {
+            let claim = with(|p| {
                 p.claim(
                     self.status.pid,
                     handle,
@@ -200,6 +256,9 @@ impl super::Runner {
                     identity.group(),
                 )
             });
+            if claim.is_ok() {
+                self.identity.as_mut().ok_or(Errno::Io)?.attach_terminal();
+            }
         }
         Ok(fd)
     }
@@ -222,7 +281,11 @@ impl super::Runner {
             self.install_pty(handle, flags)
         } else {
             let index = if path == "/dev/tty" {
-                let session = self.identity.ok_or(Errno::Io)?.session();
+                let identity = self.identity.ok_or(Errno::Io)?;
+                if identity.terminal_detached() {
+                    return Err(Errno::Nxio);
+                }
+                let session = identity.session();
                 inspect(|p| p.controlling_index(session))?
             } else {
                 slave_index(path)?
@@ -241,11 +304,25 @@ impl super::Runner {
         with(|p| p.set_foreground(owner, handle, session, group))
     }
     fn require_controlling_pty(&self, owner: u32, handle: u64) -> Result<(), Errno> {
-        let sid = self.identity.ok_or(Errno::Io)?.session();
+        let identity = self.identity.ok_or(Errno::Io)?;
+        if identity.terminal_detached() {
+            return Err(Errno::Notty);
+        }
+        let sid = identity.session();
         if inspect(|p| p.session(owner, handle))? != sid {
             return Err(Errno::Notty);
         }
         Ok(())
+    }
+    fn pty_drain_wait(&mut self, descriptor: i32) -> Result<u64, Errno> {
+        // O_NONBLOCK controls data I/O. tcdrain/TCSADRAIN/TCSAFLUSH still
+        // discharge queued-output obligations before reporting completion.
+        let identity = self.process.description_identity(descriptor)?;
+        self.thread.context.restart_syscall()?;
+        self.thread.retry_syscall = true;
+        self.thread.retry_descriptor = Some((descriptor, identity));
+        self.block(super::Wait::Retry(super::now().saturating_add(1)));
+        Ok(descriptor as u64)
     }
     pub(super) fn pty_ioctl(
         &mut self,
@@ -259,6 +336,14 @@ impl super::Runner {
         // prototype may sign-extend _IOR values into a 64-bit user register.
         let request = u64::from(request as u32);
         let owner = backend_owner;
+        // POSIX terminal state changes obey SIGTTOU even when TOSTOP is off.
+        // Include Issue 8 window changes; query ioctls do not pass this gate.
+        if matches!(request, 0x5402..=0x5404 | 0x5409..=0x540b | 0x5410 | 0x5414 | 0x5425 | 0x5427 | 0x5428)
+            && let Some(value) =
+                self.pty_access(descriptor, cyxia_posix::tty_job_control::Access::Change)?
+        {
+            return Ok(value);
+        }
         match request {
             0x80045430 => {
                 self.validate(address, 4, true)?;
@@ -324,12 +409,7 @@ impl super::Runner {
                     // TCSADRAIN/TCSAFLUSH waits on the same OFD generation as
                     // read/write. A signal interrupts this real syscall and a
                     // close/reuse cannot redirect the replay to another tty.
-                    return self.socket_wait(
-                        descriptor,
-                        true,
-                        descriptor as u64,
-                        Err(Errno::Again),
-                    );
+                    return self.pty_drain_wait(descriptor);
                 }
                 result.map(|()| 0)
             }
@@ -337,18 +417,39 @@ impl super::Runner {
                 with(|p| p.flush(owner, handle, address))?;
                 Ok(0)
             }
+            0x540a => {
+                // TCXONC: TCOOFF/TCOON and TCIOFF/TCION use real pool state.
+                with(|p| p.flow(owner, handle, address))?;
+                Ok(0)
+            }
+            0x5409 | 0x5425 => {
+                // PTYs have no physical BREAK line. Linux TCSBRK (including
+                // musl tcdrain's argument 1) still waits for queued output.
+                if inspect(|p| p.output_pending(owner, handle))? != 0 {
+                    return self.pty_drain_wait(descriptor);
+                }
+                Ok(0)
+            }
+            0x5427 | 0x5428 => Ok(0), // PTY-only TIOCSBRK/TIOCCBRK.
             0x540e => {
                 if address != 0 {
                     return Err(Errno::Perm);
                 }
                 let id = self.identity.ok_or(Errno::Io)?;
                 with(|p| p.claim(owner, handle, id.pid(), id.session(), id.group()))?;
+                self.identity.as_mut().ok_or(Errno::Io)?.attach_terminal();
                 Ok(0)
             }
             0x5422 => {
-                // TIOCNOTTY: leader detach has real group HUP/CONT effects.
+                self.require_controlling_pty(owner, handle)?;
                 let id = self.identity.ok_or(Errno::Io)?;
-                with(|p| p.detach_session(owner, handle, id.pid(), id.session()))?;
+                if id.pid() == id.session() {
+                    // Leader detach releases the session and sends HUP/CONT.
+                    with(|p| p.detach_session(owner, handle, id.pid(), id.session()))?;
+                }
+                // A nonleader detaches only this process. Inherited FDs stay
+                // usable and the session's other processes retain their tty.
+                self.identity.as_mut().ok_or(Errno::Io)?.detach_terminal();
                 Ok(0)
             }
             0x5429 => {

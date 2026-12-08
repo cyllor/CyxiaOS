@@ -272,7 +272,19 @@ impl Runner {
         } else if let Some(raw) = self.process.pipe(descriptor)? {
             super::pipes::with(|p| p.read(owner, raw, bytes))
         } else if let Some(raw) = self.process.pty(descriptor)? {
-            super::pty::with(|p| p.read(owner, raw, bytes))
+            let identity = self.process.description_identity(descriptor)?;
+            let mut timer = match self.thread.pty_read.take() {
+                Some((fd, generation, timer)) if fd == descriptor && generation == identity => {
+                    timer
+                }
+                _ => cyxia_posix::pty::ReadTimer::new(),
+            };
+            let result =
+                super::pty::with(|p| p.read_timed(owner, raw, bytes, super::now(), &mut timer));
+            if result == Err(Errno::Again) {
+                self.thread.pty_read = Some((descriptor, identity, timer));
+            }
+            result
         } else {
             self.process.read(fs, descriptor, bytes)
         }
@@ -314,7 +326,7 @@ impl Runner {
         } else if self.process.pipe(descriptor)?.is_some() {
             self.pipe_write(descriptor, bytes, bytes.len())
         } else if let Some(raw) = self.process.pty(descriptor)? {
-            super::pty::with(|p| p.write(owner, raw, bytes))
+            super::pty::with(|p| p.write_at(owner, raw, bytes, super::now()))
         } else {
             self.process.write(fs, &mut Output, descriptor, bytes)
         }
@@ -379,8 +391,7 @@ impl Runner {
         vector_address: u64,
         vector_count: u64,
         writing: bool,
-    ) -> Result<usize, Errno> {
-        let mut bytes = [0u8; 1024];
+    ) -> Result<u64, Errno> {
         // Validate every vector before the first side effect.
         let vectors = usize::try_from(vector_count)
             .ok()
@@ -400,11 +411,71 @@ impl Runner {
                 .filter(|n| *n <= isize::MAX as usize)
                 .ok_or(Errno::Inval)?;
         }
+        let access = if writing {
+            cyxia_posix::tty_job_control::Access::Write
+        } else {
+            cyxia_posix::tty_job_control::Access::Read
+        };
+        if total != 0
+            && let Some(value) = self.pty_access(descriptor, access)?
+        {
+            return Ok(value);
+        }
+        let result =
+            self.vector_io_validated(fs, descriptor, &encoded[..vectors * 16], total, writing);
+        self.socket_wait(descriptor, writing, descriptor as u64, result)
+    }
+
+    fn vector_io_validated(
+        &mut self,
+        fs: &mut FileSystem,
+        descriptor: i32,
+        encoded: &[u8],
+        total: usize,
+        writing: bool,
+    ) -> Result<usize, Errno> {
+        let mut bytes = [0u8; 1024];
+        if self.process.pty(descriptor)?.is_some() {
+            // One terminal readv is one line-discipline read. VMIN applies to
+            // the complete request, not independently to each short iovec.
+            let capacity = total.min(bytes.len());
+            let mut copied = 0;
+            if writing {
+                for vector in encoded.chunks_exact(16) {
+                    let address =
+                        u64::from_le_bytes(vector[..8].try_into().map_err(|_| Errno::Inval)?);
+                    let size = count(u64::from_le_bytes(
+                        vector[8..].try_into().map_err(|_| Errno::Inval)?,
+                    ))?
+                    .min(capacity - copied);
+                    self.copy_from(address, &mut bytes[copied..copied + size])?;
+                    copied += size;
+                    if copied == capacity {
+                        break;
+                    }
+                }
+                return self.linux_write(fs, descriptor, &bytes[..copied]);
+            }
+            let n = self.linux_read(fs, descriptor, &mut bytes[..capacity])?;
+            for vector in encoded.chunks_exact(16) {
+                let address = u64::from_le_bytes(vector[..8].try_into().map_err(|_| Errno::Inval)?);
+                let size = count(u64::from_le_bytes(
+                    vector[8..].try_into().map_err(|_| Errno::Inval)?,
+                ))?
+                .min(n - copied);
+                self.copy_to(address, &bytes[copied..copied + size])?;
+                copied += size;
+                if copied == n {
+                    break;
+                }
+            }
+            return Ok(n);
+        }
         if writing && self.process.pipe(descriptor)?.is_some() {
             // One writev of <= PIPE_BUF must remain atomic across all iovecs.
             let mut pipe_bytes = [0u8; cyxia_posix::pipe::PIPE_BUF];
             let mut copied = 0;
-            for vector in encoded[..vectors * 16].chunks_exact(16) {
+            for vector in encoded.chunks_exact(16) {
                 let address = u64::from_le_bytes(vector[..8].try_into().map_err(|_| Errno::Inval)?);
                 let n = count(u64::from_le_bytes(
                     vector[8..].try_into().map_err(|_| Errno::Inval)?,
@@ -431,7 +502,7 @@ impl Runner {
                     return Err(Errno::Inval);
                 }
                 let mut done = 0;
-                for vector in encoded[..vectors * 16].chunks_exact(16) {
+                for vector in encoded.chunks_exact(16) {
                     let address =
                         u64::from_le_bytes(vector[..8].try_into().map_err(|_| Errno::Inval)?);
                     let n = count(u64::from_le_bytes(
@@ -459,7 +530,7 @@ impl Runner {
             }
             let mut position = 0;
             self.linux_read(fs, descriptor, &mut bytes[..8])?;
-            for vector in encoded[..vectors * 16].chunks_exact(16) {
+            for vector in encoded.chunks_exact(16) {
                 let address = u64::from_le_bytes(vector[..8].try_into().map_err(|_| Errno::Inval)?);
                 let n = count(u64::from_le_bytes(
                     vector[8..].try_into().map_err(|_| Errno::Inval)?,
@@ -483,7 +554,7 @@ impl Runner {
             self.linux_read(fs, descriptor, &mut [])?;
         }
         let mut done = 0usize;
-        for vector in encoded[..vectors * 16].chunks_exact(16) {
+        for vector in encoded.chunks_exact(16) {
             let address = u64::from_le_bytes(vector[..8].try_into().map_err(|_| Errno::Inval)?);
             let n = count(u64::from_le_bytes(
                 vector[8..].try_into().map_err(|_| Errno::Inval)?,
@@ -871,6 +942,15 @@ impl Runner {
             Call::MemfdCreate => self.memfd_create(a, b),
             Call::Sigaltstack => self.signal_stack(a, b),
             Call::RtSigaction => self.signal_action(a, b, c, d),
+            Call::RtSigpending => {
+                let pending = cyxia_posix::linux_abi::encode_sigpending(
+                    &self.thread.signals,
+                    &self.threads.shared.pending,
+                    b,
+                )?;
+                self.copy_to(a, &pending)?;
+                Ok(0)
+            }
             Call::RtSigprocmask => self.signal_mask(a, b, c, d),
             Call::RtSigreturn => match self.signal_return() {
                 Ok(value) => Ok(value),
@@ -880,12 +960,9 @@ impl Runner {
                 }
             },
             Call::Kill | Call::Tkill | Call::Tgkill => self.send_signal(call, a, b, c),
-            Call::Setsid => self
-                .identity
-                .as_mut()
-                .ok_or(Errno::Io)?
-                .setsid()
-                .map(u64::from),
+            Call::Setsid => {
+                self.request_process_identity(super::process_groups::Operation::NewSession)
+            }
             Call::Setpgid => {
                 // pid_t is signed 32-bit in both admitted Linux ABIs.
                 self.request_process_identity(super::process_groups::Operation::Set {
@@ -1372,6 +1449,12 @@ impl Runner {
                 }
                 let n = count(c)?;
                 self.validate(b, n, true)?;
+                if n != 0
+                    && let Some(value) =
+                        self.pty_access(fd(a)?, cyxia_posix::tty_job_control::Access::Read)?
+                {
+                    return Ok(value);
+                }
                 let result = self.linux_read(fs, fd(a)?, &mut bytes[..n.min(1024)]);
                 if let Ok(n) = result {
                     self.copy_to(b, &bytes[..n])?;
@@ -1431,6 +1514,12 @@ impl Runner {
                 let n = count(c)?;
                 self.validate(b, n, false)?;
                 let descriptor = fd(a)?;
+                if n != 0
+                    && let Some(value) =
+                        self.pty_access(descriptor, cyxia_posix::tty_job_control::Access::Write)?
+                {
+                    return Ok(value);
+                }
                 if self.process.is_ramfs_file(descriptor)? {
                     let result = self.ramfs_write_from_user(fs, descriptor, b, n);
                     return self.socket_wait(descriptor, true, a, result);
@@ -1447,11 +1536,7 @@ impl Runner {
                 let result = self.linux_write(fs, fd(a)?, &bytes[..n]);
                 self.socket_wait(fd(a)?, true, a, result)
             }
-            Call::Readv | Call::Writev => {
-                let writing = call == Call::Writev;
-                let result = self.vector_io(fs, fd(a)?, b, c, writing);
-                self.socket_wait(fd(a)?, writing, a, result)
-            }
+            Call::Readv | Call::Writev => self.vector_io(fs, fd(a)?, b, c, call == Call::Writev),
             Call::Exit => {
                 self.thread_exit(fs, ledger, ipc, (a & 255) as u32);
                 Ok(0)

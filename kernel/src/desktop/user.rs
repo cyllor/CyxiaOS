@@ -623,10 +623,20 @@ impl Runner {
             let binding = self.thread.retry_descriptor.take();
             self.thread.retry_syscall = false;
             if let Some((descriptor, identity)) = binding {
-                self.process
-                    .validate_description_identity(descriptor, identity)?;
+                if let Err(error) = self
+                    .process
+                    .validate_description_identity(descriptor, identity)
+                {
+                    self.thread.pty_read = None;
+                    return Err(error);
+                }
+            } else {
+                self.thread.pty_read = None;
             }
             let result = self.linux_syscall(fs, ledger, ipc);
+            if !self.thread.retry_syscall {
+                self.thread.pty_read = None;
+            }
             objects::table().observe_filesystem(fs);
             #[cfg(feature = "abi-trace")]
             if self.status.pid > 1 {
@@ -2054,6 +2064,8 @@ impl Supervisor {
         }
         let time_ns = now_ns();
         let time = time_ns / 1_000_000;
+        #[cfg(feature = "ported")]
+        self.refresh_job_control(true);
         #[cfg(feature = "ported")]
         objects::table().expire_timers(|| time_ns);
         #[cfg(feature = "graphics")]

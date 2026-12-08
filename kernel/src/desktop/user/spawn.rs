@@ -427,7 +427,11 @@ impl Supervisor {
             },
             Request::Identity(request) => self.process_identity_operation(parent, request),
         };
-        self.runners[parent].supervisor_result(tid, result);
+        // A deferred terminal-state operation can discover that its caller
+        // became background and hand its replay to Wait::Signal instead.
+        if self.runners[parent].lifecycle_waiter(tid) {
+            self.runners[parent].supervisor_result(tid, result);
+        }
     }
     /// Preflight under the supervisor's exclusive ownership. No receipt is
     /// published until the child owns all of its memory and descriptors.
@@ -485,12 +489,16 @@ impl Supervisor {
             change: None,
         });
         super::ai::record(super::ai::Domain::SpawnReceipt, |c| c.grant(1));
+        self.refresh_job_control(false);
     }
     /// Freeze terminal outcomes while their Runner still owns the old PID.
     /// CPU0 calls this before any slot reuse, as well as during normal collection.
     /// No usercopy or scheduling occurs here; only the first publication sends
     /// SIGCHLD, and each removed receipt releases its one accounting charge.
     pub(super) fn publish_child_exits(&mut self) {
+        // Detect lost living-parent links before receipt cleanup rewrites
+        // parent_pid or a subsequent launch reuses a terminated Runner slot.
+        self.refresh_job_control(true);
         for receipt in &mut self.children.receipts {
             let Some(child) = receipt else {
                 continue;

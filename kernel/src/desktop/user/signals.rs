@@ -18,6 +18,7 @@ pub(super) struct Request {
 enum Target {
     Process(u32),
     Group(u32),
+    TerminalGroup { session: u32, group: u32 },
 }
 
 impl Thread {
@@ -82,6 +83,13 @@ impl Runner {
             .job
             .stop(signal)
             .expect("default stop signal");
+        // Linux restarts a terminal read after a job-control stop. Retain the
+        // original syscall and OFD binding, but start MIN/TIME again when the
+        // read actually re-enters; suspended wall time is not its new timeout.
+        self.thread.pty_read = None;
+        for thread in &mut self.threads.parked {
+            thread.pty_read = None;
+        }
         self.threads.shared.idle_wait = None;
         if self.threads.shared.dispatch.take().is_some() {
             super::ai::record(super::ai::Domain::CpuThread, |c| c.cancelled());
@@ -92,20 +100,74 @@ impl Runner {
     /// Inspect before wake() can replace an unfinished wait with EINTR. A
     /// blocked or caught stop signal is left to normal mask/handler processing.
     pub(super) fn stop_pending_thread(&mut self, slot: usize) -> bool {
-        if let Some(Delivery::Stop(signal)) = self
-            .thread_at(slot)
-            .signals
-            .next(&self.threads.shared.actions)
-        {
-            self.thread_at_mut(slot)
+        let orphaned = self.threads.shared.job.orphaned();
+        loop {
+            match self
+                .thread_at(slot)
                 .signals
-                .consume(signal)
-                .expect("pending stop");
-            self.stop_job(signal);
-            true
-        } else {
-            false
+                .next_for_group(&self.threads.shared.actions, orphaned)
+            {
+                Some(Delivery::Ignore(signal)) => {
+                    // Discard before wake() can turn an unfinished I/O into
+                    // EINTR merely because an ignored signal (including an
+                    // orphan-suppressed stop) happened to be pending.
+                    self.thread_at_mut(slot)
+                        .signals
+                        .consume(signal)
+                        .expect("pending stop");
+                }
+                Some(Delivery::Stop(signal)) => {
+                    self.thread_at_mut(slot)
+                        .signals
+                        .consume(signal)
+                        .expect("pending stop");
+                    self.stop_job(signal);
+                    return true;
+                }
+                _ => return false,
+            }
         }
+    }
+
+    /// A controlling-terminal access generates a signal for the caller's
+    /// entire protected session/group. This is not an explicit kill(2): UID
+    /// checks cannot prevent the terminal from stopping mixed-UID group members.
+    /// No byte or terminal state has changed before this deferred operation.
+    pub(super) fn request_terminal_group_signal(
+        &mut self,
+        descriptor: i32,
+        session: u32,
+        group: u32,
+        signal: u32,
+    ) -> Result<u64, Errno> {
+        if !matches!(signal, 21 | 22) {
+            return Err(Errno::Inval);
+        }
+        if self.pending_signal.is_some() {
+            return Err(Errno::Again);
+        }
+        let caller = self.identity.ok_or(Errno::Io)?;
+        if caller.session() != session || caller.group() != group || caller.terminal_detached() {
+            return Err(Errno::Notty);
+        }
+        let handle = self.process.pty(descriptor)?.ok_or(Errno::Notty)?;
+        let owner = self.process.backend_owner(descriptor)?;
+        if handle & 1 == 0 || super::pty::inspect(|p| p.session(owner, handle))? != session {
+            return Err(Errno::Notty);
+        }
+        let identity = self.process.description_identity(descriptor)?;
+        self.thread.context.restart_syscall()?;
+        self.thread.retry_syscall = true;
+        self.thread.retry_descriptor = Some((descriptor, identity));
+        self.pending_signal = Some(Request {
+            tid: self.thread.tid,
+            target: Target::TerminalGroup { session, group },
+            signal,
+        });
+        self.block(Wait::Signal);
+        // Preserve arg0 of the rewound syscall. No fabricated successful read
+        // or ioctl completion is published while the process is stopped.
+        Ok(descriptor as u64)
     }
 
     /// Cross-process lookup belongs to the supervisor after all AP contexts
@@ -280,7 +342,10 @@ impl Runner {
         // ppoll signal may become ignored before this delivery; in that case
         // restore the original mask before any user instruction can execute.
         for _ in 0..=signal::COUNT {
-            match self.thread.signals.next(&self.threads.shared.actions) {
+            match self.thread.signals.next_for_group(
+                &self.threads.shared.actions,
+                self.threads.shared.job.orphaned(),
+            ) {
                 None => {
                     if self.thread.poll_saved_mask.is_some() {
                         self.thread.restore_poll_mask();
@@ -307,7 +372,6 @@ impl Runner {
                     action,
                     info,
                 }) => {
-                    self.thread.signals.can_enter()?;
                     self.validate(action.handler, process_arch::INSTRUCTION_ALIGNMENT, false)?;
                     self.validate(action.restorer, process_arch::INSTRUCTION_ALIGNMENT, false)?;
                     let address = process_arch::signal_frame_address(
@@ -336,7 +400,6 @@ impl Runner {
                         &mut self.threads.shared.actions,
                         signal,
                         address,
-                        self.thread.context.tls(),
                         process_arch::IMAGE_ABI,
                     )?;
                     // The handler runs under the temporary mask plus its
@@ -365,19 +428,18 @@ impl Runner {
     /// SIGSEGV, not resume the restorer with a fabricated syscall error value.
     pub(super) fn signal_return(&mut self) -> Result<u64, Errno> {
         let address = self.thread.context.signal_return_address()?;
-        let tls = self.thread.signals.frame_tls(address)?;
         let mut bytes = [0; FRAME_BYTES];
         self.copy_from(address, &mut bytes)?;
-        let (context, mask, stack) = self
-            .thread
-            .context
-            .restore_signal_frame(&bytes, address, tls)?;
+        let (context, mask, stack) = self.thread.context.restore_signal_frame(&bytes, address)?;
         if stack.size != 0 {
             self.validate(stack.base, super::count(stack.size)?, true)?;
         }
         self.validate(context.pc(), process_arch::INSTRUCTION_ALIGNMENT, false)?;
         self.validate(context.sp().checked_sub(1).ok_or(Errno::Fault)?, 1, true)?;
-        self.thread.signals.leave(address, mask)?;
+        // All user-context and mapping checks precede the commit. Linux libc
+        // may leave inner handlers through siglongjmp, so a private LIFO token
+        // cannot determine whether this valid outer user context may return.
+        self.thread.signals.set_mask(mask);
         self.thread.alt_stack = stack;
         self.thread.context = context;
         Ok(self.thread.context.result())
@@ -385,6 +447,26 @@ impl Runner {
 }
 
 impl Supervisor {
+    pub(super) fn signal_session_group(&mut self, session: u32, group: u32, signal: u32) {
+        for target in self.runners.iter_mut().filter(|runner| {
+            runner.status.state.active()
+                && runner.linux
+                && runner.identity.is_some_and(|identity| {
+                    identity.session() == session && identity.group() == group
+                })
+        }) {
+            target
+                .raise_process_signal(
+                    signal,
+                    Info {
+                        code: 128,
+                        ..Info::EMPTY
+                    },
+                )
+                .expect("bounded standard terminal signal");
+        }
+    }
+
     /// Called only by CPU0 after the parallel phase has drained every root and
     /// restored every Runner. No user process runs between validation, enqueue,
     /// and completion; a cancelled origin must not send a deferred signal.
@@ -405,6 +487,25 @@ impl Supervisor {
         {
             return;
         }
+        if let Target::TerminalGroup { session, group } = request.target {
+            // Group identity was captured at the actual terminal-access gate,
+            // just like input-generated PTY signals. Later foreground changes
+            // and setpgid cannot retarget this already-generated obligation.
+            self.signal_session_group(session, group, request.signal);
+            let runner = &mut self.runners[origin];
+            for thread in
+                core::iter::once(&mut runner.thread).chain(runner.threads.parked.iter_mut())
+            {
+                if thread.active && thread.tid == request.tid {
+                    thread.waiting = None;
+                    thread.ready_since = super::now();
+                    runner.status.wakeups = runner.status.wakeups.saturating_add(1);
+                    break;
+                }
+            }
+            runner.refresh_thread_state();
+            return;
+        }
         let sender_pid = sender.status.pid;
         let sender_credentials = *sender.process.credentials();
         let sender_session = sender.identity.and_then(|identity| identity.getsid(0).ok());
@@ -418,6 +519,7 @@ impl Supervisor {
                     Target::Group(group) => runner
                         .identity
                         .is_some_and(|identity| identity.getpgid(0) == Ok(group)),
+                    Target::TerminalGroup { .. } => false,
                 }
         }) {
             found = true;

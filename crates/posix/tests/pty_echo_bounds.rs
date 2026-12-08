@@ -50,7 +50,8 @@ fn transformed_kill_needs_four_bytes_not_three() {
     assert_eq!(p.read(10, m, &mut output), Ok(CAPACITY - 3));
     assert_eq!(p.write(10, m, b"\n"), Ok(1));
     assert_eq!(p.read(10, m, &mut output), Ok(4));
-    assert_eq!(&output[..4], b"\r\n\r\n");
+    // ECHOCTL quotes the configured NL KILL byte; ECHOK adds a real newline.
+    assert_eq!(&output[..4], b"^J\r\n");
     t.cc[3] = 21;
     p.set_termios(10, s, t, false, false).unwrap();
     p.write(10, m, b"ok\n").unwrap();

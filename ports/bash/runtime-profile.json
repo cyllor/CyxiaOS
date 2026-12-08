@@ -44,23 +44,23 @@
   "source_files": [
     {
       "path": "crates/posix/src/devfd.rs",
-      "sha256": "e5ed3dede7aa6ed30c735e6de968388d9767165d6943e1856de96ed0cefa0f0e"
+      "sha256": "d9161762fe6a0d5ec4bc56ac225d3ef287e710af82e541567816c9effc1ee6cd"
     },
     {
       "path": "crates/posix/src/lib.rs",
-      "sha256": "53a4d71ff9c026f7ee5bf59892113b5b87a55c7e23b6b72fb58a6bae98320909"
+      "sha256": "04dadaf4a9d1a68bdffefd007e220fa43ef8321e05ea5728f00c79705f6ef493"
     },
     {
       "path": "kernel/src/desktop/user/files.rs",
-      "sha256": "5acff6f79e825e957cba5cc79f1c3574fd3844be54c9fd21d9a2e6ec201cb8d6"
+      "sha256": "29467239ec13573f0911d9566042e32b9e244467b12922b775b4d262affb5f4e"
     },
     {
       "path": "kernel/src/desktop/user/linux.rs",
-      "sha256": "df8e4010f932d09cc04dfb6e935ab0cf8eb58e1db39706e0cfd27e8cc154cbf4"
+      "sha256": "5fa0c03274b124bc3271bba0e707b6ddf627a6818c1842b643fae732668407de"
     },
     {
       "path": "kernel/src/desktop/user/shared_memory.rs",
-      "sha256": "19de645fcc304bf7db48a5354210b3620a4da35fbf91554cb05626e2c5a934d5"
+      "sha256": "d98ad1f7f481eb9a825c76343a215bedad5c2c64343c70b2918ff5aaef491efc"
     },
     {
       "path": "kernel/src/desktop/memory/shared_memory.rs",

@@ -271,6 +271,8 @@ impl Supervisor {
                 // permanently oldest candidate and CPU0 never rotates.
                 runner.thread.ready_since = now();
                 self.report_dispatch(choice.index, out);
+                #[cfg(feature = "ported")]
+                self.refresh_job_control(true);
             }
             return;
         }
@@ -299,6 +301,8 @@ impl Supervisor {
             } else {
                 ai::record(AiDomain::CpuProcess, |c| c.cancelled());
                 self.report_dispatch(choice.index, out);
+                #[cfg(feature = "ported")]
+                self.refresh_job_control(true);
             }
         }
         // Publication starts only after every root and signal frame is complete.
@@ -447,6 +451,8 @@ impl Supervisor {
             outcomes[index] = Some((exit, entered, elapsed));
         }
         // Restore every runner before a completion can address another process.
+        #[cfg(feature = "ported")]
+        self.refresh_job_control(true);
         for index in 0..PHASE_SLOTS {
             let Some(choice) = choices[index] else {
                 continue;
@@ -464,6 +470,8 @@ impl Supervisor {
             );
             runner.record_selection(choice, entered);
             self.report_dispatch(choice.index, out);
+            #[cfg(feature = "ported")]
+            self.refresh_job_control(true);
         }
     }
 }

@@ -545,7 +545,11 @@ impl Context {
     pub fn signal_return_address(&self) -> Result<u64, Errno> {
         #[cfg(target_arch = "aarch64")]
         {
-            Ok(self.sp())
+            if self.sp().is_multiple_of(16) {
+                Ok(self.sp())
+            } else {
+                Err(Errno::Fault)
+            }
         }
         #[cfg(target_arch = "x86_64")]
         {
@@ -674,8 +678,10 @@ impl Context {
         &self,
         bytes: &[u8; SIGNAL_FRAME_BYTES],
         address: u64,
-        tls: u64,
     ) -> Result<(Self, u64, cyxia_posix::signal::AltStack), Errno> {
+        // Neither admitted Linux ucontext carries a TLS base. Preserve the
+        // current protected thread value, including legitimate handler updates.
+        let tls = self.tls();
         #[cfg(target_arch = "aarch64")]
         {
             let (state, mask) = cyxia_posix::signal::decode_frame(bytes)?;

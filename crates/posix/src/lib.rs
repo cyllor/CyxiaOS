@@ -34,6 +34,7 @@ pub mod runtime_directory;
 pub mod signal;
 pub mod spawn;
 pub mod timerfd;
+pub mod tty_job_control;
 pub mod unix;
 pub mod usermem;
 pub mod vm;

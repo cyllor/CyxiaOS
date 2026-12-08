@@ -60,8 +60,9 @@ def stage_summary(stages):
     return dict(status=status, total=len(STAGES), counts=counts, stages=rows)
 
 
-def configure_terminal(fd):
+def configure_terminal(fd, *, tostop=False):
     """Only explicit, implemented line-discipline flags enter SSH tty modes."""
+    require(type(tostop) is bool, "invalid terminal TOSTOP request")
     attrs = termios.tcgetattr(fd)
     cc = [b"\0"] * len(attrs[6])
     for index, value in ((termios.VINTR, 3), (termios.VQUIT, 28), (termios.VERASE, 8),
@@ -72,7 +73,7 @@ def configure_terminal(fd):
                      [termios.ICRNL, termios.OPOST | termios.ONLCR,
                       termios.CS8 | termios.CREAD | termios.HUPCL,
                       termios.ICANON | termios.ISIG | termios.ECHO | termios.ECHOE |
-                      termios.ECHOK | termios.ECHOCTL,
+                      termios.ECHOK | termios.ECHOCTL | (termios.TOSTOP if tostop else 0),
                       termios.B19200, termios.B19200, cc])
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
 
@@ -148,7 +149,7 @@ def tty_identity(data, nonce, shell):
 
 class PtyClient:
     """One bounded host controller; stdout and all typed input are retained."""
-    def __init__(self, argv, console, directory, env, *, terminal_owner=None, **popen_kwargs):
+    def __init__(self, argv, console, directory, env, *, terminal_owner=None, tostop=False, **popen_kwargs):
         self.directory = Path(directory)
         self.directory.mkdir()
         self.console = console
@@ -156,12 +157,13 @@ class PtyClient:
         self.stderr = bytearray()
         self.input = bytearray()
         self.events = []
+        self.tostop = tostop
         self.started = time.monotonic()
         self.master, slave = os.openpty()
         self.closed = set()
         self.process = None
         try:
-            configure_terminal(slave)
+            configure_terminal(slave, tostop=tostop)
             if terminal_owner is not None:
                 os.fchown(slave, *terminal_owner)
                 os.fchmod(slave, 0o600)

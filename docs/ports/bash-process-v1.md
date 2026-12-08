@@ -5,6 +5,13 @@ separately in [bash-validation.md](bash-validation.md). No G0/G1, unified-produc
 desktop, or general Linux compatibility
 acceptance is asserted by this document.
 
+The original Bash validation records retain their own source identities. Later
+process-group, terminal and signal-return changes are described in
+[openssh-job-control.md](openssh-job-control.md), with the current increment's
+commands and source-bound results in
+[posix-job-control-phase2.md](posix-job-control-phase2.md). Earlier Bash or
+OpenSSH reports do not certify that later source.
+
 ## Scope and authority
 
 This slice supports a source rebuild of GNU Bash 5.3.20 with the existing static
@@ -40,8 +47,8 @@ phase drains, under the existing supervisor's sole ownership.
 | Exec inputs | Owned copies of the existing bounded argv/env vectors and 4096-byte combined string pool; 96-byte path buffer. A nonempty argv[0] is required by this initial loader profile. |
 | Exec shape | Single live leader thread; multi-thread de-threading is explicitly unsupported. |
 | Exec staging | Requires one spare pinned runner slot and sufficient backing for old and new images concurrently. Exhaustion fails before the old image changes. |
-| Identity | Fresh launch establishes PID/PGRP/SID; fork and spawn inherit PGRP/SID; exec retains them. Self queries and bounded self-group changes use actual state. Cross-process group operations remain unsupported. |
-| Wait | Existing child receipts, positive PID or -1 selection, normal exit/signal result and WNOHANG. Stop/continue and process-group waits remain separate work. |
+| Identity | Fresh launch establishes PID/PGRP/SID; fork and spawn inherit PGRP/SID; exec retains them. The subsequent job-control contract adds protected cross-process queries and bounded self/child group changes. |
+| Wait | Existing child receipts preserve normal exit/signal results and WNOHANG. The subsequent job-control contract adds process-group selection, WUNTRACED and WCONTINUED without consuming a live child's terminal receipt. |
 
 ## Fork publication and rollback
 
@@ -59,10 +66,11 @@ phase drains, under the existing supervisor's sole ownership.
 6. Publish the prepared address space and child receipt. Reclaim a failed
    candidate without changing the parent's memory or descriptor table.
 
-The child inherits signal dispositions and the caller's mask/active signal
-frame chain, but not pending signals. Inheriting an active frame chain is
-necessary when fork occurs inside a signal handler. Child clear-tid and syscall
-retry ownership are reset. Fork does not change foreground focus.
+The child inherits signal dispositions and the caller's mask, but not pending
+signals. Any active Linux signal frames are copied with the private user stack,
+allowing both processes to return from a handler that called fork. There is no
+private active-frame chain to clone. Child clear-tid and syscall retry ownership
+are reset. Fork does not change foreground focus.
 
 ## Exec transaction and identity
 
@@ -87,11 +95,25 @@ The retired slot's PID becomes zero, preventing a stale slot from masquerading
 as an exited instance of the still-running PID.
 
 Exec restores caught signal handlers to default, retains ignored signals,
-preserves pending signals and the mask, clears old signal-frame/alternate-stack
-state, and initializes a new CRT context/TLS state. `ENOENT`, `EACCES`, `ENOEXEC`,
-input bounds, resource exhaustion and loader failures preserve the old image.
+preserves pending signals and the mask, replaces the mappings containing old
+user signal frames, resets the alternate-stack descriptor, and initializes a
+new CRT context/TLS state. No private active-frame chain survives or needs to be
+cleared. `ENOENT`, `EACCES`, `ENOEXEC`, input bounds, resource exhaustion and
+loader failures preserve the old image.
 An unexpected cleanup invariant failure after commit is fail-stop; it cannot be
 reported as a successful rollback to the old executable.
+
+The current `rt_sigreturn` path validates the complete Linux ABI user frame,
+register and privilege constraints, and PC/SP/alternate-stack mappings before
+committing the mask, alternate stack and context. It preserves the protected
+thread TLS base. Removing the former private four-frame LIFO record allows
+`siglongjmp` to leave a handler without an invisible kernel lifetime obligation;
+invalid return contexts still terminate with `SIGSEGV`. The independent
+eight-stage `signal-unwind-probe` checks repeated normal/alternate-stack jumps,
+nested jumps and normal returns, saved masks, fork inside a handler,
+invalid-context rejection and subsequent normal return. Its native results are
+reported separately in [posix-job-control-phase2.md](posix-job-control-phase2.md),
+not inferred from historical Bash or host results.
 
 ## Bash build and validation contract
 
@@ -118,6 +140,11 @@ Keep Bash job tracking compiled even in the noninteractive profile. The tested
 `wait -n` behavior. Readline, NLS and network redirections may be disabled for
 this first profile. Interactive job control still requires real process groups,
 sessions, terminal foreground ownership and stopped/continued wait states.
+The subsequent OpenSSH workflow uses those actual mechanisms through
+`verify_openssh_service.py --with-job-control`: eight additional Bash cases keep
+the existing seven SSH/SFTP and seven PTY denominators unchanged. This build
+disables readline, so its eight prompt Ctrl-C cycles do not independently prove
+general `siglongjmp`; the signal probe has a separate denominator and evidence.
 
 Autoconf's `/dev/fd` and `/dev/stdin` checks inspect the build host even during
 cross configuration. The recipe must bind explicit target capabilities instead
