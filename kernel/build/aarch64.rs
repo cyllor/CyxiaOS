@@ -294,6 +294,12 @@ pub fn build() {
             "probe",
             "bash",
             "bash-probe",
+            "sshd",
+            "sshd-session",
+            "sshd-auth",
+            "ssh-keygen",
+            "sftp-server",
+            "openssh-probe",
             "xau-probe",
             "x11-probe",
             "x11-inspect",
@@ -410,7 +416,17 @@ pub fn build() {
             if (name == "twm" && openbox) || (name == "openbox" && !openbox) {
                 continue;
             }
-            let image = if matches!(name, "bash" | "bash-probe") {
+            let image = if matches!(
+                name,
+                "bash"
+                    | "bash-probe"
+                    | "sshd"
+                    | "sshd-session"
+                    | "sshd-auth"
+                    | "ssh-keygen"
+                    | "sftp-server"
+                    | "openssh-probe"
+            ) {
                 let variable = format!("CYXIA_{}_ELF", name.replace('-', "_").to_uppercase());
                 println!("cargo:rerun-if-env-changed={variable}");
                 env::var_os(variable)

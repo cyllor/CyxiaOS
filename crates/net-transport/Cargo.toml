@@ -9,6 +9,7 @@ tls = ["dep:cyxia-contracts", "dep:rustls", "dep:ring", "dep:getrandom", "smoltc
 # Bounded native Ethernet/IPv4/TCP. The TLS feature includes the SEC-N
 # NativeSocket implementation over this stack.
 smoltcp = ["dep:smoltcp", "dep:cyxia-driver-virtio"]
+dhcpv4 = ["smoltcp", "smoltcp/socket-dhcpv4"]
 
 [[test]]
 name = "virtio_custody"
@@ -16,6 +17,10 @@ required-features = ["smoltcp"]
 
 [[test]]
 name = "tcp_contract"
+required-features = ["smoltcp"]
+
+[[test]]
+name = "app_net_pending"
 required-features = ["smoltcp"]
 
 [dependencies]
@@ -27,4 +32,5 @@ ring = { version = "=0.17.14", default-features = false, features = ["alloc", "l
 getrandom = { version = "=0.2.17", default-features = false, features = ["custom"], optional = true }
 
 [dev-dependencies]
+cyxia-posix = { path = "../posix", features = ["inet-sockets"] }
 cyxia-kernel-core = { path = "../kernel-core" }

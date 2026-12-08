@@ -4,8 +4,9 @@
 //! <https://github.com/torvalds/linux/blob/v6.12/arch/arm64/include/uapi/asm/sigcontext.h>
 //! <https://github.com/torvalds/linux/blob/v6.12/arch/arm64/include/uapi/asm/ucontext.h>
 //! The shipped musl 1.2.6 aarch64 bits/signal.h agrees with these offsets.
-//! Bounded per-thread alternate stacks; x86 handler syscall restart, no job control,
-//! SVE/SME, or siglongjmp. Sigreturn restores a validated uc_stack descriptor.
+//! Bounded per-thread alternate stacks and handler syscall restart. Stop/continue
+//! state and child notifications belong to the process supervisor; no SVE/SME or
+//! siglongjmp. Sigreturn restores a validated uc_stack descriptor.
 //! Each realtime signal has one pending slot; overflow returns Again, never
 //! silently coalesces. Standard signals coalesce as required by their ABI.
 use crate::Errno;
@@ -19,8 +20,7 @@ pub const SA_RESTART: u64 = 0x10000000;
 pub const SA_RESTORER: u64 = 0x04000000;
 pub const SA_NODEFER: u64 = 0x40000000;
 pub const SA_RESETHAND: u64 = 0x80000000;
-// No job-control stop notifications exist yet; this flag suppresses such
-// notifications and is retained in the action for later child-process support.
+// The process supervisor suppresses stop/continue notifications for this flag.
 pub const SUPPORTED_FLAGS: u64 =
     SA_NOCLDSTOP | SA_SIGINFO | SA_RESTORER | SA_NODEFER | SA_RESETHAND | SA_ONSTACK;
 pub const MINSIGSTKSZ: u64 = 6144;
@@ -87,15 +87,10 @@ impl Action {
         self.validate_for(crate::ImageAbi::Aarch64)
     }
     pub fn validate_for(self, abi: crate::ImageAbi) -> Result<(), Errno> {
-        // SIG_DFL/SIG_IGN never invoke a returning handler, so retaining
-        // SA_RESTART creates no syscall-restart obligation. Returning handlers
-        // support it on x86 only, where the kernel saves a replayable context.
-        let supported = SUPPORTED_FLAGS
-            | if self.handler <= 1 || abi == crate::ImageAbi::X86_64 {
-                SA_RESTART
-            } else {
-                0
-            };
+        // Both supported Linux ISAs preserve the interrupted syscall number,
+        // arguments and instruction address in the handler's saved context.
+        // Only unfinished restartable waits replay; ppoll remains EINTR.
+        let supported = SUPPORTED_FLAGS | SA_RESTART;
         if self.flags & !supported != 0
             || (self.handler > 1
                 && (!user_pc_for(self.handler, abi)
@@ -108,15 +103,12 @@ impl Action {
     }
 }
 
-/// Calls whose interrupted, unfinished waits may replay after an x86 handler.
+/// Calls whose interrupted, unfinished waits may replay after a caught handler.
 /// This is eligibility, not an instruction to replay a completed operation.
 /// In particular, timed futex waits need restart-block semantics and remain
 /// EINTR after a caught signal, just like poll/epoll and nanosleep.
 pub fn restartable_syscall(abi: crate::ImageAbi, number: u64, args: [u64; 6]) -> bool {
     use crate::linux_abi::{Call, decode};
-    if abi != crate::ImageAbi::X86_64 {
-        return false;
-    }
     let Ok(call) = decode(abi, number, args) else {
         return false;
     };
@@ -245,6 +237,7 @@ impl Info {
 pub enum Delivery {
     Ignore(u32),
     Terminate(u32),
+    Stop(u32),
     Handler {
         signal: u32,
         action: Action,
@@ -405,9 +398,7 @@ impl Signals {
         forced: bool,
     ) -> Result<(), Errno> {
         let i = index(signal)?;
-        if (18..=22).contains(&signal) {
-            return Err(Errno::Nosys);
-        }
+        self.cancel_opposite_job_signals(signal);
         let bit = 1u64 << i;
         if !forced
             && (actions.actions[i].handler == 1
@@ -446,6 +437,7 @@ impl Signals {
         Some(match action.handler {
             1 => Delivery::Ignore(signal),
             0 if default_ignored(signal) => Delivery::Ignore(signal),
+            0 if (19..=22).contains(&signal) => Delivery::Stop(signal),
             0 => Delivery::Terminate(signal),
             _ => Delivery::Handler {
                 signal,
@@ -472,6 +464,18 @@ impl Signals {
         self.forced &= !(1 << i);
         self.infos[i] = Info::EMPTY;
         Ok(())
+    }
+    /// A process supervisor applies this to every thread and shared queue at
+    /// generation, including ignored or blocked SIGCONT. It must also perform
+    /// the process-wide resume; changing a pending bitmap is insufficient.
+    pub fn cancel_opposite_job_signals(&mut self, signal: u32) {
+        if signal == 18 {
+            for stop in 19..=22 {
+                let _ = self.consume(stop);
+            }
+        } else if (19..=22).contains(&signal) {
+            let _ = self.consume(18);
+        }
     }
     pub fn can_enter(&self) -> Result<(), Errno> {
         if self.depth == MAX_FRAMES {
@@ -541,7 +545,7 @@ fn index(signal: u32) -> Result<usize, Errno> {
     }
 }
 fn default_ignored(signal: u32) -> bool {
-    matches!(signal, 17 | 23 | 28)
+    matches!(signal, 17 | 18 | 23 | 28)
 }
 fn user_pc(pc: u64) -> bool {
     pc != 0 && pc < (1u64 << 48) && pc.is_multiple_of(4)
@@ -884,7 +888,11 @@ mod tests {
             };
             assert_eq!(Action::decode(&action.encode()), Ok(action));
         }
-        for flags in [SA_RESTART, 2, 1u64 << 63] {
+        assert_eq!(
+            Action::decode(&handler(SA_RESTART).encode()),
+            Ok(handler(SA_RESTART))
+        );
+        for flags in [2, 1u64 << 63] {
             assert_eq!(signals.set_action(11, handler(flags)), Err(Errno::Inval));
         }
         for action in [
@@ -983,11 +991,16 @@ mod tests {
         let mut encoded = action.encode();
         put64(&mut encoded, 8, 0xffff_ffff_8400_0004);
         assert_eq!(Action::decode(&encoded), Ok(action));
+        put64(&mut encoded, 8, 0xffff_ffff_9400_0004);
+        assert_eq!(
+            Action::decode(&encoded),
+            Ok(handler(SA_SIGINFO | SA_RESETHAND | SA_RESTART))
+        );
         for flags in [
             0xffff_ffff_0400_0004,
             0x0000_0001_8400_0004,
             0xffff_fffe_8400_0004,
-            0xffff_ffff_9400_0004,
+            0xffff_ffff_9400_0006,
         ] {
             put64(&mut encoded, 8, flags);
             assert_eq!(Action::decode(&encoded), Err(Errno::Inval));
@@ -1043,9 +1056,45 @@ mod tests {
             assert_eq!(signals.raise(number, Info::EMPTY, false), Err(Errno::Again));
         }
         assert_eq!(signals.pending().count_ones(), 33);
-        for number in 18..=22 {
-            assert_eq!(signals.raise(number, Info::EMPTY, false), Err(Errno::Nosys));
+    }
+
+    #[test]
+    fn default_stop_is_real_and_cont_generation_cancels_every_stop() {
+        let actions = Actions::new();
+        let mut signals = Signals::new();
+        for number in 19..=22 {
+            signals.raise(&actions, number, Info::EMPTY, false).unwrap();
         }
+        assert_eq!(signals.next(&actions), Some(Delivery::Stop(19)));
+        // Default-ignored CONT still has generation side effects.
+        signals.raise(&actions, 18, Info::EMPTY, false).unwrap();
+        assert_eq!(signals.pending(), 0);
+        assert_eq!(signals.next(&actions), None);
+    }
+
+    #[test]
+    fn caught_and_blocked_job_signals_keep_disposition_and_mask_contracts() {
+        let mut actions = Actions::new();
+        actions.set_action(20, handler(0)).unwrap();
+        actions.set_action(18, handler(0)).unwrap();
+        let mut signals = Signals::new();
+        signals.set_mask((1 << 17) | (1 << 19));
+        signals.raise(&actions, 20, Info::EMPTY, false).unwrap();
+        assert!(!signals.ready());
+        signals.raise(&actions, 18, Info::EMPTY, false).unwrap();
+        assert_eq!(signals.pending(), 1 << 17);
+        signals.raise(&actions, 19, Info::EMPTY, false).unwrap();
+        assert_eq!(signals.pending(), 1 << 18);
+        assert_eq!(signals.next(&actions), Some(Delivery::Stop(19)));
+        signals.consume(19).unwrap();
+        signals.set_mask(0);
+        signals.raise(&actions, 20, Info::EMPTY, false).unwrap();
+        assert!(matches!(
+            signals.next(&actions),
+            Some(Delivery::Handler { signal: 20, .. })
+        ));
+        signals.raise(&actions, 9, Info::EMPTY, false).unwrap();
+        assert_eq!(signals.next(&actions), Some(Delivery::Terminate(9)));
     }
 
     #[test]

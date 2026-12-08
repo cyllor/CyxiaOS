@@ -159,6 +159,9 @@ impl Supervisor {
             return Err(Errno::Intr);
         }
         self.runners[parent].lifecycle_supported()?;
+        if self.runners[parent].process.process_creation_denied() {
+            return Err(Errno::Again);
+        }
         let parent_pid = self.runners[parent].status.pid;
         let receipt = self.admit_child_receipt(attempt)?;
         // A fork does not transfer foreground-terminal ownership to its child.
@@ -205,6 +208,7 @@ impl Supervisor {
             child.arena.clear();
             child.thread.context = context;
             child.thread.signals = source.thread.signals.for_fork();
+            child.real_timer = source.real_timer.for_fork();
             child.thread.alt_stack = source.thread.alt_stack;
             // start() has already reset retry state, clear_tid, parked threads
             // and process-pending signals. Only the calling thread survives.
@@ -213,6 +217,15 @@ impl Supervisor {
             child.threads.shared.actions = source.threads.shared.actions.for_fork();
             child.identity = Some(identity);
             child.linux = true;
+            #[cfg(feature = "openssh-server")]
+            {
+                // Accepted connections are inherited OFD capabilities. A server
+                // child receives no new-listener or outbound creation authority.
+                child.network_authority = match source.network_authority {
+                    crate::network::NativeNetAuthority::LoopbackProbe => source.network_authority,
+                    _ => crate::network::NativeNetAuthority::None,
+                };
+            }
             child.tee_stderr = source.tee_stderr;
             child.status.parent_pid = parent_pid;
             #[cfg(target_arch = "x86_64")]
@@ -247,6 +260,10 @@ impl Supervisor {
         let info = self.runners[origin].resolved_stat(fs, resolved)?;
         if info.mode & 0o170000 != 0o100000 || info.mode & 0o111 == 0 {
             return Err(Errno::Access);
+        }
+        self.runners[origin].process.check_access(info, 1, false)?;
+        if info.mode & 0o6000 != 0 {
+            return Err(Errno::Opnotsupp);
         }
         // This source-port slice only admits the pinned immutable ELF catalog.
         // An existing executable script receives ENOEXEC, which permits Bash's
@@ -290,6 +307,7 @@ impl Supervisor {
                 &plan,
                 super::super::exec_memory::StackInput {
                     random,
+                    credentials: *target.process.credentials(),
                     argv: &args[..request.argc],
                     envp: &env[..request.envc],
                     execfn: actual_path.as_bytes(),
@@ -301,11 +319,20 @@ impl Supervisor {
             }
             target.thread.context = Context::initialize(plan.entry, sp, true)?;
             target.thread.signals = source.thread.signals.for_exec();
+            target.real_timer = source.real_timer.for_exec();
             target.threads.shared.pending = source.threads.shared.pending.for_exec();
             target.threads.shared.actions = source.threads.shared.actions.for_exec();
+            target.threads.shared.job = source.threads.shared.job;
             // The reset candidate has a disabled alt stack, cleared clear_tid,
             // no retry state and no parked sibling. TLS starts at the ELF CRT.
             target.linux = true;
+            #[cfg(feature = "openssh-server")]
+            {
+                target.network_authority = match *actual_path {
+                    "/bin/sshd" | "/bin/openssh-probe" => source.network_authority,
+                    _ => crate::network::NativeNetAuthority::None,
+                };
+            }
             target.tee_stderr = source.tee_stderr;
             #[cfg(target_arch = "x86_64")]
             target.prepare_space()?;

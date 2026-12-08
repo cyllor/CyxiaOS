@@ -27,7 +27,7 @@ DESKTOP_FEATURES = APPLET_OBJECT_FEATURES | frozenset(('large-memory', 'full-os'
     'mesa-probe', 'smithay-probe', 'smithay-wayland-probe', 'smithay-xdg-probe',
     'smithay-multi-probe', 'smithay-interactive-probe', 'smithay-resize-probe',
     'smithay-dynamic-probe', 'wayland-shm-probe', 'abi-trace'))
-OS_FEATURES = DESKTOP_FEATURES | {'v0302-candidate'}
+OS_FEATURES = DESKTOP_FEATURES | {'v0302-candidate', 'openssh-server'}
 
 def select_features(*, graphics=False, ported=False, extras=()):
     extras = sorted(set(extras))

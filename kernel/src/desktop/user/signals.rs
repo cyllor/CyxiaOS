@@ -10,8 +10,14 @@ use cyxia_posix::signal::{
 #[derive(Clone, Copy)]
 pub(super) struct Request {
     tid: u32,
-    target: u32,
+    target: Target,
     signal: u32,
+}
+
+#[derive(Clone, Copy)]
+enum Target {
+    Process(u32),
+    Group(u32),
 }
 
 impl Thread {
@@ -41,6 +47,67 @@ impl Thread {
 }
 
 impl Runner {
+    pub(super) fn prepare_job_signal(&mut self, signal: u32) {
+        self.threads
+            .shared
+            .pending
+            .cancel_opposite_job_signals(signal);
+        self.thread.signals.cancel_opposite_job_signals(signal);
+        for thread in &mut self.threads.parked {
+            thread.signals.cancel_opposite_job_signals(signal);
+        }
+        match signal {
+            18 => self.threads.shared.job.resume(),
+            9 => self.threads.shared.job.resume_for_kill(),
+            _ => {}
+        }
+        self.threads.shared.idle_wait = None;
+        self.refresh_thread_state();
+    }
+
+    pub(super) fn raise_process_signal(&mut self, signal: u32, info: Info) -> Result<(), Errno> {
+        if signal == 0 || signal as usize > signal::COUNT {
+            return Err(Errno::Inval);
+        }
+        self.prepare_job_signal(signal);
+        self.threads
+            .shared
+            .pending
+            .raise(&self.threads.shared.actions, signal, info, false)
+    }
+
+    fn stop_job(&mut self, signal: u32) {
+        self.threads
+            .shared
+            .job
+            .stop(signal)
+            .expect("default stop signal");
+        self.threads.shared.idle_wait = None;
+        if self.threads.shared.dispatch.take().is_some() {
+            super::ai::record(super::ai::Domain::CpuThread, |c| c.cancelled());
+        }
+        self.refresh_thread_state();
+    }
+
+    /// Inspect before wake() can replace an unfinished wait with EINTR. A
+    /// blocked or caught stop signal is left to normal mask/handler processing.
+    pub(super) fn stop_pending_thread(&mut self, slot: usize) -> bool {
+        if let Some(Delivery::Stop(signal)) = self
+            .thread_at(slot)
+            .signals
+            .next(&self.threads.shared.actions)
+        {
+            self.thread_at_mut(slot)
+                .signals
+                .consume(signal)
+                .expect("pending stop");
+            self.stop_job(signal);
+            true
+        } else {
+            false
+        }
+    }
+
     /// Cross-process lookup belongs to the supervisor after all AP contexts
     /// have returned. This request owns no target references or user pointers.
     pub(super) fn request_process_signal(
@@ -57,7 +124,27 @@ impl Runner {
         }
         self.pending_signal = Some(Request {
             tid: self.thread.tid,
-            target,
+            target: Target::Process(target),
+            signal,
+        });
+        self.block(Wait::Signal);
+        Ok(0)
+    }
+
+    pub(super) fn request_process_group_signal(
+        &mut self,
+        group: u32,
+        signal: u32,
+    ) -> Result<u64, Errno> {
+        if group == 0 || group > i32::MAX as u32 {
+            return Err(Errno::Srch);
+        }
+        if self.pending_signal.is_some() {
+            return Err(Errno::Again);
+        }
+        self.pending_signal = Some(Request {
+            tid: self.thread.tid,
+            target: Target::Group(group),
             signal,
         });
         self.block(Wait::Signal);
@@ -169,7 +256,10 @@ impl Runner {
         info: Info,
         forced: bool,
     ) -> Result<(), Errno> {
-        self.threads.shared.idle_wait = None;
+        if signal == 0 || signal as usize > signal::COUNT {
+            return Err(Errno::Inval);
+        }
+        self.prepare_job_signal(signal);
         self.thread
             .signals
             .raise(&self.threads.shared.actions, signal, info, forced)
@@ -186,14 +276,31 @@ impl Runner {
             .shared
             .pending
             .transfer_ready(&mut self.thread.signals, &self.threads.shared.actions);
-        // At most 64 pending signal numbers; no unbounded ignore-draining loop.
-        for _ in 0..signal::COUNT {
+        // At most 64 signal numbers plus one deferred-mask restoration. A
+        // ppoll signal may become ignored before this delivery; in that case
+        // restore the original mask before any user instruction can execute.
+        for _ in 0..=signal::COUNT {
             match self.thread.signals.next(&self.threads.shared.actions) {
-                None => return Ok(None),
+                None => {
+                    if self.thread.poll_saved_mask.is_some() {
+                        self.thread.restore_poll_mask();
+                        self.threads
+                            .shared
+                            .pending
+                            .transfer_ready(&mut self.thread.signals, &self.threads.shared.actions);
+                        continue;
+                    }
+                    return Ok(None);
+                }
                 Some(Delivery::Ignore(signal)) => self.thread.signals.consume(signal)?,
                 Some(Delivery::Terminate(signal)) => {
                     self.thread.signals.consume(signal)?;
                     return Ok(Some(128 + signal));
+                }
+                Some(Delivery::Stop(signal)) => {
+                    self.thread.signals.consume(signal)?;
+                    self.stop_job(signal);
+                    return Ok(None);
                 }
                 Some(Delivery::Handler {
                     signal,
@@ -213,7 +320,9 @@ impl Runner {
                     self.thread.context.encode_signal_frame(
                         &mut bytes,
                         address,
-                        self.thread.signals.mask(),
+                        self.thread
+                            .poll_saved_mask
+                            .unwrap_or_else(|| self.thread.signals.mask()),
                         signal,
                         info,
                         self.thread.alt_stack,
@@ -230,6 +339,11 @@ impl Runner {
                         self.thread.context.tls(),
                         process_arch::IMAGE_ABI,
                     )?;
+                    // The handler runs under the temporary mask plus its
+                    // action mask. Its saved frame now owns the original mask
+                    // that rt_sigreturn must restore. A nested handler ppoll
+                    // can acquire a fresh obligation without losing this one.
+                    self.thread.poll_saved_mask = None;
                     self.thread.retry_syscall = false;
                     // After a handler, sigreturn re-enters user code and its
                     // restored syscall performs a fresh FD lookup. If delivery
@@ -292,14 +406,31 @@ impl Supervisor {
             return;
         }
         let sender_pid = sender.status.pid;
-        let result = self
-            .runners
-            .iter_mut()
-            .find(|runner| runner.status.pid == request.target && runner.status.state.active())
-            .ok_or(Errno::Srch)
-            .and_then(|target| {
-                // Every supported POSIX process has real/effective/saved UID 0.
-                // Same-UID peers may signal; parenthood authorizes wait only.
+        let sender_credentials = *sender.process.credentials();
+        let sender_session = sender.identity.and_then(|identity| identity.getsid(0).ok());
+        let mut found = false;
+        let mut delivered = false;
+        let mut failure = Errno::Srch;
+        for target in self.runners.iter_mut().filter(|runner| {
+            runner.status.state.active()
+                && match request.target {
+                    Target::Process(pid) => runner.status.pid == pid,
+                    Target::Group(group) => runner
+                        .identity
+                        .is_some_and(|identity| identity.getpgid(0) == Ok(group)),
+                }
+        }) {
+            found = true;
+            let result = (|| {
+                let target_session = target.identity.and_then(|identity| identity.getsid(0).ok());
+                if !sender_credentials.may_signal(
+                    target.process.credentials(),
+                    request.signal,
+                    sender_session.is_some() && sender_session == target_session,
+                ) {
+                    return Err(Errno::Perm);
+                }
+                // Linux file-domain signal permission does not grant native delivery.
                 // Native runners can be queried, but have no Linux delivery
                 // contract: never report successful undeliverable signals.
                 if request.signal == 0 {
@@ -308,18 +439,29 @@ impl Supervisor {
                 if !target.linux {
                     return Err(Errno::Opnotsupp);
                 }
-                target.threads.shared.pending.raise(
-                    &target.threads.shared.actions,
+                target.raise_process_signal(
                     request.signal,
                     Info {
                         code: 0, // SI_USER
                         sender_pid,
                         address: 0,
                     },
-                    false,
                 )?;
                 Ok(0)
-            });
+            })();
+            match result {
+                Ok(_) => delivered = true,
+                Err(error) => failure = error,
+            }
+        }
+        // Group delivery succeeds if at least one permitted member receives
+        // the signal, including an ignored disposition. Permission is checked
+        // independently for every target; a group never upgrades UID authority.
+        let result = if delivered {
+            Ok(0)
+        } else {
+            Err(if found { failure } else { Errno::Srch })
+        };
         self.runners[origin].supervisor_result(request.tid, result);
     }
 }

@@ -76,7 +76,7 @@ pub(crate) struct Instance {
     watches: [Option<Watch>; OPEN_MAX],
     occupied: u128,
     ready: u128,
-    backends: [u128; 4],
+    backends: [u128; 5],
     cursor: usize,
 }
 impl Instance {
@@ -90,7 +90,7 @@ impl Instance {
         watches: [None; OPEN_MAX],
         occupied: 0,
         ready: 0,
-        backends: [0; 4],
+        backends: [0; 5],
         cursor: 0,
     };
     fn live_slots(&self) -> WatchSlots {
@@ -238,6 +238,7 @@ pub enum Source {
     Local { read: bool, write: bool },
     Timer { deadline: Option<u64> },
     Socket { owner: u32, handle: u64 },
+    InetSocket { owner: u32, handle: u64 },
     Pipe { owner: u32, handle: u64 },
     Pty { owner: u32, handle: u64 },
 }
@@ -251,12 +252,14 @@ pub enum Backend {
     Socket,
     Pipe,
     Pty,
+    InetSocket,
 }
 
 fn backend_of(object: Object) -> Option<Backend> {
     Some(match object {
         Object::Epoll(_) => return None,
         Object::Socket(_) => Backend::Socket,
+        Object::InetSocket(_) => Backend::InetSocket,
         Object::Pipe(_) => Backend::Pipe,
         Object::Pty(_) => Backend::Pty,
         _ => Backend::Local,
@@ -273,6 +276,7 @@ fn source(object: Object, owner: u32) -> Result<Source, Errno> {
             deadline: timer.deadline,
         },
         Object::Socket(handle) => Source::Socket { owner, handle },
+        Object::InetSocket(handle) => Source::InetSocket { owner, handle },
         Object::Pipe(handle) => Source::Pipe { owner, handle },
         Object::Pty(handle) => Source::Pty { owner, handle },
         _ => return Err(Errno::Inval),
@@ -477,6 +481,7 @@ impl Process<'_> {
             | Object::Timer(_)
             | Object::Inotify(_)
             | Object::Socket(_)
+            | Object::InetSocket(_)
             | Object::Pipe(_)
             | Object::Pty(_) => {}
             _ => return Err(Errno::Perm),

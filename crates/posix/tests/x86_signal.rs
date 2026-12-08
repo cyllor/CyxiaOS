@@ -57,7 +57,7 @@ fn restart_eligibility_preserves_abi_and_timed_wait_boundaries() {
         args[1] = operation;
         assert!(!restartable_syscall(ImageAbi::X86_64, 202, args));
     }
-    assert!(!restartable_syscall(ImageAbi::Aarch64, 63, [0; 6]));
+    assert!(restartable_syscall(ImageAbi::Aarch64, 63, [0; 6]));
     use cyxia_posix::signal::{Action, SA_RESTART, SA_RESTORER};
     let action = Action {
         handler: 0x100004,
@@ -65,7 +65,7 @@ fn restart_eligibility_preserves_abi_and_timed_wait_boundaries() {
         restorer: 0x100008,
         mask: 0,
     };
-    assert!(action.validate_for(ImageAbi::Aarch64).is_err());
+    assert!(action.validate_for(ImageAbi::Aarch64).is_ok());
     assert!(
         Action {
             flags: action.flags | 0x20,

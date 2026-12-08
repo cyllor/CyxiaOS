@@ -31,6 +31,7 @@ const MAX_GENERATION: u64 = u64::MAX >> SLOT_BITS;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Released {
     Socket { owner: u32, handle: u64 },
+    InetSocket { owner: u32, handle: u64 },
     Pipe { owner: u32, handle: u64 },
     Pty { owner: u32, handle: u64 },
     Memfd { handle: u64 },
@@ -371,6 +372,7 @@ impl OpenDescriptions {
         let owner = entry.owner;
         Ok(match description.object {
             Object::Socket(handle) => Some(Released::Socket { owner, handle }),
+            Object::InetSocket(handle) => Some(Released::InetSocket { owner, handle }),
             Object::Pipe(handle) => Some(Released::Pipe { owner, handle }),
             Object::Pty(handle) => Some(Released::Pty { owner, handle }),
             Object::Memfd(handle) => Some(Released::Memfd { handle }),

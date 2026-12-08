@@ -82,6 +82,30 @@ impl Runner {
         let mut target = [0; cyxia_ai_fs::PATH_BYTES];
         let length = self.path(name_address, &mut name)?;
         let name = core::str::from_utf8(&name[..length]).map_err(|_| Errno::Inval)?;
+        // musl ttyname_r uses this exact descriptor link, then verifies stat.
+        // Only live PTY slaves in the global device scope are exposed here;
+        // this does not create procfs, process-memory links, or reopen aliases.
+        if let Some(number) = name.strip_prefix("/proc/self/fd/") {
+            if !self.process.is_global_root()
+                || number.is_empty()
+                || !number.bytes().all(|b| b.is_ascii_digit())
+            {
+                return Err(Errno::Noent);
+            }
+            let descriptor = number.parse::<i32>().map_err(|_| Errno::Noent)?;
+            let handle = self.process.pty(descriptor)?.ok_or(Errno::Noent)?;
+            if handle & 1 == 0 {
+                return Err(Errno::Noent);
+            }
+            let owner = self.process.backend_owner(descriptor)?;
+            let index = super::pty::inspect(|p| p.index(owner, handle))?;
+            super::pty::inspect(|p| p.slave_info(index))?;
+            let mut target = *b"/dev/pts/0";
+            target[9] = b'0' + index as u8;
+            let length = (size as usize).min(target.len());
+            self.copy_to(output, &target[..length])?;
+            return Ok(length as u64);
+        }
         if let Some(node) = self.process.descriptor_path_node(fs, name) {
             return Err(match node? {
                 cyxia_posix::devfd::Node::Directory => Errno::Inval,
@@ -92,6 +116,10 @@ impl Runner {
         let link = self
             .process
             .path_at_with_follow(fs, directory, name, false)?;
+        if let Some(info) = self.pty_path_stat(link.as_str()) {
+            info?;
+            return Err(Errno::Inval);
+        }
         if link.as_str() == "/dev/null" || self.readonly_asset(link).is_some() {
             return Err(Errno::Inval);
         }

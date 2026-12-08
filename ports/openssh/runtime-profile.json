@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "id": "cyxia-openssh-static-musl-v1",
+  "classification": "LINUX_REBUILD",
+  "design_version": "0.30.3",
+  "source_base": "99f4e4d75ac0bfbc6b10ebc33fb57f9d93be8353",
+  "source_base_branch": "work/bash-process-prerequisites-v1",
+  "source_base_pull_request": "https://github.com/cyllor/CyxiaOS/pull/278",
+  "architectures": ["x86_64", "aarch64"],
+  "scope": "Source rebuild on the existing static-musl Linux personality, using the Bash fork/exec implementation. This profile grants no service activation or native authority.",
+  "executables": {
+    "sshd": "/bin/sshd",
+    "sshd-session": "/bin/sshd-session",
+    "sshd-auth": "/bin/sshd-auth",
+    "ssh-keygen": "/bin/ssh-keygen",
+    "sftp-server": "/bin/sftp-server"
+  },
+  "fork_exec": {
+    "implementation": "Inherited Bash eager-copy fork and same-PID staged execve",
+    "constraints": [
+      "One live calling thread, no shared-memory mappings",
+      "Validated static ELF in the immutable executable catalog",
+      "Existing process/image/heap/FD/child-receipt limits remain enforced",
+      "One spare slot and simultaneous old/new image backing are required for exec"
+    ],
+    "source": "docs/ports/bash-process-v1.md",
+    "ssh_specific_execution": "NOT_RUN"
+  },
+  "network_reuse": {
+    "candidate_branch": "work/v0303-app-net-slice1-01",
+    "candidate_commit": "e0504e6708be489eabde65a1530e5ebf229835ee",
+    "scope": "Existing AArch64 app-net TCP backend and passive-open evidence; Linux FD/OFD/poll integration and SSH connections need their own verification.",
+    "ssh_connection": "NOT_RUN"
+  },
+  "requirements": [
+    "Use all three upstream server executables; preserve privilege separation and re-exec",
+    "Current native authority remains independent of POSIX UID 0 and SSH authentication",
+    "setgroups, permanent UID/GID drop, chroot and file access must enforce their effects",
+    "The selected sandbox must fail closed when required kernel operations are unavailable",
+    "Randomness comes from the native entropy owner; shortages are real errors",
+    "Descriptor inheritance, socketpair, SCM_RIGHTS and nonblocking poll preserve object lifetimes",
+    "Host keys are generated per device; private keys are never embedded in an image",
+    "Valid new sessions and cleanup remain independent of optional AI-control-plane availability"
+  ],
+  "probe_cases": ["fork-exec", "scm-rights", "random", "tcp-listen", "credentials", "chroot", "rlimit", "seccomp"],
+  "runtime_support": "NOT_VERIFIED",
+  "native_ssh_handshake": "NOT_RUN",
+  "native_publickey_login": "NOT_RUN",
+  "native_remote_bash": "NOT_RUN",
+  "native_sftp": "NOT_RUN",
+  "native_interactive_pty": "NOT_RUN",
+  "activation": "NOT_PERFORMED"
+}

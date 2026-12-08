@@ -1,0 +1,545 @@
+{
+  "bash": "5.3.20",
+  "classification": "LINUX_REBUILD",
+  "compiled_source_sha256": "365f41c2baecd758a633a6cb892dae4678cf8feb191ccc14bd49dad7e8e98c83",
+  "control_plane": "off",
+  "deployment": "NOT_PERFORMED",
+  "design_version": "0.30.3",
+  "formal_gate": false,
+  "interactive_pty": "NOT_RUN",
+  "limits": {
+    "aarch64_crypto": "upstream OpenSSL no-asm",
+    "dumpability": "permanently zero; ptrace/process_vm and core export denied",
+    "interactive_pty": "not admitted or tested",
+    "listeners": 4,
+    "max_listener_backlog": 4,
+    "nproc_profile": "infinity or zero; root exemption retained",
+    "production_boot_and_key_lifecycle": "not validated",
+    "ramfs_file_bytes": 4096,
+    "ramfs_nodes": 64,
+    "seccomp_filters": 4,
+    "seccomp_total_instructions": 512,
+    "semantic_endpoints": 32,
+    "sftp_bytes_tested": 3073,
+    "supplementary_groups": 32,
+    "tcp_slots": 16
+  },
+  "notes": [
+    "Host checks and earlier native attempts are separately scoped and may bind earlier source hashes; only the four final runtime summaries above bind this final compiled source map.",
+    "Build-stage NOT_RUN fields in frozen producer profiles describe their build evidence class; runtime verdicts are held here and in the original native/service reports.",
+    "Build receipts retain the original workspace paths and are not a self-contained distribution environment.",
+    "SFTP runtime uses internal-sftp inside the real sshd-session process; the standalone sftp-server executable is cross-built but not a separately exercised service path."
+  ],
+  "openssh": "10.6p2",
+  "openssl": "3.5.10",
+  "production_verified": false,
+  "profiles": {
+    "aarch64": {
+      "architecture": "aarch64",
+      "cpus": 1,
+      "cross_build": {
+        "bytes": 273851,
+        "path": "artifacts/openssh/final-arm-04/cross-build-report.json",
+        "sha256": "35c6416fac1d086c74e15ff377ec51daabeb4ce86338fb56ae3723f6e984af7b"
+      },
+      "features": [
+        "ported",
+        "large-memory",
+        "openssh-server"
+      ],
+      "guest_inputs": {
+        "bytes": 125298,
+        "path": "artifacts/openssh/final-arm-04/guest-inputs.json",
+        "sha256": "ccdad46afe5eae66990a249b0e7153f624ad1f2dda36e426b530dbe4878fb667"
+      },
+      "kernel_build_directory": "/dev/shm/cyxia-openssh-arm-kernel-04",
+      "kernel_files": {
+        "kernel.elf": {
+          "bytes": 46784208,
+          "path": "/dev/shm/cyxia-openssh-arm-kernel-04/kernel.elf",
+          "sha256": "06171e20cc5c6c311a5987e0a9060f754f944f47d095da57fb0cd6f9d857b594"
+        }
+      },
+      "kernel_manifest": {
+        "bytes": 234474,
+        "path": "artifacts/openssh/final-arm-04/build-manifest.json",
+        "sha256": "18ed69edc320ec84b9741c544646adee60d9ff2be30159022d9f98a98837b57b"
+      },
+      "native": {
+        "cases": [
+          {
+            "case": "fork-exec",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "scm-rights",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "random",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "tcp-listen",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "credentials",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "chroot",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "rlimit",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "seccomp",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          }
+        ],
+        "counts": {
+          "BLOCKED": 0,
+          "FAIL": 0,
+          "NOT_RUN": 0,
+          "PASS": 8
+        },
+        "summary": {
+          "bytes": 70653,
+          "path": "artifacts/openssh/native-arm-04/summary.json",
+          "sha256": "4749349be831dfbc9a2de6f260bed2982274a0f06d9feb9dc806a38c3547ae7f"
+        }
+      },
+      "ram_mib": 512,
+      "service": {
+        "counts": {
+          "BLOCKED": 0,
+          "FAIL": 0,
+          "NOT_RUN": 0,
+          "PASS": 7
+        },
+        "final_network": {
+          "active": 0,
+          "denied": 0,
+          "draining": 0,
+          "endpoints": 0,
+          "frames": 253,
+          "pending": 0,
+          "turns": 2198
+        },
+        "final_ofd": {
+          "capacity": 128,
+          "epolls": 0,
+          "fd_refs": 0,
+          "inflight_messages": 0,
+          "inflight_refs": 0,
+          "inotify_events": 0,
+          "inotify_instances": 0,
+          "inotify_watches": 0,
+          "live": 0,
+          "references": 0,
+          "retired": 0,
+          "staged_messages": 0,
+          "staged_refs": 0,
+          "watches": 0
+        },
+        "final_shared_memory": {
+          "available": true,
+          "description_refs": 0,
+          "free_pages": 4096,
+          "grant_reserved": 0,
+          "grant_used": 0,
+          "mapping_refs": 0,
+          "mappings": 0,
+          "metadata_capacity": 16,
+          "objects": 0,
+          "page_capacity": 4096,
+          "pages": 0
+        },
+        "framing": {
+          "corrupt": 0,
+          "frames": 995,
+          "loss": 0,
+          "pending_bytes": 0
+        },
+        "guest_disk_removed": true,
+        "qemu": {
+          "guest_evidence_reuse": "NONE",
+          "patches": {
+            "tools/qemu/cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa",
+            "tools/qemu/cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd"
+          },
+          "path": "/tmp/cyxia-bash-toolchain-1049/qemu-cyxia-patched/qemu-system-aarch64",
+          "sha256": "298a901fc48ae3034c45e8620a56c48285c8c4d32a6f69c17b3e6d615e88f77d",
+          "upstream_commit": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+          "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers"
+        },
+        "sessions": [
+          {
+            "bash_version": "5.3.20(1)-release",
+            "cwd": "/home/cyxia",
+            "euid": 1000,
+            "gid": 1000,
+            "home": "/home/cyxia",
+            "host_exit_code": 0,
+            "host_private_key_unreadable": true,
+            "nonce": "b130cb4fbf0e9e4487b050c4e016e304",
+            "parent_pid": 5,
+            "pid": 6,
+            "stage": "publickey_command",
+            "uid": 1000
+          },
+          {
+            "bash_version": "5.3.20(1)-release",
+            "cwd": "/home/cyxia",
+            "euid": 1000,
+            "gid": 1000,
+            "home": "/home/cyxia",
+            "host_exit_code": 0,
+            "host_private_key_unreadable": true,
+            "nonce": "b54d0f6d8bf97a9da524a9186f39dfbc",
+            "parent_pid": 11,
+            "pid": 12,
+            "stage": "reconnect_command",
+            "uid": 1000
+          }
+        ],
+        "sftp": {
+          "binary_nul_verified": true,
+          "bytes": 3073,
+          "downloaded_sha256": "f50090637b42861f4506db3a25c162addde4c3a88651d6c9d6cfef214725143f",
+          "expected_sha256": "f50090637b42861f4506db3a25c162addde4c3a88651d6c9d6cfef214725143f",
+          "host_exit_code": 0,
+          "operations": [
+            "put",
+            "get",
+            "rm"
+          ],
+          "subsystem": "internal-sftp"
+        },
+        "stop_method": "explicit-supervisor-stop",
+        "summary": {
+          "bytes": 26830,
+          "path": "artifacts/openssh/service-arm-03/summary.json",
+          "sha256": "c2341962736259c277ebad9716a74c457df241bd6332a308e88bef1067c4eb10"
+        },
+        "uart_eof_drained": true,
+        "wrong_key_rejected": true
+      },
+      "sshd_version_diagnostic": {
+        "guest_exit_code": 0,
+        "status": "PASS",
+        "version": "OpenSSH_10.6p2, OpenSSL 3.5.10 1 Dec 2026"
+      },
+      "target_programs": {
+        "sftp-server": {
+          "bytes": 327080,
+          "path": "rootfs/bin/sftp-server",
+          "sha256": "62527bb1a77e8edea093dff3c11761b0c27d79d6b3be024b6f9b2447692d1f88"
+        },
+        "ssh-keygen": {
+          "bytes": 4449416,
+          "path": "rootfs/bin/ssh-keygen",
+          "sha256": "3449181e899a3b637b9c84bacd5db4eec172024379e5af257ba7c5cbb2677ea1"
+        },
+        "sshd": {
+          "bytes": 4503576,
+          "path": "rootfs/bin/sshd",
+          "sha256": "6c5a6f1136e925fc392d96e78950c02a7852b7dddc296b1a645f96aeee6444ad"
+        },
+        "sshd-auth": {
+          "bytes": 4931704,
+          "path": "rootfs/bin/sshd-auth",
+          "sha256": "e1dd590fc946c73c4a7b1ca9cc6cf68c0363ca93d34c679e258b5a32f3dfc2b2"
+        },
+        "sshd-session": {
+          "bytes": 4963840,
+          "path": "rootfs/bin/sshd-session",
+          "sha256": "fd17737039c1a341f80e0bf054bde014672c6554d5fe9f8751ebb59fa09d1e8b"
+        }
+      }
+    },
+    "x86_64": {
+      "architecture": "x86_64",
+      "cpus": 4,
+      "cross_build": {
+        "bytes": 279065,
+        "path": "artifacts/openssh/final-x86-04/cross-build-report.json",
+        "sha256": "4bfd2a53ac4cb8de20eb75ce3aa265924393580757e55a0b160ef201c721a750"
+      },
+      "features": [
+        "os-runtime",
+        "ported",
+        "large-memory",
+        "openssh-server",
+        "v0302-candidate"
+      ],
+      "guest_inputs": {
+        "bytes": 127929,
+        "path": "artifacts/openssh/final-x86-04/guest-inputs.json",
+        "sha256": "a17f585cd78aae861e7ae670192c83d510d705212fab9903c318b91e5cf9bcad"
+      },
+      "kernel_build_directory": "/dev/shm/cyxia-openssh-os-x86-04",
+      "kernel_files": {
+        "boot.bin": {
+          "bytes": 31375360,
+          "path": "/dev/shm/cyxia-openssh-os-x86-04/boot.bin",
+          "sha256": "bc043209405c9704148d40860b5fc2d5a37a024496b93b739312b252825f8d44"
+        },
+        "kernel.elf": {
+          "bytes": 51221784,
+          "path": "/dev/shm/cyxia-openssh-os-x86-04/kernel.elf",
+          "sha256": "4ac6fcbcdb5db688e76bdced1ed1d2329b9f5692bf950d628f1d19e00024786a"
+        }
+      },
+      "kernel_manifest": {
+        "bytes": 229048,
+        "path": "artifacts/openssh/final-x86-04/build-manifest.json",
+        "sha256": "89ca439773159aed84ab3776e3912fa376d5a77fa69894bc2b11e8c3bfe23a7c"
+      },
+      "native": {
+        "cases": [
+          {
+            "case": "fork-exec",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "scm-rights",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "random",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "tcp-listen",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "credentials",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "chroot",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "rlimit",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          },
+          {
+            "case": "seccomp",
+            "errno": 0,
+            "guest_exit_code": 0,
+            "status": "PASS"
+          }
+        ],
+        "counts": {
+          "BLOCKED": 0,
+          "FAIL": 0,
+          "NOT_RUN": 0,
+          "PASS": 8
+        },
+        "summary": {
+          "bytes": 64832,
+          "path": "artifacts/openssh/native-x86-04/summary.json",
+          "sha256": "74a4d55aafd316735de2e29470cc5fdc0b2e78e059159255027b3cbd34833dad"
+        }
+      },
+      "ram_mib": 1024,
+      "service": {
+        "counts": {
+          "BLOCKED": 0,
+          "FAIL": 0,
+          "NOT_RUN": 0,
+          "PASS": 7
+        },
+        "final_network": {
+          "active": 0,
+          "denied": 0,
+          "draining": 0,
+          "endpoints": 0,
+          "frames": 282,
+          "pending": 0,
+          "turns": 6518
+        },
+        "final_ofd": {
+          "capacity": 128,
+          "epolls": 0,
+          "fd_refs": 0,
+          "inflight_messages": 0,
+          "inflight_refs": 0,
+          "inotify_events": 0,
+          "inotify_instances": 0,
+          "inotify_watches": 0,
+          "live": 0,
+          "references": 0,
+          "retired": 0,
+          "staged_messages": 0,
+          "staged_refs": 0,
+          "watches": 0
+        },
+        "final_shared_memory": {
+          "available": true,
+          "description_refs": 0,
+          "free_pages": 4096,
+          "grant_reserved": 0,
+          "grant_used": 0,
+          "mapping_refs": 0,
+          "mappings": 0,
+          "metadata_capacity": 16,
+          "objects": 0,
+          "page_capacity": 4096,
+          "pages": 0
+        },
+        "guest_disk_removed": true,
+        "qemu": {
+          "firmware": {
+            "bios256_sha256": "ae6f6aa973aaccc143f57aa960fb035fd9de4daee4ad0cd713322f8c259e7650",
+            "root": "/tmp/cyxia-bash-toolchain-1049/qemu-firmware-source/pc-bios"
+          },
+          "path": "/dev/shm/cyxia-qemu-usernet-x86-01/build/qemu-system-x86_64",
+          "sha256": "a086632f905b5de5b88273a603b2b3d1f7e57b2af0c979c8438d35deff67e124",
+          "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers"
+        },
+        "sessions": [
+          {
+            "bash_version": "5.3.20(1)-release",
+            "cwd": "/home/cyxia",
+            "euid": 1000,
+            "gid": 1000,
+            "home": "/home/cyxia",
+            "host_exit_code": 0,
+            "host_private_key_unreadable": true,
+            "nonce": "692997ded34f662a036e0221af919c73",
+            "parent_pid": 5,
+            "pid": 6,
+            "stage": "publickey_command",
+            "uid": 1000
+          },
+          {
+            "bash_version": "5.3.20(1)-release",
+            "cwd": "/home/cyxia",
+            "euid": 1000,
+            "gid": 1000,
+            "home": "/home/cyxia",
+            "host_exit_code": 0,
+            "host_private_key_unreadable": true,
+            "nonce": "ad6cd6cdb997f7028b01a7e4e7c781c4",
+            "parent_pid": 11,
+            "pid": 12,
+            "stage": "reconnect_command",
+            "uid": 1000
+          }
+        ],
+        "sftp": {
+          "binary_nul_verified": true,
+          "bytes": 3073,
+          "downloaded_sha256": "43f25cf69afec81d7bca11b18f5f7b9521da351998aa2814336ee664ab445087",
+          "expected_sha256": "43f25cf69afec81d7bca11b18f5f7b9521da351998aa2814336ee664ab445087",
+          "host_exit_code": 0,
+          "operations": [
+            "put",
+            "get",
+            "rm"
+          ],
+          "subsystem": "internal-sftp"
+        },
+        "stop_method": "explicit-supervisor-stop",
+        "summary": {
+          "bytes": 26523,
+          "path": "artifacts/openssh/service-x86-03/summary.json",
+          "sha256": "d93c1ac8def701f608d1616cc169bcd302c72f149cd5a7407ee45eb025281498"
+        },
+        "uart_eof_drained": true,
+        "wrong_key_rejected": true
+      },
+      "target_programs": {
+        "sftp-server": {
+          "bytes": 293248,
+          "path": "rootfs/bin/sftp-server",
+          "sha256": "4e9ec28dd67f87fd190e46dd0fef0775e846f9d3c078cf1c892a37c82a1bda02"
+        },
+        "ssh-keygen": {
+          "bytes": 5539544,
+          "path": "rootfs/bin/ssh-keygen",
+          "sha256": "c8b4e82b4ea5b20ec6fddb9d5e00f5e0795f353c1a0c3f187ace61205d4b5543"
+        },
+        "sshd": {
+          "bytes": 5599928,
+          "path": "rootfs/bin/sshd",
+          "sha256": "e044811ce8cba21bf685ca5f0c7bfeabba396a11a99cebef0ce96b6661ffb9aa"
+        },
+        "sshd-auth": {
+          "bytes": 6025080,
+          "path": "rootfs/bin/sshd-auth",
+          "sha256": "0b3e5ed38fcfbc1509b65a937d4374969088de2b1dfc42265e2dc93b699933eb"
+        },
+        "sshd-session": {
+          "bytes": 6061112,
+          "path": "rootfs/bin/sshd-session",
+          "sha256": "ec5c239a6cdcd46091d30a699683f4f58e1bb9a0cf059ad5fd19f1d0838a1352"
+        }
+      }
+    }
+  },
+  "schema": "cyxia-openssh-port-validation-v1",
+  "scope": "Bounded non-PTY SSH and internal-sftp on isolated COMPAT_FOREGROUND native fixtures",
+  "source_base": "99f4e4d75ac0bfbc6b10ebc33fb57f9d93be8353",
+  "source_base_pull_request": "https://github.com/cyllor/CyxiaOS/pull/278",
+  "status": "PASS",
+  "supporting_reports": [
+    {
+      "bytes": 6779,
+      "path": "artifacts/openssh/arm-sa-restart-host-report.json",
+      "sha256": "4699425a2e3d1529d0625739bada420f80b928139ff9e0e957e1ffd47c087206"
+    },
+    {
+      "bytes": 2766,
+      "path": "artifacts/openssh/dumpability-policy-report.json",
+      "sha256": "66c891509fb5e04ce8dee49dd0af107dc47f4219b533c1dd0bae7245fbf8d6bd"
+    },
+    {
+      "bytes": 2448,
+      "path": "artifacts/openssh/network-host-test-report.json",
+      "sha256": "1a3298f90579a64d3a9459f403f0c80722be5029c1a20b04cd4f9e2420f13af0"
+    },
+    {
+      "bytes": 3499,
+      "path": "artifacts/openssh/itimer-integration-report.json",
+      "sha256": "406105b50b0021b3637e7284cb33df2b9ae4b2e8050f80abc9d2e8f832134c8d"
+    }
+  ]
+}

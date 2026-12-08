@@ -13,6 +13,7 @@ pub struct Mapping {
 struct Prepared {
     fds: [Option<Handle>; OPEN_MAX],
     cwd: cyxia_ai_fs::Path,
+    cwd_identity: u64,
     nulls: [Handle; OPEN_MAX],
     consoles: [Handle; OPEN_MAX],
 }
@@ -33,6 +34,11 @@ impl<'a> Process<'a> {
             objects: self.objects,
             owner: child_owner,
             cwd: self.cwd,
+            cwd_identity: self.cwd_identity,
+            root: self.root,
+            credentials: self.credentials,
+            resource_limits: self.resource_limits,
+            seccomp: self.seccomp.clone(),
             mask: self.mask,
             cloexec: self.cloexec,
         })
@@ -55,11 +61,18 @@ impl<'a> Process<'a> {
             }
         }
         self.objects.retain_many(&fds)?;
+        let mut credentials = self.credentials;
+        credentials.after_exec();
         Ok(Self {
             fds,
             objects: self.objects,
             owner: self.owner,
             cwd: self.cwd,
+            cwd_identity: self.cwd_identity,
+            root: self.root,
+            credentials,
+            resource_limits: self.resource_limits,
+            seccomp: self.seccomp.clone(),
             mask: self.mask,
             cloexec: [false; OPEN_MAX],
         })
@@ -77,12 +90,16 @@ impl<'a> Process<'a> {
         }
         let mut directory = Self::empty(self.objects, self.owner);
         directory.cwd = self.cwd;
+        directory.cwd_identity = self.cwd_identity;
+        directory.root = self.root;
+        directory.credentials = self.credentials;
         if let Some(cwd) = cwd {
             directory.chdir(fs, cwd)?;
         }
         let mut prepared = Prepared {
             fds: [None; OPEN_MAX],
             cwd: directory.cwd,
+            cwd_identity: directory.cwd_identity,
             nulls: [Handle {
                 slot: 0,
                 generation: 0,
@@ -153,6 +170,12 @@ impl<'a> Process<'a> {
         let prepared = self.prepare_spawn(fs, cwd, mappings)?;
         let mut child = Self::empty(self.objects, child_owner);
         child.cwd = prepared.cwd;
+        child.cwd_identity = prepared.cwd_identity;
+        child.root = self.root;
+        child.credentials = self.credentials;
+        child.credentials.after_exec();
+        child.resource_limits = self.resource_limits;
+        child.seccomp = self.seccomp.clone();
         child.mask = self.mask;
         // No callbacks/interleaving from preflight through commit. Each create
         // uses a distinct free generation; retain cannot overflow after preflight.

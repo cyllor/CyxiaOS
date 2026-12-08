@@ -203,6 +203,7 @@ dependencies = [
  "cyxia-contracts",
  "cyxia-driver-virtio",
  "cyxia-kernel-core",
+ "cyxia-posix",
  "getrandom",
  "ring",
  "rustls",

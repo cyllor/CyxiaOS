@@ -7,6 +7,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 pub mod deployment;
 pub mod entropy;
+pub mod profile;
 pub mod tls_deadline;
 mod tls_packages;
 

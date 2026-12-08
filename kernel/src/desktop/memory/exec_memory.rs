@@ -55,6 +55,7 @@ pub fn init(info: &mut BootInfo) -> Result<(), Errno> {
 }
 pub struct StackInput<'a> {
     pub random: [u8; 16],
+    pub credentials: cyxia_posix::credentials::Credentials,
     pub argv: &'a [&'a [u8]],
     pub envp: &'a [&'a [u8]],
     pub execfn: &'a [u8],
@@ -346,11 +347,14 @@ impl ExecMemory {
                     phdr: plan.phdr_address,
                     phnum: plan.phnum,
                     entry: plan.entry,
-                    uid: 0,
-                    euid: 0,
-                    gid: 0,
-                    egid: 0,
-                    secure: false,
+                    uid: stack_input.credentials.real_uid(),
+                    euid: stack_input.credentials.effective_uid(),
+                    gid: stack_input.credentials.real_gid(),
+                    egid: stack_input.credentials.effective_gid(),
+                    secure: stack_input.credentials.real_uid()
+                        != stack_input.credentials.effective_uid()
+                        || stack_input.credentials.real_gid()
+                            != stack_input.credentials.effective_gid(),
                     random: stack_input.random,
                 },
                 stack_input.execfn,

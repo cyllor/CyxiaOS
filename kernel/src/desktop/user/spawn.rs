@@ -18,6 +18,7 @@ pub(super) enum Request {
     Spawn(SpawnRequest),
     Fork(super::process_lifecycle::ForkRequest),
     Exec(super::process_lifecycle::ExecRequest),
+    Identity(super::process_groups::Request),
 }
 impl Request {
     fn tid(&self) -> u32 {
@@ -25,6 +26,7 @@ impl Request {
             Self::Spawn(request) => request.tid,
             Self::Fork(request) => request.tid,
             Self::Exec(request) => request.tid,
+            Self::Identity(request) => request.tid,
         }
     }
 }
@@ -166,6 +168,8 @@ struct Receipt {
     child: u32,
     status: Option<u32>,
     auto_reap: bool,
+    identity: cyxia_posix::process_identity::Identity,
+    change: Option<cyxia_posix::process_identity::ChildChange>,
 }
 pub(super) struct Children {
     receipts: [Option<Receipt>; RECEIPTS],
@@ -174,6 +178,33 @@ impl Children {
     pub const fn new() -> Self {
         Self {
             receipts: [None; RECEIPTS],
+        }
+    }
+    pub(super) fn identity(&self, pid: u32) -> Option<cyxia_posix::process_identity::Identity> {
+        self.receipts
+            .iter()
+            .flatten()
+            .find(|r| r.child == pid)
+            .map(|r| r.identity)
+    }
+    pub(super) fn group_member(
+        &self,
+        group: u32,
+    ) -> Option<cyxia_posix::process_identity::Identity> {
+        self.receipts
+            .iter()
+            .flatten()
+            .find(|r| r.identity.group() == group)
+            .map(|r| r.identity)
+    }
+    pub(super) fn update_identity(&mut self, identity: cyxia_posix::process_identity::Identity) {
+        if let Some(receipt) = self
+            .receipts
+            .iter_mut()
+            .flatten()
+            .find(|r| r.child == identity.pid())
+        {
+            receipt.identity = identity;
         }
     }
 }
@@ -195,11 +226,11 @@ impl Runner {
         options: u64,
         rusage: u64,
     ) -> Result<u64, Errno> {
-        let pid = pid as i64;
-        if pid != -1 && (pid <= 0 || pid > i32::MAX as i64) {
-            return Err(Errno::Inval);
-        }
-        if options & !1 != 0 {
+        let target = cyxia_posix::process_identity::WaitTarget::decode(
+            pid as i32,
+            self.identity.ok_or(Errno::Io)?.group(),
+        )?;
+        if options & !(1 | 2 | 8) != 0 {
             return Err(Errno::Inval);
         }
         if rusage != 0 {
@@ -209,9 +240,10 @@ impl Runner {
             self.validate(status, 4, true)?;
         }
         self.block(Wait::Child {
-            pid: pid as i32,
+            target,
             status,
-            nonblock: options == 1,
+            nonblock: options & 1 != 0,
+            options: options as u32,
         });
         Ok(0)
     }
@@ -255,7 +287,18 @@ impl Supervisor {
     ) -> Result<u32, Errno> {
         let path =
             core::str::from_utf8(&request.path[..request.path_len]).map_err(|_| Errno::Inval)?;
+        if self.runners[parent].process.process_creation_denied() {
+            return Err(Errno::Again);
+        }
         let resolved = self.runners[parent].process.resolved_path(fs, path)?;
+        let info = self.runners[parent].resolved_stat(fs, resolved)?;
+        if info.mode & 0o170000 != 0o100000 {
+            return Err(Errno::Access);
+        }
+        self.runners[parent].process.check_access(info, 1, false)?;
+        if info.mode & 0o6000 != 0 {
+            return Err(Errno::Opnotsupp);
+        }
         let (_, actual_path, bytes) = PORTED
             .iter()
             .find(|(_, p, _)| *p == resolved.as_str())
@@ -284,7 +327,7 @@ impl Supervisor {
         let slot = self.launch("idle", true)?;
         let child_pid = self.runners[slot].status.pid;
         let result = (|| {
-            let identity = parent_identity.child(child_pid)?;
+            let identity = parent_identity.child(child_pid)?.for_exec();
             // The temporary native launch owns only stdio. Close that set before
             // acquiring inherited references, so any error still has one owner.
             for released in self.runners[slot].process.close_all(fs)? {
@@ -322,6 +365,7 @@ impl Supervisor {
                 &plan,
                 super::super::exec_memory::StackInput {
                     random,
+                    credentials: *runner.process.credentials(),
                     argv: &args[..request.argc],
                     envp: &env[..request.envc],
                     execfn: actual_path.as_bytes(),
@@ -343,6 +387,7 @@ impl Supervisor {
             runner.thread.signals.set_mask(parent_mask);
             runner.threads.shared.actions = child_actions;
             runner.identity = Some(identity);
+            runner.process.enable_linux_credentials();
             runner.linux = true;
             runner.tee_stderr = cfg!(feature = "cosmic-session")
                 && actual_path.as_bytes().ends_with(b"cosmic-comp");
@@ -380,6 +425,7 @@ impl Supervisor {
                 Ok(()) => return, // The old image and waiter no longer exist.
                 Err(error) => Err(error),
             },
+            Request::Identity(request) => self.process_identity_operation(parent, request),
         };
         self.runners[parent].supervisor_result(tid, result);
     }
@@ -424,11 +470,19 @@ impl Supervisor {
         auto_reap: bool,
     ) {
         assert!(self.children.receipts[slot].is_none());
+        let identity = self
+            .runners
+            .iter()
+            .find(|r| r.status.pid == child && r.status.state.active())
+            .and_then(|r| r.identity)
+            .expect("published child identity");
         self.children.receipts[slot] = Some(Receipt {
             parent,
             child,
             status: None,
             auto_reap,
+            identity,
+            change: None,
         });
         super::ai::record(super::ai::Domain::SpawnReceipt, |c| c.grant(1));
     }
@@ -460,9 +514,17 @@ impl Supervisor {
                 continue;
             }
             if child.status.is_none() {
-                let Some(runner) = self.runners.iter().find(|r| r.status.pid == child.child) else {
+                let Some(runner) = self
+                    .runners
+                    .iter_mut()
+                    .find(|r| r.status.pid == child.child)
+                else {
                     continue;
                 };
+                if let Some(identity) = runner.identity {
+                    child.identity = identity;
+                }
+                let change = runner.threads.shared.job.take_change();
                 if !runner.status.state.active() {
                     let signal = runner.status.exit_signal;
                     let status = if signal == 0 {
@@ -471,6 +533,7 @@ impl Supervisor {
                         signal & 127
                     };
                     child.status = Some(status);
+                    child.change = None;
                     if let Some(parent) = self
                         .runners
                         .iter_mut()
@@ -494,6 +557,34 @@ impl Supervisor {
                     if child.auto_reap {
                         *receipt = None;
                         super::ai::record(super::ai::Domain::SpawnReceipt, |c| c.release(1));
+                    }
+                } else if let Some(change) = change {
+                    // The existing child receipt retains the latest job state
+                    // without releasing its lifecycle charge. A later exit
+                    // supersedes it, and a failed status copy never consumes it.
+                    child.change = Some(change);
+                    if let Some(parent) = self
+                        .runners
+                        .iter_mut()
+                        .find(|r| r.status.pid == child.parent)
+                    {
+                        let action = parent.threads.shared.actions.action(17).expect("SIGCHLD");
+                        if action.flags & cyxia_posix::signal::SA_NOCLDSTOP == 0 {
+                            let (code, status) = match change {
+                                cyxia_posix::process_identity::ChildChange::Stopped(signal) => {
+                                    (5, u64::from(signal))
+                                }
+                                cyxia_posix::process_identity::ChildChange::Continued => (6, 18),
+                            };
+                            let _ = parent.raise_process_signal(
+                                17,
+                                cyxia_posix::signal::Info {
+                                    code,
+                                    sender_pid: child.child,
+                                    address: status,
+                                },
+                            );
+                        }
                     }
                 }
             }
@@ -528,31 +619,44 @@ impl Supervisor {
                     core::mem::swap(&mut runner.thread, &mut runner.threads.parked[index - 1]);
                 }
                 if let Some(Wait::Child {
-                    pid,
+                    target,
                     status,
                     nonblock,
+                    options,
                 }) = runner.thread.waiting
                 {
                     let matches = |r: &Receipt| {
                         r.parent == runner.status.pid
                             && !r.auto_reap
-                            && (pid == -1 || r.child == pid as u32)
+                            && target.matches(r.child, r.identity.group())
                     };
-                    let ready =
-                        self.children.receipts.iter().position(|r| {
-                            r.as_ref().is_some_and(|r| matches(r) && r.status.is_some())
-                        });
+                    let ready = self.children.receipts.iter().position(|r| {
+                        r.as_ref().is_some_and(|r| {
+                            matches(r)
+                                && (r.status.is_some()
+                                    || r.change.is_some_and(|change| change.selected(options)))
+                        })
+                    });
                     let exists = self.children.receipts.iter().flatten().any(matches);
                     let result = if let Some(index) = ready {
                         let receipt = self.children.receipts[index].unwrap();
+                        let wait_status = receipt.status.unwrap_or_else(|| {
+                            receipt.change.expect("selected child change").wait_status()
+                        });
                         let copy = if status == 0 {
                             Ok(())
                         } else {
-                            runner.copy_to(status, &receipt.status.unwrap().to_le_bytes())
+                            runner.copy_to(status, &wait_status.to_le_bytes())
                         };
                         Some(copy.map(|()| {
-                            self.children.receipts[index] = None;
-                            super::ai::record(super::ai::Domain::SpawnReceipt, |c| c.release(1));
+                            if receipt.status.is_some() {
+                                self.children.receipts[index] = None;
+                                super::ai::record(super::ai::Domain::SpawnReceipt, |c| {
+                                    c.release(1)
+                                });
+                            } else {
+                                self.children.receipts[index].as_mut().unwrap().change = None;
+                            }
                             receipt.child as u64
                         }))
                     } else if !exists {

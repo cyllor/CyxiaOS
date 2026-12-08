@@ -20,6 +20,10 @@ pub const DIRECTORY_INFO: FileInfo = FileInfo {
     // Search permits descriptor lookup; read/listing is deliberately absent.
     mode: 0o040111,
     links: 2,
+
+    uid: 0,
+
+    gid: 0,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +118,9 @@ impl Process<'_> {
     /// permissions are checked by the ordinary path walker before a live FD is
     /// inspected. The caller must serialize this lookup with descriptor changes.
     pub fn descriptor_path_node(&self, fs: &FileSystem, path: &str) -> Option<Result<Node, Errno>> {
+        if !self.is_global_root() {
+            return None;
+        }
         let parsed = parse(path)?;
         Some((|| {
             let anchor = self.resolved_path_with_follow(fs, "/dev/fd", false)?;

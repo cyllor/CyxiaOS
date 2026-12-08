@@ -1,5 +1,5 @@
 //! CPU0 foreground PTY pool. IRQ and DMA never access this storage.
-use cyxia_posix::{Errno, pty::Ptys};
+use cyxia_posix::{Errno, FileInfo, pty::Ptys};
 
 static mut PTYS: Ptys = Ptys::new();
 
@@ -39,7 +39,7 @@ pub(super) fn poll(owner: u32, handle: u64) -> Result<u16, Errno> {
     pool.poll(owner, handle)
 }
 
-pub(super) fn open_master(owner: u32, flags: u32) -> Result<u64, Errno> {
+pub(super) fn open_master(owner: u32, flags: u32, uid: u32, gid: u32) -> Result<u64, Errno> {
     let mut attempt = cyxia_ai_runtime::accounting::Attempt::default();
     let result = (|| {
         let free = inspect(|p| Ok(p.free()))?;
@@ -51,7 +51,7 @@ pub(super) fn open_master(owner: u32, flags: u32) -> Result<u64, Errno> {
         if !allowed {
             return Err(Errno::Again);
         }
-        with(|p| p.open_master(owner, flags))
+        with(|p| p.open_master_owned(owner, flags, uid, gid))
     })();
     super::ai::admission(super::ai::Domain::Pty, attempt, &result);
     if result.is_ok() {
@@ -66,15 +66,33 @@ pub(super) fn release_actor(actor: u32) {
         Ok(())
     });
 }
-pub(super) fn take_signal() -> Option<(u32, u8)> {
-    observe_with(|p| Ok(p.take_signal())).ok().flatten()
+pub(super) fn take_group_signal() -> Option<(u32, u32, u8)> {
+    observe_with(|p| Ok(p.take_group_signal())).ok().flatten()
+}
+pub(super) fn snapshot() -> cyxia_posix::pty::Snapshot {
+    inspect(|p| Ok(p.snapshot())).expect("PTY snapshot")
+}
+
+pub(super) fn slave_index(path: &str) -> Result<usize, Errno> {
+    let n = path.strip_prefix("/dev/pts/").ok_or(Errno::Noent)?;
+    if n.len() != 1 || !n.as_bytes()[0].is_ascii_digit() {
+        return Err(Errno::Noent);
+    }
+    let n = usize::from(n.as_bytes()[0] - b'0');
+    if n >= cyxia_posix::pty::PTYS {
+        return Err(Errno::Noent);
+    }
+    Ok(n)
+}
+pub(super) fn device_path(path: &str) -> bool {
+    cyxia_posix::pty::reserved_device_path(path)
 }
 
 impl super::Runner {
     fn install_pty(&mut self, handle: u64, flags: u32) -> Result<i32, Errno> {
-        match self.process.install_pty(
+        match self.process.install_pty_mode(
             handle,
-            flags & (cyxia_posix::O_NONBLOCK | cyxia_posix::O_CLOEXEC),
+            flags & (3 | cyxia_posix::O_NONBLOCK | cyxia_posix::O_CLOEXEC),
         ) {
             Ok(fd) => Ok(fd),
             Err(error) => {
@@ -84,35 +102,154 @@ impl super::Runner {
         }
     }
     fn pty_flags(flags: u32) -> Result<(), Errno> {
-        if flags & 3 != cyxia_posix::O_RDWR
-            || flags & !(3 | 0x100 | cyxia_posix::O_NONBLOCK | cyxia_posix::O_CLOEXEC) != 0
+        if flags & 3 == 3
+            || flags
+                & !(3
+                    | 0x100
+                    | cyxia_posix::O_NONBLOCK
+                    | cyxia_posix::O_CLOEXEC
+                    | cyxia_posix::O_NOFOLLOW)
+                != 0
         {
             return Err(Errno::Inval);
         }
         Ok(())
     }
+    pub(super) fn pty_path_stat(&self, path: &str) -> Option<Result<FileInfo, Errno>> {
+        if !self.process.is_global_root() || !device_path(path) {
+            return None;
+        }
+        Some(if path == "/dev/ptmx" || path == "/dev/tty" {
+            Ok(FileInfo {
+                inode: if path == "/dev/ptmx" {
+                    0x3_0000
+                } else {
+                    0x3_0001
+                },
+                mode: 0o020666,
+                size: 0,
+                links: 1,
+                uid: 0,
+                gid: 0,
+            })
+        } else {
+            slave_index(path).and_then(|index| inspect(|p| p.slave_info(index)))
+        })
+    }
+    pub(super) fn pty_chown_fd(
+        &mut self,
+        fd: i32,
+        uid: Option<u32>,
+        gid: Option<u32>,
+    ) -> Option<Result<u64, Errno>> {
+        let handle = match self.process.pty(fd) {
+            Ok(Some(h)) => h,
+            Ok(None) => return None,
+            Err(e) => return Some(Err(e)),
+        };
+        Some((|| {
+            let owner = self.process.backend_owner(fd)?;
+            let info = inspect(|p| p.stat(owner, handle))?;
+            let (uid, gid) = self.process.chown_ids(info, uid, gid)?;
+            with(|p| p.set_owner_handle(owner, handle, uid, gid))?;
+            Ok(0)
+        })())
+    }
+    pub(super) fn pty_chmod_fd(&mut self, fd: i32, mode: u16) -> Option<Result<u64, Errno>> {
+        let handle = match self.process.pty(fd) {
+            Ok(Some(h)) => h,
+            Ok(None) => return None,
+            Err(e) => return Some(Err(e)),
+        };
+        Some((|| {
+            let owner = self.process.backend_owner(fd)?;
+            let info = inspect(|p| p.stat(owner, handle))?;
+            let mode = self.process.chmod_mode(info, mode)?;
+            with(|p| p.set_mode_handle(owner, handle, mode))?;
+            Ok(0)
+        })())
+    }
+    fn open_pty_slave(&mut self, index: usize, flags: u32) -> Result<i32, Errno> {
+        let info = inspect(|p| p.slave_info(index))?;
+        let access = match flags & 3 {
+            cyxia_posix::O_RDONLY => 4,
+            cyxia_posix::O_WRONLY => 2,
+            _ => 6,
+        };
+        self.process.check_access(info, access, false)?;
+        let handle = with(|p| {
+            p.open_slave_mode(
+                self.status.pid,
+                index,
+                flags & (3 | cyxia_posix::O_NONBLOCK),
+            )
+        })?;
+        let fd = self.install_pty(handle, flags)?;
+        let identity = self.identity.ok_or(Errno::Io)?;
+        if flags & 0x100 == 0
+            && identity.pid() == identity.session()
+            && inspect(|p| p.controlling_index(identity.session())) == Err(Errno::Nxio)
+            && inspect(|p| p.session(self.status.pid, handle)) == Ok(0)
+        {
+            let _ = with(|p| {
+                p.claim(
+                    self.status.pid,
+                    handle,
+                    identity.pid(),
+                    identity.session(),
+                    identity.group(),
+                )
+            });
+        }
+        Ok(fd)
+    }
     pub(super) fn pty_open(&mut self, path: &str, flags: u32) -> Result<i32, Errno> {
         Self::pty_flags(flags)?;
-        let nonblock = flags & cyxia_posix::O_NONBLOCK;
-        let handle = if path == "/dev/ptmx" {
-            open_master(self.status.pid, nonblock)?
-        } else {
-            let n = path.strip_prefix("/dev/pts/").ok_or(Errno::Noent)?;
-            if n.len() != 1 || !n.as_bytes()[0].is_ascii_digit() {
-                return Err(Errno::Noent);
+        if !self.process.is_global_root() {
+            return Err(Errno::Noent);
+        }
+        if path == "/dev/ptmx" {
+            if flags & 3 != cyxia_posix::O_RDWR {
+                return Err(Errno::Inval);
             }
-            with(|p| {
-                p.open_slave(
-                    self.status.pid,
-                    usize::from(n.as_bytes()[0] - b'0'),
-                    nonblock,
-                )
-            })?
-        };
-        self.install_pty(handle, flags)
+            let ids = *self.process.credentials();
+            let handle = open_master(
+                self.status.pid,
+                flags & cyxia_posix::O_NONBLOCK,
+                ids.fsuid(),
+                ids.fsgid(),
+            )?;
+            self.install_pty(handle, flags)
+        } else {
+            let index = if path == "/dev/tty" {
+                let session = self.identity.ok_or(Errno::Io)?.session();
+                inspect(|p| p.controlling_index(session))?
+            } else {
+                slave_index(path)?
+            };
+            self.open_pty_slave(index, flags)
+        }
+    }
+    pub(super) fn set_foreground_group_validated(
+        &mut self,
+        fd: i32,
+        session: u32,
+        group: u32,
+    ) -> Result<(), Errno> {
+        let handle = self.process.pty(fd)?.ok_or(Errno::Notty)?;
+        let owner = self.process.backend_owner(fd)?;
+        with(|p| p.set_foreground(owner, handle, session, group))
+    }
+    fn require_controlling_pty(&self, owner: u32, handle: u64) -> Result<(), Errno> {
+        let sid = self.identity.ok_or(Errno::Io)?.session();
+        if inspect(|p| p.session(owner, handle))? != sid {
+            return Err(Errno::Notty);
+        }
+        Ok(())
     }
     pub(super) fn pty_ioctl(
         &mut self,
+        descriptor: i32,
         handle: u64,
         backend_owner: u32,
         request: u64,
@@ -143,9 +280,7 @@ impl super::Runner {
                 let flags = u32::try_from(address).map_err(|_| Errno::Inval)?;
                 Self::pty_flags(flags)?;
                 let n = inspect(|p| p.number(owner, handle))?;
-                let slave =
-                    with(|p| p.open_slave(self.status.pid, n, flags & cyxia_posix::O_NONBLOCK))?;
-                self.install_pty(slave, flags).map(|fd| fd as u64)
+                self.open_pty_slave(n, flags).map(|fd| fd as u64)
             }
             0x5401 => {
                 self.validate(address, 36, true)?;
@@ -180,8 +315,23 @@ impl super::Runner {
                     local: fields[3],
                     cc,
                 };
-                with(|p| p.set_termios(owner, handle, t, request == 0x5404, request != 0x5402))?;
-                Ok(0)
+                let result =
+                    with(|p| p.set_termios(owner, handle, t, request == 0x5404, request != 0x5402));
+                if result == Err(Errno::Again)
+                    && request != 0x5402
+                    && inspect(|p| p.output_pending(owner, handle))? != 0
+                {
+                    // TCSADRAIN/TCSAFLUSH waits on the same OFD generation as
+                    // read/write. A signal interrupts this real syscall and a
+                    // close/reuse cannot redirect the replay to another tty.
+                    return self.socket_wait(
+                        descriptor,
+                        true,
+                        descriptor as u64,
+                        Err(Errno::Again),
+                    );
+                }
+                result.map(|()| 0)
             }
             0x540b => {
                 with(|p| p.flush(owner, handle, address))?;
@@ -191,11 +341,34 @@ impl super::Runner {
                 if address != 0 {
                     return Err(Errno::Perm);
                 }
-                with(|p| p.controlling_for(owner, handle, self.status.pid))?;
+                let id = self.identity.ok_or(Errno::Io)?;
+                with(|p| p.claim(owner, handle, id.pid(), id.session(), id.group()))?;
+                Ok(0)
+            }
+            0x5422 => {
+                // TIOCNOTTY: leader detach has real group HUP/CONT effects.
+                let id = self.identity.ok_or(Errno::Io)?;
+                with(|p| p.detach_session(owner, handle, id.pid(), id.session()))?;
+                Ok(0)
+            }
+            0x5429 => {
+                // TIOCGSID
+                self.validate(address, 4, true)?;
+                if handle & 1 != 0 {
+                    self.require_controlling_pty(owner, handle)?;
+                }
+                let sid = inspect(|p| p.session(owner, handle))?;
+                if sid == 0 {
+                    return Err(Errno::Notty);
+                }
+                self.copy_to(address, &sid.to_le_bytes())?;
                 Ok(0)
             }
             0x540f => {
                 self.validate(address, 4, true)?;
+                if handle & 1 != 0 {
+                    self.require_controlling_pty(owner, handle)?;
+                }
                 let pid = inspect(|p| p.foreground(owner, handle))?;
                 self.copy_to(address, &pid.to_le_bytes())?;
                 Ok(0)
@@ -203,11 +376,8 @@ impl super::Runner {
             0x5410 => {
                 let mut bytes = [0; 4];
                 self.copy_from(address, &mut bytes)?;
-                if u32::from_le_bytes(bytes) != self.status.pid {
-                    return Err(Errno::Perm);
-                }
-                with(|p| p.controlling_for(owner, handle, self.status.pid))?;
-                Ok(0)
+                self.require_controlling_pty(owner, handle)?;
+                self.request_foreground_group(descriptor, u32::from_le_bytes(bytes))
             }
             0x5411 | 0x541b => {
                 self.validate(address, 4, true)?;

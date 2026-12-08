@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "name": "openssh-portable",
+  "version": "10.6p2",
+  "classification": "LINUX_REBUILD",
+  "hash_provenance": "Exact official HTTPS source bytes verified against the upstream release SHA-256; this is not independent OpenPGP signature verification.",
+  "signature_verification": "NOT_RUN_NO_TRUSTED_UPSTREAM_KEY_CONFIGURED",
+  "packages": [
+    {
+      "id": "openssh",
+      "version": "10.6p2",
+      "name": "openssh-10.6p2.tar.gz",
+      "url": "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz",
+      "sha256": "9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b",
+      "bytes": 2355372,
+      "archive_root": "openssh-10.6p2",
+      "license_file": "LICENCE",
+      "release_notes": "https://www.openssh.org/txt/release-10.6p2",
+      "source_tag": "V_10_6_P2",
+      "source_commit": "d449e662b6b8b8cb20e852d8084c269af1c5e8f1"
+    },
+    {
+      "id": "openssl",
+      "version": "3.5.10",
+      "name": "openssl-3.5.10.tar.gz",
+      "url": "https://www.openssl.org/source/openssl-3.5.10.tar.gz",
+      "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+      "bytes": 53337293,
+      "archive_root": "openssl-3.5.10",
+      "license_file": "LICENSE.txt",
+      "hash_source": "https://www.openssl.org/source/openssl-3.5.10.tar.gz.sha256",
+      "scope": "Static libcrypto only; no libssl, shared provider modules, applications or FIPS claim. Tests are not built or run by this cross-build recipe."
+    }
+  ]
+}

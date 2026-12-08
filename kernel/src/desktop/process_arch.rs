@@ -165,8 +165,9 @@ impl Context {
         }
     }
     pub fn set_result(&mut self, value: u64) {
-        // A blocked x86 call must retry with its number in RAX, not its FD.
-        #[cfg(target_arch = "x86_64")]
+        // A queued replay owns the syscall registers: x86 needs its number in
+        // RAX and Arm needs its original first argument in X0. A provisional
+        // blocked-call result must not overwrite either before the next entry.
         if self.retry_pc.is_some() {
             return;
         }
@@ -204,14 +205,16 @@ impl Context {
         }
     }
     pub fn restart_syscall(&mut self) -> Result<(), Errno> {
-        self.retry_pc = Some(self.pc());
+        let return_pc = self.pc();
         #[cfg(target_arch = "aarch64")]
         {
-            self.raw.pc = self.raw.pc.checked_sub(4).ok_or(Errno::Fault)?;
+            self.raw.pc = return_pc.checked_sub(4).ok_or(Errno::Fault)?;
             self.raw.regs[..6].copy_from_slice(&self.args);
+            self.raw.regs[8] = self.number;
         }
         #[cfg(target_arch = "x86_64")]
         self.raw.restart_syscall().map_err(|_| Errno::Fault)?;
+        self.retry_pc = Some(return_pc);
         Ok(())
     }
     pub fn cancel_restart(&mut self) -> Result<(), Errno> {
@@ -300,10 +303,12 @@ pub unsafe fn enter(context: &mut Context, root: u64, _deadline: u64) -> Result<
     unsafe {
         cyxia_arch_aarch64::user::enter(&mut context.raw, root);
     }
-    context.retry_pc = None;
     if context.raw.kind == 9 {
+        // A timer may interrupt before the rewound SVC executes. The original
+        // return PC is still needed if a handler declines SA_RESTART here.
         return Ok(Exit::Preempted);
     }
+    context.retry_pc = None;
     if context.raw.esr >> 26 == 0x15 && context.raw.esr & 0xffff == 0 {
         context.number = context.raw.regs[8];
         context.args = context.arguments();
@@ -570,13 +575,16 @@ impl Context {
                 fpcr: self.raw.fpcr as u32,
                 fpsr: self.raw.fpsr as u32,
             };
-            if let Some(pc) = self.retry_pc {
+            // SA_RESTART preserves the rewound SVC and original X0..X5/X8.
+            // Otherwise sigreturn resumes after it with EINTR. Completed
+            // calls have no retry PC and keep their actual result unchanged.
+            if let Some(pc) = self.retry_pc.filter(|_| !restart) {
                 state.pc = pc;
                 state.regs[0] = (-(Errno::Intr as i64)) as u64;
             }
             cyxia_posix::signal::encode_frame(out, &state, mask, signal, info)?;
             cyxia_posix::signal::set_frame_stack(out, stack, self.sp());
-            let _ = (address, restorer, restart);
+            let _ = (address, restorer);
             Ok(())
         }
         #[cfg(target_arch = "x86_64")]

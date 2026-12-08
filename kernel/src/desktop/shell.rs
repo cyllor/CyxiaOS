@@ -63,6 +63,17 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
         .bind_devices(info.uart.is_some(), info.timer_irq.is_some())
         .unwrap();
     let mut devices = Devices;
+    #[cfg(feature = "openssh-server")]
+    {
+        let transport = crate::virtio_platform::find_transport(
+            info,
+            cyxia_contracts::virtio::NativeDevice::Network,
+        )
+        .ok();
+        if let Err(error) = crate::network::init_transport(transport) {
+            writeln!(out, "OPENSSH_NETWORK_UNAVAILABLE error={error:?}\r").unwrap();
+        }
+    }
     // Recover committed data before any shell input or EL0 process can create
     // handles. Each turn checks one block completion, with IRQs still enabled.
     while super::storage::recovering() {

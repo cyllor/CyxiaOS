@@ -4,6 +4,8 @@
 use super::{Errno, FileSystem, GrantLedger, LocalIpc, Output, Runner, UserState, count, fd};
 use cyxia_posix::linux_abi::Call;
 use cyxia_posix::{OPEN_MAX, Process};
+#[path = "linux_credentials.rs"]
+mod credentials;
 #[cfg(feature = "graphics")]
 static mut DRAW: [u32; 16384] = [0; 16384];
 
@@ -85,12 +87,19 @@ impl Runner {
         fs: &FileSystem,
         path: cyxia_ai_fs::Path,
     ) -> Result<cyxia_posix::FileInfo, Errno> {
+        if let Some(result) = self.pty_path_stat(path.as_str()) {
+            return result;
+        }
         if let Some((inode, bytes)) = self.readonly_asset(path) {
             return Ok(cyxia_posix::FileInfo {
                 inode,
                 size: bytes.len() as u64,
                 mode: 0o100000 | u32::from(Self::asset_mode(path)),
                 links: 1,
+
+                uid: 0,
+
+                gid: 0,
             });
         }
         match super::unix::inspect(|s| s.pathname_stat(path.as_str().as_bytes())) {
@@ -109,6 +118,8 @@ impl Runner {
         bytes[8..16].copy_from_slice(&info.inode.to_le_bytes());
         bytes[16..20].copy_from_slice(&info.mode.to_le_bytes());
         bytes[20..24].copy_from_slice(&info.links.to_le_bytes());
+        bytes[24..28].copy_from_slice(&info.uid.to_le_bytes());
+        bytes[28..32].copy_from_slice(&info.gid.to_le_bytes());
         bytes[48..56].copy_from_slice(&info.size.to_le_bytes());
         bytes[56..60].copy_from_slice(&4096u32.to_le_bytes());
         bytes[64..72].copy_from_slice(&info.size.div_ceil(512).to_le_bytes());
@@ -123,6 +134,8 @@ impl Runner {
     ) -> Result<cyxia_posix::FileInfo, Errno> {
         if self.process.memfd(descriptor)?.is_some() {
             self.memfd_info(descriptor)
+        } else if let Some(handle) = self.process.pty(descriptor)? {
+            super::pty::inspect(|p| p.stat(self.process.backend_owner(descriptor)?, handle))
         } else {
             self.process.fstat(fs, descriptor)
         }
@@ -134,7 +147,7 @@ impl Runner {
         waiting_slot: Option<usize>,
     ) -> Result<usize, Errno> {
         let mut bytes = [0u8; OPEN_MAX * 8];
-        if count > OPEN_MAX {
+        if count > self.process.fd_limit() {
             return Err(Errno::Inval);
         }
         let records = &mut bytes[..count * 8];
@@ -165,7 +178,9 @@ impl Runner {
                     }
                     Ok(None) => {
                         let owner = self.process.backend_owner(descriptor)?;
-                        if let Some(raw) = self.process.pipe(descriptor)? {
+                        if let Some(raw) = self.process.inet_socket(descriptor)? {
+                            super::inet::poll(owner, raw)? as u16
+                        } else if let Some(raw) = self.process.pipe(descriptor)? {
                             super::pipes::poll(owner, raw)?
                         } else if let Some(raw) = self.process.pty(descriptor)? {
                             super::pty::poll(owner, raw)?
@@ -241,6 +256,12 @@ impl Runner {
         bytes: &mut [u8],
     ) -> Result<usize, Errno> {
         let owner = self.process.backend_owner(descriptor)?;
+        #[cfg(feature = "openssh-server")]
+        if let Some(raw) = self.process.inet_socket(descriptor)? {
+            let result = crate::network::read(owner, raw, bytes);
+            super::inet::observe();
+            return result;
+        }
         if self.process.is_timerfd(descriptor)? {
             self.process
                 .timerfd_read(descriptor, super::now_ns(), bytes)
@@ -267,6 +288,21 @@ impl Runner {
             super::super::log(bytes);
         }
         let owner = self.process.backend_owner(descriptor)?;
+        #[cfg(feature = "openssh-server")]
+        if let Some(raw) = self.process.inet_socket(descriptor)? {
+            let result = crate::network::write(owner, raw, bytes);
+            super::inet::observe();
+            if result == Err(Errno::Pipe) {
+                self.queue_signal(13, cyxia_posix::signal::Info::EMPTY, false)?;
+            }
+            return result;
+        }
+        if let Some(offset) = self.process.file_write_offset(fs, descriptor)?
+            && self.process.file_write_len(offset, bytes.len()) == Err(Errno::Fbig)
+        {
+            self.queue_signal(25, cyxia_posix::signal::Info::EMPTY, false)?;
+            return Err(Errno::Fbig);
+        }
         if self.process.memfd(descriptor)?.is_some() {
             self.write_memfd(descriptor, bytes)
         } else if let Some(raw) = self.process.socket(descriptor)? {
@@ -282,6 +318,25 @@ impl Runner {
         } else {
             self.process.write(fs, &mut Output, descriptor, bytes)
         }
+    }
+    /// Stage at most the native file capacity before the single RAMFS write.
+    /// Keep this frame out of linux_syscall(): only regular file writes pay
+    /// the 4 KiB (legacy) or 8 KiB (full-os) stack cost. The caller prevalidates
+    /// the entire requested user range, including any suffix beyond capacity.
+    /// The existing write path retains append, FSIZE, AI admission and atomic
+    /// pre-copy failure behavior; socket and pipe short I/O are unaffected.
+    #[inline(never)]
+    fn ramfs_write_from_user(
+        &mut self,
+        fs: &mut FileSystem,
+        descriptor: i32,
+        address: u64,
+        requested: usize,
+    ) -> Result<usize, Errno> {
+        let mut data = [0u8; cyxia_ai_fs::FILE_BYTES];
+        let copied = requested.min(data.len());
+        self.copy_from(address, &mut data[..copied])?;
+        self.linux_write(fs, descriptor, &data[..copied])
     }
     fn pipe_write(
         &mut self,
@@ -563,6 +618,13 @@ impl Runner {
             self.thread.context.arguments(),
         )?;
         let call = invocation.call;
+        if let Some(result) = self.linux_credentials(fs, call, invocation.args) {
+            return result;
+        }
+        #[cfg(feature = "openssh-server")]
+        if let Some(result) = self.inet_syscall(call, invocation.args) {
+            return result;
+        }
         let [a, b, c, d, e, f] = invocation.args;
         let mut bytes = [0u8; 1024];
         match call {
@@ -608,6 +670,8 @@ impl Runner {
                 .map(|fd| fd as u64),
             Call::TimerfdSettime => self.timerfd_settime(a, b, c, d),
             Call::TimerfdGettime => self.timerfd_gettime(a, b),
+            Call::Getitimer => self.get_itimer(a, b),
+            Call::Setitimer => self.set_itimer(a, b, c),
             Call::Sendmsg | Call::Recvmsg => {
                 self.socket_message(fs, a, b, c, call == Call::Sendmsg)
             }
@@ -698,21 +762,6 @@ impl Runner {
                 Ok(0)
             }
             Call::Umask => Ok(self.process.umask(a as u16) as u64),
-            Call::Fchmod => self.process.fchmod(fs, fd(a)?, b as u16).map(|_| 0),
-            Call::Fchmodat => {
-                let mut path = [0u8; 96];
-                let n = self.path(b, &mut path)?;
-                let path = core::str::from_utf8(&path[..n]).map_err(|_| Errno::Inval)?;
-                let resolved = self.process.path_at(fs, a as i32, path)?;
-                match super::unix::with(|s| {
-                    s.pathname_chmod(resolved.as_str().as_bytes(), c as u16)
-                }) {
-                    Ok(()) => {}
-                    Err(Errno::Noent) => self.process.chmod(fs, resolved.as_str(), c as u16)?,
-                    Err(error) => return Err(error),
-                }
-                Ok(0)
-            }
             Call::Getsockname | Call::Getpeername => {
                 let handle = self.socket_handle(fd(a)?)?;
                 let capacity = self.socket_address_capacity(b, c)?;
@@ -751,11 +800,12 @@ impl Runner {
                     }
                     17 => {
                         let capability_owner = self.process.backend_owner(fd(a)?)?;
-                        let owner = super::unix::inspect(|s| {
-                            s.peer_owner(capability_owner, super::unix::handle(handle))
+                        let peer = super::unix::inspect(|s| {
+                            s.peer_credentials(capability_owner, super::unix::handle(handle))
                         })?;
-                        bytes[..4].copy_from_slice(&owner.to_le_bytes());
-                        bytes[4..12].fill(0);
+                        bytes[..4].copy_from_slice(&peer.pid.to_le_bytes());
+                        bytes[4..8].copy_from_slice(&peer.uid.to_le_bytes());
+                        bytes[8..12].copy_from_slice(&peer.gid.to_le_bytes());
                         12
                     }
                     // Optional features such as SO_PEERPIDFD must report an
@@ -819,64 +869,6 @@ impl Runner {
             Call::Fstat => self.copy_stat(b, self.descriptor_stat(fs, fd(a)?)?),
             Call::Ftruncate => self.memfd_resize(fd(a)?, b),
             Call::MemfdCreate => self.memfd_create(a, b),
-            Call::Faccessat => {
-                let mut path = [0u8; 96];
-                let n = self.path(b, &mut path)?;
-                let path = core::str::from_utf8(&path[..n]).map_err(|_| Errno::Inval)?;
-                if a as i64 != -100 && !path.starts_with('/') {
-                    return Err(Errno::Badf);
-                }
-                if c & !7 != 0 {
-                    return Err(Errno::Inval);
-                }
-                if let Some(result) = self.descriptor_path_access(fs, path, c) {
-                    return result.map(|()| 0);
-                }
-                let resolved = self.process.resolved_path(fs, path)?;
-                if let Some(result) = self.descriptor_path_access(fs, resolved.as_str(), c) {
-                    return result.map(|()| 0);
-                }
-                let info = self.path_stat(fs, path)?;
-                if ((info.mode >> 6) & c as u32) != c as u32 {
-                    return Err(Errno::Access);
-                }
-                Ok(0)
-            }
-            Call::Getrlimit | Call::Prlimit64 => {
-                let (resource, new, old) = if call == Call::Getrlimit {
-                    (a, 0, b)
-                } else {
-                    if a != 0 && a != self.status.pid as u64 {
-                        return Err(Errno::Noent);
-                    }
-                    (b, c, d)
-                };
-                if resource > 15 {
-                    return Err(Errno::Inval);
-                }
-                let limit = match resource {
-                    3 => (super::super::exec_memory::STACK_PAGES * 4096) as u64,
-                    4 => 0,
-                    6 => 3,
-                    7 => self.process.fd_limit() as u64,
-                    11 => 64,
-                    _ => u64::MAX,
-                };
-                bytes[..8].copy_from_slice(&limit.to_le_bytes());
-                bytes[8..16].copy_from_slice(&limit.to_le_bytes());
-                if new != 0 {
-                    let mut proposed = [0u8; 16];
-                    self.copy_from(new, &mut proposed)?;
-                    // Limit mutation is not implemented; only a true no-op is accepted.
-                    if proposed != bytes[..16] {
-                        return Err(Errno::Perm);
-                    }
-                }
-                if old != 0 {
-                    self.copy_to(old, &bytes[..16])?;
-                }
-                Ok(0)
-            }
             Call::Sigaltstack => self.signal_stack(a, b),
             Call::RtSigaction => self.signal_action(a, b, c, d),
             Call::RtSigprocmask => self.signal_mask(a, b, c, d),
@@ -888,31 +880,30 @@ impl Runner {
                 }
             },
             Call::Kill | Call::Tkill | Call::Tgkill => self.send_signal(call, a, b, c),
+            Call::Setsid => self
+                .identity
+                .as_mut()
+                .ok_or(Errno::Io)?
+                .setsid()
+                .map(u64::from),
             Call::Setpgid => {
                 // pid_t is signed 32-bit in both admitted Linux ABIs.
-                self.identity
-                    .as_mut()
-                    .ok_or(Errno::Io)?
-                    .setpgid(a as i32, b as i32)?;
-                Ok(0)
+                self.request_process_identity(super::process_groups::Operation::Set {
+                    pid: a as i32,
+                    group: b as i32,
+                })
             }
-            Call::Getpgid => self
-                .identity
-                .ok_or(Errno::Io)?
-                .getpgid(a as i32)
-                .map(u64::from),
-            Call::Getsid => self
-                .identity
-                .ok_or(Errno::Io)?
-                .getsid(a as i32)
-                .map(u64::from),
+            Call::Getpgid => {
+                self.request_process_identity(super::process_groups::Operation::Group(a as i32))
+            }
+            Call::Getsid => {
+                self.request_process_identity(super::process_groups::Operation::Session(a as i32))
+            }
             Call::Ppoll | Call::Poll => {
-                // ppoll with a null temporary signal mask. Readiness and wait
-                // registration are serialized, so there is no lost-wakeup gap.
-                if call == Call::Ppoll && d != 0 {
-                    return Err(Errno::Nosys);
-                }
                 let count = count(b)?;
+                if count > self.process.fd_limit() {
+                    return Err(Errno::Inval);
+                }
                 let until = if call == Call::Poll {
                     if (c as i32) < 0 {
                         u64::MAX
@@ -926,17 +917,49 @@ impl Runner {
                 } else {
                     self.relative_deadline(c)?
                 };
-                let waiting_slot = (super::now() < until).then_some(0);
-                self.thread.poll_snapshot.invalidate();
-                let ready = self.poll_result(a, count, waiting_slot)?;
-                if ready == 0 && super::now() < until {
-                    self.block(super::Wait::Poll {
-                        address: a,
-                        count,
-                        until,
-                    });
+                let temporary = if call == Call::Ppoll && d != 0 {
+                    // This is the kernel ABI size, not libc's larger sigset_t.
+                    if e != 8 {
+                        return Err(Errno::Inval);
+                    }
+                    let mut mask = [0; 8];
+                    self.copy_from(d, &mut mask)?;
+                    Some(u64::from_le_bytes(mask))
+                } else {
+                    None
+                };
+                // Preflight every user region before changing the live mask.
+                // CPU0 serializes this switch with readiness registration and
+                // process-pending transfer, closing the signal/unblock gap.
+                self.validate(a, count * 8, false)?;
+                self.validate(a, count * 8, true)?;
+                if self.thread.poll_saved_mask.is_some() {
+                    return Err(Errno::Busy);
                 }
-                Ok(ready as u64)
+                if let Some(mask) = temporary {
+                    self.thread.poll_saved_mask = Some(self.thread.signals.mask());
+                    self.thread.signals.set_mask(mask);
+                }
+                let result = (|| {
+                    let waiting_slot = (super::now() < until).then_some(0);
+                    self.thread.poll_snapshot.invalidate();
+                    let ready = self.poll_result(a, count, waiting_slot)?;
+                    if ready == 0 && super::now() < until {
+                        self.block(super::Wait::Poll {
+                            address: a,
+                            count,
+                            until,
+                        });
+                    }
+                    Ok(ready as u64)
+                })();
+                if result.is_err() || self.thread.waiting.is_none() {
+                    self.thread.restore_poll_mask();
+                }
+                // A blocked ppoll retains the temporary mask. A signal wake
+                // defers restoration to its handler frame; a normal wake uses
+                // restore_poll_mask before making the context runnable.
+                result
             }
             Call::Nanosleep => self.nanosleep(1, 0, a, b),
             Call::ClockNanosleep => self.nanosleep(a, b, c, d),
@@ -952,7 +975,7 @@ impl Runner {
                     return Err(Errno::Inval);
                 }
                 self.process.flags(old)?;
-                if new as usize >= cyxia_posix::OPEN_MAX {
+                if new as usize >= self.process.fd_limit() {
                     return Err(Errno::Badf);
                 }
                 if self.process.flags(new).is_ok() {
@@ -1003,12 +1026,22 @@ impl Runner {
                 }
                 let flags = flags & !1;
                 if call == Call::Socket {
-                    let handle = super::unix::admit(1, 0, 0, |s| s.socket(self.status.pid))?;
+                    let handle = super::unix::admit(1, 0, 0, |s| {
+                        s.socket_with_credentials(
+                            self.status.pid,
+                            self.process.credentials().peer(self.status.pid),
+                        )
+                    })?;
                     self.install_socket(fs, handle.raw(), flags)
                         .map(|n| n as u64)
                 } else {
                     self.validate(d, 8, true)?;
-                    let handles = super::unix::admit(2, 1, 0, |s| s.socketpair(self.status.pid))?;
+                    let handles = super::unix::admit(2, 1, 0, |s| {
+                        s.socketpair_with_credentials(
+                            self.status.pid,
+                            self.process.credentials().peer(self.status.pid),
+                        )
+                    })?;
                     let left = match self.install_socket(fs, handles[0].raw(), flags) {
                         Ok(fd) => fd,
                         Err(error) => {
@@ -1036,16 +1069,37 @@ impl Runner {
                 let (path, len) = self.socket_address(fs, b, c, binding)?;
                 if binding {
                     let umask = self.process.current_umask();
+                    let (uid, gid) = if path[0] == 0 {
+                        (
+                            self.process.credentials().fsuid(),
+                            self.process.credentials().fsgid(),
+                        )
+                    } else {
+                        let text = core::str::from_utf8(&path[..len]).map_err(|_| Errno::Inval)?;
+                        let resolved = cyxia_ai_fs::Path::resolve(cyxia_ai_fs::Path::ROOT, text)?;
+                        let (_, uid, gid) =
+                            self.process
+                                .creation_owner(fs, resolved, 0o777 & !umask, false)?;
+                        (uid, gid)
+                    };
                     super::unix::admit(0, 0, 1, |s| {
-                        s.bind_with_umask(owner, super::unix::handle(raw), &path[..len], umask)
+                        s.bind_owned(
+                            owner,
+                            super::unix::handle(raw),
+                            &path[..len],
+                            umask,
+                            uid,
+                            gid,
+                        )
                     })?;
                 } else {
                     super::unix::admit(1, 1, 0, |s| {
-                        s.connect_for(
+                        s.connect_with_credentials(
                             owner,
                             super::unix::handle(raw),
                             &path[..len],
                             self.status.pid,
+                            self.process.credentials(),
                         )
                     })?;
                 }
@@ -1056,11 +1110,11 @@ impl Runner {
                 let owner = self.process.backend_owner(fd(a)?)?;
                 // Linux clamps large backlog values; zero still permits a pending connection.
                 super::unix::with(|s| {
-                    s.listen_for(
+                    s.listen_with_credentials(
                         owner,
                         super::unix::handle(raw),
                         cyxia_posix::unix::linux_listen_backlog(b),
-                        self.status.pid,
+                        self.process.credentials().peer(self.status.pid),
                     )
                 })?;
                 Ok(0)
@@ -1194,15 +1248,15 @@ impl Runner {
                 }
                 // ISA flags were decoded at the syscall boundary; unknown
                 // internal flags remain rejected by the existing file policy.
-                if path == "/dev/ptmx" || path.starts_with("/dev/pts/") {
-                    return self.pty_open(path, flags).map(|fd| fd as u64);
-                }
                 let follow = flags & cyxia_posix::O_NOFOLLOW == 0
                     && flags & (cyxia_posix::O_CREAT | cyxia_posix::O_EXCL)
                         != cyxia_posix::O_CREAT | cyxia_posix::O_EXCL;
                 let resolved = self
                     .process
                     .path_at_with_follow(fs, a as i32, path, follow)?;
+                if self.process.is_global_root() && super::pty::device_path(resolved.as_str()) {
+                    return self.pty_open(resolved.as_str(), flags).map(|fd| fd as u64);
+                }
                 if let Some(result) = self.descriptor_path_open(fs, resolved.as_str(), flags) {
                     return result.map(|fd| fd as u64);
                 }
@@ -1288,6 +1342,10 @@ impl Runner {
                     match self.process.unlink_resolved(fs, resolved) {
                         Ok(()) => {}
                         Err(Errno::Noent) => {
+                            let info = super::unix::inspect(|s| {
+                                s.pathname_stat(resolved.as_str().as_bytes())
+                            })?;
+                            self.process.check_unlink_metadata(fs, resolved, info)?;
                             super::unix::with(|s| s.unlink(resolved.as_str().as_bytes()))?
                         }
                         Err(error) => return Err(error),
@@ -1372,6 +1430,11 @@ impl Runner {
             Call::Write => {
                 let n = count(c)?;
                 self.validate(b, n, false)?;
+                let descriptor = fd(a)?;
+                if self.process.is_ramfs_file(descriptor)? {
+                    let result = self.ramfs_write_from_user(fs, descriptor, b, n);
+                    return self.socket_wait(descriptor, true, a, result);
+                }
                 if self.process.pipe(fd(a)?)?.is_some() {
                     let mut pipe_bytes = [0u8; cyxia_posix::pipe::PIPE_BUF];
                     let copied = n.min(pipe_bytes.len());
@@ -1403,16 +1466,6 @@ impl Runner {
             }
             Call::Getpid => Ok(self.status.pid as u64),
             Call::Gettid => Ok(self.thread.tid as u64),
-            Call::Getuid | Call::Geteuid | Call::Getgid | Call::Getegid => Ok(0), // The implemented file domain has one root UID/GID.
-            Call::Getresuid | Call::Getresgid => {
-                // getresuid/getresgid: this file domain has one root identity.
-                // Linux writes each 32-bit result in order, so an EFAULT on a
-                // later pointer preserves the earlier successfully copied IDs.
-                for address in [a, b, c] {
-                    self.copy_to(address, &0u32.to_le_bytes())?;
-                }
-                Ok(0)
-            }
             Call::SchedYield => Ok(0), // sched_yield; dispatch loop hands control back to AI.
             Call::Brk => Ok(0),        // No brk arena. musl's real allocator takes its mmap path.
             Call::Mmap => {
@@ -1563,7 +1616,7 @@ impl Runner {
                     )?;
                     Ok(0)
                 } else if let Some(raw) = self.process.pty(fd(a)?)? {
-                    self.pty_ioctl(raw, self.process.backend_owner(fd(a)?)?, b, c)
+                    self.pty_ioctl(fd(a)?, raw, self.process.backend_owner(fd(a)?)?, b, c)
                 } else if b == 0x541b
                     && let Some(raw) = self.process.pipe(fd(a)?)?
                 {

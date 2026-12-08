@@ -1,8 +1,16 @@
 #![no_std]
 #![forbid(unsafe_code)]
-//! Bounded, single-UID POSIX file API subset. No architecture or raw user pointers.
+//! Bounded POSIX file domain with explicit credentials. No architecture or raw user pointers.
 pub mod ancillary;
 mod byte_ring;
+pub mod credentials;
+pub mod dumpability;
+mod fs_security;
+#[cfg(feature = "inet-sockets")]
+pub mod inet;
+mod inet_fd;
+pub mod resource_limits;
+pub mod seccomp;
 pub use cyxia_contracts::ImageAbi;
 pub mod devfd;
 mod directory;
@@ -17,6 +25,7 @@ pub mod flock;
 pub mod image;
 pub mod inotify;
 pub mod ipc;
+pub mod itimer;
 pub mod limits;
 pub mod pipe;
 pub mod process_identity;
@@ -67,6 +76,13 @@ pub enum Errno {
     Loop = 40,
     Overflow = 75,
     Noprotoopt = 92,
+    Protonosupport = 93,
+    Afnotsupport = 97,
+    Addrnotavail = 99,
+    Netunreach = 101,
+    Connreset = 104,
+    Already = 114,
+    Inprogress = 115,
     Opnotsupp = 95,
     Addrinuse = 98,
     Nobufs = 105,
@@ -115,6 +131,7 @@ enum Object {
     Null,
     Output,
     Socket(u64),
+    InetSocket(u64),
     Pipe(u64),
     Pty(u64),
     Memfd(u64),
@@ -139,6 +156,8 @@ pub struct FileInfo {
     pub size: u64,
     pub mode: u32,
     pub links: u32,
+    pub uid: u32,
+    pub gid: u32,
 }
 /// This bounded device namespace contains one immutable entry, not a mutable
 /// devtmpfs. Ordinary directory traversal and parent permissions still apply.
@@ -149,6 +168,10 @@ pub const NULL_DEVICE_INFO: FileInfo = FileInfo {
     size: 0,
     mode: 0o20666,
     links: 1,
+
+    uid: 0,
+
+    gid: 0,
 };
 /// A process owns descriptor table entries; the shared store owns descriptions.
 /// Drop is deliberately not implicit: callers must close_all with the filesystem
@@ -158,24 +181,21 @@ pub struct Process<'a> {
     objects: &'a OpenDescriptions,
     owner: u32,
     cwd: Path,
+    cwd_identity: u64,
+    root: fs_security::RootScope,
+    credentials: credentials::Credentials,
+    resource_limits: resource_limits::Limits,
+    seccomp: seccomp::State,
     mask: u16,
     cloexec: [bool; OPEN_MAX],
 }
 impl<'a> Process<'a> {
     pub fn fchmod(&mut self, fs: &mut FileSystem, fd: i32, mode: u16) -> Result<(), Errno> {
-        match self.objects.get(self.description(fd)?)?.object {
-            Object::File(h) | Object::Directory { inode: Some(h), .. } => {
-                fs.set_inode_mode(h, mode).map_err(Into::into)
-            }
-            _ => Err(Errno::Access),
-        }
+        self.chmod_checked(fs, fd, mode)
     }
     pub fn chmod(&mut self, fs: &mut FileSystem, path: &str, mode: u16) -> Result<(), Errno> {
         let path = self.path(fs, path)?;
-        if path.as_str() == NULL_DEVICE_PATH {
-            return Err(Errno::Rofs);
-        }
-        fs.set_mode(path, mode).map_err(Into::into)
+        self.chmod_resolved(fs, path, mode)
     }
     pub fn resolved_path(&self, fs: &FileSystem, path: &str) -> Result<Path, Errno> {
         self.path(fs, path)
@@ -186,7 +206,7 @@ impl<'a> Process<'a> {
         path: &str,
         follow_final: bool,
     ) -> Result<Path, Errno> {
-        links::resolve(fs, self.cwd, path, follow_final)
+        self.path_at_for_access(fs, -100, path, follow_final, false)
     }
     pub fn stat(&self, fs: &FileSystem, path: &str) -> Result<FileInfo, Errno> {
         let path = self.path(fs, path)?;
@@ -195,6 +215,7 @@ impl<'a> Process<'a> {
     /// Inspect a path immediately after `path_at` or `resolved_path` authorized
     /// its traversal. Do not restart at root: a directory FD is the lookup base.
     pub fn stat_resolved(&self, fs: &FileSystem, path: Path) -> Result<FileInfo, Errno> {
+        self.validate_resolved(fs, path)?;
         if path.as_str() == NULL_DEVICE_PATH {
             return Ok(NULL_DEVICE_INFO);
         }
@@ -209,13 +230,16 @@ impl<'a> Process<'a> {
                     Kind::Symlink => 0o120000,
                 },
             links: 1,
+
+            uid: info.uid,
+            gid: info.gid,
         })
     }
     /// Linux AT_EMPTY_PATH refers to the descriptor itself, or the current
     /// directory for AT_FDCWD, without requiring directory search permission.
     pub fn stat_empty_at(&self, fs: &FileSystem, fd: i32) -> Result<FileInfo, Errno> {
         if fd == -100 {
-            self.stat_resolved(fs, self.cwd)
+            self.stat_resolved(fs, self.cwd_path(fs)?)
         } else {
             self.fstat(fs, fd)
         }
@@ -224,26 +248,42 @@ impl<'a> Process<'a> {
         let d = self.objects.get(self.description(fd)?)?;
         Ok(match d.object {
             Object::Directory { inode, .. } => {
-                let (id, mode, linked) = if let Some(h) = inode {
+                let (id, mode, linked, uid, gid) = if let Some(h) = inode {
                     let (id, _, mode, linked) = fs.inode_info(h)?;
-                    (id + 1, mode, linked)
+                    (
+                        id + 1,
+                        mode,
+                        linked,
+                        fs.inode_owner(h)?.0,
+                        fs.inode_owner(h)?.1,
+                    )
                 } else {
-                    (1, 0o755, true)
+                    {
+                        let root = fs.stat(Path::ROOT)?;
+                        (1, root.mode, true, root.uid, root.gid)
+                    }
                 };
                 FileInfo {
                     inode: id,
                     size: 0,
                     mode: 0o40000 | u32::from(mode),
                     links: u32::from(linked),
+
+                    uid,
+                    gid,
                 }
             }
             Object::File(h) => {
                 let (inode, size, mode, linked) = fs.inode_info(h)?;
+                let (uid, gid) = fs.inode_owner(h)?;
                 FileInfo {
                     inode: inode + 1,
                     size: size as u64,
                     mode: mode as u32 | 0o100000,
                     links: u32::from(linked),
+
+                    uid,
+                    gid,
                 }
             }
             Object::ReadOnly(inode, bytes, mode) => FileInfo {
@@ -251,13 +291,21 @@ impl<'a> Process<'a> {
                 size: bytes.len() as u64,
                 mode: 0o100000 | u32::from(mode),
                 links: 1,
+
+                uid: 0,
+
+                gid: 0,
             },
             Object::Memfd(_) => return Err(Errno::Nosys),
-            Object::Socket(inode) => FileInfo {
+            Object::Socket(inode) | Object::InetSocket(inode) => FileInfo {
                 inode,
                 size: 0,
                 mode: 0o140600,
                 links: 1,
+
+                uid: 0,
+
+                gid: 0,
             },
             Object::Event { .. } | Object::Timer(_) | Object::Epoll(_) | Object::Inotify(_) => {
                 FileInfo {
@@ -265,6 +313,10 @@ impl<'a> Process<'a> {
                     size: 0,
                     mode: 0o600,
                     links: 1,
+
+                    uid: 0,
+
+                    gid: 0,
                 }
             }
             Object::Pipe(handle) => FileInfo {
@@ -272,12 +324,20 @@ impl<'a> Process<'a> {
                 size: 0,
                 mode: 0o10600,
                 links: 1,
+
+                uid: 0,
+
+                gid: 0,
             },
             Object::Pty(handle) => FileInfo {
                 inode: handle,
                 size: 0,
                 mode: 0o20600,
                 links: 1,
+
+                uid: 0,
+
+                gid: 0,
             },
             Object::Null => NULL_DEVICE_INFO,
             Object::Output => FileInfo {
@@ -285,6 +345,10 @@ impl<'a> Process<'a> {
                 size: 0,
                 mode: 0o20600,
                 links: 1,
+
+                uid: 0,
+
+                gid: 0,
             },
         })
     }
@@ -372,6 +436,11 @@ impl<'a> Process<'a> {
             objects,
             owner,
             cwd: Path::ROOT,
+            cwd_identity: 1,
+            root: fs_security::RootScope::GLOBAL,
+            credentials: credentials::Credentials::native_root(),
+            resource_limits: resource_limits::Limits::new(),
+            seccomp: seccomp::State::new(),
             mask: 0o022,
             cloexec: [false; OPEN_MAX],
         }
@@ -434,6 +503,7 @@ impl<'a> Process<'a> {
             | Object::ReadOnly(..)
             | Object::Memfd(_)
             | Object::Socket(_)
+            | Object::InetSocket(_)
             | Object::Pipe(_)
             | Object::Pty(_)
             | Object::Event { .. }
@@ -467,7 +537,10 @@ impl<'a> Process<'a> {
             .ok_or(Errno::Mfile)
     }
     pub fn fd_limit(&self) -> usize {
-        self.objects.limits().fds_per_process
+        self.objects
+            .limits()
+            .fds_per_process
+            .min(self.resource_limits.files() as usize)
     }
     /// Install an already authorized socket into the same descriptor namespace
     /// as files. The supervisor retains endpoint lifetime/owner responsibility.
@@ -540,6 +613,13 @@ impl<'a> Process<'a> {
         if flags & !(O_NONBLOCK | O_CLOEXEC) != 0 {
             return Err(Errno::Inval);
         }
+        self.install_pty_mode(handle, O_RDWR | flags)
+    }
+    /// Every independent terminal open has a separate OFD and access mode.
+    pub fn install_pty_mode(&mut self, handle: u64, flags: u32) -> Result<i32, Errno> {
+        if flags & !(3 | O_NONBLOCK | O_CLOEXEC) != 0 || flags & 3 == 3 {
+            return Err(Errno::Inval);
+        }
         let fd = self.free_fd()?;
         let slot = self.objects.free_slots::<1>()?[0];
         self.objects.create(
@@ -548,7 +628,7 @@ impl<'a> Process<'a> {
             Description {
                 object: Object::Pty(handle),
                 offset: 0,
-                flags: O_RDWR | (flags & O_NONBLOCK),
+                flags: flags & (3 | O_NONBLOCK),
             },
         )?;
         self.fds[fd] = Some(slot);
@@ -644,6 +724,7 @@ impl<'a> Process<'a> {
             Object::Event { counter, .. } => (counter != 0, counter < u64::MAX - 1),
             Object::Inotify(index) => (self.objects.inotify_readable(index), false),
             Object::Socket(_)
+            | Object::InetSocket(_)
             | Object::Pipe(_)
             | Object::Pty(_)
             | Object::Epoll(_)
@@ -733,7 +814,7 @@ impl<'a> Process<'a> {
         if create {
             self.change_parent(fs, p)?;
         }
-        if p.as_str() == NULL_DEVICE_PATH {
+        if p.as_str() == NULL_DEVICE_PATH || pty::reserved_device_path(p.as_str()) {
             return Err(if create {
                 Errno::Addrinuse
             } else {
@@ -761,10 +842,7 @@ impl<'a> Process<'a> {
         path: &str,
         follow_final: bool,
     ) -> Result<Path, Errno> {
-        if fd == -100 || path.starts_with('/') {
-            return self.resolved_path_with_follow(fs, path, follow_final);
-        }
-        links::resolve(fs, self.directory_path(fs, fd)?, path, follow_final)
+        self.path_at_for_access(fs, fd, path, follow_final, false)
     }
     fn directory_path(&self, fs: &FileSystem, fd: i32) -> Result<Path, Errno> {
         match self.objects.get(self.description(fd)?)?.object {
@@ -774,19 +852,22 @@ impl<'a> Process<'a> {
                 {
                     return Err(Errno::Noent);
                 }
+                self.validate_resolved(fs, path)?;
                 Ok(path)
             }
             _ => Err(Errno::Notdir),
         }
     }
     fn change_parent(&self, fs: &FileSystem, p: Path) -> Result<(), Errno> {
+        self.validate_resolved(fs, p)?;
+        if p == self.root.path {
+            return Err(Errno::Busy);
+        }
         let e = fs.stat(p.parent())?;
         if e.kind != Kind::Directory {
             return Err(Errno::Notdir);
         }
-        if e.mode & 0o300 != 0o300 {
-            return Err(Errno::Access);
-        }
+        self.check_entry_access(&e, 3, false)?;
         Ok(())
     }
     pub fn open(
@@ -811,8 +892,16 @@ impl<'a> Process<'a> {
         flags: u32,
         mode: u16,
     ) -> Result<i32, Errno> {
+        self.validate_resolved(fs, p)?;
         if p.as_str() == NULL_DEVICE_PATH {
             return self.open_null(flags);
+        }
+        if pty::reserved_device_path(p.as_str()) {
+            return Err(if flags & O_CREAT != 0 {
+                Errno::Exist
+            } else {
+                Errno::Noent
+            });
         }
         let known = 3
             | O_CREAT
@@ -842,9 +931,7 @@ impl<'a> Process<'a> {
             if flags & (3 | O_CREAT | O_TRUNC) != 0 {
                 return Err(Errno::Isdir);
             }
-            if info.mode & 0o400 == 0 {
-                return Err(Errno::Access);
-            }
+            self.check_entry_access(&info, 4, false)?;
             let inode = fs.pin_directory(p)?;
             self.objects.create(
                 slot,
@@ -873,20 +960,22 @@ impl<'a> Process<'a> {
                     return Err(Errno::Isdir);
                 }
                 let required = match flags & 3 {
-                    O_RDONLY => 0o400,
-                    O_WRONLY => 0o200,
-                    _ => 0o600,
+                    O_RDONLY => 4,
+                    O_WRONLY => 2,
+                    _ => 6,
                 };
-                if e.mode & required != required {
-                    return Err(Errno::Access);
-                }
+                self.check_entry_access(&e, required, false)?;
                 if flags & O_TRUNC != 0 {
                     fs.write(p, b"", false)?;
+                    if self.credentials.fsuid() != 0 && e.mode & 0o6000 != 0 {
+                        fs.set_mode(p, e.mode & !0o6000)?;
+                    }
                 }
             }
             Err(Error::NotFound) if flags & O_CREAT != 0 => {
                 self.change_parent(fs, p)?;
-                fs.create_file(p, mode & !self.mask)?;
+                let (mode, uid, gid) = self.creation_owner(fs, p, mode & !self.mask, false)?;
+                fs.create_file_owned(p, mode, uid, gid)?;
             }
             Err(e) => return Err(e.into()),
         }
@@ -978,6 +1067,7 @@ impl<'a> Process<'a> {
             Object::Epoll(_) => return Err(Errno::Inval),
             Object::Inotify(_) => return self.inotify_read(fs, fd, out),
             Object::Socket(_)
+            | Object::InetSocket(_)
             | Object::Pipe(_)
             | Object::Pty(_)
             | Object::Memfd(_)
@@ -1050,12 +1140,28 @@ impl<'a> Process<'a> {
                 if d.flags & O_APPEND != 0 {
                     offset = fs.inode_len(h)? as u64;
                 }
-                fs.write_at(h, usize::try_from(offset).map_err(|_| Errno::Fbig)?, data)?
+                let n = self.file_write_len(offset, data.len())?;
+                let result = fs.write_at(
+                    h,
+                    usize::try_from(offset).map_err(|_| Errno::Fbig)?,
+                    &data[..n],
+                )?;
+                if result != 0 && self.credentials.fsuid() != 0 {
+                    let mode = fs.inode_info(h)?.2;
+                    if mode & 0o6000 != 0 {
+                        fs.set_inode_mode(h, mode & !0o6000)?;
+                    }
+                }
+                result
             }
             Object::Null => data.len(),
             Object::Output => io.write(data)?,
             Object::Epoll(_) | Object::Timer(_) | Object::Inotify(_) => return Err(Errno::Inval),
-            Object::Socket(_) | Object::Pipe(_) | Object::Pty(_) | Object::Memfd(_) => {
+            Object::Socket(_)
+            | Object::InetSocket(_)
+            | Object::Pipe(_)
+            | Object::Pty(_)
+            | Object::Memfd(_) => {
                 return Err(Errno::Nosys);
             }
             Object::Event { counter, semaphore } => {
@@ -1141,10 +1247,11 @@ impl<'a> Process<'a> {
         self.unlink_resolved(fs, p)
     }
     pub fn unlink_resolved(&self, fs: &mut FileSystem, p: Path) -> Result<(), Errno> {
-        self.change_parent(fs, p)?;
-        if p.as_str() == NULL_DEVICE_PATH {
+        if p.as_str() == NULL_DEVICE_PATH || pty::reserved_device_path(p.as_str()) {
+            self.change_parent(fs, p)?;
             return Err(Errno::Rofs);
         }
+        self.check_remove(fs, p)?;
         fs.remove(p, false)?;
         Ok(())
     }
@@ -1157,10 +1264,19 @@ impl<'a> Process<'a> {
         to: Path,
         no_replace: bool,
     ) -> Result<(), Errno> {
-        self.change_parent(fs, from)?;
-        self.change_parent(fs, to)?;
-        if from.as_str() == NULL_DEVICE_PATH || to.as_str() == NULL_DEVICE_PATH {
+        if from.as_str() == NULL_DEVICE_PATH
+            || to.as_str() == NULL_DEVICE_PATH
+            || pty::reserved_device_path(from.as_str())
+            || pty::reserved_device_path(to.as_str())
+        {
+            self.change_parent(fs, from)?;
+            self.change_parent(fs, to)?;
             return Err(Errno::Rofs);
+        }
+        self.check_remove(fs, from)?;
+        self.change_parent(fs, to)?;
+        if fs.stat(to).is_ok() {
+            self.check_remove(fs, to)?;
         }
         fs.rename_file(from, to, no_replace)?;
         Ok(())
@@ -1175,10 +1291,11 @@ impl<'a> Process<'a> {
     }
     pub fn mkdir_resolved(&self, fs: &mut FileSystem, p: Path, mode: u16) -> Result<(), Errno> {
         self.change_parent(fs, p)?;
-        if p.as_str() == NULL_DEVICE_PATH {
+        if p.as_str() == NULL_DEVICE_PATH || pty::reserved_device_path(p.as_str()) {
             return Err(Errno::Exist);
         }
-        fs.mkdir_with_mode(p, mode & !self.mask)?;
+        let (mode, uid, gid) = self.creation_owner(fs, p, mode & !self.mask, true)?;
+        fs.mkdir_owned(p, mode, uid, gid)?;
         Ok(())
     }
     pub fn rmdir(&mut self, fs: &mut FileSystem, path: &str) -> Result<(), Errno> {
@@ -1196,33 +1313,42 @@ impl<'a> Process<'a> {
         self.rmdir_resolved(fs, p)
     }
     pub fn rmdir_resolved(&self, fs: &mut FileSystem, p: Path) -> Result<(), Errno> {
-        if p.as_str() == NULL_DEVICE_PATH {
+        if p.as_str() == NULL_DEVICE_PATH || pty::reserved_device_path(p.as_str()) {
             return Err(Errno::Notdir);
         }
-        if p == Path::ROOT || p == self.cwd {
+        if p == self.root.path || p == self.cwd {
             return Err(Errno::Busy);
         }
-        self.change_parent(fs, p)?;
+        self.check_remove(fs, p)?;
         fs.remove(p, true)?;
         Ok(())
     }
     pub fn chdir(&mut self, fs: &FileSystem, path: &str) -> Result<(), Errno> {
         let p = self.path(fs, path)?;
-        if p.as_str() == NULL_DEVICE_PATH {
+        if p.as_str() == NULL_DEVICE_PATH || pty::reserved_device_path(p.as_str()) {
             return Err(Errno::Notdir);
         }
         let e = fs.stat(p)?;
         if e.kind != Kind::Directory {
             return Err(Errno::Notdir);
         }
-        if e.mode & 0o100 == 0 {
-            return Err(Errno::Access);
-        }
+        self.check_entry_access(&e, 1, false)?;
         self.cwd = p;
+        self.cwd_identity = fs.identity(p)?;
         Ok(())
     }
     pub fn getcwd(&self, out: &mut [u8]) -> Result<usize, Errno> {
-        let b = self.cwd.as_str().as_bytes();
+        if !self.root.contains(self.cwd) {
+            return Err(Errno::Noent);
+        }
+        let visible = if self.cwd == self.root.path {
+            "/"
+        } else if self.root.path == Path::ROOT {
+            self.cwd.as_str()
+        } else {
+            &self.cwd.as_str()[self.root.path.as_str().len()..]
+        };
+        let b = visible.as_bytes();
         if out.len() <= b.len() {
             return Err(Errno::Range);
         }

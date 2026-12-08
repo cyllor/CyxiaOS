@@ -75,6 +75,7 @@ impl Runner {
                 u32::from(deadline.is_some_and(|deadline| super::now_ns() >= deadline))
             }
             epoll::Source::Socket { owner, handle } => super::unix::poll(owner, handle)?,
+            epoll::Source::InetSocket { owner, handle } => super::inet::poll(owner, handle)?,
             epoll::Source::Pipe { owner, handle } => u32::from(super::pipes::poll(owner, handle)?),
             epoll::Source::Pty { owner, handle } => u32::from(super::pty::poll(owner, handle)?),
         })

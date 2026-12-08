@@ -1,6 +1,7 @@
 //! Bounded PTYs and a small, explicit terminal line discipline. The supervisor
 //! owns admission, waits and delivery of the returned foreground-process signals.
-//! One endpoint description per process/side; dup and spawn share that endpoint.
+//! Independent opens own distinct endpoints; dup/fork share the existing OFD.
+//! Terminal control belongs to a session and signals target its foreground group.
 use crate::{
     Errno, O_NONBLOCK, O_RDWR,
     epoll::{HUP, IN, OUT},
@@ -10,7 +11,9 @@ pub const PTYS: usize = 4;
 pub const CAPACITY: usize = 4096;
 const LINE: usize = 512;
 const RECORDS: usize = 64;
-const GENERATION_MAX: u64 = u64::MAX >> 8;
+const GENERATION_MAX: u64 = (u64::MAX - 0x4ffff) >> 8;
+const ENDPOINTS: usize = 32;
+const ECHOCTL: u32 = 0x200;
 pub const ISIG: u32 = 1;
 pub const ICANON: u32 = 2;
 pub const ECHO: u32 = 8;
@@ -18,6 +21,12 @@ const ECHOE: u32 = 0x10;
 const ECHOK: u32 = 0x20;
 const ECHONL: u32 = 0x40;
 const NOFLSH: u32 = 0x80;
+
+/// Device leaves are owned by the PTY pool, never replaceable RAMFS nodes.
+/// Paths are already canonical absolute paths within the actual global root.
+pub fn reserved_device_path(path: &str) -> bool {
+    matches!(path, "/dev/ptmx" | "/dev/tty") || path.starts_with("/dev/pts/")
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Termios {
@@ -32,22 +41,25 @@ impl Termios {
         input: 0x100,
         output: 5,
         control: 0x4bf,
-        local: ISIG | ICANON | ECHO | ECHOE | ECHOK,
-        cc: [3, 0, 127, 21, 4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        local: ISIG | ICANON | ECHO | ECHOE | ECHOK | ECHOCTL,
+        cc: [3, 28, 127, 21, 4, 0, 1, 0, 0, 0, 26, 0, 0, 0, 0, 0, 0, 0, 0],
     };
     fn validate(self) -> Result<(), Errno> {
         if self.input & !(0x40 | 0x80 | 0x100) != 0
             || self.output & !5 != 0
-            || self.control & !(0x100f | 0x30 | 0x80 | 0x400 | 0x800) != 0
+            // musl cfsetispeed writes the separate Linux CIBAUD field.
+            // Both rates are stored/read back as PTY attributes; no physical
+            // serial clock or hardware flow control is implied.
+            || self.control & !(0x100f | 0x100f_0000 | 0x30 | 0x80 | 0x400 | 0x800) != 0
             || self.control & 0x30 != 0x30
-            || self.local & !(ISIG | ICANON | ECHO | ECHOE | ECHOK | ECHONL | NOFLSH) != 0
+            || self.local & !(ISIG | ICANON | ECHO | ECHOE | ECHOK | ECHONL | NOFLSH | ECHOCTL) != 0
             || self.cc[5] != 0
             || self.cc[6] != 1
             || self
                 .cc
                 .iter()
                 .enumerate()
-                .any(|(i, &v)| !matches!(i, 0 | 2 | 3 | 4 | 5 | 6) && v != 0)
+                .any(|(i, &v)| !matches!(i, 0 | 1 | 2 | 3 | 4 | 5 | 6 | 10) && v != 0)
         {
             return Err(Errno::Inval);
         }
@@ -89,22 +101,35 @@ impl Ring {
     }
 }
 #[derive(Clone, Copy)]
-struct Holder {
-    owner: u32,
-    open: [bool; 2],
+struct Endpoint {
+    generation: u64,
+    holders: [u32; crate::usermem::MAX_PROCESSES],
+    side: usize,
+    flags: u32,
 }
-impl Holder {
+impl Endpoint {
     const EMPTY: Self = Self {
-        owner: 0,
-        open: [false; 2],
+        generation: 0,
+        holders: [0; crate::usermem::MAX_PROCESSES],
+        side: 0,
+        flags: O_RDWR,
     };
+    fn live(&self) -> bool {
+        self.holders.iter().any(|&owner| owner != 0)
+    }
 }
 struct Pty {
     generation: u64,
-    holders: [Holder; crate::usermem::MAX_PROCESSES],
+    endpoints: [Endpoint; ENDPOINTS],
+    node: u64,
+    master_uid: u32,
+    master_gid: u32,
+    master_mode: u16,
+    uid: u32,
+    gid: u32,
+    mode: u16,
     open: [bool; 2],
     locked: bool,
-    flags: [u32; 2],
     wakes: [u32; 2],
     input: Ring,
     output: Ring,
@@ -116,17 +141,26 @@ struct Pty {
     record_len: usize,
     termios: Termios,
     winsize: [u16; 4],
+    session: u32,
     foreground: u32,
     signals: u32,
+    signal_session: u32,
+    signal_group: u32,
 }
 impl Pty {
     const fn new() -> Self {
         Self {
             generation: 0,
-            holders: [Holder::EMPTY; crate::usermem::MAX_PROCESSES],
+            endpoints: [Endpoint::EMPTY; ENDPOINTS],
+            node: 0,
+            master_uid: 0,
+            master_gid: 0,
+            master_mode: 0o600,
+            uid: 0,
+            gid: 0,
+            mode: 0o600,
             open: [false; 2],
             locked: true,
-            flags: [O_RDWR; 2],
             wakes: [0; 2],
             input: Ring::new(),
             output: Ring::new(),
@@ -138,8 +172,11 @@ impl Pty {
             record_len: 0,
             termios: Termios::DEFAULT,
             winsize: [24, 80, 0, 0],
+            session: 0,
             foreground: 0,
             signals: 0,
+            signal_session: 0,
+            signal_group: 0,
         }
     }
     fn flush_input(&mut self) {
@@ -163,39 +200,77 @@ impl Pty {
         self.output.clear();
     }
     fn clear(&mut self) {
-        self.holders.fill(Holder::EMPTY);
+        self.endpoints.fill(Endpoint::EMPTY);
+        self.node = 0;
+        self.master_uid = 0;
+        self.master_gid = 0;
+        self.master_mode = 0o600;
+        self.uid = 0;
+        self.gid = 0;
+        self.mode = 0o600;
         self.open = [false; 2];
         self.locked = true;
-        self.flags = [O_RDWR; 2];
         self.flush_input();
         self.flush_output();
         self.termios = Termios::DEFAULT;
         self.winsize = [24, 80, 0, 0];
+        self.session = 0;
         self.foreground = 0;
         self.signals = 0;
+        self.signal_session = 0;
+        self.signal_group = 0;
         self.wakes = [0; 2];
     }
-    fn hold(&mut self, owner: u32, side: usize) -> Result<(), Errno> {
+    fn hold(&mut self, owner: u32, side: usize, flags: u32) -> Result<(usize, u64), Errno> {
         if owner == 0 {
             return Err(Errno::Inval);
         }
-        let slot = self
-            .holders
-            .iter()
-            .position(|h| h.owner == owner)
-            .or_else(|| self.holders.iter().position(|h| h.owner == 0))
-            .ok_or(Errno::Nospc)?;
-        if self.holders[slot].open[side] {
-            return Err(Errno::Exist);
+        if self.generation == GENERATION_MAX {
+            return Err(Errno::Nospc);
         }
-        self.holders[slot].owner = owner;
-        self.holders[slot].open[side] = true;
+        let slot = self
+            .endpoints
+            .iter()
+            .position(|e| !e.live())
+            .ok_or(Errno::Nospc)?;
+        self.generation += 1;
+        let mut e = Endpoint::EMPTY;
+        e.generation = self.generation;
+        e.holders[0] = owner;
+        e.side = side;
+        e.flags = flags;
+        self.endpoints[slot] = e;
         if !self.open[side] {
             self.wakes[side] = 0;
             self.wakes[side ^ 1] |= OUT;
         }
         self.open[side] = true;
+        Ok((slot, e.generation))
+    }
+    fn queue_signal(&mut self, signal: u8) -> Result<(), Errno> {
+        if self.session == 0 || self.foreground == 0 {
+            return Ok(());
+        }
+        // Group transitions wait for delivery of the previous bounded batch.
+        // Never retarget an already generated terminal signal at a new group.
+        if self.signals != 0
+            && (self.signal_session != self.session || self.signal_group != self.foreground)
+        {
+            return Err(Errno::Again);
+        }
+        self.signal_session = self.session;
+        self.signal_group = self.foreground;
+        self.signals |= 1u32 << signal;
         Ok(())
+    }
+    fn detach(&mut self) {
+        if self.foreground != 0 {
+            // The foreground cannot change while this batch is pending.
+            let _ = self.queue_signal(1);
+            let _ = self.queue_signal(18);
+        }
+        self.session = 0;
+        self.foreground = 0;
     }
     fn output_byte(&mut self, byte: u8) {
         if byte == b'\n' && self.termios.output & 5 == 5 {
@@ -209,6 +284,28 @@ impl Pty {
             2
         } else {
             1
+        }
+    }
+    fn echo_caret(&self, byte: u8) -> bool {
+        self.termios.local & ECHOCTL != 0
+            && byte != b'\t'
+            && byte != b'\n'
+            && (byte < 32 || byte == 127)
+    }
+    fn echo_size(&self, byte: u8) -> usize {
+        if self.echo_caret(byte) {
+            2
+        } else {
+            self.output_size(byte)
+        }
+    }
+    fn echo_byte(&mut self, byte: u8) {
+        if self.echo_caret(byte) {
+            self.output.push(b'^');
+            self.output.push(if byte == 127 { b'?' } else { byte + 64 });
+            self.wakes[0] |= IN;
+        } else {
+            self.output_byte(byte);
         }
     }
     fn readiness(&self, side: usize) -> u32 {
@@ -252,42 +349,63 @@ impl Pty {
             byte = b'\r';
         }
         let echo = t.local & ECHO != 0;
-        if t.local & ISIG != 0 && t.cc[0] != 0 && byte == t.cc[0] {
-            if echo && self.output.free() < 4 {
+        let signal = if t.local & ISIG != 0 {
+            [(0, 2), (1, 3), (10, 20)]
+                .into_iter()
+                .find(|&(index, _)| t.cc[index] != 0 && byte == t.cc[index])
+                .map(|(_, signal)| signal)
+        } else {
+            None
+        };
+        if let Some(signal) = signal {
+            let caret = t.local & ECHOCTL != 0 && (byte < 32 || byte == 127);
+            let echo_len = if echo {
+                if caret { 2 } else { self.output_size(byte) }
+            } else {
+                0
+            };
+            if echo && t.local & NOFLSH != 0 && self.output.free() < echo_len {
                 return Err(Errno::Again);
             }
+            self.queue_signal(signal)?;
             if t.local & NOFLSH == 0 {
                 self.flush_input();
                 self.flush_output();
             }
             if echo {
-                self.output.push(b'^');
-                self.output.push(b'C');
-                self.output_byte(b'\n');
-            }
-            if self.foreground != 0 {
-                self.signals |= 1 << 2;
+                if caret {
+                    self.output.push(b'^');
+                    self.output.push(if byte == 127 { b'?' } else { byte + 64 });
+                    self.wakes[0] |= IN;
+                } else {
+                    self.output_byte(byte);
+                }
             }
             return Ok(());
         }
         if t.local & ICANON == 0 {
-            let echo_len = if echo { self.output_size(byte) } else { 0 };
+            let echo_len = if echo { self.echo_size(byte) } else { 0 };
             if self.input.free() == 0 || self.output.free() < echo_len {
                 return Err(Errno::Again);
             }
             self.input.push(byte);
             self.wakes[1] |= IN;
             if echo {
-                self.output_byte(byte);
+                self.echo_byte(byte);
             }
             return Ok(());
         }
         if t.cc[2] != 0 && byte == t.cc[2] {
             if self.line_len != 0 {
-                let n = if echo && t.local & ECHOE != 0 {
-                    3
+                let erase = echo && t.local & ECHOE != 0;
+                let n = if erase {
+                    if self.echo_caret(self.line[self.line_len - 1]) {
+                        6
+                    } else {
+                        3
+                    }
                 } else if echo {
-                    self.output_size(byte)
+                    self.echo_size(byte)
                 } else {
                     0
                 };
@@ -296,13 +414,15 @@ impl Pty {
                 }
                 self.line_len -= 1;
                 self.line[self.line_len] = 0;
-                if n == 3 {
-                    for b in [8, b' ', 8] {
-                        self.output.push(b);
+                if erase {
+                    for _ in 0..n / 3 {
+                        for b in [8, b' ', 8] {
+                            self.output.push(b);
+                        }
                     }
                     self.wakes[0] |= IN;
                 } else if echo {
-                    self.output_byte(byte);
+                    self.echo_byte(byte);
                 }
             }
             return Ok(());
@@ -311,7 +431,7 @@ impl Pty {
             // Reserve the fully transformed echo before mutating the line.
             // A newline kill character plus ECHOK can emit four bytes.
             let echo_len = if echo {
-                self.output_size(byte)
+                self.echo_size(byte)
                     + if t.local & ECHOK != 0 {
                         self.output_size(b'\n')
                     } else {
@@ -327,7 +447,7 @@ impl Pty {
             self.line_len = 0;
             self.line_overflow = false;
             if echo {
-                self.output_byte(byte);
+                self.echo_byte(byte);
                 if t.local & ECHOK != 0 {
                     self.output_byte(b'\n');
                 }
@@ -337,7 +457,7 @@ impl Pty {
         let eof = t.cc[4] != 0 && byte == t.cc[4];
         let newline = byte == b'\n';
         let echo = !eof && (echo || (newline && t.local & ECHONL != 0));
-        if echo && self.output.free() < self.output_size(byte) {
+        if echo && self.output.free() < self.echo_size(byte) {
             return Err(Errno::Again);
         }
         if eof || newline {
@@ -354,7 +474,7 @@ impl Pty {
                 self.line_len = 0;
                 self.line_overflow = false;
                 if echo {
-                    self.output_byte(byte);
+                    self.echo_byte(byte);
                 }
                 return Ok(());
             }
@@ -380,27 +500,35 @@ impl Pty {
             }
         }
         if echo {
-            self.output_byte(byte);
+            self.echo_byte(byte);
         }
         Ok(())
     }
     fn refresh(&mut self) {
         let previous = self.open;
         for (side, was_open) in previous.into_iter().enumerate() {
-            self.open[side] = self.holders.iter().any(|h| h.open[side]);
+            self.open[side] = self.endpoints.iter().any(|e| e.side == side && e.live());
             if was_open && !self.open[side] {
                 self.wakes[side ^ 1] |= HUP;
             }
         }
-        if previous[0] && !self.open[0] && self.foreground != 0 {
-            self.signals |= 1 << 1;
+        if previous[0] && !self.open[0] {
+            self.detach();
         }
-        if self.open == [false; 2] {
+        if self.open == [false; 2] && self.signals == 0 {
             self.clear();
         }
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    pub live: usize,
+    pub endpoints: usize,
+    pub sessions: usize,
+    pub pending_signals: usize,
+    pub free: usize,
+}
 pub struct Ptys {
     entries: [Pty; PTYS],
 }
@@ -418,10 +546,37 @@ impl Ptys {
     pub fn free(&self) -> usize {
         self.entries
             .iter()
-            .filter(|p| p.open == [false; 2] && p.generation < GENERATION_MAX)
+            .filter(|p| p.open == [false; 2] && p.signals == 0 && p.generation < GENERATION_MAX)
             .count()
     }
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            live: self.entries.iter().filter(|p| p.open != [false; 2]).count(),
+            endpoints: self
+                .entries
+                .iter()
+                .flat_map(|p| p.endpoints.iter())
+                .filter(|e| e.live())
+                .count(),
+            sessions: self.entries.iter().filter(|p| p.session != 0).count(),
+            pending_signals: self
+                .entries
+                .iter()
+                .map(|p| p.signals.count_ones() as usize)
+                .sum(),
+            free: self.free(),
+        }
+    }
     pub fn open_master(&mut self, owner: u32, flags: u32) -> Result<u64, Errno> {
+        self.open_master_owned(owner, flags, 0, 0)
+    }
+    pub fn open_master_owned(
+        &mut self,
+        owner: u32,
+        flags: u32,
+        uid: u32,
+        gid: u32,
+    ) -> Result<u64, Errno> {
         if flags & !O_NONBLOCK != 0 || owner == 0 {
             return Err(Errno::Inval);
         }
@@ -429,15 +584,21 @@ impl Ptys {
             .entries
             .iter_mut()
             .enumerate()
-            .find(|(_, p)| p.open == [false; 2] && p.generation < GENERATION_MAX)
+            .find(|(_, p)| p.open == [false; 2] && p.signals == 0 && p.generation < GENERATION_MAX)
             .ok_or(Errno::Nospc)?;
-        p.hold(owner, 0)?;
-        p.generation += 1;
-        p.flags[0] = O_RDWR | flags;
-        Ok((p.generation << 8) | (i as u64 * 2))
+        let (slot, generation) = p.hold(owner, 0, O_RDWR | flags)?;
+        p.node = (generation << 8) | (i as u64 * 2);
+        p.master_uid = uid;
+        p.master_gid = gid;
+        p.uid = uid;
+        p.gid = gid;
+        Ok((generation << 8) | ((slot as u64) << 3) | (i as u64 * 2))
     }
     pub fn open_slave(&mut self, owner: u32, index: usize, flags: u32) -> Result<u64, Errno> {
-        if flags & !O_NONBLOCK != 0 {
+        self.open_slave_mode(owner, index, O_RDWR | flags)
+    }
+    pub fn open_slave_mode(&mut self, owner: u32, index: usize, flags: u32) -> Result<u64, Errno> {
+        if flags & !(3 | O_NONBLOCK) != 0 || flags & 3 == 3 {
             return Err(Errno::Inval);
         }
         let p = self.entries.get_mut(index).ok_or(Errno::Noent)?;
@@ -447,21 +608,106 @@ impl Ptys {
         if p.locked {
             return Err(Errno::Io);
         }
-        p.hold(owner, 1)?;
-        p.flags[1] = O_RDWR | flags;
-        Ok((p.generation << 8) | (index as u64 * 2) | 1)
+        let (slot, generation) = p.hold(owner, 1, flags)?;
+        Ok((generation << 8) | ((slot as u64) << 3) | (index as u64 * 2) | 1)
     }
-    fn endpoint(&self, owner: u32, handle: u64) -> Result<(usize, usize), Errno> {
-        let i = ((handle & 255) >> 1) as usize;
+    fn endpoint_slot(&self, owner: u32, handle: u64) -> Result<(usize, usize, usize), Errno> {
+        let i = ((handle & 6) >> 1) as usize;
         let side = (handle & 1) as usize;
+        let slot = ((handle & 255) >> 3) as usize;
         let p = self.entries.get(i).ok_or(Errno::Badf)?;
+        let e = p.endpoints.get(slot).ok_or(Errno::Badf)?;
         if owner == 0
-            || p.generation != handle >> 8
-            || !p.holders.iter().any(|h| h.owner == owner && h.open[side])
+            || e.generation != handle >> 8
+            || e.side != side
+            || !e.holders.contains(&owner)
         {
             return Err(Errno::Badf);
         }
+        Ok((i, side, slot))
+    }
+    fn endpoint(&self, owner: u32, handle: u64) -> Result<(usize, usize), Errno> {
+        let (i, side, _) = self.endpoint_slot(owner, handle)?;
         Ok((i, side))
+    }
+    pub fn index(&self, owner: u32, handle: u64) -> Result<usize, Errno> {
+        self.endpoint(owner, handle).map(|(i, _)| i)
+    }
+    pub fn slave_info(&self, index: usize) -> Result<crate::FileInfo, Errno> {
+        let p = self.entries.get(index).ok_or(Errno::Noent)?;
+        if !p.open[0] {
+            return Err(Errno::Noent);
+        }
+        Ok(Self::info(p, 1))
+    }
+    fn info(p: &Pty, side: usize) -> crate::FileInfo {
+        crate::FileInfo {
+            inode: 0x40000 + p.node + side as u64,
+            size: 0,
+            mode: 0o020000 | u32::from(if side == 0 { p.master_mode } else { p.mode }),
+            links: u32::from(side == 0 || p.open[0]),
+            uid: if side == 0 { p.master_uid } else { p.uid },
+            gid: if side == 0 { p.master_gid } else { p.gid },
+        }
+    }
+    pub fn stat(&self, owner: u32, handle: u64) -> Result<crate::FileInfo, Errno> {
+        let (i, side) = self.endpoint(owner, handle)?;
+        Ok(Self::info(&self.entries[i], side))
+    }
+    /// The kernel performs DAC authorization before these metadata commits.
+    pub fn set_owner(&mut self, index: usize, uid: u32, gid: u32) -> Result<(), Errno> {
+        self.slave_info(index)?;
+        let p = &mut self.entries[index];
+        p.uid = uid;
+        p.gid = gid;
+        p.mode &= !0o6000;
+        Ok(())
+    }
+    pub fn set_mode(&mut self, index: usize, mode: u16) -> Result<(), Errno> {
+        self.slave_info(index)?;
+        self.entries[index].mode = mode & 0o7777;
+        Ok(())
+    }
+    /// Descriptor metadata remains available after the slave pathname has gone.
+    /// Changing the master never changes the authenticated slave's ownership.
+    pub fn set_owner_handle(
+        &mut self,
+        owner: u32,
+        handle: u64,
+        uid: u32,
+        gid: u32,
+    ) -> Result<(), Errno> {
+        let (i, side) = self.endpoint(owner, handle)?;
+        let p = &mut self.entries[i];
+        if side == 0 {
+            p.master_uid = uid;
+            p.master_gid = gid;
+            p.master_mode &= !0o6000;
+        } else {
+            p.uid = uid;
+            p.gid = gid;
+            p.mode &= !0o6000;
+        }
+        Ok(())
+    }
+    pub fn set_mode_handle(&mut self, owner: u32, handle: u64, mode: u16) -> Result<(), Errno> {
+        let (i, side) = self.endpoint(owner, handle)?;
+        let p = &mut self.entries[i];
+        if side == 0 {
+            p.master_mode = mode & 0o7777;
+        } else {
+            p.mode = mode & 0o7777;
+        }
+        Ok(())
+    }
+    pub fn controlling_index(&self, session: u32) -> Result<usize, Errno> {
+        if session == 0 {
+            return Err(Errno::Nxio);
+        }
+        self.entries
+            .iter()
+            .position(|p| p.session == session && p.open[0])
+            .ok_or(Errno::Nxio)
     }
     /// Bounded notification bits survive multiple mutations until the
     /// supervisor observes all weak watches. Readiness remains a separate poll.
@@ -488,6 +734,9 @@ impl Ptys {
     }
     pub fn read(&mut self, owner: u32, handle: u64, out: &mut [u8]) -> Result<usize, Errno> {
         let (i, side) = self.endpoint(owner, handle)?;
+        if self.flags(owner, handle)? & 3 == crate::O_WRONLY {
+            return Err(Errno::Badf);
+        }
         let p = &mut self.entries[i];
         if out.is_empty() {
             return Ok(0);
@@ -536,6 +785,9 @@ impl Ptys {
     }
     pub fn write(&mut self, owner: u32, handle: u64, bytes: &[u8]) -> Result<usize, Errno> {
         let (i, side) = self.endpoint(owner, handle)?;
+        if self.flags(owner, handle)? & 3 == crate::O_RDONLY {
+            return Err(Errno::Badf);
+        }
         let p = &mut self.entries[i];
         if bytes.is_empty() {
             return Ok(0);
@@ -630,38 +882,104 @@ impl Ptys {
             return Err(Errno::Inval);
         }
         if p.winsize != size && p.foreground != 0 {
-            p.signals |= 1 << 28;
+            p.queue_signal(28)?;
         }
         p.winsize = size;
         Ok(())
     }
-    /// Current subset has one foreground process, not arbitrary process groups.
-    /// A slave holder may claim itself; it cannot signal another process by PID.
     pub fn controlling(&mut self, owner: u32, handle: u64) -> Result<(), Errno> {
         self.controlling_for(owner, handle, owner)
     }
-    /// The kernel supplies the current PID separately from the OFD capability.
     pub fn controlling_for(&mut self, owner: u32, handle: u64, actor: u32) -> Result<(), Errno> {
-        if actor == 0 {
-            return Err(Errno::Inval);
+        self.claim(owner, handle, actor, actor, actor)
+    }
+    pub fn claim(
+        &mut self,
+        owner: u32,
+        handle: u64,
+        actor: u32,
+        session: u32,
+        group: u32,
+    ) -> Result<(), Errno> {
+        if actor == 0 || group == 0 || actor != session {
+            return Err(Errno::Perm);
         }
         let (i, side) = self.endpoint(owner, handle)?;
         if side != 1 {
             return Err(Errno::Notty);
         }
-        let p = &mut self.entries[i];
-        if p.foreground != 0 && p.foreground != actor {
+        if self
+            .entries
+            .iter()
+            .enumerate()
+            .any(|(other, p)| other != i && p.session == session)
+        {
             return Err(Errno::Perm);
         }
-        p.foreground = actor;
+        let p = &mut self.entries[i];
+        if !p.open[0] || (p.session != 0 && p.session != session) {
+            return Err(Errno::Perm);
+        }
+        if p.session == session {
+            return Ok(());
+        }
+        if p.signals != 0 {
+            return Err(Errno::Again);
+        }
+        p.session = session;
+        p.foreground = group;
         Ok(())
     }
-    /// Process exit ends its foreground claim, without closing shared endpoints.
+    pub fn session(&self, owner: u32, handle: u64) -> Result<u32, Errno> {
+        let (i, _) = self.endpoint(owner, handle)?;
+        Ok(self.entries[i].session)
+    }
+    /// Group existence and same-session membership are checked by the CPU0 registry.
+    pub fn set_foreground(
+        &mut self,
+        owner: u32,
+        handle: u64,
+        session: u32,
+        group: u32,
+    ) -> Result<(), Errno> {
+        let (i, side) = self.endpoint(owner, handle)?;
+        let p = &mut self.entries[i];
+        if side != 1 || session == 0 || p.session != session {
+            return Err(Errno::Notty);
+        }
+        if group == 0 {
+            return Err(Errno::Inval);
+        }
+        if p.signals != 0 && p.foreground != group {
+            return Err(Errno::Again);
+        }
+        p.foreground = group;
+        Ok(())
+    }
+    pub fn detach_session(
+        &mut self,
+        owner: u32,
+        handle: u64,
+        actor: u32,
+        session: u32,
+    ) -> Result<(), Errno> {
+        let (i, side) = self.endpoint(owner, handle)?;
+        let p = &mut self.entries[i];
+        if side != 1 || p.session != session || session == 0 {
+            return Err(Errno::Notty);
+        }
+        if actor != session {
+            return Err(Errno::Opnotsupp);
+        }
+        p.detach();
+        Ok(())
+    }
+    /// Only exit of a session leader detaches its controlling terminal. An OFD
+    /// creator or a foreground group leader exiting must not revoke siblings.
     pub fn release_actor(&mut self, actor: u32) {
         for p in &mut self.entries {
-            if p.foreground == actor {
-                p.foreground = 0;
-                p.signals = 0;
+            if actor != 0 && p.session == actor {
+                p.detach();
             }
         }
     }
@@ -669,64 +987,77 @@ impl Ptys {
         let (i, _) = self.endpoint(owner, handle)?;
         Ok(self.entries[i].foreground)
     }
-    pub fn take_signal(&mut self) -> Option<(u32, u8)> {
+    pub fn take_group_signal(&mut self) -> Option<(u32, u32, u8)> {
         for p in &mut self.entries {
-            if p.signals != 0 && p.foreground != 0 {
+            if p.signals != 0 {
                 let signal = p.signals.trailing_zeros() as u8;
                 p.signals &= !(1 << signal);
-                return Some((p.foreground, signal));
+                let result = (p.signal_session, p.signal_group, signal);
+                if p.signals == 0 && p.open == [false; 2] {
+                    p.clear();
+                }
+                return Some(result);
             }
         }
         None
     }
+    pub fn take_signal(&mut self) -> Option<(u32, u8)> {
+        self.take_group_signal()
+            .map(|(_, group, signal)| (group, signal))
+    }
     pub fn share(&mut self, owner: u32, handle: u64, child: u32) -> Result<(), Errno> {
-        let (i, side) = self.endpoint(owner, handle)?;
-        if child == owner {
+        let (i, _, slot) = self.endpoint_slot(owner, handle)?;
+        if child == 0 || child == owner {
             return Err(Errno::Inval);
         }
-        self.entries[i].hold(child, side)
+        let e = &mut self.entries[i].endpoints[slot];
+        if e.holders.contains(&child) {
+            return Err(Errno::Exist);
+        }
+        let destination = e
+            .holders
+            .iter_mut()
+            .find(|h| **h == 0)
+            .ok_or(Errno::Nospc)?;
+        *destination = child;
+        Ok(())
     }
     pub fn flags(&self, owner: u32, handle: u64) -> Result<u32, Errno> {
-        let (i, side) = self.endpoint(owner, handle)?;
-        Ok(self.entries[i].flags[side])
+        let (i, _, slot) = self.endpoint_slot(owner, handle)?;
+        Ok(self.entries[i].endpoints[slot].flags)
     }
     pub fn set_flags(&mut self, owner: u32, handle: u64, flags: u32) -> Result<(), Errno> {
         if flags & !(3 | crate::O_APPEND | O_NONBLOCK) != 0 {
             return Err(Errno::Inval);
         }
-        let (i, side) = self.endpoint(owner, handle)?;
-        self.entries[i].flags[side] = O_RDWR | (flags & (crate::O_APPEND | O_NONBLOCK));
+        let (i, _, slot) = self.endpoint_slot(owner, handle)?;
+        let e = &mut self.entries[i].endpoints[slot];
+        e.flags = (e.flags & 3) | (flags & (crate::O_APPEND | O_NONBLOCK));
         Ok(())
     }
     pub fn close(&mut self, owner: u32, handle: u64) -> Result<(), Errno> {
-        let (i, side) = self.endpoint(owner, handle)?;
+        let (i, _, slot) = self.endpoint_slot(owner, handle)?;
         let p = &mut self.entries[i];
-        let h = p
+        let holder = p.endpoints[slot]
             .holders
             .iter_mut()
-            .find(|h| h.owner == owner)
+            .find(|h| **h == owner)
             .ok_or(Errno::Badf)?;
-        h.open[side] = false;
-        if h.open == [false; 2] {
-            h.owner = 0;
-        }
-        if p.foreground == owner && side == 1 {
-            p.foreground = 0;
-            p.signals = 0;
-        }
+        *holder = 0;
         p.refresh();
         Ok(())
     }
     pub fn close_owner(&mut self, owner: u32) {
-        for p in self.entries.iter_mut().filter(|p| p.open != [false; 2]) {
-            if p.foreground == owner {
-                p.foreground = 0;
-                p.signals = 0;
+        self.release_actor(owner);
+        for p in &mut self.entries {
+            for e in &mut p.endpoints {
+                for h in &mut e.holders {
+                    if *h == owner {
+                        *h = 0;
+                    }
+                }
             }
-            if let Some(holder) = p.holders.iter_mut().find(|h| h.owner == owner) {
-                *holder = Holder::EMPTY;
-                p.refresh();
-            }
+            p.refresh();
         }
     }
 }
@@ -751,6 +1082,9 @@ mod tests {
         assert_eq!(p.foreground(10, slave), Ok(27));
         p.close_owner(27);
         assert_eq!(p.foreground(10, slave), Ok(0));
+        assert_eq!(p.take_signal(), Some((27, 1)));
+        assert_eq!(p.take_signal(), Some((27, 18)));
+        assert_eq!(p.take_signal(), Some((27, 28)));
         assert_eq!(p.take_signal(), None);
         assert_eq!(p.write(10, slave, b"x"), Ok(1));
         assert_eq!(p.read(10, master, &mut [0]), Ok(1));
@@ -930,6 +1264,7 @@ mod tests {
         assert_eq!(p.take_signal(), Some((20, 28)));
         p.close(10, m).unwrap();
         assert_eq!(p.take_signal(), Some((20, 1)));
+        assert_eq!(p.take_signal(), Some((20, 18)));
         assert_eq!(p.read(20, s, &mut [0; 2]), Ok(0));
         assert_eq!(p.poll(20, s).unwrap() & 16, 16);
         p.close_owner(20);
@@ -969,7 +1304,11 @@ mod tests {
         t.cc[5] = 1;
         assert_eq!(p.set_termios(10, s, t, false, false), Err(Errno::Inval));
         assert_eq!(p.lock(10, s, false), Err(Errno::Notty));
-        assert_eq!(p.open_slave(10, 0, 0), Err(Errno::Exist));
+        let independent = p.open_slave(10, 0, 0).unwrap();
+        assert_ne!(independent, s);
+        p.close(10, independent).unwrap();
+        t.cc[5] = 0;
+        assert_eq!(p.termios(10, s), Ok(t));
         let objects = crate::OpenDescriptions::new();
         let mut process = crate::Process::new(&objects, 10).unwrap();
         let fd = process.install_pty(s, crate::O_CLOEXEC).unwrap();
@@ -1013,6 +1352,8 @@ mod tests {
         assert_eq!(p.foreground(10, m), Ok(20));
         p.close_owner(20);
         assert_eq!(p.foreground(10, m), Ok(0));
+        assert_eq!(p.take_signal(), Some((20, 1)));
+        assert_eq!(p.take_signal(), Some((20, 18)));
         p.close_owner(10);
         assert_eq!(p.free(), PTYS - 1);
     }

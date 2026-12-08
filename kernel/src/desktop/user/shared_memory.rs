@@ -194,6 +194,12 @@ impl Runner {
     }
     pub(super) fn memfd_resize(&mut self, fd: i32, length: u64) -> Result<u64, Errno> {
         let (handle, _, _) = self.process.memfd_position(fd, true)?;
+        if length > crate::shared_memory::info(handle)?.size as u64
+            && length > self.process.resource_limits().file_size()
+        {
+            self.queue_signal(25, cyxia_posix::signal::Info::EMPTY, false)?;
+            return Err(Errno::Fbig);
+        }
         crate::shared_memory::resize(handle, usize::try_from(length).map_err(|_| Errno::Inval)?)?;
         Ok(0)
     }
@@ -222,6 +228,10 @@ impl Runner {
             size: info.size as u64,
             mode: 0o100600,
             links: 0,
+
+            uid: 0,
+
+            gid: 0,
         })
     }
     pub(super) fn read_memfd(&mut self, fd: i32, out: &mut [u8]) -> Result<usize, Errno> {
@@ -262,7 +272,7 @@ impl Runner {
         crate::shared_memory::read(handle, offset, out)
     }
     pub(super) fn write_memfd_at(
-        &self,
+        &mut self,
         fd: i32,
         mut offset: usize,
         bytes: &[u8],
@@ -274,7 +284,8 @@ impl Runner {
         if !bytes.is_empty() && flags & cyxia_posix::O_APPEND != 0 {
             offset = crate::shared_memory::info(handle)?.size;
         }
-        crate::shared_memory::write(handle, offset, bytes)
+        let n = self.memfd_write_limit(offset as u64, bytes.len())?;
+        crate::shared_memory::write(handle, offset, &bytes[..n])
     }
     pub(super) fn write_memfd(&mut self, fd: i32, bytes: &[u8]) -> Result<usize, Errno> {
         let (handle, mut offset, flags) = self.process.memfd_position(fd, true)?;
@@ -286,13 +297,23 @@ impl Runner {
         if flags & cyxia_posix::O_APPEND != 0 {
             offset = crate::shared_memory::info(handle)?.size as u64;
         }
+        let length = self.memfd_write_limit(offset, bytes.len())?;
         let n = crate::shared_memory::write(
             handle,
             usize::try_from(offset).map_err(|_| Errno::Overflow)?,
-            bytes,
+            &bytes[..length],
         )?;
         self.process.set_memfd_position(fd, offset + n as u64)?;
         Ok(n)
+    }
+    fn memfd_write_limit(&mut self, offset: u64, length: usize) -> Result<usize, Errno> {
+        match self.process.file_write_len(offset, length) {
+            Err(Errno::Fbig) => {
+                self.queue_signal(25, cyxia_posix::signal::Info::EMPTY, false)?;
+                Err(Errno::Fbig)
+            }
+            result => result,
+        }
     }
     pub(super) fn seek_memfd(&mut self, fd: i32, offset: i64, whence: u32) -> Result<u64, Errno> {
         let (handle, current, _) = self.process.memfd_position(fd, false)?;

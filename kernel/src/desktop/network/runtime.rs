@@ -1,0 +1,222 @@
+use super::{NativeNetAuthority, SLOTS, Service, Status};
+use crate::virtio_platform::Board;
+use core::sync::atomic::{AtomicBool, Ordering};
+use cyxia_driver_virtio::{Platform, QueueMemory, Transport, net::Net};
+use cyxia_net_transport::{
+    device::{self, MTU, Port, VirtioPort},
+    tcp_set::{AddressSource, Link, NetConfig, SLOT_BUFFER_SIZE, SocketStorage, TcpSet},
+};
+use cyxia_posix::{Errno, inet::Endpoint};
+
+static BUSY: AtomicBool = AtomicBool::new(false);
+static STARTED: AtomicBool = AtomicBool::new(false);
+static PLATFORM: Board = Board;
+// These bootstrap pools are never released/reused, including attach failure.
+static mut RX_QUEUE: QueueMemory = QueueMemory::zeroed();
+static mut TX_QUEUE: QueueMemory = QueueMemory::zeroed();
+static mut RX: [[u8; SLOT_BUFFER_SIZE]; SLOTS] = [[0; SLOT_BUFFER_SIZE]; SLOTS];
+static mut TX: [[u8; SLOT_BUFFER_SIZE]; SLOTS] = [[0; SLOT_BUFFER_SIZE]; SLOTS];
+static mut STORAGE: [SocketStorage<'static>; SLOTS + 1] =
+    [const { SocketStorage::EMPTY }; SLOTS + 1];
+static mut NET: Option<Net> = None;
+static mut SERVICE: Option<Service<'static, RuntimePort>> = None;
+
+struct Guard;
+impl Drop for Guard {
+    fn drop(&mut self) {
+        BUSY.store(false, Ordering::Release);
+    }
+}
+fn acquire() -> Result<Guard, Errno> {
+    #[cfg(target_arch = "aarch64")]
+    let cpu = cyxia_arch_aarch64::cpu::slot();
+    #[cfg(target_arch = "x86_64")]
+    let cpu = crate::machine::runtime::cpu_slot();
+    if cpu != 0 {
+        return Err(Errno::Again);
+    }
+    BUSY.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+        .map_err(|_| Errno::Again)?;
+    Ok(Guard)
+}
+
+struct RuntimePort {
+    physical: Option<VirtioPort<'static, Board>>,
+}
+impl Port for RuntimePort {
+    fn send(&mut self, frame: &[u8]) -> Result<(), device::Error> {
+        self.physical
+            .as_mut()
+            .ok_or(device::Error::Device)?
+            .send(frame)
+    }
+    fn receive(&mut self, frame: &mut [u8; MTU]) -> Result<Option<usize>, device::Error> {
+        match self.physical.as_mut() {
+            Some(port) => port.receive(frame),
+            None => Ok(None),
+        }
+    }
+    fn flush(&mut self) -> Result<(), device::Error> {
+        match self.physical.as_mut() {
+            Some(port) => port.flush(),
+            None => Ok(()),
+        }
+    }
+    fn tx_quiescent(&self) -> bool {
+        self.physical.as_ref().is_none_or(Port::tx_quiescent)
+    }
+}
+
+/// A single boot-time attach. The explicit compatibility profile uses the
+/// QEMU user-network static address 10.0.2.15/24, router 10.0.2.2. With no NIC,
+/// only 127.0.0.1 exists. No DHCP lease, external reset or DMA reclaim is forged.
+pub fn init_transport(transport: Option<Transport>) -> Result<(), Errno> {
+    let _guard = acquire()?;
+    if STARTED.swap(true, Ordering::AcqRel) {
+        return Err(Errno::Busy);
+    }
+    let mut seed = [0; 8];
+    crate::entropy::fill(&mut seed)?;
+    let random_seed = u64::from_le_bytes(seed);
+    if random_seed == 0 {
+        return Err(Errno::Again);
+    }
+    let physical = transport.is_some();
+    let (mac, port, source) = if let Some(transport) = transport {
+        // SAFETY: one STARTED owner on CPU0. Queue pages are static and remain
+        // pinned after every error; no other service receives these references.
+        let net = unsafe {
+            Net::initialize(
+                transport,
+                &mut *core::ptr::addr_of_mut!(RX_QUEUE),
+                &mut *core::ptr::addr_of_mut!(TX_QUEUE),
+                &PLATFORM,
+            )
+        }
+        .map_err(|_| Errno::Io)?;
+        let mac = net.mac();
+        unsafe {
+            *core::ptr::addr_of_mut!(NET) = Some(net);
+        }
+        let net = unsafe {
+            (&mut *core::ptr::addr_of_mut!(NET))
+                .as_mut()
+                .ok_or(Errno::Nodev)?
+        };
+        (
+            mac,
+            RuntimePort {
+                physical: Some(VirtioPort {
+                    net,
+                    platform: &PLATFORM,
+                }),
+            },
+            AddressSource::Static(
+                NetConfig::checked([10, 0, 2, 15], 24, [10, 0, 2, 2]).map_err(|_| Errno::Inval)?,
+            ),
+        )
+    } else {
+        // This MAC identifies only the internal packet loopback medium.
+        (
+            [2, 0, 0, 0, 0, 1],
+            RuntimePort { physical: None },
+            AddressSource::Loopback,
+        )
+    };
+    let set = unsafe {
+        TcpSet::new(
+            port,
+            Link { mac, random_seed },
+            source,
+            PLATFORM.now_ms(),
+            &mut *core::ptr::addr_of_mut!(RX),
+            &mut *core::ptr::addr_of_mut!(TX),
+            &mut *core::ptr::addr_of_mut!(STORAGE),
+        )
+    }
+    .map_err(|_| Errno::Io)?;
+    unsafe {
+        *core::ptr::addr_of_mut!(SERVICE) = Some(Service::new(set, physical));
+    }
+    Ok(())
+}
+
+fn with<T>(
+    f: impl FnOnce(&mut Service<'static, RuntimePort>) -> Result<T, Errno>,
+) -> Result<T, Errno> {
+    let _guard = acquire()?;
+    // SAFETY: IRQs and APs never access this state; the guard also rejects
+    // accidental re-entry and serializes every foreground operation.
+    let service = unsafe {
+        (&mut *core::ptr::addr_of_mut!(SERVICE))
+            .as_mut()
+            .ok_or(Errno::Nodev)?
+    };
+    f(service)
+}
+pub fn socket(owner: u32, authority: NativeNetAuthority) -> Result<u64, Errno> {
+    with(|s| s.socket(owner, authority))
+}
+pub fn bind(owner: u32, raw: u64, ipv4: [u8; 4], port: u16) -> Result<(), Errno> {
+    with(|s| s.bind(owner, raw, ipv4, port))
+}
+pub fn listen(owner: u32, raw: u64, backlog: usize) -> Result<(), Errno> {
+    with(|s| s.listen(owner, raw, backlog))
+}
+pub fn connect(owner: u32, raw: u64, ipv4: [u8; 4], port: u16) -> Result<(), Errno> {
+    with(|s| s.connect(owner, raw, ipv4, port))
+}
+pub fn accept_for(backend_owner: u32, listener: u64, caller_owner: u32) -> Result<u64, Errno> {
+    with(|s| s.accept_for(backend_owner, listener, caller_owner))
+}
+pub fn connect_pending(owner: u32, raw: u64) -> Result<bool, Errno> {
+    with(|s| s.connect_pending(owner, raw))
+}
+pub fn nodelay(owner: u32, raw: u64) -> Result<bool, Errno> {
+    with(|s| s.nodelay(owner, raw))
+}
+pub fn keepalive(owner: u32, raw: u64) -> Result<bool, Errno> {
+    with(|s| s.keepalive(owner, raw))
+}
+pub fn set_nodelay(owner: u32, raw: u64, enabled: bool) -> Result<(), Errno> {
+    with(|s| s.set_nodelay(owner, raw, enabled))
+}
+pub fn set_keepalive(owner: u32, raw: u64, enabled: bool) -> Result<(), Errno> {
+    with(|s| s.set_keepalive(owner, raw, enabled))
+}
+pub fn read(owner: u32, raw: u64, out: &mut [u8]) -> Result<usize, Errno> {
+    with(|s| s.read(owner, raw, out))
+}
+pub fn write(owner: u32, raw: u64, bytes: &[u8]) -> Result<usize, Errno> {
+    with(|s| s.write(owner, raw, bytes))
+}
+pub fn shutdown(owner: u32, raw: u64, how: u64) -> Result<(), Errno> {
+    with(|s| s.shutdown(owner, raw, how))
+}
+pub fn name(owner: u32, raw: u64, peer: bool) -> Result<Endpoint, Errno> {
+    with(|s| s.name(owner, raw, peer))
+}
+pub fn poll_nonconsuming(owner: u32, raw: u64) -> Result<u32, Errno> {
+    with(|s| s.poll_nonconsuming(owner, raw))
+}
+pub fn so_error(owner: u32, raw: u64) -> Result<u32, Errno> {
+    with(|s| s.so_error(owner, raw))
+}
+pub fn wake_mask(owner: u32, raw: u64) -> Result<u32, Errno> {
+    with(|s| s.wake_mask(owner, raw))
+}
+pub fn clear_wakes() {
+    let _ = with(|s| {
+        s.clear_wakes();
+        Ok(())
+    });
+}
+pub fn close(owner: u32, raw: u64) -> Result<(), Errno> {
+    with(|s| s.close(owner, raw))
+}
+pub fn poll_turn(now_ms: u64) -> bool {
+    with(|s| Ok(s.poll_turn(now_ms))).unwrap_or(false)
+}
+pub fn status() -> Result<Status, Errno> {
+    with(|s| Ok(s.status()))
+}

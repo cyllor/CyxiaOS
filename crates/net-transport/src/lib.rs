@@ -22,6 +22,8 @@ pub mod native_tcp;
 pub mod service;
 #[cfg(feature = "smoltcp")]
 pub mod tcp;
+#[cfg(feature = "smoltcp")]
+pub mod tcp_set;
 #[cfg(feature = "tls")]
 pub mod tls;
 #[cfg(feature = "smoltcp")]

@@ -112,6 +112,10 @@ impl Runner {
                 return None;
             }
         }
+        #[cfg(feature = "ported")]
+        if self.threads.shared.job.stopped() {
+            return None;
+        }
         if self.prepare_space().is_err() {
             self.finish(fs, ledger, ipc, UserState::Fault, 139);
             return None;
@@ -139,6 +143,10 @@ impl Runner {
                 deadline_ns: 0,
                 #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
                 allow_local_clock: self.linux
+                    // A local completion bypasses Runner::syscall. Restricted
+                    // processes must return through its protected raw filter.
+                    && !self.process.seccomp().no_new_privs()
+                    && self.process.seccomp().mode() == 0
                     && !self.thread.retry_syscall
                     && self.thread.retry_descriptor.is_none(),
             },
