@@ -1,0 +1,145 @@
+name: Directed exact-source development evidence
+on:
+  push:
+    branches: ['work/r220-directed-validation']
+permissions:
+  contents: read
+  actions: read
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  fp-linked:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6c3899fc0e9536d385507f19fbfa556a02b74888
+          persist-credentials: false
+      - name: Recover exact linked ELF and verify distribution tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/fp
+          test "$(git rev-parse HEAD)" = 6c3899fc0e9536d385507f19fbfa556a02b74888
+          test "$(git rev-parse HEAD^{tree})" = 04ede22f0c69dce07ea69b1fbb858858ecb50cd1
+          git rev-parse HEAD HEAD^{tree} > artifacts/fp/source.txt
+          gh api repos/cyllor/CyxiaOS/actions/artifacts/16115657217/zip > "$RUNNER_TEMP/fp.zip"
+          printf '%s  %s\n' 95f127392c85c7ce5f46bc431ebb6769924030d08fda006e2f61fe69ea674b95 "$RUNNER_TEMP/fp.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/fp.zip" -d artifacts/fp/build
+          printf '%s  %s\n' 9931333cdd0bc53a51408f18573273e3f3a5b08000fcb3c3e9b22d23eed8d84b artifacts/fp/build/candidate.elf | sha256sum -c -
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --component llvm-tools-preview
+          rustc -vV > artifacts/fp/rust.txt
+          curl --fail --silent --show-error --location --proto '=https' https://static.rust-lang.org/dist/channel-rust-1.95.0.toml -o artifacts/fp/distribution.toml
+          curl --fail --silent --show-error --location --proto '=https' https://static.rust-lang.org/dist/channel-rust-1.95.0.toml.sha256 -o artifacts/fp/distribution.toml.sha256
+          PYTHONPATH=tools python3 -B - <<'PY'
+          import hashlib, json, pathlib, re, subprocess, tarfile, tomllib, urllib.parse
+          from doctor import llvm_dir
+          out=pathlib.Path("artifacts/fp")
+          manifest=(out/"distribution.toml").read_bytes()
+          expected=(out/"distribution.toml.sha256").read_text().split()[0]
+          assert re.fullmatch("[0-9a-f]{64}", expected)
+          assert hashlib.sha256(manifest).hexdigest()==expected
+          item=tomllib.loads(manifest.decode())["pkg"]["llvm-tools-preview"]["target"]["x86_64-unknown-linux-gnu"]
+          assert item["available"]
+          url=item["xz_url"]
+          assert urllib.parse.urlparse(url).scheme=="https" and urllib.parse.urlparse(url).hostname=="static.rust-lang.org"
+          archive=out/"llvm-tools.tar.xz"
+          subprocess.run(["curl","--fail","--silent","--show-error","--location","--proto","=https",url,"-o",str(archive)],check=True)
+          digest=hashlib.sha256(archive.read_bytes()).hexdigest()
+          assert digest==item["xz_hash"]
+          with tarfile.open(archive,"r:xz") as t:
+              members=[m for m in t.getmembers() if m.isfile() and m.name.endswith("/bin/llvm-objdump")]
+              assert len(members)==1
+              original=t.extractfile(members[0]).read()
+          installed=llvm_dir()/"llvm-objdump"
+          pin=hashlib.sha256(original).hexdigest()
+          assert hashlib.sha256(installed.read_bytes()).hexdigest()==pin
+          version=subprocess.check_output([str(installed),"--version"],text=True)
+          assert re.search(r"\b22\.1\.2\b",version),version
+          (out/"objdump-pin.txt").write_text(pin+"\n")
+          (out/"tool-receipt.json").write_text(json.dumps(dict(distribution_sha256=expected,component_url=url,component_sha256=digest,member=members[0].name,objdump_sha256=pin,version=version),indent=2)+"\n")
+          archive.unlink()
+          PY
+      - name: Run linked FP subcheck
+        run: |
+          set -euo pipefail
+          python3 -B tools/check_v0199_el1_fp.py --elf artifacts/fp/build/candidate.elf \
+            --elf-sha256 9931333cdd0bc53a51408f18573273e3f3a5b08000fcb3c3e9b22d23eed8d84b \
+            --objdump-sha256 "$(cat artifacts/fp/objdump-pin.txt)" --output artifacts/fp/check 2>&1 | tee artifacts/fp/check.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: fp-linked-development-evidence
+          path: artifacts/fp/
+          retention-days: 7
+  ap-1024:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6a5d74d5877caaba7731b51dbe1fdcdadf95556c
+          persist-credentials: false
+      - name: Recover exact reference build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 6a5d74d5877caaba7731b51dbe1fdcdadf95556c
+          test "$(git rev-parse HEAD^{tree})" = 58b8e6bd23b877db26577218b3b406ea438904c8
+          mkdir -p artifacts/v0302-registers
+          git rev-parse HEAD HEAD^{tree} > artifacts/v0302-registers/source.txt
+          gh api repos/cyllor/CyxiaOS/actions/artifacts/16104067549/zip > "$RUNNER_TEMP/reference.zip"
+          printf '%s  %s\n' 0e6fe8f68ac981f64fd20d2c04d13d52c8bee11ef03c43397f473af9095d4341 "$RUNNER_TEMP/reference.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/reference.zip" 'cdcf/x86-off/build/*' -d artifacts/v0302-registers
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target x86_64-unknown-none
+      - name: Build pinned PC QEMU
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv
+          qsrc="$RUNNER_TEMP/qemu-source"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qsrc"
+          test "$(git -C "$qsrc" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$qsrc" rev-parse HEAD > artifacts/v0302-registers/qemu-source.txt
+          (
+            cd "$qsrc"
+            ./configure --target-list=x86_64-softmmu --enable-slirp --disable-docs --disable-gtk --disable-sdl --disable-opengl --disable-werror 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/v0302-registers/configure.log"
+            ninja -C build qemu-system-x86_64 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/v0302-registers/build.log"
+          )
+          sha256sum "$qsrc/build/qemu-system-x86_64" "$qsrc/pc-bios/bios-256k.bin" > artifacts/v0302-registers/qemu-x86.sha256
+      - name: Capture actual 1024 MiB reference Guest active roots
+        run: |
+          set -euo pipefail
+          sha256sum -c artifacts/v0302-registers/qemu-x86.sha256
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu-source/pc-bios"
+          PYTHONPATH=tools python3 -B - <<'PY'
+          import pathlib, textwrap
+          import os_x86
+          original=os_x86.launch_argv
+          def launch(*args, **kwargs):
+              assert kwargs.get("ram_mib")==256
+              kwargs["ram_mib"]=1024
+              return original(*args, **kwargs)
+          os_x86.launch_argv=launch
+          source=pathlib.Path(".github/workflows/v0302-development.yml").read_text()
+          step=source.split("      - name: Collect paused x86 AP paging structures (development evidence)",1)[1]
+          script=textwrap.dedent(step.split("          PYTHONPATH=tools python3 -B - <<'PY'\n",1)[1].split("\n          PY\n",1)[0])
+          for before,after in [
+              ('source_commit=os.environ["GITHUB_SHA"]','source_commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()'),
+              ('ram_bytes=256*1024*1024','ram_bytes=1024*1024*1024'),
+          ]:
+              assert script.count(before)==1
+              script=script.replace(before,after,1)
+          pathlib.Path("artifacts/v0302-registers/capture-executed.py").write_text(script)
+          exec(compile(script,"public-reference-capture","exec"),{})
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ap-1024-development-evidence
+          path: artifacts/v0302-registers/
+          retention-days: 7
