@@ -38,9 +38,9 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=tools python3 -B -c 'from verify_v0199_sec_n import build_guest; build_guest()' 2>&1 | tee artifacts/sec-n-fixture/guest-build.log
-          env -u RUSTFLAGS cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features smp-selftest,v0199-sec-n-selftest 2>&1 | tee artifacts/sec-n-fixture/kernel-build.log
-          cargo tree --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features smp-selftest,v0199-sec-n-selftest > artifacts/sec-n-fixture/kernel-tree.txt
           cp target/aarch64-unknown-none/release/cyxia-local-echo artifacts/sec-n-fixture/guest.elf
+          env -u RUSTFLAGS cargo build --locked --offline -p cyxia-kernel --no-default-features --target aarch64-unknown-none-softfloat --features smp-selftest,v0199-sec-n-selftest 2>&1 | tee artifacts/sec-n-fixture/kernel-build.log
+          cargo tree --locked --offline -p cyxia-kernel --no-default-features --target aarch64-unknown-none-softfloat --features smp-selftest,v0199-sec-n-selftest > artifacts/sec-n-fixture/kernel-tree.txt
           cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/sec-n-fixture/kernel.elf
           (cd artifacts/sec-n-fixture; sha256sum guest.elf kernel.elf > elf.sha256)
           git diff --exit-code HEAD --
