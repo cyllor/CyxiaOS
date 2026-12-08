@@ -34,6 +34,9 @@ CHECKERS = ("tools/chromium_window_maintenance_ci.py",
             "tools/check_chromium_window_maintenance.py",
             "tools/check_v0199_el1_vectors.py", "tools/check_v0199_el1_fp.py",
             "tools/check_elf.py", "tools/elf64.py", "tools/doctor.py")
+KASLR_SOURCES = ("kernel/src/arch/aarch64/boot/kaslr.S",
+                "kernel/src/arch/aarch64/boot/kaslr.rs",
+                "kernel/src/arch/aarch64/boot.rs")
 
 
 def identity(raw):
@@ -42,7 +45,7 @@ def identity(raw):
 
 def inputs():
     return {name: identity((ROOT / name).read_bytes())
-            for name in sorted(set(REFERENCE_SOURCES) | set(CHECKERS))}
+            for name in sorted(set(REFERENCE_SOURCES) | set(CHECKERS) | set(KASLR_SOURCES))}
 
 
 def main():

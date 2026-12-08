@@ -1,6 +1,7 @@
 """Exercise the linked vector oracle with isolated instruction mismatches."""
 
 import unittest
+from unittest.mock import patch
 
 from tools import check_v0199_el1_vectors as checker
 
@@ -74,6 +75,225 @@ class VectorChecks(unittest.TestCase):
                 f"bl {register:#x}", ("x0", table), checker.VBAR_STORE, "isb",
             ])
         return instructions, table, frames, symbols, literals.__getitem__
+
+    def kaslr_layout(self):
+        instructions, table, frames, symbols, base_literal = self.layout(software_pan=True)
+        symbols.update({
+            "el1_kaslr_commit": 0x40200458, "el1_kaslr_fault_vectors": 0x40200800,
+            "el1_kaslr_resume": 0xffffffc040464ad0, "el1_kaslr_slide": 0x4045f000,
+            "boot_relocated": 0xffffffc040460370, "boot_halt": 0x40200314,
+        })
+        # Freeze the first CI artifact's complete spellings independently of
+        # kaslr_commit_sequence; a mistaken expected loop target must fail too.
+        commit = """ldp x19,x20,[x0]
+ldp x21,x22,[x0,#0x10]
+ldp x23,x24,[x0,#0x20]
+ldp x25,x26,[x0,#0x30]
+ldp x27,x28,[x0,#0x40]
+ldr x29,[x0,#0x50]
+ldr x12,0x402005c8
+adr x0,0x40200800
+msr vbar_el1,x0
+isb
+mov x0,x25
+sub x1,x19,x12
+mov x2,x23
+mov x3,#0x0
+str xzr,[x0],#0x8
+add x1,x1,#0x1,lsl #12
+subs x2,x2,#0x1,lsl #12
+b.ne 0x40200490
+dsb ishst
+tlbi vmalle1is
+dsb ish
+isb
+mov x0,x25
+sub x1,x19,x12
+mov x2,x23
+ldr x3,0x402005d0
+orr x4,x1,x3
+str x4,[x0],#0x8
+add x1,x1,#0x1,lsl #12
+subs x2,x2,#0x1,lsl #12
+b.ne 0x402004c0
+dsb ishst
+tlbi vmalle1is
+dsb ish
+isb
+ldr x0,[x21],#0x10
+ldr x1,[x21],#0x8
+cmp x0,x19
+b.lo 0x40200510
+cmp x1,x19
+b.lo 0x40200510
+cmp x1,x20
+b.hs 0x40200510
+add x1,x1,x26
+str x1,[x0]
+dc cvau,x0
+cmp x21,x22
+b.lo 0x402004e4
+dsb ish
+mov x0,x25
+sub x1,x19,x12
+mov x2,x23
+mov x3,#0x0
+str xzr,[x0],#0x8
+add x1,x1,#0x1,lsl #12
+subs x2,x2,#0x1,lsl #12
+b.ne 0x4020052c
+dsb ishst
+tlbi vmalle1is
+dsb ish
+isb
+mov x0,x25
+sub x1,x19,x12
+mov x2,x23
+ldr x3,0x402005d8
+orr x4,x1,x3
+str x4,[x0],#0x8
+add x1,x1,#0x1,lsl #12
+subs x2,x2,#0x1,lsl #12
+b.ne 0x4020055c
+sub x0,x20,x19
+sub x0,x0,#0x1
+lsr x0,x0,#21
+add x0,x0,#0x1
+orr x1,x29,#0x3
+str x1,[x24],#0x8
+add x29,x29,#0x1,lsl #12
+subs x0,x0,#0x1
+b.ne 0x40200580
+ldr x0,0x402005e0
+add x0,x0,x12
+str x26,[x0]
+dc cvac,x0
+dsb ishst
+tlbi vmalle1is
+dsb ish
+isb
+ic iallu
+dsb ish
+msr vbar_el1,x28
+isb
+br x27""".splitlines()
+        for index, operation in enumerate(commit):
+            instructions[0x40200458 + 4 * index] = operation
+        resume = ["ldr x0,0xffffffc040464af8", "msr ttbr0_el1,x0", "dsb ishst",
+                  "tlbi vmalle1is", "dsb ish", "isb", "ldr x0,0xffffffc040464b00",
+                  "mov sp,x0", "b 0xffffffc040460370"]
+        for index, operation in enumerate(resume):
+            instructions[0xffffffc040464ad0 + 4 * index] = operation
+        instructions.update({0x40200314: "wfe", 0x40200318: "b 0x40200314"})
+        for slot in range(16):
+            start = 0x40200800 + slot * 128
+            instructions[start] = "b 0x40200314"
+            instructions.update({start + index * 4: "nop" for index in range(1, 32)})
+        literals = {0x402005c8: 0xffffffc000000000, 0x402005d0: 0x0060000000000703,
+                    0x402005d8: 0x0060000000000783, 0x402005e0: 0x4045f000,
+                    0xffffffc040464af8: symbols["empty_l1"],
+                    0xffffffc040464b00: symbols["__stack_top"]}
+
+        def read_literal(address):
+            return literals[address] if address in literals else base_literal(address)
+
+        return instructions, table, frames, symbols, read_literal
+
+    def test_kaslr_complete_handoff_is_the_only_extra_writer_pair(self):
+        instructions, table, _, symbols, read_literal = self.kaslr_layout()
+        writers = checker.check_writers(instructions, table, symbols, read_literal)
+        self.assertEqual([entry["store_va"] for entry in writers[2:]], ["0x40200478", "0x402005bc"])
+        self.assertEqual(len(writers), 4)
+        self.assertFalse(writers[-1]["runtime_handoff_values_verified"])
+
+    def test_kaslr_rejects_partial_symbol_group(self):
+        for name in checker.KASLR_LABELS:
+            with self.subTest(missing=name):
+                instructions, table, _, symbols, read_literal = self.kaslr_layout()
+                del symbols[name]
+                with self.assertRaisesRegex(ValueError, "partial EL1 KASLR symbol group"):
+                    checker.check_writers(instructions, table, symbols, read_literal)
+
+    def test_kaslr_rejects_unknown_vbar_writer(self):
+        instructions, table, _, symbols, read_literal = self.kaslr_layout()
+        instructions[0x40200700] = "msr vbar_el1,x28"
+        with self.assertRaisesRegex(ValueError, "writer set differs"):
+            checker.check_writers(instructions, table, symbols, read_literal)
+
+    def test_kaslr_fault_vectors_are_closed_to_the_physical_stop(self):
+        for address in (0x40200800, 0x40200f80, 0x40200804):
+            with self.subTest(address=address):
+                instructions, table, _, symbols, read_literal = self.kaslr_layout()
+                instructions[address] = "b 0xffffffc040460370"
+                with self.assertRaisesRegex(ValueError, "EL1 KASLR fault vector"):
+                    checker.check_writers(instructions, table, symbols, read_literal)
+
+    def test_kaslr_rejects_polluted_vbar_and_incomplete_synchronization(self):
+        for offset, operation in ((16, "ldp x27,x28,[x0,#0x30]"), (348, "mov x28,x0"),
+                                  (36, "nop"), (336, "nop"), (352, "nop"), (360, "nop")):
+            with self.subTest(offset=offset, operation=operation):
+                instructions, table, _, symbols, read_literal = self.kaslr_layout()
+                instructions[symbols["el1_kaslr_commit"] + offset] = operation
+                with self.assertRaisesRegex(ValueError, "EL1 KASLR commit"):
+                    checker.check_writers(instructions, table, symbols, read_literal)
+
+    def test_kaslr_resume_and_physical_stop_cannot_bypass_the_handoff(self):
+        for address, operation, reason in (
+            (0xffffffc040464ad4, "nop", "EL1 KASLR resume"),
+            (0xffffffc040464af0, "b 0x40200314", "EL1 KASLR resume"),
+            (0x40200314, "ret", "EL1 KASLR physical stop"),
+        ):
+            with self.subTest(address=address, operation=operation):
+                instructions, table, _, symbols, read_literal = self.kaslr_layout()
+                instructions[address] = operation
+                with self.assertRaisesRegex(ValueError, reason):
+                    checker.check_writers(instructions, table, symbols, read_literal)
+
+    def test_kaslr_linked_spans_are_complete_fixed_and_bounded(self):
+        definitions = {
+            "el1_kaslr_commit": (0x40200458, 368), "el1_kaslr_fault_vectors": (0x40200800, 0),
+            "el1_kaslr_resume": (0xffffffc040464ad0, 36), "el1_kaslr_slide": (0x4045f000, 0),
+            "boot_relocated": (0xffffffc040460370, 96), "boot_halt": (0x40200314, 0),
+            "empty_l1": (0x40205000, 0), "__stack_top": (0xffffffc0404fa000, 0),
+            "__boot_phys_file_end": (0x40201000, 0), "__boot_bss_start": (0x40201000, 0),
+            "__boot_bss_end": (0x40460000, 0),
+        }
+        loads = [
+            {"flags": 5, "va": 0x40200000, "pa": 0x40200000, "size": 4096, "mem": 4096},
+            {"flags": 6, "va": 0x40201000, "pa": 0x40201000, "size": 0, "mem": 0x25f000},
+            {"flags": 5, "va": 0xffffffc040460000, "pa": 0x40460000, "size": 0x40000, "mem": 0x40000},
+        ]
+
+        def check(change=None):
+            rows = {name: {"va": va, "pa": va - 0xffffffc000000000 if va >> 63 else va,
+                           "size": size} for name, (va, size) in definitions.items()}
+            if change is not None:
+                name, field, value = change
+                if field is None:
+                    del rows[name]
+                else:
+                    rows[name][field] = value
+
+            def symbol(raw, name, segments):
+                if name not in rows:
+                    raise ValueError("missing symbol " + name)
+                return rows[name]
+
+            with patch.object(checker.elf64, "symbol", side_effect=symbol):
+                return checker.linked_kaslr_symbols(b"", loads)
+
+        self.assertEqual(check()["el1_kaslr_commit"], 0x40200458)
+        for change, reason in (
+            (("el1_kaslr_resume", None, None), "partial EL1 KASLR symbol group"),
+            (("el1_kaslr_commit", "size", 364), "routine extent differs"),
+            (("el1_kaslr_commit", "pa", 0x40201458), "fixed physical RX span differs"),
+            (("__boot_phys_file_end", "va", 0x40201004), "spans overlap or leave boot page"),
+            (("el1_kaslr_resume", "va", 0x40200600), "outside linked high RX text"),
+            (("el1_kaslr_slide", "va", 0x40200800), "fixed boot reservation"),
+        ):
+            with self.subTest(change=change):
+                with self.assertRaisesRegex(ValueError, reason):
+                    check(change)
 
     def test_complete_slots_and_frame_sequences(self):
         instructions, table, _, symbols, read_literal = layout = self.layout()

@@ -75,7 +75,7 @@ N 的 root/L2/L3，加上新增 B root、M root/L2/L3，共七张不同的静态
 | 定向运行与编译负控 | 9 项运行负控均 compile 0/run 101；3 项编译负控命中借用诊断 | 必须区分运行断言失败、编译拒绝与无关错误 |
 | AArch64 编译链接 | 原有 6 配置 + 1 个明确保留例程的 KASLR 产物通过；摘要及 cfg/features 已绑定 | 覆盖真实调用者及单组／八组布局；fixture 仍仅供编译 |
 | 链接 ELF 的维护布局与 trampoline | 7 份布局通过；2 份完整 23 条机器指令通过；33 次 ELF 负控拒绝 | 核对实际符号、静态容量、机器指令及分支恢复尾部 |
-| 链接 ELF 的 B/M 异常终止守卫 | CI 对 7 份实际 ELF 反汇编核验；本地 vector oracle 12 项、ELF 边界 23 项通过 | 核对普通分派前的真实守卫；不计为已触发硬件 fault |
+| 链接 ELF 的 B/M 异常终止守卫 | CI 对 7 份实际 ELF 反汇编核验；本地 vector oracle 初批 12 项、KASLR 补充后 19 项；ELF 边界 23 项通过 | 核对普通分派前的真实守卫；不计为已触发硬件 fault |
 | kernel-core、来源、接线与格式 | core 1,062 通过／1 既有忽略；MMU 3、来源接线 97 通过；fmt/diff 通过 | 不累加 Python 驱动数与其内部 Rust 测试数 |
 | 设计同步、V8 profile 与同提交 CI | 设计同步及 17 自测通过；两种 profile 均退出 2；同提交 CI 另由交付收据绑定 | 保留 BrowserProfile 阻断与正式工程门状态 |
 
@@ -88,6 +88,12 @@ N 的 root/L2/L3，加上新增 B root、M root/L2/L3，共七张不同的静态
 宿主测试执行真实 Rust 代码；链接符号选择、寄存器、闭合架构交换及硬件效应保留明确接缝。ELF 检查器检查实际编译产物，不以源码中出现指令字符串替代机器码证据；但编译、反汇编和宿主模拟均不代表该目标指令已经在 guest 或实机执行。
 
 维护宿主 fixture 使用 CPU0–CPU3 的显式地址选择，不执行生产 `for_cpu` 的链接符号及数组边界选择，也不以四个宿主槽代替八组编译容量证明。生产 copy/table 外层调用者由真实 AArch64 构建覆盖；维护宿主回执不宣称执行了 `copy_fragment`、`with_descriptors` 或 canonical Ledger 生命周期。八组／单组静态布局与指令顺序由目标 ELF 检查单独举证。
+
+首个发布提交 `0d6aad00b51c5acaab8eec72f1c996d1e3a292c7` 的干净 CI 完成全部宿主测试、设计同步和七份原生编译；完整异常向量检查通过前四份产物后，在 KASLR 上以 `EL1 vector base writer set differs` 失败。原因是原向量检查器只枚举 `high_entry`、`secondary_high` 的两个 VBAR 写入点，未覆盖既有 KASLR 提交阶段安装临时故障向量和搬移后向量的两处写入。这是检查器配置覆盖缺口；初次 native job 仍据实记为失败。
+
+后续修复要求 KASLR 特有符号完整成组，核对固定物理 RX 单页中的 368 字节 commit、完整 16 槽故障表及停机目标，高位 RX 中的 36 字节 resume，以及永久 slide 存储。检查器逐条匹配完整 handoff 汇编，追踪 x28 由 `Handoff.vbar` 的 +72 字节字段取得且未被改写，精确允许四处 VBAR 写入，仍拒绝额外写入者。它不验证运行期 Handoff 值或执行重定位。新增七项检查器测试覆盖未知写入点、坏故障入口、寄存器污染、缺同步、恢复绕过、残缺符号和错误范围，向量单测由 12 增为 19；与 23 项 ELF 边界测试合计 42 项。原失败 CI 的实际 ELF 与完整反汇编在新检查器下通过，旧检查器的同输入失败也予以保留。
+
+此修复仅调整检查器、测试、CI 依赖追踪和实施证据。生产 Rust、汇编及其 30 份 VA 来源摘要没有改动；原始本地验证清单保持历史身份。补充详情见 [ci-vector-fix.json](evidence/chromium-maintenance-window-r7/ci-vector-fix.json) 与 [ci-vector-fix.zip](evidence/chromium-maintenance-window-r7/ci-vector-fix.zip)，修复后的最终提交 CI 另由交付收据绑定。
 
 性能尚未测量。当前正确性实现反复检查完整有界 Path；一次成功租约有两次闭合交换、八次 TTBR1 写和四次本地 `VMALLE1`。全本地失效也会影响本 CPU 已缓存的其他 ASID 翻译，因此会有重新填充成本。静态有界、编译成功或辅助模型通过均不能用于声明时延上界、吞吐收益或实时预算达标。后续优化必须保留来源、上下文、撤窗和退休判据，并在冻结配置下测量。
 

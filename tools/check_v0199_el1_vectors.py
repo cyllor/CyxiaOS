@@ -31,6 +31,12 @@ IRQ_ENTRY_TICKS_OFFSET = 0x150
 PAN_TCR = 0x00000002B5593519
 WRITER_OFFSETS = {"high_entry": 20, "secondary_high": 32}
 VBAR_STORE = "msr vbar_el1,x0"
+KASLR_LABELS = ("el1_kaslr_commit", "el1_kaslr_fault_vectors", "el1_kaslr_resume",
+                "el1_kaslr_slide", "boot_relocated")
+KASLR_COMMIT_BYTES = 368
+KASLR_RESUME_BYTES = 36
+BOOT_ENTRY = 0x40200000
+DIRECT_MAP = 0xffffffc000000000
 LDR_LITERAL = re.compile(r"ldr (x[0-9]+),(0x[0-9a-f]+)")
 CHECKER_FILES = (
     "check_v0199_el1_vectors.py", "check_v0199_el1_fp.py", "check_elf.py", "elf64.py", "doctor.py",
@@ -322,10 +328,143 @@ def loaded_literal(raw, loads, address):
     raise ValueError("VBAR literal is outside file-backed loads")
 
 
+def linked_kaslr_symbols(raw, loads):
+    """Admit only the complete fixed boot handoff, never arbitrary PIE writers."""
+    rows = {}
+    for name in KASLR_LABELS:
+        try:
+            rows[name] = elf64.symbol(raw, name, loads)
+        except ValueError as error:
+            if str(error) != "missing symbol " + name:
+                raise
+    if not rows:
+        return {}
+    elf64.require(set(rows) == set(KASLR_LABELS), "partial EL1 KASLR symbol group")
+    for name in ("boot_halt", "empty_l1", "__stack_top", "__boot_phys_file_end",
+                 "__boot_bss_start", "__boot_bss_end"):
+        rows[name] = elf64.symbol(raw, name, loads)
+
+    def physical_rx(name, size):
+        row = rows[name]
+        elf64.require(row["va"] == row["pa"] and row["va"] % 4 == 0
+                      and BOOT_ENTRY <= row["va"] < row["va"] + size <= BOOT_ENTRY + PAGE
+                      and any(s["flags"] == 5 and s["va"] == s["pa"] == BOOT_ENTRY
+                              and s["va"] <= row["va"]
+                              and row["va"] + size <= s["va"] + s["size"] for s in loads),
+                      "EL1 KASLR fixed physical RX span differs: " + name)
+
+    elf64.require(rows["el1_kaslr_commit"]["size"] == KASLR_COMMIT_BYTES
+                  and rows["el1_kaslr_resume"]["size"] == KASLR_RESUME_BYTES,
+                  "EL1 KASLR handoff routine extent differs")
+    physical_rx("el1_kaslr_commit", KASLR_COMMIT_BYTES)
+    physical_rx("el1_kaslr_fault_vectors", TABLE_BYTES)
+    physical_rx("boot_halt", 8)
+    fault = rows["el1_kaslr_fault_vectors"]["va"]
+    boot_end = rows["__boot_phys_file_end"]
+    elf64.require(fault % TABLE_BYTES == 0 and boot_end["va"] == boot_end["pa"]
+                  and fault + TABLE_BYTES == boot_end["va"]
+                  and rows["boot_halt"]["va"] + 8 <= rows["el1_kaslr_commit"]["va"]
+                  and rows["el1_kaslr_commit"]["va"] + KASLR_COMMIT_BYTES <= fault,
+                  "EL1 KASLR physical stop/commit/vector spans overlap or leave boot page")
+    for name in ("el1_kaslr_resume", "boot_relocated"):
+        row = rows[name]
+        elf64.require(row["va"] == DIRECT_MAP + row["pa"] and row["va"] % 4 == 0
+                      and row["size"] >= 4 and row["size"] % 4 == 0
+                      and any(s["flags"] == 5 and s["va"] <= row["va"]
+                              and row["va"] + row["size"] <= s["va"] + s["size"] for s in loads),
+                      "EL1 KASLR resume target is outside linked high RX text: " + name)
+    slide = rows["el1_kaslr_slide"]
+    start, end = rows["__boot_bss_start"], rows["__boot_bss_end"]
+    elf64.require(start["va"] == start["pa"] and end["va"] == end["pa"]
+                  and slide["va"] == slide["pa"] and slide["pa"] % PAGE == 0
+                  and start["pa"] <= slide["pa"] < slide["pa"] + PAGE <= end["pa"]
+                  and any(s["flags"] == 6 and s["va"] == s["pa"] and s["size"] == 0
+                          and s["pa"] <= slide["pa"]
+                          and slide["pa"] + PAGE <= s["pa"] + s["mem"] for s in loads),
+                  "EL1 KASLR placement word leaves its fixed boot reservation")
+    return {name: row["va"] for name, row in rows.items()}
+
+
+def kaslr_commit_sequence(symbols):
+    """Complete reviewed stackless commit; x28 stays the Handoff +72 value."""
+    start = symbols["el1_kaslr_commit"]
+    operations = [
+        "ldp x19,x20,[x0]", "ldp x21,x22,[x0,#0x10]", "ldp x23,x24,[x0,#0x20]",
+        "ldp x25,x26,[x0,#0x30]", "ldp x27,x28,[x0,#0x40]", "ldr x29,[x0,#0x50]",
+        ("x12", DIRECT_MAP), f"adr x0,{symbols['el1_kaslr_fault_vectors']:#x}",
+        VBAR_STORE, "isb",
+    ]
+    flush = ["dsb ishst", "tlbi vmalle1is", "dsb ish", "isb"]
+
+    def prefix(permission):
+        operations.extend(["mov x0,x25", "sub x1,x19,x12", "mov x2,x23",
+                           ("x3", permission) if permission else "mov x3,#0x0"])
+        loop = start + 4 * len(operations)
+        operations.extend(["orr x4,x1,x3", "str x4,[x0],#0x8"] if permission
+                          else ["str xzr,[x0],#0x8"])
+        operations.extend(["add x1,x1,#0x1,lsl #12", "subs x2,x2,#0x1,lsl #12",
+                           f"b.ne {loop:#x}"])
+
+    prefix(0)
+    operations.extend(flush)
+    prefix(0x0060000000000703)
+    operations.extend(flush)
+    loop = start + 4 * len(operations)
+    skip = loop + 44
+    operations.extend([
+        "ldr x0,[x21],#0x10", "ldr x1,[x21],#0x8", "cmp x0,x19", f"b.lo {skip:#x}",
+        "cmp x1,x19", f"b.lo {skip:#x}", "cmp x1,x20", f"b.hs {skip:#x}",
+        "add x1,x1,x26", "str x1,[x0]", "dc cvau,x0", "cmp x21,x22", f"b.lo {loop:#x}",
+        "dsb ish",
+    ])
+    prefix(0)
+    operations.extend(flush)
+    prefix(0x0060000000000783)
+    operations.extend(["sub x0,x20,x19", "sub x0,x0,#0x1", "lsr x0,x0,#21", "add x0,x0,#0x1"])
+    loop = start + 4 * len(operations)
+    operations.extend([
+        "orr x1,x29,#0x3", "str x1,[x24],#0x8", "add x29,x29,#0x1,lsl #12",
+        "subs x0,x0,#0x1", f"b.ne {loop:#x}", ("x0", symbols["el1_kaslr_slide"]),
+        "add x0,x0,x12", "str x26,[x0]", "dc cvac,x0", *flush,
+        "ic iallu", "dsb ish", "msr vbar_el1,x28", "isb", "br x27",
+    ])
+    elf64.require(4 * len(operations) == KASLR_COMMIT_BYTES, "unreviewed EL1 KASLR commit shape")
+    return operations
+
+
+def check_kaslr_handoff(instructions, symbols, read_literal):
+    present = set(KASLR_LABELS) & set(symbols)
+    if not present:
+        return []
+    elf64.require(present == set(KASLR_LABELS), "partial EL1 KASLR symbol group")
+    commit, resume = symbols["el1_kaslr_commit"], symbols["el1_kaslr_resume"]
+    check_sequence(instructions, commit, kaslr_commit_sequence(symbols), "EL1 KASLR commit", read_literal)
+    check_sequence(instructions, resume, [
+        ("x0", symbols["empty_l1"]), "msr ttbr0_el1,x0", "dsb ishst", "tlbi vmalle1is",
+        "dsb ish", "isb", ("x0", symbols["__stack_top"]), "mov sp,x0",
+        f"b {symbols['boot_relocated']:#x}",
+    ], "EL1 KASLR resume", read_literal)
+    halt, fault = symbols["boot_halt"], symbols["el1_kaslr_fault_vectors"]
+    check_sequence(instructions, halt, ["wfe", f"b {halt:#x}"], "EL1 KASLR physical stop", read_literal)
+    for slot in range(VECTOR_COUNT):
+        check_sequence(instructions, fault + slot * VECTOR_STRIDE, [f"b {halt:#x}"] + ["nop"] * 31,
+                       f"EL1 KASLR fault vector {slot}", read_literal)
+    return [
+        {"entry": "el1_kaslr_commit_fault", "store_va": f"{commit + 32:#x}",
+         "vector_va": f"{fault:#x}", "scope": "FIXED_PHYSICAL_BOOT_FAIL_STOP"},
+        {"entry": "el1_kaslr_commit_relocated", "store_va": f"{commit + 356:#x}",
+         "source": "Handoff.vbar", "handoff_byte_offset": 72, "register": "x28",
+         "commit_bytes": KASLR_COMMIT_BYTES, "resume_bytes": KASLR_RESUME_BYTES,
+         "runtime_handoff_values_verified": False},
+    ]
+
+
 def check_writers(instructions, table, symbols, read_literal):
     installed = {entry: symbols[entry] + offset for entry, offset in WRITER_OFFSETS.items()}
+    kaslr = check_kaslr_handoff(instructions, symbols, read_literal)
+    expected = set(installed.values()) | {int(writer["store_va"], 16) for writer in kaslr}
     actual = {pc for pc, insn in instructions.items() if insn and insn.startswith("msr vbar_el1,")}
-    elf64.require(actual == set(installed.values()), "EL1 vector base writer set differs")
+    elf64.require(actual == expected, "EL1 vector base writer set differs")
     register = symbols["exception_register_stack"]
     boot_stack = symbols["__stack_top"] - symbols["__stack_base"]
     elf64.require(boot_stack in (16 * 1024, 256 * 1024), "wrong primary execution stack size")
@@ -346,7 +485,7 @@ def check_writers(instructions, table, symbols, read_literal):
                         "literal_va": LDR_LITERAL.fullmatch(instructions[pc - 4])[2]})
     context_writers = {pc for pc, op in instructions.items() if op and op.startswith("msr contextidr_el1,")}
     elf64.require(context_writers == {register + 8}, "entry CPU slot has an unexpected writer")
-    return writers
+    return writers + kaslr
 
 
 def check_software_pan(instructions, symbols, read_literal):
@@ -424,6 +563,7 @@ def inspect(raw, disassembly, *, linked_kernel=False):
                "exception_dispatch", "exception_quiescent_stop", "__exception_scratch", "__exception_stacks",
                "__stack_base", "__stack_top", "SMP_STACK_TOPS", "secondary_high_halt",
                "EXCEPTION_ADMISSION_CLOSED")}
+    symbols.update(linked_kaslr_symbols(raw, loads))
     try:
         irq_timing = elf64.symbol(raw, "V020_IRQ_TIMING", loads)
         va = irq_timing["va"]
