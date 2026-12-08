@@ -21,6 +21,10 @@ on:
       - 'kernel/src/arch/aarch64/kernel_address.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'
+      - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement/**'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199/profile.rs'
+      - 'kernel/Cargo.toml'
       - 'crates/kernel-core/src/security/syscall_binding*'
       - 'crates/kernel-core/src/security/syscall_binding/**'
       - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
@@ -54,6 +58,10 @@ on:
       - 'kernel/src/arch/aarch64/kernel_address.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'
+      - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement/**'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199/profile.rs'
+      - 'kernel/Cargo.toml'
       - 'crates/kernel-core/src/security/syscall_binding*'
       - 'crates/kernel-core/src/security/syscall_binding/**'
       - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
@@ -271,6 +279,33 @@ jobs:
           sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
           rustc -vV > artifacts/chromium-native/rustc.txt
           "$CYXIA_CC" --version > artifacts/chromium-native/clang.txt
+      - name: Compile the explicit 2 GiB multi-level table trial
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$PWD/artifacts/chromium-native/fixture/catalog" \
+            cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+              --features v0303-vm-table-trial --message-format=json-render-diagnostics \
+              > artifacts/chromium-native/trial-build.jsonl 2> artifacts/chromium-native/trial-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/trial.elf
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path('artifacts/chromium-native/trial-build.jsonl').read_text().splitlines()]
+          cfgs = {cfg for row in rows if row.get('reason') == 'build-script-executed'
+                  and 'cyxia-kernel' in row.get('package_id', '') for cfg in row['cfgs']}
+          expected = {'cyxia_startup_catalog', 'cyxia_signed_resident', 'cyxia_business_package', 'cyxia_business_task_services'}
+          binaries = [row for row in rows if row.get('reason') == 'compiler-artifact'
+                      and row.get('target', {}).get('name') == 'cyxia-kernel' and row.get('executable')]
+          if not expected.issubset(cfgs) or len(binaries) != 1 or 'v0303-vm-table-trial' not in binaries[0]['features']:
+              raise ValueError('Actual kernel artifact lacks the explicit table trial or its protected consumer')
+          Path('artifacts/chromium-native/trial-coverage.json').write_text(json.dumps({
+              'expected_cfgs': sorted(expected), 'actual_cfgs': sorted(cfgs),
+              'features': binaries[0]['features'], 'aperture_bytes': 2 * 1024**3,
+              'vm_grant_max_pages': 8, 'guest_execution': False,
+              'fixture_authority': 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'}, indent=2) + '\n')
+          PY
+          sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

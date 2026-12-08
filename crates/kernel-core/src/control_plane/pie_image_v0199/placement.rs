@@ -15,6 +15,88 @@ const STACK_TOPS: u64 =
     (STACK_TOP_WINDOW.end - STACK_TOP_WINDOW.start) / EL0_LEAF_BYTES * STACK_TOPS_PER_LEAF - 1;
 const ANONYMOUS_LEAVES: u64 = (ANONYMOUS_WINDOW.end - ANONYMOUS_WINDOW.start) / EL0_LEAF_BYTES;
 
+/// Explicit native anonymous-address geometry. This is an internal adapter
+/// choice, not an extension of the frozen task-service grant's wire fields.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AnonymousGeometry {
+    Legacy2MiB,
+    Trial2GiBV1,
+}
+
+impl AnonymousGeometry {
+    const fn bytes(self) -> u64 {
+        match self {
+            Self::Legacy2MiB => EL0_LEAF_BYTES,
+            Self::Trial2GiBV1 => 2 << 30,
+        }
+    }
+}
+
+/// A checked complete extent inside the existing anonymous placement window.
+/// Holding a region supplies geometry only: it grants no VA ownership,
+/// physical commitment, table budget or right to change descriptors.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AnonymousRegion {
+    geometry: AnonymousGeometry,
+    base: u64,
+}
+
+impl AnonymousRegion {
+    pub fn new(geometry: AnonymousGeometry, base: u64) -> Result<Self, Error> {
+        if !base.is_multiple_of(EL0_LEAF_BYTES)
+            || !ANONYMOUS_WINDOW.contains(&base)
+            || base
+                .checked_add(geometry.bytes())
+                .is_none_or(|end| end > ANONYMOUS_WINDOW.end)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self { geometry, base })
+    }
+
+    pub const fn geometry(self) -> AnonymousGeometry {
+        self.geometry
+    }
+
+    pub const fn base(self) -> u64 {
+        self.base
+    }
+
+    pub const fn end(self) -> u64 {
+        // The private constructor checked this addition and the whole extent.
+        self.base + self.geometry.bytes()
+    }
+
+    pub const fn pages(self) -> u64 {
+        self.geometry.bytes() / PAGE_BYTES
+    }
+
+    pub const fn contains(self, address: u64) -> bool {
+        address >= self.base && address < self.end()
+    }
+
+    pub fn page_address(self, page: u64) -> Option<u64> {
+        if page >= self.pages() {
+            return None;
+        }
+        page.checked_mul(PAGE_BYTES)?.checked_add(self.base)
+    }
+}
+
+/// Uniform bounded sampling over bases whose entire selected extent fits.
+/// The legacy selector below retains its original 2 MiB behavior.
+pub fn select_anonymous_region(
+    draws: &[[u8; 8]],
+    geometry: AnonymousGeometry,
+) -> Result<AnonymousRegion, Error> {
+    let slots =
+        (ANONYMOUS_WINDOW.end - ANONYMOUS_WINDOW.start - geometry.bytes()) / EL0_LEAF_BYTES + 1;
+    select(draws, |draw| {
+        let index = slot(u64::from_le_bytes(*draw), slots)?;
+        AnonymousRegion::new(geometry, ANONYMOUS_WINDOW.start + index * EL0_LEAF_BYTES).ok()
+    })
+}
+
 fn select<const BYTES: usize, T>(
     draws: &[[u8; BYTES]],
     place: impl FnMut(&[u8; BYTES]) -> Option<T>,
@@ -86,6 +168,9 @@ pub fn select_anonymous_aperture(draws: &[[u8; 8]]) -> Result<u64, Error> {
         Some(ANONYMOUS_WINDOW.start + index * EL0_LEAF_BYTES)
     })
 }
+
+#[cfg(test)]
+mod geometry_tests;
 
 #[cfg(test)]
 mod tests {

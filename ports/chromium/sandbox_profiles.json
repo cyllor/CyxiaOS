@@ -73,36 +73,40 @@
         "sha256": "de049d937e736dde86476bc704c881d96a181899fc410c80fe90236fcb9b27ae"
       },
       {
+        "path": "crates/arch-aarch64/src/user.rs",
+        "sha256": "2c06af2f3d2f36c45ca1b830e73be802dd54a48114e551772b74fc8e659ee2ef"
+      },
+      {
         "path": "crates/kernel-core/src/control_plane/pie_image_v0199.rs",
         "sha256": "c284f6d017c134843f4592760271b23d7971081e5a6c2cf695c6a4aa7282b04e"
       },
       {
         "path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
-        "sha256": "bde165cd832bc217f2fb6ed7862409f5b115af5d1a15df84a9ddd9c6d30966a1"
+        "sha256": "794a04ea45c8d07df938e6987e9adeab0d5d9fd2cce1b227e1780ee3ecd85b07"
       },
       {
         "path": "crates/kernel-core/src/security/memory.rs",
-        "sha256": "e30181927ed1422baf3c7c906b505c0f09d1d1ac985429e490edf07a638811ec"
+        "sha256": "30a45a614ce5fdd0ef6b0cb560afa136b8b0a2e6eb71729ed28a55b49664bc16"
+      },
+      {
+        "path": "crates/kernel-core/src/security/memory/table_budget.rs",
+        "sha256": "54c9ac45c7971887af478ef86d96a0356502eacbd8a14374c5a803bc9283f0b6"
       },
       {
         "path": "crates/kernel-core/src/security/memory/virtual_ranges.rs",
         "sha256": "ad5d90b381fe4e9af50fd180fab5f43a401246c04a6f957bdb170e98ebefe609"
       },
       {
-        "path": "kernel/src/arch/aarch64/production/signed_business.rs",
-        "sha256": "654f83a37ec9bda407ae4a97491db140cd770bd6634156639a3fdb215b9f5e62"
+        "path": "crates/kernel-core/src/security/startup_catalog_v0199.rs",
+        "sha256": "913d7616b0c69fb356282891fd27248182f3e84fefd5cbaf27d51aa98a47b2fb"
       },
       {
-        "path": "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
-        "sha256": "bc20c8fc7900109e7b4c8350366fea6ac85ce645cfbe43d3b7589d8980d72bd9"
+        "path": "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
+        "sha256": "7f47ec8e90e46b1e59c7452e3cbf2103eda33d07fe6847558504891d6fad5101"
       },
       {
-        "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-        "sha256": "8560bb61092eb4dbb912944b9edbf62f53d96f46e0ac6604b8f01c9a2d01be7d"
-      },
-      {
-        "path": "crates/arch-aarch64/src/user.rs",
-        "sha256": "2c06af2f3d2f36c45ca1b830e73be802dd54a48114e551772b74fc8e659ee2ef"
+        "path": "kernel/Cargo.toml",
+        "sha256": "fd3d2cc13a5309985c8fea399b3fca46a1f05f6166ef0d63d90775a5847e165e"
       },
       {
         "path": "kernel/src/arch/aarch64/copy_window.rs",
@@ -113,8 +117,20 @@
         "sha256": "e87a23827b42101e5c805e632f11135d99a4b3cdf669cee8f48fb620b243c255"
       },
       {
+        "path": "kernel/src/arch/aarch64/production/signed_business.rs",
+        "sha256": "f98843464edf1afde20608fd77f1d9c818ddf2f162e1c1017312f0f6e51909b1"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
+        "sha256": "bc20c8fc7900109e7b4c8350366fea6ac85ce645cfbe43d3b7589d8980d72bd9"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+        "sha256": "4b1e9210702beda01d789e786e30c08aee1ff4b01f056a7022187b7886e7e103"
+      },
+      {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
-        "sha256": "d1202e46a42d7bbfadd031068faddb8237051056103fbaa12108bb5c1ba3cca2"
+        "sha256": "52975dca68f2c8e47c99ddb094e76bfb5e705a4a643a271374d17aaa2b8b7a4e"
       },
       {
         "path": "kernel/src/arch/aarch64/table_window.rs",
@@ -122,12 +138,14 @@
       }
     ],
     "notes": [
-      "The 192 GiB range is a placement window; the current signed-task owner installs one 2 MiB anonymous aperture.",
-      "The 8-page vm_pages grant limits VA reservation and anonymous commitment. A separate owned_pages set can hold up to 8 additional frames. Neither number includes page-table, metadata, image or stack memory, or represents measured occupancy.",
+      "The 192 GiB range is a placement window. Default signed-task geometry remains 2 MiB; explicit kernel feature v0303-vm-table-trial selects a checked 2 GiB internal trial extent in that same window.",
+      "The 8-page vm_pages grant limits VA reservation and anonymous commitment in either geometry. A separate owned_pages set can hold up to 8 additional frames. These are structural maxima, not measured physical occupancy.",
       "This legacy signed-task owner is CPU2-bound and does not establish unified migratable Linux process support.",
       "Image and stack windows are conservative exclusions, not a complete Chromium mapping inventory.",
-      "The native owner uses fixed-capacity live extents and sparse backing rows. This changes metadata representation only: its 2 MiB aperture, 8-page VM grant, independent owned frame set and CPU2 execution restriction remain in force.",
-      "The existing anonymous subtree now holds exactly two dynamic FrameMeta table frames with RO direct aliases, a temporary write window and disconnect-before-reclaim retirement. This is an internal two-page subtree budget; root/image/stack boot tables and the complete browser page-table budget remain separate. The aperture, VM grant and CPU2 execution restriction are unchanged."
+      "The native owner uses 16 stable region slots, at most 8 sparse backing rows and 64 receipts. Empty anonymous trees and lazy reservations allocate no dynamic table frames.",
+      "Demand L2/L3 paths use one canonical FrameMeta batch for missing tables and any promised data frames, before publishing data leaves. Empty tables are reclaimed only after actual data obligations and retained eager commitments permit it.",
+      "The authenticated SecurityProfile group limit is 128 table pages. Current task-to-group accounting includes 5 fixed owner tables and 5 fixed child tables, with delegated limits 123 and 5 respectively. A bounded 16-node registry is a separate metadata limit. Arbitrary ancestors and the complete BrowserProfile remain unbound.",
+      "The optional 2 GiB trial and local table accounting do not enlarge the VM grant, the 192 GiB placement window, or certify a 256 GiB V8 reservation. The analyzer reports the default backend and remains BLOCKED_NATIVE_RUNTIME."
     ]
   },
   "evidence_scope": {

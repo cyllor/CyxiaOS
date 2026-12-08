@@ -10,6 +10,7 @@ const FIXED: [u8; BYTES] = fixed_profile();
 pub const FILE_FSYNC_TASK_PER_SECOND: u8 = 8;
 pub const FILE_ALLOC_GROUP_PER_SECOND: u8 = 8;
 pub const FILE_RETIRE_GROUP_PER_SECOND: u8 = 8;
+pub const PAGE_TABLE_PAGES_PER_GROUP: u16 = 128;
 
 const fn field<const N: usize>(wire: &mut [u8; BYTES], offset: usize, value: [u8; N]) {
     let mut at = 0;
@@ -31,7 +32,7 @@ const fn fixed_profile() -> [u8; BYTES] {
     field(&mut wire, 60, 256u16.to_le_bytes());
     field(&mut wire, 62, 64u16.to_le_bytes());
     field(&mut wire, 64, [8, 32]);
-    field(&mut wire, 66, 128u16.to_le_bytes());
+    field(&mut wire, 66, PAGE_TABLE_PAGES_PER_GROUP.to_le_bytes());
     field(&mut wire, 68, 8192u32.to_le_bytes());
 
     // File, directory, FSYNC and staging quotas.

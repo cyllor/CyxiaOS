@@ -74,6 +74,9 @@ v020-el1-kaslr = ["v020-production", "prototype-memory"]
 v0301-sharded-tickets = []
 # Explicit V0.30.2 implementation trial. Legacy ABI and media versions stay selected.
 v0302-candidate = ["cyxia-kernel-core/v0302-candidate"]
+# Internal multi-level anonymous table trial. This changes only candidate
+# geometry; signed task/VM grants and browser release gates stay unchanged.
+v0303-vm-table-trial = ["v0302-candidate", "prototype-memory"]
 # AArch64 only: exercise terminal stop with the unsigned candidate resident topology.
 v0302-resident-stop-selftest = ["v0302-candidate", "v020-production"]
 v020-panic-stop-selftest = ["v020-production"]

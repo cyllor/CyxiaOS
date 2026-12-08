@@ -17,6 +17,10 @@ REFERENCE_SOURCES = frozenset((
     "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
     "crates/kernel-core/src/security/memory.rs",
     "crates/kernel-core/src/security/memory/virtual_ranges.rs",
+    "crates/kernel-core/src/security/memory/table_budget.rs",
+    "crates/kernel-core/src/security/startup_catalog_v0199.rs",
+    "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
+    "kernel/Cargo.toml",
     "kernel/src/arch/aarch64/production/signed_business.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
@@ -185,12 +189,12 @@ def load_profiles(contract):
     reference = document.get("reference_backend")
     require(isinstance(reference, dict), "Reference backend is missing")
     evidence = reference.get("source_evidence")
-    require(isinstance(evidence, list) and 1 <= len(evidence) <= 16, "Reference source evidence is missing")
+    require(isinstance(evidence, list) and 1 <= len(evidence) <= 24, "Reference source evidence is missing")
     require(all(isinstance(item, dict) and isinstance(item.get("path"), str) for item in evidence),
             "Invalid reference source entry")
     require(len(evidence) == len(REFERENCE_SOURCES)
             and {item["path"] for item in evidence} == REFERENCE_SOURCES,
-            "Reference evidence must cover the exact native VA, placement, grants, VM metadata, table owners and entry/window integration")
+            "Reference evidence must cover the exact native VA, placement, grants, budgets, trial feature, VM metadata, table owners and entry/window integration")
     for item in evidence:
         port.digest_value(item.get("sha256"))
         source = port.checked_file(port.ROOT, item.get("path"))

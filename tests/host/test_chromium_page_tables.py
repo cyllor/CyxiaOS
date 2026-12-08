@@ -1,4 +1,4 @@
-"""Run actual native Tables with the canonical kernel-core FrameMeta Ledger.
+"""Run actual native Tables with canonical FrameMeta Ledger and TableBudget.
 
 Sparse host mmap backs HIGH+PA bytes, never physical allocation authority. CPU
 state, direct-alias descriptors and window/TLBI effects are explicit host seams.
@@ -26,8 +26,14 @@ TEMPLATE = Path(__file__).with_name("chromium_page_tables_harness.rs.in")
 OBSERVER = """
 // Host-test observer only: the production module above is a verbatim snapshot.
 // No state change, allocation, authority check or cleanup is replaced here.
-pub(super) fn observe_frames(tables: &Tables) -> [Frame; 2] {
-    [tables.middle, tables.leaf]
+pub(super) fn observe_frames(tables: &Tables) -> Vec<Frame> {
+    tables.nodes.iter().flatten().map(|node| node.frame).collect()
+}
+pub(super) fn observe_nodes(tables: &Tables) -> Vec<(u8, u16, u16, Frame)> {
+    tables.nodes.iter().flatten().map(|node| match node.key {
+        Key::Middle { root } => (2, root, 0, node.frame),
+        Key::Leaf { root, middle } => (3, root, middle, node.frame),
+    }).collect()
 }
 """
 
@@ -56,7 +62,7 @@ def harness_source(module_path):
             # Only the enclosing host module depth differs for this constant.
             *(declaration(services, name).replace("pub(in super::super) ", "")
               for name in ("GROUP_CPU", "OWNER_ASID")),
-            *(declaration(native, name) for name in ("DIRECT_FLAGS", "VM_PAGES")),
+            *(declaration(native, name) for name in ("DIRECT_FLAGS", "MAX_PAGES")),
         ]),
         "// ACTUAL_FRAME": block(native, "struct Frame {", True),
         "// ACTUAL_FRAME_FOR": block(native, "fn frame_for("),
@@ -147,6 +153,7 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
         "kind": "HOST_ACTUAL_TABLES_CANONICAL_LEDGER_BOUNDED_HARDWARE_SEAMS", "variant": variant,
         "guest_execution": False, "real_pte_tlb_execution": False, "window_asm_executed": False,
         "real_frame_meta_lifecycle": result is not None, "real_table_owner_executed": result is not None,
+        "real_table_budget_executed": result is not None,
         "actual_window_pure_helpers_executed": result is not None and not filters,
         "parent_backing_layout_is_a_seam": True, "physical_bytes_are_sparse_host_mmap": True,
         "input_sha256": hashes, "executed_tables_source_sha256": digest(table_source.encode()),
@@ -177,24 +184,25 @@ class ChromiumPageTableTests(unittest.TestCase):
     def test_actual_native_table_owner_and_real_ledger(self):
         result = execute(self.folder / "actual", self.dependencies, TABLES.read_text())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for name in ("actual_two_frame_budget_zero_ro_links_and_generations",
-                     "one_remaining_physical_frame_denies_two_page_batch_atomically",
-                     "failed_zero_first_or_second_frame_cleans_both_actual_handles",
+        for name in ("empty_prepare_and_reads_allocate_no_dynamic_tables",
+                     "same_owner_crosses_l3_l2_and_charges_only_missing_real_tables",
+                     "data_and_tables_share_one_atomic_physical_batch_and_only_tables_charge",
+                     "every_initial_table_zero_failure_cleans_full_table_and_data_batch",
                      "actual_pin_is_held_inside_window_and_released_after_both_results",
-                     "cpu0_closed_unpublished_abort_reclaims_tables_and_denies_new_prepare",
-                     "retire_unlinks_root_and_records_asid_before_child_edit_or_zero"):
+                     "eager_retained_pages_keep_empty_paths_until_real_claim_is_released",
+                     "retire_records_parent_unlink_and_asid_before_each_physical_reclaim"):
             self.assertIn("::" + name + " ... ok", result.stdout)
         self.assertRegex(result.stdout, r"test result: ok\. [1-9][0-9]* passed; 0 failed")
 
     def test_negative_control_missing_asid_retirement_is_detected(self):
         source = TABLES.read_text()
-        original = "self.state = State::Detached;\n        invalidate_user_asid(OWNER_ASID);"
-        self.assertEqual(source.count(original), 1)
-        mutant = source.replace(original, "self.state = State::Detached; // negative: missing completed ASID invalidation")
+        original = "invalidate_user_asid(OWNER_ASID);"
+        self.assertGreater(source.count(original), 0)
+        mutant = source.replace(original, "// negative: missing completed ASID invalidation")
         result = execute(self.folder / "negative-missing-asid", self.dependencies, mutant,
-            ("--exact", "production::retire_unlinks_root_and_records_asid_before_child_edit_or_zero"), "negative-missing-asid")
+            ("--exact", "production::retire_records_parent_unlink_and_asid_before_each_physical_reclaim"), "negative-missing-asid")
         self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
-        self.assertIn("ASID retirement must precede child unlink and physical reclaim", result.stdout + result.stderr)
+        self.assertIn("ASID retirement must precede physical table reclaim", result.stdout + result.stderr)
         self.assertIn("0 passed; 1 failed", result.stdout)
 
     def test_negative_control_pin_release_before_window_is_detected(self):

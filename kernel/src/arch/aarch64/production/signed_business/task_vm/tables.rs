@@ -1,35 +1,94 @@
-//! Two FrameMeta-owned tables for the existing bounded anonymous aperture.
+//! Bounded, on-demand anonymous page tables owned by the canonical FrameMeta
+//! ledger. Node records bind table purpose, parent generation and logical
+//! task/group responsibility; they contain no second physical free pool.
 //!
-//! This is an internal two-page subtree budget, not the reference profile's
-//! complete per-group page-table budget. The root/image/stack tables remain
-//! separately pinned boot storage. Physical allocation and every reference
-//! remain in the canonical ledger; these fields bind only purpose and custody.
+//! The static root/image/stack tables remain pinned boot storage and are
+//! charged by the group's budget constructor. Only dynamic anonymous tables
+//! use these ordinary-pool handles and the dedicated write window.
 use super::*;
 use crate::machine::table_window::{self, Entry};
+use cyxia_kernel_core::security::memory::table_budget::{Account, Charge, TableBudget};
 
-pub(super) const ANONYMOUS_TABLE_BUDGET: usize = 2;
 const ENTRIES: usize = PAGE / core::mem::size_of::<u64>();
 const TABLE_RO_FLAGS: u64 = DIRECT_FLAGS | (1 << 7);
-const _: () = assert!(ENTRIES == 512 && VM_PAGES == ENTRIES);
+const NODES: usize = 2 * MAX_PAGES;
+// At most eight consecutive pages can cross one 2 MiB and one 1 GiB boundary.
+const PATH_BATCH: usize = 4;
+const FRAME_BATCH: usize = MAX_PAGES + PATH_BATCH;
+const _: () = assert!(ENTRIES == 512 && MAX_PAGES <= ENTRIES && NODES == 16);
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum State {
     Published,
-    Detached,
     Retired,
 }
 
-/// This value is retained until both parent links and FrameMeta obligations
-/// have been retired. It cannot be copied into a second table owner.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Key {
+    Middle { root: u16 },
+    Leaf { root: u16, middle: u16 },
+}
+
+#[derive(Clone, Copy)]
+enum Parent {
+    Root { root: u64, index: u16 },
+    // A managed parent is identified by its complete FrameMeta handle,
+    // including table, owner and frame generations, not by PA alone.
+    Managed { frame: Frame, index: u16 },
+}
+
+struct Node {
+    key: Key,
+    frame: Frame,
+    parent: Parent,
+    charge: Charge,
+}
+
+#[derive(Clone, Copy)]
+enum Walk {
+    Missing(u8),
+    Leaf {
+        frame: Frame,
+        index: usize,
+        value: u64,
+    },
+}
+
+struct Plan {
+    keys: [Option<Key>; PATH_BATCH],
+    count: usize,
+}
+
+impl Plan {
+    fn add(&mut self, key: Key) -> Result<(), SvcError> {
+        if self.keys[..self.count].contains(&Some(key)) {
+            return Ok(());
+        }
+        if self.count == PATH_BATCH {
+            return Err(SvcError::Capacity);
+        }
+        self.keys[self.count] = Some(key);
+        self.count += 1;
+        Ok(())
+    }
+}
+
+/// Retain this non-copyable owner until every parent and physical obligation
+/// has been retired. A charge is refunded only after actual canonical reclaim.
 #[must_use = "retain the table owner until checked native retirement"]
 pub(super) struct Tables {
     space: Space,
     owner: Owner,
     root: u64,
-    base: u64,
-    middle: Frame,
-    leaf: Frame,
+    region: placement::AnonymousRegion,
+    group: Identity,
+    account: Account,
+    nodes: [Option<Node>; NODES],
     state: State,
+}
+
+fn same_frame(left: Frame, right: Frame) -> bool {
+    left.handle == right.handle && left.address == right.address
 }
 
 fn readonly(address: u64) -> Result<*const u64, SvcError> {
@@ -37,9 +96,9 @@ fn readonly(address: u64) -> Result<*const u64, SvcError> {
     if unsafe { alias.read_volatile() } != address | TABLE_RO_FLAGS {
         return Err(SvcError::Unauthorized);
     }
-    // SAFETY: direct_leaf bounds this complete aligned ordinary-pool page.
-    // The alias is kernel-only Normal/SH, read-only, PXN and UXN. The physical
-    // pool starts at KERNEL_POOL_END, outside every relocated image alias.
+    // SAFETY: direct_leaf bounds the complete aligned ordinary-pool page.
+    // The exact alias is kernel-only Normal/SH, RO, PXN and UXN. This pool
+    // starts at KERNEL_POOL_END, outside every relocated image alias.
     Ok(core::ptr::without_provenance(
         (crate::HIGH + address) as usize,
     ))
@@ -50,8 +109,19 @@ fn read_table(address: u64, index: usize) -> Result<u64, SvcError> {
         return Err(SvcError::Invalid);
     }
     let page = readonly(address)?;
-    // SAFETY: the owner holds this allocated table and its checked RO alias.
+    // SAFETY: the owner retains this allocated table and its checked RO alias.
     Ok(unsafe { page.add(index).read_volatile() })
+}
+
+fn empty_table(address: u64) -> Result<bool, SvcError> {
+    let page = readonly(address)?;
+    for index in 0..ENTRIES {
+        // SAFETY: bounded reads through the retained table's exact RO alias.
+        if unsafe { page.add(index).read_volatile() } != 0 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn seal_readonly(address: u64) -> Result<(), SvcError> {
@@ -59,8 +129,8 @@ fn seal_readonly(address: u64) -> Result<(), SvcError> {
     if unsafe { alias.read_volatile() } != address | DIRECT_FLAGS {
         return Err(SvcError::Conflict);
     }
-    // SAFETY: this newly committed table is unpublished and exclusively held
-    // by the native owner. Break the writable alias before publishing RO.
+    // SAFETY: this newly committed table is unpublished and exclusively held.
+    // Break the writable alias before publishing the read-only descriptor.
     unsafe { alias.write_volatile(0) };
     invalidate_direct_alias(address);
     unsafe { alias.write_volatile(address | TABLE_RO_FLAGS) };
@@ -68,7 +138,7 @@ fn seal_readonly(address: u64) -> Result<(), SvcError> {
     Ok(())
 }
 
-fn reclaim_table(ledger: &mut Ledger<'_>, frame: Frame) -> Result<(), SvcError> {
+fn reclaim_frame(ledger: &mut Ledger<'_>, frame: Frame) -> Result<(), SvcError> {
     ledger.quarantine(frame.handle)?;
     ledger.reclaim(frame.handle, |address| {
         if address != frame.address {
@@ -80,9 +150,9 @@ fn reclaim_table(ledger: &mut Ledger<'_>, frame: Frame) -> Result<(), SvcError> 
             return Err(SvcError::Conflict);
         }
         if old != address | DIRECT_FLAGS {
-            // SAFETY: all parent/walk and edit references were discharged
-            // before canonical reclaim entered this callback. Even RO->RW
-            // follows a break and completed broadcast invalidation.
+            // SAFETY: parent/walk and edit references have ended before the
+            // ledger enters reclaim. RO->RW also uses a break and completed
+            // broadcast invalidation. Reserved data has no published EL0 link.
             unsafe { alias.write_volatile(0) };
             invalidate_direct_alias(address);
             unsafe { alias.write_volatile(address | DIRECT_FLAGS) };
@@ -107,14 +177,13 @@ fn edit<R>(
         }
         readonly(address).map(|_| ())
     })?;
-    // SAFETY: the canonical ledger validated this exact allocated frame and
-    // retained its pin. Only this table owner invokes the editor; no data-page
-    // capability authorizes it. The window cannot escape this bounded closure.
+    // SAFETY: the canonical ledger retained a pin on this exact table. No
+    // user data-page capability reaches this editor. The window borrow cannot
+    // escape this bounded closure and only one table window is open at a time.
     let result =
         unsafe { table_window::with_entry(frame.address, index, |entry| operation(ledger, entry)) };
-    // with_entry revokes its slot and completes local TLBI/DSB/ISB before
-    // either returning result. An impossible pin release is fail-stop rather
-    // than an ordinary retry after the operation may already have effects.
+    // Every ordinary with_entry return first removes its writable slot and
+    // completes local TLBI/DSB/ISB. Only then can the canonical pin be released.
     ledger
         .release_ref(frame.handle, Reference::Pin, |address| {
             if address != frame.address {
@@ -126,12 +195,81 @@ fn edit<R>(
     result
 }
 
+fn link_managed(
+    ledger: &mut Ledger<'_>,
+    parent: Frame,
+    index: usize,
+    child: Frame,
+    reachable: bool,
+) -> Result<(), SvcError> {
+    edit(ledger, parent, index, |ledger, entry| {
+        ledger.retain(child.handle, Reference::Mapping, |address| {
+            if address != child.address {
+                return Err(SvcError::Stale);
+            }
+            readonly(address)?;
+            entry.compare_replace(0, address | 3)?;
+            if reachable {
+                invalidate_user_asid(OWNER_ASID);
+            }
+            Ok(())
+        })
+    })
+}
+
+/// All linked children here have still-unreachable newly allocated parents.
+/// No root/existing-parent publication is allowed before this rollback phase.
+fn rollback(
+    ledger: &mut Ledger<'_>,
+    budget: &mut TableBudget<2>,
+    staged: &mut [Option<Node>; PATH_BATCH],
+    linked: &[bool; PATH_BATCH],
+    data: &[Option<Frame>; MAX_PAGES],
+) {
+    for (index, node) in staged.iter().enumerate() {
+        if !linked[index] {
+            continue;
+        }
+        let node = node.as_ref().unwrap_or_else(|| fatal(BUSINESS_FAULT));
+        let Parent::Managed {
+            frame: parent,
+            index: slot,
+        } = node.parent
+        else {
+            fatal(BUSINESS_FAULT);
+        };
+        edit(ledger, parent, slot as usize, |_, entry| {
+            entry.compare_replace(node.frame.address | 3, 0)
+        })
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        ledger
+            .release_ref(node.frame.handle, Reference::Mapping, |address| {
+                if address != node.frame.address || read_table(parent.address, slot as usize)? != 0
+                {
+                    return Err(SvcError::Conflict);
+                }
+                Ok(())
+            })
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    }
+    for node in staged.iter_mut().flatten() {
+        reclaim_frame(ledger, node.frame).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        budget
+            .release(&mut node.charge)
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    }
+    for frame in data.iter().flatten() {
+        reclaim_frame(ledger, *frame).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    }
+}
+
 impl Tables {
     pub(super) fn prepare(
-        ledger: &mut Ledger<'_>,
         space: Space,
         owner: Owner,
-        base: u64,
+        region: placement::AnonymousRegion,
+        budget: &TableBudget<2>,
+        account: Account,
     ) -> Result<Self, SvcError> {
         if cpu::registered_slot() != Some(0)
             || EPOCH.load(Ordering::Acquire) != 0
@@ -140,109 +278,39 @@ impl Tables {
             || owner.generation == 0
             || owner.generation != space.actor.generation
             || space.asid != OWNER_ASID
-            || space.layout.anonymous != Some(base)
-            || !placement::valid_anonymous_aperture(base)
+            || space.layout.anonymous != Some(region)
+            || budget.account(space.actor)? != account
+            || budget.group().generation != owner.generation
         {
             return Err(SvcError::Unauthorized);
         }
+        budget.preflight(account, 0)?;
         let root = space.root();
         if root == 0 || root >= 1 << 48 || !root.is_multiple_of(PAGE as u64) {
             return Err(SvcError::Invalid);
         }
-        let root_slot = (base >> 30) as usize;
-        let middle_slot = ((base >> 21) & 511) as usize;
-        if root_slot >= ENTRIES {
-            return Err(SvcError::Invalid);
-        }
-        // SAFETY: the authenticated CPU0 constructor owns this unpublished
-        // static root. Its storage remains pinned for this boot.
-        let parent = unsafe {
-            addr_of_mut!((*space.backing).root.0)
-                .cast::<u64>()
-                .add(root_slot)
-        };
-        if unsafe { parent.read_volatile() } != 0 {
-            return Err(SvcError::Conflict);
-        }
-        // Exactly two real frames are prepared as one bounded batch. A failed
-        // physical preflight consumes neither page nor generation/cursor.
-        let frames = ledger
-            .reserve_batch::<ANONYMOUS_TABLE_BUDGET>(ANONYMOUS_TABLE_BUDGET, owner)?
-            .map(|handle| frame_for(ledger, handle.unwrap_or_else(|| fatal(BUSINESS_FAULT))));
-        let [middle, leaf] = frames;
-        let mut child_linked = false;
-        let prepared = (|| {
-            for frame in frames {
-                ledger.commit(frame.handle, true, zero)?;
-                seal_readonly(frame.address)?;
-            }
-            edit(ledger, middle, middle_slot, |ledger, entry| {
-                ledger.retain(leaf.handle, Reference::Mapping, |address| {
-                    if address != leaf.address {
-                        return Err(SvcError::Stale);
-                    }
-                    readonly(address)?;
-                    entry.compare_replace(0, address | 3)
-                })
-            })?;
-            child_linked = true;
-            ledger.retain(middle.handle, Reference::Mapping, |address| {
-                if address != middle.address
-                    || unsafe { parent.read_volatile() } != 0
-                    || read_table(middle.address, middle_slot)? != leaf.address | 3
-                {
-                    return Err(SvcError::Conflict);
-                }
-                // SAFETY: publish the parent last, after both zeroed RO
-                // tables and the child's counted descriptor are ready.
-                unsafe { parent.write_volatile(address | 3) };
-                invalidate_user_asid(OWNER_ASID);
-                Ok(())
-            })
-        })();
-        if let Err(error) = prepared {
-            // Publication is the final infallible callback above. Every
-            // ordinary failure therefore still has an absent root link.
-            if unsafe { parent.read_volatile() } != 0 {
-                fatal(BUSINESS_FAULT);
-            }
-            if child_linked {
-                edit(ledger, middle, middle_slot, |_, entry| {
-                    entry.compare_replace(leaf.address | 3, 0)
-                })
-                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                ledger
-                    .release_ref(leaf.handle, Reference::Mapping, |address| {
-                        if address != leaf.address || read_table(middle.address, middle_slot)? != 0
-                        {
-                            return Err(SvcError::Conflict);
-                        }
-                        Ok(())
-                    })
-                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-            }
-            for frame in frames {
-                reclaim_table(ledger, frame).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-            }
-            return Err(error);
-        }
-        Ok(Self {
+        let result = Self {
             space,
             owner,
             root,
-            base,
-            middle,
-            leaf,
+            region,
+            group: budget.group(),
+            account,
+            nodes: core::array::from_fn(|_| None),
             state: State::Published,
-        })
+        };
+        for index in result.root_slots() {
+            if unsafe { result.root_entry(index)?.read_volatile() } != 0 {
+                return Err(SvcError::Conflict);
+            }
+        }
+        Ok(result)
     }
 
     fn context(&self) -> Result<(), SvcError> {
         let allowed = match cpu::registered_slot() {
-            // close() revokes admission before abort_prepared() retires an
-            // unpublished owner. CLOSED therefore still permits its existing
-            // CPU0 obligations to drain; prepare() requires epoch zero and
-            // cannot use this completion permission to publish new tables.
+            // close() revokes admission before abort_prepared retires. CLOSED
+            // permits existing CPU0 obligations to drain, never new prepare.
             Some(0) => {
                 let epoch = EPOCH.load(Ordering::Acquire);
                 (epoch == 0 || epoch == CLOSED) && PUBLISHED.load(Ordering::Acquire) == 0
@@ -250,67 +318,171 @@ impl Tables {
             Some(GROUP_CPU) => PUBLISHED.load(Ordering::Acquire) == self.owner.generation,
             _ => false,
         };
-        if allowed {
-            Ok(())
-        } else {
-            Err(SvcError::Unauthorized)
+        if !allowed {
+            return Err(SvcError::Unauthorized);
         }
-    }
-
-    fn root_entry(&self) -> Result<*mut u64, SvcError> {
         if self.space.root() != self.root
             || self.space.actor.id != u64::from(self.owner.slot)
             || self.space.actor.generation != self.owner.generation
             || self.space.asid != OWNER_ASID
-            || self.space.layout.anonymous != Some(self.base)
+            || self.space.layout.anonymous != Some(self.region)
         {
             return Err(SvcError::Stale);
         }
-        // SAFETY: the retained root identity names this owner's pinned boot
-        // storage; base was bounded at construction and never changes.
-        Ok(unsafe {
-            addr_of_mut!((*self.space.backing).root.0)
-                .cast::<u64>()
-                .add((self.base >> 30) as usize)
-        })
+        Ok(())
     }
 
-    fn check(&self) -> Result<(), SvcError> {
+    fn active(&self) -> Result<(), SvcError> {
         self.context()?;
         if self.state != State::Published {
             return Err(SvcError::Stale);
         }
-        if unsafe { self.root_entry()?.read_volatile() } != self.middle.address | 3
-            || read_table(self.middle.address, ((self.base >> 21) & 511) as usize)?
-                != self.leaf.address | 3
-        {
-            return Err(SvcError::Conflict);
-        }
-        readonly(self.leaf.address)?;
         Ok(())
     }
 
-    pub(super) fn read_leaf(&self, index: u64) -> Result<u64, SvcError> {
-        if index >= VM_PAGES as u64 {
+    fn check_budget(&self, budget: &TableBudget<2>) -> Result<(), SvcError> {
+        if budget.group() != self.group || budget.account(self.space.actor)? != self.account {
+            return Err(SvcError::Stale);
+        }
+        budget.preflight(self.account, 0)
+    }
+
+    fn root_slots(&self) -> core::ops::RangeInclusive<u16> {
+        (self.region.base() >> 30) as u16..=((self.region.end() - 1) >> 30) as u16
+    }
+
+    fn root_entry(&self, index: u16) -> Result<*mut u64, SvcError> {
+        if index as usize >= ENTRIES || !self.root_slots().contains(&index) {
             return Err(SvcError::Invalid);
         }
-        self.check()?;
-        read_table(self.leaf.address, index as usize)
+        // SAFETY: the authenticated owner retains this pinned static root;
+        // checked versioned geometry bounds every selected root slot.
+        Ok(unsafe {
+            addr_of_mut!((*self.space.backing).root.0)
+                .cast::<u64>()
+                .add(index as usize)
+        })
+    }
+
+    fn key_valid(&self, key: Key) -> bool {
+        match key {
+            Key::Middle { root } => self.root_slots().contains(&root),
+            Key::Leaf { root, middle } => {
+                let base = (u64::from(root) << 30) | (u64::from(middle) << 21);
+                root < 512
+                    && middle < 512
+                    && base < self.region.end()
+                    && self.region.base() < base + (1 << 21)
+            }
+        }
+    }
+
+    fn find(&self, key: Key) -> Result<Option<&Node>, SvcError> {
+        let mut found = None;
+        for node in self.nodes.iter().flatten().filter(|node| node.key == key) {
+            if found.is_some() {
+                return Err(SvcError::Conflict);
+            }
+            found = Some(node);
+        }
+        Ok(found)
+    }
+
+    fn middle(&self, root: u16) -> Result<Option<Frame>, SvcError> {
+        let actual = unsafe { self.root_entry(root)?.read_volatile() };
+        let Some(node) = self.find(Key::Middle { root })? else {
+            if actual != 0
+                || self
+                    .nodes
+                    .iter()
+                    .flatten()
+                    .any(|node| matches!(node.key, Key::Leaf { root: child, .. } if child == root))
+            {
+                return Err(SvcError::Conflict);
+            }
+            return Ok(None);
+        };
+        if !matches!(node.parent, Parent::Root { root: pa, index } if pa == self.root && index == root)
+            || actual != node.frame.address | 3
+        {
+            return Err(SvcError::Conflict);
+        }
+        readonly(node.frame.address)?;
+        Ok(Some(node.frame))
+    }
+
+    fn leaf_frame(&self, root: u16, middle: u16, parent: Frame) -> Result<Option<Frame>, SvcError> {
+        let actual = read_table(parent.address, middle as usize)?;
+        let Some(node) = self.find(Key::Leaf { root, middle })? else {
+            return if actual == 0 {
+                Ok(None)
+            } else {
+                Err(SvcError::Conflict)
+            };
+        };
+        if !matches!(node.parent, Parent::Managed { frame, index } if same_frame(frame, parent) && index == middle)
+            || node.frame.address == parent.address
+            || actual != node.frame.address | 3
+        {
+            return Err(SvcError::Conflict);
+        }
+        readonly(node.frame.address)?;
+        Ok(Some(node.frame))
+    }
+
+    fn walk(&self, page: u64) -> Result<Walk, SvcError> {
+        self.active()?;
+        let address = self.region.page_address(page).ok_or(SvcError::Invalid)?;
+        let root = (address >> 30) as u16;
+        let middle = ((address >> 21) & 511) as u16;
+        let Some(parent) = self.middle(root)? else {
+            return Ok(Walk::Missing(5));
+        };
+        let Some(frame) = self.leaf_frame(root, middle, parent)? else {
+            return Ok(Walk::Missing(6));
+        };
+        let index = ((address >> 12) & 511) as usize;
+        Ok(Walk::Leaf {
+            frame,
+            index,
+            value: read_table(frame.address, index)?,
+        })
+    }
+
+    fn same_space(&self, space: Space, address: u64) -> bool {
+        space.backing == self.space.backing
+            && space.root() == self.root
+            && space.actor.id == u64::from(self.owner.slot)
+            && space.actor.generation == self.owner.generation
+            && space.asid == OWNER_ASID
+            && space.layout.anonymous == Some(self.region)
+            && self.region.contains(address)
+    }
+
+    pub(super) fn read_leaf(&self, index: u64) -> Result<u64, SvcError> {
+        match self.walk(index)? {
+            Walk::Missing(_) => Ok(0),
+            Walk::Leaf { value, .. } => Ok(value),
+        }
     }
 
     pub(super) fn leaf(&self, space: Space, address: u64) -> Result<u64, Errno> {
-        if space.backing != self.space.backing
-            || space.root() != self.root
-            || space.actor.id != u64::from(self.owner.slot)
-            || space.actor.generation != self.owner.generation
-            || space.asid != OWNER_ASID
-            || space.layout.anonymous != Some(self.base)
-            || !(self.base..self.base + placement::EL0_LEAF_BYTES).contains(&address)
-        {
+        if !self.same_space(space, address) {
             return Err(Errno::Fault);
         }
-        self.read_leaf((address - self.base) / PAGE as u64)
+        self.read_leaf((address - self.region.base()) / PAGE as u64)
             .map_err(|_| Errno::Fault)
+    }
+
+    pub(super) fn fault_level(&self, space: Space, address: u64) -> Result<Option<u8>, SvcError> {
+        if !self.same_space(space, address) {
+            return Err(SvcError::Unauthorized);
+        }
+        match self.walk((address - self.region.base()) / PAGE as u64)? {
+            Walk::Missing(level) => Ok(Some(level)),
+            Walk::Leaf { value: 0, .. } => Ok(Some(7)),
+            Walk::Leaf { .. } => Ok(None),
+        }
     }
 
     pub(super) fn with_leaf<R>(
@@ -319,64 +491,376 @@ impl Tables {
         index: u64,
         operation: impl FnOnce(&mut Ledger<'_>, &mut Entry<'_>) -> Result<R, SvcError>,
     ) -> Result<R, SvcError> {
-        if index >= VM_PAGES as u64 {
-            return Err(SvcError::Invalid);
-        }
-        self.check()?;
-        edit(ledger, self.leaf, index as usize, operation)
+        let Walk::Leaf { frame, index, .. } = self.walk(index)? else {
+            return Err(SvcError::Conflict);
+        };
+        edit(ledger, frame, index, operation)
     }
 
-    pub(super) fn retire(&mut self, ledger: &mut Ledger<'_>) -> Result<(), SvcError> {
-        self.context()?;
-        if self.state == State::Retired {
-            return Ok(());
+    fn plan(&self, first: u64, pages: u64) -> Result<Plan, SvcError> {
+        let end = first.checked_add(pages).ok_or(SvcError::Invalid)?;
+        if pages == 0 || pages > MAX_PAGES as u64 || end > self.region.pages() {
+            return Err(SvcError::Invalid);
         }
-        self.check()?;
-        let child_slot = ((self.base >> 21) & 511) as usize;
-        for index in 0..ENTRIES {
-            if read_table(self.leaf.address, index)? != 0 {
-                return Err(SvcError::Busy);
+        let mut result = Plan {
+            keys: [None; PATH_BATCH],
+            count: 0,
+        };
+        for page in first..end {
+            let address = self.region.page_address(page).ok_or(SvcError::Invalid)?;
+            let root = (address >> 30) as u16;
+            let middle = ((address >> 21) & 511) as u16;
+            match self.walk(page)? {
+                Walk::Missing(5) => {
+                    result.add(Key::Middle { root })?;
+                    result.add(Key::Leaf { root, middle })?;
+                }
+                Walk::Missing(6) => result.add(Key::Leaf { root, middle })?,
+                Walk::Missing(_) => return Err(SvcError::Conflict),
+                Walk::Leaf { value, .. } if value != 0 => return Err(SvcError::Conflict),
+                Walk::Leaf { .. } => {}
             }
-            if index != child_slot && read_table(self.middle.address, index)? != 0 {
+        }
+        if self.nodes.iter().filter(|node| node.is_none()).count() < result.count {
+            return Err(SvcError::Capacity);
+        }
+        Ok(result)
+    }
+
+    fn publish(&self, ledger: &mut Ledger<'_>, slot: usize) -> Result<(), SvcError> {
+        let node = self.nodes[slot].as_ref().ok_or(SvcError::Conflict)?;
+        match node.parent {
+            Parent::Root { root, index } => {
+                if root != self.root {
+                    return Err(SvcError::Stale);
+                }
+                let parent = self.root_entry(index)?;
+                ledger.retain(node.frame.handle, Reference::Mapping, |address| {
+                    if address != node.frame.address || unsafe { parent.read_volatile() } != 0 {
+                        return Err(SvcError::Conflict);
+                    }
+                    readonly(address)?;
+                    // SAFETY: every new child's counted link and RO table is
+                    // ready. The static root is owned here. No fallible work
+                    // follows this store inside the Mapping callback.
+                    unsafe { parent.write_volatile(address | 3) };
+                    invalidate_user_asid(OWNER_ASID);
+                    Ok(())
+                })
+            }
+            Parent::Managed { frame, index } => {
+                link_managed(ledger, frame, index as usize, node.frame, true)
+            }
+        }
+    }
+
+    /// Atomically reserve all missing table frames and the caller's data
+    /// commitment in the one physical ledger. Data frames return RESERVED.
+    pub(super) fn prepare_range(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<2>,
+        first: u64,
+        pages: u64,
+        reserve_data: usize,
+        admit: impl FnOnce() -> Result<(), SvcError>,
+    ) -> Result<[Option<Frame>; MAX_PAGES], SvcError> {
+        self.active()?;
+        self.check_budget(budget)?;
+        if reserve_data > MAX_PAGES {
+            return Err(SvcError::Invalid);
+        }
+        let plan = self.plan(first, pages)?;
+        budget.preflight(self.account, plan.count)?;
+        let total = plan.count + reserve_data;
+        let frames: [Option<Frame>; FRAME_BATCH] = if total == 0 {
+            // Reusing complete paths must still pass the caller's live
+            // admission gate; the ledger forbids a zero physical batch.
+            admit()?;
+            [None; FRAME_BATCH]
+        } else {
+            ledger
+                .reserve_batch_after::<FRAME_BATCH>(total, self.owner, admit)?
+                .map(|handle| handle.map(|handle| frame_for(ledger, handle)))
+        };
+        let mut charges = match budget.reserve::<PATH_BATCH>(self.account, plan.count) {
+            Ok(charges) => charges,
+            Err(error) => {
+                for frame in frames.iter().flatten() {
+                    reclaim_frame(ledger, *frame).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                }
+                return Err(error);
+            }
+        };
+        let data = core::array::from_fn(|index| {
+            if index < reserve_data {
+                frames[plan.count + index]
+            } else {
+                None
+            }
+        });
+        let mut staged: [Option<Node>; PATH_BATCH] = core::array::from_fn(|_| None);
+        for index in 0..plan.count {
+            let key = plan.keys[index].unwrap_or_else(|| fatal(BUSINESS_FAULT));
+            let parent = match key {
+                Key::Middle { root } => Parent::Root {
+                    root: self.root,
+                    index: root,
+                },
+                Key::Leaf { root, middle } => {
+                    let parent = if let Some(parent) = plan.keys[..plan.count]
+                        .iter()
+                        .position(|key| *key == Some(Key::Middle { root }))
+                    {
+                        frames[parent].unwrap_or_else(|| fatal(BUSINESS_FAULT))
+                    } else {
+                        self.middle(root)
+                            .unwrap_or_else(|_| fatal(BUSINESS_FAULT))
+                            .unwrap_or_else(|| fatal(BUSINESS_FAULT))
+                    };
+                    Parent::Managed {
+                        frame: parent,
+                        index: middle,
+                    }
+                }
+            };
+            staged[index] = Some(Node {
+                key,
+                frame: frames[index].unwrap_or_else(|| fatal(BUSINESS_FAULT)),
+                parent,
+                charge: charges[index]
+                    .take()
+                    .unwrap_or_else(|| fatal(BUSINESS_FAULT)),
+            });
+        }
+        let mut linked = [false; PATH_BATCH];
+        let initialized = (|| {
+            for node in staged.iter().flatten() {
+                ledger.commit(node.frame.handle, true, zero)?;
+                seal_readonly(node.frame.address)?;
+            }
+            // Build child links below unpublished new middles first. The
+            // root/existing-parent descriptors remain absent on every Err.
+            for (index, node) in staged.iter().enumerate() {
+                let Some(node) = node else {
+                    continue;
+                };
+                let Parent::Managed { frame, index: slot } = node.parent else {
+                    continue;
+                };
+                if staged.iter().flatten().any(|parent| {
+                    matches!(parent.key, Key::Middle { .. }) && same_frame(parent.frame, frame)
+                }) {
+                    link_managed(ledger, frame, slot as usize, node.frame, false)?;
+                    linked[index] = true;
+                }
+            }
+            Ok(())
+        })();
+        if let Err(error) = initialized {
+            rollback(ledger, budget, &mut staged, &linked, &data);
+            return Err(error);
+        }
+        // Move every handle and non-copyable charge into retained custody
+        // before the first reachable descriptor is published. From this point
+        // an unexpected failure stops the owner rather than returning a retry
+        // with a partially published batch or losing any cleanup obligation.
+        let mut slots = [None; PATH_BATCH];
+        for index in 0..plan.count {
+            let slot = self
+                .nodes
+                .iter()
+                .position(|node| node.is_none())
+                .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+            self.nodes[slot] = staged[index].take();
+            slots[index] = Some(slot);
+        }
+        for index in 0..plan.count {
+            if !linked[index] {
+                self.publish(
+                    ledger,
+                    slots[index].unwrap_or_else(|| fatal(BUSINESS_FAULT)),
+                )
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            }
+        }
+        Ok(data)
+    }
+
+    fn validate_tree(&self) -> Result<(), SvcError> {
+        self.active()?;
+        if self
+            .nodes
+            .iter()
+            .flatten()
+            .any(|node| !self.key_valid(node.key))
+        {
+            return Err(SvcError::Conflict);
+        }
+        let mut reached = 0;
+        for root in self.root_slots() {
+            let Some(parent) = self.middle(root)? else {
+                continue;
+            };
+            reached += 1;
+            for middle in 0..ENTRIES as u16 {
+                let key = Key::Leaf { root, middle };
+                if !self.key_valid(key) {
+                    if read_table(parent.address, middle as usize)? != 0
+                        || self.find(key)?.is_some()
+                    {
+                        return Err(SvcError::Conflict);
+                    }
+                } else if self.leaf_frame(root, middle, parent)?.is_some() {
+                    reached += 1;
+                }
+            }
+        }
+        if reached != self.nodes.iter().flatten().count() {
+            return Err(SvcError::Conflict);
+        }
+        Ok(())
+    }
+
+    fn parent_word(&self, parent: Parent) -> Result<u64, SvcError> {
+        match parent {
+            Parent::Root { root, index } => {
+                if root != self.root {
+                    return Err(SvcError::Stale);
+                }
+                Ok(unsafe { self.root_entry(index)?.read_volatile() })
+            }
+            Parent::Managed { frame, index } => read_table(frame.address, index as usize),
+        }
+    }
+
+    fn remove(&mut self, ledger: &mut Ledger<'_>, budget: &mut TableBudget<2>, slot: usize) {
+        let node = self.nodes[slot]
+            .as_ref()
+            .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+        let (frame, parent) = (node.frame, node.parent);
+        match parent {
+            Parent::Root { root, index } => {
+                if root != self.root {
+                    fatal(BUSINESS_FAULT);
+                }
+                let parent = self
+                    .root_entry(index)
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                if unsafe { parent.read_volatile() } != frame.address | 3 {
+                    fatal(BUSINESS_FAULT);
+                }
+                // SAFETY: the full preflight proved an empty owned subtree.
+                // Remove reachability before completing walk/TLB invalidation.
+                unsafe { parent.write_volatile(0) };
+                invalidate_user_asid(OWNER_ASID);
+            }
+            Parent::Managed {
+                frame: parent,
+                index,
+            } => {
+                edit(ledger, parent, index as usize, |_, entry| {
+                    entry.compare_replace(frame.address | 3, 0)?;
+                    invalidate_user_asid(OWNER_ASID);
+                    Ok(())
+                })
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            }
+        }
+        // ASIDE1IS/DSB/ISB has completed before releasing the child's Mapping.
+        ledger
+            .release_ref(frame.handle, Reference::Mapping, |address| {
+                if address != frame.address || self.parent_word(parent)? != 0 {
+                    return Err(SvcError::Conflict);
+                }
+                Ok(())
+            })
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        reclaim_frame(ledger, frame).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        budget
+            .release(
+                &mut self.nodes[slot]
+                    .as_mut()
+                    .unwrap_or_else(|| fatal(BUSINESS_FAULT))
+                    .charge,
+            )
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        self.nodes[slot] = None;
+    }
+
+    /// Caller supplies region-relative indices with real eager data-frame
+    /// reservations. It must first finish any data unmap transition and pins;
+    /// a temporarily zero PTE during WAIT_ACK is not permission to prune.
+    pub(super) fn prune_empty(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<2>,
+        retained_pages: &[u64],
+    ) -> Result<(), SvcError> {
+        self.active()?;
+        self.check_budget(budget)?;
+        if retained_pages.len() > MAX_PAGES {
+            return Err(SvcError::Invalid);
+        }
+        self.validate_tree()?;
+        for page in retained_pages {
+            if !matches!(self.walk(*page)?, Walk::Leaf { .. }) {
                 return Err(SvcError::Conflict);
             }
         }
-        let parent = self.root_entry()?;
-        // SAFETY: the sole native owner is stopped in EL1 (or still staged on
-        // CPU0). Disconnect this subtree before releasing any child table.
-        // ASIDE1IS plus DSB/ISB completes its translation/walk invalidation;
-        // this legacy address space is never active on another execution CPU.
-        unsafe { parent.write_volatile(0) };
-        self.state = State::Detached;
-        invalidate_user_asid(OWNER_ASID);
-        // From this point failures cannot be returned as a retry of a partly
-        // released subtree. The owner and canonical ledger retain the exact
-        // handles through fail-stop if any supposedly established fact fails.
-        edit(ledger, self.middle, child_slot, |_, entry| {
-            entry.compare_replace(self.leaf.address | 3, 0)
-        })
-        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        ledger
-            .release_ref(self.leaf.handle, Reference::Mapping, |address| {
-                if address != self.leaf.address
-                    || unsafe { parent.read_volatile() } != 0
-                    || read_table(self.middle.address, child_slot)? != 0
-                {
-                    return Err(SvcError::Conflict);
-                }
-                Ok(())
-            })
-            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        ledger
-            .release_ref(self.middle.handle, Reference::Mapping, |address| {
-                if address != self.middle.address || unsafe { parent.read_volatile() } != 0 {
-                    return Err(SvcError::Conflict);
-                }
-                Ok(())
-            })
-            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        reclaim_table(ledger, self.leaf).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        reclaim_table(ledger, self.middle).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        for slot in 0..NODES {
+            let Some(node) = &self.nodes[slot] else {
+                continue;
+            };
+            let Key::Leaf { root, middle } = node.key else {
+                continue;
+            };
+            let retained = retained_pages.iter().any(|page| {
+                let address = self
+                    .region
+                    .page_address(*page)
+                    .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+                root == (address >> 30) as u16 && middle == ((address >> 21) & 511) as u16
+            });
+            if !retained
+                && empty_table(node.frame.address).unwrap_or_else(|_| fatal(BUSINESS_FAULT))
+            {
+                self.remove(ledger, budget, slot);
+            }
+        }
+        for slot in 0..NODES {
+            let Some(node) = &self.nodes[slot] else {
+                continue;
+            };
+            if matches!(node.key, Key::Middle { .. })
+                && empty_table(node.frame.address).unwrap_or_else(|_| fatal(BUSINESS_FAULT))
+            {
+                self.remove(ledger, budget, slot);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn retire(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        budget: &mut TableBudget<2>,
+    ) -> Result<(), SvcError> {
+        self.context()?;
+        self.check_budget(budget)?;
+        if self.state == State::Retired {
+            return Ok(());
+        }
+        self.validate_tree()?;
+        for node in self.nodes.iter().flatten() {
+            if matches!(node.key, Key::Leaf { .. }) && !empty_table(node.frame.address)? {
+                return Err(SvcError::Busy);
+            }
+        }
+        self.prune_empty(ledger, budget, &[])?;
+        if self.nodes.iter().any(Option::is_some) {
+            fatal(BUSINESS_FAULT);
+        }
         self.state = State::Retired;
         Ok(())
     }

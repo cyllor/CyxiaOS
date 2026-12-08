@@ -63,12 +63,13 @@ def harness_source():
     native = NATIVE.read_text()
     services = SERVICES.read_text()
     frame_meta = (CORE / "frame_meta_v0199.rs").read_text()
+    geometry = (CORE / "control_plane/pie_image_v0199/placement.rs").read_text()
     methods = (
         "pub(super) fn possesses(", "pub(super) fn contains(", "fn slot(",
         "fn region(", "fn retry(", "fn record(", "fn active_pages(",
         "fn reserve_receipt(", "fn available(", "fn choose(",
         "pub(super) fn reserve(", "pub(super) fn map(",
-        "fn mapping(&self,", "pub(super) fn fault(",
+        "fn mapping(&self,", "pub(super) fn fault(", "fn retained_table_pages(&self)",
     )
     replacements = {
         "// ACTUAL_SECURITY_ERROR": block(
@@ -76,13 +77,17 @@ def harness_source():
         "// ACTUAL_RPC_ERROR": block(
             (CORE / "control_plane/control_rpc_v1.rs").read_text(), "pub enum Error {", True),
         "// ACTUAL_VIRTUAL_PATH": f"#[path = {json.dumps(str(VIRTUAL.parent))}]",
-        "// ACTUAL_APERTURE": declaration(
-            (CORE / "control_plane/pie_image_v0199/placement.rs").read_text(), "EL0_LEAF_BYTES"),
+        "// ACTUAL_APERTURE": "\n".join([
+            declaration((CORE / "control_plane/pie_image_v0199.rs").read_text(), "PAGE_BYTES"),
+            declaration(geometry, "EL0_LEAF_BYTES"), declaration(geometry, "ANONYMOUS_WINDOW"),
+            block(geometry, "pub enum AnonymousGeometry {", True), block(geometry, "impl AnonymousGeometry {"),
+            block(geometry, "pub struct AnonymousRegion {", True), block(geometry, "impl AnonymousRegion {"),
+        ]),
         "// ACTUAL_CONSTANTS": "\n".join([
             declaration(BUSINESS.read_text(), "PAGE"),
             declaration(services, "OWNED_PAGE_SLOT"),
             *(declaration(native, name) for name in (
-                "MAX_PAGES", "REGION_SLOTS", "REGION_CAP", "RECEIPTS", "REPLY_BYTES", "VM_PAGES")),
+                "MAX_PAGES", "REGION_SLOTS", "REGION_CAP", "RECEIPTS", "REPLY_BYTES")),
         ]),
         "// ACTUAL_IDENTITIES": "\n".join(
             block(frame_meta, signature, True) for signature in (
@@ -135,7 +140,7 @@ def execute(source, name, filters=()):
             inputs = (
                 NATIVE, SERVICES, BUSINESS, CORE / "frame_meta_v0199.rs",
                 CORE / "security/mod.rs", CORE / "control_plane/control_rpc_v1.rs",
-                CORE / "control_plane/pie_image_v0199/placement.rs", VIRTUAL,
+                CORE / "control_plane/pie_image_v0199/placement.rs", CORE / "control_plane/pie_image_v0199.rs", VIRTUAL,
                 VIRTUAL.with_suffix("") / "tests.rs", TEMPLATE, Path(__file__), ROOT / "tools/doctor.py",
             )
             receipt = {
@@ -144,6 +149,8 @@ def execute(source, name, filters=()):
                 "real_frame_meta_lifecycle": False,
                 "real_pte_tlb_execution": False,
                 "real_table_owner_executed": False,
+                "real_table_budget_executed": False,
+                "pte_markers_are_sparse_host_seams": True,
                 "fault_method_executed_with_counted_seams": result is not None and not filters,
                 "unmap_retire_methods_executed": False,
                 "input_sha256": {str(item.relative_to(ROOT)): hashlib.sha256(item.read_bytes()).hexdigest()
@@ -186,6 +193,12 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "post_commit_reply_fault_replays_without_duplicate_reservation",
             "fault_refusals_remove_empty_sparse_rows",
             "fault_commit_refusal_keeps_the_acquired_frame_obligation",
+            "trial_plain_reservation_does_not_prepare_paths_or_dense_pte_storage",
+            "eager_reserve_prepares_complete_cross_l2_range_with_data_before_recording",
+            "owned_map_prepares_whole_range_before_any_leaf_and_budget_denial_is_atomic",
+            "lazy_fault_requires_actual_missing_level_and_prepares_one_data_page",
+            "eager_fault_reuses_reserved_path_and_rejects_missing_parent_level",
+            "retained_table_pages_include_eager_and_mapped_anchor_relative_claims_once",
         ):
             self.assertIn(f"::{case} ... ok", result.stdout)
 

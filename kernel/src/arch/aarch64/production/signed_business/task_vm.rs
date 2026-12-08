@@ -11,12 +11,14 @@ use cyxia_kernel_core::control_plane::policy_lock_v0199::tickets::sharded::{
     QueueKey, ShardedTicketPage as MetadataTickets,
 };
 use cyxia_kernel_core::frame_meta_v0199::{Handle, Ledger, Owner, Reference};
+use cyxia_kernel_core::security::memory::table_budget::{SubjectLimit, TableBudget};
 use cyxia_kernel_core::security::memory::transitions::{
     BBM_TRANSITION_PAGE_BYTES, METADATA_BATCH_MAX, TransitionKey, TransitionPage, TransitionRequest,
 };
 use cyxia_kernel_core::security::memory::virtual_ranges::{
     SparsePages, VirtualReservation, first_fit,
 };
+use cyxia_kernel_core::security::startup_catalog_v0199::PAGE_TABLE_PAGES_PER_GROUP;
 use zeroize::Zeroize;
 
 #[path = "task_vm/tables.rs"]
@@ -31,7 +33,15 @@ const REGION_SLOTS: usize = 16;
 const REGION_CAP: u32 = 0x410;
 const RECEIPTS: usize = 64;
 const REPLY_BYTES: usize = 32;
-const VM_PAGES: usize = (placement::EL0_LEAF_BYTES as usize) / PAGE;
+// Each admitted owner/child Backing contains root, two middles and two leaves.
+// They remain permanently pinned Arena pages; the logical group budget must
+// include them without allocating those same physical frames a second time.
+const FIXED_TABLE_PAGES_PER_SUBJECT: u16 = 5;
+const _: () = assert!(
+    core::mem::size_of::<Backing>() - IMAGE_BYTES - ROLE_STACK_BYTES
+        == FIXED_TABLE_PAGES_PER_SUBJECT as usize * PAGE
+);
+const _: () = assert!(PAGE_TABLE_PAGES_PER_GROUP >= 2 * FIXED_TABLE_PAGES_PER_SUBJECT);
 const DIRECT_FLAGS: u64 = 0x0060_0000_0000_0703;
 
 #[unsafe(no_mangle)]
@@ -162,8 +172,10 @@ struct PendingUnmap {
 
 pub(super) struct Vm {
     base: u64,
+    region: placement::AnonymousRegion,
     owner: Owner,
     tables: tables::Tables,
+    table_budget: TableBudget<2>,
     quota: usize,
     page_count: usize,
     owned: [Option<Frame>; MAX_PAGES],
@@ -253,9 +265,7 @@ fn reclaim(ledger: &mut Ledger<'_>, frame: Frame) -> Result<(), SvcError> {
 
 fn publish_leaf(entry: &mut Entry<'_>, mapping: Mapping) -> Result<(), SvcError> {
     let address = mapping.frame.address;
-    if entry.read() != 0
-        || unsafe { direct_leaf(address)?.read_volatile() } != 0
-    {
+    if entry.read() != 0 || unsafe { direct_leaf(address)?.read_volatile() } != 0 {
         return Err(SvcError::Conflict);
     }
     let leaf = mmu::encode_user_leaf(PhysAddr(address), mapping.write, false)
@@ -291,24 +301,48 @@ pub(super) fn pinned<E>(
 
 impl Vm {
     pub(super) fn prepare(space: Space, grant: Grant) -> Result<Self, Errno> {
-        let base = space.layout.anonymous.ok_or(Errno::Auth)?;
-        if !placement::valid_anonymous_aperture(base) {
-            return Err(Errno::Auth);
-        }
+        let region = space.layout.anonymous.ok_or(Errno::Auth)?;
+        let base = region.base();
         let page_count = usize::from(grant.owned_pages);
         let owner = Owner {
             slot: space.actor.id as u32,
             generation: space.actor.generation,
         };
-        let (owned, tables) = managed(with_business_ledger(|ledger| {
-            let mut tables = tables::Tables::prepare(ledger, space, owner, base)?;
-            let frames = match ledger.reserve_batch::<MAX_PAGES>(page_count, owner) {
-                Ok(frames) => frames.map(|handle| handle.map(|h| frame_for(ledger, h))),
-                Err(error) => {
-                    tables.retire(ledger).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                    return Err(error);
-                }
-            };
+        let group = grant.group(owner.generation);
+        let table_budget = managed(TableBudget::new(
+            Identity {
+                id: group.id,
+                generation: group.generation,
+            },
+            PAGE_TABLE_PAGES_PER_GROUP,
+            [
+                SubjectLimit {
+                    subject: space.actor,
+                    limit: PAGE_TABLE_PAGES_PER_GROUP - FIXED_TABLE_PAGES_PER_SUBJECT,
+                    fixed: FIXED_TABLE_PAGES_PER_SUBJECT,
+                },
+                SubjectLimit {
+                    subject: Identity {
+                        id: CHILD_ID,
+                        generation: owner.generation,
+                    },
+                    limit: FIXED_TABLE_PAGES_PER_SUBJECT,
+                    fixed: FIXED_TABLE_PAGES_PER_SUBJECT,
+                },
+            ],
+        ))?;
+        let account = managed(table_budget.account(space.actor))?;
+        let tables = managed(tables::Tables::prepare(
+            space,
+            owner,
+            region,
+            &table_budget,
+            account,
+        ))?;
+        let owned = managed(with_business_ledger(|ledger| {
+            let frames = ledger
+                .reserve_batch::<MAX_PAGES>(page_count, owner)?
+                .map(|handle| handle.map(|h| frame_for(ledger, h)));
             for frame in frames.iter().flatten().copied() {
                 if let Err(error) = commit_frame(ledger, frame) {
                     // None of these frames was published to a runnable root.
@@ -316,16 +350,17 @@ impl Vm {
                     for reserved in frames.iter().flatten().copied() {
                         reclaim(ledger, reserved).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     }
-                    tables.retire(ledger).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     return Err(error);
                 }
             }
-            Ok((frames, tables))
+            Ok(frames)
         }))?;
         Ok(Self {
             base,
+            region,
             owner,
             tables,
+            table_budget,
             quota: usize::from(grant.vm_pages),
             page_count,
             owned,
@@ -344,7 +379,7 @@ impl Vm {
     }
 
     pub(super) fn contains(&self, address: u64) -> bool {
-        (self.base..self.base + placement::EL0_LEAF_BYTES).contains(&address)
+        self.region.contains(address)
     }
 
     fn slot(&self, selector: u32) -> Option<usize> {
@@ -418,7 +453,7 @@ impl Vm {
     fn available(&self, start: u64, pages: u64) -> bool {
         pages != 0
             && start.checked_add(pages).is_some_and(|end| {
-                end <= VM_PAGES as u64
+                end <= self.region.pages()
                     && self
                         .regions
                         .iter()
@@ -439,7 +474,7 @@ impl Vm {
                 Err(Errno::Conflict)
             };
         }
-        managed(first_fit(VM_PAGES as u64, pages, &self.regions))
+        managed(first_fit(self.region.pages(), pages, &self.regions))
     }
 
     pub(super) fn reserve(
@@ -486,14 +521,19 @@ impl Vm {
                 // this request preflights the exact FrameMeta rows.
                 let admit = || admit_vm(self.owner.generation, Some(deadline_ns));
                 if flags == 1 {
-                    let frames = ledger.reserve_batch_after::<MAX_PAGES>(
+                    // COMMIT_RESERVE promises both data and the table paths
+                    // needed to reach it. One canonical batch preflights the
+                    // complete physical demand before admission or effects.
+                    let frames = self.tables.prepare_range(
+                        ledger,
+                        &mut self.table_budget,
+                        start,
+                        pages,
                         pages as usize,
-                        self.owner,
                         admit,
                     )?;
-                    for (offset, handle) in frames.into_iter().take(pages as usize).enumerate() {
-                        let frame =
-                            frame_for(ledger, handle.unwrap_or_else(|| fatal(BUSINESS_FAULT)));
+                    for (offset, frame) in frames.into_iter().take(pages as usize).enumerate() {
+                        let frame = frame.unwrap_or_else(|| fatal(BUSINESS_FAULT));
                         self.states
                             .insert(
                                 region,
@@ -568,7 +608,17 @@ impl Vm {
                     return Err(SvcError::Conflict);
                 }
             }
-            admit_vm(self.owner.generation, Some(deadline_ns))?;
+            // Prepare every destination path before publishing the first
+            // data leaf. A later path cannot fail with ordinary pool OOM
+            // after a prefix of this owned set has become visible.
+            self.tables.prepare_range(
+                ledger,
+                &mut self.table_budget,
+                region.start() + range.start,
+                self.page_count as u64,
+                0,
+                || admit_vm(self.owner.generation, Some(deadline_ns)),
+            )?;
             for (n, i) in range.enumerate() {
                 let frame = self.owned[n].unwrap();
                 let mapping = Mapping {
@@ -752,7 +802,11 @@ impl Vm {
                         let request = self
                             .unmap_request(index, &region, i)?
                             .ok_or(SvcError::Conflict)?;
-                        transitions.verify_invalid(ticket, request, self.tables.read_leaf(page)?)?;
+                        transitions.verify_invalid(
+                            ticket,
+                            request,
+                            self.tables.read_leaf(page)?,
+                        )?;
                         ledger.release_ref(mapping.frame.handle, Reference::Mapping, |pa| {
                             if pa != mapping.frame.address {
                                 return Err(SvcError::Stale);
@@ -778,6 +832,13 @@ impl Vm {
                 Ok(())
             })
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            // Every affected data mapping, pin, ACK and transition is now
+            // retired. Outstanding eager commitments elsewhere retain their
+            // actual page paths even when no data PTE is present yet.
+            let (retained, count) = self.retained_table_pages();
+            self.tables
+                .prune_empty(ledger, &mut self.table_budget, &retained[..count])
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             Ok(())
         }))?;
         // The stable descriptor remains, even when it now owns no live pages.
@@ -791,6 +852,25 @@ impl Vm {
             .any(|(_, _, state)| state.mapping.is_some_and(|m| m.owned));
         self.record(pending.receipt.id, pending.receipt.operation, index);
         Ok(())
+    }
+
+    fn retained_table_pages(&self) -> ([u64; MAX_PAGES], usize) {
+        let mut pages = [0; MAX_PAGES];
+        let mut count = 0;
+        for (slot, offset, state) in self.states.iter() {
+            if state.reserved.is_some() || state.mapping.is_some() {
+                let region = self.regions[slot]
+                    .as_ref()
+                    .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+                let page = region.start() + offset;
+                if !region.owns(page) || count == pages.len() {
+                    fatal(BUSINESS_FAULT);
+                }
+                pages[count] = page;
+                count += 1;
+            }
+        }
+        (pages, count)
     }
 
     fn drop_page(
@@ -844,13 +924,8 @@ impl Vm {
         count: usize,
         write: bool,
     ) -> Result<Fragment, Errno> {
-        checked_user_span(
-            address,
-            count,
-            self.base,
-            self.base + placement::EL0_LEAF_BYTES,
-        )
-        .map_err(|_| Errno::Fault)?;
+        checked_user_span(address, count, self.base, self.region.end())
+            .map_err(|_| Errno::Fault)?;
         let offset = address - self.base;
         let index = offset / PAGE as u64;
         let mapping = self.mapping(index).ok_or(Errno::Fault)?;
@@ -870,14 +945,15 @@ impl Vm {
     }
 
     pub(super) fn fault(&mut self, space: Space, context: &user::Context) -> bool {
-        // Require a classified lower-EL AArch64 L3 translation abort in
-        // this root's admitted aperture. Permission faults and fetches
+        // Require a classified lower-EL AArch64 translation abort matching
+        // the first missing level in this exact root. Permission faults and fetches
         // still follow the ordinary task retirement path.
         let esr = context.esr;
         if !is_live_epoch(space.actor.generation)
             || esr >> 26 != 0x24
-            || esr & 0x3f != 0x07
+            || !(0x05..=0x07).contains(&(esr & 0x3f))
             || !self.contains(context.far)
+            || self.tables.fault_level(space, context.far) != Ok(Some((esr & 0x3f) as u8))
         {
             return false;
         }
@@ -925,12 +1001,23 @@ impl Vm {
         let state = self.states.get_mut(slot, offset).unwrap();
         let result = with_business_ledger(|ledger| {
             let frame = if let Some(frame) = state.reserved {
+                // An eager commitment already owns its path. A missing
+                // table here is an invariant failure, not a new allocation
+                // that could break the previously admitted commitment.
+                if esr & 0x3f != 0x07 {
+                    return Err(SvcError::Conflict);
+                }
                 frame
             } else {
-                let [handle] = ledger.reserve_batch_after::<1>(1, self.owner, || {
-                    admit_vm(self.owner.generation, None)
-                })?;
-                let frame = frame_for(ledger, handle.unwrap());
+                let frames = self.tables.prepare_range(
+                    ledger,
+                    &mut self.table_budget,
+                    index,
+                    1,
+                    1,
+                    || admit_vm(self.owner.generation, None),
+                )?;
+                let frame = frames[0].unwrap_or_else(|| fatal(BUSINESS_FAULT));
                 state.reserved = Some(frame);
                 frame
             };
@@ -999,7 +1086,9 @@ impl Vm {
                 // The outer signed-business retire clears the remaining root
                 // only after this method returns. Detach this exact subtree
                 // and complete its walker/TLB retirement before freeing tables.
-                self.tables.retire(ledger).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                self.tables
+                    .retire(ledger, &mut self.table_budget)
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                 Ok(())
             });
             match outcome {

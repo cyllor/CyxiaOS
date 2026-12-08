@@ -15,6 +15,8 @@ mod rpc {
     // ACTUAL_RPC_ERROR
 }
 mod placement {
+    use core::ops::Range;
+    use crate::security::Error;
     // ACTUAL_APERTURE
 }
 
@@ -51,7 +53,7 @@ mod production {
     use crate::machine::table_window::Entry;
     use super::security::memory::virtual_ranges::{SparsePages, VirtualReservation, first_fit};
     use super::{placement, rpc::Error as Errno, security::Error as SvcError};
-    use std::{cell::RefCell, marker::PhantomData, ptr::addr_of};
+    use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, marker::PhantomData, ptr::addr_of};
 
     // ACTUAL_CONSTANTS
     // ACTUAL_IDENTITIES
@@ -74,42 +76,54 @@ mod production {
         },
         base: 64 << 30,
     };
-    static VM_MIDDLE: u8 = 0;
-    static VM_LEAF: u8 = 0;
-    impl Space {
-        fn leaf(&self, address: u64, _middle: *const u8, _leaf: *const u8) -> Result<u64, Errno> {
-            let offset = address.checked_sub(self.base).ok_or(Errno::Fault)?;
-            if offset >= placement::EL0_LEAF_BYTES {
-                return Err(Errno::Fault);
-            }
-            Ok(unsafe { page_entry(offset / PAGE as u64).read_volatile() })
-        }
-    }
+    // This budget is a caller-wiring seam only. Actual TableBudget accounting
+    // is exercised with the real Ledger in test_chromium_page_tables.
+    struct TableBudget<const N: usize>;
     mod tables {
         use super::*;
-
-        pub(super) struct Tables;
+        pub(super) struct Tables {
+            pub(super) region: placement::AnonymousRegion,
+            pub(super) paths: BTreeSet<u64>,
+        }
         impl Tables {
+            fn path(&self, index: u64) -> u64 { self.region.page_address(index).unwrap() >> 21 }
             pub(super) fn read_leaf(&self, index: u64) -> Result<u64, SvcError> {
-                if index >= VM_PAGES as u64 {
-                    return Err(SvcError::Invalid);
-                }
-                Ok(unsafe { page_entry(index).read_volatile() })
+                if index >= self.region.pages() { return Err(SvcError::Invalid); }
+                Ok(LEAVES.with(|leaves| leaves.borrow().get(&index).map_or(0, |v| **v)))
             }
             pub(super) fn leaf(&self, space: Space, address: u64) -> Result<u64, Errno> {
-                space.leaf(address, core::ptr::null(), core::ptr::null())
-            }
-            pub(super) fn with_leaf<R>(
-                &self,
-                ledger: &mut Ledger<'_>,
-                index: u64,
-                operation: impl FnOnce(&mut Ledger<'_>, &mut Entry<'_>) -> Result<R, SvcError>,
-            ) -> Result<R, SvcError> {
-                if index >= VM_PAGES as u64 {
-                    return Err(SvcError::Invalid);
+                if space.actor != SPACE.actor || space.base != self.region.base() || !self.region.contains(address) {
+                    return Err(Errno::Fault);
                 }
-                let mut entry = unsafe { Entry::from_raw(page_entry(index)) };
-                operation(ledger, &mut entry)
+                self.read_leaf((address - self.region.base()) / PAGE as u64).map_err(|_| Errno::Fault)
+            }
+            pub(super) fn fault_level(&self, space: Space, address: u64) -> Result<Option<u8>, SvcError> {
+                if space.actor != SPACE.actor || space.base != self.region.base() || !self.region.contains(address) { return Err(SvcError::Unauthorized); }
+                let page = (address - self.region.base()) / PAGE as u64;
+                if self.read_leaf(page)? != 0 { return Ok(None); }
+                let path = self.path(page);
+                Ok(Some(if self.paths.contains(&path) { 7 } else if self.paths.iter().any(|p| p >> 9 == path >> 9) { 6 } else { 5 }))
+            }
+            pub(super) fn prepare_range(&mut self, ledger: &mut Ledger<'_>, _budget: &mut TableBudget<2>,
+                first: u64, pages: u64, reserve_data: usize, admit: impl FnOnce() -> Result<(), SvcError>) -> Result<[Option<Frame>; MAX_PAGES], SvcError> {
+                assert!(pages != 0 && first.checked_add(pages).is_some_and(|end| end <= self.region.pages()));
+                let refusal = EFFECTS.with(|effects| {
+                    let mut effects = effects.borrow_mut(); let before = effects.publications;
+                    effects.paths.push((first, pages, reserve_data, before)); effects.timeline.push("prepare"); effects.path_error
+                });
+                if let Some(error) = refusal { return Err(error); }
+                let frames = if reserve_data != 0 {
+                    ledger.reserve_batch_after::<MAX_PAGES>(reserve_data, SPACE.actor, admit)?.map(|h| h.map(|h| frame_for(ledger, h)))
+                } else { admit()?; [None; MAX_PAGES] };
+                for page in first..first + pages { self.paths.insert(self.path(page)); }
+                EFFECTS.with(|e| e.borrow_mut().timeline.push("paths-ready"));
+                Ok(frames)
+            }
+            pub(super) fn with_leaf<R>(&self, ledger: &mut Ledger<'_>, index: u64,
+                operation: impl FnOnce(&mut Ledger<'_>, &mut Entry<'_>) -> Result<R, SvcError>) -> Result<R, SvcError> {
+                if index >= self.region.pages() { return Err(SvcError::Invalid); }
+                if !self.paths.contains(&self.path(index)) { return Err(SvcError::Conflict); }
+                let mut entry = unsafe { Entry::from_raw(page_entry(index)) }; operation(ledger, &mut entry)
             }
         }
     }
@@ -134,6 +148,9 @@ mod production {
         admission_error: Option<SvcError>,
         ledger_error_once: Option<SvcError>,
         commit_error: Option<SvcError>,
+        path_error: Option<SvcError>,
+        paths: Vec<(u64, u64, usize, usize)>,
+        timeline: Vec<&'static str>,
         audit_degraded: bool,
         preflights: usize,
         copies: usize,
@@ -207,7 +224,7 @@ mod production {
     thread_local! {
         static EFFECTS: RefCell<Effects> = RefCell::new(Effects::default());
         static LEDGER: RefCell<Ledger<'static>> = RefCell::new(Ledger::fresh());
-        static LEAVES: RefCell<Box<[u64; VM_PAGES]>> = RefCell::new(Box::new([0; VM_PAGES]));
+        static LEAVES: RefCell<BTreeMap<u64, Box<u64>>> = RefCell::new(BTreeMap::new());
         static ALIASES: RefCell<Box<[u64; SEAM_FRAMES]>> = RefCell::new(Box::new([0; SEAM_FRAMES]));
     }
     fn with_business_ledger<T>(
@@ -222,6 +239,7 @@ mod production {
         EFFECTS.with(|effects| {
             let mut effects = effects.borrow_mut();
             effects.admissions.push((epoch, deadline));
+            effects.timeline.push("admit");
             effects.admission_error.map_or(Ok(()), Err)
         })
     }
@@ -256,12 +274,12 @@ mod production {
         })
     }
     fn page_entry(index: u64) -> *mut u64 {
-        assert!(index < VM_PAGES as u64);
+        // Only touched markers are stored; widening virtual geometry does not
+        // allocate a host array proportional to the VA aperture.
         LEAVES.with(|leaves| {
-            leaves
-                .borrow_mut()
-                .as_mut_ptr()
-                .wrapping_add(index as usize)
+            let mut leaves = leaves.borrow_mut();
+            assert!(leaves.len() < SEAM_FRAMES || leaves.contains_key(&index));
+            &mut **leaves.entry(index).or_insert_with(|| Box::new(0)) as *mut u64
         })
     }
     fn direct_leaf(address: u64) -> Result<*mut u64, SvcError> {
@@ -282,13 +300,14 @@ mod production {
         // Opaque nonzero marker only: deliberately not an AArch64 descriptor.
         // The boxes remain allocated and each test owns its thread-local seam.
         entry.compare_replace(0, u64::from(mapping.frame.handle.index) + 1)?;
-        EFFECTS.with(|effects| effects.borrow_mut().publications += 1);
+        EFFECTS.with(|effects| { let mut e = effects.borrow_mut(); e.publications += 1; e.timeline.push("publish"); });
         Ok(())
     }
     fn commit_frame(_ledger: &mut Ledger<'_>, frame: Frame) -> Result<(), SvcError> {
         EFFECTS.with(|effects| {
             let mut effects = effects.borrow_mut();
             effects.commits.push(frame.handle);
+            effects.timeline.push("commit");
             effects.commit_error.map_or(Ok(()), Err)
         })
     }
@@ -304,10 +323,11 @@ mod production {
     mod tests {
         use super::*;
 
-        fn vm() -> Vm {
+        fn vm() -> Vm { vm_with_geometry(placement::AnonymousGeometry::Legacy2MiB) }
+        fn vm_with_geometry(geometry: placement::AnonymousGeometry) -> Vm {
             EFFECTS.with(|effects| *effects.borrow_mut() = Effects::default());
             LEDGER.with(|ledger| *ledger.borrow_mut() = Ledger::fresh());
-            LEAVES.with(|leaves| leaves.borrow_mut().fill(0));
+            LEAVES.with(|leaves| leaves.borrow_mut().clear());
             ALIASES.with(|aliases| aliases.borrow_mut().fill(0));
             let owner = Owner {
                 slot: 9,
@@ -325,10 +345,13 @@ mod production {
                     address: FRAME_BASE + n as u64 * PAGE as u64,
                 });
             }
+            let region = placement::AnonymousRegion::new(geometry, 64 << 30).unwrap();
             Vm {
                 base: 64 << 30,
+                region,
+                table_budget: TableBudget,
                 owner,
-                tables: tables::Tables,
+                tables: tables::Tables { region, paths: BTreeSet::new() },
                 quota: MAX_PAGES,
                 page_count: 2,
                 owned,
@@ -758,14 +781,14 @@ mod production {
 
         fn translation_fault(address: u64) -> user::Context {
             user::Context {
-                esr: (0x24 << 26) | 0x07,
+                esr: (0x24 << 26) | 0x05,
                 far: address,
             }
         }
 
         #[test]
         fn fault_refusals_remove_empty_sparse_rows() {
-            for scenario in 0..3 {
+            for scenario in 0..4 {
                 let mut v = vm();
                 assert_eq!(v.reserve(SPACE, 123, request(1, 2, 0)), Ok(()));
                 let retryable = match scenario {
@@ -777,8 +800,12 @@ mod production {
                         EFFECTS.with(|e| e.borrow_mut().admission_error = Some(SvcError::Busy));
                         true
                     }
-                    _ => {
+                    2 => {
                         LEDGER.with(|ledger| ledger.borrow_mut().capacity = MAX_PAGES);
+                        false
+                    }
+                    _ => {
+                        EFFECTS.with(|e| e.borrow_mut().path_error = Some(SvcError::Capacity));
                         false
                     }
                 };
@@ -804,7 +831,7 @@ mod production {
                 assert_eq!(v.reserve(SPACE, 123, request(1, 1, reserve_flags)), Ok(()));
                 EFFECTS.with(|e| e.borrow_mut().commit_error = Some(SvcError::Busy));
                 assert!(
-                    !v.fault(SPACE, &translation_fault(v.base)),
+                    !v.fault(SPACE, &user::Context { esr: (0x24 << 26) | if reserve_flags == 1 { 7 } else { 5 }, far: v.base }),
                     "commit failure after frame acquisition must not become an endless Busy retry"
                 );
                 assert_eq!(v.states.len(), 1);
@@ -896,6 +923,100 @@ mod production {
         }
 
         #[test]
+        fn trial_plain_reservation_does_not_prepare_paths_or_dense_pte_storage() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::Trial2GiBV1);
+            let mut request = request(1, 1, 0);
+            request[0] = v.region.end() - PAGE as u64;
+            assert_eq!(v.reserve(SPACE, 123, request), Ok(()));
+            assert_eq!(v.regions[0].unwrap().start(), v.region.pages() - 1);
+            assert_eq!(v.choose(v.region.end(), 1), Err(Errno::Format));
+            EFFECTS.with(|e| assert!(e.borrow().paths.is_empty()));
+            LEAVES.with(|leaves| assert!(leaves.borrow().is_empty()));
+            no_allocations_or_publications();
+        }
+
+        #[test]
+        fn eager_reserve_prepares_complete_cross_l2_range_with_data_before_recording() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::Trial2GiBV1);
+            let mut args = request(1, 2, 1); args[0] = v.base + 262_143 * PAGE as u64;
+            EFFECTS.with(|e| e.borrow_mut().path_error = Some(SvcError::Capacity));
+            assert_eq!(v.reserve(SPACE, 123, args), Err(Errno::NoMemory));
+            assert_eq!(v.used, 0); assert!(v.states.is_empty()); assert!(v.regions.iter().all(Option::is_none));
+            no_allocations_or_publications();
+            EFFECTS.with(|e| e.borrow_mut().path_error = None);
+            assert_eq!(v.reserve(SPACE, 123, args), Ok(()));
+            assert_eq!(v.used, 1); assert_eq!(v.states.len(), 2);
+            EFFECTS.with(|e| assert_eq!(e.borrow().paths, [(262_143, 2, 2, 0), (262_143, 2, 2, 0)]));
+            assert!(v.states.iter().all(|(_, _, s)| s.reserved.is_some() && s.mapping.is_none()));
+            LEDGER.with(|ledger| assert_eq!(ledger.borrow().reserved.len(), 2));
+        }
+
+        #[test]
+        fn owned_map_prepares_whole_range_before_any_leaf_and_budget_denial_is_atomic() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::Trial2GiBV1);
+            let mut reserve = request(1, 2, 0); reserve[0] = v.base + 262_143 * PAGE as u64;
+            assert_eq!(v.reserve(SPACE, 123, reserve), Ok(()));
+            EFFECTS.with(|e| { let mut e = e.borrow_mut(); e.timeline.clear(); e.path_error = Some(SvcError::Capacity); });
+            let args = mapping(&v, 2);
+            assert_eq!(v.map(124, args), Err(Errno::NoMemory));
+            assert_eq!(v.used, 1); assert!(!v.owned_mapped); assert!(v.states.is_empty()); no_allocations_or_publications();
+            EFFECTS.with(|e| e.borrow_mut().path_error = None);
+            assert_eq!(v.map(124, args), Ok(()));
+            EFFECTS.with(|e| { let e = e.borrow();
+                assert_eq!(e.paths, [(262_143, 2, 0, 0), (262_143, 2, 0, 0)]);
+                assert_eq!(e.timeline, ["prepare", "prepare", "admit", "paths-ready", "publish", "publish"],
+                    "owned map published a prefix before complete path preparation");
+            });
+            assert_eq!(v.used, 2); assert_eq!(v.states.len(), 2);
+        }
+
+        #[test]
+        fn lazy_fault_requires_actual_missing_level_and_prepares_one_data_page() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::Trial2GiBV1);
+            let cases = [(0, 5), (512, 6), (262_144, 5), (262_145, 7)];
+            for (n, (page, _)) in cases.iter().enumerate() {
+                let mut args = request(n as u64 + 1, 1, 0); args[0] = v.base + page * PAGE as u64;
+                assert_eq!(v.reserve(SPACE, 123, args), Ok(()));
+            }
+            for (page, level) in cases {
+                let before = v.states.len();
+                let wrong = user::Context { esr: (0x24 << 26) | if level == 7 { 5 } else { 7 }, far: v.base + page * PAGE as u64 };
+                assert!(!v.fault(SPACE, &wrong)); assert_eq!(v.states.len(), before);
+                let proper = user::Context { esr: (0x24 << 26) | level, far: wrong.far };
+                assert!(v.fault(SPACE, &proper));
+            }
+            EFFECTS.with(|e| { let e = e.borrow();
+                assert_eq!(e.paths, [(0, 1, 1, 0), (512, 1, 1, 1), (262_144, 1, 1, 2), (262_145, 1, 1, 3)]);
+                assert_eq!(e.publications, 4);
+            });
+        }
+
+        #[test]
+        fn eager_fault_reuses_reserved_path_and_rejects_missing_parent_level() {
+            let mut v = vm(); assert_eq!(v.reserve(SPACE, 123, request(1, 1, 1)), Ok(()));
+            let saved = v.states.get(0, 0).unwrap().reserved.unwrap().handle;
+            assert!(!v.fault(SPACE, &translation_fault(v.base)));
+            let proper = user::Context { esr: (0x24 << 26) | 7, far: v.base };
+            assert!(v.fault(SPACE, &proper));
+            EFFECTS.with(|e| assert_eq!(e.borrow().paths, [(0, 1, 1, 0)]));
+            LEDGER.with(|ledger| assert_eq!(ledger.borrow().reserved, [saved]));
+        }
+
+        #[test]
+        fn retained_table_pages_include_eager_and_mapped_anchor_relative_claims_once() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::Trial2GiBV1);
+            let mut eager = request(1, 2, 1); eager[0] = v.base + 512 * PAGE as u64;
+            assert_eq!(v.reserve(SPACE, 123, eager), Ok(()));
+            let args = mapping(&v, 2); assert_eq!(v.map(124, args), Ok(()));
+            let mut lazy = request(3, 1, 0); lazy[0] = v.base + 262_144 * PAGE as u64;
+            assert_eq!(v.reserve(SPACE, 125, lazy), Ok(()));
+            assert!(v.fault(SPACE, &user::Context { esr: (0x24 << 26) | 5, far: lazy[0] }));
+            let (pages, count) = v.retained_table_pages(); let mut actual = pages[..count].to_vec(); actual.sort();
+            assert_eq!(actual, [512, 513, 262_144]);
+            assert!(v.states.get(0, 0).unwrap().reserved.is_some() && v.states.get(0, 0).unwrap().mapping.is_some());
+        }
+
+        #[test]
         fn vm_aperture_and_sparse_limits_remain_bounded() {
             let mut v = vm();
             assert_eq!(MAX_PAGES, 8);
@@ -906,7 +1027,7 @@ mod production {
             );
             assert_eq!(v.choose(v.base + 1, 1), Err(Errno::Format));
             assert_eq!(
-                v.choose(v.base + (VM_PAGES as u64 - 1) * PAGE as u64, 2),
+                v.choose(v.base + (v.region.pages() - 1) * PAGE as u64, 2),
                 Err(Errno::Conflict)
             );
             assert_eq!(

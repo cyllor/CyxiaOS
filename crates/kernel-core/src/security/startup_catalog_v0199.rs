@@ -26,6 +26,7 @@ pub use lifecycle_packages::LifecyclePackageDigest;
 use lifecycle_packages::lifecycle_package_message;
 pub use profile::{
     FILE_ALLOC_GROUP_PER_SECOND, FILE_FSYNC_TASK_PER_SECOND, FILE_RETIRE_GROUP_PER_SECOND,
+    PAGE_TABLE_PAGES_PER_GROUP,
 };
 
 pub struct PinnedStartupCatalog<'a> {

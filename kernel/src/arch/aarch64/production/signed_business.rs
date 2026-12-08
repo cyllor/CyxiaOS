@@ -102,7 +102,7 @@ pub(super) struct Layout {
     #[cfg(cyxia_business_task_services)]
     child: Option<(u64, u64)>,
     #[cfg(cyxia_business_task_services)]
-    anonymous: Option<u64>,
+    anonymous: Option<placement::AnonymousRegion>,
     #[cfg(cyxia_file_owner_package)]
     file_owner: Option<(u64, u64)>,
 }
@@ -248,7 +248,15 @@ pub(super) fn addresses(
             #[cfg(cyxia_business_task_services)]
             anonymous: (index + 1 == GROUP_CPU)
                 .then(|| {
-                    placement::select_anonymous_aperture(randomness[PAIR_BYTES..].as_chunks().0)
+                    let geometry = if cfg!(feature = "v0303-vm-table-trial") {
+                        placement::AnonymousGeometry::Trial2GiBV1
+                    } else {
+                        placement::AnonymousGeometry::Legacy2MiB
+                    };
+                    placement::select_anonymous_region(
+                        randomness[PAIR_BYTES..].as_chunks().0,
+                        geometry,
+                    )
                 })
                 .transpose()?,
             #[cfg(cyxia_file_owner_package)]
