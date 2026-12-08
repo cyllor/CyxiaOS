@@ -95,6 +95,8 @@ N 的 root/L2/L3，加上新增 B root、M root/L2/L3，共七张不同的静态
 
 此修复仅调整检查器、测试、CI 依赖追踪和实施证据。生产 Rust、汇编及其 30 份 VA 来源摘要没有改动；原始本地验证清单保持历史身份。补充详情见 [ci-vector-fix.json](evidence/chromium-maintenance-window-r7/ci-vector-fix.json) 与 [ci-vector-fix.zip](evidence/chromium-maintenance-window-r7/ci-vector-fix.zip)，修复后的最终提交 CI 另由交付收据绑定。
 
+Chromium 和 v0.30.3 设计同步工作流的 push／PR 路径均包含本实施文档及 r7 证据目录，确保这些文件单独变更时也触发验证。交付时分别读取同一最终提交上的原生、宿主及设计同步结果；早期失败与中间提交的结果不替代最终检查。
+
 性能尚未测量。当前正确性实现反复检查完整有界 Path；一次成功租约有两次闭合交换、八次 TTBR1 写和四次本地 `VMALLE1`。全本地失效也会影响本 CPU 已缓存的其他 ASID 翻译，因此会有重新填充成本。静态有界、编译成功或辅助模型通过均不能用于声明时延上界、吞吐收益或实时预算达标。后续优化必须保留来源、上下文、撤窗和退休判据，并在冻结配置下测量。
 
 ## 6. 复现、剩余范围与下一项

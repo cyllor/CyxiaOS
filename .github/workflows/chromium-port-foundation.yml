@@ -5,6 +5,8 @@ on:
     branches: ['work/v0303-*', 'work/v0302-unified-cpu-refactor']
     paths:
       - 'ports/chromium/**'
+      - 'docs/implementation/v0303-chromium-window-maintenance.md'
+      - 'docs/implementation/evidence/chromium-maintenance-window-r7/**'
       - 'tools/chromium_*.py'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/chromium_sandbox_flow_harness.cc.in'
@@ -63,6 +65,8 @@ on:
   pull_request:
     paths:
       - 'ports/chromium/**'
+      - 'docs/implementation/v0303-chromium-window-maintenance.md'
+      - 'docs/implementation/evidence/chromium-maintenance-window-r7/**'
       - 'tools/chromium_*.py'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/chromium_sandbox_flow_harness.cc.in'
