@@ -1,0 +1,82 @@
+name: Historical SEC-N mock-port fixture diagnostic
+on:
+  push:
+    branches: ['work/r221-sec-n-validation']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  PYTHONDONTWRITEBYTECODE: '1'
+  CARGO_TERM_COLOR: never
+jobs:
+  sec-n-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6c3899fc0e9536d385507f19fbfa556a02b74888
+          persist-credentials: false
+      - name: Bind source and provision locked tools
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/sec-n-fixture
+          test "$(git rev-parse HEAD)" = 6c3899fc0e9536d385507f19fbfa556a02b74888
+          test "$(git rev-parse HEAD^{tree})" = 04ede22f0c69dce07ea69b1fbb858858ecb50cd1
+          test "$(git hash-object tools/verify_v0199_sec_n.py)" = 29f949109afef5b054093ff91628dbf152d3ee5d
+          git rev-parse HEAD HEAD^{tree} > artifacts/sec-n-fixture/source.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > artifacts/sec-n-fixture/run.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none --target aarch64-unknown-none-softfloat
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv
+          rustc -vV > artifacts/sec-n-fixture/toolchain.txt
+          cargo -V >> artifacts/sec-n-fixture/toolchain.txt
+          clang --version >> artifacts/sec-n-fixture/toolchain.txt
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path user/local-echo/Cargo.toml
+      - name: Build existing isolated SEC-N guest and kernel
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools python3 -B -c 'from verify_v0199_sec_n import build_guest; build_guest()' 2>&1 | tee artifacts/sec-n-fixture/guest-build.log
+          env -u RUSTFLAGS cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features smp-selftest,v0199-sec-n-selftest 2>&1 | tee artifacts/sec-n-fixture/kernel-build.log
+          cargo tree --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features smp-selftest,v0199-sec-n-selftest > artifacts/sec-n-fixture/kernel-tree.txt
+          cp target/aarch64-unknown-none/release/cyxia-local-echo artifacts/sec-n-fixture/guest.elf
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/sec-n-fixture/kernel.elf
+          (cd artifacts/sec-n-fixture; sha256sum guest.elf kernel.elf > elf.sha256)
+          git diff --exit-code HEAD --
+      - name: Build pinned stock ARM QEMU
+        run: |
+          set -euo pipefail
+          qsrc="$RUNNER_TEMP/qemu-source"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qsrc"
+          test "$(git -C "$qsrc" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$qsrc" rev-parse HEAD > artifacts/sec-n-fixture/qemu-source.txt
+          (
+            cd "$qsrc"
+            ./configure --target-list=aarch64-softmmu --enable-slirp --disable-docs --disable-gtk --disable-sdl --disable-opengl --disable-werror 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/sec-n-fixture/qemu-configure.log"
+            ninja -C build qemu-system-aarch64 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/sec-n-fixture/qemu-build.log"
+          )
+          sha256sum "$qsrc/build/qemu-system-aarch64" > artifacts/sec-n-fixture/qemu.sha256
+      - name: Execute historical mock-port negatives (not production acceptance)
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/qemu-source/build:$PATH"
+          sha256sum -c artifacts/sec-n-fixture/qemu.sha256
+          (cd artifacts/sec-n-fixture; sha256sum -c elf.sha256)
+          test "$(sha256sum target/aarch64-unknown-none/release/cyxia-local-echo | cut -d' ' -f1)" = "$(sha256sum artifacts/sec-n-fixture/guest.elf | cut -d' ' -f1)"
+          test "$(git rev-parse HEAD^{tree})" = 04ede22f0c69dce07ea69b1fbb858858ecb50cd1
+          git diff --exit-code HEAD --
+          set +e
+          timeout --kill-after=10s 360s python3 -B tools/verify_v0199_sec_n.py --elf artifacts/sec-n-fixture/kernel.elf --output artifacts/sec-n-fixture/run --timeout 240 2>&1 | tee artifacts/sec-n-fixture/run.log
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${codes[@]}" > artifacts/sec-n-fixture/exit-status.txt
+          test "${codes[0]}" = 0
+          test "${codes[1]}" = 0
+          git diff --exit-code HEAD --
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: historical-sec-n-fixture-evidence
+          path: artifacts/sec-n-fixture/
+          retention-days: 7
