@@ -18,6 +18,9 @@ on:
       - 'crates/arch-aarch64/src/mmu.rs'
       - 'crates/kernel-core/src/frame_meta_v0199.rs'
       - 'crates/kernel-core/src/frame_meta_v0199/**'
+      - 'user/local-echo/**'
+      - 'crates/net-transport/**'
+      - 'tools/verify_v0199_sec_n.py'
       - 'kernel/src/arch/aarch64/production/frames.rs'
       - 'kernel/src/arch/aarch64/kernel_address.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
@@ -59,6 +62,9 @@ on:
       - 'crates/arch-aarch64/src/mmu.rs'
       - 'crates/kernel-core/src/frame_meta_v0199.rs'
       - 'crates/kernel-core/src/frame_meta_v0199/**'
+      - 'user/local-echo/**'
+      - 'crates/net-transport/**'
+      - 'tools/verify_v0199_sec_n.py'
       - 'kernel/src/arch/aarch64/production/frames.rs'
       - 'kernel/src/arch/aarch64/kernel_address.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
@@ -231,7 +237,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git rev-parse HEAD HEAD^{tree} > artifacts/chromium-native/source.txt
           rustup toolchain install 1.95.0 --profile minimal --no-self-update \
-            --target aarch64-unknown-none-softfloat
+            --target aarch64-unknown-none-softfloat --target aarch64-unknown-none
           cargo fetch --locked
           python3 -B - <<'PY'
           import hashlib, json, tarfile, urllib.request
@@ -261,6 +267,16 @@ jobs:
             --features v0302-candidate --message-format=json-render-diagnostics \
             > artifacts/chromium-native/default-build.jsonl 2> artifacts/chromium-native/default-build.log
           cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/default.elf
+      - name: Build the diagnostic Echo compile input
+        run: |
+          set -euo pipefail
+          # This legacy diagnostic embeds the actual EL0 Echo executable.
+          # Build the verifier only: no private key, signer, disk or guest run.
+          PATH="$PWD/artifacts/chromium-native/clang/bin:$PATH" PYTHONPATH=tools \
+            python3 -B -c 'from verify_v0199_sec_n import build_guest; build_guest()' \
+              > artifacts/chromium-native/diagnostic-echo-build.log 2>&1
+          sha256sum target/aarch64-unknown-none/release/cyxia-local-echo \
+            > artifacts/chromium-native/diagnostic-echo.sha256
       - name: Compile the CPU0 diagnostic window check
         run: |
           set -euo pipefail

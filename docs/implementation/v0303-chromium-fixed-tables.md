@@ -63,6 +63,10 @@ EL0 入场检查五张表的精确 RO/NX 别名、固定根链接和实际两槽
 
 原生编译覆盖默认、CPU0 diagnostic 窗口检查、catalog/task-services、显式 2 GiB trial、trial + KASLR + file owner，以及不启用 prototype-memory/task-services 的裸业务包。每项核对实际 build-script cfg 和最终 executable features；KASLR 使用 PIC/small code model。新 file-owner fixture 复用仓库真实测试程序和公开测试签名，核对 ELF、manifest 及签名；仍为 `COMPILE_ONLY_NOT_BOOT_AUTHORIZED`，不创建 lifecycle 授权或启动磁盘。
 
+首次发布提交 `2077083d7c9d6331d53c21048a54dd87d9652f23` 的干净 CI 暴露了本地缓存掩盖的诊断依赖：`sec_n_broker.rs` 通过 `include_bytes!` 嵌入 `cyxia-local-echo`，工作流却没有先构建该 ELF。该次源码与宿主测试、设计同步成功，native job 在 diagnostic 编译处失败，不能记为完整 CI 通过。修复为安装额外的 `aarch64-unknown-none` target，在诊断内核前使用固定 Clang 和既有 `build_guest(False)` 显式生成普通 Echo 编译输入，并将其源码、依赖及 helper 加入触发路径。guest 的编译参数只作用于子进程；随后内核仍使用 softfloat target。
+
+补充验证在最初不存在的独立 `CARGO_TARGET_DIR` 中成功生成真实 Echo ELF，再以该新输入完成 diagnostic 内核编译；实际编译产物含 `v020-production-diagnostic`，且 `fresh=false`。内核这一步复用本地其他依赖缓存，不计为完整干净构建。修复未修改生产 Rust，也未执行 guest。首次失败日志、新输入身份和本地复验见 [ci-input-fix.json](evidence/chromium-fixed-tables-r6/ci-input-fix.json) 与 [ci-input-fix.zip](evidence/chromium-fixed-tables-r6/ci-input-fix.zip)；修复后最终提交的干净 CI 结果另由交付收据绑定。
+
 KASLR 的新增编译还命中了实际跨编译单元链接错误：fault vectors 引用的 `boot_halt` 原为本地汇编符号。本批将定义导出并设为 hidden，保持 PIC/small 与原链接参数，随后该配置成功链接；编译 RED 与最终 GREEN 分别保留。
 
 本轮未执行 QEMU/guest、完整 V8/Chromium 目标构建或浏览器。宿主行为、编译、开发交叉复核和正式 CyxAudit/目标验收分别记录；所有正式工程门与 BrowserProfile 准入状态保持。
