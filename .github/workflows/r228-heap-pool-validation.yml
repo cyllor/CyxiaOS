@@ -1,0 +1,89 @@
+name: Exact x86 heap pool runtime diagnostic
+on:
+  push:
+    branches: ['work/r228-heap-pool-validation']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+  CYXIA_CONTROL_PLANE: off
+jobs:
+  heap-pool:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: e6873b84ef82dc94a2bcba70446f7dce3aca1f3a
+          persist-credentials: false
+      - name: Verify checkout and prepare build tools
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e6873b84ef82dc94a2bcba70446f7dce3aca1f3a
+          test "$(git rev-parse HEAD^{tree})" = f40e3b79145559356c70b7f0e96d6bdc937599e9
+          test -z "$(git status --porcelain)"
+          mkdir -p artifacts/heap-pool-diagnostic
+          git rev-parse HEAD HEAD^{tree} > artifacts/heap-pool-diagnostic/source.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target x86_64-unknown-none --component llvm-tools-preview
+          rustc -Vv > artifacts/heap-pool-diagnostic/rustc.txt
+          cargo -V > artifacts/heap-pool-diagnostic/cargo.txt
+          clang --version > artifacts/heap-pool-diagnostic/clang.txt
+          cargo fetch --locked 2>&1 | tee artifacts/heap-pool-diagnostic/cargo-fetch.log
+      - name: Build pinned target C library and probe
+        run: |
+          set -euo pipefail
+          python3 -B tools/build_sysroot.py build --arch x86_64 --fetch --jobs 4 2>&1 | tee artifacts/heap-pool-diagnostic/sysroot.log
+          python3 -B tools/build_sysroot.py probes --arch x86_64 --probe heap-pool-probe --jobs 4 2>&1 | tee artifacts/heap-pool-diagnostic/probe.log
+          sdk=artifacts/sysroot/x86_64-musl
+          test -s "$sdk/heap-pool-probe.elf"
+          sha256sum "$sdk/probe.elf" "$sdk/heap-pool-probe.elf" "$sdk/sysroot/usr/lib/libc.a" "$sdk/bin/x86_64-linux-musl-cc" > artifacts/heap-pool-diagnostic/sdk.sha256
+      - name: Build full-os x86 image with optional control plane off
+        run: |
+          set -euo pipefail
+          sha256sum -c artifacts/heap-pool-diagnostic/sdk.sha256
+          python3 -B tools/os_x86.py build --profile release --graphics --ported --feature full-os --feature v0302-candidate --output artifacts/heap-pool-diagnostic/build
+          sha256sum artifacts/heap-pool-diagnostic/build/{boot.bin,kernel.elf,build-manifest.json} > artifacts/heap-pool-diagnostic/image.sha256
+          git diff --exit-code
+      - name: Build pinned x86 QEMU and verify firmware
+        id: emulator
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv
+          qsrc="$RUNNER_TEMP/qemu-source"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qsrc"
+          test "$(git -C "$qsrc" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$qsrc" rev-parse HEAD > artifacts/heap-pool-diagnostic/qemu-source.txt
+          (
+            cd "$qsrc"
+            ./configure --target-list=aarch64-softmmu,x86_64-softmmu --enable-slirp --disable-docs --disable-gtk --disable-sdl --disable-opengl --disable-werror 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/heap-pool-diagnostic/configure.log"
+            ninja -C build qemu-system-x86_64 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/heap-pool-diagnostic/qemu-build.log"
+          )
+          sha256sum "$qsrc/build/qemu-system-x86_64" "$qsrc/pc-bios/bios-256k.bin" > artifacts/heap-pool-diagnostic/qemu.sha256
+          "$qsrc/build/qemu-system-x86_64" --version > artifacts/heap-pool-diagnostic/qemu-version.txt
+      - name: Observe actual heap-pool Guest pressure and reclamation
+        run: |
+          set -euo pipefail
+          sha256sum -c artifacts/heap-pool-diagnostic/{sdk,image,qemu}.sha256
+          export PATH="$RUNNER_TEMP/qemu-source/build:$PATH"
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu-source/pc-bios"
+          PYTHONPATH=tools python3 -B -c 'import x86_64 as pc; from native_session import DEFAULT_NATIVE_LOCK; pc.prepare_native_lock(DEFAULT_NATIVE_LOCK)'
+          set +e
+          timeout 1800 python3 -B tools/os_smoke.py --build artifacts/heap-pool-diagnostic/build --output artifacts/heap-pool-diagnostic/guest --scenario heap-pool 2>&1 | tee artifacts/heap-pool-diagnostic/guest.log
+          rc=${PIPESTATUS[0]}
+          printf '%s\n' "$rc" > artifacts/heap-pool-diagnostic/guest.exit
+          exit "$rc"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: exact-heap-pool-diagnostic
+          path: |
+            artifacts/heap-pool-diagnostic/
+            artifacts/sysroot/x86_64-musl/*report.json
+            artifacts/sysroot/x86_64-musl/*layout.json
+            artifacts/sysroot/x86_64-musl/probe.elf
+            artifacts/sysroot/x86_64-musl/heap-pool-probe.elf
+            artifacts/sysroot/x86_64-musl/sysroot/usr/lib/libc.a
+            artifacts/sysroot/x86_64-musl/bin/x86_64-linux-musl-cc
+          retention-days: 7
