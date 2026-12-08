@@ -1,0 +1,89 @@
+name: R232 pinned x86 execution clock diagnostic
+on:
+  push:
+    branches: ['work/r232-x86-accounting-probe']
+permissions:
+  contents: read
+jobs:
+  clock-backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 145
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: e6873b84ef82dc94a2bcba70446f7dce3aca1f3a
+          persist-credentials: false
+      - name: Verify checkout and provision disposable host
+        id: setup
+        run: |
+          set -euo pipefail
+          o=artifacts/r232-clock
+          mkdir -p "$o" artifacts/v016-focus-a03-a10-20261109-r9
+          git rev-parse HEAD HEAD^{tree} | tee "$o/source.txt"
+          test "$(git rev-parse HEAD)" = e6873b84ef82dc94a2bcba70446f7dce3aca1f3a
+          test "$(git rev-parse HEAD^{tree})" = f40e3b79145559356c70b7f0e96d6bdc937599e9
+          printf 'run=%s\nattempt=%s\nworkflow_sha=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > "$o/run.txt"
+          uname -a > "$o/host.txt"
+          cat /etc/os-release >> "$o/host.txt"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc make ninja-build meson pkg-config libglib2.0-dev libpixman-1-dev python3-venv python3-packaging python3-setuptools
+          # Fresh ephemeral runner directory; keep the upstream builder's real-path guard.
+          if [ ! -e /private/tmp ] && [ ! -L /private/tmp ]; then
+            test ! -L /private
+            sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /private/tmp
+          fi
+          test -d /private/tmp && test -w /private/tmp
+          test "$(realpath /private/tmp)" = /private/tmp
+          dst="/private/tmp/cyxia-clock-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$dst" && test ! -L "$dst"
+          echo "CLOCK_DST=$dst" >> "$GITHUB_ENV"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$RUNNER_TEMP/qemu-source"
+          test "$(git -C "$RUNNER_TEMP/qemu-source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$RUNNER_TEMP/qemu-source" rev-parse HEAD > "$o/upstream.txt"
+          sha256sum tools/qemu/{build_x86_accounting.py,verify_x86_clock_core.py,x86_accounting.py,cyxia-x86-execution.patch,x86-execution-manifest.json} tools/native_session.py > "$o/input.sha256"
+      - name: Prepare exact x86 backend source
+        id: prepare
+        run: |
+          set -euo pipefail
+          o=artifacts/r232-clock
+          trap 'echo $? > "$o/prepare.exit"' EXIT
+          timeout --kill-after=10s 1800 python3 -B tools/qemu/build_x86_accounting.py prepare --base-source "$RUNNER_TEMP/qemu-source" --destination "$CLOCK_DST" --fetch-dependencies 2> >(tee "$o/prepare.stderr" >&2) | tee "$o/prepare.json"
+      - name: Compile and run extracted C fault harness
+        id: fault
+        run: |
+          set -euo pipefail
+          o=artifacts/r232-clock
+          trap 'echo $? > "$o/fault.exit"' EXIT
+          timeout --kill-after=10s 120 python3 -B tools/qemu/verify_x86_clock_core.py --source "$CLOCK_DST" --native-lock artifacts/v016-focus-a03-a10-20261109-r9/native-session.lock 2> >(tee "$o/fault.stderr" >&2) | tee "$o/fault.json"
+      - name: Build and attest patched x86 backend
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          o=artifacts/r232-clock
+          trap 'echo $? > "$o/build-step.exit"' EXIT
+          timeout --kill-after=10s 7200 python3 -B tools/qemu/build_x86_accounting.py build --source "$CLOCK_DST" --jobs 2 --native-lock artifacts/v016-focus-a03-a10-20261109-r9/native-session.lock 2> >(tee "$o/build.stderr" >&2) | tee "$o/build.json"
+          echo 0 > "$o/build.exit"
+          python3 -B tools/qemu/x86_accounting.py --source "$CLOCK_DST" --binary "$CLOCK_DST/build/qemu-system-x86_64" 2> >(tee "$o/attestation.stderr" >&2) | tee "$o/attestation.json"
+          echo 0 > "$o/attestation.exit"
+          sha256sum "$CLOCK_DST/build/qemu-system-x86_64" > "$o/qemu-binary.sha256"
+      - name: Preserve raw build records
+        if: always()
+        run: |
+          set -euo pipefail
+          o=artifacts/r232-clock
+          mkdir -p "$o"
+          if [ -n "${CLOCK_DST:-}" ] && [ -d "$CLOCK_DST" ]; then
+            for f in x86-accounting-prepare.json x86-accounting-build.json x86-accounting-configure.log x86-accounting-build.log; do
+              if [ -f "$CLOCK_DST/$f" ]; then cp "$CLOCK_DST/$f" "$o/"; fi
+            done
+            if [ -f "$o/attestation.exit" ] && [ -f "$CLOCK_DST/build/qemu-system-x86_64" ]; then
+              cp "$CLOCK_DST/build/qemu-system-x86_64" "$o/"
+            fi
+          fi
+          (cd "$o"; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r232-x86-clock-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/r232-clock/
+          retention-days: 7
