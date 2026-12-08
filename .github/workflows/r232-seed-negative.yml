@@ -1,0 +1,131 @@
+name: Historical x86 first-checkpoint error custody
+on:
+  push:
+    branches: ['work/r232-seed-negative-diagnostic']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+jobs:
+  x86-storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 943c29337be7d78a7760ff3a17453ac4988bd771
+          persist-credentials: false
+      - name: Bind exact historical checkout and build OFF image
+        id: image
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 943c29337be7d78a7760ff3a17453ac4988bd771
+          test "$(git rev-parse HEAD^{tree})" = 8cca3fbd714098187b797f539c7858ec807e60f1
+          test -z "$(git status --porcelain)"
+          mkdir -p artifacts/storage-diagnostic
+          git rev-parse HEAD HEAD^{tree} > artifacts/storage-diagnostic/source.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target x86_64-unknown-none
+          rustc -Vv > artifacts/storage-diagnostic/rustc.txt
+          cargo -V > artifacts/storage-diagnostic/cargo.txt
+          cargo fetch --locked
+          CYXIA_CONTROL_PLANE=off python3 -B tools/os_x86.py build --graphics --profile release --output artifacts/storage-diagnostic/build
+      - name: Build pinned x86 QEMU and verify firmware
+        id: emulator
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv
+          qsrc="$RUNNER_TEMP/qemu-source"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qsrc"
+          test "$(git -C "$qsrc" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$qsrc" rev-parse HEAD > artifacts/storage-diagnostic/qemu-source.txt
+          (
+            cd "$qsrc"
+            ./configure --target-list=aarch64-softmmu,x86_64-softmmu --enable-slirp --disable-docs --disable-gtk --disable-sdl --disable-opengl --disable-werror 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/storage-diagnostic/configure.log"
+            ninja -C build qemu-system-x86_64 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/storage-diagnostic/qemu-build.log"
+          )
+          sha256sum "$qsrc/build/qemu-system-x86_64" "$qsrc/pc-bios/bios-256k.bin" > artifacts/storage-diagnostic/qemu.sha256
+          "$qsrc/build/qemu-system-x86_64" --version > artifacts/storage-diagnostic/qemu-version.txt
+
+      - name: Run first-checkpoint negative controls on both public producers
+        run: |
+          set -euo pipefail
+          o=artifacts/storage-diagnostic
+          sha256sum -c "$o/qemu.sha256"
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu-source/pc-bios"
+          export CYXIA_CONTROL_PLANE=off
+          PYTHONPATH=tools python3 -B -c 'import x86_64 as pc; from native_session import DEFAULT_NATIVE_LOCK; pc.prepare_native_lock(DEFAULT_NATIVE_LOCK)'
+          # Independently authored diagnostic adapter for public functions.
+          # No specialist handoff input, no changes to the product or producer.
+          cat > "$o/first_checkpoint.py" <<'PY'
+          import importlib
+          import sys
+          from pathlib import Path
+          from unittest.mock import patch
+          import verify_cdcf_pci_recovery as pci
+
+          module = importlib.import_module(sys.argv[1])
+          if module not in (pci, importlib.import_module("verify_cdcf_media_cut")):
+              raise SystemExit("unexpected producer")
+          original = pci.guest
+          launches = []
+          def first_checkpoint_only(directory, *args, **kwargs):
+              if launches or Path(directory).name != "seed" or kwargs.get("nbd_socket"):
+                  raise RuntimeError("unexpected additional Guest launch")
+              launches.append(str(directory))
+              return original(directory, *args, **(kwargs | {"fault": True}))
+          with patch.object(module, "guest", first_checkpoint_only):
+              # The original producer's exception is deliberately not suppressed.
+              module.run(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
+          raise SystemExit("producer unexpectedly returned without error")
+          PY
+          for module in verify_cdcf_pci_recovery verify_cdcf_media_cut; do
+            set +e
+            PYTHONPATH=tools timeout --kill-after=10s 300 python3 -B "$o/first_checkpoint.py" "$module" "$o/build" "$o/$module" "$RUNNER_TEMP/qemu-source/build/qemu-system-x86_64" 2>&1 | tee "$o/$module.log"
+            rc=${PIPESTATUS[0]}
+            set -e
+            printf '%s\n' "$rc" > "$o/$module.exit"
+          done
+          # Do not declare PASS from a nonzero exit alone. Verify the event and
+          # custody records; preserve full raw evidence on any mismatch.
+          python3 -B - <<'PY'
+          import hashlib, json, pathlib
+          root = pathlib.Path("artifacts/storage-diagnostic")
+          results = {}
+          for name in ("verify_cdcf_pci_recovery", "verify_cdcf_media_cut"):
+              try:
+                  p = root / name
+                  summary = json.loads((p / "summary.json").read_text())
+                  before = summary["seed_blockstats"]["before_checkpoint"]
+                  after = summary["seed_blockstats"]["after_failure"]
+                  messages = [r["message"] for r in json.loads((p / "seed/qmp.json").read_text()) if r["direction"] == "receive"]
+                  events = [m["data"] for m in messages if m.get("event") == "BLOCK_IO_ERROR"]
+                  raw = (p / "seed/serial.raw").read_bytes()
+                  exit_code = int((root / (name + ".exit")).read_text())
+                  image = (p / "committed.raw").read_bytes()
+                  observed = summary["seed_image_observed"]
+                  checks = {
+                      "producer_failed": exit_code == 1 and summary["status"] == "FAIL" and bool(summary.get("error")),
+                      "checkpoint_started": b"STORAGE_CHECKPOINT_BEGIN generation=1 " in raw,
+                      "no_false_durable": b"STORAGE_DURABLE " not in raw,
+                      "failure_counter": before["status"] == after["status"] == "OBSERVED" and after["counters"]["failed_flush_operations"] - before["counters"]["failed_flush_operations"] == 1,
+                      "no_successful_flush": before["counters"]["flush_operations"] == after["counters"]["flush_operations"],
+                      "backend_event": len(events) == 1 and events[0]["node-name"] == "cdcf-disk" and events[0]["action"] == "report",
+                      "exit_observed": summary["seed_process_exit"]["status"] == "OBSERVED" and summary["seed_process_exit"]["returncode"] is not None,
+                      "image_bound": observed["status"] == "OBSERVED" and len(image) == observed["bytes"] == 2 * 1024 * 1024 and hashlib.sha256(image).hexdigest() == observed["sha256"],
+                      "no_later_launch": sorted(x.name for x in p.iterdir() if x.is_dir()) == ["seed"],
+                  }
+                  results[name] = {"checks": checks, "inner_exit": exit_code, "original_error": summary["error"]}
+              except Exception as exc:
+                  results[name] = {"error": repr(exc), "checks": {"evidence_read": False}}
+          (root / "negative-review.json").write_text(json.dumps(results, indent=2) + "\n")
+          print(json.dumps(results, indent=2))
+          raise SystemExit(0 if all(all(r["checks"].values()) for r in results.values()) else 1)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: historical-x86-first-checkpoint-negative
+          path: artifacts/storage-diagnostic/
+          retention-days: 7
