@@ -1,0 +1,185 @@
+name: Exact x86 FSYNC contention and cold recovery diagnostic
+on:
+  push:
+    branches: ['work/r231-fsync-validation']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+  CYXIA_CONTROL_PLANE: off
+jobs:
+  fsync-recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 3695bc6166a199e0e6812805681ec20dfeba9b0f
+          persist-credentials: false
+      - name: Verify checkout and prepare build tools
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 3695bc6166a199e0e6812805681ec20dfeba9b0f
+          test "$(git rev-parse HEAD^{tree})" = 37967527508564cf8518fe499f5d938a19b52c24
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object user/ported/fsync_probe.c)" = 370cf651a7f06a7c97e75664eb805bfced573211
+          test "$(git hash-object user/ported/fsync_concurrent_probe.c)" = 728610f231a448c0446b278da01e42367b805d3a
+          git hash-object tools/os_smoke.py tools/os_fsync.py user/ported/fsync_probe.c user/ported/fsync_concurrent_probe.c > artifacts-fixture-blobs.txt
+          mkdir -p artifacts/fsync-diagnostic
+          mv artifacts-fixture-blobs.txt artifacts/fsync-diagnostic/fixture-blobs.txt
+          git rev-parse HEAD HEAD^{tree} > artifacts/fsync-diagnostic/source.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target x86_64-unknown-none --component llvm-tools-preview
+          rustc -Vv > artifacts/fsync-diagnostic/rustc.txt
+          cargo -V > artifacts/fsync-diagnostic/cargo.txt
+          clang --version > artifacts/fsync-diagnostic/clang.txt
+          cargo fetch --locked 2>&1 | tee artifacts/fsync-diagnostic/cargo-fetch.log
+      - name: Build pinned target C library and probe
+        run: |
+          set -euo pipefail
+          # Alternate HTTPS transport; keep the exact checked-in archive pins and existing cache verifier.
+          curl --version > artifacts/fsync-diagnostic/curl-version.txt
+          PYTHONPATH=tools python3 -B - <<'PY' 2>&1 | tee artifacts/fsync-diagnostic/source-acquisition.log
+          import hashlib, json, subprocess, tempfile
+          from pathlib import Path
+          import desktop_ports
+          packages = json.loads(Path("ports/libc/manifest.json").read_text())["packages"]
+          with tempfile.TemporaryDirectory() as tmp:
+              for package in packages:
+                  name = package["name"]
+                  url = package["source_url"]
+                  expected = package["expected_sha256"]
+                  print("acquire", name, url, "expected_sha256", expected, flush=True)
+                  path = Path(tmp) / (name + ".archive")
+                  command = ["curl", "--fail", "--location", "--proto", "=https",
+                             "--proto-redir", "=https", "--connect-timeout", "30",
+                             "--max-time", "180", "--retry", "2", "--retry-delay", "3",
+                             "--max-filesize", str(8*1024*1024), "--output", str(path), url]
+                  print("argv", json.dumps(command), flush=True)
+                  rc = subprocess.run(command).returncode
+                  print("curl_exit", name, rc, flush=True)
+                  if rc != 0:
+                      raise SystemExit(rc)
+                  assert path.stat().st_size <= 8*1024*1024
+                  actual = hashlib.sha256(path.read_bytes()).hexdigest()
+                  print("actual_sha256", name, actual, flush=True)
+                  if actual != expected:
+                      raise SystemExit("archive digest mismatch")
+                  print(json.dumps(desktop_ports.fetch(package, desktop_ports.DEFAULT_CACHE,
+                        offline_file=path, max_bytes=8*1024*1024), sort_keys=True), flush=True)
+          PY
+          python3 -B tools/build_sysroot.py build --arch x86_64 --jobs 4 2>&1 | tee artifacts/fsync-diagnostic/sysroot.log
+          python3 -B tools/build_sysroot.py probes --arch x86_64 --probe fsync-probe --probe fsync-concurrent-probe --jobs 4 2>&1 | tee artifacts/fsync-diagnostic/probe.log
+          sdk=artifacts/sysroot/x86_64-musl
+          test -s "$sdk/fsync-probe.elf"
+          test -s "$sdk/fsync-concurrent-probe.elf"
+          sha256sum "$sdk/probe.elf" "$sdk/fsync-probe.elf" "$sdk/fsync-concurrent-probe.elf" "$sdk/sysroot/usr/lib/libc.a" "$sdk/bin/x86_64-linux-musl-cc" > artifacts/fsync-diagnostic/sdk.sha256
+      - name: Build full-os x86 image with optional control plane off
+        run: |
+          set -euo pipefail
+          sha256sum -c artifacts/fsync-diagnostic/sdk.sha256
+          python3 -B tools/os_x86.py build --profile release --graphics --ported --feature full-os --feature v0302-candidate --sysroot artifacts/sysroot/x86_64-musl --output artifacts/fsync-diagnostic/build
+          sha256sum artifacts/fsync-diagnostic/build/{boot.bin,kernel.elf,build-manifest.json} > artifacts/fsync-diagnostic/image.sha256
+          git diff --exit-code
+      - name: Build pinned x86 QEMU and verify firmware
+        id: emulator
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv
+          qsrc="$RUNNER_TEMP/qemu-source"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qsrc"
+          test "$(git -C "$qsrc" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$qsrc" rev-parse HEAD > artifacts/fsync-diagnostic/qemu-source.txt
+          (
+            cd "$qsrc"
+            ./configure --target-list=aarch64-softmmu,x86_64-softmmu --enable-slirp --disable-docs --disable-gtk --disable-sdl --disable-opengl --disable-werror 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/fsync-diagnostic/configure.log"
+            ninja -C build qemu-system-x86_64 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/fsync-diagnostic/qemu-build.log"
+          )
+          sha256sum "$qsrc/build/qemu-system-x86_64" "$qsrc/pc-bios/bios-256k.bin" > artifacts/fsync-diagnostic/qemu.sha256
+          "$qsrc/build/qemu-system-x86_64" --version > artifacts/fsync-diagnostic/qemu-version.txt
+      - name: Execute FSYNC contention Guest and preserve original media
+        id: first
+        run: |
+          set -euo pipefail
+          o=artifacts/fsync-diagnostic
+          sha256sum -c "$o"/{sdk,image,qemu}.sha256
+          export PATH="$RUNNER_TEMP/qemu-source/build:$PATH"
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu-source/pc-bios"
+          PYTHONPATH=tools python3 -B -c 'import x86_64 as pc; from native_session import DEFAULT_NATIVE_LOCK; pc.prepare_native_lock(DEFAULT_NATIVE_LOCK)'
+          cat > "$RUNNER_TEMP/fsync-launch.py" <<'PY'
+          import json, runpy, sys
+          from pathlib import Path
+          out = Path("artifacts/fsync-diagnostic")
+          def audit(event, args):
+              if event == "subprocess.Popen" and "qemu-system-x86_64" in str(args[0]):
+                  with (out / "qemu-launch.jsonl").open("a") as f:
+                      f.write(json.dumps({"executable": args[0], "argv": args[1]}) + "\n")
+          sys.addaudithook(audit)
+          sys.path.insert(0, "tools")
+          sys.argv = ["tools/os_smoke.py", *sys.argv[1:]]
+          runpy.run_path(sys.argv[0], run_name="__main__")
+          PY
+          set +e
+          timeout --kill-after=10s 600 python3 -B "$RUNNER_TEMP/fsync-launch.py" --build "$o/build" --output "$o/first" --scenario fsync-concurrent 2>&1 | tee "$o/first.log"
+          rc=${PIPESTATUS[0]}
+          printf '%s\n' "$rc" > "$o/first.exit"
+          set -e
+          sha256sum -c "$o"/{sdk,image,qemu}.sha256
+          test "$rc" = 0
+          python3 -B - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          d=Path("artifacts/fsync-diagnostic/first")
+          s=json.loads((d/"summary.json").read_text())
+          assert s["status"] == "OS_FSYNC-CONCURRENT_PASS" and s["returncode"] == 0
+          assert not s.get("forced") and not s.get("error")
+          assert hashlib.sha256((d/"data.raw").read_bytes()).hexdigest() == s["disk_after_sha256"]
+          PY
+          sha256sum "$o/first/"{data.raw,summary.json,serial.raw,commands.json,qmp.json} > "$o/first.sha256"
+      - name: Cold reboot on verified disposable media copy
+        run: |
+          set -euo pipefail
+          o=artifacts/fsync-diagnostic
+          sha256sum -c "$o"/{sdk,image,qemu,first}.sha256
+          mkdir "$o/replay-input"
+          cp "$o/first/"{data.raw,summary.json} "$o/replay-input/"
+          cmp "$o/first/data.raw" "$o/replay-input/data.raw"
+          cmp "$o/first/summary.json" "$o/replay-input/summary.json"
+          sha256sum "$o/replay-input/"{data.raw,summary.json} > "$o/replay-before.sha256"
+          export PATH="$RUNNER_TEMP/qemu-source/build:$PATH"
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu-source/pc-bios"
+          set +e
+          timeout --kill-after=10s 600 python3 -B "$RUNNER_TEMP/fsync-launch.py" --build "$o/build" --output "$o/reboot" --scenario fsync-concurrent --recover-disk "$o/replay-input/data.raw" 2>&1 | tee "$o/reboot.log"
+          rc=${PIPESTATUS[0]}
+          printf '%s\n' "$rc" > "$o/reboot.exit"
+          set -e
+          sha256sum "$o/replay-input/"{data.raw,summary.json} > "$o/replay-after.sha256"
+          sha256sum -c "$o"/{sdk,image,qemu,first}.sha256
+          test "$rc" = 0
+          python3 -B - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          o=Path("artifacts/fsync-diagnostic")
+          s=json.loads((o/"reboot/summary.json").read_text())
+          p=json.loads((o/"first/summary.json").read_text())
+          assert s["status"] == "OS_REBOOT_FSYNC-CONCURRENT_PASS" and s["returncode"] == 0
+          assert not s.get("forced") and not s.get("error")
+          assert s["disk_before_sha256"] == p["disk_after_sha256"]
+          assert s["fsync_recovery_summary_sha256"] == hashlib.sha256((o/"first/summary.json").read_bytes()).hexdigest()
+          assert b"FSYNC_CONCURRENT_PROBE RECOVERED PASS" in (o/"reboot/serial.raw").read_bytes()
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: exact-fsync-contention-recovery
+          path: |
+            artifacts/fsync-diagnostic/
+            artifacts/sysroot/x86_64-musl/*report.json
+            artifacts/sysroot/x86_64-musl/*layout.json
+            artifacts/sysroot/x86_64-musl/probe.elf
+            artifacts/sysroot/x86_64-musl/fsync-probe.elf
+            artifacts/sysroot/x86_64-musl/fsync-concurrent-probe.elf
+            artifacts/sysroot/x86_64-musl/sysroot/usr/lib/libc.a
+            artifacts/sysroot/x86_64-musl/bin/x86_64-linux-musl-cc
+          retention-days: 7
