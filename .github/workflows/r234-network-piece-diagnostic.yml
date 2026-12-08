@@ -1,4 +1,4 @@
-name: R234 exact network stage host diagnostic
+name: R234 network driver isolated dependency repair diagnostic
 on:
   push:
     branches: ['work/r234-network-piece-diagnostic']
@@ -9,7 +9,7 @@ env:
   CARGO_TERM_COLOR: never
   PYTHONDONTWRITEBYTECODE: '1'
 jobs:
-  network-stage:
+  driver-stage:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -17,38 +17,48 @@ jobs:
         with:
           ref: 'a3d6c639cb2181c21a8cefc6c6ab1c60f5c9d140'
           persist-credentials: false
-      - name: Bind exact source and locked host dependencies
+      - name: Bind exact source and locked dependencies
         run: |
           set -euo pipefail
-          mkdir -p artifacts/r234-network-stage
-          git rev-parse HEAD HEAD^{tree} | tee artifacts/r234-network-stage/source.txt
+          mkdir -p artifacts/r234-driver-repair
+          git rev-parse HEAD HEAD^{tree} | tee artifacts/r234-driver-repair/source.txt
           test "$(git rev-parse HEAD)" = 'a3d6c639cb2181c21a8cefc6c6ab1c60f5c9d140'
           test "$(git rev-parse HEAD^{tree})" = 'cf000a4cb4601f57aaa7611306e49225296849e6'
-          git hash-object tests/host/test_network_piece_trace.py | tee artifacts/r234-network-stage/fixture-blob.txt
           test "$(git hash-object tests/host/test_network_piece_trace.py)" = 'bdecddea21e1ba620e4dc5deb123ae796538f270'
           rustup toolchain install 1.95.0 --profile minimal --no-self-update
-          rustc -vV | tee artifacts/r234-network-stage/rustc.txt
-          cargo -V | tee artifacts/r234-network-stage/cargo.txt
+          rustc -vV > artifacts/r234-driver-repair/rustc.txt
+          cargo -V > artifacts/r234-driver-repair/cargo.txt
           cargo fetch --locked
-      - name: Run unmodified public host stage fixtures separately
+      - name: Repair only isolated fixture dependency and execute driver controls
         run: |
-          set -uo pipefail
-          out=artifacts/r234-network-stage
-          for method in test_real_driver_reports_fixed_rx_and_queue_stages_without_new_checkpoints test_real_tcp_stages_keep_original_idle_and_clock_error_boundaries; do
-            set +e
-            timeout 180 python3 -B -m unittest -v "tests.host.test_network_piece_trace.NetworkPieceTrace.$method" 2>&1 | tee "$out/$method.log"
-            codes=("${PIPESTATUS[@]}")
-            set -e
-            printf '%s\n' "${codes[0]}" > "$out/$method.exit"
-            test "${codes[1]}" = 0
-          done
-          git diff --exit-code
-          (cd "$out" && sha256sum *.txt *.log *.exit > SHA256SUMS)
-          test "$(cat "$out/test_real_driver_reports_fixed_rx_and_queue_stages_without_new_checkpoints.exit")" = 0
-          test "$(cat "$out/test_real_tcp_stages_keep_original_idle_and_clock_error_boundaries.exit")" = 0
+          set -euo pipefail
+          out=artifacts/r234-driver-repair
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path('tests/host/test_network_piece_trace.py')
+          s=p.read_text()
+          old='edition="2024"\\n[workspace]\\n\')'
+          new='edition="2024"\\n[dependencies]\\ncyxia-contracts={path=\' + json.dumps(str(ROOT / \'crates/contracts\')) + \'}\\n[workspace]\\n\')'
+          assert s.count(old)==1, 'fixture preimage mismatch'
+          p.write_text(s.replace(old,new))
+          PY
+          git diff --check
+          git diff -- tests/host/test_network_piece_trace.py > "$out/fixture.patch"
+          git add tests/host/test_network_piece_trace.py
+          git write-tree | tee "$out/instrumented-tree.txt"
+          git hash-object tests/host/test_network_piece_trace.py > "$out/fixture-blob.txt"
+          test "$(git diff --cached --name-only)" = tests/host/test_network_piece_trace.py
+          set +e
+          timeout 180 python3 -B -m unittest -v tests.host.test_network_piece_trace.NetworkPieceTrace.test_real_driver_reports_fixed_rx_and_queue_stages_without_new_checkpoints 2>&1 | tee "$out/driver.log"
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${codes[0]}" > "$out/driver.exit"
+          test "${codes[1]}" = 0
+          (cd "$out" && sha256sum *.txt *.log *.exit *.patch > SHA256SUMS)
+          test "${codes[0]}" = 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: r234-network-stage
-          path: artifacts/r234-network-stage/
+          name: r234-network-driver-repair
+          path: artifacts/r234-driver-repair/
           retention-days: 7
