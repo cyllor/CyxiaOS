@@ -901,6 +901,42 @@ mod production {
         }
     }
     #[test]
+    fn full_browser_extent_checks_only_instantiated_tables_and_rejects_untracked_leaves() {
+        fixture_at(64 << 30, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+            let before = ledger.inventory().unwrap();
+            let mut t = empty(space, ledger, budget, account);
+            let last = space.layout.anonymous.unwrap().pages() - 1;
+            assert_eq!(last, 67_108_863);
+            let mut visits = 0;
+            t.validate_leaves(|_| { visits += 1; Ok(0) }).unwrap();
+            assert_eq!(visits, 0, "empty huge VA cannot cause a per-VA-page scan");
+            assert_eq!(ledger.inventory().unwrap(), before);
+            grow(&mut t, ledger, budget, 0, 1).unwrap();
+            grow(&mut t, ledger, budget, last, 1).unwrap();
+            assert_eq!(tables::observe_frames(&t).len(), 4);
+            t.with_leaf(ledger, last, |_, entry| entry.compare_replace(0, 0x123003)).unwrap();
+            assert_eq!(t.validate_leaves(|_| Ok(0)), Err(SvcError::Conflict));
+            visits = 0;
+            t.validate_leaves(|page| { visits += 1; Ok(if page == last { 0x123003 } else { 0 }) }).unwrap();
+            assert_eq!(visits, 1024, "bound is two real 512-entry L3 tables");
+            t.with_leaf(ledger, last, |_, entry| entry.compare_replace(0x123003, 0)).unwrap();
+            t.retire(ledger, budget).unwrap();
+            assert_eq!(ledger.inventory().unwrap(), before);
+            assert_eq!(budget.snapshot(account).unwrap().dynamic, 0);
+        });
+    }
+    #[test]
+    fn complete_leaf_validation_rejects_unregistered_root_links_before_visiting_data() { fixture(|space, ledger, budget, account| {
+        let mut t = empty(space, ledger, budget, account);
+        let root_index = (BASE >> 30) as usize;
+        unsafe { (*space.backing).root.0[root_index] = 0x123003; }
+        let mut called = false;
+        assert_eq!(t.validate_leaves(|_| { called = true; Ok(0) }), Err(SvcError::Conflict));
+        assert!(!called);
+        unsafe { (*space.backing).root.0[root_index] = 0; }
+        t.retire(ledger, budget).unwrap();
+    }); }
+    #[test]
     fn same_owner_crosses_l3_l2_and_charges_only_missing_real_tables() { fixture(|space, ledger, budget, account| {
         let before = ledger.inventory().unwrap(); let mut t = empty(space, ledger, budget, account);
         for (first, total) in [(0, 2), (1, 2), (512, 3), (262_144, 5)] {

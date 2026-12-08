@@ -19,6 +19,9 @@ REFERENCE_SOURCES = frozenset((
     "crates/kernel-core/src/security/memory.rs",
     "crates/kernel-core/src/security/memory/virtual_ranges.rs",
     "crates/kernel-core/src/security/memory/table_budget.rs",
+    "crates/kernel-core/src/security/memory/browser_layout.rs",
+    "crates/kernel-core/src/security/memory/vm_budget.rs",
+    "crates/kernel-core/src/security/linux_vm.rs",
     "crates/kernel-core/src/security/startup_catalog_v0199.rs",
     "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
     "crates/kernel-core/src/frame_meta_v0199.rs",
@@ -30,6 +33,7 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs",
     "kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs",
     "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
     "kernel/src/arch/aarch64/production/frames.rs",
@@ -88,6 +92,82 @@ def interval(value, name, limit, page):
     uint(end, name + ".end", maximum=limit)
     require(start < end and start % page == 0 and end % page == 0, "Invalid page-aligned range: " + name)
     return start, end
+
+
+def browser_trial_v1():
+    """Explicit fixed trial geometry, independent of the signed default grant.
+
+    The production Rust BrowserLayout consumes these same dimensions; the host
+    contract test compares every interval against the compiled Rust module.
+    This does not populate the frozen BrowserProfile's UNBOUND fields.
+    """
+    gib = 1 << 30
+    regions = (
+        ("reserved-low", 0, 4), ("image-loader", 4, 32),
+        ("jit-code", 32, 48), ("pointer-tables", 48, 56),
+        ("reserved-alignment", 56, 64), ("v8-reservation", 64, 320),
+        ("anonymous", 320, 336), ("file", 336, 352),
+        ("shared-ipc", 352, 368), ("thread-stacks", 368, 384),
+        ("main-stack", 384, 448), ("reserved-high", 448, 512),
+    )
+    return {
+        "id": "CYX-BROWSER-VM-BOUNDED-TRIAL-V1", "status": "EXPERIMENTAL_BOUNDED_TRIAL",
+        "user_va_bits": 39, "page_bytes": 4096,
+        "regions": [{"purpose": name, "range": [start * gib, end * gib]}
+                    for name, start, end in regions],
+        "v8": {"reservation": [64 * gib, 320 * gib], "front_guard": [64 * gib, 128 * gib],
+               "sandbox": [128 * gib, 256 * gib], "trailing_guard": [256 * gib, 320 * gib],
+               "cage": [128 * gib, 132 * gib]},
+    }
+
+
+def evaluate_trial_layout(trial):
+    """Validate a complete partition and the real V8 containment relationships."""
+    require(isinstance(trial, dict), "Missing bounded browser trial")
+    require(trial.get("status") == "EXPERIMENTAL_BOUNDED_TRIAL", "Trial cannot grant production readiness")
+    bits = uint(trial.get("user_va_bits"), "trial.user_va_bits", positive=True, maximum=39)
+    page = uint(trial.get("page_bytes"), "trial.page_bytes", positive=True)
+    require(bits == 39 and page == 4096, "Trial is bound to the existing 39-bit/4KiB backend")
+    limit = 1 << bits
+    regions = trial.get("regions")
+    expected = browser_trial_v1()
+    require(isinstance(regions, list) and len(regions) == len(expected["regions"]),
+            "Trial must include every bounded mapping class and reserved gap")
+    end = 0
+    spans = []
+    for region, wanted in zip(regions, expected["regions"]):
+        require(isinstance(region, dict) and region.get("purpose") == wanted["purpose"],
+                "Missing, duplicate or reordered mapping ownership class")
+        low, high = interval(region.get("range"), region["purpose"], limit, page)
+        require(low == end, "Overlapping range or unowned gap in complete browser VA layout")
+        end = high
+        spans.append((low, high))
+    require(end == limit, "Browser layout must cover the complete legal user range")
+    v8 = trial.get("v8")
+    require(isinstance(v8, dict) and set(v8) == set(expected["v8"]), "Incomplete V8 subrange inventory")
+    bounds = {key: interval(value, key, limit, page) for key, value in v8.items()}
+    reserve, front, sandbox, trailing, cage = (bounds[key] for key in
+        ("reservation", "front_guard", "sandbox", "trailing_guard", "cage"))
+    gib = 1 << 30
+    require(reserve == spans[5] and reserve[1] - reserve[0] == 256 * gib,
+            "The complete V8 reservation must remain 256 GiB")
+    require(front[1] - front[0] == trailing[1] - trailing[0] == 64 * gib
+            and sandbox[1] - sandbox[0] == 128 * gib
+            and front[0] == reserve[0] and front[1] == sandbox[0]
+            and sandbox[1] == trailing[0] and trailing[1] == reserve[1],
+            "Full V8 guards must partition the reservation around the sandbox")
+    require(cage[1] - cage[0] == 4 * gib and sandbox[0] <= cage[0] < cage[1] <= sandbox[1]
+            and all(value % (4 * gib) == 0 for value in (reserve[0], sandbox[0], cage[0])),
+            "Pointer cage must be aligned and contained, never counted twice")
+    return {
+        "id": trial.get("id"), "status": "BOUNDED_TRIAL_LAYOUT_VALID", "native_ready": False,
+        "target_runtime": "NOT_RUN", "aslr": "FIXED_LAYOUT_FOR_BOUNDED_TRIAL_ONLY",
+        "virtual_reservation_bytes": reserve[1] - reserve[0], "guard_each_bytes": 64 * gib,
+        "pointer_cage_counted_separately": False, "covered_user_va_bytes": end,
+        "budget_dimensions": ["virtual_pages", "committed_pages", "page_table_pages", "metadata_bytes"],
+        "regions": regions, "v8": v8,
+        "scope": "Complete trial geometry and bounded native admission; loader, mapped permissions, JIT, ASLR and full browser evidence remain separate gates.",
+    }
 
 
 def evaluate(dimensions, reference):
@@ -202,7 +282,7 @@ def load_profiles(contract):
     reference = document.get("reference_backend")
     require(isinstance(reference, dict), "Reference backend is missing")
     evidence = reference.get("source_evidence")
-    require(isinstance(evidence, list) and 1 <= len(evidence) <= 32, "Reference source evidence is missing")
+    require(isinstance(evidence, list) and 1 <= len(evidence) <= 64, "Reference source evidence is missing")
     require(all(isinstance(item, dict) and isinstance(item.get("path"), str) for item in evidence),
             "Invalid reference source entry")
     require(len(evidence) == len(REFERENCE_SOURCES)
@@ -230,4 +310,5 @@ def report(contract, profile_name):
                   gn_args=profile["gn_args"], native_sources_verified=True,
                   dimensions_evidence="PROFILE_VALUES_REQUIRE_MATCHING_COMPILED_HEADER_EVIDENCE",
                   dimensions_compiled_in_this_run=False)
+    result["bounded_trial_layout"] = evaluate_trial_layout(browser_trial_v1())
     return result

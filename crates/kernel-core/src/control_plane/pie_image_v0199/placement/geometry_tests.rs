@@ -1,6 +1,47 @@
 use super::*;
 
 #[test]
+fn browser_trial_geometry_matches_complete_v8_reservation_without_changing_default() {
+    use crate::security::memory::browser_layout::BrowserLayout;
+    let layout = BrowserLayout::trial_v1();
+    let range = layout.v8().reservation;
+    let region =
+        AnonymousRegion::new(AnonymousGeometry::BrowserTrial256GiBV1, range.start).unwrap();
+    assert_eq!(region.base(), range.start);
+    assert_eq!(region.end(), range.end);
+    assert_eq!(region.pages(), 67_108_864);
+    assert_eq!(
+        region.page_address(region.pages() - 1),
+        Some(range.end - PAGE_BYTES)
+    );
+    assert_eq!(region.page_address(region.pages()), None);
+    assert_eq!(ANONYMOUS_WINDOW, (64 << 30)..(256 << 30));
+    assert_eq!(
+        AnonymousRegion::new(AnonymousGeometry::Legacy2MiB, range.end - EL0_LEAF_BYTES),
+        Err(Error::Invalid)
+    );
+    for base in [
+        range.start - EL0_LEAF_BYTES,
+        range.start + EL0_LEAF_BYTES,
+        range.start + (4 << 30),
+    ] {
+        assert_eq!(
+            AnonymousRegion::new(AnonymousGeometry::BrowserTrial256GiBV1, base),
+            Err(Error::Invalid)
+        );
+    }
+    for word in [0u64, 1, u64::MAX] {
+        assert_eq!(
+            select_anonymous_region(
+                &[word.to_le_bytes()],
+                AnonymousGeometry::BrowserTrial256GiBV1
+            ),
+            Ok(region)
+        );
+    }
+}
+
+#[test]
 fn anonymous_geometry_legacy_keeps_old_extent_and_selector() {
     assert_eq!(EL0_LEAF_BYTES, 2 * 1024 * 1024);
     for word in [0, 1, 51_117, ANONYMOUS_LEAVES - 1, u64::MAX] {

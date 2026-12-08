@@ -11,6 +11,8 @@ use cyxia_kernel_core::control_plane::policy_lock_v0199::tickets::sharded::{
     QueueKey, ShardedTicketPage as MetadataTickets,
 };
 use cyxia_kernel_core::frame_meta_v0199::{Handle, Ledger, Owner, Reference};
+use cyxia_kernel_core::security::linux_vm::{self, Permissions, Protection};
+use cyxia_kernel_core::security::memory::browser_layout::{BrowserLayout, Purpose};
 use cyxia_kernel_core::security::memory::table_budget::{SubjectLimit, TableBudget};
 use cyxia_kernel_core::security::memory::transitions::{
     BBM_TRANSITION_PAGE_BYTES, METADATA_BATCH_MAX, TransitionKey, TransitionPage, TransitionRequest,
@@ -18,9 +20,15 @@ use cyxia_kernel_core::security::memory::transitions::{
 use cyxia_kernel_core::security::memory::virtual_ranges::{
     SparsePages, VirtualReservation, first_fit,
 };
+use cyxia_kernel_core::security::memory::vm_budget::{
+    Limits as VmLimits, Usage as VmUsage, VmBudget,
+};
 use cyxia_kernel_core::security::startup_catalog_v0199::PAGE_TABLE_PAGES_PER_GROUP;
 use zeroize::Zeroize;
 
+#[cfg(feature = "v0303-linux-vm-trial")]
+#[path = "task_vm/linux.rs"]
+mod linux;
 #[path = "task_vm/tables.rs"]
 mod tables;
 use crate::machine::table_window::Entry;
@@ -33,6 +41,8 @@ const REGION_SLOTS: usize = 16;
 const REGION_CAP: u32 = 0x410;
 const RECEIPTS: usize = 64;
 const REPLY_BYTES: usize = 32;
+// Internal bounded owner-storage profile, including all preallocated slots.
+const VM_METADATA_LIMIT_BYTES: u64 = 32 * 1024;
 // Each admitted owner/child Backing contains root, two middles and two leaves.
 // They remain permanently pinned Arena pages; the logical group budget must
 // include them without allocating those same physical frames a second time.
@@ -152,6 +162,7 @@ enum Operation {
         offset: u64,
         length: u64,
     },
+    Linux(linux_vm::Call),
 }
 
 #[derive(Clone, Copy)]
@@ -168,6 +179,8 @@ struct PendingUnmap {
     end: u64,
     remaining: Region,
     tickets: [Option<TransitionKey>; MAX_PAGES],
+    // Actual sparse responsibilities, never an array sized by virtual length.
+    offsets: [Option<u64>; MAX_PAGES],
 }
 
 pub(super) struct Vm {
@@ -176,16 +189,21 @@ pub(super) struct Vm {
     owner: Owner,
     tables: tables::Tables,
     table_budget: TableBudget<2>,
+    budget: VmBudget,
     quota: usize,
     page_count: usize,
     owned: [Option<Frame>; MAX_PAGES],
     owned_mapped: bool,
     regions: [Option<Region>; REGION_SLOTS],
+    // None preserves native RW anonymous behavior. Only the explicit Linux
+    // candidate installs a bounded permission interval map in an enrolled slot.
+    permissions: [Option<Permissions<MAX_PAGES>>; REGION_SLOTS],
     states: SparsePages<PageState, MAX_PAGES>,
     receipts: [Option<Receipt>; RECEIPTS],
     used: usize,
     pending_unmap: Option<PendingUnmap>,
 }
+const _: () = assert!(core::mem::size_of::<Vm>() as u64 <= VM_METADATA_LIMIT_BYTES);
 
 fn managed<E>(result: Result<E, SvcError>) -> Result<E, Errno> {
     result.map_err(|error| match error {
@@ -277,6 +295,12 @@ fn publish_leaf(entry: &mut Entry<'_>, mapping: Mapping) -> Result<(), SvcError>
     Ok(())
 }
 
+fn publish_breaks() {
+    // SAFETY: the caller holds every affected table pin and has completed
+    // invalid descriptor stores before exposing its WAIT_ACK transitions.
+    unsafe { core::arch::asm!("dsb ishst", options(nostack, preserves_flags)) };
+}
+
 pub(super) fn pinned<E>(
     fragment: Fragment,
     copy: impl FnOnce(u64) -> Result<E, SvcError>,
@@ -302,6 +326,10 @@ pub(super) fn pinned<E>(
 impl Vm {
     pub(super) fn prepare(space: Space, grant: Grant) -> Result<Self, Errno> {
         let region = space.layout.anonymous.ok_or(Errno::Auth)?;
+        let trial = region.geometry() == placement::AnonymousGeometry::BrowserTrial256GiBV1;
+        if trial && !cfg!(feature = "v0303-browser-vm-trial") {
+            return Err(Errno::Auth);
+        }
         let base = region.base();
         let page_count = usize::from(grant.owned_pages);
         let owner = Owner {
@@ -332,6 +360,31 @@ impl Vm {
             ],
         ))?;
         let account = managed(table_budget.account(space.actor))?;
+        let budget = managed(VmBudget::new(
+            space.actor,
+            VmLimits {
+                virtual_pages: if trial {
+                    region.pages()
+                } else {
+                    u64::from(grant.vm_pages)
+                },
+                // The old anonymous and owned grants remain the only data supply.
+                committed_pages: u64::from(grant.vm_pages) + u64::from(grant.owned_pages),
+                page_table_pages: u64::from(
+                    PAGE_TABLE_PAGES_PER_GROUP - FIXED_TABLE_PAGES_PER_SUBJECT,
+                ),
+                metadata_bytes: VM_METADATA_LIMIT_BYTES,
+            },
+        ))?;
+        managed(budget.check(
+            space.actor,
+            VmUsage {
+                committed_pages: page_count as u64,
+                page_table_pages: u64::from(FIXED_TABLE_PAGES_PER_SUBJECT),
+                metadata_bytes: core::mem::size_of::<Self>() as u64,
+                ..VmUsage::ZERO
+            },
+        ))?;
         let (owned, tables) = managed(with_business_ledger(|ledger| {
             // Reuse this canonical borrow for the permanent root proofs and
             // ordinary allocations; a nested static-ledger gate is forbidden.
@@ -358,11 +411,13 @@ impl Vm {
             owner,
             tables,
             table_budget,
+            budget,
             quota: usize::from(grant.vm_pages),
             page_count,
             owned,
             owned_mapped: false,
             regions: [None; REGION_SLOTS],
+            permissions: [None; REGION_SLOTS],
             states: SparsePages::new(),
             receipts: [None; RECEIPTS],
             used: 0,
@@ -436,6 +491,61 @@ impl Vm {
             .sum()
     }
 
+    fn subject(&self) -> Identity {
+        Identity {
+            id: u64::from(self.owner.slot),
+            generation: self.owner.generation,
+        }
+    }
+
+    fn browser_trial(&self) -> bool {
+        self.region.geometry() == placement::AnonymousGeometry::BrowserTrial256GiBV1
+    }
+
+    fn usage(&self) -> Result<VmUsage, Errno> {
+        let table = managed(
+            self.table_budget
+                .snapshot(managed(self.table_budget.account(self.subject()))?),
+        )?;
+        let anonymous = self
+            .states
+            .iter()
+            .map(|(_, _, state)| {
+                u64::from(state.reserved.is_some())
+                    + u64::from(state.mapping.is_some_and(|mapping| !mapping.owned))
+            })
+            .sum::<u64>();
+        Ok(VmUsage {
+            virtual_pages: self.active_pages(),
+            committed_pages: self.owned.iter().flatten().count() as u64 + anonymous,
+            page_table_pages: u64::from(table.fixed) + u64::from(table.dynamic),
+            metadata_bytes: core::mem::size_of::<Self>() as u64,
+        })
+    }
+
+    fn preflight_budget(&self, added: VmUsage) -> Result<(), Errno> {
+        managed(self.budget.preflight(self.subject(), self.usage()?, added)).map(|_| ())
+    }
+
+    fn completion_runs(&self) -> u64 {
+        self.regions
+            .iter()
+            .flatten()
+            .map(|region| region.live_runs() as u64)
+            .sum()
+    }
+
+    fn check_mapping_range(&self, address: u64, length: u64) -> Result<(), Errno> {
+        if self.browser_trial() {
+            managed(BrowserLayout::trial_v1().check_mapping(
+                Purpose::V8Reservation,
+                address,
+                length,
+            ))?;
+        }
+        Ok(())
+    }
+
     /// Keep a completion receipt for each page that may need its own unmap.
     fn reserve_receipt(&self, active_pages: u64) -> Result<(), Errno> {
         if active_pages
@@ -445,6 +555,14 @@ impl Vm {
             return Err(Errno::Capacity);
         }
         Ok(())
+    }
+
+    fn reserve_completion(&self, active_pages: u64, live_runs: u64) -> Result<(), Errno> {
+        self.reserve_receipt(if self.browser_trial() {
+            live_runs
+        } else {
+            active_pages
+        })
     }
 
     fn available(&self, start: u64, pages: u64) -> bool {
@@ -481,7 +599,7 @@ impl Vm {
         [hint, len, flags, id, reply, capacity]: [u64; 6],
     ) -> Result<(), Errno> {
         let pages = len / PAGE as u64;
-        if pages == 0 || pages > self.quota as u64 {
+        if pages == 0 || pages > self.budget.limits().virtual_pages {
             return Err(Errno::NoMemory);
         }
         let operation = Operation::Reserve {
@@ -489,19 +607,58 @@ impl Vm {
             length: len,
             flags,
         };
-        let previous = self.retry(id, operation)?;
+        self.retry(id, operation)?;
         visit_span(space, Some(self), reply, capacity, true, |_, _, _| Ok(()))?;
-        let slot = if let Some(slot) = previous {
+        let slot = self.reserve_owned(deadline_ns, hint, len, flags, id, operation, None)?;
+        let region = self.regions[slot].unwrap();
+        let mut result = [0; REPLY_BYTES];
+        let epoch = self.owner.generation;
+        result[..8].copy_from_slice(&selector(epoch, REGION_CAP + slot as u32).to_le_bytes());
+        result[8..16].copy_from_slice(&(self.base + region.start() * PAGE as u64).to_le_bytes());
+        result[16..24].copy_from_slice(&len.to_le_bytes());
+        result[24..].copy_from_slice(&epoch.to_le_bytes());
+        copy_out(space, Some(self), reply, &result)
+    }
+
+    // The native ABI reply copy and Linux x0 return share this one owner path.
+    // `operation` retains the original request, not a recomputed hint/VA key.
+    #[allow(clippy::too_many_arguments)]
+    fn reserve_owned(
+        &mut self,
+        deadline_ns: u64,
+        hint: u64,
+        len: u64,
+        flags: u64,
+        id: u64,
+        operation: Operation,
+        permissions: Option<Permissions<MAX_PAGES>>,
+    ) -> Result<usize, Errno> {
+        let pages = len / PAGE as u64;
+        if !len.is_multiple_of(PAGE as u64) || flags > 1 {
+            return Err(Errno::Format);
+        }
+        if pages == 0
+            || pages > self.budget.limits().virtual_pages
+            || (flags == 1 && pages > self.quota as u64)
+        {
+            return Err(Errno::NoMemory);
+        }
+        let slot = if let Some(slot) = self.retry(id, operation)? {
             slot
         } else {
             if self.pending_unmap.is_some() || recovery::audit_degraded() {
                 return Err(Errno::Again);
             }
             let reserved = self.active_pages();
-            if reserved > self.quota as u64 - pages {
+            if reserved > self.budget.limits().virtual_pages - pages {
                 return Err(Errno::NoMemory);
             }
-            self.reserve_receipt(reserved + pages)?;
+            self.reserve_completion(reserved + pages, self.completion_runs() + 1)?;
+            self.preflight_budget(VmUsage {
+                virtual_pages: pages,
+                committed_pages: if flags == 1 { pages } else { 0 },
+                ..VmUsage::ZERO
+            })?;
             let region = self
                 .regions
                 .iter()
@@ -510,6 +667,7 @@ impl Vm {
             let start = self.choose(hint, pages)?;
             let descriptor = managed(Region::new(start, pages))?;
             if flags == 1 {
+                self.check_mapping_range(self.base + start * PAGE as u64, len)?;
                 managed(self.states.can_insert_range(region, 0..pages))?;
             }
             managed(with_business_ledger(|ledger| {
@@ -546,19 +704,13 @@ impl Vm {
                     admit()?;
                 }
                 self.regions[region] = Some(descriptor);
+                self.permissions[region] = permissions;
                 self.record(id, operation, region);
                 Ok(())
             }))?;
             region
         };
-        let region = self.regions[slot].unwrap();
-        let mut result = [0; REPLY_BYTES];
-        let epoch = self.owner.generation;
-        result[..8].copy_from_slice(&selector(epoch, REGION_CAP + slot as u32).to_le_bytes());
-        result[8..16].copy_from_slice(&(self.base + region.start() * PAGE as u64).to_le_bytes());
-        result[16..24].copy_from_slice(&len.to_le_bytes());
-        result[24..].copy_from_slice(&epoch.to_le_bytes());
-        copy_out(space, Some(self), reply, &result)
+        Ok(slot)
     }
 
     pub(super) fn map(
@@ -567,6 +719,10 @@ impl Vm {
         [cap, set, offset, flags, id, _]: [u64; 6],
     ) -> Result<(), Errno> {
         let index = self.region(cap)?;
+        if self.permissions[index].is_some() {
+            // Native MapOwned cannot overwrite a Linux protection contract.
+            return Err(Errno::Auth);
+        }
         check_selector(set, self.owner.generation, OWNED_PAGE_SLOT)?;
         let operation = Operation::Map {
             region: cap,
@@ -580,9 +736,14 @@ impl Vm {
         if self.pending_unmap.is_some() || recovery::audit_degraded() {
             return Err(Errno::Again);
         }
-        self.reserve_receipt(self.active_pages())?;
+        self.reserve_completion(self.active_pages(), self.completion_runs())?;
+        self.preflight_budget(VmUsage::ZERO)?;
         let region = self.regions[index].unwrap();
         let range = managed(region.range(offset, self.page_count as u64, PAGE as u64))?;
+        self.check_mapping_range(
+            self.base + (region.start() + range.start) * PAGE as u64,
+            self.page_count as u64 * PAGE as u64,
+        )?;
         if self.owned_mapped
             || range.clone().any(|i| {
                 self.states
@@ -651,12 +812,26 @@ impl Vm {
         deadline_ns: u64,
         [cap, offset, len, id, _, _]: [u64; 6],
     ) -> Result<(), Errno> {
-        let index = self.region(cap)?;
         let operation = Operation::Unmap {
             region: cap,
             offset,
             length: len,
         };
+        self.unmap_owned(holder, deadline_ns, cap, offset, len, id, operation)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unmap_owned(
+        &mut self,
+        holder: Identity,
+        deadline_ns: u64,
+        cap: u64,
+        offset: u64,
+        len: u64,
+        id: u64,
+        operation: Operation,
+    ) -> Result<(), Errno> {
+        let index = self.region(cap)?;
         if self.retry(id, operation)?.is_some() {
             return Ok(());
         }
@@ -670,7 +845,7 @@ impl Vm {
             };
         }
         let pages = len / PAGE as u64;
-        if !(1..=METADATA_BATCH_MAX as u64).contains(&pages) {
+        if pages == 0 || !len.is_multiple_of(PAGE as u64) {
             return Err(Errno::Format);
         }
         let region = self.regions[index].unwrap();
@@ -678,14 +853,22 @@ impl Vm {
         // Reserve all extent-split metadata before any PTE is cleared. While
         // this unmap is pending, no other operation may change VA ownership.
         let remaining = managed(region.removed(range.clone()))?;
+        self.reserve_completion(
+            self.active_pages() - pages,
+            self.completion_runs() - region.live_runs() as u64 + remaining.live_runs() as u64,
+        )?;
+        self.validate_leaves()
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        let mut offsets = [None; MAX_PAGES];
         let mut requests = [None; MAX_PAGES];
-        for (n, i) in range.clone().enumerate() {
+        for (n, (_, i, _)) in self
+            .states
+            .iter()
+            .filter(|(slot, page, _)| *slot == index && range.contains(page))
+            .enumerate()
+        {
+            offsets[n] = Some(i);
             requests[n] = managed(self.unmap_request(index, &region, i))?;
-            if managed(self.tables.read_leaf(region.start() + i))?
-                != requests[n].map_or(0, |request| request.old_pte)
-            {
-                fatal(BUSINESS_FAULT);
-            }
         }
         let tickets = try_metadata(holder, deadline_ns, || {
             managed(with_business_ledger(|ledger| {
@@ -698,9 +881,10 @@ impl Vm {
                         &requests,
                     )?;
                     V020_TASK_VM_TRANSITION_GENERATION.store(sequence, Ordering::Release);
-                    for (n, i) in range
-                        .clone()
+                    for (n, i) in offsets
+                        .iter()
                         .enumerate()
+                        .filter_map(|(n, offset)| offset.map(|i| (n, i)))
                         .filter(|&(n, _)| tickets[n].is_some())
                     {
                         let frame = self.states.get(index, i).unwrap().mapping.unwrap().frame;
@@ -716,9 +900,12 @@ impl Vm {
                             })
                             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     }
-                    // SAFETY: complete the break stores before publishing WAIT_ACK.
-                    unsafe { core::arch::asm!("dsb ishst", options(nostack, preserves_flags)) };
-                    for (n, i) in range.clone().enumerate() {
+                    publish_breaks();
+                    for (n, i) in offsets
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(n, offset)| offset.map(|i| (n, i)))
+                    {
                         if let Some(ticket) = tickets[n] {
                             // Breaks and Pins already exist, but pending_unmap
                             // has not been published. An unexpected table
@@ -760,6 +947,7 @@ impl Vm {
             end: range.end,
             remaining,
             tickets,
+            offsets,
         });
         self.advance_unmap()
     }
@@ -792,7 +980,12 @@ impl Vm {
         let region = self.regions[index].unwrap();
         managed(with_business_ledger(|ledger| {
             with_transitions(|transitions| {
-                for (n, i) in (pending.first..pending.end).enumerate() {
+                for (n, i) in pending
+                    .offsets
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(n, offset)| offset.map(|i| (n, i)))
+                {
                     let state = self.states.get(index, i).copied().unwrap_or_default();
                     let page = region.start() + i;
                     if let (Some(ticket), Some(mapping)) = (pending.tickets[n], state.mapping) {
@@ -914,6 +1107,32 @@ impl Vm {
             .and_then(|state| state.mapping)
     }
 
+    fn validate_leaves(&self) -> Result<(), SvcError> {
+        for (slot, offset, state) in self.states.iter() {
+            let region = self.regions[slot].as_ref().ok_or(SvcError::Conflict)?;
+            if !region.owns(region.start() + offset) {
+                return Err(SvcError::Conflict);
+            }
+            let expected = if let Some(mapping) = state.mapping {
+                mmu::encode_user_leaf(PhysAddr(mapping.frame.address), mapping.write, false)
+                    .map_err(|_| SvcError::Conflict)?
+            } else {
+                0
+            };
+            if self.tables.read_leaf(region.start() + offset)? != expected {
+                return Err(SvcError::Conflict);
+            }
+        }
+        // Enumerate allocated table pages, including unexpected nonzero PTEs.
+        // A huge virtual hole does not turn this into a per-virtual-page walk.
+        self.tables.validate_leaves(|page| {
+            self.mapping(page).map_or(Ok(0), |mapping| {
+                mmu::encode_user_leaf(PhysAddr(mapping.frame.address), mapping.write, false)
+                    .map_err(|_| SvcError::Conflict)
+            })
+        })
+    }
+
     pub(super) fn fragment(
         &self,
         space: Space,
@@ -976,6 +1195,32 @@ impl Vm {
             return false;
         };
         let offset = index - region.start();
+        let protection = if let Some(permissions) = self.permissions[slot].as_ref() {
+            let Some(protection) = permissions.at(offset) else {
+                return false;
+            };
+            protection
+        } else {
+            Protection::ReadWrite
+        };
+        if !protection.readable()
+            || (esr & (1 << 6) != 0 && !protection.writable())
+            || self
+                .check_mapping_range(context.far & !(PAGE as u64 - 1), PAGE as u64)
+                .is_err()
+            || self
+                .preflight_budget(VmUsage {
+                    committed_pages: u64::from(
+                        self.states
+                            .get(slot, offset)
+                            .is_none_or(|state| state.reserved.is_none()),
+                    ),
+                    ..VmUsage::ZERO
+                })
+                .is_err()
+        {
+            return false;
+        }
         if self
             .states
             .get(slot, offset)
@@ -1025,7 +1270,7 @@ impl Vm {
             let mapping = Mapping {
                 frame,
                 owned: false,
-                write: true,
+                write: protection.writable(),
             };
             self.tables
                 .with_leaf(ledger, index, |ledger, entry| {
@@ -1056,26 +1301,20 @@ impl Vm {
         }
         loop {
             let outcome = with_business_ledger(|ledger| {
-                for slot in 0..self.regions.len() {
-                    let Some(mut region) = self.regions[slot] else {
-                        continue;
-                    };
-                    // This hardware adapter still admits at most MAX_PAGES.
-                    // Inspect every live leaf, including sparse holes with no
-                    // frame row, so an unexpected PTE cannot evade retirement.
-                    for i in 0..region.pages() {
-                        if region.owns(region.start() + i) {
-                            let remaining = region
-                                .removed(i..i + 1)
-                                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                            let state = self.states.get(slot, i).copied().unwrap_or_default();
-                            Self::drop_page(ledger, &self.tables, &region, i, state)
-                                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                            self.states.remove(slot, i);
-                            region = remaining;
-                        }
-                    }
-                    self.regions[slot] = Some(region);
+                self.validate_leaves()
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                // Visit only bounded physical responsibilities. Missing and
+                // unexpected descriptors were checked against every allocated
+                // L3 above; virtual reservation size is not retirement work.
+                let mut live = [None; MAX_PAGES];
+                for (n, (slot, page, state)) in self.states.iter().enumerate() {
+                    live[n] = Some((slot, page, *state));
+                }
+                for (slot, page, state) in live.into_iter().flatten() {
+                    let region = self.regions[slot].unwrap_or_else(|| fatal(BUSINESS_FAULT));
+                    Self::drop_page(ledger, &self.tables, &region, page, state)
+                        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    self.states.remove(slot, page);
                 }
                 for frame in self.owned.iter_mut().filter_map(Option::take) {
                     reclaim(ledger, frame).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -1086,6 +1325,9 @@ impl Vm {
                 self.tables
                     .retire(ledger, &mut self.table_budget)
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                for region in self.regions.iter_mut().flatten() {
+                    *region = region.retired();
+                }
                 Ok(())
             });
             match outcome {

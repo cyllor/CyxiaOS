@@ -1,14 +1,24 @@
 //! Host execution of actual native VM ownership/receipt/reserve/map/fault code.
 //! Hardware, admission, user-copy and ledger effects below are bounded seams.
 //! Tables is also a seam here; its real owner has a separate Ledger-backed test.
-//! No native unmap/retire, FrameMeta lifecycle, PTE format or TLBI claim.
+//! Actual native unmap/retire and bounded Linux candidate methods execute.
+//! FrameMeta lifecycle, PTE formats, TLBI and window instructions are counted seams.
 #![allow(dead_code)]
 
+mod control_plane {
+    // ACTUAL_IDENTITY
+}
 mod security {
     // ACTUAL_SECURITY_ERROR
+    // ACTUAL_LINUX_CORE
     // ACTUAL_VIRTUAL_PATH
     pub mod memory {
+        pub use super::Error;
+        pub const PAGE_SIZE: u64 = 4096;
         pub mod virtual_ranges;
+        pub mod vm_budget;
+        pub mod browser_layout;
+        pub mod transitions;
     }
 }
 mod rpc {
@@ -51,6 +61,13 @@ mod machine {
 
 mod production {
     use crate::machine::table_window::Entry;
+    use crate::control_plane::Identity;
+    use crate::security::linux_vm::{self, Permissions, Protection};
+    use crate::security::memory::browser_layout::{BrowserLayout, Purpose};
+    use crate::security::memory::vm_budget::{Limits as VmLimits, Usage as VmUsage, VmBudget};
+    use crate::security::memory::transitions::{TransitionKey, TransitionPage, TransitionRequest};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    // ACTUAL_LINUX_OWNER
     use super::security::memory::virtual_ranges::{SparsePages, VirtualReservation, first_fit};
     use super::{placement, rpc::Error as Errno, security::Error as SvcError};
     use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, marker::PhantomData, ptr::addr_of};
@@ -63,15 +80,14 @@ mod production {
     // Explicit test seams. Identities above retain their production layout;
     // this ledger only counts requested effects and cannot prove FrameMeta
     // ownership, frame generations, zeroing, pinning or reclamation rules.
-    type TransitionKey = u64;
     #[derive(Clone, Copy)]
     struct Space {
-        actor: Owner,
+        actor: Identity,
         base: u64,
     }
     const SPACE: Space = Space {
-        actor: Owner {
-            slot: 9,
+        actor: Identity {
+            id: 9,
             generation: 7,
         },
         base: 64 << 30,
@@ -79,6 +95,15 @@ mod production {
     // This budget is a caller-wiring seam only. Actual TableBudget accounting
     // is exercised with the real Ledger in test_chromium_page_tables.
     struct TableBudget<const N: usize>;
+    struct TableSnapshot { fixed: u16, dynamic: u16 }
+    impl<const N: usize> TableBudget<N> {
+        fn account(&self, subject: Identity) -> Result<Identity, SvcError> {
+            if subject != SPACE.actor { Err(SvcError::Unauthorized) } else { Ok(subject) }
+        }
+        fn snapshot(&self, _account: Identity) -> Result<TableSnapshot, SvcError> {
+            Ok(TableSnapshot { fixed: 5, dynamic: 0 })
+        }
+    }
     mod tables {
         use super::*;
         pub(super) struct Tables {
@@ -113,11 +138,28 @@ mod production {
                 });
                 if let Some(error) = refusal { return Err(error); }
                 let frames = if reserve_data != 0 {
-                    ledger.reserve_batch_after::<MAX_PAGES>(reserve_data, SPACE.actor, admit)?.map(|h| h.map(|h| frame_for(ledger, h)))
+                    ledger.reserve_batch_after::<MAX_PAGES>(reserve_data, Owner { slot: SPACE.actor.id as u32, generation: SPACE.actor.generation }, admit)?.map(|h| h.map(|h| frame_for(ledger, h)))
                 } else { admit()?; [None; MAX_PAGES] };
                 for page in first..first + pages { self.paths.insert(self.path(page)); }
                 EFFECTS.with(|e| e.borrow_mut().timeline.push("paths-ready"));
                 Ok(frames)
+            }
+            pub(super) fn validate_leaves(&self, mut expected: impl FnMut(u64) -> Result<u64, SvcError>) -> Result<(), SvcError> {
+                LEAVES.with(|leaves| {
+                    for (&page, value) in leaves.borrow().iter() {
+                        if **value != expected(page)? { return Err(SvcError::Conflict); }
+                    }
+                    Ok(())
+                })
+            }
+            pub(super) fn prune_empty(&mut self, _ledger: &mut Ledger<'_>, _budget: &mut TableBudget<2>, retained: &[u64]) -> Result<(), SvcError> {
+                self.paths.retain(|path| retained.iter().any(|page| (self.region.page_address(*page).unwrap() >> 21) == *path)
+                    || LEAVES.with(|leaves| leaves.borrow().iter().any(|(page, value)| **value != 0 && (self.region.page_address(*page).unwrap() >> 21) == *path)));
+                Ok(())
+            }
+            pub(super) fn retire(&mut self, ledger: &mut Ledger<'_>, budget: &mut TableBudget<2>) -> Result<(), SvcError> {
+                if LEAVES.with(|leaves| leaves.borrow().values().any(|value| **value != 0)) { return Err(SvcError::Busy); }
+                self.prune_empty(ledger, budget, &[])
             }
             pub(super) fn with_leaf<R>(&self, ledger: &mut Ledger<'_>, index: u64,
                 operation: impl FnOnce(&mut Ledger<'_>, &mut Entry<'_>) -> Result<R, SvcError>) -> Result<R, SvcError> {
@@ -149,6 +191,9 @@ mod production {
         ledger_error_once: Option<SvcError>,
         commit_error: Option<SvcError>,
         path_error: Option<SvcError>,
+        metadata_error: Option<Errno>,
+        busy_after_tlbi: bool,
+        reclaimed: Vec<Handle>,
         paths: Vec<(u64, u64, usize, usize)>,
         timeline: Vec<&'static str>,
         audit_degraded: bool,
@@ -165,6 +210,7 @@ mod production {
         next: usize,
         reserved: Vec<Handle>,
         retained: Vec<Handle>,
+        pins: Vec<Handle>,
         lifetime: PhantomData<&'a mut ()>,
     }
     impl Ledger<'_> {
@@ -174,6 +220,7 @@ mod production {
                 next: MAX_PAGES,
                 reserved: Vec::new(),
                 retained: Vec::new(),
+                pins: Vec::new(),
                 lifetime: PhantomData,
             }
         }
@@ -208,24 +255,69 @@ mod production {
             }
             Ok(out)
         }
+        fn release_ref(&mut self, handle: Handle, reference: Reference,
+            access: impl FnOnce(u64) -> Result<(), SvcError>) -> Result<(), SvcError> {
+            access(self.address(handle))?;
+            let list = if reference == Reference::Mapping { &mut self.retained } else { &mut self.pins };
+            let index = list.iter().position(|entry| *entry == handle).ok_or(SvcError::Conflict)?;
+            list.remove(index);
+            Ok(())
+        }
         fn retain(
             &mut self,
             handle: Handle,
             reference: Reference,
             publish: impl FnOnce(u64) -> Result<(), SvcError>,
         ) -> Result<(), SvcError> {
-            assert_eq!(reference, Reference::Mapping);
             publish(self.address(handle))?;
-            self.retained.push(handle);
+            if reference == Reference::Mapping { self.retained.push(handle); }
+            else if reference == Reference::Pin { self.pins.push(handle); }
+            else { panic!("unexpected seam reference"); }
             Ok(())
         }
     }
 
     thread_local! {
+        static TRANSITIONS: RefCell<TransitionPage> = RefCell::new(TransitionPage::new());
         static EFFECTS: RefCell<Effects> = RefCell::new(Effects::default());
         static LEDGER: RefCell<Ledger<'static>> = RefCell::new(Ledger::fresh());
         static LEAVES: RefCell<BTreeMap<u64, Box<u64>>> = RefCell::new(BTreeMap::new());
         static ALIASES: RefCell<Box<[u64; SEAM_FRAMES]>> = RefCell::new(Box::new([0; SEAM_FRAMES]));
+    }
+    const GROUP_CPU: usize = 2;
+    const OWNER_ASID: u16 = 42;
+    static V020_TASK_VM_TRANSITION_GENERATION: AtomicU64 = AtomicU64::new(0);
+    fn with_transitions<T>(f: impl FnOnce(&mut TransitionPage) -> Result<T, SvcError>) -> Result<T, SvcError> {
+        TRANSITIONS.with(|transitions| f(&mut transitions.borrow_mut()))
+    }
+    fn try_metadata<T>(holder: Identity, _deadline_ns: u64, f: impl FnOnce() -> Result<T, Errno>) -> Result<T, Errno> {
+        if holder != SPACE.actor { return Err(Errno::Auth); }
+        if let Some(error) = EFFECTS.with(|effects| effects.borrow().metadata_error) { return Err(error); }
+        f()
+    }
+    fn publish_breaks() { EFFECTS.with(|e| e.borrow_mut().timeline.push("break-barrier")); }
+    fn invalidate_user_asid(_asid: u16) {
+        EFFECTS.with(|e| { let mut e = e.borrow_mut(); e.timeline.push("tlbi");
+            if e.busy_after_tlbi { e.ledger_error_once = Some(SvcError::Busy); e.busy_after_tlbi = false; }
+        });
+    }
+    fn poll_later() { panic!("unexpected retirement retry in deterministic host seam"); }
+    fn reclaim(ledger: &mut Ledger<'_>, frame: Frame) -> Result<(), SvcError> {
+        assert!(!ledger.retained.contains(&frame.handle) && !ledger.pins.contains(&frame.handle));
+        ledger.reserved.retain(|handle| *handle != frame.handle);
+        EFFECTS.with(|e| { let mut e = e.borrow_mut();
+            assert!(!e.reclaimed.contains(&frame.handle)); e.reclaimed.push(frame.handle); e.timeline.push("reclaim");
+        });
+        Ok(())
+    }
+    struct PhysAddr(u64);
+    mod mmu {
+        use super::*;
+        pub(super) fn encode_user_leaf(address: PhysAddr, write: bool, execute: bool) -> Result<u64, ()> {
+            assert!(!execute);
+            let index = (address.0 - FRAME_BASE) / PAGE as u64;
+            Ok((index + 1) * 4 + u64::from(write) * 2 + 1)
+        }
     }
     fn with_business_ledger<T>(
         access: impl FnOnce(&mut Ledger<'_>) -> Result<T, SvcError>,
@@ -299,7 +391,7 @@ mod production {
     fn publish_leaf(entry: &mut Entry<'_>, mapping: Mapping) -> Result<(), SvcError> {
         // Opaque nonzero marker only: deliberately not an AArch64 descriptor.
         // The boxes remain allocated and each test owns its thread-local seam.
-        entry.compare_replace(0, u64::from(mapping.frame.handle.index) + 1)?;
+        entry.compare_replace(0, mmu::encode_user_leaf(PhysAddr(mapping.frame.address), mapping.write, false).unwrap())?;
         EFFECTS.with(|effects| { let mut e = effects.borrow_mut(); e.publications += 1; e.timeline.push("publish"); });
         Ok(())
     }
@@ -326,6 +418,8 @@ mod production {
         fn vm() -> Vm { vm_with_geometry(placement::AnonymousGeometry::Legacy2MiB) }
         fn vm_with_geometry(geometry: placement::AnonymousGeometry) -> Vm {
             EFFECTS.with(|effects| *effects.borrow_mut() = Effects::default());
+            TRANSITIONS.with(|transitions| *transitions.borrow_mut() = TransitionPage::new());
+            V020_TASK_VM_TRANSITION_GENERATION.store(0, Ordering::Relaxed);
             LEDGER.with(|ledger| *ledger.borrow_mut() = Ledger::fresh());
             LEAVES.with(|leaves| leaves.borrow_mut().clear());
             ALIASES.with(|aliases| aliases.borrow_mut().fill(0));
@@ -350,6 +444,11 @@ mod production {
                 base: 64 << 30,
                 region,
                 table_budget: TableBudget,
+                budget: VmBudget::new(SPACE.actor, VmLimits {
+                    virtual_pages: if geometry == placement::AnonymousGeometry::BrowserTrial256GiBV1 { region.pages() } else { MAX_PAGES as u64 },
+                    committed_pages: (MAX_PAGES + 2) as u64, page_table_pages: 123,
+                    metadata_bytes: VM_METADATA_LIMIT_BYTES,
+                }).unwrap(),
                 owner,
                 tables: tables::Tables { region, paths: BTreeSet::new() },
                 quota: MAX_PAGES,
@@ -357,6 +456,7 @@ mod production {
                 owned,
                 owned_mapped: false,
                 regions: [None; REGION_SLOTS],
+                permissions: [None; REGION_SLOTS],
                 states: SparsePages::new(),
                 receipts: [None; RECEIPTS],
                 used: 0,
@@ -896,7 +996,7 @@ mod production {
             assert_eq!(v.reserve(SPACE, 123, request(1, 4, 0)), Ok(()));
             v.regions[0] = Some(v.regions[0].unwrap().removed(1..2).unwrap());
             let stale = Space {
-                actor: Owner {
+                actor: Identity {
                     generation: 8,
                     ..SPACE.actor
                 },
@@ -1035,6 +1135,295 @@ mod production {
                 Err(Errno::NoMemory)
             );
             no_reservation(&v);
+        }
+        fn linux_mmap(hint: u64, pages: u64, protection: Protection, fixed_noreplace: bool) -> linux_vm::Call {
+            linux_vm::Call::Mmap { hint, length: pages * PAGE as u64, protection, fixed_noreplace }
+        }
+        fn current_fault(vm: &Vm, address: u64, write: bool) -> user::Context {
+            user::Context {
+                esr: (0x24 << 26) | u64::from(vm.tables.fault_level(SPACE, address).unwrap().unwrap()) | (u64::from(write) << 6),
+                far: address,
+            }
+        }
+        fn complete(result: Result<linux::Outcome, linux_vm::Error>) -> u64 {
+            let linux::Outcome::Complete(value) = result.unwrap() else { panic!("unexpected pending call") };
+            value
+        }
+
+        #[test]
+        fn linux_large_none_activate_read_fault_and_sparse_unmap_use_native_owner() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let pages = v.region.pages();
+            let call = linux_mmap(0, pages, Protection::None, false);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 1, call)), v.base);
+            assert_eq!(v.active_pages(), pages);
+            assert_eq!(v.states.iter().count(), 0);
+            assert!(v.tables.paths.is_empty());
+            LEDGER.with(|l| assert!(l.borrow().reserved.is_empty()));
+            let sandbox = BrowserLayout::trial_v1().v8().sandbox.start;
+            let protection = linux_vm::Call::Mprotect { address: sandbox, length: PAGE as u64, protection: Protection::Read };
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, protection)), 0);
+            let guard = current_fault(&v, v.base, true);
+            let write = current_fault(&v, sandbox, true);
+            assert!(!v.fault(SPACE, &guard), "guard must not obtain backing");
+            assert!(!v.fault(SPACE, &write), "RO write must not obtain backing");
+            assert_eq!(v.states.iter().count(), 0);
+            LEDGER.with(|l| assert!(l.borrow().reserved.is_empty()));
+            let read = current_fault(&v, sandbox, false);
+            assert!(v.fault(SPACE, &read));
+            let (_, _, state) = v.states.iter().next().unwrap();
+            assert!(!state.mapping.unwrap().write);
+            assert_eq!(v.usage().unwrap().committed_pages, 3);
+            assert_eq!(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Mprotect {
+                address: sandbox, length: PAGE as u64, protection: Protection::ReadWrite,
+            }), Err(linux_vm::Error::NotSupported));
+            assert_eq!(v.used, 2);
+            let unmap = linux_vm::Call::Munmap { address: v.base, length: pages * PAGE as u64 };
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, unmap)), 0);
+            assert_eq!(v.active_pages(), 0);
+            assert_eq!(v.states.iter().count(), 0);
+            assert!(v.tables.paths.is_empty());
+            assert_eq!(v.usage().unwrap().committed_pages, 2);
+            EFFECTS.with(|e| {
+                let e = e.borrow();
+                assert_eq!(e.reclaimed.len(), 1);
+                assert_eq!(e.timeline.iter().filter(|v| **v == "tlbi").count(), 1);
+                assert!(e.timeline.iter().position(|v| *v == "tlbi").unwrap() < e.timeline.iter().position(|v| *v == "reclaim").unwrap());
+            });
+            let new = linux_mmap(sandbox, 1, Protection::ReadWrite, true);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, new)), sandbox);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 1, call)), v.base);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, unmap)), 0);
+            assert_eq!(v.active_pages(), 1, "old unmap replay must not remove reused VA");
+        }
+
+        #[test]
+        fn linux_pending_unmap_keeps_native_request_and_prevents_new_effects() {
+            let mut v = vm();
+            let map = linux_mmap(0, 1, Protection::ReadWrite, false);
+            let address = complete(v.linux_vm(SPACE, 123, 1, map));
+            let fault = current_fault(&v, address, true);
+            assert!(v.fault(SPACE, &fault));
+            EFFECTS.with(|e| e.borrow_mut().busy_after_tlbi = true);
+            let unmap = linux_vm::Call::Munmap { address, length: PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, unmap), Ok(linux::Outcome::Pending));
+            assert_eq!(v.active_pages(), 1);
+            assert!(v.pending_unmap.is_some());
+            assert_eq!(v.used, 1);
+            assert_eq!(v.linux_vm(SPACE, 123, 3, map), Err(linux_vm::Error::Again));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, map), Err(linux_vm::Error::Invalid));
+            let waiting_fault = current_fault(&v, address, true);
+            assert!(v.fault(SPACE, &waiting_fault));
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, unmap)), 0);
+            assert!(v.pending_unmap.is_none());
+            assert_eq!(v.active_pages(), 0);
+            assert_eq!(v.used, 2);
+            LEDGER.with(|l| { assert!(l.borrow().pins.is_empty()); assert!(l.borrow().retained.is_empty()); });
+            EFFECTS.with(|e| {
+                assert_eq!(e.borrow().reclaimed.len(), 1);
+                assert_eq!(e.borrow().timeline.iter().filter(|v| **v == "tlbi").count(), 1);
+            });
+        }
+
+        #[test]
+        fn linux_hole_noop_receipt_does_not_unmap_later_va_reuse() {
+            let mut v = vm();
+            let address = v.base;
+            let hole = linux_vm::Call::Munmap { address, length: PAGE as u64 };
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 1, hole)), 0);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, linux_mmap(address, 1, Protection::ReadWrite, true))), address);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 1, hole)), 0);
+            assert_eq!(v.active_pages(), 1);
+            assert_eq!(v.used, 2);
+        }
+
+        #[test]
+        fn linux_mprotect_unbacked_subrange_preserves_neighbor_permissions() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 4, Protection::None, false)));
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
+                address: address + PAGE as u64, length: 2 * PAGE as u64, protection: Protection::ReadWrite,
+            })), 0);
+            for page in [0, 3] {
+                let fault = current_fault(&v, address + page * PAGE as u64, false);
+                assert!(!v.fault(SPACE, &fault));
+            }
+            for page in [1, 2] {
+                let fault = current_fault(&v, address + page * PAGE as u64, true);
+                assert!(v.fault(SPACE, &fault));
+            }
+            assert_eq!(v.states.iter().count(), 2);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Mprotect {
+                address: address + PAGE as u64, length: 2 * PAGE as u64, protection: Protection::ReadWrite,
+            })), 0);
+            assert_eq!(v.linux_vm(SPACE, 123, 4, linux_vm::Call::Mprotect {
+                address: address + PAGE as u64, length: 2 * PAGE as u64, protection: Protection::None,
+            }), Err(linux_vm::Error::NotSupported));
+            assert_eq!(v.permissions[0].as_ref().unwrap().at(1), Some(Protection::ReadWrite));
+            assert_eq!(v.used, 3);
+        }
+
+        #[test]
+        fn linux_native_selector_and_foreign_context_cannot_change_permissions() {
+            let mut v = vm();
+            let linux_request = linux_mmap(0, 2, Protection::None, false);
+            let stale = Space { actor: Identity { generation: 8, ..SPACE.actor }, ..SPACE };
+            assert_eq!(v.linux_vm(stale, 123, 1, linux_request), Err(linux_vm::Error::Access));
+            assert_eq!(v.active_pages(), 0);
+            complete(v.linux_vm(SPACE, 123, 1, linux_request));
+            assert_eq!(v.map(123, mapping(&v, 2)), Err(Errno::Auth));
+            assert_eq!(v.states.iter().count(), 0);
+            assert_eq!(v.used, 1);
+            assert_eq!(v.reserve(SPACE, 123, request(2, 2, 0)), Ok(()));
+            let native_address = v.base + 2 * PAGE as u64;
+            assert_eq!(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Munmap { address: native_address, length: PAGE as u64 }), Err(linux_vm::Error::Access));
+            assert_eq!(v.active_pages(), 4);
+        }
+
+        #[test]
+        fn linux_hint_fallback_fixed_collision_and_cross_extent_are_checked_before_effects() {
+            let mut v = vm();
+            let first = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, linux_mmap(first, 1, Protection::ReadWrite, true)), Err(linux_vm::Error::Exists));
+            let second = complete(v.linux_vm(SPACE, 123, 2, linux_mmap(first, 1, Protection::ReadWrite, false)));
+            assert_eq!(second, first + PAGE as u64);
+            assert_eq!(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Munmap { address: first, length: 2 * PAGE as u64 }), Err(linux_vm::Error::NotSupported));
+            assert_eq!(v.used, 2);
+            assert_eq!(v.active_pages(), 2);
+            assert_eq!(v.states.iter().count(), 0);
+        }
+
+        #[test]
+        fn linux_fixed_zero_and_unaligned_internal_calls_have_no_effect() {
+            let mut v = vm();
+            for hint in [0, v.base + 1, v.base + PAGE as u64 - 1] {
+                assert_eq!(v.linux_vm(SPACE, 123, 1, linux_mmap(hint, 1, Protection::ReadWrite, true)),
+                    Err(linux_vm::Error::Invalid), "fixed zero/unaligned call must not select a new address");
+                assert_eq!(v.active_pages(), 0);
+                assert_eq!(v.used, 0);
+                assert_eq!(v.states.iter().count(), 0);
+                EFFECTS.with(|effects| assert!(effects.borrow().admissions.is_empty()));
+            }
+        }
+
+        #[test]
+        fn browser_guard_checks_cover_native_owned_map_and_linux_activation() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            assert_eq!(v.reserve(SPACE, 123, request(1, 2, 0)), Ok(()));
+            assert!(v.map(123, mapping(&v, 2)).is_err());
+            assert_eq!(v.states.iter().count(), 0);
+            let guard_map = linux_mmap(v.base + 2 * PAGE as u64, 1, Protection::ReadWrite, true);
+            assert!(v.linux_vm(SPACE, 123, 2, guard_map).is_err());
+            assert_eq!(v.used, 1);
+            let address = complete(v.linux_vm(SPACE, 123, 2, linux_mmap(v.base, 1, Protection::ReadWrite, false)));
+            assert_eq!(address, BrowserLayout::trial_v1().v8().sandbox.start);
+            let fault = current_fault(&v, address, true);
+            assert!(v.fault(SPACE, &fault));
+        }
+
+        #[test]
+        fn browser_virtual_and_real_commitment_limits_remain_independent() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, (MAX_PAGES + 1) as u64, Protection::ReadWrite, false)));
+            for page in 0..MAX_PAGES {
+                let fault = current_fault(&v, address + page as u64 * PAGE as u64, true);
+                assert!(v.fault(SPACE, &fault));
+            }
+            let denied = current_fault(&v, address + MAX_PAGES as u64 * PAGE as u64, true);
+            assert!(!v.fault(SPACE, &denied));
+            assert_eq!(v.active_pages(), (MAX_PAGES + 1) as u64);
+            assert_eq!(v.usage().unwrap().committed_pages, (MAX_PAGES + 2) as u64);
+            assert_eq!(v.states.iter().count(), MAX_PAGES);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, linux_mmap(0, v.region.pages(), Protection::None, false)), Err(linux_vm::Error::NoMemory));
+            assert_eq!(v.used, 1);
+        }
+
+        #[test]
+        fn native_sparse_retirement_preserves_unexpected_leaf_fail_stop_and_bounded_work() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let pages = v.region.pages();
+            complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, pages, Protection::None, false)));
+            let address = BrowserLayout::trial_v1().v8().sandbox.end - PAGE as u64;
+            complete(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
+                address, length: PAGE as u64, protection: Protection::ReadWrite,
+            }));
+            let fault = current_fault(&v, address, true);
+            assert!(v.fault(SPACE, &fault));
+            unsafe { page_entry(1).write(0x12345); }
+            assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| v.retire())).is_err());
+            assert_eq!(v.states.iter().count(), 1);
+            EFFECTS.with(|e| assert!(e.borrow().reclaimed.is_empty()));
+            unsafe { page_entry(1).write(0); }
+            v.retire();
+            assert_eq!(v.active_pages(), 0);
+            assert_eq!(v.states.iter().count(), 0);
+            assert_eq!(v.usage().unwrap().committed_pages, 0);
+            assert!(v.tables.paths.is_empty());
+            assert_eq!(v.regions[0].unwrap().pages(), pages, "retirement retains historical region identity");
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 3));
+        }
+
+        #[test]
+        fn browser_completion_reserve_tracks_extents_and_keeps_final_unmap_capacity() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let pages = v.region.pages();
+            complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, pages, Protection::None, false)));
+            // Repeated no-op protection requests consume their real receipts.
+            for id in 2..=63 {
+                complete(v.linux_vm(SPACE, 123, id, linux_vm::Call::Mprotect {
+                    address: v.base, length: pages * PAGE as u64, protection: Protection::None,
+                }));
+            }
+            assert_eq!(v.used, 63);
+            assert_eq!(v.linux_vm(SPACE, 123, 64, linux_vm::Call::Mprotect {
+                address: v.base, length: PAGE as u64, protection: Protection::None,
+            }), Err(linux_vm::Error::NoMemory));
+            complete(v.linux_vm(SPACE, 123, 64, linux_vm::Call::Munmap {
+                address: v.base, length: pages * PAGE as u64,
+            }));
+            assert_eq!(v.used, 64);
+            assert_eq!(v.active_pages(), 0);
+        }
+
+        #[test]
+        fn native_owner_budget_denials_precede_admission_and_frame_allocation() {
+            for dimension in 0..4 {
+                let mut v = vm();
+                let mut limits = v.budget.limits();
+                match dimension {
+                    0 => limits.virtual_pages = 1,
+                    1 => limits.committed_pages = 2,
+                    2 => limits.page_table_pages = 4,
+                    _ => limits.metadata_bytes = core::mem::size_of::<Vm>() as u64 - 1,
+                }
+                v.budget = VmBudget::new(SPACE.actor, limits).unwrap();
+                let result = v.reserve(SPACE, 123, request(1, 2, 1));
+                assert!(result.is_err(), "budget dimension {dimension} was ignored");
+                assert_eq!(v.active_pages(), 0);
+                assert_eq!(v.used, 0);
+                assert_eq!(v.states.iter().count(), 0);
+                LEDGER.with(|l| assert!(l.borrow().reserved.is_empty()));
+                EFFECTS.with(|e| assert!(e.borrow().admissions.is_empty()));
+            }
+        }
+
+        #[test]
+        fn linux_mmap_and_protection_changes_consume_native_metadata_admission() {
+            let mut v = vm();
+            let call = linux_mmap(0, 2, Protection::None, false);
+            EFFECTS.with(|effects| effects.borrow_mut().metadata_error = Some(Errno::Again));
+            assert_eq!(v.linux_vm(SPACE, 123, 1, call), Err(linux_vm::Error::Again));
+            assert_eq!(v.active_pages(), 0);
+            assert_eq!(v.used, 0);
+            EFFECTS.with(|effects| effects.borrow_mut().metadata_error = None);
+            let address = complete(v.linux_vm(SPACE, 123, 1, call));
+            EFFECTS.with(|effects| effects.borrow_mut().metadata_error = Some(Errno::Again));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
+                address, length: PAGE as u64, protection: Protection::ReadWrite,
+            }), Err(linux_vm::Error::Again));
+            assert_eq!(v.permissions[0].as_ref().unwrap().at(0), Some(Protection::None));
+            assert_eq!(v.used, 1);
+            assert_eq!(v.states.iter().count(), 0);
         }
     }
 }

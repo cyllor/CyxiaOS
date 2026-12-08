@@ -761,6 +761,41 @@ impl Tables {
         Ok(())
     }
 
+    /// Compare every instantiated data PTE with the canonical sparse owner.
+    /// First validate all actual parent links, including empty root slots, so
+    /// an unregistered subtree cannot hide an untracked mapping. Work is
+    /// bounded by the 512-entry architecture and NODES, never by reserved VA
+    /// pages. The caller also checks each sparse mapping's path with read_leaf
+    /// to detect a missing subtree that should have contained a recorded page.
+    pub(super) fn validate_leaves(
+        &self,
+        mut expected: impl FnMut(u64) -> Result<u64, SvcError>,
+    ) -> Result<(), SvcError> {
+        self.validate_tree()?;
+        for node in self.nodes.iter().flatten() {
+            let Key::Leaf { root, middle } = node.key else {
+                continue;
+            };
+            let base = (u64::from(root) << 30) | (u64::from(middle) << 21);
+            let table = readonly(node.frame.address)?;
+            for index in 0..ENTRIES {
+                let address = base + index as u64 * PAGE as u64;
+                // SAFETY: validate_tree authenticated the exact retained L3
+                // and readonly verified the full aligned RO/NX alias.
+                let actual = unsafe { table.add(index).read_volatile() };
+                let wanted = if self.region.contains(address) {
+                    expected((address - self.region.base()) / PAGE as u64)?
+                } else {
+                    0
+                };
+                if actual != wanted {
+                    return Err(SvcError::Conflict);
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn parent_word(&self, parent: Parent) -> Result<u64, SvcError> {
         match parent {
             Parent::Root { root, index } => {

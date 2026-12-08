@@ -4,6 +4,23 @@ const PAGE: u64 = 4096;
 const HUGE: u64 = 256 * 1024 * 1024 * 1024 / PAGE;
 
 #[test]
+fn huge_retirement_and_completion_credits_depend_on_bounded_live_extents() {
+    let original = VirtualReservation::<8>::new(7, HUGE).unwrap();
+    assert_eq!(original.live_runs(), 1);
+    let split = original.removed(10..20).unwrap();
+    assert_eq!(split.live_runs(), 2);
+    let retired = split.retired();
+    assert_eq!(retired.live_runs(), 0);
+    assert_eq!(retired.active_pages(), 0);
+    assert_eq!(retired.start(), original.start());
+    assert_eq!(retired.pages(), original.pages());
+    assert!(!retired.owns(7));
+    assert!(!retired.owns(7 + HUGE - 1));
+    assert_eq!(retired.retired(), retired);
+    assert_eq!(original.active_pages(), HUGE);
+}
+
+#[test]
 fn huge_unbacked_reservation_has_bounded_metadata_and_no_page_records() {
     let region = VirtualReservation::<8>::new(0, HUGE).unwrap();
     let states = SparsePages::<u64, 8>::new();

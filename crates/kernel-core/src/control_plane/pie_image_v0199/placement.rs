@@ -21,6 +21,9 @@ const ANONYMOUS_LEAVES: u64 = (ANONYMOUS_WINDOW.end - ANONYMOUS_WINDOW.start) / 
 pub enum AnonymousGeometry {
     Legacy2MiB,
     Trial2GiBV1,
+    /// Fixed complete V8 reservation for the explicit bounded trial only.
+    /// This does not change ANONYMOUS_WINDOW or authorize a production grant.
+    BrowserTrial256GiBV1,
 }
 
 impl AnonymousGeometry {
@@ -28,6 +31,21 @@ impl AnonymousGeometry {
         match self {
             Self::Legacy2MiB => EL0_LEAF_BYTES,
             Self::Trial2GiBV1 => 2 << 30,
+            Self::BrowserTrial256GiBV1 => 256 << 30,
+        }
+    }
+
+    const fn window(self) -> Range<u64> {
+        match self {
+            Self::BrowserTrial256GiBV1 => (64 << 30)..(320 << 30),
+            _ => ANONYMOUS_WINDOW,
+        }
+    }
+
+    const fn alignment(self) -> u64 {
+        match self {
+            Self::BrowserTrial256GiBV1 => 4 << 30,
+            _ => EL0_LEAF_BYTES,
         }
     }
 }
@@ -43,11 +61,12 @@ pub struct AnonymousRegion {
 
 impl AnonymousRegion {
     pub fn new(geometry: AnonymousGeometry, base: u64) -> Result<Self, Error> {
-        if !base.is_multiple_of(EL0_LEAF_BYTES)
-            || !ANONYMOUS_WINDOW.contains(&base)
+        let window = geometry.window();
+        if !base.is_multiple_of(geometry.alignment())
+            || !window.contains(&base)
             || base
                 .checked_add(geometry.bytes())
-                .is_none_or(|end| end > ANONYMOUS_WINDOW.end)
+                .is_none_or(|end| end > window.end)
         {
             return Err(Error::Invalid);
         }
@@ -89,11 +108,11 @@ pub fn select_anonymous_region(
     draws: &[[u8; 8]],
     geometry: AnonymousGeometry,
 ) -> Result<AnonymousRegion, Error> {
-    let slots =
-        (ANONYMOUS_WINDOW.end - ANONYMOUS_WINDOW.start - geometry.bytes()) / EL0_LEAF_BYTES + 1;
+    let window = geometry.window();
+    let slots = (window.end - window.start - geometry.bytes()) / geometry.alignment() + 1;
     select(draws, |draw| {
         let index = slot(u64::from_le_bytes(*draw), slots)?;
-        AnonymousRegion::new(geometry, ANONYMOUS_WINDOW.start + index * EL0_LEAF_BYTES).ok()
+        AnonymousRegion::new(geometry, window.start + index * geometry.alignment()).ok()
     })
 }
 

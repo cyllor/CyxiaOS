@@ -86,7 +86,7 @@
       },
       {
         "path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
-        "sha256": "794a04ea45c8d07df938e6987e9adeab0d5d9fd2cce1b227e1780ee3ecd85b07"
+        "sha256": "cf9a19f9509f0b549c53004b49a8c11cc8aeaf624ffd7a717c71b6d7a34b4502"
       },
       {
         "path": "crates/kernel-core/src/frame_meta_v0199.rs",
@@ -105,8 +105,16 @@
         "sha256": "331fba9cfd21872cb116ef294b0a37c0382d4214267f6bf2f493a9e21703ea19"
       },
       {
+        "path": "crates/kernel-core/src/security/linux_vm.rs",
+        "sha256": "fbbd731bf2927350aea81ded113107dc91656158d4d138b7c6ae43f0a8a5afb3"
+      },
+      {
         "path": "crates/kernel-core/src/security/memory.rs",
-        "sha256": "30a45a614ce5fdd0ef6b0cb560afa136b8b0a2e6eb71729ed28a55b49664bc16"
+        "sha256": "95d5ab4af2311cc8899d419088e41e881c1f64a7712c48e112d05e11c9338208"
+      },
+      {
+        "path": "crates/kernel-core/src/security/memory/browser_layout.rs",
+        "sha256": "e4e16a06bbea8ab3de5bb1a2da77be2c2bc7704ce5f98d5efd9a8928e0553c1a"
       },
       {
         "path": "crates/kernel-core/src/security/memory/table_budget.rs",
@@ -114,7 +122,11 @@
       },
       {
         "path": "crates/kernel-core/src/security/memory/virtual_ranges.rs",
-        "sha256": "ad5d90b381fe4e9af50fd180fab5f43a401246c04a6f957bdb170e98ebefe609"
+        "sha256": "8af1ff39f815a6f0861e6e54f4962f0cb6cfb3e74c38a6bb153b63c5c4fcfacf"
+      },
+      {
+        "path": "crates/kernel-core/src/security/memory/vm_budget.rs",
+        "sha256": "668f6b40a08a10c8a87a94b7e18507e30651fc7023486f9366e4d008e7ea7fb9"
       },
       {
         "path": "crates/kernel-core/src/security/startup_catalog_v0199.rs",
@@ -126,7 +138,7 @@
       },
       {
         "path": "kernel/Cargo.toml",
-        "sha256": "fd3d2cc13a5309985c8fea399b3fca46a1f05f6166ef0d63d90775a5847e165e"
+        "sha256": "e9c48b6bc471349bcfc05744d9b401deec939ea7d86ecf285290bc7a1564139c"
       },
       {
         "path": "kernel/src/arch/aarch64/copy_window.rs",
@@ -138,7 +150,7 @@
       },
       {
         "path": "kernel/src/arch/aarch64/mod.rs",
-        "sha256": "4b91965cd3e318a6338a38f545adfc73b30b8848725ca21893878d3783a28ce7"
+        "sha256": "b54bcaf58ffc2d580830f48b08ff77da6515cd14423cc8ed82ce6e0631c4d61a"
       },
       {
         "path": "kernel/src/arch/aarch64/production/frames.rs",
@@ -146,7 +158,7 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business.rs",
-        "sha256": "0c298dae463c24ab77fa73d43d27ec729a5d3dbb011dfafedd922e753d6655ed"
+        "sha256": "de2bbe29fbb341ae8126f831b3ac3483c2f79503e9f0934ec128af74ddb4f1be"
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
@@ -162,11 +174,15 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-        "sha256": "ed8cff4c6d968fcef7797a5bed392578f7f30e607eff8ae4de2a3273c0bff806"
+        "sha256": "1d66639100f90ebc0cfa27fbbea4192bee6b612f185f5001ec0b6694d4194b03"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs",
+        "sha256": "20e430869eee14a122d917032cedbbb9a5d5968a32e12ef66cc72dd2da82c1d9"
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
-        "sha256": "674c2049b5e90bbb4ada46be9b5b0397bb66920e34f96b79836bcc8859b4f069"
+        "sha256": "538ad4d4dbdd2b1ec9eaa670c5d54f065d61f7d93754820fcf437b460b63f03c"
       },
       {
         "path": "kernel/src/arch/aarch64/table_window.rs",

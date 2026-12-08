@@ -61,6 +61,21 @@ impl<const RUNS: usize> VirtualReservation<RUNS> {
         self.active_page_count
     }
 
+    /// Bounded completion obligations depend on live extents, not VA size.
+    pub fn live_runs(&self) -> usize {
+        self.runs.iter().filter(|run| run.is_some()).count()
+    }
+
+    /// Clear only the interval metadata after the native owner has proved all
+    /// PTE/TLB/frame responsibilities ended. This is not physical retirement.
+    /// The original reservation identity and dimensions remain unchanged.
+    pub fn retired(&self) -> Self {
+        let mut retired = *self;
+        retired.active_page_count = 0;
+        retired.runs = [None; RUNS];
+        retired
+    }
+
     pub fn owns(&self, absolute_page: u64) -> bool {
         absolute_page
             .checked_sub(self.start_page)

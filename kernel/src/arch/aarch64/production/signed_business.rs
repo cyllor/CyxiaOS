@@ -252,7 +252,9 @@ pub(super) fn addresses(
             #[cfg(cyxia_business_task_services)]
             anonymous: (index + 1 == GROUP_CPU)
                 .then(|| {
-                    let geometry = if cfg!(feature = "v0303-vm-table-trial") {
+                    let geometry = if cfg!(feature = "v0303-browser-vm-trial") {
+                        placement::AnonymousGeometry::BrowserTrial256GiBV1
+                    } else if cfg!(feature = "v0303-vm-table-trial") {
                         placement::AnonymousGeometry::Trial2GiBV1
                     } else {
                         placement::AnonymousGeometry::Legacy2MiB

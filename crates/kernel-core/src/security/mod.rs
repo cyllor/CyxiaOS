@@ -63,6 +63,8 @@ pub use file_media_unified_v1::request_store as snapshot_request_store_v1;
 
 pub mod ipc_receive_v3;
 
+pub mod linux_vm;
+
 pub mod file_structure_v1;
 
 pub mod recovery_proof_store;

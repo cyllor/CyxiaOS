@@ -446,6 +446,8 @@ fn stop_failed(code: u64) -> ! {
 /// IRQ singleton or CPU0 user scheduler is touched by a secondary CPU.
 pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqArrival>) {
     let slot = cpu::slot();
+    #[cfg(feature = "v0303-window-selftest")]
+    crate::machine::window_selftest::observe_dispatch(frame, kind);
     #[cfg(any(cyxia_business_package, cyxia_resident_net))]
     if slot != 0 && matches!(kind, 8 | 9) {
         verify_business_trap(slot, frame, kind);
@@ -756,6 +758,8 @@ fn bring_up_production(info: &BootInfo) {
         "terminal stop requires every booted CPU"
     );
     report("SMP_BOOT_OK", count as u64, online, 0);
+    #[cfg(feature = "v0303-window-selftest")]
+    crate::machine::window_selftest::run(info);
     #[cfg(any(
         feature = "v020-panic-stop-selftest",
         feature = "v0302-resident-stop-selftest"

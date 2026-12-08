@@ -5,8 +5,16 @@ on:
     branches: ['work/v0303-*', 'work/v0302-unified-cpu-refactor']
     paths:
       - 'ports/chromium/**'
-      - 'docs/implementation/v0303-chromium-window-maintenance.md'
-      - 'docs/implementation/evidence/chromium-maintenance-window-r7/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'kernel/build.rs'
+      - 'kernel/build/**'
+      - 'crates/driver-virtio/**'
+      - 'tools/cdcf_*.py'
+      - 'docs/implementation/v0303-chromium-*.md'
+      - 'docs/implementation/evidence/chromium-*/**'
       - 'tools/chromium_*.py'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/chromium_sandbox_flow_harness.cc.in'
@@ -14,6 +22,8 @@ on:
       - 'tests/host/chromium_native_vm_harness.rs.in'
       - 'tests/host/chromium_page_tables_harness.rs.in'
       - 'tests/host/chromium_window_maintenance_harness.rs.in'
+      - 'crates/kernel-core/src/security/mod.rs'
+      - 'crates/kernel-core/src/security/linux_vm.rs'
       - 'crates/kernel-core/src/security/memory.rs'
       - 'crates/kernel-core/src/security/memory/**'
       - 'crates/arch-aarch64/src/entry.S'
@@ -43,6 +53,10 @@ on:
       - 'kernel/src/arch/aarch64/table_window.rs'
       - 'kernel/src/arch/aarch64/window_path.rs'
       - 'kernel/src/arch/aarch64/window_maintenance*'
+      - 'kernel/src/arch/aarch64/window_selftest*'
+      - 'kernel/src/arch/aarch64/smp.rs'
+      - 'kernel/src/arch/aarch64/panic_stop.rs'
+      - 'kernel/src/arch/aarch64/panic_stop/**'
       - 'kernel/src/arch/aarch64/copy_window.rs'
       - 'kernel/src/arch/aarch64/mod.rs'
       - 'kernel/src/arch/aarch64/boot.rs'
@@ -54,6 +68,14 @@ on:
       - 'kernel/src/arch/aarch64/production/signed_business/file_owner.rs'
       - 'tools/test_v19_native_security_source.py'
       - 'tools/check_chromium_window_maintenance.py'
+      - 'tools/verify_chromium_window_native.py'
+      - 'tools/test_verify_chromium_window_native.py'
+      - 'tools/qmp_stdio.py'
+      - 'tools/test_qmp_stdio.py'
+      - 'tools/run_qemu.py'
+      - 'tools/v020_production_qemu.py'
+      - 'tools/verify_v020_panic_stop.py'
+      - 'tools/verify_smp.py'
       - 'tools/check_v0199_el1_vectors.py'
       - 'tools/test_check_v0199_el1_vectors.py'
       - 'tools/check_v0199_el1_fp.py'
@@ -65,8 +87,16 @@ on:
   pull_request:
     paths:
       - 'ports/chromium/**'
-      - 'docs/implementation/v0303-chromium-window-maintenance.md'
-      - 'docs/implementation/evidence/chromium-maintenance-window-r7/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'kernel/build.rs'
+      - 'kernel/build/**'
+      - 'crates/driver-virtio/**'
+      - 'tools/cdcf_*.py'
+      - 'docs/implementation/v0303-chromium-*.md'
+      - 'docs/implementation/evidence/chromium-*/**'
       - 'tools/chromium_*.py'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/chromium_sandbox_flow_harness.cc.in'
@@ -74,6 +104,8 @@ on:
       - 'tests/host/chromium_native_vm_harness.rs.in'
       - 'tests/host/chromium_page_tables_harness.rs.in'
       - 'tests/host/chromium_window_maintenance_harness.rs.in'
+      - 'crates/kernel-core/src/security/mod.rs'
+      - 'crates/kernel-core/src/security/linux_vm.rs'
       - 'crates/kernel-core/src/security/memory.rs'
       - 'crates/kernel-core/src/security/memory/**'
       - 'crates/arch-aarch64/src/entry.S'
@@ -103,6 +135,10 @@ on:
       - 'kernel/src/arch/aarch64/table_window.rs'
       - 'kernel/src/arch/aarch64/window_path.rs'
       - 'kernel/src/arch/aarch64/window_maintenance*'
+      - 'kernel/src/arch/aarch64/window_selftest*'
+      - 'kernel/src/arch/aarch64/smp.rs'
+      - 'kernel/src/arch/aarch64/panic_stop.rs'
+      - 'kernel/src/arch/aarch64/panic_stop/**'
       - 'kernel/src/arch/aarch64/copy_window.rs'
       - 'kernel/src/arch/aarch64/mod.rs'
       - 'kernel/src/arch/aarch64/boot.rs'
@@ -114,6 +150,14 @@ on:
       - 'kernel/src/arch/aarch64/production/signed_business/file_owner.rs'
       - 'tools/test_v19_native_security_source.py'
       - 'tools/check_chromium_window_maintenance.py'
+      - 'tools/verify_chromium_window_native.py'
+      - 'tools/test_verify_chromium_window_native.py'
+      - 'tools/qmp_stdio.py'
+      - 'tools/test_qmp_stdio.py'
+      - 'tools/run_qemu.py'
+      - 'tools/v020_production_qemu.py'
+      - 'tools/verify_v020_panic_stop.py'
+      - 'tools/verify_smp.py'
       - 'tools/check_v0199_el1_vectors.py'
       - 'tools/test_check_v0199_el1_vectors.py'
       - 'tools/check_v0199_el1_fp.py'
@@ -244,6 +288,18 @@ jobs:
             2>&1 | tee artifacts/chromium-ci/window-maintenance.log
           python3 -B -m unittest -v tools.test_check_v0199_el1_vectors tests.host.test_elf \
             2>&1 | tee artifacts/chromium-ci/vector-oracle.log
+      - name: Check bounded browser layout and Linux VM candidate semantics
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" python3 -B -m unittest -v \
+            tests.host.test_chromium_browser_vm tests.host.test_chromium_linux_vm \
+            2>&1 | tee artifacts/chromium-ci/browser-linux-vm.log
+      - name: Reject invalid native-window evidence and exercise QMP pipe deadlines
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tools.test_verify_chromium_window_native tools.test_qmp_stdio \
+            2>&1 | tee artifacts/chromium-ci/native-window-oracle.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -489,6 +545,63 @@ jobs:
               'guest_execution': False, 'fixture_authority': 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'}, indent=2) + '\n')
           PY
           sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
+      - name: Compile the real Linux VM candidate in ordinary and KASLR configurations
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          python3 -B - <<'PY_CHECK_FIXTURE'
+          import json
+          from pathlib import Path
+          fixture = json.loads(Path('artifacts/chromium-native/file-owner-fixture.json').read_text())
+          if (fixture['status'] != 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'
+                  or not fixture['with_task_services'] or not fixture['with_file_owner']
+                  or fixture['lifecycle_package_signature'] != 'NOT_CREATED'
+                  or fixture['boot_authorized'] or fixture['guest_execution']):
+              raise ValueError('Linux VM compilation requires the bounded compile-only task/file fixture')
+          PY_CHECK_FIXTURE
+          for profile in linux-vm linux-vm-kaslr; do
+            if [[ "$profile" = linux-vm-kaslr ]]; then
+              export RUSTFLAGS='-C relocation-model=pic -C code-model=small'
+              features=v0303-linux-vm-trial,v020-el1-kaslr
+            else
+              unset RUSTFLAGS
+              features=v0303-linux-vm-trial
+            fi
+            CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$PWD/artifacts/chromium-native/file-owner-fixture/catalog" \
+              cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+                --features "$features" --message-format=json-render-diagnostics \
+                > "artifacts/chromium-native/$profile-build.jsonl" 2> "artifacts/chromium-native/$profile-build.log"
+            cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel "artifacts/chromium-native/$profile.elf"
+            python3 -B - "$profile" <<'PY_CHECK_LINUX'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          profile = sys.argv[1]
+          root = Path('artifacts/chromium-native')
+          rows = [json.loads(line) for line in (root / (profile + '-build.jsonl')).read_text().splitlines()]
+          cfgs = {cfg for row in rows if row.get('reason') == 'build-script-executed'
+                  and 'cyxia-kernel' in row.get('package_id', '') for cfg in row['cfgs']}
+          expected = {'cyxia_startup_catalog', 'cyxia_signed_resident', 'cyxia_business_package',
+                      'cyxia_business_task_services', 'cyxia_file_owner_package'}
+          binaries = [row for row in rows if row.get('reason') == 'compiler-artifact'
+                      and row.get('target', {}).get('name') == 'cyxia-kernel' and row.get('executable')]
+          required = {'v0303-linux-vm-trial', 'v0303-browser-vm-trial', 'v0303-vm-table-trial',
+                      'v0302-candidate', 'prototype-memory'}
+          actual = set(binaries[0]['features']) if len(binaries) == 1 else set()
+          if (not expected.issubset(cfgs) or 'cyxia_lifecycle_package_signature' in cfgs
+                  or not required.issubset(actual)
+                  or ('v020-el1-kaslr' in actual) != (profile == 'linux-vm-kaslr')
+                  or actual & {'v020-production-diagnostic', 'v0303-window-selftest'}):
+              raise ValueError('Actual Linux VM artifact changed its consumer/profile/authorization boundary')
+          elf = root / (profile + '.elf')
+          (root / (profile + '-coverage.json')).write_text(json.dumps({
+              'expected_cfgs': sorted(expected), 'actual_cfgs': sorted(cfgs),
+              'features': sorted(actual), 'rustflags': os.environ.get('RUSTFLAGS', ''),
+              'elf_sha256': hashlib.sha256(elf.read_bytes()).hexdigest(),
+              'linux_loader_enrolled': False, 'business_consumer_reachability_proven': False,
+              'guest_execution': False, 'fixture_authority': 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'}, indent=2) + '\n')
+          PY_CHECK_LINUX
+          done
+          sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
       - name: Check linked maintenance transitions and terminal vectors
         run: |
           set -euo pipefail
@@ -510,4 +623,73 @@ jobs:
             artifacts/chromium-native/fixture/
             artifacts/chromium-native/static-fixture/
             artifacts/chromium-native/file-owner-fixture/
+          retention-days: 14
+
+  native-window:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bind source and install the fixed native Rust toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/chromium-window-native-tools
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD HEAD^{tree} > artifacts/chromium-window-native-tools/source.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update \
+            --target aarch64-unknown-none-softfloat
+          rustc -vV > artifacts/chromium-window-native-tools/rustc.txt
+          cargo fetch --locked
+      - name: Build the pinned AArch64 QEMU source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config \
+            libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv
+          qemu_source="$RUNNER_TEMP/chromium-window-qemu-source"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qemu_source"
+          test "$(git -C "$qemu_source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$qemu_source" rev-parse HEAD > artifacts/chromium-window-native-tools/qemu-source.txt
+          (
+            cd "$qemu_source"
+            ./configure --target-list=aarch64-softmmu --enable-slirp --disable-docs \
+              --disable-gtk --disable-sdl --disable-opengl --disable-werror \
+              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/chromium-window-native-tools/configure.log"
+            ninja -C build qemu-system-aarch64 \
+              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/chromium-window-native-tools/build.log"
+          )
+          "$qemu_source/build/qemu-system-aarch64" --version > artifacts/chromium-window-native-tools/qemu.txt
+          sha256sum "$qemu_source/build/qemu-system-aarch64" > artifacts/chromium-window-native-tools/qemu.sha256
+      - name: Run all eight isolated window fixtures on one and four CPUs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export PATH="$RUNNER_TEMP/chromium-window-qemu-source/build:$PATH"
+          sha256sum -c artifacts/chromium-window-native-tools/qemu.sha256
+          qemu_digest="$(cut -d' ' -f1 artifacts/chromium-window-native-tools/qemu.sha256)"
+          RUSTC="$(rustup which rustc)" python3 -B tools/chromium_window_native_ci.py \
+            --output artifacts/chromium-window-native --qemu-sha256 "$qemu_digest" \
+            2>&1 | tee artifacts/chromium-window-native-tools/matrix.log
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('artifacts/chromium-window-native/summary.json').read_text())
+          if (report['status'] != 'PASS' or report['proof_class'] != 'RUNTIME_QEMU'
+                  or report['native_runs'] != 16 or len(report['configurations']) != 8
+                  or not report['inputs_unchanged'] or report['formal_verdict']
+                  or report['table_frame_reclamation_proven']
+                  or report['browser_execution'] != 'NOT_RUN'
+                  or report['real_hardware_validation'] != 'NOT_RUN'):
+              raise ValueError('Native window matrix changed the bounded runtime evidence scope')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: chromium-window-native-${{ github.sha }}
+          path: |
+            artifacts/chromium-window-native-tools/
+            artifacts/chromium-window-native/
+          if-no-files-found: error
           retention-days: 14

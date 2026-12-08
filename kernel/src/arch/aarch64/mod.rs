@@ -25,21 +25,26 @@ pub(crate) mod table_window;
 #[cfg(any(
     cyxia_startup_catalog,
     cyxia_business_package,
-    feature = "v020-production-diagnostic"
+    feature = "v020-production-diagnostic",
+    feature = "v0303-window-selftest"
 ))]
 mod window_maintenance;
 #[cfg(any(
     cyxia_startup_catalog,
     cyxia_business_package,
-    feature = "v020-production-diagnostic"
+    feature = "v020-production-diagnostic",
+    feature = "v0303-window-selftest"
 ))]
 mod window_maintenance_arch;
 #[cfg(any(
     cyxia_startup_catalog,
     cyxia_business_package,
-    feature = "v020-production-diagnostic"
+    feature = "v020-production-diagnostic",
+    feature = "v0303-window-selftest"
 ))]
 mod window_path;
+#[cfg(feature = "v0303-window-selftest")]
+pub(crate) mod window_selftest;
 #[cfg(any(
     feature = "v020-production-signed-resident",
     all(

@@ -1,4 +1,4 @@
-"""Run actual native VM metadata/reserve/map/fault methods with bounded seams.
+"""Run actual native VM metadata/reserve/map/fault/unmap/retire methods with bounded seams.
 
 The reservation and sparse-page implementation is included from kernel-core.
 Native structs, constants and method bodies are extracted verbatim on every run.
@@ -67,11 +67,20 @@ def harness_source():
     methods = (
         "pub(super) fn possesses(", "pub(super) fn contains(", "fn slot(",
         "fn region(", "fn retry(", "fn record(", "fn active_pages(",
-        "fn reserve_receipt(", "fn available(", "fn choose(",
+        "fn reserve_receipt(", "fn reserve_completion(", "fn available(", "fn choose(",
+        "fn subject(", "fn browser_trial(", "fn usage(", "fn preflight_budget(",
+        "fn completion_runs(", "fn check_mapping_range(", "fn reserve_owned(",
         "pub(super) fn reserve(", "pub(super) fn map(",
         "fn mapping(&self,", "pub(super) fn fault(", "fn retained_table_pages(&self)",
+        "pub(super) fn unmap(", "fn unmap_owned(", "fn unmap_request(",
+        "pub(super) fn advance_unmap(", "fn validate_leaves(", "fn drop_page(",
+        "pub(super) fn retire(",
     )
     replacements = {
+        "// ACTUAL_IDENTITY": "\n".join(block((CORE / "control_plane/mod.rs").read_text(), signature, True)
+            for signature in ("pub struct Identity {", "impl Identity {")),
+        "// ACTUAL_LINUX_CORE": f"#[path = {json.dumps(str(CORE / 'security/linux_vm.rs'))}] pub mod linux_vm;",
+        "// ACTUAL_LINUX_OWNER": "mod linux {\n" + (NATIVE.parent / "task_vm/linux.rs").read_text() + "\n}",
         "// ACTUAL_SECURITY_ERROR": block(
             (CORE / "security/mod.rs").read_text(), "pub enum Error {", True),
         "// ACTUAL_RPC_ERROR": block(
@@ -87,7 +96,7 @@ def harness_source():
             declaration(BUSINESS.read_text(), "PAGE"),
             declaration(services, "OWNED_PAGE_SLOT"),
             *(declaration(native, name) for name in (
-                "MAX_PAGES", "REGION_SLOTS", "REGION_CAP", "RECEIPTS", "REPLY_BYTES")),
+                "MAX_PAGES", "REGION_SLOTS", "REGION_CAP", "RECEIPTS", "REPLY_BYTES", "VM_METADATA_LIMIT_BYTES")),
         ]),
         "// ACTUAL_IDENTITIES": "\n".join(
             block(frame_meta, signature, True) for signature in (
@@ -141,7 +150,10 @@ def execute(source, name, filters=()):
                 NATIVE, SERVICES, BUSINESS, CORE / "frame_meta_v0199.rs",
                 CORE / "security/mod.rs", CORE / "control_plane/control_rpc_v1.rs",
                 CORE / "control_plane/pie_image_v0199/placement.rs", CORE / "control_plane/pie_image_v0199.rs", VIRTUAL,
-                VIRTUAL.with_suffix("") / "tests.rs", TEMPLATE, Path(__file__), ROOT / "tools/doctor.py",
+                VIRTUAL.with_suffix("") / "tests.rs", CORE / "security/linux_vm.rs",
+                CORE / "security/memory/vm_budget.rs", CORE / "security/memory/browser_layout.rs",
+                CORE / "security/memory/transitions.rs", NATIVE.parent / "task_vm/linux.rs",
+                TEMPLATE, Path(__file__), ROOT / "tools/doctor.py",
             )
             receipt = {
                 "kind": "HOST_ACTUAL_NATIVE_VM_WITH_COUNTED_EFFECT_SEAMS",
@@ -154,7 +166,7 @@ def execute(source, name, filters=()):
                 "fixed_root_sealing_executed": False,
                 "pte_markers_are_sparse_host_seams": True,
                 "fault_method_executed_with_counted_seams": result is not None and not filters,
-                "unmap_retire_methods_executed": False,
+                "unmap_retire_methods_executed": result is not None and not filters,
                 "input_sha256": {str(item.relative_to(ROOT)): hashlib.sha256(item.read_bytes()).hexdigest()
                                  for item in inputs},
                 "harness_sha256": hashlib.sha256(source.encode()).hexdigest(),
@@ -201,6 +213,18 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "lazy_fault_requires_actual_missing_level_and_prepares_one_data_page",
             "eager_fault_reuses_reserved_path_and_rejects_missing_parent_level",
             "retained_table_pages_include_eager_and_mapped_anchor_relative_claims_once",
+            "linux_large_none_activate_read_fault_and_sparse_unmap_use_native_owner",
+            "linux_pending_unmap_keeps_native_request_and_prevents_new_effects",
+            "linux_hole_noop_receipt_does_not_unmap_later_va_reuse",
+            "linux_mprotect_unbacked_subrange_preserves_neighbor_permissions",
+            "linux_native_selector_and_foreign_context_cannot_change_permissions",
+            "linux_hint_fallback_fixed_collision_and_cross_extent_are_checked_before_effects",
+            "linux_fixed_zero_and_unaligned_internal_calls_have_no_effect",
+            "browser_guard_checks_cover_native_owned_map_and_linux_activation",
+            "browser_virtual_and_real_commitment_limits_remain_independent",
+            "native_sparse_retirement_preserves_unexpected_leaf_fail_stop_and_bounded_work",
+            "browser_completion_reserve_tracks_extents_and_keeps_final_unmap_capacity",
+            "native_owner_budget_denials_precede_admission_and_frame_allocation",
         ):
             self.assertIn(f"::{case} ... ok", result.stdout)
 
@@ -230,6 +254,20 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "--exact", "production::tests::fault_refusals_remove_empty_sparse_rows"))
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("failed fault leaked an empty sparse slot", result.stdout + result.stderr)
+
+    def test_negative_control_linux_fixed_zero_is_detected(self):
+        source = harness_source()
+        original = (
+            "            if hint == 0 || !hint.is_multiple_of(PAGE as u64) {\n"
+            "                return Err(LinuxError::Invalid);\n"
+            "            }"
+        )
+        self.assertEqual(source.count(original), 1)
+        result = execute(source.replace(original, "// removed fixed-address preflight"),
+                         "negative-linux-fixed-zero", ("--exact",
+                         "production::tests::linux_fixed_zero_and_unaligned_internal_calls_have_no_effect"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("fixed zero/unaligned call must not select a new address", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
