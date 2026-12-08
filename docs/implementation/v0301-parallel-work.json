@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0302-unified-cpu-refactor",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "1efa40872422c6c242475efabad948b56a82361d",
+  "base_sha": "6c3899fc0e9536d385507f19fbfa556a02b74888",
   "design_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R184: exact V302 source 1efa40872422c6c242475efabad948b56a82361d tree 4c7ded7601c258e316be3072172c114724f2c237; only R157 CPU package is rebound by this proposal; all other package bindings and historical checkpoints retain their own design/source identities; no implicit grant.",
+  "head_binding": "R224: exact V302 source 6c3899fc0e9536d385507f19fbfa556a02b74888 tree 04ede22f0c69dce07ea69b1fbb858858ecb50cd1; new isolated IPC auxiliary checker assignment only after ledger PR merge and applicable checks. All prior package bindings retain their own identities; no implicit grant.",
   "global_prohibitions": [
     "No public repository write or duplicate CI by workers; existing private candidate handoff exception is unchanged",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -3480,6 +3480,40 @@
         },
         "private_ref": null
       }
+    },
+    {
+      "package_id": "R224-IPC-V302-RIGHTS-RECEIPT-PARSER-01",
+      "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+      "role": "IPC 通知机制",
+      "base_sha": "6c3899fc0e9536d385507f19fbfa556a02b74888",
+      "base_tree": "04ede22f0c69dce07ea69b1fbb858858ecb50cd1",
+      "design_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
+      "design_refs": "F04 §8.5; F15 original 安§0.9, Judge-S v2, §11.9 (auxiliary evidence integrity, not a formal verdict)",
+      "authority_objects": [
+        "auxiliary native rights receipt parser only; no product IPC, resource or authorization authority"
+      ],
+      "existing_files": [
+        "tools/os_signal_restart.py"
+      ],
+      "new_files": [
+        "tools/test_os_signal_restart.py"
+      ],
+      "file_whitelist": [
+        "tools/os_signal_restart.py",
+        "tools/test_os_signal_restart.py"
+      ],
+      "shared_interface_version": "Existing source output and Python checker; no ABI/schema change or formal proof freeze",
+      "dependencies": [],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Independently reproduce malformed and ambiguous resource receipt acceptance against exact public source. Correct only the receipt parser and add independent regression tests: full token parsing, no duplicate keys (including equal duplicates), malformed numbers and embedded names rejected, required fields retained, valid current producer output and existing checks preserved. Verify all actual producer field forms and run adjacent host regressions. Reuse previously completed candidate only after exact original bytes, base, and applicability are checked; no private input or evidence copied to public files. No product code, ABI, allocation, scheduling, budgets, formal verdict or workflow changes. Main coordinates applicable Actions and reviews the candidate before any integration. Native execution and resource leak verdict are separate.",
+      "activation": "Effective only after this exact ledger merges via standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and latest compatible HEAD/tree, existing file preimage, new file absence, sole owner and no competing candidate or dependency are rechecked. Otherwise read-only. The separate D05 package retains its existing scope and authorization conditions.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tools/os_signal_restart.py": "d91ff74b6b5afce060acf809be2bd374f40ca557"
+        },
+        "private_ref": null
+      }
     }
   ],
   "dependency_dag": [
@@ -5349,5 +5383,40 @@
       }
     ],
     "formal_gates": "unchanged; no new Verdict or G1 freeze"
+  },
+  "r224_dispatch_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "source_head": "6c3899fc0e9536d385507f19fbfa556a02b74888",
+    "source_tree": "04ede22f0c69dce07ea69b1fbb858858ecb50cd1",
+    "previous_ledger_blob": "88430e66832838374be9ec350ca856a421182410",
+    "previous_root_base": "1efa40872422c6c242475efabad948b56a82361d",
+    "previous_head_binding": "R184: exact V302 source 1efa40872422c6c242475efabad948b56a82361d tree 4c7ded7601c258e316be3072172c114724f2c237; only R157 CPU package is rebound by this proposal; all other package bindings and historical checkpoints retain their own design/source identities; no implicit grant.",
+    "prior_package_count": 90,
+    "prior_dependency_edges": 68,
+    "new_package": "R224-IPC-V302-RIGHTS-RECEIPT-PARSER-01",
+    "conditional_queue": [
+      {
+        "order": 1,
+        "package": "R224-IPC-V302-RIGHTS-RECEIPT-PARSER-01",
+        "condition": "Ledger merged + applicable CI + exact preimage and sole owner; auxiliary parser and independent regression only."
+      },
+      {
+        "order": 2,
+        "packages": [
+          "R157-IPC-V302-D05-EFFECT-PORT-01",
+          "R157-NET-V302-TCP-RETIREMENT-PORT-01"
+        ],
+        "condition": "Retain prior activation rules; verify complete candidates and current dependencies before work."
+      },
+      {
+        "order": 3,
+        "packages": [
+          "R164-PHYS-V302-ANON-REVOKE-CUSTODY-01",
+          "R164-AI-V302-PROCESS-HOTPATH-01"
+        ],
+        "condition": "Retain prior activation rules; reconcile shared authority, preimages and outstanding candidate conflicts; no new grant."
+      }
+    ],
+    "formal_gates": "unchanged; no new verdict or G1 freeze"
   }
 }
