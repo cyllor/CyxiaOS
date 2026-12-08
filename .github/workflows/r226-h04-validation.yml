@@ -1,0 +1,55 @@
+name: Bounded H04 legacy trace diagnostic
+on:
+  push:
+    branches: ['work/r226-h04-validation']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+jobs:
+  h04-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6c3899fc0e9536d385507f19fbfa556a02b74888
+          persist-credentials: false
+      - name: Verify source and prepare locked host toolchain
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 6c3899fc0e9536d385507f19fbfa556a02b74888
+          test "$(git rev-parse HEAD^{tree})" = 04ede22f0c69dce07ea69b1fbb858858ecb50cd1
+          test -z "$(git status --porcelain)"
+          mkdir -p artifacts/h04
+          git rev-parse HEAD HEAD^{tree} > artifacts/h04/source.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update
+          rustc -Vv > artifacts/h04/rustc.txt
+          cargo -V > artifacts/h04/cargo.txt
+          cargo fetch --locked
+      - name: Build bounded legacy harness
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/h04-target"
+          cargo build --locked --offline -p cyxia-kernel-core --no-default-features --target x86_64-unknown-linux-gnu --example v0199_h04_model_check 2>&1 | tee artifacts/h04/build.log
+          cp "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/debug/examples/v0199_h04_model_check" artifacts/h04/harness
+          sha256sum artifacts/h04/harness > artifacts/h04/harness.sha256
+      - name: Execute bounded host trace
+        run: |
+          set -euo pipefail
+          sha256sum -c artifacts/h04/harness.sha256
+          artifacts/h04/harness > artifacts/h04/observed.tsv 2> artifacts/h04/harness.stderr
+          sha256sum artifacts/h04/observed.tsv > artifacts/h04/observed.sha256
+      - name: Independently check legacy trace (not formal acceptance)
+        run: |
+          set -euo pipefail
+          sha256sum -c artifacts/h04/harness.sha256
+          sha256sum -c artifacts/h04/observed.sha256
+          python3 -B tools/check_v0199_h04_model.py --observed artifacts/h04/observed.tsv --harness artifacts/h04/harness --output artifacts/h04/summary.json 2>&1 | tee artifacts/h04/checker.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: h04-host-trace
+          path: artifacts/h04/
+          retention-days: 7
