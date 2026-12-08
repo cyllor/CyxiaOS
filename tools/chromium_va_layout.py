@@ -1,0 +1,209 @@
+"""Bounded V8 range analysis, never a native VM or browser admission grant.
+
+Dimensions are checked against compiled upstream-header measurements by the
+source tests. This module does integer range analysis only. The current native
+owner has a small aperture and page quota, and the complete browser layout,
+runtime, accounting and security contracts remain unbound.
+"""
+from __future__ import annotations
+
+import hashlib
+
+
+REFERENCE_SOURCES = frozenset((
+    "crates/arch-aarch64/src/entry.S",
+    "crates/kernel-core/src/control_plane/pie_image_v0199.rs",
+    "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
+    "kernel/src/arch/aarch64/production/signed_business.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
+))
+
+
+class LayoutError(ValueError):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise LayoutError(message)
+
+
+def uint(value, name, *, positive=False, maximum=(1 << 64) - 1):
+    require(type(value) is int and int(positive) <= value <= maximum,
+            "Invalid finite integer: " + name)
+    return value
+
+
+def validate_dimensions(value):
+    keys = ("sandbox_size_bytes", "guard_each_bytes", "additional_trailing_guard_bytes",
+            "alignment_bytes", "pointer_compression_cage_bytes", "pointer_shift",
+            "full_reservation_bytes", "access_masks")
+    require(isinstance(value, dict) and set(value) == set(keys), "Unexpected V8 dimension fields")
+    for key in keys[:-1]:
+        uint(value[key], key, positive=key not in ("additional_trailing_guard_bytes", "pointer_shift"))
+    require(type(value["access_masks"]) is bool, "Access-mask selection must be boolean")
+    size, align = value["sandbox_size_bytes"], value["alignment_bytes"]
+    require(size & (size - 1) == 0 and align & (align - 1) == 0, "Size and alignment must be powers of two")
+    require(value["pointer_shift"] < 64 and size == 1 << (64 - value["pointer_shift"]),
+            "Sandboxed-pointer encoding differs from sandbox size")
+    require(value["pointer_compression_cage_bytes"] == align and align <= size,
+            "Pointer-compression cage must match the pinned cage alignment and fit inside sandbox")
+    require(all(value[key] % align == 0 for key in (
+        "sandbox_size_bytes", "guard_each_bytes", "additional_trailing_guard_bytes")),
+        "Sandbox and guards must preserve reservation alignment")
+    total = size + 2 * value["guard_each_bytes"] + value["additional_trailing_guard_bytes"]
+    require(total < 1 << 64 and total == value["full_reservation_bytes"], "Full reservation formula mismatch")
+    return value
+
+
+def interval(value, name, limit, page):
+    require(isinstance(value, list) and len(value) == 2, "Invalid range: " + name)
+    start, end = value
+    uint(start, name + ".start", maximum=limit)
+    uint(end, name + ".end", maximum=limit)
+    require(start < end and start % page == 0 and end % page == 0, "Invalid page-aligned range: " + name)
+    return start, end
+
+
+def evaluate(dimensions, reference):
+    d = validate_dimensions(dimensions)
+    require(isinstance(reference, dict), "Expected reference backend object")
+    bits = uint(reference.get("user_va_bits"), "user_va_bits", positive=True, maximum=63)
+    page = uint(reference.get("page_bytes"), "page_bytes", positive=True)
+    require(page & (page - 1) == 0 and d["alignment_bytes"] % page == 0, "Invalid reference page size")
+    limit = 1 << bits
+    start, end = interval(reference.get("anonymous_placement_window"), "anonymous_placement_window", limit, page)
+    windows = reference.get("excluded_windows")
+    require(isinstance(windows, list) and len(windows) <= 256, "Excluded ranges must be bounded")
+    free = [(start, end)]
+    for window in windows:
+        require(isinstance(window, dict) and isinstance(window.get("owner"), str), "Missing excluded-range owner")
+        low, high = interval(window.get("range"), window["owner"], limit, page)
+        next_free = []
+        for left, right in free:
+            if high <= left or low >= right:
+                next_free.append((left, right))
+            else:
+                if left < low:
+                    next_free.append((left, low))
+                if high < right:
+                    next_free.append((high, right))
+        free = next_free
+    align, total = d["alignment_bytes"], d["full_reservation_bytes"]
+    candidates = []
+    for left, right in free:
+        first = (left + align - 1) // align * align
+        if first + total <= right:
+            last = (right - total) // align * align
+            candidates.append({"first_base": first, "last_base": last, "step_bytes": align,
+                               "count": (last - first) // align + 1})
+    count = sum(item["count"] for item in candidates)
+    first = candidates[0]["first_base"] if candidates else None
+    regions = None
+    if first is not None:
+        sandbox = first + d["guard_each_bytes"]
+        sandbox_end = sandbox + d["sandbox_size_bytes"]
+        regions = {"reservation": [first, first + total], "front_guard": [first, sandbox],
+                   "sandbox": [sandbox, sandbox_end],
+                   "pointer_compression_cage": [sandbox, sandbox + d["pointer_compression_cage_bytes"]],
+                   "trailing_guard": [sandbox_end, first + total]}
+    backend = reference.get("current_backend")
+    require(isinstance(backend, dict), "Missing current native backend capacity")
+    for field in ("aperture_bytes", "max_reserved_pages", "max_anonymous_committed_pages",
+                  "max_owned_page_set_pages", "region_slots", "receipt_slots"):
+        uint(backend.get(field), field, positive=True)
+    reserved = backend["max_reserved_pages"] * page
+    anonymous = backend["max_anonymous_committed_pages"] * page
+    owned = backend["max_owned_page_set_pages"] * page
+    require(max(reserved, anonymous + owned, backend["aperture_bytes"]) < 1 << 64,
+            "Backend capacity overflow")
+    blockers = []
+    if total > limit:
+        blockers.append("RESERVATION_EXCEEDS_USER_VA")
+    if count == 0:
+        blockers.append("NO_ALIGNED_PLACEMENT_IN_WINDOW")
+    if total > backend["aperture_bytes"]:
+        blockers.append("RESERVATION_EXCEEDS_ACTIVE_APERTURE")
+    if total > reserved:
+        blockers.append("RESERVATION_EXCEEDS_CURRENT_VM_QUOTA")
+    # These cannot be cleared by widening a number or supplying a JSON PASS.
+    # Replacing this static analyzer with native acceptance needs new evidence.
+    blockers.extend(("COMPLETE_BROWSER_LAYOUT_UNBOUND", "ASLR_REQUIREMENTS_UNBOUND",
+                     "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND",
+                     "NATIVE_LINUX_VM_CONTRACT_UNBOUND", "NATIVE_PROCESS_SANDBOX_UNBOUND",
+                     "NATIVE_JIT_PUBLICATION_UNBOUND"))
+    return {
+        "kind": "BOUND_RANGE_ANALYSIS_NOT_RUNTIME", "status": "BLOCKED_NATIVE_RUNTIME",
+        "native_ready": False, "target_runtime": "NOT_RUN", "physical_allocation_measured": False,
+        "reference_id": reference.get("id"),
+        "geometry": {
+            "fits": count > 0, "user_va_bytes": limit,
+            "placement_window_bytes": end - start, "full_reservation_bytes": total,
+            "aligned_candidate_count": count, "first_candidate_base": first,
+            "candidate_segments": candidates, "example_regions": regions,
+        },
+        "current_backend": {**backend, "maximum_reserved_bytes": reserved,
+                            "maximum_anonymous_committed_bytes": anonymous,
+                            "maximum_owned_page_set_bytes": owned,
+                            "physical_scope": "Separate structural maxima; excludes page tables, metadata, image and stack. Not measured allocation."},
+        "blockers": blockers,
+    }
+
+
+def load_profiles(contract):
+    """Read hash-bound profiles and recheck the native sources behind capacity."""
+    if __package__:
+        from . import chromium_port as port
+    else:
+        import chromium_port as port
+
+    ref = contract.lock.get("sandbox_profiles", {})
+    require(isinstance(ref, dict), "Sandbox profile reference must be an object")
+    name = str(port.relative_path(ref.get("path")))
+    document, raw = port.read_json(contract.path.parent, name)
+    port.digest_value(ref.get("sha256"))
+    require(hashlib.sha256(raw).hexdigest() == ref["sha256"], "Sandbox profile digest mismatch")
+    require(document.get("schema_version") == 1, "Unsupported sandbox profile schema")
+    require(document.get("v8_commit") == contract.lock["v8"]["commit"], "Profile V8 commit differs from source lock")
+    require(document.get("status") == "EXPERIMENTAL_SOURCE_CONFIGURATION", "Profile must remain experimental")
+    profiles = document.get("profiles")
+    require(isinstance(profiles, dict) and 1 <= len(profiles) <= 16, "Expected bounded profile set")
+    for name, profile in profiles.items():
+        require(isinstance(name, str) and isinstance(profile, dict), "Invalid profile entry")
+        validate_dimensions(profile.get("dimensions"))
+        args = profile.get("gn_args")
+        require(isinstance(args, dict) and set(args) == {"v8_cyxiaos_small_va_sandbox"}
+                and type(args["v8_cyxiaos_small_va_sandbox"]) is bool, "Unexpected profile GN selection")
+    reference = document.get("reference_backend")
+    require(isinstance(reference, dict), "Reference backend is missing")
+    evidence = reference.get("source_evidence")
+    require(isinstance(evidence, list) and 1 <= len(evidence) <= 16, "Reference source evidence is missing")
+    require(all(isinstance(item, dict) and isinstance(item.get("path"), str) for item in evidence),
+            "Invalid reference source entry")
+    require(len(evidence) == len(REFERENCE_SOURCES)
+            and {item["path"] for item in evidence} == REFERENCE_SOURCES,
+            "Reference evidence must cover the exact native VA, page-size, placement, grant and VM owners")
+    for item in evidence:
+        port.digest_value(item.get("sha256"))
+        source = port.checked_file(port.ROOT, item.get("path"))
+        require(hashlib.sha256(source).hexdigest() == item["sha256"], "Native reference changed: " + item["path"])
+    for profile in profiles.values():
+        evaluate(profile["dimensions"], reference)
+    return document
+
+
+def report(contract, profile_name):
+    document = load_profiles(contract)
+    require(isinstance(profile_name, str), "Sandbox profile selector must be a string")
+    require(profile_name in document["profiles"], "Unknown sandbox profile: " + profile_name)
+    profile = document["profiles"][profile_name]
+    result = evaluate(profile["dimensions"], document["reference_backend"])
+    result.update(sandbox_profile=profile_name, profile_status=document["status"],
+                  profiles_sha256=contract.lock["sandbox_profiles"]["sha256"],
+                  source_inventory_sha256=contract.inventory_sha256,
+                  v8_commit=contract.lock["v8"]["commit"], dimensions=profile["dimensions"],
+                  gn_args=profile["gn_args"], native_sources_verified=True,
+                  dimensions_evidence="PROFILE_VALUES_REQUIRE_MATCHING_COMPILED_HEADER_EVIDENCE",
+                  dimensions_compiled_in_this_run=False)
+    return result

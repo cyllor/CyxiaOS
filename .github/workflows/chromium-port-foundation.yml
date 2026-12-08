@@ -8,6 +8,7 @@ on:
       - 'tools/chromium_*.py'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/chromium_sandbox_flow_harness.cc.in'
+      - 'tests/host/chromium_sandbox_layout_harness.cc.in'
       - 'crates/kernel-core/src/security/syscall_binding*'
       - 'crates/kernel-core/src/security/syscall_binding/**'
       - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
@@ -21,6 +22,7 @@ on:
       - 'tools/chromium_*.py'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/chromium_sandbox_flow_harness.cc.in'
+      - 'tests/host/chromium_sandbox_layout_harness.cc.in'
       - 'crates/kernel-core/src/security/syscall_binding*'
       - 'crates/kernel-core/src/security/syscall_binding/**'
       - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
@@ -53,7 +55,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git rev-parse HEAD HEAD^{tree} > artifacts/chromium-ci/source.txt
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
-            tests.host.test_chromium_port tools.test_v19_native_security_source \
+            tests.host.test_chromium_port tests.host.test_chromium_va_layout \
+            tools.test_v19_native_security_source \
             2>&1 | tee artifacts/chromium-ci/python-tests.log
       - name: Fetch fixed source files and apply the real patch
         run: |
@@ -69,7 +72,58 @@ jobs:
             --source-root artifacts/chromium-ci/prepared/source \
             --report artifacts/chromium-ci/sandbox-flow.json -v \
             2>&1 | tee artifacts/chromium-ci/sandbox-flow.log
+          python3 -B tests/host/test_chromium_sandbox_layout.py \
+            --source-root artifacts/chromium-ci/prepared/source \
+            --report artifacts/chromium-ci/sandbox-layout.json -v \
+            2>&1 | tee artifacts/chromium-ci/sandbox-layout.log
           python3 -B tools/chromium_port.py build-plan > artifacts/chromium-ci/build-plan.json
+          python3 -B tools/chromium_port.py build-plan --sandbox-profile cyxiaos-arm64-small-va \
+            > artifacts/chromium-ci/build-plan-small-va.json
+      - name: Verify the fixed GN tool and actual configuration fragments
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import hashlib, io, json, urllib.request, zipfile
+          from pathlib import Path
+          fixed = json.loads(Path('ports/chromium/upstream.lock.json').read_text())['tools']['gn']
+          with urllib.request.urlopen(fixed['archive_url'], timeout=45) as response:
+              raw = response.read(fixed['archive_bytes'] + 1)
+          if len(raw) != fixed['archive_bytes'] or hashlib.sha256(raw).hexdigest() != fixed['archive_sha256']:
+              raise ValueError('Fixed GN archive identity mismatch')
+          with zipfile.ZipFile(io.BytesIO(raw)) as package:
+              if package.namelist().count('gn') != 1 or set(package.namelist()) != {'gn', '.cipdpkg/manifest.json'}:
+                  raise ValueError('Unexpected GN archive members')
+              info = package.getinfo('gn')
+              if info.file_size > 32 * 1024 * 1024:
+                  raise ValueError('GN binary exceeds bounded extraction size')
+              binary = package.read('gn')
+          if hashlib.sha256(binary).hexdigest() != fixed['binary_sha256']:
+              raise ValueError('Fixed GN binary identity mismatch')
+          executable = Path('artifacts/chromium-ci/gn')
+          executable.write_bytes(binary)
+          executable.chmod(0o755)
+          PY
+          python3 -B tests/host/test_chromium_gn_config.py \
+            --source-root artifacts/chromium-ci/prepared/source \
+            --gn "$PWD/artifacts/chromium-ci/gn" \
+            --report artifacts/chromium-ci/gn-config.json -v \
+            2>&1 | tee artifacts/chromium-ci/gn-config.log
+      - name: Keep the incompatible native VA backend blocked
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import json, subprocess, sys
+          from pathlib import Path
+          for profile in ('upstream-linux-arm64', 'cyxiaos-arm64-small-va'):
+              result = subprocess.run([sys.executable, '-B', 'tools/chromium_port.py', 'layout-check',
+                                       '--sandbox-profile', profile], capture_output=True, text=True)
+              Path('artifacts/chromium-ci/layout-' + profile + '.json').write_text(result.stdout)
+              if result.returncode != 2:
+                  raise ValueError('Expected explicit native runtime BLOCKED exit 2: ' + result.stderr)
+              report = json.loads(result.stdout)
+              if report['native_ready'] or report['geometry']['fits'] or report['target_runtime'] != 'NOT_RUN':
+                  raise ValueError('Current native backend must not pass browser VA admission')
+          PY
       - name: Run native core host regression
         run: |
           set -euo pipefail

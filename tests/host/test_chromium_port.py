@@ -151,6 +151,15 @@ class ChromiumPortTests(unittest.TestCase):
         with self.assertRaises(port.PortError):
             self.contract()
 
+    def test_malformed_profile_reference_rejected_before_default_selection(self):
+        for bad in (None, [], "profiles.json", {"path": "profiles.json", "sha256": "0" * 64,
+                                             "default_build_plan_profile": 128}):
+            with self.subTest(reference=bad):
+                self.lock["sandbox_profiles"] = bad
+                self.write_contract()
+                with self.assertRaises(port.PortError):
+                    self.contract()
+
     def test_inventory_digest_is_rechecked(self):
         (self.config / "source_inventory.json").write_text("{}")
         with self.assertRaises(port.PortError):

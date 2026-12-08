@@ -22,3 +22,4 @@ docs/design/v0.30.3/05_浏览器移植/history/proposal-r0.1.md whitespace=-blan
 # This fixed upstream patch contains literal single-space blank context lines.
 # git apply --whitespace=error-all still checks its actual added source lines.
 ports/chromium/patches/v8/0001-cyxiaos-require-full-sandbox.patch whitespace=-blank-at-eol,-blank-at-eof
+ports/chromium/patches/v8/0002-cyxiaos-small-va-sandbox.patch whitespace=-blank-at-eol,-blank-at-eof

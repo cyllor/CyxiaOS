@@ -7,7 +7,7 @@
     "version": "v0.30.3",
     "browser_plan_revision": "0.2",
     "commit": "6c3899fc0e9536d385507f19fbfa556a02b74888",
-    "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md"
+    "path": "docs/design/v0.30.3/05_\u6d4f\u89c8\u5668\u79fb\u690d/CyxiaOS-V0.30.3-Browser-Port-Plan.md"
   },
   "target": {
     "os": "linux",
@@ -40,14 +40,25 @@
         "path": "patches/v8/0001-cyxiaos-require-full-sandbox.patch",
         "sha256": "83599da74ebd01b921249f9e0ee10f650f8d4fad67609b7d990ae3203c33d93b",
         "strip": 1
+      },
+      {
+        "path": "patches/v8/0002-cyxiaos-small-va-sandbox.patch",
+        "sha256": "960479511cb40352dc24a50bdc4a203151155e8e619d13953c50f26de4633c6d",
+        "strip": 1
       }
     ],
     "gn_arg": "v8_cyxiaos_require_secure_sandbox",
     "gn_arg_default": false,
     "compile_define": "V8_CYXIAOS_REQUIRE_SECURE_SANDBOX",
-    "upstream_sandbox_dimensions_changed": false,
     "upstream_os_identity_changed": false,
-    "jit_disabled": false
+    "jit_disabled": false,
+    "upstream_default_dimensions_changed": false,
+    "small_va_gn_arg": "v8_cyxiaos_small_va_sandbox",
+    "small_va_gn_arg_default": false,
+    "small_va_compile_define": "V8_CYXIAOS_SMALL_VA_SANDBOX",
+    "small_va_status": "EXPERIMENTAL_SOURCE_CONFIGURATION",
+    "small_va_public_scope": "v8_current_cpu == arm64; includes cross-host snapshot and embedder",
+    "small_va_ordinary_host_scope": "disabled when v8_current_cpu != arm64"
   },
   "address_space": {
     "configuration": "upstream Linux/arm64 with V8 sandbox enabled; non-Android, non-ChromeOS",
@@ -64,7 +75,7 @@
     "reference_window_result": "INCOMPATIBLE",
     "native_layout_binding": "UNBOUND",
     "partial_reservation_allowed_in_port": false,
-    "note": "The patch rejects unavailable secure reservations; it does not enlarge VA, shrink sandbox/guards, or emulate another OS identity."
+    "note": "This section records the unchanged ordinary Linux/arm64 baseline. The explicit small-VA candidate is separately bound in sandbox_profiles.json; both remain incompatible with the current native VM backend."
   },
   "dependencies": {
     "libcxx_revision": "9ba7713d3a0f1e179904c984bb626748b15e57d6",
@@ -78,7 +89,12 @@
     "gn": {
       "git_revision": "938087829fcbcc8fd87835ee301dd522c7637685",
       "cipd_version": "git_revision:938087829fcbcc8fd87835ee301dd522c7637685",
-      "artifact_state": "NOT_DOWNLOADED"
+      "artifact_state": "DOWNLOADED_AND_IDENTITY_VERIFIED",
+      "archive_url": "https://chrome-infra-packages.appspot.com/dl/gn/gn/linux-amd64/+/git_revision:938087829fcbcc8fd87835ee301dd522c7637685",
+      "archive_bytes": 3658470,
+      "archive_sha256": "2d755b51f98e70a8d13cad6ec3b4c3b03fa5df0e657fcd0c444dedb4f2276de8",
+      "binary_sha256": "b6d5532c6bc472c1f7ef6dccfec2d03a8404cb50053821bc7c52629bfd35bc8f",
+      "version": "2603 (938087829fcb)"
     },
     "ninja": {
       "cipd_package": "infra/3pp/tools/ninja/",
@@ -115,7 +131,7 @@
   },
   "source_inventory": {
     "path": "source_inventory.json",
-    "sha256": "97b5276fd98c1d5bf0afb8d0af39dbd56885339a37f3c90e63736f7e9985b84a"
+    "sha256": "e7827d9598e96793b71ac8e93fb4c97f4a37979ca24911adab7df106f6dad6a3"
   },
   "validation_scope": {
     "source_hashes": "VERIFIED",
@@ -126,7 +142,10 @@
     "target_runtime": "NOT_RUN",
     "native_jit_publication": "NOT_RUN",
     "native_process_sandbox": "NOT_RUN",
-    "host_toolchain_policy": "SOURCE_REVIEW_ONLY"
+    "host_toolchain_policy": "EXTRACTED_GN_CONFIG_TESTED",
+    "sandbox_header_and_mask_methods_host": "VERIFIED_HOST_ONLY",
+    "gn_config_fragments": "VERIFIED_EXTRACTED_SCOPE_ONLY",
+    "complete_native_layout": "BLOCKED"
   },
   "build_host": {
     "os": "linux",
@@ -137,6 +156,13 @@
     "strict_macro_scope": "current_os == target_os && current_cpu == target_cpu",
     "gn_generation": "NOT_RUN",
     "host_generator_execution": "NOT_RUN",
-    "native_arm64_host": "UNVALIDATED"
+    "native_arm64_host": "UNVALIDATED",
+    "extracted_gn_config": "VERIFIED"
+  },
+  "sandbox_profiles": {
+    "path": "sandbox_profiles.json",
+    "sha256": "78a5c124e6c3f2a330151c56341158dd87cf7a8d3c96be661af2c8c44c375c04",
+    "default_build_plan_profile": "upstream-linux-arm64",
+    "experimental_profile": "cyxiaos-arm64-small-va"
   }
 }

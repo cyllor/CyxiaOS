@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "status": "EXPERIMENTAL_SOURCE_CONFIGURATION",
+  "selected_at": "2026-12-08",
+  "v8_commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+  "profiles": {
+    "upstream-linux-arm64": {
+      "gn_args": {
+        "v8_cyxiaos_small_va_sandbox": false
+      },
+      "dimensions": {
+        "sandbox_size_bytes": 1099511627776,
+        "guard_each_bytes": 68719476736,
+        "additional_trailing_guard_bytes": 240518168576,
+        "alignment_bytes": 4294967296,
+        "pointer_compression_cage_bytes": 4294967296,
+        "pointer_shift": 24,
+        "access_masks": false,
+        "full_reservation_bytes": 1477468749824
+      }
+    },
+    "cyxiaos-arm64-small-va": {
+      "gn_args": {
+        "v8_cyxiaos_small_va_sandbox": true
+      },
+      "dimensions": {
+        "sandbox_size_bytes": 137438953472,
+        "guard_each_bytes": 68719476736,
+        "additional_trailing_guard_bytes": 0,
+        "alignment_bytes": 4294967296,
+        "pointer_compression_cage_bytes": 4294967296,
+        "pointer_shift": 27,
+        "access_masks": true,
+        "full_reservation_bytes": 274877906944
+      }
+    }
+  },
+  "reference_backend": {
+    "id": "REF-A53-QEMU-4-current-signed-task",
+    "user_va_bits": 39,
+    "page_bytes": 4096,
+    "anonymous_placement_window": [
+      68719476736,
+      274877906944
+    ],
+    "excluded_windows": [
+      {
+        "owner": "image-placement",
+        "range": [
+          4294967296,
+          34359738368
+        ]
+      },
+      {
+        "owner": "stack-placement",
+        "range": [
+          412316860416,
+          481036337152
+        ]
+      }
+    ],
+    "current_backend": {
+      "aperture_bytes": 2097152,
+      "max_reserved_pages": 8,
+      "region_slots": 16,
+      "receipt_slots": 64,
+      "max_anonymous_committed_pages": 8,
+      "max_owned_page_set_pages": 8
+    },
+    "source_evidence": [
+      {
+        "path": "crates/arch-aarch64/src/entry.S",
+        "sha256": "de049d937e736dde86476bc704c881d96a181899fc410c80fe90236fcb9b27ae"
+      },
+      {
+        "path": "crates/kernel-core/src/control_plane/pie_image_v0199.rs",
+        "sha256": "c284f6d017c134843f4592760271b23d7971081e5a6c2cf695c6a4aa7282b04e"
+      },
+      {
+        "path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
+        "sha256": "bde165cd832bc217f2fb6ed7862409f5b115af5d1a15df84a9ddd9c6d30966a1"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business.rs",
+        "sha256": "1f072713be0ef39ff0d0bcca4da9ae4f94957f9b29248457990af835c2d5ec39"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
+        "sha256": "bc20c8fc7900109e7b4c8350366fea6ac85ce645cfbe43d3b7589d8980d72bd9"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+        "sha256": "ebb68a147fe091ad636967c9425d33779538661e3b56fc586cdcc76b9c84cbad"
+      }
+    ],
+    "notes": [
+      "The 192 GiB range is a placement window; the current signed-task owner installs one 2 MiB anonymous aperture.",
+      "The 8-page vm_pages grant limits VA reservation and anonymous commitment. A separate owned_pages set can hold up to 8 additional frames. Neither number includes page-table, metadata, image or stack memory, or represents measured occupancy.",
+      "This legacy signed-task owner is CPU2-bound and does not establish unified migratable Linux process support.",
+      "Image and stack windows are conservative exclusions, not a complete Chromium mapping inventory."
+    ]
+  },
+  "evidence_scope": {
+    "compiled_header_dimensions": "SOURCE_CONFIGURATION_ONLY",
+    "complete_browser_layout": "UNBOUND",
+    "browser_physical_page_table_metadata_budgets": "UNBOUND",
+    "native_vm_runtime": "NOT_RUN",
+    "formal_gate_status_changed": false
+  }
+}

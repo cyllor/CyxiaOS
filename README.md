@@ -32,7 +32,7 @@ python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/
 
 ### Chromium 首批实现
 
-已开始按该设计实施：固定 Chromium/V8 来源，提供真实 V8 沙箱预留补丁和源码准备工具，并把受保护 ABI 选择接入 AArch64 原生角色注册与分派路径。当前交付为 B0/B1 的有界实现增量；完整 Chromium 构建、Linux 包准入和浏览器原生运行尚未完成。源码、复现命令、验证范围和下一步缺口见 [Chromium 移植入口](ports/chromium/README.md) 与 [首批实施记录](docs/implementation/v0303-chromium-port-foundation.md)。
+已开始按该设计实施：固定 Chromium/V8 来源，提供真实 V8 沙箱预留补丁和源码准备工具，并把受保护 ABI 选择接入 AArch64 原生角色注册与分派路径。当前交付为 B0/B1 的有界实现增量；完整 Chromium 构建、Linux 包准入和浏览器原生运行尚未完成。后续已加入显式 256 GiB 完整虚拟预留候选、V8 访问掩码/公开配置传播及原生 VA 准入检查；现有后端仍明确阻止浏览器运行。源码、复现命令与验证边界见 [Chromium 移植入口](ports/chromium/README.md)、[首批实施记录](docs/implementation/v0303-chromium-port-foundation.md) 和 [小 VA 实施记录](docs/implementation/v0303-chromium-small-va.md)。
 
 ## V0.30.2 单机开发候选
 

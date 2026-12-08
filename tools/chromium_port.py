@@ -25,6 +25,11 @@ import tempfile
 from urllib.parse import unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+if __package__:
+    from . import chromium_va_layout as va_layout
+else:
+    import chromium_va_layout as va_layout
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LOCK = ROOT / "ports/chromium/upstream.lock.json"
@@ -163,6 +168,15 @@ def load_contract(lock_path=DEFAULT_LOCK):
             "Expected Chromium SOURCE_PORT lock schema 1")
     require(lock.get("target", {}).get("os") == "linux"
             and lock.get("target", {}).get("cpu") == "arm64", "Expected AArch64 Linux-persona source port")
+    if "sandbox_profiles" in lock:
+        profiles = lock["sandbox_profiles"]
+        require(isinstance(profiles, dict), "Sandbox profile reference must be an object")
+        relative_path(profiles.get("path"))
+        digest_value(profiles.get("sha256"))
+        for name in ("default_build_plan_profile", "experimental_profile"):
+            if name in profiles:
+                require(isinstance(profiles[name], str) and re.fullmatch(r"[a-z0-9-]+", profiles[name]),
+                        "Invalid sandbox profile selector: " + name)
     for repository in REPOSITORIES:
         digest_value(lock.get(repository, {}).get("commit"), 40)
     inventory_ref = lock.get("source_inventory", {})
@@ -421,7 +435,7 @@ def inventory(contract):
 
 
 def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="ninja",
-               out_dir="out/CyxiaOSArm64"):
+               out_dir="out/CyxiaOSArm64", sandbox_profile=None):
     """Emit real commands and explicit unmet prerequisites, without a build claim."""
     missing = []
     source = Path(chromium_src).absolute() if chromium_src else None
@@ -447,6 +461,16 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
     if contract.lock.get("target", {}).get("native_runtime_state") != "VERIFIED":
         missing.append("CyxiaOS native process sandbox, startup/IPC and executable-memory contracts remain UNBOUND")
     missing.append("A native V8 address-space layout that admits the complete sandbox reservation")
+    selected = sandbox_profile or contract.lock.get("sandbox_profiles", {}).get(
+        "default_build_plan_profile", "upstream-linux-arm64")
+    layout = None
+    profile_args = {"v8_cyxiaos_small_va_sandbox": False}
+    if "sandbox_profiles" in contract.lock:
+        layout = va_layout.report(contract, selected)
+        profile_args = layout["gn_args"]
+        missing.extend("VA/runtime: " + reason for reason in layout["blockers"])
+    else:
+        require(selected == "upstream-linux-arm64", "This source lock has no selected sandbox profile")
     args = {
         "target_os": "linux", "target_cpu": "arm64", "is_debug": False,
         "is_component_build": False, "is_clang": True, "use_lld": True,
@@ -455,6 +479,7 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
         "ozone_platform": "x11", "ozone_platform_x11": True, "ozone_platform_wayland": False,
         "ozone_platform_headless": False,
         "v8_enable_sandbox": True, "v8_cyxiaos_require_secure_sandbox": True,
+        **profile_args,
     }
     gn_args = "\n".join(name + " = " + json.dumps(value) for name, value in args.items()) + "\n"
     return {**base_report(contract, "BUILD_PLAN_NOT_EXECUTED"),
@@ -462,13 +487,14 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
             "gn_args": gn_args, "commands": [[gn, "gen", out_dir, "--args=" + gn_args],
                                                [ninja, "-C", out_dir, "content_shell"]],
             "commands_executed": False, "ready_to_build": not missing,
+            "sandbox_profile": selected, "layout_check": layout,
             "missing_prerequisites": missing,
             "execution_note": "This plan does not grant native execution or sandbox acceptance."}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("inventory", "verify", "fetch-slice", "prepare", "build-plan"))
+    parser.add_argument("command", choices=("inventory", "verify", "fetch-slice", "prepare", "build-plan", "layout-check"))
     parser.add_argument("--lock", type=Path, default=DEFAULT_LOCK)
     parser.add_argument("--source-root", type=Path)
     parser.add_argument("--output", type=Path, help="Fresh output directory for fetch-slice/prepare")
@@ -479,6 +505,7 @@ def main(argv=None):
     parser.add_argument("--gn", default="gn")
     parser.add_argument("--ninja", default="ninja")
     parser.add_argument("--out-dir", default="out/CyxiaOSArm64")
+    parser.add_argument("--sandbox-profile", help="Explicit source configuration; defaults to the locked upstream layout")
     args = parser.parse_args(argv)
     try:
         contract = load_contract(args.lock)
@@ -494,12 +521,20 @@ def main(argv=None):
             report = fetch_slice(contract, args.output, source=args.source)
         elif args.command == "prepare":
             report = prepare_slice(contract, args.source_root, args.output)
+        elif args.command == "layout-check":
+            selected = args.sandbox_profile or contract.lock.get("sandbox_profiles", {}).get(
+                "default_build_plan_profile", "upstream-linux-arm64")
+            report = va_layout.report(contract, selected)
+            report = {**base_report(contract, report["status"]), **report, "network": False}
         else:
             report = build_plan(contract, chromium_src=args.chromium_src, sysroot=args.sysroot,
-                                gn=args.gn, ninja=args.ninja, out_dir=args.out_dir)
+                                gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,
+                                sandbox_profile=args.sandbox_profile)
         print(json.dumps(report, indent=2, sort_keys=True))
+        if args.command == "layout-check" and not report["native_ready"]:
+            return 2
         return 0
-    except (PortError, OSError, subprocess.SubprocessError) as error:
+    except (PortError, va_layout.LayoutError, OSError, subprocess.SubprocessError) as error:
         print("chromium-port: " + str(error), file=sys.stderr)
         return 1
 

@@ -1,8 +1,8 @@
 # Chromium source port — V0.30.3 foundation
 
-这是 [V0.30.3 浏览器移植方案](../../docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) 的首个实现增量，路线为 AArch64、Chromium `SOURCE_PORT`、多进程 `content_shell`、软件呈现及 CyxiaOS 原生沙箱。代码基线是 `6c3899fc0e9536d385507f19fbfa556a02b74888`；它保留软件版本 `0.20.0-dev`，设计版号不充当软件发布号。
+这是 [V0.30.3 浏览器移植方案](../../docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) 的持续实现，路线为 AArch64、Chromium `SOURCE_PORT`、多进程 `content_shell`、软件呈现及 CyxiaOS 原生沙箱。代码基线是 `6c3899fc0e9536d385507f19fbfa556a02b74888`；它保留软件版本 `0.20.0-dev`，设计版号不充当软件发布号。
 
-当前交付包含真实上游 V8 补丁、固定源码切片的准备工具，以及接入现有 AArch64 原生角色加载/分派路径的受保护 ABI 选择。**尚未生成 Chromium/V8 完整目标二进制，也未在 CyxiaOS 运行浏览器。** 本目录的来源绑定是实施记录，不把冻结设计包中的 38 个候选字段或 124 个运行场景改成通过。
+当前交付包含真实上游 V8 补丁、显式小地址空间配置、固定源码切片的准备工具与 VA 检查，以及接入现有 AArch64 原生角色加载/分派路径的受保护 ABI 选择。**尚未生成 Chromium/V8 完整目标二进制，也未在 CyxiaOS 运行浏览器。** 本目录的来源绑定是实施记录，不把冻结设计包中的 38 个候选字段或 124 个运行场景改成通过。
 
 ## 来源与补丁
 
@@ -10,7 +10,9 @@
 
 V8 补丁新增默认关闭的 `v8_cyxiaos_require_secure_sandbox` 构建选择。开启时要求固定的 Linux ABI / AArch64 源码移植配置，并把完整 V8 sandbox 预留要求固定在编译路径：不能借运行时 flag 放行 partial reservation，不能在完整预留失败后降级。默认关闭时保留原上游行为。该选项不等于 CyxiaOS 原生进程沙箱或 JIT 发布接口已经实现。
 
-当前普通 Linux/AArch64 V8 配置需要 **1,376 GiB** 的完整预留：1 TiB sandbox、前后各 64 GiB guard、224 GiB trailing guard。参考平台的 39-bit EL0 总空间为 512 GiB，既有匿名窗口为 192 GiB；这个组合不能放行。补丁选择明确拒绝，后续须形成经过安全和平台验证的新 VA/Profile。不能借 Android/ChromeOS 宏、关闭 V8 sandbox 或静默缩小范围消除这一缺口。
+普通 Linux/AArch64 配置仍需要 **1,376 GiB 虚拟地址预留**。新增的默认关闭选项 `v8_cyxiaos_small_va_sandbox` 显式采用 128 GiB sandbox、前后各 64 GiB guard，并启用上游三个 typed-array 访问路径的掩码，完整预留为 **256 GiB**。公开宏按照 `v8_current_cpu` 同时传播到目标、embedder 和 arm64 snapshot 生成器；普通 x64 宿主工具保留原布局。特性 JSON 记录各工具链实际生效值。没有改用 Android/ChromeOS 身份，JIT 与严格完整预留要求保持。
+
+这仍是实验源码配置。参考平台的 39-bit EL0 总范围为 512 GiB，匿名选址窗口为 192 GiB；当前已签名业务 VM 实际只安装一个 **2 MiB aperture**，其最大 VM 预留配额为 **8 页**。窗口大小不等于已经具备的 `mmap` 容量。两种 V8 配置都被 `layout-check` 明确拒绝；256 GiB 配置尚未成为可运行的 BrowserProfile。完整来源和下一步原生工作见 [第二批实施记录](../../docs/implementation/v0303-chromium-small-va.md)。
 
 ## 原生 ABI 分派增量
 
@@ -36,7 +38,21 @@ python3 -B -m unittest tests.host.test_chromium_port -v
 python3 -B tools/chromium_port.py build-plan
 ```
 
-准备动作针对固定的 34 份原件导出新切片，实际应用补丁并核对全部产出字节；不会把该切片当作完整 Chromium checkout，也不执行上游 hooks。`build-plan` 输出 GN 参数、构建命令和当前缺失前置，不执行构建。V8 测试需要 `g++`；它编译实际初始化方法体及受控接缝，完整 V8 构建另行验证。
+准备动作针对固定的 40 份原件导出新切片，顺序应用两份补丁并核对全部产出字节；不会把该切片当作完整 Chromium checkout，也不执行上游 hooks。`build-plan` 输出 GN 参数、构建命令和当前缺失前置，不执行构建。V8 测试需要 `g++`；它编译实际初始化方法体及受控接缝，完整 V8 构建另行验证。
+
+小 VA 配置与准入检查入口：
+
+```sh
+python3 -B tools/chromium_port.py build-plan --sandbox-profile cyxiaos-arm64-small-va
+python3 -B tools/chromium_port.py layout-check --sandbox-profile cyxiaos-arm64-small-va
+python3 -B tests/host/test_chromium_sandbox_layout.py --source-root artifacts/chromium/reproduce-prepared/source --report artifacts/chromium/reproduce-layout.json -v
+python3 -B tests/host/test_chromium_gn_config.py --source-root artifacts/chromium/reproduce-prepared/source --gn /absolute/path/to/fixed/gn --report artifacts/chromium/reproduce-gn.json -v
+python3 -B -m unittest tests.host.test_chromium_va_layout -v
+```
+
+`layout-check` 对当前后端返回 JSON 与退出码 **2**，表示 `BLOCKED_NATIVE_RUNTIME`；输入错误返回 1。它核对完整范围、guard、对齐、pointer cage 包含关系、区间碰撞、当前 aperture/配额和六份原生源码摘要。它不执行预留、不测量物理内存、不凭几何可容纳提升运行资格。Profile 的八个关键数值与真实 public header 编译输出在源码测试中逐项比对。
+
+GN 测试使用锁中固定的 GN 二进制执行实际源片段，分别检查目标、snapshot 和宿主工具链以及 embedder；它不生成完整 V8/Chromium 构建图，也不运行 snapshot。公有头与方法测试为宿主编译执行，完整目标构建仍需另行完成。
 
 内核改动的定向验证入口为：
 

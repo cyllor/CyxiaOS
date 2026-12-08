@@ -385,22 +385,86 @@
       "git_blob_sha": "fa3d1ba0cb4ea11312bf94cf482e0152f59225e4",
       "sha256": "663b6cb9f1e12073e4e9313047bb8945e10a502f9461c13274e4d7fb94fd5ddb",
       "bytes": 7304
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "include/v8config.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/include/v8config.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/include/v8config.h",
+      "git_blob_sha": "b7aeeade6b81054edee802d058a2b944562a40d0",
+      "sha256": "78185bd36faf7554063b84edbf38de8714f62a0bebd6d71e8d1ffe14203b290f",
+      "bytes": 38027
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/builtins/builtins-sharedarraybuffer-gen.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/builtins/builtins-sharedarraybuffer-gen.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/builtins/builtins-sharedarraybuffer-gen.cc",
+      "git_blob_sha": "412d16af80170cffc9709242dcb97078d921c77c",
+      "sha256": "4e53056e921cde124ebf5d925bf20c7276f822182b859228ffa57307d541af69",
+      "bytes": 37851
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/codegen/code-stub-assembler.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/code-stub-assembler.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/code-stub-assembler.cc",
+      "git_blob_sha": "37a73351f3f7cfbed70569e6794d00fe976ecf71",
+      "sha256": "ac462ebb60b2233e3768c81480d7bc61c8e9d8a3a349af220667f7df3e71171e",
+      "bytes": 855842
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/objects/elements.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/elements.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/elements.cc",
+      "git_blob_sha": "c6b2bd3a1a94f18d41f331f1f8823b468afbfa5f",
+      "sha256": "6d5b7906c5afba834a95bdaf61b477e0686ae4c1412707f0ecd948a82812188f",
+      "bytes": 257432
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/sandbox/sandboxed-pointer-inl.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/sandbox/sandboxed-pointer-inl.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/sandbox/sandboxed-pointer-inl.h",
+      "git_blob_sha": "cd5c0d8be42cd3e9cdbc8aad599be4f6273f5087",
+      "sha256": "61ee70c4286cb597bc0977bd51ec1fa12268bd14f478a4cac9ad01577df0a9e9",
+      "bytes": 1727
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/sandbox/bounded-size-inl.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/sandbox/bounded-size-inl.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/sandbox/bounded-size-inl.h",
+      "git_blob_sha": "610de7da551e9911d7a65cc601373340255394fd",
+      "sha256": "fcf3127547d5f2a73618b4755261ddd96694224577957469979fb02ee209e1cc",
+      "bytes": 1203
     }
   ],
   "postimages": [
     {
       "repository": "v8",
-      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
       "path": "BUILD.gn",
-      "sha256": "5806f83c751905f6617d566d9ac4fa34026994b8762086787063a8806a811f9d",
-      "bytes": 327597
+      "sha256": "13a6a8e16eacd11203c7f75af91d615ead18c1867a755ebbcdb202024b1cf1a9",
+      "bytes": 328808
     },
     {
       "repository": "v8",
-      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "include/v8-internal.h",
+      "sha256": "ad092778abf2fd1c11077c47105df5ffb1d78e887cf47b9f6b48377a50532873",
+      "bytes": 79104
+    },
+    {
+      "repository": "v8",
       "path": "src/sandbox/sandbox.cc",
-      "sha256": "55a7760ad2dca1f568763e0bcce8457b22fec6cafac1a0c24cdf7ec79c03afe8",
-      "bytes": 28850
+      "sha256": "df74c8aab59112c31b88f10bed9b369ffdcb54bd536b5a05f8bbe3209bdb2e96",
+      "bytes": 29162
     }
   ],
   "inspection_scope": "Pinned source inventory for the first source-port slice; no Chromium build or target execution.",
