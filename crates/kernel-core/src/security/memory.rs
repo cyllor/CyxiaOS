@@ -2,6 +2,7 @@
 //! This is not a hardware PTE flusher or a replacement for the platform ledger.
 use super::Error;
 
+pub mod asid_retirement;
 pub mod browser_layout;
 pub mod table_budget;
 pub mod transitions;

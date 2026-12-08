@@ -92,6 +92,13 @@ v0303-window-selftest-maintenance-closed = ["v0303-window-selftest"]
 v0303-window-selftest-bridge-fault = ["v0303-window-selftest"]
 v0303-window-selftest-maintenance-fault = ["v0303-window-selftest"]
 v0303-window-selftest-callback-fault = ["v0303-window-selftest"]
+# Bounded target evidence using the canonical dense FrameMeta owner. This
+# isolated diagnostic does not enable Linux admission or general ASID reuse.
+v0303-asid-retire-selftest = ["v0302-candidate", "v020-production-frame-pool", "prototype-memory"]
+v0303-asid-retire-missing-ack = ["v0303-asid-retire-selftest"]
+v0303-asid-retire-stale-request = ["v0303-asid-retire-selftest"]
+v0303-asid-retire-stale-generation = ["v0303-asid-retire-selftest"]
+v0303-asid-retire-retained-pin = ["v0303-asid-retire-selftest"]
 # AArch64 only: exercise terminal stop with the unsigned candidate resident topology.
 v0302-resident-stop-selftest = ["v0302-candidate", "v020-production"]
 v020-panic-stop-selftest = ["v020-production"]

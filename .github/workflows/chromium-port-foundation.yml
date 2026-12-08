@@ -36,6 +36,9 @@ on:
       - 'crates/net-transport/**'
       - 'tools/verify_v0199_sec_n.py'
       - 'kernel/src/arch/aarch64/production/frames.rs'
+      - 'kernel/src/arch/aarch64/production/frames/**'
+      - 'kernel/src/arch/aarch64/production.rs'
+      - 'crates/arch-aarch64/src/secondary.S'
       - 'kernel/src/arch/aarch64/kernel_address.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'
@@ -70,6 +73,10 @@ on:
       - 'tools/check_chromium_window_maintenance.py'
       - 'tools/verify_chromium_window_native.py'
       - 'tools/test_verify_chromium_window_native.py'
+      - 'tools/verify_chromium_retirement_native.py'
+      - 'tools/test_verify_chromium_retirement_native.py'
+      - 'tools/verify_v020_signed_resident.py'
+      - 'vendor/**'
       - 'tools/qmp_stdio.py'
       - 'tools/test_qmp_stdio.py'
       - 'tools/run_qemu.py'
@@ -118,6 +125,9 @@ on:
       - 'crates/net-transport/**'
       - 'tools/verify_v0199_sec_n.py'
       - 'kernel/src/arch/aarch64/production/frames.rs'
+      - 'kernel/src/arch/aarch64/production/frames/**'
+      - 'kernel/src/arch/aarch64/production.rs'
+      - 'crates/arch-aarch64/src/secondary.S'
       - 'kernel/src/arch/aarch64/kernel_address.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'
@@ -152,6 +162,10 @@ on:
       - 'tools/check_chromium_window_maintenance.py'
       - 'tools/verify_chromium_window_native.py'
       - 'tools/test_verify_chromium_window_native.py'
+      - 'tools/verify_chromium_retirement_native.py'
+      - 'tools/test_verify_chromium_retirement_native.py'
+      - 'tools/verify_v020_signed_resident.py'
+      - 'vendor/**'
       - 'tools/qmp_stdio.py'
       - 'tools/test_qmp_stdio.py'
       - 'tools/run_qemu.py'
@@ -298,7 +312,7 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
-            tools.test_verify_chromium_window_native tools.test_qmp_stdio \
+            tools.test_verify_chromium_window_native tools.test_verify_chromium_retirement_native tools.test_qmp_stdio \
             2>&1 | tee artifacts/chromium-ci/native-window-oracle.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -639,7 +653,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git rev-parse HEAD HEAD^{tree} > artifacts/chromium-window-native-tools/source.txt
           rustup toolchain install 1.95.0 --profile minimal --no-self-update \
-            --target aarch64-unknown-none-softfloat
+            --target aarch64-unknown-none-softfloat --target aarch64-unknown-none
           rustc -vV > artifacts/chromium-window-native-tools/rustc.txt
           cargo fetch --locked
       - name: Build the pinned AArch64 QEMU source
@@ -684,6 +698,28 @@ jobs:
                   or report['real_hardware_validation'] != 'NOT_RUN'):
               raise ValueError('Native window matrix changed the bounded runtime evidence scope')
           PY
+      - name: Run canonical frame retirement on one, two and four CPUs
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/chromium-window-qemu-source/build:$PATH"
+          sha256sum -c artifacts/chromium-window-native-tools/qemu.sha256
+          qemu_digest="$(cut -d' ' -f1 artifacts/chromium-window-native-tools/qemu.sha256)"
+          RUSTC="$(rustup which rustc)" python3 -B tools/chromium_retirement_native_ci.py \
+            --output artifacts/chromium-retirement-native --qemu-sha256 "$qemu_digest" \
+            2>&1 | tee artifacts/chromium-window-native-tools/retirement-matrix.log
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('artifacts/chromium-retirement-native/summary.json').read_text())
+          if (report['status'] != 'PASS' or report['proof_class'] != 'RUNTIME_QEMU'
+                  or report['native_runs'] != 15 or len(report['configurations']) != 5
+                  or not report['inputs_unchanged'] or report['formal_verdict']
+                  or report['production_linux_retirement_proven']
+                  or report['cpu_stop_used_as_asid_ack']
+                  or report['browser_execution'] != 'NOT_RUN'
+                  or report['real_hardware_validation'] != 'NOT_RUN'):
+              raise ValueError('Native retirement matrix exceeded its diagnostic evidence scope')
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -691,5 +727,6 @@ jobs:
           path: |
             artifacts/chromium-window-native-tools/
             artifacts/chromium-window-native/
+            artifacts/chromium-retirement-native/
           if-no-files-found: error
           retention-days: 14

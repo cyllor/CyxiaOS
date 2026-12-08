@@ -20,7 +20,7 @@ pub(crate) mod copy_window;
 mod exceptions;
 pub(crate) mod kernel_address;
 pub(crate) mod panic_stop;
-#[cfg(cyxia_business_package)]
+#[cfg(any(cyxia_business_package, feature = "v0303-asid-retire-selftest"))]
 pub(crate) mod table_window;
 #[cfg(any(
     cyxia_startup_catalog,

@@ -415,6 +415,21 @@ pub(super) fn prove_dense_pool_or_fatal(manifest: &super::NativeRoleManifest) {
     dense::exercise(manifest).unwrap_or_else(|_| fatal(FATAL_FRAME_META + 1));
 }
 
+#[cfg(feature = "v0303-asid-retire-selftest")]
+pub(crate) fn retirement_run(info: &cyxia_contracts::BootInfo) -> ! {
+    dense::retirement::run(info)
+}
+
+#[cfg(feature = "v0303-asid-retire-selftest")]
+pub(crate) fn retirement_worker(slot: usize) -> ! {
+    dense::retirement::worker(slot)
+}
+
+#[cfg(feature = "v0303-asid-retire-selftest")]
+pub(crate) fn retirement_observe(frame: &crate::ExceptionFrame, kind: u64) {
+    dense::retirement::observe(frame, kind);
+}
+
 /// Evidence-seal hook: words 129/130 (the page is zeroed before the seal),
 /// plus the serial row with the permanent and unregistered gap row counts.
 #[cfg(feature = "v020-production-diagnostic")]
