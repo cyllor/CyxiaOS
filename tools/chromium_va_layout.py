@@ -12,6 +12,7 @@ import hashlib
 
 REFERENCE_SOURCES = frozenset((
     "crates/arch-aarch64/src/entry.S",
+    "crates/arch-aarch64/src/vectors.S",
     "crates/arch-aarch64/src/user.rs",
     "crates/kernel-core/src/control_plane/pie_image_v0199.rs",
     "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
@@ -35,6 +36,9 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/kernel_address.rs",
     "kernel/src/arch/aarch64/table_window.rs",
     "kernel/src/arch/aarch64/window_path.rs",
+    "kernel/src/arch/aarch64/window_maintenance.rs",
+    "kernel/src/arch/aarch64/window_maintenance_arch.rs",
+    "kernel/src/arch/aarch64/window_maintenance.S",
     "kernel/src/arch/aarch64/copy_window.rs",
     "kernel/src/arch/aarch64/mod.rs",
 ))

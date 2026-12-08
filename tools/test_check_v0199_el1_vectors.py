@@ -25,6 +25,10 @@ class VectorChecks(unittest.TestCase):
         if software_pan:
             symbols.update(dict.fromkeys(checker.PAN_VECTOR_LABELS, 0))
             symbols["empty_l1"] = 0x26000
+            symbols.update({"__window_bridge_l1": 0x27000,
+                            "__window_bridge_l1_end": 0x28000,
+                            "__window_maintenance_l1": 0x28000,
+                            "__window_maintenance_l1_end": 0x29000})
         if irq_timing:
             symbols["V020_IRQ_TIMING"] = 0x64000
             symbols["CYXIA_GICC_IAR"] = 0x64600
@@ -181,6 +185,26 @@ class VectorChecks(unittest.TestCase):
         instructions[0x17200] = "msr vbar_el1,x9"
         with self.assertRaisesRegex(ValueError, "writer set differs"):
             checker.check_writers(instructions, table, symbols, read_literal)
+
+    def test_bridge_and_maintenance_exceptions_cannot_skip_terminal_guards(self):
+        for index in (6, 12):
+            with self.subTest(guard=index):
+                instructions, _, _, symbols, read_literal = self.layout(software_pan=True)
+                checker.check_stack_gate(instructions, symbols, read_literal)
+                address = symbols["exception_translation_ready"] + index * 4
+                instructions[address] = "nop"
+                with self.assertRaisesRegex(ValueError, "exception_translation_ready"):
+                    checker.check_stack_gate(instructions, symbols, read_literal)
+
+    def test_terminal_root_ranges_require_page_alignment_and_fixed_capacity(self):
+        for label, value in (("__window_bridge_l1", 0x27008),
+                             ("__window_bridge_l1_end", 0x27000),
+                             ("__window_maintenance_l1_end", 0x2A000)):
+            with self.subTest(label=label, value=value):
+                _, _, _, symbols, _ = self.layout(software_pan=True)
+                symbols[label] = value
+                with self.assertRaisesRegex(ValueError, "terminal window-root range"):
+                    checker.maintenance_root_guard(symbols)
 
 
 if __name__ == "__main__":

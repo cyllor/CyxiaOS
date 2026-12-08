@@ -12,16 +12,14 @@ use cyxia_kernel_core::{
 };
 use cyxia_platform_virt::{RAM_BASE, USER_RAM_END};
 
-use super::window_path;
+use super::{window_maintenance, window_path};
 
 const WINDOW_VA: u64 = super::HIGH + 0x8000_0000;
-const LOCAL_TLBI: u64 = (WINDOW_VA >> 12) & ((1 << 44) - 1);
 const PAGE_MASK: u64 = PAGE_SIZE - 1;
 const NON_GLOBAL: u64 = 1 << 11;
 const DAIF_MASK: u64 = 0x3c0;
 const TCR_A1: u64 = 1 << 22;
 const TCR_EPD0: u64 = 1 << 7;
-const FATAL_WINDOW: u64 = 0x5732_1657;
 const _: () = {
     assert!(WINDOW_VA - super::HIGH >= USER_RAM_END);
     assert!((WINDOW_VA >> 30) & 511 == 258);
@@ -34,39 +32,7 @@ unsafe extern "C" {
 #[cfg(feature = "v020-production-diagnostic")]
 pub(crate) fn cpu0_closed() -> bool {
     let _mask = MaskDaif::all();
-    if cpu::registered_slot() != Some(0) {
-        return false;
-    }
-    let Some(path) = window_path::for_cpu(0) else {
-        return false;
-    };
-    let (Ok(entry), Ok(table_entry)) = (
-        path.entry(window_path::COPY_SLOT),
-        path.entry(window_path::TABLE_SLOT),
-    ) else {
-        return false;
-    };
-    let (root0, root1, daif, tcr): (u64, u64, u64, u64);
-    // SAFETY: these are read-only observations of the current CPU.
-    unsafe {
-        asm!("mrs {}, ttbr0_el1", "mrs {}, ttbr1_el1", "mrs {}, daif", "mrs {}, tcr_el1",
-             out(reg) root0, out(reg) root1, out(reg) daif, out(reg) tcr,
-             options(nomem, nostack, preserves_flags));
-    }
-    if root0 != ptr::addr_of!(empty_l1) as u64
-        || root1 != path.root()
-        || daif & DAIF_MASK != DAIF_MASK
-        || tcr & TCR_A1 == 0
-    {
-        return false;
-    }
-    // SAFETY: the exact boot context is active with DAIF fully masked, and
-    // only this CPU owns its mutable leaf slots. Parent aliases are stable.
-    if unsafe { path.validate() }.is_err() {
-        return false;
-    }
-    // SAFETY: both descriptor addresses belong to the validated local L3.
-    unsafe { entry.read_volatile() == 0 && table_entry.read_volatile() == 0 }
+    cpu::registered_slot() == Some(0) && window_maintenance::closed()
 }
 
 struct MaskDaif(u64);
@@ -206,8 +172,6 @@ fn copy_fragment<R>(
     let _mask = MaskDaif::all();
     let slot = cpu::registered_slot().ok_or(Error::Unauthorized)?;
     let path = window_path::for_cpu(slot).ok_or(Error::Unauthorized)?;
-    let entry = path.entry(window_path::COPY_SLOT)?;
-    let table_entry = path.entry(window_path::TABLE_SLOT)?;
     let (root0, root1, daif, tcr): (u64, u64, u64, u64);
     // SAFETY: these are read-only observations of the executing CPU.
     unsafe {
@@ -233,9 +197,6 @@ fn copy_fragment<R>(
         user_asid,
         pan,
     )?;
-    // SAFETY: CopyWindow validated the exact boot TTBR1 path, empty TTBR0
-    // and fully masked DAIF. Parent links and supported aliases are stable.
-    unsafe { path.validate() }?;
     let start = WINDOW_VA + offset;
     let aligned = start & !(COPY_SPAN_ALIGN - 1);
     window.authorize_copy(
@@ -246,39 +207,16 @@ fn copy_fragment<R>(
         aligned,
         (start - aligned) as usize + length,
     )?;
-    // SAFETY: both checked parent links select this CPU's dedicated L3.
-    // DAIF is masked and the same CPU cannot re-enter the copy path.
-    unsafe {
-        if table_entry.read_volatile() != 0 {
-            // The table window owns its descriptor and retained authority.
-            // Do not revoke another lease or return to EL0 on reentry.
-            crate::smp::fatal(FATAL_WINDOW);
-        }
-        if entry.read_volatile() != 0 {
-            cyxia_revoke_copy_window(entry);
-            crate::smp::fatal(FATAL_WINDOW);
-        }
-        entry.write_volatile(leaf);
-        asm!("dsb ishst", "isb", options(nostack, preserves_flags));
-    }
-    let result = transfer(ptr::without_provenance_mut(start as usize));
-    let invalidating = window.begin_teardown();
-    // SAFETY: complete local invalidation before returning to the caller
-    // (which still owns the pin) or restoring the interrupt masks.
-    unsafe { cyxia_revoke_copy_window(entry) };
+    // SAFETY: the checked copy authority and physical Pin stay live across
+    // this lease. The maintenance owner closes its control alias before the
+    // transfer, then revokes the copy slot before returning either value.
+    let (result, invalidating) = unsafe {
+        window_maintenance::with_slot(window_path::COPY_SLOT, leaf, || {
+            let result = transfer(ptr::without_provenance_mut(start as usize));
+            (result, window.begin_teardown())
+        })
+    }?;
     invalidating?;
     window.finish_teardown(true)?;
     Ok(result)
-}
-
-#[inline(never)]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn cyxia_revoke_copy_window(entry: *mut u64) {
-    // SAFETY: caller holds the local copy descriptor with DAIF masked.
-    // VAE1 targets this high VA and the kernel-reserved ASID 0.
-    unsafe {
-        entry.write_volatile(0);
-        asm!("dsb ishst", "tlbi vae1, {}", "dsb ish", "isb", in(reg) LOCAL_TLBI,
-             options(nostack, preserves_flags));
-    }
 }

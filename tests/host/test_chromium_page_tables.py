@@ -22,6 +22,10 @@ ROOT = Path(__file__).resolve().parents[2]
 TABLES = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs"
 WINDOW = ROOT / "kernel/src/arch/aarch64/table_window.rs"
 WINDOW_PATH = WINDOW.with_name("window_path.rs")
+MAINTENANCE = WINDOW.with_name("window_maintenance.rs")
+MAINTENANCE_ARCH = WINDOW.with_name("window_maintenance_arch.rs")
+MAINTENANCE_ASM = WINDOW.with_name("window_maintenance.S")
+COPY_WINDOW = WINDOW.with_name("copy_window.rs")
 ALIASES = WINDOW.with_name("kernel_address.rs")
 SMP = WINDOW.with_name("smp.rs")
 NATIVE = TABLES.parent.with_suffix(".rs")
@@ -51,12 +55,21 @@ PATH_OBSERVER = """
 pub(crate) unsafe fn observe_validate(root: u64, middle: u64, leaf: u64)
     -> Result<(), Error>
 {
-    unsafe { Path { root, middle, leaf }.validate() }
+    unsafe { observe_path(root, middle, leaf).validate() }
 }
 pub(crate) fn observe_entry(root: u64, middle: u64, leaf: u64, index: usize)
     -> Result<usize, Error>
 {
-    Path { root, middle, leaf }.entry(index).map(|p| p as usize)
+    observe_path(root, middle, leaf).entry(index).map(|p| p as usize)
+}
+fn observe_path(root: u64, middle: u64, leaf: u64) -> Path {
+    Path {
+        root, middle, leaf,
+        bridge: root.wrapping_add(3 * PAGE_SIZE),
+        maintenance: root.wrapping_add(4 * PAGE_SIZE),
+        maintenance_middle: root.wrapping_add(5 * PAGE_SIZE),
+        maintenance_leaf: root.wrapping_add(6 * PAGE_SIZE),
+    }
 }
 """
 
@@ -66,10 +79,12 @@ def digest(value):
 
 
 def input_hashes():
-    files = [TABLES, WINDOW, WINDOW_PATH, ALIASES, SMP, FIXED, FILE_OWNER, TRAP,
+    files = [TABLES, WINDOW, WINDOW_PATH, MAINTENANCE, MAINTENANCE_ARCH, MAINTENANCE_ASM,
+             COPY_WINDOW, ALIASES, SMP, FIXED, FILE_OWNER, TRAP,
              NATIVE, SERVICES, BUSINESS, TEMPLATE, Path(__file__),
              Path(__file__).with_name("test_chromium_native_vm.py"), ROOT / "Cargo.toml",
-             ROOT / "Cargo.lock", ROOT / "rust-toolchain.toml"]
+             ROOT / "Cargo.lock", ROOT / "rust-toolchain.toml",
+             ROOT / "crates/arch-aarch64/src/entry.S", ROOT / "crates/arch-aarch64/src/vectors.S"]
     for name in ("kernel-core", "arch-aarch64", "contracts", "platform-virt", "control-model"):
         folder = ROOT / "crates" / name
         files.extend(folder.rglob("*.rs"))
@@ -238,7 +253,7 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
         "production::actual_pin_is_held_inside_window_and_released_after_both_results":
             all_scopes - {"window_path", "fixed_retry_enter"},
         "production::actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias": {"aliases"},
-        "production::actual_window_path_requires_both_ro_ancestors_and_exact_rw_control_leaf": {"aliases", "window_path"},
+        "production::actual_window_path_requires_all_control_aliases_readonly": {"aliases", "window_path"},
     }
     scopes = set() if result is None else (all_scopes if not selected else
         set().union(*(scoped_tests[name] for name in selected)))
@@ -326,7 +341,9 @@ class ChromiumPageTableTests(unittest.TestCase):
                      "actual_enter_busy_and_closed_leave_active_context_and_el0_untouched",
                      "failed_static_root_publication_releases_only_temporary_mapping_and_keeps_custody",
                      "actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias",
-                     "actual_window_path_requires_both_ro_ancestors_and_exact_rw_control_leaf",
+                     "actual_window_path_requires_all_control_aliases_readonly",
+                     "r7_normal_path_must_reject_rw_control_leaf",
+                     "r7_normal_path_accepts_fully_ro_control_pages",
                      "actual_window_path_rejects_wrong_parent_links_and_physical_geometry"):
             self.assertIn("::" + name + " ... ok", result.stdout)
         self.assertRegex(result.stdout, r"test result: ok\. [1-9][0-9]* passed; 0 failed")
@@ -420,7 +437,7 @@ fn static_ledger_must_not_mutate_in_callback(fixed: fixed_tables::Root, ledger: 
         self.assertEqual(source.count(original), 1)
         mutant = source.replace(original, "if physical != self.root && observed != Some(expected) {")
         result = execute(self.folder / "negative-missing-root-ancestor", self.dependencies, TABLES.read_text(),
-            ("--exact", "production::actual_window_path_requires_both_ro_ancestors_and_exact_rw_control_leaf"),
+            ("--exact", "production::actual_window_path_requires_all_control_aliases_readonly"),
             "negative-missing-root-ancestor", window_path_source=mutant)
         self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
         self.assertIn("right: Err(Unauthorized)", result.stdout + result.stderr)

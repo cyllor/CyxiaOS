@@ -150,6 +150,25 @@ exception_check_kernel_translation:
  cmp x2, x4
  b.ne exception_emergency
 exception_translation_ready:
+ // The window updater has no recoverable exception or user-entry path.
+ // Its bridge and maintenance roots retain the trusted global mappings so
+ // the emergency stack and stop coordinator remain reachable. Never send
+ // such a context through ordinary dispatch or restore it with ERET.
+ mrs x2, ttbr1_el1
+ ldr x4, =__window_bridge_l1
+ cmp x2, x4
+ b.lo .Lnot_window_bridge
+ ldr x4, =__window_bridge_l1_end
+ cmp x2, x4
+ b.lo exception_emergency
+.Lnot_window_bridge:
+ ldr x4, =__window_maintenance_l1
+ cmp x2, x4
+ b.lo .Lnormal_window_context
+ ldr x4, =__window_maintenance_l1_end
+ cmp x2, x4
+ b.lo exception_emergency
+.Lnormal_window_context:
 .endif
  ldr x2, =EXCEPTION_ADMISSION_CLOSED
  ldar x2, [x2]

@@ -27,6 +27,18 @@ pub(crate) mod table_window;
     cyxia_business_package,
     feature = "v020-production-diagnostic"
 ))]
+mod window_maintenance;
+#[cfg(any(
+    cyxia_startup_catalog,
+    cyxia_business_package,
+    feature = "v020-production-diagnostic"
+))]
+mod window_maintenance_arch;
+#[cfg(any(
+    cyxia_startup_catalog,
+    cyxia_business_package,
+    feature = "v020-production-diagnostic"
+))]
 mod window_path;
 #[cfg(any(
     feature = "v020-production-signed-resident",
@@ -58,6 +70,10 @@ const SECONDARY_COPY_ROOTS: usize = if SECONDARY_COPY_WINDOWS == 0 {
 } else {
     SECONDARY_COPY_WINDOWS
 };
+// CPU0 always has a private software-PAN window. Preserve the existing
+// compiled secondary capacity even when the admitted topology is smaller.
+pub(super) const WINDOW_MAINTENANCE_PATHS: usize = 1 + SECONDARY_COPY_WINDOWS;
+const _: () = assert!(WINDOW_MAINTENANCE_PATHS == 1 || WINDOW_MAINTENANCE_PATHS == 8);
 // The default release resident path is covered by check_v020_el1_stack.py.
 // Catalog verification, diagnostics and debug builds have separate frames.
 const BOUNDED_DEFAULT_STACKS: bool = cfg!(all(
@@ -91,6 +107,7 @@ core::arch::global_asm!(
     software_pan = const SOFTWARE_PAN,
     secondary_copy_windows = const SECONDARY_COPY_WINDOWS,
     secondary_copy_roots = const SECONDARY_COPY_ROOTS,
+    maintenance_paths = const WINDOW_MAINTENANCE_PATHS,
     el1_kaslr = const cfg!(feature = "v020-el1-kaslr") as u8,
 );
 // Versioned loader contract, retained in the ELF's read-only load segment.

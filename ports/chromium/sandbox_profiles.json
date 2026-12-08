@@ -70,11 +70,15 @@
     "source_evidence": [
       {
         "path": "crates/arch-aarch64/src/entry.S",
-        "sha256": "74a8fd52b3f4f9dc3d653bbdce509e6159950f75ec2ee3a7592a493028ca170a"
+        "sha256": "b681c6343a57dff475f8722c475dba4a5dbcaa93e012fced65cc98063097e7b8"
       },
       {
         "path": "crates/arch-aarch64/src/user.rs",
         "sha256": "2c06af2f3d2f36c45ca1b830e73be802dd54a48114e551772b74fc8e659ee2ef"
+      },
+      {
+        "path": "crates/arch-aarch64/src/vectors.S",
+        "sha256": "23360a79a4d0d82481541dbcfd97ddfefbee17af274da4744b0b596eee396d59"
       },
       {
         "path": "crates/kernel-core/src/control_plane/pie_image_v0199.rs",
@@ -126,7 +130,7 @@
       },
       {
         "path": "kernel/src/arch/aarch64/copy_window.rs",
-        "sha256": "c858f2f3b412eaaa26156016bc67833df8cd8160e8d8c95b99634663b1750e65"
+        "sha256": "6dc780001ce1a35f2d25af64dbd7419406349afaa864fe8ce80f3c60ac0c2bd8"
       },
       {
         "path": "kernel/src/arch/aarch64/kernel_address.rs",
@@ -134,7 +138,7 @@
       },
       {
         "path": "kernel/src/arch/aarch64/mod.rs",
-        "sha256": "9225f1fe106827f03fb8ea47364ca0285588afa6c6da8488b5026ab60bd7b14d"
+        "sha256": "4b91965cd3e318a6338a38f545adfc73b30b8848725ca21893878d3783a28ce7"
       },
       {
         "path": "kernel/src/arch/aarch64/production/frames.rs",
@@ -166,11 +170,23 @@
       },
       {
         "path": "kernel/src/arch/aarch64/table_window.rs",
-        "sha256": "eca32707d0df1bd2bcd6c4fc0a4a98724c2f803ba8dae313d8aa16bf03d91e75"
+        "sha256": "23842ccf8397c360cc508e9f09245938bbf1ad966222cb66a0285a39eeb1c9d6"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/window_maintenance.S",
+        "sha256": "f30d7bc7606ad546bf412bf9637f9f285bb6695145796c9e7d57d5d77163f2ee"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/window_maintenance.rs",
+        "sha256": "b72799005dc1ce24e9f3a0e01c51b6df47ab522f76428f5bb1cfdfb9850c4c2e"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/window_maintenance_arch.rs",
+        "sha256": "ebeeecac9cfed894c7292de651146768178af851f50f72f1f92d32f66abf6343"
       },
       {
         "path": "kernel/src/arch/aarch64/window_path.rs",
-        "sha256": "8a268312702af89afcbc2c46deb87281fbb5d9bd133e4ed9720a3fcf333dda1c"
+        "sha256": "0989555ce6c8e6274757ac24be63cb1cfc851b08333354d58b33613519200759"
       }
     ],
     "notes": [
@@ -181,7 +197,8 @@
       "The native owner uses 16 stable region slots, at most 8 sparse backing rows and 64 receipts. Empty anonymous trees and lazy reservations allocate no dynamic table frames.",
       "Demand L2/L3 paths use one canonical FrameMeta batch for missing tables and any promised data frames, before publishing data leaves. Empty tables are reclaimed only after actual data obligations and retained eager commitments permit it.",
       "The authenticated SecurityProfile group limit is 128 table pages. Current task-to-group accounting includes 5 fixed owner tables and 5 fixed child tables, with delegated limits 123 and 5 respectively. A bounded 16-node registry is a separate metadata limit. Arbitrary ancestors and the complete BrowserProfile remain unbound.",
-      "The optional 2 GiB trial and local table accounting do not enlarge the VM grant, the 192 GiB placement window, or certify a 256 GiB V8 reservation. The analyzer reports the default backend and remains BLOCKED_NATIVE_RUNTIME."
+      "The optional 2 GiB trial and local table accounting do not enlarge the VM grant, the 192 GiB placement window, or certify a 256 GiB V8 reservation. The analyzer reports the default backend and remains BLOCKED_NATIVE_RUNTIME.",
+      "Normal copy/table control L3 pages and their normal/bridge/maintenance ancestors have exact RO/NX ordinary aliases. The per-CPU closed maintenance exchange adds 4 boot-pinned pages per configured slot (16 KiB for one, 128 KiB for eight); host and linked-artifact checks do not certify hardware permission or TLB completion."
     ]
   },
   "evidence_scope": {

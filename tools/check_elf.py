@@ -9,13 +9,31 @@ except ImportError:
     import elf64
 
 def inspect_elf(b):
+    """Validate the existing ET_EXEC boot-input profile without broadening it."""
+    return _inspect_kernel(b, (2,), linked_only=False)
+
+
+def inspect_linked_kernel(b):
+    """Inspect fixed-layout ET_EXEC or KASLR ET_DYN bytes without boot authority.
+
+    The linked PIE still needs the exact bare-metal entry, reserved physical
+    LOAD ranges and W^X checks. A userspace interpreter is never admissible.
+    This entry point does not validate runtime relocations or authorize loading.
+    """
+    return _inspect_kernel(b, (2, 3), linked_only=True)
+
+
+def _inspect_kernel(b, kinds, *, linked_only):
     def need(ok,msg):
         if not ok: raise ValueError(msg)
     need(len(b)>=64,'truncated header')
     h=struct.unpack_from('<16sHHIQQQIHHHHHH',b)
     ident,kind,machine,version,entry=h[:5]
-    need(ident[:7]==b'\x7fELF\x02\x01\x01' and kind==2 and machine==183 and version==1,'not AArch64 executable')
+    need(ident[:7]==b'\x7fELF\x02\x01\x01' and kind in kinds and machine==183 and version==1,'not AArch64 executable')
     decoded=elf64.decode(b)
+    if linked_only:
+        need(all(segment['type'] != 3 for segment in decoded['segments']),
+             'linked kernel must not request an interpreter')
     loads=[]
     for segment in decoded['segments']:
         if segment['type']!=1:continue
@@ -44,7 +62,10 @@ def inspect_elf(b):
     need(entry==0x40200000,'incorrect bare-metal entry')
     s=entry_loads[0]
     need(s['pa']+entry-s['va']==0x40200000,'incorrect physical boot entry')
-    return dict(entry=entry,loads=loads)
+    result = dict(entry=entry,loads=loads)
+    if linked_only:
+        result['linked_elf_kind'] = kind
+    return result
 
 def symbol(b,name):
     loads=inspect_elf(b)['loads']

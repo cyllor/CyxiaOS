@@ -12,7 +12,7 @@ V8 补丁新增默认关闭的 `v8_cyxiaos_require_secure_sandbox` 构建选择�
 
 普通 Linux/AArch64 配置仍需要 **1,376 GiB 虚拟地址预留**。新增的默认关闭选项 `v8_cyxiaos_small_va_sandbox` 显式采用 128 GiB sandbox、前后各 64 GiB guard，并启用上游三个 typed-array 访问路径的掩码，完整预留为 **256 GiB**。公开宏按照 `v8_current_cpu` 同时传播到目标、embedder 和 arm64 snapshot 生成器；普通 x64 宿主工具保留原布局。特性 JSON 记录各工具链实际生效值。没有改用 Android/ChromeOS 身份，JIT 与严格完整预留要求保持。
 
-这仍是实验源码配置。参考平台的 39-bit EL0 总范围为 512 GiB，匿名选址窗口为 192 GiB；默认业务 VM 的地址区域仍为 **2 MiB**；显式内核特性 `v0303-vm-table-trial` 提供 **2 GiB** 内部试验区域，两者的最大 VM 预留配额均为 **8 页**。窗口大小不等于已经具备的 `mmap` 容量。两种 V8 配置都被 `layout-check` 明确拒绝；256 GiB 配置尚未成为可运行的 BrowserProfile。完整来源见 [第二批实施记录](../../docs/implementation/v0303-chromium-small-va.md)，后续原生接线见 [第三批实施记录](../../docs/implementation/v0303-chromium-native-vm.md) 、[第四批动态表页记录](../../docs/implementation/v0303-chromium-table-pages.md) 、[第五批按需多级表记录](../../docs/implementation/v0303-chromium-demand-tables.md) 和 [第六批固定表封存记录](../../docs/implementation/v0303-chromium-fixed-tables.md)。
+这仍是实验源码配置。参考平台的 39-bit EL0 总范围为 512 GiB，匿名选址窗口为 192 GiB；默认业务 VM 的地址区域仍为 **2 MiB**；显式内核特性 `v0303-vm-table-trial` 提供 **2 GiB** 内部试验区域，两者的最大 VM 预留配额均为 **8 页**。窗口大小不等于已经具备的 `mmap` 容量。两种 V8 配置都被 `layout-check` 明确拒绝；256 GiB 配置尚未成为可运行的 BrowserProfile。完整来源见 [第二批实施记录](../../docs/implementation/v0303-chromium-small-va.md)，后续原生接线见 [第三批实施记录](../../docs/implementation/v0303-chromium-native-vm.md) 、[第四批动态表页记录](../../docs/implementation/v0303-chromium-table-pages.md) 、[第五批按需多级表记录](../../docs/implementation/v0303-chromium-demand-tables.md) 、[第六批固定表封存记录](../../docs/implementation/v0303-chromium-fixed-tables.md) 和 [第七批窗口维护记录](../../docs/implementation/v0303-chromium-window-maintenance.md)。
 
 ## 原生 ABI 分派增量
 
@@ -41,7 +41,9 @@ unmap 完成数据 Mapping、Pin、ACK 与 transition 后才回收空表。仍�
 
 第六批把签名业务包、child 与启用的 file owner 各自五张固定 root/image/stack 表在初次建表后封存为 RO/NX，同时处理直映和 KASLR 镜像别名。严格 StaticPage 来源校验与确切 Backing/角色/代际/ASID 绑定共同约束写入；运行期根表增删和退休清零通过静态表专用窗口，回调不能修改账本。EL0 入场核对固定表、live epoch 和实际窗口关闭状态，正常账本争用按未入场处理。
 
-启动 high_l1 及窗口 L2 祖先保持只读，copy/edit 路径共同核对精确父链接与别名。窗口 L3 仍为 RW/NX，负责开关槽位；其只读迁移需要后续维护地址空间协议。控制角色固定表、其他 bootstrap/RAM 映射表和全内核写保护仍未完成，目标硬件 RO/TLB 验证仍为 NOT_RUN。详见 [第六批实施记录](../../docs/implementation/v0303-chromium-fixed-tables.md)。
+第七批封存普通窗口 L3 的日常写别名。每 CPU 使用正常根 N、无窗口桥接根 B 和维护根 M；N 的 root/L2/L3、B root 及 M root/L2/L3 共七页均为精确 RO/NX。M 只临时映射本 CPU 的正常 L3，23 条无栈汇编完成 N→B→M→B→N 单槽比较写入，两次本地全 TLB 失效后才返回。回调在 N 下运行，Err 返回也先撤窗；B/M 状态的异常直接进入终止路径。原有 8 槽编译容量新增 32 页（128 KiB），单槽新增 4 页（16 KiB）。
+
+该实现保留规范页所有者及用户 ASID／远端退休责任。业务编译夹具缺少生命周期授权，不能把其链接裁剪后的产物当作业务调用可达证明；现有诊断消费者及明确保留的 KASLR 维护例程另作机器指令检查。控制角色固定表、其他 bootstrap/RAM 映射表和全内核写保护仍未完成，目标硬件 RO/TLB 与性能验证仍为 NOT_RUN。详见 [第七批实施记录](../../docs/implementation/v0303-chromium-window-maintenance.md)。
 
 ## 构建与验证入口
 
@@ -68,7 +70,7 @@ python3 -B tests/host/test_chromium_gn_config.py --source-root artifacts/chromiu
 python3 -B -m unittest tests.host.test_chromium_va_layout -v
 ```
 
-`layout-check` 对当前后端返回 JSON 与退出码 **2**，表示 `BLOCKED_NATIVE_RUNTIME`；输入错误返回 1。它核对完整范围、guard、对齐、pointer cage 包含关系、区间碰撞、当前 aperture/配额和十七份原生源码摘要，其中包括区间/稀疏状态、表页 owner、窗口与 EL0 入口的真实生产实现。它不执行预留、不测量物理内存、不凭几何可容纳提升运行资格。Profile 的八个关键数值与真实 public header 编译输出在源码测试中逐项比对。
+`layout-check` 对当前后端返回 JSON 与退出码 **2**，表示 `BLOCKED_NATIVE_RUNTIME`；输入错误返回 1。它核对完整范围、guard、对齐、pointer cage 包含关系、区间碰撞、当前 aperture/配额和三十份原生源码摘要，其中包括区间/稀疏状态、表页 owner、窗口与 EL0 入口的真实生产实现。它不执行预留、不测量物理内存、不凭几何可容纳提升运行资格。Profile 的八个关键数值与真实 public header 编译输出在源码测试中逐项比对。
 
 GN 测试使用锁中固定的 GN 二进制执行实际源片段，分别检查目标、snapshot 和宿主工具链以及 embedder；它不生成完整 V8/Chromium 构建图，也不运行 snapshot。公有头与方法测试为宿主编译执行，完整目标构建仍需另行完成。
 
@@ -83,6 +85,8 @@ RUSTC="$(rustup which rustc)" CYX_NATIVE_VM_EVIDENCE_DIR="$PWD/artifacts/chromiu
   python3 -B -m unittest -v tests.host.test_chromium_native_vm
 RUSTC="$(rustup which rustc)" CYX_PAGE_TABLE_EVIDENCE_DIR="$PWD/artifacts/chromium/page-tables-host" \
   python3 -B -m unittest -v tests.host.test_chromium_page_tables
+RUSTC="$(rustup which rustc)" CYX_WINDOW_MAINTENANCE_EVIDENCE_DIR="$PWD/artifacts/chromium/maintenance-host" \
+  python3 -B -m unittest -v tests.host.test_chromium_window_maintenance
 cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v0302-candidate
 ```
 
@@ -90,7 +94,7 @@ cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-sof
 
 ## 下一个可执行增量
 
-1. 迁移固定根及窗口控制表的写保护；在已接通的 2 GiB 内部试验配置上取得跨表边界、耗尽、硬件 RO 拒绝及回收的授权目标执行证据，再扩展完整浏览器 VA 布局及祖先预算。
+1. 为三根窗口维护协议取得授权目标侧 RO 拒绝、开关窗、异常终止及 TLB／退休证据；完成剩余控制角色与 bootstrap/RAM 表的写保护，再扩展完整浏览器 VA 布局及祖先预算。
 2. 冻结实际 AArch64 loader/libc/libc++/依赖闭包和 BrowserProfile，形成可链接的目标 SDK；落实全部 JIT 写入、发布、修改与退休接点。
 3. 在原生进程所有者接入 Linux 包加载与受限服务入口，实现进程派生、继承净化及不可绕过的沙箱安装。
 4. 达到相应出口后才构建并运行多进程 `content_shell`，随后接入软件显示、网络、输入和资料工作流。

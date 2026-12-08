@@ -1,7 +1,8 @@
 //! Actual Tables, canonical Ledger and TableBudget; hardware effects are seams.
 //! This executes no AArch64 walk, barriers, interrupt mask or TLB completion.
 #![allow(dead_code, unused_imports)]
-const HIGH: u64 = 0x1000_0000_0000;
+// Preserve TTBR1 level-1 indices 258/259 while using host-canonical backing.
+const HIGH: u64 = 0x1040_0000_0000;
 
 mod machine {
     pub(crate) const HIGH: u64 = crate::HIGH;
@@ -801,20 +802,30 @@ mod production {
         let root = RAM_BASE + 5 * 1024 * 1024; let middle = root + PAGE as u64; let leaf = middle + PAGE as u64;
         set_alias(root, root | DIRECT_FLAGS | (1 << 7));
         set_alias(middle, middle | DIRECT_FLAGS | (1 << 7));
-        // The window L3 deliberately remains RW; r6 seals its ancestors only.
-        set_alias(leaf, leaf | DIRECT_FLAGS);
+        // R7 normal execution has no permanently writable control L3 alias.
+        set_alias(leaf, leaf | DIRECT_FLAGS | (1 << 7));
         set_word(root, 258, middle | 3); set_word(middle, 0, leaf | 3);
+        let bridge = root + 3 * PAGE as u64;
+        let maintenance = root + 4 * PAGE as u64;
+        let maintenance_middle = root + 5 * PAGE as u64;
+        let maintenance_leaf = root + 6 * PAGE as u64;
+        for physical in [bridge, maintenance, maintenance_middle, maintenance_leaf] {
+            set_alias(physical, physical | DIRECT_FLAGS | (1 << 7));
+        }
+        set_word(maintenance, 259, maintenance_middle | 3);
+        set_word(maintenance_middle, 0, maintenance_leaf | 3);
+        set_word(maintenance_leaf, 0, leaf | DIRECT_FLAGS | (1 << 11));
         [root, middle, leaf]
     }
     fn path_valid([root, middle, leaf]: [u64; 3]) -> Result<(), SvcError> {
         unsafe { crate::machine::window_path::observe_validate(root, middle, leaf) }
     }
     #[test]
-    fn actual_window_path_requires_both_ro_ancestors_and_exact_rw_control_leaf() {
+    fn actual_window_path_requires_all_control_aliases_readonly() {
         let _memory = Memory::new(); let pages = boot_path_fixture();
         assert_eq!(path_valid(pages), Ok(()));
-        for (index, address) in pages.into_iter().enumerate() {
-            let expected = address | DIRECT_FLAGS | if index == 2 { 0 } else { 1 << 7 };
+        for address in pages {
+            let expected = address | DIRECT_FLAGS | (1 << 7);
             for image in [false, true] {
                 for bad in [0, expected ^ (1 << 7), expected ^ (1 << 53), expected + PAGE as u64] {
                     set_one_alias(address, image, bad);
@@ -828,6 +839,24 @@ mod production {
             set_alias(address, expected);
         }
         assert_eq!(path_valid(pages), Ok(())); assert!(events().is_empty());
+    }
+    #[test]
+    fn r7_normal_path_must_reject_rw_control_leaf() {
+        let _memory = Memory::new();
+        let pages = boot_path_fixture();
+        let leaf = pages[2];
+        set_alias(leaf, leaf | DIRECT_FLAGS);
+        assert_eq!(path_valid(pages), Err(SvcError::Unauthorized),
+            "r7 normal path must reject a permanently writable control L3");
+    }
+    #[test]
+    fn r7_normal_path_accepts_fully_ro_control_pages() {
+        let _memory = Memory::new();
+        let pages = boot_path_fixture();
+        let leaf = pages[2];
+        set_alias(leaf, leaf | DIRECT_FLAGS | (1 << 7));
+        assert_eq!(path_valid(pages), Ok(()),
+            "r7 normal path must accept an exact fully RO control path");
     }
     #[test]
     fn actual_window_path_rejects_wrong_parent_links_and_physical_geometry() {

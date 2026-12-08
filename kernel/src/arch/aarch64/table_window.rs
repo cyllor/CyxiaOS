@@ -11,20 +11,18 @@ use cyxia_contracts::{PagePermissions, PhysAddr};
 use cyxia_kernel_core::security::{Error, memory::PAGE_SIZE};
 use cyxia_platform_virt::{KERNEL_POOL_END, RAM_BASE, USER_RAM_END};
 
-use super::{kernel_address::PageAliases, window_path};
+use super::{kernel_address::PageAliases, window_maintenance, window_path};
 
 // Slot zero belongs to the user-copy window. Both entry points check the
 // other slot while DAIF is masked, so neither can nest inside the other.
 pub(super) const TABLE_SLOT: usize = window_path::TABLE_SLOT;
 const COPY_WINDOW_VA: u64 = super::HIGH + 0x8000_0000;
 const WINDOW_VA: u64 = COPY_WINDOW_VA + TABLE_SLOT as u64 * PAGE_SIZE;
-const LOCAL_TLBI: u64 = (WINDOW_VA >> 12) & ((1 << 44) - 1);
 const PAGE_MASK: u64 = PAGE_SIZE - 1;
 const ENTRIES: usize = PAGE_SIZE as usize / core::mem::size_of::<u64>();
 const NON_GLOBAL: u64 = 1 << 11;
 const DAIF_MASK: u64 = 0x3c0;
 const TCR_A1: u64 = 1 << 22;
-const FATAL_TABLE_WINDOW: u64 = 0x5732_1658;
 const _: () = {
     assert!(PAGE_SIZE == 4096 && ENTRIES == 512);
     assert!(TABLE_SLOT != 0 && TABLE_SLOT < ENTRIES);
@@ -106,43 +104,7 @@ fn validate_alias(expected: u64, observed: Option<u64>) -> Result<(), Error> {
 /// This never resets a nonempty slot or supplies a retirement proof.
 pub(crate) fn closed() -> bool {
     let _mask = MaskDaif::all();
-    let Some(slot) = cpu::registered_slot() else {
-        return false;
-    };
-    let Some(path) = window_path::for_cpu(slot) else {
-        return false;
-    };
-    let (Ok(copy_entry), Ok(table_entry)) =
-        (path.entry(window_path::COPY_SLOT), path.entry(TABLE_SLOT))
-    else {
-        return false;
-    };
-    let (root0, root1, daif, tcr): (u64, u64, u64, u64);
-    // SAFETY: these are read-only observations of the current CPU.
-    unsafe {
-        asm!("mrs {}, ttbr0_el1", "mrs {}, ttbr1_el1", "mrs {}, daif", "mrs {}, tcr_el1",
-             out(reg) root0, out(reg) root1, out(reg) daif, out(reg) tcr,
-             options(nomem, nostack, preserves_flags));
-    }
-    if validate_context(
-        ptr::addr_of!(empty_l1) as u64,
-        path.root(),
-        root0,
-        root1,
-        daif,
-        tcr,
-    )
-    .is_err()
-    {
-        return false;
-    }
-    // SAFETY: the checked hardware context selected this CPU's boot-pinned
-    // path with DAIF masked. Its parent links and aliases are immutable here.
-    if unsafe { path.validate() }.is_err() {
-        return false;
-    }
-    // SAFETY: path validation checked both parent links and the L3 RAM alias.
-    unsafe { copy_entry.read_volatile() == 0 && table_entry.read_volatile() == 0 }
+    window_maintenance::closed()
 }
 
 struct MaskDaif(u64);
@@ -261,8 +223,6 @@ unsafe fn with_descriptors<R>(
     let _mask = MaskDaif::all();
     let slot = cpu::registered_slot().ok_or(Error::Unauthorized)?;
     let path = window_path::for_cpu(slot).ok_or(Error::Unauthorized)?;
-    let copy_entry = path.entry(window_path::COPY_SLOT)?;
-    let table_entry = path.entry(TABLE_SLOT)?;
     let (root0, root1, daif, tcr): (u64, u64, u64, u64);
     // SAFETY: these observations refer only to the executing CPU.
     unsafe {
@@ -278,48 +238,19 @@ unsafe fn with_descriptors<R>(
         daif,
         tcr,
     )?;
-    // SAFETY: the checked CPU context has the exact boot TTBR1 path, an empty
-    // TTBR0 and fully masked DAIF; boot aliases and parents cannot race here.
-    unsafe { path.validate() }?;
-    // SAFETY: path validation checked both parents and the exact L3 alias.
-    // Never tear down somebody else's already-open lease. A conflict stops
-    // with its pin/descriptor obligations retained and cannot return to EL0.
-    unsafe {
-        if copy_entry.read_volatile() != 0 || table_entry.read_volatile() != 0 {
-            crate::smp::fatal(FATAL_TABLE_WINDOW);
-        }
-    }
     // Ordinary frames have only the direct alias. Static Backing pages can
     // also have a relocated-image alias: PageAliases requires both to match.
     validate_alias(readonly, unsafe { PageAliases::for_page(physical).read() })?;
-    // SAFETY: the caller retains the canonical ordinary Pin or strict static
-    // table authority, every supported alias is exactly RO/NX, both temporary
-    // slots were empty, and DAIF remains fully masked.
+    // SAFETY: the canonical Pin or strict static authority remains held. The
+    // maintenance owner validates the full boot paths, opens only this slot,
+    // restores normal translation before this callback and closes on any R.
     unsafe {
-        table_entry.write_volatile(writable);
-        asm!("dsb ishst", "isb", options(nostack, preserves_flags));
-    }
-    let result = {
-        let mut entry = Entry {
-            pointer: ptr::without_provenance_mut((WINDOW_VA + index as u64 * 8) as usize),
-            _window: PhantomData,
-        };
-        operation(&mut entry)
-    };
-    // No returning branch or `?` is permitted between publication and this
-    // revoke. Callback failure closes the same window before it is reported.
-    unsafe { revoke(table_entry) };
-    result
-}
-
-#[inline(never)]
-unsafe fn revoke(entry: *mut u64) {
-    // SAFETY: the local owner holds the window with DAIF masked. VAE1 names
-    // this non-global high VA and kernel ASID 0. This closes the write alias;
-    // it does not invalidate the separate user mapping changed by the caller.
-    unsafe {
-        entry.write_volatile(0);
-        asm!("dsb ishst", "tlbi vae1, {}", "dsb ish", "isb", in(reg) LOCAL_TLBI,
-             options(nostack, preserves_flags));
-    }
+        window_maintenance::with_slot(TABLE_SLOT, writable, || {
+            let mut entry = Entry {
+                pointer: ptr::without_provenance_mut((WINDOW_VA + index as u64 * 8) as usize),
+                _window: PhantomData,
+            };
+            operation(&mut entry)
+        })
+    }?
 }

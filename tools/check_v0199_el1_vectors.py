@@ -10,12 +10,12 @@ import subprocess
 
 if __package__:
     from . import elf64
-    from .check_elf import inspect_elf
+    from .check_elf import inspect_elf, inspect_linked_kernel
     from .check_v0199_el1_fp import executable_rows
     from .doctor import llvm_dir
 else:
     import elf64
-    from check_elf import inspect_elf
+    from check_elf import inspect_elf, inspect_linked_kernel
     from check_v0199_el1_fp import executable_rows
     from doctor import llvm_dir
 
@@ -112,6 +112,26 @@ def user_translation_registers(root, asid):
             f"msr ttbr1_el1,{root}", "isb"]
 
 
+def maintenance_root_guard(symbols):
+    """Both temporary root families must bypass every recoverable dispatcher."""
+    start = symbols["exception_translation_ready"]
+    emergency = symbols["exception_emergency"]
+    for first, end in (("__window_bridge_l1", "__window_bridge_l1_end"),
+                       ("__window_maintenance_l1", "__window_maintenance_l1_end")):
+        elf64.require(first in symbols and end in symbols,
+                      "missing terminal window-root range")
+        elf64.require(symbols[first] % PAGE == symbols[end] % PAGE == 0
+                      and symbols[end] - symbols[first] in (PAGE, 8 * PAGE),
+                      "invalid terminal window-root range")
+    return [
+        "mrs x2,ttbr1_el1", ("x4", symbols["__window_bridge_l1"]), "cmp x2,x4",
+        f"b.lo {start + 28:#x}", ("x4", symbols["__window_bridge_l1_end"]), "cmp x2,x4",
+        f"b.lo {emergency:#x}", ("x4", symbols["__window_maintenance_l1"]), "cmp x2,x4",
+        f"b.lo {start + 52:#x}", ("x4", symbols["__window_maintenance_l1_end"]), "cmp x2,x4",
+        f"b.lo {emergency:#x}",
+    ]
+
+
 def entry_sequencing(symbols, prefix, dispatch):
     if "empty_l1" not in symbols:
         return {"exception_entry": [*prefix, *dispatch]}
@@ -128,7 +148,7 @@ def entry_sequencing(symbols, prefix, dispatch):
             "mrs x2,ttbr1_el1", "tst x2,#0xffff000000000000", f"b.ne {emergency:#x}",
             "mrs x2,ttbr0_el1", ("x4", empty), "cmp x2,x4", f"b.ne {emergency:#x}",
         ],
-        "exception_translation_ready": dispatch,
+        "exception_translation_ready": [*maintenance_root_guard(symbols), *dispatch],
     }
 
 
@@ -383,8 +403,11 @@ def check_software_pan(instructions, symbols, read_literal):
     return evidence
 
 
-def inspect(raw, disassembly):
-    loads = inspect_elf(raw)["loads"]
+def inspect(raw, disassembly, *, linked_kernel=False):
+    # Only the compile-only matrix opts into fixed-layout KASLR PIE inspection.
+    # The existing command-line boot-image audit retains its ET_EXEC contract.
+    layout = inspect_linked_kernel(raw) if linked_kernel else inspect_elf(raw)
+    loads = layout["loads"]
     instructions = dict(executable_rows(raw, loads, disassembly))
 
     def address(name):
@@ -432,7 +455,9 @@ def inspect(raw, disassembly):
     sw_pan = "empty_l1" in symbols
     if sw_pan:
         required = (*PAN_VECTOR_LABELS, "_start", "boot_halt", "cyxia_secondary_start", "secondary_halt",
-                    "cyxia_captured_user_root", "captured_root_unavailable")
+                    "cyxia_captured_user_root", "captured_root_unavailable",
+                    "__window_bridge_l1", "__window_bridge_l1_end",
+                    "__window_maintenance_l1", "__window_maintenance_l1_end")
         symbols.update({name: address(name) for name in required})
         for name in ("cyxia_enter_user", "cyxia_user_return"):
             try:
