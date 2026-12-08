@@ -3504,13 +3504,59 @@
       ],
       "shared_interface_version": "Existing source output and Python checker; no ABI/schema change or formal proof freeze",
       "dependencies": [],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Independently reproduce malformed and ambiguous resource receipt acceptance against exact public source. Correct only the receipt parser and add independent regression tests: full token parsing, no duplicate keys (including equal duplicates), malformed numbers and embedded names rejected, required fields retained, valid current producer output and existing checks preserved. Verify all actual producer field forms and run adjacent host regressions. Reuse previously completed candidate only after exact original bytes, base, and applicability are checked; no private input or evidence copied to public files. No product code, ABI, allocation, scheduling, budgets, formal verdict or workflow changes. Main coordinates applicable Actions and reviews the candidate before any integration. Native execution and resource leak verdict are separate.",
       "activation": "Effective only after this exact ledger merges via standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and latest compatible HEAD/tree, existing file preimage, new file absence, sole owner and no competing candidate or dependency are rechecked. Otherwise read-only. The separate D05 package retains its existing scope and authorization conditions.",
       "delivery": {
-        "state": "NOT_RUN",
+        "state": "L1_MERGED_NATIVE_DEBT",
         "observed_base_blobs": {
           "tools/os_signal_restart.py": "d91ff74b6b5afce060acf809be2bd374f40ca557"
+        },
+        "private_ref": null,
+        "pr": 276,
+        "merge_commit": "3695bc6166a199e0e6812805681ec20dfeba9b0f",
+        "verified_tree": "37967527508564cf8518fe499f5d938a19b52c24",
+        "ci_run": 48006997916,
+        "post_merge_ci_run": 48015821775,
+        "merged_blobs": {
+          "tools/os_signal_restart.py": "e870ae90a049f4c1578fa98881fecd6c99309466",
+          "tools/test_os_signal_restart.py": "cc280d0a6ec83ce73525de74a44fc1f36e8dc0fa"
+        },
+        "debt": "Field-level parser correction merged only. Snapshot framing and final runner custody remain separate, no full IPC or formal verdict."
+      }
+    },
+    {
+      "package_id": "R230-IPC-V302-SNAPSHOT-TERMINAL-01",
+      "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+      "role": "IPC 通知机制",
+      "base_sha": "3695bc6166a199e0e6812805681ec20dfeba9b0f",
+      "base_tree": "37967527508564cf8518fe499f5d938a19b52c24",
+      "design_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
+      "design_refs": "F04 §8.5 reference/completion custody; F15 §11.9 exact evidence identity and no false PASS; auxiliary verification only",
+      "authority_objects": [
+        "existing auxiliary rights snapshot framing and run_probe terminal evidence only; no product IPC or formal verdict authority"
+      ],
+      "existing_files": [
+        "tools/os_signal_restart.py",
+        "tools/test_os_signal_restart.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tools/os_signal_restart.py",
+        "tools/test_os_signal_restart.py"
+      ],
+      "shared_interface_version": "Existing checker/producer contracts; no ABI, schema or G1 freeze",
+      "dependencies": [
+        "R224-IPC-V302-RIGHTS-RECEIPT-PARSER-01"
+      ],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Correct existing auxiliary snapshot framing and terminal adjudication only. Require one anchored schema=1 header and unique exact END in the command window, no missing, duplicate, malformed or outside-frame required rows; preserve strict field parsing and valid prompt suffix behavior. Reject late Guest failure, final serial read error and premature nonzero/unknown QEMU exit; PASS only after valid terminal checks, preserve failure/timeout/unknown logs and cleanup. Independent RED/GREEN for each defect, positive and negative controls, existing 18 field cases and adjacent host regressions. Do not change product code, resource authority, ABI, formal verdict, shared workflow or public branches. Review all existing run_probe callers; hold if shared behavior requires edits outside allowlist. No private fixture/log publication. Main schedules CI and applicable native regression.",
+      "activation": "Only after this ledger merges via standard PR into V302 L1 and applicable CI succeeds, predecessor #276 merge and post-merge CI are verified, latest source compatible with both recorded preimages, no competing candidate or file authority. Otherwise read-only. Deliver complete immutable private candidate per schema; no direct public writes or Actions triggers.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tools/os_signal_restart.py": "e870ae90a049f4c1578fa98881fecd6c99309466",
+          "tools/test_os_signal_restart.py": "cc280d0a6ec83ce73525de74a44fc1f36e8dc0fa"
         },
         "private_ref": null
       }
@@ -3856,6 +3902,11 @@
       "from": "R48-SINGLE-TCP-CHECKPOINT-PORT-01",
       "to": "R157-NET-V302-TCP-RETIREMENT-PORT-01",
       "condition": "Current V302 exact source and independent dependency revalidation before activation; historical L1 is not V302 acceptance"
+    },
+    {
+      "from": "R224-IPC-V302-RIGHTS-RECEIPT-PARSER-01",
+      "to": "R230-IPC-V302-SNAPSHOT-TERMINAL-01",
+      "condition": "Predecessor field parser L1 merge and exact post-merge CI; verify current preimages and sole owner after new ledger merge; no formal verdict inheritance."
     }
   ],
   "previous_round": {
@@ -5418,5 +5469,39 @@
       }
     ],
     "formal_gates": "unchanged; no new verdict or G1 freeze"
+  },
+  "r230_dispatch_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "source_head": "3695bc6166a199e0e6812805681ec20dfeba9b0f",
+    "source_tree": "37967527508564cf8518fe499f5d938a19b52c24",
+    "previous_ledger_blob": "499ee8a633766727c39aec276ea52616c56419ae",
+    "prior_package_count": 91,
+    "prior_dependency_edges": 68,
+    "predecessor": "R224-IPC-V302-RIGHTS-RECEIPT-PARSER-01",
+    "new_package": "R230-IPC-V302-SNAPSHOT-TERMINAL-01",
+    "conditional_queue": [
+      {
+        "order": 1,
+        "package": "R230-IPC-V302-SNAPSHOT-TERMINAL-01",
+        "condition": "New ledger merged and CI; exact preimages; snapshot and terminal checker scope only."
+      },
+      {
+        "order": 2,
+        "packages": [
+          "R157-IPC-V302-D05-EFFECT-PORT-01",
+          "R157-NET-V302-TCP-RETIREMENT-PORT-01"
+        ],
+        "condition": "Existing authorization and dependency rules unchanged; no new grant."
+      },
+      {
+        "order": 3,
+        "packages": [
+          "R164-PHYS-V302-ANON-REVOKE-CUSTODY-01",
+          "R164-AI-V302-PROCESS-HOTPATH-01"
+        ],
+        "condition": "Existing exact-source and authority conditions remain; no new grant."
+      }
+    ],
+    "formal_gates": "unchanged"
   }
 }
