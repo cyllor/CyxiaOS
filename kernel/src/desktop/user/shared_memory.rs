@@ -19,6 +19,11 @@ impl SharedMappings {
             tables: [const { Table::empty() }; PAGES / 512],
         }
     }
+    /// Process creation must either retain every alias or reject the operation
+    /// before allocating the child. The initial fork slice admits no aliases.
+    pub fn is_empty(&self) -> bool {
+        self.maps.iter().next().is_none()
+    }
     #[cfg(target_arch = "aarch64")]
     pub fn roots(&self) -> [(usize, u64); PAGES / 512] {
         core::array::from_fn(|i| {

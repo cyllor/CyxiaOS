@@ -93,6 +93,110 @@ impl ExecMemory {
     pub fn free(&self) -> u32 {
         self.ledger.snapshot().free
     }
+    /// Clone a stopped Linux image and stack into a distinct, unpublished slot.
+    /// This is eager copy, not COW: writable pages and the user stack never
+    /// alias the parent. New accounting belongs to the child's native owner.
+    pub fn fork_from(&mut self, source: &Self, slot: usize, owner: Owner) -> Result<(), Errno> {
+        let mut attempt = Attempt::default();
+        let result = self.fork_accounted(source, slot, owner, &mut attempt);
+        ai::admission(Domain::Elf, attempt, &result);
+        result
+    }
+    fn fork_accounted(
+        &mut self,
+        source: &Self,
+        slot: usize,
+        owner: Owner,
+        attempt: &mut Attempt,
+    ) -> Result<(), Errno> {
+        if self.lease.is_some() || source.lease.is_none() || slot >= MAX_PROCESSES {
+            return Err(Errno::Busy);
+        }
+        let pool = POOL.load(Ordering::Relaxed);
+        if pool == 0 {
+            return Err(Errno::Nodev);
+        }
+        let count = source.pages as usize;
+        if count < STACK_PAGES || count > PAGES {
+            return Err(Errno::Inval);
+        }
+        #[cfg(not(feature = "cosmic-session"))]
+        if pool + slot as u64 * BYTES == source.base {
+            return Err(Errno::Inval);
+        }
+        attempt.proposed(match PROFILE {
+            ImageProfile::Legacy => 8195,
+            _ => cyxia_ai_runtime::FULL_OS_EXEC_MODEL_ID,
+        });
+        let (allowed, model) = match PROFILE {
+            ImageProfile::Legacy => {
+                cyxia_ai_runtime::executable_memory_policy(PAGES as u32, count as u32)
+            }
+            _ => cyxia_ai_runtime::full_os_executable_memory_policy(PAGES as u32, count as u32),
+        }
+        .map_err(|_| Errno::Io)?;
+        attempt.decided(allowed, model);
+        if !allowed {
+            return Err(Errno::Nomem);
+        }
+        let request =
+            unsafe { AuthorizedGrantRequest::validated_ai(owner, PageCount(count as u32), model) }
+                .map_err(|_| Errno::Io)?;
+        #[cfg(feature = "cosmic-session")]
+        let base = arena::allocate(count, owner).map_err(|_| Errno::Nomem)?;
+        #[cfg(not(feature = "cosmic-session"))]
+        let base = pool + slot as u64 * BYTES;
+        let id = match self.ledger.commit_and_redeem(request) {
+            Ok(id) => id,
+            Err(_) => {
+                #[cfg(feature = "cosmic-session")]
+                arena::release(base, count, owner).expect("uncommitted fork image");
+                return Err(Errno::Nomem);
+            }
+        };
+        self.base = base;
+        self.pages = count as u32;
+        self.model = model;
+        self.lease = Some((owner, id));
+        ai::record(Domain::Elf, |c| c.grant(count as u64));
+        let result = (|| {
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    (super::HIGH + source.base) as *const u8,
+                    (super::HIGH + self.base) as *mut u8,
+                    count * 4096,
+                );
+            }
+            self.slots.copy_from_slice(&source.slots);
+            self.permissions.copy_from_slice(&source.permissions);
+            for (index, &physical) in self.slots[..LAYOUT.image_pages()].iter().enumerate() {
+                if physical != 0 {
+                    if usize::from(physical) > count - STACK_PAGES {
+                        return Err(Errno::Io);
+                    }
+                    self.tables[index / 512].set(
+                        index % 512,
+                        base + (u64::from(physical) - 1) * 4096,
+                        self.permissions[index],
+                    )?;
+                }
+            }
+            for index in 0..STACK_PAGES {
+                self.stack_table.set(
+                    index,
+                    base + (count - STACK_PAGES + index) as u64 * 4096,
+                    3,
+                )?;
+            }
+            #[cfg(target_arch = "aarch64")]
+            crate::process_arch::publish_code(super::HIGH + self.base, count * 4096)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            self.clear();
+        }
+        result
+    }
     #[cfg(target_arch = "aarch64")]
     pub fn roots(&self) -> [(usize, u64); 9] {
         core::array::from_fn(|i| {

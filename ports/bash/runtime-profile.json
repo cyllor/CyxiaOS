@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "id": "cyxia-bash-script-runtime-v1",
+  "classification": "LINUX_REBUILD",
+  "evidence_class": "TARGET_REQUIREMENTS_AND_SOURCE_BINDING",
+  "guest_execution": "NOT_RUN",
+  "architectures": [
+    "x86_64",
+    "aarch64"
+  ],
+  "scope": "Requirements for the static noninteractive Bash candidate. Source bindings do not establish guest support or architecture integration; native execution is a separate gate.",
+  "descriptor_contract": "cyxia-devfd-stream-dup-v1",
+  "configure_cache": {
+    "bash_cv_dev_fd": "standard",
+    "bash_cv_dev_stdin": "present"
+  },
+  "configure_cache_reason": "Bash 5.3 aclocal.m4 BASH_CHECK_DEV_FD and BASH_CHECK_DEV_STDIN inspect host paths even while cross compiling. These values select this explicit target requirement, not a detected host or guest capability.",
+  "descriptor_semantics": {
+    "paths": [
+      "/dev/fd/<decimal-descriptor>",
+      "/dev/stdin",
+      "/dev/stdout",
+      "/dev/stderr"
+    ],
+    "objects": [
+      "Pipe",
+      "Null",
+      "Output",
+      "Pty"
+    ],
+    "open": "Duplicate the live existing OFD through the native descriptor owner. Requested access and append/nonblock status must match; never mutate or widen the source OFD. CLOEXEC belongs to the new descriptor.",
+    "stat": "Follow returns the live descriptor metadata. /dev/fd has search-only directory metadata; directory listing is unavailable.",
+    "access": "Checks live descriptor capabilities; a closed or missing descriptor is ENOENT.",
+    "unsupported": "Regular-file, memfd, directory, socket and other object opens return EOPNOTSUPP. No procfs, independent-OFD Linux reopen, readlink text or directory enumeration is provided.",
+    "namespace": "Reserved names cannot be shadowed through filesystem mutations; normal directory search permissions still apply."
+  },
+  "other_runtime_requirements": [
+    "Fork copies private address-space, stack and TLS state while retaining shared OFD ownership; parent and child use the single native scheduler.",
+    "Exec replaces the process image atomically after validation, preserves non-CLOEXEC descriptors and reports pre-commit errors without damaging the old image.",
+    "Wait supplies real child status and reclamation; pipes, signals, long redirections and the fixed Bash workflow suite require separate guest validation.",
+    "Job tracking remains compiled for PIPESTATUS, pipefail and wait -n. Interactive process groups, sessions and terminal foreground control are outside this noninteractive profile.",
+    "AArch64 production integration must be validated independently; a cross-built ELF and legacy fixture do not certify the unified production composition."
+  ],
+  "source_files": [
+    {
+      "path": "crates/posix/src/devfd.rs",
+      "sha256": "e5ed3dede7aa6ed30c735e6de968388d9767165d6943e1856de96ed0cefa0f0e"
+    },
+    {
+      "path": "crates/posix/src/lib.rs",
+      "sha256": "53a4d71ff9c026f7ee5bf59892113b5b87a55c7e23b6b72fb58a6bae98320909"
+    },
+    {
+      "path": "kernel/src/desktop/user/files.rs",
+      "sha256": "5acff6f79e825e957cba5cc79f1c3574fd3844be54c9fd21d9a2e6ec201cb8d6"
+    },
+    {
+      "path": "kernel/src/desktop/user/linux.rs",
+      "sha256": "df8e4010f932d09cc04dfb6e935ab0cf8eb58e1db39706e0cfd27e8cc154cbf4"
+    },
+    {
+      "path": "kernel/src/desktop/user/shared_memory.rs",
+      "sha256": "19de645fcc304bf7db48a5354210b3620a4da35fbf91554cb05626e2c5a934d5"
+    },
+    {
+      "path": "kernel/src/desktop/memory/shared_memory.rs",
+      "sha256": "09da116c95fc98249499d4a9a7992afb7f4e5232393ae4f42dcb4bcec7079672"
+    },
+    {
+      "path": "crates/posix/src/shared_memory.rs",
+      "sha256": "57873c5bf531bd443b1ab3522ace7c644c2d67c05ce5eac0868ea750ad479654"
+    }
+  ],
+  "heredoc_contract": "cyxia-heredoc-sealed-memfd-v1",
+  "heredoc_max_bytes": 8388608,
+  "heredoc_semantics": {
+    "selection": "Only Bash here-document/here-string temporary-file fallback; the existing small-pipe and empty /dev/null paths remain unchanged.",
+    "backend": "Existing native memfd shared-memory owner; MFD_CLOEXEC|MFD_ALLOW_SEALING, exact-size ftruncate, complete short-write/EINTR loop, rewind, and F_SEAL_WRITE|F_SEAL_GROW|F_SEAL_SHRINK|F_SEAL_SEAL.",
+    "admission": "At most 8388608 bytes per object, matching the existing native 2048-page object limit. Native page/object/owner admission may refuse earlier; no capacity is enlarged.",
+    "failure": "No RAMFS fallback. Preserve the first error, close a partially constructed descriptor and release its backing; oversize input returns EFBIG before creating a memfd.",
+    "descriptor": "Clear FD_CLOEXEC only after complete sealing, matching Bash input descriptor publication even when fd equals redirector. Access mode remains O_RDWR; sealed writes/resizes fail EPERM instead of the ordinary read-only-file EBADF."
+  },
+  "native_kernel_requirements": {
+    "features": [
+      "ported",
+      "large-memory"
+    ],
+    "reason": "The existing large-memory feature reserves and initializes the native memfd backing pool. A ported-only build returns ENODEV for large here-documents; it cannot satisfy the complete twenty-case profile.",
+    "x86_64": {
+      "composition": [
+        "os-runtime",
+        "v0302-candidate"
+      ],
+      "ram_mib": 1024,
+      "cpus": 4,
+      "control_plane": "off"
+    },
+    "aarch64": {
+      "composition": "isolated legacy-desktop fixture",
+      "ram_mib": 512,
+      "cpus": 1,
+      "control_plane_stamp": "off",
+      "unified_production_verified": false
+    },
+    "shared_pool_bytes": 16777216,
+    "capacity_policy": "Use the already registered large-memory boot profile and its existing resource admission; do not alter per-object limits or bypass the native owner."
+  }
+}

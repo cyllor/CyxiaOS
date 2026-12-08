@@ -25,6 +25,9 @@ pub(crate) mod capacity;
 #[path = "user/event.rs"]
 mod event;
 #[cfg(feature = "ported")]
+#[path = "user/exec_staging.rs"]
+mod exec_staging;
+#[cfg(feature = "ported")]
 #[path = "user/files.rs"]
 mod files;
 #[cfg(feature = "ported")]
@@ -35,6 +38,9 @@ mod objects;
 #[cfg(feature = "ported")]
 #[path = "user/pipes.rs"]
 mod pipes;
+#[cfg(feature = "ported")]
+#[path = "user/process_lifecycle.rs"]
+mod process_lifecycle;
 #[cfg(feature = "ported")]
 #[path = "user/pty.rs"]
 mod pty;
@@ -185,6 +191,8 @@ struct Runner {
     #[cfg(feature = "ported")]
     linux: bool,
     #[cfg(feature = "ported")]
+    identity: Option<cyxia_posix::process_identity::Identity>,
+    #[cfg(feature = "ported")]
     tee_stderr: bool,
     thread: Thread,
     #[cfg(feature = "ported")]
@@ -218,6 +226,8 @@ impl Runner {
             shared: shared_memory::SharedMappings::new(),
             #[cfg(feature = "ported")]
             linux: false,
+            #[cfg(feature = "ported")]
+            identity: None,
             #[cfg(feature = "ported")]
             tee_stderr: false,
             thread: Thread::new(),
@@ -301,6 +311,8 @@ impl Runner {
         if self.status.state.active() {
             return Err(Errno::Busy);
         }
+        #[cfg(feature = "ported")]
+        let identity = cyxia_posix::process_identity::Identity::session_leader(pid)?;
         #[cfg(target_arch = "x86_64")]
         if !capacity::thread_available() {
             return Err(Errno::Again);
@@ -394,6 +406,10 @@ impl Runner {
         self.thread.context.set_argument(0, 2);
         self.thread.context.set_argument(1, argv);
         self.process = Process::new(objects::table(), pid).expect("preflighted stdio capacity");
+        #[cfg(feature = "ported")]
+        {
+            self.identity = Some(identity);
+        }
         self.started = now();
         self.thread.ready_since = self.started;
         self.test_lifetime = lifetime;
@@ -476,6 +492,10 @@ impl Runner {
         self.status.state = state;
         self.status.code = code;
         self.status.free_pages = ledger.snapshot().free;
+        #[cfg(feature = "ported")]
+        {
+            self.identity = None;
+        }
         #[cfg(target_arch = "x86_64")]
         capacity::threads_released(threads_released);
     }
@@ -1212,7 +1232,20 @@ impl Supervisor {
     // on the foreground dispatch stack while unrelated user syscalls execute.
     #[inline(never)]
     fn launch_executable(&mut self, name: &str, fs: &mut FileSystem) -> Result<usize, Errno> {
-        let image_name = if matches!(name, "x11-interactive" | "x11-demo") {
+        let bash_probe_case: Option<&[u8]> = match name {
+            "bash-probe-fork" => Some(b"fork-wait"),
+            "bash-probe-exec" => Some(b"exec"),
+            "bash-probe-cloexec" => Some(b"cloexec"),
+            "bash-probe-ofd" => Some(b"ofd"),
+            "bash-probe-pipe" => Some(b"pipe"),
+            "bash-probe-signal" => Some(b"signal"),
+            _ => None,
+        };
+        let image_name = if bash_probe_case.is_some() {
+            "bash-probe"
+        } else if name == "bash-smoke" {
+            "bash"
+        } else if matches!(name, "x11-interactive" | "x11-demo") {
             "x11-probe"
         } else if name == "egl-x11-probe" {
             "egl-probe"
@@ -1354,6 +1387,17 @@ impl Supervisor {
         let runner = &mut self.runners[slot];
         let owner = runner.lease.ok_or(Errno::Io)?.0;
         let normal_argv: &[&[u8]] = &[path.as_bytes()];
+        let bash_probe_argv: &[&[u8]] = &[
+            path.as_bytes(), b"--case", bash_probe_case.unwrap_or(b""),
+            b"--self", b"/bin/bash-probe",
+        ];
+        let bash_smoke_argv: &[&[u8]] = &[
+            path.as_bytes(), b"--noprofile", b"--norc", b"/tests/bash/run.sh",
+        ];
+        let bash_smoke_environment: &[&[u8]] = &[
+            b"PATH=", b"LC_ALL=C", b"LANG=C", b"TZ=UTC", b"TERM=dumb",
+            b"HOME=/bwork/home", b"TMPDIR=/bwork/tmp", b"CYX_BASH=/bin/bash",
+        ];
         let legacy_environment: &[&[u8]] = &[
             b"PATH=/bin",
             b"LANG=C",
@@ -1515,7 +1559,11 @@ impl Supervisor {
             &plan,
             super::exec_memory::StackInput {
                 random,
-                argv: if matches!(
+                argv: if bash_probe_case.is_some() {
+                    bash_probe_argv
+                } else if name == "bash-smoke" {
+                    bash_smoke_argv
+                } else if matches!(
                     name,
                     "fsync-verify"
                         | "fsync-root"
@@ -1573,7 +1621,9 @@ impl Supervisor {
                 } else {
                     normal_argv
                 },
-                envp: if matches!(
+                envp: if name == "bash-smoke" {
+                    bash_smoke_environment
+                } else if matches!(
                     image_name,
                     "cosmic-settings-daemon"
                         | "cosmic-notifications"
@@ -1651,7 +1701,7 @@ impl Supervisor {
             .ok_or(Errno::Overflow)?;
         #[cfg(target_arch = "x86_64")]
         self.runners[slot].space.bind(slot, pid);
-        self.runners[slot].start(
+        let started = self.runners[slot].start(
             mode,
             if native { SERVICES } else { IMAGE },
             pid,
@@ -1659,7 +1709,16 @@ impl Supervisor {
             native,
             &mut self.ledger,
             attempt,
-        )?;
+        );
+        if let Err(error) = started {
+            // A failed publication can retain code aliases, an admitted lease
+            // and descriptor owners. Returning an ordinary error would leave
+            // the slot/PID reusable and overwrite that custody on the next
+            // launch. Until a durable quarantine owner exists, stop here.
+            assert!(self.runners[slot].lease.is_none(),
+                    "failed process publication retains custody: {error:?}");
+            return Err(error);
+        }
         self.occupied_runners |= 1 << slot;
         let owner = self.runners[slot].lease.ok_or(Errno::Io)?.0;
         self.runners[slot].heap.bind(slot, owner);

@@ -1,9 +1,9 @@
-//! Explicit Cyxia static-image spawn. It does not implement fork/vfork or reuse
-//! a parent's address space. The supervisor alone publishes admitted children.
+//! Deferred process requests and waitable child receipts. Explicit Cyxia spawn
+//! loads a new image; Linux fork is implemented by the process lifecycle owner.
 use super::{Context, Errno, FileSystem, PORTED, Runner, Supervisor, UserState, Wait, now};
 use cyxia_posix::{OPEN_MAX, executable, spawn::Mapping};
 
-const STRING_BYTES: usize = 4096;
+pub(super) const STRING_BYTES: usize = 4096;
 /// Waitable child-receipt slots. The demo layout keeps 10 (8 occupied under the
 /// demo admission reserve). The full-OS COSMIC session profile widens this to the
 /// session slot count so the 13 direct children plus 18 applets (31 managed
@@ -14,7 +14,22 @@ const RECEIPTS: usize = 40;
 #[cfg(not(feature = "cosmic-session"))]
 const RECEIPTS: usize = 10;
 #[derive(Clone, Copy)]
-pub(super) struct Request {
+pub(super) enum Request {
+    Spawn(SpawnRequest),
+    Fork(super::process_lifecycle::ForkRequest),
+    Exec(super::process_lifecycle::ExecRequest),
+}
+impl Request {
+    fn tid(&self) -> u32 {
+        match self {
+            Self::Spawn(request) => request.tid,
+            Self::Fork(request) => request.tid,
+            Self::Exec(request) => request.tid,
+        }
+    }
+}
+#[derive(Clone, Copy)]
+pub(super) struct SpawnRequest {
     tid: u32,
     flags: u32,
     path: [u8; 96],
@@ -29,7 +44,7 @@ pub(super) struct Request {
     mappings: [Mapping; OPEN_MAX],
     map_count: usize,
 }
-impl Request {
+impl SpawnRequest {
     fn decode(runner: &Runner, address: u64) -> Result<Self, Errno> {
         let mut header = [0; 64];
         runner.copy_from(address, &mut header)?;
@@ -99,7 +114,7 @@ impl Request {
         }
         Ok(request)
     }
-    fn vector(
+    pub(super) fn vector(
         runner: &Runner,
         address: u64,
         spans: &mut [[u16; 2]; 32],
@@ -168,8 +183,8 @@ impl Runner {
         if self.pending_spawn.is_some() {
             return Err(Errno::Again);
         }
-        let request = Request::decode(self, address)?;
-        self.pending_spawn = Some(request);
+        let request = SpawnRequest::decode(self, address)?;
+        self.pending_spawn = Some(Request::Spawn(request));
         self.block(Wait::Spawn);
         Ok(0)
     }
@@ -222,7 +237,7 @@ impl Supervisor {
     fn spawn_image(
         &mut self,
         parent: usize,
-        request: &Request,
+        request: &SpawnRequest,
         fs: &mut FileSystem,
     ) -> Result<u32, Errno> {
         let mut attempt = cyxia_ai_runtime::accounting::Attempt::default();
@@ -234,7 +249,7 @@ impl Supervisor {
     fn spawn_image_accounted(
         &mut self,
         parent: usize,
-        request: &Request,
+        request: &SpawnRequest,
         fs: &mut FileSystem,
         attempt: &mut cyxia_ai_runtime::accounting::Attempt,
     ) -> Result<u32, Errno> {
@@ -260,45 +275,16 @@ impl Supervisor {
             &request.mappings[..request.map_count],
         )?;
         let parent_pid = self.runners[parent].status.pid;
+        let parent_identity = self.runners[parent].identity.ok_or(Errno::Io)?;
         let parent_mask = self.runners[parent].thread.signals.mask();
         let child_actions = self.runners[parent].threads.shared.actions.for_exec();
-        // Completed auto-reap/orphan receipts must not consume admission space.
-        // This also freezes waitable exits before the nested launch reuses a
-        // Runner slot. Publication is idempotent and does not touch user memory.
-        self.publish_child_exits();
-        let free = self
-            .children
-            .receipts
-            .iter()
-            .filter(|r| r.is_none())
-            .count();
-        // Session profile: versioned receipt admission over the widened receipt
-        // domain; demo keeps model 8193 and its 8-occupied reserve unchanged.
-        #[cfg(feature = "cosmic-session")]
-        attempt.proposed(cyxia_ai_runtime::SESSION_PROCESS_MODEL_ID);
-        #[cfg(not(feature = "cosmic-session"))]
-        attempt.proposed(8193);
-        #[cfg(feature = "cosmic-session")]
-        let (allowed, model) = cyxia_ai_runtime::session_process_memory_policy(free as u32, 1)
-            .map_err(|_| Errno::Io)?;
-        #[cfg(not(feature = "cosmic-session"))]
-        let (allowed, model) =
-            cyxia_ai_runtime::user_memory_policy(free as u32, 1).map_err(|_| Errno::Io)?;
-        attempt.decided(allowed, model);
-        if !allowed {
-            return Err(Errno::Again);
-        }
-        let receipt = self
-            .children
-            .receipts
-            .iter()
-            .position(Option::is_none)
-            .ok_or(Errno::Again)?;
+        let receipt = self.admit_child_receipt(attempt)?;
         let mut random = [0; 16];
         super::super::entropy::fill(&mut random)?;
         let slot = self.launch("idle", true)?;
         let child_pid = self.runners[slot].status.pid;
         let result = (|| {
+            let identity = parent_identity.child(child_pid)?;
             // The temporary native launch owns only stdio. Close that set before
             // acquiring inherited references, so any error still has one owner.
             for released in self.runners[slot].process.close_all(fs)? {
@@ -356,6 +342,7 @@ impl Supervisor {
             runner.thread.context = Context::initialize(plan.entry, sp, true)?;
             runner.thread.signals.set_mask(parent_mask);
             runner.threads.shared.actions = child_actions;
+            runner.identity = Some(identity);
             runner.linux = true;
             runner.tee_stderr = cfg!(feature = "cosmic-session")
                 && actual_path.as_bytes().ends_with(b"cosmic-comp");
@@ -366,13 +353,7 @@ impl Supervisor {
             self.kill_runner(slot, fs);
             return Err(error);
         }
-        self.children.receipts[receipt] = Some(Receipt {
-            parent: parent_pid,
-            child: child_pid,
-            status: None,
-            auto_reap: request.flags & 1 != 0,
-        });
-        super::ai::record(super::ai::Domain::SpawnReceipt, |c| c.grant(1));
+        self.commit_child_receipt(receipt, parent_pid, child_pid, request.flags & 1 != 0);
         #[cfg(not(feature = "full-os"))]
         super::super::log(b"SPAWN_CHILD pid,parent AI_DIRECT model=8193 image_model=8195\n");
         #[cfg(feature = "full-os")]
@@ -383,10 +364,73 @@ impl Supervisor {
     }
     #[inline(never)]
     pub(super) fn service_spawn(&mut self, parent: usize, fs: &mut FileSystem) {
-        if let Some(request) = self.runners[parent].pending_spawn.take() {
-            let result = self.spawn_image(parent, &request, fs).map(u64::from);
-            self.runners[parent].supervisor_result(request.tid, result);
+        let Some(request) = self.runners[parent].pending_spawn.take() else {
+            return;
+        };
+        let tid = request.tid();
+        // A signal can cancel the origin while the request waits for the
+        // serialized service phase. Never publish a child for a stale waiter.
+        if !self.runners[parent].lifecycle_waiter(tid) {
+            return;
         }
+        let result = match request {
+            Request::Spawn(request) => self.spawn_image(parent, &request, fs).map(u64::from),
+            Request::Fork(request) => self.fork_process(parent, &request, fs).map(u64::from),
+            Request::Exec(request) => match self.exec_process(parent, &request, fs) {
+                Ok(()) => return, // The old image and waiter no longer exist.
+                Err(error) => Err(error),
+            },
+        };
+        self.runners[parent].supervisor_result(tid, result);
+    }
+    /// Preflight under the supervisor's exclusive ownership. No receipt is
+    /// published until the child owns all of its memory and descriptors.
+    pub(super) fn admit_child_receipt(
+        &mut self,
+        attempt: &mut cyxia_ai_runtime::accounting::Attempt,
+    ) -> Result<usize, Errno> {
+        self.publish_child_exits();
+        let free = self
+            .children
+            .receipts
+            .iter()
+            .filter(|r| r.is_none())
+            .count();
+        #[cfg(feature = "cosmic-session")]
+        attempt.proposed(cyxia_ai_runtime::SESSION_PROCESS_MODEL_ID);
+        #[cfg(not(feature = "cosmic-session"))]
+        attempt.proposed(8193);
+        #[cfg(feature = "cosmic-session")]
+        let (allowed, model) = cyxia_ai_runtime::session_process_memory_policy(free as u32, 1)
+            .map_err(|_| Errno::Io)?;
+        #[cfg(not(feature = "cosmic-session"))]
+        let (allowed, model) =
+            cyxia_ai_runtime::user_memory_policy(free as u32, 1).map_err(|_| Errno::Io)?;
+        attempt.decided(allowed, model);
+        if !allowed {
+            return Err(Errno::Again);
+        }
+        self.children
+            .receipts
+            .iter()
+            .position(Option::is_none)
+            .ok_or(Errno::Again)
+    }
+    pub(super) fn commit_child_receipt(
+        &mut self,
+        slot: usize,
+        parent: u32,
+        child: u32,
+        auto_reap: bool,
+    ) {
+        assert!(self.children.receipts[slot].is_none());
+        self.children.receipts[slot] = Some(Receipt {
+            parent,
+            child,
+            status: None,
+            auto_reap,
+        });
+        super::ai::record(super::ai::Domain::SpawnReceipt, |c| c.grant(1));
     }
     /// Freeze terminal outcomes while their Runner still owns the old PID.
     /// CPU0 calls this before any slot reuse, as well as during normal collection.

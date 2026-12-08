@@ -239,6 +239,14 @@ impl Heap {
         }
     }
     fn allocate_accounted(&mut self, pages: usize, attempt: &mut Attempt) -> Result<u64, Errno> {
+        self.allocate_at_accounted(pages, None, attempt)
+    }
+    fn allocate_at_accounted(
+        &mut self,
+        pages: usize,
+        start: Option<u64>,
+        attempt: &mut Attempt,
+    ) -> Result<u64, Errno> {
         if self.base == 0 {
             return Err(Errno::Nodev);
         }
@@ -271,13 +279,14 @@ impl Heap {
         let request =
             unsafe { AuthorizedGrantRequest::validated_ai(owner, PageCount(pages as u32), model) }
                 .map_err(|_| Errno::Io)?;
-        let redemption = transaction::allocate(
+        let redemption = transaction::allocate_at(
             &mut self.vm,
             &mut self.batch,
             &mut self.ledger,
             request,
             owner,
             pages,
+            start,
             &mut HeapBacking {
                 tables: &mut self.tables,
                 #[cfg(feature = "full-os")]
@@ -310,6 +319,58 @@ impl Heap {
         self.usage.peak_pages = self.usage.peak_pages.max(self.used());
         self.usage.largest_free = self.vm.largest_free_run() as u32;
         Ok(self.batch.start())
+    }
+    /// Eager-copy private anonymous pages into an empty, already-bound child.
+    /// CPU0 holds both stopped address spaces. Each child allocation gets its
+    /// own admitted grant and physical frames; none is published on failure.
+    #[cfg(feature = "ported")]
+    pub fn fork_from(&mut self, source: &Self) -> Result<(), Errno> {
+        if self.used() != 0 || self.owner.is_none() || source.owner.is_none() {
+            return Err(Errno::Busy);
+        }
+        #[cfg(not(feature = "full-os"))]
+        if self.base == source.base {
+            return Err(Errno::Inval);
+        }
+        let result = (|| {
+            for allocation in source.allocations.iter().flatten() {
+                let (start, pages) = (allocation.start, allocation.pages);
+                let mut attempt = Attempt::default();
+                let result = self.allocate_at_accounted(pages, Some(start), &mut attempt);
+                ai::admission(Domain::Anonymous, attempt, &result);
+                result?;
+                // Physical maintenance deliberately includes PROT_NONE pages.
+                // The new VM owns disjoint backing, even at identical VAs.
+                for (from, to) in source
+                    .vm
+                    .fragments(start, pages * vm::PAGE_SIZE)?
+                    .zip(self.vm.fragments(start, pages * vm::PAGE_SIZE)?)
+                {
+                    unsafe {
+                        core::ptr::copy_nonoverlapping(
+                            source.pointer(from.slot, 0),
+                            self.pointer(to.slot, 0),
+                            vm::PAGE_SIZE,
+                        );
+                    }
+                }
+                self.vm.inherit_protections(&source.vm, start, pages)?;
+                for page in self.batch.iter() {
+                    let index = ((page.address - vm::BASE) / vm::PAGE_SIZE as u64) as usize;
+                    let physical = self.physical(page.slot);
+                    self.tables[index / 512].set(
+                        index % 512,
+                        physical,
+                        self.vm.permissions(page.address)?,
+                    )?;
+                }
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            self.clear();
+        }
+        result
     }
     /// Native first-stage API: unmap exactly one original allocation. Partial or
     /// combined munmap semantics are deliberately not advertised as POSIX yet.
