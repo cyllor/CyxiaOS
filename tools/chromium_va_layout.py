@@ -14,6 +14,8 @@ REFERENCE_SOURCES = frozenset((
     "crates/arch-aarch64/src/entry.S",
     "crates/kernel-core/src/control_plane/pie_image_v0199.rs",
     "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
+    "crates/kernel-core/src/security/memory.rs",
+    "crates/kernel-core/src/security/memory/virtual_ranges.rs",
     "kernel/src/arch/aarch64/production/signed_business.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
@@ -183,7 +185,7 @@ def load_profiles(contract):
             "Invalid reference source entry")
     require(len(evidence) == len(REFERENCE_SOURCES)
             and {item["path"] for item in evidence} == REFERENCE_SOURCES,
-            "Reference evidence must cover the exact native VA, page-size, placement, grant and VM owners")
+            "Reference evidence must cover the exact native VA, page-size, placement, grant, VM owners and metadata")
     for item in evidence:
         port.digest_value(item.get("sha256"))
         source = port.checked_file(port.ROOT, item.get("path"))

@@ -3,6 +3,7 @@
 use super::Error;
 
 pub mod transitions;
+pub mod virtual_ranges;
 
 pub const PAGE_SIZE: u64 = 4096;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

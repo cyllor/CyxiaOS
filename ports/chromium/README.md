@@ -2,7 +2,7 @@
 
 这是 [V0.30.3 浏览器移植方案](../../docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) 的持续实现，路线为 AArch64、Chromium `SOURCE_PORT`、多进程 `content_shell`、软件呈现及 CyxiaOS 原生沙箱。代码基线是 `6c3899fc0e9536d385507f19fbfa556a02b74888`；它保留软件版本 `0.20.0-dev`，设计版号不充当软件发布号。
 
-当前交付包含真实上游 V8 补丁、显式小地址空间配置、固定源码切片的准备工具与 VA 检查，以及接入现有 AArch64 原生角色加载/分派路径的受保护 ABI 选择。**尚未生成 Chromium/V8 完整目标二进制，也未在 CyxiaOS 运行浏览器。** 本目录的来源绑定是实施记录，不把冻结设计包中的 38 个候选字段或 124 个运行场景改成通过。
+当前交付包含真实上游 V8 补丁、显式小地址空间配置、固定源码切片的准备工具与 VA 检查、接入现有 AArch64 原生角色加载/分派路径的受保护 ABI 选择，以及真实 VM owner 使用的区间预留与稀疏页状态。**尚未生成 Chromium/V8 完整目标二进制，也未在 CyxiaOS 运行浏览器。** 本目录的来源绑定是实施记录，不把冻结设计包中的 38 个候选字段或 124 个运行场景改成通过。
 
 ## 来源与补丁
 
@@ -12,7 +12,7 @@ V8 补丁新增默认关闭的 `v8_cyxiaos_require_secure_sandbox` 构建选择�
 
 普通 Linux/AArch64 配置仍需要 **1,376 GiB 虚拟地址预留**。新增的默认关闭选项 `v8_cyxiaos_small_va_sandbox` 显式采用 128 GiB sandbox、前后各 64 GiB guard，并启用上游三个 typed-array 访问路径的掩码，完整预留为 **256 GiB**。公开宏按照 `v8_current_cpu` 同时传播到目标、embedder 和 arm64 snapshot 生成器；普通 x64 宿主工具保留原布局。特性 JSON 记录各工具链实际生效值。没有改用 Android/ChromeOS 身份，JIT 与严格完整预留要求保持。
 
-这仍是实验源码配置。参考平台的 39-bit EL0 总范围为 512 GiB，匿名选址窗口为 192 GiB；当前已签名业务 VM 实际只安装一个 **2 MiB aperture**，其最大 VM 预留配额为 **8 页**。窗口大小不等于已经具备的 `mmap` 容量。两种 V8 配置都被 `layout-check` 明确拒绝；256 GiB 配置尚未成为可运行的 BrowserProfile。完整来源和下一步原生工作见 [第二批实施记录](../../docs/implementation/v0303-chromium-small-va.md)。
+这仍是实验源码配置。参考平台的 39-bit EL0 总范围为 512 GiB，匿名选址窗口为 192 GiB；当前已签名业务 VM 实际只安装一个 **2 MiB aperture**，其最大 VM 预留配额为 **8 页**。窗口大小不等于已经具备的 `mmap` 容量。两种 V8 配置都被 `layout-check` 明确拒绝；256 GiB 配置尚未成为可运行的 BrowserProfile。完整来源见 [第二批实施记录](../../docs/implementation/v0303-chromium-small-va.md)，后续原生接线见 [第三批实施记录](../../docs/implementation/v0303-chromium-native-vm.md)。
 
 ## 原生 ABI 分派增量
 
@@ -24,6 +24,12 @@ V8 补丁新增默认关闭的 `v8_cyxiaos_require_secure_sandbox` 构建选择�
 - 当前接口是 Rust 内部契约，没有新增 syscall 号码、外部 wire 格式或旧 `reserved` 含义。
 
 这完成的是浏览器/LAC 前置接口的一部分。它不等于已接通 Linux 进程，也不构成 BR-18/BP-T18 的完整原生沙箱验收。
+
+## 原生 VM 区间与稀疏状态
+
+`VirtualReservation` 保存不可复用的 region 身份和剩余 live 区间，`SparsePages` 只为实际 backing 职责保存条目。它们已经接入现有 owner 的 `reserve/map/fault/unmap/retire`，空预留不会创建逐页 backing 行。原生仍保持 16 个 region slot、每 region 最多 8 个 live 区间、全 VM 最多 8 个 sparse 条目及 64 个 receipt；没有增加物理分配权威。
+
+完全释放的 region 保留原身份，之后复用 VA 时使用新 slot；owned mapping 保留可能并存的匿名承诺帧。解除映射先预计算区间删除，完成原 PTE、TLB 和 FrameMeta 责任后才释放 VA。动态多级页表、页表写窗口与回收、迁移执行域和 Linux mmap 后端仍需后续实现。宿主元数据能表达 256 GiB 不能当作原生已可映射该范围。
 
 ## 构建与验证入口
 
@@ -50,7 +56,7 @@ python3 -B tests/host/test_chromium_gn_config.py --source-root artifacts/chromiu
 python3 -B -m unittest tests.host.test_chromium_va_layout -v
 ```
 
-`layout-check` 对当前后端返回 JSON 与退出码 **2**，表示 `BLOCKED_NATIVE_RUNTIME`；输入错误返回 1。它核对完整范围、guard、对齐、pointer cage 包含关系、区间碰撞、当前 aperture/配额和六份原生源码摘要。它不执行预留、不测量物理内存、不凭几何可容纳提升运行资格。Profile 的八个关键数值与真实 public header 编译输出在源码测试中逐项比对。
+`layout-check` 对当前后端返回 JSON 与退出码 **2**，表示 `BLOCKED_NATIVE_RUNTIME`；输入错误返回 1。它核对完整范围、guard、对齐、pointer cage 包含关系、区间碰撞、当前 aperture/配额和八份原生源码摘要，其中包括区间及稀疏状态的真实生产实现。它不执行预留、不测量物理内存、不凭几何可容纳提升运行资格。Profile 的八个关键数值与真实 public header 编译输出在源码测试中逐项比对。
 
 GN 测试使用锁中固定的 GN 二进制执行实际源片段，分别检查目标、snapshot 和宿主工具链以及 embedder；它不生成完整 V8/Chromium 构建图，也不运行 snapshot。公有头与方法测试为宿主编译执行，完整目标构建仍需另行完成。
 
@@ -58,7 +64,10 @@ GN 测试使用锁中固定的 GN 二进制执行实际源片段，分别检查�
 
 ```sh
 cargo test --locked --offline -p cyxia-kernel-core --lib security::syscall_binding
+cargo test --locked --offline -p cyxia-kernel-core --lib security::memory::virtual_ranges
 cargo test --locked --offline -p cyxia-kernel-core --features v0302-candidate
+RUSTC="$(rustup which rustc)" CYX_NATIVE_VM_EVIDENCE_DIR="$PWD/artifacts/chromium/native-vm-host" \
+  python3 -B -m unittest -v tests.host.test_chromium_native_vm
 cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v0302-candidate
 ```
 
@@ -66,8 +75,8 @@ cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-sof
 
 ## 下一个可执行增量
 
-1. 冻结实际 AArch64 loader/libc/libc++/依赖闭包和 BrowserProfile，形成可链接的目标 SDK。
-2. 完成与所选 V8 一致的大地址空间、按需物理提交和有限元数据预算；落实全部 JIT 写入、发布、修改与退休接点。
+1. 在现有 FrameMeta 权威内实现页表页的预算、受保护写窗口、按需多级页表和退休证明，取得跨表边界、耗尽及回收的目标执行证据，再接通大 VA 试验配置。
+2. 冻结实际 AArch64 loader/libc/libc++/依赖闭包和 BrowserProfile，形成可链接的目标 SDK；落实全部 JIT 写入、发布、修改与退休接点。
 3. 在原生进程所有者接入 Linux 包加载与受限服务入口，实现进程派生、继承净化及不可绕过的沙箱安装。
 4. 达到相应出口后才构建并运行多进程 `content_shell`，随后接入软件显示、网络、输入和资料工作流。
 

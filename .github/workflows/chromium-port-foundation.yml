@@ -9,11 +9,20 @@ on:
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/chromium_sandbox_flow_harness.cc.in'
       - 'tests/host/chromium_sandbox_layout_harness.cc.in'
+      - 'tests/host/chromium_native_vm_harness.rs.in'
+      - 'crates/kernel-core/src/security/memory.rs'
+      - 'crates/kernel-core/src/security/memory/**'
+      - 'crates/arch-aarch64/src/entry.S'
+      - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
+      - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'
       - 'crates/kernel-core/src/security/syscall_binding*'
       - 'crates/kernel-core/src/security/syscall_binding/**'
       - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
       - 'kernel/src/arch/aarch64/production/role_loader.rs'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_vm.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_services.rs'
       - 'tools/test_v19_native_security_source.py'
       - '.github/workflows/chromium-port-foundation.yml'
   pull_request:
@@ -23,11 +32,20 @@ on:
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/chromium_sandbox_flow_harness.cc.in'
       - 'tests/host/chromium_sandbox_layout_harness.cc.in'
+      - 'tests/host/chromium_native_vm_harness.rs.in'
+      - 'crates/kernel-core/src/security/memory.rs'
+      - 'crates/kernel-core/src/security/memory/**'
+      - 'crates/arch-aarch64/src/entry.S'
+      - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
+      - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'
       - 'crates/kernel-core/src/security/syscall_binding*'
       - 'crates/kernel-core/src/security/syscall_binding/**'
       - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
       - 'kernel/src/arch/aarch64/production/role_loader.rs'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_vm.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_services.rs'
       - 'tools/test_v19_native_security_source.py'
       - '.github/workflows/chromium-port-foundation.yml'
   workflow_dispatch:
@@ -132,6 +150,12 @@ jobs:
           cargo fmt --all -- --check
           cargo test --locked --offline -p cyxia-kernel-core --features v0302-candidate \
             2>&1 | tee artifacts/chromium-ci/kernel-core.log
+      - name: Execute production VM methods with bounded host seams
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" CYX_NATIVE_VM_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/native-vm" \
+            python3 -B -m unittest -v tests.host.test_chromium_native_vm \
+            2>&1 | tee artifacts/chromium-ci/native-vm.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -142,6 +166,9 @@ jobs:
             artifacts/chromium-ci/*.txt
             artifacts/chromium-ci/fetched/receipt.json
             artifacts/chromium-ci/prepared/receipt.json
+            artifacts/chromium-ci/native-vm/**/*.json
+            artifacts/chromium-ci/native-vm/**/*.log
+            artifacts/chromium-ci/native-vm/**/*.rs
           retention-days: 14
 
   native-build:

@@ -81,6 +81,14 @@
         "sha256": "bde165cd832bc217f2fb6ed7862409f5b115af5d1a15df84a9ddd9c6d30966a1"
       },
       {
+        "path": "crates/kernel-core/src/security/memory.rs",
+        "sha256": "e30181927ed1422baf3c7c906b505c0f09d1d1ac985429e490edf07a638811ec"
+      },
+      {
+        "path": "crates/kernel-core/src/security/memory/virtual_ranges.rs",
+        "sha256": "ad5d90b381fe4e9af50fd180fab5f43a401246c04a6f957bdb170e98ebefe609"
+      },
+      {
         "path": "kernel/src/arch/aarch64/production/signed_business.rs",
         "sha256": "1f072713be0ef39ff0d0bcca4da9ae4f94957f9b29248457990af835c2d5ec39"
       },
@@ -90,14 +98,15 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-        "sha256": "ebb68a147fe091ad636967c9425d33779538661e3b56fc586cdcc76b9c84cbad"
+        "sha256": "c870487e07a8be35baa5d6a6c026812eb944d00b2fbec8cd0a0b2feb45ef2010"
       }
     ],
     "notes": [
       "The 192 GiB range is a placement window; the current signed-task owner installs one 2 MiB anonymous aperture.",
       "The 8-page vm_pages grant limits VA reservation and anonymous commitment. A separate owned_pages set can hold up to 8 additional frames. Neither number includes page-table, metadata, image or stack memory, or represents measured occupancy.",
       "This legacy signed-task owner is CPU2-bound and does not establish unified migratable Linux process support.",
-      "Image and stack windows are conservative exclusions, not a complete Chromium mapping inventory."
+      "Image and stack windows are conservative exclusions, not a complete Chromium mapping inventory.",
+      "The native owner uses fixed-capacity live extents and sparse backing rows. This changes metadata representation only: its 2 MiB aperture, 8-page VM grant, independent owned frame set and CPU2 execution restriction remain in force."
     ]
   },
   "evidence_scope": {
