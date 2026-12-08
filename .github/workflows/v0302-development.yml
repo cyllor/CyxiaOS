@@ -74,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
-            test_v2_filesystem test_elf tools.test_check_v020_el1_stack tools.test_x86_64 \
+            test_v2_filesystem test_elf test_network_piece_trace tools.test_check_v020_el1_stack tools.test_x86_64 \
             tools.test_verify_v15_registers tools.test_v0301_local_qemu_attestation \
             tools.test_verify_v020_production tools.test_verify_v020_signed_resident \
             tools.test_verify_v0301_d01_startup tools.test_check_kernel_layout \
