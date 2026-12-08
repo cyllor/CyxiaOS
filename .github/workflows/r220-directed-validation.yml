@@ -9,72 +9,7 @@ env:
   RUSTUP_TOOLCHAIN: '1.95.0'
   PYTHONDONTWRITEBYTECODE: '1'
 jobs:
-  fp-linked:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: 6c3899fc0e9536d385507f19fbfa556a02b74888
-          persist-credentials: false
-      - name: Recover exact linked ELF and verify distribution tool
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts/fp
-          test "$(git rev-parse HEAD)" = 6c3899fc0e9536d385507f19fbfa556a02b74888
-          test "$(git rev-parse HEAD^{tree})" = 04ede22f0c69dce07ea69b1fbb858858ecb50cd1
-          git rev-parse HEAD HEAD^{tree} > artifacts/fp/source.txt
-          gh api repos/cyllor/CyxiaOS/actions/artifacts/16115657217/zip > "$RUNNER_TEMP/fp.zip"
-          printf '%s  %s\n' 95f127392c85c7ce5f46bc431ebb6769924030d08fda006e2f61fe69ea674b95 "$RUNNER_TEMP/fp.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/fp.zip" -d artifacts/fp/build
-          printf '%s  %s\n' 9931333cdd0bc53a51408f18573273e3f3a5b08000fcb3c3e9b22d23eed8d84b artifacts/fp/build/candidate.elf | sha256sum -c -
-          rustup toolchain install 1.95.0 --profile minimal --no-self-update --component llvm-tools-preview
-          rustc -vV > artifacts/fp/rust.txt
-          curl --fail --silent --show-error --location --proto '=https' https://static.rust-lang.org/dist/channel-rust-1.95.0.toml -o artifacts/fp/distribution.toml
-          curl --fail --silent --show-error --location --proto '=https' https://static.rust-lang.org/dist/channel-rust-1.95.0.toml.sha256 -o artifacts/fp/distribution.toml.sha256
-          PYTHONPATH=tools python3 -B - <<'PY'
-          import hashlib, json, pathlib, re, subprocess, tarfile, tomllib, urllib.parse
-          from doctor import llvm_dir
-          out=pathlib.Path("artifacts/fp")
-          manifest=(out/"distribution.toml").read_bytes()
-          expected=(out/"distribution.toml.sha256").read_text().split()[0]
-          assert re.fullmatch("[0-9a-f]{64}", expected)
-          assert hashlib.sha256(manifest).hexdigest()==expected
-          item=tomllib.loads(manifest.decode())["pkg"]["llvm-tools-preview"]["target"]["x86_64-unknown-linux-gnu"]
-          assert item["available"]
-          url=item["xz_url"]
-          assert urllib.parse.urlparse(url).scheme=="https" and urllib.parse.urlparse(url).hostname=="static.rust-lang.org"
-          archive=out/"llvm-tools.tar.xz"
-          subprocess.run(["curl","--fail","--silent","--show-error","--location","--proto","=https",url,"-o",str(archive)],check=True)
-          digest=hashlib.sha256(archive.read_bytes()).hexdigest()
-          assert digest==item["xz_hash"]
-          with tarfile.open(archive,"r:xz") as t:
-              members=[m for m in t.getmembers() if m.isfile() and m.name.endswith("/bin/llvm-objdump")]
-              assert len(members)==1
-              original=t.extractfile(members[0]).read()
-          installed=llvm_dir()/"llvm-objdump"
-          pin=hashlib.sha256(original).hexdigest()
-          assert hashlib.sha256(installed.read_bytes()).hexdigest()==pin
-          version=subprocess.check_output([str(installed),"--version"],text=True)
-          assert re.search(r"\b22\.1\.2\b",version),version
-          (out/"objdump-pin.txt").write_text(pin+"\n")
-          (out/"tool-receipt.json").write_text(json.dumps(dict(distribution_sha256=expected,component_url=url,component_sha256=digest,member=members[0].name,objdump_sha256=pin,version=version),indent=2)+"\n")
-          archive.unlink()
-          PY
-      - name: Run linked FP subcheck
-        run: |
-          set -euo pipefail
-          python3 -B tools/check_v0199_el1_fp.py --elf artifacts/fp/build/candidate.elf \
-            --elf-sha256 9931333cdd0bc53a51408f18573273e3f3a5b08000fcb3c3e9b22d23eed8d84b \
-            --objdump-sha256 "$(cat artifacts/fp/objdump-pin.txt)" --output artifacts/fp/check 2>&1 | tee artifacts/fp/check.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: fp-linked-development-evidence
-          path: artifacts/fp/
-          retention-days: 7
+  # FP evidence completed at run 47950238668; this retry only executes the failed AP job.
   ap-1024:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -131,6 +66,7 @@ jobs:
           for before,after in [
               ('source_commit=os.environ["GITHUB_SHA"]','source_commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()'),
               ('ram_bytes=256*1024*1024','ram_bytes=1024*1024*1024'),
+              ('with native_lease(DEFAULT_NATIVE_LOCK):','with native_lease(pc.prepare_native_lock(DEFAULT_NATIVE_LOCK)):'),
           ]:
               assert script.count(before)==1
               script=script.replace(before,after,1)
