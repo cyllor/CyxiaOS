@@ -2,9 +2,9 @@ name: V0.30.2 development checks
 
 on:
   push:
-    branches: ['work/v0302-*']
+    branches: ['work/v0302-*', 'work/v0303-unified-integration']
   pull_request:
-    branches: ['work/v0302-unified-cpu-refactor']
+    branches: ['work/v0302-unified-cpu-refactor', 'work/v0303-unified-integration']
   workflow_dispatch:
 
 permissions:
