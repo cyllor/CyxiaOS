@@ -109,7 +109,14 @@ job-control 的 3 提交链（`a3d6c639..ab662524`）：
 
 **裁定登记**：R-L9（x86 验收步用 base profile，构建设计守卫不放宽）；L4 cherry-pick 免除（内容经 L3 已在树中，blob 一致）。
 
-**复核补正（2026-12-09 推送后）**：复核发现验收脚本 app-net opt-in 步缺 netconfig guest 预构建（新鲜环境会被 fail-closed 守卫拦截）；已在步内加入文档化预构建（`cargo build --locked --release -p cyxia-net-user --features guest --target aarch64-unknown-none`），删除预建产物模拟新鲜环境重跑全量验收 **9/9 PASS** 确证。另登记：CI 工作流尚未覆盖 v0303-app-net opt-in profile（仅本地验证，加 CI job 待决）；车道报告与 SDD scratch 已归档 `artifacts/v0303-integration-lane-archive-20261209/`。
+**复核补正（2026-12-09 推送后）**：复核发现验收脚本 app-net opt-in 步缺 netconfig guest 预构建（新鲜环境会被 fail-closed 守卫拦截）；已在步内加入文档化预构建（`cargo build --locked --release -p cyxia-net-user --features guest --target aarch64-unknown-none`），删除预建产物模拟新鲜环境重跑全量验收 **9/9 PASS** 确证。车道报告与 SDD scratch 已归档 `artifacts/v0303-integration-lane-archive-20261209/`。CI opt-in 覆盖缺口已经用户批准补齐，见 §10。
+
+## 10. 已批准的治理动作（2026-12-09 用户统一批准执行）
+
+1. **分支保护已应用于 `work/v0303-unified-integration`**：必需状态检查 `host`/`native-builds`/`reference-registers`（strict，要求分支最新）；要求 PR 但审批数 0；禁 force-push 与删除；enforce_admins=false。**与 L8 建议基线的偏差（裁定）**：L8 草案为 1 审批+enforce_admins+会话解决必选——单人维护者无法自批 PR，该组合会锁死合并流程；用户批准的是"必需检查"框架，故采用 0 审批 PR 门槛。check 名称已从实时运行核实（app_id 15368 = GitHub Actions）。
+2. **openssh 远端分支已删除**：`work/openssh-on-bash-v0303-20261208`（81fcffcc），删除前复核其为当前主线祖先 ✓；内容经 job-control 完整保留。
+3. **CI 新增 `app-net-optin` job**（提交 039524d7）：feature 存在性守卫（v0302 旧分支干净跳过）；netconfig guest 预构建 + opt-in 内核 check + 钉扎 QEMU 10.2.2（恢复已验证工件或精确源码构建 f8ed8165）跑 12 项功能验收；证据上传。**非必需检查**（不阻塞合并）。
+4. **CI 失败发现与修复**（提交 5258e509）：0543cbf8 的 host job 失败于 `git diff --check`——openssh 钉扎补丁 `ports/openssh/patches/0001-ttymodes-include-unistd.patch:13` 的单空格空 diff 上下文行（合法补丁格式）。按 bash/chromium 既有 `.gitattributes` 豁免模式补 `ports/openssh/patches/*.patch whitespace=-blank-at-eol`，补丁字节未动。**根因登记**：该潜在问题在 job-control 分支上从未暴露，因 v0302-development.yml 的 push 过滤（work/v0302-*）不匹配 work/posix-job-control-v0303-*——集成后才首次过该门禁。
 
 ## 8. 证据与复现
 
