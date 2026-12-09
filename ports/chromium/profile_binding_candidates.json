@@ -1,0 +1,1386 @@
+{
+  "schema_version": 1,
+  "artifact_kind": "browser_profile_binding_candidates_not_frozen_not_registered_abi",
+  "status": "CANDIDATE",
+  "runtime_validation": "NOT_RUN",
+  "gate_claims": "NONE",
+  "candidate_only": true,
+  "frozen_design_package_untouched": true,
+  "pending_gate": "G1",
+  "proposal_revision_reference": "0.2",
+  "wp02_lane": "WP-02",
+  "generated_by": "tools/chromium_profile_bindings.py (WP-02)",
+  "design_source": {
+    "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+    "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+    "binding_count": 38
+  },
+  "design_plan": {
+    "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+    "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18"
+  },
+  "binding_policy": [
+    "候选值仅供 G1 前审查，不是已冻结绑定；不分配 syscall/wire/reserved/权限位/正式 TestRegistry 编号。",
+    "null≠0≠unlimited：UNBOUND 以 classification 表达，禁止以 0 或无限补空。",
+    "不得通过把未实现能力标为关闭来移除 BR-01..28 必需承诺。",
+    "冻结设计包（profile_candidate.json/verification_plan.json）只读，本产物不回写。",
+    "证据 sha256 绑定派生时的精确字节；漂移即 fail-closed 需重绑。"
+  ],
+  "null_semantics": {
+    "rule": "null≠0≠unlimited",
+    "unbound_expression": "classification=STILL_UNBOUND 且 candidate_value=null",
+    "zero_rule": "候选内 0 必须附 zero_semantics 说明（真实派生源值），禁止以 0 补空",
+    "unlimited_rule": "禁止 unlimited/无限 sentinel 字符串",
+    "negative_rule": "禁止负数限额",
+    "null_leaf_rule": "候选值内部禁止 null 叶"
+  },
+  "coordination": {
+    "wp07": "BA-05 hook 标识供 WP-07 矩阵引用（草案接口，待其合入）",
+    "wp10": "绑定候选供 WP-10 case 绑定消费（草案接口）",
+    "wp01_wp09": "证据 sha256 漂移由 WP-01 末尾重绑、WP-09 汇总"
+  },
+  "bindings": {
+    "build.chromium_revision": {
+      "classification": "CANDIDATE",
+      "binding_status": "CANDIDATE_PENDING_G1",
+      "owner": "浏览器构建维护者",
+      "required_before": "B0 当前切片冻结",
+      "validation_rule": "固定完整提交及源码来源；不能用 main、latest 或版本范围替代。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": {
+        "repository_url": "https://chromium.googlesource.com/chromium/src.git",
+        "version": "158.0.8127.107",
+        "tag": "refs/tags/158.0.8127.107",
+        "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+        "tree": "ad2af0bc0d24f10ef100e7c0b308461b039fb8c1",
+        "deps_sha256": "8cd97bf5d05e75580f6e69d24ddbd8cb2a53570e05ff4f58950fd02332c511dc",
+        "release_source": "https://chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop.html",
+        "selection_state": "FROZEN_SOURCE_CANDIDATE_NOT_RUNTIME_APPROVAL"
+      },
+      "derivation": "直接取自 upstream.lock.json chromium 段：固定完整提交+tree+DEPS 摘要，非 main/latest/范围。",
+      "evidence_refs": [
+        {
+          "path": "ports/chromium/upstream.lock.json",
+          "sha256": "8f74a4befefd7802e40ad647e876cdb4698982eaee12cfdc7aa34df71758d8a3",
+          "locator": "chromium"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.build.chromium_revision"
+        }
+      ],
+      "caveats": [
+        "源码切片已固定；完整 DEPS checkout 与目标构建 NOT_RUN（full_deps_sync=NOT_RUN）。"
+      ]
+    },
+    "build.v8_revision": {
+      "classification": "CANDIDATE",
+      "binding_status": "CANDIDATE_PENDING_G1",
+      "owner": "浏览器构建维护者",
+      "required_before": "B0 当前切片冻结",
+      "validation_rule": "从选定 Chromium DEPS 核对实际 V8 提交及本地补丁摘要。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": {
+        "repository_url": "https://chromium.googlesource.com/v8/v8.git",
+        "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+        "selected_by": "chromium/DEPS:v8_revision",
+        "patches": [
+          {
+            "path": "patches/v8/0001-cyxiaos-require-full-sandbox.patch",
+            "sha256": "83599da74ebd01b921249f9e0ee10f650f8d4fad67609b7d990ae3203c33d93b",
+            "strip": 1
+          },
+          {
+            "path": "patches/v8/0002-cyxiaos-small-va-sandbox.patch",
+            "sha256": "960479511cb40352dc24a50bdc4a203151155e8e619d13953c50f26de4633c6d",
+            "strip": 1
+          }
+        ],
+        "gn_arg": "v8_cyxiaos_require_secure_sandbox",
+        "compile_define": "V8_CYXIAOS_REQUIRE_SECURE_SANDBOX",
+        "small_va_gn_arg": "v8_cyxiaos_small_va_sandbox",
+        "small_va_status": "EXPERIMENTAL_SOURCE_CONFIGURATION"
+      },
+      "derivation": "从选定 Chromium DEPS 核对的实际 V8 提交（87d7094b）及本地补丁 sha256，取自 upstream.lock.json v8 段。",
+      "evidence_refs": [
+        {
+          "path": "ports/chromium/upstream.lock.json",
+          "sha256": "8f74a4befefd7802e40ad647e876cdb4698982eaee12cfdc7aa34df71758d8a3",
+          "locator": "v8"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.build.v8_revision"
+        }
+      ],
+      "caveats": [
+        "patch_application 为宿主切片级 VERIFIED；目标构建 NOT_RUN。"
+      ]
+    },
+    "build.toolchain_and_arguments": {
+      "classification": "CANDIDATE",
+      "binding_status": "CANDIDATE_PENDING_G1",
+      "owner": "构建维护者",
+      "required_before": "相应构建开始前",
+      "validation_rule": "工具链、sysroot、target、ISA 特征、GN 参数及补丁完整绑定。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": {
+        "target_os": "linux",
+        "target_cpu": "arm64",
+        "gn": {
+          "git_revision": "938087829fcbcc8fd87835ee301dd522c7637685",
+          "cipd_version": "git_revision:938087829fcbcc8fd87835ee301dd522c7637685",
+          "artifact_state": "DOWNLOADED_AND_IDENTITY_VERIFIED",
+          "archive_url": "https://chrome-infra-packages.appspot.com/dl/gn/gn/linux-amd64/+/git_revision:938087829fcbcc8fd87835ee301dd522c7637685",
+          "archive_bytes": 3658470,
+          "archive_sha256": "2d755b51f98e70a8d13cad6ec3b4c3b03fa5df0e657fcd0c444dedb4f2276de8",
+          "binary_sha256": "b6d5532c6bc472c1f7ef6dccfec2d03a8404cb50053821bc7c52629bfd35bc8f",
+          "version": "2603 (938087829fcb)"
+        },
+        "clang": {
+          "revision": "llvmorg-24-init-14453-ge063be79",
+          "package_version": "llvmorg-24-init-14453-ge063be79-1",
+          "archive_sha256": "0b76afc1a29b0583f7723e966b9b65a22b15d8fdcd38e7c567ae32343c68944d",
+          "artifact_state": "NOT_DOWNLOADED"
+        },
+        "ninja": {
+          "cipd_version": "version:3@1.12.1.chromium.4",
+          "artifact_state": "NOT_DOWNLOADED"
+        },
+        "siso": {
+          "git_revision": "dfc32e4edca158cff2b64a1658ee3940f0116b3a",
+          "artifact_state": "NOT_DOWNLOADED"
+        },
+        "sysroot_arm64": {
+          "name": "debian_bullseye_arm64-sysroot",
+          "object_name": "278c36fe3a785d7f89fbe3f46956899a3bd49fe665f68dc667d6f626a951fcd6",
+          "archive_sha256": "278c36fe3a785d7f89fbe3f46956899a3bd49fe665f68dc667d6f626a951fcd6",
+          "artifact_state": "NOT_DOWNLOADED",
+          "runtime_approval": "UNBOUND"
+        },
+        "snapshot_toolchain": "//build/toolchain/linux:clang_x64_v8_arm64",
+        "v8_gn_arg_defaults": {
+          "v8_cyxiaos_require_secure_sandbox": false,
+          "v8_cyxiaos_small_va_sandbox": false
+        },
+        "gn_generation": "NOT_RUN",
+        "full_gn_args_producer": "tools/chromium_port.py build-plan（生成但不执行）"
+      },
+      "derivation": "工具链/sysroot/target/快照工具链与 V8 GN 开关的固定身份取自 upstream.lock.json；完整 GN 参数由 build-plan 产出。",
+      "evidence_refs": [
+        {
+          "path": "ports/chromium/upstream.lock.json",
+          "sha256": "8f74a4befefd7802e40ad647e876cdb4698982eaee12cfdc7aa34df71758d8a3",
+          "locator": "tools/sysroots/build_host"
+        },
+        {
+          "path": "ports/chromium/sandbox_profiles.json",
+          "sha256": "ede9872fa98c58e7cd0ef10638310acfcd1af94d2935341f48c591dba966c974",
+          "locator": "profiles gn_args"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.build.toolchain_and_arguments"
+        }
+      ],
+      "caveats": [
+        "clang/ninja/siso/sysroot artifact_state=NOT_DOWNLOADED；gn_generation NOT_RUN；完整工具链验证与目标构建未完成，身份候选不等于可构建。"
+      ]
+    },
+    "platform.va_layout": {
+      "classification": "CANDIDATE",
+      "binding_status": "CANDIDATE_PENDING_G1",
+      "owner": "F01/F03 所有者",
+      "required_before": "BA-01/B1 VA 原型运行前",
+      "validation_rule": "完整地址窗、保留区、对齐、guard、包含关系及 ASLR 候选；区间不溢出/重叠，嵌套预留不重复计数。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": {
+        "candidate_scope": "TRIAL_V1_NOT_APPROVED_PROFILE",
+        "user_va_bits": 39,
+        "user_va_bytes": 549755813888,
+        "page_bytes": 4096,
+        "region_count": 12,
+        "regions": [
+          {
+            "purpose": "Reserved",
+            "start_bytes": 0,
+            "end_bytes": 4294967296
+          },
+          {
+            "purpose": "ImageLoader",
+            "start_bytes": 4294967296,
+            "end_bytes": 34359738368
+          },
+          {
+            "purpose": "JitCode",
+            "start_bytes": 34359738368,
+            "end_bytes": 51539607552
+          },
+          {
+            "purpose": "PointerTables",
+            "start_bytes": 51539607552,
+            "end_bytes": 60129542144
+          },
+          {
+            "purpose": "Reserved",
+            "start_bytes": 60129542144,
+            "end_bytes": 68719476736
+          },
+          {
+            "purpose": "V8Reservation",
+            "start_bytes": 68719476736,
+            "end_bytes": 343597383680
+          },
+          {
+            "purpose": "Anonymous",
+            "start_bytes": 343597383680,
+            "end_bytes": 360777252864
+          },
+          {
+            "purpose": "File",
+            "start_bytes": 360777252864,
+            "end_bytes": 377957122048
+          },
+          {
+            "purpose": "SharedIpc",
+            "start_bytes": 377957122048,
+            "end_bytes": 395136991232
+          },
+          {
+            "purpose": "ThreadStacks",
+            "start_bytes": 395136991232,
+            "end_bytes": 412316860416
+          },
+          {
+            "purpose": "MainStack",
+            "start_bytes": 412316860416,
+            "end_bytes": 481036337152
+          },
+          {
+            "purpose": "Reserved",
+            "start_bytes": 481036337152,
+            "end_bytes": 549755813888
+          }
+        ],
+        "anonymous_placement_window_bytes": [
+          68719476736,
+          274877906944
+        ],
+        "aslr": "NOT_INCLUDED_FIRST_FIT_NON_ASLR",
+        "native_runtime_status": "BLOCKED_NATIVE_RUNTIME",
+        "capacity_conflict": "256 GiB V8 预留候选超出 192 GiB 匿名选址窗与 8 页 grant；需设计级 HAL/VA 后端 Profile 决策（§5.3.1 两条合法路径），不得静默降级 sandbox/关沙箱/换 OS 身份。"
+      },
+      "derivation": "browser_layout.rs trial_v1 的 12 区/512 GiB 完整分区 + sandbox_profiles reference_backend 选址窗/页粒度。",
+      "evidence_refs": [
+        {
+          "path": "crates/kernel-core/src/security/memory/browser_layout.rs",
+          "sha256": "e4e16a06bbea8ab3de5bb1a2da77be2c2bc7704ce5f98d5efd9a8928e0553c1a",
+          "locator": "trial_v1"
+        },
+        {
+          "path": "ports/chromium/sandbox_profiles.json",
+          "sha256": "ede9872fa98c58e7cd0ef10638310acfcd1af94d2935341f48c591dba966c974",
+          "locator": "reference_backend"
+        },
+        {
+          "path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
+          "sha256": "cf9a19f9509f0b549c53004b49a8c11cc8aeaf624ffd7a717c71b6d7a34b4502",
+          "locator": "AnonymousGeometry"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.platform.va_layout"
+        }
+      ],
+      "caveats": [
+        "trial≠Profile；ASLR 未含（first_fit 明示非 ASLR，WP-04 候选）；完整进程类布局/对齐/guard 强制待 WP-04；实际预留运行容量 BLOCKED。"
+      ],
+      "zero_semantics": {
+        "start_bytes": "地址区间起点 0 为合法 VA 地址（Reserved 区从 0 起），非预算补空。"
+      }
+    },
+    "v8.reservation_layout": {
+      "classification": "CANDIDATE",
+      "binding_status": "CANDIDATE_PENDING_G1",
+      "owner": "V8 与 F03 适配者",
+      "required_before": "BA-01/B1 VA 原型运行前",
+      "validation_rule": "固定 sandbox/cage/code-range、guard、allocator、库/栈/共享映射布局和碰撞失败语义。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": {
+        "candidate_scope": "TRIAL_V1_AND_SMALL_VA_SOURCE_CONFIG",
+        "reservation_bytes": 274877906944,
+        "front_guard_bytes": 68719476736,
+        "sandbox_bytes": 137438953472,
+        "trailing_guard_bytes": 68719476736,
+        "cage_bytes": 4294967296,
+        "alignment_bytes": 4294967296,
+        "reservation_range_bytes": [
+          68719476736,
+          343597383680
+        ],
+        "small_va_source_config": {
+          "sandbox_size_bytes": 137438953472,
+          "guard_each_bytes": 68719476736,
+          "additional_trailing_guard_bytes": 0,
+          "alignment_bytes": 4294967296,
+          "pointer_compression_cage_bytes": 4294967296,
+          "pointer_shift": 27,
+          "access_masks": true,
+          "full_reservation_bytes": 274877906944
+        },
+        "containment": "cage ⊂ sandbox ⊂ reservation；前后 guard 不重复计账",
+        "collision_failure_semantics": "check_mapping 越界/跨 guard → Unauthorized（几何级，非运行证明）",
+        "native_runtime_status": "BLOCKED_NATIVE_RUNTIME"
+      },
+      "derivation": "browser_layout.rs V8Layout 常量与 sandbox_profiles cyxiaos-arm64-small-va dimensions 逐项一致（sandbox 128 GiB/guard 64 GiB/预留 256 GiB/对齐 4 GiB/cage 4 GiB）。",
+      "evidence_refs": [
+        {
+          "path": "crates/kernel-core/src/security/memory/browser_layout.rs",
+          "sha256": "e4e16a06bbea8ab3de5bb1a2da77be2c2bc7704ce5f98d5efd9a8928e0553c1a",
+          "locator": "V8Layout"
+        },
+        {
+          "path": "ports/chromium/sandbox_profiles.json",
+          "sha256": "ede9872fa98c58e7cd0ef10638310acfcd1af94d2935341f48c591dba966c974",
+          "locator": "cyxiaos-arm64-small-va"
+        },
+        {
+          "path": "ports/chromium/upstream.lock.json",
+          "sha256": "8f74a4befefd7802e40ad647e876cdb4698982eaee12cfdc7aa34df71758d8a3",
+          "locator": "v8.small_va"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.v8.reservation_layout"
+        }
+      ],
+      "caveats": [
+        "small_va_status=EXPERIMENTAL_SOURCE_CONFIGURATION；安全属性未验证（v8.sandbox_security_profile 仍 UNBOUND）；256 GiB 实际预留运行容量 BLOCKED。"
+      ],
+      "zero_semantics": {
+        "additional_trailing_guard_bytes": "small-va 源配置无额外尾 guard；0 为上游源配置实测值，非未绑定填充。"
+      }
+    },
+    "budget.virtual_ranges_and_mappings": {
+      "classification": "CANDIDATE",
+      "binding_status": "CANDIDATE_PENDING_G1",
+      "owner": "F03/F12 所有者",
+      "required_before": "使用 VM 的原型运行前",
+      "validation_rule": "绑定有限 VA/VMA/映射及转换记录上限；null 不表示无限。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": {
+        "candidate_scope": "NATIVE_OWNER_STRUCTURAL_MAXIMA_NOT_BROWSER_PROFILE",
+        "default_geometry": {
+          "virtual_pages": 8,
+          "aperture_bytes": 2097152
+        },
+        "trial_geometry": {
+          "virtual_pages": 67108864,
+          "extent_bytes": 274877906944,
+          "feature_gate": "v0303-browser-vm-trial"
+        },
+        "region_slots": 16,
+        "max_sparse_backing_rows": 8,
+        "receipt_slots": 64,
+        "accounting": "虚拟区间/稀疏行/收据分别有界；null 不表示无限；大预留不隐含立即物理提交",
+        "native_runtime_status": "NOT_RUN"
+      },
+      "derivation": "task_vm.rs REGION_SLOTS/RECEIPTS/MAX_PAGES 与 grant.vm_pages + sandbox_profiles current_backend + placement BrowserTrial256GiBV1（256 GiB/4096）。",
+      "evidence_refs": [
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+          "sha256": "1d66639100f90ebc0cfa27fbbea4192bee6b612f185f5001ec0b6694d4194b03",
+          "locator": "REGION_SLOTS/RECEIPTS/MAX_PAGES/VmLimits"
+        },
+        {
+          "path": "ports/chromium/sandbox_profiles.json",
+          "sha256": "ede9872fa98c58e7cd0ef10638310acfcd1af94d2935341f48c591dba966c974",
+          "locator": "current_backend"
+        },
+        {
+          "path": "crates/kernel-core/src/security/memory/virtual_ranges.rs",
+          "sha256": "8af1ff39f815a6f0861e6e54f4962f0cb6cfb3e74c38a6bb153b63c5c4fcfacf"
+        },
+        {
+          "path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
+          "sha256": "cf9a19f9509f0b549c53004b49a8c11cc8aeaf624ffd7a717c71b6d7a34b4502"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.budget.virtual_ranges_and_mappings"
+        }
+      ],
+      "caveats": [
+        "结构上限非实测占用；浏览器进程类完整 VMA/映射上限未定（WP-04/06）；trial 需 opt-in feature，默认闭包不变。"
+      ]
+    },
+    "budget.physical_commit_and_metadata": {
+      "classification": "CANDIDATE",
+      "binding_status": "CANDIDATE_PENDING_G1",
+      "owner": "F03/F12 所有者",
+      "required_before": "使用 VM 的原型运行前",
+      "validation_rule": "分别绑定物理页、提交承诺、页表和元数据上限；共享物理页只计一次，引用和权限分账。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": {
+        "candidate_scope": "NATIVE_OWNER_LIMITS_NOT_BROWSER_PROFILE",
+        "committed_pages": 16,
+        "committed_supply": "grant.vm_pages(8) + grant.owned_pages(8)",
+        "page_table_group_limit": 128,
+        "page_table_owner_limit": 123,
+        "page_table_child_limit": 5,
+        "fixed_table_pages_per_subject": 5,
+        "metadata_bytes": 32768,
+        "shared_page_rule": "共享物理页 FrameMeta 单次计账；引用与权限分账",
+        "native_runtime_status": "NOT_RUN"
+      },
+      "derivation": "task_vm.rs VmLimits/TableBudget 构造 + profile.rs PAGE_TABLE_PAGES_PER_GROUP=128（owner 123/child 5，fixed 5）+ VM_METADATA_LIMIT_BYTES=32 KiB。",
+      "evidence_refs": [
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+          "sha256": "1d66639100f90ebc0cfa27fbbea4192bee6b612f185f5001ec0b6694d4194b03",
+          "locator": "VmLimits/TableBudget"
+        },
+        {
+          "path": "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
+          "sha256": "7f47ec8e90e46b1e59c7452e3cbf2103eda33d07fe6847558504891d6fad5101",
+          "locator": "PAGE_TABLE_PAGES_PER_GROUP"
+        },
+        {
+          "path": "crates/kernel-core/src/security/memory/table_budget.rs",
+          "sha256": "54c9ac45c7971887af478ef86d96a0356502eacbd8a14374c5a803bc9283f0b6"
+        },
+        {
+          "path": "crates/kernel-core/src/security/memory/vm_budget.rs",
+          "sha256": "668f6b40a08a10c8a87a94b7e18507e30651fc7023486f9366e4d008e7ea7fb9"
+        },
+        {
+          "path": "ports/chromium/sandbox_profiles.json",
+          "sha256": "ede9872fa98c58e7cd0ef10638310acfcd1af94d2935341f48c591dba966c974",
+          "locator": "current_backend"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.budget.physical_commit_and_metadata"
+        }
+      ],
+      "caveats": [
+        "既有 signed-task owner（CPU2 固定）上限，非浏览器多进程预算；浏览器规模物理/页表/元数据实测待 WP-04/05/06。"
+      ]
+    },
+    "verification.workflows_and_denominator": {
+      "classification": "CANDIDATE",
+      "binding_status": "CANDIDATE_PENDING_G1",
+      "owner": "产品与验证负责人",
+      "required_before": "对应工作流开始前",
+      "validation_rule": "固定 BR-01..BR-28 必需分母、条件场景及负例；不得删除失败项改善通过率。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": {
+        "requirements_total": 28,
+        "requirements_obligation": "REQUIRED_FIRST_RELEASE",
+        "test_groups_total": 28,
+        "cases_total": 124,
+        "cases_required": 123,
+        "cases_conditional": 1,
+        "conditional_case_ids": [
+          "BP-T17-06"
+        ],
+        "conditional_rule": "Wasm 子场景仅所选构建启用时必需；未启用须显式声明不适用",
+        "execution_status_all": "NOT_RUN",
+        "judge_implementation_all": "NULL_IN_FROZEN_PLAN_NOT_IMPLEMENTED",
+        "command_status_all": "NOT_IMPLEMENTED",
+        "result_binding_required_count": 15,
+        "denominator_rule": "BR-01..28 必需分母不得删除失败项改善通过率；分母汇总不替代逐组独立证据"
+      },
+      "derivation": "逐项解析冻结 verification_plan.json 重算：28 requirements/28 groups/124 cases（123 REQUIRED+1 CONDITIONAL BP-T17-06），全部 NOT_RUN。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+          "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18",
+          "locator": "requirements/test_groups/cases"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.verification.workflows_and_denominator"
+        }
+      ],
+      "caveats": [
+        "判定器/命令/输入仍 UNBOUND（WP-10）；本候选仅登记分母与 NOT_RUN 边界，不构成任何组结论或门通过。"
+      ]
+    },
+    "security.web_principal_binding": {
+      "classification": "CANDIDATE",
+      "binding_status": "CANDIDATE_PENDING_G1",
+      "owner": "浏览器安全策略与 F13 所有者",
+      "required_before": "BA-05 对应 broker 接口实现前",
+      "validation_rule": "可信 frame/worker、origin、Profile/StoragePartition、导航/权限代际到原生对象映射；禁止仅凭 PID/角色授权。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": {
+        "candidate_scope": "DESIGN_DERIVED_CONTRACT_CANDIDATE_NOT_IMPLEMENTED",
+        "spec_anchor": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §6.2",
+        "hook_ids": [
+          "WP02-BA05-H1",
+          "WP02-BA05-H2",
+          "WP02-BA05-H3",
+          "WP02-BA05-H4",
+          "WP02-BA05-H5"
+        ],
+        "authorization_intersection": "当前原生授权 ∩ 包/父代可委派上界 ∩ 角色模板 ∩ 对象操作权限；准入/发布点复核代际",
+        "site_origin_rule": "site ≠ origin 不混同；不承诺上游未提供的同站不同源进程隔离",
+        "prohibited_sole_authority": [
+          "PID",
+          "renderer 角色",
+          "site",
+          "FD",
+          "自报 origin",
+          "路径字符串"
+        ],
+        "request_lifecycle": [
+          "受限请求输入",
+          "稳定视图/可信上下文核对",
+          "原生授权及额度准入",
+          "执行并保留原键",
+          "完成/回执",
+          "按证据退休"
+        ],
+        "broker_implementation_status": "NOT_IMPLEMENTED_PENDING_WP07_AND_B2_B3"
+      },
+      "derivation": "§6.2 五行可信上下文表 → ba05_web_principal_hooks 映射钩子（frame/worker/origin、Profile/Partition、用户文件/权限、网络 factory、原生能力/请求）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "locator": "§6.2"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.security.web_principal_binding"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "§4 item5 / BR-20"
+        }
+      ],
+      "caveats": [
+        "仅契约候选；实际 broker 接口/原生对象映射待 WP-07 矩阵与 B2/B3 运行负例；不分配调用号/wire/reserved。"
+      ]
+    },
+    "build.runtime_closure": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "构建与运行时维护者",
+      "required_before": "相应装载/运行前",
+      "validation_rule": "固定当前切片实际执行的 loader/libc、ICU/字体（使用时）及全部实际依赖、ELF/包摘要；该闭包只读。最小探针不必预先具备尚未使用的完整浏览器包。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "完整 DEPS 闭包与目标运行时未构建：upstream.lock dependencies.full_deps_sync=NOT_RUN、runtime_closure=UNBOUND；loader/libc/ICU/字体及 ELF/包摘要尚无实际执行闭包可固定（B1 前置）。",
+      "evidence_refs": [
+        {
+          "path": "ports/chromium/upstream.lock.json",
+          "sha256": "8f74a4befefd7802e40ad647e876cdb4698982eaee12cfdc7aa34df71758d8a3",
+          "locator": "dependencies"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.build.runtime_closure"
+        }
+      ]
+    },
+    "platform.hal_profile": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F01/HAL 所有者",
+      "required_before": "相关平台原型运行前",
+      "validation_rule": "绑定真实 ISA、CPU 能力、页粒度、VA 位宽和后端；AArch64 候选不自动等于 REF-A53。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "HAL/VA 后端 Profile 属设计级决策（§5.3.1 两条合法路径），任何 lane 不得预选；REF-A53-QEMU-4 仅为参考后端证据，AArch64 候选不自动等于 REF-A53；256 GiB 预留与 192 GiB 选址窗/8 页 grant 的容量冲突需新 Profile 决策。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.platform.hal_profile"
+        },
+        {
+          "path": "ports/chromium/sandbox_profiles.json",
+          "sha256": "ede9872fa98c58e7cd0ef10638310acfcd1af94d2935341f48c591dba966c974",
+          "locator": "reference_backend"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "locator": "§5.3.1"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "§6"
+        }
+      ]
+    },
+    "v8.sandbox_security_profile": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "V8 与安全所有者",
+      "required_before": "选定 V8 配置启用前",
+      "validation_rule": "明确完整/部分预留及各安全属性；禁止容量不足时静默弱化后继承原结论。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "small-va 为 EXPERIMENTAL_SOURCE_CONFIGURATION，其安全属性（access_masks/pointer_shift/部分预留）未验证；禁止容量不足时静默弱化后继承原结论；选定启用需新 Profile 与对应证据（v8.reservation_layout 候选仅为几何，不构成安全 profile 绑定）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.v8.sandbox_security_profile"
+        },
+        {
+          "path": "ports/chromium/sandbox_profiles.json",
+          "sha256": "ede9872fa98c58e7cd0ef10638310acfcd1af94d2935341f48c591dba966c974",
+          "locator": "cyxiaos-arm64-small-va"
+        },
+        {
+          "path": "ports/chromium/upstream.lock.json",
+          "sha256": "8f74a4befefd7802e40ad647e876cdb4698982eaee12cfdc7aa34df71758d8a3",
+          "locator": "v8.small_va"
+        }
+      ]
+    },
+    "v8.jit_write_inventory": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "V8 移植维护者",
+      "required_before": "BA-02 当前 JIT 切片实现前",
+      "validation_rule": "列出选定构建所有启用的分配、写入 scope、重定位、patch、flush 和退休调用点。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "现有盘点仅 3 文件、jit_integration_state=INCOMPLETE；完整启用写/patch/flush/退休接点清单（§5.3.2 表，固定 V8 87d7094b）由 WP-03 产出中，尚未冻结。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.v8.jit_write_inventory"
+        },
+        {
+          "path": "ports/chromium/source_inventory.json",
+          "sha256": "e7827d9598e96793b71ac8e93fb4c97f4a37979ca24911adab7df106f6dad6a3"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "§4 item2 / BR-17"
+        }
+      ]
+    },
+    "v8.publication_contract": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F01/F03/F13 所有者与 V8 维护者",
+      "required_before": "BA-02 当前 JIT 切片实现前",
+      "validation_rule": "冻结停止执行/写入、别名撤销、权限转换、缓存维护、目标 CPU 代际 ACK、失败隔离和退休协议。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "停止写入/别名撤销/权限转换/缓存维护/目标 CPU 代际 ACK/失败隔离/退休协议尚未冻结；WP-08 协议候选映射到 transitions.rs/asid_retirement.rs 进行中，无已批准机器编码。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.v8.publication_contract"
+        },
+        {
+          "path": "crates/kernel-core/src/security/memory/transitions.rs",
+          "sha256": "a95989cd73ff29634bbf7326370f37a53bf47b708e1ef8be3e348ddd1e098cf3"
+        },
+        {
+          "path": "crates/kernel-core/src/security/memory/asid_retirement.rs",
+          "sha256": "c7b0e545df25c05828ba77f7ee9cd52675408bde4135fd7534604a0f82fbd664"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "§4 item2 / BR-17"
+        }
+      ]
+    },
+    "features.wasm_scope": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "浏览器产品与 V8 维护者",
+      "required_before": "B0 选定 Web 能力范围",
+      "validation_rule": "记录实际启用状态和 JS/Wasm 支持范围；启用则所有相关 patch/发布反例成为必需。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "所选构建 JS/Wasm 启用范围属 B0 产品决策，尚未记录；BP-T17-06 条件必需性依赖此决定；upstream jit_disabled=false 不等于 Wasm 范围已绑定。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.features.wasm_scope"
+        },
+        {
+          "path": "ports/chromium/upstream.lock.json",
+          "sha256": "8f74a4befefd7802e40ad647e876cdb4698982eaee12cfdc7aa34df71758d8a3",
+          "locator": "v8"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+          "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18",
+          "locator": "cases BP-T17-06"
+        }
+      ]
+    },
+    "security.abi_native_bridge": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F04/F13 与启动器所有者",
+      "required_before": "BA-03 当前接口实现前",
+      "validation_rule": "进程 ABI、安装者、受保护入口、当前授权检查与失败语义；不得新增隐含调用号或混表回退。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "进程 ABI/安装者/受保护入口/授权检查/失败语义入口矩阵未绑定；WP-07 abi_bridge_matrix 候选进行中；AbiBinding Linux 分支保持 -ENOSYS，不得新增隐含调用号或混表回退。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.security.abi_native_bridge"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "§4 item3 / BR-18"
+        }
+      ]
+    },
+    "security.process_templates": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F02/F13 与浏览器维护者",
+      "required_before": "相关子进程原型运行前",
+      "validation_rule": "按角色与包代际绑定最小对象视图、权限、预算和安装失败行为；用户可写角色字符串不能授权。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "按角色与包代际的最小对象视图/权限/预算/安装失败行为模板未绑定；WP-07 process_templates 候选进行中；用户可写角色字符串不能授权。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.security.process_templates"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "§4 item3 / BR-18"
+        }
+      ]
+    },
+    "security.inheritance_matrix": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F02/F03/F04/F13 与启动器所有者",
+      "required_before": "BA-04 当前派生切片实现前",
+      "validation_rule": "每种派生关系逐项绑定 FD/OFD、Mojo、映射、capability、显示凭据、运行时代际和预算；CLOEXEC 与 fork 净化分开。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "每种派生关系 FD/OFD/Mojo/映射/capability/显示凭据/代际/预算白名单及缩权提交点未绑定（§5.1.1）；无版本匹配 fork/COW 前置证据（BA-07，LAC LA-R01..R10 NOT_RUN）；WP-07 inheritance_matrix 候选进行中。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.security.inheritance_matrix"
+        },
+        {
+          "path": "docs/implementation/v0303-browser-integration-lac-check.json",
+          "sha256": "e05e65af1c71705b55869f58843aa40c2e20b519a2e8500fed201e8d78ead9ef"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "§4 item4 / BR-19"
+        }
+      ]
+    },
+    "security.revocation_and_retirement": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F12/F13 与对象所有者",
+      "required_before": "涉及撤权/退出的切片实现前",
+      "validation_rule": "分别约束新受理关闭、硬件失效、页/引用退休及原请求结果/收据/恢复义务。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "新受理关闭/硬件失效/页与引用退休/原请求结果·收据·恢复义务的分别约束未冻结；原生 asid_retirement 非遗忘义务为基础，但浏览器撤权/退出契约候选由 WP-08 产出中。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.security.revocation_and_retirement"
+        },
+        {
+          "path": "crates/kernel-core/src/security/memory/asid_retirement.rs",
+          "sha256": "c7b0e545df25c05828ba77f7ee9cd52675408bde4135fd7534604a0f82fbd664"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-23"
+        }
+      ]
+    },
+    "ipc.transport_and_schema": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "Mojo/F04/F12 所有者",
+      "required_before": "对应 IPC 原型运行前",
+      "validation_rule": "按实际构建固定 socket/SCM/memfd/seal/共享页/事件语义、稳定输入边界和来源/代际检查。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "socket/SCM/memfd/seal/共享页/事件语义、稳定输入边界与来源/代际检查须从冻结构建提取实际 Mojo 调用清单；当前无冻结构建，FrameMeta 共享页单次计账仅为原生基础，IPC 契约未绑定。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.ipc.transport_and_schema"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "locator": "§5.2"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-21"
+        }
+      ]
+    },
+    "graphics.backend_and_surface": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "显示/输入与浏览器维护者",
+      "required_before": "B2 图形原型运行前",
+      "validation_rule": "固定 Ozone/X11 软件路径、真实进程拓扑、像素/缓冲/呈现/销毁协议和共享对象所有者。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "Ozone/X11 软件路径仅为 candidate_direction 偏好，非绑定；真实进程拓扑/像素/缓冲/呈现/销毁协议与共享对象所有者未固定（B2 前置，无图形原型产物）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.graphics.backend_and_surface"
+        },
+        {
+          "path": "ports/chromium/upstream.lock.json",
+          "sha256": "8f74a4befefd7802e40ad647e876cdb4698982eaee12cfdc7aa34df71758d8a3",
+          "locator": "target.window_backend_candidate"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "locator": "§5.4"
+        }
+      ]
+    },
+    "graphics.session_policy": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "显示会话与安全所有者",
+      "required_before": "B2 显示接入前",
+      "validation_rule": "列出可信会话成员、连接持有者、输入与剪贴板权限；renderer 不得持通用 X server 凭据。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "可信会话成员/连接持有者/输入与剪贴板权限未列出；renderer 不得持通用 X server 凭据的会话契约未绑定（B2 显示接入前置）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.graphics.session_policy"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "locator": "§5.4"
+        }
+      ]
+    },
+    "input.font_locale_ime_clipboard": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "输入服务与浏览器维护者",
+      "required_before": "B2 输入原型运行前",
+      "validation_rule": "固定字体/locale/IME 协议、组合/提交/取消/焦点及剪贴板边界和测试语料。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "字体/locale/IME 协议、组合/提交/取消/焦点及剪贴板边界与测试语料未固定；无字体/locale 契约产物可派生（B2 输入原型前置，WP-02/WP-10 契约候选待建）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.input.font_locale_ime_clipboard"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-03..08"
+        }
+      ]
+    },
+    "network.protocol_dns_proxy_address_family": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F07 与 Network Service 维护者",
+      "required_before": "B3 网络试验前",
+      "validation_rule": "固定 TCP、DNS 路径、地址族、代理、非阻塞与取消；UDP/HTTP3 仅实际启用时增加能力证明。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "TCP/DNS 路径/地址族/代理/非阻塞与取消未固定；相邻 v0303-app-net EL1 TCP/DHCP slice1 非浏览器 Network Service 实现，不能据此绑定浏览器网络配置（B3 前置）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.network.protocol_dns_proxy_address_family"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-09"
+        }
+      ]
+    },
+    "network.pki_time_entropy": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F07/F09/F13 与 Network Service 维护者",
+      "required_before": "B3 HTTPS 试验前",
+      "validation_rule": "固定 CA/信任配置、证书链/主机名规则、熵和时间来源及失效行为；不复用原生固定认证身份作为 Web PKI。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "CA/信任配置/证书链/主机名规则/熵与时间来源及失效行为未固定；原生固定认证身份不得复用为 Web PKI（B3 HTTPS 前置，无产物可派生）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.network.pki_time_entropy"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "locator": "§5.5"
+        }
+      ]
+    },
+    "storage.profile_and_durability": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F05/F06 与 Profile 维护者",
+      "required_before": "B3 资料/文件试验前",
+      "validation_rule": "Cookie、站点存储、书签、历史及下载分别定义持久承诺、同步返回点和重启/故障期望。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "Cookie/站点存储/书签/历史/下载各自的持久承诺/同步返回点/重启与故障期望未分别定义（B3 资料/文件前置，无 Profile 持久契约产物）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.storage.profile_and_durability"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "locator": "§5.6"
+        }
+      ]
+    },
+    "storage.file_selection_authority": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F05/F13 与浏览器 broker 维护者",
+      "required_before": "B3 文件授权试验前",
+      "validation_rule": "明确用户选择凭据、对象范围、有效期、重放与撤销语义；路径字符串不等于授权。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "用户选择凭据/对象范围/有效期/重放与撤销语义未明确；路径字符串不等于授权；BA-05 映射钩子已给契约候选，但文件授权 broker 接口未实现（B3 前置，WP-07）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.storage.file_selection_authority"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "locator": "§6.2"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-15/16"
+        }
+      ]
+    },
+    "update.runtime_and_data_policy": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F06/F13 与更新维护者",
+      "required_before": "更新能力实现/试验前",
+      "validation_rule": "固定不可变代码闭包、父子代际、数据迁移/回退和当前撤销授权规则。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "不可变代码闭包/父子代际/数据迁移·回退/当前撤销授权规则未固定；原生业务 epoch/帧代际机制为基础，但浏览器更新策略契约未绑定（更新能力实现/试验前置）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.update.runtime_and_data_policy"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "locator": "§5.6"
+        }
+      ]
+    },
+    "budget.processes_and_threads": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F02/F12 所有者",
+      "required_before": "使用进程/线程的原型运行前",
+      "validation_rule": "绑定有限进程/线程/标签上限、派生额度与拒绝策略；数量需与实际对象元数据/恢复供给一致。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "有限进程/线程/标签上限/派生额度/拒绝策略未绑定；现 signed-task CPU2 固定，无可迁进程所有者与浏览器多进程预算产物；数量须与实际对象元数据/恢复供给一致（WP-08/WP-10）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.budget.processes_and_threads"
+        },
+        {
+          "path": "ports/chromium/sandbox_profiles.json",
+          "sha256": "ede9872fa98c58e7cd0ef10638310acfcd1af94d2935341f48c591dba966c974",
+          "locator": "reference_backend.notes"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-24/26"
+        }
+      ]
+    },
+    "budget.fd_ipc_and_shared_objects": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F04/F12 所有者",
+      "required_before": "使用 IPC/FD 的原型运行前",
+      "validation_rule": "绑定 FD/OFD、IPC 大小、附件、共享对象、在途引用、等待/事件记录和扫描批量的有限上限。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "FD/OFD/IPC 大小/附件/共享对象/在途引用/等待·事件记录/扫描批量的有限上限未绑定；无 IPC/FD 预算产物（WP-02/WP-07 契约候选待建）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.budget.fd_ipc_and_shared_objects"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-21/24"
+        }
+      ]
+    },
+    "budget.surfaces_and_input": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "图形/输入与 F12 所有者",
+      "required_before": "B2 试验前",
+      "validation_rule": "绑定 surface、缓冲、像素容量、输入/IME/剪贴板消息和队列上限。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "surface/缓冲/像素容量/输入·IME·剪贴板消息与队列上限未绑定（B2 前置，无图形/输入预算产物）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.budget.surfaces_and_input"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-24"
+        }
+      ]
+    },
+    "budget.network": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F07/F12 所有者",
+      "required_before": "B3 网络试验前",
+      "validation_rule": "绑定连接、DNS/请求、流、缓冲、取消/重试和相关恢复上限。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "连接/DNS·请求/流/缓冲/取消·重试/恢复上限未绑定（B3 网络前置，无浏览器网络预算产物）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.budget.network"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-24"
+        }
+      ]
+    },
+    "budget.profile_cache_temp_download": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F05/F12 与 Profile 维护者",
+      "required_before": "B3 文件/资料试验前",
+      "validation_rule": "分别绑定 Profile、cache、temporary、download 的有限空间和对象配额；保留必要持久完成供给。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "Profile/cache/temporary/download 各自有限空间与对象配额未绑定；必要持久完成供给未保留定义（B3 文件/资料前置）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.budget.profile_cache_temp_download"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-11..16/24"
+        }
+      ]
+    },
+    "budget.completion_and_recovery": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F12/F14 与各对象所有者",
+      "required_before": "任何原型运行前",
+      "validation_rule": "对所用对象冻结独立的必要完成、撤权、恢复供给及停止条件；普通额度耗尽不能耗尽已受理义务供给。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "所用对象的独立必要完成/撤权/恢复供给及停止条件未冻结；普通额度耗尽不得耗尽已受理义务供给的契约未绑定（任何原型运行前置，WP-10 绑定既有 OFF 运行夹具）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.budget.completion_and_recovery"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-24/25"
+        }
+      ]
+    },
+    "budget.pending_results_and_retirement": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "F12/F14 与各对象所有者",
+      "required_before": "涉及异步/UNKNOWN 的试验前",
+      "validation_rule": "绑定未知结果、收据、保管者重建、退休水位与原键保留的有限上界；不得用超时推定底层停止。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "未知结果/收据/保管者重建/退休水位/原键保留的有限上界未绑定；不得用超时推定底层停止；现 64 收据槽仅为原生 owner 结构上限，非浏览器异步/UNKNOWN 契约（WP-08）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.budget.pending_results_and_retirement"
+        },
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+          "sha256": "1d66639100f90ebc0cfa27fbbea4192bee6b612f185f5001ec0b6694d4194b03",
+          "locator": "RECEIPTS"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-23/24"
+        }
+      ]
+    },
+    "verification.inputs_and_judges": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "验证负责人",
+      "required_before": "相应测试运行前",
+      "validation_rule": "固定输入/故障种子、独立判定器版本、命令、期望数据/轨迹和证据路径。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "28 组 judge.implementation 全为 null、command_status=NOT_IMPLEMENTED；输入/故障种子/独立判定器版本/命令/期望数据·轨迹/证据路径未固定（WP-10 判定器骨架进行中）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.verification.inputs_and_judges"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+          "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18",
+          "locator": "test_groups.judge"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "§4 item7"
+        }
+      ]
+    },
+    "verification.thresholds_and_measurement": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "性能与验证负责人",
+      "required_before": "相应测量运行前",
+      "validation_rule": "冻结负载、预热/重复、测量位置、观测扰动、时延/容量/恢复阈值；校准后形成新 Profile 修订。",
+      "evidence_kind": "DESIGN_OR_SOURCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "负载/预热·重复/测量位置/观测扰动/时延·容量·恢复阈值未冻结；方案阶段不承诺数值，校准后形成新 Profile 修订（相应测量运行前置）。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.verification.thresholds_and_measurement"
+        },
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "locator": "§8"
+        }
+      ]
+    },
+    "verification.prior_evidence_selection": {
+      "classification": "STILL_UNBOUND",
+      "binding_status": "UNBOUND",
+      "owner": "集成与验证负责人",
+      "required_before": "正式消费前置能力前",
+      "validation_rule": "仅选择当前切片实际依赖且与版本/平台/Profile 相符的 LAC/浏览器前置退出证据；未来证据不作为 B0 准入。",
+      "evidence_kind": "PRIOR_EVIDENCE_BINDING",
+      "candidate_value": null,
+      "blocking_reason": "无与当前切片版本/平台/Profile 相符的 LAC/浏览器前置退出证据可选：LAC LA-R01..R10 均 NOT_RUN，formal gates G1 NOT_READY/G2..G5 NOT_RUN；静态准备检查（lac-check）非退出证据，未来证据不作为 B0 准入。",
+      "evidence_refs": [
+        {
+          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
+          "locator": "bindings.verification.prior_evidence_selection"
+        },
+        {
+          "path": "docs/implementation/v0303-browser-integration-lac-check.json",
+          "sha256": "e05e65af1c71705b55869f58843aa40c2e20b519a2e8500fed201e8d78ead9ef",
+          "locator": "formal_gates"
+        },
+        {
+          "path": "docs/implementation/v0303-chromium-gap-register.md",
+          "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559",
+          "locator": "BR-19"
+        }
+      ]
+    }
+  },
+  "ba05_web_principal_hooks": {
+    "contract_status": "DRAFT_INTERFACE_PENDING_WP07_MERGE",
+    "spec_anchor": "CyxiaOS-V0.30.3-Browser-Port-Plan.md §6.2",
+    "consumer_interface": {
+      "expected_consumer_files": [
+        "crates/kernel-core/src/security/abi_bridge_matrix.rs",
+        "crates/kernel-core/src/security/process_templates.rs",
+        "crates/kernel-core/src/security/inheritance_matrix.rs"
+      ],
+      "reference_field": "web_principal_hook_id",
+      "ownership_note": "WP-07 独占其写面；本文件仅定义被引用的 hook 标识与语义，不写 WP-07 文件。"
+    },
+    "hooks": [
+      {
+        "hook_id": "WP02-BA05-H1",
+        "trusted_context": "frame_worker_origin",
+        "authority_source": "Browser 维护的实际 frame/worker/broker 关联和策略状态",
+        "invalidation_rule": "导航或对象销毁按上游规则重新绑定；旧消息不能指定新上下文获得新权利",
+        "native_mapping_target": "WP-07 abi_bridge_matrix 受保护 broker 请求入口的可信上下文核对",
+        "required_checks": [
+          "稳定请求视图",
+          "来源/代际核对",
+          "site≠origin 不混同"
+        ]
+      },
+      {
+        "hook_id": "WP02-BA05-H2",
+        "trusted_context": "profile_storage_partition",
+        "authority_source": "可信会话及分区选择，关联获准资料对象",
+        "invalidation_rule": "不由 renderer 自选跨资料目录/分区；会话变化关闭旧新准入",
+        "native_mapping_target": "WP-07 process_templates/abi_bridge_matrix 资料对象视图准入",
+        "required_checks": [
+          "分区身份核对",
+          "会话代际",
+          "跨资料拒绝"
+        ]
+      },
+      {
+        "hook_id": "WP02-BA05-H3",
+        "trusted_context": "user_file_permission_decision",
+        "authority_source": "受信 UI/策略产生的当前授权及所选对象，不是任意路径字符串",
+        "invalidation_rule": "撤权与对象替换重验身份、代际及操作范围；已受理持久义务另行完成",
+        "native_mapping_target": "WP-07 abi_bridge_matrix 文件 broker 端点 + storage.file_selection_authority",
+        "required_checks": [
+          "选择凭据",
+          "对象范围/有效期",
+          "重放/撤销"
+        ]
+      },
+      {
+        "hook_id": "WP02-BA05-H4",
+        "trusted_context": "network_factory_endpoint",
+        "authority_source": "可信侧创建的受限 factory 和对象视图",
+        "invalidation_rule": "网络进程重启后旧端点失效；新 factory 消费当前权限，不能复活旧连接身份",
+        "native_mapping_target": "WP-07 abi_bridge_matrix 网络服务端点 + network.* 绑定",
+        "required_checks": [
+          "端点代际",
+          "旧 factory 失效",
+          "权限交集"
+        ]
+      },
+      {
+        "hook_id": "WP02-BA05-H5",
+        "trusted_context": "native_capability_request",
+        "authority_source": "原生授权、对象代际、固定请求键与资源 owner",
+        "invalidation_rule": "close/超时/退出不自动消除结果和恢复责任；新权限准入与旧义务收尾分开",
+        "native_mapping_target": "WP-07 abi_bridge_matrix + WP-08 发布/退休协议",
+        "required_checks": [
+          "固定请求键",
+          "代际复核",
+          "完成/恢复供给分离"
+        ]
+      }
+    ],
+    "lifecycle": [
+      "受限请求输入",
+      "稳定视图/可信上下文核对",
+      "原生授权及额度准入",
+      "执行并保留原键",
+      "完成/回执",
+      "按证据退休"
+    ],
+    "cross_groups": [
+      "BR-15",
+      "BR-16",
+      "BR-20",
+      "BR-21",
+      "BR-23"
+    ]
+  },
+  "summary": {
+    "total": 38,
+    "candidate": 9,
+    "still_unbound": 29
+  }
+}
