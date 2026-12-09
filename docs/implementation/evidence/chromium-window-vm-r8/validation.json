@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "kind": "CHROMIUM_WINDOW_VM_TRIALS_INCREMENT",
+  "date": "2026-12-09",
+  "design_baseline": "v0.30.3",
+  "base_commit": "0152c8ac5182c526ae0bd000dc6faee253bedbbf",
+  "base_tree": "edb7958e9438326758965307f7913909dae95eed",
+  "registered_source_commits": {
+    "r8_implementation": "249c74e7efde54ec17d6259eb272f36e11affcf7",
+    "compile_receipt_admission_fix": "04b7abe743b2bd1859a1c3554383594822320dd1",
+    "note": "both commit messages excluded documentation and generated evidence; this directory registers them at the integration tip"
+  },
+  "scope": {
+    "proof_class": "RUNTIME_QEMU",
+    "formal_verdict": false,
+    "window_fixture_cases": [
+      "roundtrip",
+      "l3-ro",
+      "copy-closed",
+      "table-closed",
+      "maintenance-closed",
+      "bridge-fault",
+      "maintenance-fault",
+      "callback-fault"
+    ],
+    "window_cpu_topologies": [
+      1,
+      4
+    ],
+    "window_native_runs": 16,
+    "fixture_authority": "isolated unsigned resident profile; permanently pinned static pages; no FrameMeta authority",
+    "table_frame_reclamation_proven": false,
+    "cpu_stop_used_as_window_ack": false,
+    "browser_layout_trial": "CYX-BROWSER-VM-BOUNDED-TRIAL-V1 (12 regions, 512 GiB coverage, 256 GiB V8 reservation, 64+64 GiB guards, 128 GiB sandbox, 4 GiB contained cage)",
+    "browser_layout_is_approved_profile": false,
+    "aslr": "FIXED_LAYOUT_FOR_BOUNDED_TRIAL_ONLY",
+    "vm_budget_dimensions": [
+      "virtual_pages",
+      "committed_pages",
+      "page_table_pages",
+      "metadata_bytes"
+    ],
+    "linux_vm_slice": "private anonymous mmap/mprotect/munmap candidate; file/shared/destructive MAP_FIXED/PROT_EXEC refused; AbiBinding Linux branch still -ENOSYS",
+    "default_anonymous_bytes": 2097152,
+    "trial_anonymous_bytes": 2147483648,
+    "max_vm_grant_pages": 8,
+    "default_build_closure_changed": false,
+    "qemu_binary": "Homebrew darwin-arm64 QEMU 10.2.2; CI rebuilds pinned v10.2.2 source (f8ed81651e61d9c2166df6121ce2af0f44f06b3e); binary identities differ, version identical",
+    "browser_execution": "NOT_RUN",
+    "real_hardware_validation": "NOT_RUN",
+    "full_v8_chromium_target_build": "NOT_RUN",
+    "formal_gate_status_changed": false
+  },
+  "checks": {
+    "qemu_window_matrix": {
+      "status": "PASS",
+      "native_runs": 16,
+      "configurations": 8,
+      "all_runs_pass": true,
+      "inputs_unchanged": true,
+      "source_manifest_sha256": "373ccb10e5cad53e1bf2e471c5239589cba54f20b6f368f7f8607760613491c7",
+      "qemu_sha256": "391e2408279adc383d36dd61bc4a820f62ec5ec9d2ed5b9e7dd8ad6b835a32ea",
+      "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+      "receipt": "window-vm-r8/summary.json"
+    },
+    "host": {
+      "python_unit_port_va_layout_compile_receipt_source_wiring": {
+        "tests": 102,
+        "passed": 99,
+        "errors": 3,
+        "error_cause": "SG-1: sandbox_profiles.json binds kernel/Cargo.toml sha256 fa72af39...; integration changed the file; layout-check/build-plan/load_profiles raise 'Native reference changed: kernel/Cargo.toml'",
+        "error_owner": "WP-01 (ports/chromium/sandbox_profiles.json rebind); not fixable inside WP-09 write surface",
+        "macos_default_tmpdir_additional_errors": 4,
+        "macos_default_tmpdir_cause": "tempfile under /var/folders symlink ancestor; fetch_slice rejects symlink output ancestors; resolved with real-path TMPDIR, not a code change",
+        "receipt": "host/python-unit-real-tmpdir.log",
+        "first_attempt_receipt": "host/python-unit.log"
+      },
+      "native_vm_host": {
+        "python_drivers": 4,
+        "status": "PASS",
+        "scope": "HOST_ACTUAL_NATIVE_VM_WITH_COUNTED_EFFECT_SEAMS; no guest, no real PTE/TLB",
+        "receipt": "host/native-vm/actual/receipt.json"
+      },
+      "page_tables_host": {
+        "status": "NOT_RUN_ON_DARWIN",
+        "reason": "host backing seam requires Linux/x86_64 (fixed-address mmap); CI ubuntu-24.04 executes it",
+        "receipt": "host/page-tables.log"
+      },
+      "window_maintenance_host": {
+        "status": "NOT_RUN_ON_DARWIN",
+        "reason": "fixed sparse host backing unavailable: Linux mmap flags/address seam; CI ubuntu-24.04 executes it",
+        "receipt": "host/window-maintenance.log"
+      },
+      "browser_linux_vm_host": {
+        "python_drivers": 5,
+        "status": "PASS",
+        "receipt": "host/browser-linux-vm.log"
+      },
+      "native_window_and_retirement_oracle_unit": {
+        "tests": 32,
+        "status": "PASS",
+        "receipt": "host/native-window-oracle.log"
+      },
+      "vector_oracle_and_elf_unit": {
+        "tests": 42,
+        "status": "PASS",
+        "receipt": "host/vector-oracle.log"
+      },
+      "kernel_core": {
+        "passed": 1103,
+        "failed": 0,
+        "existing_ignored": 1,
+        "receipt": "host/kernel-core.log"
+      },
+      "cargo_fmt": {
+        "status": "PASS",
+        "receipt": "host/cargo-fmt.log"
+      },
+      "layout_check": {
+        "upstream_linux_arm64_exit": 1,
+        "cyxiaos_arm64_small_va_exit": 1,
+        "expected_after_wp01": 2,
+        "status": "SG-1_BLOCKED_PENDING_WP01",
+        "receipts": [
+          "host/layout-upstream.json",
+          "host/layout-upstream.err",
+          "host/layout-small-va.json",
+          "host/layout-small-va.err"
+        ]
+      },
+      "design_sync": {
+        "checks_passed": true,
+        "self_tests": 17,
+        "integration_self_tests": 36,
+        "formal_gates_unchanged": true,
+        "macos_note": "default TMPDIR (/var symlink) fails contained_file subpath check; real-path TMPDIR required; both attempts preserved",
+        "receipt": "host/design-sync.json",
+        "first_attempt_receipt": "host/design-sync-default-tmpdir.json"
+      },
+      "git_diff_check": {
+        "status": "PASS_AT_DELIVERY",
+        "note": "re-run on the final delivery diff"
+      },
+      "workflow_yaml": {
+        "status": "PARSE_OK",
+        "parser": "ruby psych YAML.load_file",
+        "note": "PyYAML unavailable on this host"
+      }
+    }
+  },
+  "sources": {
+    "kernel/src/arch/aarch64/window_selftest.rs": {
+      "bytes": 10175,
+      "sha256": "1557c96271219d7ecb2b650270540e1cafaed7bd2eb37107e3d114fa14944ef6"
+    },
+    "kernel/src/arch/aarch64/window_selftest.S": {
+      "bytes": 1220,
+      "sha256": "ae132a91abe0fe0eae43bc40a7a6b1a64b68d41cfe5d729d5d7ae5d76312a433"
+    },
+    "crates/kernel-core/src/security/memory/browser_layout.rs": {
+      "bytes": 13400,
+      "sha256": "e4e16a06bbea8ab3de5bb1a2da77be2c2bc7704ce5f98d5efd9a8928e0553c1a"
+    },
+    "crates/kernel-core/src/security/memory/vm_budget.rs": {
+      "bytes": 8136,
+      "sha256": "668f6b40a08a10c8a87a94b7e18507e30651fc7023486f9366e4d008e7ea7fb9"
+    },
+    "crates/kernel-core/src/security/linux_vm.rs": {
+      "bytes": 14018,
+      "sha256": "fbbd731bf2927350aea81ded113107dc91656158d4d138b7c6ae43f0a8a5afb3"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+      "bytes": 51819,
+      "sha256": "1d66639100f90ebc0cfa27fbbea4192bee6b612f185f5001ec0b6694d4194b03"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs": {
+      "bytes": 11387,
+      "sha256": "20e430869eee14a122d917032cedbbb9a5d5968a32e12ef66cc72dd2da82c1d9"
+    },
+    "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs": {
+      "bytes": 9459,
+      "sha256": "cf9a19f9509f0b549c53004b49a8c11cc8aeaf624ffd7a717c71b6d7a34b4502"
+    },
+    "tools/verify_chromium_window_native.py": {
+      "bytes": 18650,
+      "sha256": "02450ef8c1f30fe524a659df98a3c67057ab0b58d966fb4ba1985708573436fb"
+    },
+    "tools/chromium_window_native_ci.py": {
+      "bytes": 7102,
+      "sha256": "3c3c375c388299723021f6f0254d14bc67d6e3ce40abdb8e13bf78783218da13"
+    },
+    "kernel/Cargo.toml": {
+      "bytes": 15876,
+      "sha256": "a854a76bf8df7742939eba8e748e488f402ef824c4696191c5bf384a97747629"
+    }
+  },
+  "raw_evidence": {
+    "path": "raw-evidence.zip",
+    "file_count_excluding_archive_manifest": 461,
+    "bytes": 650402,
+    "sha256": "332c649d78adad48ab3b02138deea6bb6958b934507004df4c6d4485ad7ef12c"
+  },
+  "publication_binding": "Exact published commit/tree and same-commit CI are recorded separately after the delivery commit to avoid self-reference; the matrices bind base_commit/base_tree above."
+}
