@@ -3647,6 +3647,64 @@
         "private_ref": null
       },
       "historical_predecessor": "R59-F12-CREDIT-SNAPSHOT-VERSION-01"
+    },
+    {
+      "package_id": "R269-NET-V303-TCP-RETIREMENT-01",
+      "task_id": "Automation_75d530b4eaa88191a23e3b3fd85629f4",
+      "role": "本机网络",
+      "base_sha": "89ba7bc03e613ef6604d8d69d8d9637fbeca34b0",
+      "base_tree": "ae5481e820d22c6f83fe31145355529a44ab1e2b",
+      "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+      "design_refs": "V0.30.3 browser-port-integration-r1 F07 §2.4.1, §2.4.5, SEC-N10/N11, F08/F03 completion boundaries, F15 evidence identity; reference 30s/16 slots not universal.",
+      "authority_objects": [
+        "existing single native TCP tuple retirement/close and rejection cause; retain old transport completion obligations; no second resource authority"
+      ],
+      "existing_files": [
+        "crates/net-transport/src/tcp.rs",
+        "crates/net-transport/src/local_echo_tcp.rs",
+        "crates/net-transport/tests/tcp_contract.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/net-transport/src/tcp.rs",
+        "crates/net-transport/src/local_echo_tcp.rs",
+        "crates/net-transport/tests/tcp_contract.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/net-transport/src/device.rs",
+        "crates/net-transport/src/tcp/close_tests.rs",
+        "crates/net-transport/src/tcp/observe.rs",
+        "crates/net-transport/src/tcp_set.rs",
+        "crates/net-transport/src/lib.rs",
+        "crates/net-transport/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "shared_interface_version": "Existing native local TCP APIs only; no shared ABI/schema/driver/authority change",
+      "dependencies": [
+        "R48-SINGLE-TCP-CHECKPOINT-PORT-01"
+      ],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Narrow V303 successor to parked R157: reproduce the three R237 HOST_TEST failures on exact new base before editing, verify normal resident reachability separately. Correct rejection-specific relisten only with trusted cause and existing close/FIN and TX completion custody; direct connect/listen must not bypass unsettled previous TX. Preserve initial valid listen/connect, authenticated passive close, duplicate and late completions, existing TIME_WAIT profile semantics and unrelated legitimate progress. No blanket global device drain as proof of per-request retirement; if existing interface cannot prove required identity/custody, HOLD and specify shared contract. Do not modify tcp_set, app-net backend, drivers, network_worker, admission, TLS, shared API, Cargo, workflows, formal acceptance or any other file. R246 accepted RESET slot retirement is a distinct dependent follow-on, not authorized here; historical #272 overlaps tcp_set and must be reconciled before any future grant. Preserve historical R11/R72/R157 package identities and RED evidence; recover applicable original immutable patch if available, otherwise record failure to recover and make a new narrow candidate, never claim recovered bytes. Main schedules exact RED/GREEN, adjacent transport and native Echo applicable regression; host synthetic witness is not physical DMA proof. No expansion of capability or acceptance.",
+      "activation": "PROPOSED until this exact ledger is merged through standard PR into work/v0303-unified-integration and applicable CI succeeds, including post-merge checks; main must re-read current compatible HEAD/tree, every listed preimage, predecessor and candidate-v3 schema, and sole file/authority ownership. Before that only read-only diagnosis and custody. No public writes, duplicate Actions, G1 freeze, shared API/ABI/schema change or formal Verdict by specialist.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/net-transport/src/tcp.rs": "1124b12c2d87fd142cc36ba34f2992baa4e94394",
+          "crates/net-transport/src/local_echo_tcp.rs": "d2113e82e116fd59c67d26604a9ae6ae0252a209",
+          "crates/net-transport/tests/tcp_contract.rs": "d76a662fd5c3e96da1b92536ee84dd412a15e331"
+        },
+        "read_only_blobs": {
+          "crates/net-transport/src/device.rs": "7ab2daa1953b7c651cfaea7a04d6edbbc5ae894d",
+          "crates/net-transport/src/tcp/close_tests.rs": "fbe1817cd43216a4e80adc3a24b5fbd2c795eebc",
+          "crates/net-transport/src/tcp/observe.rs": "32e7138cf1030e43ec3dc4a7e0979274d041c54d",
+          "crates/net-transport/src/tcp_set.rs": "d00e236b2f30109a6d46adb7aeb5402a5a8337e5",
+          "crates/net-transport/src/lib.rs": "82544dd239dbbc0754efa7f4cb65e40cc9f7f118",
+          "crates/net-transport/Cargo.toml": "9aabe1410f1309182c461edf4151a3e7b71138b8",
+          "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+        },
+        "private_ref": null
+      },
+      "historical_predecessor": "R157-NET-V302-TCP-RETIREMENT-PORT-01"
     }
   ],
   "dependency_dag": [
@@ -4004,6 +4062,11 @@
       "from": "R53-F12-ROOT-VERSION-CUSTODY-01",
       "to": "R255-F12-V303-RECOVERY-HEADROOM-01",
       "condition": "Historical predecessor actual merge b5f44e7c3ad27dc683a58734e2fcdb0290e47087 is ancestor; recheck exact compatible current source and CI; no formal proof inheritance."
+    },
+    {
+      "from": "R48-SINGLE-TCP-CHECKPOINT-PORT-01",
+      "to": "R269-NET-V303-TCP-RETIREMENT-01",
+      "condition": "Historical merge 330030ffa0fe0c11eea8ac5d7107adc3da063496 is an ancestor of current base; verify current source, applicable CI, exact preimages and candidate-v3. No historical PASS inheritance."
     }
   ],
   "previous_round": {
@@ -5952,5 +6015,37 @@
     "current_ledger_blob": "b9a30a5754b8bc0bf6ef88e2ff02cdd1a4f8c05e",
     "scope": "Existing gated headroom only; no #291 authority changes, no historical result inheritance; active IPC unaffected. New current-tree reproduction and atomic-admission regressions required.",
     "uart_failure_retained": 48297370872
+  },
+  "r269_network_rebind_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "new_base": "89ba7bc03e613ef6604d8d69d8d9637fbeca34b0",
+    "new_tree": "ae5481e820d22c6f83fe31145355529a44ab1e2b",
+    "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+    "previous_ledger_blob": "4882794bebb6fa1901e7531d7fc3cf0279309457",
+    "scope": "R237 three current-source component REDs recorded on previous exact tree; write and read-only preimages must be verified on new exact base. R246 follow-on requires separate coordination and #272 overlap resolution.",
+    "next_conditional_reviews": [
+      {
+        "round_offset": 1,
+        "condition": "Merged ledger and applicable CI plus exact preimages/dependencies",
+        "items": [
+          "R269-NET-V303-TCP-RETIREMENT-01"
+        ]
+      },
+      {
+        "round_offset": 2,
+        "condition": "R237 candidate reviewed and dependency boundary closed; #272 source and completion authority reconciled",
+        "items": [
+          "R246 TCP set RESET completion custody (not assigned)"
+        ]
+      },
+      {
+        "round_offset": 3,
+        "condition": "Applicable native Echo and App-net evidence and stable completion custody",
+        "items": [
+          "F07/SEC-N10/N11 traceability and remaining native proof (not formal verdict)"
+        ]
+      }
+    ],
+    "activation": "PROPOSED until this exact ledger is merged through standard PR into work/v0303-unified-integration and applicable CI succeeds, including post-merge checks; main must re-read current compatible HEAD/tree, every listed preimage, predecessor and candidate-v3 schema, and sole file/authority ownership. Before that only read-only diagnosis and custody. No public writes, duplicate Actions, G1 freeze, shared API/ABI/schema change or formal Verdict by specialist."
   }
 }
