@@ -143,25 +143,71 @@ impl Vm {
                     self.check_mapping_range(address, length).map_err(errno)?;
                 }
                 let permissions = self.permissions[slot].as_ref().ok_or(LinuxError::Access)?;
-                // Existing mapped pages require a future permission-BBM
-                // protocol. Even a downgrade is not metadata-only success.
+                // Collect the mapped leaves whose write permission changes.
+                // A write-permission change on a live leaf is a real
+                // break-before-make transition, never metadata-only success.
+                // mapped->PROT_NONE needs a NONE-capable leaf or a
+                // committed-unpublished frame state this owner cannot yet
+                // express without re-zeroing data, and a native owned
+                // commitment is never rewritten by the Linux trial; both fail
+                // closed before any effect.
+                let mut requests = [None; MAX_PAGES];
+                let mut offsets = [None; MAX_PAGES];
+                let mut count = 0;
+                let region = self.regions[slot].unwrap();
                 for (_, page, state) in self
                     .states
                     .iter()
                     .filter(|(region, page, _)| *region == slot && (first..end).contains(page))
                 {
-                    if state.mapping.is_some() && permissions.at(page) != Some(protection) {
+                    let Some(mapping) = state.mapping else { continue };
+                    if protection == Protection::None || mapping.owned {
                         return Err(LinuxError::NotSupported);
                     }
+                    let new_write = protection.writable();
+                    if mapping.write == new_write {
+                        continue;
+                    }
+                    if count == MAX_PAGES {
+                        return Err(LinuxError::NoMemory);
+                    }
+                    let old_pte =
+                        mmu::encode_user_leaf(PhysAddr(mapping.frame.address), mapping.write, false)
+                            .map_err(|_| LinuxError::Io)?;
+                    let proposed_pte =
+                        mmu::encode_user_leaf(PhysAddr(mapping.frame.address), new_write, false)
+                            .map_err(|_| LinuxError::Io)?;
+                    requests[count] = Some(TransitionRequest {
+                        address_space_id: u64::from(self.owner.slot),
+                        address_space_generation: self.owner.generation,
+                        va: self.base + (region.start() + page) * PAGE as u64,
+                        old_pte,
+                        proposed_pte,
+                    });
+                    offsets[count] = Some(page);
+                    count += 1;
                 }
                 let next = permissions.changed(first..end, protection)?;
                 self.reserve_completion(self.active_pages(), self.completion_runs())
                     .map_err(errno)?;
                 self.preflight_budget(VmUsage::ZERO).map_err(errno)?;
                 self.validate_leaves().map_err(|_| LinuxError::Io)?;
+                let new_write = protection.writable();
                 try_metadata(space.actor, deadline_ns, || {
-                    managed(with_business_ledger(|_| {
+                    managed(with_business_ledger(|ledger| {
                         admit_vm(self.owner.generation, Some(deadline_ns))?;
+                        if count != 0 {
+                            with_transitions(|transitions| {
+                                self.linux_reprotect_mapped(
+                                    ledger,
+                                    transitions,
+                                    slot,
+                                    &requests,
+                                    &offsets,
+                                    new_write,
+                                )
+                            })?;
+                        }
                         self.permissions[slot] = Some(next);
                         self.record(request_id, operation, slot);
                         Ok(())
@@ -189,6 +235,117 @@ impl Vm {
             Ok(())
         })
         .map_err(errno)
+    }
+
+    /// Break-before-make for live leaves whose write permission changes. The
+    /// caller preflighted capacity, budget, leaves and admission and holds the
+    /// metadata gate. Every affected leaf is invalidated, the break is
+    /// broadcast-invalidated and acknowledged, then the changed permission is
+    /// republished and each transition settled. The data frame and its mapping
+    /// reference are retained throughout (no reclaim, no re-zero), so contents
+    /// survive the protection change. An unexpected identity failure mid
+    /// protocol is a fail-stop, exactly as in the native map/unmap owners.
+    fn linux_reprotect_mapped(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        transitions: &mut TransitionPage,
+        slot: usize,
+        requests: &[Option<TransitionRequest>; MAX_PAGES],
+        offsets: &[Option<u64>; MAX_PAGES],
+        new_write: bool,
+    ) -> Result<(), SvcError> {
+        let region = self.regions[slot].unwrap();
+        let mut sequence = V020_TASK_VM_TRANSITION_GENERATION.load(Ordering::Relaxed);
+        let tickets =
+            transitions.begin(GROUP_CPU, self.owner.generation, &mut sequence, requests)?;
+        V020_TASK_VM_TRANSITION_GENERATION.store(sequence, Ordering::Release);
+        // Break: invalidate each affected leaf under a temporary custody pin.
+        for (n, offset) in offsets
+            .iter()
+            .enumerate()
+            .filter_map(|(n, offset)| offset.map(|o| (n, o)))
+        {
+            if tickets[n].is_none() {
+                continue;
+            }
+            let frame = self.states.get(slot, offset).unwrap().mapping.unwrap().frame;
+            self.tables
+                .with_leaf(ledger, region.start() + offset, |ledger, entry| {
+                    ledger.retain(frame.handle, Reference::Pin, |pa| {
+                        if pa != frame.address {
+                            return Err(SvcError::Stale);
+                        }
+                        Ok(())
+                    })?;
+                    entry.compare_replace(requests[n].unwrap().old_pte, 0)
+                })
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        }
+        publish_breaks();
+        for (n, offset) in offsets
+            .iter()
+            .enumerate()
+            .filter_map(|(n, offset)| offset.map(|o| (n, o)))
+        {
+            if let Some(ticket) = tickets[n] {
+                let observed = self
+                    .tables
+                    .read_leaf(region.start() + offset)
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                transitions
+                    .wait_ack(ticket, observed)
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            }
+        }
+        // Only this CPU loads the owner ASID; its completed TLBI establishes
+        // the break ACK before any leaf is made valid again.
+        invalidate_user_asid(OWNER_ASID);
+        for n in 0..MAX_PAGES {
+            if let Some(ticket) = tickets[n] {
+                transitions
+                    .acknowledge(ticket, GROUP_CPU, self.owner.generation)
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            }
+        }
+        // Make: republish the changed write permission, settle the transition
+        // and release only the temporary break pin. The mapping reference and
+        // the committed data frame are retained.
+        for (n, offset) in offsets
+            .iter()
+            .enumerate()
+            .filter_map(|(n, offset)| offset.map(|o| (n, o)))
+        {
+            let Some(ticket) = tickets[n] else { continue };
+            let frame = self.states.get(slot, offset).unwrap().mapping.unwrap().frame;
+            self.tables
+                .with_leaf(ledger, region.start() + offset, |_, entry| {
+                    publish_leaf(
+                        entry,
+                        Mapping {
+                            frame,
+                            owned: false,
+                            write: new_write,
+                        },
+                    )
+                })
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            self.states
+                .get_mut(slot, offset)
+                .unwrap()
+                .mapping
+                .as_mut()
+                .unwrap()
+                .write = new_write;
+            let observed = self
+                .tables
+                .read_leaf(region.start() + offset)
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            transitions
+                .finish(ticket, requests[n].unwrap(), observed)
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            ledger.release_ref(frame.handle, Reference::Pin, |_| Ok(()))?;
+        }
+        Ok(())
     }
 
     fn linux_choose(
