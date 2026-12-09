@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "kind": "CHROMIUM_ASID_RETIREMENT_INCREMENT",
+  "date": "2026-12-09",
+  "design_baseline": "v0.30.3",
+  "base_commit": "0152c8ac5182c526ae0bd000dc6faee253bedbbf",
+  "base_tree": "edb7958e9438326758965307f7913909dae95eed",
+  "registered_source_commits": {
+    "r9_implementation": "1e76faa54b43aa3c23efa5278ad3fa67566d7fab",
+    "note": "commit message excluded documentation and generated evidence; this directory registers it at the integration tip"
+  },
+  "scope": {
+    "proof_class": "RUNTIME_QEMU",
+    "formal_verdict": false,
+    "retirement_fixture_cases": [
+      "complete",
+      "missing-ack",
+      "stale-request",
+      "stale-generation",
+      "retained-pin"
+    ],
+    "retirement_cpu_topologies": [
+      1,
+      2,
+      4
+    ],
+    "retirement_native_runs": 15,
+    "transport": "bounded-foreground-mailbox (diagnostic, not a production shootdown service)",
+    "cpu_stop_used_as_asid_ack": false,
+    "production_linux_retirement_proven": false,
+    "canonical_frame_authority": "FrameMeta remains the only physical authority; complete case reclaims 4 frames, reissues same PAs to a new owner generation and restores the exact inventory",
+    "retirement_gate": "no timeout/cancel/reset/binding replacement; missing evidence retains the obligation for the object lifetime",
+    "embedded_echo_guest": {
+      "built": true,
+      "executed": false,
+      "sha256": "3cdca0795fdadef884dd504fae8aa5d82edc3b3a70222d797f374a168ec0a844",
+      "purpose": "include_bytes build dependency only"
+    },
+    "fixture_authority": "isolated unsigned diagnostic profile; 1 GiB RAM; production enrollment cfgs forbidden",
+    "default_build_closure_changed": false,
+    "qemu_binary": "Homebrew darwin-arm64 QEMU 10.2.2; CI rebuilds pinned v10.2.2 source; binary identities differ, version identical",
+    "browser_execution": "NOT_RUN",
+    "real_hardware_validation": "NOT_RUN",
+    "full_v8_chromium_target_build": "NOT_RUN",
+    "formal_gate_status_changed": false
+  },
+  "checks": {
+    "qemu_retirement_matrix": {
+      "status": "PASS",
+      "native_runs": 15,
+      "planned_native_runs": 15,
+      "passed_native_runs": 15,
+      "configurations": 5,
+      "inputs_unchanged": true,
+      "source_manifest_sha256": "71b5794586712606c87bee8f10694ffba935dc7f6d6d61b0de267503a3f0e9db",
+      "qemu_sha256": "391e2408279adc383d36dd61bc4a820f62ec5ec9d2ed5b9e7dd8ad6b835a32ea",
+      "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+      "receipt": "asid-retirement-r9/summary.json"
+    },
+    "host": {
+      "python_unit_port_va_layout_compile_receipt_source_wiring": {
+        "tests": 102,
+        "passed": 99,
+        "errors": 3,
+        "error_cause": "SG-1: sandbox_profiles.json binds kernel/Cargo.toml sha256 fa72af39...; integration changed the file; layout-check/build-plan/load_profiles raise 'Native reference changed: kernel/Cargo.toml'",
+        "error_owner": "WP-01 (ports/chromium/sandbox_profiles.json rebind); not fixable inside WP-09 write surface",
+        "macos_default_tmpdir_additional_errors": 4,
+        "macos_default_tmpdir_cause": "tempfile under /var/folders symlink ancestor; fetch_slice rejects symlink output ancestors; resolved with real-path TMPDIR, not a code change",
+        "receipt": "host/python-unit-real-tmpdir.log",
+        "first_attempt_receipt": "host/python-unit.log"
+      },
+      "native_vm_host": {
+        "python_drivers": 4,
+        "status": "PASS",
+        "scope": "HOST_ACTUAL_NATIVE_VM_WITH_COUNTED_EFFECT_SEAMS; no guest, no real PTE/TLB",
+        "receipt": "host/native-vm/actual/receipt.json"
+      },
+      "page_tables_host": {
+        "status": "NOT_RUN_ON_DARWIN",
+        "reason": "host backing seam requires Linux/x86_64 (fixed-address mmap); CI ubuntu-24.04 executes it",
+        "receipt": "host/page-tables.log"
+      },
+      "window_maintenance_host": {
+        "status": "NOT_RUN_ON_DARWIN",
+        "reason": "fixed sparse host backing unavailable: Linux mmap flags/address seam; CI ubuntu-24.04 executes it",
+        "receipt": "host/window-maintenance.log"
+      },
+      "browser_linux_vm_host": {
+        "python_drivers": 5,
+        "status": "PASS",
+        "receipt": "host/browser-linux-vm.log"
+      },
+      "native_window_and_retirement_oracle_unit": {
+        "tests": 32,
+        "status": "PASS",
+        "receipt": "host/native-window-oracle.log"
+      },
+      "vector_oracle_and_elf_unit": {
+        "tests": 42,
+        "status": "PASS",
+        "receipt": "host/vector-oracle.log"
+      },
+      "kernel_core": {
+        "passed": 1103,
+        "failed": 0,
+        "existing_ignored": 1,
+        "receipt": "host/kernel-core.log"
+      },
+      "cargo_fmt": {
+        "status": "PASS",
+        "receipt": "host/cargo-fmt.log"
+      },
+      "layout_check": {
+        "upstream_linux_arm64_exit": 1,
+        "cyxiaos_arm64_small_va_exit": 1,
+        "expected_after_wp01": 2,
+        "status": "SG-1_BLOCKED_PENDING_WP01",
+        "receipts": [
+          "host/layout-upstream.json",
+          "host/layout-upstream.err",
+          "host/layout-small-va.json",
+          "host/layout-small-va.err"
+        ]
+      },
+      "design_sync": {
+        "checks_passed": true,
+        "self_tests": 17,
+        "integration_self_tests": 36,
+        "formal_gates_unchanged": true,
+        "macos_note": "default TMPDIR (/var symlink) fails contained_file subpath check; real-path TMPDIR required; both attempts preserved",
+        "receipt": "host/design-sync.json",
+        "first_attempt_receipt": "host/design-sync-default-tmpdir.json"
+      },
+      "git_diff_check": {
+        "status": "PASS_AT_DELIVERY",
+        "note": "re-run on the final delivery diff"
+      },
+      "workflow_yaml": {
+        "status": "PARSE_OK",
+        "parser": "ruby psych YAML.load_file",
+        "note": "PyYAML unavailable on this host"
+      }
+    }
+  },
+  "sources": {
+    "crates/kernel-core/src/security/memory/asid_retirement.rs": {
+      "bytes": 22641,
+      "sha256": "c7b0e545df25c05828ba77f7ee9cd52675408bde4135fd7534604a0f82fbd664"
+    },
+    "kernel/src/arch/aarch64/production/frames/dense/retirement.rs": {
+      "bytes": 23456,
+      "sha256": "bcad059b0a075b7cfd6bd14b778f40210e5e1101e3aec8e2e6bc81fc8a654ead"
+    },
+    "kernel/src/arch/aarch64/production/frames/dense/retirement.S": {
+      "bytes": 732,
+      "sha256": "b3c058b3adcb82bd2ac403e3411e5974fed082c70d70d52b31a70031f670a6d8"
+    },
+    "kernel/src/arch/aarch64/smp.rs": {
+      "bytes": 58769,
+      "sha256": "a44d1b01150e8e21f8df723f9ff1767cbb99f6899e8d7b3825b4c6572a3cf460"
+    },
+    "tools/verify_chromium_retirement_native.py": {
+      "bytes": 27598,
+      "sha256": "05d783b20f73ed0394b5d15184c87e785e1a2d55682585d23a5f6a1e5b14b719"
+    },
+    "tools/chromium_retirement_native_ci.py": {
+      "bytes": 14028,
+      "sha256": "cb2da18cebccde6c5d90622a796fe7611c3171e3db036ab21bb2cdd0104af611"
+    },
+    "kernel/Cargo.toml": {
+      "bytes": 15876,
+      "sha256": "a854a76bf8df7742939eba8e748e488f402ef824c4696191c5bf384a97747629"
+    }
+  },
+  "raw_evidence": {
+    "path": "raw-evidence.zip",
+    "file_count_excluding_archive_manifest": 738,
+    "bytes": 829344,
+    "sha256": "35a38586c85a22c75c481667e6d7015b73d712b65c56f6907c41076a18b17af2"
+  },
+  "publication_binding": "Exact published commit/tree and same-commit CI are recorded separately after the delivery commit to avoid self-reference; the matrix binds base_commit/base_tree above."
+}

@@ -48,6 +48,9 @@ on:
       - 'kernel/Cargo.toml'
       - 'crates/kernel-core/src/security/syscall_binding*'
       - 'crates/kernel-core/src/security/syscall_binding/**'
+      - 'crates/kernel-core/src/security/process_templates.rs'
+      - 'crates/kernel-core/src/security/inheritance_matrix.rs'
+      - 'crates/kernel-core/src/security/abi_bridge_matrix.rs'
       - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
       - 'kernel/src/arch/aarch64/production/role_loader.rs'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
@@ -75,6 +78,7 @@ on:
       - 'tools/test_verify_chromium_window_native.py'
       - 'tools/verify_chromium_retirement_native.py'
       - 'tools/test_verify_chromium_retirement_native.py'
+      - 'tools/verify_chromium_b1_cases.py'
       - 'tools/verify_v020_signed_resident.py'
       - 'vendor/**'
       - 'tools/qmp_stdio.py'
@@ -137,6 +141,9 @@ on:
       - 'kernel/Cargo.toml'
       - 'crates/kernel-core/src/security/syscall_binding*'
       - 'crates/kernel-core/src/security/syscall_binding/**'
+      - 'crates/kernel-core/src/security/process_templates.rs'
+      - 'crates/kernel-core/src/security/inheritance_matrix.rs'
+      - 'crates/kernel-core/src/security/abi_bridge_matrix.rs'
       - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
       - 'kernel/src/arch/aarch64/production/role_loader.rs'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
@@ -164,6 +171,7 @@ on:
       - 'tools/test_verify_chromium_window_native.py'
       - 'tools/verify_chromium_retirement_native.py'
       - 'tools/test_verify_chromium_retirement_native.py'
+      - 'tools/verify_chromium_b1_cases.py'
       - 'tools/verify_v020_signed_resident.py'
       - 'vendor/**'
       - 'tools/qmp_stdio.py'
@@ -309,6 +317,47 @@ jobs:
           RUSTC="$(rustup which rustc)" python3 -B -m unittest -v \
             tests.host.test_chromium_browser_vm tests.host.test_chromium_linux_vm \
             2>&1 | tee artifacts/chromium-ci/browser-linux-vm.log
+      # WP-09 is the sole CI aggregation point for the parallel gap-register
+      # lanes (docs/implementation/v0303-chromium-gap-register.md §5). The
+      # modules below are the register's declared paths; the lanes land in
+      # parallel worktrees and this workflow merges last (§6), so every
+      # referenced module must exist by the time this runs. A missing module
+      # fails the step closed. Workflow existence is never PASS evidence:
+      # each lane binds its own validation.json/raw-evidence to an exact
+      # commit/tree (verification_plan result_binding_required).
+      # WP-04/05/06 host suites already run in the steps above
+      # (va_layout/browser_vm/page_tables/window_maintenance/native_vm/linux_vm);
+      # WP-08's retirement oracle runs in the native-window-oracle step below.
+      - name: WP-01 binding freshness regression
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_binding_freshness \
+            2>&1 | tee artifacts/chromium-ci/binding-freshness.log
+      - name: WP-02 B0 profile binding candidates
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_profile_bindings \
+            2>&1 | tee artifacts/chromium-ci/profile-bindings.log
+      - name: WP-03 JIT write inventory and source preparation
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_jit_inventory \
+            2>&1 | tee artifacts/chromium-ci/jit-inventory.log
+      - name: WP-07 sandbox templates, inheritance and ABI bridge matrices
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_process_templates \
+            2>&1 | tee artifacts/chromium-ci/process-templates.log
+      - name: WP-10 B1 case judges and negative controls
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_b1_judges \
+            2>&1 | tee artifacts/chromium-ci/b1-judges.log
       - name: Reject invalid native-window evidence and exercise QMP pipe deadlines
         run: |
           set -euo pipefail
