@@ -48,6 +48,31 @@ def inputs():
             for name in sorted(set(REFERENCE_SOURCES) | set(CHECKERS) | set(KASLR_SOURCES))}
 
 
+BASE_NEGATIVES = frozenset((
+    "readonly-range-omits-last-maintenance-leaf", "bridge-array-loses-one-cpu-page",
+    "bootstrap-exceeds-identity-page", "ram-mapping-overlaps-maintenance-reservation",
+))
+TRANSITION_NEGATIVES = frozenset((
+    "missing-entry-tlbi", "missing-exit-tlbi", "missing-local-tlbi-completion",
+    "restore-maintenance-instead-of-normal-root", "write-neighbor-descriptor",
+    "conflict-branch-skips-cleanup",
+))
+
+
+def verify_negative_controls(checked):
+    expected = BASE_NEGATIVES | (TRANSITION_NEGATIVES if checked["transition"]["present"] else frozenset())
+    controls = checked.get("negative_controls", {})
+    cases = controls.get("cases", [])
+    names = [case.get("name") for case in cases]
+    if (controls.get("scope") != "ACTUAL_ELF_CHECKER_NEGATIVE_CONTROLS_NOT_GUEST_EXECUTION"
+            or controls.get("passed") != len(expected) or len(names) != len(expected)
+            or set(names) != expected
+            or any(case.get("guest_execution") is not False or case.get("stale_disassembly_used") is not False
+                   or not case.get("rejection") for case in cases)):
+        raise ValueError("Incomplete linked-artifact negative controls")
+    return len(expected)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact-root", type=Path, required=True)
@@ -103,9 +128,10 @@ def main():
                     or checked.get("maintenance_paths") != paths
                     or (required and not checked.get("transition_instructions_verified"))):
                 raise ValueError("Maintenance receipt does not bind this linked profile: " + name)
-            expected_mutants = 9 if checked["transition"]["present"] else 3
-            if checked.get("negative_controls", {}).get("passed") != expected_mutants:
-                raise ValueError("Incomplete linked-artifact negative controls: " + name)
+            try:
+                expected_mutants = verify_negative_controls(checked)
+            except ValueError as error:
+                raise ValueError(str(error) + ": " + name) from error
             if identity(elf.read_bytes()) != identity(raw):
                 raise ValueError("ELF changed during structural checks: " + name)
             compressed = gzip.compress(decoded, mtime=0)

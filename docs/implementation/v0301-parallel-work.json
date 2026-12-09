@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0303-unified-integration",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "cccfbbd6c1d9bc77162e1b1cbdd55c3ed12e1fe2",
+  "base_sha": "e1cbdb2843ed7cf0a03a886b81b754fc4e51416d",
   "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R253: exact V303 source cccfbbd6c1d9bc77162e1b1cbdd55c3ed12e1fe2 tree a70a96e4ffc1864c9fff249ce5dfa2b20ad3b21a; immutable design source a4912279823f4cdd7adffb6f390ebd62eb13ee20 remains byte-identical (design subtree 61dd90dafb32bdd79c43da9cbba892b0d0625c3d). R252 transition preserved historically; five held grants, one conditional IPC successor. New exact PR CI and effective private schema required.",
+  "head_binding": "R253 second exact rebind after #287: e1cbdb2843ed7cf0a03a886b81b754fc4e51416d tree 0f219d0fdc63ae8b8b1871921517fc7541349f5a; immutable design a4912279823f4cdd7adffb6f390ebd62eb13ee20 unchanged; private handoff schemas merged and tested. Five historical grants parked; narrow IPC successor remains conditional on exact merged ledger, applicable CI, dependency and live preimages.",
   "global_prohibitions": [
     "No public repository write or duplicate CI by workers; existing private candidate handoff exception is unchanged",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -3565,8 +3565,8 @@
       "package_id": "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
       "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
       "role": "IPC 通知机制",
-      "base_sha": "cccfbbd6c1d9bc77162e1b1cbdd55c3ed12e1fe2",
-      "base_tree": "a70a96e4ffc1864c9fff249ce5dfa2b20ad3b21a",
+      "base_sha": "e1cbdb2843ed7cf0a03a886b81b754fc4e51416d",
+      "base_tree": "0f219d0fdc63ae8b8b1871921517fc7541349f5a",
       "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
       "design_refs": "V0.30.3 browser-port-integration-r1 F04 §8.5 and F15 §11.9; original R230 scope retained; auxiliary evidence identity only",
       "authority_objects": [
@@ -5811,6 +5811,26 @@
     "current_development_run": 48264042414,
     "current_chromium_run": 48264042377,
     "chromium_open_failure": "linked-artifact negative controls aggregator default, independent of ledger; do not promote formal gates",
+    "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable CI succeeds; main must also verify versioned private handoff schema explicitly accepts this exact design identity and branch, predecessor #276 current dependency/field-parser coverage, latest compatible preimages and no competing file/object authority. Until then read-only and existing private evidence custody only. No public writes, duplicate Actions, new shared interface/ABI/schema or formal verdict by specialist."
+  },
+  "r253_post_287_rebind": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "source_head": "e1cbdb2843ed7cf0a03a886b81b754fc4e51416d",
+    "source_tree": "0f219d0fdc63ae8b8b1871921517fc7541349f5a",
+    "prior_candidate": "908e60fb023c03c1f397bdc5c23799387f907b52",
+    "prior_development_run": 48265869551,
+    "prior_chromium_run": 48265863351,
+    "prior_chromium_conclusion": "failure; WP-05 aggregate expected old negative-control count",
+    "main_merged_pr": 287,
+    "main_merge_commit": "e1cbdb2843ed7cf0a03a886b81b754fc4e51416d",
+    "reviewed_delta": [
+      "tests/host/test_chromium_window_maintenance.py",
+      "tools/chromium_window_maintenance_ci.py"
+    ],
+    "private_schema_merge": "340ecd4caa9f59f7f120fca3c417d18e7801a919",
+    "private_schema_tree": "1f28271088e4da18d8762cb58787dc748f44c5f4",
+    "private_schema_test": 48266154827,
+    "private_schema_post_merge": 48266940158,
     "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable CI succeeds; main must also verify versioned private handoff schema explicitly accepts this exact design identity and branch, predecessor #276 current dependency/field-parser coverage, latest compatible preimages and no competing file/object authority. Until then read-only and existing private evidence custody only. No public writes, duplicate Actions, new shared interface/ABI/schema or formal verdict by specialist."
   }
 }

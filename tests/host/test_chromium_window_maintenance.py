@@ -197,5 +197,56 @@ class ChromiumWindowMaintenanceTests(unittest.TestCase):
         self.assertIn("0 passed; 1 failed", result.stdout)
 
 
+class LinkedNegativeControlIdentityTests(unittest.TestCase):
+    def test_exact_control_sets_and_fail_closed_receipts(self):
+        from copy import deepcopy
+        from tools.chromium_window_maintenance_ci import verify_negative_controls
+
+        base = (
+            "readonly-range-omits-last-maintenance-leaf",
+            "bridge-array-loses-one-cpu-page", "bootstrap-exceeds-identity-page",
+            "ram-mapping-overlaps-maintenance-reservation",
+        )
+        transition = (
+            "missing-entry-tlbi", "missing-exit-tlbi", "missing-local-tlbi-completion",
+            "restore-maintenance-instead-of-normal-root", "write-neighbor-descriptor",
+            "conflict-branch-skips-cleanup",
+        )
+        for present in (False, True):
+            names = base + (transition if present else ())
+            receipt = {
+                "transition": {"present": present},
+                "negative_controls": {
+                    "scope": "ACTUAL_ELF_CHECKER_NEGATIVE_CONTROLS_NOT_GUEST_EXECUTION",
+                    "passed": len(names),
+                    "cases": [{"name": name, "guest_execution": False,
+                               "stale_disassembly_used": False, "rejection": "fixture rejection"}
+                              for name in names],
+                },
+            }
+            self.assertEqual(verify_negative_controls(receipt), len(names))
+            for variant in ("missing", "duplicate", "unknown", "count", "guest", "stale", "empty", "scope"):
+                changed = deepcopy(receipt)
+                controls = changed["negative_controls"]
+                if variant == "missing":
+                    controls["cases"].pop()
+                elif variant == "duplicate":
+                    controls["cases"][-1] = deepcopy(controls["cases"][0])
+                elif variant == "unknown":
+                    controls["cases"][-1]["name"] = "unregistered"
+                elif variant == "count":
+                    controls["passed"] -= 1
+                elif variant == "guest":
+                    controls["cases"][0]["guest_execution"] = True
+                elif variant == "stale":
+                    controls["cases"][0]["stale_disassembly_used"] = True
+                elif variant == "empty":
+                    controls["cases"][0]["rejection"] = ""
+                elif variant == "scope":
+                    controls["scope"] = "RUNTIME_QEMU"
+                with self.subTest(present=present, variant=variant), self.assertRaises(ValueError):
+                    verify_negative_controls(changed)
+
+
 if __name__ == "__main__":
     unittest.main()
