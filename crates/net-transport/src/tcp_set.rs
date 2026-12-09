@@ -7,6 +7,8 @@
 //! socket). Without an address every new listen/connect fails closed with
 //! [`Error::NoAddress`]; existing sockets keep being polled to retirement.
 use crate::device::{Ethernet, Port};
+mod local;
+use local::LocalPort;
 use smoltcp::{
     iface::{Config as InterfaceConfig, Interface, SocketHandle, SocketSet},
     socket::tcp::{RecvError, Socket, SocketBuffer, State},
@@ -94,6 +96,8 @@ pub struct Link {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AddressSource {
     Static(NetConfig),
+    /// A packet loopback interface, with no claim of a physical IPv4 lease.
+    Loopback,
     #[cfg(feature = "dhcpv4")]
     Dhcp,
 }
@@ -124,7 +128,7 @@ enum Use {
 }
 
 pub struct TcpSet<'a, P: Port, const N: usize> {
-    device: Ethernet<P>,
+    device: Ethernet<LocalPort<P>>,
     interface: Interface,
     sockets: SocketSet<'a>,
     handles: [SocketHandle; N],
@@ -134,6 +138,16 @@ pub struct TcpSet<'a, P: Port, const N: usize> {
     last_ms: u64,
     next_port: u16,
     failed: bool,
+    loopback: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Readiness {
+    pub readable: bool,
+    pub writable: bool,
+    pub read_closed: bool,
+    pub closed: bool,
+    pub graceful_terminal: bool,
 }
 
 #[cfg(feature = "dhcpv4")]
@@ -209,7 +223,7 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         if let AddressSource::Static(c) = source {
             NetConfig::checked(c.ipv4, c.prefix_len, c.gateway)?;
         }
-        let mut device = Ethernet::new(port);
+        let mut device = Ethernet::new(LocalPort::new(port));
         let mut iface_config = InterfaceConfig::new(mac.into());
         iface_config.random_seed = link.random_seed;
         let interface = Interface::new(iface_config, &mut device, instant(now_ms));
@@ -235,9 +249,11 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
             last_ms: now_ms,
             next_port: EPHEMERAL_FIRST,
             failed: false,
+            loopback: false,
         };
         match source {
             AddressSource::Static(config) => set.apply(config),
+            AddressSource::Loopback => set.enable_loopback(),
             #[cfg(feature = "dhcpv4")]
             AddressSource::Dhcp => set.start_dhcp(now_ms),
         }
@@ -270,14 +286,25 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
     }
 
     pub fn listen(&mut self, slot: usize, port: u16) -> Result<(), Error> {
+        self.listen_at(slot, [0; 4], port)
+    }
+
+    /// Bind to the requested address. Loopback is never widened to wildcard.
+    pub fn listen_at(&mut self, slot: usize, address: [u8; 4], port: u16) -> Result<(), Error> {
         self.claimable(slot)?;
-        if port == 0 {
+        if port == 0 || !self.local_address(address) {
             return Err(Error::Configuration);
+        }
+        if address != [127, 0, 0, 1] && self.acquired.is_none() {
+            return Err(Error::NoAddress);
         }
         let handle = self.handles[slot];
         self.sockets
             .get_mut::<Socket>(handle)
-            .listen(port)
+            .listen(smoltcp::wire::IpListenEndpoint {
+                addr: (address != [0; 4]).then(|| Ipv4Address::from(address).into()),
+                port,
+            })
             .map_err(|_| Error::Socket)?;
         self.slots[slot] = Use::Open;
         Ok(())
@@ -297,13 +324,35 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         bound: Option<u16>,
         reserved: &dyn Fn(u16) -> bool,
     ) -> Result<(), Error> {
+        self.connect_at(slot, remote, port, bound.map(|p| ([0; 4], p)), reserved)
+    }
+
+    pub fn connect_at(
+        &mut self,
+        slot: usize,
+        remote: [u8; 4],
+        port: u16,
+        bound: Option<([u8; 4], u16)>,
+        reserved: &dyn Fn(u16) -> bool,
+    ) -> Result<(), Error> {
         self.claimable(slot)?;
-        if !unicast(remote) || port == 0 || bound == Some(0) {
+        let loopback = remote == [127, 0, 0, 1] && self.loopback;
+        if (!unicast(remote) && !loopback)
+            || port == 0
+            || bound.is_some_and(|(a, p)| p == 0 || !self.local_address(a))
+        {
+            return Err(Error::Configuration);
+        }
+        if !loopback && self.acquired.is_none() {
+            return Err(Error::NoAddress);
+        }
+        let source = bound.map(|(a, _)| a).filter(|a| *a != [0; 4]);
+        if source.is_some_and(|a| (a == [127, 0, 0, 1]) != loopback) {
             return Err(Error::Configuration);
         }
         let local = match bound {
-            Some(port) if self.port_in_use(port) => return Err(Error::AddressInUse),
-            Some(port) => port,
+            Some((_, port)) if self.port_in_use(port) => return Err(Error::AddressInUse),
+            Some((_, port)) => port,
             None => self.ephemeral_port(reserved)?,
         };
         let handle = self.handles[slot];
@@ -312,7 +361,10 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
             .connect(
                 self.interface.context(),
                 (Ipv4Address::from(remote), port),
-                local,
+                smoltcp::wire::IpListenEndpoint {
+                    addr: source.map(|a| Ipv4Address::from(a).into()),
+                    port: local,
+                },
             )
             .map_err(|_| Error::Socket)?;
         self.slots[slot] = Use::Open;
@@ -352,6 +404,18 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         Ok(())
     }
 
+    pub fn set_tcp_options(
+        &mut self,
+        slot: usize,
+        nodelay: bool,
+        keepalive: bool,
+    ) -> Result<(), Error> {
+        let socket = self.open_socket(slot)?;
+        socket.set_nagle_enabled(!nodelay);
+        socket.set_keep_alive(keepalive.then(|| Duration::from_secs(30)));
+        Ok(())
+    }
+
     /// Release the slot exactly once. Queued bytes are still flushed with a
     /// FIN; the slot becomes reusable once the socket has fully closed.
     pub fn close(&mut self, slot: usize) {
@@ -377,6 +441,7 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
             return Err(Error::Clock);
         }
         self.last_ms = now_ms;
+        self.device.port_mut().begin_turn();
         #[cfg(feature = "dhcpv4")]
         self.expire_dhcp(now_ms);
         let now = instant(now_ms);
@@ -444,10 +509,75 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         if self.slots[slot] != Use::Free {
             return Err(Error::Busy);
         }
-        if self.acquired.is_none() {
-            return Err(Error::NoAddress);
-        }
         Ok(())
+    }
+
+    pub fn enable_loopback(&mut self) {
+        if !self.loopback {
+            self.loopback = true;
+            self.device.port_mut().enable_loopback();
+            self.interface.update_ip_addrs(|ips| {
+                ips.push(IpCidr::new(Ipv4Address::new(127, 0, 0, 1).into(), 8))
+                    .expect("bounded interface supports static and loopback addresses");
+            });
+        }
+    }
+
+    pub fn local_address(&self, address: [u8; 4]) -> bool {
+        address == [0; 4]
+            || (self.loopback && address == [127, 0, 0, 1])
+            || self.acquired.is_some_and(|c| c.ipv4 == address)
+    }
+
+    pub fn endpoint(&self, slot: usize, peer: bool) -> Option<([u8; 4], u16)> {
+        if self.slots.get(slot) != Some(&Use::Open) {
+            return None;
+        }
+        let socket = self.socket(slot);
+        let value = if peer {
+            socket.remote_endpoint()
+        } else {
+            socket.local_endpoint()
+        }?;
+        match value.addr {
+            IpAddress::Ipv4(address) => Some((address.octets(), value.port)),
+        }
+    }
+
+    /// Pure observation: no packet turn, dequeue, acknowledgement or error clear.
+    pub fn readiness(&self, slot: usize) -> Result<Readiness, Error> {
+        self.healthy()?;
+        if self.slots.get(slot) != Some(&Use::Open) {
+            return Err(Error::Closed);
+        }
+        let socket = self.socket(slot);
+        Ok(Readiness {
+            readable: socket.can_recv() || !socket.may_recv(),
+            writable: socket.can_send(),
+            read_closed: matches!(
+                socket.state(),
+                State::CloseWait
+                    | State::Closing
+                    | State::LastAck
+                    | State::TimeWait
+                    | State::Closed
+            ),
+            closed: matches!(socket.state(), State::Closed | State::TimeWait),
+            graceful_terminal: matches!(socket.state(), State::LastAck | State::TimeWait),
+        })
+    }
+
+    pub fn queued_bytes(&self, slot: usize) -> Result<(usize, usize), Error> {
+        self.healthy()?;
+        if self.slots.get(slot) != Some(&Use::Open) {
+            return Err(Error::Closed);
+        }
+        let socket = self.socket(slot);
+        Ok((socket.recv_queue(), socket.send_queue()))
+    }
+
+    pub fn last_turn_frames(&self) -> usize {
+        self.device.port().last_turn_frames()
     }
 
     fn open_socket(&mut self, slot: usize) -> Result<&mut Socket<'a>, Error> {
@@ -519,6 +649,9 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         self.interface.update_ip_addrs(|ips| {
             ips.clear();
             let _ = ips.push(cidr);
+            if self.loopback {
+                let _ = ips.push(IpCidr::new(Ipv4Address::new(127, 0, 0, 1).into(), 8));
+            }
         });
         let routes = self.interface.routes_mut();
         routes.remove_default_ipv4_route();

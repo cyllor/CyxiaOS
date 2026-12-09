@@ -28,6 +28,44 @@ fn cosmic_catalog_commands_reach_the_process_supervisor() {
     assert_eq!(shell.take_user_request(), None);
 }
 #[test]
+fn bash_probe_catalog_commands_reach_the_process_supervisor() {
+    use cyxia_posix::UserRequest;
+    let mut shell = Shell::new();
+    for name in [
+        "bash",
+        "bash-smoke",
+        "bash-probe",
+        "bash-probe-fork",
+        "bash-probe-exec",
+        "bash-probe-cloexec",
+        "bash-probe-ofd",
+        "bash-probe-pipe",
+        "bash-probe-signal",
+    ] {
+        let output = send(&mut shell, std::format!("posix exec {name}\r").as_bytes());
+        assert!(!output.contains("error:"), "{output}");
+        assert_eq!(shell.take_user_request(), Some(UserRequest::Execute(name)));
+    }
+    for command in [
+        "posix exec bash-probe-unknown\r",
+        "posix exec bash-smoke extra\r",
+    ] {
+        assert!(send(&mut shell, command.as_bytes()).contains("invalid arguments"));
+        assert_eq!(shell.take_user_request(), None);
+    }
+}
+#[test]
+fn job_control_probe_commands_reach_the_process_supervisor() {
+    let mut shell = Shell::new();
+    for name in ["job-control-probe", "signal-unwind-probe", "termios-edit-probe", "pty-probe", "cyxia-sh"] {
+        let output = send(&mut shell, std::format!("posix exec {name}\r").as_bytes());
+        assert!(!output.contains("error:"), "{output}");
+        assert_eq!(shell.take_user_request(), Some(cyxia_posix::UserRequest::Execute(name)));
+    }
+    assert!(send(&mut shell, b"posix exec job-control-probe extra\r").contains("invalid arguments"));
+    assert_eq!(shell.take_user_request(), None);
+}
+#[test]
 fn storage_requests_are_bounded_and_do_not_claim_durability() {
     let mut shell = Shell::new();
     let first = send(&mut shell, b"storage checkpoint\rstorage status\r");

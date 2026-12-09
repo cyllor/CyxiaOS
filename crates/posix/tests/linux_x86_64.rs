@@ -112,6 +112,10 @@ fn x86_stat_layout_is_144_bytes_with_64_bit_nlink() {
         size: 12345,
         mode: 0o100644,
         links: 3,
+
+        uid: 0,
+
+        gid: 0,
     };
     let bytes = linux_abi::stat_x86_64(info);
     assert_eq!(bytes.len(), 144);

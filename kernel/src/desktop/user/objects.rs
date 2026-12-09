@@ -48,6 +48,7 @@ pub(super) fn finish_reclaim(
     for released in reclaimed.external.into_iter().flatten() {
         match released {
             Released::Socket { .. } => return Err(Errno::Io),
+            Released::InetSocket { owner, handle } => super::inet::close(owner, handle)?,
             Released::Pipe { owner, handle } => super::pipes::with(|p| p.close(owner, handle))?,
             Released::Pty { owner, handle } => super::pty::with(|p| p.close(owner, handle))?,
             Released::Memfd { handle } => crate::shared_memory::release_description(handle)?,

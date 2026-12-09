@@ -76,6 +76,9 @@ mod interrupts;
 #[cfg(feature = "net-selftest")]
 #[path = "../selftest/net_selftest.rs"]
 mod net_selftest;
+#[cfg(feature = "openssh-server")]
+#[path = "../desktop/network.rs"]
+mod network;
 #[cfg(not(feature = "selftest"))]
 #[path = "../desktop/process_arch.rs"]
 mod process_arch;

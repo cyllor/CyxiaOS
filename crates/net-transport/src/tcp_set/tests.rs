@@ -299,6 +299,56 @@ fn established_pair(
 }
 
 #[test]
+fn loopback_uses_real_tcp_without_physical_frames_and_preserves_fin() {
+    let hub = Shared::default();
+    let mut set = static_set::<3>(&hub, true, [10, 0, 0, 1]);
+    set.enable_loopback();
+    set.listen_at(0, [127, 0, 0, 1], 2222).unwrap();
+    set.connect(1, [127, 0, 0, 1], 2222).unwrap();
+    for now in 1..=50 {
+        set.poll(now * 10).unwrap();
+        assert!(set.last_turn_frames() <= TURN_FRAME_BUDGET);
+    }
+    assert_eq!(set.state(0), SlotState::Established);
+    assert_eq!(set.state(1), SlotState::Established);
+    assert_eq!(set.endpoint(0, false), Some(([127, 0, 0, 1], 2222)));
+    assert_eq!(set.endpoint(1, true), Some(([127, 0, 0, 1], 2222)));
+    assert_eq!(set.send(1, b"real loopback TCP"), Ok(17));
+    set.shutdown_write(1).unwrap();
+    for now in 51..=100 {
+        set.poll(now * 10).unwrap();
+    }
+    let ready = set.readiness(0).unwrap();
+    assert!(ready.readable);
+    assert_eq!(
+        set.readiness(0).unwrap(),
+        ready,
+        "observing readiness cannot consume data"
+    );
+    let mut bytes = [0; 32];
+    assert_eq!(set.recv(0, &mut bytes), Ok(17));
+    assert_eq!(&bytes[..17], b"real loopback TCP");
+    assert_eq!(set.recv(0, &mut bytes), Ok(0));
+    assert!(
+        hub.borrow().to_b.is_empty(),
+        "127/8 never reached the physical NIC"
+    );
+}
+
+#[test]
+fn loopback_listener_does_not_accept_physical_address_connections() {
+    let hub = Shared::default();
+    let mut server = static_set::<2>(&hub, true, [10, 0, 0, 1]);
+    let mut client = static_set::<2>(&hub, false, [10, 0, 0, 2]);
+    server.enable_loopback();
+    server.listen_at(0, [127, 0, 0, 1], 2222).unwrap();
+    client.connect(0, [10, 0, 0, 1], 2222).unwrap();
+    pump(&mut server, &mut client, &mut 0, 50);
+    assert_eq!(server.state(0), SlotState::Listening);
+    assert_eq!(client.state(0), SlotState::Closed);
+}
+
+#[test]
 fn loopback_stream_exchange() {
     let hub = Shared::default();
     let mut now = 0;

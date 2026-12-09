@@ -1,0 +1,108 @@
+--- a/redir.c
++++ b/redir.c
+@@ -31,6 +31,13 @@
+ #endif
+ #include "filecntl.h"
+ #include "posixstat.h"
++
++#if defined (CYXIA_HEREDOC_MEMFD)
++#  if !defined (HAVE_MEMFD_CREATE) || !defined (HAVE_SYS_MMAN_H)
++#    error "CyxiaOS heredoc profile requires memfd_create and sys/mman.h"
++#  endif
++#  include <sys/mman.h>
++#endif
+ 
+ #if defined (HAVE_UNISTD_H)
+ #  include <unistd.h>
+@@ -416,6 +423,66 @@
+   return 0;
+ }
+ 
++#if defined (CYXIA_HEREDOC_MEMFD)
++/* The target's native shared-memory owner admits at most 8 MiB per object.
++   Do not send large here-documents through the bounded persistent RAMFS or
++   block this process by writing more than a pipe can hold before a reader
++   exists. Sealing retains immutable input semantics without a pathname.
++   The descriptor remains O_RDWR, but writes and resizes fail with EPERM. */
++static int
++cyxia_heredoc_to_memfd (const char *document, size_t document_len)
++{
++  int fd, e;
++  size_t written;
++  ssize_t n;
++
++  if (document_len > 8 * 1024 * 1024)
++    {
++      errno = EFBIG;
++      return -1;
++    }
++  fd = memfd_create ("bash-heredoc", MFD_CLOEXEC | MFD_ALLOW_SEALING);
++  if (fd < 0)
++    return -1;
++  if (ftruncate (fd, (off_t)document_len) < 0)
++    goto fail;
++
++  for (written = 0; written < document_len; )
++    {
++      n = write (fd, document + written, document_len - written);
++      if (n < 0)
++        {
++          if (errno == EINTR)
++            continue;
++          goto fail;
++        }
++      if (n == 0)
++        {
++          errno = ENOSPC;
++          goto fail;
++        }
++      written += n;
++    }
++  if (lseek (fd, 0, SEEK_SET) < 0 ||
++      fcntl (fd, F_ADD_SEALS,
++             F_SEAL_WRITE | F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL) < 0)
++    goto fail;
++
++  /* Match the existing here_document_to_fd return contract. If this fd is
++     already the requested redirector (e.g. stdin was closed), Bash skips
++     dup2 and would otherwise lose the input at exec. Construction was CLOEXEC. */
++  if (fcntl (fd, F_SETFD, 0) < 0)
++    goto fail;
++  return fd;
++
++fail:
++  e = errno;
++  close (fd);
++  errno = e;
++  return -1;
++}
++#endif
++
+ /* Create a temporary file or pipe holding the text of the here document
+    pointed to by REDIRECTEE, and return a file descriptor open for reading
+    to it. Return -1 on any error, and make sure errno is set appropriately. */
+@@ -511,6 +578,16 @@
+ 
+ use_tempfile:
+ 
++#if defined (CYXIA_HEREDOC_MEMFD)
++  /* Failure is explicit: falling back to the small RAMFS would hide an
++     unavailable owner, admission limit, or missing sealing support. */
++  fd = cyxia_heredoc_to_memfd (document, document_len);
++  r = errno;
++  if (document != redirectee->word)
++    FREE (document);
++  errno = r;
++  return fd;
++#else
+   /* TAG: use anonfiles here in a future version. */
+   fd = sh_mktmpfd ("sh-thd", MT_USERANDOM|MT_USETMPDIR, &filename);
+ 
+@@ -587,6 +664,7 @@
+ 
+   fchmod (fd2, S_IRUSR);
+   return (fd2);
++#endif
+ }
+ 
+ #define RF_DEVFD	1

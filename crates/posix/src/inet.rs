@@ -18,6 +18,17 @@ pub const MAX_INET_ENDPOINTS: usize = 32;
 /// Backend connection identity; meaningful only to the backend.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConnId(pub u32);
+pub type Endpoint = ([u8; 4], u16);
+pub const POLLIN: u32 = 1;
+pub const POLLOUT: u32 = 4;
+pub const POLLERR: u32 = 8;
+pub const POLLHUP: u32 = 16;
+pub const POLLRDHUP: u32 = 0x2000;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TcpOptions {
+    pub nodelay: bool,
+    pub keepalive: bool,
+}
 
 /// Transport operations. `connect` returns `Errno::Access` for a target the
 /// backend's egress policy does not admit; the semantic layer propagates it.
@@ -38,6 +49,48 @@ pub trait InetBackend {
     fn recv(&mut self, id: ConnId, buf: &mut [u8]) -> Result<usize, Errno>;
     fn shutdown_write(&mut self, id: ConnId) -> Result<(), Errno>;
     fn close(&mut self, id: ConnId);
+    fn local_address(&self, address: [u8; 4]) -> bool {
+        address == [0; 4]
+    }
+    fn listen_at(&mut self, address: [u8; 4], port: u16, _backlog: usize) -> Result<ConnId, Errno> {
+        if address != [0; 4] {
+            return Err(Errno::Addrnotavail);
+        }
+        self.listen(port)
+    }
+    fn connect_at(
+        &mut self,
+        remote: [u8; 4],
+        port: u16,
+        bound: Option<Endpoint>,
+        reserved: &dyn Fn(u16) -> bool,
+    ) -> Result<ConnId, Errno> {
+        if bound.is_some_and(|(a, _)| a != [0; 4]) {
+            return Err(Errno::Addrnotavail);
+        }
+        self.connect(remote, port, bound.map(|(_, p)| p), reserved)
+    }
+    fn name(&self, _id: ConnId, _peer: bool) -> Result<Endpoint, Errno> {
+        Err(Errno::Opnotsupp)
+    }
+    fn poll_nonconsuming(&self, _id: ConnId) -> Result<u32, Errno> {
+        Err(Errno::Opnotsupp)
+    }
+    fn so_error(&mut self, _id: ConnId) -> Result<u32, Errno> {
+        Err(Errno::Opnotsupp)
+    }
+    fn shutdown_read(&mut self, _id: ConnId) -> Result<(), Errno> {
+        Err(Errno::Opnotsupp)
+    }
+    fn wake_mask(&self, _id: ConnId) -> Result<u32, Errno> {
+        Err(Errno::Opnotsupp)
+    }
+    fn supports_tcp_options(&self) -> bool {
+        false
+    }
+    fn set_tcp_options(&mut self, _id: ConnId, _options: TcpOptions) -> Result<(), Errno> {
+        Err(Errno::Opnotsupp)
+    }
 }
 
 /// Opaque handle: low byte is the slot, upper bits a nonzero generation.
@@ -69,6 +122,8 @@ struct Entry {
     owner: u32,
     phase: Phase,
     bound: Option<u16>,
+    bound_address: [u8; 4],
+    options: TcpOptions,
 }
 
 pub struct InetSockets<B: InetBackend> {
@@ -76,6 +131,7 @@ pub struct InetSockets<B: InetBackend> {
     limit: usize,
     entries: [Option<Entry>; MAX_INET_ENDPOINTS],
     generations: [u64; MAX_INET_ENDPOINTS],
+    next_port: u16,
 }
 
 impl<B: InetBackend> InetSockets<B> {
@@ -85,6 +141,7 @@ impl<B: InetBackend> InetSockets<B> {
             limit: endpoints.min(MAX_INET_ENDPOINTS),
             entries: [None; MAX_INET_ENDPOINTS],
             generations: [1; MAX_INET_ENDPOINTS],
+            next_port: 49152,
         }
     }
 
@@ -122,25 +179,63 @@ impl<B: InetBackend> InetSockets<B> {
     }
 
     pub fn bind(&mut self, owner: u32, handle: Handle, port: u16) -> Result<(), Errno> {
-        let entry = self.entry_mut(owner, handle)?;
-        if entry.phase != Phase::Fresh || entry.bound.is_some() || port == 0 {
+        // Preserve the older explicitly selected port API.
+        if port == 0 {
             return Err(Errno::Inval);
+        }
+        self.bind_addr(owner, handle, [0; 4], port)
+    }
+
+    /// Reserve the exact local address and a real ephemeral port when zero.
+    pub fn bind_addr(
+        &mut self,
+        owner: u32,
+        handle: Handle,
+        address: [u8; 4],
+        mut port: u16,
+    ) -> Result<(), Errno> {
+        let entry = self.entry_mut(owner, handle)?;
+        if entry.phase != Phase::Fresh || entry.bound.is_some() {
+            return Err(Errno::Inval);
+        }
+        if !self.backend.local_address(address) {
+            return Err(Errno::Addrnotavail);
+        }
+        if port == 0 {
+            port = self.ephemeral()?;
         }
         if self.entries.iter().flatten().any(|e| e.bound == Some(port))
             || self.backend.port_in_use(port)
         {
             return Err(Errno::Addrinuse);
         }
-        self.entry_mut(owner, handle)?.bound = Some(port);
+        let entry = self.entry_mut(owner, handle)?;
+        entry.bound = Some(port);
+        entry.bound_address = address;
         Ok(())
     }
 
     pub fn listen(&mut self, owner: u32, handle: Handle) -> Result<(), Errno> {
-        let entry = self.entry_mut(owner, handle)?;
+        self.listen_with_backlog(owner, handle, 1)
+    }
+
+    pub fn listen_with_backlog(
+        &mut self,
+        owner: u32,
+        handle: Handle,
+        backlog: usize,
+    ) -> Result<(), Errno> {
+        let entry = *self.entry_mut(owner, handle)?;
         let (Phase::Fresh, Some(port)) = (entry.phase, entry.bound) else {
             return Err(Errno::Inval);
         };
-        let id = self.backend.listen(port)?;
+        let id = self.backend.listen_at(entry.bound_address, port, backlog)?;
+        if self.backend.supports_tcp_options()
+            && let Err(error) = self.backend.set_tcp_options(id, entry.options)
+        {
+            self.backend.close(id);
+            return Err(error);
+        }
         self.entry_mut(owner, handle)?.phase = Phase::Listening(id);
         Ok(())
     }
@@ -157,7 +252,18 @@ impl<B: InetBackend> InetSockets<B> {
             Phase::Fresh => {
                 let entries = &self.entries;
                 let reserved = |p| entries.iter().flatten().any(|e| e.bound == Some(p));
-                let id = self.backend.connect(remote, port, entry.bound, &reserved)?;
+                let id = self.backend.connect_at(
+                    remote,
+                    port,
+                    entry.bound.map(|p| (entry.bound_address, p)),
+                    &reserved,
+                )?;
+                if self.backend.supports_tcp_options()
+                    && let Err(error) = self.backend.set_tcp_options(id, entry.options)
+                {
+                    self.backend.close(id);
+                    return Err(error);
+                }
                 self.entry_mut(owner, handle)?.phase = Phase::Connecting { id, remote, port };
                 id
             }
@@ -183,17 +289,40 @@ impl<B: InetBackend> InetSockets<B> {
         }
     }
 
+    pub fn connect_pending(&self, owner: u32, handle: Handle) -> Result<bool, Errno> {
+        Ok(matches!(
+            self.entries[self.validate(owner, handle)?]
+                .ok_or(Errno::Badf)?
+                .phase,
+            Phase::Connecting { .. }
+        ))
+    }
+
     /// `Again` when no connection is ready; `Mfile` (without consuming the
     /// backend connection) when the endpoint table is full.
     pub fn accept(&mut self, owner: u32, handle: Handle) -> Result<Handle, Errno> {
-        let Phase::Listening(listener) = self.entry_mut(owner, handle)?.phase else {
+        self.accept_for(owner, handle, owner)
+    }
+
+    /// The listener OFD retains its backend owner after fork. The accepted OFD
+    /// belongs to the actual caller, never to a fixed fixture owner.
+    pub fn accept_for(
+        &mut self,
+        backend_owner: u32,
+        handle: Handle,
+        caller_owner: u32,
+    ) -> Result<Handle, Errno> {
+        let listener_entry = *self.entry_mut(backend_owner, handle)?;
+        let Phase::Listening(listener) = listener_entry.phase else {
             return Err(Errno::Inval);
         };
         if self.free_slot().is_none() {
             return Err(Errno::Mfile);
         }
         let id = self.backend.accept(listener)?.ok_or(Errno::Again)?;
-        self.allocate(owner, Phase::Connected(id))
+        let accepted = self.allocate(caller_owner, Phase::Connected(id))?;
+        self.entry_mut(caller_owner, accepted)?.options = listener_entry.options;
+        Ok(accepted)
     }
 
     pub fn send(&mut self, owner: u32, handle: Handle, bytes: &[u8]) -> Result<usize, Errno> {
@@ -209,6 +338,102 @@ impl<B: InetBackend> InetSockets<B> {
     pub fn shutdown_write(&mut self, owner: u32, handle: Handle) -> Result<(), Errno> {
         let id = self.connected(owner, handle)?;
         self.backend.shutdown_write(id)
+    }
+
+    pub fn shutdown(&mut self, owner: u32, handle: Handle, how: u64) -> Result<(), Errno> {
+        if how > 2 {
+            return Err(Errno::Inval);
+        }
+        let id = self.connected(owner, handle)?;
+        if how != 1 {
+            self.backend.shutdown_read(id)?;
+        }
+        if how != 0 {
+            self.backend.shutdown_write(id)?;
+        }
+        Ok(())
+    }
+
+    pub fn name(&self, owner: u32, handle: Handle, peer: bool) -> Result<Endpoint, Errno> {
+        let entry = self.entries[self.validate(owner, handle)?].ok_or(Errno::Badf)?;
+        match entry.phase {
+            Phase::Fresh | Phase::Listening(_) if !peer => {
+                Ok((entry.bound_address, entry.bound.unwrap_or(0)))
+            }
+            Phase::Connected(id) | Phase::Connecting { id, .. } => self.backend.name(id, peer),
+            _ => Err(Errno::Notconn),
+        }
+    }
+
+    pub fn poll_nonconsuming(&self, owner: u32, handle: Handle) -> Result<u32, Errno> {
+        let entry = self.entries[self.validate(owner, handle)?].ok_or(Errno::Badf)?;
+        match entry.phase {
+            Phase::Fresh => Ok(0),
+            Phase::Listening(id) | Phase::Connected(id) | Phase::Connecting { id, .. } => {
+                self.backend.poll_nonconsuming(id)
+            }
+        }
+    }
+
+    pub fn so_error(&mut self, owner: u32, handle: Handle) -> Result<u32, Errno> {
+        match self.entry_mut(owner, handle)?.phase {
+            Phase::Fresh => Ok(0),
+            Phase::Listening(id) | Phase::Connected(id) | Phase::Connecting { id, .. } => {
+                self.backend.so_error(id)
+            }
+        }
+    }
+
+    pub fn wake_mask(&self, owner: u32, handle: Handle) -> Result<u32, Errno> {
+        let entry = self.entries[self.validate(owner, handle)?].ok_or(Errno::Badf)?;
+        match entry.phase {
+            Phase::Fresh => Ok(0),
+            Phase::Listening(id) | Phase::Connected(id) | Phase::Connecting { id, .. } => {
+                self.backend.wake_mask(id)
+            }
+        }
+    }
+
+    pub fn tcp_options(&self, owner: u32, handle: Handle) -> Result<TcpOptions, Errno> {
+        if !self.backend.supports_tcp_options() {
+            return Err(Errno::Opnotsupp);
+        }
+        Ok(self.entries[self.validate(owner, handle)?]
+            .ok_or(Errno::Badf)?
+            .options)
+    }
+
+    pub fn set_tcp_options(
+        &mut self,
+        owner: u32,
+        handle: Handle,
+        options: TcpOptions,
+    ) -> Result<(), Errno> {
+        let entry = *self.entry_mut(owner, handle)?;
+        if !self.backend.supports_tcp_options() {
+            return Err(Errno::Opnotsupp);
+        }
+        match entry.phase {
+            Phase::Fresh => {}
+            Phase::Listening(id) | Phase::Connected(id) | Phase::Connecting { id, .. } => {
+                self.backend.set_tcp_options(id, options)?
+            }
+        }
+        self.entry_mut(owner, handle)?.options = options;
+        Ok(())
+    }
+
+    fn ephemeral(&mut self) -> Result<u16, Errno> {
+        for _ in 49152..=u16::MAX {
+            let port = self.next_port;
+            self.next_port = port.checked_add(1).unwrap_or(49152);
+            if !self.entries.iter().flatten().any(|e| e.bound == Some(port))
+                && !self.backend.port_in_use(port)
+            {
+                return Ok(port);
+            }
+        }
+        Err(Errno::Addrinuse)
     }
 
     /// Release the endpoint and its backend connection exactly once.
@@ -249,6 +474,8 @@ impl<B: InetBackend> InetSockets<B> {
             owner,
             phase,
             bound: None,
+            bound_address: [0; 4],
+            options: TcpOptions::default(),
         });
         Ok(Handle((self.generations[slot] << 8) | slot as u64))
     }
@@ -273,6 +500,11 @@ impl<B: InetBackend> InetSockets<B> {
     fn connected(&mut self, owner: u32, handle: Handle) -> Result<ConnId, Errno> {
         match self.entry_mut(owner, handle)?.phase {
             Phase::Connected(id) => Ok(id),
+            Phase::Connecting { id, .. } => {
+                self.backend.connect_status(id)?;
+                self.entry_mut(owner, handle)?.phase = Phase::Connected(id);
+                Ok(id)
+            }
             _ => Err(Errno::Notconn),
         }
     }

@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "audited_repository": "https://github.com/cyllor/CyxiaOS",
+  "audited_branch": "work/v0302-unified-cpu-refactor",
+  "audited_commit": "a3d6c639cb2181c21a8cefc6c6ab1c60f5c9d140",
+  "audited_tree": "cf000a4cb4601f57aaa7611306e49225296849e6",
+  "evidence_class": "SOURCE_REVIEW",
+  "guest_execution": "NOT_RUN",
+  "support_status": "BLOCKED",
+  "activation": "ISOLATED_NATIVE_VALIDATION_AUTHORIZED",
+  "classification": "LINUX_REBUILD",
+  "profile": "bash-script-static-musl-candidate-v1",
+  "scope": "Static same-ISA musl Bash source rebuild with a bounded implemented Linux personality. Native acceptance remains separately evidenced; native ABI v3 is unchanged.",
+  "source_files": [
+    {
+      "path": "crates/posix/src/linux_abi.rs",
+      "sha256": "d4f2d4e9c2a00fd61db17a7a5035e481654202bd32a631563c42b295bf2635c6"
+    },
+    {
+      "path": "kernel/src/desktop/user/threads.rs",
+      "sha256": "2ebc0a81719e6d071ab7552ff507c33dd9cf30227c02b7b22c67ff00c3b44d08"
+    },
+    {
+      "path": "kernel/src/desktop/user/spawn.rs",
+      "sha256": "f7bfe14ef81abd60d7a72284e6bdfe712a4423b74316cb1f4ef40f041e0a0b79"
+    },
+    {
+      "path": "kernel/src/desktop/user/linux.rs",
+      "sha256": "df8e4010f932d09cc04dfb6e935ab0cf8eb58e1db39706e0cfd27e8cc154cbf4"
+    },
+    {
+      "path": "kernel/src/desktop/user/pty.rs",
+      "sha256": "90875b5bba9465ef2d9c4c69a5f245e750ce2db1406450f72ce5a54ac3690467"
+    },
+    {
+      "path": "kernel/src/composition/aarch64.rs",
+      "sha256": "019c3f75a57185cd8916e1450236d4c3b4d874c3a1c6b58c5ac67802236a9466"
+    },
+    {
+      "path": "kernel/Cargo.toml",
+      "sha256": "4876d64cf6600848fba9cff987337067b40dd315fd04240688e874eae61acc3f"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
+      "sha256": "8f72b9140396295c3c46b85a87a319be33ddcbb0994e0360d3ed204c9d1617c2"
+    },
+    {
+      "path": "kernel/src/desktop/user/process_lifecycle.rs",
+      "sha256": "9d0c7ed146de32b258fb5cd48e0b3470d34e9de7c3912d3afa4d0ddb7383e3a3"
+    },
+    {
+      "path": "kernel/src/desktop/user/exec_staging.rs",
+      "sha256": "f995f398dcfa8729b0996afc87814e6d927aaa2b8482ae17e853de57530c28af"
+    },
+    {
+      "path": "kernel/src/desktop/memory/exec_memory.rs",
+      "sha256": "d87b21c960aedc7e613d15c535f1cba15ecbb51f7818a336cf5f83c962202b7a"
+    },
+    {
+      "path": "kernel/src/desktop/memory/user_heap.rs",
+      "sha256": "8acf2dab383152c4d00803db819fa518dc72dbaa5e1746d059840d261e8ab3ed"
+    },
+    {
+      "path": "crates/posix/src/vm.rs",
+      "sha256": "8d054936f6c072978fec310f4b699a9c4bb04c3c67d58c48d9cc73d452292fd3"
+    },
+    {
+      "path": "crates/posix/src/spawn.rs",
+      "sha256": "1029dfbb843f1d983abcdfadbc78b46dcb0ba682c5fa9600ac6853c1f112b976"
+    },
+    {
+      "path": "crates/posix/src/open_description.rs",
+      "sha256": "01ae611a952de620bb8b91a2fcee6a46e4ce631b03e7d6dd2b4248d0373ec54f"
+    },
+    {
+      "path": "crates/posix/src/signal.rs",
+      "sha256": "82690470e933673ce5f75456452cb49a063e6ad3aefff77419dc3ceb808aa17d"
+    },
+    {
+      "path": "crates/posix/src/devfd.rs",
+      "sha256": "e5ed3dede7aa6ed30c735e6de968388d9767165d6943e1856de96ed0cefa0f0e"
+    },
+    {
+      "path": "kernel/src/desktop/user/parallel.rs",
+      "sha256": "6c119e9ff333e708ccb61953c72be8d2d4f3fcd5ea9bed597bf25d260e85106f"
+    },
+    {
+      "path": "crates/posix/src/process_identity.rs",
+      "sha256": "c21b99da15a3aaf6bb73668da40c1fa92b8ba2ce42dc5048a2adb16f4631cb34"
+    },
+    {
+      "path": "kernel/src/desktop/memory/user_heap/transaction.rs",
+      "sha256": "a9091a802a2715211ab7c0c707ea81cca50062cf3a6596cb76a6fc268391364e"
+    },
+    {
+      "path": "kernel/src/desktop/user.rs",
+      "sha256": "f830713a4be62cca8ba1b7b579732420d213867f37523f16b38492a3c0474f44"
+    },
+    {
+      "path": "user/ported/bash_probe.c",
+      "sha256": "192ee69c36f3634ae8192c5a7257878c730798d33af55cc81b6add5bb50f833a"
+    }
+  ],
+  "blockers": [
+    {
+      "id": "BASH-P03",
+      "summary": "AArch64 Linux personality still requires unified production task/control-plane integration; an explicit legacy fixture is not production acceptance.",
+      "source": "kernel/src/composition/aarch64.rs",
+      "symbols": [
+        "ported",
+        "smp-selftest"
+      ]
+    },
+    {
+      "id": "BASH-P04",
+      "summary": "Interactive job control still needs real process groups/sessions/stop-continue and terminal foreground groups.",
+      "source": "kernel/src/desktop/user/linux.rs",
+      "symbols": [
+        "Setpgid",
+        "Getpgid",
+        "Getsid"
+      ]
+    },
+    {
+      "id": "BASH-P05",
+      "summary": "The implemented fork/exec and fixed 20-case Bash suite require current native runtime acceptance; host tests and CROSS_BUILD do not establish it.",
+      "source": "tools/verify_bash_guest.py",
+      "symbols": [
+        "run_suite"
+      ]
+    },
+    {
+      "id": "BASH-P06",
+      "summary": "Multi-thread de-threading, fork of shared VM mappings, general exec file loading and dynamic linking are outside the finite initial profile.",
+      "source": "kernel/src/desktop/user/process_lifecycle.rs",
+      "symbols": [
+        "lifecycle_supported",
+        "exec_supported",
+        "exec_process"
+      ]
+    }
+  ],
+  "required_before_support": [
+    "run the six target libc probes and all twenty fixed Bash behavior cases on exact manifest-bound native images",
+    "record CPU execution and resource reclamation under the selected unified-CPU candidate configuration",
+    "complete unified-production owner and control-plane OFF integration separately",
+    "implement and validate process-group, stop/continue and terminal workflows before interactive support",
+    "expand multi-thread/shared mapping/loader profiles only with direct resource and failure contracts"
+  ],
+  "review_scope": "Working-tree candidate based on audited_commit; source_files bind the actual implementation bytes, not an assertion that HEAD already contains the changes.",
+  "implemented_candidates": [
+    "eager-copy fork with independent memory and shared OFDs",
+    "same-PID staged atomic execve with CLOEXEC and signal reset",
+    "exact-VA heap reservations with write-seal inheritance",
+    "bounded descriptor-stream paths for process substitution",
+    "sealed memfd Bash adaptation for large here-documents",
+    "x86 and AArch64 Bash static cross builds",
+    "fork/spawn group and session identity inheritance; exec retention and bounded self-only operations"
+  ]
+}
