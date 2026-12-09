@@ -28,7 +28,7 @@ use zeroize::Zeroize;
 
 #[cfg(feature = "v0303-linux-vm-trial")]
 #[path = "task_vm/linux.rs"]
-mod linux;
+pub(super) mod linux;
 #[path = "task_vm/tables.rs"]
 mod tables;
 use crate::machine::table_window::Entry;
@@ -43,6 +43,10 @@ const RECEIPTS: usize = 64;
 const REPLY_BYTES: usize = 32;
 // Internal bounded owner-storage profile, including all preallocated slots.
 const VM_METADATA_LIMIT_BYTES: u64 = 32 * 1024;
+#[cfg(feature = "v0303-linux-process-trial")]
+const CONTINUATION_BYTES: u64 = core::mem::size_of::<super::linux_process::Process>() as u64;
+#[cfg(not(feature = "v0303-linux-process-trial"))]
+const CONTINUATION_BYTES: u64 = 0;
 // Each admitted owner/child Backing contains root, two middles and two leaves.
 // They remain permanently pinned Arena pages; the logical group budget must
 // include them without allocating those same physical frames a second time.
@@ -203,7 +207,8 @@ pub(super) struct Vm {
     used: usize,
     pending_unmap: Option<PendingUnmap>,
 }
-const _: () = assert!(core::mem::size_of::<Vm>() as u64 <= VM_METADATA_LIMIT_BYTES);
+const _: () =
+    assert!(core::mem::size_of::<Vm>() as u64 + CONTINUATION_BYTES <= VM_METADATA_LIMIT_BYTES);
 
 fn managed<E>(result: Result<E, SvcError>) -> Result<E, Errno> {
     result.map_err(|error| match error {
@@ -381,7 +386,7 @@ impl Vm {
             VmUsage {
                 committed_pages: page_count as u64,
                 page_table_pages: u64::from(FIXED_TABLE_PAGES_PER_SUBJECT),
-                metadata_bytes: core::mem::size_of::<Self>() as u64,
+                metadata_bytes: core::mem::size_of::<Self>() as u64 + CONTINUATION_BYTES,
                 ..VmUsage::ZERO
             },
         ))?;
@@ -519,7 +524,7 @@ impl Vm {
             virtual_pages: self.active_pages(),
             committed_pages: self.owned.iter().flatten().count() as u64 + anonymous,
             page_table_pages: u64::from(table.fixed) + u64::from(table.dynamic),
-            metadata_bytes: core::mem::size_of::<Self>() as u64,
+            metadata_bytes: core::mem::size_of::<Self>() as u64 + CONTINUATION_BYTES,
         })
     }
 
@@ -1336,5 +1341,19 @@ impl Vm {
                 Err(_) => fatal(BUSINESS_FAULT),
             }
         }
+    }
+
+    #[cfg(feature = "v0303-linux-process-trial")]
+    pub(super) fn linux_retirement_usage(&self) -> (u64, u64) {
+        let tables = self
+            .table_budget
+            .account(self.subject())
+            .and_then(|account| self.table_budget.snapshot(account))
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        let physical = self.states.iter().count() as u64
+            + self.owned.iter().flatten().count() as u64
+            + u64::from(tables.dynamic)
+            + u64::from(self.pending_unmap.is_some());
+        (physical, self.active_pages())
     }
 }

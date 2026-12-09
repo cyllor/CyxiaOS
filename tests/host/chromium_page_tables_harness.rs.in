@@ -148,13 +148,33 @@ mod production {
         // ACTUAL_USER_CONTEXT
         // The transition and trap-retirement protocol is an explicit seam.
         // No EL0 instruction, physical timer or architectural register runs.
+        // The captured value is hardware stand-in input to the actual vector
+        // validator; its task-owned mailbox is consumed by the actual enter.
+        pub(super) fn captured_user_root() -> u64 {
+            super::effects(|e| e.captured_root)
+        }
         pub(super) unsafe fn enter_owned_until_retired(context: &mut Context, root: u64, asid: u8) {
             let index = super::cpu::registered_slot().unwrap() - 1;
             assert_eq!(super::ACTIVE[index].load(super::Ordering::Acquire), root | u64::from(asid) << 48);
             assert_eq!(context.kind, 0);
             super::effects(|e| e.events.push(super::Event::UserEnter(root, asid)));
+            let mode = super::effects(|e| {
+                let captured = root | u64::from(asid) << 48;
+                e.captured_root = if matches!(e.capture_mode, super::CaptureMode::WrongRoot) {
+                    captured ^ (1 << 48)
+                } else { captured };
+                e.capture_mode
+            });
+            if !matches!(mode, super::CaptureMode::Missing) {
+                super::verify_captured_root(index + 1);
+            }
+            if matches!(mode, super::CaptureMode::LostMailbox) {
+                super::STOPPED_ROOTS[index].store(0, super::Ordering::Release);
+            }
+            // Per-CPU scratch expires before enter returns, as on the actual
+            // vector/user.S path. Only STOPPED_ROOTS carries the checked value.
+            super::effects(|e| e.captured_root = 0);
             context.kind = 9; context.status = 0;
-            super::ACTIVE[index].store(0, super::Ordering::Release);
         }
     }
     mod signed_exec_trap {
@@ -210,6 +230,8 @@ mod production {
         WindowOpen(u64, usize), WindowClose(u64, usize),
         TimerArm(u64), TimerDisable, UserEnter(u64, u8),
     }
+    #[derive(Clone, Copy)]
+    enum CaptureMode { Normal, WrongRoot, Missing, LostMailbox }
     struct Effects {
         aliases: Vec<u64>, image_aliases: Vec<u64>, events: Vec<Event>, window: bool,
         zero_calls: usize, fail_zero: Option<usize>,
@@ -217,6 +239,7 @@ mod production {
         gate_attempts: usize, gate_callbacks: usize, gate_busy: usize,
         gate_failure: Option<SvcError>, close_before_gate_callback: bool,
         close_after_gate_callback: bool, polls: usize,
+        captured_root: u64, capture_mode: CaptureMode,
     }
     thread_local! { static EFFECTS: RefCell<Option<Effects>> = const { RefCell::new(None) }; }
     fn effects<R>(f: impl FnOnce(&mut Effects) -> R) -> R {
@@ -345,10 +368,13 @@ mod production {
                 window_calls: 0, fail_window: None,
                 gate_attempts: 0, gate_callbacks: 0, gate_busy: 0, gate_failure: None,
                 close_before_gate_callback: false, close_after_gate_callback: false, polls: 0,
+                captured_root: 0, capture_mode: CaptureMode::Normal,
             }));
             unsafe { addr_of_mut!(task_services::CHILD_BACKING).write(Backing::ZERO) };
             EPOCH.store(0, Ordering::Relaxed); PUBLISHED.store(0, Ordering::Relaxed); SLOT.store(0, Ordering::Relaxed);
-            for active in &ACTIVE { active.store(0, Ordering::Relaxed); } Self
+            for active in &ACTIVE { active.store(0, Ordering::Relaxed); }
+            for stopped in &STOPPED_ROOTS { stopped.store(0, Ordering::Relaxed); }
+            Self
         }
         fn space(&self, region: AnonymousRegion) -> Space {
             Space { actor: SUBJECT, backing: backing(GROUP_CPU - 1),
@@ -749,9 +775,48 @@ mod production {
         effects(|e| { e.close_before_gate_callback = false; e.close_after_gate_callback = false; });
         let result = scoped_gate(ledger, || enter(index, &mut context, fixed,
             signed_exec_trap::Execution::host_execution(), 500));
-        assert!(matches!(result, Some(signed_exec_trap::Return::Timer)));
+        let stopped = result.expect("actual enter must return the captured stop record");
+        assert!(matches!(stopped.event, signed_exec_trap::Return::Timer));
+        assert_eq!(stopped.root_asid, fixed.address() | u64::from(fixed.asid()) << 48);
         assert_eq!(events(), vec![Event::TimerArm(500), Event::UserEnter(fixed.address(), fixed.asid()), Event::TimerDisable]);
         assert_eq!(ACTIVE[index].load(Ordering::Relaxed), 0); assert_eq!(context.kind, 9);
+        assert_eq!(STOPPED_ROOTS[index].load(Ordering::Relaxed), 0, "stop mailbox must be consumed once");
+        assert_eq!(user::captured_user_root(), 0, "hardware scratch has expired before owner resumes");
+    }); }
+    #[test]
+    fn actual_enter_rejects_wrong_missing_and_lost_vector_capture() {
+        for mode in [CaptureMode::WrongRoot, CaptureMode::Missing, CaptureMode::LostMailbox] {
+            fixture(|space, ledger, _, _| {
+                let fixed = space.tables.unwrap(); let index = GROUP_CPU - 1;
+                SLOT.store(GROUP_CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed);
+                PUBLISHED.store(7, Ordering::Relaxed);
+                effects(|e| e.capture_mode = mode);
+                let mut context = user::Context::empty();
+                let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    scoped_gate(ledger, || enter(index, &mut context, fixed,
+                        signed_exec_trap::Execution::host_execution(), 500))
+                }));
+                let message = failure.err().and_then(|error| error.downcast::<String>().ok())
+                    .map(|message| *message).unwrap_or_default();
+                assert!(message.contains("production fail-stop"),
+                    "actual vector/entry guards must reject an unproved stopped root");
+            });
+        }
+    }
+    #[test]
+    fn actual_enter_rejects_unconsumed_stopped_root_before_user_entry() { fixture(|space, ledger, _, _| {
+        let fixed = space.tables.unwrap(); let index = GROUP_CPU - 1;
+        SLOT.store(GROUP_CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed);
+        PUBLISHED.store(7, Ordering::Relaxed);
+        STOPPED_ROOTS[index].store(fixed.address() | u64::from(fixed.asid()) << 48, Ordering::Relaxed);
+        let mut context = user::Context::empty();
+        let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scoped_gate(ledger, || enter(index, &mut context, fixed,
+                signed_exec_trap::Execution::host_execution(), 500))
+        }));
+        assert!(failure.is_err(), "an old stop record cannot be overwritten by a new entry");
+        assert_eq!(ACTIVE[index].load(Ordering::Relaxed), 0);
+        assert!(events().is_empty(), "stale capture must be refused before timer/EL0 effects");
     }); }
     #[test]
     fn failed_static_root_publication_releases_only_temporary_mapping_and_keeps_custody() { fixture(|space, ledger, budget, account| {

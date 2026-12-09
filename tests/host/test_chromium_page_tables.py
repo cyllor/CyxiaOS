@@ -128,7 +128,10 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None):
         ]),
         "// ACTUAL_EXECUTION_ROUTINES": "\n".join([
             re.search(r"(?m)^static ACTIVE:.*;$", business).group(0),
+            re.search(r"(?m)^static STOPPED_ROOTS:.*;$", business).group(0),
+            block(business, "struct Stopped {"),
             block(business, "pub(super) fn is_live_epoch("),
+            block(business, "pub(crate) fn verify_captured_root("),
             block(business, "fn with_fixed_table_ledger<T>("),
             block(business, "fn enter("),
         ]),
@@ -260,7 +263,8 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     alias_methods = "\n".join(block(ALIASES.read_text() if alias_source is None else alias_source, sig)
                               for sig in ("pub(crate) unsafe fn read(self)", "pub(crate) unsafe fn write(self,"))
     business_routines = "\n".join(block(BUSINESS.read_text(), sig) for sig in (
-        "pub(super) fn is_live_epoch(", "fn with_fixed_table_ledger<T>(", "fn enter("))
+        "struct Stopped {", "pub(super) fn is_live_epoch(",
+        "pub(crate) fn verify_captured_root(", "fn with_fixed_table_ledger<T>(", "fn enter("))
     receipt = {
         "kind": "HOST_ACTUAL_FIXED_AND_DYNAMIC_TABLES_CANONICAL_LEDGER_BOUNDED_HARDWARE_SEAMS", "variant": variant,
         "guest_execution": False, "real_pte_tlb_execution": False, "window_asm_executed": False,
@@ -280,7 +284,10 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
         "actual_window_path_executed": "window_path" in scopes,
         "actual_fixed_ledger_retry_and_enter_control_flow_executed": "fixed_retry_enter" in scopes,
         "ledger_gate_availability_and_scoped_static_borrow_are_seams": True,
-        "timer_user_transition_and_active_retirement_are_counted_seams": True,
+        "timer_and_user_transition_are_counted_seams": True,
+        "captured_root_hardware_observation_is_a_seam": True,
+        "actual_vector_capture_validation_and_stopped_result_extracted_verbatim": True,
+        "actual_vector_capture_validation_executed": "fixed_retry_enter" in scopes,
         "actual_user_context_and_trap_return_handler_extracted_verbatim": True,
         "extracted_page_alias_methods_sha256": digest(alias_methods.encode()),
         "extracted_business_retry_and_entry_routines_sha256": digest(business_routines.encode()),
@@ -339,6 +346,8 @@ class ChromiumPageTableTests(unittest.TestCase):
                      "actual_fixed_ledger_gate_retries_only_before_one_operation_runs",
                      "actual_fixed_ledger_callback_busy_is_returned_once_without_replay",
                      "actual_enter_busy_and_closed_leave_active_context_and_el0_untouched",
+                     "actual_enter_rejects_wrong_missing_and_lost_vector_capture",
+                     "actual_enter_rejects_unconsumed_stopped_root_before_user_entry",
                      "failed_static_root_publication_releases_only_temporary_mapping_and_keeps_custody",
                      "actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias",
                      "actual_window_path_requires_all_control_aliases_readonly",

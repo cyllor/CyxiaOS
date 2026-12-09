@@ -465,7 +465,7 @@ pub(super) fn drive(
             return RunState::Runnable;
         };
         entered = true;
-        let state = match returned {
+        let state = match returned.event {
             signed_exec_trap::Return::Timer
             | signed_exec_trap::Return::Yield
             | signed_exec_trap::Return::Emulated => RunState::Runnable,

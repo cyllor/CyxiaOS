@@ -82,6 +82,9 @@ v0303-vm-table-trial = ["v0302-candidate", "prototype-memory"]
 v0303-browser-vm-trial = ["v0303-vm-table-trial"]
 # Restricted internal Linux VM adapter; no Linux package admission is enabled.
 v0303-linux-vm-trial = ["v0303-browser-vm-trial"]
+# Signed, single-threaded AArch64 Linux process slice on the existing VM owner.
+# Separate package signature domain; absent from every default configuration.
+v0303-linux-process-trial = ["v0303-linux-vm-trial", "v020-production", "cyxia-kernel-core/v0303-linux-process-trial"]
 # Isolated EL1 window protocol fixture. Each negative image terminates; it
 # never installs a recoverable fault handler or authorizes a business package.
 v0303-window-selftest = ["v0302-candidate", "v020-production"]

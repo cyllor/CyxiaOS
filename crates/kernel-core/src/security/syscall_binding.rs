@@ -6,11 +6,11 @@
 //! publishing its protected task registration. A consumer must obtain a fresh
 //! binding from that same owner after each captured return or blocked phase.
 //!
-//! The production constructor admits only the existing native ABI v3. Linux
-//! package admission and a Linux syscall backend are not implemented here. Its
-//! internal branch refuses every call with Linux ENOSYS, without trying native
-//! v3 or the historical desktop table. No syscall number, register, ELF label,
-//! role string or CPU number can install/change the personality.
+//! Native ABI v3 remains the default. The explicitly enabled Linux-process
+//! trial uses a separately authenticated package and an owner-held registration
+//! before reaching its bounded VM/exit decoder. Without that feature its Linux
+//! branch refuses every call. No syscall number, register, ELF label, role
+//! string or CPU number can install/change the personality.
 
 use super::{
     Error,
@@ -22,7 +22,7 @@ use crate::control_plane::Identity;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Personality {
     NativeV3,
-    // No production constructor until a verified Linux package loader exists.
+    // Installed only through the feature-gated, qualified-package registry.
     #[allow(dead_code)]
     LinuxAarch64,
 }
@@ -42,11 +42,23 @@ pub enum Dispatch {
     /// Native preflight succeeded; the caller still owns actual capability,
     /// user-copy, object-generation, budget and publication checks.
     Native(ValidatedCall),
+    /// Normalized Linux request; the existing native VM owner still checks its
+    /// live space, permission, request custody and resource budgets.
+    #[cfg(feature = "v0303-linux-process-trial")]
+    LinuxVm(super::linux_vm::Call),
+    /// exit/exit_group in the bounded single-thread process slice.
+    #[cfg(feature = "v0303-linux-process-trial")]
+    LinuxExit(i32),
     /// An ABI-specific refusal to place in the stopped context's result register.
     Return(i64),
 }
 
 impl AbiBinding {
+    fn valid_registration(holder: Identity, root_asid: u64) -> bool {
+        let root = root_asid & ((1u64 << 48) - 1);
+        holder.valid() && root != 0 && root.is_multiple_of(4096) && root_asid >> 48 != 0
+    }
+
     /// Called by the existing protected registry, never by an ELF/tag decoder.
     /// The caller already verified the native package and owns its live identity.
     pub(crate) fn native_from_registry(
@@ -54,19 +66,26 @@ impl AbiBinding {
         root_asid: u64,
         verified_package_abi: u16,
     ) -> Result<Self, Error> {
-        let root = root_asid & ((1u64 << 48) - 1);
-        if !holder.valid()
-            || verified_package_abi != ABI_VERSION
-            || root == 0
-            || !root.is_multiple_of(4096)
-            || root_asid >> 48 == 0
-        {
+        if verified_package_abi != ABI_VERSION || !Self::valid_registration(holder, root_asid) {
             return Err(Error::Invalid);
         }
         Ok(Self {
             holder,
             root_asid,
             personality: Personality::NativeV3,
+        })
+    }
+
+    /// Only the qualified-package registration owner selects this personality.
+    #[cfg(feature = "v0303-linux-process-trial")]
+    pub(crate) fn linux_from_registry(holder: Identity, root_asid: u64) -> Result<Self, Error> {
+        if !Self::valid_registration(holder, root_asid) {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            holder,
+            root_asid,
+            personality: Personality::LinuxAarch64,
         })
     }
 
@@ -106,9 +125,25 @@ impl AbiBinding {
                     Err(error) => Dispatch::Return(preflight_errno(error)),
                 },
             ),
-            // Linux has no enrolled package/backend yet. Do not inspect a
-            // number, call native authorization, or fall back to NativeOs.
+            #[cfg(feature = "v0303-linux-process-trial")]
+            Personality::LinuxAarch64 => Ok(Self::dispatch_linux(esr, registers)),
+            // A default build cannot enroll Linux or reach its VM backend.
+            #[cfg(not(feature = "v0303-linux-process-trial"))]
             Personality::LinuxAarch64 => Ok(Dispatch::Return(-38)), // ENOSYS
+        }
+    }
+
+    #[cfg(feature = "v0303-linux-process-trial")]
+    fn dispatch_linux(esr: u64, registers: &[u64; 31]) -> Dispatch {
+        if esr != 0x5600_0000 {
+            return Dispatch::Return(super::linux_vm::Error::Invalid as i64);
+        }
+        match registers[8] {
+            93 | 94 => Dispatch::LinuxExit((registers[0] & 0xff) as i32),
+            _ => match super::linux_vm::decode_aarch64(esr, registers) {
+                Ok(call) => Dispatch::LinuxVm(call),
+                Err(error) => Dispatch::Return(error as i64),
+            },
         }
     }
 }

@@ -59,6 +59,15 @@ def declaration(source, name, kind="const"):
     return found[0]
 
 
+def cfg_declaration(source, name, condition):
+    """Preserve the production cfg and selected declaration verbatim."""
+    found = re.findall(
+        rf"(?m)^#\[cfg\({re.escape(condition)}\)\]\nconst {name}\b[^;]*;", source)
+    if len(found) != 1:
+        raise ValueError(f"expected one cfg({condition}) declaration for {name}")
+    return found[0]
+
+
 def harness_source():
     native = NATIVE.read_text()
     services = SERVICES.read_text()
@@ -97,6 +106,11 @@ def harness_source():
             declaration(services, "OWNED_PAGE_SLOT"),
             *(declaration(native, name) for name in (
                 "MAX_PAGES", "REGION_SLOTS", "REGION_CAP", "RECEIPTS", "REPLY_BYTES", "VM_METADATA_LIMIT_BYTES")),
+            # This harness exercises the VM owner without enrolling a process.
+            # Extract that build's zero continuation charge, not a host guess
+            # about the production Process/Context layout or allocation.
+            cfg_declaration(native, "CONTINUATION_BYTES",
+                            'not(feature = "v0303-linux-process-trial")'),
         ]),
         "// ACTUAL_IDENTITIES": "\n".join(
             block(frame_meta, signature, True) for signature in (
@@ -164,6 +178,8 @@ def execute(source, name, filters=()):
                 "real_table_budget_executed": False,
                 "prepare_method_executed": False,
                 "fixed_root_sealing_executed": False,
+                "linux_process_feature_enabled": False,
+                "continuation_metadata_constant_extracted_for_disabled_feature": True,
                 "pte_markers_are_sparse_host_seams": True,
                 "fault_method_executed_with_counted_seams": result is not None and not filters,
                 "unmap_retire_methods_executed": result is not None and not filters,

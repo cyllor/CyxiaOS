@@ -18,8 +18,8 @@ fn native() -> AbiBinding {
     AbiBinding::native_from_registry(HOLDER, ROOT_ASID, ABI_VERSION).unwrap()
 }
 
-// There is intentionally no public or production Linux package constructor.
-// Exercise the reserved internal branch without enrolling a Linux task.
+// Exercise the selector without enrolling a task. The feature's public loader
+// path is separately tested using actual catalog/package signatures.
 fn linux() -> AbiBinding {
     AbiBinding {
         holder: HOLDER,
