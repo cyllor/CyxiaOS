@@ -75,9 +75,11 @@ impl<'a> Process<'a> {
                 .ok_or(Errno::Overflow)?;
             prepared.fds[target] = Some(handle);
         }
-        self.objects.free_into(&mut prepared.nulls[..null_count])?;
-        self.objects
-            .free_into(&mut prepared.consoles[..console_count])?;
+        // Select distinct free generations for both kinds in one inventory scan.
+        let total = null_count + console_count;
+        self.objects.free_into(&mut prepared.nulls[..total])?;
+        prepared.consoles[..console_count]
+            .copy_from_slice(&prepared.nulls[null_count..total]);
         Ok(prepared)
     }
     /// Validate before process admission/publication. No references are acquired.
@@ -204,6 +206,55 @@ mod tests {
         let mut path = [0; 96];
         assert_eq!(child.getcwd(&mut path), Ok(6));
         assert_eq!(&path[..6], b"/work\0");
+    }
+    #[test]
+    fn mixed_new_descriptions_use_distinct_slots_or_reject_before_commit() {
+        let mut fs = FileSystem::new();
+        for capacity in [4, 5] {
+            let objects = crate::OpenDescriptions::new();
+            let mut profile = objects.limits();
+            profile.open_descriptions = capacity;
+            objects.set_boot_limits(profile).unwrap();
+            let parent = Process::new(&objects, 1).unwrap();
+            let baseline = objects.snapshot();
+            let maps = [
+                Mapping {
+                    source: -3,
+                    target: 0,
+                },
+                Mapping {
+                    source: -2,
+                    target: 1,
+                },
+                Mapping {
+                    source: 2,
+                    target: 2,
+                },
+            ];
+            let prepared = parent.validate_spawn_descriptors(&fs, None, &maps);
+            assert_eq!(objects.snapshot(), baseline);
+            if capacity == 4 {
+                assert_eq!(prepared, Err(Errno::Mfile));
+                assert!(matches!(
+                    parent.spawn_descriptors(&fs, None, &maps, 2),
+                    Err(Errno::Mfile)
+                ));
+            } else {
+                prepared.unwrap();
+                let mut child = parent.spawn_descriptors(&fs, None, &maps, 2).unwrap();
+                assert_ne!(
+                    child.description(0).unwrap().slot,
+                    child.description(1).unwrap().slot
+                );
+                assert_eq!(
+                    child.description(2).unwrap().slot,
+                    parent.description(2).unwrap().slot
+                );
+                assert_eq!(objects.snapshot().live, baseline.live + 2);
+                let _ = child.close_all(&mut fs).unwrap();
+            }
+            assert_eq!(objects.snapshot(), baseline);
+        }
     }
     #[test]
     fn invalid_maps_fail_without_parent_mutation() {
