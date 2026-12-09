@@ -4,7 +4,8 @@ use cyxia_contracts::{MemoryRegion, PhysAddr, RegionKind};
 use cyxia_kernel_core::{
     control_plane::{Error, Identity, dispatch::AdmissionGate},
     frame_meta_v0199::{
-        COUNT, FrameMeta, Ledger, Owner as FrameOwner, PAGE, POOL_BYTES, RAM_BYTES, TABLE_BYTES,
+        COUNT, FrameMeta, Ledger, Owner as FrameOwner, PAGE, POOL_BYTES, RAM_BYTES, Reference,
+        TABLE_BYTES,
     },
     security::{Error as FrameError, cap_record_v3::CapRecordV3},
     v0301_candidate::{
@@ -194,9 +195,14 @@ fn denied_or_busy_admission_does_not_consume_the_page_or_group_allowance() {
         .unwrap();
     ledger.quarantine(accepted.handle().unwrap()).unwrap();
     pages
-        .reclaim_admission(&mut credits, &mut pool, &mut ledger, &mut accepted, |_| {
-            Ok(())
-        })
+        .reclaim_admission(
+            &mut credits,
+            &mut pool,
+            &mut ledger,
+            &mut accepted,
+            |_| Ok(()),
+            |_| Ok(()),
+        )
         .unwrap();
 }
 
@@ -216,6 +222,17 @@ fn active_and_unknown_requests_keep_both_charges_until_proved_completion() {
         .unwrap();
     let frame = accepted.handle().unwrap();
     assert_eq!(frame.index(), ID + 1);
+    let physical = u64::from(frame.index()) * PAGE;
+    let mut data = [0xa5; PAGE as usize];
+    ledger
+        .commit(frame, true, |address| {
+            assert_eq!(address, physical);
+            data.fill(0);
+            Ok(())
+        })
+        .unwrap();
+    data.fill(0x5a);
+    ledger.retain(frame, Reference::Dma, |_| Ok(())).unwrap();
     assert_eq!(
         (
             pool.free(),
@@ -253,10 +270,61 @@ fn active_and_unknown_requests_keep_both_charges_until_proved_completion() {
             &mut pool,
             &mut ledger,
             &mut accepted,
-            |_| Err(FrameError::Unknown)
+            |receipt| {
+                assert_eq!(receipt.boot_epoch, 1);
+                assert_eq!(receipt.holder, HOLDER);
+                assert_eq!(receipt.target, TARGET);
+                assert_eq!(receipt.request_id, REQUEST.request_id);
+                assert_ne!(receipt.registration, 0);
+                assert_eq!(receipt.shard, 2);
+                assert_eq!(receipt.slot, REQUEST.completion_slot);
+                assert_eq!(receipt.generation, 1);
+                Err(Error::NotReady)
+            },
+            |_| panic!("uncertain request completion must not scrub the page"),
+        ),
+        Err(PrepareError::Quota(Error::NotReady))
+    );
+    assert_eq!(
+        pages.reclaim_admission(
+            &mut credits,
+            &mut pool,
+            &mut ledger,
+            &mut accepted,
+            |_| Ok(()),
+            |_| panic!("the in-flight DMA reference must block the page proof"),
+        ),
+        Err(PrepareError::Resource(FrameError::Busy))
+    );
+    assert_eq!(ledger.exact_free(frame.index()), Ok(false));
+    assert_eq!(
+        ledger.release_ref(frame, Reference::Dma, |_| Err(FrameError::Unknown)),
+        Err(FrameError::Unknown)
+    );
+    ledger
+        .release_ref(frame, Reference::Dma, |address| {
+            assert_eq!(address, physical);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        pages.reclaim_admission(
+            &mut credits,
+            &mut pool,
+            &mut ledger,
+            &mut accepted,
+            |_| Ok(()),
+            |address| {
+                assert_eq!(address, physical);
+                assert!(data.iter().all(|byte| *byte == 0x5a));
+                data[..2048].fill(0);
+                Err(FrameError::Unknown)
+            },
         ),
         Err(PrepareError::Resource(FrameError::Unknown))
     );
+    assert_eq!(accepted.handle(), Some(frame));
+    assert_eq!(ledger.exact_free(frame.index()), Ok(false));
     assert_eq!(
         (
             pool.free(),
@@ -271,8 +339,11 @@ fn active_and_unknown_requests_keep_both_charges_until_proved_completion() {
             &mut pool,
             &mut ledger,
             &mut accepted,
+            |_| Ok(()),
             |address| {
-                assert_eq!(address, u64::from(ID + 1) * PAGE);
+                assert_eq!(address, physical);
+                assert!(data[2048..].iter().all(|byte| *byte == 0x5a));
+                data.fill(0);
                 Ok(())
             },
         )
@@ -286,6 +357,8 @@ fn active_and_unknown_requests_keep_both_charges_until_proved_completion() {
         (2, Ok(2), Ok(2))
     );
     assert_eq!(accepted.handle(), None);
+    assert_eq!(ledger.exact_free(frame.index()), Ok(true));
+    assert!(data.iter().all(|byte| *byte == 0));
 }
 
 #[test]
@@ -304,9 +377,14 @@ fn settled_page_authorization_cannot_be_consumed_again() {
         .unwrap();
     ledger.quarantine(accepted.handle().unwrap()).unwrap();
     pages
-        .reclaim_admission(&mut credits, &mut pool, &mut ledger, &mut accepted, |_| {
-            Ok(())
-        })
+        .reclaim_admission(
+            &mut credits,
+            &mut pool,
+            &mut ledger,
+            &mut accepted,
+            |_| Ok(()),
+            |_| Ok(()),
+        )
         .unwrap();
     assert_eq!(pool.free(), 2);
     assert_eq!(
@@ -420,6 +498,7 @@ fn request_consumption_is_shared_across_shards_and_retained_at_capacity() {
             &mut ledger,
             &mut accepted,
             |_| Ok(()),
+            |_| Ok(()),
         )
         .unwrap();
 
@@ -505,6 +584,7 @@ fn request_consumption_is_shared_across_shards_and_retained_at_capacity() {
             &mut second,
             &mut ledger,
             &mut low_receipt,
+            |_| Ok(()),
             |_| Ok(()),
         )
         .unwrap();

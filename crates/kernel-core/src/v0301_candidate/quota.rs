@@ -159,12 +159,26 @@ pub struct PageAdmission {
     page: PageReservation,
     credit: Token,
     key: RequestKey,
+    target: Identity,
 }
 
 impl PageAdmission {
     pub fn handle(&self) -> Option<Handle> {
         self.page.handle()
     }
+}
+
+/// Exact identity looked up by the authoritative completion owner.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PageCompletion {
+    pub boot_epoch: u64,
+    pub registration: u64,
+    pub shard: u8,
+    pub slot: usize,
+    pub generation: u64,
+    pub holder: Identity,
+    pub target: Identity,
+    pub request_id: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -737,7 +751,12 @@ impl LocalQuota {
         credits.slots[credit.slot].state = State::Active;
         credits.slots[credit.slot].request = Some(key);
         *request_slot = Some(key);
-        Ok(PageAdmission { page, credit, key })
+        Ok(PageAdmission {
+            page,
+            credit,
+            key,
+            target: request.target,
+        })
     }
 
     fn check_admission_pair(
@@ -769,20 +788,34 @@ impl LocalQuota {
 
     /// Settle only after the actual completion owner confirms the request and
     /// the physical owner proves unmap/drain/zero for the exact frame. Either
-    /// proof's failure retains all charges, including UNKNOWN work.
+    /// proof's failure retains all charges, including UNKNOWN work. Completion
+    /// verification reads the authoritative receipt without consuming it.
     pub fn reclaim_admission<const N: usize>(
         &mut self,
         credits: &mut Self,
         pool: &mut FreePool<N>,
         ledger: &mut Ledger<'_>,
         admission: &mut PageAdmission,
-        verify: impl FnOnce(u64) -> Result<(), FrameError>,
+        verify_completion: impl FnOnce(PageCompletion) -> Result<(), Error>,
+        verify_page: impl FnOnce(u64) -> Result<(), FrameError>,
     ) -> Result<(), PrepareError<FrameError>> {
         let credit = self
             .check_admission_pair(credits, admission)
             .map_err(PrepareError::Quota)?;
         let (physical, quota) = credits.returned(credit).map_err(PrepareError::Quota)?;
-        self.reclaim_page(&mut admission.page, pool, ledger, verify)?;
+        let token = admission.credit;
+        verify_completion(PageCompletion {
+            boot_epoch: token.owner.boot,
+            registration: token.owner.registration,
+            shard: token.owner.cpu,
+            slot: token.slot,
+            generation: token.generation,
+            holder: admission.key.holder,
+            target: admission.target,
+            request_id: admission.key.id,
+        })
+        .map_err(PrepareError::Quota)?;
+        self.reclaim_page(&mut admission.page, pool, ledger, verify_page)?;
         credits.release(admission.credit.slot, credit, physical, quota);
         Ok(())
     }
@@ -1332,10 +1365,17 @@ mod final_gen_retirement_paired_tests {
         ledger.quarantine(frame).unwrap();
         let calls = Cell::new(0);
         assert_eq!(
-            pages.reclaim_admission(&mut credits, &mut pool, &mut ledger, &mut accepted, |_| {
-                calls.set(calls.get() + 1);
-                Err(FrameError::Unknown)
-            }),
+            pages.reclaim_admission(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                &mut accepted,
+                |_| Ok(()),
+                |_| {
+                    calls.set(calls.get() + 1);
+                    Err(FrameError::Unknown)
+                }
+            ),
             Err(PrepareError::Resource(FrameError::Unknown))
         );
         assert_eq!(calls.get(), 1);
@@ -1357,6 +1397,7 @@ mod final_gen_retirement_paired_tests {
                 &mut pool,
                 &mut ledger,
                 &mut accepted,
+                |_| Ok(()),
                 |address| {
                     assert_eq!(address, u64::from(frame.index()) * PAGE);
                     calls.set(calls.get() + 1);
@@ -1434,6 +1475,7 @@ mod final_gen_retirement_paired_tests {
                 &mut pool,
                 &mut ledger,
                 &mut accepted,
+                |_| panic!("stale completion requested"),
                 |_| panic!("stale replay invoked proof")
             ),
             Err(PrepareError::Quota(Error::Stale))
@@ -1448,7 +1490,14 @@ mod final_gen_retirement_paired_tests {
         );
         ledger.quarantine(live.handle().unwrap()).unwrap();
         pages
-            .reclaim_admission(&mut credits, &mut pool, &mut ledger, &mut live, |_| Ok(()))
+            .reclaim_admission(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                &mut live,
+                |_| Ok(()),
+                |_| Ok(()),
+            )
             .unwrap();
         assert_eq!(
             (
@@ -1480,7 +1529,14 @@ mod final_gen_retirement_paired_tests {
             .unwrap();
         ledger.quarantine(first.handle().unwrap()).unwrap();
         pages
-            .reclaim_admission(&mut credits, &mut pool, &mut ledger, &mut first, |_| Ok(()))
+            .reclaim_admission(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                &mut first,
+                |_| Ok(()),
+                |_| Ok(()),
+            )
             .unwrap();
         assert_eq!(
             (
@@ -1513,13 +1569,21 @@ mod final_gen_retirement_paired_tests {
                 &mut pool,
                 &mut ledger,
                 &mut first,
+                |_| panic!("stale completion requested"),
                 |_| panic!("stale proof")
             ),
             Err(PrepareError::Quota(Error::Stale))
         );
         ledger.quarantine(next.handle().unwrap()).unwrap();
         pages
-            .reclaim_admission(&mut credits, &mut pool, &mut ledger, &mut next, |_| Ok(()))
+            .reclaim_admission(
+                &mut credits,
+                &mut pool,
+                &mut ledger,
+                &mut next,
+                |_| Ok(()),
+                |_| Ok(()),
+            )
             .unwrap();
         assert_eq!(
             (
