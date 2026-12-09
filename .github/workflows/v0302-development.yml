@@ -53,6 +53,16 @@ jobs:
             2>&1 | tee artifacts/v0302-host/python.log
           python3 -B -m tools.verify_v0302_test_registry_candidate --check \
             2>&1 | tee artifacts/v0302-host/registry-review.log
+      - name: Verify versioned full-os RAMFS snapshot bounds (host evidence only)
+        timeout-minutes: 10
+        env:
+          RUST_MIN_STACK: '16777216'
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p cyxia-ai-fs --features full-os \
+            --target x86_64-unknown-linux-gnu --lib checkpoint::tests::snapshot_ \
+            -- --nocapture --test-threads=1 \
+            2>&1 | tee artifacts/v0302-host/ramfs-full-os-bounds.log
       - name: Verify contiguous recovery audit custody (host evidence only)
         timeout-minutes: 10
         run: |
