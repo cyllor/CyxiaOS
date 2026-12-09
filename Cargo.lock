@@ -203,11 +203,16 @@ dependencies = [
  "cyxia-contracts",
  "cyxia-driver-virtio",
  "cyxia-kernel-core",
+ "cyxia-posix",
  "getrandom",
  "ring",
  "rustls",
  "smoltcp",
 ]
+
+[[package]]
+name = "cyxia-net-user"
+version = "0.1.0"
 
 [[package]]
 name = "cyxia-platform-pc"

@@ -102,6 +102,26 @@ pub const W14_SNAPSHOT_ENVELOPES: usize = 196;
 pub const W14_SNAPSHOT_ENVELOPE_GENERATION: usize = 197;
 #[cfg(feature = "v020-production-media-envelopes")]
 pub const W14_SNAPSHOT_ENVELOPE_VERIFIED: usize = 198;
+// V0.30.3 app-net slice 1 (candidate): words 200..207.
+#[cfg(feature = "v0303-app-net")]
+pub const W30_APP_NET_STARTED: usize = 200;
+/// The staged NetworkProfile failed to parse; no worker started.
+#[cfg(feature = "v0303-app-net")]
+pub const W30_APP_NET_PROFILE_REJECTED: usize = 201;
+#[cfg(feature = "v0303-app-net")]
+pub const W30_APP_NET_ACTIVE_PEAK: usize = 202;
+#[cfg(feature = "v0303-app-net")]
+pub const W30_APP_NET_EGRESS_DENIALS: usize = 203;
+#[cfg(feature = "v0303-app-net")]
+pub const W30_APP_NET_UNAUTHORIZED: usize = 204;
+/// Backend slot releases (explicit close and owner reclaim).
+#[cfg(feature = "v0303-app-net")]
+pub const W30_APP_NET_RECLAIMS: usize = 205;
+/// 0 not applicable, 1 pending, 2 assigned, 3 failed (retry deadline spent).
+#[cfg(feature = "v0303-app-net")]
+pub const W30_APP_NET_DHCP_STATE: usize = 206;
+#[cfg(feature = "v0303-app-net")]
+pub const W30_APP_NET_QUOTA_DENIALS: usize = 207;
 #[cfg(feature = "v020-production-media-unified")]
 pub const W15_UNIFIED_SYSTEM_INODES: usize = 208;
 #[cfg(feature = "v020-production-media-unified")]

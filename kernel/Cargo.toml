@@ -111,6 +111,13 @@ v020-production-snapshot-read = ["v020-production-snapshot-catalog", "v020-produ
 v020-production-file-sessions = ["v020-production-file-read"]
 v020-production-file-volatile-write = ["v020-production-file-read"]
 v020-production-frame-pool = ["v020-production-diagnostic"]
+# V0.30.3 slice 1 (candidate, G1-pending): EL1 application TCP sockets for the
+# netconfig EL0 guest over SVC 0x46. Replaces the one-shot SEC-N Echo service
+# in this diagnostic image (the NIC is claimed once). Requires
+# CYXIA_NET_PROFILE_FILE and a prior release build of cyxia-net-user (guest).
+v0303-app-net = ["v020-production-diagnostic", "prototype-memory", "cyxia-posix/inet-sockets", "cyxia-net-transport/dhcpv4"]
+# Run the EL0 listener fixture when a host acceptance peer is supplied.
+v0303-app-net-passive-probe = ["v0303-app-net"]
 # Explicit native ABI3 role bootstrap. Never a production G0/BootEpoch claim.
 v0199-control-bringup = ["v0199-cpu0-role-selftest"]
 # Same diagnostic program inventory with the normative RAM topology; not G0.

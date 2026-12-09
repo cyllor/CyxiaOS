@@ -42,6 +42,9 @@
 //! * ACTIVE_POLL_TIMER joins the CPU0 foreground wait to its banked PPI
 //!   handler. Only that IRQ, while enabled by the waiter, may rearm it.
 //! * asm!("dsb/tlbi/ic"): bounded TLB/cache maintenance; options(nostack).
+// The app-net image replaces the Echo relay (production/net.rs is not
+// compiled); its broker helpers stay for the other diagnostic profiles.
+#![cfg_attr(feature = "v0303-app-net", allow(dead_code))]
 #[cfg(any(feature = "v020-production-authenticated-net", cyxia_resident_net))]
 #[path = "sec_n_broker/ingress.rs"]
 pub(super) mod ingress;
@@ -56,6 +59,19 @@ pub(super) mod signer;
 #[cfg(feature = "v020-production-signer-capacity")]
 #[path = "sec_n_broker/signer_capacity.rs"]
 pub(super) mod signer_capacity;
+#[cfg(feature = "v0303-app-net")]
+#[path = "sec_n_broker/app_guest.rs"]
+pub(super) mod app_guest;
+#[cfg(all(
+    feature = "v0303-app-net",
+    any(
+        cyxia_startup_catalog,
+        cyxia_resident_net,
+        feature = "v020-production-media-staging",
+        feature = "v020-production-authenticated-net"
+    )
+))]
+compile_error!("the app-net slice requires the standalone diagnostic image");
 #[cfg(all(
     feature = "v020-production-signer-capacity",
     any(
@@ -95,10 +111,16 @@ pub(crate) fn now_ns() -> u64 {
 // feature is compiled. The default kernel build never embeds it.
 #[cfg(all(
     not(cyxia_resident_net),
-    not(feature = "v020-production-signer-capacity")
+    not(feature = "v020-production-signer-capacity"),
+    not(feature = "v0303-app-net")
 ))]
 pub(crate) static GUEST_ELF: &[u8] =
     include_bytes!("../../../../target/aarch64-unknown-none/release/cyxia-local-echo");
+// The opt-in app-net image runs the netconfig EL0 guest instead of Echo
+// (cargo build --release -p cyxia-net-user --features guest
+// --target aarch64-unknown-none before this kernel feature is compiled).
+#[cfg(feature = "v0303-app-net")]
+pub(crate) static GUEST_ELF: &[u8] = include_bytes!(env!("CYXIA_APP_NET_GUEST_ELF"));
 #[cfg(feature = "v020-production-signer-capacity")]
 pub(crate) static GUEST_ELF: &[u8] = include_bytes!(
     "../../../../target/aarch64-unknown-none/release/cyxia-signer-capacity-verifier"

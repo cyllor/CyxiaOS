@@ -1,0 +1,260 @@
+{
+  "scope": "v0303-app-net-slice1 candidate (G1-pending)",
+  "gate_claims": [],
+  "qemu": "QEMU emulator version 10.2.2",
+  "not_run": {
+    "latency": "NOT_RUN (stock QEMU is functional only)",
+    "pmu": "NOT_RUN (stock QEMU is functional only)",
+    "irq_off": "NOT_RUN (stock QEMU is functional only)"
+  },
+  "guest_sha256": "bc666cdeee1180376a083ba3f3206d05973235e45076b243085ad1073da9e3ee",
+  "source_head": "35ebaba114375e730a1e0e01c7990895043629df",
+  "source_dirty": false,
+  "static": {
+    "words": {
+      "138": 1,
+      "200": 1,
+      "201": 0,
+      "202": 2,
+      "203": 1,
+      "204": 2,
+      "205": 6,
+      "206": 0,
+      "207": 1
+    },
+    "seconds": 0.9,
+    "completed": true,
+    "guest_runs": [
+      "a=1 b=0 c=0",
+      "a=2 b=2 c=0",
+      "a=4 b=0 c=0",
+      "a=5 b=0 c=0",
+      "a=3 b=0 c=0",
+      "a=6 b=0 c=0",
+      "a=7 b=0 c=0",
+      "a=8 b=0 c=0"
+    ],
+    "kernel_sha256": "0241318d79d56b1a431b6d17880dc336950ac12c4a57cb0e8106cb39d2a337ed",
+    "profile_sha256": "61a34bc1d23608e882ed779f041be0c4e9a0fb471d38018a25d6e8abc41faa78",
+    "serial_sha256": "4ee12fe4b288ddfddeec16851abc55ec8d2043cd2619ae4ffa1c22eb6f7d8071",
+    "argv_sha256": "2c6615052c10c7ee159412a17c3a559baa3217225d0a10e98092e6e58532ed81",
+    "evidence_page_sha256": "47db80e38e80ec998fb6c51fa744fe6a53d14f6319944c2f77a868e7108cdef9",
+    "host_echo": [
+      {
+        "echoed": 30,
+        "eof": true
+      },
+      {
+        "echoed": 30,
+        "eof": true
+      },
+      {
+        "echoed": 0,
+        "eof": true
+      }
+    ],
+    "host_clients": [
+      {
+        "sent_hex": "19920d6cfd4b1b28a74602affa915e6dc3723774ac54c8fda9c9866a9d89ac8a471c136f81",
+        "host_port": 59373,
+        "eof": true,
+        "reply_hex": "816f131c478aac899d6a86c9a9fdc854ac743772c36d5e91faaf0246a7281b4bfd6c0d9219"
+      },
+      {
+        "sent_hex": "706b81edc2523df360ac58d8b56d568f2c1918754db946e670a2e81a94f985a9b275fc36ddb786644c6fb564e6d9befcb050b540574335ef79d8ebfb95f6119ccc89d0008de6e52c3759c620fa6cca3f7e43c7",
+        "host_port": 59373,
+        "eof": true,
+        "reply_hex": "c7437e3fca6cfa20c659372ce5e68d00d089cc9c11f695fbebd879ef35435740b550b0fcbed9e664b56f4c6486b7dd36fc75b2a985f9941ae8a270e646b94d7518192c8f566db5d858ac60f33d52c2ed816b70"
+      }
+    ]
+  },
+  "corrupt": {
+    "words": {
+      "138": 0,
+      "200": 0,
+      "201": 1,
+      "202": 0,
+      "203": 0,
+      "204": 0,
+      "205": 0,
+      "206": 0,
+      "207": 0
+    },
+    "seconds": 0.3,
+    "completed": true,
+    "guest_runs": [],
+    "kernel_sha256": "3e017f6752491fea0585bedcfd6dff9c0abb25c2a3377782ed538c1213a26352",
+    "profile_sha256": "9f59b5b280a1826aef8af0b2fef5e0300cbfc8d1257059e8e58c99f6879c80e5",
+    "serial_sha256": "1797b061a717164bd8cfb6626648f8e762b5393670aa3f137c08790295690ca8",
+    "argv_sha256": "6f517aff953ab74d2c43892b073a82b05d04f40a1939473bee073bdaae051e33",
+    "evidence_page_sha256": "14b9e439bd1ab47e3fb7ea1a4105cd0614668e417ee3f080996337cb6b9bf885",
+    "host_echo": [],
+    "host_clients": []
+  },
+  "dhcp": {
+    "words": {
+      "138": 1,
+      "200": 1,
+      "201": 0,
+      "202": 2,
+      "203": 1,
+      "204": 2,
+      "205": 3,
+      "206": 2,
+      "207": 1
+    },
+    "seconds": 0.6,
+    "completed": true,
+    "guest_runs": [
+      "a=1 b=0 c=0",
+      "a=1 b=0 c=0",
+      "a=2 b=2 c=0",
+      "a=4 b=0 c=0",
+      "a=5 b=0 c=0",
+      "a=3 b=0 c=0",
+      "a=6 b=0 c=0",
+      "a=7 b=0 c=0"
+    ],
+    "kernel_sha256": "eda554d6208b29278cfe22a541a8ee194f6bf989b1c2e0610439f73a3476f9a2",
+    "profile_sha256": "a74f3060710b679c59e26afdd438bf12c45ef909ebf422bb7eb498f0c72a8d96",
+    "serial_sha256": "3a175749ea260c48800dcff5908817133f10274ea2fe135eff637ab7b3fe8e4a",
+    "argv_sha256": "23776d89c61fb5a7e0098b34f26db289a327554a617db8b208bcc2340ebf1c3f",
+    "evidence_page_sha256": "274794fbe0a9b4f58d4ab6a25ff5617ad1e5a0394bb5a52585052edf63c6420e",
+    "host_echo": [
+      {
+        "echoed": 30,
+        "eof": true
+      },
+      {
+        "echoed": 30,
+        "eof": true
+      },
+      {
+        "echoed": 0,
+        "eof": true
+      }
+    ],
+    "host_clients": []
+  },
+  "dhcp_isolated": {
+    "words": {
+      "138": 1,
+      "200": 1,
+      "201": 0,
+      "202": 0,
+      "203": 0,
+      "204": 2,
+      "205": 0,
+      "206": 3,
+      "207": 0
+    },
+    "seconds": 60.7,
+    "completed": true,
+    "guest_runs": [
+      "a=1 b=0 c=0",
+      "a=1 b=0 c=0",
+      "a=2 b=2 c=0",
+      "a=4 b=0 c=0",
+      "a=5 b=1 c=0",
+      "a=3 b=1 c=0",
+      "a=6 b=1 c=0",
+      "a=7 b=0 c=0"
+    ],
+    "kernel_sha256": "eda554d6208b29278cfe22a541a8ee194f6bf989b1c2e0610439f73a3476f9a2",
+    "profile_sha256": "a74f3060710b679c59e26afdd438bf12c45ef909ebf422bb7eb498f0c72a8d96",
+    "serial_sha256": "9416a43a1e04169ac3f3c9d8c12a34a0cbd4309898420cfc251bd6f5a5af1aad",
+    "argv_sha256": "b5f52ca0cf3033abffceb621cf19bd5c125662ed745de26f463a35a21ef8795c",
+    "evidence_page_sha256": "9296d8f942928d95f7bc2af2327767e479876bbfd27f071c127b41dc64cbee4c",
+    "host_echo": [],
+    "host_clients": []
+  },
+  "required_assertions": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+  ],
+  "assertions": [
+    {
+      "assertion": 1,
+      "label": "static: netconfig show matches the build-staged static profile",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "assertion": 2,
+      "label": "static: TCP echo, half-close drained by the peer, close",
+      "pass": true,
+      "detail": "peer_connections=[{'echoed': 30, 'eof': True}, {'echoed': 30, 'eof': True}, {'echoed': 0, 'eof': True}]"
+    },
+    {
+      "assertion": 3,
+      "label": "unauthorized SVC 0x46 refused, counted, nothing created",
+      "pass": true,
+      "detail": "word204=2"
+    },
+    {
+      "assertion": 4,
+      "label": "over-quota connect refused, existing stream keeps working",
+      "pass": true,
+      "detail": "word207=1 peak=2"
+    },
+    {
+      "assertion": 5,
+      "label": "AF_INET6 / SOCK_DGRAM fail with real errno (97 / 93)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "assertion": 6,
+      "label": "wrong-size net-profile.bin fails the kernel build",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "assertion": 7,
+      "label": "connect outside the egress registration refused (EACCES) and counted",
+      "pass": true,
+      "detail": "word203=1"
+    },
+    {
+      "assertion": 8,
+      "label": "corrupt-magic profile: boot continues, worker not started, rejection recorded",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "assertion": 9,
+      "label": "DHCP assigns 10.0.2.15/24 gw 10.0.2.2, then the TCP echo passes",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "assertion": 10,
+      "label": "no DHCP server: bounded retry ends failed, connect refused, boot completes",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "assertion": 11,
+      "label": "static mode: all guest commands exit as expected and NIC reset completes",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "assertion": 12,
+      "label": "EL0 bind/listen, accept two loopback host clients, replies after EOF and close",
+      "pass": true,
+      "detail": "clients=2 reclaims=6"
+    }
+  ],
+  "status": "PASS"
+}
