@@ -349,3 +349,97 @@ jobs:
           name: v0302-reference-registers-${{ github.sha }}
           path: artifacts/v0302-registers/
           retention-days: 7
+
+  app-net-optin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Guard the opt-in feature presence
+        id: feature
+        run: |
+          set -euo pipefail
+          if grep -q '^v0303-app-net = ' kernel/Cargo.toml; then
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'present=false' >> "$GITHUB_OUTPUT"
+            echo 'v0303-app-net feature absent on this branch; opt-in coverage not applicable.'
+          fi
+      - name: Install the pinned toolchain and fetch locked dependencies
+        if: steps.feature.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update \
+            --target aarch64-unknown-none-softfloat --target aarch64-unknown-none
+          if ! command -v clang >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends clang
+          fi
+          cargo fetch --locked
+      - name: Build the netconfig guest and check the opt-in kernel
+        if: steps.feature.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/v0303-app-net
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD HEAD^{tree} > artifacts/v0303-app-net/source.txt
+          rustc -vV > artifacts/v0303-app-net/toolchain.txt
+          cargo build --locked --release -p cyxia-net-user --features guest \
+            --target aarch64-unknown-none 2>&1 | tee artifacts/v0303-app-net/guest-build.log
+          python3 tools/net_profile.py --ip 10.0.2.15 --prefix 24 --gateway 10.0.2.2 \
+            --egress-ip 10.0.2.2 --egress-port 7 \
+            --out artifacts/v0303-app-net/net-profile.bin
+          CYXIA_NET_PROFILE_FILE="$PWD/artifacts/v0303-app-net/net-profile.bin" \
+            cargo check --locked -p cyxia-kernel \
+            --target aarch64-unknown-none-softfloat --features v0303-app-net \
+            2>&1 | tee artifacts/v0303-app-net/optin-check.log
+      - name: Restore previously verified emulator when available
+        if: steps.feature.outputs.present == 'true'
+        id: qemu-restore
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: '12518726246'
+          merge-multiple: true
+          run-id: '39991904741'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/qemu-restored
+      - name: Verify and unpack cached emulator
+        if: steps.feature.outputs.present == 'true' && steps.qemu-restore.outcome == 'success'
+        run: |
+          set -euo pipefail
+          echo '93630eae12d04539e5a4f2169af8c49b430fe3fd9aaf1c7282a68c798a449937  '"$RUNNER_TEMP/qemu-restored/cyxia-qemu-10.2.2.tar.gz" | sha256sum --check
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/qemu-restored/cyxia-qemu-10.2.2.tar.gz"
+          "$RUNNER_TEMP/qemu-tools/bin/qemu-system-aarch64" --version
+          echo "$RUNNER_TEMP/qemu-tools/bin" >> "$GITHUB_PATH"
+      - name: Build exact QEMU 10.2.2 when the cache is unavailable
+        if: steps.feature.outputs.present == 'true' && steps.qemu-restore.outcome != 'success'
+        run: |
+          set -o pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev ninja-build python3-venv
+          git clone --depth=1 --branch v10.2.2 --single-branch https://github.com/qemu/qemu.git "$RUNNER_TEMP/qemu-source"
+          test "$(git -C "$RUNNER_TEMP/qemu-source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          mkdir "$RUNNER_TEMP/qemu-build"
+          cd "$RUNNER_TEMP/qemu-build"
+          "$RUNNER_TEMP/qemu-source/configure" --prefix="$RUNNER_TEMP/qemu-tools" --target-list=aarch64-softmmu --without-default-features --enable-tcg --enable-pixman --enable-fdt --disable-docs --disable-werror
+          make -j4
+          make install
+          mkdir -p "$RUNNER_TEMP/qemu-tools/lib"
+          cp -L /usr/lib/x86_64-linux-gnu/libfdt.so.1 "$RUNNER_TEMP/qemu-tools/lib/"
+          "$RUNNER_TEMP/qemu-tools/bin/qemu-system-aarch64" --version
+          echo "$RUNNER_TEMP/qemu-tools/bin" >> "$GITHUB_PATH"
+      - name: Run the 12-check stock-QEMU functional acceptance
+        if: steps.feature.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          qemu-system-aarch64 --version | tee artifacts/v0303-app-net/qemu-version.txt
+          python3 tools/verify_app_net.py 2>&1 | tee artifacts/v0303-app-net/qemu-functional.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.feature.outputs.present == 'true'
+        with:
+          name: v0303-app-net-${{ github.sha }}
+          path: artifacts/v0303-app-net/
+          retention-days: 7
