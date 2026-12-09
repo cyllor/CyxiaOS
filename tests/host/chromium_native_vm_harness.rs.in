@@ -1174,12 +1174,16 @@ mod production {
             let (_, _, state) = v.states.iter().next().unwrap();
             assert!(!state.mapping.unwrap().write);
             assert_eq!(v.usage().unwrap().committed_pages, 3);
-            assert_eq!(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Mprotect {
+            // The R->RW upgrade on the live leaf now completes through a real
+            // break-before-make transition (WP-06 deferred this as NotSupported).
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Mprotect {
                 address: sandbox, length: PAGE as u64, protection: Protection::ReadWrite,
-            }), Err(linux_vm::Error::NotSupported));
-            assert_eq!(v.used, 2);
+            })), 0);
+            let (_, _, state) = v.states.iter().next().unwrap();
+            assert!(state.mapping.unwrap().write, "upgrade must republish the write bit");
+            assert_eq!(v.used, 3);
             let unmap = linux_vm::Call::Munmap { address: v.base, length: pages * PAGE as u64 };
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, unmap)), 0);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, unmap)), 0);
             assert_eq!(v.active_pages(), 0);
             assert_eq!(v.states.iter().count(), 0);
             assert!(v.tables.paths.is_empty());
@@ -1187,13 +1191,14 @@ mod production {
             EFFECTS.with(|e| {
                 let e = e.borrow();
                 assert_eq!(e.reclaimed.len(), 1);
-                assert_eq!(e.timeline.iter().filter(|v| **v == "tlbi").count(), 1);
+                // One break TLBI for the upgrade plus one for the sparse unmap.
+                assert_eq!(e.timeline.iter().filter(|v| **v == "tlbi").count(), 2);
                 assert!(e.timeline.iter().position(|v| *v == "tlbi").unwrap() < e.timeline.iter().position(|v| *v == "reclaim").unwrap());
             });
             let new = linux_mmap(sandbox, 1, Protection::ReadWrite, true);
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, new)), sandbox);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 5, new)), sandbox);
             assert_eq!(complete(v.linux_vm(SPACE, 123, 1, call)), v.base);
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, unmap)), 0);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, unmap)), 0);
             assert_eq!(v.active_pages(), 1, "old unmap replay must not remove reused VA");
         }
 
@@ -1501,6 +1506,155 @@ mod production {
             assert_eq!(v.used, 2);
             assert_eq!(v.active_pages(), 0);
             LEDGER.with(|l| assert!(l.borrow().reserved.is_empty()));
+        }
+
+        #[test]
+        fn linux_mprotect_downgrade_uses_break_before_make_and_keeps_data() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            let frame = v.states.iter().next().unwrap().2.mapping.unwrap().frame;
+            EFFECTS.with(|e| e.borrow_mut().timeline.clear());
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
+                address, length: PAGE as u64, protection: Protection::Read,
+            })), 0);
+            let mapping = v.states.iter().next().unwrap().2.mapping.unwrap();
+            assert!(!mapping.write, "downgrade must clear the write bit");
+            assert_eq!(mapping.frame.handle, frame.handle, "data frame must be retained");
+            assert_eq!(
+                v.tables.read_leaf(0).unwrap(),
+                mmu::encode_user_leaf(PhysAddr(frame.address), false, false).unwrap()
+            );
+            assert_eq!(v.permissions[0].as_ref().unwrap().at(0), Some(Protection::Read));
+            assert_eq!(v.usage().unwrap().committed_pages, 3);
+            LEDGER.with(|l| {
+                let l = l.borrow();
+                assert!(l.retained.contains(&frame.handle), "mapping reference is retained");
+                assert!(l.pins.is_empty(), "temporary break pin is released");
+            });
+            EFFECTS.with(|e| {
+                let e = e.borrow();
+                assert!(e.reclaimed.is_empty(), "downgrade must not reclaim data");
+                let barrier = e.timeline.iter().position(|v| *v == "break-barrier").unwrap();
+                let tlbi = e.timeline.iter().position(|v| *v == "tlbi").unwrap();
+                let publish = e.timeline.iter().position(|v| *v == "publish").unwrap();
+                assert!(barrier < tlbi && tlbi < publish, "break must be invalidated before make");
+            });
+        }
+
+        #[test]
+        fn linux_mprotect_upgrade_relaxes_live_leaf_without_reclaim() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::Read, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, false)));
+            let frame = v.states.iter().next().unwrap().2.mapping.unwrap().frame;
+            assert!(!v.states.iter().next().unwrap().2.mapping.unwrap().write);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
+                address, length: PAGE as u64, protection: Protection::ReadWrite,
+            })), 0);
+            let mapping = v.states.iter().next().unwrap().2.mapping.unwrap();
+            assert!(mapping.write, "upgrade must set the write bit");
+            assert_eq!(mapping.frame.handle, frame.handle);
+            assert_eq!(
+                v.tables.read_leaf(0).unwrap(),
+                mmu::encode_user_leaf(PhysAddr(frame.address), true, false).unwrap()
+            );
+            EFFECTS.with(|e| assert!(e.borrow().reclaimed.is_empty()));
+            LEDGER.with(|l| {
+                let l = l.borrow();
+                assert!(l.retained.contains(&frame.handle));
+                assert!(l.pins.is_empty());
+            });
+        }
+
+        #[test]
+        fn linux_mprotect_none_on_live_leaf_fails_closed_atomically() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            let leaf = v.tables.read_leaf(0).unwrap();
+            EFFECTS.with(|e| e.borrow_mut().timeline.clear());
+            // mapped->PROT_NONE needs a NONE-capable leaf / committed-unpublished
+            // frame state this owner cannot express without re-zeroing data.
+            assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
+                address, length: PAGE as u64, protection: Protection::None,
+            }), Err(linux_vm::Error::NotSupported));
+            assert_eq!(v.tables.read_leaf(0).unwrap(), leaf, "refusal must not break the leaf");
+            assert_eq!(v.permissions[0].as_ref().unwrap().at(0), Some(Protection::ReadWrite));
+            assert!(v.states.iter().next().unwrap().2.mapping.unwrap().write);
+            assert_eq!(v.used, 1);
+            EFFECTS.with(|e| {
+                let e = e.borrow();
+                assert!(e.reclaimed.is_empty());
+                assert!(!e.timeline.contains(&"tlbi"));
+                assert!(!e.timeline.contains(&"break-barrier"));
+            });
+        }
+
+        #[test]
+        fn linux_mprotect_mixed_range_transitions_only_live_leaves() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 4, Protection::ReadWrite, false)));
+            for page in [1, 3] {
+                assert!(v.fault(SPACE, &current_fault(&v, address + page * PAGE as u64, true)));
+            }
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
+                address, length: 4 * PAGE as u64, protection: Protection::Read,
+            })), 0);
+            for page in 0..4 {
+                assert_eq!(v.permissions[0].as_ref().unwrap().at(page), Some(Protection::Read));
+            }
+            for page in [1, 3] {
+                assert!(!v.states.get(0, page).unwrap().mapping.unwrap().write);
+            }
+            assert!(v.states.get(0, 0).is_none());
+            assert!(v.states.get(0, 2).is_none());
+            assert_eq!(v.states.iter().count(), 2);
+            // An unbacked page still read-faults under the new permission.
+            assert!(v.fault(SPACE, &current_fault(&v, address, false)));
+            assert!(!v.states.get(0, 0).unwrap().mapping.unwrap().write);
+        }
+
+        #[test]
+        fn linux_mprotect_live_leaf_preflight_denial_is_atomic() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            let leaf = v.tables.read_leaf(0).unwrap();
+            EFFECTS.with(|e| e.borrow_mut().admission_error = Some(SvcError::Busy));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
+                address, length: PAGE as u64, protection: Protection::Read,
+            }), Err(linux_vm::Error::Again));
+            assert_eq!(v.tables.read_leaf(0).unwrap(), leaf);
+            assert_eq!(v.permissions[0].as_ref().unwrap().at(0), Some(Protection::ReadWrite));
+            assert!(v.states.iter().next().unwrap().2.mapping.unwrap().write);
+            assert_eq!(v.used, 1);
+            EFFECTS.with(|e| {
+                let e = e.borrow();
+                assert!(e.reclaimed.is_empty());
+                assert!(!e.timeline.contains(&"break-barrier"));
+            });
+        }
+
+        #[test]
+        fn linux_mprotect_live_leaf_replay_and_conflict_keep_request_key() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            let protect = linux_vm::Call::Mprotect { address, length: PAGE as u64, protection: Protection::Read };
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, protect)), 0);
+            assert_eq!(v.used, 2);
+            EFFECTS.with(|e| e.borrow_mut().timeline.clear());
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, protect)), 0);
+            assert_eq!(v.used, 2);
+            EFFECTS.with(|e| {
+                let e = e.borrow();
+                assert!(!e.timeline.contains(&"break-barrier"));
+                assert!(!e.timeline.contains(&"tlbi"));
+            });
+            let different = linux_vm::Call::Mprotect { address, length: PAGE as u64, protection: Protection::ReadWrite };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, different), Err(linux_vm::Error::Exists));
+            assert_eq!(v.permissions[0].as_ref().unwrap().at(0), Some(Protection::Read));
         }
     }
 }
