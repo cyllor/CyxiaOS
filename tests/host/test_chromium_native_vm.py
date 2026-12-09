@@ -241,6 +241,9 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "native_sparse_retirement_preserves_unexpected_leaf_fail_stop_and_bounded_work",
             "browser_completion_reserve_tracks_extents_and_keeps_final_unmap_capacity",
             "native_owner_budget_denials_precede_admission_and_frame_allocation",
+            "linux_mmap_and_protection_changes_consume_native_metadata_admission",
+            "linux_decoder_rejections_never_reach_the_native_owner",
+            "linux_pending_unmap_retains_request_id_across_retries_and_replay",
         ):
             self.assertIn(f"::{case} ... ok", result.stdout)
 

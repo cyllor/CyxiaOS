@@ -100,6 +100,163 @@ fn compiled_core_geometry_matches_python_trial() {
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("test result: ok", run.stdout)
 
+    def test_compiled_candidate_modules_match_python(self):
+        """Compile the real ProcessLayout/ASLR/budget candidates and bind them
+        to the Python host checker. Runs the modules' own bounded unit tests as
+        well; this is compiled-source evidence, not target PTE/runtime proof."""
+        import shutil
+        core = ROOT / "crates/kernel-core/src/security/memory"
+        placement_dir = ROOT / "crates/kernel-core/src/control_plane/pie_image_v0199"
+        # The test functions are appended to `tree`; the module tree itself is
+        # materialized as a real directory layout below so file-based submodules
+        # (virtual_ranges/tests.rs, placement/geometry_tests.rs) resolve.
+        tree = ""
+
+        def pairs(name):
+            candidate = layout.process_layout_candidate(name)
+            return ",".join(f'("{r["purpose"]}",{r["range"][0]}u64,{r["range"][1]}u64)'
+                            for r in candidate["regions"])
+
+        policy = layout.aslr_policy()
+        tree += '''
+#[test]
+fn compiled_process_layout_matches_python_candidate() {
+    use security::memory::browser_layout::{ProcessClass, ProcessLayout, Purpose};
+    fn name(p: Purpose) -> &'static str {
+        match p {
+            Purpose::Reserved => "reserved",
+            Purpose::ImageLoader => "image-loader",
+            Purpose::Libc => "libc",
+            Purpose::JitCode => "jit-code",
+            Purpose::PointerTables => "pointer-tables",
+            Purpose::V8Reservation => "v8-reservation",
+            Purpose::Anonymous => "anonymous",
+            Purpose::File => "file",
+            Purpose::SharedIpc => "shared-ipc",
+            Purpose::ThreadStacks => "thread-stacks",
+            Purpose::MainStack => "main-stack",
+        }
+    }
+    let host: &[(&str, u64, u64)] = &[HOST_PAIRS];
+    let service: &[(&str, u64, u64)] = &[SERVICE_PAIRS];
+    for (class, expected) in [(ProcessClass::V8Host, host), (ProcessClass::Service, service)] {
+        let actual = ProcessLayout::candidate(class);
+        actual.validate().unwrap();
+        assert_eq!(actual.regions().len(), expected.len());
+        for (region, (purpose, start, end)) in actual.regions().iter().zip(expected) {
+            assert_eq!(name(region.purpose), *purpose);
+            assert_eq!((region.range.start, region.range.end), (*start, *end));
+        }
+    }
+    assert_eq!(ProcessLayout::candidate(ProcessClass::V8Host).v8(),
+               Some(security::memory::browser_layout::BrowserLayout::trial_v1().v8()));
+    assert_eq!(ProcessLayout::candidate(ProcessClass::Service).v8(), None);
+}
+
+#[test]
+fn compiled_aslr_constants_match_python_policy() {
+    use security::memory::virtual_ranges as vr;
+    use control_plane::pie_image_v0199::placement as pl;
+    assert_eq!(vr::MAX_ASLR_ATTEMPTS, PY_MAX);
+    assert_eq!(vr::MIN_ASLR_DISTINCT_DRAWS, PY_MIN_DRAW);
+    assert_eq!(vr::MIN_ASLR_SLOTS, PY_MIN_SLOTS);
+    assert_eq!(pl::MAX_RANDOM_ATTEMPTS, PY_MAX);
+    assert_eq!(pl::MIN_ASLR_DISTINCT_DRAWS, PY_MIN_DRAW);
+    assert_eq!(pl::MIN_ASLR_PLACEMENT_SLOTS, PY_MIN_SLOTS);
+}
+
+#[test]
+fn compiled_randomized_fit_fails_closed_and_never_falls_back() {
+    use security::memory::virtual_ranges::{first_fit, randomized_fit, VirtualReservation};
+    let d = |w: u64| w.to_le_bytes();
+    let empty: [Option<VirtualReservation<2>>; 0] = [];
+    assert_eq!(randomized_fit(16, 4, 4, &[d(0), d(1)], &empty), Ok(0));
+    assert_eq!(randomized_fit(16, 4, 4, &[], &empty), Err(security::Error::Exhausted));
+    assert_eq!(randomized_fit(16, 4, 4, &[d(0)], &empty), Err(security::Error::Exhausted));
+    assert_eq!(randomized_fit(16, 4, 4, &[d(1); 16], &empty), Err(security::Error::Exhausted));
+    assert_eq!(randomized_fit(4, 4, 4, &[d(0), d(1)], &empty), Err(security::Error::Exhausted));
+    let regions = [Some(VirtualReservation::<2>::new(0, 8).unwrap())];
+    assert_eq!(randomized_fit(16, 4, 4, &[d(0), d(2)], &regions), Ok(8));
+    assert_eq!(randomized_fit(16, 4, 4, &[d(0), d(1)], &regions), Err(security::Error::Exhausted));
+    assert_eq!(first_fit(16, 4, &empty), Ok(0));
+}
+
+#[test]
+fn compiled_placement_aslr_fails_closed_on_zero_entropy() {
+    use control_plane::pie_image_v0199::placement::{
+        select_anonymous_region, select_anonymous_region_aslr, AnonymousGeometry,
+    };
+    let d = |w: u64| w.to_le_bytes();
+    assert_eq!(select_anonymous_region_aslr(&[d(0), d(1)], AnonymousGeometry::BrowserTrial256GiBV1),
+               Err(control_plane::Error::Exhausted));
+    assert_eq!(select_anonymous_region_aslr(&[], AnonymousGeometry::BrowserTrial256GiBV1),
+               Err(control_plane::Error::Exhausted));
+    let legacy = select_anonymous_region_aslr(&[d(0), d(1)], AnonymousGeometry::Legacy2MiB).unwrap();
+    assert_eq!(legacy.base(), 64u64 << 30);
+    assert_eq!(select_anonymous_region_aslr(&[d(0)], AnonymousGeometry::Legacy2MiB),
+               Err(control_plane::Error::Exhausted));
+    assert!(select_anonymous_region(&[d(0)], AnonymousGeometry::BrowserTrial256GiBV1).is_ok());
+}
+
+#[test]
+fn compiled_virtual_only_budget_admits_browser_scale_without_physical() {
+    use control_plane::Identity;
+    use security::memory::vm_budget::{Limits, Usage, VmBudget};
+    let owner = Identity { id: 7, generation: 9 };
+    let limits = Limits { virtual_pages: (256u64 << 30) / 4096, committed_pages: 16,
+                          page_table_pages: 123, metadata_bytes: 32 * 1024 };
+    let budget = VmBudget::new(owner, limits).unwrap();
+    let current = Usage { virtual_pages: 0, committed_pages: 8, page_table_pages: 5,
+                          metadata_bytes: 32 * 1024 };
+    let next = budget.preflight(owner, current, Usage::virtual_only((256u64 << 30) / 4096)).unwrap();
+    assert_eq!(next.virtual_pages, (256u64 << 30) / 4096);
+    assert_eq!(next.committed_pages, 8);
+    assert_eq!(next.page_table_pages, 5);
+}
+'''
+        tree = (tree.replace("HOST_PAIRS", pairs("v8-host"))
+                    .replace("SERVICE_PAIRS", pairs("service"))
+                    .replace("PY_MAX", str(policy["max_attempts"]))
+                    .replace("PY_MIN_DRAW", str(policy["min_distinct_draws"]))
+                    .replace("PY_MIN_SLOTS", str(policy["min_placement_slots"])))
+        with tempfile.TemporaryDirectory(prefix="cyx-browser-candidate-") as folder:
+            src = Path(folder) / "src"
+            (src / "security" / "memory" / "virtual_ranges").mkdir(parents=True)
+            (src / "control_plane" / "pie_image_v0199" / "placement").mkdir(parents=True)
+            (src / "security.rs").write_text(
+                "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\n"
+                "pub enum Error { Invalid, Unauthorized, Stale, Capacity, Exhausted, Busy, Conflict, Unknown }\n"
+                "pub mod memory;\n")
+            (src / "security" / "memory.rs").write_text(
+                "pub const PAGE_SIZE: u64 = 4096;\n"
+                "pub mod browser_layout;\npub mod vm_budget;\npub mod virtual_ranges;\n")
+            mem = src / "security" / "memory"
+            for name in ("browser_layout.rs", "vm_budget.rs", "virtual_ranges.rs"):
+                shutil.copy(core / name, mem / name)
+            shutil.copy(core / "virtual_ranges" / "tests.rs", mem / "virtual_ranges" / "tests.rs")
+            (src / "control_plane.rs").write_text(
+                "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\n"
+                "pub struct Identity { pub id: u64, pub generation: u64 }\n"
+                "impl Identity { pub fn valid(self) -> bool { self.id != 0 && self.generation != 0 } }\n"
+                "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\n"
+                "pub enum Error { Invalid, Busy, Stale, Expired, Denied, Exhausted, NotReady, Clock }\n"
+                "pub mod pie_image_v0199;\n")
+            (src / "control_plane" / "pie_image_v0199.rs").write_text(
+                "pub use super::Error;\npub const PAGE_BYTES: u64 = 4096;\n"
+                "pub const ROLE_STACK_BYTES: usize = 32 * 1024;\npub mod placement;\n")
+            pie = src / "control_plane" / "pie_image_v0199"
+            shutil.copy(placement_dir / "placement.rs", pie / "placement.rs")
+            shutil.copy(placement_dir / "placement" / "geometry_tests.rs",
+                        pie / "placement" / "geometry_tests.rs")
+            (src / "lib.rs").write_text("#![allow(dead_code)]\nmod control_plane;\nmod security;\n" + tree)
+            rustc = os.environ.get("RUSTC", str(RUST_BIN / "rustc"))
+            built = subprocess.run([rustc, "--edition=2024", "--test", str(src / "lib.rs"),
+                                    "-o", str(Path(folder) / "tests")], env=env(), capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            run = subprocess.run([str(Path(folder) / "tests"), "--nocapture"], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("test result: ok", run.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

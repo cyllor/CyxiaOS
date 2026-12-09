@@ -1,7 +1,38 @@
-//! Bounded RAMFS rename adapter; CPU0 serializes validation and publication.
+//! Bounded RAMFS and descriptor-path adapters; CPU0 serializes publication.
 use super::{Errno, FileSystem, Runner};
 
 impl Runner {
+    /// The explicit Bash stream-dup profile is consulted only by Linux calls.
+    /// None means normal RAMFS lookup; a reserved path error never falls through.
+    pub(super) fn descriptor_path_open(
+        &mut self,
+        fs: &FileSystem,
+        path: &str,
+        flags: u32,
+    ) -> Option<Result<i32, Errno>> {
+        self.process.open_descriptor_path(fs, path, flags)
+    }
+
+    pub(super) fn descriptor_path_stat(
+        &self,
+        fs: &FileSystem,
+        path: &str,
+        follow: bool,
+    ) -> Option<Result<cyxia_posix::FileInfo, Errno>> {
+        self.process
+            .descriptor_path_node(fs, path)
+            .map(|node| node?.stat(follow, |fd| self.descriptor_stat(fs, fd)))
+    }
+
+    pub(super) fn descriptor_path_access(
+        &self,
+        fs: &FileSystem,
+        path: &str,
+        mode: u64,
+    ) -> Option<Result<(), Errno>> {
+        self.process.access_descriptor_path(fs, path, mode)
+    }
+
     pub(super) fn symlink_at(
         &mut self,
         fs: &mut FileSystem,
@@ -15,9 +46,15 @@ impl Runner {
         let name_len = self.path(name_address, &mut name)?;
         let target = core::str::from_utf8(&target[..target_len]).map_err(|_| Errno::Inval)?;
         let name = core::str::from_utf8(&name[..name_len]).map_err(|_| Errno::Inval)?;
+        if cyxia_posix::devfd::reserved(name) {
+            return Err(Errno::Rofs);
+        }
         let link = self
             .process
             .path_at_with_follow(fs, directory, name, false)?;
+        if cyxia_posix::devfd::reserved(link.as_str()) {
+            return Err(Errno::Rofs);
+        }
         if self.readonly_asset(link).is_some() {
             return Err(Errno::Exist);
         }
@@ -45,10 +82,44 @@ impl Runner {
         let mut target = [0; cyxia_ai_fs::PATH_BYTES];
         let length = self.path(name_address, &mut name)?;
         let name = core::str::from_utf8(&name[..length]).map_err(|_| Errno::Inval)?;
+        // musl ttyname_r uses this exact descriptor link, then verifies stat.
+        // Only live PTY slaves in the global device scope are exposed here;
+        // this does not create procfs, process-memory links, or reopen aliases.
+        if let Some(number) = name.strip_prefix("/proc/self/fd/") {
+            if !self.process.is_global_root()
+                || number.is_empty()
+                || !number.bytes().all(|b| b.is_ascii_digit())
+            {
+                return Err(Errno::Noent);
+            }
+            let descriptor = number.parse::<i32>().map_err(|_| Errno::Noent)?;
+            let handle = self.process.pty(descriptor)?.ok_or(Errno::Noent)?;
+            if handle & 1 == 0 {
+                return Err(Errno::Noent);
+            }
+            let owner = self.process.backend_owner(descriptor)?;
+            let index = super::pty::inspect(|p| p.index(owner, handle))?;
+            super::pty::inspect(|p| p.slave_info(index))?;
+            let mut target = *b"/dev/pts/0";
+            target[9] = b'0' + index as u8;
+            let length = (size as usize).min(target.len());
+            self.copy_to(output, &target[..length])?;
+            return Ok(length as u64);
+        }
+        if let Some(node) = self.process.descriptor_path_node(fs, name) {
+            return Err(match node? {
+                cyxia_posix::devfd::Node::Directory => Errno::Inval,
+                cyxia_posix::devfd::Node::Descriptor(_) => Errno::Opnotsupp,
+            });
+        }
         let capacity = (size as usize).min(target.len());
         let link = self
             .process
             .path_at_with_follow(fs, directory, name, false)?;
+        if let Some(info) = self.pty_path_stat(link.as_str()) {
+            info?;
+            return Err(Errno::Inval);
+        }
         if link.as_str() == "/dev/null" || self.readonly_asset(link).is_some() {
             return Err(Errno::Inval);
         }
@@ -134,18 +205,21 @@ impl Runner {
         let mut new = [0; cyxia_ai_fs::PATH_BYTES];
         let old_len = self.path(old_name, &mut old)?;
         let new_len = self.path(new_name, &mut new)?;
-        let from = self.process.path_at_with_follow(
-            fs,
-            old_fd,
-            core::str::from_utf8(&old[..old_len]).map_err(|_| Errno::Inval)?,
-            false,
-        )?;
-        let to = self.process.path_at_with_follow(
-            fs,
-            new_fd,
-            core::str::from_utf8(&new[..new_len]).map_err(|_| Errno::Inval)?,
-            false,
-        )?;
+        let old_name = core::str::from_utf8(&old[..old_len]).map_err(|_| Errno::Inval)?;
+        let new_name = core::str::from_utf8(&new[..new_len]).map_err(|_| Errno::Inval)?;
+        if cyxia_posix::devfd::reserved(old_name) || cyxia_posix::devfd::reserved(new_name) {
+            return Err(Errno::Rofs);
+        }
+        let from = self
+            .process
+            .path_at_with_follow(fs, old_fd, old_name, false)?;
+        let to = self
+            .process
+            .path_at_with_follow(fs, new_fd, new_name, false)?;
+        if cyxia_posix::devfd::reserved(from.as_str()) || cyxia_posix::devfd::reserved(to.as_str())
+        {
+            return Err(Errno::Rofs);
+        }
         if super::ROOT_FILES
             .iter()
             .any(|(path, _)| *path == from.as_str() || *path == to.as_str())

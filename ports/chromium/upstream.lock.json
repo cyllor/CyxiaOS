@@ -7,7 +7,7 @@
     "version": "v0.30.3",
     "browser_plan_revision": "0.2",
     "commit": "6c3899fc0e9536d385507f19fbfa556a02b74888",
-    "path": "docs/design/v0.30.3/05_\u6d4f\u89c8\u5668\u79fb\u690d/CyxiaOS-V0.30.3-Browser-Port-Plan.md"
+    "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md"
   },
   "target": {
     "os": "linux",
@@ -131,7 +131,7 @@
   },
   "source_inventory": {
     "path": "source_inventory.json",
-    "sha256": "e7827d9598e96793b71ac8e93fb4c97f4a37979ca24911adab7df106f6dad6a3"
+    "sha256": "4a73b93a1b662b1fb950cf1a21b2b848688730cdd4ef546d551f5f34d1fc78f3"
   },
   "validation_scope": {
     "source_hashes": "VERIFIED",
@@ -161,7 +161,7 @@
   },
   "sandbox_profiles": {
     "path": "sandbox_profiles.json",
-    "sha256": "07d059921e9a1fad4be408da9af983f9fd2b5ed43fa30af7628070ab49b5e96f",
+    "sha256": "1c01ed3e9162d29a23411284bea8887bf5b51e773af458a752536fcc045468e6",
     "default_build_plan_profile": "upstream-linux-arm64",
     "experimental_profile": "cyxiaos-arm64-small-va"
   }

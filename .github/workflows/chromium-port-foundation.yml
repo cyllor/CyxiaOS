@@ -55,6 +55,9 @@ on:
       - 'kernel/Cargo.toml'
       - 'crates/kernel-core/src/security/syscall_binding*'
       - 'crates/kernel-core/src/security/syscall_binding/**'
+      - 'crates/kernel-core/src/security/process_templates.rs'
+      - 'crates/kernel-core/src/security/inheritance_matrix.rs'
+      - 'crates/kernel-core/src/security/abi_bridge_matrix.rs'
       - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
       - 'kernel/src/arch/aarch64/production/role_loader.rs'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
@@ -84,6 +87,7 @@ on:
       - 'tools/test_verify_chromium_window_native.py'
       - 'tools/verify_chromium_retirement_native.py'
       - 'tools/test_verify_chromium_retirement_native.py'
+      - 'tools/verify_chromium_b1_cases.py'
       - 'tools/verify_v020_signed_resident.py'
       - 'vendor/**'
       - 'tools/qmp_stdio.py'
@@ -153,6 +157,9 @@ on:
       - 'kernel/Cargo.toml'
       - 'crates/kernel-core/src/security/syscall_binding*'
       - 'crates/kernel-core/src/security/syscall_binding/**'
+      - 'crates/kernel-core/src/security/process_templates.rs'
+      - 'crates/kernel-core/src/security/inheritance_matrix.rs'
+      - 'crates/kernel-core/src/security/abi_bridge_matrix.rs'
       - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
       - 'kernel/src/arch/aarch64/production/role_loader.rs'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
@@ -182,6 +189,7 @@ on:
       - 'tools/test_verify_chromium_window_native.py'
       - 'tools/verify_chromium_retirement_native.py'
       - 'tools/test_verify_chromium_retirement_native.py'
+      - 'tools/verify_chromium_b1_cases.py'
       - 'tools/verify_v020_signed_resident.py'
       - 'vendor/**'
       - 'tools/qmp_stdio.py'
@@ -224,6 +232,7 @@ jobs:
           git rev-parse HEAD HEAD^{tree} > artifacts/chromium-ci/source.txt
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tests.host.test_chromium_port tests.host.test_chromium_va_layout \
+            tests.host.test_chromium_compile_receipt \
             tools.test_v19_native_security_source \
             2>&1 | tee artifacts/chromium-ci/python-tests.log
       - name: Fetch fixed source files and apply the real patch
@@ -320,13 +329,13 @@ jobs:
           RUSTC="$(rustup which rustc)" CYX_NATIVE_VM_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/native-vm" \
             python3 -B -m unittest -v tests.host.test_chromium_native_vm \
             2>&1 | tee artifacts/chromium-ci/native-vm.log
-      - name: Execute the production table owner with the canonical FrameMeta ledger
+      - name: Execute the production table owner with the canonical FrameMeta ledger (WP-05)
         run: |
           set -euo pipefail
           RUSTC="$(rustup which rustc)" CYX_PAGE_TABLE_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/page-tables" \
             python3 -B -m unittest -v tests.host.test_chromium_page_tables \
             2>&1 | tee artifacts/chromium-ci/page-tables.log
-      - name: Execute the maintenance protocol with bounded hardware seams
+      - name: Execute the maintenance protocol with bounded hardware seams (WP-05)
         run: |
           set -euo pipefail
           RUSTC="$(rustup which rustc)" CYX_WINDOW_MAINTENANCE_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/window-maintenance" \
@@ -340,6 +349,83 @@ jobs:
           RUSTC="$(rustup which rustc)" python3 -B -m unittest -v \
             tests.host.test_chromium_browser_vm tests.host.test_chromium_linux_vm \
             2>&1 | tee artifacts/chromium-ci/browser-linux-vm.log
+      # WP-09 is the sole CI aggregation point for the parallel gap-register
+      # lanes (docs/implementation/v0303-chromium-gap-register.md §5). The
+      # modules below are the register's declared paths; the lanes land in
+      # parallel worktrees and this workflow merges last (§6), so every
+      # referenced module must exist by the time this runs. A missing module
+      # fails the step closed. Workflow existence is never PASS evidence:
+      # each lane binds its own validation.json/raw-evidence to an exact
+      # commit/tree (verification_plan result_binding_required).
+      # Lane -> step map for the register's declared paths:
+      #   WP-01 -> "WP-01 binding freshness regression" below.
+      #   WP-02 -> "WP-02 B0 profile binding candidates" below.
+      #   WP-03 -> "WP-03 JIT write inventory and source preparation" below
+      #            (tests/host/test_chromium_jit_inventory.py over
+      #            ports/chromium/jit_write_inventory.json); tools/chromium_port.py
+      #            and tests/host/test_chromium_port.py run in "Bind source and
+      #            test source preparation"; slice fetch/prepare/postimage run in
+      #            "Fetch fixed source files and apply the real patch".
+      #   WP-04 -> va_layout/browser_vm host steps above.
+      #   WP-05 -> "(WP-05)" page-table and window-maintenance host steps above
+      #            (harnesses + test_chromium_page_tables/test_chromium_window_maintenance);
+      #            tools/check_chromium_window_maintenance.py runs in native-build
+      #            "Check linked maintenance transitions and terminal vectors (WP-05
+      #            checker)" and inside the window/retirement QMP oracles; the
+      #            window_selftest/window_maintenance target fixtures run in the
+      #            native-window QEMU matrix.
+      #   WP-06 -> native_vm/linux_vm host steps above + linux-vm compile profiles.
+      #   WP-07 -> "WP-07 sandbox templates, inheritance and ABI bridge matrices".
+      #   WP-08 -> "WP-08 publication/retirement protocol unit regression" below
+      #            (asid_retirement.rs/transitions.rs); oracle units in "Reject
+      #            invalid native-window evidence and exercise QMP pipe deadlines";
+      #            dense/retirement.rs/.S QEMU matrix in native-window.
+      #   WP-09 -> docs/implementation/evidence/chromium-*-r8/r9 bindings; this
+      #            workflow never substitutes for that evidence.
+      #   WP-10 -> "WP-10 B1 case judges and negative controls" below.
+      # WP-03/05/08 were still in parallel worktrees when this aggregation was
+      # written; the coordinator merges WP-09 last. If the final integration tip
+      # changes window/retirement sources, the r8/r9 matrices must be re-run and
+      # re-bound to that exact commit/tree before delivery.
+      - name: WP-01 binding freshness regression
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_binding_freshness \
+            2>&1 | tee artifacts/chromium-ci/binding-freshness.log
+      - name: WP-02 B0 profile binding candidates
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_profile_bindings \
+            2>&1 | tee artifacts/chromium-ci/profile-bindings.log
+      - name: WP-03 JIT write inventory and source preparation
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_jit_inventory \
+            2>&1 | tee artifacts/chromium-ci/jit-inventory.log
+      - name: WP-08 publication/retirement protocol unit regression
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p cyxia-kernel-core --features v0302-candidate \
+            --lib security::memory::asid_retirement \
+            2>&1 | tee artifacts/chromium-ci/wp08-asid-retirement.log
+          cargo test --locked --offline -p cyxia-kernel-core --features v0302-candidate \
+            --lib security::memory::transitions \
+            2>&1 | tee artifacts/chromium-ci/wp08-transitions.log
+      - name: WP-07 sandbox templates, inheritance and ABI bridge matrices
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_process_templates \
+            2>&1 | tee artifacts/chromium-ci/process-templates.log
+      - name: WP-10 B1 case judges and negative controls
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_b1_judges \
+            2>&1 | tee artifacts/chromium-ci/b1-judges.log
       - name: Reject invalid native-window evidence and exercise QMP pipe deadlines
         run: |
           set -euo pipefail
@@ -601,11 +687,18 @@ jobs:
           python3 -B - <<'PY_CHECK_FIXTURE'
           import json
           from pathlib import Path
+          # The sibling .json is stdout summary, not the full fixture receipt.
           fixture = json.loads(Path('artifacts/chromium-native/file-owner-fixture/receipt.json').read_text())
-          if (fixture['status'] != 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'
-                  or not fixture['with_task_services'] or not fixture['with_file_owner']
-                  or fixture['lifecycle_package_signature'] != 'NOT_CREATED'
-                  or fixture['boot_authorized'] or fixture['guest_execution']):
+          if (not isinstance(fixture, dict)
+                  or type(fixture.get('schema_version')) is not int
+                  or fixture.get('schema_version') != 1
+                  or fixture.get('status') != 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'
+                  or fixture.get('with_task_services') is not True
+                  or fixture.get('with_file_owner') is not True
+                  or fixture.get('lifecycle_package_signature') != 'NOT_CREATED'
+                  or fixture.get('boot_authorized') is not False
+                  or fixture.get('boot_image_created') is not False
+                  or fixture.get('guest_execution') is not False):
               raise ValueError('Linux VM compilation requires the bounded compile-only task/file fixture')
           PY_CHECK_FIXTURE
           for profile in linux-vm linux-vm-kaslr; do
@@ -709,7 +802,7 @@ jobs:
               'target_runtime': 'NOT_RUN', 'formal_gate_status_changed': False}, indent=2) + '\n')
           PY_CHECK_PROCESS
           sha256sum "$process_output/kernel.elf" > "$process_output/elf.sha256"
-      - name: Check linked maintenance transitions and terminal vectors
+      - name: Check linked maintenance transitions and terminal vectors (WP-05 checker)
         run: |
           set -euo pipefail
           python3 -B tools/chromium_window_maintenance_ci.py \

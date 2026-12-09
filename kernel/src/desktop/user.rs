@@ -25,19 +25,40 @@ pub(crate) mod capacity;
 #[path = "user/event.rs"]
 mod event;
 #[cfg(feature = "ported")]
+#[path = "user/exec_staging.rs"]
+mod exec_staging;
+#[cfg(feature = "ported")]
 #[path = "user/files.rs"]
 mod files;
 #[cfg(feature = "ported")]
+#[path = "user/inet.rs"]
+mod inet;
+#[cfg(feature = "ported")]
+#[path = "user/itimer.rs"]
+mod itimer;
+#[cfg(feature = "ported")]
 #[path = "user/linux.rs"]
 mod linux;
+#[cfg(feature = "openssh-server")]
+#[path = "user/linux_inet.rs"]
+mod linux_inet;
 #[path = "user/objects.rs"]
 mod objects;
 #[cfg(feature = "ported")]
 #[path = "user/pipes.rs"]
 mod pipes;
 #[cfg(feature = "ported")]
+#[path = "user/process_groups.rs"]
+mod process_groups;
+#[cfg(feature = "ported")]
+#[path = "user/process_lifecycle.rs"]
+mod process_lifecycle;
+#[cfg(feature = "ported")]
 #[path = "user/pty.rs"]
 mod pty;
+#[cfg(feature = "ported")]
+#[path = "user/seccomp.rs"]
+mod seccomp;
 #[cfg(feature = "ported")]
 #[path = "user/shared_memory.rs"]
 mod shared_memory;
@@ -132,9 +153,10 @@ enum Wait {
     Signal,
     #[cfg(feature = "ported")]
     Child {
-        pid: i32,
+        target: cyxia_posix::process_identity::WaitTarget,
         status: u64,
         nonblock: bool,
+        options: u32,
     },
     #[cfg(feature = "ported")]
     Futex {
@@ -185,7 +207,13 @@ struct Runner {
     #[cfg(feature = "ported")]
     linux: bool,
     #[cfg(feature = "ported")]
+    identity: Option<cyxia_posix::process_identity::Identity>,
+    #[cfg(feature = "ported")]
+    real_timer: cyxia_posix::itimer::Timer,
+    #[cfg(feature = "ported")]
     tee_stderr: bool,
+    #[cfg(feature = "openssh-server")]
+    network_authority: crate::network::NativeNetAuthority,
     thread: Thread,
     #[cfg(feature = "ported")]
     threads: threads::Group,
@@ -219,7 +247,13 @@ impl Runner {
             #[cfg(feature = "ported")]
             linux: false,
             #[cfg(feature = "ported")]
+            identity: None,
+            #[cfg(feature = "ported")]
+            real_timer: cyxia_posix::itimer::Timer::new(),
+            #[cfg(feature = "ported")]
             tee_stderr: false,
+            #[cfg(feature = "openssh-server")]
+            network_authority: crate::network::NativeNetAuthority::None,
             thread: Thread::new(),
             #[cfg(feature = "ported")]
             threads: threads::Group::new(),
@@ -301,6 +335,8 @@ impl Runner {
         if self.status.state.active() {
             return Err(Errno::Busy);
         }
+        #[cfg(feature = "ported")]
+        let identity = cyxia_posix::process_identity::Identity::session_leader(pid)?;
         #[cfg(target_arch = "x86_64")]
         if !capacity::thread_available() {
             return Err(Errno::Again);
@@ -311,6 +347,11 @@ impl Runner {
             self.pending_spawn = None;
             self.pending_signal = None;
             self.threads.reset();
+            self.real_timer = cyxia_posix::itimer::Timer::new();
+        }
+        #[cfg(feature = "openssh-server")]
+        {
+            self.network_authority = crate::network::NativeNetAuthority::None;
         }
         self.thread.reset();
         let objects = objects::table().snapshot();
@@ -394,6 +435,10 @@ impl Runner {
         self.thread.context.set_argument(0, 2);
         self.thread.context.set_argument(1, argv);
         self.process = Process::new(objects::table(), pid).expect("preflighted stdio capacity");
+        #[cfg(feature = "ported")]
+        {
+            self.identity = Some(identity);
+        }
         self.started = now();
         self.thread.ready_since = self.started;
         self.test_lifetime = lifetime;
@@ -476,6 +521,10 @@ impl Runner {
         self.status.state = state;
         self.status.code = code;
         self.status.free_pages = ledger.snapshot().free;
+        // Keep scalar PID/group/session metadata until the supervisor freezes
+        // the terminal child receipt. This grants no execution or resources:
+        // every registry operation distinguishes active runners from receipts,
+        // and start() replaces the tombstone only after publication.
         #[cfg(target_arch = "x86_64")]
         capacity::threads_released(threads_released);
     }
@@ -558,6 +607,15 @@ impl Runner {
     ) -> Result<u64, Errno> {
         #[cfg(feature = "ported")]
         if self.linux {
+            // The protected personality selects this branch before any Linux
+            // number is interpreted. Seccomp sees raw registers before ABI
+            // rewrites, replay/OFD checks, observations or syscall effects.
+            if let Some(result) = self.seccomp_entry(fs, ledger, ipc) {
+                return result;
+            }
+            if let Some(result) = self.seccomp_control() {
+                return result;
+            }
             objects::table().observe_filesystem(fs);
             // Readiness only made the context runnable. Validate the saved
             // OFD generation now, immediately before the actual syscall replay;
@@ -565,10 +623,20 @@ impl Runner {
             let binding = self.thread.retry_descriptor.take();
             self.thread.retry_syscall = false;
             if let Some((descriptor, identity)) = binding {
-                self.process
-                    .validate_description_identity(descriptor, identity)?;
+                if let Err(error) = self
+                    .process
+                    .validate_description_identity(descriptor, identity)
+                {
+                    self.thread.pty_read = None;
+                    return Err(error);
+                }
+            } else {
+                self.thread.pty_read = None;
             }
             let result = self.linux_syscall(fs, ledger, ipc);
+            if !self.thread.retry_syscall {
+                self.thread.pty_read = None;
+            }
             objects::table().observe_filesystem(fs);
             #[cfg(feature = "abi-trace")]
             if self.status.pid > 1 {
@@ -781,7 +849,15 @@ impl Runner {
             return;
         }
         #[cfg(feature = "ported")]
-        if self.linux && thread.signals.ready() {
+        if self.linux
+            && thread.signals.ready()
+            // Registry operations are atomic syscalls, not interruptible I/O.
+            // Their one CPU0 service turn completes before a caught signal is
+            // delivered, instead of inventing EINTR for getpgid/setpgid.
+            && !(matches!(wait, Wait::Spawn)
+                && matches!(self.pending_spawn, Some(spawn::Request::Identity(request))
+                    if request.tid == thread.tid))
+        {
             // The disposition may change before delivery. Save a replayable
             // context here and decide SA_RESTART when building the handler frame.
             if thread.signal_wait_restartable() {
@@ -968,6 +1044,8 @@ impl Runner {
             },
         };
         if ready {
+            #[cfg(feature = "ported")]
+            self.thread_at_mut(slot).restore_poll_mask();
             self.finish_wake(slot, time);
         }
     }
@@ -1116,6 +1194,10 @@ impl Runner {
                     break;
                 }
             }
+            #[cfg(feature = "ported")]
+            if self.threads.shared.job.stopped() {
+                break;
+            }
             #[cfg(target_arch = "aarch64")]
             let root = &self.l1 as *const Table as u64 - super::HIGH;
             #[cfg(target_arch = "x86_64")]
@@ -1212,7 +1294,37 @@ impl Supervisor {
     // on the foreground dispatch stack while unrelated user syscalls execute.
     #[inline(never)]
     fn launch_executable(&mut self, name: &str, fs: &mut FileSystem) -> Result<usize, Errno> {
-        let image_name = if matches!(name, "x11-interactive" | "x11-demo") {
+        let openssh_probe_case: Option<&[u8]> = match name {
+            "openssh-probe-fork-exec" => Some(b"fork-exec"),
+            "openssh-probe-scm-rights" => Some(b"scm-rights"),
+            "openssh-probe-random" => Some(b"random"),
+            "openssh-probe-tcp-listen" => Some(b"tcp-listen"),
+            "openssh-probe-credentials" => Some(b"credentials"),
+            "openssh-probe-chroot" => Some(b"chroot"),
+            "openssh-probe-rlimit" => Some(b"rlimit"),
+            "openssh-probe-seccomp" => Some(b"seccomp"),
+            _ => None,
+        };
+        let bash_probe_case: Option<&[u8]> = match name {
+            "bash-probe-fork" => Some(b"fork-wait"),
+            "bash-probe-exec" => Some(b"exec"),
+            "bash-probe-cloexec" => Some(b"cloexec"),
+            "bash-probe-ofd" => Some(b"ofd"),
+            "bash-probe-pipe" => Some(b"pipe"),
+            "bash-probe-signal" => Some(b"signal"),
+            _ => None,
+        };
+        let image_name = if openssh_probe_case.is_some() {
+            "openssh-probe"
+        } else if matches!(name, "sshd-version" | "sshd-check" | "sshd-foreground") {
+            "sshd"
+        } else if name == "ssh-keygen-test" {
+            "ssh-keygen"
+        } else if bash_probe_case.is_some() {
+            "bash-probe"
+        } else if name == "bash-smoke" {
+            "bash"
+        } else if matches!(name, "x11-interactive" | "x11-demo") {
             "x11-probe"
         } else if name == "egl-x11-probe" {
             "egl-probe"
@@ -1283,9 +1395,38 @@ impl Supervisor {
         // Read-only boot assets retain their bytes in kernel ROM mappings.
         // Directories use the real RAM filesystem and its ordinary AI admission.
         let mut directories = Process::empty(objects::table(), 0);
-        for path in ["/dev", "/tmp", "/var", "/var/log"] {
+        for path in ["/dev", "/dev/pts", "/tmp", "/var", "/var/log"] {
             if !ROOT_FILES.iter().any(|(file, _)| *file == path) {
-                match directories.mkdir(fs, path, if path == "/dev" { 0o755 } else { 0o777 }) {
+                match directories.mkdir(
+                    fs,
+                    path,
+                    if path.starts_with("/dev") {
+                        0o755
+                    } else {
+                        0o777
+                    },
+                ) {
+                    Ok(()) | Err(Errno::Exist) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        if name == "sshd-foreground" {
+            // The ordinary constructor's umask made /tmp 0755. This trusted
+            // service fixture needs a shared sticky directory, without
+            // following a replacement symlink or changing another owner's
+            // directory. Keep normal process DAC and umask unchanged.
+            let tmp = cyxia_ai_fs::Path::resolve(cyxia_ai_fs::Path::ROOT, "/tmp")?;
+            let entry = fs.stat(tmp)?;
+            if entry.kind != cyxia_ai_fs::Kind::Directory {
+                return Err(Errno::Notdir);
+            }
+            if entry.uid != 0 || entry.gid != 0 {
+                return Err(Errno::Perm);
+            }
+            directories.chmod_resolved(fs, tmp, 0o1777)?;
+            for path in ["/run", "/var/empty"] {
+                match directories.mkdir(fs, path, 0o755) {
                     Ok(()) | Err(Errno::Exist) => {}
                     Err(error) => return Err(error),
                 }
@@ -1354,6 +1495,66 @@ impl Supervisor {
         let runner = &mut self.runners[slot];
         let owner = runner.lease.ok_or(Errno::Io)?.0;
         let normal_argv: &[&[u8]] = &[path.as_bytes()];
+        let openssh_probe_argv: &[&[u8]] = &[
+            path.as_bytes(),
+            b"--case",
+            openssh_probe_case.unwrap_or(b""),
+            b"--self",
+            b"/bin/openssh-probe",
+        ];
+        let sshd_version_argv: &[&[u8]] = &[path.as_bytes(), b"-V"];
+        // Diagnostic entry points never start a listener. A test key is created
+        // only inside a fresh guest, outside the immutable deployment catalog.
+        let sshd_check_argv: &[&[u8]] = &[
+            path.as_bytes(),
+            b"-t",
+            b"-f",
+            b"/etc/ssh/sshd_config",
+            b"-h",
+            b"/ssh-test/hostkey",
+        ];
+        let sshd_foreground_argv: &[&[u8]] = &[
+            path.as_bytes(),
+            b"-D",
+            b"-e",
+            b"-f",
+            b"/etc/ssh/sshd_config",
+            b"-h",
+            b"/ssh-test/hostkey",
+        ];
+        let ssh_keygen_test_argv: &[&[u8]] = &[
+            path.as_bytes(),
+            b"-q",
+            b"-t",
+            b"ed25519",
+            b"-N",
+            b"",
+            b"-f",
+            b"/ssh-test/hostkey",
+        ];
+        let bash_probe_argv: &[&[u8]] = &[
+            path.as_bytes(),
+            b"--case",
+            bash_probe_case.unwrap_or(b""),
+            b"--self",
+            b"/bin/bash-probe",
+        ];
+        let bash_smoke_argv: &[&[u8]] = &[
+            path.as_bytes(),
+            b"--noprofile",
+            b"--norc",
+            b"/tests/bash/run.sh",
+        ];
+        let bash_smoke_environment: &[&[u8]] = &[
+            b"PATH=",
+            b"LC_ALL=C",
+            b"LANG=C",
+            b"TZ=UTC",
+            b"TERM=dumb",
+            b"HOME=/bwork/home",
+            b"TMPDIR=/bwork/tmp",
+            b"CYX_BASH=/bin/bash",
+        ];
         let legacy_environment: &[&[u8]] = &[
             b"PATH=/bin",
             b"LANG=C",
@@ -1515,7 +1716,22 @@ impl Supervisor {
             &plan,
             super::exec_memory::StackInput {
                 random,
-                argv: if matches!(
+                credentials: *runner.process.credentials(),
+                argv: if openssh_probe_case.is_some() {
+                    openssh_probe_argv
+                } else if name == "sshd-version" {
+                    sshd_version_argv
+                } else if name == "sshd-check" {
+                    sshd_check_argv
+                } else if name == "sshd-foreground" {
+                    sshd_foreground_argv
+                } else if name == "ssh-keygen-test" {
+                    ssh_keygen_test_argv
+                } else if bash_probe_case.is_some() {
+                    bash_probe_argv
+                } else if name == "bash-smoke" {
+                    bash_smoke_argv
+                } else if matches!(
                     name,
                     "fsync-verify"
                         | "fsync-root"
@@ -1573,7 +1789,9 @@ impl Supervisor {
                 } else {
                     normal_argv
                 },
-                envp: if matches!(
+                envp: if name == "bash-smoke" {
+                    bash_smoke_environment
+                } else if matches!(
                     image_name,
                     "cosmic-settings-daemon"
                         | "cosmic-notifications"
@@ -1613,7 +1831,18 @@ impl Supervisor {
         process_arch::make_writable(runner.arena.base_ptr() as u64, CODE_BYTES)?;
         runner.arena.clear();
         runner.thread.context = Context::initialize(plan.entry, sp, true)?;
+        runner.process.enable_linux_credentials();
         runner.linux = true;
+        #[cfg(feature = "openssh-server")]
+        {
+            // Only this trusted immutable-image entry grants network authority.
+            // Linux UID 0 and subsequent user-selected exec paths cannot grant it.
+            runner.network_authority = match name {
+                "openssh-probe-tcp-listen" => crate::network::NativeNetAuthority::LoopbackProbe,
+                "sshd-foreground" => crate::network::NativeNetAuthority::SshServer,
+                _ => crate::network::NativeNetAuthority::None,
+            };
+        }
         // Observability: tee cosmic-comp stderr to serial so session-child blocks
         // are visible (its stderr is otherwise piped to launch_pad). Demo unaffected.
         runner.tee_stderr = cfg!(feature = "cosmic-session") && image_name == "cosmic-comp";
@@ -1651,7 +1880,7 @@ impl Supervisor {
             .ok_or(Errno::Overflow)?;
         #[cfg(target_arch = "x86_64")]
         self.runners[slot].space.bind(slot, pid);
-        self.runners[slot].start(
+        let started = self.runners[slot].start(
             mode,
             if native { SERVICES } else { IMAGE },
             pid,
@@ -1659,7 +1888,18 @@ impl Supervisor {
             native,
             &mut self.ledger,
             attempt,
-        )?;
+        );
+        if let Err(error) = started {
+            // A failed publication can retain code aliases, an admitted lease
+            // and descriptor owners. Returning an ordinary error would leave
+            // the slot/PID reusable and overwrite that custody on the next
+            // launch. Until a durable quarantine owner exists, stop here.
+            assert!(
+                self.runners[slot].lease.is_none(),
+                "failed process publication retains custody: {error:?}"
+            );
+            return Err(error);
+        }
         self.occupied_runners |= 1 << slot;
         let owner = self.runners[slot].lease.ok_or(Errno::Io)?.0;
         self.runners[slot].heap.bind(slot, owner);
@@ -1748,25 +1988,26 @@ impl Supervisor {
         #[cfg(feature = "ported")]
         {
             self.collect_children();
-            // The bounded PTY queue carries only validated controlling-owner
-            // PIDs. No IRQ delivers a signal or accesses a user context.
+            // The bounded PTY queue carries the terminal's protected session
+            // and foreground group. Deliver to every member of that session;
+            // no IRQ accesses a user context or infers group IDs from PIDs.
             for _ in 0..16 {
-                let Some((pid, signal)) = pty::take_signal() else {
+                let Some((session, group, signal)) = pty::take_group_signal() else {
                     break;
                 };
-                if let Some(runner) = self
-                    .runners
-                    .iter_mut()
-                    .find(|r| r.status.pid == pid && r.status.state.active())
-                {
-                    let _ = runner.threads.shared.pending.raise(
-                        &runner.threads.shared.actions,
+                for runner in self.runners.iter_mut().filter(|r| {
+                    r.status.state.active()
+                        && r.linux
+                        && r.identity.is_some_and(|identity| {
+                            identity.session() == session && identity.group() == group
+                        })
+                }) {
+                    let _ = runner.raise_process_signal(
                         u32::from(signal),
                         cyxia_posix::signal::Info {
                             code: 128,
                             ..cyxia_posix::signal::Info::EMPTY
                         },
-                        false,
                     );
                 }
             }
@@ -1824,10 +2065,14 @@ impl Supervisor {
         let time_ns = now_ns();
         let time = time_ns / 1_000_000;
         #[cfg(feature = "ported")]
+        self.refresh_job_control(true);
+        #[cfg(feature = "ported")]
         objects::table().expire_timers(|| time_ns);
         #[cfg(feature = "graphics")]
         self.poll_display(time);
         for runner in &mut self.runners {
+            #[cfg(feature = "ported")]
+            runner.poll_itimer(time_ns);
             runner.prepare_threads(time, &mut self.ipc);
         }
         let candidates = core::array::from_fn::<_, SLOTS, _>(|i| {
@@ -1940,6 +2185,8 @@ impl Supervisor {
     }
 }
 pub fn poll(shell: &mut cyxia_shell::Shell, out: &mut impl Write) {
+    #[cfg(feature = "openssh-server")]
+    inet::turn();
     // CPU0 owns all process services and backing. Only owned architectural
     // Context+ProcessSpace jobs cross to APs, and the whole phase is drained
     // before this service accesses user memory or process metadata again.
@@ -1984,6 +2231,29 @@ pub fn object_status(out: &mut impl Write) {
     )
     .unwrap();
     writeln!(out, "ANCILLARY_OBJECTS messages={} references={} staged_messages={} inflight_messages={} staged_refs={} inflight_refs={} capacity_messages={} capacity_references={} backing=BOOTSTRAP policy=AI_DIRECT model=8193\r", s.staged_messages + s.inflight_messages, s.staged_references + s.inflight_references, s.staged_messages, s.inflight_messages, s.staged_references, s.inflight_references, cyxia_posix::ancillary::MESSAGES, cyxia_posix::ancillary::REFERENCES).unwrap();
+    #[cfg(feature = "ported")]
+    {
+        let p = pty::snapshot();
+        writeln!(
+            out,
+            "PTY_OBJECTS live={} endpoints={} sessions={} pending_signals={} free={} capacity={}\r",
+            p.live,
+            p.endpoints,
+            p.sessions,
+            p.pending_signals,
+            p.free,
+            cyxia_posix::pty::PTYS
+        )
+        .unwrap();
+    }
+    #[cfg(feature = "openssh-server")]
+    match crate::network::status() {
+        Ok(net) => writeln!(out,
+            "OPENSSH_NETWORK initialized={} physical={} endpoints={} active={} pending={} draining={} denied={} turns={} frames={} owner=COMPAT_FOREGROUND\r",
+            net.initialized, net.physical, net.endpoints, net.active, net.pending,
+            net.draining, net.denied, net.turns, net.frames).unwrap(),
+        Err(error) => writeln!(out, "OPENSSH_NETWORK unavailable={error:?}\r").unwrap(),
+    }
 }
 /// Compact read-only foreground snapshot, separate from the full system dump.
 pub fn object_details(out: &mut impl Write) {

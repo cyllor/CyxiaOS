@@ -302,13 +302,23 @@ mod production {
             core::mem::offset_of!(Backing, stack_middle), core::mem::offset_of!(Backing, image_leaf),
             core::mem::offset_of!(Backing, stack_leaf)].map(|offset| pa(storage.cast::<u8>().wrapping_add(offset)).0)
     }
+    // Host observation registry for the WP-05 control-table seal. The real
+    // broadcast tlbi is a seam; registering pages only widens what the seam
+    // snapshots, it does not replace any production check or alias access.
+    thread_local! { static CONTROL_PAGES: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) }; }
+    fn observe_control_pages(pages: &[u64]) { CONTROL_PAGES.with(|c| *c.borrow_mut() = pages.to_vec()); }
     fn tlbi() {
-        let aliases = (0..BUSINESS_CORES).map(backing)
+        let mut aliases: Vec<(u64, u64, u64)> = (0..BUSINESS_CORES).map(backing)
             .chain([addr_of_mut!(task_services::CHILD_BACKING), file_owner::backing()])
             .flat_map(table_addresses).map(|address| {
                 let pair = alias_pointers(address);
                 (address, unsafe { pair.0.read_volatile() }, unsafe { pair.1.unwrap().read_volatile() })
             }).collect();
+        for address in CONTROL_PAGES.with(|c| c.borrow().clone()) {
+            let pair = alias_pointers(address);
+            aliases.push((address, unsafe { pair.0.read_volatile() },
+                unsafe { pair.1.map(|p| p.read_volatile()).unwrap_or(0) }));
+        }
         effects(|e| e.events.push(Event::AllInvalidate { aliases }));
     }
     fn zero(address: u64) -> Result<(), SvcError> {
@@ -371,6 +381,7 @@ mod production {
                 captured_root: 0, capture_mode: CaptureMode::Normal,
             }));
             unsafe { addr_of_mut!(task_services::CHILD_BACKING).write(Backing::ZERO) };
+            CONTROL_PAGES.with(|c| c.borrow_mut().clear());
             EPOCH.store(0, Ordering::Relaxed); PUBLISHED.store(0, Ordering::Relaxed); SLOT.store(0, Ordering::Relaxed);
             for active in &ACTIVE { active.store(0, Ordering::Relaxed); }
             for stopped in &STOPPED_ROOTS { stopped.store(0, Ordering::Relaxed); }
@@ -946,6 +957,255 @@ mod production {
             Ok((crate::HIGH + leaf + 511 * 8) as usize));
         assert_eq!(crate::machine::window_path::observe_entry(root, middle, leaf, 512), Err(SvcError::Invalid));
         assert!(events().is_empty());
+    }
+
+    // ---- WP-05 control-table write-protection migration (opt-in candidate) ----
+    // Pure geometry/identity predicates execute on any host; the seal and
+    // protected-edit behavior below additionally need the sparse Linux backing.
+    fn control_boot_anchors() -> fixed_tables::control::BootAnchors {
+        let low_l1 = RAM_BASE + 6 * 1024 * 1024;
+        let dev_l2 = RAM_BASE + 7 * 1024 * 1024;
+        fixed_tables::control::BootAnchors { low_l1, ram_l3: dev_l2 + 2 * PAGE as u64, ro_end: dev_l2 }
+    }
+    fn control_boot_pages() -> [u64; 5] {
+        fixed_tables::control::boot_pages(control_boot_anchors()).unwrap()
+    }
+
+    #[test]
+    fn control_boot_pages_derive_exact_layout_and_reject_bad_anchors() {
+        let anchors = control_boot_anchors();
+        let low = anchors.low_l1; let dev = anchors.ro_end;
+        assert_eq!(fixed_tables::control::boot_pages(anchors).unwrap(),
+            [low, low + PAGE as u64, low + 2 * PAGE as u64, dev, dev + PAGE as u64]);
+        let mut bad = anchors; bad.ro_end = dev + PAGE as u64;
+        assert_eq!(fixed_tables::control::boot_pages(bad), Err(SvcError::Unauthorized));
+        for bad in [
+            fixed_tables::control::BootAnchors { low_l1: low + 1, ..anchors },
+            fixed_tables::control::BootAnchors { low_l1: RAM_BASE - PAGE as u64, ..anchors },
+            fixed_tables::control::BootAnchors { low_l1: KERNEL_POOL_END, ..anchors },
+            fixed_tables::control::BootAnchors { ram_l3: anchors.ram_l3 + 1, ..anchors },
+            fixed_tables::control::BootAnchors { low_l1: u64::MAX, ..anchors },
+        ] {
+            assert!(fixed_tables::control::boot_pages(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn control_role_table_pages_geometry_and_bounds() {
+        let base = RAM_BASE + 8 * 1024 * 1024;
+        let roles = 8usize;
+        assert_eq!(fixed_tables::control::role_table_pages(base, 0, roles).unwrap(),
+            [base, base + PAGE as u64, base + 2 * PAGE as u64]);
+        let last = fixed_tables::control::role_table_pages(base, roles - 1, roles).unwrap();
+        assert_eq!(last[0], base + (roles - 1) as u64 * 3 * PAGE as u64);
+        for bad in [
+            (base, roles, roles),
+            (base, 0, 0),
+            (base + 1, 0, roles),
+            (RAM_BASE - PAGE as u64, 0, roles),
+            (KERNEL_POOL_END, 0, roles),
+            (KERNEL_POOL_END - PAGE as u64, 0, roles),
+        ] {
+            assert!(fixed_tables::control::role_table_pages(bad.0, bad.1, bad.2).is_err());
+        }
+    }
+
+    #[test]
+    fn control_seal_breaks_then_makes_all_aliases_with_two_invalidations() {
+        let _memory = Memory::new();
+        let pages = control_boot_pages();
+        observe_control_pages(&pages);
+        for &p in &pages { assert_eq!(alias_value(p), Some(p | DIRECT_FLAGS)); }
+        assert_eq!(fixed_tables::control::seal_pages(&pages), Ok(()));
+        let trace = events();
+        assert_eq!(trace.len(), 2, "one break and one make broadcast invalidation");
+        for (phase, event) in trace.iter().enumerate() {
+            let Event::AllInvalidate { aliases } = event else { panic!("unexpected seal effect") };
+            for &p in &pages {
+                let (_, direct, image) = aliases.iter().find(|a| a.0 == p).unwrap();
+                let expected = if phase == 0 { 0 } else { p | DIRECT_FLAGS | (1 << 7) };
+                assert_eq!((*direct, *image), (expected, expected), "both aliases complete each seal phase");
+            }
+        }
+        for &p in &pages { assert_eq!(alias_value(p), Some(p | DIRECT_FLAGS | (1 << 7))); }
+    }
+
+    #[test]
+    fn control_seal_is_one_shot_via_rw_preflight() {
+        let _memory = Memory::new();
+        let pages = control_boot_pages();
+        observe_control_pages(&pages);
+        assert_eq!(fixed_tables::control::seal_pages(&pages), Ok(()));
+        effects(|e| e.events.clear());
+        assert_eq!(fixed_tables::control::seal_pages(&pages), Err(SvcError::Unauthorized));
+        assert!(events().is_empty(), "already-sealed set must not re-invalidate");
+        for &p in &pages { assert_eq!(alias_value(p), Some(p | DIRECT_FLAGS | (1 << 7))); }
+    }
+
+    #[test]
+    fn control_seal_preflight_rejects_any_non_rw_alias_without_writes() {
+        let _memory = Memory::new();
+        let pages = control_boot_pages();
+        observe_control_pages(&pages);
+        for &p in &pages {
+            for image in [false, true] {
+                for bad in [0, p | DIRECT_FLAGS | (1 << 7), (p + PAGE as u64) | DIRECT_FLAGS,
+                    (p | DIRECT_FLAGS) ^ (1 << 53)] {
+                    set_one_alias(p, image, bad);
+                    let before = effects(|e| (e.aliases.clone(), e.image_aliases.clone()));
+                    assert_eq!(fixed_tables::control::seal_pages(&pages), Err(SvcError::Unauthorized));
+                    assert!(events().is_empty(), "failed preflight must not invalidate");
+                    assert_eq!(effects(|e| (e.aliases.clone(), e.image_aliases.clone())), before,
+                        "failed preflight must not partially write an alias");
+                    set_alias(p, p | DIRECT_FLAGS);
+                }
+            }
+        }
+        assert_eq!(fixed_tables::control::seal_pages(&pages), Ok(()));
+    }
+
+    #[test]
+    fn control_boot_seal_requires_cpu0() {
+        let _memory = Memory::new();
+        let anchors = control_boot_anchors();
+        observe_control_pages(&control_boot_pages());
+        for slot in [1usize, 2, 3, usize::MAX] {
+            SLOT.store(slot, Ordering::Relaxed);
+            assert_eq!(fixed_tables::control::seal_boot_with_anchors(anchors), Err(SvcError::Unauthorized));
+            assert!(events().is_empty());
+        }
+        SLOT.store(0, Ordering::Relaxed);
+        assert_eq!(fixed_tables::control::seal_boot_with_anchors(anchors), Ok(()));
+    }
+
+    #[test]
+    fn control_role_root_edit_uses_protected_static_window() {
+        let _memory = Memory::new();
+        let base = RAM_BASE + 8 * 1024 * 1024;
+        let roles = 8usize;
+        set_alias(base, base | DIRECT_FLAGS | (1 << 7));
+        let result = unsafe {
+            fixed_tables::control::with_role_root_entry(base, 0, roles, 3, |entry| entry.compare_replace(0, 0x1234))
+        };
+        assert_eq!(result, Ok(()));
+        assert_eq!(word(base, 3), 0x1234);
+        let trace = events();
+        assert!(trace.iter().any(|e| matches!(e, Event::WindowOpen(a, i) if *a == base && *i == 3)));
+        assert!(trace.iter().any(|e| matches!(e, Event::WindowClose(a, i) if *a == base && *i == 3)));
+        assert!(windows_closed());
+    }
+
+    // ---- WP-05 RAM-mapping (direct-map L3) write-protection migration ----
+    fn control_ram_anchors() -> fixed_tables::control::BootAnchors {
+        let ram_l3 = RAM_BASE + 10 * 1024 * 1024;
+        fixed_tables::control::BootAnchors {
+            low_l1: RAM_BASE + 6 * 1024 * 1024,
+            ram_l3,
+            ro_end: ram_l3 - 2 * PAGE as u64,
+        }
+    }
+
+    #[test]
+    fn control_ram_mapping_pages_derive_exact_array_and_reject_bad_anchors() {
+        let anchors = control_ram_anchors();
+        let pages = fixed_tables::control::ram_mapping_pages(anchors).unwrap();
+        let count = ((USER_RAM_END - RAM_BASE) / (2 * 1024 * 1024)) as usize;
+        assert_eq!(pages.len(), count);
+        assert_eq!(pages[0], anchors.ram_l3);
+        assert_eq!(pages[1], anchors.ram_l3 + PAGE as u64);
+        assert_eq!(pages[count - 1], anchors.ram_l3 + (count - 1) as u64 * PAGE as u64);
+        for bad in [
+            fixed_tables::control::BootAnchors { ram_l3: anchors.ram_l3 + 1, ..anchors },
+            fixed_tables::control::BootAnchors { ram_l3: RAM_BASE - PAGE as u64, ..anchors },
+            fixed_tables::control::BootAnchors { ram_l3: KERNEL_POOL_END, ..anchors },
+            fixed_tables::control::BootAnchors { ram_l3: KERNEL_POOL_END - PAGE as u64, ..anchors },
+            fixed_tables::control::BootAnchors { ram_l3: u64::MAX, ..anchors },
+        ] {
+            assert!(fixed_tables::control::ram_mapping_pages(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn control_ram_mapping_entry_maps_exact_page_and_index() {
+        let anchors = control_ram_anchors();
+        assert_eq!(fixed_tables::control::ram_mapping_entry(anchors, RAM_BASE),
+            Ok((anchors.ram_l3, 0)));
+        assert_eq!(fixed_tables::control::ram_mapping_entry(anchors, RAM_BASE + 511 * PAGE as u64),
+            Ok((anchors.ram_l3, 511)));
+        assert_eq!(fixed_tables::control::ram_mapping_entry(anchors, RAM_BASE + 512 * PAGE as u64),
+            Ok((anchors.ram_l3 + PAGE as u64, 0)));
+        let last = USER_RAM_END - PAGE as u64;
+        let entry = ((last - RAM_BASE) / PAGE as u64) as usize;
+        assert_eq!(fixed_tables::control::ram_mapping_entry(anchors, last),
+            Ok((anchors.ram_l3 + (entry / 512) as u64 * PAGE as u64, entry % 512)));
+        for bad in [RAM_BASE + 1, RAM_BASE - PAGE as u64, USER_RAM_END, u64::MAX] {
+            assert!(fixed_tables::control::ram_mapping_entry(anchors, bad).is_err());
+        }
+    }
+
+    #[test]
+    fn control_ram_mapping_seal_breaks_then_makes_with_two_invalidations() {
+        let _memory = Memory::new();
+        let anchors = control_ram_anchors();
+        let pages = fixed_tables::control::ram_mapping_pages(anchors).unwrap();
+        observe_control_pages(&pages);
+        for &p in &pages { assert_eq!(alias_value(p), Some(p | DIRECT_FLAGS)); }
+        assert_eq!(fixed_tables::control::seal_ram_mapping_with_anchors(anchors), Ok(()));
+        let trace = events();
+        assert_eq!(trace.len(), 2, "one break and one make broadcast invalidation");
+        for (phase, event) in trace.iter().enumerate() {
+            let Event::AllInvalidate { aliases } = event else { panic!("unexpected seal effect") };
+            for &p in &pages {
+                let (_, direct, image) = aliases.iter().find(|a| a.0 == p).unwrap();
+                let expected = if phase == 0 { 0 } else { p | DIRECT_FLAGS | (1 << 7) };
+                assert_eq!((*direct, *image), (expected, expected), "both aliases complete each seal phase");
+            }
+        }
+        for &p in &pages { assert_eq!(alias_value(p), Some(p | DIRECT_FLAGS | (1 << 7))); }
+    }
+
+    #[test]
+    fn control_ram_mapping_seal_requires_cpu0() {
+        let _memory = Memory::new();
+        let anchors = control_ram_anchors();
+        observe_control_pages(&fixed_tables::control::ram_mapping_pages(anchors).unwrap());
+        for slot in [1usize, 2, 3, usize::MAX] {
+            SLOT.store(slot, Ordering::Relaxed);
+            assert_eq!(fixed_tables::control::seal_ram_mapping_with_anchors(anchors), Err(SvcError::Unauthorized));
+            assert!(events().is_empty());
+        }
+        SLOT.store(0, Ordering::Relaxed);
+        assert_eq!(fixed_tables::control::seal_ram_mapping_with_anchors(anchors), Ok(()));
+    }
+
+    #[test]
+    fn control_ram_mapping_seal_is_one_shot_via_rw_preflight() {
+        let _memory = Memory::new();
+        let anchors = control_ram_anchors();
+        let pages = fixed_tables::control::ram_mapping_pages(anchors).unwrap();
+        observe_control_pages(&pages);
+        assert_eq!(fixed_tables::control::seal_ram_mapping_with_anchors(anchors), Ok(()));
+        effects(|e| e.events.clear());
+        assert_eq!(fixed_tables::control::seal_ram_mapping_with_anchors(anchors), Err(SvcError::Unauthorized));
+        assert!(events().is_empty(), "already-sealed array must not re-invalidate");
+    }
+
+    #[test]
+    fn control_ram_mapping_entry_edit_uses_protected_static_window() {
+        let _memory = Memory::new();
+        let anchors = control_ram_anchors();
+        let physical = RAM_BASE + 3 * PAGE as u64;
+        let (page, index) = fixed_tables::control::ram_mapping_entry(anchors, physical).unwrap();
+        set_alias(page, page | DIRECT_FLAGS | (1 << 7));
+        let result = unsafe {
+            fixed_tables::control::with_ram_mapping_entry(anchors, physical, |entry| entry.compare_replace(0, 0x5678))
+        };
+        assert_eq!(result, Ok(()));
+        assert_eq!(word(page, index), 0x5678);
+        let trace = events();
+        assert!(trace.iter().any(|e| matches!(e, Event::WindowOpen(a, i) if *a == page && *i == index)));
+        assert!(trace.iter().any(|e| matches!(e, Event::WindowClose(a, i) if *a == page && *i == index)));
+        assert!(windows_closed());
     }
 
     #[test]

@@ -22,6 +22,7 @@
 //! operation. Missing evidence retains the obligation for this object's whole
 //! lifetime. A new request may not overwrite an incomplete or completed one.
 
+use super::transitions::{CodeState, Publication, TransitionPage, TransitionRequest};
 use super::{Error, PAGE_SIZE};
 
 /// Protected identity of one admitted address-space/ASID incarnation.
@@ -217,6 +218,317 @@ impl<const N: usize> Retirement<N> {
 
     pub fn invalidated_mask(&self) -> u64 {
         self.invalidated_mask
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WP-08 CANDIDATE full code-object lifecycle (BR-17 / BA-02 native side).
+//
+// Composes the §5.3.2 chain WRITABLE_NX → WRITE_SEALED → PUBLISHING →
+// EXECUTABLE → RETIRING → RETIRED by delegating to the TWO existing owners:
+//   * publication/descriptor direction -> `transitions::Publication` (which
+//     binds the `TransitionPage` descriptor record), and
+//   * retirement direction -> the `Retirement` owner above.
+// It creates no second physical ledger: the canonical FrameMeta ledger remains
+// the single physical authority, and actual frame release still goes through
+// `Retirement::ensure_reclaim` exactly as the native dense fixture does.
+//
+// The reference/result counters below are bounded LOGICAL obligations in the
+// same style as `memory::Shootdown` (references/pins/dma_inflight). They model
+// "页/对象退休与结果/收据义务分别证明" — page/object retirement and the
+// result/receipt obligations are discharged separately. They are not physical
+// accounting and never replace FrameMeta.
+//
+// CANDIDATE / NOT_RUN boundary: host bookkeeping only. No target JIT run, no
+// physical cache evidence, no real core migration. Frozen design read-only.
+// ---------------------------------------------------------------------------
+
+/// Independent logical obligations that must be discharged separately from the
+/// CPU/ASID retirement proof before a code object's frames may be reclaimed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RetirementObligations {
+    pub mapping_refs: u16,
+    pub pin_refs: u16,
+    pub dma_inflight: u16,
+    pub result_receipts: u16,
+}
+
+impl RetirementObligations {
+    fn discharged(self) -> bool {
+        self.mapping_refs == 0
+            && self.pin_refs == 0
+            && self.dma_inflight == 0
+            && self.result_receipts == 0
+    }
+}
+
+/// Candidate full-lifecycle tracker for one code object generation. See the
+/// section note: it delegates to the existing publication and retirement owners
+/// and adds only bounded logical obligation bookkeeping.
+#[must_use = "retain this lifecycle and its canonical frame references until checked retirement"]
+pub struct CodeLifecycle<const N: usize> {
+    publication: Publication<N>,
+    retirement: Retirement<N>,
+    obligations: RetirementObligations,
+    retirement_started: bool,
+    retired: bool,
+}
+
+impl<const N: usize> CodeLifecycle<N> {
+    /// Admit a code object bound to an already-authorized address-space owner.
+    /// Grants no authority; the adapter supplies the real admission evidence.
+    pub fn new(
+        binding: Binding,
+        object_generation: u64,
+        authorization_generation: u64,
+        no_executable_alias: bool,
+        obligations: RetirementObligations,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            publication: Publication::admit(
+                binding.space_id,
+                object_generation,
+                authorization_generation,
+                no_executable_alias,
+            )?,
+            retirement: Retirement::new(binding)?,
+            obligations,
+            retirement_started: false,
+            retired: false,
+        })
+    }
+
+    pub fn state(&self) -> CodeState {
+        if self.retired {
+            CodeState::Retired
+        } else if self.retirement_started {
+            CodeState::Retiring
+        } else {
+            self.publication.state()
+        }
+    }
+
+    pub fn publication(&self) -> &Publication<N> {
+        &self.publication
+    }
+
+    pub fn retirement(&self) -> &Retirement<N> {
+        &self.retirement
+    }
+
+    pub fn obligations(&self) -> RetirementObligations {
+        self.obligations
+    }
+
+    fn pre_retirement(&self) -> Result<(), Error> {
+        if self.retirement_started || self.retired {
+            return Err(Error::Busy);
+        }
+        Ok(())
+    }
+
+    pub fn seal(&mut self, content_generation: u64) -> Result<(), Error> {
+        self.pre_retirement()?;
+        self.publication.seal(content_generation)
+    }
+
+    pub fn begin_publish(
+        &mut self,
+        page: &mut TransitionPage,
+        cpu: usize,
+        owner_cpu_generation: u64,
+        sequence: &mut u64,
+        request: TransitionRequest,
+        request_id: u64,
+        target_generations: [u64; N],
+    ) -> Result<(), Error> {
+        self.pre_retirement()?;
+        self.publication.begin_publish(
+            page,
+            cpu,
+            owner_cpu_generation,
+            sequence,
+            request,
+            request_id,
+            target_generations,
+        )
+    }
+
+    pub fn revoke_write_aliases(&mut self) -> Result<(), Error> {
+        self.pre_retirement()?;
+        self.publication.revoke_write_aliases()
+    }
+
+    pub fn ack_published(
+        &mut self,
+        request_id: u64,
+        cpu: usize,
+        cpu_generation: u64,
+    ) -> Result<(), Error> {
+        self.pre_retirement()?;
+        self.publication
+            .ack_published(request_id, cpu, cpu_generation)
+    }
+
+    pub fn complete_publication(
+        &mut self,
+        request_id: u64,
+        authorization_generation: u64,
+    ) -> Result<(), Error> {
+        self.pre_retirement()?;
+        self.publication
+            .complete_publication(request_id, authorization_generation)
+    }
+
+    pub fn begin_rewrite(&mut self, entries_closed: bool) -> Result<(), Error> {
+        self.pre_retirement()?;
+        self.publication.begin_rewrite(entries_closed)
+    }
+
+    /// BR-26 migration re-ACK. Delegates to the publication owner only; the
+    /// retirement owner and the cumulative logical obligations are untouched, so
+    /// migration never resets accumulated budget/obligation state (BP-T26-03).
+    pub fn migrate(
+        &mut self,
+        request_id: u64,
+        authorization_generation: u64,
+        new_target_generations: [u64; N],
+    ) -> Result<(), Error> {
+        self.pre_retirement()?;
+        self.publication
+            .migrate(request_id, authorization_generation, new_target_generations)
+    }
+
+    /// EXECUTABLE → RETIRING through the existing retirement owner. Closes future
+    /// entry (`permits_entry` becomes false) and freezes the exact CPU set.
+    pub fn begin_retire(
+        &mut self,
+        request_id: u64,
+        target_generations: [u64; N],
+    ) -> Result<(), Error> {
+        if self.retirement_started || self.retired {
+            return Err(Error::Busy);
+        }
+        if self.publication.state() != CodeState::Executable {
+            return Err(Error::Busy);
+        }
+        self.retirement.begin(request_id, target_generations)?;
+        self.retirement_started = true;
+        Ok(())
+    }
+
+    fn retiring(&self) -> Result<(), Error> {
+        if !self.retirement_started || self.retired {
+            return Err(Error::Busy);
+        }
+        Ok(())
+    }
+
+    pub fn record_stopped(
+        &mut self,
+        request_id: u64,
+        binding: Binding,
+        cpu: usize,
+        cpu_generation: u64,
+    ) -> Result<(), Error> {
+        self.retiring()?;
+        self.retirement
+            .record_stopped(request_id, binding, cpu, cpu_generation)
+    }
+
+    pub fn mark_disconnected(
+        &mut self,
+        request_id: u64,
+        binding: Binding,
+        observed_root_link: u64,
+    ) -> Result<(), Error> {
+        self.retiring()?;
+        self.retirement
+            .mark_disconnected(request_id, binding, observed_root_link)
+    }
+
+    pub fn ack_invalidated(
+        &mut self,
+        request_id: u64,
+        binding: Binding,
+        cpu: usize,
+        cpu_generation: u64,
+    ) -> Result<(), Error> {
+        self.retiring()?;
+        self.retirement
+            .ack_invalidated(request_id, binding, cpu, cpu_generation)
+    }
+
+    /// Discharge one logical obligation. Each is checked and cannot underflow; a
+    /// missing discharge keeps the reclaim gate closed. These mirror Shootdown's
+    /// reference/pin/DMA discipline and are separate from the CPU retirement proof.
+    pub fn discharge_mapping_ref(&mut self) -> Result<(), Error> {
+        self.retiring()?;
+        self.obligations.mapping_refs = self
+            .obligations
+            .mapping_refs
+            .checked_sub(1)
+            .ok_or(Error::Invalid)?;
+        Ok(())
+    }
+
+    pub fn discharge_pin(&mut self) -> Result<(), Error> {
+        self.retiring()?;
+        if self.obligations.dma_inflight != 0 {
+            return Err(Error::Busy);
+        }
+        self.obligations.pin_refs = self
+            .obligations
+            .pin_refs
+            .checked_sub(1)
+            .ok_or(Error::Invalid)?;
+        Ok(())
+    }
+
+    pub fn complete_dma(&mut self) -> Result<(), Error> {
+        self.retiring()?;
+        self.obligations.dma_inflight = self
+            .obligations
+            .dma_inflight
+            .checked_sub(1)
+            .ok_or(Error::Invalid)?;
+        Ok(())
+    }
+
+    pub fn discharge_result_receipt(&mut self) -> Result<(), Error> {
+        self.retiring()?;
+        self.obligations.result_receipts = self
+            .obligations
+            .result_receipts
+            .checked_sub(1)
+            .ok_or(Error::Invalid)?;
+        Ok(())
+    }
+
+    /// Reclaim eligibility requires BOTH the existing retirement owner's full
+    /// CPU/ASID proof AND every independent logical obligation discharged.
+    pub fn may_reclaim(&self) -> bool {
+        self.retirement_started && self.retirement.may_reclaim() && self.obligations.discharged()
+    }
+
+    /// RETIRING → RETIRED. Binds the reclaim gate to the exact expected incarnation
+    /// via the existing owner, then requires the separate obligation discharge.
+    /// Premature reclaim (missing ACK or any retained obligation) fails closed.
+    /// Once retired the gate is idempotent: it keeps re-validating the exact
+    /// incarnation so every canonical release/reclaim closure can call it.
+    pub fn ensure_retired(&mut self, request_id: u64, binding: Binding) -> Result<(), Error> {
+        if self.retired {
+            return self.retirement.ensure_reclaim(request_id, binding);
+        }
+        if !self.retirement_started {
+            return Err(Error::Busy);
+        }
+        self.retirement.ensure_reclaim(request_id, binding)?;
+        if !self.obligations.discharged() {
+            return Err(Error::Busy);
+        }
+        self.retired = true;
+        Ok(())
     }
 }
 
@@ -627,5 +939,331 @@ mod tests {
             })
             .unwrap();
         assert_eq!(ledger.inventory().unwrap(), before);
+    }
+
+    // --- WP-08 candidate full lifecycle (host bookkeeping only) ---
+
+    use super::{CodeLifecycle, RetirementObligations};
+    use crate::security::memory::transitions::{TransitionPage, TransitionRequest};
+
+    fn obligations(
+        mapping_refs: u16,
+        pin_refs: u16,
+        dma_inflight: u16,
+        result_receipts: u16,
+    ) -> RetirementObligations {
+        RetirementObligations {
+            mapping_refs,
+            pin_refs,
+            dma_inflight,
+            result_receipts,
+        }
+    }
+
+    fn lifecycle(obligations: RetirementObligations) -> CodeLifecycle<4> {
+        CodeLifecycle::new(binding(), 3, 5, true, obligations).unwrap()
+    }
+
+    fn pub_request() -> TransitionRequest {
+        TransitionRequest {
+            address_space_id: 101,
+            address_space_generation: 3,
+            va: 0x1000,
+            old_pte: 0x4000_0703,
+            proposed_pte: 0x4000_0743,
+        }
+    }
+
+    fn to_executable(
+        lifecycle: &mut CodeLifecycle<4>,
+        page: &mut TransitionPage,
+        sequence: &mut u64,
+    ) {
+        lifecycle.seal(11).unwrap();
+        lifecycle
+            .begin_publish(page, 0, 7, sequence, pub_request(), REQUEST, TARGETS)
+            .unwrap();
+        lifecycle.revoke_write_aliases().unwrap();
+        lifecycle.ack_published(REQUEST, 1, 7).unwrap();
+        lifecycle.ack_published(REQUEST, 2, 9).unwrap();
+        lifecycle.complete_publication(REQUEST, 5).unwrap();
+    }
+
+    fn retire_complete(lifecycle: &mut CodeLifecycle<4>) {
+        lifecycle.begin_retire(REQUEST, TARGETS).unwrap();
+        lifecycle.record_stopped(REQUEST, binding(), 1, 7).unwrap();
+        lifecycle.record_stopped(REQUEST, binding(), 2, 9).unwrap();
+        lifecycle.mark_disconnected(REQUEST, binding(), 0).unwrap();
+        lifecycle.ack_invalidated(REQUEST, binding(), 1, 7).unwrap();
+        lifecycle.ack_invalidated(REQUEST, binding(), 2, 9).unwrap();
+    }
+
+    #[test]
+    fn lifecycle_full_chain_writable_nx_to_retired() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut lifecycle = lifecycle(obligations(1, 1, 1, 1));
+        assert_eq!(lifecycle.state(), CodeState::WritableNx);
+        lifecycle.seal(11).unwrap();
+        assert_eq!(lifecycle.state(), CodeState::WriteSealed);
+        lifecycle
+            .begin_publish(
+                &mut page,
+                0,
+                7,
+                &mut sequence,
+                pub_request(),
+                REQUEST,
+                TARGETS,
+            )
+            .unwrap();
+        assert_eq!(lifecycle.state(), CodeState::Publishing);
+        lifecycle.revoke_write_aliases().unwrap();
+        lifecycle.ack_published(REQUEST, 1, 7).unwrap();
+        lifecycle.ack_published(REQUEST, 2, 9).unwrap();
+        lifecycle.complete_publication(REQUEST, 5).unwrap();
+        assert_eq!(lifecycle.state(), CodeState::Executable);
+        lifecycle.begin_retire(REQUEST, TARGETS).unwrap();
+        assert_eq!(lifecycle.state(), CodeState::Retiring);
+        assert!(!lifecycle.retirement().permits_entry(binding()));
+        lifecycle.record_stopped(REQUEST, binding(), 1, 7).unwrap();
+        lifecycle.record_stopped(REQUEST, binding(), 2, 9).unwrap();
+        lifecycle.mark_disconnected(REQUEST, binding(), 0).unwrap();
+        lifecycle.ack_invalidated(REQUEST, binding(), 1, 7).unwrap();
+        lifecycle.ack_invalidated(REQUEST, binding(), 2, 9).unwrap();
+        assert!(lifecycle.retirement().may_reclaim());
+        assert!(!lifecycle.may_reclaim());
+        lifecycle.complete_dma().unwrap();
+        lifecycle.discharge_pin().unwrap();
+        lifecycle.discharge_mapping_ref().unwrap();
+        lifecycle.discharge_result_receipt().unwrap();
+        assert!(lifecycle.may_reclaim());
+        lifecycle.ensure_retired(REQUEST, binding()).unwrap();
+        assert_eq!(lifecycle.state(), CodeState::Retired);
+    }
+
+    #[test]
+    fn premature_reclaim_fails_before_retirement_proof() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut lifecycle = lifecycle(obligations(0, 0, 0, 0));
+        assert_eq!(
+            lifecycle.ensure_retired(REQUEST, binding()),
+            Err(Error::Busy)
+        );
+        to_executable(&mut lifecycle, &mut page, &mut sequence);
+        assert_eq!(
+            lifecycle.ensure_retired(REQUEST, binding()),
+            Err(Error::Busy)
+        );
+        lifecycle.begin_retire(REQUEST, TARGETS).unwrap();
+        lifecycle.record_stopped(REQUEST, binding(), 1, 7).unwrap();
+        assert!(!lifecycle.may_reclaim());
+        assert_eq!(
+            lifecycle.ensure_retired(REQUEST, binding()),
+            Err(Error::Busy)
+        );
+    }
+
+    #[test]
+    fn premature_reclaim_fails_with_retained_obligation() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut lifecycle = lifecycle(obligations(1, 1, 1, 1));
+        to_executable(&mut lifecycle, &mut page, &mut sequence);
+        retire_complete(&mut lifecycle);
+        assert!(lifecycle.retirement().may_reclaim());
+        assert!(!lifecycle.may_reclaim());
+        assert_eq!(
+            lifecycle.ensure_retired(REQUEST, binding()),
+            Err(Error::Busy)
+        );
+        // A pin cannot be discharged while DMA is still in flight.
+        assert_eq!(lifecycle.discharge_pin(), Err(Error::Busy));
+        lifecycle.complete_dma().unwrap();
+        lifecycle.discharge_pin().unwrap();
+        lifecycle.discharge_mapping_ref().unwrap();
+        assert_eq!(
+            lifecycle.ensure_retired(REQUEST, binding()),
+            Err(Error::Busy)
+        );
+        lifecycle.discharge_result_receipt().unwrap();
+        lifecycle.ensure_retired(REQUEST, binding()).unwrap();
+        assert_eq!(lifecycle.state(), CodeState::Retired);
+    }
+
+    #[test]
+    fn missing_retirement_ack_blocks_reclaim_even_with_obligations_discharged() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut lifecycle = lifecycle(obligations(0, 0, 0, 0));
+        to_executable(&mut lifecycle, &mut page, &mut sequence);
+        lifecycle.begin_retire(REQUEST, TARGETS).unwrap();
+        lifecycle.record_stopped(REQUEST, binding(), 1, 7).unwrap();
+        lifecycle.record_stopped(REQUEST, binding(), 2, 9).unwrap();
+        lifecycle.mark_disconnected(REQUEST, binding(), 0).unwrap();
+        lifecycle.ack_invalidated(REQUEST, binding(), 1, 7).unwrap();
+        assert!(!lifecycle.may_reclaim());
+        assert_eq!(
+            lifecycle.ensure_retired(REQUEST, binding()),
+            Err(Error::Busy)
+        );
+        lifecycle.ack_invalidated(REQUEST, binding(), 2, 9).unwrap();
+        lifecycle.ensure_retired(REQUEST, binding()).unwrap();
+    }
+
+    #[test]
+    fn migration_and_rewrite_never_reset_cumulative_obligations() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut lifecycle = lifecycle(obligations(2, 3, 1, 4));
+        to_executable(&mut lifecycle, &mut page, &mut sequence);
+        let before = lifecycle.obligations();
+        // BR-26 migration re-ACK: only publication state resets.
+        lifecycle.migrate(REQUEST, 5, [5, 0, 0, 7]).unwrap();
+        assert_eq!(lifecycle.state(), CodeState::Publishing);
+        assert_eq!(lifecycle.obligations(), before);
+        assert_eq!(lifecycle.publication().acked_mask(), 0);
+        lifecycle.ack_published(REQUEST, 0, 5).unwrap();
+        lifecycle.ack_published(REQUEST, 3, 7).unwrap();
+        lifecycle.complete_publication(REQUEST, 5).unwrap();
+        // Controlled in-place rewrite also preserves cumulative obligations.
+        lifecycle.begin_rewrite(true).unwrap();
+        assert_eq!(lifecycle.state(), CodeState::WritableNx);
+        assert_eq!(lifecycle.obligations(), before);
+        assert!(!lifecycle.may_reclaim());
+    }
+
+    #[test]
+    fn lifecycle_rejects_retire_before_executable_and_double_retire() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut lifecycle = lifecycle(obligations(0, 0, 0, 0));
+        assert_eq!(lifecycle.begin_retire(REQUEST, TARGETS), Err(Error::Busy));
+        to_executable(&mut lifecycle, &mut page, &mut sequence);
+        lifecycle.begin_retire(REQUEST, TARGETS).unwrap();
+        assert_eq!(lifecycle.begin_retire(REQUEST, TARGETS), Err(Error::Busy));
+        // Publication-direction operations are closed once retirement begins.
+        assert_eq!(lifecycle.seal(12), Err(Error::Busy));
+        assert_eq!(lifecycle.begin_rewrite(true), Err(Error::Busy));
+        assert_eq!(
+            lifecycle.migrate(REQUEST, 5, [5, 0, 0, 0]),
+            Err(Error::Busy)
+        );
+    }
+
+    #[test]
+    fn lifecycle_stale_binding_and_request_fail_closed() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut lifecycle = lifecycle(obligations(0, 0, 0, 0));
+        to_executable(&mut lifecycle, &mut page, &mut sequence);
+        retire_complete(&mut lifecycle);
+        let mut wrong = binding();
+        wrong.asid_generation += 1;
+        assert_eq!(
+            lifecycle.record_stopped(REQUEST, wrong, 1, 7),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            lifecycle.ensure_retired(REQUEST + 1, binding()),
+            Err(Error::Stale)
+        );
+        assert_eq!(lifecycle.ensure_retired(REQUEST, wrong), Err(Error::Stale));
+        lifecycle.ensure_retired(REQUEST, binding()).unwrap();
+    }
+
+    #[test]
+    fn lifecycle_reclaim_gate_bounds_canonical_frame_release() {
+        use crate::frame_meta_v0199::{
+            COUNT, FrameMeta, Ledger, Owner, PAGE, POOL_BYTES, RAM_BYTES, Reference, TABLE_BYTES,
+        };
+        use cyxia_contracts::{MemoryRegion, PhysAddr, RegionKind};
+
+        // The candidate gates the SAME canonical FrameMeta ledger; it introduces no
+        // second physical accounting. Host buffer represents one page, not hardware.
+        let region = |start, len, kind| MemoryRegion {
+            start: PhysAddr(start),
+            len,
+            kind,
+        };
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = Ledger::initialize(
+            &mut rows,
+            region(0, RAM_BYTES, RegionKind::Ram),
+            [
+                region(0, 64 * 1024 * 1024, RegionKind::Reserved),
+                region(64 * 1024 * 1024, TABLE_BYTES as u64, RegionKind::Reserved),
+                region(74 * 1024 * 1024, POOL_BYTES, RegionKind::Reserved),
+                region(82 * 1024 * 1024, POOL_BYTES, RegionKind::Reserved),
+            ],
+            &[],
+        )
+        .unwrap();
+        let before = ledger.inventory().unwrap();
+        let owner = Owner {
+            slot: 101,
+            generation: 3,
+        };
+        let handle = ledger.reserve(owner).unwrap();
+        let address = ledger.address(handle);
+        let mut page = [0xa5u8; PAGE as usize];
+        ledger
+            .commit(handle, true, |pa| {
+                assert_eq!(pa, address);
+                page.fill(0);
+                Ok(())
+            })
+            .unwrap();
+        ledger
+            .retain(handle, Reference::Mapping, |_| Ok(()))
+            .unwrap();
+        ledger.retain(handle, Reference::Pin, |_| Ok(())).unwrap();
+        ledger.quarantine(handle).unwrap();
+
+        let mut transition_page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut lifecycle = lifecycle(obligations(1, 1, 0, 0));
+        to_executable(&mut lifecycle, &mut transition_page, &mut sequence);
+        lifecycle.begin_retire(REQUEST, TARGETS).unwrap();
+        lifecycle.record_stopped(REQUEST, binding(), 1, 7).unwrap();
+        lifecycle.record_stopped(REQUEST, binding(), 2, 9).unwrap();
+        lifecycle.mark_disconnected(REQUEST, binding(), 0).unwrap();
+        lifecycle.ack_invalidated(REQUEST, binding(), 1, 7).unwrap();
+        // Missing final ACK: canonical release/reclaim stay closed.
+        for kind in [Reference::Mapping, Reference::Pin] {
+            assert_eq!(
+                ledger.release_ref(handle, kind, |_| lifecycle
+                    .ensure_retired(REQUEST, binding())),
+                Err(Error::Busy)
+            );
+        }
+        assert_eq!(ledger.reclaim(handle, |_| Ok(())), Err(Error::Busy));
+        lifecycle.ack_invalidated(REQUEST, binding(), 2, 9).unwrap();
+        // Retirement proof complete, but mapping/pin obligations still retained.
+        assert_eq!(
+            lifecycle.ensure_retired(REQUEST, binding()),
+            Err(Error::Busy)
+        );
+        lifecycle.discharge_mapping_ref().unwrap();
+        lifecycle.discharge_pin().unwrap();
+        for kind in [Reference::Mapping, Reference::Pin] {
+            ledger
+                .release_ref(handle, kind, |_| {
+                    lifecycle.ensure_retired(REQUEST, binding())
+                })
+                .unwrap();
+        }
+        ledger
+            .reclaim(handle, |pa| {
+                lifecycle.ensure_retired(REQUEST, binding())?;
+                assert_eq!(pa, address);
+                page.fill(0);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(page, [0; PAGE as usize]);
+        assert_eq!(ledger.inventory().unwrap(), before);
+        assert_eq!(lifecycle.state(), CodeState::Retired);
     }
 }

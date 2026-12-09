@@ -1,0 +1,172 @@
+"""Binding freshness regression for SG-1/WP-01: bound digests must track the tree.
+
+A stale native-source binding is a hard rejection (exit 1), never an inherited
+capacity claim; a fresh binding still reports BLOCKED_NATIVE_RUNTIME (exit 2).
+Artificial drift in either binding layer must be rejected. Candidate evidence
+only: no gate, sandbox or runtime admission is claimed here.
+"""
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from tools import chromium_va_layout as layout
+from tools import chromium_port as port
+
+
+PROFILES = ("upstream-linux-arm64", "cyxiaos-arm64-small-va")
+DRIFTED_INTEGRATION_SOURCE = "kernel/Cargo.toml"
+
+
+def sha256(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def run_cli(*arguments):
+    return subprocess.run(
+        [sys.executable, "-B", str(port.ROOT / "tools/chromium_port.py"), *arguments],
+        capture_output=True, text=True, timeout=60, cwd=port.ROOT)
+
+
+class BindingFreshnessTests(unittest.TestCase):
+    def test_all_bound_native_sources_match_the_real_tree(self):
+        contract = port.load_contract()
+        document = layout.load_profiles(contract)
+        evidence = document["reference_backend"]["source_evidence"]
+        self.assertEqual(len(evidence), 34)
+        self.assertEqual({item["path"] for item in evidence}, set(layout.REFERENCE_SOURCES))
+        for item in evidence:
+            with self.subTest(path=item["path"]):
+                self.assertLessEqual(set(item), {"path", "sha256", "drift_reason"})
+                if "drift_reason" in item:
+                    self.assertIsInstance(item["drift_reason"], str)
+                    self.assertTrue(item["drift_reason"].strip())
+                raw = (port.ROOT / item["path"]).read_bytes()
+                self.assertEqual(sha256(raw), item["sha256"])
+
+    def test_rebound_integration_source_records_its_drift_reason(self):
+        document = layout.load_profiles(port.load_contract())
+        entry = next(item for item in document["reference_backend"]["source_evidence"]
+                     if item["path"] == DRIFTED_INTEGRATION_SOURCE)
+        self.assertIn("drift_reason", entry)
+        self.assertIn("42f3776b", entry["drift_reason"])
+
+    def test_profile_document_digest_binding_is_fresh(self):
+        contract = port.load_contract()
+        ref = contract.lock["sandbox_profiles"]
+        raw = (contract.path.parent / ref["path"]).read_bytes()
+        self.assertEqual(sha256(raw), ref["sha256"])
+
+    def test_layout_check_cli_stays_blocked_exit_2_for_both_profiles(self):
+        for profile in PROFILES:
+            with self.subTest(profile=profile):
+                result = run_cli("layout-check", "--sandbox-profile", profile)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["status"], "BLOCKED_NATIVE_RUNTIME")
+                self.assertFalse(report["native_ready"])
+                self.assertFalse(report["geometry"]["fits"])
+                self.assertEqual(report["target_runtime"], "NOT_RUN")
+                self.assertTrue(report["native_sources_verified"])
+
+    def test_build_plan_keeps_missing_prerequisites(self):
+        contract = port.load_contract()
+        for profile in PROFILES:
+            with self.subTest(profile=profile):
+                plan = port.build_plan(contract, sandbox_profile=profile)
+                self.assertFalse(plan["ready_to_build"])
+                self.assertFalse(plan["commands_executed"])
+                self.assertTrue(plan["missing_prerequisites"])
+                self.assertTrue(any(reason.startswith("VA/runtime: ")
+                                    for reason in plan["missing_prerequisites"]))
+                self.assertFalse(plan["layout_check"]["native_ready"])
+
+    def test_artificial_bound_digest_drift_is_rejected(self):
+        original = port.load_contract()
+        document = layout.load_profiles(original)
+        targets = (DRIFTED_INTEGRATION_SOURCE,
+                   "crates/kernel-core/src/security/memory/vm_budget.rs")
+        for target in targets:
+            with self.subTest(path=target), tempfile.TemporaryDirectory() as directory:
+                changed = deepcopy(document)
+                for item in changed["reference_backend"]["source_evidence"]:
+                    if item["path"] == target:
+                        item["sha256"] = "0" * 64
+                root = Path(directory)
+                raw = (json.dumps(changed) + "\n").encode()
+                (root / "profiles.json").write_bytes(raw)
+                lock = deepcopy(original.lock)
+                lock["sandbox_profiles"].update(path="profiles.json", sha256=sha256(raw))
+                contract = SimpleNamespace(path=root / "lock.json", lock=lock)
+                with self.assertRaisesRegex(layout.LayoutError,
+                                            "Native reference changed: " + re.escape(target)):
+                    layout.load_profiles(contract)
+
+    def test_artificial_native_source_change_is_rejected(self):
+        # The exact SG-1 failure mode: a real bound file changes while the
+        # recorded digest stays stale. Materialize a private copy of all 34
+        # sources, mutate one, and require the analyzer to reject it.
+        original = port.load_contract()
+        document = layout.load_profiles(original)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for item in document["reference_backend"]["source_evidence"]:
+                target = root / item["path"]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((port.ROOT / item["path"]).read_bytes())
+            changed = root / DRIFTED_INTEGRATION_SOURCE
+            changed.write_bytes(changed.read_bytes() + b"\n# artificial drift\n")
+            with patch.object(port, "ROOT", root):
+                with self.assertRaisesRegex(layout.LayoutError,
+                                            "Native reference changed: " + DRIFTED_INTEGRATION_SOURCE):
+                    layout.load_profiles(original)
+        # The real tree must remain fresh after the contained negative case.
+        layout.load_profiles(original)
+
+    def test_stale_profile_document_binding_is_rejected(self):
+        original = port.load_contract()
+        lock = deepcopy(original.lock)
+        lock["sandbox_profiles"]["sha256"] = "0" * 64
+        contract = SimpleNamespace(path=original.path, lock=lock)
+        with self.assertRaisesRegex(layout.LayoutError, "Sandbox profile digest mismatch"):
+            layout.load_profiles(contract)
+
+    def test_cli_rejects_artificial_drift_with_exit_1(self):
+        original = port.load_contract()
+        document = layout.load_profiles(original)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = port.ROOT / "ports/chromium"
+            shutil.copyfile(config / "source_inventory.json", root / "source_inventory.json")
+            # WP-03 delivered: source_inventory.json binds jit_write_inventory.json,
+            # so the isolated contract copy must carry it too (fail-closed otherwise).
+            shutil.copyfile(config / "jit_write_inventory.json", root / "jit_write_inventory.json")
+            for patch_entry in original.lock["v8"]["patches"]:
+                target = root / patch_entry["path"]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(config / patch_entry["path"], target)
+            changed = deepcopy(document)
+            entry = next(item for item in changed["reference_backend"]["source_evidence"]
+                         if item["path"] == DRIFTED_INTEGRATION_SOURCE)
+            entry["sha256"] = "0" * 64
+            raw = (json.dumps(changed) + "\n").encode()
+            (root / "profiles.json").write_bytes(raw)
+            lock = deepcopy(original.lock)
+            lock["sandbox_profiles"].update(path="profiles.json", sha256=sha256(raw))
+            (root / "upstream.lock.json").write_text(json.dumps(lock, indent=2) + "\n")
+            result = run_cli("layout-check", "--lock", str(root / "upstream.lock.json"),
+                             "--sandbox-profile", "cyxiaos-arm64-small-va")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Native reference changed: " + DRIFTED_INTEGRATION_SOURCE, result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

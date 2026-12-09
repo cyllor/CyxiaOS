@@ -173,3 +173,79 @@ fn anonymous_geometry_selection_keeps_bounded_rejection_sampling() {
         );
     }
 }
+
+#[test]
+fn browser_trial_aslr_fails_closed_because_the_window_has_zero_entropy() {
+    // The 256 GiB extent inside a 256 GiB window has exactly one aligned slot,
+    // so no draw stream can provide placement entropy: always fail closed.
+    let empty: [[u8; 8]; 0] = [];
+    assert_eq!(
+        select_anonymous_region_aslr(&empty, AnonymousGeometry::BrowserTrial256GiBV1),
+        Err(Error::Exhausted)
+    );
+    assert_eq!(
+        select_anonymous_region_aslr(
+            &[0u64.to_le_bytes()],
+            AnonymousGeometry::BrowserTrial256GiBV1
+        ),
+        Err(Error::Exhausted)
+    );
+    assert_eq!(
+        select_anonymous_region_aslr(
+            &[0u64.to_le_bytes(), 1u64.to_le_bytes()],
+            AnonymousGeometry::BrowserTrial256GiBV1
+        ),
+        Err(Error::Exhausted)
+    );
+    assert_eq!(
+        select_anonymous_region_aslr(
+            &[u64::MAX.to_le_bytes(); 16],
+            AnonymousGeometry::BrowserTrial256GiBV1
+        ),
+        Err(Error::Exhausted)
+    );
+    // The existing deterministic trial selector is unchanged: one slot, any
+    // single draw still places the fixed base. This is NOT the ASLR path.
+    assert_eq!(
+        select_anonymous_region(
+            &[0u64.to_le_bytes()],
+            AnonymousGeometry::BrowserTrial256GiBV1
+        )
+        .map(|r| r.base()),
+        Ok(64 << 30)
+    );
+}
+
+#[test]
+fn legacy_and_trial_aslr_require_distinct_draws_and_place_uniformly() {
+    for geometry in [
+        AnonymousGeometry::Legacy2MiB,
+        AnonymousGeometry::Trial2GiBV1,
+    ] {
+        let two = [0u64.to_le_bytes(), 1u64.to_le_bytes()];
+        let region = select_anonymous_region_aslr(&two, geometry).unwrap();
+        assert_eq!(region.base(), ANONYMOUS_WINDOW.start);
+        assert_eq!(region.geometry(), geometry);
+        let empty: [[u8; 8]; 0] = [];
+        assert_eq!(
+            select_anonymous_region_aslr(&empty, geometry),
+            Err(Error::Exhausted)
+        );
+        assert_eq!(
+            select_anonymous_region_aslr(&[0u64.to_le_bytes()], geometry),
+            Err(Error::Exhausted)
+        );
+        // Sixteen identical draws model a stuck source: fail closed.
+        assert_eq!(
+            select_anonymous_region_aslr(&[7u64.to_le_bytes(); 16], geometry),
+            Err(Error::Exhausted)
+        );
+        // Only the first MAX_RANDOM_ATTEMPTS draws count toward the floor.
+        let mut draws = [7u64.to_le_bytes(); 17];
+        draws[16] = 0u64.to_le_bytes();
+        assert_eq!(
+            select_anonymous_region_aslr(&draws, geometry),
+            Err(Error::Exhausted)
+        );
+    }
+}

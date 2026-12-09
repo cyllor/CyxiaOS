@@ -1,0 +1,266 @@
+{
+  "schema_version": 1,
+  "kind": "CHROMIUM_ASID_RETIREMENT_INCREMENT",
+  "date": "2026-12-09",
+  "design_baseline": "v0.30.3",
+  "base_commit": "52a53d87bc83c2cd75962e4dac69bfb178d3cf7b",
+  "base_tree": "e398c7e7183d1ea13e617ad663ab18988f2040bb",
+  "registered_source_commits": {
+    "r9_implementation": "1e76faa54b43aa3c23efa5278ad3fa67566d7fab",
+    "note": "original r8/r9 implementation commits excluded documentation/evidence; WP-09 registered them at 4efa0d38; after WP-03/05/08 merged, the final integration aligned the WP-08/WP-10 consumers (bbe6c606), comprehensively rebound all digests (52a53d87) and re-ran both matrices at that exact tip",
+    "final_integration_alignment": "bbe6c606",
+    "final_comprehensive_rebind": "52a53d87"
+  },
+  "scope": {
+    "proof_class": "RUNTIME_QEMU",
+    "formal_verdict": false,
+    "retirement_fixture_cases": [
+      "complete",
+      "missing-ack",
+      "stale-request",
+      "stale-generation",
+      "retained-pin"
+    ],
+    "retirement_cpu_topologies": [
+      1,
+      2,
+      4
+    ],
+    "retirement_native_runs": 15,
+    "transport": "bounded-foreground-mailbox (diagnostic, not a production shootdown service)",
+    "cpu_stop_used_as_asid_ack": false,
+    "production_linux_retirement_proven": false,
+    "canonical_frame_authority": "FrameMeta remains the only physical authority; complete case reclaims 4 frames, reissues same PAs to a new owner generation and restores the exact inventory",
+    "retirement_gate": "no timeout/cancel/reset/binding replacement; missing evidence retains the obligation for the object lifetime",
+    "embedded_echo_guest": {
+      "built": true,
+      "executed": false,
+      "sha256": "3cdca0795fdadef884dd504fae8aa5d82edc3b3a70222d797f374a168ec0a844",
+      "purpose": "include_bytes build dependency only"
+    },
+    "fixture_authority": "isolated unsigned diagnostic profile; 1 GiB RAM; production enrollment cfgs forbidden",
+    "default_build_closure_changed": false,
+    "qemu_binary": "Homebrew darwin-arm64 QEMU 10.2.2; CI rebuilds pinned v10.2.2 source; binary identities differ, version identical",
+    "browser_execution": "NOT_RUN",
+    "real_hardware_validation": "NOT_RUN",
+    "full_v8_chromium_target_build": "NOT_RUN",
+    "formal_gate_status_changed": false
+  },
+  "checks": {
+    "qemu_retirement_matrix": {
+      "status": "PASS",
+      "native_runs": 15,
+      "configurations": 5,
+      "all_runs_pass": true,
+      "inputs_unchanged": true,
+      "source_manifest_sha256": "b2e6662611136a2bf5bfa9f18c64b83209b08526f0ef8be3f593c36f309ebe40",
+      "qemu_sha256": "391e2408279adc383d36dd61bc4a820f62ec5ec9d2ed5b9e7dd8ad6b835a32ea",
+      "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+      "receipt": "asid-retirement-r9/summary.json",
+      "planned_native_runs": 15,
+      "passed_native_runs": 15
+    },
+    "host": {
+      "python_unit_port_va_layout_compile_receipt_source_wiring": {
+        "tests": 129,
+        "passed": 129,
+        "errors": 0,
+        "status": "PASS",
+        "note": "SG-1 resolved by the end-of-integration comprehensive rebind (52a53d87); all bound sources fresh",
+        "tmpdir": "real-path /private/tmp/wp-final-tmp; no symlink false errors",
+        "receipt": "host/python-unit.log"
+      },
+      "native_vm_host": {
+        "python_drivers": 4,
+        "status": "PASS",
+        "scope": "HOST_ACTUAL_NATIVE_VM_WITH_COUNTED_EFFECT_SEAMS; no guest, no real PTE/TLB",
+        "receipt": "host/native-vm.log"
+      },
+      "page_tables_host": {
+        "status": "NOT_RUN_ON_DARWIN",
+        "tests": 13,
+        "environmental_failures": 7,
+        "reason": "host backing seam requires Linux/x86_64 (fixed-address mmap); CI ubuntu-24.04 executes it",
+        "receipt": "host/page-tables.log"
+      },
+      "window_maintenance_host": {
+        "status": "NOT_RUN_ON_DARWIN",
+        "tests": 4,
+        "environmental_failures": 4,
+        "reason": "fixed sparse host backing unavailable: Linux mmap flags/address seam; CI ubuntu-24.04 executes it",
+        "receipt": "host/window-maintenance.log"
+      },
+      "browser_linux_vm_host": {
+        "python_drivers": 7,
+        "status": "PASS",
+        "receipt": "host/browser-linux-vm.log"
+      },
+      "native_window_and_retirement_oracle_unit": {
+        "tests": 51,
+        "status": "PASS",
+        "note": "WP-08 JIT consumer rewritten to the delivered WP-03 schema; fixtures/tests aligned honestly (+7 tests)",
+        "receipt": "host/native-window-oracle.log"
+      },
+      "vector_oracle_and_elf_unit": {
+        "tests": 42,
+        "status": "PASS",
+        "receipt": "host/vector-oracle.log"
+      },
+      "wp03_jit_inventory": {
+        "tests": 17,
+        "status": "PASS",
+        "receipt": "host/jit-inventory.log"
+      },
+      "kernel_core": {
+        "passed": 1166,
+        "failed": 0,
+        "existing_ignored": 1,
+        "receipt": "host/kernel-core.log"
+      },
+      "cargo_fmt": {
+        "status": "PASS",
+        "receipt": "host/cargo-fmt.log"
+      },
+      "optin_app_net_compile": {
+        "status": "PASS",
+        "guest_build_exit": 0,
+        "kernel_check_exit": 0,
+        "net_profile_sha256": "7a4ad4ef696cfa3e459e59870d2ed19d7a77c2931867d26a22d7b126d8bbcf22",
+        "scope": "COMPILE_ONLY_NOT_BOOT_AUTHORIZED; v0303-app-net opt-in, default closure unchanged",
+        "receipts": [
+          "host/optin-guest-build.log",
+          "host/optin-kernel-check.log"
+        ]
+      },
+      "layout_check": {
+        "upstream_linux_arm64_exit": 2,
+        "cyxiaos_arm64_small_va_exit": 2,
+        "status": "BLOCKED_NATIVE_RUNTIME_AS_EXPECTED",
+        "note": "exit 2 after the comprehensive rebind; capacity stays BLOCKED, never a runtime claim",
+        "receipts": [
+          "host/layout-upstream-linux-arm64.json",
+          "host/layout-upstream-linux-arm64.err",
+          "host/layout-cyxiaos-arm64-small-va.json",
+          "host/layout-cyxiaos-arm64-small-va.err"
+        ]
+      },
+      "build_plan": {
+        "upstream_linux_arm64_exit": 0,
+        "cyxiaos_arm64_small_va_exit": 0,
+        "status": "PASS_MISSING_PREREQUISITES_KEPT",
+        "receipts": [
+          "host/build-plan-upstream-linux-arm64.json",
+          "host/build-plan-cyxiaos-arm64-small-va.json"
+        ]
+      },
+      "profile_bindings_check": {
+        "status": "PASS",
+        "candidate": 9,
+        "still_unbound": 29,
+        "total_keys": 38,
+        "gate_claims": "NONE",
+        "receipt": "host/profile-bindings-check.json"
+      },
+      "design_sync": {
+        "checks_passed": true,
+        "self_tests": 17,
+        "integration_self_tests": 36,
+        "formal_gates_unchanged": true,
+        "macos_note": "default TMPDIR (/var symlink) fails contained_file subpath check; real-path TMPDIR required; both attempts preserved",
+        "receipt": "host/design-sync.json",
+        "first_attempt_receipt": "host/design-sync-default-tmpdir.json"
+      },
+      "git_diff_check": {
+        "status": "PASS",
+        "receipt": "host/git-diff-check.log"
+      },
+      "workflow_yaml": {
+        "status": "PARSE_OK",
+        "parser": "ruby psych YAML.load_file",
+        "note": "PyYAML unavailable on this host",
+        "receipt": "host/workflow-yaml.log"
+      },
+      "lane_suites_wp01_02_07_10": {
+        "tests": 67,
+        "passed": 67,
+        "failures": 0,
+        "errors": 0,
+        "status": "PASS",
+        "resolved_root_causes": [
+          "binding drift: comprehensive end-of-integration rebind (52a53d87) refreshed all 34 bound sources + upstream.lock + WP-02 evidence refs",
+          "WP-02/WP-10 interface: consume_wp02 now reads classification/candidate_value/binding_status CANDIDATE_PENDING_G1/UNBOUND (bbe6c606)"
+        ],
+        "receipt": "host/lane-suites.log"
+      },
+      "wp08_protocol_units": {
+        "asid_retirement_passed": 17,
+        "transitions_passed": 14,
+        "status": "PASS",
+        "receipts": [
+          "host/asid-retirement-unit.log",
+          "host/transitions-unit.log"
+        ]
+      }
+    }
+  },
+  "sources": {
+    "crates/kernel-core/src/security/memory/asid_retirement.rs": {
+      "bytes": 46447,
+      "sha256": "dc29bfb9a2b53523c5bfa705da704a6ef27a96493acf014681d02c8c84d8f3c9"
+    },
+    "kernel/src/arch/aarch64/production/frames/dense/retirement.rs": {
+      "bytes": 23456,
+      "sha256": "bcad059b0a075b7cfd6bd14b778f40210e5e1101e3aec8e2e6bc81fc8a654ead"
+    },
+    "kernel/src/arch/aarch64/production/frames/dense/retirement.S": {
+      "bytes": 732,
+      "sha256": "b3c058b3adcb82bd2ac403e3411e5974fed082c70d70d52b31a70031f670a6d8"
+    },
+    "kernel/src/arch/aarch64/smp.rs": {
+      "bytes": 58769,
+      "sha256": "a44d1b01150e8e21f8df723f9ff1767cbb99f6899e8d7b3825b4c6572a3cf460"
+    },
+    "tools/verify_chromium_retirement_native.py": {
+      "bytes": 38726,
+      "sha256": "76183ba0d42d130bc19ac25014045421daa3822807c4bfd579861554f7d00fea"
+    },
+    "tools/chromium_retirement_native_ci.py": {
+      "bytes": 15083,
+      "sha256": "ee17c39f658db37bb771f9e9022950fcdf8559289ef08e210eeab03d577b5b2d"
+    },
+    "kernel/Cargo.toml": {
+      "bytes": 16538,
+      "sha256": "736ae57f5d6d4b827b6e8fc92df9fec356f23821200513b12da1f4d02c6ef71a"
+    }
+  },
+  "raw_evidence": {
+    "path": "raw-evidence.zip",
+    "file_count_excluding_archive_manifest": 762,
+    "bytes": 1093102,
+    "sha256": "56c7ca9993a990f65131cc7c2f34e3c7c5568bb809c01c9b2f1ffe3e137ca57f"
+  },
+  "publication_binding": "Exact published commit/tree and same-commit CI are recorded separately after the delivery commit to avoid self-reference; the matrix binds base_commit/base_tree above.",
+  "integration_context": {
+    "mainline_tip": "52a53d87bc83c2cd75962e4dac69bfb178d3cf7b",
+    "merged_lanes_at_rerun": [
+      "WP-01",
+      "WP-02",
+      "WP-03",
+      "WP-04",
+      "WP-05",
+      "WP-06",
+      "WP-07",
+      "WP-08",
+      "WP-09",
+      "WP-10"
+    ],
+    "pending_parallel_lanes": [],
+    "rebind_dependency": "satisfied: WP-03/05/08 merged; window/retirement bound sources changed; both matrices re-run and re-bound to this exact commit/tree before delivery",
+    "final_alignment": [
+      "WP-08 jit_inventory_protocol_binding reads the delivered WP-03 inventory (v8_commit, CANDIDATE_NOT_FROZEN, protocol_phase/enabled_on_target/nullable platform_branch); 140/140 junctions bind CANDIDATE",
+      "WP-10 consume_wp02 reads WP-02's authoritative classification/candidate_value/binding_status schema; 38 keys (9 CANDIDATE_PENDING_G1 / 29 UNBOUND)",
+      "7/34 sandbox_profiles bound sources rebound with drift_reason (WP-04 236f0357 x4, WP-06 3ff3edb5, WP-05 5f167506 x2); upstream.lock + WP-02 evidence refs refreshed; frozen design pins unchanged"
+    ],
+    "known_intermediate_tip_issues": "resolved at this tip (see final_alignment); 28 groups remain NOT_RUN and 38 profile bindings remain UNBOUND/CANDIDATE_PENDING_G1; no gate or B-phase claim"
+  }
+}

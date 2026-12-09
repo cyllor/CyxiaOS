@@ -12,6 +12,8 @@
 //! branch refuses every call. No syscall number, register, ELF label, role
 //! string or CPU number can install/change the personality.
 
+#[cfg(feature = "v0302-candidate")]
+use super::abi_bridge_matrix::AbiKind;
 use super::{
     Error,
     syscall::Syscall,
@@ -101,6 +103,20 @@ impl AbiBinding {
         match self.personality {
             Personality::NativeV3 => Some(ABI_VERSION),
             Personality::LinuxAarch64 => None,
+        }
+    }
+
+    /// The installed personality as a logical ABI kind for the candidate
+    /// bridge-matrix cross-check (`security::abi_bridge_matrix`). This grants
+    /// no entry authority and selects no operation: the matrix still requires
+    /// the protected installer identity, current authorization and encoding
+    /// checks, and no request field can change the installed personality.
+    /// Opt-in with the candidate bridge matrix; the default closure is unchanged.
+    #[cfg(feature = "v0302-candidate")]
+    pub const fn abi_kind(self) -> AbiKind {
+        match self.personality {
+            Personality::NativeV3 => AbiKind::NativeV3,
+            Personality::LinuxAarch64 => AbiKind::LinuxAarch64,
         }
     }
 

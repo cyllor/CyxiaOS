@@ -404,6 +404,14 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
         self.owner_epoch
     }
 
+    pub const fn key(&self) -> GrantKey {
+        self.key
+    }
+
+    pub const fn pool(&self) -> Pool {
+        self.pool
+    }
+
     fn check_time(&self, now: Instant) -> Result<u64, Error> {
         let now_ns = self.cadence.read(now)?;
         if now_ns < self.clock_high_water_ns {
@@ -462,7 +470,7 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
     }
 
     pub fn delegate(&mut self, shard: Shard, limit: Limit) -> Result<(), Error> {
-        if self.quiescing {
+        if self.admissions_closed() {
             return Err(Error::Busy);
         }
         if !shard.id.valid()
@@ -485,6 +493,9 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
             .find(|row| row.is_none())
             .ok_or(Error::Capacity)?;
         let remaining = self.direct.limit.deduct(limit)?;
+        if !remaining.fits_period(self.cadence.period_ns.get()) {
+            return Err(Error::Capacity);
+        }
         if limit.cpu_ns > self.direct.available_ns()
             || self.direct.permits_in_use > remaining.parallel
         {
@@ -635,13 +646,15 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
             .ok_or(Error::Stale)
     }
 
-    /// Called before running the actual work, under the scheduler's owner gate.
-    /// Programming the stop deadline must precede the actual dispatch.
+    /// The scheduler's owner gate arms the exact CPU and deadline before it
+    /// publishes a running turn. The backend reports success after the arm
+    /// is confirmed. A failed arm leaves the work unused and cancellable.
     pub fn dispatch(
         &mut self,
         turn: Turn,
         now: Instant,
         counter: ExecutionSample,
+        arm_stop: impl FnOnce(CpuRef, Instant) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let now_ns = self.observe_time(now)?;
         if self.admissions_closed() {
@@ -654,6 +667,7 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
         if now_ns >= turn.deadline().time.0 {
             return Err(Error::Expired);
         }
+        arm_stop(turn.cpu, turn.deadline())?;
         entry.phase = Phase::Running(Dispatch {
             start_ns: now_ns,
             counter,
@@ -678,15 +692,16 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
         Ok(())
     }
 
-    /// Settle a stopped turn using actual CPU time from the scheduler. A late
-    /// turn crossing the window needs a separate observation at the boundary.
-    /// Each elapsed interval is charged once, including unreserved overrun.
+    /// Settle a turn using actual CPU time and the scheduler's independent
+    /// proof that this exact turn stopped. A late turn crossing the window
+    /// needs a separate observation at the boundary.
     pub fn settle(
         &mut self,
         turn: Turn,
         cpu: CpuRef,
         before: Interval,
         after: Option<Interval>,
+        verify_stopped: impl FnOnce(Turn) -> Result<(), Error>,
     ) -> Result<Settlement, Error> {
         let boundary = self.window.end;
         let cadence = self.cadence;
@@ -698,6 +713,10 @@ impl<const SHARDS: usize, const TURNS: usize> BudgetLedger<SHARDS, TURNS> {
             entry.phase = Phase::Unknown(dispatch);
             return Err(Error::Unknown);
         };
+        if let Err(error) = verify_stopped(turn) {
+            entry.phase = Phase::Unknown(dispatch);
+            return Err(error);
+        }
         let charge = turn.reserved_ns.min(before.cpu_ns);
         let settlement = Settlement {
             actual_ns: u128::from(before.cpu_ns)

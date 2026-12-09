@@ -22,8 +22,9 @@ pub trait Backing {
 
 /// Commit one admitted grant and stage its complete virtual range. Ordinary
 /// allocation failures restore mappings and capacity; scratch output and consumed
-/// identity sequences are not restored. Reclamation failures retain VM/grant
-/// charges instead of manufacturing a completed-revocation receipt.
+/// identity sequences are not restored. A reclamation invariant failure is
+/// fail-stop with VM/grant charges retained: returning an ordinary errno would
+/// lose the unreturned redemption and let the caller discard its owner.
 pub fn allocate<const N: usize>(
     vm: &mut Vm,
     batch: &mut PageBatch,
@@ -32,13 +33,35 @@ pub fn allocate<const N: usize>(
     owner: Owner,
     pages: usize,
     backing: &mut impl Backing,
+    account: impl FnMut(bool, usize),
+) -> Result<RedemptionId, Errno> {
+    allocate_at(
+        vm, batch, ledger, request, owner, pages, None, backing, account,
+    )
+}
+
+/// `start` is used only for an unpublished eager-fork copy. A conflicting live
+/// range is rejected; this transaction never revokes or replaces old pages.
+pub fn allocate_at<const N: usize>(
+    vm: &mut Vm,
+    batch: &mut PageBatch,
+    ledger: &mut BoundedGrantLedger<N>,
+    request: AuthorizedGrantRequest,
+    owner: Owner,
+    pages: usize,
+    start: Option<u64>,
+    backing: &mut impl Backing,
     mut account: impl FnMut(bool, usize),
 ) -> Result<RedemptionId, Errno> {
     let redemption = ledger
         .commit_and_redeem(request)
         .map_err(|_| Errno::Nomem)?;
     account(true, pages);
-    let result = vm.allocate_into(pages, batch).and_then(|()| {
+    let reservation = match start {
+        Some(start) => vm.allocate_at_into(start, pages, batch),
+        None => vm.allocate_into(pages, batch),
+    };
+    let result = reservation.and_then(|()| {
         for page in batch.iter() {
             backing.stage(page)?;
         }
@@ -52,9 +75,12 @@ pub fn allocate<const N: usize>(
                 backing.unstage(page);
             }
             for page in batch.iter() {
-                backing.release(page)?;
+                backing
+                    .release(page)
+                    .expect("unpublished allocation backing reclamation");
             }
-            vm.unmap_into(batch.start(), pages, batch)?;
+            vm.unmap_into(batch.start(), pages, batch)
+                .expect("owned unpublished allocation range");
         }
         // New pages were never published, and all staged backing has now been
         // revoked. Existing allocations and their grants remain untouched.
@@ -62,7 +88,7 @@ pub fn allocate<const N: usize>(
             .release_completed(unsafe {
                 ReleaseReceipt::after_revoke(redemption, owner, PageCount(pages as u32))
             })
-            .map_err(|_| Errno::Io)?;
+            .expect("owned unpublished allocation grant");
         account(false, pages);
         return Err(error);
     }

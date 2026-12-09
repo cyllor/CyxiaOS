@@ -256,6 +256,197 @@ def validate_retirement_record(data, fatal_data, pages, frame_rows, aliases, ide
     }
 
 
+def publication_contract_candidate(result):
+    """WP-08 host-side ``v8.publication_contract`` migration-ACK candidate (BR-26).
+
+    Derives the Browser-Port-Plan §5.3.2 candidate protocol record from the already
+    validated retirement evidence and re-checks two fail-closed invariants:
+
+    * premature-reclaim — physical frames may only be reclaimed once the full
+      publication/retirement ACK set is present and no data Pin is retained;
+    * concurrent-rewrite / W^X — a retained frame must never keep a writable direct
+      alias (the sealed read-only alias is what makes concurrent rewrite impossible).
+
+    This is CANDIDATE bookkeeping bound to the existing native owners
+    (``transitions::TransitionPage``/``Publication`` and
+    ``asid_retirement::Retirement``/``CodeLifecycle``); FrameMeta stays the single
+    physical authority. It claims no target JIT run, no physical cache evidence and
+    no real core migration, and it never promotes a formal gate.
+    """
+    require(result["reclaimed_pages"] == 0 or (
+        result["accepted_ack_mask"] == result["expected_mask"]
+        and result["retained_data_pin"] == 0),
+        "premature reclaim: frames released without the full ACK set or with a retained Pin")
+    for frame in result["frames"]:
+        if not frame["reclaimed"] and frame["direct_alias"] != 0:
+            require(frame["direct_alias"] & 0x80,
+                    "concurrent rewrite: a retained frame keeps a writable direct alias")
+    return {
+        "binding_key": "v8.publication_contract",
+        "status": "CANDIDATE", "runtime_validation": "NOT_RUN", "formal_verdict": False,
+        "state_machine": ["WRITABLE_NX", "WRITE_SEALED", "PUBLISHING",
+                          "EXECUTABLE", "RETIRING", "RETIRED"],
+        "owner_mapping": {
+            "descriptor_transition": "security::memory::transitions::TransitionPage",
+            "publication_candidate": "security::memory::transitions::Publication",
+            "retirement_owner": "security::memory::asid_retirement::Retirement",
+            "lifecycle_candidate": "security::memory::asid_retirement::CodeLifecycle",
+            "physical_authority": "frame_meta_v0199::Ledger (single authority, no second ledger)",
+        },
+        "negative_coverage": ["missing-ack", "concurrent-rewrite", "premature-reclaim"],
+        "migration_ack": {
+            "requirement": "BR-26", "status": "CANDIDATE", "real_core_migration": "NOT_RUN",
+            "rule": ("migration re-ACK resets only the publication ACK set bound to the new "
+                     "protected CPU generations; the request_id and cumulative retirement/budget "
+                     "obligations are never reset (BP-T26-03)"),
+        },
+        "target_jit_run": False, "physical_cache_evidence": False,
+        "guest_memory_or_register_writes": False,
+    }
+
+
+# WP-03 input dependency: ports/chromium/jit_write_inventory.json (delivered,
+# schema_version 1). The inventory is a CANDIDATE host source inspection at the
+# pinned v8_commit (status CANDIDATE_NOT_FROZEN); the inventory-completeness
+# marker lives in source_inventory.json jit_integration_state
+# (CANDIDATE_INVENTORY_COMPLETE). This consumer reads the delivered stable
+# wp08_interface contract: every junction carries protocol_phase (11-value
+# enum), enabled_on_target and a nullable platform_branch (null, or a
+# {condition, line, line_sha256} preprocessor anchor). Transitions come from
+# the delivered phase_to_transition_hint; native owners below are the real
+# transitions.rs/asid_retirement.rs symbols. Final machine encoding and
+# transition ownership stay WP-08 CANDIDATE work; no target JIT run is claimed.
+JIT_PHASE_OWNERS = {
+    "allocate": "transitions::Publication::admit",
+    "write": "transitions::Publication::admit/seal (WRITABLE_NX content generation)",
+    "seal": "transitions::Publication::seal",
+    "publish": "transitions::Publication::begin_publish/complete_publication + TransitionPage",
+    "execute": "transitions::Publication::may_execute + TransitionPage",
+    "modify": "transitions::Publication::begin_rewrite",
+    "patch": "transitions::Publication::begin_rewrite",
+    "entry_switch": "transitions::Publication::begin_rewrite",
+    "sync": "transitions::Publication + TransitionPage (cache/TLB maintenance)",
+    "retire": "asid_retirement::CodeLifecycle + Retirement",
+    "metadata": "frame_meta_v0199::Ledger (single physical authority) + protocol bookkeeping",
+}
+JIT_STATE_MACHINE = ["WRITABLE_NX", "WRITE_SEALED", "PUBLISHING",
+                     "EXECUTABLE", "RETIRING", "RETIRED"]
+
+
+def hex_digest_value(value, length):
+    return (isinstance(value, str) and len(value) == length
+            and all(char in "0123456789abcdef" for char in value))
+
+
+def jit_inventory_protocol_binding(inventory):
+    """Bind each enabled WP-03 JIT junction to the native publication/retirement owners.
+
+    CANDIDATE consumer of ``v8.jit_write_inventory`` (BA-02) against the delivered
+    WP-03 stable interface. Fails closed when the inventory is absent, malformed,
+    promoted beyond the CANDIDATE_NOT_FROZEN boundary, or any junction lacks a
+    stable field or a native protocol mapping. ``platform_branch`` is nullable by
+    contract (e.g. JIT-A01): null means no preprocessor branch, never "unknown".
+    Junctions with ``enabled_on_target=false`` are declared out of scope by WP-03
+    and skipped here, never silently treated as protected. No target JIT run.
+    """
+    require(isinstance(inventory, dict), "jit_write_inventory must be an object")
+    require(inventory.get("schema_version") == 1,
+            "unsupported jit_write_inventory schema_version")
+    require(inventory.get("kind") == "v8.jit_write_inventory",
+            "not a v8.jit_write_inventory document")
+    require(inventory.get("status") == "CANDIDATE_NOT_FROZEN",
+            "jit_write_inventory must stay at the delivered CANDIDATE_NOT_FROZEN boundary")
+    v8_commit = inventory.get("v8_commit")
+    require(hex_digest_value(v8_commit, 40),
+            "jit_write_inventory lacks the pinned 40-hex V8 commit")
+    interface = inventory.get("wp08_interface")
+    require(isinstance(interface, dict), "jit_write_inventory lacks the wp08_interface contract")
+    phases = interface.get("protocol_phase_enum")
+    require(isinstance(phases, list) and set(phases) == set(JIT_PHASE_OWNERS),
+            "wp08_interface protocol_phase_enum differs from the native owner mapping")
+    require(interface.get("state_machine_states") == JIT_STATE_MACHINE,
+            "wp08_interface state machine differs from the native publication states")
+    hints = interface.get("phase_to_transition_hint")
+    require(isinstance(hints, dict)
+            and all(isinstance(hints.get(phase), str) and hints[phase] for phase in phases),
+            "wp08_interface lacks a transition hint for every protocol phase")
+    junctions = inventory.get("junctions")
+    require(isinstance(junctions, list) and junctions, "jit_write_inventory has no junctions")
+    mapped, disabled = [], 0
+    for junction in junctions:
+        require(isinstance(junction, dict), "junction must be an object")
+        for field in ("id", "lifecycle_row", "path", "symbol", "native_obligation"):
+            require(isinstance(junction.get(field), str) and junction[field],
+                    "junction lacks the stable field " + field)
+        require(type(junction.get("line")) is int and junction["line"] > 0,
+                "junction line must be a positive integer")
+        require(hex_digest_value(junction.get("line_sha256"), 64),
+                "junction lacks a 64-hex line_sha256 source anchor")
+        phase = junction.get("protocol_phase")
+        require(phase in JIT_PHASE_OWNERS,
+                "junction protocol_phase has no native owner mapping: " + str(phase))
+        require("platform_branch" in junction,
+                "junction lacks the nullable platform_branch field")
+        branch = junction["platform_branch"]
+        if branch is not None:
+            require(isinstance(branch, dict)
+                    and isinstance(branch.get("condition"), str) and branch["condition"]
+                    and type(branch.get("line")) is int and branch["line"] > 0
+                    and hex_digest_value(branch.get("line_sha256"), 64),
+                    "platform_branch must be null or a condition/line/line_sha256 anchor")
+        enabled = junction.get("enabled_on_target")
+        require(type(enabled) is bool, "enabled_on_target must be a boolean")
+        if not enabled:
+            disabled += 1
+            continue
+        mapped.append({"id": junction["id"], "symbol": junction["symbol"],
+                       "line": junction["line"], "path": junction["path"],
+                       "platform_branch": branch, "protocol_phase": phase,
+                       "lifecycle_row": junction["lifecycle_row"],
+                       "protocol_transition": hints[phase],
+                       "native_owner": JIT_PHASE_OWNERS[phase]})
+    require(mapped, "no enabled junction maps to the native publication/retirement protocol")
+    return {
+        "dependency": "WP-03 ports/chromium/jit_write_inventory.json",
+        "schema": "WP03_WP08_INTERFACE_V1", "binding_key": "v8.jit_write_inventory",
+        "status": "CANDIDATE", "target_jit_run": False,
+        "v8_commit": v8_commit, "inventory_status": inventory["status"],
+        "junctions_total": len(junctions), "junctions_disabled_on_target": disabled,
+        "mapped_junctions": mapped,
+    }
+
+
+def jit_inventory_binding_record(path):
+    """Consume the WP-03 inventory file for one run receipt (host-side only).
+
+    CANDIDATE only when WP-03's delivered inventory at the given path validates
+    against the stable wp08_interface at the CANDIDATE_NOT_FROZEN boundary;
+    otherwise the record stays BLOCKED with an explicit reason. Absent,
+    unreadable, malformed or promoted input never fabricates a binding and
+    never fails the independent QEMU retirement proof. The file digest is bound
+    into the record when present so the evidence stays auditable.
+    """
+    path = Path(path)
+    base = {
+        "binding_key": "v8.jit_write_inventory",
+        "dependency": "WP-03 ports/chromium/jit_write_inventory.json",
+        "schema": "WP03_WP08_INTERFACE_V1", "target_jit_run": False,
+    }
+    if not path.is_file():
+        return {**base, "status": "BLOCKED",
+                "reason": "WP-03 jit_write_inventory.json not yet delivered"}
+    try:
+        digest = sha(path)
+    except OSError:
+        digest = None
+    try:
+        record = jit_inventory_protocol_binding(json.loads(path.read_bytes()))
+    except (OSError, ValueError) as error:
+        return {**base, "status": "BLOCKED", "reason": str(error),
+                "inventory_sha256": digest}
+    return {**record, "inventory_sha256": digest}
+
+
 def oracle_sources():
     directory = Path(__file__).resolve().parent
     paths = {Path(__file__).resolve()}
@@ -402,6 +593,9 @@ def verify(elf, output, qemu_digest, timeout=30, cpus=4, *, qmp_stdio=False):
             report["retirement"] = validate_retirement_record(
                 page, fatal, pages, rows, aliases, identity, cpus, canonical_table=table,
                 cpu_affinities=[entry["mpidr_affinity"] for entry in stopped["cpus"]])
+            report["publication_contract_candidate"] = publication_contract_candidate(report["retirement"])
+            report["jit_inventory_binding"] = jit_inventory_binding_record(
+                Path(__file__).resolve().parents[1] / "ports/chromium/jit_write_inventory.json")
             require(all(cpu["finished_ticks"] <= stopped["started_ticks"]
                         for cpu in report["retirement"]["cpus"]),
                     "ASID probe receipt postdates terminal CPU-stop admission")
@@ -424,7 +618,8 @@ def verify(elf, output, qemu_digest, timeout=30, cpus=4, *, qmp_stdio=False):
                 require(read_memory(pa, size, stable_name) == before,
                         "retirement evidence changed after terminal stop: " + name)
             report["stable_readbacks"] = sorted(captures)
-            report["software_pan_root"] = check_empty_root(raw, qmp, output / "pan-root-check.bin")
+            report["software_pan_root"] = check_empty_root(
+                raw, qmp, output / "pan-root-check.bin", root_dump=output / "pan-empty-root.bin")
             result = report["retirement"]
             expected = (
                 f"V0303_ASID_BEGIN a={identity['case']} b={cpus} c={REQUEST}\n".encode(),

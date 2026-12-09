@@ -2,7 +2,7 @@
 
 这是 [V0.30.3 浏览器移植方案](../../docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) 的持续实现，路线为 AArch64、Chromium `SOURCE_PORT`、多进程 `content_shell`、软件呈现及 CyxiaOS 原生沙箱。代码基线是 `6c3899fc0e9536d385507f19fbfa556a02b74888`；它保留软件版本 `0.20.0-dev`，设计版号不充当软件发布号。
 
-当前交付包含真实上游 V8 补丁、显式小地址空间配置、固定源码切片的准备工具与 VA 检查、接入现有 AArch64 原生角色加载/分派路径的受保护 ABI 选择，以及真实 VM owner 使用的区间预留、稀疏页状态、FrameMeta 按需多级表页、任务至组的页表预算与临时页表写窗口。**尚未生成 Chromium/V8 完整目标二进制，也未在 CyxiaOS 运行浏览器。** 本目录的来源绑定是实施记录，不把冻结设计包中的 38 个候选字段或 124 个运行场景改成通过。
+当前交付包含真实上游 V8 补丁、显式小地址空间配置、固定源码切片的准备工具与 VA 检查、接入现有 AArch64 原生角色加载/分派路径的受保护 ABI 选择、真实 VM owner 使用的区间预留、稀疏页状态、FrameMeta 按需多级表页、任务至组的页表预算与临时页表写窗口，以及 r8/r9 的目标窗口/ASID 退休诊断夹具、浏览器布局 trial、四维 VM 预算与 Linux 匿名 VM 候选。**尚未生成 Chromium/V8 完整目标二进制，也未在 CyxiaOS 运行浏览器。** 本目录的来源绑定是实施记录，不把冻结设计包中的 38 个候选字段或 124 个运行场景改成通过。
 
 ## 来源与补丁
 
@@ -12,7 +12,7 @@ V8 补丁新增默认关闭的 `v8_cyxiaos_require_secure_sandbox` 构建选择�
 
 普通 Linux/AArch64 配置仍需要 **1,376 GiB 虚拟地址预留**。新增的默认关闭选项 `v8_cyxiaos_small_va_sandbox` 显式采用 128 GiB sandbox、前后各 64 GiB guard，并启用上游三个 typed-array 访问路径的掩码，完整预留为 **256 GiB**。公开宏按照 `v8_current_cpu` 同时传播到目标、embedder 和 arm64 snapshot 生成器；普通 x64 宿主工具保留原布局。特性 JSON 记录各工具链实际生效值。没有改用 Android/ChromeOS 身份，JIT 与严格完整预留要求保持。
 
-这仍是实验源码配置。参考平台的 39-bit EL0 总范围为 512 GiB，匿名选址窗口为 192 GiB；默认业务 VM 的地址区域仍为 **2 MiB**；显式内核特性 `v0303-vm-table-trial` 提供 **2 GiB** 内部试验区域，两者的最大 VM 预留配额均为 **8 页**。窗口大小不等于已经具备的 `mmap` 容量。两种 V8 配置都被 `layout-check` 明确拒绝；256 GiB 配置尚未成为可运行的 BrowserProfile。完整来源见 [第二批实施记录](../../docs/implementation/v0303-chromium-small-va.md)，后续原生接线见 [第三批实施记录](../../docs/implementation/v0303-chromium-native-vm.md) 、[第四批动态表页记录](../../docs/implementation/v0303-chromium-table-pages.md) 、[第五批按需多级表记录](../../docs/implementation/v0303-chromium-demand-tables.md) 、[第六批固定表封存记录](../../docs/implementation/v0303-chromium-fixed-tables.md) 和 [第七批窗口维护记录](../../docs/implementation/v0303-chromium-window-maintenance.md)。
+这仍是实验源码配置。参考平台的 39-bit EL0 总范围为 512 GiB，匿名选址窗口为 192 GiB；默认业务 VM 的地址区域仍为 **2 MiB**；显式内核特性 `v0303-vm-table-trial` 提供 **2 GiB** 内部试验区域，两者的最大 VM 预留配额均为 **8 页**。窗口大小不等于已经具备的 `mmap` 容量。两种 V8 配置都被 `layout-check` 明确拒绝；256 GiB 配置尚未成为可运行的 BrowserProfile。完整来源见 [第二批实施记录](../../docs/implementation/v0303-chromium-small-va.md)，后续原生接线见 [第三批实施记录](../../docs/implementation/v0303-chromium-native-vm.md) 、[第四批动态表页记录](../../docs/implementation/v0303-chromium-table-pages.md) 、[第五批按需多级表记录](../../docs/implementation/v0303-chromium-demand-tables.md) 、[第六批固定表封存记录](../../docs/implementation/v0303-chromium-fixed-tables.md) 、[第七批窗口维护记录](../../docs/implementation/v0303-chromium-window-maintenance.md) 、[第八批窗口/VM 试验记录](../../docs/implementation/v0303-chromium-window-vm-trials.md) 和 [第九批 ASID 退休记录](../../docs/implementation/v0303-chromium-asid-retirement.md)。
 
 ## 原生 ABI 分派增量
 
@@ -44,6 +44,16 @@ unmap 完成数据 Mapping、Pin、ACK 与 transition 后才回收空表。仍�
 第七批封存普通窗口 L3 的日常写别名。每 CPU 使用正常根 N、无窗口桥接根 B 和维护根 M；N 的 root/L2/L3、B root 及 M root/L2/L3 共七页均为精确 RO/NX。M 只临时映射本 CPU 的正常 L3，23 条无栈汇编完成 N→B→M→B→N 单槽比较写入，两次本地全 TLB 失效后才返回。回调在 N 下运行，Err 返回也先撤窗；B/M 状态的异常直接进入终止路径。原有 8 槽编译容量新增 32 页（128 KiB），单槽新增 4 页（16 KiB）。
 
 该实现保留规范页所有者及用户 ASID／远端退休责任。业务编译夹具缺少生命周期授权，不能把其链接裁剪后的产物当作业务调用可达证明；现有诊断消费者及明确保留的 KASLR 维护例程另作机器指令检查。控制角色固定表、其他 bootstrap/RAM 映射表和全内核写保护仍未完成，目标硬件 RO/TLB 与性能验证仍为 NOT_RUN。详见 [第七批实施记录](../../docs/implementation/v0303-chromium-window-maintenance.md)。
+
+## 目标窗口诊断与浏览器 VM 试验（第八批）
+
+`v0303-window-selftest` 系列 opt-in feature 在隔离无签名 profile 中运行真实闭合维护例程：8 个场景（租约往返、L3 只读拒绝、copy/table/维护撤窗拒绝、B/M 根 BRK 直接终止、回调故障保留租约）× 1/4 CPU，共 16 次 QEMU 运行，`proof_class=RUNTIME_QEMU`。独立 QMP 检查器只读 guest 证据，CPU 停止不冒充窗口 ACK，夹具不证明表帧回收。
+
+`browser_layout.rs` 给出 12 区、512 GiB 全覆盖的布局 trial v1：256 GiB V8 预留（64+64 GiB guard、128 GiB sandbox、4 GiB 被包含 cage），`vm_budget.rs` 提供 virtual/committed/page-table/metadata 四维只读准入并接入真实 VM owner，`linux_vm.rs` 与 `task_vm/linux.rs` 提供 private-anonymous mmap/mprotect/munmap 候选语义（file/shared/破坏性 MAP_FIXED/PROT_EXEC 拒绝，Pending 保留原 request_id）。后续 WP-04/WP-06 车道在这些模块上追加了进程类布局/有界 ASLR/guard 候选与 Linux VM 拒绝负例，trial v1 常量与候选边界不变。生产 AbiBinding 的 Linux 分支仍返回 `-ENOSYS`；trial 不是 BrowserProfile，256 GiB 与 192 GiB 选址窗口/8 页 grant 的容量冲突仍是设计级决策。详见 [第八批实施记录](../../docs/implementation/v0303-chromium-window-vm-trials.md)。
+
+## 有界 ASID 退休与帧复用（第九批）
+
+`asid_retirement.rs` 是绑定完整空间/ASID 代际的一次性退休账本：begin 冻结目标 CPU 化身并永久关闭入场，全停→断链回读 0→逐 CPU TLBI ACK 后才允许回收；没有 timeout/cancel/reset，缺失证据终身保留义务。`v0303-asid-retire-selftest` 系列夹具用真实 canonical FrameMeta owner 在 1/2/4 CPU 上运行 5 场景 × 3 拓扑共 15 次 QEMU 运行：complete 证明回收→清零→同 PA 新代际重发→库存守恒；missing-ack/stale-request/stale-generation/retained-pin 证明缺 ACK、旧请求、旧代际与保留 Pin 都拒绝回收。前台 mailbox 是诊断传输，不是生产 shootdown；终端 CPU 停止永不授权帧回收。详见 [第九批实施记录](../../docs/implementation/v0303-chromium-asid-retirement.md)。
 
 ## 构建与验证入口
 
@@ -92,9 +102,20 @@ cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-sof
 
 使用仓库 CI 固定的 Rust 1.95.0，并预先获取 `Cargo.lock` 中的依赖及相应 target。首次准备依赖的联网动作和后续离线构建应分别记录。完整命令、实际结果及证据边界见 [首批实施记录](../../docs/implementation/v0303-chromium-port-foundation.md)。
 
+目标侧 QEMU 诊断矩阵（需要 PATH 中的 QEMU 10.2.2；CI 从固定源码重建，本机二进制身份分别绑定）：
+
+```sh
+RUSTC="$(rustup which rustc)" python3 -B tools/chromium_window_native_ci.py \
+  --output artifacts/chromium/window-native --qemu-sha256 "$(shasum -a 256 "$(which qemu-system-aarch64)" | cut -d' ' -f1)"
+RUSTC="$(rustup which rustc)" python3 -B tools/chromium_retirement_native_ci.py \
+  --output artifacts/chromium/retirement-native --qemu-sha256 "$(shasum -a 256 "$(which qemu-system-aarch64)" | cut -d' ' -f1)"
+```
+
+两矩阵分别产出 16/15 次运行的 summary.json、逐运行 QMP 回执与源码清单；`proof_class=RUNTIME_QEMU`、`formal_verdict=false`，浏览器与实体硬件验证保持 NOT_RUN。r8/r9 在集成 tip 的重跑证据见 [第八批](../../docs/implementation/evidence/chromium-window-vm-r8/validation.json) 与 [第九批](../../docs/implementation/evidence/chromium-asid-retirement-r9/validation.json) 登记。
+
 ## 下一个可执行增量
 
-1. 为三根窗口维护协议取得授权目标侧 RO 拒绝、开关窗、异常终止及 TLB／退休证据；完成剩余控制角色与 bootstrap/RAM 表的写保护，再扩展完整浏览器 VA 布局及祖先预算。
+1. 窗口/退休的**隔离诊断**目标证据已由 r8/r9 QEMU 矩阵取得（16+15 次运行，RUNTIME_QEMU）；尚未取得的是生产准入路径上的授权目标侧 RO 拒绝、开关窗、异常终止及 TLB／退休证据。下一步完成剩余控制角色与 bootstrap/RAM 表的写保护，把诊断结论接入真实业务调用链，再扩展完整浏览器 VA 布局及祖先预算。
 2. 冻结实际 AArch64 loader/libc/libc++/依赖闭包和 BrowserProfile，形成可链接的目标 SDK；落实全部 JIT 写入、发布、修改与退休接点。
 3. 在原生进程所有者接入 Linux 包加载与受限服务入口，实现进程派生、继承净化及不可绕过的沙箱安装。
 4. 达到相应出口后才构建并运行多进程 `content_shell`，随后接入软件显示、网络、输入和资料工作流。

@@ -441,4 +441,74 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn file_backed_private_mappings_are_declined() {
+        let mut regs = mmap();
+        // MAP_PRIVATE without MAP_ANONYMOUS is a file-backed request even when
+        // the offset is zero; the fd integer is never resolved as a capability.
+        regs[3] = MAP_PRIVATE;
+        for offset in [0, PAGE_BYTES] {
+            regs[5] = offset;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
+        }
+        // MAP_FIXED_NOREPLACE does not turn a file mapping into anonymous.
+        regs[3] = MAP_PRIVATE | MAP_FIXED_NOREPLACE;
+        regs[0] = 0x2000;
+        regs[5] = 0;
+        assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
+    }
+
+    #[test]
+    fn shared_and_shared_validate_mappings_are_declined() {
+        let mut regs = mmap();
+        const MAP_SHARED: u64 = 1;
+        const MAP_SHARED_VALIDATE: u64 = 3;
+        for type_bits in [MAP_SHARED, MAP_SHARED_VALIDATE] {
+            for anon in [0, MAP_ANONYMOUS] {
+                regs[3] = type_bits | anon;
+                assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
+            }
+        }
+    }
+
+    #[test]
+    fn destructive_map_fixed_is_declined() {
+        let mut regs = mmap();
+        const MAP_FIXED: u64 = 0x10;
+        regs[0] = 0x2000;
+        // Destructive MAP_FIXED is refused even with private anonymous flags;
+        // OR-ing MAP_FIXED_NOREPLACE does not make the pair non-destructive.
+        for flags in [
+            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
+            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_FIXED_NOREPLACE,
+        ] {
+            regs[3] = flags;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
+        }
+        // The non-destructive MAP_FIXED_NOREPLACE alone remains accepted.
+        regs[3] = MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE;
+        assert!(matches!(
+            decode_aarch64(SVC64, &regs),
+            Ok(Call::Mmap {
+                fixed_noreplace: true,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn executable_protection_is_declined_for_mmap_and_mprotect() {
+        for protection in [4, 5, 6, 7] {
+            let mut regs = mmap();
+            regs[2] = protection;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Permission));
+            regs[8] = MPROTECT;
+            regs[0] = 0x2000;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Permission));
+            // Even an aligned empty mprotect range must not carry PROT_EXEC.
+            regs[1] = 0;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Permission));
+        }
+    }
 }

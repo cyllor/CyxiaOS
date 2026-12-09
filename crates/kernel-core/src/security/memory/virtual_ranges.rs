@@ -179,12 +179,128 @@ impl<const RUNS: usize> VirtualReservation<RUNS> {
     }
 }
 
+/// Maximum bounded draw attempts for the ASLR candidate. Mirrors the native
+/// placement selector bound; work never scales with the virtual page count.
+pub const MAX_ASLR_ATTEMPTS: usize = 16;
+/// Minimum pairwise-distinct draws among the considered attempts. An empty or
+/// stuck entropy source fails closed instead of yielding a deterministic base.
+/// This is a CANDIDATE policy floor, not a frozen BrowserProfile value.
+pub const MIN_ASLR_DISTINCT_DRAWS: usize = 2;
+/// Minimum aligned placement slots for the ASLR candidate (at least one bit of
+/// placement freedom). A window that exactly fits the extent has zero entropy
+/// and must not claim randomization.
+pub const MIN_ASLR_SLOTS: u64 = 2;
+
+/// Uniform slot index with incomplete-group rejection, mirroring the native
+/// placement selector so every admitted slot has the same probability.
+fn aslr_slot(word: u64, count: u64) -> Option<u64> {
+    let index = word % count;
+    (word - index <= u64::MAX - (count - 1)).then_some(index)
+}
+
+/// Bounded ASLR candidate over a page window (CANDIDATE, BA-01/BR-22).
+///
+/// Uniformly samples an `alignment_pages`-aligned base whose complete
+/// `needed_pages` extent fits `[0, window_pages)` and collides with no live run.
+/// For R descriptor slots each attempt scans at most R * RUNS run slots, with at
+/// most `MAX_ASLR_ATTEMPTS` attempts; work is bounded by metadata capacity, not
+/// virtual page count. This performs no mapping, commitment or randomization of
+/// physical frames, and is not an approved BrowserProfile policy.
+///
+/// Fail-closed (never a deterministic fallback to `first_fit`):
+/// * invalid geometry (zero window/need/alignment, region outside window) ->
+///   `Invalid`;
+/// * no space (`needed_pages > window_pages`) -> `Exhausted`;
+/// * fewer than `MIN_ASLR_SLOTS` aligned slots (zero placement entropy) ->
+///   `Exhausted`;
+/// * empty draws or fewer than `MIN_ASLR_DISTINCT_DRAWS` distinct words among
+///   the considered attempts (insufficient source entropy) -> `Exhausted`;
+/// * every attempt rejected (incomplete rejection group or live collision) ->
+///   `Exhausted`.
+pub fn randomized_fit<const RUNS: usize>(
+    window_pages: u64,
+    needed_pages: u64,
+    alignment_pages: u64,
+    draws: &[[u8; 8]],
+    regions: &[Option<VirtualReservation<RUNS>>],
+) -> Result<u64, Error> {
+    if window_pages == 0 || needed_pages == 0 || alignment_pages == 0 {
+        return Err(Error::Invalid);
+    }
+    if needed_pages > window_pages {
+        return Err(Error::Exhausted);
+    }
+    for region in regions.iter().flatten() {
+        if region.start_page + region.page_count > window_pages {
+            return Err(Error::Invalid);
+        }
+    }
+    let slots = (window_pages - needed_pages) / alignment_pages + 1;
+    if slots < MIN_ASLR_SLOTS {
+        return Err(Error::Exhausted);
+    }
+    // Bounded entropy floor over the considered draws (<= 120 comparisons).
+    let mut words = [0u64; MAX_ASLR_ATTEMPTS];
+    let mut count = 0usize;
+    for draw in draws.iter().take(MAX_ASLR_ATTEMPTS) {
+        words[count] = u64::from_le_bytes(*draw);
+        count += 1;
+    }
+    if count == 0 {
+        return Err(Error::Exhausted);
+    }
+    let mut distinct = 0usize;
+    for i in 0..count {
+        let mut duplicate = false;
+        for j in 0..i {
+            if words[i] == words[j] {
+                duplicate = true;
+                break;
+            }
+        }
+        if !duplicate {
+            distinct += 1;
+        }
+    }
+    if distinct < MIN_ASLR_DISTINCT_DRAWS {
+        return Err(Error::Exhausted);
+    }
+    for word in words.iter().take(count) {
+        let Some(index) = aslr_slot(*word, slots) else {
+            continue;
+        };
+        // index <= slots - 1, so base + needed_pages <= window_pages.
+        let base = index * alignment_pages;
+        let end = base + needed_pages;
+        let mut collision = false;
+        for region in regions.iter().flatten() {
+            for run in region.runs.iter().flatten() {
+                // Both sums lie within the checked original reservation.
+                let start = region.start_page + run.start;
+                let stop = region.start_page + run.end;
+                if base < stop && start < end {
+                    collision = true;
+                    break;
+                }
+            }
+            if collision {
+                break;
+            }
+        }
+        if !collision {
+            return Ok(base);
+        }
+    }
+    Err(Error::Exhausted)
+}
+
 /// Find the first page-aligned hole in `[0, window_pages)`.
 ///
 /// On collision the candidate jumps to an extent's end. For R descriptor slots
 /// and L live extents, each round scans at most R descriptor slots and R * RUNS
 /// run slots, with at most L + 1 rounds. Work is bounded by metadata capacity,
-/// not virtual page count. This performs no randomization or mapping.
+/// not virtual page count. This performs no randomization or mapping and is
+/// explicitly NOT ASLR; use `randomized_fit` for the fail-closed ASLR candidate.
 pub fn first_fit<const RUNS: usize>(
     window_pages: u64,
     needed_pages: u64,

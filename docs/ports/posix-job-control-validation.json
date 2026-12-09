@@ -1,0 +1,514 @@
+{
+  "base_commit": "81fcffcc01f0c9098f264135c71b298e68d178bb",
+  "date": "2026-12-09",
+  "host": {
+    "linux_reference": {
+      "cases_per_run": 12,
+      "compile_exit": 0,
+      "native_execution": false,
+      "receipt": {
+        "path": "artifacts/job-control/host-probe-final-01/receipt.json",
+        "sha256": "0f9f102e74a967f7c1bbd53227c49327f9720d5194f1f386fecd904c2530305b"
+      },
+      "runs": 2
+    },
+    "receipt": {
+      "path": "artifacts/job-control/host-final-02/receipt.json",
+      "sha256": "61311d52214bfd995ecfa98ce9c05d1a71091dd240076cb56b8ad878d299c089"
+    },
+    "runs": [
+      {
+        "command": [
+          "cargo",
+          "test",
+          "-p",
+          "cyxia-posix",
+          "--locked",
+          "--offline",
+          "-j1"
+        ],
+        "exit_code": 0,
+        "log_sha256": "c4de1a5cea87c3a16c58f6d91ed6249fc1214bd9b1f8cc8df06c41457d9d81d4",
+        "seconds": 0.616,
+        "suite": "posix",
+        "tests": {
+          "failed": 0,
+          "ignored": 0,
+          "passed": 481
+        }
+      },
+      {
+        "command": [
+          "cargo",
+          "test",
+          "-p",
+          "cyxia-shell",
+          "--locked",
+          "--offline",
+          "-j1"
+        ],
+        "exit_code": 0,
+        "log_sha256": "405a5c38c36b9210466224378184e42c2d077977d4b6e91f11c9cb980b9bdf2b",
+        "seconds": 3.137,
+        "suite": "shell",
+        "tests": {
+          "failed": 0,
+          "ignored": 0,
+          "passed": 17
+        }
+      }
+    ],
+    "source_files": 678,
+    "sources_stable": true,
+    "verifier_tests": {
+      "failed": 0,
+      "log": {
+        "path": "artifacts/job-control/host-final-01/verifier-test.log",
+        "sha256": "3c9798168daa78122999bf5877c927d6775af6b0c18800f81ade076c170038dc"
+      },
+      "passed": 9,
+      "receipt": {
+        "path": "artifacts/job-control/host-final-01/receipt.json",
+        "sha256": "ede3fdf763d61a35073b48b0d4fe7c74e88b6598e6d48f0efa531daa0940c801"
+      }
+    }
+  },
+  "implementation_files": [
+    "crates/posix/src/tty_job_control.rs",
+    "crates/posix/src/process_identity.rs",
+    "crates/posix/src/pty.rs",
+    "crates/posix/src/signal.rs",
+    "crates/posix/src/linux_abi.rs",
+    "kernel/src/desktop/user/process_groups.rs",
+    "kernel/src/desktop/user/signals.rs",
+    "kernel/src/desktop/user/pty.rs",
+    "kernel/src/desktop/user/linux.rs",
+    "user/ported/job_control_probe.c",
+    "tools/verify_job_control.py"
+  ],
+  "limits": [
+    "The Linux host oracle and Rust/Python tests are not native evidence; native runs are listed separately.",
+    "Both QEMU fixtures keep the control plane off; no unified production scheduler/G0/G1 acceptance is claimed.",
+    "Previous OpenSSH service and PTY acceptance remains bound to its previous source; the full SSH service suite was not rerun for this increment.",
+    "Physical UART break/parity/baud-rate behavior, CRTSCTS, VDISCARD/VSWTC and output delay modes other than XTABS remain outside the virtual PTY contract.",
+    "IUTF8 editing approximates one encoded character as one display cell; it does not implement full Unicode width or ANSI terminal emulation.",
+    "General siglongjmp signal-frame unwinding remains a separate limitation."
+  ],
+  "native": [
+    {
+      "architecture": "x86_64",
+      "build": {
+        "path": "artifacts/job-control/build-x86_64-02/build-manifest.json",
+        "sha256": "890de6ed5f7d9fc0ab50381b534791e42e4bb600100bfdad42773cd98ca4558e"
+      },
+      "build_log": {
+        "path": "artifacts/job-control/build-x86_64-02/build.log",
+        "sha256": "fd709d30810ddc123207bc8ad2570f1c34e7f93d61b5a0d37fab60c9589f4e54"
+      },
+      "control_plane": "off",
+      "cross_build": {
+        "path": "artifacts/job-control/cross-build-x86_64-final-01.json",
+        "sha256": "ddbf3cc63a86636cbc4431a8f40ea8389ad8663dca1c9308baa94b0840a8b659"
+      },
+      "kernel_sha256": "9e16416e2821f57d22658e83a709d454fe5f78e7733a50c41bb575388fe676a2",
+      "runs": [
+        {
+          "cases": [
+            "BACKGROUND_READ",
+            "BACKGROUND_WRITE",
+            "BACKGROUND_EXCEPTIONS",
+            "BACKGROUND_TCSETATTR",
+            "ZERO_VECTOR_IO",
+            "DRAIN_NONBLOCK",
+            "NONLEADER_DETACH",
+            "ORPHAN_EXIT_HUP_CONT_EIO",
+            "ORPHAN_STOP_SIGNALS",
+            "VMIN_VTIME",
+            "STOP_RESTART_TIMER",
+            "CANONICAL_FLOW"
+          ],
+          "commands": {
+            "path": "artifacts/job-control/run-x86_64-02/commands.json",
+            "sha256": "07716f42cb770fa61de4aad2cd43ad66d7db65932028ab760bcb4ad66043b808"
+          },
+          "console": {
+            "path": "artifacts/job-control/run-x86_64-02/console.txt",
+            "sha256": "c6bd86742f3999591edae89c2c14eb6f253dc39361624f6357e55d7d060ecb1f"
+          },
+          "elapsed_seconds": 3.182,
+          "guest_process": {
+            "exit_code": 0,
+            "pid": 1,
+            "state": "Exited"
+          },
+          "live_processes_after": 0,
+          "passed": 12,
+          "probe_sha256": "b86fce7f9984a6350a07131aea6f14be1d9bab52a4b406efa4e087c6930cd4db",
+          "program": "job-control-probe",
+          "qemu": {
+            "firmware": {
+              "bios256_sha256": "ae6f6aa973aaccc143f57aa960fb035fd9de4daee4ad0cd713322f8c259e7650",
+              "root": "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-source/pc-bios"
+            },
+            "path": "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-x86-01/build/qemu-system-x86_64",
+            "sha256": "ae003989dac398f7303b96173369cf64a54ef578ccab2615d5f995157328e34e",
+            "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers"
+          },
+          "qemu_stop": "host-terminate-after-capture",
+          "reclamation": {
+            "ofd": {
+              "capacity": 128,
+              "epolls": 0,
+              "fd_refs": 0,
+              "inflight_messages": 0,
+              "inflight_refs": 0,
+              "inotify_events": 0,
+              "inotify_instances": 0,
+              "inotify_watches": 0,
+              "live": 0,
+              "references": 0,
+              "retired": 0,
+              "staged_messages": 0,
+              "staged_refs": 0,
+              "watches": 0
+            },
+            "pty": {
+              "capacity": 4,
+              "endpoints": 0,
+              "free": 4,
+              "live": 0,
+              "pending_signals": 0,
+              "sessions": 0
+            },
+            "shared": {
+              "available": true,
+              "description_refs": 0,
+              "free_pages": 4096,
+              "grant_reserved": 0,
+              "grant_used": 0,
+              "mapping_refs": 0,
+              "mappings": 0,
+              "metadata_capacity": 16,
+              "objects": 0,
+              "page_capacity": 4096,
+              "pages": 0
+            }
+          },
+          "status": "PASS",
+          "summary": {
+            "path": "artifacts/job-control/run-x86_64-02/summary.json",
+            "sha256": "4593aa6a30a1315199d9b86497391d990ee6773fd7a48a91b5ce4d94a14d123c"
+          },
+          "total": 12
+        },
+        {
+          "cases": [
+            "RAW_BOUNDS",
+            "CANONICAL_CHILD",
+            "SIGNALS_EOF",
+            "LIFETIME",
+            "SHELL"
+          ],
+          "commands": {
+            "path": "artifacts/job-control/pty-x86_64-01/commands.json",
+            "sha256": "f737af81aefacadf6fb6c575501bfa2d54c0b6e5ef52e779d6db49d11463d3f1"
+          },
+          "console": {
+            "path": "artifacts/job-control/pty-x86_64-01/console.txt",
+            "sha256": "518361e3cfd959d5b8acc3b0c63b6f4ea9196be76ec3e4d5cbb61f24fb011924"
+          },
+          "elapsed_seconds": 0.347,
+          "guest_process": {
+            "exit_code": 0,
+            "pid": 1,
+            "state": "Exited"
+          },
+          "live_processes_after": 0,
+          "passed": 5,
+          "probe_sha256": "6a0df1a76f2f11d24242008a83b6759d0cacb975f120bc641cfb5729ff35134a",
+          "program": "pty-probe",
+          "qemu": {
+            "firmware": {
+              "bios256_sha256": "ae6f6aa973aaccc143f57aa960fb035fd9de4daee4ad0cd713322f8c259e7650",
+              "root": "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-source/pc-bios"
+            },
+            "path": "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-x86-01/build/qemu-system-x86_64",
+            "sha256": "ae003989dac398f7303b96173369cf64a54ef578ccab2615d5f995157328e34e",
+            "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers"
+          },
+          "qemu_stop": "host-terminate-after-capture",
+          "reclamation": {
+            "ofd": {
+              "capacity": 128,
+              "epolls": 0,
+              "fd_refs": 0,
+              "inflight_messages": 0,
+              "inflight_refs": 0,
+              "inotify_events": 0,
+              "inotify_instances": 0,
+              "inotify_watches": 0,
+              "live": 0,
+              "references": 0,
+              "retired": 0,
+              "staged_messages": 0,
+              "staged_refs": 0,
+              "watches": 0
+            },
+            "pty": {
+              "capacity": 4,
+              "endpoints": 0,
+              "free": 4,
+              "live": 0,
+              "pending_signals": 0,
+              "sessions": 0
+            },
+            "shared": {
+              "available": true,
+              "description_refs": 0,
+              "free_pages": 4096,
+              "grant_reserved": 0,
+              "grant_used": 0,
+              "mapping_refs": 0,
+              "mappings": 0,
+              "metadata_capacity": 16,
+              "objects": 0,
+              "page_capacity": 4096,
+              "pages": 0
+            }
+          },
+          "status": "PASS",
+          "summary": {
+            "path": "artifacts/job-control/pty-x86_64-01/summary.json",
+            "sha256": "02a3437e748e2bef328770e2e8c67f47c26a1cfe735db441cf31a11205001105"
+          },
+          "total": 5
+        }
+      ],
+      "scope": "isolated x86_64 v0302-candidate 4 vCPU / 1024 MiB",
+      "source_sha256": "f9d7a79553bf379d23cc02351d1b22a491d9667f1eda98e400e0ab254767107d",
+      "status": "PASS"
+    },
+    {
+      "architecture": "aarch64",
+      "build": {
+        "path": "artifacts/job-control/build-aarch64-01/build-manifest.json",
+        "sha256": "08ef101c494bd61338c0ea766ac6eb002b2de7758123e47c9d6419099285b673"
+      },
+      "build_log": {
+        "path": "artifacts/job-control/build-aarch64-01/build.log",
+        "sha256": "9dcfb4c5650ed4f3dd178ca38c51a97644ac94ab9756a40289414ba9dc98f3fa"
+      },
+      "control_plane": "off",
+      "cross_build": {
+        "path": "artifacts/job-control/cross-build-aarch64-final-01.json",
+        "sha256": "b972b0bae7b319f59105af26694ee05243857ddb787de66386122b04023863fc"
+      },
+      "kernel_sha256": "7ecda7ff5d18068cc29c7615e492e37a694d967ac887de5d626553975da57f67",
+      "runs": [
+        {
+          "cases": [
+            "BACKGROUND_READ",
+            "BACKGROUND_WRITE",
+            "BACKGROUND_EXCEPTIONS",
+            "BACKGROUND_TCSETATTR",
+            "ZERO_VECTOR_IO",
+            "DRAIN_NONBLOCK",
+            "NONLEADER_DETACH",
+            "ORPHAN_EXIT_HUP_CONT_EIO",
+            "ORPHAN_STOP_SIGNALS",
+            "VMIN_VTIME",
+            "STOP_RESTART_TIMER",
+            "CANONICAL_FLOW"
+          ],
+          "commands": {
+            "path": "artifacts/job-control/run-aarch64-01/commands.json",
+            "sha256": "5645d31ae2563d9b0e476afedd7e3319f49555eccf34d6d35dbcb111737ccbdf"
+          },
+          "console": {
+            "path": "artifacts/job-control/run-aarch64-01/console.txt",
+            "sha256": "bbe8f70fd04cd1422ca35fbcf381c9a0fd1a36526ea87f1ad782eab48ef8b058"
+          },
+          "elapsed_seconds": 3.222,
+          "guest_process": {
+            "exit_code": 0,
+            "pid": 1,
+            "state": "Exited"
+          },
+          "live_processes_after": 0,
+          "passed": 12,
+          "probe_sha256": "c583abb6eaff591df6ba80d1f1c9c3e7f71072b7851417e94ea55a516e9b4575",
+          "program": "job-control-probe",
+          "qemu": {
+            "guest_evidence_reuse": "NONE",
+            "patches": {
+              "tools/qemu/cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa",
+              "tools/qemu/cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd"
+            },
+            "path": "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-arm-02/build/qemu-system-aarch64",
+            "sha256": "64e1beea515c1f4e1a1b1f91e6308d2c19581d7a00ec9c1a6a1ec6959af5d0b8",
+            "upstream_commit": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+            "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers"
+          },
+          "qemu_stop": "host-terminate-after-capture",
+          "reclamation": {
+            "ofd": {
+              "capacity": 128,
+              "epolls": 0,
+              "fd_refs": 0,
+              "inflight_messages": 0,
+              "inflight_refs": 0,
+              "inotify_events": 0,
+              "inotify_instances": 0,
+              "inotify_watches": 0,
+              "live": 0,
+              "references": 0,
+              "retired": 0,
+              "staged_messages": 0,
+              "staged_refs": 0,
+              "watches": 0
+            },
+            "pty": {
+              "capacity": 4,
+              "endpoints": 0,
+              "free": 4,
+              "live": 0,
+              "pending_signals": 0,
+              "sessions": 0
+            },
+            "shared": {
+              "available": true,
+              "description_refs": 0,
+              "free_pages": 4096,
+              "grant_reserved": 0,
+              "grant_used": 0,
+              "mapping_refs": 0,
+              "mappings": 0,
+              "metadata_capacity": 16,
+              "objects": 0,
+              "page_capacity": 4096,
+              "pages": 0
+            }
+          },
+          "status": "PASS",
+          "summary": {
+            "path": "artifacts/job-control/run-aarch64-01/summary.json",
+            "sha256": "beaab3e181638a5232236499569c280748c660c17cd3783f5167b76670cc24e2"
+          },
+          "total": 12
+        },
+        {
+          "cases": [
+            "RAW_BOUNDS",
+            "CANONICAL_CHILD",
+            "SIGNALS_EOF",
+            "LIFETIME",
+            "SHELL"
+          ],
+          "commands": {
+            "path": "artifacts/job-control/pty-aarch64-01/commands.json",
+            "sha256": "71ea97790f2947d2e6a53af6cbda099c67df17708b7a0f19546aef003d78b8a3"
+          },
+          "console": {
+            "path": "artifacts/job-control/pty-aarch64-01/console.txt",
+            "sha256": "4f8b965d1d888fd1357c15acd7571cd29d668e1d8f4b324478f87ac8a9c2f69a"
+          },
+          "elapsed_seconds": 0.369,
+          "guest_process": {
+            "exit_code": 0,
+            "pid": 1,
+            "state": "Exited"
+          },
+          "live_processes_after": 0,
+          "passed": 5,
+          "probe_sha256": "f54e67b23d28369f8ed40abed8a42112816b49b71d5163e15dfc8c446c94ace0",
+          "program": "pty-probe",
+          "qemu": {
+            "guest_evidence_reuse": "NONE",
+            "patches": {
+              "tools/qemu/cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa",
+              "tools/qemu/cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd"
+            },
+            "path": "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-arm-02/build/qemu-system-aarch64",
+            "sha256": "64e1beea515c1f4e1a1b1f91e6308d2c19581d7a00ec9c1a6a1ec6959af5d0b8",
+            "upstream_commit": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+            "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers"
+          },
+          "qemu_stop": "host-terminate-after-capture",
+          "reclamation": {
+            "ofd": {
+              "capacity": 128,
+              "epolls": 0,
+              "fd_refs": 0,
+              "inflight_messages": 0,
+              "inflight_refs": 0,
+              "inotify_events": 0,
+              "inotify_instances": 0,
+              "inotify_watches": 0,
+              "live": 0,
+              "references": 0,
+              "retired": 0,
+              "staged_messages": 0,
+              "staged_refs": 0,
+              "watches": 0
+            },
+            "pty": {
+              "capacity": 4,
+              "endpoints": 0,
+              "free": 4,
+              "live": 0,
+              "pending_signals": 0,
+              "sessions": 0
+            },
+            "shared": {
+              "available": true,
+              "description_refs": 0,
+              "free_pages": 4096,
+              "grant_reserved": 0,
+              "grant_used": 0,
+              "mapping_refs": 0,
+              "mappings": 0,
+              "metadata_capacity": 16,
+              "objects": 0,
+              "page_capacity": 4096,
+              "pages": 0
+            }
+          },
+          "status": "PASS",
+          "summary": {
+            "path": "artifacts/job-control/pty-aarch64-01/summary.json",
+            "sha256": "df9240f4470ec6ec724baba697efa47bbd2e587c34fc7038e4709cb5ce61f503"
+          },
+          "total": 5
+        }
+      ],
+      "scope": "isolated AArch64 legacy CPU0 1 vCPU / 512 MiB",
+      "source_sha256": "f9d7a79553bf379d23cc02351d1b22a491d9667f1eda98e400e0ab254767107d",
+      "status": "PASS"
+    }
+  ],
+  "native_abi_changed": false,
+  "native_source_files": 1755,
+  "native_source_map": {
+    "path": "artifacts/job-control/host-final-02/native-sources-after.json",
+    "sha256": "ba940f8c1180ee43ac21d4ad8d9cf64add5f79b2815eacbb3f03174fcdae3bd7"
+  },
+  "native_source_sha256": "f9d7a79553bf379d23cc02351d1b22a491d9667f1eda98e400e0ab254767107d",
+  "posix_certified": false,
+  "production_verified": false,
+  "retained_failures": [
+    {
+      "accepted": false,
+      "analysis": {
+        "path": "artifacts/job-control/run-x86_64-01/failure-analysis.json",
+        "sha256": "bd2e4c11cfabc91e69aa129912f44bedd753df87bd5a4cab01076d3b0d1c14c1"
+      },
+      "reason": "Initial shell command allowlist omitted job-control-probe; corrected and rebuilt before both successful architecture runs.",
+      "receipt": {
+        "path": "artifacts/job-control/run-x86_64-01/summary.json",
+        "sha256": "13c380ba074d3125077da6bb33a85a3d3e56dbdf74f77722d5b547c545f24ad4"
+      }
+    }
+  ],
+  "schema": "cyxia-posix-job-control-validation-v1",
+  "status": "PASS"
+}

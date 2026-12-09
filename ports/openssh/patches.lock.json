@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "cyxia-openssh-local-v1",
+  "upstream_version": "10.6p2",
+  "port_patchlevel": 1,
+  "patches": [
+    {
+      "name": "0001-ttymodes-include-unistd.patch",
+      "path": "ports/openssh/patches/0001-ttymodes-include-unistd.patch",
+      "sha256": "6b34867696e5dc1e6f5c8f689375f719df67a1e5b665c217af888a400d3c7d5a",
+      "bytes": 402,
+      "strip": 1,
+      "purpose": "Include the POSIX _POSIX_VDISABLE definition for upstream SSH terminal-character encode/decode; preserve musl's disabled value and the SSH wire format."
+    }
+  ]
+}
