@@ -537,7 +537,10 @@ mod tests {
     #[test]
     fn snapshot_aggregate_bound_fits_existing_slot_and_rejects_oversized_payload() {
         assert_eq!((NODES, FILE_BYTES, RETAINED_BYTES), (128, 8192, 262144));
-        assert_eq!((HEADER, RECORD, OWNED_HEADER, OWNED_RECORD), (32, 112, 48, 120));
+        assert_eq!(
+            (HEADER, RECORD, OWNED_HEADER, OWNED_RECORD),
+            (32, 112, 48, 120)
+        );
         assert_eq!(HEADER + NODES * RECORD + RETAINED_BYTES, 276512);
         assert_eq!(MAX_BYTES, 277552);
         assert!(MAX_BYTES <= 392704);
