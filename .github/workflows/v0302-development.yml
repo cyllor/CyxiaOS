@@ -53,6 +53,12 @@ jobs:
             2>&1 | tee artifacts/v0302-host/python.log
           python3 -B -m tools.verify_v0302_test_registry_candidate --check \
             2>&1 | tee artifacts/v0302-host/registry-review.log
+      - name: Verify contiguous recovery audit custody (host evidence only)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_v0301_volatile_audit_custody \
+            2>&1 | tee artifacts/v0302-host/recovery-audit-custody.log
       - name: Verify CDCF default, optional source profiles, and receipts
         run: |
           set -euo pipefail
