@@ -264,3 +264,269 @@ fn captured_context_is_rechecked_without_cpu_number_as_abi_authority() {
     assert_eq!(binding.native_version(), Some(ABI_VERSION));
     assert_eq!(linux().native_version(), None);
 }
+
+#[cfg(feature = "v0302-candidate")]
+mod wp07_cross_checks {
+    use super::*;
+    use crate::security::abi_bridge_matrix::{self, AbiKind, BridgeRequest, EntryClass};
+    use crate::security::inheritance_matrix::{
+        self, CapabilityView, DisplayView, FdView, Generations, InheritanceView, MappingView,
+        MojoView, QuotaView, RuntimeView,
+    };
+    use crate::security::process_templates::{InstallStep, Role, SandboxInstall};
+
+    fn bridge_request(class: EntryClass) -> BridgeRequest {
+        let entry = abi_bridge_matrix::entry(class).unwrap();
+        BridgeRequest {
+            class,
+            claimed_abi: entry.caller_abi,
+            claimed_role: entry.caller_roles[0],
+            request_version: entry.request_version,
+            request_bytes: 64,
+            attachments: 1,
+            raw_syscall_number: None,
+        }
+    }
+
+    fn clean_inheritance_view() -> InheritanceView {
+        InheritanceView {
+            fd: FdView {
+                in_template: true,
+                generation_matches: true,
+                access_preserved: true,
+                fork_without_exec: true,
+                cloexec: false,
+                removed_from_fork_table: false,
+            },
+            mojo: MojoView {
+                present: true,
+                interface_allowed: true,
+                peer_session_matches: true,
+                admin_endpoint: false,
+                endpoint_live: true,
+            },
+            mapping: MappingView {
+                in_template: true,
+                owner_matches: true,
+                permissions_within_grant: true,
+                fd_closed: false,
+                truly_invalidated: false,
+            },
+            capability: CapabilityView {
+                requested: 0b010,
+                current_authorization: 0b110,
+                parent_delegable: 0b110,
+                package_ceiling: 0b110,
+                template_mask: 0b110,
+                revocation_generation_matches: true,
+            },
+            display: DisplayView {
+                credential_requested: false,
+                child_role: Role::Renderer,
+                registered_window_owner: false,
+                session_allowed: false,
+                buffer_transfer_only: false,
+            },
+            runtime: RuntimeView {
+                parent_generation: 7,
+                child_generation: 7,
+                closure_matches: true,
+                executable_mappings_approved: true,
+            },
+            quota: QuotaView {
+                child_reservation: 8,
+                ledger_available: 16,
+                shared_pages_double_counted: false,
+                resets_cumulative_budget: false,
+                clears_accepted_obligations: false,
+            },
+        }
+    }
+
+    fn commit_generations() -> Generations {
+        Generations {
+            process: 1,
+            package: 2,
+            policy: 3,
+            revocation: 4,
+        }
+    }
+
+    #[test]
+    fn abi_kind_reports_the_installed_personality_without_changing_it() {
+        assert_eq!(native().abi_kind(), AbiKind::NativeV3);
+        assert_eq!(linux().abi_kind(), AbiKind::LinuxAarch64);
+        // The accessor is pure: dispatch behavior is unchanged afterwards.
+        let binding = native();
+        let _ = binding.abi_kind();
+        assert_eq!(
+            binding.dispatch_aarch64(binding, SVC, &regs(0x02, [0; 6]), |_, _| true),
+            Ok(Dispatch::Native(ValidatedCall {
+                operation: Syscall::Yield,
+                args: [0; 6]
+            }))
+        );
+        assert_eq!(
+            linux().dispatch_aarch64(linux(), SVC, &regs(0x40, [0; 6]), |_, _| panic!(
+                "linux reached native authority"
+            )),
+            Ok(Dispatch::Return(-38))
+        );
+    }
+
+    #[test]
+    fn bridge_matrix_never_reinterprets_collision_or_reserved_numbers() {
+        for class in EntryClass::ALL {
+            for number in [0x40, 0x50, 0x4359_5810, 0, 5, 0x14, 0x51, 222, u64::MAX] {
+                let mut request = bridge_request(class);
+                request.raw_syscall_number = Some(number);
+                assert_eq!(
+                    abi_bridge_matrix::validate_request(request),
+                    Err(Error::Unauthorized)
+                );
+            }
+        }
+        // The native binding still interprets 0x40/0x50 only through native v3
+        // authorization, and the Linux branch still refuses them with ENOSYS.
+        let binding = native();
+        for number in [0x40, 0x50] {
+            assert_eq!(
+                binding.dispatch_aarch64(binding, SVC, &regs(number, [0; 6]), |_, _| false),
+                Ok(Dispatch::Return(preflight_errno(Error::Unauthorized)))
+            );
+            assert_eq!(
+                linux().dispatch_aarch64(linux(), SVC, &regs(number, [0; 6]), |_, _| panic!(
+                    "linux collision reached authority"
+                )),
+                Ok(Dispatch::Return(-38))
+            );
+        }
+    }
+
+    #[test]
+    fn forged_role_and_abi_claims_cannot_select_an_entry_or_change_the_binding() {
+        // A native installation cannot satisfy the Linux-ABI session-launch entry.
+        let mut request = bridge_request(EntryClass::SessionLaunch);
+        request.claimed_abi = native().abi_kind();
+        assert_eq!(
+            abi_bridge_matrix::validate_request(request),
+            Err(Error::Unauthorized)
+        );
+        // A renderer cannot derive a child or launch a session.
+        for class in [EntryClass::ChildDerivation, EntryClass::SessionLaunch] {
+            let mut request = bridge_request(class);
+            request.claimed_role = Role::Renderer;
+            assert_eq!(
+                abi_bridge_matrix::validate_request(request),
+                Err(Error::Unauthorized)
+            );
+        }
+        // The installed native binding is unchanged by any forged claim.
+        let binding = native();
+        assert_eq!(binding.abi_kind(), AbiKind::NativeV3);
+        assert_eq!(binding.authenticate(HOLDER, ROOT_ASID), Some(binding));
+        // The matching native entry still passes structural validation.
+        let mut request = bridge_request(EntryClass::ChildDerivation);
+        request.claimed_abi = binding.abi_kind();
+        assert!(abi_bridge_matrix::validate_request(request).is_ok());
+    }
+
+    #[test]
+    fn linux_bridge_entries_refuse_with_the_same_enosys_as_the_binding() {
+        let linux_result = linux().dispatch_aarch64(linux(), SVC, &regs(222, [0; 6]), |_, _| {
+            panic!("linux reached authority")
+        });
+        assert_eq!(linux_result, Ok(Dispatch::Return(-38)));
+        for entry in abi_bridge_matrix::MATRIX.iter() {
+            if entry.caller_abi == AbiKind::LinuxAarch64 {
+                assert_eq!(abi_bridge_matrix::linux_missing_result(entry), Some(-38));
+            }
+        }
+    }
+
+    #[test]
+    fn failed_sandbox_install_never_reaches_untrusted_dispatch() {
+        let binding = native();
+        let allowed = inheritance_matrix::derivation_classes(Role::Zygote, Role::Renderer).unwrap();
+        let retained = inheritance_matrix::sanitize_view(&clean_inheritance_view()).unwrap();
+        let generations = commit_generations();
+        let steps = [
+            InstallStep::PolicyValidated,
+            InstallStep::SupplyReserved,
+            InstallStep::ChildRestricted,
+            InstallStep::InheritanceSanitized,
+        ];
+
+        // Mid-install failure: the commit point refuses, so the owner never
+        // dispatches untrusted work. The panic closure proves dispatch is not
+        // reached on the failure path.
+        let mut install = SandboxInstall::new(Role::Renderer, 1).unwrap();
+        install.advance(steps[0]).unwrap();
+        install.advance(steps[1]).unwrap();
+        install.fail();
+        let commit = inheritance_matrix::commit_release(
+            install.may_release(),
+            binding.authenticate(HOLDER, ROOT_ASID).is_some(),
+            retained,
+            allowed,
+            generations,
+            generations,
+        );
+        assert_eq!(commit, Err(Error::Unauthorized));
+        if commit.is_ok() {
+            let _ = binding.dispatch_aarch64(binding, SVC, &regs(0x50, [0; 6]), |_, _| {
+                panic!("untrusted dispatch after install failure")
+            });
+            panic!("failed install released untrusted execution");
+        }
+
+        // Positive control: a completed install at the matching policy version
+        // releases, and the native dispatch path is unchanged.
+        let mut install = SandboxInstall::new(Role::Renderer, 1).unwrap();
+        for step in steps {
+            install.advance(step).unwrap();
+        }
+        assert_eq!(install.complete(1), Ok(()));
+        assert_eq!(
+            inheritance_matrix::commit_release(
+                install.may_release(),
+                true,
+                retained,
+                allowed,
+                generations,
+                generations
+            ),
+            Ok(())
+        );
+        assert!(matches!(
+            binding.dispatch_aarch64(binding, SVC, &regs(0x02, [0; 6]), |_, _| true),
+            Ok(Dispatch::Native(_))
+        ));
+    }
+
+    #[test]
+    fn out_of_whitelist_retention_and_stale_generation_block_the_commit_point() {
+        let allowed = inheritance_matrix::derivation_classes(Role::Zygote, Role::Renderer).unwrap();
+        let retained = inheritance_matrix::sanitize_view(&clean_inheritance_view()).unwrap();
+        let generations = commit_generations();
+        // A renderer retaining a display credential is outside the whitelist.
+        assert_eq!(
+            inheritance_matrix::commit_release(
+                true,
+                true,
+                retained | inheritance_matrix::InheritanceClass::DisplayCredential.bit(),
+                allowed,
+                generations,
+                generations
+            ),
+            Err(Error::Unauthorized)
+        );
+        // A revocation between check and publish blocks the release.
+        let mut publish = generations;
+        publish.revocation += 1;
+        assert_eq!(
+            inheritance_matrix::commit_release(true, true, retained, allowed, generations, publish),
+            Err(Error::Stale)
+        );
+    }
+}
