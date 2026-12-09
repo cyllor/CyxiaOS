@@ -49,7 +49,7 @@ unmap 完成数据 Mapping、Pin、ACK 与 transition 后才回收空表。仍�
 
 `v0303-window-selftest` 系列 opt-in feature 在隔离无签名 profile 中运行真实闭合维护例程：8 个场景（租约往返、L3 只读拒绝、copy/table/维护撤窗拒绝、B/M 根 BRK 直接终止、回调故障保留租约）× 1/4 CPU，共 16 次 QEMU 运行，`proof_class=RUNTIME_QEMU`。独立 QMP 检查器只读 guest 证据，CPU 停止不冒充窗口 ACK，夹具不证明表帧回收。
 
-`browser_layout.rs` 给出 12 区、512 GiB 全覆盖的布局 trial v1：256 GiB V8 预留（64+64 GiB guard、128 GiB sandbox、4 GiB 被包含 cage），`vm_budget.rs` 提供 virtual/committed/page-table/metadata 四维只读准入并接入真实 VM owner，`linux_vm.rs` 与 `task_vm/linux.rs` 提供 private-anonymous mmap/mprotect/munmap 候选语义（file/shared/破坏性 MAP_FIXED/PROT_EXEC 拒绝，Pending 保留原 request_id）。生产 AbiBinding 的 Linux 分支仍返回 `-ENOSYS`；trial 不是 BrowserProfile，256 GiB 与 192 GiB 选址窗口/8 页 grant 的容量冲突仍是设计级决策。详见 [第八批实施记录](../../docs/implementation/v0303-chromium-window-vm-trials.md)。
+`browser_layout.rs` 给出 12 区、512 GiB 全覆盖的布局 trial v1：256 GiB V8 预留（64+64 GiB guard、128 GiB sandbox、4 GiB 被包含 cage），`vm_budget.rs` 提供 virtual/committed/page-table/metadata 四维只读准入并接入真实 VM owner，`linux_vm.rs` 与 `task_vm/linux.rs` 提供 private-anonymous mmap/mprotect/munmap 候选语义（file/shared/破坏性 MAP_FIXED/PROT_EXEC 拒绝，Pending 保留原 request_id）。后续 WP-04/WP-06 车道在这些模块上追加了进程类布局/有界 ASLR/guard 候选与 Linux VM 拒绝负例，trial v1 常量与候选边界不变。生产 AbiBinding 的 Linux 分支仍返回 `-ENOSYS`；trial 不是 BrowserProfile，256 GiB 与 192 GiB 选址窗口/8 页 grant 的容量冲突仍是设计级决策。详见 [第八批实施记录](../../docs/implementation/v0303-chromium-window-vm-trials.md)。
 
 ## 有界 ASID 退休与帧复用（第九批）
 

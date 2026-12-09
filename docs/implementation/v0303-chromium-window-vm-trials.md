@@ -1,6 +1,6 @@
 # V0.30.3 Chromium 移植第八批：目标窗口诊断与浏览器 VM 试验
 
-日期：2026-12-09（登记）。设计基线：V0.30.3 浏览器源码移植修订 0.2。实现提交：`249c74e7efde54ec17d6259eb272f36e11affcf7`（r8）与 `04b7abe743b2bd1859a1c3554383594822320dd1`（compile-receipt 准入修复）；登记与重跑基线：`work/v0303-unified-integration` tip `0152c8ac5182c526ae0bd000dc6faee253bedbbf`（tree `edb7958e9438326758965307f7913909dae95eed`）。
+日期：2026-12-09（登记）。设计基线：V0.30.3 浏览器源码移植修订 0.2。实现提交：`249c74e7efde54ec17d6259eb272f36e11affcf7`（r8）与 `04b7abe743b2bd1859a1c3554383594822320dd1`（compile-receipt 准入修复）。首次登记基线：`0152c8ac5182c526ae0bd000dc6faee253bedbbf`（tree `edb7958e9438326758965307f7913909dae95eed`）；**本次重绑基线**：v0303 主线 tip `d987a566`（已合入 WP-01/02/04/06/07/10）上的 WP-09 合并提交 `4efa0d386da40e8aaf2853ba876a1c72e704b51c`（tree `083683d188a0e77c1c2f41cffbce7d29a28b0644`）。WP-03/05/08 仍在并行车道：WP-09 最后合入，若最终集成 tip 改动任何窗口/退休绑定源，须在该精确 commit/tree 重跑重绑后方可交付（协调方末尾执行）。
 
 两个实现提交的信息明示 "Documentation and generated evidence are excluded"。本篇与 [r9 退休记录](v0303-chromium-asid-retirement.md) 是 [缺口登记册](v0303-chromium-gap-register.md) SG-2 要求的补登记：在集成 tip 重跑宿主/QEMU 矩阵，并把 validation.json/raw-evidence 绑定到精确 commit/tree。本批接续[第七批窗口维护](v0303-chromium-window-maintenance.md)，交付四件候选机制与一套目标侧诊断证据：
 
@@ -32,19 +32,19 @@
 
 [browser_layout.rs](../../crates/kernel-core/src/security/memory/browser_layout.rs) 给出固定 12 区完整划分：reserved-low 0–4 GiB、image-loader 4–32、jit-code 32–48、pointer-tables 48–56、reserved-alignment 56–64、V8 预留 64–320、anonymous 320–336、file 336–352、shared-ipc 352–368、thread-stacks 368–384、main-stack 384–448、reserved-high 448–512。每个空隙显式归 Reserved 所有；`validate` 要求逐区首尾相接、purpose 序列与 trial v1 完全一致。
 
-V8 子布局：预留 256 GiB = 前 guard 64 + sandbox 128 + 后 guard 64；pointer cage 128–132 GiB（4 GiB）被 sandbox 包含，只作几何检查、不重复计为第二份 VA 预留。`check_mapping` 对 V8Reservation 只允许落在 sandbox 内，guard 与 Reserved 一律拒绝；`stack_with_guard` 要求栈类自己的区间容纳真实栈加一页 guard。[placement.rs](../../crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs) 新增 `BrowserTrial256GiBV1` 几何（64–320 GiB 选址窗口、4 GiB 对齐），不改变其余几何的 `ANONYMOUS_WINDOW`，也不授权生产 grant。
+V8 子布局：预留 256 GiB = 前 guard 64 + sandbox 128 + 后 guard 64；pointer cage 128–132 GiB（4 GiB）被 sandbox 包含，只作几何检查、不重复计为第二份 VA 预留。`check_mapping` 对 V8Reservation 只允许落在 sandbox 内，guard 与 Reserved 一律拒绝；`stack_with_guard` 要求栈类自己的区间容纳真实栈加一页 guard。[placement.rs](../../crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs) 新增 `BrowserTrial256GiBV1` 几何（64–320 GiB 选址窗口、4 GiB 对齐），不改变其余几何的 `ANONYMOUS_WINDOW`，也不授权生产 grant。r8 之后的 WP-04 车道在同一模块追加了 13 区进程类布局候选（`ProcessLayout`）与有界 ASLR/guard 窗口检查（熵不足 fail-closed），trial v1 的 12 区划分与 V8 常量保持不变；这些仍是候选，不是已批准 BrowserProfile。
 
 宿主侧 [chromium_va_layout.py](../../tools/chromium_va_layout.py) 的 `browser_trial_v1`/`evaluate_trial_layout` 与编译后的 Rust 模块逐区间比对（[test_chromium_browser_vm.py](../../tests/host/test_chromium_browser_vm.py)），输出 `BOUNDED_TRIAL_LAYOUT_VALID`、`native_ready=false`、`target_runtime=NOT_RUN`、ASLR 明示 `FIXED_LAYOUT_FOR_BOUNDED_TRIAL_ONLY`。trial 不是已批准 BrowserProfile；256 GiB 候选与现有 192 GiB 匿名选址窗口/8 页 grant 的容量冲突仍是设计级决策（登记册 §6），本批不扩大 aperture/grant，也不静默降级。
 
 ## 3. 四维 VM 准入预算
 
-[vm_budget.rs](../../crates/kernel-core/src/security/memory/vm_budget.rs) 提供 `virtual_pages`/`committed_pages`/`page_table_pages`/`metadata_bytes` 四个独立有限维度。对象绑定已认证 `Identity`（id 不符 → Unauthorized，generation 不符 → Stale），`check`/`preflight` 只读、无计数器、无 free list、无退款操作；用量来自 owner 的 live 区间/sparse 职责、canonical TableBudget 快照与真实固定元数据尺寸。任何维度超限或加法溢出 → Capacity，且不得在全部维度通过前发布资源。
+[vm_budget.rs](../../crates/kernel-core/src/security/memory/vm_budget.rs) 提供 `virtual_pages`/`committed_pages`/`page_table_pages`/`metadata_bytes` 四个独立有限维度。对象绑定已认证 `Identity`（id 不符 → Unauthorized，generation 不符 → Stale），`check`/`preflight` 只读、无计数器、无 free list、无退款操作；用量来自 owner 的 live 区间/sparse 职责、canonical TableBudget 快照与真实固定元数据尺寸。任何维度超限或加法溢出 → Capacity，且不得在全部维度通过前发布资源。WP-04 追加的 `Usage::virtual_only` 只计虚拟页、不承诺物理/表页/元数据（guard 永不可经此路径提交），四维语义不变。
 
 [task_vm.rs](../../kernel/src/arch/aarch64/production/signed_business/task_vm.rs) 的真实接线：trial 几何（且仅当 `v0303-browser-vm-trial`）时 `virtual_pages` 取区域页数，否则取 grant 配额；`committed_pages` 仍为匿名+owned grant 之和（数据供给不变）；`page_table_pages` 为组预算 123；`metadata_bytes` 上限 32 KiB 并有 `size_of::<Vm>()` 编译期断言。browser trial 的映射范围另经 `BrowserLayout::trial_v1().check_mapping(V8Reservation, …)`；完成回执按 live 区间数而非逐页记账。FrameMeta 仍是唯一物理权威；预算通过不证明释放或 TLB ACK。
 
 ## 4. Linux 匿名 VM 候选与编译准入
 
-[linux_vm.rs](../../crates/kernel-core/src/security/linux_vm.rs) 解码 AArch64 Linux SVC（ESR 0x5600_0000）的 mmap(222)/mprotect(226)/munmap(215)：仅接受 private|anonymous，支持 `MAP_FIXED_NOREPLACE`；file/shared、破坏性 `MAP_FIXED`、`PROT_EXEC`、非零 offset 一律拒绝（NoSys/NotSupported/Permission/Invalid），未知编号绝不回退 Native v3/NativeOs。`Permissions<N>` 是固定容量保护区间表，`changed` 合并相邻同保护段、容量耗尽返回 NoMemory。
+[linux_vm.rs](../../crates/kernel-core/src/security/linux_vm.rs) 解码 AArch64 Linux SVC（ESR 0x5600_0000）的 mmap(222)/mprotect(226)/munmap(215)：仅接受 private|anonymous，支持 `MAP_FIXED_NOREPLACE`；file/shared、破坏性 `MAP_FIXED`、`PROT_EXEC`、非零 offset 一律拒绝（NoSys/NotSupported/Permission/Invalid），未知编号绝不回退 Native v3/NativeOs。`Permissions<N>` 是固定容量保护区间表，`changed` 合并相邻同保护段、容量耗尽返回 NoMemory。WP-06 车道随后补齐了拒绝负例与 Pending 原 request_id 保留的宿主证明（驱动 5→7 项），候选语义边界不变。
 
 [task_vm/linux.rs](../../kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs) 把候选语义接入真实 VM owner：`v0303-linux-vm-trial`（→ browser-vm-trial → vm-table-trial）内部可达；先核对 exact native space 与 live epoch，重试必须携带原 `request_id`，Pending 保留原请求键与停止上下文，不得把 Pending 当 Linux errno、不得执行后续 syscall。errno 映射保守（Auth→Access、Stale→Stale、Capacity/Budget→NoMemory 等）。生产 AbiBinding 的 Linux 分支仍无加载/准入构造器，保持 `-ENOSYS`。
 
@@ -52,19 +52,21 @@ V8 子布局：预留 256 GiB = 前 guard 64 + sandbox 128 + 后 guard 64；poin
 
 ## 5. 验证、负控与证据边界
 
-机器可读清单见 [validation.json](evidence/chromium-window-vm-r8/validation.json)，原始矩阵回执、QMP 转录、宿主日志与归档清单见 [raw-evidence.zip](evidence/chromium-window-vm-r8/raw-evidence.zip)（ELF 二进制不入档，身份由 summary/manifest 的 sha256 绑定）。全部结果在集成 tip `0152c8ac` 重跑取得：
+机器可读清单见 [validation.json](evidence/chromium-window-vm-r8/validation.json)，原始矩阵回执、QMP 转录、宿主日志与归档清单见 [raw-evidence.zip](evidence/chromium-window-vm-r8/raw-evidence.zip)（ELF 二进制不入档，身份由 summary/manifest 的 sha256 绑定）。全部结果在重绑基线 `4efa0d38`（主线 tip `d987a566`）重跑取得：
 
 | 验证 | 本轮结果 | 证据范围 |
 | --- | --- | --- |
 | QEMU 窗口矩阵 | 16/16 PASS（8 配置 × 1/4 CPU），inputs_unchanged | RUNTIME_QEMU；隔离无签名夹具；非浏览器、非 G5、不证明表帧回收 |
-| 浏览器布局/Linux VM 宿主契约 | 5 项驱动通过 | 编译执行真实 no_std 模块；非目标 PTE/硬件 guard |
+| 浏览器布局/Linux VM 宿主契约 | 7 项驱动通过（WP-06 补 2 项负例） | 编译执行真实 no_std 模块；非目标 PTE/硬件 guard |
 | 原生 VM 方法宿主回归 | 4 项驱动通过 | 计数效应接缝；无 guest、无真实 PTE/TLB |
 | 窗口/退休 oracle 与 QMP 单测 | 32 项通过 | 检查器自身负控；不等于目标运行 |
 | 向量/ELF oracle 单测 | 42 项通过 | 宿主模拟 |
-| kernel-core 回归 | 1,103 通过／0 失败／1 既有忽略 | 含 browser_layout/vm_budget/linux_vm 单元测试 |
+| WP-08 协议模块定向单测 | asid_retirement 9 项、transitions 3 项通过 | 记账规则；非硬件强制 |
+| kernel-core 回归 | 1,147 通过／0 失败／1 既有忽略 | 含 browser_layout/vm_budget/linux_vm 及 WP-04/06/07 新增候选单测 |
 | 页表/维护宿主套件 | 本机 NOT_RUN | harness 接缝要求 Linux/x86_64 固定地址 mmap；darwin 无法执行，由 CI ubuntu job 覆盖 |
-| port/va_layout/compile-receipt/来源接线 | 102 项中 99 通过、3 错误 | 3 错误均为 SG-1（kernel/Cargo.toml 摘要漂移），归 WP-01 重绑；默认 TMPDIR 另引入 4 个 macOS 符号链接假错误，实路径 TMPDIR 复跑消除 |
-| layout-check 两 profile | 均退出 1（SG-1） | 期望退出 2 待 WP-01 修复后恢复；本批不触碰 sandbox_profiles.json |
+| port/va_layout/compile-receipt/来源接线 | 107 项中 104 通过、3 错误 | 3 错误均为 SG-1 复发：WP-01 重绑后 WP-04/06 又改动 5 份绑定源（placement.rs 等）；末尾综合重绑归 WP-01 串行点 |
+| layout-check 两 profile | 均退出 1（SG-1 复发） | 期望退出 2 待 WP-01 末尾综合重绑后恢复；本批不触碰 sandbox_profiles.json |
+| WP-01/02/07/10 车道套件 | 67 项中 40 通过、17 失败＋10 错误 | 根因：上述绑定漂移＋WP-02/WP-10 binding_status 草案接口不一致；归 WP-01 末尾重绑与 WP-02/10 接口对齐（协调方），不在 WP-09 写面 |
 | 设计同步 | checks_passed=true，17+36 自测 | 门状态不变；macOS 需实路径 TMPDIR，两次尝试均留档 |
 | cargo fmt / git diff --check | 通过 | 交付时复核 |
 

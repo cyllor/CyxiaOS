@@ -3,8 +3,8 @@
   "kind": "CHROMIUM_WINDOW_VM_TRIALS_INCREMENT",
   "date": "2026-12-09",
   "design_baseline": "v0.30.3",
-  "base_commit": "0152c8ac5182c526ae0bd000dc6faee253bedbbf",
-  "base_tree": "edb7958e9438326758965307f7913909dae95eed",
+  "base_commit": "4efa0d386da40e8aaf2853ba876a1c72e704b51c",
+  "base_tree": "083683d188a0e77c1c2f41cffbce7d29a28b0644",
   "registered_source_commits": {
     "r8_implementation": "249c74e7efde54ec17d6259eb272f36e11affcf7",
     "compile_receipt_admission_fix": "04b7abe743b2bd1859a1c3554383594822320dd1",
@@ -58,22 +58,20 @@
       "configurations": 8,
       "all_runs_pass": true,
       "inputs_unchanged": true,
-      "source_manifest_sha256": "373ccb10e5cad53e1bf2e471c5239589cba54f20b6f368f7f8607760613491c7",
+      "source_manifest_sha256": "9a65257e123e61a6827dca0c1fab4656424b0ded92b25f98f9f0b69ebe4ac177",
       "qemu_sha256": "391e2408279adc383d36dd61bc4a820f62ec5ec9d2ed5b9e7dd8ad6b835a32ea",
       "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
       "receipt": "window-vm-r8/summary.json"
     },
     "host": {
       "python_unit_port_va_layout_compile_receipt_source_wiring": {
-        "tests": 102,
-        "passed": 99,
+        "tests": 107,
+        "passed": 104,
         "errors": 3,
-        "error_cause": "SG-1: sandbox_profiles.json binds kernel/Cargo.toml sha256 fa72af39...; integration changed the file; layout-check/build-plan/load_profiles raise 'Native reference changed: kernel/Cargo.toml'",
-        "error_owner": "WP-01 (ports/chromium/sandbox_profiles.json rebind); not fixable inside WP-09 write surface",
-        "macos_default_tmpdir_additional_errors": 4,
-        "macos_default_tmpdir_cause": "tempfile under /var/folders symlink ancestor; fetch_slice rejects symlink output ancestors; resolved with real-path TMPDIR, not a code change",
-        "receipt": "host/python-unit-real-tmpdir.log",
-        "first_attempt_receipt": "host/python-unit.log"
+        "error_cause": "SG-1 recurred at the intermediate tip: WP-04/WP-06 changed bound sources after WP-01's rebind; load_profiles/build_plan raise 'Native reference changed: crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'",
+        "error_owner": "WP-01 end-of-integration comprehensive rebind (shared serial point, register §5); not fixable inside WP-09 write surface",
+        "tmpdir": "real-path /private/tmp/wp09-tmp from the first attempt; no symlink false errors",
+        "receipt": "host/python-unit.log"
       },
       "native_vm_host": {
         "python_drivers": 4,
@@ -92,9 +90,10 @@
         "receipt": "host/window-maintenance.log"
       },
       "browser_linux_vm_host": {
-        "python_drivers": 5,
+        "python_drivers": 7,
         "status": "PASS",
-        "receipt": "host/browser-linux-vm.log"
+        "receipt": "host/browser-linux-vm.log",
+        "note": "WP-06 added rejection negatives and pending request-id proof (+2 drivers)"
       },
       "native_window_and_retirement_oracle_unit": {
         "tests": 32,
@@ -107,10 +106,11 @@
         "receipt": "host/vector-oracle.log"
       },
       "kernel_core": {
-        "passed": 1103,
+        "passed": 1147,
         "failed": 0,
         "existing_ignored": 1,
-        "receipt": "host/kernel-core.log"
+        "receipt": "host/kernel-core.log",
+        "note": "+44 tests vs the 0152c8ac registration (WP-04/06/07 candidates)"
       },
       "cargo_fmt": {
         "status": "PASS",
@@ -119,13 +119,13 @@
       "layout_check": {
         "upstream_linux_arm64_exit": 1,
         "cyxiaos_arm64_small_va_exit": 1,
-        "expected_after_wp01": 2,
-        "status": "SG-1_BLOCKED_PENDING_WP01",
+        "expected_after_wp01_final_rebind": 2,
+        "status": "SG-1_RECURRED_PENDING_WP01_FINAL_REBIND",
         "receipts": [
-          "host/layout-upstream.json",
-          "host/layout-upstream.err",
-          "host/layout-small-va.json",
-          "host/layout-small-va.err"
+          "host/layout-upstream-linux-arm64.json",
+          "host/layout-upstream-linux-arm64.err",
+          "host/layout-cyxiaos-arm64-small-va.json",
+          "host/layout-cyxiaos-arm64-small-va.err"
         ]
       },
       "design_sync": {
@@ -145,6 +145,27 @@
         "status": "PARSE_OK",
         "parser": "ruby psych YAML.load_file",
         "note": "PyYAML unavailable on this host"
+      },
+      "lane_suites_wp01_02_07_10": {
+        "tests": 67,
+        "passed": 40,
+        "failures": 17,
+        "errors": 10,
+        "root_causes": [
+          "binding drift: test_chromium_binding_freshness and WP-02 evidence sha256 checks fail on the 5 drifted sources (WP-01 final rebind pending)",
+          "WP-02/WP-10 draft-interface mismatch: binding_status CANDIDATE_PENDING_G1/UNBOUND vs expected CANDIDATE/STILL_UNBOUND"
+        ],
+        "owner": "WP-01 final rebind + WP-02/WP-10 interface alignment via coordinator; outside WP-09 write surface",
+        "receipt": "host/lane-suites.log"
+      },
+      "wp08_protocol_units": {
+        "asid_retirement_passed": 9,
+        "transitions_passed": 3,
+        "status": "PASS",
+        "receipts": [
+          "host/asid-retirement-unit.log",
+          "host/transitions-unit.log"
+        ]
       }
     }
   },
@@ -158,16 +179,16 @@
       "sha256": "ae132a91abe0fe0eae43bc40a7a6b1a64b68d41cfe5d729d5d7ae5d76312a433"
     },
     "crates/kernel-core/src/security/memory/browser_layout.rs": {
-      "bytes": 13400,
-      "sha256": "e4e16a06bbea8ab3de5bb1a2da77be2c2bc7704ce5f98d5efd9a8928e0553c1a"
+      "bytes": 28733,
+      "sha256": "fb284ba927264729a76ff87292b31087a7f84e2c271e821bf5993bc516e7465c"
     },
     "crates/kernel-core/src/security/memory/vm_budget.rs": {
-      "bytes": 8136,
-      "sha256": "668f6b40a08a10c8a87a94b7e18507e30651fc7023486f9366e4d008e7ea7fb9"
+      "bytes": 10423,
+      "sha256": "843d2080f933e8990b0cd4e651d39e7d42aa764633be1331cd57a20f3b49b560"
     },
     "crates/kernel-core/src/security/linux_vm.rs": {
-      "bytes": 14018,
-      "sha256": "fbbd731bf2927350aea81ded113107dc91656158d4d138b7c6ae43f0a8a5afb3"
+      "bytes": 16699,
+      "sha256": "d0f5c854315b55409cec32c459eebbf9cca392f5e3623e7edb2d3b2705a5fb2b"
     },
     "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
       "bytes": 51819,
@@ -178,8 +199,8 @@
       "sha256": "20e430869eee14a122d917032cedbbb9a5d5968a32e12ef66cc72dd2da82c1d9"
     },
     "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs": {
-      "bytes": 9459,
-      "sha256": "cf9a19f9509f0b549c53004b49a8c11cc8aeaf624ffd7a717c71b6d7a34b4502"
+      "bytes": 11863,
+      "sha256": "9f3e26c2bf211c207573f065ead0ecc0e6749455148326f92d03805bbddc950e"
     },
     "tools/verify_chromium_window_native.py": {
       "bytes": 18650,
@@ -196,9 +217,30 @@
   },
   "raw_evidence": {
     "path": "raw-evidence.zip",
-    "file_count_excluding_archive_manifest": 461,
-    "bytes": 650402,
-    "sha256": "332c649d78adad48ab3b02138deea6bb6958b934507004df4c6d4485ad7ef12c"
+    "file_count_excluding_archive_manifest": 464,
+    "bytes": 654426,
+    "sha256": "eacd49e9b2214d658adbdd35f7cb5caca4a56476fde594c93e523498efe0a704"
   },
-  "publication_binding": "Exact published commit/tree and same-commit CI are recorded separately after the delivery commit to avoid self-reference; the matrices bind base_commit/base_tree above."
+  "publication_binding": "Exact published commit/tree and same-commit CI are recorded separately after the delivery commit to avoid self-reference; the matrices bind base_commit/base_tree above.",
+  "integration_context": {
+    "mainline_tip": "d987a56689473084657bb705710e3891a970412e",
+    "merged_lanes_at_rerun": [
+      "WP-01",
+      "WP-02",
+      "WP-04",
+      "WP-06",
+      "WP-07",
+      "WP-10"
+    ],
+    "pending_parallel_lanes": [
+      "WP-03",
+      "WP-05",
+      "WP-08"
+    ],
+    "rebind_dependency": "WP-09 merges last; if the final integration tip changes any window/retirement bound source, the matrices must be re-run and re-bound to that exact commit/tree before delivery",
+    "known_intermediate_tip_issues": [
+      "5 of 34 sandbox_profiles.json bound sources drifted after WP-01's rebind because WP-04/WP-06 merged later (placement.rs, linux_vm.rs, browser_layout.rs, virtual_ranges.rs, vm_budget.rs); final comprehensive rebind is WP-01's end-of-integration serial point, outside WP-09 write surface",
+      "WP-02 profile_binding_candidates.json binding_status values (CANDIDATE_PENDING_G1/UNBOUND) do not match WP-10 consume_wp02's expected CANDIDATE/STILL_UNBOUND interface; draft-interface alignment belongs to WP-02/WP-10 via the coordinator"
+    ]
+  }
 }
