@@ -18,7 +18,7 @@
     "G5-ARCH": "NOT_RUN"
   },
   "runtime_tests_executed": false,
-  "content_file_count": 190,
+  "content_file_count": 194,
   "manifest_scope": "以下条目覆盖内容文件；本清单及 SHA256SUMS.txt 自身不列入此数组。SHA256SUMS.txt 覆盖本清单及全部内容文件。",
   "files": [
     {
@@ -320,6 +320,16 @@
       "path": "03_来源与追溯/Linux兼容合入记录.json",
       "bytes": 69082,
       "sha256": "2d5df95ca1fa4c35a785377179df8af4dda993ffe3287348392875afc677110c"
+    },
+    {
+      "path": "03_来源与追溯/候选合入前/README.md",
+      "bytes": 2621,
+      "sha256": "a9033b789cea02b7602e198389540e9baf93f6ef64a88bbea9c3fee419c968e8"
+    },
+    {
+      "path": "03_来源与追溯/候选合入前/browser-r1-preimages.zip",
+      "bytes": 661859,
+      "sha256": "751fc677c92f354a6d478f6a4d5b639373e5eb6ac094ac02bda3acce70c57b70"
     },
     {
       "path": "03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F01_原生启动与平台HAL.md",
@@ -792,6 +802,11 @@
       "sha256": "becd073c2dbea936d6134bca36cc6f5a236cce3300d8fb913a341f1683283a8a"
     },
     {
+      "path": "03_来源与追溯/浏览器与LAC候选合入记录.json",
+      "bytes": 16661,
+      "sha256": "9c5c86c65af5dcc9c464acf360ef9eb3325ab94f2a3b4c856d725856d5e8157c"
+    },
+    {
       "path": "03_来源与追溯/浏览器合入前/CyxiaOS-V0.30.3_设计文档包.zip",
       "bytes": 3342176,
       "sha256": "6382ad2e336c23b0555774d615669821d7312c0e9fe38f1e092b2f6db3ee09a2"
@@ -799,7 +814,7 @@
     {
       "path": "03_来源与追溯/浏览器移植合入记录.json",
       "bytes": 58051,
-      "sha256": "592205300d576bb3159bed5b355760173a7b3b04c15867c0c29067a269aacb62"
+      "sha256": "fe1274170cf6be0e74c4972e28b7303c504f759729ef4d4295897e675f94e09c"
     },
     {
       "path": "03_来源与追溯/源文件清单.json",
@@ -823,33 +838,33 @@
     },
     {
       "path": "04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.docx",
-      "bytes": 90402,
-      "sha256": "4807a69d753cc9e06f31dc553d84c7fcb7fbbef883876a188244da69477b813b"
+      "bytes": 97050,
+      "sha256": "c0d6cf66cbace3ff0b0ec7ee7324fc598c9baf6eee3ff634a74dbb3f8e712f66"
     },
     {
       "path": "04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
-      "bytes": 85961,
-      "sha256": "8f72b9140396295c3c46b85a87a319be33ddcbb0994e0360d3ed204c9d1617c2"
+      "bytes": 97155,
+      "sha256": "a2ae841c3aa5154f5e3d0b72a70d5ca8f253dedb9e0376a2689d86a680f430b1"
     },
     {
       "path": "04_Linux应用兼容/INTEGRATION_NOTES.md",
-      "bytes": 2230,
-      "sha256": "311dcb144600b59254bb4cd017b397ac893f5af806626c441373efe29580d6f6"
+      "bytes": 6060,
+      "sha256": "dcc8e2de7b9e3e16e2236f590dd570371f959a8ca66942b959b50b94952f8455"
     },
     {
       "path": "04_Linux应用兼容/README.md",
-      "bytes": 2252,
-      "sha256": "f1d06ff3ccaf1b8493482b93a59e28e47cd5479a86858f46d30be34a13a4eebb"
+      "bytes": 2674,
+      "sha256": "111c7a89d0e813aab0beabd5191087ccc37c4e58df3dc87fc440496d733bb6f4"
     },
     {
       "path": "04_Linux应用兼容/REVISION_NOTES.md",
-      "bytes": 6972,
-      "sha256": "2e87dd2822ad3df34602a42f38c6a8f2899a5bfcfe028beb2b2ee5f486183883"
+      "bytes": 7895,
+      "sha256": "ecf28cb0657a8f1f9d2517747525f321a4574d10c91e33e52295025100633fcc"
     },
     {
       "path": "04_Linux应用兼容/SHA256SUMS.txt",
-      "bytes": 1418,
-      "sha256": "120f22f1b50df08065dc30c7d9b773a4231e6372284e0c1dcb08a0d931e4d483"
+      "bytes": 1514,
+      "sha256": "b76028e44a711cce31e008a36b9f620a7a02692e2d9b76d95b4d07a9423cc5ff"
     },
     {
       "path": "04_Linux应用兼容/history/README.md",
@@ -888,8 +903,13 @@
     },
     {
       "path": "04_Linux应用兼容/manifest.json",
-      "bytes": 5556,
-      "sha256": "cccc45e140259baf2908a64b138ef3fe7b1885b913c905bde21c71aae3ad9043"
+      "bytes": 6562,
+      "sha256": "40ce19fdd5fa0c2ab1ff4837c09747d544c3c710a89ae1c8c14babdc2062a6b4"
+    },
+    {
+      "path": "04_Linux应用兼容/runtime_bundle_candidate.json",
+      "bytes": 6588,
+      "sha256": "f57ad5637069bb402b0a54773ff004eb2ca0d3551068c56e2c02a21cdf50a654"
     },
     {
       "path": "04_Linux应用兼容/verification_plan.json",
@@ -914,7 +934,7 @@
     {
       "path": "05_浏览器移植/SHA256SUMS.txt",
       "bytes": 912,
-      "sha256": "2712e93cbfcb80a3b304317d811cf152791abaf950a29fcd8e307937cd941b4f"
+      "sha256": "ad7f3cf7bd44143299e2f61b1afb7598a3c808a4247e4346284a3d67816c4d3a"
     },
     {
       "path": "05_浏览器移植/audit_response.json",
@@ -938,8 +958,8 @@
     },
     {
       "path": "05_浏览器移植/manifest.json",
-      "bytes": 2687,
-      "sha256": "9c308c53082e81dce09eac650525b2aab73a24067af4e1c4ddee927d49f30d97"
+      "bytes": 2924,
+      "sha256": "c39f92bf5f3e5d7fdf8976c716b2f50b64bbead343f50bf0497d1882f79ca5f1"
     },
     {
       "path": "05_浏览器移植/profile_candidate.json",
@@ -953,13 +973,13 @@
     },
     {
       "path": "CyxiaOS-V0.30.3_完整合订设计.md",
-      "bytes": 1014484,
-      "sha256": "12ae915530169d24b8cdb67c52bf9fe16dced97eb2561f7b5c0d2d645c99b2b1"
+      "bytes": 1026062,
+      "sha256": "ef05eb20181cf0f8426dac10afcbb72f2f799d2b8633f1164e2f1da42dd58d26"
     },
     {
       "path": "README_设计文档索引.md",
-      "bytes": 7438,
-      "sha256": "2dfd5938c8e1770d2a13d73c38ff1aa35e3ea49246f5fa92993d0e4cc940c1c1"
+      "bytes": 7873,
+      "sha256": "16e340932f461e9a833509414779877ceb0aa89a28e95c2dd0092eae6b713629"
     },
     {
       "path": "SAD-00_总体架构设计.docx",
@@ -972,7 +992,7 @@
       "sha256": "2a2fac8f40c02c049390e168232ef3870d829d78fc612f4f56e107d2f2b3a7ad"
     }
   ],
-  "delivery_revision": "browser-port-integration-r1",
+  "delivery_revision": "browser-lac-candidate-integration-r2",
   "historical_delivery_summary": {
     "rendered_pages_reviewed": 327,
     "findings": 19,
@@ -999,12 +1019,28 @@
     "tracking_record": "03_来源与追溯/浏览器移植合入记录.json",
     "baseline_archive_sha256": "6382ad2e336c23b0555774d615669821d7312c0e9fe38f1e092b2f6db3ee09a2",
     "baseline_manifest_sha256": "ccca7c36f15208c92a3b89e19d5e2625d9db25d07ee8f0ab0046f48a28d37903",
-    "proposal_sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
+    "proposal_sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
     "verification_plan_sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18",
     "profile_candidate_sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
     "browser_requirements": 28,
     "browser_test_groups": 28,
     "status": "Proposed",
     "runtime_validation": "NOT_RUN"
+  },
+  "candidate_integration": {
+    "revision": "browser-lac-candidate-integration-r2",
+    "date": "2026-12-10",
+    "source_commit": "cadbc662ec3982f4d369f2379088a3c6668abc23",
+    "baseline_source_commit": "e4b3e6fe4312ca62be312966eca81dadcffadf99",
+    "tracking_record": "03_来源与追溯/浏览器与LAC候选合入记录.json",
+    "baseline_archive_sha256": "751fc677c92f354a6d478f6a4d5b639373e5eb6ac094ac02bda3acce70c57b70",
+    "baseline_manifest_sha256": "85f475c1ed95706119d6729567303cb7c750b97a8e246ed72d86ceb474eaf457",
+    "lac_proposal_sha256": "a2ae841c3aa5154f5e3d0b72a70d5ca8f253dedb9e0376a2689d86a680f430b1",
+    "browser_proposal_sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
+    "runtime_bundle_candidate_sha256": "f57ad5637069bb402b0a54773ff004eb2ca0d3551068c56e2c02a21cdf50a654",
+    "consolidated_sha256": "ef05eb20181cf0f8426dac10afcbb72f2f799d2b8633f1164e2f1da42dd58d26",
+    "status": "Proposed",
+    "runtime_validation": "NOT_RUN",
+    "historical_integration_fields": "r1 identities preserved; current sources bound here"
   }
 }

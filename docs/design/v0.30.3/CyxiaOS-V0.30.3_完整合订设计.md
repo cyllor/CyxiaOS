@@ -1,6 +1,6 @@
 # CyxiaOS V0.30.3 完整合订设计
 
-日期：2026-12-07。主包整合修订：browser-port-integration-r1。DRAFT；统一 CPU 调度、控制面可选接入继续成立。G0 REVIEW_PENDING；G1 NOT_READY；新增运行 NOT_RUN。本文完整收录总览、SAD-00、F01–F15、治理附件、Linux 应用兼容及浏览器移植专章；保留独立来源标记，可逐册复算。浏览器专章修订 0.2，技术选择与新增契约 Proposed；纳入文档不等于能力启用、B0 冻结或运行验收。
+当前合入日期：2026-12-10。主包整合修订：browser-lac-candidate-integration-r2。DRAFT；统一 CPU 调度、控制面可选接入继续成立。G0 REVIEW_PENDING；G1 NOT_READY；G2/G3/G4-QEMU/G5-ARCH NOT_RUN。本文完整收录总览、SAD-00、F01–F15、治理附件、Linux 应用兼容及浏览器移植专章，保留独立来源标记。本修订收录 LAC 生产准入候选和浏览器路径 A 容量正文；Linux 专章机器修订 0.3、浏览器专章 0.2 及原验证计划身份保留。原 r1 合入、审计、Word 渲染证据继续只对应其原始字节；当前内容以新增候选合入记录和本次清单为准。技术选择 Proposed，运行 NOT_RUN；文档同步不授予生产准入、B0 冻结或门通过。
 
 <!-- BEGIN SOURCE: 00_架构总览与版本决策.md -->
 
@@ -5743,6 +5743,8 @@ CPU 资格须进入每个声明支持的真实编译/签名启动组合，CPU0 �
 状态：**Proposed；新增运行验证全部 NOT_RUN**  
 适用对象：CyxiaOS 架构、内核、系统服务、安全、测试及应用移植工作组。
 
+生产准入路径设计推进：`lac-admission-path-r1`（2026-12-09，Asia/Shanghai）。本次在 §6.3/§7.5 定义“受保护装载器 → Linux AbiBinding → posix 原生对象后端”的生产准入路径，解除“AbiBinding Linux 分支恒为 ENOSYS、无生产包加载入口”的设计缺口，并新增 [RuntimeBundle 冻结候选](04_Linux应用兼容/runtime_bundle_candidate.json)（musl 1.2.6 静态 arm64 闭包，CANDIDATE/NOT_RUN）。机器校验的 `proposal_revision` 仍为 0.3；数值修订 bump 与主包绑定重绑属集成串行点（见 [INTEGRATION_NOTES.md](04_Linux应用兼容/INTEGRATION_NOTES.md)）。技术选择仍 Proposed，新增运行 NOT_RUN，不宣称任何 LA-R/G 门通过，生产准入仍门控于验证装载器与 LA-T 真实证据。
+
 集成修订：[主包纳入说明](04_Linux应用兼容/INTEGRATION_NOTES.md)；[修订 0.2 原件](04_Linux应用兼容/history/proposal-r0.2.md)。修订追溯：[历史修订说明与静态复核候选](04_Linux应用兼容/REVISION_NOTES.md)；[原提案 0.1](04_Linux应用兼容/history/proposal-r0.1.md)；[审计报告展示副本](04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-CyxAudit.md)。审计报告的历史对象始终是修订 0.1；修订 0.2 的计划整改不构成运行验收或正式签核。[A01]
 
 ## 0. 决策摘要与文档效力
@@ -5912,6 +5914,36 @@ flowchart TB
 
 Linux errno 不通过对原生公开错误码的一对一转换产生。F04 对无权或非本人不存在对象合并返回 `E_AUTH`；这不足以直接生成 Linux 的缺失、权限、类型等具体结果。对应用已获准遍历的根视图和目录，原生 VFS 权威在完成权限、对象代际与路径检查后，向兼容前端提供**受保护的类型化查找结果**。此新增内部契约必须冻结授权范围、错误优先级和信息可见性，不能通过额外越权探测恢复差异。F04 原生对外的 `E_AUTH` 合并规则保持，视图外对象不泄露；无法保持目标 Linux 可观察语义的受限配置要登记差异和受影响工作流。[P04]
 
+### 6.3 生产准入路径（受保护装载器 → Linux AbiBinding → posix 原生对象后端）
+
+本节把 §6.1 不变量落实为一条可实施的生产准入路径，解除“AbiBinding Linux 分支恒为 ENOSYS、无生产包加载入口”的设计缺口。路径只定义契约与门控；**当前实现仍保持 Linux 分支 ENOSYS，生产准入未开启**，技术选择 Proposed、新增运行 NOT_RUN。§6.1 的五条首要不变量与 0x40/0x50 撞号反例继续作为权威，本节不放宽其中任何一条。
+
+准入链按所有权分为三段，任何一段都不得绕过其余两段单独授予执行权：
+
+1. **受保护装载器（执行装载门，§4/§7）**：在既有本地安装/配置授权内验证应用包与 RuntimeBundle 的来源签名、不可变内容摘要、依赖闭包、Profile 与激活代际；按 §7.2 校验目标 ELF（`e_machine`、ELF64、端序、段边界/重叠/对齐/权限、入口落点），并按 §7.3 准备映像、权限与运行时。装载器是可信入口，应用传入的名称、ELF OSABI 标签、角色串或 CPU 编号都不能独自决定权限或 personality。
+2. **Linux AbiBinding 安装（受保护任务属性）**：装载器完成包认证并发布受保护任务注册后，由该注册所有者安装 `AbiBinding`，在解释调用号前选择 ISA 与 syscall 表（§6.1 不变量 1）。Linux personality 的生产构造器是**门控候选**：仅当验证装载器与 §7.5 所列 LA-T 真实证据齐备、且部署清单显式启用 opt-in feature 时才构造 `LinuxAarch64` 绑定；默认构建闭包不变。未取得验证装载器前，生产构造器只承认既有原生 ABI v3，Linux 分支对每个调用返回 Linux `ENOSYS`（AArch64 `-38`），**不检查调用号、不调用原生授权、不回退 native v3 或历史 NativeOs**（§6.1 不变量 2）。
+3. **posix 原生对象后端（Linux 语义适配 → 原生资源权威）**：绑定安装后，分派先按受保护 ABI 选择 Linux 表，再解释调用号；Linux 语义适配把调用转换为既有原生任务、内存、文件、网络及设备对象操作（§4），由原资源所有者执行。未实现的 Linux 调用按该 ABI 返回 `ENOSYS`，已实现调用的参数/权限/额度错误按 §6.2 的具体契约处理。Linux 调用号属于独立命名空间，原生 F04 的 19 个 syscall 与旧 wire 保持原义（§6.1 不变量 5）。
+
+该路径与既有 `crates/posix` 基础一致。下表把契约锚定到固定提交内的真实代码（“代码存在”不等于运行验收，§2）：
+
+| 契约段 | 代码基础（只读锚点） | 当前状态与缺口 |
+| --- | --- | --- |
+| ISA/编号选择 | `crates/posix/src/linux_abi.rs::decode`；编号源 pinned musl 1.2.6 `arch/{aarch64,x86_64}/bits/syscall.h.in`；AArch64 `64=write`、`80=fstat`；未支持返回 `Nosys`；x86 号不作 Arm 解释 | 编号/布局解码已存在；完整后端语义未验收 |
+| 静态映像装载 | `crates/posix/src/executable.rs::parse_for_profile`；受控 ELF64 小端、`e_type=ET_EXEC(2)`、`e_machine=abi.machine()`（AArch64=183）、段权限/对齐/重叠/边界 | 静态 ET_EXEC 装载基础已存在；PT_INTERP/通用 ET_DYN 未可用（§7.1） |
+| 受保护 personality | `crates/kernel-core/src/security/syscall_binding.rs::AbiBinding`；`native_from_registry` 仅承认原生 ABI v3；`Personality::LinuxAarch64` 无生产构造器；`dispatch_aarch64` 的 Linux 分支返回 `-38`（ENOSYS） | **缺口**：Linux 生产构造器与后端分派未实现；本节定义其门控契约 |
+| ISA 标识 | `crates/contracts/src/image.rs::ImageAbi`（`Aarch64→183`、`X86_64→62`） | 已存在；AArch64 不因本方案获得 x86-64 指令执行 |
+
+门控候选构造器（由 L2 在 `syscall_binding.rs` 实现，消费 [RuntimeBundle 冻结候选](04_Linux应用兼容/runtime_bundle_candidate.json)）必须满足：
+
+- 构造器是 `pub(crate)`，仅由既有受保护注册所有者在认证完整任务记录后调用；任何 syscall 参数、寄存器、ELF 标签、角色串或 CPU 编号都不能安装或改写 personality。`personality()` 若实现只影响已登记的 Linux 行为位，不变更内核信任域或任意切换 ABI（§6.1 不变量 4）。
+- 构造前必须核对验证装载器证据与 RuntimeBundle 不可变摘要；摘要未冻结（`UNBOUND`/`NOT_RUN`）时拒绝构造，Linux 分支保持 ENOSYS，不以空值当无限、零成本或已批准。
+- 线程与 fork 子进程继承绑定；exec 只在验证目标映像、权限和运行时之后原子更新允许变化的部分（§6.1 不变量 3、§7.3）。跨 personality 的 exec 首期不开放。
+- 默认构建闭包不变；新路径 opt-in feature-gated，未启用时不新增 syscall 号、wire 或 reserved 语义。EL1 soft-float/无 NEON 约束保持。
+
+撞号反例仍是准入的强制负控（§6.1）：AArch64 Linux `64/0x40` 是 `write`，F04 `0x40` 是 `read_snapshot`；Linux `80/0x50` 是 `fstat`，F04 `0x50` 是 `service_call`。必须用同一数字、不同受保护 ABI 绑定测试误分派与权限绕过：Linux 绑定下的 `0x40/0x50` 只能进入 Linux 表，原生绑定下的 `0x40/0x50` 只能进入原生表；任一未支持调用不得落入另一 ABI。该反例对应 LA-T01，是生产准入的前置证据之一。
+
+**生产准入门（fail-closed）**：在取得验证装载器与 §7.5 所列 LA-R 前置 LA-T 真实证据之前，Linux 分支保持 ENOSYS，不翻转生产、不宣称 Linux 后端已运行、不宣称任何 LA-R/G 门通过。RuntimeBundle 候选当前为 CANDIDATE/NOT_RUN，其字节哈希、来源签名与快照日期均未验证（见候选记录），不得据候选开启准入。
+
 ## 7. ELF、动态链接与可信装载
 
 ### 7.1 推荐职责划分
@@ -5941,6 +5973,51 @@ Linux errno 不通过对原生公开错误码的一对一转换产生。F04 对�
 已核对的 Debian glibc `2.41-11` 同系列源码会把 `set_tid_address` 的返回写入主线程 TCB，并执行 robust-list 与 rseq 初始化；它不能证明本方案候选 `2.41-12+deb13u5` 已经通过。本关卡必须复核最终包的实际实现与运行行为。[W22]
 
 缺失接口只有在该原始构建确实执行合法回退且目标工作流不依赖缺失语义时，才可以从其必需集排除。`rseq` 不能对主线程假成功、对其他线程再失败；上游曾明确加入这种不一致导致致命错误的处理。初期可以选择一致且真实的未支持路径，但要针对冻结构建实测。不得通过替换 libc、重编译或私有 syscall 补丁后仍标原始运行时通过。[W23]
+
+### 7.5 静态 musl 装载基线、RuntimeBundle 冻结候选与 LA-R 前置序列
+
+**首个准入切片是静态 musl 闭包，不是动态 glibc。** §6.3 的生产准入路径先在 `LA64-STATIC-v1`（L1）落地：AArch64 静态 musl 1.2.6 ELF 以 `ET_EXEC` 装载，libc 以静态归档链入映像，**无 PT_INTERP、无独立动态装载器**，因此不消费 §7.1–§7.4 的动态链接/冷启动关卡。其装载基础是 `crates/posix/src/executable.rs::parse_for_profile`（受控 ELF64 小端、`e_machine=183`、段权限/对齐/重叠/边界），编号基础是 `crates/posix/src/linux_abi.rs::decode`（pinned musl 1.2.6）。动态 glibc 的 Debian 13 arm64 固定快照（LA-ADR-003）是 L3 的独立后续切片，其 loader/libc 冻结与 §7.4 冷启动关卡不适用于本静态候选，二者不混用摘要或证据。
+
+[RuntimeBundle 冻结候选](04_Linux应用兼容/runtime_bundle_candidate.json) 登记该静态 musl 1.2.6 arm64 闭包的冻结候选身份。按 §5.1/§5.2，正式冻结必须记录快照日期、包版本、来源签名验证结果和实际字节哈希；本候选**未下载目标包、未验证签名、未计算字节哈希**，相应字段一律标 `UNBOUND`/`NOT_RUN`，不虚构任何无法验证的摘要。候选字段与状态如下：
+
+| 冻结字段 | 候选当前值 | 状态 |
+| --- | --- | --- |
+| 不可变摘要（immutable digest） | 未计算 | `NOT_RUN` |
+| 快照日期（snapshot date） | 未下载，无快照 | `UNBOUND` |
+| 包版本（package version） | musl `1.2.6`（编号源已在代码 pinned）；发行版包版本未取 | 版本 `PINNED_IN_CODE`；包版本 `UNBOUND` |
+| 来源签名验证（source signature verification） | 未执行 | `NOT_RUN` |
+| 字节哈希（loader/libc/库/数据） | 未计算 | `NOT_RUN` |
+| 依赖与许可证、布局、回退关系 | 未冻结 | `UNBOUND` |
+
+候选只用于让 L2 门控构造器有一个可消费的冻结候选身份与字段骨架；它不构成冻结、不授予执行资格、不提升任何门。取得真实包字节、签名验证与哈希后，须生成新运行时代际并按 §14 激活/回退规则登记，不自动混入旧配置。
+
+**LA-R 前置序列（门控生产准入）。** 生产准入按 §6.3 消费下列 LA-R 需求的前置 LA-T 真实证据；映射与 [verification_plan.json](04_Linux应用兼容/verification_plan.json) 的 `requirements`/`test_groups` 互反映射一致（本次不改计划），全部 LA-T 当前 `NOT_RUN`、`command=null`、`command_status=NOT_IMPLEMENTED`：
+
+| LA-R 需求 | 前置 LA-T 组 |
+| --- | --- |
+| LA-R01 同 ISA 原始 Linux 二进制运行 | LA-T01、LA-T02、LA-T17、LA-T19 |
+| LA-R02 原生 ABI 与 Linux ABI 并存 | LA-T01 |
+| LA-R03 进程/线程/VM/文件/事件语义闭环 | LA-T03、LA-T04、LA-T05、LA-T06、LA-T07、LA-T08、LA-T09、LA-T19 |
+| LA-R04 权限隔离 | LA-T02、LA-T04、LA-T10 |
+| LA-R05 有界资源与完成保障 | LA-T03、LA-T05、LA-T06、LA-T08、LA-T09、LA-T10、LA-T11、LA-T13 |
+| LA-R06 控制面完全可选 | LA-T12、LA-T13 |
+| LA-R07 可追溯支持声明 | LA-T16、LA-T17、LA-T19 |
+| LA-R08 演进不破坏旧 ABI/介质 | LA-T07、LA-T16、LA-T18 |
+| LA-R09 图形和网络按真实能力扩展 | LA-T14、LA-T15 |
+| LA-R10 可重现性能评估 | LA-T18 |
+
+前置证据按阶段生产，准入只消费在该阶段或之前已生产的组（计划 `stages`/`conditions` 的无环依赖）：
+
+| 阶段 / Profile | 生产准入前置 LA-T（该阶段或之前生产） | 门控的生产准入 | 当前状态 |
+| --- | --- | --- | --- |
+| L1 / `LA64-STATIC-v1` | LA-T01、T08、T09、T11、T12、T13、T18（静态子集） | 静态 musl 装载准入（§6.3 首个切片） | NOT_RUN |
+| L2 | LA-T01、T03–T13、T18 | 进程/VM/文件闭环准入 | NOT_RUN |
+| L3 / `LA64-CLI-v1` | LA-T01–T13、T17、T18、T19（启用升级另需 T16） | 原始动态 CLI 准入 | NOT_RUN |
+| L4 / `LA64-NET-v1` | 对应 CLI 组 + LA-T14（升级另需 T16） | 应用网络准入 | NOT_RUN |
+| L5 / `LA64-DESKTOP-v1` | 对应 CLI 组 + LA-T15（用网络才加 T14，升级才加 T16） | 桌面/会话准入 | NOT_RUN |
+| L6 / `LX64-CLI-v1` | 对应 CLI 组在 x86-64 重验（条件 T14/T15/T16） | x86-64 独立准入 | NOT_RUN |
+
+静态 musl 候选的生产准入因此门控于 L1 静态子集证据，其中 LA-T01（ABI/0x40/0x50/历史 NativeOs 交叉）是 §6.3 撞号负控的直接前置。LA-T14/T15 不阻断不使用网络/桌面的 L1/L3 切片。任何 LA-T 未取得真实运行证据前，对应 Profile 的生产准入保持关闭，Linux 分支保持 ENOSYS；不得以文档纳入、静态检查或候选身份代替运行证据，也不得宣称 LA-R/G 门通过。
 
 ## 8. 进程、线程、信号与等待
 

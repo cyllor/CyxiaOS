@@ -82,5 +82,11 @@
       "bytes": 176825,
       "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18"
     }
-  ]
+  ],
+  "current_integration": {
+    "revision": "browser-lac-candidate-integration-r2",
+    "tracking_record": "../03_来源与追溯/浏览器与LAC候选合入记录.json",
+    "status": "Proposed",
+    "runtime_validation": "NOT_RUN"
+  }
 }
