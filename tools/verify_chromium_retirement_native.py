@@ -305,68 +305,124 @@ def publication_contract_candidate(result):
     }
 
 
-# WP-03 input dependency: ports/chromium/jit_write_inventory.json. It is not yet
-# present (parallel lane), so this consumer is defined against the gap-register's
-# described shape — pinned V8 revision plus every enabled write/patch/flush/retirement
-# junction with symbol + line + platform branch — and stays fail-closed/BLOCKED until
-# WP-03 freezes the schema and delivers a COMPLETE inventory. Schema is DRAFT here.
-JIT_KIND_PROTOCOL = {
-    "allocation": ("new->WRITABLE_NX", "transitions::Publication::admit"),
-    "write_scope": ("WRITABLE_NX->WRITE_SEALED", "transitions::Publication::seal"),
-    "relocation": ("WRITABLE_NX->WRITE_SEALED", "transitions::Publication::seal"),
-    "patch": ("EXECUTABLE->WRITABLE_NX (controlled rewrite)", "transitions::Publication::begin_rewrite"),
-    "flush": ("WRITE_SEALED->PUBLISHING->EXECUTABLE", "transitions::Publication + TransitionPage"),
-    "cache_sync": ("WRITE_SEALED->PUBLISHING->EXECUTABLE", "transitions::Publication + TransitionPage"),
-    "retirement": ("EXECUTABLE->RETIRING->RETIRED", "asid_retirement::CodeLifecycle + Retirement"),
-    "gc": ("EXECUTABLE->RETIRING->RETIRED", "asid_retirement::CodeLifecycle + Retirement"),
+# WP-03 input dependency: ports/chromium/jit_write_inventory.json (delivered,
+# schema_version 1). The inventory is a CANDIDATE host source inspection at the
+# pinned v8_commit (status CANDIDATE_NOT_FROZEN); the inventory-completeness
+# marker lives in source_inventory.json jit_integration_state
+# (CANDIDATE_INVENTORY_COMPLETE). This consumer reads the delivered stable
+# wp08_interface contract: every junction carries protocol_phase (11-value
+# enum), enabled_on_target and a nullable platform_branch (null, or a
+# {condition, line, line_sha256} preprocessor anchor). Transitions come from
+# the delivered phase_to_transition_hint; native owners below are the real
+# transitions.rs/asid_retirement.rs symbols. Final machine encoding and
+# transition ownership stay WP-08 CANDIDATE work; no target JIT run is claimed.
+JIT_PHASE_OWNERS = {
+    "allocate": "transitions::Publication::admit",
+    "write": "transitions::Publication::admit/seal (WRITABLE_NX content generation)",
+    "seal": "transitions::Publication::seal",
+    "publish": "transitions::Publication::begin_publish/complete_publication + TransitionPage",
+    "execute": "transitions::Publication::may_execute + TransitionPage",
+    "modify": "transitions::Publication::begin_rewrite",
+    "patch": "transitions::Publication::begin_rewrite",
+    "entry_switch": "transitions::Publication::begin_rewrite",
+    "sync": "transitions::Publication + TransitionPage (cache/TLB maintenance)",
+    "retire": "asid_retirement::CodeLifecycle + Retirement",
+    "metadata": "frame_meta_v0199::Ledger (single physical authority) + protocol bookkeeping",
 }
+JIT_STATE_MACHINE = ["WRITABLE_NX", "WRITE_SEALED", "PUBLISHING",
+                     "EXECUTABLE", "RETIRING", "RETIRED"]
+
+
+def hex_digest_value(value, length):
+    return (isinstance(value, str) and len(value) == length
+            and all(char in "0123456789abcdef" for char in value))
 
 
 def jit_inventory_protocol_binding(inventory):
     """Bind each enabled WP-03 JIT junction to the native publication/retirement owners.
 
-    CANDIDATE consumer of ``v8.jit_write_inventory`` (BA-02). Fails closed when the
-    inventory is absent, not COMPLETE, or any enabled junction lacks a symbol/line/
-    platform branch or a native protocol mapping. Disabled junctions must be declared
-    out of scope by WP-03 (``features.wasm_scope``); they are skipped here, never
-    silently treated as protected. This claims no target JIT run.
+    CANDIDATE consumer of ``v8.jit_write_inventory`` (BA-02) against the delivered
+    WP-03 stable interface. Fails closed when the inventory is absent, malformed,
+    promoted beyond the CANDIDATE_NOT_FROZEN boundary, or any junction lacks a
+    stable field or a native protocol mapping. ``platform_branch`` is nullable by
+    contract (e.g. JIT-A01): null means no preprocessor branch, never "unknown".
+    Junctions with ``enabled_on_target=false`` are declared out of scope by WP-03
+    and skipped here, never silently treated as protected. No target JIT run.
     """
     require(isinstance(inventory, dict), "jit_write_inventory must be an object")
-    require(inventory.get("v8_revision"), "jit_write_inventory lacks the pinned V8 revision")
-    require(inventory.get("jit_integration_state") == "COMPLETE",
-            "jit_write_inventory is not COMPLETE; publication/retirement binding stays BLOCKED")
+    require(inventory.get("schema_version") == 1,
+            "unsupported jit_write_inventory schema_version")
+    require(inventory.get("kind") == "v8.jit_write_inventory",
+            "not a v8.jit_write_inventory document")
+    require(inventory.get("status") == "CANDIDATE_NOT_FROZEN",
+            "jit_write_inventory must stay at the delivered CANDIDATE_NOT_FROZEN boundary")
+    v8_commit = inventory.get("v8_commit")
+    require(hex_digest_value(v8_commit, 40),
+            "jit_write_inventory lacks the pinned 40-hex V8 commit")
+    interface = inventory.get("wp08_interface")
+    require(isinstance(interface, dict), "jit_write_inventory lacks the wp08_interface contract")
+    phases = interface.get("protocol_phase_enum")
+    require(isinstance(phases, list) and set(phases) == set(JIT_PHASE_OWNERS),
+            "wp08_interface protocol_phase_enum differs from the native owner mapping")
+    require(interface.get("state_machine_states") == JIT_STATE_MACHINE,
+            "wp08_interface state machine differs from the native publication states")
+    hints = interface.get("phase_to_transition_hint")
+    require(isinstance(hints, dict)
+            and all(isinstance(hints.get(phase), str) and hints[phase] for phase in phases),
+            "wp08_interface lacks a transition hint for every protocol phase")
     junctions = inventory.get("junctions")
     require(isinstance(junctions, list) and junctions, "jit_write_inventory has no junctions")
-    mapped = []
+    mapped, disabled = [], 0
     for junction in junctions:
-        require(isinstance(junction, dict) and junction.get("symbol")
-                and isinstance(junction.get("line"), int) and junction.get("platform_branch")
-                and junction.get("kind"),
-                "junction lacks symbol/line/platform_branch/kind")
-        if not junction.get("enabled", True):
+        require(isinstance(junction, dict), "junction must be an object")
+        for field in ("id", "lifecycle_row", "path", "symbol", "native_obligation"):
+            require(isinstance(junction.get(field), str) and junction[field],
+                    "junction lacks the stable field " + field)
+        require(type(junction.get("line")) is int and junction["line"] > 0,
+                "junction line must be a positive integer")
+        require(hex_digest_value(junction.get("line_sha256"), 64),
+                "junction lacks a 64-hex line_sha256 source anchor")
+        phase = junction.get("protocol_phase")
+        require(phase in JIT_PHASE_OWNERS,
+                "junction protocol_phase has no native owner mapping: " + str(phase))
+        require("platform_branch" in junction,
+                "junction lacks the nullable platform_branch field")
+        branch = junction["platform_branch"]
+        if branch is not None:
+            require(isinstance(branch, dict)
+                    and isinstance(branch.get("condition"), str) and branch["condition"]
+                    and type(branch.get("line")) is int and branch["line"] > 0
+                    and hex_digest_value(branch.get("line_sha256"), 64),
+                    "platform_branch must be null or a condition/line/line_sha256 anchor")
+        enabled = junction.get("enabled_on_target")
+        require(type(enabled) is bool, "enabled_on_target must be a boolean")
+        if not enabled:
+            disabled += 1
             continue
-        kind = junction["kind"]
-        require(kind in JIT_KIND_PROTOCOL,
-                "enabled junction kind has no native protocol mapping: " + str(kind))
-        transition, owner = JIT_KIND_PROTOCOL[kind]
-        mapped.append({"symbol": junction["symbol"], "line": junction["line"],
-                       "platform_branch": junction["platform_branch"], "kind": kind,
-                       "protocol_transition": transition, "native_owner": owner})
+        mapped.append({"id": junction["id"], "symbol": junction["symbol"],
+                       "line": junction["line"], "path": junction["path"],
+                       "platform_branch": branch, "protocol_phase": phase,
+                       "lifecycle_row": junction["lifecycle_row"],
+                       "protocol_transition": hints[phase],
+                       "native_owner": JIT_PHASE_OWNERS[phase]})
     require(mapped, "no enabled junction maps to the native publication/retirement protocol")
     return {
         "dependency": "WP-03 ports/chromium/jit_write_inventory.json",
-        "schema": "DRAFT_PENDING_WP03_FREEZE", "binding_key": "v8.jit_write_inventory",
+        "schema": "WP03_WP08_INTERFACE_V1", "binding_key": "v8.jit_write_inventory",
         "status": "CANDIDATE", "target_jit_run": False,
-        "v8_revision": inventory["v8_revision"], "mapped_junctions": mapped,
+        "v8_commit": v8_commit, "inventory_status": inventory["status"],
+        "junctions_total": len(junctions), "junctions_disabled_on_target": disabled,
+        "mapped_junctions": mapped,
     }
 
 
 def jit_inventory_binding_record(path):
     """Consume the WP-03 inventory file for one run receipt (host-side only).
 
-    CANDIDATE only when WP-03 has delivered a COMPLETE inventory at the given
-    path; otherwise the record stays BLOCKED with an explicit reason. Absent,
-    unreadable, malformed or INCOMPLETE input never fabricates a binding and
+    CANDIDATE only when WP-03's delivered inventory at the given path validates
+    against the stable wp08_interface at the CANDIDATE_NOT_FROZEN boundary;
+    otherwise the record stays BLOCKED with an explicit reason. Absent,
+    unreadable, malformed or promoted input never fabricates a binding and
     never fails the independent QEMU retirement proof. The file digest is bound
     into the record when present so the evidence stays auditable.
     """
@@ -374,7 +430,7 @@ def jit_inventory_binding_record(path):
     base = {
         "binding_key": "v8.jit_write_inventory",
         "dependency": "WP-03 ports/chromium/jit_write_inventory.json",
-        "schema": "DRAFT_PENDING_WP03_FREEZE", "target_jit_run": False,
+        "schema": "WP03_WP08_INTERFACE_V1", "target_jit_run": False,
     }
     if not path.is_file():
         return {**base, "status": "BLOCKED",

@@ -186,12 +186,15 @@ def plan_digest(root=ROOT):
 # ---------------------------------------------------------------------------
 
 def consume_wp02(root, plan):
-    """Consume WP-02's binding-candidate interface when the lane has landed.
+    """Consume WP-02's delivered binding-candidate interface (authoritative schema).
 
-    Expected shape (gap register §4.6/§5 WP-02): 38 keys, each entry
-    binding_status CANDIDATE/STILL_UNBOUND + value + owner + required_before +
-    evidence_refs. Absent while WP-02 runs in parallel: recorded as pending,
-    never fabricated.
+    WP-02 profile_binding_candidates.json classifies each of the 38 frozen keys
+    with classification CANDIDATE/STILL_UNBOUND and the paired binding_status
+    CANDIDATE_PENDING_G1/UNBOUND; the candidate payload lives in candidate_value
+    (null when STILL_UNBOUND; null≠0≠unlimited). Owner/required_before are copied
+    verbatim from the frozen design and evidence_refs carry path+sha256 anchors.
+    Absent input is recorded as pending, never fabricated. Evidence-hash freshness
+    against the working tree is owned by WP-02's chromium_profile_bindings.py check.
     """
     path = Path(root) / WP02_REL
     frozen_keys = set(plan["profile_candidate"]["bindings"]) if isinstance(
@@ -208,18 +211,33 @@ def consume_wp02(root, plan):
     bindings = document.get("bindings")
     require(isinstance(bindings, dict) and set(bindings) == frozen_keys,
             "WP-02 binding candidates must cover exactly the 38 frozen keys")
+    candidates = 0
     for key, entry in bindings.items():
         require(isinstance(entry, dict)
-                and entry.get("binding_status") in ("CANDIDATE", "STILL_UNBOUND")
+                and entry.get("classification") in ("CANDIDATE", "STILL_UNBOUND")
                 and isinstance(entry.get("owner"), str) and entry["owner"]
                 and isinstance(entry.get("required_before"), str) and entry["required_before"]
-                and isinstance(entry.get("evidence_refs"), list),
-                "WP-02 entry lacks candidate/owner/required_before/evidence_refs: " + key)
-        if entry["binding_status"] == "CANDIDATE":
-            require(entry.get("value") is not None, "WP-02 CANDIDATE lacks a value: " + key)
+                and isinstance(entry.get("evidence_refs"), list) and entry["evidence_refs"],
+                "WP-02 entry lacks classification/owner/required_before/evidence_refs: " + key)
+        for ref in entry["evidence_refs"]:
+            require(isinstance(ref, dict)
+                    and isinstance(ref.get("path"), str) and ref["path"]
+                    and isinstance(ref.get("sha256"), str) and len(ref["sha256"]) == 64
+                    and all(char in "0123456789abcdef" for char in ref["sha256"]),
+                    "WP-02 evidence ref needs a path and a 64-hex sha256: " + key)
+        if entry["classification"] == "CANDIDATE":
+            candidates += 1
+            require(entry.get("binding_status") == "CANDIDATE_PENDING_G1",
+                    "WP-02 CANDIDATE binding_status must be CANDIDATE_PENDING_G1: " + key)
+            require(entry.get("candidate_value") is not None,
+                    "WP-02 CANDIDATE lacks candidate_value: " + key)
         else:
-            require(entry.get("value") is None, "WP-02 STILL_UNBOUND must keep value null: " + key)
-    return {"state": "PRESENT_VALIDATED", "path": str(WP02_REL), "keys": len(bindings)}
+            require(entry.get("binding_status") == "UNBOUND",
+                    "WP-02 STILL_UNBOUND binding_status must be UNBOUND: " + key)
+            require(entry.get("candidate_value") is None,
+                    "WP-02 STILL_UNBOUND must keep candidate_value null: " + key)
+    return {"state": "PRESENT_VALIDATED", "path": str(WP02_REL), "keys": len(bindings),
+            "candidate": candidates, "still_unbound": len(bindings) - candidates}
 
 
 def consume_wp03(root):

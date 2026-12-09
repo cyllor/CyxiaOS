@@ -146,6 +146,9 @@ class BindingFreshnessTests(unittest.TestCase):
             root = Path(directory)
             config = port.ROOT / "ports/chromium"
             shutil.copyfile(config / "source_inventory.json", root / "source_inventory.json")
+            # WP-03 delivered: source_inventory.json binds jit_write_inventory.json,
+            # so the isolated contract copy must carry it too (fail-closed otherwise).
+            shutil.copyfile(config / "jit_write_inventory.json", root / "jit_write_inventory.json")
             for patch_entry in original.lock["v8"]["patches"]:
                 target = root / patch_entry["path"]
                 target.parent.mkdir(parents=True, exist_ok=True)

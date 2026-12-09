@@ -1,4 +1,5 @@
 """Reject ASID retirement claims which lack matching architectural/owner evidence."""
+import hashlib
 import json
 import struct
 import sys
@@ -379,77 +380,168 @@ class PublicationContractCandidateTests(unittest.TestCase):
         self.assertIn("never reset", candidate["migration_ack"]["rule"])
 
 
-def jit_inventory(state="COMPLETE", junctions=None):
+# Synthetic fixtures mirror the DELIVERED WP-03 schema (schema_version 1,
+# status CANDIDATE_NOT_FROZEN, v8_commit, wp08_interface stable contract,
+# protocol_phase/enabled_on_target/nullable platform_branch junctions).
+WP03_V8_COMMIT = "87d7094b57ea42ac78cc43b88db46808eca9829f"
+WP03_PHASE_ENUM = ["allocate", "write", "seal", "publish", "execute", "modify",
+                   "patch", "retire", "sync", "entry_switch", "metadata"]
+WP03_PHASE_HINTS = {
+    "allocate": "new object -> WRITABLE_NX",
+    "write": "WRITABLE_NX (generation/relocation writes)",
+    "seal": "WRITABLE_NX -> WRITE_SEALED",
+    "publish": "WRITE_SEALED -> PUBLISHING -> EXECUTABLE",
+    "execute": "EXECUTABLE (authorized set only)",
+    "modify": "EXECUTABLE -> rewrite (execute revoked, or replacement object)",
+    "patch": "EXECUTABLE -> rewrite (live/in-place patch path)",
+    "entry_switch": "EXECUTABLE -> rewrite (replacement entry path)",
+    "sync": "cache/TLB maintenance inside PUBLISHING and modify",
+    "retire": "EXECUTABLE -> RETIRING -> RETIRED",
+    "metadata": "ledger/bookkeeping supporting all transitions",
+}
+
+
+def jit_branch(condition="#if !defined(V8_OS_WIN) && !defined(V8_OS_IOS)", line=386):
+    return {"condition": condition, "line": line, "line_sha256": "cd" * 32}
+
+
+def jit_junction(jid, phase, symbol, line, *, enabled=True, branch=None,
+                 row="code_write_scope"):
+    return {"id": jid, "lifecycle_row": row, "protocol_phase": phase,
+            "repository": "v8", "path": "src/heap/factory.cc", "symbol": symbol,
+            "line": line, "line_sha256": "ab" * 32, "enabled_on_target": enabled,
+            "behavior": "fixture junction", "native_obligation": "fixture obligation",
+            "platform_branch": branch}
+
+
+def jit_inventory(status="CANDIDATE_NOT_FROZEN", junctions=None):
     if junctions is None:
         junctions = [
-            {"symbol": "CodeMemoryAccess::Allocate", "line": 40, "platform_branch": "cyxiaos",
-             "kind": "allocation", "enabled": True},
-            {"symbol": "WritableJitAllocation::Write", "line": 88, "platform_branch": "cyxiaos",
-             "kind": "write_scope", "enabled": True},
-            {"symbol": "FlushICache", "line": 132, "platform_branch": "cyxiaos",
-             "kind": "flush", "enabled": True},
-            {"symbol": "WasmCodeManager::Retire", "line": 210, "platform_branch": "cyxiaos",
-             "kind": "retirement", "enabled": True},
+            # JIT-A01 shape: no preprocessor branch, platform_branch is null.
+            jit_junction("JIT-A01", "allocate", "CodeRange::InitReservation", 151,
+                         row="allocation_and_codegen"),
+            jit_junction("JIT-W01", "write", "WritableJitAllocation::Write", 88,
+                         branch=jit_branch()),
+            jit_junction("JIT-P01", "publish", "FlushICache", 132,
+                         branch=jit_branch()),
+            jit_junction("JIT-R01", "retire", "WasmCodeManager::Retire", 210,
+                         branch=jit_branch()),
         ]
-    return {"v8_revision": "87d7094b", "jit_integration_state": state, "junctions": junctions}
+    return {"schema_version": 1, "kind": "v8.jit_write_inventory", "status": status,
+            "v8_commit": WP03_V8_COMMIT, "junctions": junctions,
+            "wp08_interface": {
+                "consumer": "WP-08 publication/retirement protocol candidate",
+                "stable_fields": ["id", "lifecycle_row", "protocol_phase", "path",
+                                  "symbol", "line", "line_sha256", "platform_branch",
+                                  "enabled_on_target", "native_obligation"],
+                "protocol_phase_enum": list(WP03_PHASE_ENUM),
+                "state_machine_states": ["WRITABLE_NX", "WRITE_SEALED", "PUBLISHING",
+                                         "EXECUTABLE", "RETIRING", "RETIRED"],
+                "phase_to_transition_hint": dict(WP03_PHASE_HINTS),
+            }}
 
 
 class JitInventoryProtocolBindingTests(unittest.TestCase):
-    """WP-08 consumer of the WP-03 jit_write_inventory draft interface (BA-02)."""
+    """WP-08 consumer of the delivered WP-03 jit_write_inventory interface (BA-02)."""
 
-    def test_complete_inventory_binds_every_enabled_junction_to_an_owner(self):
+    def test_candidate_inventory_binds_every_enabled_junction_to_an_owner(self):
         result = jit_inventory_protocol_binding(jit_inventory())
         self.assertEqual(result["status"], "CANDIDATE")
-        self.assertEqual(result["schema"], "DRAFT_PENDING_WP03_FREEZE")
+        self.assertEqual(result["schema"], "WP03_WP08_INTERFACE_V1")
         self.assertEqual(result["dependency"], "WP-03 ports/chromium/jit_write_inventory.json")
         self.assertFalse(result["target_jit_run"])
+        self.assertEqual(result["v8_commit"], WP03_V8_COMMIT)
+        self.assertEqual(result["inventory_status"], "CANDIDATE_NOT_FROZEN")
+        self.assertEqual(result["junctions_total"], 4)
+        self.assertEqual(result["junctions_disabled_on_target"], 0)
         self.assertEqual(len(result["mapped_junctions"]), 4)
         for junction in result["mapped_junctions"]:
             self.assertTrue(junction["native_owner"])
             self.assertTrue(junction["protocol_transition"])
+        # Nullable platform_branch is accepted, never treated as missing data.
+        self.assertIsNone(result["mapped_junctions"][0]["platform_branch"])
+        self.assertEqual(result["mapped_junctions"][0]["id"], "JIT-A01")
 
-    def test_incomplete_or_absent_inventory_stays_blocked(self):
-        with self.assertRaises(ValueError):
-            jit_inventory_protocol_binding(jit_inventory(state="INCOMPLETE"))
+    def test_non_candidate_or_absent_inventory_stays_blocked(self):
+        for status in ("INCOMPLETE", "FROZEN", "COMPLETE"):
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                jit_inventory_protocol_binding(jit_inventory(status=status))
         with self.assertRaises(ValueError):
             jit_inventory_protocol_binding(None)
+        empty = jit_inventory()
+        empty["junctions"] = []
         with self.assertRaises(ValueError):
-            jit_inventory_protocol_binding({"jit_integration_state": "COMPLETE", "junctions": []})
+            jit_inventory_protocol_binding(empty)
 
-    def test_missing_pinned_revision_is_rejected(self):
+    def test_missing_or_malformed_pinned_commit_is_rejected(self):
         inventory = jit_inventory()
-        del inventory["v8_revision"]
+        del inventory["v8_commit"]
+        with self.assertRaises(ValueError):
+            jit_inventory_protocol_binding(inventory)
+        inventory = jit_inventory()
+        inventory["v8_commit"] = "87d7094b"  # short draft form is not the pinned commit
         with self.assertRaises(ValueError):
             jit_inventory_protocol_binding(inventory)
 
-    def test_unmapped_enabled_kind_is_rejected(self):
+    def test_unmapped_enabled_phase_is_rejected(self):
         inventory = jit_inventory(junctions=[
-            {"symbol": "Mystery", "line": 1, "platform_branch": "cyxiaos",
-             "kind": "unknown_scope", "enabled": True}])
+            jit_junction("JIT-X01", "unknown_scope", "Mystery", 1)])
         with self.assertRaises(ValueError):
             jit_inventory_protocol_binding(inventory)
 
-    def test_junction_requires_symbol_line_and_platform_branch(self):
-        for field in ("symbol", "line", "platform_branch", "kind"):
-            junction = {"symbol": "S", "line": 1, "platform_branch": "cyxiaos",
-                        "kind": "write_scope", "enabled": True}
+    def test_junction_requires_every_stable_field(self):
+        for field in ("id", "lifecycle_row", "path", "symbol", "line", "line_sha256",
+                      "native_obligation", "protocol_phase", "platform_branch",
+                      "enabled_on_target"):
+            junction = jit_junction("JIT-W01", "write", "S", 1, branch=jit_branch())
             del junction[field]
             with self.subTest(field=field), self.assertRaises(ValueError):
                 jit_inventory_protocol_binding(jit_inventory(junctions=[junction]))
 
+    def test_platform_branch_anchor_shape_is_checked(self):
+        for branch in ("cyxiaos", {"condition": "#if X"},
+                       {"condition": "#if X", "line": 1, "line_sha256": "zz" * 32}):
+            with self.subTest(branch=branch), self.assertRaises(ValueError):
+                jit_inventory_protocol_binding(jit_inventory(junctions=[
+                    jit_junction("JIT-W01", "write", "S", 1, branch=branch)]))
+
+    def test_enabled_on_target_must_be_boolean(self):
+        junction = jit_junction("JIT-W01", "write", "S", 1)
+        junction["enabled_on_target"] = "yes"
+        with self.assertRaises(ValueError):
+            jit_inventory_protocol_binding(jit_inventory(junctions=[junction]))
+
     def test_disabled_junctions_are_skipped_not_silently_protected(self):
         junctions = [
-            {"symbol": "WasmPatch", "line": 5, "platform_branch": "cyxiaos",
-             "kind": "patch", "enabled": False},
-            {"symbol": "FlushICache", "line": 9, "platform_branch": "cyxiaos",
-             "kind": "flush", "enabled": True},
+            jit_junction("JIT-M01", "patch", "WasmPatch", 5, enabled=False,
+                         branch=jit_branch()),
+            jit_junction("JIT-P01", "publish", "FlushICache", 9, branch=jit_branch()),
         ]
         result = jit_inventory_protocol_binding(jit_inventory(junctions=junctions))
         self.assertEqual(len(result["mapped_junctions"]), 1)
-        self.assertEqual(result["mapped_junctions"][0]["kind"], "flush")
+        self.assertEqual(result["mapped_junctions"][0]["protocol_phase"], "publish")
+        self.assertEqual(result["junctions_disabled_on_target"], 1)
         # An inventory with only disabled junctions maps nothing and fails closed.
         with self.assertRaises(ValueError):
             jit_inventory_protocol_binding(jit_inventory(junctions=[junctions[0]]))
+
+    def test_interface_contract_drift_is_rejected(self):
+        missing = jit_inventory()
+        del missing["wp08_interface"]
+        with self.assertRaises(ValueError):
+            jit_inventory_protocol_binding(missing)
+        shortened = jit_inventory()
+        shortened["wp08_interface"]["protocol_phase_enum"].remove("retire")
+        with self.assertRaises(ValueError):
+            jit_inventory_protocol_binding(shortened)
+        reordered = jit_inventory()
+        reordered["wp08_interface"]["state_machine_states"].reverse()
+        with self.assertRaises(ValueError):
+            jit_inventory_protocol_binding(reordered)
+        hintless = jit_inventory()
+        del hintless["wp08_interface"]["phase_to_transition_hint"]["publish"]
+        with self.assertRaises(ValueError):
+            jit_inventory_protocol_binding(hintless)
 
 
 class JitInventoryBindingRecordTests(unittest.TestCase):
@@ -464,26 +556,27 @@ class JitInventoryBindingRecordTests(unittest.TestCase):
         self.assertFalse(record["target_jit_run"])
         self.assertNotIn("mapped_junctions", record)
 
-    def test_complete_inventory_binds_and_records_the_file_digest(self):
+    def test_candidate_inventory_binds_and_records_the_file_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "jit_write_inventory.json"
             path.write_text(json.dumps(jit_inventory()))
             record = jit_inventory_binding_record(path)
             self.assertEqual(record["status"], "CANDIDATE")
             self.assertEqual(len(record["mapped_junctions"]), 4)
-            self.assertEqual(record["v8_revision"], "87d7094b")
+            self.assertEqual(record["v8_commit"], WP03_V8_COMMIT)
             self.assertRegex(record["inventory_sha256"], r"^[0-9a-f]{64}$")
             # A changed inventory file changes the bound digest.
-            path.write_text(json.dumps(jit_inventory(state="INCOMPLETE")))
+            path.write_text(json.dumps(jit_inventory(status="INCOMPLETE")))
             blocked = jit_inventory_binding_record(path)
             self.assertEqual(blocked["status"], "BLOCKED")
             self.assertNotEqual(blocked["inventory_sha256"], record["inventory_sha256"])
 
-    def test_malformed_or_incomplete_inventory_never_claims_candidate(self):
+    def test_malformed_or_promoted_inventory_never_claims_candidate(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "jit_write_inventory.json"
-            for payload in ("{not json", json.dumps(jit_inventory(state="INCOMPLETE")),
-                            json.dumps({"jit_integration_state": "COMPLETE"})):
+            for payload in ("{not json", json.dumps(jit_inventory(status="INCOMPLETE")),
+                            json.dumps(jit_inventory(status="FROZEN")),
+                            json.dumps({"kind": "v8.jit_write_inventory"})):
                 path.write_text(payload)
                 with self.subTest(payload=payload[:32]):
                     record = jit_inventory_binding_record(path)
@@ -491,13 +584,19 @@ class JitInventoryBindingRecordTests(unittest.TestCase):
                     self.assertTrue(record["reason"])
                     self.assertFalse(record["target_jit_run"])
 
-    def test_repository_default_path_is_blocked_until_wp03_delivers(self):
-        # The real parallel-lane input: WP-03 has not merged its inventory yet.
+    def test_repository_inventory_binds_at_the_delivered_candidate_boundary(self):
+        # WP-03 has merged: the real inventory must bind as CANDIDATE against
+        # the delivered stable interface, with the file digest bound verbatim.
         root = Path(__file__).resolve().parents[1]
-        record = jit_inventory_binding_record(root / "ports/chromium/jit_write_inventory.json")
-        self.assertIn(record["status"], ("CANDIDATE", "BLOCKED"))
-        if record["status"] == "BLOCKED":
-            self.assertTrue(record["reason"])
+        path = root / "ports/chromium/jit_write_inventory.json"
+        record = jit_inventory_binding_record(path)
+        self.assertEqual(record["status"], "CANDIDATE")
+        self.assertEqual(record["v8_commit"], WP03_V8_COMMIT)
+        self.assertEqual(record["inventory_status"], "CANDIDATE_NOT_FROZEN")
+        self.assertTrue(record["mapped_junctions"])
+        self.assertEqual(len(record["mapped_junctions"]), record["junctions_total"])
+        self.assertEqual(record["inventory_sha256"],
+                         hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertFalse(record["target_jit_run"])
 
 

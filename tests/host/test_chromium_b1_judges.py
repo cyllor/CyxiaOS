@@ -189,37 +189,73 @@ class BindingCandidates(unittest.TestCase):
         with self.assertRaises(b1.JudgeError):
             b1.load_bindings(plan=plan, document=duplicate)
 
-    def test_wp02_interface_pending_absent_and_validated_when_present(self):
+    def test_wp02_interface_delivered_validated_and_negatives_fail_closed(self):
         plan = b1.load_frozen_plan()
+        # WP-02 has merged: the real document validates against its authoritative
+        # schema (classification + binding_status pairing + candidate_value).
         state = b1.consume_wp02(ROOT, plan)
-        self.assertEqual(state["state"], "PENDING_PARALLEL_LANE")
-        self.assertEqual(state["expected_keys"], 38)
+        self.assertEqual(state["state"], "PRESENT_VALIDATED")
+        self.assertEqual(state["keys"], 38)
+        self.assertEqual(state["candidate"] + state["still_unbound"], 38)
+        self.assertGreater(state["candidate"], 0)
         with tempfile.TemporaryDirectory(prefix="cyx-b1-wp02-") as tmp:
             root = temp_root(tmp)
+            # Absent lane artifact stays pending, never fabricated.
+            pending = b1.consume_wp02(root, plan)
+            self.assertEqual(pending["state"], "PENDING_PARALLEL_LANE")
+            self.assertEqual(pending["expected_keys"], 38)
             frozen = json.loads((design_dir() / "profile_candidate.json").read_text())
+            ref = {"path": "ports/chromium/upstream.lock.json",
+                   "sha256": hashlib.sha256(b"fixture").hexdigest()}
             document = {"schema_version": 1, "bindings": {
-                key: {"binding_status": "STILL_UNBOUND", "value": None,
-                      "owner": "WP-02", "required_before": "B0", "evidence_refs": []}
+                key: {"classification": "STILL_UNBOUND", "binding_status": "UNBOUND",
+                      "candidate_value": None, "owner": "WP-02", "required_before": "B0",
+                      "evidence_refs": [dict(ref)]}
                 for key in frozen["bindings"]}}
             path = root / b1.WP02_REL
             path.write_text(json.dumps(document))
             self.assertEqual(b1.consume_wp02(root, plan)["state"], "PRESENT_VALIDATED")
             key = next(iter(document["bindings"]))
-            document["bindings"][key]["binding_status"] = "CANDIDATE"  # value still null
-            path.write_text(json.dumps(document))
+
+            def mutated(change):
+                payload = deepcopy(document)
+                change(payload["bindings"][key])
+                path.write_text(json.dumps(payload))
+
+            # CANDIDATE classification without a candidate_value fails closed.
+            mutated(lambda e: e.update(classification="CANDIDATE",
+                                       binding_status="CANDIDATE_PENDING_G1"))
             with self.assertRaises(b1.JudgeError):
                 b1.consume_wp02(root, plan)
-            document["bindings"][key]["value"] = "candidate-value"
-            document["bindings"].pop(next(iter(document["bindings"])))
+            # classification/binding_status pairing must agree.
+            mutated(lambda e: e.update(classification="CANDIDATE",
+                                       binding_status="UNBOUND",
+                                       candidate_value="candidate-value"))
+            with self.assertRaises(b1.JudgeError):
+                b1.consume_wp02(root, plan)
+            # STILL_UNBOUND must keep candidate_value null (null≠value).
+            mutated(lambda e: e.update(candidate_value="candidate-value"))
+            with self.assertRaises(b1.JudgeError):
+                b1.consume_wp02(root, plan)
+            # Empty or malformed evidence refs fail closed.
+            mutated(lambda e: e.update(evidence_refs=[]))
+            with self.assertRaises(b1.JudgeError):
+                b1.consume_wp02(root, plan)
+            mutated(lambda e: e.update(evidence_refs=[{"path": "x", "sha256": "zz"}]))
+            with self.assertRaises(b1.JudgeError):
+                b1.consume_wp02(root, plan)
+            # The 38-key coverage is exact.
+            document["bindings"].pop(key)
             path.write_text(json.dumps(document))
             with self.assertRaises(b1.JudgeError):
                 b1.consume_wp02(root, plan)
 
-    def test_wp03_inventory_consumed_and_jit_inventory_pending(self):
+    def test_wp03_source_and_jit_inventories_delivered(self):
         state = b1.consume_wp03(ROOT)
         self.assertEqual(state["source_inventory"], "PRESENT")
-        self.assertIn("INCOMPLETE", state["jit_integration_state"])
-        self.assertEqual(state["jit_write_inventory"], "PENDING_PARALLEL_LANE")
+        self.assertTrue(state["jit_integration_state"].startswith("CANDIDATE_INVENTORY_COMPLETE"))
+        self.assertGreater(state["entries"], 0)
+        self.assertEqual(state["jit_write_inventory"], "PRESENT")
 
 
 class JudgeSkeletons(unittest.TestCase):
