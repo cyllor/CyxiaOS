@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0303-unified-integration",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "e1cbdb2843ed7cf0a03a886b81b754fc4e51416d",
+  "base_sha": "5d9b42e37c1ea6905565c9d02de050fe43da53b8",
   "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R253 second exact rebind after #287: e1cbdb2843ed7cf0a03a886b81b754fc4e51416d tree 0f219d0fdc63ae8b8b1871921517fc7541349f5a; immutable design a4912279823f4cdd7adffb6f390ebd62eb13ee20 unchanged; private handoff schemas merged and tested. Five historical grants parked; narrow IPC successor remains conditional on exact merged ledger, applicable CI, dependency and live preimages.",
+  "head_binding": "R255 exact V303 dispatch review: 5d9b42e37c1ea6905565c9d02de050fe43da53b8 tree 271984c6be3964b57aea100e35772de823605197; existing R252 IPC and historical package bindings unchanged; isolated F12 successor conditional on this ledger merge and applicable CI.",
   "global_prohibitions": [
     "No public repository write or duplicate CI by workers; existing private candidate handoff exception is unchanged",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -3597,6 +3597,54 @@
         "private_ref": null
       },
       "historical_predecessor": "R230-IPC-V302-SNAPSHOT-TERMINAL-01"
+    },
+    {
+      "package_id": "R255-F12-V303-RECOVERY-HEADROOM-01",
+      "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
+      "role": "F12 额度信用",
+      "base_sha": "5d9b42e37c1ea6905565c9d02de050fe43da53b8",
+      "base_tree": "271984c6be3964b57aea100e35772de823605197",
+      "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+      "design_refs": "V0.30.3 browser-port-integration-r1 F12 progress reserves, bounded obligations, sole resource authority and logical shard_id independent of CPU ID; F03 retained custody, F15 proof boundaries.",
+      "authority_objects": [
+        "existing gated candidate quota and root transfer remaining recovery-version obligations only; no new resource ledger or native authority"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs",
+        "crates/kernel-core/src/v0301_candidate/page_transfer.rs",
+        "crates/kernel-core/tests/v0301_page_transfer.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/v0301_candidate/quota.rs",
+        "crates/kernel-core/src/v0301_candidate/page_transfer.rs",
+        "crates/kernel-core/tests/v0301_page_transfer.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/kernel-core/src/v0301_candidate/versions.rs",
+        "crates/kernel-core/tests/v0301_candidate.rs"
+      ],
+      "shared_interface_version": "Existing isolated candidate-internal representation only; no shared interface, ABI, Schema, G1 freeze or native activation",
+      "dependencies": [
+        "R53-F12-ROOT-VERSION-CUSTODY-01"
+      ],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Narrow R59/R71 successor: independently reproduce current-tree exhaustion/retained-obligation defects before modifying. Derive bounded remaining-version headroom across admitted/nonterminal operations, including multiple obligations, root custody, failed and duplicate callbacks, cancellation/reconcile and unrelated changes. Preserve checked monotonic versions, single authority, recovery and completion progress, UNKNOWN custody, parent/child conservation and no reset/wrap. Admission and optional mutations must not consume required remaining headroom. Historical R71 whole patch remains HOLD: do not adopt CPU-index-encoded shard identity or snapshot composition changes. Do not alter version identity types, shared signatures, fixed CPU topology assumptions, native code, physical page ownership or enable a gated capability. If correctness needs shared contract/extra files or root semantics cannot be established within this scope, return a concrete HOLD and RED/proposed contract. Preserve historical source, patch and raw results separately. Full private candidate bytes, exact source/tree, commands, RED/GREEN, bounded saturation, failures, negative and regression evidence; main schedules runner and applicable tests. No public writes, duplicate runs or formal verdict.",
+      "activation": "PROPOSED until this exact ledger merged via standard PR into V303, applicable CI and predecessor dependency verified, both post-merge production sources and listed file preimages rechecked, no competing file/authority owner, candidate-v3 private schema active. No new grant until all conditions met.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/v0301_candidate/quota.rs": "0a01f1a52d3ce18f2b5b8de47f2a1a2e5bd2f21f",
+          "crates/kernel-core/src/v0301_candidate/page_transfer.rs": "1382e0a7e8949f745de60af2fa382986a7b8b4e9",
+          "crates/kernel-core/tests/v0301_page_transfer.rs": "48293dd225ecbe3fcd9aed6bb24035cc550bcbd6"
+        },
+        "read_only_blobs": {
+          "crates/kernel-core/src/v0301_candidate/versions.rs": "70214628d5701b3b6fd200cb68470550eebb0bc4",
+          "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8"
+        },
+        "private_ref": null
+      },
+      "historical_predecessor": "R59-F12-CREDIT-SNAPSHOT-VERSION-01"
     }
   ],
   "dependency_dag": [
@@ -3949,6 +3997,11 @@
       "from": "R224-IPC-V302-RIGHTS-RECEIPT-PARSER-01",
       "to": "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
       "condition": "Current V303 field-parser dependency and post-merge CI verification, exact private schema and sole authority; historic proof not transferred."
+    },
+    {
+      "from": "R53-F12-ROOT-VERSION-CUSTODY-01",
+      "to": "R255-F12-V303-RECOVERY-HEADROOM-01",
+      "condition": "Historical predecessor actual merge b5f44e7c3ad27dc683a58734e2fcdb0290e47087 is ancestor; recheck exact compatible current source and CI; no formal proof inheritance."
     }
   ],
   "previous_round": {
@@ -5832,5 +5885,35 @@
     "private_schema_test": 48266154827,
     "private_schema_post_merge": 48266940158,
     "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable CI succeeds; main must also verify versioned private handoff schema explicitly accepts this exact design identity and branch, predecessor #276 current dependency/field-parser coverage, latest compatible preimages and no competing file/object authority. Until then read-only and existing private evidence custody only. No public writes, duplicate Actions, new shared interface/ABI/schema or formal verdict by specialist."
+  },
+  "r255_f12_rebind_checkpoint": {
+    "source_head": "5d9b42e37c1ea6905565c9d02de050fe43da53b8",
+    "source_tree": "271984c6be3964b57aea100e35772de823605197",
+    "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+    "prior_ledger_blob": "b9a30a5754b8bc0bf6ef88e2ff02cdd1a4f8c05e",
+    "historical_package": "R59-F12-CREDIT-SNAPSHOT-VERSION-01",
+    "historical_state_unchanged": "PARKED_PENDING_V302_REVIEW",
+    "successor": "R255-F12-V303-RECOVERY-HEADROOM-01",
+    "state": "PROPOSED_UNTIL_MERGED",
+    "prior_packages": 93,
+    "prior_edges": 70,
+    "scope": "headroom-only isolated candidate; historical snapshot composition and native resource authority remain HOLD; no prior results transferred",
+    "conditional_queue": [
+      {
+        "round_offset": 0,
+        "package": "R255-F12-V303-RECOVERY-HEADROOM-01",
+        "condition": "exact merged ledger, CI, preimages and sole owner"
+      },
+      {
+        "round_offset": 1,
+        "package": "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
+        "condition": "consume actual candidate under unchanged existing authorization; no duplicate run"
+      },
+      {
+        "round_offset": 2,
+        "package": "R164/R157/#250",
+        "condition": "resolve shared authority and changed preimages individually before rebinding"
+      }
+    ]
   }
 }
