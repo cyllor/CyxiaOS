@@ -12,6 +12,10 @@
 //! silently coalesces. Standard signals coalesce as required by their ABI.
 use crate::Errno;
 
+/// AArch64 minimal vDSO signal-return trampoline candidate (LAC LA-T04).
+/// Pure bounded semantics; not called by the default delivery path.
+pub mod vdso_trampoline;
+
 pub const COUNT: usize = 64;
 pub const SA_SIGINFO: u64 = 4;
 pub const SA_NOCLDSTOP: u64 = 1;
