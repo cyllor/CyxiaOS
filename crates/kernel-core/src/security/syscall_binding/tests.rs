@@ -530,3 +530,257 @@ mod wp07_cross_checks {
         );
     }
 }
+
+// LA-T01 candidate Linux admission: owner-installed constructor + negative
+// controls. CANDIDATE/NOT_RUN — the Linux branch still refuses every call with
+// ENOSYS; no backend is enrolled and default production admission is unchanged.
+#[cfg(feature = "v0302-candidate")]
+mod linux_candidate_admission {
+    use super::*;
+    use crate::security::abi_bridge_matrix::AbiKind;
+    use sha2::{Digest, Sha256};
+
+    const MANIFEST: &[u8] = b"CyxiaOS-L1-runtime-bundle-candidate-manifest-v0";
+    const IMAGE: &[u8] = b"linux-application-image-bytes";
+    const LOADER: &[u8] = b"linux-dynamic-loader-bytes";
+    const LIBC: &[u8] = b"linux-libc-bytes";
+
+    fn digest(bytes: &[u8]) -> [u8; 32] {
+        let mut h = Sha256::new();
+        h.update(bytes);
+        h.finalize().into()
+    }
+
+    fn frozen() -> RuntimeBundleCandidate {
+        RuntimeBundleCandidate {
+            manifest_digest: digest(MANIFEST),
+            loader_digest: digest(LOADER),
+            libc_digest: digest(LIBC),
+            image_digest: digest(IMAGE),
+        }
+    }
+
+    fn input() -> LinuxPackageInput<'static> {
+        LinuxPackageInput {
+            manifest_bytes: MANIFEST,
+            image_bytes: IMAGE,
+            loader_bytes: LOADER,
+            libc_bytes: LIBC,
+        }
+    }
+
+    fn verified() -> VerifiedLinuxRuntime {
+        VerifiedLinuxRuntime::verify(&frozen(), &input()).unwrap()
+    }
+
+    fn linux_binding() -> AbiBinding {
+        AbiBinding::linux_from_registry(HOLDER, ROOT_ASID, &verified()).unwrap()
+    }
+
+    #[test]
+    fn candidate_constructor_installs_linux_only_after_authentication() {
+        let binding = linux_binding();
+        assert_eq!(binding.abi_kind(), AbiKind::LinuxAarch64);
+        assert_eq!(binding.native_version(), None);
+        assert_eq!(binding.authenticate(HOLDER, ROOT_ASID), Some(binding));
+        // The proof is minted only by authenticating the frozen candidate.
+        assert!(VerifiedLinuxRuntime::verify(&frozen(), &input()).is_ok());
+        // Every call refuses with Linux ENOSYS; native authority is never tried.
+        for number in [0x40, 0x50, 1, 2, 3, 4, 0x4359_5810, 0, u64::MAX] {
+            assert_eq!(
+                binding.dispatch_aarch64(
+                    binding,
+                    SVC,
+                    &regs(number, [u64::MAX; 6]),
+                    |_, _| panic!("linux candidate reached native authority")
+                ),
+                Ok(Dispatch::Return(-38)),
+            );
+        }
+    }
+
+    #[test]
+    fn collision_numbers_never_misdispatch_across_protected_bindings() {
+        // The SAME number under different protected bindings selects different
+        // tables. Linux 0x40 (write) / 0x50 (fstat) must never enter native
+        // read_snapshot / service_call, and native must never enter Linux.
+        let linux = linux_binding();
+        let native = native();
+        // Valid native arguments per the frozen preflight path, so the native
+        // positive control reaches a real native operation (not an arg refusal).
+        for (number, args) in [
+            (0x40u64, [1, 1, 0, 0x1000, 264, 0]),
+            (0x50, [1, 0x1000, 1, 0, 0x2000, 1]),
+        ] {
+            assert_eq!(
+                linux.dispatch_aarch64(linux, SVC, &regs(number, [0; 6]), |_, _| panic!(
+                    "linux collision reached native authority"
+                )),
+                Ok(Dispatch::Return(-38)),
+            );
+            // Native still interprets the number only through native v3: a denied
+            // authorization yields the native preflight errno, never ENOSYS.
+            assert_eq!(
+                native.dispatch_aarch64(native, SVC, &regs(number, args), |_, _| false),
+                Ok(Dispatch::Return(preflight_errno(Error::Unauthorized))),
+            );
+            let op = decode_syscall(number).unwrap();
+            assert!(matches!(
+                native.dispatch_aarch64(native, SVC, &regs(number, args), |_, _| true),
+                Ok(Dispatch::Native(call)) if call.operation == op,
+            ));
+        }
+        // A personality mismatch is rejected before any decode.
+        assert_eq!(
+            linux.dispatch_aarch64(native, SVC, &regs(0x40, [0; 6]), |_, _| panic!(
+                "mismatched current reached decode"
+            )),
+            Err(Error::Unauthorized),
+        );
+    }
+
+    #[test]
+    fn unbound_or_mismatched_package_never_mints_a_proof() {
+        // UNBOUND (zero) frozen digests fail closed, field by field.
+        for field in 0..4 {
+            let mut bad = frozen();
+            match field {
+                0 => bad.manifest_digest = [0; 32],
+                1 => bad.loader_digest = [0; 32],
+                2 => bad.libc_digest = [0; 32],
+                _ => bad.image_digest = [0; 32],
+            }
+            assert_eq!(
+                VerifiedLinuxRuntime::verify(&bad, &input()),
+                Err(Error::Invalid),
+            );
+        }
+        // Any mutated component byte breaks the hash match: no proof. A trailing
+        // zero byte is appended on the stack (no allocation, no_std friendly).
+        for (field, component) in [(0, MANIFEST), (1, IMAGE), (2, LOADER), (3, LIBC)] {
+            let mut buf = [0u8; 64];
+            buf[..component.len()].copy_from_slice(component);
+            let mutated = &buf[..component.len() + 1];
+            let bad = LinuxPackageInput {
+                manifest_bytes: if field == 0 { mutated } else { MANIFEST },
+                image_bytes: if field == 1 { mutated } else { IMAGE },
+                loader_bytes: if field == 2 { mutated } else { LOADER },
+                libc_bytes: if field == 3 { mutated } else { LIBC },
+            };
+            assert_eq!(
+                VerifiedLinuxRuntime::verify(&frozen(), &bad),
+                Err(Error::Unauthorized),
+            );
+        }
+        // Empty manifest and empty image are invalid; oversize manifest fails.
+        let mut empty = input();
+        empty.manifest_bytes = &[];
+        assert_eq!(
+            VerifiedLinuxRuntime::verify(&frozen(), &empty),
+            Err(Error::Invalid),
+        );
+        let mut empty_image = input();
+        empty_image.image_bytes = &[];
+        assert_eq!(
+            VerifiedLinuxRuntime::verify(&frozen(), &empty_image),
+            Err(Error::Invalid),
+        );
+    }
+
+    #[test]
+    fn forged_registration_and_forged_proof_are_not_admitted() {
+        let proof = verified();
+        for holder in [
+            Identity { id: 0, ..HOLDER },
+            Identity {
+                generation: 0,
+                ..HOLDER
+            },
+        ] {
+            assert_eq!(
+                AbiBinding::linux_from_registry(holder, ROOT_ASID, &proof),
+                Err(Error::Invalid),
+            );
+        }
+        for root in [0, 0x0010_0000, ROOT_ASID | 1, 0xa0u64 << 48] {
+            assert_eq!(
+                AbiBinding::linux_from_registry(HOLDER, root, &proof),
+                Err(Error::Invalid),
+            );
+        }
+        // A forged proof with UNBOUND digests cannot install a binding. Tests
+        // can reach the private fields; an external crate cannot mint one at all.
+        let forged = VerifiedLinuxRuntime {
+            bundle_digest: [0; 32],
+            image_digest: [0; 32],
+        };
+        assert_eq!(
+            AbiBinding::linux_from_registry(HOLDER, ROOT_ASID, &forged),
+            Err(Error::Invalid),
+        );
+    }
+
+    #[test]
+    fn personality_is_fixed_and_never_falls_back_to_native_or_legacy() {
+        let linux = linux_binding();
+        // The constructor fixes Linux regardless of holder/root equality with a
+        // native registration; there is no ABI-version field to select it.
+        let native = native();
+        assert_eq!(linux.abi_kind(), AbiKind::LinuxAarch64);
+        assert_eq!(native.abi_kind(), AbiKind::NativeV3);
+        assert_ne!(linux, native);
+        // No native v3 / historical NativeOs fallback for any number.
+        for number in NUMBERS.iter().copied().chain([0x4359_5810, 222, u64::MAX]) {
+            assert_eq!(
+                linux.dispatch_aarch64(linux, SVC, &regs(number, [0; 6]), |_, _| panic!(
+                    "linux fell back to native/legacy authority"
+                )),
+                Ok(Dispatch::Return(-38)),
+            );
+        }
+        // Dispatch never mutates the installed personality.
+        assert_eq!(linux.abi_kind(), AbiKind::LinuxAarch64);
+        assert_eq!(native.abi_kind(), AbiKind::NativeV3);
+    }
+
+    #[test]
+    fn retired_or_replaced_task_cannot_supply_current() {
+        let installed = linux_binding();
+        let replaced = [
+            AbiBinding {
+                holder: Identity {
+                    id: HOLDER.id + 1,
+                    ..HOLDER
+                },
+                ..installed
+            },
+            AbiBinding {
+                holder: Identity {
+                    generation: HOLDER.generation + 1,
+                    ..HOLDER
+                },
+                ..installed
+            },
+            AbiBinding {
+                root_asid: ROOT_ASID ^ (1 << 48),
+                ..installed
+            },
+            AbiBinding {
+                root_asid: ROOT_ASID + 4096,
+                ..installed
+            },
+            native(),
+        ];
+        for current in replaced {
+            assert_eq!(
+                installed.dispatch_aarch64(
+                    current,
+                    SVC,
+                    &regs(0x50, [u64::MAX; 6]),
+                    |_, _| panic!("stale/replaced registration reached decode")
+                ),
+                Err(Error::Unauthorized),
+            );
+        }
+    }
+}
