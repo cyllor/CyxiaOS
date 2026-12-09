@@ -17,6 +17,12 @@ cosmic-app-library-v1 = ["cosmic-notifications-applet-v1"]
 # Candidate (G1-pending) owner-scoped AF_INET stream sockets for the opt-in
 # v0303 application network slice. Pure semantics; the transport is a backend.
 inet-sockets = []
+# Candidate (LA-T08, G1-pending) FD/OFD semantics for the Linux app-compat slice:
+# epoll interest keyed by open-description identity (dup aliases share one watch,
+# ADD via an alias is EEXIST, DEL/MOD via any alias targets it), and SCM_RIGHTS
+# source/permission lineage recorded at staging and exposed at receive. Opt-in;
+# the default descriptor/epoll/SCM behavior is byte-for-byte unchanged.
+fd-ofd-candidate = []
 
 [dependencies]
 cyxia-ai-fs = { path = "../ai-fs" }

@@ -1269,4 +1269,35 @@ mod tests {
         assert_eq!(sockets.socketpair(1), Err(Errno::Nospc));
         assert_eq!(sockets.capacity().free_endpoints, 0);
     }
+
+    /// Negative control — out-of-view object and stale raw handle: a different
+    /// authenticated owner has no view of another owner's endpoints, and a reused
+    /// slot's old raw handle (old generation) never revives after close/reuse.
+    #[test]
+    fn out_of_view_owner_cannot_operate_and_stale_raw_handle_never_revives() {
+        let mut sockets = UnixSockets::new();
+        let [a, b] = sockets.socketpair(10).unwrap();
+        assert_eq!(sockets.write(20, a, b"x"), Err(Errno::Badf));
+        assert_eq!(sockets.read(20, b, &mut [0; 4]), Err(Errno::Badf));
+        assert_eq!(sockets.poll(20, a), Err(Errno::Badf));
+        assert_eq!(sockets.close(20, a), Err(Errno::Badf));
+        assert_eq!(sockets.shutdown(20, a, 1), Err(Errno::Badf));
+        sockets.write(10, a, b"hi").unwrap();
+        sockets.close(10, a).unwrap();
+        sockets.close(10, b).unwrap();
+        let [c, d] = sockets.socketpair(10).unwrap();
+        // Same slots may be reused, but the old generations are dead.
+        assert_ne!(c, a);
+        assert_ne!(d, b);
+        assert_eq!(sockets.poll(10, a), Err(Errno::Badf));
+        assert_eq!(sockets.write(10, a, b"late"), Err(Errno::Badf));
+        assert_eq!(sockets.read(10, b, &mut [0; 4]), Err(Errno::Badf));
+        // The fresh handles work; the stale ones stay dead.
+        sockets.write(10, c, b"ok").unwrap();
+        let mut out = [0; 4];
+        assert_eq!(sockets.read(10, d, &mut out), Ok(2));
+        assert_eq!(&out[..2], b"ok");
+        sockets.close(10, c).unwrap();
+        sockets.close(10, d).unwrap();
+    }
 }
