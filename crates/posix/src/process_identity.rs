@@ -342,3 +342,293 @@ impl JobControl {
         self.change.take()
     }
 }
+
+// ---------------------------------------------------------------------------
+// LA-T03 fork/clone/exec/wait semantics contract (CANDIDATE / NOT_RUN).
+//
+// LAC §8.1: AArch64 has no dedicated fork syscall number; fork-class behavior
+// is carried by a `clone` composition (SIGCHLD, no sharing flags). This
+// classifier consumes only the clone flags word — the number→call mapping is
+// the protected ABI binding's duty and is never re-derived here, and no x86
+// fork number is invented for AArch64. Flag values are Linux UAPI request
+// data, not authority: a claimed class still passes the inheritance whitelist
+// and the privilege-drop commit point before any child is admitted.
+//
+// Production fork/COW admission stays gated on version-matched prerequisite
+// evidence (BA-07); nothing here runs a child or claims a gate pass.
+// ---------------------------------------------------------------------------
+
+/// Linux clone sharing flags (UAPI constants). The low byte of the flags word
+/// is the termination signal (CSIGNAL); the remaining bits are sharing flags.
+pub const CLONE_VM: u64 = 0x0000_0100;
+pub const CLONE_FS: u64 = 0x0000_0200;
+pub const CLONE_FILES: u64 = 0x0000_0400;
+pub const CLONE_SIGHAND: u64 = 0x0000_0800;
+pub const CLONE_PIDFD: u64 = 0x0000_1000;
+pub const CLONE_PTRACE: u64 = 0x0000_2000;
+pub const CLONE_VFORK: u64 = 0x0000_4000;
+pub const CLONE_PARENT: u64 = 0x0000_8000;
+pub const CLONE_THREAD: u64 = 0x0001_0000;
+pub const CLONE_SYSVSEM: u64 = 0x0004_0000;
+pub const CLONE_SETTLS: u64 = 0x0008_0000;
+pub const CLONE_PARENT_SETTID: u64 = 0x0010_0000;
+pub const CLONE_CHILD_CLEARTID: u64 = 0x0020_0000;
+pub const CLONE_DETACHED: u64 = 0x0040_0000;
+pub const CLONE_UNTRACED: u64 = 0x0080_0000;
+pub const CLONE_CHILD_SETTID: u64 = 0x0100_0000;
+/// Namespace-creation flags: known but not admitted in the current slice.
+const CLONE_NEWNS: u64 = 0x0002_0000;
+const CLONE_NEWCGROUP: u64 = 0x0200_0000;
+const CLONE_NEWUTS: u64 = 0x0400_0000;
+const CLONE_NEWIPC: u64 = 0x0800_0000;
+const CLONE_NEWUSER: u64 = 0x1000_0000;
+const CLONE_NEWPID: u64 = 0x2000_0000;
+const CLONE_NEWNET: u64 = 0x4000_0000;
+const CLONE_IO: u64 = 0x8000_0000;
+
+/// Every sharing bit this contract knows. Unknown bits fail closed (EINVAL),
+/// never silently ignored: clone has no "ignore unknown flags" allowance.
+const CLONE_KNOWN: u64 = CLONE_VM
+    | CLONE_FS
+    | CLONE_FILES
+    | CLONE_SIGHAND
+    | CLONE_PIDFD
+    | CLONE_PTRACE
+    | CLONE_VFORK
+    | CLONE_PARENT
+    | CLONE_THREAD
+    | CLONE_NEWNS
+    | CLONE_SYSVSEM
+    | CLONE_SETTLS
+    | CLONE_PARENT_SETTID
+    | CLONE_CHILD_CLEARTID
+    | CLONE_DETACHED
+    | CLONE_UNTRACED
+    | CLONE_CHILD_SETTID
+    | CLONE_NEWCGROUP
+    | CLONE_NEWUTS
+    | CLONE_NEWIPC
+    | CLONE_NEWUSER
+    | CLONE_NEWPID
+    | CLONE_NEWNET
+    | CLONE_IO;
+
+const CLONE_NAMESPACES: u64 = CLONE_NEWNS
+    | CLONE_NEWCGROUP
+    | CLONE_NEWUTS
+    | CLONE_NEWIPC
+    | CLONE_NEWUSER
+    | CLONE_NEWPID
+    | CLONE_NEWNET;
+
+/// SIGCHLD: the fork-class termination signal on both admitted Linux ISAs.
+pub const SIGCHLD: u64 = 17;
+/// CSIGNAL mask: the termination signal occupies the low byte of clone flags.
+const CSIGNAL: u64 = 0xff;
+
+/// The derivation class a clone flags word composes (LAC §8.1 table).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloneClass {
+    /// fork-class: private address space, only the calling thread is copied,
+    /// FD references (shared OFD) and necessary process state are inherited.
+    /// On AArch64 this is `clone(SIGCHLD, 0)` — never a dedicated fork number.
+    Fork,
+    /// thread clone: `CLONE_VM | CLONE_THREAD | CLONE_SIGHAND` plus the
+    /// TLS/TID bits the frozen runtime needs. Not every combination is the
+    /// same kind of thread; the exact sharing set is preserved.
+    Thread,
+    /// vfork-class: `CLONE_VM | CLONE_VFORK`, real VM sharing with the caller
+    /// suspended until the child execs or exits. Recognized so the workflow
+    /// can be blocked honestly; never substituted by an ordinary fork.
+    Vfork,
+}
+
+/// Classify a clone flags word into its derivation class, fail-closed.
+///
+/// Errors: `Inval` for unknown bits or malformed combinations (Linux clone
+/// EINVAL rules); `Opnotsupp` for known-but-unadmitted combinations
+/// (namespaces, shared-VM without thread/vfork, FD-table sharing fork), so a
+/// missing capability is reported honestly instead of faking success or
+/// falling back to a different relation.
+pub fn classify_clone(flags: u64) -> Result<CloneClass, Errno> {
+    let signal = flags & CSIGNAL;
+    let share = flags & !CSIGNAL;
+    if share & !CLONE_KNOWN != 0 {
+        return Err(Errno::Inval);
+    }
+    // Linux: a termination signal must be a valid signal number (1..=64) or 0.
+    if signal > 64 {
+        return Err(Errno::Inval);
+    }
+    if share & CLONE_NAMESPACES != 0 {
+        // Namespace creation is not admitted in the current slice.
+        return Err(Errno::Opnotsupp);
+    }
+    // Linux ordering rules: CLONE_THREAD requires CLONE_SIGHAND, and
+    // CLONE_SIGHAND requires CLONE_VM.
+    if share & CLONE_THREAD != 0 && share & CLONE_SIGHAND == 0 {
+        return Err(Errno::Inval);
+    }
+    if share & CLONE_SIGHAND != 0 && share & CLONE_VM == 0 {
+        return Err(Errno::Inval);
+    }
+    if share & CLONE_THREAD != 0 {
+        // Threads share the VM and signal handlers; they send no exit signal.
+        if signal != 0 || share & CLONE_VFORK != 0 {
+            return Err(Errno::Inval);
+        }
+        return Ok(CloneClass::Thread);
+    }
+    if share & CLONE_VFORK != 0 {
+        // vfork-class requires real VM sharing; CLONE_VFORK alone is malformed.
+        if share & CLONE_VM == 0 {
+            return Err(Errno::Inval);
+        }
+        if signal != SIGCHLD {
+            return Err(Errno::Inval);
+        }
+        return Ok(CloneClass::Vfork);
+    }
+    if share & CLONE_VM != 0 {
+        // Shared-VM process creation without CLONE_THREAD/CLONE_VFORK is a
+        // distinct relation the slice does not admit; never fake it as fork.
+        return Err(Errno::Opnotsupp);
+    }
+    if share != 0 {
+        // FD-table/fs/sighand sharing without a shared VM is not fork-class
+        // inheritance (fork copies FD *references*, not the table).
+        return Err(Errno::Opnotsupp);
+    }
+    if signal == SIGCHLD {
+        Ok(CloneClass::Fork)
+    } else {
+        // No SIGCHLD notification: not the admitted fork-class composition.
+        Err(Errno::Opnotsupp)
+    }
+}
+
+/// Linux wait status word (the raw value waitpid/waitid report). Encodes exit
+/// code, terminating signal and core-dump bit exactly; stop/continue statuses
+/// are produced by `ChildChange::wait_status`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExitStatus(u32);
+
+impl ExitStatus {
+    /// Normal exit: `code << 8`, low byte zero.
+    pub const fn exited(code: u8) -> Self {
+        Self((code as u32) << 8)
+    }
+    /// Terminated by a signal (1..=64); bit 0x80 marks a core dump.
+    pub fn signaled(signal: u8, core_dumped: bool) -> Result<Self, Errno> {
+        if signal == 0 || signal > 64 {
+            return Err(Errno::Inval);
+        }
+        Ok(Self(signal as u32 | if core_dumped { 0x80 } else { 0 }))
+    }
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+    pub const fn if_exited(self) -> Option<u8> {
+        if self.0 & 0x7f == 0 {
+            Some((self.0 >> 8) as u8)
+        } else {
+            None
+        }
+    }
+    pub const fn if_signaled(self) -> Option<u8> {
+        let low = self.0 & 0x7f;
+        if low != 0 && low != 0x7f {
+            Some((self.0 & 0x7f) as u8)
+        } else {
+            None
+        }
+    }
+}
+
+/// waitpid option bits (Linux). Unknown bits fail closed.
+pub const WNOHANG: u32 = 1;
+pub const WUNTRACED: u32 = 2;
+pub const WCONTINUED: u32 = 8;
+/// waitid-only: leave the zombie unreaped (peek).
+pub const WNOWAIT: u32 = 0x0100_0000;
+const WAIT_OPTIONS: u32 = WNOHANG | WUNTRACED | WCONTINUED | WNOWAIT;
+
+/// One child's exit/reap receipt, owned by the native supervisor. The exit
+/// status is recorded exactly once; a zombie is reaped exactly once. A wait
+/// after reaping reports `Child` (ECHILD) — the retained receipt is evidence,
+/// not a living child. Bounded: no allocation, no event queue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExitReceipt {
+    status: Option<ExitStatus>,
+    reaped: bool,
+}
+
+impl Default for ExitReceipt {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ExitReceipt {
+    pub const fn new() -> Self {
+        Self {
+            status: None,
+            reaped: false,
+        }
+    }
+    pub const fn is_zombie(&self) -> bool {
+        self.status.is_some() && !self.reaped
+    }
+    pub const fn is_reaped(&self) -> bool {
+        self.reaped
+    }
+    /// Record the terminal exit once. A second record (e.g. a racing exit
+    /// notification) is `Busy` and never overwrites the first status.
+    pub fn record_exit(&mut self, status: ExitStatus) -> Result<(), Errno> {
+        if self.status.is_some() {
+            return Err(Errno::Busy);
+        }
+        self.status = Some(status);
+        Ok(())
+    }
+    /// Reap a zombie. `WNOHANG` with no zombie yields `Ok(None)` (waitpid 0);
+    /// `WNOWAIT` peeks without consuming. After a consuming reap the receipt
+    /// is retired and any further wait is `Child` (ECHILD).
+    pub fn reap(&mut self, options: u32) -> Result<Option<ExitStatus>, Errno> {
+        if options & !WAIT_OPTIONS != 0 {
+            return Err(Errno::Inval);
+        }
+        if self.reaped {
+            return Err(Errno::Child);
+        }
+        match self.status {
+            None => Ok(None),
+            Some(status) => {
+                if options & WNOWAIT == 0 {
+                    self.reaped = true;
+                }
+                Ok(Some(status))
+            }
+        }
+    }
+}
+
+/// Reparent living children of an exited process to the native supervisor
+/// (LAC §8.1 adoption rule). Only `parent_pid` metadata changes; identities,
+/// memberships and retained receipts are untouched. Returns the number of
+/// children adopted. The supervisor calls this at the serialized lifecycle
+/// boundary; a caller-supplied PID is never adoption authority by itself.
+pub fn adopt_orphans(
+    members: &mut [Option<Membership>],
+    exited_pid: u32,
+    supervisor_pid: u32,
+) -> usize {
+    let mut adopted = 0;
+    for member in members.iter_mut().flatten() {
+        if member.parent_pid == exited_pid && member.identity.pid() != exited_pid {
+            member.parent_pid = supervisor_pid;
+            adopted += 1;
+        }
+    }
+    adopted
+}
