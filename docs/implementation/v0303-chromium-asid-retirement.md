@@ -1,6 +1,6 @@
 # V0.30.3 Chromium 移植第九批：有界 ASID 退休与规范帧复用
 
-日期：2026-12-09（登记）。设计基线：V0.30.3 浏览器源码移植修订 0.2。实现提交：`1e76faa54b43aa3c23efa5278ad3fa67566d7fab`（提交信息明示 "Documentation and generated evidence are excluded"）。首次登记基线：`0152c8ac5182c526ae0bd000dc6faee253bedbbf`（tree `edb7958e9438326758965307f7913909dae95eed`）；**本次重绑基线**：v0303 主线 tip `d987a566`（已合入 WP-01/02/04/06/07/10）上的 WP-09 合并提交 `4efa0d386da40e8aaf2853ba876a1c72e704b51c`（tree `083683d188a0e77c1c2f41cffbce7d29a28b0644`）。r9 绑定源文件在两个基线之间逐字节未变；完整源码清单因 WP-04/06/07/10 的其它增量而变化，故矩阵仍在重绑基线整体重跑。WP-03/05/08 仍在并行车道：WP-09 最后合入，若最终集成 tip 改动任何窗口/退休绑定源，须在该精确 commit/tree 重跑重绑后方可交付（协调方末尾执行）。
+日期：2026-12-09（登记）。设计基线：V0.30.3 浏览器源码移植修订 0.2。实现提交：`1e76faa54b43aa3c23efa5278ad3fa67566d7fab`（提交信息明示 "Documentation and generated evidence are excluded"）。首次登记基线：`0152c8ac5182c526ae0bd000dc6faee253bedbbf`（tree `edb7958e9438326758965307f7913909dae95eed`）；WP-09 中间重绑基线：v0303 主线 tip `d987a566`（已合入 WP-01/02/04/06/07/10）上的 WP-09 合并提交 `4efa0d386da40e8aaf2853ba876a1c72e704b51c`（tree `083683d188a0e77c1c2f41cffbce7d29a28b0644`）。**最终集成重绑（末尾串行点，已执行）**：WP-03/05/08/09 全部合入主线（`03f735e9`）后，WP-08 追加了 transitions/asid_retirement 协议候选与 JIT 消费端对齐（`bbe6c606`），末尾综合重绑（`52a53d87bc83c2cd75962e4dac69bfb178d3cf7b`，tree `e398c7e7183d1ea13e617ad663ab18988f2040bb`）刷新全部摘要；r8/r9 矩阵已在该精确 tip 整体重跑重绑（r9 绑定源 asid_retirement.rs 等因 WP-08 增量变化）。15 份运行回执的 `jit_inventory_binding` 全部为 CANDIDATE（WP-03 真实盘点 140/140 接点映射），取代中间基线时的 BLOCKED。
 
 本篇是 [缺口登记册](v0303-chromium-gap-register.md) SG-2 要求的补登记，接续[第八批窗口/VM 试验](v0303-chromium-window-vm-trials.md)。r9 交付一个非遗忘的有界 ASID 退休账本对象、一个使用真实 canonical FrameMeta owner 的目标侧诊断夹具（5 场景 × 1/2/4 CPU，共 15 次 QEMU 运行，`proof_class=RUNTIME_QEMU`），以及独立检查器与矩阵驱动。生产 Linux 退休、真实 shootdown 服务、实体硬件缓存证据与浏览器运行仍为 `NOT_RUN`；本批不新增物理分配权威、第二账本或默认闭包改动。
 
@@ -40,17 +40,18 @@
 
 ## 4. 验证、负控与证据边界
 
-机器可读清单见 [validation.json](evidence/chromium-asid-retirement-r9/validation.json)，原始矩阵回执、QMP 转录、宿主日志与归档清单见 [raw-evidence.zip](evidence/chromium-asid-retirement-r9/raw-evidence.zip)（ELF 不入档，sha256 绑定）。全部结果在重绑基线 `4efa0d38`（主线 tip `d987a566`）重跑取得：
+机器可读清单见 [validation.json](evidence/chromium-asid-retirement-r9/validation.json)，原始矩阵回执、QMP 转录、宿主日志与归档清单见 [raw-evidence.zip](evidence/chromium-asid-retirement-r9/raw-evidence.zip)（ELF 不入档，sha256 绑定）。全部结果在最终集成重绑基线 `52a53d87`（10 车道主线 `03f735e9` + 接口对齐 `bbe6c606` + 综合重绑）重跑取得：
 
 | 验证 | 本轮结果 | 证据范围 |
 | --- | --- | --- |
 | QEMU 退休矩阵 | 15/15 PASS（5 配置 × 1/2/4 CPU），inputs_unchanged | RUNTIME_QEMU；诊断前台 mailbox，非生产 shootdown |
-| 退休/窗口 oracle 与 QMP 单测 | 32 项通过（与 r8 共享套件） | 检查器自身负控 |
-| 退休/发布协议定向单测 | asid_retirement 9 项、transitions 3 项通过 | 记账规则；非硬件强制 |
-| kernel-core 回归 | 1,147 通过／0 失败／1 既有忽略 | 含 asid_retirement 记账规则单测 |
+| 退休/窗口 oracle 与 QMP 单测 | 51 项通过（与 r8 共享套件；含 JIT 消费端对齐后的 39 项退休 oracle） | 检查器自身负控 |
+| 退休/发布协议定向单测 | asid_retirement 17 项、transitions 14 项通过 | 记账规则；非硬件强制 |
+| JIT 盘点绑定（WP-03→WP-08） | 15/15 回执 jit_inventory_binding=CANDIDATE，140/140 接点映射 | 宿主盘点消费；target_jit_run=false |
+| kernel-core 回归 | 1,166 通过／0 失败／1 既有忽略 | 含 asid_retirement 记账规则与 WP-08 协议候选单测 |
 | 嵌入 Echo 依赖 | 构建退出 0，未执行 | 仅 include_bytes 构建依赖 |
-| 页表/维护宿主套件 | 本机 NOT_RUN | harness 接缝要求 Linux/x86_64；CI ubuntu job 覆盖 |
-| port/va_layout 等 | 104/107 通过，3 错误为 SG-1 复发 | WP-01 重绑后 WP-04/06 再漂移 5 份绑定源；末尾综合重绑归 WP-01；详见 r8 记录 §5 |
+| 页表/维护宿主套件 | 本机 NOT_RUN（Linux 接缝环境失败） | harness 接缝要求 Linux/x86_64；CI ubuntu job 覆盖 |
+| port/va_layout 等 | 129 项全部通过 | SG-1 已由末尾综合重绑解决；详见 r8 记录 §5 |
 | 设计同步 | checks_passed=true，17+36 自测 | 门状态不变 |
 | cargo fmt / git diff --check | 通过 | 交付时复核 |
 

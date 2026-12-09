@@ -1,6 +1,6 @@
 # V0.30.3 Chromium 移植第八批：目标窗口诊断与浏览器 VM 试验
 
-日期：2026-12-09（登记）。设计基线：V0.30.3 浏览器源码移植修订 0.2。实现提交：`249c74e7efde54ec17d6259eb272f36e11affcf7`（r8）与 `04b7abe743b2bd1859a1c3554383594822320dd1`（compile-receipt 准入修复）。首次登记基线：`0152c8ac5182c526ae0bd000dc6faee253bedbbf`（tree `edb7958e9438326758965307f7913909dae95eed`）；**本次重绑基线**：v0303 主线 tip `d987a566`（已合入 WP-01/02/04/06/07/10）上的 WP-09 合并提交 `4efa0d386da40e8aaf2853ba876a1c72e704b51c`（tree `083683d188a0e77c1c2f41cffbce7d29a28b0644`）。WP-03/05/08 仍在并行车道：WP-09 最后合入，若最终集成 tip 改动任何窗口/退休绑定源，须在该精确 commit/tree 重跑重绑后方可交付（协调方末尾执行）。
+日期：2026-12-09（登记）。设计基线：V0.30.3 浏览器源码移植修订 0.2。实现提交：`249c74e7efde54ec17d6259eb272f36e11affcf7`（r8）与 `04b7abe743b2bd1859a1c3554383594822320dd1`（compile-receipt 准入修复）。首次登记基线：`0152c8ac5182c526ae0bd000dc6faee253bedbbf`（tree `edb7958e9438326758965307f7913909dae95eed`）；WP-09 中间重绑基线：v0303 主线 tip `d987a566`（已合入 WP-01/02/04/06/07/10）上的 WP-09 合并提交 `4efa0d386da40e8aaf2853ba876a1c72e704b51c`（tree `083683d188a0e77c1c2f41cffbce7d29a28b0644`）。**最终集成重绑（末尾串行点，已执行）**：WP-03/05/08/09 全部合入主线（`03f735e9`）后，最终集成完成 WP-08/WP-10 消费端接口对齐（`bbe6c606`）与末尾综合摘要重绑（`52a53d87bc83c2cd75962e4dac69bfb178d3cf7b`，tree `e398c7e7183d1ea13e617ad663ab18988f2040bb`），并在该精确 tip 重跑 r8/r9 矩阵、重建 validation.json/raw-evidence；下文中间基线 `4efa0d38` 的结果已被本次最终重绑取代（历史见 git）。
 
 两个实现提交的信息明示 "Documentation and generated evidence are excluded"。本篇与 [r9 退休记录](v0303-chromium-asid-retirement.md) 是 [缺口登记册](v0303-chromium-gap-register.md) SG-2 要求的补登记：在集成 tip 重跑宿主/QEMU 矩阵，并把 validation.json/raw-evidence 绑定到精确 commit/tree。本批接续[第七批窗口维护](v0303-chromium-window-maintenance.md)，交付四件候选机制与一套目标侧诊断证据：
 
@@ -52,21 +52,23 @@ V8 子布局：预留 256 GiB = 前 guard 64 + sandbox 128 + 后 guard 64；poin
 
 ## 5. 验证、负控与证据边界
 
-机器可读清单见 [validation.json](evidence/chromium-window-vm-r8/validation.json)，原始矩阵回执、QMP 转录、宿主日志与归档清单见 [raw-evidence.zip](evidence/chromium-window-vm-r8/raw-evidence.zip)（ELF 二进制不入档，身份由 summary/manifest 的 sha256 绑定）。全部结果在重绑基线 `4efa0d38`（主线 tip `d987a566`）重跑取得：
+机器可读清单见 [validation.json](evidence/chromium-window-vm-r8/validation.json)，原始矩阵回执、QMP 转录、宿主日志与归档清单见 [raw-evidence.zip](evidence/chromium-window-vm-r8/raw-evidence.zip)（ELF 二进制不入档，身份由 summary/manifest 的 sha256 绑定）。全部结果在最终集成重绑基线 `52a53d87`（10 车道主线 `03f735e9` + 接口对齐 `bbe6c606` + 综合重绑）重跑取得：
 
 | 验证 | 本轮结果 | 证据范围 |
 | --- | --- | --- |
 | QEMU 窗口矩阵 | 16/16 PASS（8 配置 × 1/4 CPU），inputs_unchanged | RUNTIME_QEMU；隔离无签名夹具；非浏览器、非 G5、不证明表帧回收 |
 | 浏览器布局/Linux VM 宿主契约 | 7 项驱动通过（WP-06 补 2 项负例） | 编译执行真实 no_std 模块；非目标 PTE/硬件 guard |
 | 原生 VM 方法宿主回归 | 4 项驱动通过 | 计数效应接缝；无 guest、无真实 PTE/TLB |
-| 窗口/退休 oracle 与 QMP 单测 | 32 项通过 | 检查器自身负控；不等于目标运行 |
+| 窗口/退休 oracle 与 QMP 单测 | 51 项通过（含 WP-08 JIT 消费端对齐后的 39 项退休 oracle） | 检查器自身负控；不等于目标运行 |
 | 向量/ELF oracle 单测 | 42 项通过 | 宿主模拟 |
-| WP-08 协议模块定向单测 | asid_retirement 9 项、transitions 3 项通过 | 记账规则；非硬件强制 |
-| kernel-core 回归 | 1,147 通过／0 失败／1 既有忽略 | 含 browser_layout/vm_budget/linux_vm 及 WP-04/06/07 新增候选单测 |
-| 页表/维护宿主套件 | 本机 NOT_RUN | harness 接缝要求 Linux/x86_64 固定地址 mmap；darwin 无法执行，由 CI ubuntu job 覆盖 |
-| port/va_layout/compile-receipt/来源接线 | 107 项中 104 通过、3 错误 | 3 错误均为 SG-1 复发：WP-01 重绑后 WP-04/06 又改动 5 份绑定源（placement.rs 等）；末尾综合重绑归 WP-01 串行点 |
-| layout-check 两 profile | 均退出 1（SG-1 复发） | 期望退出 2 待 WP-01 末尾综合重绑后恢复；本批不触碰 sandbox_profiles.json |
-| WP-01/02/07/10 车道套件 | 67 项中 40 通过、17 失败＋10 错误 | 根因：上述绑定漂移＋WP-02/WP-10 binding_status 草案接口不一致；归 WP-01 末尾重绑与 WP-02/10 接口对齐（协调方），不在 WP-09 写面 |
+| WP-08 协议模块定向单测 | asid_retirement 17 项、transitions 14 项通过 | 记账规则；非硬件强制 |
+| kernel-core 回归 | 1,166 通过／0 失败／1 既有忽略 | 含 browser_layout/vm_budget/linux_vm 及 WP-03/04/05/06/07/08 新增候选单测 |
+| 页表/维护宿主套件 | 本机 NOT_RUN（13 项中 7 项、4 项中 4 项为 Linux 接缝环境失败） | harness 接缝要求 Linux/x86_64 固定地址 mmap；darwin 无法执行，由 CI ubuntu job 覆盖 |
+| port/va_layout/compile-receipt/来源接线 | 129 项全部通过 | SG-1 已由末尾综合重绑解决（7/34 绑定源重绑并记录 drift_reason） |
+| layout-check 两 profile | 均退出 2（BLOCKED_NATIVE_RUNTIME，期望值） | 综合重绑后恢复；容量仍 BLOCKED，不构成运行结论 |
+| WP-01/02/07/10 车道套件 | 67 项全部通过 | 绑定漂移与 WP-02/WP-10 接口不一致均已对齐（bbe6c606/52a53d87） |
+| WP-03 JIT 盘点套件 | 17 项通过（1 项 Linux 门控跳过） | 宿主源码盘点；非目标 JIT 运行 |
+| aarch64 opt-in 编译（v0303-app-net） | guest 构建＋内核 check 退出 0 | COMPILE_ONLY_NOT_BOOT_AUTHORIZED；默认闭包不变 |
 | 设计同步 | checks_passed=true，17+36 自测 | 门状态不变；macOS 需实路径 TMPDIR，两次尝试均留档 |
 | cargo fmt / git diff --check | 通过 | 交付时复核 |
 
