@@ -304,15 +304,20 @@ impl Actions {
         self.actions[index(signal)?] = action;
         Ok(())
     }
-    /// exec discards installed handlers and preserves explicit SIG_IGN.
+    /// A fork child gets an independent copy of every signal disposition.
+    pub fn for_fork(&self) -> Self {
+        Self {
+            actions: self.actions,
+        }
+    }
+    /// Exec discards handler addresses, masks and flags, preserving SIG_IGN.
+    /// This follows Linux kernel/signal.c::flush_signal_handlers: an ignored
+    /// disposition does not carry an old restorer or action mask into the image.
     pub fn for_exec(&self) -> Self {
         Self {
-            actions: core::array::from_fn(|i| {
-                if self.actions[i].handler == 1 {
-                    self.actions[i]
-                } else {
-                    Action::DEFAULT
-                }
+            actions: core::array::from_fn(|i| Action {
+                handler: u64::from(self.actions[i].handler == 1),
+                ..Action::DEFAULT
             }),
         }
     }
@@ -342,6 +347,31 @@ impl Signals {
             pending: 0,
             forced: 0,
             infos: [Info::EMPTY; COUNT],
+            frames: [EMPTY_FRAME; MAX_FRAMES],
+            depth: 0,
+        }
+    }
+    /// Fork copies the calling thread's mask and active handler-frame chain.
+    /// Its copied user stack may return from a handler after fork; losing this
+    /// chain would make a legitimate sigreturn fail. No pending signal, forced
+    /// delivery or queued siginfo is inherited by the child.
+    pub fn for_fork(&self) -> Self {
+        Self {
+            mask: self.mask,
+            frames: self.frames,
+            depth: self.depth,
+            ..Self::new()
+        }
+    }
+    /// Exec retains pending signal obligations and the calling thread's mask,
+    /// but no frame from the replaced address space can authorize sigreturn.
+    /// The supervisor resets the separate alternate-stack descriptor at commit.
+    pub fn for_exec(&self) -> Self {
+        Self {
+            mask: self.mask,
+            pending: self.pending,
+            forced: self.forced,
+            infos: self.infos,
             frames: [EMPTY_FRAME; MAX_FRAMES],
             depth: 0,
         }
@@ -664,6 +694,84 @@ const _: () = {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fork_copies_dispositions_and_active_frames_but_starts_without_pending_signals() {
+        let mut actions = Actions::new();
+        let mut parent = Signals::new();
+        actions.set_action(13, handler(0)).unwrap();
+        parent.raise(&actions, 13, Info::EMPTY, false).unwrap();
+        parent
+            .enter(&mut actions, 13, 0x03006000, 0x01005000)
+            .unwrap();
+        parent.raise(&actions, 11, Info::EMPTY, true).unwrap();
+        parent.raise(&actions, 12, Info::EMPTY, false).unwrap();
+        let mut child_actions = actions.for_fork();
+        let mut child = parent.for_fork();
+        assert_eq!(child.mask(), parent.mask());
+        assert_eq!(child.pending(), 0);
+        assert!(!child.ready());
+        assert_ne!(parent.pending(), 0);
+        assert_eq!(child.frame_tls(0x03006000), Ok(0x01005000));
+        child.leave(0x03006000, 0).unwrap();
+        assert_eq!(parent.frame_tls(0x03006000), Ok(0x01005000));
+        child_actions.set_action(13, Action::DEFAULT).unwrap();
+        assert_eq!(actions.action(13), Ok(handler(0)));
+        assert_eq!(child_actions.action(13), Ok(Action::DEFAULT));
+    }
+
+    #[test]
+    fn exec_discards_frames_and_handler_addresses_but_retains_pending_signal_obligations() {
+        let mut actions = Actions::new();
+        let mut original = Signals::new();
+        actions.set_action(13, handler(0)).unwrap();
+        let ignored = Action {
+            handler: 1,
+            flags: SA_RESTART | SA_RESTORER,
+            restorer: 0x01002000,
+            mask: 1 << 9,
+        };
+        actions.set_action(12, ignored).unwrap();
+        original.raise(&actions, 13, Info::EMPTY, false).unwrap();
+        original
+            .enter(&mut actions, 13, 0x03006000, 0x01005000)
+            .unwrap();
+        original.set_mask((1 << 9) | (1 << 10));
+        let info = Info {
+            code: 7,
+            sender_pid: 42,
+            address: 0x1234,
+        };
+        original.raise(&actions, 10, info, false).unwrap();
+        original.raise(&actions, 11, info, true).unwrap();
+        let mut after = original.for_exec();
+        let mut after_actions = actions.for_exec();
+        assert_eq!(
+            after_actions.action(12),
+            Ok(Action {
+                handler: 1,
+                ..Action::DEFAULT
+            })
+        );
+        assert_eq!(after_actions.action(13), Ok(Action::DEFAULT));
+        assert_eq!(actions.action(12), Ok(ignored));
+        assert_eq!(after.mask(), original.mask());
+        assert_eq!(after.pending(), original.pending());
+        assert_eq!(after.frame_tls(0x03006000), Err(Errno::Fault));
+        assert_eq!(original.frame_tls(0x03006000), Ok(0x01005000));
+        assert_eq!(after.next(&after_actions), Some(Delivery::Terminate(11)));
+        after.consume(11).unwrap();
+        after.set_mask(0);
+        after_actions.set_action(10, handler(0)).unwrap();
+        assert_eq!(
+            after.next(&after_actions),
+            Some(Delivery::Handler {
+                signal: 10,
+                action: handler(0),
+                info
+            })
+        );
+    }
 
     fn handler(flags: u64) -> Action {
         Action {

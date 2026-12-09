@@ -80,7 +80,7 @@ impl Runner {
     fn path_stat(&self, fs: &FileSystem, path: &str) -> Result<cyxia_posix::FileInfo, Errno> {
         self.resolved_stat(fs, self.process.resolved_path(fs, path)?)
     }
-    fn resolved_stat(
+    pub(super) fn resolved_stat(
         &self,
         fs: &FileSystem,
         path: cyxia_ai_fs::Path,
@@ -612,6 +612,7 @@ impl Runner {
                 self.socket_message(fs, a, b, c, call == Call::Sendmsg)
             }
             Call::Spawn => self.request_spawn(a),
+            Call::Execve => self.request_exec(a, b, c),
             Call::CheckpointStart => super::super::storage::start_checkpoint(fs),
             Call::CheckpointPoll => super::super::storage::checkpoint_complete(a),
             Call::Wait4 => self.request_wait(a, b, c, d),
@@ -672,6 +673,12 @@ impl Runner {
                 Ok(0)
             }
             Call::Futex => self.futex(a, b, c, d, e, f),
+            Call::Fork => self.request_fork(),
+            // musl on AArch64 implements fork with clone(SIGCHLD, 0). With
+            // no CLONE_* flags the unused TID/TLS arguments are ignored, just
+            // as they are by Linux; raw two-argument wrappers need not clear
+            // the other syscall registers.
+            Call::Clone if a == 17 && b == 0 => self.request_fork(),
             Call::Clone => self.clone_thread(a, b, c, d, e),
             Call::Renameat => self.rename_at(fs, a as i32, b, c as i32, d, 0),
             Call::Renameat2 => self.rename_at(fs, a as i32, b, c as i32, d, e),
@@ -796,9 +803,17 @@ impl Runner {
                     return self.copy_stat(c, self.process.stat_empty_at(fs, a as i32)?);
                 }
                 let path = core::str::from_utf8(&path[..n]).map_err(|_| Errno::Inval)?;
+                if let Some(result) = self.descriptor_path_stat(fs, path, d & 0x100 == 0) {
+                    return self.copy_stat(c, result?);
+                }
                 let resolved =
                     self.process
                         .path_at_with_follow(fs, a as i32, path, d & 0x100 == 0)?;
+                if let Some(result) =
+                    self.descriptor_path_stat(fs, resolved.as_str(), d & 0x100 == 0)
+                {
+                    return self.copy_stat(c, result?);
+                }
                 self.copy_stat(c, self.resolved_stat(fs, resolved)?)
             }
             Call::Fstat => self.copy_stat(b, self.descriptor_stat(fs, fd(a)?)?),
@@ -813,6 +828,13 @@ impl Runner {
                 }
                 if c & !7 != 0 {
                     return Err(Errno::Inval);
+                }
+                if let Some(result) = self.descriptor_path_access(fs, path, c) {
+                    return result.map(|()| 0);
+                }
+                let resolved = self.process.resolved_path(fs, path)?;
+                if let Some(result) = self.descriptor_path_access(fs, resolved.as_str(), c) {
+                    return result.map(|()| 0);
                 }
                 let info = self.path_stat(fs, path)?;
                 if ((info.mode >> 6) & c as u32) != c as u32 {
@@ -867,21 +889,23 @@ impl Runner {
             },
             Call::Kill | Call::Tkill | Call::Tgkill => self.send_signal(call, a, b, c),
             Call::Setpgid => {
-                if a != 0 && a != self.status.pid as u64 {
-                    return Err(Errno::Noent);
-                }
-                if b != 0 && b != self.status.pid as u64 {
-                    return Err(Errno::Perm);
-                }
-                Ok(0) // Each boot-launched process owns its own initial group.
+                // pid_t is signed 32-bit in both admitted Linux ABIs.
+                self.identity
+                    .as_mut()
+                    .ok_or(Errno::Io)?
+                    .setpgid(a as i32, b as i32)?;
+                Ok(0)
             }
-            Call::Getpgid | Call::Getsid => {
-                if a == 0 || a == self.status.pid as u64 {
-                    Ok(self.status.pid as u64)
-                } else {
-                    Err(Errno::Noent)
-                }
-            }
+            Call::Getpgid => self
+                .identity
+                .ok_or(Errno::Io)?
+                .getpgid(a as i32)
+                .map(u64::from),
+            Call::Getsid => self
+                .identity
+                .ok_or(Errno::Io)?
+                .getsid(a as i32)
+                .map(u64::from),
             Call::Ppoll | Call::Poll => {
                 // ppoll with a null temporary signal mask. Readiness and wait
                 // registration are serialized, so there is no lost-wakeup gap.
@@ -1165,6 +1189,9 @@ impl Runner {
                 let n = self.path(b, &mut path)?;
                 let path = core::str::from_utf8(&path[..n]).map_err(|_| Errno::Inval)?;
                 let flags = u32::try_from(c).map_err(|_| Errno::Inval)?;
+                if let Some(result) = self.descriptor_path_open(fs, path, flags) {
+                    return result.map(|fd| fd as u64);
+                }
                 // ISA flags were decoded at the syscall boundary; unknown
                 // internal flags remain rejected by the existing file policy.
                 if path == "/dev/ptmx" || path.starts_with("/dev/pts/") {
@@ -1176,6 +1203,9 @@ impl Runner {
                 let resolved = self
                     .process
                     .path_at_with_follow(fs, a as i32, path, follow)?;
+                if let Some(result) = self.descriptor_path_open(fs, resolved.as_str(), flags) {
+                    return result.map(|fd| fd as u64);
+                }
                 if let Some((inode, bytes)) = self.readonly_asset(resolved) {
                     return self
                         .process
@@ -1211,6 +1241,9 @@ impl Runner {
                 if call == Call::Unlinkat && c != 0 && c != 0x200 {
                     return Err(Errno::Inval);
                 }
+                if cyxia_posix::devfd::reserved(path) {
+                    return Err(Errno::Rofs);
+                }
                 let directory = call == Call::Mkdirat || c == 0x200;
                 if call == Call::Unlinkat
                     && c == 0x200
@@ -1229,6 +1262,9 @@ impl Runner {
                 let resolved = self
                     .process
                     .path_at_with_follow(fs, a as i32, lookup, false)?;
+                if cyxia_posix::devfd::reserved(resolved.as_str()) {
+                    return Err(Errno::Rofs);
+                }
                 if self.readonly_asset(resolved).is_some() {
                     return Err(if call == Call::Mkdirat {
                         Errno::Exist

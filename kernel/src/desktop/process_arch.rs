@@ -225,6 +225,17 @@ impl Context {
         }
         Ok(())
     }
+    /// A stopped fork caller resumes after the same syscall in each process.
+    /// Preserve TLS, registers and FPU state; only the child's return value and
+    /// kernel retry bookkeeping differ. The owner supplies independent memory.
+    #[cfg(feature = "ported")]
+    pub fn clone_for_fork(&self) -> Result<Self, Errno> {
+        if self.retry_pc.is_some() {
+            return Err(Errno::Busy);
+        }
+        self.clone_for_thread(self.sp(), self.tls())
+    }
+
     pub fn clone_for_thread(&self, sp: u64, tls: u64) -> Result<Self, Errno> {
         #[cfg(target_arch = "aarch64")]
         let raw = RawContext {

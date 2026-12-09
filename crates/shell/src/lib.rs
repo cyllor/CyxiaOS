@@ -271,6 +271,15 @@ impl Shell {
                 "exec" => {
                     let name = match tail {
                         "probe" => "probe",
+                        "bash" => "bash",
+                        "bash-smoke" => "bash-smoke",
+                        "bash-probe" => "bash-probe",
+                        "bash-probe-fork" => "bash-probe-fork",
+                        "bash-probe-exec" => "bash-probe-exec",
+                        "bash-probe-cloexec" => "bash-probe-cloexec",
+                        "bash-probe-ofd" => "bash-probe-ofd",
+                        "bash-probe-pipe" => "bash-probe-pipe",
+                        "bash-probe-signal" => "bash-probe-signal",
                         "xau-probe" => "xau-probe",
                         "x11-probe" => "x11-probe",
                         "x11-interactive" => "x11-interactive",

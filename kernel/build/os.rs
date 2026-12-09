@@ -121,6 +121,8 @@ fn catalog(root: &Path, out: &Path) {
         .unwrap_or_else(|| root.join("artifacts/sysroot/x86_64-musl"));
     let mut names = vec![
         "probe",
+        "bash",
+        "bash-probe",
         "env-probe",
         "rust-env-probe",
         "session-env-probe",

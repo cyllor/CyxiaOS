@@ -4,6 +4,7 @@
 pub mod ancillary;
 mod byte_ring;
 pub use cyxia_contracts::ImageAbi;
+pub mod devfd;
 mod directory;
 mod links;
 pub mod open_description;
@@ -18,6 +19,7 @@ pub mod inotify;
 pub mod ipc;
 pub mod limits;
 pub mod pipe;
+pub mod process_identity;
 pub mod pty;
 pub mod runtime_directory;
 pub mod signal;
@@ -37,6 +39,7 @@ pub enum Errno {
     Intr = 4,
     Io = 5,
     Nxio = 6,
+    Noexec = 8,
     Badf = 9,
     Child = 10,
     Again = 11,

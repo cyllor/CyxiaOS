@@ -37,6 +37,7 @@ pub enum Call {
     EpollCtl,
     EpollPwait,
     Eventfd2,
+    Execve,
     Exit,
     ExitGroup,
     Faccessat,
@@ -45,6 +46,7 @@ pub enum Call {
     Fcntl,
     Fdatasync,
     Flock,
+    Fork,
     Fstat,
     Fsync,
     Ftruncate,
@@ -320,6 +322,7 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             214 => Call::Brk,
             215 => Call::Munmap,
             220 => Call::Clone,
+            221 => Call::Execve,
             222 => Call::Mmap,
             226 => Call::Mprotect,
             242 => Call::Accept4,
@@ -370,6 +373,8 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             54 => Call::Setsockopt,
             55 => Call::Getsockopt,
             56 => Call::Clone,
+            57 => Call::Fork,
+            59 => Call::Execve,
             60 => Call::Exit,
             61 => Call::Wait4,
             62 => Call::Kill,
@@ -533,5 +538,57 @@ pub fn validate_clone_stack(abi: ImageAbi, stack: u64) -> Result<usize, Errno> {
                 Ok(8)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod process_lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn linux_x86_fork_number_is_admitted_without_relabeling_arm_calls() {
+        // x86-64 has a dedicated fork entry; AArch64 uses clone(SIGCHLD, 0).
+        assert_eq!(
+            decode(ImageAbi::X86_64, 57, [11, 22, 33, 44, 55, 66])
+                .unwrap()
+                .call,
+            Call::Fork
+        );
+        assert_eq!(
+            decode(ImageAbi::Aarch64, 57, [0; 6]).unwrap().call,
+            Call::Close
+        );
+    }
+
+    #[test]
+    fn fork_clone_arguments_remain_architecture_specific() {
+        let args = [17, 0, 0, 0x1111, 0x2222, 0];
+        let arm = decode(ImageAbi::Aarch64, 220, args).unwrap();
+        let x86 = decode(ImageAbi::X86_64, 56, args).unwrap();
+        assert_eq!(arm.call, Call::Clone);
+        assert_eq!(arm.args, args);
+        assert_eq!(x86.call, Call::Clone);
+        assert_eq!(x86.args, [17, 0, 0, 0x2222, 0x1111, 0]);
+    }
+
+    #[test]
+    fn vfork_stays_unsupported_until_its_parent_suspension_contract_exists() {
+        assert_eq!(decode(ImageAbi::X86_64, 58, [0; 6]), Err(Errno::Nosys));
+    }
+
+    #[test]
+    fn execve_uses_each_linux_isa_number_and_preserves_pointer_arguments() {
+        let args = [0x1000, 0x2000, 0x3000, 0, 0, 0];
+        for (abi, number) in [(ImageAbi::X86_64, 59), (ImageAbi::Aarch64, 221)] {
+            assert_eq!(
+                decode(abi, number, args),
+                Ok(Invocation {
+                    call: Call::Execve,
+                    args
+                })
+            );
+        }
+        assert_eq!(decode(ImageAbi::X86_64, 322, args), Err(Errno::Nosys));
+        assert_eq!(decode(ImageAbi::Aarch64, 281, args), Err(Errno::Nosys));
     }
 }
