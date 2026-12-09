@@ -244,17 +244,18 @@ const STACK: u64 = 0x30000;
 static CYXIA_SMP_PROFILE: [u64; 6] = [1, 4, 8, 1, 0, 0];
 const REQUIRED: usize = 4; // Test configuration only; never an AI core-count rule.
 #[cfg(feature = "v020-production")]
-const VARIABLE_RESIDENT_CPUS: bool = cfg!(all(
-    feature = "v0302-candidate",
-    not(any(
-        cyxia_startup_catalog,
-        cyxia_signed_resident,
-        feature = "v020-production-diagnostic",
-        feature = "v020-production-resident-net",
-        feature = "v020-el1-kaslr",
-        feature = "v020-panic-stop-selftest",
-    ))
-));
+const VARIABLE_RESIDENT_CPUS: bool = cfg!(feature = "v0303-asid-retire-selftest")
+    || cfg!(all(
+        feature = "v0302-candidate",
+        not(any(
+            cyxia_startup_catalog,
+            cyxia_signed_resident,
+            feature = "v020-production-diagnostic",
+            feature = "v020-production-resident-net",
+            feature = "v020-el1-kaslr",
+            feature = "v020-panic-stop-selftest",
+        ))
+    ));
 #[cfg(feature = "v0302-resident-stop-selftest")]
 const _: () = assert!(
     VARIABLE_RESIDENT_CPUS,
@@ -446,6 +447,10 @@ fn stop_failed(code: u64) -> ! {
 /// IRQ singleton or CPU0 user scheduler is touched by a secondary CPU.
 pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqArrival>) {
     let slot = cpu::slot();
+    #[cfg(feature = "v0303-asid-retire-selftest")]
+    production::frames::retirement_observe(frame, kind);
+    #[cfg(feature = "v0303-window-selftest")]
+    crate::machine::window_selftest::observe_dispatch(frame, kind);
     #[cfg(any(cyxia_business_package, cyxia_resident_net))]
     if slot != 0 && matches!(kind, 8 | 9) {
         verify_business_trap(slot, frame, kind);
@@ -756,6 +761,8 @@ fn bring_up_production(info: &BootInfo) {
         "terminal stop requires every booted CPU"
     );
     report("SMP_BOOT_OK", count as u64, online, 0);
+    #[cfg(feature = "v0303-window-selftest")]
+    crate::machine::window_selftest::run(info);
     #[cfg(any(
         feature = "v020-panic-stop-selftest",
         feature = "v0302-resident-stop-selftest"
@@ -872,6 +879,8 @@ extern "C" fn secondary_entry(slot: usize) -> ! {
     #[cfg(feature = "v020-production")]
     crate::machine::panic_stop::register_cpu(gic(), slot, false);
     ONLINE.fetch_or(1 << slot, Ordering::Release);
+    #[cfg(feature = "v0303-asid-retire-selftest")]
+    production::frames::retirement_worker(slot);
     #[cfg(feature = "v020-panic-stop-late-selftest")]
     crate::machine::panic_stop::hold_healthy_peer_until_result(slot);
     #[cfg(feature = "register-v15-selftest")]

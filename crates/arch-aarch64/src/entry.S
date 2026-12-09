@@ -92,6 +92,41 @@ _start:
  ldr x3, =__copy_window_l3
  orr x3, x3, #3
  str x3, [x0]
+ // Each private window owns an immutable bridge and maintenance path.
+ // B omits both window branches. M maps only the normal L3 control page
+ // at HIGH + 3 GiB (L1 slot 259), with EL1 RW/NX and non-global access.
+ // The normal root's slot 259 and B/M slot 258 remain boot-zeroed.
+ ldr x2, =__window_bridge_l1
+ ldr x3, =__window_maintenance_l1
+ ldr x4, =__window_maintenance_l2
+ ldr x5, =__window_maintenance_l3
+ ldr x6, =__copy_window_l3
+ ldr x10, =0x0060000000000f03
+ mov x7, #{maintenance_paths}
+.Linit_window_maintenance:
+ // Share identical image, device and RAM translations in N, B and M.
+ ldr x8, [x1]
+ str x8, [x2]
+ str x8, [x3]
+ ldr x8, [x1, #2048]
+ str x8, [x2, #2048]
+ str x8, [x3, #2048]
+ ldr x8, [x1, #2056]
+ str x8, [x2, #2056]
+ str x8, [x3, #2056]
+ orr x8, x4, #3
+ str x8, [x3, #2072]
+ orr x8, x5, #3
+ str x8, [x4]
+ orr x8, x6, x10
+ str x8, [x5]
+ add x2, x2, #4096
+ add x3, x3, #4096
+ add x4, x4, #4096
+ add x5, x5, #4096
+ add x6, x6, #4096
+ subs x7, x7, #1
+ b.ne .Linit_window_maintenance
 .endif
  // Device blocks, PXN + UXN, AF, AttrIndx 1. No normal-memory alias.
  ldr x0, =dev_l2
@@ -126,8 +161,8 @@ _start:
  ldr x11, =__exception_stacks_end_phys
 .if {software_pan}
  ldr x13, =empty_l1
- ldr x14, =__copy_window_l2
- ldr x15, =.Lcopy_ancestors_end
+ ldr x14, =__window_tables_ro_start
+ ldr x15, =__window_tables_ro_end
 .endif
 6: ldr x8, =0x0060000000000703
  cmp x1, x7
@@ -144,7 +179,8 @@ _start:
  b.eq 10f
 .Lordinary_boot_page:
 .if {software_pan}
- // The zeroed translation root keeps a read-only, execute-never alias.
+ // The empty root, all ordinary window tables and all bridge/maintenance
+ // tables keep read-only, execute-never aliases after MMU enablement.
  cmp x1, x13
  b.eq .Lreadonly_boot_page
  cmp x1, x14
@@ -205,6 +241,10 @@ _start:
  mov sp, x0
  ldr x0, =high_entry
  br x0
+// The KASLR fault-vector assembly can reside in another Rust codegen unit.
+// Export the stop target for that object while keeping it non-preemptible.
+.global boot_halt
+.hidden boot_halt
 boot_halt:
  wfe
  b boot_halt
@@ -216,6 +256,10 @@ low_l1: .skip 4096
 identity_l2: .skip 4096
 identity_l3: .skip 4096
 .global high_l1
+.if {software_pan}
+.global __window_tables_ro_start
+__window_tables_ro_start:
+.endif
 high_l1: .skip 4096
 .if {software_pan}
 .global empty_l1
@@ -225,15 +269,33 @@ __copy_window_l2: .skip 4096
 .global __copy_secondary_l1
 __copy_secondary_l1: .skip {secondary_copy_roots} * 4096
 .if {secondary_copy_windows}
+.global __copy_secondary_l2
 __copy_secondary_l2: .skip {secondary_copy_windows} * 4096
 .endif
-.Lcopy_ancestors_end:
 .global __copy_window_l3
 __copy_window_l3: .skip 4096
 .if {secondary_copy_windows}
 .global __copy_secondary_l3
 __copy_secondary_l3: .skip {secondary_copy_windows} * 4096
 .endif
+.global __window_bridge_l1
+__window_bridge_l1: .skip {maintenance_paths} * 4096
+.global __window_bridge_l1_end
+__window_bridge_l1_end:
+.global __window_maintenance_l1
+__window_maintenance_l1: .skip {maintenance_paths} * 4096
+.global __window_maintenance_l1_end
+__window_maintenance_l1_end:
+.global __window_maintenance_l2
+__window_maintenance_l2: .skip {maintenance_paths} * 4096
+.global __window_maintenance_l2_end
+__window_maintenance_l2_end:
+.global __window_maintenance_l3
+__window_maintenance_l3: .skip {maintenance_paths} * 4096
+.global __window_maintenance_l3_end
+__window_maintenance_l3_end:
+.global __window_tables_ro_end
+__window_tables_ro_end:
 .endif
 dev_l2: .skip 4096
 ram_l2: .skip 4096

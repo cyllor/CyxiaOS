@@ -1,0 +1,381 @@
+//! Full production Rust maintenance/path execution with bounded hardware seams.
+//! The closed assembly exchange is not executed or reimplemented here.
+#![allow(dead_code, unused_imports)]
+mod machine {
+    use core::ptr;
+    use std::cell::RefCell;
+    use cyxia_arch_aarch64::mmu;
+    use cyxia_contracts::{PagePermissions, PhysAddr};
+    use cyxia_kernel_core::security::{Error, memory::PAGE_SIZE};
+    use cyxia_platform_virt::{KERNEL_POOL_END, RAM_BASE, USER_RAM_END};
+
+    // Preserve native root indices 258/259 in the host-canonical projection.
+    pub(crate) const HIGH: u64 = 0x1040_0000_0000;
+    pub(crate) const SECONDARY_COPY_WINDOWS: usize = 3;
+    const ROOT_BASE: u64 = RAM_BASE + 5 * 1024 * 1024;
+    const CPU_STRIDE: u64 = 16 * PAGE_SIZE;
+    const MAP_BYTES: usize = (4 * CPU_STRIDE) as usize;
+    const EMPTY_ROOT: u64 = RAM_BASE + PAGE_SIZE;
+    const TCR: u64 = 0x2_b559_3519;
+    const DAIF: u64 = 0x3c0;
+    const MAINTENANCE_VA: u64 = HIGH + 0xc000_0000;
+
+    pub(crate) mod kernel_address {
+        // ACTUAL_PAGE_ALIASES
+        impl PageAliases {
+            // Linker selection is a seam; production read/write methods below
+            // access both distinct descriptor words without replacement.
+            pub(crate) fn for_page(physical: u64) -> Self {
+                let (direct, image) = super::alias_pointers(physical);
+                Self { direct, image: Some(image) }
+            }
+            // ACTUAL_ALIAS_READ_WRITE
+        }
+    }
+    // ACTUAL_PATH_MODULE
+    pub(super) mod path_source;
+    pub(super) mod window_path {
+        pub(super) use super::path_source::*;
+        // Only absolute boot-symbol selection is replaced. The complete
+        // production module and every Path method compile unchanged.
+        pub(super) fn for_cpu(slot: usize) -> Option<Path> {
+            (slot < 4).then(|| super::path_source::observe_path(super::pages(slot)))
+        }
+    }
+    // ACTUAL_MAINTENANCE_MODULE
+    pub(super) mod window_maintenance;
+    pub(super) mod window_maintenance_arch {
+        use super::window_maintenance::Context;
+        pub(super) fn registered_slot() -> Option<usize> { super::state(|s| s.cpu) }
+        pub(super) fn empty_root() -> u64 { super::EMPTY_ROOT }
+        pub(super) fn context() -> Context { super::state(|s| s.context) }
+        pub(super) unsafe fn exchange(normal: u64, bridge: u64, maintenance: u64,
+            entry_va: u64, expected: u64, next: u64) -> u64
+        {
+            // One closed assembly-effect seam. This does not simulate N/B/M
+            // transitions, barriers or TLB completion and does not call Rust.
+            super::state(|s| {
+                let slot = (0..4).find(|&slot| super::pages(slot)[0] == normal)
+                    .expect("exchange root must name a known host boot path");
+                let p = super::pages(slot);
+                assert_eq!((bridge, maintenance), (p[3], p[4]));
+                let offset = entry_va.checked_sub(super::MAINTENANCE_VA)
+                    .expect("maintenance edit VA below its aperture");
+                assert!(offset < super::PAGE_SIZE && offset % 8 == 0);
+                let address = super::word_pointer(p[2], offset as usize / 8);
+                let before = unsafe { address.read_volatile() };
+                s.exchanges.push(super::Exchange {
+                    normal, bridge, maintenance, entry_va, expected, next, before,
+                    entering_context: s.context,
+                });
+                assert_eq!(s.context.ttbr1, normal, "closed exchange requires its normal root");
+                if before == expected { unsafe { address.write_volatile(next) }; }
+                before
+            })
+        }
+        pub(super) fn fatal() -> ! {
+            super::state(|s| s.fatals += 1);
+            std::panic::panic_any(super::Fatal);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    struct Exchange {
+        normal: u64, bridge: u64, maintenance: u64, entry_va: u64,
+        expected: u64, next: u64, before: u64,
+        entering_context: window_maintenance::Context,
+    }
+    #[derive(Debug)]
+    struct Fatal;
+    struct State {
+        cpu: Option<usize>, context: window_maintenance::Context,
+        direct: Vec<u64>, image: Vec<u64>, exchanges: Vec<Exchange>, fatals: usize,
+    }
+    thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None) }; }
+    fn state<R>(operation: impl FnOnce(&mut State) -> R) -> R {
+        STATE.with(|slot| operation(slot.borrow_mut().as_mut().expect("host fixture installed")))
+    }
+    fn context() -> window_maintenance::Context { state(|s| s.context) }
+    fn exchanges() -> Vec<Exchange> { state(|s| s.exchanges.clone()) }
+    fn clear_effects() { state(|s| { s.exchanges.clear(); s.fatals = 0; }); }
+    fn pages(cpu: usize) -> [u64; 7] {
+        let root = ROOT_BASE + cpu as u64 * CPU_STRIDE;
+        std::array::from_fn(|index| root + index as u64 * PAGE_SIZE)
+    }
+    fn descriptor(address: u64, write: bool) -> u64 {
+        mmu::encode_leaf(PhysAddr(address), PagePermissions::new(write, false).unwrap(), mmu::MemoryAttr::Normal).unwrap() | (1 << 11)
+    }
+    fn select_cpu(cpu: usize, epd0: bool) {
+        state(|s| {
+            s.cpu = Some(cpu);
+            s.context = window_maintenance::Context {
+                ttbr0: EMPTY_ROOT, ttbr1: pages(cpu)[0], daif: DAIF,
+                tcr: if epd0 { TCR | 0x80 } else { TCR & !0x80 },
+            };
+        });
+    }
+    fn alias_pointers(address: u64) -> (*mut u64, *mut u64) {
+        let index = ((address - RAM_BASE) / PAGE_SIZE) as usize;
+        state(|s| (s.direct.as_mut_ptr().wrapping_add(index), s.image.as_mut_ptr().wrapping_add(index)))
+    }
+    fn set_alias(address: u64, value: u64) {
+        let (direct, image) = alias_pointers(address);
+        unsafe { direct.write_volatile(value); image.write_volatile(value); }
+    }
+    fn set_one_alias(address: u64, image: bool, value: u64) {
+        let pair = alias_pointers(address);
+        unsafe { (if image { pair.1 } else { pair.0 }).write_volatile(value); }
+    }
+    fn word_pointer(address: u64, index: usize) -> *mut u64 {
+        ptr::without_provenance_mut::<u64>((HIGH + address) as usize).wrapping_add(index)
+    }
+    fn word(address: u64, index: usize) -> u64 { unsafe { word_pointer(address, index).read_volatile() } }
+    fn set_word(address: u64, index: usize, value: u64) { unsafe { word_pointer(address, index).write_volatile(value); } }
+    fn path_valid(pages: [u64; 7]) -> Result<(), Error> {
+        unsafe { path_source::observe_validate(pages) }
+    }
+    fn expect_fatal(operation: impl FnOnce()) {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation)) {
+            Err(error) if error.is::<Fatal>() => (),
+            Err(error) => std::panic::resume_unwind(error),
+            Ok(()) => panic!("expected production maintenance fail-stop"),
+        }
+    }
+    unsafe extern "C" {
+        fn mmap(address: *mut core::ffi::c_void, bytes: usize, protection: i32, flags: i32, fd: i32, offset: isize) -> *mut core::ffi::c_void;
+        fn munmap(address: *mut core::ffi::c_void, bytes: usize) -> i32;
+    }
+    struct Memory;
+    impl Memory {
+        fn new() -> Self {
+            let address = ptr::without_provenance_mut::<core::ffi::c_void>((HIGH + ROOT_BASE) as usize);
+            let observed = unsafe { mmap(address, MAP_BYTES, 3, 0x100022, -1, 0) };
+            assert_eq!(observed, address, "fixed sparse host backing unavailable");
+            let aliases = ((KERNEL_POOL_END - RAM_BASE) / PAGE_SIZE) as usize;
+            STATE.with(|slot| {
+                assert!(slot.borrow().is_none());
+                *slot.borrow_mut() = Some(State {
+                    cpu: Some(0),
+                    context: window_maintenance::Context { ttbr0: EMPTY_ROOT, ttbr1: pages(0)[0], daif: DAIF, tcr: TCR },
+                    direct: vec![0; aliases], image: vec![0; aliases], exchanges: Vec::new(), fatals: 0,
+                });
+            });
+            for cpu in 0..4 {
+                let p = pages(cpu);
+                for address in p { set_alias(address, descriptor(address, false) & !(1 << 11)); }
+                set_word(p[0], 258, p[1] | 3);
+                set_word(p[1], 0, p[2] | 3);
+                set_word(p[4], 259, p[5] | 3);
+                set_word(p[5], 0, p[6] | 3);
+                set_word(p[6], 0, descriptor(p[2], true));
+                // A nonzero common RAM subtree is inherited unchanged by all
+                // three roots. The validator compares it; it does not walk or
+                // claim ownership of that unrelated bootstrap subtree here.
+                for root in [p[0], p[3], p[4]] {
+                    set_word(root, 257, (RAM_BASE + 2 * 1024 * 1024) | 3);
+                }
+            }
+            Self
+        }
+    }
+    impl Drop for Memory {
+        fn drop(&mut self) {
+            STATE.with(|slot| { slot.borrow_mut().take(); });
+            let address = ptr::without_provenance_mut::<core::ffi::c_void>((HIGH + ROOT_BASE) as usize);
+            assert_eq!(unsafe { munmap(address, MAP_BYTES) }, 0);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        fn rejected_without_exchange(index: usize, value: u64, message: &str) {
+            let before = exchanges();
+            let mut called = false;
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                window_maintenance::with_slot(index, value, || { called = true; })
+            }));
+            assert!(matches!(result, Ok(Err(_))), "{message}");
+            assert!(!called, "rejected operation must not run a callback");
+            assert_eq!(exchanges(), before, "rejected operation must not enter the exchange backend");
+        }
+
+        #[test]
+        fn actual_slots_open_and_close_only_the_selected_entry_in_normal_context() {
+            let _memory = Memory::new();
+            for cpu in 0..4 { for index in [0, 1] { for epd0 in [false, true] {
+                select_cpu(cpu, epd0); clear_effects();
+                let p = pages(cpu); let before = context();
+                let value = descriptor(RAM_BASE + 8 * 1024 * 1024, true);
+                let mut calls = 0;
+                let result = unsafe { window_maintenance::with_slot(index, value, || {
+                    calls += 1;
+                    assert_eq!(context(), before, "callback must execute in the restored normal context");
+                    assert_eq!(word(p[2], index), value); assert_eq!(word(p[2], 1 - index), 0);
+                    assert_eq!(path_valid(p), Ok(())); 37
+                }) };
+                assert_eq!(result, Ok(37)); assert_eq!(calls, 1); assert_eq!(context(), before);
+                assert_eq!((word(p[2], 0), word(p[2], 1)), (0, 0));
+                let events = exchanges(); assert_eq!(events.len(), 2);
+                assert_eq!((events[0].expected, events[0].next, events[0].before), (0, value, 0));
+                assert_eq!((events[1].expected, events[1].next, events[1].before), (value, 0, value));
+                for event in events {
+                    assert_eq!((event.normal, event.bridge, event.maintenance), (p[0], p[3], p[4]));
+                    assert_eq!(event.entry_va, MAINTENANCE_VA + index as u64 * 8);
+                    assert_eq!(event.entering_context, before);
+                }
+                assert_eq!(state(|s| s.fatals), 0);
+            } } }
+        }
+        #[test]
+        fn actual_callback_error_is_returned_only_after_the_slot_is_closed() {
+            let _memory = Memory::new(); select_cpu(2, true);
+            let p = pages(2); let value = descriptor(RAM_BASE + 8 * 1024 * 1024, true); let before = context();
+            let result = unsafe { window_maintenance::with_slot(1, value, || {
+                assert_eq!(context(), before); Err::<(), Error>(Error::Conflict)
+            }) };
+            assert_eq!(word(p[2], 1), 0, "callback error must not escape before slot retirement");
+            assert_eq!(result, Ok(Err(Error::Conflict))); assert_eq!(exchanges().len(), 2); assert_eq!(context(), before);
+        }
+        #[test]
+        fn actual_wrong_normal_root_is_rejected_before_exchange() {
+            let _memory = Memory::new(); state(|s| s.context.ttbr1 = pages(1)[0]);
+            rejected_without_exchange(0, descriptor(RAM_BASE, false), "wrong normal root must be rejected before exchange");
+        }
+        #[test]
+        fn actual_invalid_slot_is_rejected_before_exchange() {
+            let _memory = Memory::new();
+            for index in [2, 3, 511, 512, usize::MAX] {
+                rejected_without_exchange(index, descriptor(RAM_BASE, true), "invalid maintenance slot must be rejected before exchange");
+            }
+        }
+        #[test]
+        fn actual_context_requires_registered_cpu_empty_root_masked_daif_and_fixed_tcr() {
+            let _memory = Memory::new(); let initial = context();
+            for cpu in [None, Some(4), Some(usize::MAX)] {
+                state(|s| s.cpu = cpu);
+                rejected_without_exchange(0, descriptor(RAM_BASE, false), "unregistered CPU must reject");
+            }
+            state(|s| s.cpu = Some(0));
+            for changed in [
+                window_maintenance::Context { ttbr0: 0, ..initial },
+                window_maintenance::Context { ttbr0: EMPTY_ROOT + PAGE_SIZE, ..initial },
+                window_maintenance::Context { ttbr0: EMPTY_ROOT | (1 << 48), ..initial },
+                window_maintenance::Context { ttbr1: initial.ttbr1 | (1 << 48), ..initial },
+                window_maintenance::Context { daif: DAIF & !(1 << 7), ..initial },
+                window_maintenance::Context { tcr: TCR ^ (1 << 22), ..initial },
+                window_maintenance::Context { tcr: TCR ^ (1 << 16), ..initial },
+                window_maintenance::Context { tcr: TCR | (1 << 63), ..initial },
+            ] {
+                state(|s| s.context = changed);
+                rejected_without_exchange(0, descriptor(RAM_BASE, false), "invalid CPU context must reject");
+            }
+        }
+        #[test]
+        fn actual_descriptor_rights_and_range_are_checked_before_exchange() {
+            let _memory = Memory::new(); let good = descriptor(RAM_BASE, true);
+            for bad in [0, good & !(1 << 11), good ^ (1 << 53), good ^ (1 << 54), good | (1 << 6),
+                good ^ (1 << 10), good ^ (1 << 2), descriptor(RAM_BASE - PAGE_SIZE, true), descriptor(USER_RAM_END, true)] {
+                rejected_without_exchange(0, bad, "invalid leaf descriptor must reject");
+            }
+            rejected_without_exchange(1, descriptor(RAM_BASE, false), "table window must require writable leaf");
+            for write in [false, true] {
+                assert_eq!(unsafe { window_maintenance::with_slot(0, descriptor(RAM_BASE, write), || 1) }, Ok(1));
+            }
+        }
+        #[test]
+        fn actual_busy_slots_are_not_stolen_or_silently_closed() {
+            let _memory = Memory::new(); let p = pages(0); let owner = descriptor(RAM_BASE, true);
+            for occupied in [0, 1] {
+                set_word(p[2], occupied, owner); let mut called = false;
+                expect_fatal(|| unsafe { let _ = window_maintenance::with_slot(1 - occupied, owner, || { called = true; }); });
+                assert!(!called); assert_eq!(word(p[2], occupied), owner, "another lease must retain its descriptor");
+                assert!(exchanges().is_empty()); set_word(p[2], occupied, 0);
+            }
+        }
+        #[test]
+        fn actual_reentry_stops_without_replaying_or_reclaiming_outer_lease() {
+            let _memory = Memory::new(); let value = descriptor(RAM_BASE, true);
+            let mut outer = 0; let mut inner = 0;
+            expect_fatal(|| unsafe { let _ = window_maintenance::with_slot(0, value, || {
+                outer += 1; let _ = window_maintenance::with_slot(1, value, || { inner += 1; });
+            }); });
+            assert_eq!((outer, inner), (1, 0));
+            assert_eq!(word(pages(0)[2], 0), value, "fail-stop retains the outer lease");
+            assert_eq!(word(pages(0)[2], 1), 0); assert_eq!(exchanges().len(), 1);
+        }
+        #[test]
+        fn actual_callback_context_or_cpu_change_stops_before_false_retirement() {
+            for variant in 0..3 {
+                let _memory = Memory::new(); let value = descriptor(RAM_BASE, true);
+                expect_fatal(|| unsafe { let _ = window_maintenance::with_slot(0, value, || {
+                    state(|s| match variant {
+                        0 => s.cpu = Some(1),
+                        1 => s.context.ttbr1 = pages(0)[4],
+                        _ => s.context.daif &= !(1 << 7),
+                    });
+                }); });
+                assert_eq!(word(pages(0)[2], 0), value); assert_eq!(exchanges().len(), 1);
+            }
+        }
+        #[test]
+        fn actual_closed_observes_context_paths_and_both_slots_without_repair() {
+            let _memory = Memory::new(); let p = pages(0); let value = descriptor(RAM_BASE, true);
+            assert!(window_maintenance::closed());
+            for index in [0, 1] {
+                set_word(p[2], index, value); assert!(!window_maintenance::closed());
+                assert_eq!(word(p[2], index), value); set_word(p[2], index, 0);
+            }
+            set_word(p[3], 259, p[5] | 3); assert!(!window_maintenance::closed());
+            assert_eq!(word(p[3], 259), p[5] | 3); set_word(p[3], 259, 0);
+            state(|s| s.context.ttbr1 = p[4]); assert!(!window_maintenance::closed());
+            assert!(exchanges().is_empty()); assert_eq!(state(|s| s.fatals), 0);
+        }
+        #[test]
+        fn actual_all_seven_control_pages_require_both_exact_readonly_aliases() {
+            let _memory = Memory::new(); let p = pages(0); assert_eq!(path_valid(p), Ok(()));
+            for address in p {
+                let expected = descriptor(address, false) & !(1 << 11);
+                for image in [false, true] { for bad in [0, expected ^ (1 << 7), expected ^ (1 << 53), expected + PAGE_SIZE] {
+                    set_one_alias(address, image, bad); assert_eq!(path_valid(p), Err(Error::Unauthorized)); set_alias(address, expected);
+                } }
+                set_alias(address, expected ^ (1 << 7)); assert_eq!(path_valid(p), Err(Error::Unauthorized)); set_alias(address, expected);
+            }
+            assert!(exchanges().is_empty());
+        }
+        #[test]
+        fn actual_bridge_and_maintenance_links_reject_extra_or_foreign_paths() {
+            let _memory = Memory::new(); let p = pages(0);
+            let cases = [
+                (p[0], 258, p[1] | 1), (p[0], 259, p[5] | 3),
+                (p[3], 258, p[1] | 3), (p[3], 259, p[5] | 3),
+                (p[4], 258, p[1] | 3), (p[4], 259, pages(1)[5] | 3),
+                (p[3], 17, p[1] | 3), (p[4], 17, p[1] | 3),
+                (p[1], 1, p[2] | 3), (p[5], 1, p[6] | 3),
+                (p[5], 0, pages(1)[6] | 3), (p[6], 0, descriptor(pages(1)[2], true)),
+                (p[6], 1, descriptor(p[2], true)), (p[2], 2, descriptor(RAM_BASE, true)),
+            ];
+            for (address, index, bad) in cases {
+                let before = word(address, index); set_word(address, index, bad);
+                assert_eq!(path_valid(p), Err(Error::Unauthorized), "bad page {address:#x} entry {index}");
+                rejected_without_exchange(0, descriptor(RAM_BASE, false), "bad path must reject before exchange");
+                set_word(address, index, before);
+            }
+            assert_eq!(path_valid(p), Ok(()));
+        }
+        #[test]
+        fn actual_maintenance_pages_must_be_distinct_aligned_and_statically_bounded() {
+            let _memory = Memory::new(); let original = pages(0);
+            for index in 0..7 {
+                for invalid in [RAM_BASE - PAGE_SIZE, KERNEL_POOL_END, original[index] + 1, u64::MAX] {
+                    let mut changed = original; changed[index] = invalid;
+                    assert_eq!(path_valid(changed), Err(Error::Unauthorized));
+                }
+                for other in 0..7 { if index != other {
+                    let mut changed = original; changed[index] = original[other];
+                    assert_eq!(path_valid(changed), Err(Error::Unauthorized));
+                } }
+            }
+        }
+    }
+}

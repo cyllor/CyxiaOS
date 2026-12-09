@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "scope": "R6_CLEAN_CI_COMPILE_INPUT_FIX",
+  "initial_commit": "2077083d7c9d6331d53c21048a54dd87d9652f23",
+  "initial_tree": "a782af7678a329869c05066f2e128270ef92dbf6",
+  "initial_ci": {
+    "chromium_run": 47977848328,
+    "native_job": 147179596637,
+    "native_conclusion": "failure",
+    "source_and_host_job": 147179596972,
+    "source_and_host_conclusion": "success",
+    "design_run": 47977848199,
+    "design_conclusion": "success",
+    "cause": "sec_n_broker include_bytes requires an Echo ELF that the clean workflow did not build",
+    "local_matrix_limitation": "the initial diagnostic build consumed a previously built Echo ELF"
+  },
+  "fix": {
+    "production_Rust_changed": false,
+    "additional_target": "aarch64-unknown-none",
+    "helper": "tools/verify_v0199_sec_n.py::build_guest(False)",
+    "compiler": "pinned Chromium Clang placed first in PATH",
+    "guest_build_command": [
+      "/workspace/scratch/303fe6fdf8c1/toolchains/rust-1.95.0/bin/cargo",
+      "build",
+      "--release",
+      "--locked",
+      "--offline",
+      "-p",
+      "cyxia-local-echo",
+      "--features",
+      "guest",
+      "--target",
+      "aarch64-unknown-none",
+      "--message-format=json-render-diagnostics"
+    ],
+    "workflow_sha256": "ee6acb7824dc45b9af32f6e1f7e700b48814bf24b2886fbaeabadb8f8a32aad7",
+    "guest_rustflags_scope": "helper subprocess environment only",
+    "trigger_paths_added": [
+      "user/local-echo/**",
+      "crates/net-transport/**",
+      "tools/verify_v0199_sec_n.py"
+    ]
+  },
+  "local_verification": {
+    "isolated_echo_build_exit": 0,
+    "echo_target_directory_absent_before_build": true,
+    "echo_elf": {
+      "path": "/workspace/scratch/303fe6fdf8c1/r6-echo-clean-ootkp4sx/target/aarch64-unknown-none/release/cyxia-local-echo",
+      "bytes": 983000,
+      "sha256": "2601ef993adda5a440b3380f55dda1e786b4d89ebbc67188056ed4d8d115b1dc",
+      "kind": 2,
+      "machine": 183,
+      "entry": 16777216,
+      "load_segments": 3
+    },
+    "diagnostic_kernel_build_exit": 0,
+    "diagnostic_kernel": {
+      "source_commit": "2077083d7c9d6331d53c21048a54dd87d9652f23",
+      "features": [
+        "default",
+        "legacy-desktop",
+        "sec-n-native",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v020-production-diagnostic",
+        "v0302-candidate"
+      ],
+      "compiler_artifact_fresh": false,
+      "elf": {
+        "path": "/workspace/scratch/303fe6fdf8c1/cyxiaos-chrome-port/target/aarch64-unknown-none-softfloat/debug/cyxia-kernel",
+        "bytes": 12594744,
+        "sha256": "b7106a57b82e0b071c7b7529d0ece406b3c5343998e57bcd7c782977eace3b80",
+        "kind": 2,
+        "machine": 183,
+        "entry": 1075838976
+      },
+      "echo_input": {
+        "source": "/workspace/scratch/303fe6fdf8c1/r6-echo-clean-ootkp4sx/target/aarch64-unknown-none/release/cyxia-local-echo",
+        "destination": "target/aarch64-unknown-none/release/cyxia-local-echo",
+        "bytes": 983000,
+        "sha256": "2601ef993adda5a440b3380f55dda1e786b4d89ebbc67188056ed4d8d115b1dc",
+        "kind": "FRESH_ISOLATED_BUILD_COMPILE_INPUT",
+        "guest_execution": false
+      },
+      "kernel_dependency_cache_reused": true,
+      "guest_execution": false
+    }
+  },
+  "followup_ci_binding": "Final published commit and exact-head CI results are recorded in the external delivery receipt to avoid commit self-reference",
+  "guest_execution": false,
+  "browser_target_execution": "NOT_RUN",
+  "fixture_authority": "COMPILE_ONLY_NOT_BOOT_AUTHORIZED",
+  "archive": {
+    "path": "ci-input-fix.zip",
+    "bytes": 23718,
+    "sha256": "033326b3f42dca3fad42dcf1e4c5ccdc62aa1c4e2297730409fedce6b159838b",
+    "files": {
+      "ci-initial/source.txt": {
+        "bytes": 82,
+        "sha256": "918e0463a2e1dfe07d0d6f4fddc81eae5a602c919dd11b4efb8f47107baa7014"
+      },
+      "ci-initial/jobs.json": {
+        "bytes": 2999,
+        "sha256": "9fa50858eae519cdd9db3261e12336a6919ec032ba043f7a3694ec62de8a8e88"
+      },
+      "ci-initial/native-job.log": {
+        "bytes": 23064,
+        "sha256": "b1a8a0d4319eaf9f1db4d6a569e9f4df12b37e4e201277ad66270637f0af46b8"
+      },
+      "ci-initial/diagnostic-build.log": {
+        "bytes": 898,
+        "sha256": "02dcd37d2ed37e2de05004059401971ca76fb6616d026c6db421885070e210e4"
+      },
+      "ci-initial/diagnostic-build.jsonl": {
+        "bytes": 38748,
+        "sha256": "2d38918b8b63010b3b1acfc0e72da05642367248d2f23566a98d7534b291cfed"
+      },
+      "ci-input-fix/echo-isolated-build.json": {
+        "bytes": 3019,
+        "sha256": "bf140fba03459e83dea5cadfc99755c8be9f88215f698d092e2f7e9d434bb3a0"
+      },
+      "ci-input-fix/echo-isolated-build.log": {
+        "bytes": 7572,
+        "sha256": "dc1f26231843e3f63df917fddceda1df286fb6c4615b7164e1a8bf2b889ed721"
+      },
+      "ci-input-fix/echo-isolated-build.jsonl": {
+        "bytes": 29701,
+        "sha256": "46c173564b86e486b614bee1bfa293a99646a21d75c3c39900971681a1d17e40"
+      },
+      "ci-input-fix/installed-input.json": {
+        "bytes": 374,
+        "sha256": "da2b5a7bc96816df482a1ffc39faaab41ee44613a41590e5e49d3abffc5c189d"
+      },
+      "ci-input-fix/diagnostic-artifact.json": {
+        "bytes": 1100,
+        "sha256": "c1a769e33d67a10cb9fc39ad8bc2e3f949c17a6aa35e6f59a6a0c75489bb267b"
+      },
+      "diagnostic-clean-input.json": {
+        "bytes": 1039,
+        "sha256": "08162e48dca01cb72c06a74530e6ab3e03d11de04825194c19e6b1bf7beb4464"
+      },
+      "diagnostic-clean-input.stdout": {
+        "bytes": 44129,
+        "sha256": "614410efe5afc50c5ea6932f8274f8460c68677d1f473068613be9b560f9e644"
+      },
+      "diagnostic-clean-input.stderr": {
+        "bytes": 1388,
+        "sha256": "6ca271567fa5a2f5d139a64c39ce66e78c4e43c056997f51c27f8e3941901b8b"
+      }
+    }
+  }
+}

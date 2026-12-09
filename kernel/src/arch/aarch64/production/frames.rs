@@ -299,6 +299,24 @@ fn native_ledger() -> Result<NativeLedgerGuard, LedgerError> {
     acquire_ledger(0)
 }
 
+/// Read-only access to canonical static-page provenance on a business CPU.
+/// The fixed-table owner separately checks its exact Backing, role, identity,
+/// epoch and stopped context. CPU registration is not page-table authority,
+/// and this closure cannot reserve, release or claim DMA pages.
+#[cfg(cyxia_business_package)]
+pub(super) fn with_static_table_ledger<T>(
+    access: impl FnOnce(&Ledger<'static>) -> Result<T, LedgerError>,
+) -> Result<T, LedgerError> {
+    let slot = cyxia_arch_aarch64::cpu::registered_slot().ok_or(LedgerError::Unauthorized)?;
+    // CPU0 stages/aborts; the legacy signed-business slice executes on
+    // slots 1..=BUSINESS_CORES. This is a slice boundary, not a global CPU role.
+    if slot > super::signed_business::BUSINESS_CORES {
+        return Err(LedgerError::Unauthorized);
+    }
+    let ledger = acquire_ledger(slot)?;
+    access(&ledger)
+}
+
 #[cfg(cyxia_business_task_services)]
 pub(super) fn with_business_ledger<T>(
     access: impl FnOnce(&mut Ledger<'static>) -> Result<T, LedgerError>,
@@ -395,6 +413,21 @@ pub(super) fn prepare_pool_or_fatal(info: &mut cyxia_contracts::BootInfo) {
 #[cfg(all(feature = "v020-production-frame-pool", feature = "prototype-memory"))]
 pub(super) fn prove_dense_pool_or_fatal(manifest: &super::NativeRoleManifest) {
     dense::exercise(manifest).unwrap_or_else(|_| fatal(FATAL_FRAME_META + 1));
+}
+
+#[cfg(feature = "v0303-asid-retire-selftest")]
+pub(crate) fn retirement_run(info: &cyxia_contracts::BootInfo) -> ! {
+    dense::retirement::run(info)
+}
+
+#[cfg(feature = "v0303-asid-retire-selftest")]
+pub(crate) fn retirement_worker(slot: usize) -> ! {
+    dense::retirement::worker(slot)
+}
+
+#[cfg(feature = "v0303-asid-retire-selftest")]
+pub(crate) fn retirement_observe(frame: &crate::ExceptionFrame, kind: u64) {
+    dense::retirement::observe(frame, kind);
 }
 
 /// Evidence-seal hook: words 129/130 (the page is zeroed before the seal),

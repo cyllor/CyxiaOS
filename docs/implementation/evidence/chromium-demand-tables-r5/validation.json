@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "kind": "CHROMIUM_NATIVE_DEMAND_TABLES_AND_TASK_GROUP_BUDGET_INCREMENT",
+  "date": "2026-12-08",
+  "base_commit": "5596ff6d552b0f0c6e849f56cb0d0684e38605c9",
+  "design_baseline": "v0.30.3",
+  "scope": {
+    "default_anonymous_bytes": 2097152,
+    "opt_in_trial_feature": "v0303-vm-table-trial",
+    "trial_anonymous_bytes": 2147483648,
+    "max_vm_grant_pages": 8,
+    "max_owned_set_pages": 8,
+    "node_registry_slots": 16,
+    "new_table_batch_max": 4,
+    "combined_table_data_batch_max": 12,
+    "group_table_limit": 128,
+    "group_fixed_table_pages": 10,
+    "owner_delegated_limit_including_fixed": 123,
+    "child_delegated_limit_including_fixed": 5,
+    "budget_hierarchy": "CURRENT_TASK_TO_GROUP_TWO_LEVELS",
+    "empty_prepare_dynamic_tables": 0,
+    "cpu2_owner_unchanged": true,
+    "complete_browser_profile_and_ancestor_budgets": "UNBOUND",
+    "all_bootstrap_tables_protected": "NOT_COMPLETE",
+    "hardware_window_ro_walk_tlb_execution": "NOT_RUN",
+    "native_unmap_bbm_ack_execution": "NOT_RUN",
+    "qemu_guest": "NOT_RUN",
+    "full_v8_chromium_target_build": "NOT_RUN",
+    "browser_execution": "NOT_RUN",
+    "formal_gate_status_changed": false
+  },
+  "checks": {
+    "core_new_tests": {
+      "budget": 11,
+      "geometry": 6,
+      "additional_existing_regressions": 5,
+      "receipt": "core-red-green/core-green/record.json"
+    },
+    "table_owner_host": {
+      "real_tables_ledger_budget_cases": 19,
+      "actual_window_pure_cases": 3,
+      "total_passed": 22,
+      "receipt": "validation/host/green/actual/receipt.json"
+    },
+    "native_vm_host": {
+      "production_method_cases": 28,
+      "new_r5_method_cases": 6,
+      "repeated_core_cases": 16,
+      "total_passed": 44,
+      "table_and_frame_meta_are_seams": true,
+      "receipt": "validation/host/vm-green/actual/receipt.json"
+    },
+    "combined_python_host_entries": {
+      "passed": 7
+    },
+    "negative_controls": {
+      "count": 4,
+      "compile_exit": 0,
+      "expected_run_exit": 101,
+      "matched_required_assertions": true
+    },
+    "entry_borrow_escape": {
+      "compile_exit": 1,
+      "diagnostic": "lifetime may not live long enough"
+    },
+    "empty_prepare_behavior_red": {
+      "compile_exit": 0,
+      "run_exit": 101,
+      "scope": "r4 actual Tables and real Ledger allocated 2 frames instead of zero",
+      "receipt": "red-empty-prepare/actual-red/receipt.json"
+    },
+    "core_missing_api_red": {
+      "compile_exit": 101,
+      "scope": "Missing new geometry/budget API; not a runtime regression",
+      "receipt": "core-red-green/core-red/record.json"
+    },
+    "full_kernel_core": {
+      "passed": 1055,
+      "failed": 0,
+      "ignored": 1,
+      "receipt": "validation/kernel-core.json"
+    },
+    "mmu": {
+      "passed": 3,
+      "receipt": "validation/mmu.json"
+    },
+    "source_va_wiring_python": {
+      "passed": 97,
+      "receipt": "validation/source-python.json"
+    },
+    "native_compile": {
+      "profiles": [
+        "default",
+        "catalog",
+        "trial"
+      ],
+      "all_exit_zero": true,
+      "actual_consumer_cfgs_and_trial_feature_verified": true,
+      "coverage": "validation/build-coverage.json",
+      "fixture_status": "COMPILE_ONLY_NOT_BOOT_AUTHORIZED"
+    },
+    "format": {
+      "passed": true,
+      "receipt": "validation/rustfmt.json"
+    },
+    "v0303_design_sync": {
+      "passed": true,
+      "self_test_cases": 17,
+      "formal_gate_status_changed": false,
+      "receipt": "validation/design-sync-result.json"
+    },
+    "layout_gates": {
+      "profiles": [
+        "upstream-linux-arm64",
+        "cyxiaos-arm64-small-va"
+      ],
+      "expected_exit": 2,
+      "status": "BLOCKED_NATIVE_RUNTIME",
+      "reference_source_count": 17
+    },
+    "final_host_input_verification": {
+      "all_input_sha256_match_final_sources": true,
+      "table_harness_records_unchanged_during_execution": true,
+      "legacy_vm_harness_does_not_record_during_execution_check": true,
+      "receipt": "validation/host-input-verification.json"
+    },
+    "reviews": {
+      "owner_self_and_caller_cross_review": "validation/review-owner.md",
+      "independent_table_and_caller_review": "validation/review-integration.md",
+      "test_wiring_review": "validation/review-tests.md",
+      "formal_cyxaudit_verdict": false
+    }
+  },
+  "source_sha256": {
+    "crates/arch-aarch64/src/entry.S": "de049d937e736dde86476bc704c881d96a181899fc410c80fe90236fcb9b27ae",
+    "crates/arch-aarch64/src/mmu.rs": "f109836a3a5b15c0e6ac29f0c34f78ac0c0e11c85f2747cfa19592b72e62d469",
+    "crates/arch-aarch64/src/user.rs": "2c06af2f3d2f36c45ca1b830e73be802dd54a48114e551772b74fc8e659ee2ef",
+    "crates/kernel-core/src/control_plane/pie_image_v0199.rs": "c284f6d017c134843f4592760271b23d7971081e5a6c2cf695c6a4aa7282b04e",
+    "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs": "794a04ea45c8d07df938e6987e9adeab0d5d9fd2cce1b227e1780ee3ecd85b07",
+    "crates/kernel-core/src/control_plane/pie_image_v0199/placement/geometry_tests.rs": "a42fd2bc318ebae7916d85660a08e2051e8736756a860fae1bcafbb19c3b4c0a",
+    "crates/kernel-core/src/frame_meta_v0199.rs": "5aa9338d6d174e587d7b742bc935334c65d51b137b3052db04f3caf7a7eebc29",
+    "crates/kernel-core/src/security/memory.rs": "30a45a614ce5fdd0ef6b0cb560afa136b8b0a2e6eb71729ed28a55b49664bc16",
+    "crates/kernel-core/src/security/memory/table_budget.rs": "54c9ac45c7971887af478ef86d96a0356502eacbd8a14374c5a803bc9283f0b6",
+    "crates/kernel-core/src/security/memory/table_budget/tests.rs": "921392bf6ab80670435bda42e072bf97da1586bee68ce6404b968756039d866d",
+    "crates/kernel-core/src/security/memory/virtual_ranges.rs": "ad5d90b381fe4e9af50fd180fab5f43a401246c04a6f957bdb170e98ebefe609",
+    "crates/kernel-core/src/security/startup_catalog_v0199.rs": "913d7616b0c69fb356282891fd27248182f3e84fefd5cbaf27d51aa98a47b2fb",
+    "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs": "7f47ec8e90e46b1e59c7452e3cbf2103eda33d07fe6847558504891d6fad5101",
+    "kernel/Cargo.toml": "fd3d2cc13a5309985c8fea399b3fca46a1f05f6166ef0d63d90775a5847e165e",
+    "kernel/src/arch/aarch64/copy_window.rs": "7031776074a2f999eb5c2863a302e3f8c2902042c1b3e5b96cb87c074b9d9115",
+    "kernel/src/arch/aarch64/mod.rs": "e87a23827b42101e5c805e632f11135d99a4b3cdf669cee8f48fb620b243c255",
+    "kernel/src/arch/aarch64/production/frames.rs": "9fcd7870bca84ba1c120b99a55c723a0a7129719fd46bc7d13cdac65ef943b86",
+    "kernel/src/arch/aarch64/production/signed_business.rs": "f98843464edf1afde20608fd77f1d9c818ddf2f162e1c1017312f0f6e51909b1",
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": "bc20c8fc7900109e7b4c8350366fea6ac85ce645cfbe43d3b7589d8980d72bd9",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "4b1e9210702beda01d789e786e30c08aee1ff4b01f056a7022187b7886e7e103",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": "52975dca68f2c8e47c99ddb094e76bfb5e705a4a643a271374d17aaa2b8b7a4e",
+    "kernel/src/arch/aarch64/table_window.rs": "0e57dc60a4bf5dd300cfd533aa7b798688c851c80d71c1eb2c7f00f4f87d1321",
+    "ports/chromium/sandbox_profiles.json": "86b0ac4d9d8a4aa1c46d81d0494a7af5cb14f6b75b5c5c9cc3695ee960474d51",
+    "ports/chromium/upstream.lock.json": "360bc5540050558acd61965fcdf2004383d939527dc757e0fd6d79602f32b7f1",
+    "tests/host/chromium_native_vm_harness.rs.in": "37803b671faa4de3d7a6fc2e293bc258522d832008d565cce65db64a73475b92",
+    "tests/host/chromium_page_tables_harness.rs.in": "b9437be1e41664a6494f15b9f86220a184c01fbba22310985e0052f53ace3d03",
+    "tests/host/test_chromium_native_vm.py": "5af89c40289a7599ff02304b83ed132b24ca86d6e494b48275f2287991710edb",
+    "tests/host/test_chromium_page_tables.py": "d891e4e0c207daacb32dbe634ae9454acbb038b640d3ed1dd40aa037e26c975b",
+    "tools/chromium_va_layout.py": "6c44b9526c99b505d11eb8d1913d00e7b0181a43c73038078fba3fe41e171f88"
+  },
+  "raw_evidence": {
+    "path": "raw-evidence.zip",
+    "bytes": 601613,
+    "sha256": "37314b7bf3462bd39be5ba40d6a597f07c6bd6c236559ac243315a030778a75d",
+    "member_count": 144
+  },
+  "publication_binding": "Exact commit/tree and CI results are recorded after publication in the delivery receipt; this document does not self-reference its commit."
+}

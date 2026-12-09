@@ -164,9 +164,9 @@ unsafe fn enter_inner(context: &mut Context, root: u64, restore_fp: bool, invali
         if invalidate {
             asm!("dsb ishst","msr ttbr0_el1, {root}","mrs x9, tcr_el1","bic x9, x9, #0x80","msr tcr_el1, x9","isb","tlbi vmalle1is","dsb ish","isb",root=in(reg)root,out("x9")_);
         } else {
-            // The caller supplies a boot-unique ASID for an immutable root.
-            // EPD0 still gates low walks before and after this entry; no
-            // mapping can be reclaimed before the later ordinary TLBI.
+            // The caller supplies a boot-unique ASID and completes the
+            // selected entry's mapping publication/retirement obligations.
+            // EPD0 gates low walks, not already-cached translations.
             asm!("dsb ishst","msr ttbr0_el1, {root}","mrs x9, tcr_el1","bic x9, x9, #0x80","msr tcr_el1, x9","isb",root=in(reg)root,out("x9")_);
         }
         cyxia_enter_user(
@@ -229,6 +229,29 @@ pub unsafe fn enter_immutable(context: &mut Context, root: u64, asid: u8) {
 /// complete an architectural inner-shareable TLBI with DSB/ISB, then scrub.
 /// This call does not itself prove retirement or DMA quiescence.
 pub unsafe fn enter_pinned_until_retired(context: &mut Context, root: u64, asid: u8) {
+    assert!(asid != 0 && root >> 48 == 0 && root.is_multiple_of(4096));
+    #[cfg(feature = "software-pan")]
+    assert!(asid < FIRST_DYNAMIC_ASID && root != 0);
+    unsafe { enter_inner(context, root | (u64::from(asid) << 48), true, false) };
+}
+
+/// Enter a private root whose exclusive owner may update mappings while it
+/// is stopped in EL1. The ASID is reserved for this root until final retirement.
+///
+/// # Safety
+/// The caller owns the stopped context and all reachable table/frame lifetime
+/// obligations. No other CPU or context may run this root while its owner
+/// changes descriptors. Every user leaf is non-global, the root and ASID are
+/// boot-unique, and all reachable frames remain held throughout this entry.
+/// Before reentry, every update must complete its required publication or
+/// break-before-make and architectural TLB/walk-cache invalidation. Temporary
+/// writable table/copy windows and their edit leases must already be closed.
+/// Before reclaiming a table, disconnect its parent and complete the relevant
+/// inner-shareable invalidation with DSB/ISB; retain ownership until all real
+/// mapping, pin, DMA and sharing obligations have ended. Final retirement must
+/// disconnect the root and invalidate the ASID before any protected reuse.
+/// This entry does not perform or certify those owner-specific operations.
+pub unsafe fn enter_owned_until_retired(context: &mut Context, root: u64, asid: u8) {
     assert!(asid != 0 && root >> 48 == 0 && root.is_multiple_of(4096));
     #[cfg(feature = "software-pan")]
     assert!(asid < FIRST_DYNAMIC_ASID && root != 0);

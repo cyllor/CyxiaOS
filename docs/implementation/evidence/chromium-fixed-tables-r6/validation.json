@@ -1,0 +1,319 @@
+{
+  "schema_version": 1,
+  "kind": "CHROMIUM_NATIVE_FIXED_TABLE_SEALING_AND_WINDOW_ANCESTRY_INCREMENT",
+  "date": "2026-12-08",
+  "design_baseline": "v0.30.3",
+  "base_commit": "68704c9e21a9e4c402197640db5721ba61c47c23",
+  "scope": {
+    "signed_business_fixed_tables_per_backing": 5,
+    "families": [
+      "business_cpu1_2_3",
+      "task_services_child_if_enabled",
+      "file_owner_if_enabled"
+    ],
+    "static_provenance": "CANONICAL_REGISTERED_CLASS_EXACT_UNOWNED_PERMANENT_ROW",
+    "ordinary_handle_or_pin_forged": false,
+    "frame_meta_bytes": 40,
+    "all_supported_aliases_sealed": true,
+    "fixed_pages_remain_permanent": true,
+    "root_runtime_writes": "STRICT_STATIC_ENTRY_WINDOW",
+    "window_ancestor_aliases": "ROOT_AND_L2_RO_NX_L3_REMAINS_RW_NX",
+    "default_anonymous_bytes": 2097152,
+    "trial_anonymous_bytes": 2147483648,
+    "trial_feature": "v0303-vm-table-trial",
+    "max_vm_grant_pages": 8,
+    "fixed_root_clear_max_entries": 512,
+    "all_kernel_page_tables_protected": "NOT_COMPLETE",
+    "window_l3_maintenance_protocol": "NOT_IMPLEMENTED",
+    "role_loader_fixed_tables_migrated": false,
+    "hardware_ro_fault_walk_tlb_evidence": "NOT_RUN",
+    "qemu_guest": "NOT_RUN",
+    "full_v8_chromium_target_build": "NOT_RUN",
+    "browser_execution": "NOT_RUN",
+    "formal_gate_status_changed": false
+  },
+  "checks": {
+    "r5_behavior_red": {
+      "tests": 2,
+      "compile_exit": 0,
+      "run_exit": 101,
+      "receipt": "red-r5-root/red-results.json"
+    },
+    "strict_static_page_core": {
+      "tests": 7,
+      "included_in_full_core_total": true,
+      "receipt": "core-static-green.json"
+    },
+    "table_and_window_host": {
+      "passed": 42,
+      "categories": {
+        "actual_window_predicates_and_entry": [
+          "machine::table_window::actual_context_predicate_rejects_asid_roots_a1_and_unmasked_daif",
+          "machine::table_window::actual_descriptor_predicate_checks_pool_alignment_and_last_entry",
+          "machine::table_window::actual_entry_compare_does_not_store_on_mismatch_and_alias_is_exact",
+          "machine::table_window::actual_static_and_dynamic_windows_have_disjoint_physical_domains"
+        ],
+        "actual_retry_and_entry_control_flow": [
+          "production::actual_enter_busy_and_closed_leave_active_context_and_el0_untouched",
+          "production::actual_fixed_ledger_callback_busy_is_returned_once_without_replay",
+          "production::actual_fixed_ledger_gate_retries_only_before_one_operation_runs"
+        ],
+        "actual_dual_alias_methods": [
+          "production::actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias"
+        ],
+        "canonical_dynamic_tables_budget_and_root_integration": [
+          "production::actual_pin_is_held_inside_window_and_released_after_both_results",
+          "production::admission_denial_leaves_both_new_and_existing_paths_and_budget_unchanged",
+          "production::data_and_tables_share_one_atomic_physical_batch_and_only_tables_charge",
+          "production::denied_detached_prelink_window_reclaims_all_table_charges",
+          "production::eager_retained_pages_keep_empty_paths_until_real_claim_is_released",
+          "production::empty_prepare_and_reads_allocate_no_dynamic_tables",
+          "production::every_initial_table_zero_failure_cleans_full_table_and_data_batch",
+          "production::failed_static_root_publication_releases_only_temporary_mapping_and_keeps_custody",
+          "production::fault_levels_and_region_edges_match_actual_missing_path",
+          "production::fixed_subjects_share_one_parent_limit_without_double_physical_charge",
+          "production::insufficient_budget_refuses_complete_four_page_path_before_reservation",
+          "production::live_context_and_cpu0_closed_abort_finish_existing_obligations",
+          "production::live_parent_refs_and_foreign_ledger_fence_table_custody",
+          "production::missing_paths_are_distinct_from_corrupt_parent_or_writable_alias",
+          "production::nonaligned_base_uses_absolute_va_level_indices",
+          "production::owner_root_subject_and_budget_registration_are_exact",
+          "production::prune_reclaims_only_empty_sibling_then_last_leaf_and_middle",
+          "production::r6_root_parent_publication_must_use_protected_window",
+          "production::r6_rw_root_must_be_refused_before_dynamic_tables_prepare",
+          "production::retire_records_parent_unlink_and_asid_before_each_physical_reclaim",
+          "production::same_owner_crosses_l3_l2_and_charges_only_missing_real_tables",
+          "production::three_physical_frames_cannot_partially_publish_a_four_table_path"
+        ],
+        "complete_shared_window_path": [
+          "production::actual_window_path_rejects_wrong_parent_links_and_physical_geometry",
+          "production::actual_window_path_requires_both_ro_ancestors_and_exact_rw_control_leaf"
+        ],
+        "complete_fixed_tables_and_static_provenance": [
+          "production::fixed_all_business_cpus_and_file_generation_bind_entry_and_closed_cleanup",
+          "production::fixed_layout_proofs_and_five_page_alias_batch_use_actual_production",
+          "production::fixed_prepare_checks_each_member_alias_and_zero_page_before_writes",
+          "production::fixed_prepare_needs_explicit_arena_class_not_permanent_reservation_alone",
+          "production::fixed_seal_rechecks_last_alias_and_provenance_before_any_bbm",
+          "production::fixed_whitelist_and_binding_reject_arbitrary_registered_arena_pages",
+          "production::static_clear_failure_keeps_cleanup_debt_and_completes_asid_before_return",
+          "production::static_clear_uses_two_windows_then_asid_and_copied_token_cannot_enter",
+          "production::static_root_editor_keeps_provenance_and_revokes_on_callback_error",
+          "production::static_root_revalidates_foreign_ledger_dma_and_either_alias_before_window"
+        ]
+      },
+      "receipt": "final-host/actual/receipt.json"
+    },
+    "vm_method_host": {
+      "passed": 44,
+      "production_method_tests": 28,
+      "repeated_core_tests": 16,
+      "prepare_and_fixed_seal_executed": false,
+      "receipt": "final-vm/actual/receipt.json"
+    },
+    "runtime_negative_controls": {
+      "tests": 6,
+      "compile_exit": 0,
+      "run_exit": 101,
+      "receipt_index": "final-host-and-vm-index.json"
+    },
+    "compile_negative_controls": {
+      "tests": 3,
+      "compile_exit": 1,
+      "run_exit": null,
+      "diagnostics": [
+        "lifetime may not live long enough",
+        "E0500 closure requires unique access"
+      ]
+    },
+    "python_host_drivers": {
+      "passed": 11,
+      "not_added_to_rust_total": true
+    },
+    "kernel_core": {
+      "passed": 1062,
+      "failed": 0,
+      "existing_ignored": 1,
+      "receipt": "kernel-core.json"
+    },
+    "mmu": {
+      "passed": 3,
+      "receipt": "mmu.json"
+    },
+    "source_layout_wiring": {
+      "passed": 97,
+      "receipt": "source-wiring.json"
+    },
+    "native_compile": {
+      "successful_configurations": 6,
+      "names": [
+        "default",
+        "diagnostic",
+        "catalog",
+        "trial",
+        "kaslr",
+        "static"
+      ],
+      "actual_cfg_features_verified": true,
+      "production_inputs_unchanged": true,
+      "receipt": "native-matrix.json"
+    },
+    "kaslr_compile_red": {
+      "exit_code": 101,
+      "reason": "boot_halt local symbol unresolved across Rust CGUs",
+      "receipt": "kaslr-preflight.json",
+      "fix": "global hidden boot_halt",
+      "green_receipt": "kaslr-build.json"
+    },
+    "compile_fixture": {
+      "authority": "COMPILE_ONLY_NOT_BOOT_AUTHORIZED",
+      "base_signatures_verified": 3,
+      "task_signatures_verified": 4,
+      "task_file_owner_signatures_verified": 5,
+      "boot_authorized": false,
+      "disk_created": false,
+      "lifecycle_signature_created": false
+    },
+    "layouts": {
+      "reference_sources": 26,
+      "both_exit": 2,
+      "status": "BLOCKED_NATIVE_RUNTIME",
+      "native_ready": false
+    },
+    "design_sync": {
+      "checks_passed": true,
+      "self_tests": 17,
+      "receipt": "design-sync-check.json"
+    },
+    "format": {
+      "cargo_fmt": true,
+      "git_diff_check": true
+    },
+    "independent_implementation_reviews": {
+      "receipts": [
+        "review-window-and-callers.md",
+        "review-owner-and-tests.md"
+      ],
+      "formal_cyxaudit": false
+    }
+  },
+  "input_evidence": {
+    "host_receipts": 11,
+    "host_input_paths": 273,
+    "all_inputs_match_current_sources": true,
+    "host_receipts_inputs_unchanged": true
+  },
+  "sources": {
+    "crates/arch-aarch64/src/entry.S": {
+      "bytes": 6161,
+      "sha256": "74a8fd52b3f4f9dc3d653bbdce509e6159950f75ec2ee3a7592a493028ca170a"
+    },
+    "crates/arch-aarch64/src/user.rs": {
+      "bytes": 14311,
+      "sha256": "2c06af2f3d2f36c45ca1b830e73be802dd54a48114e551772b74fc8e659ee2ef"
+    },
+    "crates/kernel-core/src/control_plane/pie_image_v0199.rs": {
+      "bytes": 32698,
+      "sha256": "c284f6d017c134843f4592760271b23d7971081e5a6c2cf695c6a4aa7282b04e"
+    },
+    "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs": {
+      "bytes": 8848,
+      "sha256": "794a04ea45c8d07df938e6987e9adeab0d5d9fd2cce1b227e1780ee3ecd85b07"
+    },
+    "crates/kernel-core/src/frame_meta_v0199.rs": {
+      "bytes": 127474,
+      "sha256": "b48a29d4c5674cc4a6d0a1fc3eda020541ed29f1452b49d3439828fc4555eb52"
+    },
+    "crates/kernel-core/src/frame_meta_v0199/dma.rs": {
+      "bytes": 5983,
+      "sha256": "f4b28bd2c3b77b58300ccde6f336f8b6e1f73debccecf3bf899f519775e8e9c5"
+    },
+    "crates/kernel-core/src/frame_meta_v0199/runtime_pool.rs": {
+      "bytes": 12807,
+      "sha256": "dfff5ee393fbf13368ccc6789a9fce15dcb6f4ffee919d7c5fdb1ec90e58b122"
+    },
+    "crates/kernel-core/src/frame_meta_v0199/static_pages.rs": {
+      "bytes": 9911,
+      "sha256": "331fba9cfd21872cb116ef294b0a37c0382d4214267f6bf2f493a9e21703ea19"
+    },
+    "crates/kernel-core/src/security/memory.rs": {
+      "bytes": 53753,
+      "sha256": "30a45a614ce5fdd0ef6b0cb560afa136b8b0a2e6eb71729ed28a55b49664bc16"
+    },
+    "crates/kernel-core/src/security/memory/table_budget.rs": {
+      "bytes": 8061,
+      "sha256": "54c9ac45c7971887af478ef86d96a0356502eacbd8a14374c5a803bc9283f0b6"
+    },
+    "crates/kernel-core/src/security/memory/virtual_ranges.rs": {
+      "bytes": 11505,
+      "sha256": "ad5d90b381fe4e9af50fd180fab5f43a401246c04a6f957bdb170e98ebefe609"
+    },
+    "crates/kernel-core/src/security/startup_catalog_v0199.rs": {
+      "bytes": 18460,
+      "sha256": "913d7616b0c69fb356282891fd27248182f3e84fefd5cbaf27d51aa98a47b2fb"
+    },
+    "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs": {
+      "bytes": 5915,
+      "sha256": "7f47ec8e90e46b1e59c7452e3cbf2103eda33d07fe6847558504891d6fad5101"
+    },
+    "kernel/Cargo.toml": {
+      "bytes": 13772,
+      "sha256": "fd3d2cc13a5309985c8fea399b3fca46a1f05f6166ef0d63d90775a5847e165e"
+    },
+    "kernel/src/arch/aarch64/copy_window.rs": {
+      "bytes": 10063,
+      "sha256": "c858f2f3b412eaaa26156016bc67833df8cd8160e8d8c95b99634663b1750e65"
+    },
+    "kernel/src/arch/aarch64/kernel_address.rs": {
+      "bytes": 4581,
+      "sha256": "1fed8f256b0375705542eb0eef5dcb4ea50c696db75d605065715d09851a9e1b"
+    },
+    "kernel/src/arch/aarch64/mod.rs": {
+      "bytes": 4655,
+      "sha256": "9225f1fe106827f03fb8ea47364ca0285588afa6c6da8488b5026ab60bd7b14d"
+    },
+    "kernel/src/arch/aarch64/production/frames.rs": {
+      "bytes": 16012,
+      "sha256": "c3c301472e993dae47837fc847e13d41f5bbdd76be3398367e76e64b80d18365"
+    },
+    "kernel/src/arch/aarch64/production/signed_business.rs": {
+      "bytes": 48580,
+      "sha256": "0c298dae463c24ab77fa73d43d27ec729a5d3dbb011dfafedd922e753d6655ed"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/file_owner.rs": {
+      "bytes": 18491,
+      "sha256": "cf2f8460e02b55e1c0390d60ddc9d16a00e0ef8965bfd6126479401fb83d451e"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs": {
+      "bytes": 12663,
+      "sha256": "5311b4bbb1b50f9bf5e18a8b7e5122d20123d755c690da5cf81692964a34fd76"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+      "bytes": 34339,
+      "sha256": "9b38c952660f0f9c1d9dabc16c0c4e826dd4be2392adf475eff92fad82cf3bac"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+      "bytes": 42769,
+      "sha256": "ed8cff4c6d968fcef7797a5bed392578f7f30e607eff8ae4de2a3273c0bff806"
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": {
+      "bytes": 33482,
+      "sha256": "674c2049b5e90bbb4ada46be9b5b0397bb66920e34f96b79836bcc8859b4f069"
+    },
+    "kernel/src/arch/aarch64/table_window.rs": {
+      "bytes": 13054,
+      "sha256": "eca32707d0df1bd2bcd6c4fc0a4a98724c2f803ba8dae313d8aa16bf03d91e75"
+    },
+    "kernel/src/arch/aarch64/window_path.rs": {
+      "bytes": 5809,
+      "sha256": "8a268312702af89afcbc2c46deb87281fbb5d9bd133e4ed9720a3fcf333dda1c"
+    }
+  },
+  "raw_evidence": {
+    "path": "raw-evidence.zip",
+    "file_count_excluding_archive_manifest": 218,
+    "bytes": 819994,
+    "sha256": "01627e7651ee5620167886a1a7ed543c2b6b178abdd166321ef95f90f44b1f3e"
+  },
+  "publication_binding": "Exact published commit/tree and CI are recorded separately after the commit to avoid self-reference."
+}

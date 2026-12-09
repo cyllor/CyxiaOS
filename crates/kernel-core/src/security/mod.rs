@@ -34,6 +34,7 @@ pub mod memory;
 pub mod network;
 pub mod process;
 pub mod syscall;
+pub mod syscall_binding;
 pub mod syscall_v3;
 pub mod verdict_v4;
 
@@ -61,6 +62,8 @@ pub mod snapshot_service_v4;
 pub use file_media_unified_v1::request_store as snapshot_request_store_v1;
 
 pub mod ipc_receive_v3;
+
+pub mod linux_vm;
 
 pub mod file_structure_v1;
 

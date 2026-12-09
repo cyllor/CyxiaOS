@@ -1,0 +1,159 @@
+From: CyxiaOS source port
+Subject: [PATCH 2/2] v8: add an explicit small-VA sandbox candidate
+
+Applies after 0001 to V8 87d7094b57ea42ac78cc43b88db46808eca9829f.
+
+The default-off v8_cyxiaos_small_va_sandbox option selects the existing
+ARM64 ChromeOS dimensions without changing OS identity: a 128-GiB sandbox,
+two 64-GiB guards, and the existing typed-array access masks. The complete
+reservation remains 256 GiB; it cannot fit the current 192-GiB anonymous
+window. Native layout, sparse commitment, process isolation and JIT remain
+separate prerequisites, not implementation claims made by this patch.
+
+Require the strict full-reservation policy and shared pointer compression.
+Expose the layout macro to public headers, target consumers and cross-host
+snapshot generators using v8_current_cpu, while unrelated host V8 tools keep
+their upstream layout. Keep the strict runtime policy's host separation.
+
+The 39-bit userspace assumption is explicit. The actual allocator must still
+reserve the complete range and guards; no partial fallback is introduced.
+
+diff --git a/BUILD.gn b/BUILD.gn
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -408,6 +408,12 @@
+   # This policy does not provide the native process sandbox or JIT publisher.
+   # Sets -DV8_CYXIAOS_REQUIRE_SECURE_SANDBOX.
+   v8_cyxiaos_require_secure_sandbox = false
++
++  # Explicit SOURCE_PORT candidate for 39-bit userspace. Uses the upstream
++  # ARM64 ChromeOS 128-GiB sandbox and bounded typed-array access masks.
++  # The complete guarded reservation is 256 GiB, before other VM regions.
++  # This layout must also reach embedders and host snapshot generators.
++  v8_cyxiaos_small_va_sandbox = false
+ 
+   # Enable experimental hardware support for the V8 sandbox if available.
+   # Sets -DV8_ENABLE_SANDBOX_HARDWARE_SUPPORT
+@@ -920,6 +926,15 @@
+            (target_os == "linux" && target_cpu == "arm64" && v8_enable_sandbox),
+        "CyxiaOS sandbox policy requires Linux/arm64 with the V8 sandbox enabled")
+ 
++assert(!v8_cyxiaos_small_va_sandbox ||
++           (v8_cyxiaos_require_secure_sandbox && target_os == "linux" &&
++            target_cpu == "arm64" && v8_enable_sandbox &&
++            v8_enable_pointer_compression &&
++            v8_enable_pointer_compression_shared_cage &&
++            v8_enable_external_code_space),
++       "CyxiaOS small-VA sandbox requires the strict Linux/arm64 sandbox, " +
++           "shared pointer compression, and external code space")
++
+ assert(!v8_enable_memory_corruption_api || v8_enable_sandbox,
+        "The Memory Corruption API requires the sandbox")
+ 
+@@ -1141,6 +1156,7 @@
+   "V8_31BIT_SMIS_ON_64BIT_ARCH",
+   "V8_COMPRESS_ZONES",
+   "V8_ENABLE_SANDBOX",
++  "V8_CYXIAOS_SMALL_VA_SANDBOX",
+   "V8_DEPRECATION_WARNINGS",
+   "V8_DISALLOW_JS_IN_API_INTERRUPTS_IS_CHECKED",
+   "V8_IMMINENT_DEPRECATION_WARNINGS",
+@@ -1191,6 +1207,11 @@
+ }
+ if (v8_enable_sandbox) {
+   enabled_external_v8_defines += [ "V8_ENABLE_SANDBOX" ]
++}
++# The layout describes the generated ISA, including x64 host mksnapshot.
++# An unrelated host tool whose v8_current_cpu is x64 keeps the default layout.
++if (v8_cyxiaos_small_va_sandbox && v8_current_cpu == "arm64") {
++  enabled_external_v8_defines += [ "V8_CYXIAOS_SMALL_VA_SANDBOX" ]
+ }
+ if (v8_deprecation_warnings) {
+   enabled_external_v8_defines += [ "V8_DEPRECATION_WARNINGS" ]
+@@ -3714,6 +3735,8 @@
+     v8_enable_pointer_compression_shared_cage =
+         v8_enable_pointer_compression_shared_cage
+     v8_enable_sandbox = v8_enable_sandbox
++    v8_cyxiaos_small_va_sandbox =
++        v8_cyxiaos_small_va_sandbox && v8_current_cpu == "arm64"
+     v8_enable_short_builtin_calls = v8_enable_short_builtin_calls
+     v8_enable_v8_checks = v8_enable_v8_checks
+     v8_enable_memory_accounting_checks = v8_enable_memory_accounting_checks
+diff --git a/include/v8-internal.h b/include/v8-internal.h
+--- a/include/v8-internal.h
++++ b/include/v8-internal.h
+@@ -19,6 +19,17 @@
+ #include <type_traits>
+ 
+ #include "v8config.h"  // NOLINT(build/include_directory)
++
++#if defined(V8_CYXIAOS_SMALL_VA_SANDBOX)
++#if !defined(V8_ENABLE_SANDBOX) || !defined(V8_COMPRESS_POINTERS) || \
++    !defined(V8_COMPRESS_POINTERS_IN_SHARED_CAGE) || !V8_TARGET_ARCH_ARM64 || \
++    !defined(V8_TARGET_OS_LINUX) || defined(V8_TARGET_OS_ANDROID) || \
++    defined(V8_TARGET_OS_CHROMEOS) || defined(V8_TARGET_OS_FUCHSIA) || \
++    defined(V8_TARGET_OS_IOS) || defined(V8_TARGET_OS_MACOS) || \
++    defined(V8_TARGET_OS_WIN)
++#error "CyxiaOS small-VA sandbox requires Linux/arm64, sandbox, and shared pointer compression"
++#endif
++#endif
+ 
+ namespace v8 {
+ 
+@@ -218,7 +229,11 @@
+ #ifdef V8_ENABLE_SANDBOX
+ 
+ // Size of the sandbox, excluding the guard regions surrounding it.
+-#if defined(V8_TARGET_OS_ANDROID)
++#if defined(V8_CYXIAOS_SMALL_VA_SANDBOX)
++// Explicit candidate with the upstream ARM64 ChromeOS dimensions. This does
++// not change the target OS identity or authorize a native VA layout.
++constexpr size_t kSandboxSizeLog2 = 37;  // 128 GiB
++#elif defined(V8_TARGET_OS_ANDROID)
+ // On Android, most 64-bit devices seem to be configured with only 39 bits of
+ // virtual address space for userspace. As such, limit the sandbox to 128GB (a
+ // quarter of the total available address space).
+@@ -308,7 +323,11 @@
+               "The maximum allowed buffer size must not be larger than the "
+               "sandbox's guard regions");
+ 
+-#if defined(V8_TARGET_OS_ANDROID)
++#if defined(V8_CYXIAOS_SMALL_VA_SANDBOX)
++// Preserve both 64-GiB guards and enable the upstream typed-array access masks
++// below. Dropping the extra trailing guard without these masks is unsafe.
++constexpr size_t kAdditionalTrailingGuardRegionSize = 0;
++#elif defined(V8_TARGET_OS_ANDROID)
+ // On Android, we often won't have sufficient virtual address space available.
+ constexpr size_t kAdditionalTrailingGuardRegionSize = 0;
+ #elif defined(V8_TARGET_ARCH_ARM64) && defined(V8_TARGET_OS_CHROMEOS)
+@@ -327,6 +346,13 @@
+ 
+ constexpr bool kRequiresTypedArrayAccessMasks =
+     kAdditionalTrailingGuardRegionSize == 0;
++
++#if defined(V8_CYXIAOS_SMALL_VA_SANDBOX)
++static_assert(kRequiresTypedArrayAccessMasks);
++static_assert(kSandboxSize + 2 * kSandboxGuardRegionSize +
++                  kAdditionalTrailingGuardRegionSize ==
++              256ULL * GB);
++#endif
+ 
+ #endif  // V8_ENABLE_SANDBOX
+ 
+diff --git a/src/sandbox/sandbox.cc b/src/sandbox/sandbox.cc
+--- a/src/sandbox/sandbox.cc
++++ b/src/sandbox/sandbox.cc
+@@ -279,7 +279,12 @@
+   }
+ #endif  // V8_TARGET_ARCH_X64
+ 
+-#if defined(V8_TARGET_ARCH_ARM64) && defined(V8_TARGET_OS_ANDROID)
++#if defined(V8_CYXIAOS_SMALL_VA_SANDBOX)
++  // Explicit profile assumption: 39 userspace bits after the split below.
++  // Full allocation and guard checks still decide admission; this does not
++  // claim that the native backend or its anonymous window supports the layout.
++  hardware_virtual_address_bits = 40;
++#elif defined(V8_TARGET_ARCH_ARM64) && defined(V8_TARGET_OS_ANDROID)
+   // On Arm64 Android assume a 40-bit virtual address space (39 bits for
+   // userspace and kernel each) as that appears to be the most common
+   // configuration and there seems to be no easy way to retrieve the actual

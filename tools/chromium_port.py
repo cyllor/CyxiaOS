@@ -1,0 +1,543 @@
+#!/usr/bin/env python3
+"""Prepare a pinned Chromium/V8 source slice; never execute its build scripts.
+
+All commands are offline except the explicitly selected fetch-slice command.
+A prepared slice is neither a complete Chromium checkout nor a target build.
+build-plan emits reviewable GN/Ninja commands without executing them.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import base64
+import concurrent.futures
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from urllib.parse import unquote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+if __package__:
+    from . import chromium_va_layout as va_layout
+else:
+    import chromium_va_layout as va_layout
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_LOCK = ROOT / "ports/chromium/upstream.lock.json"
+MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_SLICE_BYTES = 64 * 1024 * 1024
+MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+REPOSITORIES = {"chromium": "chromium/src", "v8": "v8/v8"}
+GITHUB_MIRRORS = {"chromium": "chromium/chromium", "v8": "v8/v8"}
+
+
+class PortError(ValueError):
+    """The requested source preparation contract cannot be satisfied."""
+
+
+def require(condition, message):
+    if not condition:
+        raise PortError(message)
+
+
+def sha256(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def unique_object(pairs):
+    result = {}
+    for name, value in pairs:
+        require(name not in result, "Duplicate JSON key: " + name)
+        result[name] = value
+    return result
+
+
+def digest_value(value, size=64):
+    require(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{" + str(size) + r"}", value),
+            "Invalid fixed digest/commit")
+    return value
+
+
+def relative_path(value):
+    require(isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_./+\-]+", value),
+            "Invalid relative source path")
+    path = PurePosixPath(value)
+    require(not path.is_absolute() and value == path.as_posix()
+            and all(part not in ("", ".", "..") for part in value.split("/")),
+            "Source path escapes its declared root")
+    return path
+
+
+def checked_file(root, relative, limit=MAX_FILE_BYTES):
+    root, relative = Path(root), relative_path(relative)
+    require(root.is_dir() and not root.is_symlink(), "Source root must be a real directory")
+    current = root
+    for part in relative.parts:
+        current = current / part
+        require(not current.is_symlink(), "Symlinks are not accepted: " + str(current))
+    require(current.is_file(), "Missing regular file: " + str(current))
+    require(stat.S_ISREG(current.stat().st_mode), "Not a regular file: " + str(current))
+    require(current.stat().st_size <= limit, "File exceeds source slice bound")
+    raw = current.read_bytes()
+    require(len(raw) <= limit, "File exceeds source slice bound")
+    return raw
+
+
+def read_json(root, relative):
+    raw = checked_file(root, relative, MAX_MANIFEST_BYTES)
+    try:
+        value = json.loads(raw, object_pairs_hook=unique_object)
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise PortError("Invalid JSON: " + str(relative)) from error
+    require(isinstance(value, dict), "Manifest must be a JSON object")
+    return value, raw
+
+
+def entry_key(entry):
+    require(isinstance(entry, dict), "Source entry must be an object")
+    repository = entry.get("repository")
+    require(repository in REPOSITORIES, "Unknown source repository")
+    return repository + "/" + str(relative_path(entry.get("path")))
+
+
+def validate_bytes(entry, raw, *, git_blob=False):
+    require(type(entry.get("bytes")) is int and 0 <= entry["bytes"] <= MAX_FILE_BYTES,
+            "Invalid source byte count")
+    require(len(raw) == entry["bytes"] and sha256(raw) == entry["sha256"],
+            "Source size/SHA256 mismatch: " + entry_key(entry))
+    if git_blob:
+        blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+        require(blob == entry["git_blob_sha"], "Git blob identity mismatch: " + entry_key(entry))
+
+
+def validate_patch_paths(raw, postimages):
+    """Keep Git application within the two-sided, already inventoried source files."""
+    try:
+        lines = raw.decode("utf-8").splitlines()
+    except UnicodeError as error:
+        raise PortError("The source patch must be UTF-8 text") from error
+    current, in_header, seen = None, False, set()
+    for line in lines:
+        if line.startswith("diff --git "):
+            fields = line.split()
+            require(len(fields) == 4 and fields[2].startswith("a/") and fields[3].startswith("b/"),
+                    "Unexpected Git patch path header")
+            before, after = fields[2][2:], fields[3][2:]
+            relative_path(before)
+            relative_path(after)
+            require(before == after and "v8/" + before in postimages and before not in seen,
+                    "Patch addresses an undeclared or renamed file")
+            current, in_header = before, True
+            seen.add(before)
+        elif line.startswith("@@"):
+            in_header = False
+        elif in_header:
+            require(not line.startswith(("rename ", "copy ", "new file ", "deleted file ", "GIT binary patch")),
+                    "Only text changes to declared existing files are supported")
+            if line.startswith(("--- ", "+++ ")):
+                prefix = "a/" if line.startswith("--- ") else "b/"
+                require(line[4:] == prefix + current, "Patch content header differs from declared file")
+    require(seen, "Patch contains no declared Git text changes")
+
+
+@dataclass
+class Contract:
+    path: Path
+    lock: dict
+    lock_sha256: str
+    inventory: dict
+    inventory_sha256: str
+    entries: dict
+    postimages: dict
+    patches: list
+
+
+def load_contract(lock_path=DEFAULT_LOCK):
+    path = Path(lock_path).absolute()
+    lock, lock_raw = read_json(path.parent, path.name)
+    require(lock.get("schema_version") == 1 and lock.get("port_kind") == "SOURCE_PORT",
+            "Expected Chromium SOURCE_PORT lock schema 1")
+    require(lock.get("target", {}).get("os") == "linux"
+            and lock.get("target", {}).get("cpu") == "arm64", "Expected AArch64 Linux-persona source port")
+    if "sandbox_profiles" in lock:
+        profiles = lock["sandbox_profiles"]
+        require(isinstance(profiles, dict), "Sandbox profile reference must be an object")
+        relative_path(profiles.get("path"))
+        digest_value(profiles.get("sha256"))
+        for name in ("default_build_plan_profile", "experimental_profile"):
+            if name in profiles:
+                require(isinstance(profiles[name], str) and re.fullmatch(r"[a-z0-9-]+", profiles[name]),
+                        "Invalid sandbox profile selector: " + name)
+    for repository in REPOSITORIES:
+        digest_value(lock.get(repository, {}).get("commit"), 40)
+    inventory_ref = lock.get("source_inventory", {})
+    inventory_path = str(relative_path(inventory_ref.get("path")))
+    inventory, inventory_raw = read_json(path.parent, inventory_path)
+    digest_value(inventory_ref.get("sha256"))
+    require(sha256(inventory_raw) == inventory_ref["sha256"], "Source inventory SHA256 mismatch")
+    require(inventory.get("schema_version") == 1, "Unsupported source inventory schema")
+    raw_entries = inventory.get("entries")
+    require(isinstance(raw_entries, list) and 1 <= len(raw_entries) <= 256,
+            "Source inventory must contain 1..256 bounded files")
+    entries = {}
+    for entry in raw_entries:
+        key = entry_key(entry)
+        require(key not in entries, "Duplicate source entry: " + key)
+        require(entry.get("commit") == lock[entry["repository"]]["commit"],
+                "Source entry commit differs from upstream lock: " + key)
+        digest_value(entry.get("sha256"))
+        digest_value(entry.get("git_blob_sha"), 40)
+        require(type(entry.get("bytes")) is int and 0 <= entry["bytes"] <= MAX_FILE_BYTES,
+                "Invalid source byte count")
+        expected_url = ("https://chromium.googlesource.com/" + REPOSITORIES[entry["repository"]]
+                        + "/+/" + entry["commit"] + "/" + entry["path"])
+        require(entry.get("source_url") in (expected_url, expected_url + "?format=TEXT"),
+                "Source URL is not bound to its fixed commit/path")
+        if "mirror_url" in entry:
+            expected_mirror = ("https://github.com/" + GITHUB_MIRRORS[entry["repository"]]
+                               + "/blob/" + entry["commit"] + "/" + entry["path"])
+            require(isinstance(entry["mirror_url"], str) and unquote(entry["mirror_url"]) == expected_mirror,
+                    "Mirror URL is not bound to the same fixed commit/path")
+        entries[key] = entry
+    require(sum(entry["bytes"] for entry in entries.values()) <= MAX_SLICE_BYTES,
+            "Source slice exceeds 64 MiB")
+    require("chromium/DEPS" in entries, "Chromium DEPS must be present in the source slice")
+    require(entries["chromium/DEPS"]["sha256"] == lock["chromium"].get("deps_sha256"),
+            "Chromium DEPS differs from the upstream lock")
+    postimages = {}
+    for entry in inventory.get("postimages", []):
+        key = entry_key(entry)
+        require(key in entries and key not in postimages, "Unknown or duplicate patch postimage: " + key)
+        digest_value(entry.get("sha256"))
+        require(type(entry.get("bytes")) is int and 0 <= entry["bytes"] <= MAX_FILE_BYTES,
+                "Invalid patch postimage size")
+        postimages[key] = entry
+    patches = []
+    for patch in lock["v8"].get("patches", []):
+        require(isinstance(patch, dict) and patch.get("strip") == 1,
+                "This V8 patch series requires explicit strip=1")
+        name = str(relative_path(patch.get("path")))
+        digest_value(patch.get("sha256"))
+        raw = checked_file(path.parent, name)
+        require(sha256(raw) == patch["sha256"], "Patch SHA256 mismatch: " + name)
+        validate_patch_paths(raw, postimages)
+        patches.append({**patch, "raw": raw})
+    require(patches and postimages, "The bounded port requires a patch and fixed postimages")
+    return Contract(path, lock, sha256(lock_raw), inventory, sha256(inventory_raw), entries, postimages, patches)
+
+
+def slice_files(root):
+    root = Path(root)
+    require(root.is_dir() and not root.is_symlink(), "Source root must be a real directory")
+    result = set()
+    for path in root.rglob("*"):
+        require(not path.is_symlink(), "Symlink in source slice: " + str(path))
+        if path.is_file():
+            result.add(path.relative_to(root).as_posix())
+        else:
+            require(path.is_dir(), "Special file in source slice: " + str(path))
+    return result
+
+
+def source_bytes(contract, source_root):
+    require(slice_files(source_root) == set(contract.entries),
+            "Source slice is incomplete or contains unexpected files; use a dedicated slice directory")
+    result = {}
+    for key, entry in contract.entries.items():
+        raw = checked_file(source_root, key)
+        validate_bytes(entry, raw, git_blob=True)
+        result[key] = raw
+    # DEPS is Python-shaped data. Parse syntax only: never exec/eval it, resolve
+    # Var(), or import any upstream module. A self-consistent file hash cannot
+    # substitute for checking the Chromium-to-V8 dependency relationship.
+    try:
+        deps = ast.parse(result["chromium/DEPS"].decode("utf-8"), filename="fixed Chromium DEPS")
+    except (SyntaxError, UnicodeError) as error:
+        raise PortError("Fixed Chromium DEPS is not valid Python source data") from error
+    revisions = []
+    for node in ast.walk(deps):
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if isinstance(key, ast.Constant) and key.value == "v8_revision":
+                    require(isinstance(value, ast.Constant) and isinstance(value.value, str),
+                            "DEPS v8_revision must be a literal fixed commit")
+                    revisions.append(value.value)
+    require(revisions == [contract.lock["v8"]["commit"]],
+            "Chromium DEPS must contain exactly one v8_revision matching the locked V8 commit")
+    return result
+
+
+def base_report(contract, status):
+    return {
+        "schema_version": 1, "status": status, "port_kind": "SOURCE_PORT",
+        "chromium_commit": contract.lock["chromium"]["commit"],
+        "v8_commit": contract.lock["v8"]["commit"],
+        "source_lock_sha256": contract.lock_sha256,
+        "source_inventory_sha256": contract.inventory_sha256,
+        "full_chromium_checkout": False, "target_built": False,
+        "guest_execution": False, "native_sandbox_validated": False,
+    }
+
+
+def verify_slice(contract, source_root):
+    files = source_bytes(contract, source_root)
+    return {**base_report(contract, "SOURCE_SLICE_VERIFIED_NOT_BUILT"),
+            "source_root": str(Path(source_root).absolute()), "file_count": len(files),
+            "source_bytes": sum(map(len, files.values())), "network": False}
+
+
+def new_stage(output, source_root=None):
+    output = Path(output).absolute()
+    require(not output.exists() and not output.is_symlink(), "Output must be a fresh path: " + str(output))
+    require(not any(parent.is_symlink() for parent in output.parents),
+            "Output ancestors cannot be symlinks")
+    if source_root is not None:
+        require(not output.resolve().is_relative_to(Path(source_root).resolve()),
+                "Output cannot be inside input source slice")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    require(not output.parent.is_symlink(), "Output parent cannot be a symlink")
+    require(shutil.disk_usage(output.parent).free >= 2 * MAX_SLICE_BYTES,
+            "At least 128 MiB free space is required for bounded source preparation")
+    return output, Path(tempfile.mkdtemp(prefix=".chromium-slice-", dir=output.parent))
+
+
+def publish(stage, output, report):
+    (stage / "receipt.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    require(not output.exists() and not output.is_symlink(), "Output appeared during preparation")
+    stage.rename(output)
+    return report
+
+
+def git_environment():
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1", GIT_ATTR_NOSYSTEM="1")
+    return env
+
+
+def prepare_slice(contract, source_root, output):
+    files = source_bytes(contract, source_root)
+    git = shutil.which("git")
+    require(git is not None, "git is required to apply the fixed V8 patch")
+    output, stage = new_stage(output, source_root)
+    try:
+        tree = stage / "source"
+        for key, raw in files.items():
+            target = tree / key
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+        applied = []
+        # Git otherwise discovers the enclosing CyxiaOS worktree and can silently
+        # skip paths outside the caller's repository prefix, even with --no-index.
+        patch_env = {**git_environment(), "GIT_CEILING_DIRECTORIES": str(stage)}
+        for index, patch in enumerate(contract.patches):
+            patch_file = stage / ("patch-" + str(index) + ".diff")
+            patch_file.write_bytes(patch["raw"])
+            common = [git, "-c", "core.hooksPath=" + os.devnull,
+                      "apply", "--no-index", "--whitespace=error-all", "-p1"]
+            for extra in (["--check"], []):
+                completed = subprocess.run([*common, *extra, str(patch_file)], cwd=tree / "v8",
+                                           env=patch_env, capture_output=True, text=True, timeout=30)
+                require(completed.returncode == 0, "Fixed patch application failed: " + completed.stderr.strip())
+            patch_file.unlink()
+            applied.append({"path": patch["path"], "sha256": patch["sha256"]})
+        require(slice_files(tree) == set(contract.entries), "Patch changed the declared source file closure")
+        outputs = []
+        for key, original in contract.entries.items():
+            expected = contract.postimages.get(key, original)
+            raw = checked_file(tree, key)
+            validate_bytes(expected, raw)
+            outputs.append({"path": key, "bytes": len(raw), "sha256": sha256(raw)})
+        report = {**base_report(contract, "SOURCE_SLICE_PREPARED_NOT_BUILT"),
+                  "source_root": str(output / "source"), "network": False,
+                  "file_count": len(files), "patches": applied, "outputs": outputs}
+        return publish(stage, output, report)
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)
+
+
+class FixedHTTPSRedirects(HTTPRedirectHandler):
+    def __init__(self, hostname="chromium.googlesource.com"):
+        super().__init__()
+        self.hostname = hostname
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        parsed = urlsplit(new_url)
+        require(parsed.scheme == "https" and parsed.hostname == self.hostname
+                and not parsed.username and not parsed.password and not parsed.fragment,
+                "Source redirect left the fixed HTTPS origin")
+        return super().redirect_request(request, response, code, message, headers, new_url)
+
+
+def fetch_slice(contract, output, *, opener=None, source="gitiles"):
+    """Explicit bounded retrieval; a mirror is selected, never an implicit fallback."""
+    require(source in ("gitiles", "github-mirror"), "Unknown source origin")
+    output, stage = new_stage(output)
+
+    def download(item):
+        key, entry = item
+        if source == "gitiles":
+            url = entry["source_url"].split("?", 1)[0] + "?format=TEXT"
+            limit = 4 * ((entry["bytes"] + 2) // 3) + 4096
+        else:
+            require("mirror_url" in entry, "The selected source entry has no fixed mirror")
+            url = ("https://raw.githubusercontent.com/" + GITHUB_MIRRORS[entry["repository"]]
+                   + "/" + entry["commit"] + "/" + entry["path"])
+            limit = entry["bytes"]
+        client = opener or build_opener(FixedHTTPSRedirects(urlsplit(url).hostname))
+        with client.open(Request(url, headers={"User-Agent": "CyxiaOS-source-slice/1"}), timeout=30) as response:
+            raw = response.read(limit + 1)
+        require(len(raw) <= limit, "Source response exceeds fixed file bound")
+        if source == "gitiles":
+            try:
+                raw = base64.b64decode(b"".join(raw.split()), validate=True)
+            except ValueError as error:
+                raise PortError("Invalid Gitiles TEXT encoding") from error
+        validate_bytes(entry, raw, git_blob=True)
+        return key, raw, url
+
+    try:
+        urls = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
+            for key, raw, url in workers.map(download, contract.entries.items()):
+                target = stage / "source" / key
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(raw)
+                urls.append(url)
+        source_bytes(contract, stage / "source")
+        report = {**base_report(contract, "SOURCE_SLICE_FETCHED_NOT_BUILT"),
+                  "source_root": str(output / "source"), "network": True,
+                  "source_origin": source, "download_urls": urls,
+                  "source_code_executed": False, "file_count": len(contract.entries)}
+        return publish(stage, output, report)
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)
+
+
+def inventory(contract):
+    names = ("git", "clang", "clang++", "rustc", "cargo", "gn", "ninja", "qemu-system-aarch64")
+    return {**base_report(contract, "SOURCE_SLICE_INVENTORY_NOT_BUILT"), "network": False,
+            "tools": {name: shutil.which(name) for name in names},
+            "source_file_count": len(contract.entries),
+            "source_bytes": sum(entry["bytes"] for entry in contract.entries.values()),
+            "free_disk_bytes": shutil.disk_usage(ROOT).free}
+
+
+def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="ninja",
+               out_dir="out/CyxiaOSArm64", sandbox_profile=None):
+    """Emit real commands and explicit unmet prerequisites, without a build claim."""
+    missing = []
+    source = Path(chromium_src).absolute() if chromium_src else None
+    sdk = Path(sysroot).absolute() if sysroot else None
+    if source is None or not (source / ".git").exists():
+        missing.append("A complete Chromium checkout at the fixed commit; the prepared slice cannot be built")
+    else:
+        git = shutil.which("git")
+        if git:
+            head = subprocess.run([git, "-C", str(source), "rev-parse", "HEAD"],
+                                  env=git_environment(), capture_output=True, text=True, timeout=15)
+            if head.returncode or head.stdout.strip() != contract.lock["chromium"]["commit"]:
+                missing.append("Full Chromium checkout HEAD must match upstream.lock.json")
+        else:
+            missing.append("git is required to verify the complete checkout")
+    if sdk is None or not all((sdk / file).is_file() for file in ("usr/include/stdio.h", "usr/lib/libc.a")):
+        missing.append("Verified AArch64 CyxiaOS target sysroot and its build receipt")
+    for name, command in (("GN", gn), ("Ninja", ninja)):
+        if shutil.which(command) is None:
+            missing.append(name + " matching the pinned tool identity")
+    # These are release gates, not pretend successes inferred from a file/directory name.
+    missing.append("Complete fixed DEPS closure, target C++ runtime and toolchain verification")
+    if contract.lock.get("target", {}).get("native_runtime_state") != "VERIFIED":
+        missing.append("CyxiaOS native process sandbox, startup/IPC and executable-memory contracts remain UNBOUND")
+    missing.append("A native V8 address-space layout that admits the complete sandbox reservation")
+    selected = sandbox_profile or contract.lock.get("sandbox_profiles", {}).get(
+        "default_build_plan_profile", "upstream-linux-arm64")
+    layout = None
+    profile_args = {"v8_cyxiaos_small_va_sandbox": False}
+    if "sandbox_profiles" in contract.lock:
+        layout = va_layout.report(contract, selected)
+        profile_args = layout["gn_args"]
+        missing.extend("VA/runtime: " + reason for reason in layout["blockers"])
+    else:
+        require(selected == "upstream-linux-arm64", "This source lock has no selected sandbox profile")
+    args = {
+        "target_os": "linux", "target_cpu": "arm64", "is_debug": False,
+        "is_component_build": False, "is_clang": True, "use_lld": True,
+        "use_sysroot": True, "target_sysroot": str(sdk) if sdk else "/REQUIRED/CYXIAOS_AARCH64_SYSROOT",
+        "use_custom_libcxx": True, "use_ozone": True, "ozone_auto_platforms": False,
+        "ozone_platform": "x11", "ozone_platform_x11": True, "ozone_platform_wayland": False,
+        "ozone_platform_headless": False,
+        "v8_enable_sandbox": True, "v8_cyxiaos_require_secure_sandbox": True,
+        **profile_args,
+    }
+    gn_args = "\n".join(name + " = " + json.dumps(value) for name, value in args.items()) + "\n"
+    return {**base_report(contract, "BUILD_PLAN_NOT_EXECUTED"),
+            "cwd": str(source) if source else "/REQUIRED/FULL_CHROMIUM_CHECKOUT",
+            "gn_args": gn_args, "commands": [[gn, "gen", out_dir, "--args=" + gn_args],
+                                               [ninja, "-C", out_dir, "content_shell"]],
+            "commands_executed": False, "ready_to_build": not missing,
+            "sandbox_profile": selected, "layout_check": layout,
+            "missing_prerequisites": missing,
+            "execution_note": "This plan does not grant native execution or sandbox acceptance."}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("inventory", "verify", "fetch-slice", "prepare", "build-plan", "layout-check"))
+    parser.add_argument("--lock", type=Path, default=DEFAULT_LOCK)
+    parser.add_argument("--source-root", type=Path)
+    parser.add_argument("--output", type=Path, help="Fresh output directory for fetch-slice/prepare")
+    parser.add_argument("--source", choices=("gitiles", "github-mirror"), default="gitiles",
+                        help="Explicit origin for fetch-slice; no automatic mirror fallback")
+    parser.add_argument("--chromium-src", type=Path, help="Complete checkout for build-plan, not a source slice")
+    parser.add_argument("--sysroot", type=Path, help="Target sysroot root containing usr/include and usr/lib")
+    parser.add_argument("--gn", default="gn")
+    parser.add_argument("--ninja", default="ninja")
+    parser.add_argument("--out-dir", default="out/CyxiaOSArm64")
+    parser.add_argument("--sandbox-profile", help="Explicit source configuration; defaults to the locked upstream layout")
+    args = parser.parse_args(argv)
+    try:
+        contract = load_contract(args.lock)
+        if args.command in ("verify", "prepare"):
+            require(args.source_root is not None, "--source-root is required")
+        if args.command in ("prepare", "fetch-slice"):
+            require(args.output is not None, "--output must name a fresh directory")
+        if args.command == "inventory":
+            report = inventory(contract)
+        elif args.command == "verify":
+            report = verify_slice(contract, args.source_root)
+        elif args.command == "fetch-slice":
+            report = fetch_slice(contract, args.output, source=args.source)
+        elif args.command == "prepare":
+            report = prepare_slice(contract, args.source_root, args.output)
+        elif args.command == "layout-check":
+            selected = args.sandbox_profile or contract.lock.get("sandbox_profiles", {}).get(
+                "default_build_plan_profile", "upstream-linux-arm64")
+            report = va_layout.report(contract, selected)
+            report = {**base_report(contract, report["status"]), **report, "network": False}
+        else:
+            report = build_plan(contract, chromium_src=args.chromium_src, sysroot=args.sysroot,
+                                gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,
+                                sandbox_profile=args.sandbox_profile)
+        print(json.dumps(report, indent=2, sort_keys=True))
+        if args.command == "layout-check" and not report["native_ready"]:
+            return 2
+        return 0
+    except (PortError, va_layout.LayoutError, OSError, subprocess.SubprocessError) as error:
+        print("chromium-port: " + str(error), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

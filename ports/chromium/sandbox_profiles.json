@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "status": "EXPERIMENTAL_SOURCE_CONFIGURATION",
+  "selected_at": "2026-12-08",
+  "v8_commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+  "profiles": {
+    "upstream-linux-arm64": {
+      "gn_args": {
+        "v8_cyxiaos_small_va_sandbox": false
+      },
+      "dimensions": {
+        "sandbox_size_bytes": 1099511627776,
+        "guard_each_bytes": 68719476736,
+        "additional_trailing_guard_bytes": 240518168576,
+        "alignment_bytes": 4294967296,
+        "pointer_compression_cage_bytes": 4294967296,
+        "pointer_shift": 24,
+        "access_masks": false,
+        "full_reservation_bytes": 1477468749824
+      }
+    },
+    "cyxiaos-arm64-small-va": {
+      "gn_args": {
+        "v8_cyxiaos_small_va_sandbox": true
+      },
+      "dimensions": {
+        "sandbox_size_bytes": 137438953472,
+        "guard_each_bytes": 68719476736,
+        "additional_trailing_guard_bytes": 0,
+        "alignment_bytes": 4294967296,
+        "pointer_compression_cage_bytes": 4294967296,
+        "pointer_shift": 27,
+        "access_masks": true,
+        "full_reservation_bytes": 274877906944
+      }
+    }
+  },
+  "reference_backend": {
+    "id": "REF-A53-QEMU-4-current-signed-task",
+    "user_va_bits": 39,
+    "page_bytes": 4096,
+    "anonymous_placement_window": [
+      68719476736,
+      274877906944
+    ],
+    "excluded_windows": [
+      {
+        "owner": "image-placement",
+        "range": [
+          4294967296,
+          34359738368
+        ]
+      },
+      {
+        "owner": "stack-placement",
+        "range": [
+          412316860416,
+          481036337152
+        ]
+      }
+    ],
+    "current_backend": {
+      "aperture_bytes": 2097152,
+      "max_reserved_pages": 8,
+      "region_slots": 16,
+      "receipt_slots": 64,
+      "max_anonymous_committed_pages": 8,
+      "max_owned_page_set_pages": 8
+    },
+    "source_evidence": [
+      {
+        "path": "crates/arch-aarch64/src/entry.S",
+        "sha256": "b681c6343a57dff475f8722c475dba4a5dbcaa93e012fced65cc98063097e7b8"
+      },
+      {
+        "path": "crates/arch-aarch64/src/user.rs",
+        "sha256": "2c06af2f3d2f36c45ca1b830e73be802dd54a48114e551772b74fc8e659ee2ef"
+      },
+      {
+        "path": "crates/arch-aarch64/src/vectors.S",
+        "sha256": "23360a79a4d0d82481541dbcfd97ddfefbee17af274da4744b0b596eee396d59"
+      },
+      {
+        "path": "crates/kernel-core/src/control_plane/pie_image_v0199.rs",
+        "sha256": "c284f6d017c134843f4592760271b23d7971081e5a6c2cf695c6a4aa7282b04e"
+      },
+      {
+        "path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
+        "sha256": "cf9a19f9509f0b549c53004b49a8c11cc8aeaf624ffd7a717c71b6d7a34b4502"
+      },
+      {
+        "path": "crates/kernel-core/src/frame_meta_v0199.rs",
+        "sha256": "b48a29d4c5674cc4a6d0a1fc3eda020541ed29f1452b49d3439828fc4555eb52"
+      },
+      {
+        "path": "crates/kernel-core/src/frame_meta_v0199/dma.rs",
+        "sha256": "f4b28bd2c3b77b58300ccde6f336f8b6e1f73debccecf3bf899f519775e8e9c5"
+      },
+      {
+        "path": "crates/kernel-core/src/frame_meta_v0199/runtime_pool.rs",
+        "sha256": "dfff5ee393fbf13368ccc6789a9fce15dcb6f4ffee919d7c5fdb1ec90e58b122"
+      },
+      {
+        "path": "crates/kernel-core/src/frame_meta_v0199/static_pages.rs",
+        "sha256": "331fba9cfd21872cb116ef294b0a37c0382d4214267f6bf2f493a9e21703ea19"
+      },
+      {
+        "path": "crates/kernel-core/src/security/linux_vm.rs",
+        "sha256": "fbbd731bf2927350aea81ded113107dc91656158d4d138b7c6ae43f0a8a5afb3"
+      },
+      {
+        "path": "crates/kernel-core/src/security/memory.rs",
+        "sha256": "18c0a503ecbc240710e67016559dfaff0f79369ab744c3f912c3ac832034ee3d"
+      },
+      {
+        "path": "crates/kernel-core/src/security/memory/browser_layout.rs",
+        "sha256": "e4e16a06bbea8ab3de5bb1a2da77be2c2bc7704ce5f98d5efd9a8928e0553c1a"
+      },
+      {
+        "path": "crates/kernel-core/src/security/memory/table_budget.rs",
+        "sha256": "54c9ac45c7971887af478ef86d96a0356502eacbd8a14374c5a803bc9283f0b6"
+      },
+      {
+        "path": "crates/kernel-core/src/security/memory/virtual_ranges.rs",
+        "sha256": "8af1ff39f815a6f0861e6e54f4962f0cb6cfb3e74c38a6bb153b63c5c4fcfacf"
+      },
+      {
+        "path": "crates/kernel-core/src/security/memory/vm_budget.rs",
+        "sha256": "668f6b40a08a10c8a87a94b7e18507e30651fc7023486f9366e4d008e7ea7fb9"
+      },
+      {
+        "path": "crates/kernel-core/src/security/startup_catalog_v0199.rs",
+        "sha256": "913d7616b0c69fb356282891fd27248182f3e84fefd5cbaf27d51aa98a47b2fb"
+      },
+      {
+        "path": "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
+        "sha256": "7f47ec8e90e46b1e59c7452e3cbf2103eda33d07fe6847558504891d6fad5101"
+      },
+      {
+        "path": "kernel/Cargo.toml",
+        "sha256": "fa72af395605cd5f91427be14360c19e532fa4ad2e86c14004e244c8c00e32b6"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/copy_window.rs",
+        "sha256": "6dc780001ce1a35f2d25af64dbd7419406349afaa864fe8ce80f3c60ac0c2bd8"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/kernel_address.rs",
+        "sha256": "1fed8f256b0375705542eb0eef5dcb4ea50c696db75d605065715d09851a9e1b"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/mod.rs",
+        "sha256": "c7d46538ec059795bad20ff04d4a022a3dc0f3a86ef12759f2c13083a5e74806"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/frames.rs",
+        "sha256": "42cb5a8ed32de7bfe8092df5ca93c9df206da91b6472d4ff672e1ae1065aeaa8"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business.rs",
+        "sha256": "de2bbe29fbb341ae8126f831b3ac3483c2f79503e9f0934ec128af74ddb4f1be"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
+        "sha256": "cf2f8460e02b55e1c0390d60ddc9d16a00e0ef8965bfd6126479401fb83d451e"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs",
+        "sha256": "5311b4bbb1b50f9bf5e18a8b7e5122d20123d755c690da5cf81692964a34fd76"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
+        "sha256": "9b38c952660f0f9c1d9dabc16c0c4e826dd4be2392adf475eff92fad82cf3bac"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+        "sha256": "1d66639100f90ebc0cfa27fbbea4192bee6b612f185f5001ec0b6694d4194b03"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs",
+        "sha256": "20e430869eee14a122d917032cedbbb9a5d5968a32e12ef66cc72dd2da82c1d9"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
+        "sha256": "538ad4d4dbdd2b1ec9eaa670c5d54f065d61f7d93754820fcf437b460b63f03c"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/table_window.rs",
+        "sha256": "23842ccf8397c360cc508e9f09245938bbf1ad966222cb66a0285a39eeb1c9d6"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/window_maintenance.S",
+        "sha256": "f30d7bc7606ad546bf412bf9637f9f285bb6695145796c9e7d57d5d77163f2ee"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/window_maintenance.rs",
+        "sha256": "b72799005dc1ce24e9f3a0e01c51b6df47ab522f76428f5bb1cfdfb9850c4c2e"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/window_maintenance_arch.rs",
+        "sha256": "ebeeecac9cfed894c7292de651146768178af851f50f72f1f92d32f66abf6343"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/window_path.rs",
+        "sha256": "0989555ce6c8e6274757ac24be63cb1cfc851b08333354d58b33613519200759"
+      }
+    ],
+    "notes": [
+      "The 192 GiB range is a placement window. Default signed-task geometry remains 2 MiB; explicit kernel feature v0303-vm-table-trial selects a checked 2 GiB internal trial extent in that same window.",
+      "The 8-page vm_pages grant limits VA reservation and anonymous commitment in either geometry. A separate owned_pages set can hold up to 8 additional frames. These are structural maxima, not measured physical occupancy.",
+      "This legacy signed-task owner is CPU2-bound and does not establish unified migratable Linux process support.",
+      "Image and stack windows are conservative exclusions, not a complete Chromium mapping inventory.",
+      "The native owner uses 16 stable region slots, at most 8 sparse backing rows and 64 receipts. Empty anonymous trees and lazy reservations allocate no dynamic table frames.",
+      "Demand L2/L3 paths use one canonical FrameMeta batch for missing tables and any promised data frames, before publishing data leaves. Empty tables are reclaimed only after actual data obligations and retained eager commitments permit it.",
+      "The authenticated SecurityProfile group limit is 128 table pages. Current task-to-group accounting includes 5 fixed owner tables and 5 fixed child tables, with delegated limits 123 and 5 respectively. A bounded 16-node registry is a separate metadata limit. Arbitrary ancestors and the complete BrowserProfile remain unbound.",
+      "The optional 2 GiB trial and local table accounting do not enlarge the VM grant, the 192 GiB placement window, or certify a 256 GiB V8 reservation. The analyzer reports the default backend and remains BLOCKED_NATIVE_RUNTIME.",
+      "Normal copy/table control L3 pages and their normal/bridge/maintenance ancestors have exact RO/NX ordinary aliases. The per-CPU closed maintenance exchange adds 4 boot-pinned pages per configured slot (16 KiB for one, 128 KiB for eight); host and linked-artifact checks do not certify hardware permission or TLB completion."
+    ]
+  },
+  "evidence_scope": {
+    "compiled_header_dimensions": "SOURCE_CONFIGURATION_ONLY",
+    "complete_browser_layout": "UNBOUND",
+    "browser_physical_page_table_metadata_budgets": "UNBOUND",
+    "native_vm_runtime": "NOT_RUN",
+    "formal_gate_status_changed": false
+  }
+}

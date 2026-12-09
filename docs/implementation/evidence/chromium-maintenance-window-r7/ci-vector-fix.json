@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "kind": "R7_CI_KASLR_VECTOR_ORACLE_CORRECTION",
+  "date": "2026-12-08",
+  "initial_ci": {
+    "scope": "CI_VECTOR_ORACLE_KASLR_PROFILE_FAILURE",
+    "commit": "0d6aad00b51c5acaab8eec72f1c996d1e3a292c7",
+    "tree": "4a57dc8190624ffab908ae94eac2a23c1be147b6",
+    "run_id": 47992219588,
+    "native_job_id": 147226927412,
+    "host_job_id": 147226927885,
+    "design_run_id": 47992219476,
+    "design_job_id": 147226928128,
+    "native_builds_succeeded": 7,
+    "host_job": "SUCCESS",
+    "design_job": "SUCCESS",
+    "full_native_job": "FAIL",
+    "error": "EL1 vector base writer set differs",
+    "first_four_vector_profiles_passed": [
+      "default",
+      "diagnostic",
+      "catalog",
+      "trial"
+    ],
+    "failed_profile": "kaslr",
+    "artifact": {
+      "id": 16137104719,
+      "bytes": 14773749,
+      "sha256": "aee8f7344f76b7257900070a776eb909307b6e464096c1eee7476fc082bdcd7a"
+    },
+    "kaslr_elf": {
+      "bytes": 8531760,
+      "sha256": "5ceb74c80d2ebefb1c24d2fcd091e4223f9c10e8c1a06750e9d0e221c8c97b96"
+    },
+    "actual_ci_disassembly": {
+      "bytes": 2489695,
+      "sha256": "931e27cdfab450b8e17e0f2f4460f642446bb77a296239244b9e6c6c5ac2ac97"
+    },
+    "compressed_disassembly": {
+      "bytes": 396149,
+      "sha256": "ca8d5aabb150e51abbe40e964430405f3f444edd88aa483fde2e62a05d338aa2"
+    },
+    "production_code_changed_by_fix": false,
+    "guest_execution": false
+  },
+  "fix": {
+    "production_rust_and_assembly_unchanged": true,
+    "sources": {
+      "tools/check_v0199_el1_vectors.py": {
+        "bytes": 36190,
+        "sha256": "7a7c5fca70b8b2c313175fda8808c6b0fc122bddc0dde27a9f53bca68bbb90b5"
+      },
+      "tools/test_check_v0199_el1_vectors.py": {
+        "bytes": 19866,
+        "sha256": "e33047deb50a3b26fe7d96372984b3092c2c8665ce2088c8040e42a3740569a9"
+      },
+      "tools/chromium_window_maintenance_ci.py": {
+        "bytes": 7544,
+        "sha256": "c045c87855b7995a4d263f5701d65eb438b6f681b721d912879fd26dad937400"
+      },
+      ".github/workflows/chromium-port-foundation.yml": {
+        "bytes": 31191,
+        "sha256": "404fef5e7739d5fe58692796e0918550cf0dc3f4e7229d5f099310abc67d5155"
+      },
+      "kernel/src/arch/aarch64/boot.rs": {
+        "bytes": 6073,
+        "sha256": "cb92afbce98a63adf29d3de133b507004687a56abbad16c6fa1213502dba0ace"
+      },
+      "kernel/src/arch/aarch64/boot/kaslr.rs": {
+        "bytes": 11464,
+        "sha256": "d8f487f0846935fa3c8d64b5a1a8def49e8e721bd41abf79ab1dda80200cb861"
+      },
+      "kernel/src/arch/aarch64/boot/kaslr.S": {
+        "bytes": 2632,
+        "sha256": "2d2478254834fc76ae456de5e1ae240f7bcf3db4f4a2287e5ff1dc4307d439f5"
+      },
+      "kernel/linker/aarch64.ld": {
+        "bytes": 3333,
+        "sha256": "cf6cc1aee3693f131e9e9671ff958bd7ff23c838996504a36bdc76a8acd2a824"
+      }
+    },
+    "kaslr_commit_bytes": 368,
+    "kaslr_resume_bytes": 36,
+    "kaslr_fault_vector_slots": 16,
+    "ordinary_vbar_writers": 2,
+    "kaslr_vbar_writers": 4,
+    "runtime_handoff_values_verified": false,
+    "unit_vector_tests": 19,
+    "added_vector_tests": 7,
+    "final_ci_oracle_test_count": 42,
+    "old_checker_same_input_rejected": true,
+    "actual_ci_elf_rechecked_profiles": 5,
+    "first_four_results_unchanged": true,
+    "kaslr_extra_sources_bound_and_triggered": {
+      "ci_wrapper_inputs": [
+        "kernel/src/arch/aarch64/boot.rs",
+        "kernel/src/arch/aarch64/boot/kaslr.S",
+        "kernel/src/arch/aarch64/boot/kaslr.rs"
+      ],
+      "workflow_push_and_pull_request_paths": true,
+      "va_reference_source_set_changed": false,
+      "unchanged_va_source": {
+        "bytes": 12671,
+        "sha256": "715f1085793e6cb972ee67b68ef3eaf1e8fad656ee292c421d01ba0e858e8299"
+      }
+    }
+  },
+  "independent_development_review": {
+    "path": "kaslr-oracle-fix/independent-review.md",
+    "bytes": 3913,
+    "sha256": "48193741969be1359c953d47ad16ed49470f2a819a3df3cd8fe3c267581dcb39"
+  },
+  "author_review": {
+    "path": "kaslr-oracle-fix/review.md",
+    "bytes": 4053,
+    "sha256": "2f67bb363b70118e8aa332e275264d5577f629e64c5a3ab1e598ab64830d28fa"
+  },
+  "guest_execution": false,
+  "formal_verdict": false,
+  "archive": {
+    "path": "ci-vector-fix.zip",
+    "members": 27,
+    "bytes": 551380,
+    "sha256": "7c4eea2b88e78fce0aa6d12703dfa37aaefe3ad597b116785abf5963f2a1c4c6"
+  },
+  "final_ci_binding": "Exact final commit/tree and CI are recorded in the delivery receipt after publication."
+}

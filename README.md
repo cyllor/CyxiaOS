@@ -30,6 +30,10 @@ python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/
 
 主包修订为 `browser-port-integration-r1`，同步 Markdown/Word、相关分册、治理附件、合订本及清单；合入前快照和原审计保留，静态校验不提升正式工程门。[浏览器方案](docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) · [验证计划](docs/design/v0.30.3/05_浏览器移植/verification_plan.json) · [合入与复现](docs/implementation/v0303-browser-port-integration.md)
 
+### Chromium 移植实现
+
+已开始按该设计实施：固定 Chromium/V8 来源，提供真实 V8 沙箱预留补丁和源码准备工具，并把受保护 ABI 选择接入 AArch64 原生角色注册与分派路径。当前交付为 B0/B1 的有界实现增量；完整 Chromium 构建、Linux 包准入和浏览器原生运行尚未完成。后续已加入显式 256 GiB 完整虚拟预留候选、V8 访问掩码/公开配置传播及原生 VA 准入检查，并将区间预留、稀疏页状态、FrameMeta 按需多级表页、任务至组预算及临时页表写窗口接入真实 VM owner；默认 2 MiB 地址区域之外新增显式 2 GiB 内部试验配置，两者仍受 8 页 VM grant 限制，浏览器运行继续被阻止。第六批进一步封存业务固定五表、迁移运行期根表写入，并校验窗口祖先及 KASLR 双别名；第七批已将窗口 L3 及正常／桥接／维护共七张控制页的日常别名设为 RO/NX，开关槽位经过独立维护根的闭合交换；真实硬件权限与 TLB 验证仍待完成。源码、复现命令与验证边界见 [Chromium 移植入口](ports/chromium/README.md)、[首批实施记录](docs/implementation/v0303-chromium-port-foundation.md)、[小 VA 实施记录](docs/implementation/v0303-chromium-small-va.md)、[原生 VM 实施记录](docs/implementation/v0303-chromium-native-vm.md) 、[动态表页实施记录](docs/implementation/v0303-chromium-table-pages.md) 、[按需多级表实施记录](docs/implementation/v0303-chromium-demand-tables.md) 、[固定表封存实施记录](docs/implementation/v0303-chromium-fixed-tables.md) 和 [窗口维护实施记录](docs/implementation/v0303-chromium-window-maintenance.md)。
+
 ## V0.30.2 单机开发候选
 
 当前开发分支支持单核与多核启动。本机网络提供认证只读 Echo，集群节点、传输、计费及远端任务入口已从可构建配置中退役。旧介质按原格式做离线识别，新统一卷使用八个本机系统对象。 [V0.30.2 实现与验证](docs/implementation/v0302-refactor.md)

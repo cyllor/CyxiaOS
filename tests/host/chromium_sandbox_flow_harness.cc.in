@@ -1,0 +1,135 @@
+// Host control-flow test: real Sandbox::Initialize body, fake allocation seams.
+// It does not compile V8 or test an operating-system virtual-memory backend.
+#include <algorithm>
+#include <cstddef>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+#define V8_ENABLE_WEBASSEMBLY 0
+#define V8_TRAP_HANDLER_SUPPORTED 0
+#define CHECK(v) do { if (!(v)) throw std::logic_error("CHECK: " #v); } while (0)
+#define CHECK_LT(a,b) CHECK((a) < (b))
+#define DCHECK(v) CHECK(v)
+#define DCHECK_EQ(a,b) CHECK((a) == (b))
+#define DCHECK_GE(a,b) CHECK((a) >= (b))
+
+namespace v8 {
+class Platform {};
+class VirtualAddressSpace {
+ public:
+  bool subspaces = true;
+  bool CanAllocateSubspaces() { return subspaces; }
+};
+namespace internal {
+using Address = std::size_t;
+constexpr std::size_t kSandboxSize = 1024;
+constexpr std::size_t kSandboxMinimumReservationSize = 8;
+constexpr bool kFallbackToPartiallyReservedSandboxAllowed = true;
+constexpr int kCodeEntrypointTagMask = 0;
+struct Flags { bool sandbox_prohibit_insecure_mode = false; } v8_flags;
+Address test_address_space_limit = 8192;
+Address DetermineAddressSpaceLimit() { return test_address_space_limit; }
+namespace base::bits {
+bool IsPowerOfTwo(std::size_t x) { return x && !(x & (x - 1)); }
+}
+struct Fatal : std::runtime_error { using std::runtime_error::runtime_error; };
+struct V8 {
+  [[noreturn]] static void FatalProcessOutOfMemory(void*, const char* message) {
+    throw Fatal(message);
+  }
+};
+class Sandbox {
+ public:
+  bool full_success = true;
+  bool partial_success = true;
+  bool zero_segment = true;
+  bool partial = false;
+  bool initialized_ = false;
+  int full_calls = 0;
+  int partial_calls = 0;
+  void Initialize(v8::Platform* platform, v8::VirtualAddressSpace* vas);
+  bool Initialize(v8::Platform*, v8::VirtualAddressSpace*, std::size_t size,
+                  bool guards) {
+    CHECK(size == kSandboxSize && guards);
+    ++full_calls;
+    if (full_success) initialized_ = true;
+    return full_success;
+  }
+  bool InitializeAsPartiallyReservedSandbox(v8::Platform*,
+                                            v8::VirtualAddressSpace*,
+                                            std::size_t size,
+                                            std::size_t reservation) {
+    CHECK(size == kSandboxSize && reservation < size);
+    ++partial_calls;
+    if (partial_success) { initialized_ = true; partial = true; }
+    return partial_success;
+  }
+  bool IsTaggingMaskCompatible(int) { return true; }
+  bool is_partially_reserved() { return partial; }
+  bool has_zero_segment() { return zero_segment; }
+};
+
+//UPSTREAM_METHOD_BODY
+
+bool run(Sandbox& s, v8::VirtualAddressSpace& vas, bool runtime_flag = false,
+         Address address_limit = 8192) {
+  v8::Platform platform;
+  v8_flags.sandbox_prohibit_insecure_mode = runtime_flag;
+  test_address_space_limit = address_limit;
+  try { s.Initialize(&platform, &vas); return false; }
+  catch (const Fatal&) { return true; }
+}
+void expect(bool ok, const char* message) {
+  if (!ok) throw std::runtime_error(message);
+}
+void test(bool strict) {
+  { Sandbox s; v8::VirtualAddressSpace vas;
+    expect(!run(s, vas), "secure full reservation must succeed");
+    expect(s.initialized_ && s.full_calls == 1 && s.partial_calls == 0,
+           "successful full mapping must not run partial allocator"); }
+  { Sandbox s; v8::VirtualAddressSpace vas; vas.subspaces = false;
+    expect(run(s, vas) == strict, "unsupported subspaces must reject in port");
+    expect(s.full_calls == 0 && s.partial_calls == (strict ? 0 : 1),
+           "port must reject unsupported subspaces BEFORE partial allocation"); }
+  { Sandbox s; v8::VirtualAddressSpace vas;
+    expect(run(s, vas, false, 2048) == strict,
+           "small address limit must reject in port");
+    expect(s.full_calls == 0 && s.partial_calls == (strict ? 0 : 1),
+           "port must reject insufficient VA BEFORE partial allocation"); }
+  { Sandbox s; v8::VirtualAddressSpace vas; s.full_success = false;
+    expect(run(s, vas) == strict, "failed full reservation must reject in port");
+    expect(s.full_calls == 1 && s.partial_calls == (strict ? 0 : 1),
+           "port must not retry failed full allocation as partial"); }
+  { Sandbox s; v8::VirtualAddressSpace vas; s.zero_segment = false;
+    expect(run(s, vas) == strict,
+           "false runtime flag must not bypass required zero segment");
+    expect(s.full_calls == 1 && s.partial_calls == 0,
+           "zero segment failure must follow full allocator"); }
+  { Sandbox s; v8::VirtualAddressSpace vas; s.zero_segment = false;
+    expect(run(s, vas, true), "upstream runtime secure flag still enforced"); }
+  { Sandbox s; v8::VirtualAddressSpace vas; vas.subspaces = false;
+    expect(run(s, vas, true), "runtime secure flag rejects unsupported mode");
+    expect(s.partial_calls == (strict ? 0 : 1),
+           "default OFF preserves upstream runtime flag allocation ordering"); }
+  { Sandbox s; v8::VirtualAddressSpace vas;
+    s.full_success = s.partial_success = false;
+    expect(run(s, vas), "exhausted allocators must reject on all builds");
+    expect(s.full_calls == 1 && (strict ? s.partial_calls == 0 : s.partial_calls > 0),
+           "failed allocation fallback policy must match build mode"); }
+  { Sandbox s; v8::VirtualAddressSpace vas;
+    expect(!run(s, vas, true), "runtime secure flag permits secure positive case"); }
+}
+}  // namespace internal
+}  // namespace v8
+
+int main() {
+  try {
+    v8::internal::test(EXPECT_STRICT_POLICY);
+    std::cout << "PASS 9 scenarios; strict=" << EXPECT_STRICT_POLICY << '\n';
+    return 0;
+  } catch (const std::exception& e) {
+    std::cerr << "FAIL " << e.what() << '\n';
+    return 1;
+  }
+}

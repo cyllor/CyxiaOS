@@ -7,6 +7,7 @@
 //! message confers authority. Unverified roles fail closed; no fallback to
 //! hosted agents or CPU1 controllers.
 use super::{Error, Identity};
+use crate::security::syscall_binding::AbiBinding;
 
 pub const CONTROL_CPU: usize = 0;
 pub const CONTROL_MASK: u64 = 1u64 << CONTROL_CPU;
@@ -163,8 +164,7 @@ impl NativeRole {
 #[derive(Clone, Copy)]
 pub struct LifecycleBinding {
     member: NativeRole,
-    ttbr0_asid: u64,
-    abi: u16,
+    abi: AbiBinding,
 }
 impl LifecycleBinding {
     pub fn new(member: NativeRole, asid: u8, abi: u16) -> Result<Self, Error> {
@@ -182,14 +182,32 @@ impl LifecycleBinding {
         }
         Ok(Self {
             member,
-            ttbr0_asid: member.ttbr0_root | (u64::from(asid) << 48),
-            abi,
+            abi: AbiBinding::native_from_registry(
+                member.actor,
+                member.ttbr0_root | (u64::from(asid) << 48),
+                abi,
+            )
+            .map_err(|_| Error::Denied)?,
         })
     }
 
     pub fn authenticate(&self, member: NativeRole, captured_ttbr0: u64, cpu: usize) -> Option<u16> {
-        (cpu == CONTROL_CPU && self.member == member && self.ttbr0_asid == captured_ttbr0)
-            .then_some(self.abi)
+        self.authenticate_binding(member, captured_ttbr0, cpu)
+            .and_then(AbiBinding::native_version)
+    }
+
+    /// Preserve this registry's existing owner/full-record check. CPU placement
+    /// does not select the ABI; the verified load installed that value already.
+    pub fn authenticate_binding(
+        &self,
+        member: NativeRole,
+        captured_ttbr0: u64,
+        cpu: usize,
+    ) -> Option<AbiBinding> {
+        if cpu != CONTROL_CPU || self.member != member {
+            return None;
+        }
+        self.abi.authenticate(member.actor, captured_ttbr0)
     }
 }
 
@@ -463,16 +481,21 @@ mod tests {
         let binding = LifecycleBinding::new(member, 0xa0, 3).unwrap();
         let captured = member.ttbr0_root | (0xa0u64 << 48);
         assert_eq!(binding.authenticate(member, captured, 0), Some(3));
+        let typed = binding.authenticate_binding(member, captured, 0).unwrap();
+        assert_eq!(typed.native_version(), Some(3));
         assert_eq!(binding.authenticate(member, captured, 1), None);
+        assert_eq!(binding.authenticate_binding(member, captured, 1), None);
         assert_eq!(binding.authenticate(member, captured ^ (1 << 48), 0), None);
         assert_eq!(binding.authenticate(member, captured ^ 4096, 0), None);
 
         let mut stale = member;
         stale.actor.generation -= 1;
         assert_eq!(binding.authenticate(stale, captured, 0), None);
+        assert_eq!(binding.authenticate_binding(stale, captured, 0), None);
         let mut altered = member;
         altered.caps = SNAPSHOT;
         assert_eq!(binding.authenticate(altered, captured, 0), None);
+        assert_eq!(binding.authenticate_binding(altered, captured, 0), None);
         assert!(LifecycleBinding::new(altered, 0xa0, 3).is_err());
         assert!(LifecycleBinding::new(member, 0xa0, 2).is_err());
     }

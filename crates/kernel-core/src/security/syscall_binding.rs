@@ -1,0 +1,117 @@
+//! Protected syscall-personality selection before interpreting an AArch64 number.
+//!
+//! This is an internal selector, not a package/wire ABI or a second authority
+//! registry. The existing loader owns admission, identity generations, roots and
+//! retirement. It installs a binding only after authenticating the package and
+//! publishing its protected task registration. A consumer must obtain a fresh
+//! binding from that same owner after each captured return or blocked phase.
+//!
+//! The production constructor admits only the existing native ABI v3. Linux
+//! package admission and a Linux syscall backend are not implemented here. Its
+//! internal branch refuses every call with Linux ENOSYS, without trying native
+//! v3 or the historical desktop table. No syscall number, register, ELF label,
+//! role string or CPU number can install/change the personality.
+
+use super::{
+    Error,
+    syscall::Syscall,
+    syscall_v3::{ABI_VERSION, ValidatedCall, decode_aarch64_authorized_svc_v3, preflight_errno},
+};
+use crate::control_plane::Identity;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Personality {
+    NativeV3,
+    // No production constructor until a verified Linux package loader exists.
+    #[allow(dead_code)]
+    LinuxAarch64,
+}
+
+/// Snapshot of an already authenticated native registration. Private fields and
+/// crate-private construction keep the external kernel consumer on the existing
+/// loader's authentication path. This value grants no object/capability rights.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AbiBinding {
+    holder: Identity,
+    root_asid: u64,
+    personality: Personality,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Dispatch {
+    /// Native preflight succeeded; the caller still owns actual capability,
+    /// user-copy, object-generation, budget and publication checks.
+    Native(ValidatedCall),
+    /// An ABI-specific refusal to place in the stopped context's result register.
+    Return(i64),
+}
+
+impl AbiBinding {
+    /// Called by the existing protected registry, never by an ELF/tag decoder.
+    /// The caller already verified the native package and owns its live identity.
+    pub(crate) fn native_from_registry(
+        holder: Identity,
+        root_asid: u64,
+        verified_package_abi: u16,
+    ) -> Result<Self, Error> {
+        let root = root_asid & ((1u64 << 48) - 1);
+        if !holder.valid()
+            || verified_package_abi != ABI_VERSION
+            || root == 0
+            || !root.is_multiple_of(4096)
+            || root_asid >> 48 == 0
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            holder,
+            root_asid,
+            personality: Personality::NativeV3,
+        })
+    }
+
+    /// The existing owner authenticates its full task record before this check.
+    /// Scheduling placement/ownership remains that owner's responsibility and
+    /// cannot choose a personality here.
+    pub(crate) fn authenticate(self, holder: Identity, captured_root_asid: u64) -> Option<Self> {
+        (self.holder == holder && self.root_asid == captured_root_asid).then_some(self)
+    }
+
+    /// Compatibility accessor for existing native-only consumers and evidence.
+    pub const fn native_version(self) -> Option<u16> {
+        match self.personality {
+            Personality::NativeV3 => Some(ABI_VERSION),
+            Personality::LinuxAarch64 => None,
+        }
+    }
+
+    /// Compare the expected registration with the owner's fresh authenticated
+    /// snapshot before reading/interpreting any syscall number or argument.
+    /// Retired/replaced tasks must not supply `current`; the owner rejects them.
+    pub fn dispatch_aarch64(
+        self,
+        current: Self,
+        esr: u64,
+        registers: &[u64; 31],
+        permits_native: impl FnOnce(Syscall, u64) -> bool,
+    ) -> Result<Dispatch, Error> {
+        if self != current {
+            return Err(Error::Unauthorized);
+        }
+        match self.personality {
+            Personality::NativeV3 => Ok(
+                match decode_aarch64_authorized_svc_v3(ABI_VERSION, esr, registers, permits_native)
+                {
+                    Ok(call) => Dispatch::Native(call),
+                    Err(error) => Dispatch::Return(preflight_errno(error)),
+                },
+            ),
+            // Linux has no enrolled package/backend yet. Do not inspect a
+            // number, call native authorization, or fall back to NativeOs.
+            Personality::LinuxAarch64 => Ok(Dispatch::Return(-38)), // ENOSYS
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,274 @@
+"""Run actual native VM metadata/reserve/map/fault/unmap/retire methods with bounded seams.
+
+The reservation and sparse-page implementation is included from kernel-core.
+Native structs, constants and method bodies are extracted verbatim on every run.
+FrameMeta allocation/commit/retain, admission, user-copy and leaf publication are counted
+facades. Tables is a seam here; test_chromium_page_tables separately exercises
+the real table owner with the canonical Ledger. This is not a guest, real
+FrameMeta lifecycle or PTE/TLB acceptance test.
+Run after installing the pinned Rust toolchain; no Cargo/network fetch is needed.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from doctor import RUST_BIN, env
+
+NATIVE = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_vm.rs"
+SERVICES = NATIVE.with_name("task_services.rs")
+BUSINESS = NATIVE.parent.with_suffix(".rs")
+CORE = ROOT / "crates/kernel-core/src"
+VIRTUAL = CORE / "security/memory/virtual_ranges.rs"
+TEMPLATE = Path(__file__).with_name("chromium_native_vm_harness.rs.in")
+
+
+def block(source, signature, attributes=False):
+    """Take a complete braced production item, keeping its body unmodified."""
+    start = source.index(signature)
+    if attributes:
+        # These selected items use adjacent one-line derive/repr attributes.
+        line = source.rfind("\n", 0, start) + 1
+        while line > 0:
+            previous = source.rfind("\n", 0, line - 1) + 1
+            if not source[previous:line].strip().startswith("#["):
+                break
+            line = previous
+        start = line
+    opening = source.index("{", start)
+    depth = 1
+    for at in range(opening + 1, len(source)):
+        depth += (source[at] == "{") - (source[at] == "}")
+        if depth == 0:
+            return source[start:at + 1]
+    raise ValueError(f"unterminated production item: {signature}")
+
+
+def declaration(source, name, kind="const"):
+    found = re.findall(
+        rf"(?m)^(?:pub(?:\([^)]*\))? )?{kind} {name}\b[^;]*;", source)
+    if len(found) != 1:
+        raise ValueError(f"expected one {kind} declaration for {name}, got {len(found)}")
+    return found[0]
+
+
+def harness_source():
+    native = NATIVE.read_text()
+    services = SERVICES.read_text()
+    frame_meta = (CORE / "frame_meta_v0199.rs").read_text()
+    geometry = (CORE / "control_plane/pie_image_v0199/placement.rs").read_text()
+    methods = (
+        "pub(super) fn possesses(", "pub(super) fn contains(", "fn slot(",
+        "fn region(", "fn retry(", "fn record(", "fn active_pages(",
+        "fn reserve_receipt(", "fn reserve_completion(", "fn available(", "fn choose(",
+        "fn subject(", "fn browser_trial(", "fn usage(", "fn preflight_budget(",
+        "fn completion_runs(", "fn check_mapping_range(", "fn reserve_owned(",
+        "pub(super) fn reserve(", "pub(super) fn map(",
+        "fn mapping(&self,", "pub(super) fn fault(", "fn retained_table_pages(&self)",
+        "pub(super) fn unmap(", "fn unmap_owned(", "fn unmap_request(",
+        "pub(super) fn advance_unmap(", "fn validate_leaves(", "fn drop_page(",
+        "pub(super) fn retire(",
+    )
+    replacements = {
+        "// ACTUAL_IDENTITY": "\n".join(block((CORE / "control_plane/mod.rs").read_text(), signature, True)
+            for signature in ("pub struct Identity {", "impl Identity {")),
+        "// ACTUAL_LINUX_CORE": f"#[path = {json.dumps(str(CORE / 'security/linux_vm.rs'))}] pub mod linux_vm;",
+        "// ACTUAL_LINUX_OWNER": "mod linux {\n" + (NATIVE.parent / "task_vm/linux.rs").read_text() + "\n}",
+        "// ACTUAL_SECURITY_ERROR": block(
+            (CORE / "security/mod.rs").read_text(), "pub enum Error {", True),
+        "// ACTUAL_RPC_ERROR": block(
+            (CORE / "control_plane/control_rpc_v1.rs").read_text(), "pub enum Error {", True),
+        "// ACTUAL_VIRTUAL_PATH": f"#[path = {json.dumps(str(VIRTUAL.parent))}]",
+        "// ACTUAL_APERTURE": "\n".join([
+            declaration((CORE / "control_plane/pie_image_v0199.rs").read_text(), "PAGE_BYTES"),
+            declaration(geometry, "EL0_LEAF_BYTES"), declaration(geometry, "ANONYMOUS_WINDOW"),
+            block(geometry, "pub enum AnonymousGeometry {", True), block(geometry, "impl AnonymousGeometry {"),
+            block(geometry, "pub struct AnonymousRegion {", True), block(geometry, "impl AnonymousRegion {"),
+        ]),
+        "// ACTUAL_CONSTANTS": "\n".join([
+            declaration(BUSINESS.read_text(), "PAGE"),
+            declaration(services, "OWNED_PAGE_SLOT"),
+            *(declaration(native, name) for name in (
+                "MAX_PAGES", "REGION_SLOTS", "REGION_CAP", "RECEIPTS", "REPLY_BYTES", "VM_METADATA_LIMIT_BYTES")),
+        ]),
+        "// ACTUAL_IDENTITIES": "\n".join(
+            block(frame_meta, signature, True) for signature in (
+                "pub struct Owner {", "pub struct Handle {", "pub enum Reference {")),
+        "// ACTUAL_TYPES": "\n".join([
+            *(block(native, signature, True) for signature in (
+                "struct Frame {", "struct Mapping {", "struct PageState {",
+                "enum Operation {", "struct Receipt {", "struct PendingUnmap {",
+                "pub(super) struct Vm {")),
+            declaration(native, "Region", "type"),
+        ]),
+        "// ACTUAL_HELPERS": "\n".join([
+            block(native, "fn managed<"), block(native, "fn frame_for("),
+            block(services, "fn selector("), block(services, "fn check_selector("),
+        ]),
+        "// ACTUAL_VM_METHODS": "\n".join(block(native, signature) for signature in methods),
+    }
+    result = TEMPLATE.read_text()
+    for marker, replacement in replacements.items():
+        if result.count(marker) != 1:
+            raise ValueError(f"expected one template marker: {marker}")
+        result = result.replace(marker, replacement)
+    return result
+
+
+def execute(source, name, filters=()):
+    rustc = Path(os.environ.get("RUSTC", str(RUST_BIN / "rustc")))
+    if not rustc.is_absolute():
+        raise ValueError("RUSTC must be one absolute executable path")
+    rustc = str(rustc)
+    evidence = os.environ.get("CYX_NATIVE_VM_EVIDENCE_DIR")
+    with tempfile.TemporaryDirectory(prefix="cyx-native-vm-") as temporary:
+        directory = Path(evidence) / name if evidence else Path(temporary)
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / "harness.rs"
+        binary = directory / "harness"
+        path.write_text(source)
+        version = subprocess.run([rustc, "-vV"], cwd=ROOT, env=env(), capture_output=True,
+                                 text=True, timeout=30)
+        command = [rustc, "--edition=2024", "--test", str(path), "-o", str(binary)]
+        compiled = subprocess.run(command, cwd=ROOT, env=env(), capture_output=True,
+                                  text=True, timeout=120)
+        run_command = [str(binary), "--test-threads=1", *filters]
+        result = None if compiled.returncode else subprocess.run(
+            run_command, cwd=ROOT, env=env(), capture_output=True, text=True, timeout=30)
+        if evidence:
+            (directory / "compile.log").write_text(compiled.stdout + compiled.stderr)
+            if result is not None:
+                (directory / "run.log").write_text(result.stdout + result.stderr)
+            inputs = (
+                NATIVE, SERVICES, BUSINESS, CORE / "frame_meta_v0199.rs",
+                CORE / "security/mod.rs", CORE / "control_plane/control_rpc_v1.rs",
+                CORE / "control_plane/pie_image_v0199/placement.rs", CORE / "control_plane/pie_image_v0199.rs", VIRTUAL,
+                VIRTUAL.with_suffix("") / "tests.rs", CORE / "security/linux_vm.rs",
+                CORE / "security/memory/vm_budget.rs", CORE / "security/memory/browser_layout.rs",
+                CORE / "security/memory/transitions.rs", NATIVE.parent / "task_vm/linux.rs",
+                TEMPLATE, Path(__file__), ROOT / "tools/doctor.py",
+            )
+            receipt = {
+                "kind": "HOST_ACTUAL_NATIVE_VM_WITH_COUNTED_EFFECT_SEAMS",
+                "guest_execution": False,
+                "real_frame_meta_lifecycle": False,
+                "real_pte_tlb_execution": False,
+                "real_table_owner_executed": False,
+                "real_table_budget_executed": False,
+                "prepare_method_executed": False,
+                "fixed_root_sealing_executed": False,
+                "pte_markers_are_sparse_host_seams": True,
+                "fault_method_executed_with_counted_seams": result is not None and not filters,
+                "unmap_retire_methods_executed": result is not None and not filters,
+                "input_sha256": {str(item.relative_to(ROOT)): hashlib.sha256(item.read_bytes()).hexdigest()
+                                 for item in inputs},
+                "harness_sha256": hashlib.sha256(source.encode()).hexdigest(),
+                "rustc": rustc,
+                "rustc_vV": version.stdout + version.stderr,
+                "rustc_vV_exit": version.returncode,
+                "compile_command": command,
+                "compile_exit": compiled.returncode,
+                "run_command": None if result is None else run_command,
+                "run_exit": None if result is None else result.returncode,
+            }
+            rendered = json.dumps(receipt, indent=2) + "\n"
+            (directory / "receipt.json").write_text(rendered)
+            if compiled.returncode:
+                # Preserve RED evidence even if the next run uses this directory.
+                stem = "compile-failed-" + receipt["harness_sha256"][:12]
+                (directory / f"{stem}.log").write_text(compiled.stdout + compiled.stderr)
+                (directory / f"{stem}.json").write_text(rendered)
+        if compiled.returncode:
+            raise AssertionError(compiled.stdout + compiled.stderr)
+        return result
+
+
+class ChromiumNativeVmTests(unittest.TestCase):
+    def test_actual_metadata_reserve_map_and_core_ranges(self):
+        result = execute(harness_source(), "actual")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for case in (
+            "region_bounds_and_partial_hole_are_distinguished",
+            "selector_binds_epoch_and_retained_region_slot",
+            "replay_precedes_capacity_and_keeps_original_identity",
+            "replay_rejects_zero_stale_and_conflicting_ids",
+            "vacated_va_hole_keeps_region_identity",
+            "reserved_completion_capacity_is_retained",
+            "lazy_reserve_does_not_create_sparse_frame_obligations",
+            "eager_reserve_and_owned_map_retain_both_obligations",
+            "map_preflight_failures_leave_no_partial_mapping",
+            "post_commit_reply_fault_replays_without_duplicate_reservation",
+            "fault_refusals_remove_empty_sparse_rows",
+            "fault_commit_refusal_keeps_the_acquired_frame_obligation",
+            "trial_plain_reservation_does_not_prepare_paths_or_dense_pte_storage",
+            "eager_reserve_prepares_complete_cross_l2_range_with_data_before_recording",
+            "owned_map_prepares_whole_range_before_any_leaf_and_budget_denial_is_atomic",
+            "lazy_fault_requires_actual_missing_level_and_prepares_one_data_page",
+            "eager_fault_reuses_reserved_path_and_rejects_missing_parent_level",
+            "retained_table_pages_include_eager_and_mapped_anchor_relative_claims_once",
+            "linux_large_none_activate_read_fault_and_sparse_unmap_use_native_owner",
+            "linux_pending_unmap_keeps_native_request_and_prevents_new_effects",
+            "linux_hole_noop_receipt_does_not_unmap_later_va_reuse",
+            "linux_mprotect_unbacked_subrange_preserves_neighbor_permissions",
+            "linux_native_selector_and_foreign_context_cannot_change_permissions",
+            "linux_hint_fallback_fixed_collision_and_cross_extent_are_checked_before_effects",
+            "linux_fixed_zero_and_unaligned_internal_calls_have_no_effect",
+            "browser_guard_checks_cover_native_owned_map_and_linux_activation",
+            "browser_virtual_and_real_commitment_limits_remain_independent",
+            "native_sparse_retirement_preserves_unexpected_leaf_fail_stop_and_bounded_work",
+            "browser_completion_reserve_tracks_extents_and_keeps_final_unmap_capacity",
+            "native_owner_budget_denials_precede_admission_and_frame_allocation",
+        ):
+            self.assertIn(f"::{case} ... ok", result.stdout)
+
+    def test_negative_control_dropped_commitment_is_detected(self):
+        # Recreate the specific refactor regression: overwrite the independent
+        # reserved frame while installing an owned mapping. The actual test
+        # must detect the lost obligation rather than merely a source pattern.
+        source = harness_source()
+        original = "let mut state = self.states.get(index, i).copied().unwrap_or_default();"
+        self.assertEqual(source.count(original), 1)
+        mutant = source.replace(original, "let mut state = PageState::default();")
+        result = execute(mutant, "negative-lost-reservation", (
+            "--exact", "production::tests::eager_reserve_and_owned_map_retain_both_obligations"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("owned mapping discarded the eager reserved frame", result.stdout + result.stderr)
+
+    def test_negative_control_abandoned_fault_row_is_detected(self):
+        source = harness_source()
+        original = (
+            "if state.reserved.is_none() && state.mapping.is_none() {\n"
+            "            self.states.remove(slot, offset);\n"
+            "        }"
+        )
+        self.assertEqual(source.count(original), 1)
+        mutant = source.replace(original, "// negative control: abandoned empty sparse row")
+        result = execute(mutant, "negative-abandoned-fault-row", (
+            "--exact", "production::tests::fault_refusals_remove_empty_sparse_rows"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("failed fault leaked an empty sparse slot", result.stdout + result.stderr)
+
+    def test_negative_control_linux_fixed_zero_is_detected(self):
+        source = harness_source()
+        original = (
+            "            if hint == 0 || !hint.is_multiple_of(PAGE as u64) {\n"
+            "                return Err(LinuxError::Invalid);\n"
+            "            }"
+        )
+        self.assertEqual(source.count(original), 1)
+        result = execute(source.replace(original, "// removed fixed-address preflight"),
+                         "negative-linux-fixed-zero", ("--exact",
+                         "production::tests::linux_fixed_zero_and_unaligned_internal_calls_have_no_effect"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("fixed zero/unaligned call must not select a new address", result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

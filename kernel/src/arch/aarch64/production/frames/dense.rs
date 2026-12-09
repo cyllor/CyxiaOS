@@ -25,6 +25,10 @@ const EL1_RAM_LEAF: u64 = 0x0060_0000_0000_0703;
 const MAP_BATCH: usize = 128 * PAGE as usize;
 const ZERO_BATCH: usize = 1024;
 
+#[cfg(feature = "v0303-asid-retire-selftest")]
+#[path = "dense/retirement.rs"]
+pub(super) mod retirement;
+
 #[cfg(feature = "v020-production-frame-pool")]
 const PROBE_PAGES: usize = 4;
 #[cfg(feature = "v020-production-frame-pool")]
@@ -124,6 +128,8 @@ pub(in super::super) fn prepare(
 
 impl Registration {
     pub(in super::super) fn publish(self) {
+        #[cfg(feature = "v0303-asid-retire-selftest")]
+        retirement::set_metadata(self.metadata.start.0);
         install_ledger(self.ledger);
         publish_counts(
             u64::from(self.registered),

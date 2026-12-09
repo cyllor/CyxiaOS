@@ -1,0 +1,273 @@
+//! Exact boot-owned normal, bridge and maintenance translation paths.
+//!
+//! Every control page has only RO/NX ordinary aliases. The maintenance root
+//! alone adds one non-global RW/NX alias of this CPU's normal window leaf.
+//! Its root and ancestors are themselves read-only and never self-mapped.
+
+use core::ptr;
+use cyxia_arch_aarch64::mmu;
+use cyxia_contracts::{PagePermissions, PhysAddr};
+use cyxia_kernel_core::security::{Error, memory::PAGE_SIZE};
+use cyxia_platform_virt::{KERNEL_POOL_END, RAM_BASE};
+
+use super::kernel_address::PageAliases;
+
+pub(super) const COPY_SLOT: usize = 0;
+pub(super) const TABLE_SLOT: usize = 1;
+pub(super) const MAINTENANCE_VA: u64 = super::HIGH + 0xc000_0000;
+const ROOT_INDEX: usize = 258;
+const MAINTENANCE_ROOT_INDEX: usize = 259;
+const MIDDLE_INDEX: usize = 0;
+const ENTRIES: usize = PAGE_SIZE as usize / core::mem::size_of::<u64>();
+const NON_GLOBAL: u64 = 1 << 11;
+#[cfg(any(cyxia_business_package, cyxia_file_owner_package))]
+const MAINTENANCE_WINDOWS: usize = super::SECONDARY_COPY_WINDOWS + 1;
+#[cfg(not(any(cyxia_business_package, cyxia_file_owner_package)))]
+const MAINTENANCE_WINDOWS: usize = 1;
+const _: () = {
+    assert!(PAGE_SIZE == 4096 && ENTRIES == 512);
+    assert!(COPY_SLOT == 0 && TABLE_SLOT == 1);
+    assert!(RAM_BASE.is_multiple_of(PAGE_SIZE));
+    assert!(KERNEL_POOL_END.is_multiple_of(PAGE_SIZE));
+    assert!(KERNEL_POOL_END < 1 << 48);
+    assert!((MAINTENANCE_VA >> 30) & 511 == MAINTENANCE_ROOT_INDEX as u64);
+    assert!((MAINTENANCE_VA >> 21) & 511 == 0);
+    assert!((MAINTENANCE_VA >> 12) & 511 == 0);
+};
+
+unsafe extern "C" {
+    static high_l1: u8;
+    static __copy_window_l2: u8;
+    static __copy_window_l3: u8;
+    #[cfg(any(cyxia_business_package, cyxia_file_owner_package))]
+    static __copy_secondary_l1: u8;
+    #[cfg(any(cyxia_business_package, cyxia_file_owner_package))]
+    static __copy_secondary_l2: u8;
+    #[cfg(any(cyxia_business_package, cyxia_file_owner_package))]
+    static __copy_secondary_l3: u8;
+    static __window_bridge_l1: u8;
+    static __window_bridge_l1_end: u8;
+    static __window_maintenance_l1: u8;
+    static __window_maintenance_l1_end: u8;
+    static __window_maintenance_l2: u8;
+    static __window_maintenance_l2_end: u8;
+    static __window_maintenance_l3: u8;
+    static __window_maintenance_l3_end: u8;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Path {
+    root: u64,
+    middle: u64,
+    leaf: u64,
+    bridge: u64,
+    maintenance: u64,
+    maintenance_middle: u64,
+    maintenance_leaf: u64,
+}
+
+pub(super) fn for_cpu(slot: usize) -> Option<Path> {
+    let (root, middle, leaf) = match slot {
+        0 => (
+            ptr::addr_of!(high_l1) as u64,
+            ptr::addr_of!(__copy_window_l2) as u64,
+            ptr::addr_of!(__copy_window_l3) as u64,
+        ),
+        #[cfg(any(cyxia_business_package, cyxia_file_owner_package))]
+        1..=super::SECONDARY_COPY_WINDOWS => {
+            let offset = (slot as u64 - 1) * PAGE_SIZE;
+            (
+                ptr::addr_of!(__copy_secondary_l1) as u64 + offset,
+                ptr::addr_of!(__copy_secondary_l2) as u64 + offset,
+                ptr::addr_of!(__copy_secondary_l3) as u64 + offset,
+            )
+        }
+        _ => return None,
+    };
+    let arrays = [
+        (
+            ptr::addr_of!(__window_bridge_l1) as u64,
+            ptr::addr_of!(__window_bridge_l1_end) as u64,
+        ),
+        (
+            ptr::addr_of!(__window_maintenance_l1) as u64,
+            ptr::addr_of!(__window_maintenance_l1_end) as u64,
+        ),
+        (
+            ptr::addr_of!(__window_maintenance_l2) as u64,
+            ptr::addr_of!(__window_maintenance_l2_end) as u64,
+        ),
+        (
+            ptr::addr_of!(__window_maintenance_l3) as u64,
+            ptr::addr_of!(__window_maintenance_l3_end) as u64,
+        ),
+    ];
+    if arrays.iter().any(|&(start, end)| {
+        !start.is_multiple_of(PAGE_SIZE)
+            || end.checked_sub(start) != Some(MAINTENANCE_WINDOWS as u64 * PAGE_SIZE)
+    }) {
+        return None;
+    }
+    let offset = slot as u64 * PAGE_SIZE;
+    Some(Path {
+        root,
+        middle,
+        leaf,
+        bridge: arrays[0].0 + offset,
+        maintenance: arrays[1].0 + offset,
+        maintenance_middle: arrays[2].0 + offset,
+        maintenance_leaf: arrays[3].0 + offset,
+    })
+}
+
+impl Path {
+    pub(super) fn root(self) -> u64 {
+        self.root
+    }
+    pub(super) fn bridge(self) -> u64 {
+        self.bridge
+    }
+    pub(super) fn maintenance(self) -> u64 {
+        self.maintenance
+    }
+
+    fn pages(self) -> [u64; 7] {
+        [
+            self.root,
+            self.middle,
+            self.leaf,
+            self.bridge,
+            self.maintenance,
+            self.maintenance_middle,
+            self.maintenance_leaf,
+        ]
+    }
+
+    fn validate_pages(self) -> Result<(), Error> {
+        let pages = self.pages();
+        for (index, page) in pages.into_iter().enumerate() {
+            if !page.is_multiple_of(PAGE_SIZE)
+                || !(RAM_BASE..KERNEL_POOL_END).contains(&page)
+                || page
+                    .checked_add(PAGE_SIZE)
+                    .is_none_or(|end| end > KERNEL_POOL_END)
+                || pages[..index].contains(&page)
+            {
+                return Err(Error::Unauthorized);
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_aliases(self, aliases: [Option<u64>; 7]) -> Result<(), Error> {
+        self.validate_pages()?;
+        let permissions = PagePermissions::new(false, false).map_err(|_| Error::Invalid)?;
+        for (physical, observed) in self.pages().into_iter().zip(aliases) {
+            let expected =
+                mmu::encode_leaf(PhysAddr(physical), permissions, mmu::MemoryAttr::Normal)
+                    .map_err(|_| Error::Invalid)?;
+            if observed != Some(expected) {
+                return Err(Error::Unauthorized);
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_links(self, root_word: u64, middle_word: u64) -> Result<(), Error> {
+        self.validate_pages()?;
+        if root_word != (self.middle | 3) || middle_word != (self.leaf | 3) {
+            return Err(Error::Unauthorized);
+        }
+        Ok(())
+    }
+
+    fn validate_root_words(
+        self,
+        index: usize,
+        normal: u64,
+        bridge: u64,
+        maintenance: u64,
+    ) -> Result<(), Error> {
+        let valid = match index {
+            ROOT_INDEX => normal == (self.middle | 3) && bridge == 0 && maintenance == 0,
+            MAINTENANCE_ROOT_INDEX => {
+                normal == 0 && bridge == 0 && maintenance == (self.maintenance_middle | 3)
+            }
+            0..ENTRIES => normal == bridge && normal == maintenance,
+            _ => false,
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(Error::Unauthorized)
+        }
+    }
+
+    /// Read-only access to a normal control descriptor. This pointer grants
+    /// neither a writable alias nor permission to switch translation roots.
+    pub(super) fn entry(self, index: usize) -> Result<*const u64, Error> {
+        self.validate_pages()?;
+        if index >= ENTRIES {
+            return Err(Error::Invalid);
+        }
+        Ok(ptr::without_provenance(
+            (super::HIGH + self.leaf + index as u64 * 8) as usize,
+        ))
+    }
+
+    /// # Safety
+    /// The caller selected the registered CPU's normal boot root, checked an
+    /// empty TTBR0 and kernel ASID/CnP zero, and masked DAIF. The static control
+    /// pages and all common RAM/device/KASLR subtrees remain pinned and owned.
+    /// Only this CPU may edit its two normal leaf slots via the maintenance
+    /// round trip. No shared ancestor or ordinary alias writer may race here.
+    pub(super) unsafe fn validate(self) -> Result<(), Error> {
+        self.validate_pages()?;
+        self.validate_aliases(
+            self.pages()
+                .map(|physical| unsafe { PageAliases::for_page(physical).read() }),
+        )?;
+        let pointer = |physical| ptr::without_provenance::<u64>((super::HIGH + physical) as usize);
+        let root = pointer(self.root);
+        let middle = pointer(self.middle);
+        let leaf = pointer(self.leaf);
+        let bridge = pointer(self.bridge);
+        let maintenance = pointer(self.maintenance);
+        let maintenance_middle = pointer(self.maintenance_middle);
+        let maintenance_leaf = pointer(self.maintenance_leaf);
+        let permissions = PagePermissions::new(true, false).map_err(|_| Error::Invalid)?;
+        let edit_leaf = mmu::encode_leaf(PhysAddr(self.leaf), permissions, mmu::MemoryAttr::Normal)
+            .map_err(|_| Error::Invalid)?
+            | NON_GLOBAL;
+        self.validate_links(unsafe { root.add(ROOT_INDEX).read_volatile() }, unsafe {
+            middle.add(MIDDLE_INDEX).read_volatile()
+        })?;
+        for index in 0..ENTRIES {
+            // SAFETY: all seven complete static pages have exact RO/NX aliases;
+            // every index is bounded and all supported mappings were checked.
+            unsafe {
+                self.validate_root_words(
+                    index,
+                    root.add(index).read_volatile(),
+                    bridge.add(index).read_volatile(),
+                    maintenance.add(index).read_volatile(),
+                )?;
+                let normal_child = if index == 0 { self.leaf | 3 } else { 0 };
+                let maintenance_child = if index == 0 {
+                    self.maintenance_leaf | 3
+                } else {
+                    0
+                };
+                let maintenance_mapping = if index == 0 { edit_leaf } else { 0 };
+                if middle.add(index).read_volatile() != normal_child
+                    || maintenance_middle.add(index).read_volatile() != maintenance_child
+                    || maintenance_leaf.add(index).read_volatile() != maintenance_mapping
+                    || (index > TABLE_SLOT && leaf.add(index).read_volatile() != 0)
+                {
+                    return Err(Error::Unauthorized);
+                }
+            }
+        }
+        Ok(())
+    }
+}
