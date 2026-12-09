@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0303-unified-integration",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "5d9b42e37c1ea6905565c9d02de050fe43da53b8",
+  "base_sha": "8baf0ff42aee59aa2594652dda023546937c295a",
   "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R255 exact V303 dispatch review: 5d9b42e37c1ea6905565c9d02de050fe43da53b8 tree 271984c6be3964b57aea100e35772de823605197; existing R252 IPC and historical package bindings unchanged; isolated F12 successor conditional on this ledger merge and applicable CI.",
+  "head_binding": "R258 proposed rebind to exact V303 main HEAD 8baf0ff42aee59aa2594652dda023546937c295a tree c66315afebe84436323cea5242f4bef5cd59d23f after #291/#292; historical package bindings unchanged; new F12 scope preserves #291 page request/completion custody.",
   "global_prohibitions": [
     "No public repository write or duplicate CI by workers; existing private candidate handoff exception is unchanged",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -3602,8 +3602,8 @@
       "package_id": "R255-F12-V303-RECOVERY-HEADROOM-01",
       "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
       "role": "F12 额度信用",
-      "base_sha": "5d9b42e37c1ea6905565c9d02de050fe43da53b8",
-      "base_tree": "271984c6be3964b57aea100e35772de823605197",
+      "base_sha": "8baf0ff42aee59aa2594652dda023546937c295a",
+      "base_tree": "c66315afebe84436323cea5242f4bef5cd59d23f",
       "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
       "design_refs": "V0.30.3 browser-port-integration-r1 F12 progress reserves, bounded obligations, sole resource authority and logical shard_id independent of CPU ID; F03 retained custody, F15 proof boundaries.",
       "authority_objects": [
@@ -3622,25 +3622,27 @@
       ],
       "read_only_dependencies": [
         "crates/kernel-core/src/v0301_candidate/versions.rs",
-        "crates/kernel-core/tests/v0301_candidate.rs"
+        "crates/kernel-core/tests/v0301_candidate.rs",
+        "crates/kernel-core/tests/v0301_atomic_admission.rs"
       ],
       "shared_interface_version": "Existing isolated candidate-internal representation only; no shared interface, ABI, Schema, G1 freeze or native activation",
       "dependencies": [
         "R53-F12-ROOT-VERSION-CUSTODY-01"
       ],
       "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
-      "scope": "Narrow R59/R71 successor: independently reproduce current-tree exhaustion/retained-obligation defects before modifying. Derive bounded remaining-version headroom across admitted/nonterminal operations, including multiple obligations, root custody, failed and duplicate callbacks, cancellation/reconcile and unrelated changes. Preserve checked monotonic versions, single authority, recovery and completion progress, UNKNOWN custody, parent/child conservation and no reset/wrap. Admission and optional mutations must not consume required remaining headroom. Historical R71 whole patch remains HOLD: do not adopt CPU-index-encoded shard identity or snapshot composition changes. Do not alter version identity types, shared signatures, fixed CPU topology assumptions, native code, physical page ownership or enable a gated capability. If correctness needs shared contract/extra files or root semantics cannot be established within this scope, return a concrete HOLD and RED/proposed contract. Preserve historical source, patch and raw results separately. Full private candidate bytes, exact source/tree, commands, RED/GREEN, bounded saturation, failures, negative and regression evidence; main schedules runner and applicable tests. No public writes, duplicate runs or formal verdict.",
-      "activation": "PROPOSED until this exact ledger merged via standard PR into V303, applicable CI and predecessor dependency verified, both post-merge production sources and listed file preimages rechecked, no competing file/authority owner, candidate-v3 private schema active. No new grant until all conditions met.",
+      "scope": "Narrow R59/R71 successor: independently reproduce current-tree exhaustion/retained-obligation defects before modifying. Derive bounded remaining-version headroom across admitted/nonterminal operations, including multiple obligations, root custody, failed and duplicate callbacks, cancellation/reconcile and unrelated changes. Preserve checked monotonic versions, single authority, recovery and completion progress, UNKNOWN custody, parent/child conservation and no reset/wrap. Admission and optional mutations must not consume required remaining headroom. Historical R71 whole patch remains HOLD: do not adopt CPU-index-encoded shard identity or snapshot composition changes. Do not alter version identity types, shared signatures, fixed CPU topology assumptions, native code, physical page ownership or enable a gated capability. If correctness needs shared contract/extra files or root semantics cannot be established within this scope, return a concrete HOLD and RED/proposed contract. Preserve historical source, patch and raw results separately. Full private candidate bytes, exact source/tree, commands, RED/GREEN, bounded saturation, failures, negative and regression evidence; main schedules runner and applicable tests. No public writes, duplicate runs or formal verdict. R258 rebind after #291/#292: first reproduce on exact current tree; absence of current RED means report no defect or concrete HOLD, not blind R71 migration. Preserve the single PageRequestLedger admission authority across shards, exact PageCompletion holder/target/request/token identity, one-time transfer of the request ledger and all admit_page_with_credit/reclaim_admission paired accounting. Exercise exhausted version reservation before admission, failed or duplicate request/completion, UNKNOWN and unrelated work while existing obligations finish. Run existing v0301_atomic_admission tests as read-only regression plus existing page transfer/candidate/quota tests; no public signature or request identity changes. If the headroom correction requires touching a shared authority, request-ledger lifecycle, or files outside the existing whitelist, stop with concrete evidence and request coordination. No #291 or historical FAIL is retired by this assignment.",
+      "activation": "PROPOSED until this exact ledger merged via standard PR into V303, applicable CI and predecessor dependency verified, both post-merge production sources and listed file preimages rechecked, no competing file/authority owner, candidate-v3 private schema active. No new grant until all conditions met. Rebound proposal only, prior #290 failed run 48288473103 preserved. Require newly applicable CI, and review the still-open UART deadline failure separately; no dependency or formal-proof promotion.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
-          "crates/kernel-core/src/v0301_candidate/quota.rs": "0a01f1a52d3ce18f2b5b8de47f2a1a2e5bd2f21f",
-          "crates/kernel-core/src/v0301_candidate/page_transfer.rs": "1382e0a7e8949f745de60af2fa382986a7b8b4e9",
+          "crates/kernel-core/src/v0301_candidate/quota.rs": "2d5b8f095ec933055d9ae33380c8d8d668e5322d",
+          "crates/kernel-core/src/v0301_candidate/page_transfer.rs": "e8e0b37b857409d3db89e4a6b68288ba8c105c8d",
           "crates/kernel-core/tests/v0301_page_transfer.rs": "48293dd225ecbe3fcd9aed6bb24035cc550bcbd6"
         },
         "read_only_blobs": {
           "crates/kernel-core/src/v0301_candidate/versions.rs": "70214628d5701b3b6fd200cb68470550eebb0bc4",
-          "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8"
+          "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8",
+          "crates/kernel-core/tests/v0301_atomic_admission.rs": "fd505481b79390eeb1e957e6d212a95f0d1683f2"
         },
         "private_ref": null
       },
@@ -5915,5 +5917,40 @@
         "condition": "resolve shared authority and changed preimages individually before rebinding"
       }
     ]
+  },
+  "r258_f12_rebind_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "prior_candidate_head": "585bfa521ace241ed316a80ce587f8a6f71e9ffe",
+    "prior_candidate_ledger_blob": "9cdf84947cd4318c5d723eb091503a91e26342be",
+    "prior_candidate_binding": {
+      "base_sha": "5d9b42e37c1ea6905565c9d02de050fe43da53b8",
+      "base_tree": "271984c6be3964b57aea100e35772de823605197",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/v0301_candidate/quota.rs": "0a01f1a52d3ce18f2b5b8de47f2a1a2e5bd2f21f",
+          "crates/kernel-core/src/v0301_candidate/page_transfer.rs": "1382e0a7e8949f745de60af2fa382986a7b8b4e9",
+          "crates/kernel-core/tests/v0301_page_transfer.rs": "48293dd225ecbe3fcd9aed6bb24035cc550bcbd6"
+        },
+        "read_only_blobs": {
+          "crates/kernel-core/src/v0301_candidate/versions.rs": "70214628d5701b3b6fd200cb68470550eebb0bc4",
+          "crates/kernel-core/tests/v0301_candidate.rs": "0772d3347659c47eb6fbe668837babddee6957e8"
+        },
+        "private_ref": null
+      }
+    },
+    "prior_failed_run": 48288473103,
+    "new_base": "8baf0ff42aee59aa2594652dda023546937c295a",
+    "new_tree": "c66315afebe84436323cea5242f4bef5cd59d23f",
+    "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+    "changed_product_preimages": [
+      "crates/kernel-core/src/v0301_candidate/quota.rs",
+      "crates/kernel-core/src/v0301_candidate/page_transfer.rs"
+    ],
+    "read_only_added": "crates/kernel-core/tests/v0301_atomic_admission.rs",
+    "predecessor_ancestor": "b5f44e7c3ad27dc683a58734e2fcdb0290e47087",
+    "current_ledger_blob": "b9a30a5754b8bc0bf6ef88e2ff02cdd1a4f8c05e",
+    "scope": "Existing gated headroom only; no #291 authority changes, no historical result inheritance; active IPC unaffected. New current-tree reproduction and atomic-admission regressions required.",
+    "uart_failure_retained": 48297370872
   }
 }

@@ -442,6 +442,8 @@ jobs:
         run: |
           set -euo pipefail
           qemu-system-aarch64 --version | tee artifacts/v0303-app-net/qemu-version.txt
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_verify_app_net \
+            2>&1 | tee artifacts/v0303-app-net/oracle-tests.log
           python3 tools/verify_app_net.py 2>&1 | tee artifacts/v0303-app-net/qemu-functional.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && steps.feature.outputs.present == 'true'

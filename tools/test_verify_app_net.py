@@ -1,6 +1,28 @@
 import unittest
 
-from verify_app_net import Boot, Checks, PASSIVE_LENGTHS, REQUIRED_ASSERTIONS, passive_passed
+from verify_app_net import (Boot, Checks, PASSIVE_LENGTHS, REQUIRED_ASSERTIONS,
+                            dhcp_pending_observed, passive_passed)
+
+
+class DhcpGateTests(unittest.TestCase):
+    pending = b"netconfig: mode=dhcp dhcp=pending ipv4=0.0.0.0/0 gateway=0.0.0.0"
+    done = b"V0303_APP_NET_RUN a=1 b=0 c=0"
+
+    def test_requires_ordered_pending_and_first_successful_show(self):
+        self.assertTrue(dhcp_pending_observed(b"\n".join([self.pending, self.done])))
+        self.assertFalse(dhcp_pending_observed(self.pending))
+        self.assertFalse(dhcp_pending_observed(self.done))
+        self.assertFalse(dhcp_pending_observed(b"\n".join([self.done, self.pending])))
+
+    def test_rejects_duplicate_or_inconsistent_observations(self):
+        for lines in ([self.pending, self.pending, self.done],
+                      [self.pending, self.done, self.done],
+                      [self.pending, b"V0303_APP_NET_RUN a=1 b=1 c=0"],
+                      [self.pending.replace(b"pending", b"assigned"), self.done],
+                      [b"NOT_" + self.pending, self.done],
+                      [self.pending, self.done + b" extra"]):
+            with self.subTest(lines=lines):
+                self.assertFalse(dhcp_pending_observed(b"\n".join(lines)))
 
 
 class AcceptanceOracleTests(unittest.TestCase):
