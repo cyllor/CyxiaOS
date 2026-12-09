@@ -138,7 +138,8 @@
       },
       {
         "path": "kernel/Cargo.toml",
-        "sha256": "fa72af395605cd5f91427be14360c19e532fa4ad2e86c14004e244c8c00e32b6"
+        "sha256": "a854a76bf8df7742939eba8e748e488f402ef824c4696191c5bf384a97747629",
+        "drift_reason": "Rebound 2026-12-09 (WP-01/SG-1): unified integration merges 42f3776b/faa732ee (job-control/openssh lane) added the opt-in features openssh-server, v0303-app-net and v0303-app-net-passive-probe and relocated the optional cyxia-net-transport dependency declaration. No default build closure, VA window, aperture or page-grant change. All 34 bound sources were re-verified byte-for-byte; this was the only drift. Previous digest fa72af395605cd5f91427be14360c19e532fa4ad2e86c14004e244c8c00e32b6 (kernel/Cargo.toml at 04b7abe7)."
       },
       {
         "path": "kernel/src/arch/aarch64/copy_window.rs",
