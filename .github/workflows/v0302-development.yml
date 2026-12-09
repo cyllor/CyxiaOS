@@ -434,8 +434,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/qemu-tools/lib"
           cp -L /usr/lib/x86_64-linux-gnu/libfdt.so.1 "$RUNNER_TEMP/qemu-tools/lib/"
           "$RUNNER_TEMP/qemu-tools/bin/qemu-system-aarch64" --version
-          "$RUNNER_TEMP/qemu-tools/bin/qemu-system-aarch64" -device help | grep -q virtio-net-device
-          "$RUNNER_TEMP/qemu-tools/bin/qemu-system-aarch64" -netdev help | grep -q user
+          "$RUNNER_TEMP/qemu-tools/bin/qemu-system-aarch64" -machine virt -device help | grep -q virtio-net-device
+          "$RUNNER_TEMP/qemu-tools/bin/qemu-system-aarch64" -machine virt -netdev help | grep -q user
           echo "$RUNNER_TEMP/qemu-tools/bin" >> "$GITHUB_PATH"
       - name: Run the 12-check stock-QEMU functional acceptance
         if: steps.feature.outputs.present == 'true'
