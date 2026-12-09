@@ -1,13 +1,13 @@
 {
   "schema": "cyxia-v0301-parallel-work/v1",
-  "status": "DRAFT scheduling record; not an acceptance ledger or G1 freeze; V302 only production development and L1 branch; published V0.30.3 review baseline",
+  "status": "DRAFT scheduling record; V303 sole L1 work branch; proposed transition until exact ledger PR merged and applicable CI succeeds; no acceptance or G1 freeze",
   "repository": "cyllor/CyxiaOS",
-  "branch": "work/v0302-unified-cpu-refactor",
+  "branch": "work/v0303-unified-integration",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "6c3899fc0e9536d385507f19fbfa556a02b74888",
-  "design_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
+  "base_sha": "e1cbdb2843ed7cf0a03a886b81b754fc4e51416d",
+  "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R224: exact V302 source 6c3899fc0e9536d385507f19fbfa556a02b74888 tree 04ede22f0c69dce07ea69b1fbb858858ecb50cd1; new isolated IPC auxiliary checker assignment only after ledger PR merge and applicable checks. All prior package bindings retain their own identities; no implicit grant.",
+  "head_binding": "R253 second exact rebind after #287: e1cbdb2843ed7cf0a03a886b81b754fc4e51416d tree 0f219d0fdc63ae8b8b1871921517fc7541349f5a; immutable design a4912279823f4cdd7adffb6f390ebd62eb13ee20 unchanged; private handoff schemas merged and tested. Five historical grants parked; narrow IPC successor remains conditional on exact merged ledger, applicable CI, dependency and live preimages.",
   "global_prohibitions": [
     "No public repository write or duplicate CI by workers; existing private candidate handoff exception is unchanged",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -3281,7 +3281,7 @@
       "dependencies": [
         "R76-IPC-D05-ADMISSION-EFFECT-01"
       ],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "PARKED_PENDING_V303_REVIEW",
       "scope": "Continue R82. Recover original private patch/manifest/raw logs and read #247 exact target candidate, independently rebase actual owner; do not blindly apply conflicting hunk, recreate already implemented work, or claim a reconstruction is recovered bytes. Bind actual fresh admission or authorized quota-only rejection to original effective policy/work/time/version, 12 reference transitions plus malformed/unauthorized/replay/expired/unrelated-capacity negatives; preserve FIFO/admitted/UNKNOWN obligations, no false APPLY, no fixed architecture capacity. #247 remains main-owned. If original irrecoverable or shared ABI/queue/quota/producer changes needed, stop for main review. Actual RED/GREEN, adjacent regression, cross-ISA/native applicability, raw logs. Bounded production component candidate only.",
       "activation": "Effective only after this exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and current compatible HEAD/tree, all preimages, new-file absence, dependency closure, and no competing file/authority owner are rechecked. Otherwise read-only. No public writes, duplicate Actions, new shared interface/ABI/schema, G1 freeze or formal verdict.",
       "delivery": {
@@ -3377,7 +3377,7 @@
       "dependencies": [
         "R48-SINGLE-TCP-CHECKPOINT-PORT-01"
       ],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "PARKED_PENDING_V303_REVIEW",
       "scope": "Continue R72 narrow TCP retirement review on changed source. Recover original candidate; independently confirm whether old retention defect remains; if already closed return source identity and controls without duplicate implementation. Only fix reproduced defect within listed files: 30s/16 slots for matching reference profile only, full pool fail closed, no early reuse on reset/UNKNOWN, retain outstanding device obligations and authenticated passive close. Do not edit net_resident/network_worker/admission/TLS/driver/shared API or #245/#242; stop for main if needed. RED/GREEN, adjacent network regression, ARM/x86/native evidence or explicit NOT_RUN.",
       "activation": "Effective only after this exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and current compatible HEAD/tree, all preimages, new-file absence, dependency closure, and no competing file/authority owner are rechecked. Otherwise read-only. No public writes, duplicate Actions, new shared interface/ABI/schema, G1 freeze or formal verdict.",
       "delivery": {
@@ -3419,7 +3419,7 @@
       ],
       "shared_interface_version": "Existing exact base source only; DRAFT; no new shared API/ABI/schema",
       "dependencies": [],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "PARKED_PENDING_V303_REVIEW",
       "scope": "Reproduce the full-os Heap::unmap_slot_with_revoke path where VM slots are freed before all frame releases; use actual component code with fault injection after each release and during begin/zero/finish, plus rollback and process teardown. Retain original per-allocation identity, unreleased physical handles and logical/grant charge until proved completion; no overwrite/reuse of pending slot, no double release, no false receipt, no replay of unknown device work. Bounded safe recovery must distinguish pre-effect rejection from unknown/partial effect. Do not change public VM/FrameMeta/grant interfaces, budget, CPU role rules or pretend a leak/safe stop is successful recovery; if required producer or contract change exceeds this whitelist, report exact dependency and stop for main. No AI admission policy edits in user_heap, no edits to #250, no new default feature. Run real Rust RED/GREEN, adjacent tests, full-os feature builds on applicable ISA and directed native evidence or NOT_RUN. Retain R57 parked; no reconstruction claimed for unavailable historical patch.",
       "read_only_preimages": {
         "crates/posix/src/vm.rs": "7e4536f36d441dddfb9033cc2360c7a19db6527e",
@@ -3465,7 +3465,7 @@
       ],
       "shared_interface_version": "Existing exact base source only; DRAFT; no new shared API/ABI/schema",
       "dependencies": [],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "PARKED_PENDING_V303_REVIEW",
       "scope": "Narrow AR-02 process selector only, do not edit thread ranking, quantum, anonymous-memory admission or #250 parallel.rs/threads.rs. Recover exact caller and existing authorized deterministic fallback/profile, reproduce synchronous model selection (including oldest-age ties), and produce bounded private candidate using only already validated policy/fallback and actual eligibility. No model execution in selector, no fabricated model identifier or false AiDirect/SafetyGuard provenance, no weakened starvation or budget guarantee. If current authoritative fallback/provenance cannot represent the result without a shared contract or caller modification, report exact dependency and leave production unchanged; may deliver isolated test prototype only. No new default feature, no broad fixed time or CPU counts. Check existing call sites and reference feature profiles including ported/full-os; real Rust RED/GREEN, negative and adjacent regression, cross-ISA/native applicability. Main separately owns #250 rebase and acceptance. No new interface freeze.",
       "read_only_preimages": {
         "kernel/src/desktop/user/parallel.rs": "8ec64ab02635e783cbe61eb74ea093aaf46276f2",
@@ -3549,7 +3549,7 @@
       "dependencies": [
         "R224-IPC-V302-RIGHTS-RECEIPT-PARSER-01"
       ],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "PARKED_PENDING_V303_REVIEW",
       "scope": "Correct existing auxiliary snapshot framing and terminal adjudication only. Require one anchored schema=1 header and unique exact END in the command window, no missing, duplicate, malformed or outside-frame required rows; preserve strict field parsing and valid prompt suffix behavior. Reject late Guest failure, final serial read error and premature nonzero/unknown QEMU exit; PASS only after valid terminal checks, preserve failure/timeout/unknown logs and cleanup. Independent RED/GREEN for each defect, positive and negative controls, existing 18 field cases and adjacent host regressions. Do not change product code, resource authority, ABI, formal verdict, shared workflow or public branches. Review all existing run_probe callers; hold if shared behavior requires edits outside allowlist. No private fixture/log publication. Main schedules CI and applicable native regression.",
       "activation": "Only after this ledger merges via standard PR into V302 L1 and applicable CI succeeds, predecessor #276 merge and post-merge CI are verified, latest source compatible with both recorded preimages, no competing candidate or file authority. Otherwise read-only. Deliver complete immutable private candidate per schema; no direct public writes or Actions triggers.",
       "delivery": {
@@ -3560,6 +3560,43 @@
         },
         "private_ref": null
       }
+    },
+    {
+      "package_id": "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
+      "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+      "role": "IPC 通知机制",
+      "base_sha": "e1cbdb2843ed7cf0a03a886b81b754fc4e51416d",
+      "base_tree": "0f219d0fdc63ae8b8b1871921517fc7541349f5a",
+      "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+      "design_refs": "V0.30.3 browser-port-integration-r1 F04 §8.5 and F15 §11.9; original R230 scope retained; auxiliary evidence identity only",
+      "authority_objects": [
+        "existing auxiliary rights snapshot framing and run_probe terminal evidence only; no product IPC or formal verdict authority"
+      ],
+      "existing_files": [
+        "tools/os_signal_restart.py",
+        "tools/test_os_signal_restart.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tools/os_signal_restart.py",
+        "tools/test_os_signal_restart.py"
+      ],
+      "shared_interface_version": "Existing V303 helper and producer interfaces only; no product ABI, schema or G1 freeze",
+      "dependencies": [
+        "R224-IPC-V302-RIGHTS-RECEIPT-PARSER-01"
+      ],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Correct existing auxiliary snapshot framing and terminal adjudication only. Require one anchored schema=1 header and unique exact END in the command window, no missing, duplicate, malformed or outside-frame required rows; preserve strict field parsing and valid prompt suffix behavior. Reject late Guest failure, final serial read error and premature nonzero/unknown QEMU exit; PASS only after valid terminal checks, preserve failure/timeout/unknown logs and cleanup. Independent RED/GREEN for each defect, positive and negative controls, existing 18 field cases and adjacent host regressions. Do not change product code, resource authority, ABI, formal verdict, shared workflow or public branches. Review all existing run_probe callers; hold if shared behavior requires edits outside allowlist. No private fixture/log publication. Main schedules CI and applicable native regression. V303 successor: recover prior immutable R230/R250/R251 candidates and preserve their original identities; compare current #278-merged helper and original 37 adjacent cases; 12 auxiliary cases alone do not close existing 3 failures. No blind patch migration; do not edit shared caller outside whitelist. If extra files or scope are needed, HOLD for main. New candidate only after activation.",
+      "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable CI succeeds; main must also verify versioned private handoff schema explicitly accepts this exact design identity and branch, predecessor #276 current dependency/field-parser coverage, latest compatible preimages and no competing file/object authority. Until then read-only and existing private evidence custody only. No public writes, duplicate Actions, new shared interface/ABI/schema or formal verdict by specialist.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tools/os_signal_restart.py": "2a03b5ce29e532c39458e94492590463a3c1565a",
+          "tools/test_os_signal_restart.py": "cc280d0a6ec83ce73525de74a44fc1f36e8dc0fa"
+        },
+        "private_ref": null
+      },
+      "historical_predecessor": "R230-IPC-V302-SNAPSHOT-TERMINAL-01"
     }
   ],
   "dependency_dag": [
@@ -3907,6 +3944,11 @@
       "from": "R224-IPC-V302-RIGHTS-RECEIPT-PARSER-01",
       "to": "R230-IPC-V302-SNAPSHOT-TERMINAL-01",
       "condition": "Predecessor field parser L1 merge and exact post-merge CI; verify current preimages and sole owner after new ledger merge; no formal verdict inheritance."
+    },
+    {
+      "from": "R224-IPC-V302-RIGHTS-RECEIPT-PARSER-01",
+      "to": "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
+      "condition": "Current V303 field-parser dependency and post-merge CI verification, exact private schema and sole authority; historic proof not transferred."
     }
   ],
   "previous_round": {
@@ -5503,5 +5545,292 @@
       }
     ],
     "formal_gates": "unchanged"
+  },
+  "r252_v303_transition": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "decision_date": "2026-12-09",
+    "source_head": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+    "source_tree": "80a7a2a7e7244629b60f6aaa2961f32a234bcd38",
+    "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+    "design_subtree": "61dd90dafb32bdd79c43da9cbba892b0d0625c3d",
+    "delivery_revision": "browser-port-integration-r1",
+    "manifest_blob": "9e715305243721681f1c927d3479723aa676129e",
+    "manifest_sha256": "85f475c1ed95706119d6729567303cb7c750b97a8e246ed72d86ceb474eaf457",
+    "historical_binding": {
+      "branch": "work/v0302-unified-cpu-refactor",
+      "base_sha": "6c3899fc0e9536d385507f19fbfa556a02b74888",
+      "design_commit": "82081bf009310850100be8c6bddaa1b64631dc67",
+      "head_binding": "R224: exact V302 source 6c3899fc0e9536d385507f19fbfa556a02b74888 tree 04ede22f0c69dce07ea69b1fbb858858ecb50cd1; new isolated IPC auxiliary checker assignment only after ledger PR merge and applicable checks. All prior package bindings retain their own identities; no implicit grant.",
+      "status": "DRAFT scheduling record; not an acceptance ledger or G1 freeze; V302 only production development and L1 branch; published V0.30.3 review baseline",
+      "ledger_blob": "838a16fa858a0893a2c69c1e773321db28a4a9e0"
+    },
+    "prior_package_count": 92,
+    "prior_dependency_edges": 69,
+    "legacy_grants": "All prior package activation/checkpoint instructions remain historical only for V301/V302; no new work on those branches. Preserve original immutable handoffs, in-flight runs and evidence. Five previously ASSIGNED entries parked; all other historical packages/states retained.",
+    "reviews": [
+      {
+        "package_id": "R157-IPC-V302-D05-EFFECT-PORT-01",
+        "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+        "old_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "old_base": "eb2ca3cd9d1fe20bcb16e0b3e1f03361211b4264",
+        "old_design": "9fa707058cbd93fa0489e48c983e081271c80da1",
+        "old_activation": "Effective only after this exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and current compatible HEAD/tree, all preimages, new-file absence, dependency closure, and no competing file/authority owner are rechecked. Otherwise read-only. No public writes, duplicate Actions, new shared interface/ABI/schema, G1 freeze or formal verdict.",
+        "decision": "HOLD_SHARED_L2_AND_DEPENDENCY",
+        "reason": "Two existing preimages unchanged; #247 overlaps owner and proposed test path; revalidate R76 dependency and exact old private delivery before rebind.",
+        "paths": [
+          {
+            "path": "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+            "previous": "a429b658993be5e8ac6ae9d6d2498b8e875ef58c",
+            "current": "a429b658993be5e8ac6ae9d6d2498b8e875ef58c"
+          },
+          {
+            "path": "crates/kernel-core/tests/v0301_ipc_notify.rs",
+            "previous": "61de8b1863f10ff20fc4a66f2989d10a4e4a5bfa",
+            "current": "61de8b1863f10ff20fc4a66f2989d10a4e4a5bfa"
+          },
+          {
+            "path": "crates/kernel-core/tests/d05_transition_effect.rs",
+            "previous": null,
+            "current": null
+          }
+        ],
+        "read_only_dependencies": []
+      },
+      {
+        "package_id": "R157-NET-V302-TCP-RETIREMENT-PORT-01",
+        "task_id": "Automation_75d530b4eaa88191a23e3b3fd85629f4",
+        "old_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "old_base": "eb2ca3cd9d1fe20bcb16e0b3e1f03361211b4264",
+        "old_design": "9fa707058cbd93fa0489e48c983e081271c80da1",
+        "old_activation": "Effective only after this exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and current compatible HEAD/tree, all preimages, new-file absence, dependency closure, and no competing file/authority owner are rechecked. Otherwise read-only. No public writes, duplicate Actions, new shared interface/ABI/schema, G1 freeze or formal verdict.",
+        "decision": "HOLD_PROFILE_AND_COMPLETION_SCOPE",
+        "reason": "Three listed preimages unchanged; app-net #272 is an ancestor of V303; legacy TCP and app-net retirement authority must be distinguished. Recover old input, R48 dependency and reference profile; R237/R246 historic RED not inherited.",
+        "paths": [
+          {
+            "path": "crates/net-transport/src/tcp.rs",
+            "previous": "1124b12c2d87fd142cc36ba34f2992baa4e94394",
+            "current": "1124b12c2d87fd142cc36ba34f2992baa4e94394"
+          },
+          {
+            "path": "crates/net-transport/src/local_echo_tcp.rs",
+            "previous": "d2113e82e116fd59c67d26604a9ae6ae0252a209",
+            "current": "d2113e82e116fd59c67d26604a9ae6ae0252a209"
+          },
+          {
+            "path": "crates/net-transport/tests/tcp_contract.rs",
+            "previous": "d76a662fd5c3e96da1b92536ee84dd412a15e331",
+            "current": "d76a662fd5c3e96da1b92536ee84dd412a15e331"
+          }
+        ],
+        "read_only_dependencies": []
+      },
+      {
+        "package_id": "R164-PHYS-V302-ANON-REVOKE-CUSTODY-01",
+        "task_id": "Automation_cfbfd23e5914819188ef9a2d75fc62e3",
+        "old_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "old_base": "441ac23ccd3d967bd16b7bab7e8a392e0bff97e1",
+        "old_design": "9fa707058cbd93fa0489e48c983e081271c80da1",
+        "old_activation": "Effective only after this exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and current compatible HEAD/tree, all listed preimages (including read-only dependency changes), new-file absence, dependency closure and sole file/object ownership are rechecked. Otherwise read-only. Use private candidate/<task-id>/<package-id> per current schema; exact patch/log bytes and hashes, no public writes or duplicate Actions. No G1 freeze/formal verdict. Stop for main if shared interfaces, conflicting changes or unapproved design are required.",
+        "decision": "HOLD_CHANGED_PREIMAGES_AND_AUTHORITY",
+        "reason": "Heap/transaction and VM/FrameMeta/user dependencies changed; #260 PTE completion, #285 FrameMeta and former #278 integrated changes require coordinated ownership. Reproduce partial release on new tree before patch.",
+        "paths": [
+          {
+            "path": "kernel/src/desktop/memory/user_heap.rs",
+            "previous": "a4eb77548af2bddf5ce70959444f9c21ed7e7fc5",
+            "current": "81cded7acfc90c121305d18943047fc3c50f7f2c"
+          },
+          {
+            "path": "kernel/src/desktop/memory/user_heap/pool.rs",
+            "previous": "c39b387069d89a135657f138f5c2b161e87904db",
+            "current": "c39b387069d89a135657f138f5c2b161e87904db"
+          },
+          {
+            "path": "kernel/src/desktop/memory/user_heap/transaction.rs",
+            "previous": "25c3c0d0b20abb834dc1b946d047cd87112dca46",
+            "current": "8dfde9b06752afe5a27fc8bad8bbe6d4d23a9df6"
+          },
+          {
+            "path": "tests/host/v0302_anon_revoke_custody_harness.rs",
+            "previous": null,
+            "current": null
+          },
+          {
+            "path": "tests/host/test_v0302_anon_revoke_custody.py",
+            "previous": null,
+            "current": null
+          }
+        ],
+        "read_only_dependencies": [
+          {
+            "path": "crates/posix/src/vm.rs",
+            "previous": "7e4536f36d441dddfb9033cc2360c7a19db6527e",
+            "current": "4a8983c6a7bdef89f6763c1b29abe3669ad1d667"
+          },
+          {
+            "path": "crates/kernel-core/src/frames.rs",
+            "previous": "801a9d71c14c5ec17fc32ff3745aa2634e6bc132",
+            "current": "801a9d71c14c5ec17fc32ff3745aa2634e6bc132"
+          },
+          {
+            "path": "crates/kernel-core/src/frame_meta_v0199.rs",
+            "previous": "77f4eb93e8bfe025f9c45ca0bdc4658553152375",
+            "current": "a036d1a8ecd8cb059896df2ccab226cdf8fe679d"
+          },
+          {
+            "path": "crates/kernel-core/src/grants.rs",
+            "previous": "9889f457c8219ecf342be3a0e22dd7682edd1d1b",
+            "current": "9889f457c8219ecf342be3a0e22dd7682edd1d1b"
+          },
+          {
+            "path": "kernel/src/desktop/user.rs",
+            "previous": "65d5fcdfeba5b93951ebf2dcada0de50e4861e22",
+            "current": "527b9c850e6fd96bb59914ee6a7ffef78b844ff7"
+          },
+          {
+            "path": "kernel/src/desktop/user/linux.rs",
+            "previous": "8e2f13dd7edff5456974fa11d08786059ef1cf5a",
+            "current": "f6e3e028846183f6c971a70ef6e3c71a68538291"
+          }
+        ]
+      },
+      {
+        "package_id": "R164-AI-V302-PROCESS-HOTPATH-01",
+        "task_id": "Automation_c3e231a7a9a881918c39deeff3ffa2dd",
+        "old_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "old_base": "441ac23ccd3d967bd16b7bab7e8a392e0bff97e1",
+        "old_design": "9fa707058cbd93fa0489e48c983e081271c80da1",
+        "old_activation": "Effective only after this exact ledger is merged by standard PR into work/v0302-unified-cpu-refactor, applicable CI succeeds, and current compatible HEAD/tree, all listed preimages (including read-only dependency changes), new-file absence, dependency closure and sole file/object ownership are rechecked. Otherwise read-only. Use private candidate/<task-id>/<package-id> per current schema; exact patch/log bytes and hashes, no public writes or duplicate Actions. No G1 freeze/formal verdict. Stop for main if shared interfaces, conflicting changes or unapproved design are required.",
+        "decision": "HOLD_CHANGED_PREIMAGES_AND_AUTHORITY",
+        "reason": "user.rs, parallel.rs and threads.rs changed; #250 owns scheduling/parallel changes. Re-read deterministic selection caller and current authorization before write.",
+        "paths": [
+          {
+            "path": "kernel/src/desktop/user.rs",
+            "previous": "65d5fcdfeba5b93951ebf2dcada0de50e4861e22",
+            "current": "527b9c850e6fd96bb59914ee6a7ffef78b844ff7"
+          },
+          {
+            "path": "tests/host/v0302_process_hotpath_harness.rs",
+            "previous": null,
+            "current": null
+          },
+          {
+            "path": "tests/host/test_v0302_process_hotpath.py",
+            "previous": null,
+            "current": null
+          }
+        ],
+        "read_only_dependencies": [
+          {
+            "path": "kernel/src/desktop/user/parallel.rs",
+            "previous": "8ec64ab02635e783cbe61eb74ea093aaf46276f2",
+            "current": "cbbfff335dd97693c4fb15bcdc8407b91a19fc5a"
+          },
+          {
+            "path": "kernel/src/desktop/user/threads.rs",
+            "previous": "6715f7420c2c258b67a32b85ae5bfc036b65f5f4",
+            "current": "5259a6008748c4ff399592130b736f5ad954984c"
+          },
+          {
+            "path": "crates/ai-runtime/src/lib.rs",
+            "previous": "0af30c31b873269147a00c7af58a512111b08a12",
+            "current": "0af30c31b873269147a00c7af58a512111b08a12"
+          }
+        ]
+      },
+      {
+        "package_id": "R230-IPC-V302-SNAPSHOT-TERMINAL-01",
+        "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+        "old_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "old_base": "3695bc6166a199e0e6812805681ec20dfeba9b0f",
+        "old_design": "82081bf009310850100be8c6bddaa1b64631dc67",
+        "old_activation": "Only after this ledger merges via standard PR into V302 L1 and applicable CI succeeds, predecessor #276 merge and post-merge CI are verified, latest source compatible with both recorded preimages, no competing candidate or file authority. Otherwise read-only. Deliver complete immutable private candidate per schema; no direct public writes or Actions triggers.",
+        "decision": "PROPOSED_NARROW_V303_SUCCESSOR",
+        "reason": "Current helper includes #278 as ancestor, so old patch cannot be blindly applied. Predecessor #276 merge is ancestor; current parser still performs strict field parsing but snapshot framing and terminal checks remain independently reviewable. New grant limited to two original paths, gated on exact CI and private schema.",
+        "paths": [
+          {
+            "path": "tools/os_signal_restart.py",
+            "previous": "e870ae90a049f4c1578fa98881fecd6c99309466",
+            "current": "2a03b5ce29e532c39458e94492590463a3c1565a"
+          },
+          {
+            "path": "tools/test_os_signal_restart.py",
+            "previous": "cc280d0a6ec83ce73525de74a44fc1f36e8dc0fa",
+            "current": "cc280d0a6ec83ce73525de74a44fc1f36e8dc0fa"
+          }
+        ],
+        "read_only_dependencies": []
+      }
+    ],
+    "new_package": "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
+    "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable CI succeeds; main must also verify versioned private handoff schema explicitly accepts this exact design identity and branch, predecessor #276 current dependency/field-parser coverage, latest compatible preimages and no competing file/object authority. Until then read-only and existing private evidence custody only. No public writes, duplicate Actions, new shared interface/ABI/schema or formal verdict by specialist.",
+    "private_schema_state": "PENDING: private candidate-v2 and validation-request-v1 currently pin V302 / old design; no new V303 delivery may be represented as conforming to those historical schemas.",
+    "conditional_queue": [
+      {
+        "round_offset": 1,
+        "items": [
+          "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
+          "#274 exact V303 migration review",
+          "Chromium native reference mismatch"
+        ],
+        "condition": "Current exact source and relevant owner scope; only IPC successor may activate after all gates; do not grant other writes."
+      },
+      {
+        "round_offset": 2,
+        "items": [
+          "R164-PHYS",
+          "R157-NET",
+          "R157-IPC-D05"
+        ],
+        "condition": "Resolve current file/dependency overlaps, preserve historical RED, bind original candidate bytes and profiles."
+      },
+      {
+        "round_offset": 3,
+        "items": [
+          "R164-AI",
+          "F12 R59/R71",
+          "remaining historical packages"
+        ],
+        "condition": "Check actual authority, original candidate bytes, design semantics and prior dependencies; one active production package per specialist."
+      }
+    ],
+    "formal_gates": "unchanged; no new verdict, no L2/L3 claims"
+  },
+  "r253_rebind_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "prior_candidate_head": "864ed3a8184556fdf51121f3a714b695d9b765e6",
+    "prior_run_id": 48256500736,
+    "prior_ci_scope": "historical test tree only; not inherited",
+    "source_head": "cccfbbd6c1d9bc77162e1b1cbdd55c3ed12e1fe2",
+    "source_tree": "a70a96e4ffc1864c9fff249ce5dfa2b20ad3b21a",
+    "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+    "design_subtree": "61dd90dafb32bdd79c43da9cbba892b0d0625c3d",
+    "ledger_preimage": "838a16fa858a0893a2c69c1e773321db28a4a9e0",
+    "checked_path_references": 25,
+    "changed_preimages": 0,
+    "review_scope": "same five parked packages and narrow IPC successor; no new grant, preserve R252 source/checkpoint; current open PR overlaps and schema activation conditions still apply",
+    "current_development_run": 48264042414,
+    "current_chromium_run": 48264042377,
+    "chromium_open_failure": "linked-artifact negative controls aggregator default, independent of ledger; do not promote formal gates",
+    "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable CI succeeds; main must also verify versioned private handoff schema explicitly accepts this exact design identity and branch, predecessor #276 current dependency/field-parser coverage, latest compatible preimages and no competing file/object authority. Until then read-only and existing private evidence custody only. No public writes, duplicate Actions, new shared interface/ABI/schema or formal verdict by specialist."
+  },
+  "r253_post_287_rebind": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "source_head": "e1cbdb2843ed7cf0a03a886b81b754fc4e51416d",
+    "source_tree": "0f219d0fdc63ae8b8b1871921517fc7541349f5a",
+    "prior_candidate": "908e60fb023c03c1f397bdc5c23799387f907b52",
+    "prior_development_run": 48265869551,
+    "prior_chromium_run": 48265863351,
+    "prior_chromium_conclusion": "failure; WP-05 aggregate expected old negative-control count",
+    "main_merged_pr": 287,
+    "main_merge_commit": "e1cbdb2843ed7cf0a03a886b81b754fc4e51416d",
+    "reviewed_delta": [
+      "tests/host/test_chromium_window_maintenance.py",
+      "tools/chromium_window_maintenance_ci.py"
+    ],
+    "private_schema_merge": "340ecd4caa9f59f7f120fca3c417d18e7801a919",
+    "private_schema_tree": "1f28271088e4da18d8762cb58787dc748f44c5f4",
+    "private_schema_test": 48266154827,
+    "private_schema_post_merge": 48266940158,
+    "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable CI succeeds; main must also verify versioned private handoff schema explicitly accepts this exact design identity and branch, predecessor #276 current dependency/field-parser coverage, latest compatible preimages and no competing file/object authority. Until then read-only and existing private evidence custody only. No public writes, duplicate Actions, new shared interface/ABI/schema or formal verdict by specialist."
   }
 }
