@@ -25,3 +25,5 @@ ports/chromium/patches/v8/0001-cyxiaos-require-full-sandbox.patch whitespace=-bl
 ports/chromium/patches/v8/0002-cyxiaos-small-va-sandbox.patch whitespace=-blank-at-eol,-blank-at-eof
 # Hash-pinned Bash patches retain the single-space context for empty diff lines.
 ports/bash/patches/*.patch whitespace=-blank-at-eol
+# Hash-pinned OpenSSH patches retain the same single-space diff context.
+ports/openssh/patches/*.patch whitespace=-blank-at-eol
