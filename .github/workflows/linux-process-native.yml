@@ -2,7 +2,8 @@ name: Linux process native trial
 
 on:
   push:
-    branches: ['work/v0303-*', 'work/protected-linux-process-*', 'work/process-vm-*']
+    # PRs run the merge tree once; the integration branch also runs after merge.
+    branches: ['work/v0303-unified-integration']
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -151,6 +152,9 @@ jobs:
             ninja -C build qemu-system-aarch64 \
               2>&1 | tee "$GITHUB_WORKSPACE/artifacts/linux-process-native/tools/qemu-build.log"
           )
+          cp "$qemu_source/build/qemu-system-aarch64" artifacts/linux-process-native/tools/qemu-system-aarch64
+          sha256sum artifacts/linux-process-native/tools/qemu-system-aarch64 \
+            > artifacts/linux-process-native/tools/qemu-binary.sha256
       - name: Build, PUBLIC-sign and run this checkout's Linux process fixture
         run: |
           set -euo pipefail
@@ -163,12 +167,43 @@ jobs:
             --qemu "$RUNNER_TEMP/linux-process-qemu/build/qemu-system-aarch64" \
             --expected-commit "$GITHUB_SHA" \
             2>&1 | tee artifacts/linux-process-native/tools/driver.log
+      - name: Retain failed-run disks after the fixture has finished
+        if: failure()
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import gzip, hashlib, json
+          from pathlib import Path
+          root = Path('artifacts/linux-process-native')
+          root.mkdir(parents=True, exist_ok=True)
+          disks = []
+          for source in sorted(root.rglob('*.raw')):
+              before = source.stat()
+              destination = source.with_suffix(source.suffix + '.gz')
+              digest, size = hashlib.sha256(), 0
+              with source.open('rb') as original, destination.open('xb') as output:
+                  with gzip.GzipFile(filename='', fileobj=output, mode='wb', compresslevel=1, mtime=0) as packed:
+                      while chunk := original.read(1024 * 1024):
+                          digest.update(chunk)
+                          size += len(chunk)
+                          packed.write(chunk)
+              after = source.stat()
+              if size != before.st_size or (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+                  raise ValueError('Failed-run disk changed during evidence retention: ' + str(source))
+              disks.append({'path': str(source.relative_to(root)), 'bytes': size,
+                            'sha256': digest.hexdigest(), 'gzip_path': str(destination.relative_to(root)),
+                            'gzip_bytes': destination.stat().st_size})
+              (root / 'failure-disks.json').write_text(json.dumps({'schema_version': 1, 'disks': disks}, indent=2) + '\n')
+          if not disks:
+              (root / 'failure-disks.json').write_text(json.dumps({'schema_version': 1, 'disks': []}, indent=2) + '\n')
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: linux-process-native-${{ github.sha }}-${{ github.run_attempt }}
-          # PUBLIC inputs, kernel, protected raw reports and UART/QMP survive
-          # failures. Disposable 512 MiB disks are reproducible from prepare.json.
+          # Keep the actual QEMU, PUBLIC inputs, kernel, reports and UART/QMP.
+          # On failure the original disks remain untouched and their .raw.gz
+          # copies plus uncompressed byte counts/digests are retained as well.
           path: |
             artifacts/linux-process-native/
             !artifacts/linux-process-native/**/*.raw

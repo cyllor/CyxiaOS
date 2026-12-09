@@ -253,6 +253,38 @@ def verify_report(raw):
     return {"status": "PASS", **values}
 
 
+def freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline):
+    """Freeze this VM at a complete UART frame, within its original deadline.
+
+    QMP stop can interrupt CPU0 while it writes a frame's CRC. Resume only
+    that same VM to finish publication; never reset the workload or accept a
+    partial frame. Retain each stopped report for failure diagnosis and return
+    only the freshly read report from the final complete-frame stop.
+    """
+    previous = qmp.deadline
+    end = deadline if previous is None else min(deadline, previous)
+    qmp.deadline = end
+    try:
+        while time.monotonic() < end:
+            qmp.execute("stop")
+            raw = snapshot()
+            serial_read()
+            require(not decoder.loss and not decoder.corrupt,
+                    "native UART evidence is incomplete or corrupt")
+            if not decoder.buffer:
+                if time.monotonic() >= end:
+                    break
+                return raw
+            qmp.execute("cont")
+            remaining = end - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(0.05, remaining))
+        raise TimeoutError("complete UART capture did not finish before the capture deadline")
+    finally:
+        # Cleanup can still quit a timed-out VM; it never changes the verdict.
+        qmp.deadline = previous
+
+
 def run(qemu_binary, kernel, fixture, output, timeout=30):
     from qmp_stdio import PipeTransport
     from run_qemu import Qmp
@@ -347,13 +379,16 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
                 "actual_ns", "finished_ns", "settled", "setup_ns", "before_settle_ns",
                 "continued"), values, strict=True))
 
-        def stop_snapshot():
-            qmp.execute("stop")
+        def snapshot():
             raw = capture("report.bin")
             diagnostic_read()
             result["last_report"] = dict(zip(REPORT_FIELDS,
                                              struct.unpack("<12Q", raw), strict=True))
             return raw
+
+        def stop_snapshot():
+            qmp.execute("stop")
+            return snapshot()
 
         try:
             proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -380,8 +415,12 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
                         # state, rather than infer OFF from the host environment.
                         time.sleep(0.05)
                         continue
-                    stable = stop_snapshot()
+                    stable = freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
+                    require(struct.unpack_from("<5Q", stable) == struct.unpack_from("<5Q", observed),
+                            "protected process identity/state changed during UART capture")
                     result["report"] = verify_report(stable)
+                    control = rows(serial.decode("utf-8", errors="replace").splitlines(),
+                                   "CYXIA_CONTROL_PLANE")
                     require(control == [(0, 0, result["report"]["generation"])],
                             "trial did not establish control-plane OFF at this boot epoch")
                     result["control_plane"] = "off"
@@ -418,7 +457,7 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
     if result["status"] == "PASS":
         control = rows(serial.decode("utf-8", errors="replace").splitlines(),
                        "CYXIA_CONTROL_PLANE")
-        if decoder.loss or decoder.corrupt:
+        if decoder.loss or decoder.corrupt or decoder.buffer:
             result.update(status="FAIL", error="native UART evidence is incomplete or corrupt")
         elif control != [(0, 0, result["report"]["generation"])]:
             result.update(status="FAIL", error="conflicting final control-plane evidence")
