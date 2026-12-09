@@ -107,8 +107,8 @@
       },
       {
         "path": "crates/kernel-core/src/security/linux_vm.rs",
-        "sha256": "d0f5c854315b55409cec32c459eebbf9cca392f5e3623e7edb2d3b2705a5fb2b",
-        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-06 Linux VM candidate rejection negatives and pending request-id proof (3ff3edb5). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change."
+        "sha256": "2cf59f38f4d3c7b3bcc0272b742774c21b5a0802e135c410eff9f73fbae964ca",
+        "drift_reason": "PR #293 L7 candidate adds Linux flag classification, bounded file extents and COW commitment contracts. Anonymous-only decoding, PROT_EXEC denial, budgets and BLOCKED_NATIVE_RUNTIME remain unchanged; rebind the reviewed candidate source, not a runtime acceptance."
       },
       {
         "path": "crates/kernel-core/src/security/memory.rs",
@@ -185,7 +185,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs",
-        "sha256": "20e430869eee14a122d917032cedbbb9a5d5968a32e12ef66cc72dd2da82c1d9"
+        "sha256": "d2acb2d76db304a48d0080f8e490c9bc7b62f54989170ac641d3518d66c82a43",
+        "drift_reason": "PR #293 L7 candidate completes native permission BBM through the existing owner and resume key. Rebind its exact source; no BrowserProfile activation, JIT authorization, budget expansion or runtime claim."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
