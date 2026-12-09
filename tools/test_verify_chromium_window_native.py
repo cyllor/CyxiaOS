@@ -1,11 +1,15 @@
 """Fault evidence cannot be replaced by a guest marker or CPU stop ACK."""
+import hashlib
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from verify_chromium_window_native import native_argv, validate_native_record
+from verify_v020_panic_stop import PAGE, RAM_BASE, READONLY_RAM_PAGE, check_empty_root
 
 
 HIGH = 0xFFFFFFC000000000
@@ -144,6 +148,76 @@ class NativeWindowEvidenceTests(unittest.TestCase):
                 parts[2][2] = stack
                 with self.assertRaisesRegex(ValueError, "EL1 stack"):
                     validate(parts)
+
+
+class PanRawCustodyTests(unittest.TestCase):
+    def run_capture(self, directory, *, root=None, alias=None, same=False, preexisting=False, legacy=False):
+        root = bytes(PAGE) if root is None else root
+        empty = RAM_BASE + PAGE
+        alias = struct.pack("<Q", empty | READONLY_RAM_PAGE) if alias is None else alias
+        calls = []
+        root_path, leaf_path = directory / "root.bin", directory / "leaf.bin"
+        if same:
+            root_path = leaf_path
+        if preexisting:
+            root_path.write_bytes(b"old evidence")
+
+        class Qmp:
+            def execute(self, command, args):
+                assert command == "pmemsave"
+                calls.append(args.copy())
+                Path(args["filename"]).write_bytes(root if args["size"] == PAGE else alias)
+                return {}
+
+        with patch("verify_v020_panic_stop.symbol", side_effect=lambda raw, name: {
+                "empty_l1": {"pa": empty}, "ram_l3": {"pa": RAM_BASE + 4 * PAGE}}[name]):
+            result = check_empty_root(b"", Qmp(), leaf_path,
+                                      **({} if legacy else {"root_dump": root_path}))
+        return result, calls, root_path, leaf_path
+
+    def test_distinct_raw_files_and_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result, calls, root, leaf = self.run_capture(Path(tmp))
+            self.assertEqual(root.read_bytes(), bytes(PAGE))
+            self.assertEqual(len(leaf.read_bytes()), 8)
+            self.assertNotEqual(calls[0]["filename"], calls[1]["filename"])
+            for name, path in (("root", root), ("alias", leaf)):
+                record = result["raw_evidence"][name]
+                self.assertEqual(record["bytes"], path.stat().st_size)
+                self.assertEqual(record["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def test_duplicate_and_preexisting_paths_fail_closed(self):
+        for mode in ("same", "preexisting"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaisesRegex(ValueError, "PAN evidence path"):
+                    self.run_capture(Path(tmp), **{mode: True})
+                if mode == "preexisting":
+                    self.assertEqual((Path(tmp) / "root.bin").read_bytes(), b"old evidence")
+
+    def test_invalid_root_is_retained_and_alias_not_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            with self.assertRaisesRegex(ValueError, "not empty"):
+                self.run_capture(directory, root=b"\x01" + bytes(PAGE - 1))
+            self.assertEqual((directory / "root.bin").read_bytes()[0], 1)
+            self.assertFalse((directory / "leaf.bin").exists())
+
+    def test_invalid_alias_does_not_destroy_root(self):
+        for bad in (bytes(8), bytes(7)):
+            with self.subTest(size=len(bad)), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                with self.assertRaises(ValueError):
+                    self.run_capture(directory, alias=bad)
+                self.assertEqual((directory / "root.bin").read_bytes(), bytes(PAGE))
+                self.assertEqual((directory / "leaf.bin").read_bytes(), bad)
+
+    def test_legacy_scratch_contract_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result, calls, root, leaf = self.run_capture(Path(tmp), legacy=True)
+            self.assertFalse(root.exists())
+            self.assertEqual(len(leaf.read_bytes()), 8)
+            self.assertEqual(calls[0]["filename"], calls[1]["filename"])
+            self.assertNotIn("raw_evidence", result)
 
 
 if __name__ == "__main__":
