@@ -1703,11 +1703,12 @@ mod production {
                 r[8] = number;
                 r
             };
-            // file-backed / shared / destructive MAP_FIXED / PROT_EXEC never
-            // decode to a Call, so the native owner is never asked to act.
+            // An invalid file descriptor, unsupported MAP_SHARED_VALIDATE,
+            // destructive MAP_FIXED and PROT_EXEC are rejected by the decoder.
+            // Supported backing classes are checked separately below.
             for (number, flags, protection, error) in [
-                (MMAP, MAP_PRIVATE, 3, linux_vm::Error::NotSupported),
-                (MMAP, MAP_SHARED | MAP_ANONYMOUS, 3, linux_vm::Error::NotSupported),
+                (MMAP, MAP_PRIVATE, 3, linux_vm::Error::Invalid),
+                (MMAP, MAP_SHARED | MAP_PRIVATE | MAP_ANONYMOUS, 3, linux_vm::Error::NotSupported),
                 (MMAP, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, 3, linux_vm::Error::NotSupported),
                 (MMAP, MAP_PRIVATE | MAP_ANONYMOUS, 7, linux_vm::Error::Permission),
                 (MPROTECT, 0, 7, linux_vm::Error::Permission),
@@ -1718,6 +1719,28 @@ mod production {
                 );
                 no_reservation(&v);
             }
+            // Decoding preserves supported backing identity without granting
+            // any native reservation, mapping lease or imported descriptor.
+            let shared = linux_vm::decode_aarch64(SVC64, &regs(MMAP, MAP_SHARED | MAP_ANONYMOUS, 3)).unwrap();
+            assert_eq!(shared, linux_vm::Call::Mmap {
+                hint: base, length: PAGE as u64, protection: Protection::ReadWrite,
+                fixed_noreplace: false, backing: linux_vm::Backing::AnonymousShared,
+            });
+            no_reservation(&v);
+            let mut file_regs = regs(MMAP, MAP_PRIVATE, 1);
+            file_regs[4] = 7;
+            file_regs[5] = PAGE as u64;
+            let file = linux_vm::decode_aarch64(SVC64, &file_regs).unwrap();
+            assert_eq!(file, linux_vm::Call::Mmap {
+                hint: base, length: PAGE as u64, protection: Protection::Read,
+                fixed_noreplace: false,
+                backing: linux_vm::Backing::File { fd: 7, offset: PAGE as u64, shared: false },
+            });
+            no_reservation(&v);
+            // A structurally valid fd still has no authority until the native
+            // owner imports it; refusal must leave the VM untouched.
+            assert_eq!(v.linux_vm(SPACE, 123, 1, file), Err(linux_vm::Error::Access));
+            no_reservation(&v);
             // The accepted private-anonymous path decodes and completes end to
             // end through the real decoder and the real native owner.
             let call = linux_vm::decode_aarch64(SVC64, &regs(MMAP, MAP_PRIVATE | MAP_ANONYMOUS, 3)).unwrap();
