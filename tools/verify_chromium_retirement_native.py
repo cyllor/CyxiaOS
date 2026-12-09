@@ -618,7 +618,8 @@ def verify(elf, output, qemu_digest, timeout=30, cpus=4, *, qmp_stdio=False):
                 require(read_memory(pa, size, stable_name) == before,
                         "retirement evidence changed after terminal stop: " + name)
             report["stable_readbacks"] = sorted(captures)
-            report["software_pan_root"] = check_empty_root(raw, qmp, output / "pan-root-check.bin")
+            report["software_pan_root"] = check_empty_root(
+                raw, qmp, output / "pan-root-check.bin", root_dump=output / "pan-empty-root.bin")
             result = report["retirement"]
             expected = (
                 f"V0303_ASID_BEGIN a={identity['case']} b={cpus} c={REQUEST}\n".encode(),
