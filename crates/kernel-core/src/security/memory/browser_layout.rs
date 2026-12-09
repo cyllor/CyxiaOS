@@ -41,6 +41,8 @@ impl Range {
 pub enum Purpose {
     Reserved,
     ImageLoader,
+    /// libc and shared dynamic libraries (process-class candidate).
+    Libc,
     JitCode,
     PointerTables,
     V8Reservation,
@@ -316,6 +318,311 @@ impl BrowserLayout {
     }
 }
 
+/// Process classes for the complete per-class layout candidate (BA-01/BR-22).
+///
+/// Concrete Chromium roles (browser/renderer/GPU/network/utility) bind to a
+/// class through a future frozen BrowserProfile. This candidate binds no role
+/// and does not resolve the 256 GiB-vs-grant capacity conflict; a Service class
+/// simply hosts no V8 cage, which is not a sandbox downgrade of a V8 host.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProcessClass {
+    /// Hosts the complete V8 sandbox reservation (trial v1 V8 geometry).
+    V8Host,
+    /// No V8 cage/JIT: those windows stay explicitly reserved, never mapped.
+    Service,
+}
+
+pub const PROCESS_REGION_COUNT: usize = 13;
+
+/// Shared class-independent boundaries of the complete 512 GiB partition.
+const PROCESS_RANGES: [Range; PROCESS_REGION_COUNT] = [
+    Range {
+        start: 0,
+        end: 4 * GIB,
+    },
+    Range {
+        start: 4 * GIB,
+        end: 16 * GIB,
+    },
+    Range {
+        start: 16 * GIB,
+        end: 32 * GIB,
+    },
+    Range {
+        start: 32 * GIB,
+        end: 48 * GIB,
+    },
+    Range {
+        start: 48 * GIB,
+        end: 56 * GIB,
+    },
+    Range {
+        start: 56 * GIB,
+        end: 64 * GIB,
+    },
+    Range {
+        start: 64 * GIB,
+        end: 320 * GIB,
+    },
+    Range {
+        start: 320 * GIB,
+        end: 336 * GIB,
+    },
+    Range {
+        start: 336 * GIB,
+        end: 352 * GIB,
+    },
+    Range {
+        start: 352 * GIB,
+        end: 368 * GIB,
+    },
+    Range {
+        start: 368 * GIB,
+        end: 384 * GIB,
+    },
+    Range {
+        start: 384 * GIB,
+        end: 448 * GIB,
+    },
+    Range {
+        start: 448 * GIB,
+        end: USER_VA_BYTES,
+    },
+];
+
+/// Purposes whose bases may be randomized within their own class window.
+const RANDOMIZABLE: [Purpose; 6] = [
+    Purpose::Anonymous,
+    Purpose::File,
+    Purpose::SharedIpc,
+    Purpose::Libc,
+    Purpose::ThreadStacks,
+    Purpose::MainStack,
+];
+
+/// Complete per-process-class VA layout candidate upgrading trial v1.
+///
+/// Keeps the frozen 39-bit/512 GiB partition and the trial v1 V8 constants and
+/// adds an explicit libc/dynamic-library class plus per-class presence of the
+/// JIT/pointer-table/V8 windows. Geometry only: it grants no ownership,
+/// physical commitment, permission or table budget. Permissions, growth bounds
+/// and reserve/commit/release policies remain UNBOUND for the frozen Profile.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ProcessLayout {
+    class: ProcessClass,
+    regions: [Region; PROCESS_REGION_COUNT],
+    v8: Option<V8Layout>,
+}
+
+impl ProcessLayout {
+    pub const fn candidate(class: ProcessClass) -> Self {
+        use Purpose::*;
+        let purposes = match class {
+            ProcessClass::V8Host => [
+                Reserved,
+                ImageLoader,
+                Libc,
+                JitCode,
+                PointerTables,
+                Reserved,
+                V8Reservation,
+                Anonymous,
+                File,
+                SharedIpc,
+                ThreadStacks,
+                MainStack,
+                Reserved,
+            ],
+            ProcessClass::Service => [
+                Reserved,
+                ImageLoader,
+                Libc,
+                Reserved,
+                Reserved,
+                Reserved,
+                Reserved,
+                Anonymous,
+                File,
+                SharedIpc,
+                ThreadStacks,
+                MainStack,
+                Reserved,
+            ],
+        };
+        let mut regions = [Region {
+            purpose: Reserved,
+            range: Range { start: 0, end: 0 },
+        }; PROCESS_REGION_COUNT];
+        let mut index = 0;
+        while index < PROCESS_REGION_COUNT {
+            regions[index] = Region {
+                purpose: purposes[index],
+                range: PROCESS_RANGES[index],
+            };
+            index += 1;
+        }
+        let v8 = match class {
+            ProcessClass::V8Host => Some(BrowserLayout::trial_v1().v8()),
+            ProcessClass::Service => None,
+        };
+        Self { class, regions, v8 }
+    }
+
+    pub fn new(
+        class: ProcessClass,
+        regions: [Region; PROCESS_REGION_COUNT],
+        v8: Option<V8Layout>,
+    ) -> Result<Self, Error> {
+        let value = Self { class, regions, v8 };
+        value.validate()?;
+        Ok(value)
+    }
+
+    pub const fn class(&self) -> ProcessClass {
+        self.class
+    }
+
+    pub const fn regions(&self) -> &[Region; PROCESS_REGION_COUNT] {
+        &self.regions
+    }
+
+    pub const fn v8(&self) -> Option<V8Layout> {
+        self.v8
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        let expected = Self::candidate(self.class);
+        let mut end = 0;
+        for (index, region) in self.regions.iter().enumerate() {
+            if !region.range.valid()
+                || region.range.start != end
+                || region.purpose != expected.regions[index].purpose
+            {
+                return Err(Error::Invalid);
+            }
+            end = region.range.end;
+        }
+        if end != USER_VA_BYTES {
+            return Err(Error::Invalid);
+        }
+        match self.class {
+            ProcessClass::V8Host => {
+                let v8 = self.v8.ok_or(Error::Invalid)?;
+                // Equality to the validated trial v1 V8 geometry guarantees
+                // every containment/alignment/guard rule without restating or
+                // drifting the frozen constants.
+                if v8 != BrowserLayout::trial_v1().v8() || self.regions[6].range != v8.reservation {
+                    return Err(Error::Invalid);
+                }
+            }
+            ProcessClass::Service => {
+                if self.v8.is_some() {
+                    return Err(Error::Invalid);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Geometry-only mapping admission for the class. Reserved windows and any
+    /// class absent purpose are refused; V8 mappings stay inside the sandbox.
+    pub fn check_mapping(&self, purpose: Purpose, address: u64, length: u64) -> Result<(), Error> {
+        self.validate()?;
+        let range = Range {
+            start: address,
+            end: address.checked_add(length).ok_or(Error::Invalid)?,
+        };
+        if !range.valid() {
+            return Err(Error::Invalid);
+        }
+        if purpose == Purpose::Reserved {
+            return Err(Error::Unauthorized);
+        }
+        let allowed = if purpose == Purpose::V8Reservation {
+            self.v8.ok_or(Error::Unauthorized)?.sandbox
+        } else {
+            self.regions
+                .iter()
+                .find(|region| region.purpose == purpose)
+                .ok_or(Error::Unauthorized)?
+                .range
+        };
+        if allowed.contains(range) {
+            Ok(())
+        } else {
+            Err(Error::Unauthorized)
+        }
+    }
+
+    /// A thread/main stack consumes its real extent plus one unmapped guard.
+    pub fn stack_with_guard(
+        &self,
+        purpose: Purpose,
+        base: u64,
+        bytes: u64,
+    ) -> Result<GuardedStack, Error> {
+        if !matches!(purpose, Purpose::ThreadStacks | Purpose::MainStack) {
+            return Err(Error::Invalid);
+        }
+        let guard_start = base.checked_sub(PAGE_SIZE).ok_or(Error::Invalid)?;
+        self.check_mapping(
+            purpose,
+            guard_start,
+            bytes.checked_add(PAGE_SIZE).ok_or(Error::Invalid)?,
+        )?;
+        if bytes == 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(GuardedStack {
+            guard: Range {
+                start: guard_start,
+                end: base,
+            },
+            stack: Range {
+                start: base,
+                end: base + bytes,
+            },
+        })
+    }
+
+    /// Allowed candidate interval for randomized placement of a class, or
+    /// `None` when the class is fixed (loader/JIT/pointer-table/V8), reserved,
+    /// or absent from this process class.
+    pub fn aslr_window(&self, purpose: Purpose) -> Option<Range> {
+        if !RANDOMIZABLE.contains(&purpose) {
+            return None;
+        }
+        self.regions
+            .iter()
+            .find(|region| region.purpose == purpose)
+            .map(|region| region.range)
+    }
+
+    /// Check a randomized candidate extent against its class ASLR window.
+    /// Geometry only; the owner still proves identity, permissions and PTEs.
+    pub fn check_random_candidate(
+        &self,
+        purpose: Purpose,
+        base: u64,
+        bytes: u64,
+    ) -> Result<(), Error> {
+        self.validate()?;
+        let window = self.aslr_window(purpose).ok_or(Error::Unauthorized)?;
+        let range = Range {
+            start: base,
+            end: base.checked_add(bytes).ok_or(Error::Invalid)?,
+        };
+        if !range.valid() {
+            return Err(Error::Invalid);
+        }
+        if window.contains(range) {
+            Ok(())
+        } else {
+            Err(Error::Unauthorized)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,5 +731,170 @@ mod tests {
             .unwrap();
         assert_eq!(stack.guard.bytes(), PAGE_SIZE);
         assert_eq!(stack.stack.bytes(), 64 * 1024);
+    }
+
+    #[test]
+    fn process_class_candidates_partition_user_space_and_keep_v8_constants() {
+        for class in [ProcessClass::V8Host, ProcessClass::Service] {
+            let layout = ProcessLayout::candidate(class);
+            layout.validate().unwrap();
+            assert_eq!(layout.class(), class);
+            assert_eq!(
+                layout
+                    .regions()
+                    .iter()
+                    .map(|entry| entry.range.bytes())
+                    .sum::<u64>(),
+                USER_VA_BYTES
+            );
+        }
+        let host = ProcessLayout::candidate(ProcessClass::V8Host);
+        assert_eq!(host.v8(), Some(BrowserLayout::trial_v1().v8()));
+        assert_eq!(host.regions()[6].range, host.v8().unwrap().reservation);
+        let service = ProcessLayout::candidate(ProcessClass::Service);
+        assert_eq!(service.v8(), None);
+        // The libc class is explicit and confined to [16,32) GiB.
+        assert_eq!(host.regions()[2].purpose, Purpose::Libc);
+        assert_eq!(
+            host.regions()[2].range,
+            Range {
+                start: 16 * GIB,
+                end: 32 * GIB
+            }
+        );
+    }
+
+    #[test]
+    fn service_class_cannot_map_v8_jit_or_pointer_tables() {
+        let service = ProcessLayout::candidate(ProcessClass::Service);
+        for purpose in [
+            Purpose::V8Reservation,
+            Purpose::JitCode,
+            Purpose::PointerTables,
+            Purpose::Reserved,
+        ] {
+            assert_eq!(
+                service.check_mapping(purpose, 64 * GIB, PAGE_SIZE),
+                Err(Error::Unauthorized)
+            );
+        }
+        // Shared classes remain mappable for a service process.
+        service
+            .check_mapping(Purpose::Libc, 16 * GIB, PAGE_SIZE)
+            .unwrap();
+        service
+            .check_mapping(Purpose::SharedIpc, 352 * GIB, PAGE_SIZE)
+            .unwrap();
+        let host = ProcessLayout::candidate(ProcessClass::V8Host);
+        host.check_mapping(Purpose::JitCode, 32 * GIB, PAGE_SIZE)
+            .unwrap();
+        host.check_mapping(Purpose::V8Reservation, 128 * GIB, PAGE_SIZE)
+            .unwrap();
+        assert_eq!(
+            host.check_mapping(Purpose::V8Reservation, 64 * GIB, PAGE_SIZE),
+            Err(Error::Unauthorized)
+        );
+    }
+
+    #[test]
+    fn libc_mapping_cannot_cross_into_the_loader_class() {
+        let host = ProcessLayout::candidate(ProcessClass::V8Host);
+        host.check_mapping(Purpose::Libc, 32 * GIB - PAGE_SIZE, PAGE_SIZE)
+            .unwrap();
+        assert_eq!(
+            host.check_mapping(Purpose::Libc, 32 * GIB - PAGE_SIZE, 2 * PAGE_SIZE),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(
+            host.check_mapping(Purpose::Libc, 16 * GIB - PAGE_SIZE, PAGE_SIZE),
+            Err(Error::Unauthorized)
+        );
+    }
+
+    #[test]
+    fn random_candidate_window_is_class_scoped_and_alignment_checked() {
+        let host = ProcessLayout::candidate(ProcessClass::V8Host);
+        assert_eq!(
+            host.aslr_window(Purpose::Anonymous),
+            Some(Range {
+                start: 320 * GIB,
+                end: 336 * GIB
+            })
+        );
+        for fixed in [
+            Purpose::ImageLoader,
+            Purpose::JitCode,
+            Purpose::PointerTables,
+            Purpose::V8Reservation,
+            Purpose::Reserved,
+        ] {
+            assert_eq!(host.aslr_window(fixed), None);
+            assert_eq!(
+                host.check_random_candidate(fixed, 320 * GIB, PAGE_SIZE),
+                Err(Error::Unauthorized)
+            );
+        }
+        host.check_random_candidate(Purpose::Anonymous, 320 * GIB, 16 * GIB)
+            .unwrap();
+        assert_eq!(
+            host.check_random_candidate(Purpose::Anonymous, 336 * GIB - PAGE_SIZE, 2 * PAGE_SIZE),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(
+            host.check_random_candidate(Purpose::Anonymous, 320 * GIB + 1, PAGE_SIZE),
+            Err(Error::Invalid)
+        );
+        // A service process has no JIT window to randomize.
+        let service = ProcessLayout::candidate(ProcessClass::Service);
+        assert_eq!(service.aslr_window(Purpose::JitCode), None);
+        service
+            .check_random_candidate(Purpose::File, 336 * GIB, PAGE_SIZE)
+            .unwrap();
+    }
+
+    #[test]
+    fn process_class_stack_guard_and_malformed_layouts_are_rejected() {
+        for class in [ProcessClass::V8Host, ProcessClass::Service] {
+            let layout = ProcessLayout::candidate(class);
+            let stack = layout
+                .stack_with_guard(Purpose::ThreadStacks, 368 * GIB + PAGE_SIZE, 64 * 1024)
+                .unwrap();
+            assert_eq!(stack.guard.bytes(), PAGE_SIZE);
+            assert_eq!(
+                layout.stack_with_guard(Purpose::ThreadStacks, 368 * GIB, 64 * 1024),
+                Err(Error::Unauthorized)
+            );
+        }
+        let host = ProcessLayout::candidate(ProcessClass::V8Host);
+        // Unowned gap.
+        let mut regions = *host.regions();
+        regions[8].range.start += PAGE_SIZE;
+        assert_eq!(
+            ProcessLayout::new(ProcessClass::V8Host, regions, host.v8()),
+            Err(Error::Invalid)
+        );
+        // V8-host missing its V8 sub-layout.
+        assert_eq!(
+            ProcessLayout::new(ProcessClass::V8Host, *host.regions(), None),
+            Err(Error::Invalid)
+        );
+        // Service carrying a V8 sub-layout is a class/geometry contradiction.
+        let service = ProcessLayout::candidate(ProcessClass::Service);
+        assert_eq!(
+            ProcessLayout::new(
+                ProcessClass::Service,
+                *service.regions(),
+                Some(BrowserLayout::trial_v1().v8())
+            ),
+            Err(Error::Invalid)
+        );
+        // Drifted V8 guard is rejected even though the partition is intact.
+        let mut v8 = host.v8().unwrap();
+        v8.front_guard.end -= PAGE_SIZE;
+        v8.sandbox.start -= PAGE_SIZE;
+        assert_eq!(
+            ProcessLayout::new(ProcessClass::V8Host, *host.regions(), Some(v8)),
+            Err(Error::Invalid)
+        );
     }
 }

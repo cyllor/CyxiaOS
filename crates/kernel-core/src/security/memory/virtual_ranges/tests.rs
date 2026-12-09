@@ -259,3 +259,109 @@ fn zero_sparse_capacity_is_an_explicit_bounded_refusal() {
     assert_eq!(pages.remove(0, 0), None);
     assert!(pages.is_empty());
 }
+
+fn draw(word: u64) -> [u8; 8] {
+    word.to_le_bytes()
+}
+
+#[test]
+fn randomized_fit_samples_uniform_aligned_slots_without_mapping() {
+    // Window 16 pages, need 4, alignment 4 -> slots = (16-4)/4+1 = 4. Four
+    // divides 2^64 evenly, so every draw is admitted (no incomplete group).
+    let empty: [Option<VirtualReservation<2>>; 0] = [];
+    assert_eq!(randomized_fit(16, 4, 4, &[draw(0), draw(1)], &empty), Ok(0));
+    assert_eq!(
+        randomized_fit(16, 4, 4, &[draw(3), draw(0)], &empty),
+        Ok(12)
+    );
+    // Window 12 -> slots = 3, which does not divide 2^64: the incomplete final
+    // group (u64::MAX) is rejected, then the next distinct draw places.
+    assert_eq!(
+        randomized_fit(12, 4, 4, &[draw(u64::MAX), draw(2)], &empty),
+        Ok(8)
+    );
+}
+
+#[test]
+fn randomized_fit_fails_closed_on_insufficient_entropy() {
+    let empty: [Option<VirtualReservation<2>>; 0] = [];
+    // Empty draw stream.
+    assert_eq!(randomized_fit(16, 4, 4, &[], &empty), Err(Error::Exhausted));
+    // A single draw is below the distinct floor even though the slot is free.
+    assert_eq!(
+        randomized_fit(16, 4, 4, &[draw(0)], &empty),
+        Err(Error::Exhausted)
+    );
+    // Sixteen identical draws model a stuck source: still fail closed.
+    assert_eq!(
+        randomized_fit(16, 4, 4, &[draw(1); 16], &empty),
+        Err(Error::Exhausted)
+    );
+    // Only the first MAX_ASLR_ATTEMPTS draws count; a later distinct draw does
+    // not rescue an insufficient prefix.
+    let mut draws = [draw(1); 17];
+    draws[16] = draw(2);
+    assert_eq!(
+        randomized_fit(16, 4, 4, &draws, &empty),
+        Err(Error::Exhausted)
+    );
+}
+
+#[test]
+fn randomized_fit_refuses_zero_entropy_window_and_no_space() {
+    let empty: [Option<VirtualReservation<2>>; 0] = [];
+    // Exact-fit window has a single slot: zero placement entropy.
+    assert_eq!(
+        randomized_fit(4, 4, 4, &[draw(0), draw(1)], &empty),
+        Err(Error::Exhausted)
+    );
+    assert_eq!(
+        randomized_fit(16, 17, 4, &[draw(0), draw(1)], &empty),
+        Err(Error::Exhausted)
+    );
+    for (window, need, align) in [(0, 4, 4), (16, 0, 4), (16, 4, 0)] {
+        assert_eq!(
+            randomized_fit(window, need, align, &[draw(0), draw(1)], &empty),
+            Err(Error::Invalid)
+        );
+    }
+}
+
+#[test]
+fn randomized_fit_never_returns_a_colliding_base_and_never_falls_back() {
+    // Live extent covers slots 0 and 1 (pages 0..8); only slots 2/3 are free.
+    let regions = [Some(VirtualReservation::<2>::new(0, 8).unwrap())];
+    // Draws selecting colliding slots are rejected; a free slot is admitted.
+    assert_eq!(
+        randomized_fit(16, 4, 4, &[draw(0), draw(2)], &regions),
+        Ok(8)
+    );
+    // Every considered draw collides -> Exhausted, NOT a deterministic base.
+    assert_eq!(
+        randomized_fit(16, 4, 4, &[draw(0), draw(1)], &regions),
+        Err(Error::Exhausted)
+    );
+    // A region outside the window is invalid geometry.
+    let outside = [Some(VirtualReservation::<2>::new(12, 8).unwrap())];
+    assert_eq!(
+        randomized_fit(16, 4, 4, &[draw(0), draw(1)], &outside),
+        Err(Error::Invalid)
+    );
+}
+
+#[test]
+fn randomized_fit_respects_live_holes_and_alignment_like_first_fit() {
+    let fragmented = VirtualReservation::<4>::new(0, 8)
+        .unwrap()
+        .removed(2..5)
+        .unwrap();
+    // Hole pages 2..5 (3 pages). alignment 1, need 3, window 16 -> many slots;
+    // the only non-colliding 3-page extent is the hole at page 2.
+    let regions = [Some(fragmented)];
+    assert_eq!(
+        randomized_fit(16, 3, 1, &[draw(2), draw(0)], &regions),
+        Ok(2)
+    );
+    // first_fit remains deterministic and is explicitly not the ASLR path.
+    assert_eq!(first_fit(16, 3, &regions), Ok(2));
+}
