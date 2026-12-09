@@ -19,6 +19,7 @@
 //! Returned batches are snapshots, not generation-checked authority. The kernel must
 //! serialize these operations with user execution and guard against stale receipts.
 use crate::Errno;
+pub mod cow;
 mod free_ranges;
 use free_ranges::FreeRanges;
 
