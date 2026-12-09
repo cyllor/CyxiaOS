@@ -18,6 +18,8 @@ pub enum Error {
     Exhausted,
 }
 
+#[cfg(feature = "v0302-candidate")]
+pub mod abi_bridge_matrix;
 pub mod audit_denials_v2;
 pub mod device;
 pub mod file;
@@ -30,9 +32,13 @@ pub mod file_media_v0199;
 pub mod file_receipt_query_v4;
 pub mod file_receipt_store_v0199;
 pub mod file_service_v4;
+#[cfg(feature = "v0302-candidate")]
+pub mod inheritance_matrix;
 pub mod memory;
 pub mod network;
 pub mod process;
+#[cfg(feature = "v0302-candidate")]
+pub mod process_templates;
 pub mod syscall;
 pub mod syscall_binding;
 pub mod syscall_v3;
