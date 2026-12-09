@@ -447,5 +447,7 @@ jobs:
         if: always() && steps.feature.outputs.present == 'true'
         with:
           name: v0303-app-net-${{ github.sha }}
-          path: artifacts/v0303-app-net/
+          path: |
+            artifacts/v0303-app-net/
+            artifacts/v0303-app-net-slice1/
           retention-days: 7

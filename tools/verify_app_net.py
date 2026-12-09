@@ -384,12 +384,17 @@ def main() -> int:
         report["dhcp"] = boot_record(b, elf, dhcp, conns)
         pending = "netconfig: mode=dhcp dhcp=pending ipv4=0.0.0.0/0 gateway=0.0.0.0"
         assigned = f"netconfig: mode=dhcp dhcp=assigned ipv4={GUEST_IP}/24 gateway={GATEWAY}"
-        c.check(9, "DHCP assigns 10.0.2.15/24 gw 10.0.2.2, then the TCP echo passes",
-                [s for s in b.lines if s.startswith("netconfig: mode=")] == [pending, assigned]
-                and has(b, f"APPNET_ECHO ok=1 value={ECHO_BYTES}") and b.words.get(W_DHCP) == 2
+        nc_lines = [s for s in b.lines if s.startswith("netconfig: mode=")]
+        echo_ok = has(b, f"APPNET_ECHO ok=1 value={ECHO_BYTES}")
+        ok9 = (nc_lines == [pending, assigned]
+                and echo_ok and b.words.get(W_DHCP) == 2
                 and b.words.get(W_RECLAIM) == 3 and run_exits(b, [(1, 0), *normal_exits])
                 and has(b, "V0303_APP_NET_RESET_CUSTODY a=1 ")
                 and sum(r["echoed"] == ECHO_BYTES and r["eof"] for r in conns) == 2)
+        c.check(9, "DHCP assigns 10.0.2.15/24 gw 10.0.2.2, then the TCP echo passes", ok9,
+                detail=f"netconfig={nc_lines} W_DHCP={b.words.get(W_DHCP)} "
+                       f"W_RECLAIM={b.words.get(W_RECLAIM)} echo={echo_ok} conns={len(conns)} "
+                       f"completed={b.completed} secs={b.seconds}")
 
         # 10: DHCP negative on an isolated netdev with no server.
         if ns.skip_dhcp_negative:
