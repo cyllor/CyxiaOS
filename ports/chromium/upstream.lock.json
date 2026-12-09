@@ -131,7 +131,7 @@
   },
   "source_inventory": {
     "path": "source_inventory.json",
-    "sha256": "e7827d9598e96793b71ac8e93fb4c97f4a37979ca24911adab7df106f6dad6a3"
+    "sha256": "4a73b93a1b662b1fb950cf1a21b2b848688730cdd4ef546d551f5f34d1fc78f3"
   },
   "validation_scope": {
     "source_hashes": "VERIFIED",
@@ -161,7 +161,7 @@
   },
   "sandbox_profiles": {
     "path": "sandbox_profiles.json",
-    "sha256": "e2a24cb59ae2e21fdeda79ede56ad0e1b4c09c631378df2d29d56fdfd24f9900",
+    "sha256": "d978342a7b8453f3237424e1ebfc3feea84d6d5f4860aa811b540a43b27479d6",
     "default_build_plan_profile": "upstream-linux-arm64",
     "experimental_profile": "cyxiaos-arm64-small-va"
   }
