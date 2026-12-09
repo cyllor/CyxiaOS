@@ -185,8 +185,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-        "sha256": "6f57cad388cf3200efed755a867a882b74702619b585ae12cbd7702708f6bfb6",
-        "drift_reason": "Integration of PR #283 with V0.30.3 e4b3e6fe on 2026-12-10: preserve the default-disabled protected Linux process trial and current mainline mechanisms; rebind the merged implementation bytes without changing capacity or runtime acceptance. Previous digest 1d66639100f90ebc0cfa27fbbea4192bee6b612f185f5001ec0b6694d4194b03. 2026-12-10 PR285 integration with PR283/mainline: re-bound to merged source bytes from prior digest a1c84b0c7b91e258c225e110942627af506f006e5f1debea1c7f639a85d904c0; bounded trial only, no browser runtime claim."
+        "sha256": "fbb35a233d5c881e454533fd75134e126cadc5bb82b4ef9c7493ca3fe96217f7",
+        "drift_reason": "Integration of PR #283 with V0.30.3 e4b3e6fe on 2026-12-10: preserve the default-disabled protected Linux process trial and current mainline mechanisms; rebind the merged implementation bytes without changing capacity or runtime acceptance. Previous digest 1d66639100f90ebc0cfa27fbbea4192bee6b612f185f5001ec0b6694d4194b03. 2026-12-10 PR285 integration with PR283/mainline: re-bound to merged source bytes from prior digest a1c84b0c7b91e258c225e110942627af506f006e5f1debea1c7f639a85d904c0; bounded trial only, no browser runtime claim. 2026-12-10 PR285 first-munmap phase observation: rebind the opt-in 320-byte diagnostic and original-owner phase sampling; retain the 64 KiB metadata limit, 2 ms D01 settlement and all VM behavior. Previous digest 6f57cad388cf3200efed755a867a882b74702619b585ae12cbd7702708f6bfb6."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs",

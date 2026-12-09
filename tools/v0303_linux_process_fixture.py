@@ -39,6 +39,21 @@ REPORT_FIELDS = ("magic", "version", "state", "task_id", "generation", "syscalls
                  "faults", "pending_resumes", "exit_code", "vm_live_pages",
                  "reservations", "request_id")
 REPORT_BYTES = 8 * len(REPORT_FIELDS)
+UNMAP_DIAGNOSTIC_SYMBOL = "V0303_LINUX_UNMAP_DIAGNOSTIC"
+UNMAP_DIAGNOSTIC_MAGIC = 0x435958554E4D5031
+UNMAP_DIAGNOSTIC_FIELDS = (
+    "magic", "version", "request_id", "fence", "owner_id", "owner_generation",
+    "frame_owner_slot", "frame_owner_generation", "root_pa", "asid", "asid_generation",
+    "executing_cpu", "executing_cpu_generation", "context_matches_owner", "seen_mask",
+    "pending_mask_before", "target_generation_0", "target_generation_1",
+    "target_generation_2", "target_generation_3", "first_page", "end_page",
+    "data_retired_at_entry", "observed_turns", "last_phase", "completed_data_pages",
+    "pending_mask_after", "data_retired_at_exit", "start_cpu_ticks", "ack_ns",
+    "verify_ns", "data_ns", "prune_ns", "backing_ns", "finalize_ns", "exit_ns",
+    "return_state", "counter_regressed", "selected_turn", "remaining_pages",
+)
+UNMAP_DIAGNOSTIC_BYTES = 8 * len(UNMAP_DIAGNOSTIC_FIELDS)
+UNMAP_DIAGNOSTIC_SELECTION = "FIRST_LINUX_MUNMAP_MAX_CPU_RETURNED_TURN"
 ASSERTION_PHASES = 38
 # Independent expectation for the signed success path, excluding the failure
 # handler's exit. Parser refusals are mmap phases 5/6 and mprotect phase 13.
@@ -50,6 +65,33 @@ VM_REQUESTS = 20
 # each fault once per page, while their shared object owns only two frames.
 NECESSARY_FAULTS_BY_PHASE = {9: 1, 17: 1, 20: 1, 23: 1, 25: 1, 28: 1,
                             31: 2, 33: 2, 37: 1}
+
+
+def decode_unmap_diagnostic(raw):
+    """Decode observation only; never feed these values to the guest verdict.
+
+    The fixed slot keeps the most expensive returned turn of the first Linux
+    munmap, including when the workload later passes. Retirement and subsequent
+    requests cannot replace it. Each timestamp is cumulative CPU time within
+    that selected turn; a skipped phase stays zero, not a measured zero cost.
+    """
+    require(len(raw) == UNMAP_DIAGNOSTIC_BYTES, "unexpected unmap diagnostic extent")
+    values = struct.unpack("<40Q", raw)
+    result = {"recorded": any(values), "authoritative": False,
+              "selection": UNMAP_DIAGNOSTIC_SELECTION, "static_bytes": len(raw)}
+    if not any(values):
+        return result
+    row = dict(zip(UNMAP_DIAGNOSTIC_FIELDS, values, strict=True))
+    require(row["magic"] == UNMAP_DIAGNOSTIC_MAGIC and row["version"] == 1,
+            "unsupported unmap diagnostic header")
+    require(row["last_phase"] <= 6 and row["return_state"] <= 2,
+            "unsupported unmap diagnostic progress")
+    result.update(row)
+    result["last_phase_name"] = ("entry", "ack", "verify", "data", "prune",
+                                 "backing", "finalize")[row["last_phase"]]
+    result["return_state_name"] = ("no_returned_turn", "returned_before_completion",
+                                   "completed")[row["return_state"]]
+    return result
 
 
 def validate_svc_sequence(code):
@@ -391,6 +433,10 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
     diagnostic_location = symbol(elf, "V0303_LINUX_PROCESS_DIAGNOSTIC", [
         segment for segment in parsed["segments"] if segment["type"] == 1])
     require(diagnostic_location["size"] == 72, "unexpected process diagnostic extent")
+    unmap_diagnostic_location = symbol(elf, UNMAP_DIAGNOSTIC_SYMBOL, [
+        segment for segment in parsed["segments"] if segment["type"] == 1])
+    require(unmap_diagnostic_location["size"] == UNMAP_DIAGNOSTIC_BYTES,
+            "unexpected unmap diagnostic symbol extent")
     seed_report = genesis.verify_image(fixture / "seed.raw", catalog=catalog,
                                        public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
@@ -411,6 +457,7 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
         "offline_config": identity(catalog / "offline-config.bin"),
         "seed": seed_report, "report_location": report_location,
         "diagnostic_location": diagnostic_location,
+        "unmap_diagnostic_location": unmap_diagnostic_location,
         "timeout_seconds": timeout, "judge_sha256": identity(Path(__file__).resolve())["sha256"],
     }
     raw_serial, serial = bytearray(), bytearray()
@@ -454,6 +501,21 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
             diagnostic_read()
             result["last_report"] = dict(zip(REPORT_FIELDS,
                                              struct.unpack("<12Q", raw), strict=True))
+            # snapshot is called only after QMP stop. This independent bounded
+            # observation never replaces the report/72-byte D01 diagnostic or
+            # changes any success counter, budget or conservative-close test.
+            unmap_raw = capture("unmap-diagnostic.bin", unmap_diagnostic_location)
+            try:
+                observation = decode_unmap_diagnostic(unmap_raw)
+                if observation["recorded"]:
+                    observation["matches_process_owner"] = (
+                        observation["owner_id"] == result["last_report"]["task_id"]
+                        and observation["owner_generation"] == result["last_report"]["generation"])
+                    observation["matches_latest_vm_request"] = (
+                        observation["request_id"] == result["last_report"]["request_id"])
+                result["unmap_diagnostic"] = observation
+            except ValueError as error:
+                result["unmap_diagnostic_error"] = str(error)
             return raw
 
         def stop_snapshot():
