@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "cyxia-bash-local-v1",
+  "upstream_version": "5.3.20",
+  "port_patchlevel": 1,
+  "patches": [
+    {
+      "name": "0001-sealed-memfd-heredocs.patch",
+      "path": "ports/bash/patches/0001-sealed-memfd-heredocs.patch",
+      "sha256": "8d85ec1a999d0d18ba1cc5f108bf45933f07dca63eba4b6d80b519007dbe3b76",
+      "bytes": 2964,
+      "strip": 1,
+      "purpose": "Use the existing bounded native memfd owner for the temporary-file branch of here-document redirection; preserve short-write handling, sealing, errno and FD cleanup."
+    }
+  ]
+}

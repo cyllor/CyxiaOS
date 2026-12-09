@@ -1,0 +1,32 @@
+# Candidate configuration for the isolated OpenSSH source-rebuild profile.
+# Install per-device host keys and a real unprivileged account before service use.
+Port 2222
+AddressFamily inet
+ListenAddress 127.0.0.1
+HostKey /etc/ssh/ssh_host_ed25519_key
+PidFile /run/sshd.pid
+AuthenticationMethods publickey
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+PermitRootLogin no
+# PAM is excluded by the pinned build recipe.
+StrictModes yes
+AuthorizedKeysFile .ssh/authorized_keys
+PermitUserEnvironment no
+PermitUserRC no
+DisableForwarding yes
+X11Forwarding no
+PermitTunnel no
+# Interactive PTY/job-control acceptance is separate from remote command exec.
+PermitTTY no
+MaxAuthTries 3
+LoginGraceTime 30
+MaxStartups 2:30:4
+MaxSessions 2
+ClientAliveInterval 30
+ClientAliveCountMax 2
+UseDNS no
+LogLevel VERBOSE
+Subsystem sftp internal-sftp

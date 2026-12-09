@@ -44,6 +44,7 @@ pub fn build() {
     let default_catalog = startup_catalog::build();
     business_package::build(default_catalog);
     network_deployment::build(default_catalog);
+    network_deployment::app_net_inputs();
     role_services::build(default_catalog);
     if default_catalog
         || env::var_os("CARGO_FEATURE_V0199_CONTROL_BRINGUP").is_some()
@@ -283,12 +284,23 @@ pub fn build() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../user");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     if env::var_os("CARGO_FEATURE_PORTED").is_some() {
-        let directory = root.join("../artifacts/sysroot/aarch64-musl");
+        println!("cargo:rerun-if-env-changed=CYXIA_SYSROOT");
+        let directory = env::var_os("CYXIA_SYSROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| root.join("../artifacts/sysroot/aarch64-musl"));
         let mut catalog = String::from("const PORTED: &[(&str, &str, &[u8])] = &[\n");
         let mut executable_paths = Vec::new();
         let mut total = 0usize;
         for name in [
             "probe",
+            "bash",
+            "bash-probe",
+            "sshd",
+            "sshd-session",
+            "sshd-auth",
+            "ssh-keygen",
+            "sftp-server",
+            "openssh-probe",
             "xau-probe",
             "x11-probe",
             "x11-inspect",
@@ -328,6 +340,9 @@ pub fn build() {
             "cyxia-terminal",
             "cyxia-sh",
             "pty-probe",
+            "job-control-probe",
+            "signal-unwind-probe",
+            "termios-edit-probe",
             "thread-probe",
             "glib-spawn-probe",
             "spawn-probe",
@@ -405,7 +420,23 @@ pub fn build() {
             if (name == "twm" && openbox) || (name == "openbox" && !openbox) {
                 continue;
             }
-            let image = if name == "wayland-shm-probe" {
+            let image = if matches!(
+                name,
+                "bash"
+                    | "bash-probe"
+                    | "sshd"
+                    | "sshd-session"
+                    | "sshd-auth"
+                    | "ssh-keygen"
+                    | "sftp-server"
+                    | "openssh-probe"
+            ) {
+                let variable = format!("CYXIA_{}_ELF", name.replace('-', "_").to_uppercase());
+                println!("cargo:rerun-if-env-changed={variable}");
+                env::var_os(variable)
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| directory.join(format!("{name}.elf")))
+            } else if name == "wayland-shm-probe" {
                 env::var_os("CYXIA_WAYLAND_SHM_PROBE_ELF")
                     .map(PathBuf::from)
                     .unwrap_or_else(|| directory.join("wayland-shm-probe.elf"))

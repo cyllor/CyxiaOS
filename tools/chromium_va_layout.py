@@ -262,6 +262,131 @@ def evaluate_capacity(value, *, hardware_pool_pages=None, actual_metadata_bytes=
     }
 
 
+PROCESS_CLASSES = ("v8-host", "service")
+
+# Shared class-independent boundaries (GiB) of the complete 512 GiB partition.
+_PROCESS_RANGES_GIB = (
+    (0, 4), (4, 16), (16, 32), (32, 48), (48, 56), (56, 64), (64, 320),
+    (320, 336), (336, 352), (352, 368), (368, 384), (384, 448), (448, 512),
+)
+_V8_HOST_PURPOSES = (
+    "reserved", "image-loader", "libc", "jit-code", "pointer-tables", "reserved",
+    "v8-reservation", "anonymous", "file", "shared-ipc", "thread-stacks",
+    "main-stack", "reserved",
+)
+_SERVICE_PURPOSES = (
+    "reserved", "image-loader", "libc", "reserved", "reserved", "reserved",
+    "reserved", "anonymous", "file", "shared-ipc", "thread-stacks", "main-stack",
+    "reserved",
+)
+RANDOMIZABLE_PURPOSES = frozenset((
+    "anonymous", "file", "shared-ipc", "libc", "thread-stacks", "main-stack",
+))
+
+
+def process_layout_candidate(class_name):
+    """Complete per-process-class layout candidate upgrading trial v1 (BA-01).
+
+    Mirrors the production Rust ProcessLayout. Keeps the frozen 39-bit/512 GiB
+    partition and trial v1 V8 constants; adds an explicit libc/dynamic-library
+    class and per-class presence of the JIT/pointer-table/V8 windows. A service
+    class hosts no V8 cage, which is not a sandbox downgrade of a V8 host. This
+    does not populate the frozen BrowserProfile's UNBOUND fields.
+    """
+    require(class_name in PROCESS_CLASSES, "Unknown process class: " + str(class_name))
+    gib = 1 << 30
+    purposes = _V8_HOST_PURPOSES if class_name == "v8-host" else _SERVICE_PURPOSES
+    regions = [{"purpose": purpose, "range": [low * gib, high * gib]}
+               for purpose, (low, high) in zip(purposes, _PROCESS_RANGES_GIB)]
+    return {
+        "id": "CYX-BROWSER-PROCESS-LAYOUT-CANDIDATE-V1",
+        "status": "EXPERIMENTAL_BOUNDED_TRIAL", "class": class_name,
+        "user_va_bits": 39, "page_bytes": 4096,
+        "regions": regions,
+        "v8": browser_trial_v1()["v8"] if class_name == "v8-host" else None,
+        "aslr": "CANDIDATE_FAIL_CLOSED",
+    }
+
+
+def evaluate_process_layout(candidate):
+    """Validate a complete per-class partition and its V8 containment rules."""
+    require(isinstance(candidate, dict), "Missing process layout candidate")
+    require(candidate.get("status") == "EXPERIMENTAL_BOUNDED_TRIAL",
+            "Candidate cannot grant production readiness")
+    class_name = candidate.get("class")
+    require(class_name in PROCESS_CLASSES, "Unknown process class")
+    bits = uint(candidate.get("user_va_bits"), "candidate.user_va_bits", positive=True, maximum=39)
+    page = uint(candidate.get("page_bytes"), "candidate.page_bytes", positive=True)
+    require(bits == 39 and page == 4096, "Candidate is bound to the existing 39-bit/4KiB backend")
+    limit = 1 << bits
+    expected = process_layout_candidate(class_name)
+    regions = candidate.get("regions")
+    require(isinstance(regions, list) and len(regions) == len(expected["regions"]),
+            "Candidate must include every mapping class and reserved gap")
+    end = 0
+    for region, wanted in zip(regions, expected["regions"]):
+        require(isinstance(region, dict) and region.get("purpose") == wanted["purpose"],
+                "Missing, duplicate or reordered mapping ownership class")
+        low, high = interval(region.get("range"), region["purpose"], limit, page)
+        require(low == end, "Overlapping range or unowned gap in complete process VA layout")
+        end = high
+    require(end == limit, "Process layout must cover the complete legal user range")
+    v8 = candidate.get("v8")
+    if class_name == "v8-host":
+        require(isinstance(v8, dict), "V8-host class must carry the complete V8 sub-layout")
+        require(v8 == browser_trial_v1()["v8"],
+                "V8 geometry must equal the frozen trial v1 constants")
+        require(regions[6]["range"] == v8["reservation"],
+                "V8 reservation region must match the sub-layout")
+    else:
+        require(v8 is None, "Service class must not carry a V8 sub-layout")
+    return {
+        "id": candidate.get("id"), "class": class_name,
+        "status": "BOUNDED_PROCESS_LAYOUT_CANDIDATE_VALID",
+        "native_ready": False, "target_runtime": "NOT_RUN", "aslr": "CANDIDATE_FAIL_CLOSED",
+        "covered_user_va_bytes": end,
+        "virtual_reservation_bytes": (v8["reservation"][1] - v8["reservation"][0]) if v8 else 0,
+        "regions": regions, "v8": v8,
+        "randomizable_purposes": sorted(RANDOMIZABLE_PURPOSES),
+        "scope": "Per-class geometry candidate; permissions, growth bounds, reserve/commit/release and Chromium role binding remain UNBOUND. Not a BrowserProfile grant.",
+    }
+
+
+def check_random_candidate(candidate, purpose, base, length):
+    """Check a randomized extent against its class ASLR window (geometry only)."""
+    report = evaluate_process_layout(candidate)
+    require(purpose in RANDOMIZABLE_PURPOSES, "Purpose is not randomizable: " + str(purpose))
+    region = next((r for r in report["regions"] if r["purpose"] == purpose), None)
+    require(region is not None, "Purpose absent from this process class: " + str(purpose))
+    low, high = region["range"]
+    page = candidate["page_bytes"]
+    limit = 1 << candidate["user_va_bits"]
+    uint(base, "base", maximum=limit)
+    uint(length, "length", positive=True)
+    end = base + length
+    require(base % page == 0 and end % page == 0 and end <= limit,
+            "Random candidate must be page-aligned and bounded")
+    require(low <= base and end <= high, "Random candidate escapes its class ASLR window")
+    return {"purpose": purpose, "range": [base, end], "window": [low, high],
+            "status": "RANDOM_CANDIDATE_GEOMETRY_OK", "native_ready": False}
+
+
+def aslr_policy():
+    """Candidate ASLR policy constants mirrored by the compiled Rust modules.
+
+    The host contract test asserts these match the native constants. This is a
+    CANDIDATE policy, not a frozen BrowserProfile: insufficient entropy or zero
+    placement freedom fails closed and never falls back to deterministic
+    first_fit placement (first_fit is explicitly NOT ASLR).
+    """
+    return {
+        "status": "CANDIDATE_FAIL_CLOSED", "max_attempts": 16,
+        "min_distinct_draws": 2, "min_placement_slots": 2,
+        "fallback_to_first_fit": False, "native_ready": False, "target_runtime": "NOT_RUN",
+        "note": "randomized_fit / select_anonymous_region_aslr fail closed on insufficient entropy or a single-slot window.",
+    }
+
+
 def evaluate(dimensions, reference):
     d = validate_dimensions(dimensions)
     require(isinstance(reference, dict), "Expected reference backend object")
@@ -422,4 +547,10 @@ def report(contract, profile_name):
                   dimensions_compiled_in_this_run=False)
     result["bounded_trial_layout"] = evaluate_trial_layout(browser_trial_v1())
     result["bounded_vm_capacity"] = evaluate_capacity(load_capacity(contract, document))
+    # Additive CANDIDATE geometry; the BLOCKED_NATIVE_RUNTIME status, blockers
+    # and native_ready/target_runtime fields above are unchanged.
+    result["process_layout_candidates"] = {
+        name: evaluate_process_layout(process_layout_candidate(name)) for name in PROCESS_CLASSES
+    }
+    result["aslr_policy"] = aslr_policy()
     return result

@@ -197,7 +197,7 @@ def validate_device_registers(qmp, stop, rows):
         row.update(device_status=status, last_selected_queue_ready=ready)
 
 
-def check_empty_root(raw, qmp, dump):
+def check_empty_root(raw, qmp, dump, *, root_dump=None):
     try:
         empty = symbol(raw, "empty_l1")["pa"]
     except ValueError as error:
@@ -205,13 +205,28 @@ def check_empty_root(raw, qmp, dump):
             return None
         raise
     require(empty >= RAM_BASE and empty % PAGE == 0, "PAN root address is outside aligned RAM")
-    qmp.execute("pmemsave", {"val": empty, "size": PAGE, "filename": str(dump)})
-    require(dump.read_bytes() == bytes(PAGE), "live PAN L1 is not empty")
+    # Legacy callers may use a scratch file. Native-window/retirement callers
+    # explicitly supply separate durable paths; never overwrite an earlier read.
+    root_path = dump if root_dump is None else root_dump
+    if root_dump is not None:
+        require(root_path.resolve() != dump.resolve(), "PAN evidence paths alias")
+        require(all(not p.exists() and not p.is_symlink() for p in (root_path, dump)),
+                "PAN evidence path already exists")
+    qmp.execute("pmemsave", {"val": empty, "size": PAGE, "filename": str(root_path)})
+    require(root_path.read_bytes() == bytes(PAGE), "live PAN L1 is not empty")
     leaf = symbol(raw, "ram_l3")["pa"] + (empty - RAM_BASE) // PAGE * 8
     qmp.execute("pmemsave", {"val": leaf, "size": 8, "filename": str(dump)})
-    descriptor, = struct.unpack("<Q", dump.read_bytes())
+    alias = dump.read_bytes()
+    require(len(alias) == 8, "incomplete PAN RAM alias descriptor")
+    descriptor, = struct.unpack("<Q", alias)
     require(descriptor == (empty | READONLY_RAM_PAGE), "PAN root has a writable or executable RAM alias")
-    return {"empty_root_pa": f"{empty:#x}", "root_bytes_zero": PAGE, "alias_leaf": f"{descriptor:#x}"}
+    result = {"empty_root_pa": f"{empty:#x}", "root_bytes_zero": PAGE, "alias_leaf": f"{descriptor:#x}"}
+    if root_dump is not None:
+        result["raw_evidence"] = {
+            "root": {"file": root_path.name, "pa": empty, "bytes": PAGE, "sha256": sha(root_path)},
+            "alias": {"file": dump.name, "pa": leaf, "bytes": 8, "sha256": sha(dump)},
+        }
+    return result
 
 
 def fixture_argv(binary, elf, ram_mib, path, cpus, dtb, disk, *, rng_event_idx=True):

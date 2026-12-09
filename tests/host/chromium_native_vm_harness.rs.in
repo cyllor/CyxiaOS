@@ -1680,5 +1680,82 @@ mod production {
             assert_eq!(v.used, 1);
             assert_eq!(v.states.iter().count(), 0);
         }
+
+        #[test]
+        fn linux_decoder_rejections_never_reach_the_native_owner() {
+            let mut v = vm();
+            let base = v.base;
+            // SVC64 with IL=1 and imm16=0 is the only syndrome this slice decodes.
+            const SVC64: u64 = 0x5600_0000;
+            const MMAP: u64 = 222;
+            const MPROTECT: u64 = 226;
+            const MAP_PRIVATE: u64 = 2;
+            const MAP_ANONYMOUS: u64 = 0x20;
+            const MAP_FIXED: u64 = 0x10;
+            const MAP_SHARED: u64 = 1;
+            let regs = |number: u64, flags: u64, protection: u64| {
+                let mut r = [0u64; 31];
+                r[0] = base;
+                r[1] = PAGE as u64;
+                r[2] = protection;
+                r[3] = flags;
+                r[4] = u64::MAX;
+                r[8] = number;
+                r
+            };
+            // file-backed / shared / destructive MAP_FIXED / PROT_EXEC never
+            // decode to a Call, so the native owner is never asked to act.
+            for (number, flags, protection, error) in [
+                (MMAP, MAP_PRIVATE, 3, linux_vm::Error::NotSupported),
+                (MMAP, MAP_SHARED | MAP_ANONYMOUS, 3, linux_vm::Error::NotSupported),
+                (MMAP, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, 3, linux_vm::Error::NotSupported),
+                (MMAP, MAP_PRIVATE | MAP_ANONYMOUS, 7, linux_vm::Error::Permission),
+                (MPROTECT, 0, 7, linux_vm::Error::Permission),
+            ] {
+                assert_eq!(
+                    linux_vm::decode_aarch64(SVC64, &regs(number, flags, protection)),
+                    Err(error)
+                );
+                no_reservation(&v);
+            }
+            // The accepted private-anonymous path decodes and completes end to
+            // end through the real decoder and the real native owner.
+            let call = linux_vm::decode_aarch64(SVC64, &regs(MMAP, MAP_PRIVATE | MAP_ANONYMOUS, 3)).unwrap();
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 1, call)), base);
+            let protect = linux_vm::decode_aarch64(SVC64, &regs(MPROTECT, 0, 3)).unwrap();
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, protect)), 0);
+            assert_eq!(v.used, 2);
+        }
+
+        #[test]
+        fn linux_pending_unmap_retains_request_id_across_retries_and_replay() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)));
+            let fault = current_fault(&v, address, true);
+            assert!(v.fault(SPACE, &fault));
+            EFFECTS.with(|e| e.borrow_mut().busy_after_tlbi = true);
+            let unmap = linux_vm::Call::Munmap { address, length: PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, unmap), Ok(linux::Outcome::Pending));
+            assert_eq!(v.used, 1);
+            // A different payload under the same request key is not the pending
+            // work; the original key must not be replaced or reinterpreted.
+            let different = linux_vm::Call::Munmap { address, length: 2 * PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, different), Err(linux_vm::Error::Invalid));
+            assert!(v.pending_unmap.is_some());
+            // A second busy completion keeps Pending and still retains the key.
+            EFFECTS.with(|e| e.borrow_mut().ledger_error_once = Some(SvcError::Busy));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, unmap), Ok(linux::Outcome::Pending));
+            assert_eq!(v.pending_unmap.unwrap().receipt.id, 2);
+            assert_eq!(v.used, 1);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, unmap)), 0);
+            assert!(v.pending_unmap.is_none());
+            assert_eq!(v.used, 2);
+            // Replaying the completed request keeps the original key and adds
+            // no new reservation, receipt or physical effect.
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, unmap)), 0);
+            assert_eq!(v.used, 2);
+            assert_eq!(v.active_pages(), 0);
+            LEDGER.with(|l| assert!(l.borrow().reserved.is_empty()));
+        }
     }
 }

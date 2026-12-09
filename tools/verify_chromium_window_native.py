@@ -280,7 +280,8 @@ def verify(elf, output, qemu_digest, timeout=30, cpus=1, *, qmp_stdio=False):
                         "window descriptors changed after terminal stop")
                 require(read_page("CYXIA_STOP_EVIDENCE", "cpu-stop-stable.bin") == stop,
                         "CPU stop result changed after terminal proof")
-                report["software_pan_root"] = check_empty_root(raw, qmp, tmp / "pan.bin")
+                report["software_pan_root"] = check_empty_root(
+                    raw, qmp, output / "pan-root-check.bin", root_dump=output / "pan-empty-root.bin")
                 uart()
                 report["owner_uart"], serial = validate_uart(stop, bytes(wire), stopped)
                 expected = (

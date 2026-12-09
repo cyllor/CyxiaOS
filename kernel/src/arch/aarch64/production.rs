@@ -133,7 +133,11 @@ mod media_staging;
 mod meter;
 use meter::ExecTarget;
 #[path = "production/net.rs"]
+#[cfg(not(feature = "v0303-app-net"))]
 mod net;
+#[cfg(feature = "v0303-app-net")]
+#[path = "production/net_app.rs"]
+mod net_app;
 #[path = "production/role_loader.rs"]
 mod role_loader;
 #[cfg(cyxia_signed_resident)]
@@ -1823,8 +1827,11 @@ pub(crate) fn run(info: &BootInfo) -> ! {
     }
 
     // With no signed media, this is the standalone network fixture identity.
-    #[cfg(not(feature = "v020-production-media-signed"))]
+    #[cfg(not(any(feature = "v020-production-media-signed", feature = "v0303-app-net")))]
     let net_outcome = net::serve(info, super::sec_n_broker::BootIdentity::FIXTURE);
+    // The opt-in app-net image owns the one-shot NIC instead of SEC-N Echo.
+    #[cfg(feature = "v0303-app-net")]
+    let app_net_outcome = net_app::serve(info);
     // Opt-in G-B media staging on a throw-away scratch VirtIO-blk disk.
     #[cfg(feature = "v020-production-media-staging")]
     let staging_outcome = media_staging::stage(
@@ -1964,7 +1971,10 @@ pub(crate) fn run(info: &BootInfo) -> ! {
     if let Some(sample) = target_lock {
         sample.publish();
     }
+    #[cfg(not(feature = "v0303-app-net"))]
     net::publish(&net_outcome);
+    #[cfg(feature = "v0303-app-net")]
+    net_app::publish(&app_net_outcome);
     #[cfg(feature = "v020-production-media-staging")]
     media_staging::publish(&staging_outcome);
     #[cfg(feature = "v020-production-live-control")]

@@ -360,6 +360,337 @@ impl TransitionPage {
     }
 }
 
+// ---------------------------------------------------------------------------
+// WP-08 CANDIDATE publication protocol (BR-17 / BA-02 native side, BR-26).
+//
+// Maps the Browser-Port-Plan §5.3.2 logical state machine onto the EXISTING
+// `TransitionPage` descriptor owner above. It is a bounded, checked, fail-closed
+// contract in the same style as `Retirement`/`Shootdown`: it records evidence a
+// trusted native adapter supplies and never edits a PTE, performs cache/TLB
+// maintenance, grants execution authority, or allocates frames. The physical
+// frame authority stays the canonical FrameMeta ledger; the descriptor storage
+// stays `TransitionPage`. This is NOT a second physical ledger.
+//
+// CANDIDATE / NOT_RUN boundary: no target JIT run, no physical cache evidence,
+// no real core migration is claimed here. Host tests prove the bookkeeping rules
+// only. The frozen design package is read-only; state names are a candidate
+// protocol, not an approved machine encoding.
+// ---------------------------------------------------------------------------
+
+/// Logical code-object states from Browser-Port-Plan §5.3.2. Candidate names,
+/// not a wire encoding. The write/execute sets must cover every shared physical
+/// page and related address space, not just the current thread or a single VA.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CodeState {
+    WritableNx,
+    WriteSealed,
+    Publishing,
+    Executable,
+    Retiring,
+    Retired,
+}
+
+/// Candidate publication-phase contract for one code object generation:
+/// WRITABLE_NX → WRITE_SEALED → PUBLISHING → EXECUTABLE, the controlled
+/// in-place rewrite re-entry, and the BR-26 migration re-ACK.
+///
+/// The descriptor/permission transition itself is owned by `TransitionPage`;
+/// `begin_publish` reserves it there and binds the returned key. Publication
+/// ACK bookkeeping tracks code-cache publication separately from the descriptor
+/// TLBI acknowledgements. Storage is O(N); N is checked to be in 1..=64.
+#[must_use = "retain the bound descriptor transition and publication obligations until checked completion"]
+pub struct Publication<const N: usize> {
+    state: CodeState,
+    owner: u64,
+    object_generation: u64,
+    authorization_generation: u64,
+    content_generation: u64,
+    publication_generation: u64,
+    request_id: u64,
+    cpu_generations: [u64; N],
+    target_mask: u64,
+    acked_mask: u64,
+    aliases_revoked: bool,
+    descriptor: Option<TransitionRequest>,
+    descriptor_key: Option<TransitionKey>,
+}
+
+impl<const N: usize> Publication<N> {
+    /// Admit a new code object as WRITABLE_NX. `no_executable_alias` must be the
+    /// adapter's real audit that no executable alias of the physical page exists;
+    /// controlled JIT authority and reserved object/page/completion/cleanup budget
+    /// remain adapter obligations. This constructor grants no execution authority.
+    pub fn admit(
+        owner: u64,
+        object_generation: u64,
+        authorization_generation: u64,
+        no_executable_alias: bool,
+    ) -> Result<Self, Error> {
+        if N == 0
+            || N > u64::BITS as usize
+            || owner == 0
+            || object_generation == 0
+            || authorization_generation == 0
+            || !no_executable_alias
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            state: CodeState::WritableNx,
+            owner,
+            object_generation,
+            authorization_generation,
+            content_generation: 0,
+            publication_generation: 0,
+            request_id: 0,
+            cpu_generations: [0; N],
+            target_mask: 0,
+            acked_mask: 0,
+            aliases_revoked: false,
+            descriptor: None,
+            descriptor_key: None,
+        })
+    }
+
+    /// WRITABLE_NX → WRITE_SEALED: generation/relocation finished and every write
+    /// source stopped and frozen, forming protected content at `content_generation`.
+    /// After sealing there is no path to mutate content except the controlled
+    /// in-place rewrite from EXECUTABLE; concurrent modification cannot continue.
+    pub fn seal(&mut self, content_generation: u64) -> Result<(), Error> {
+        if self.state != CodeState::WritableNx {
+            return Err(Error::Busy);
+        }
+        if content_generation == 0 {
+            return Err(Error::Invalid);
+        }
+        self.content_generation = content_generation;
+        self.state = CodeState::WriteSealed;
+        Ok(())
+    }
+
+    /// WRITE_SEALED → PUBLISHING through the authorized native publication entry.
+    /// Reserves the descriptor/permission transition in the existing `TransitionPage`
+    /// (the sole descriptor owner) and binds its key, then records the executing CPU
+    /// set and publication generation. Failure leaves all state unchanged, including
+    /// any earlier descriptor record the page retains.
+    pub fn begin_publish(
+        &mut self,
+        page: &mut TransitionPage,
+        cpu: usize,
+        owner_cpu_generation: u64,
+        sequence: &mut u64,
+        request: TransitionRequest,
+        request_id: u64,
+        target_generations: [u64; N],
+    ) -> Result<(), Error> {
+        if self.state != CodeState::WriteSealed {
+            return Err(Error::Busy);
+        }
+        if request_id == 0 {
+            return Err(Error::Invalid);
+        }
+        let mut target_mask = 0;
+        for (slot, generation) in target_generations.iter().enumerate() {
+            if *generation != 0 {
+                target_mask |= 1u64 << slot;
+            }
+        }
+        if target_mask == 0 {
+            return Err(Error::Invalid);
+        }
+        let keys = page.begin(cpu, owner_cpu_generation, sequence, &[Some(request)])?;
+        let key = keys[0].ok_or(Error::Invalid)?;
+        self.descriptor = Some(request);
+        self.descriptor_key = Some(key);
+        self.request_id = request_id;
+        self.cpu_generations = target_generations;
+        self.target_mask = target_mask;
+        self.acked_mask = 0;
+        self.aliases_revoked = false;
+        self.publication_generation = self
+            .publication_generation
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
+        self.state = CodeState::Publishing;
+        Ok(())
+    }
+
+    /// Record the adapter's proof that every required write alias has been revoked.
+    /// A stop or a descriptor ACK alone never supplies this.
+    pub fn revoke_write_aliases(&mut self) -> Result<(), Error> {
+        if self.state != CodeState::Publishing {
+            return Err(Error::Busy);
+        }
+        self.aliases_revoked = true;
+        Ok(())
+    }
+
+    fn check_target(&self, request_id: u64, cpu: usize, cpu_generation: u64) -> Result<u64, Error> {
+        if self.request_id == 0 || request_id != self.request_id {
+            return Err(Error::Stale);
+        }
+        let expected = *self.cpu_generations.get(cpu).ok_or(Error::Invalid)?;
+        if expected == 0 {
+            return Err(Error::Unauthorized);
+        }
+        if cpu_generation != expected {
+            return Err(Error::Stale);
+        }
+        Ok(1u64 << cpu)
+    }
+
+    /// Record one executing CPU's real publication confirmation (cache maintenance,
+    /// permission/alias conversion and the required ISB/generation ACK) for this
+    /// request. Duplicate for the same incarnation is idempotent and cannot stand in
+    /// for a peer. Only valid while PUBLISHING; a late ACK after EXECUTABLE fails.
+    pub fn ack_published(
+        &mut self,
+        request_id: u64,
+        cpu: usize,
+        cpu_generation: u64,
+    ) -> Result<(), Error> {
+        if self.state != CodeState::Publishing {
+            return Err(Error::Busy);
+        }
+        let bit = self.check_target(request_id, cpu, cpu_generation)?;
+        self.acked_mask |= bit;
+        Ok(())
+    }
+
+    /// Lifecycle eligibility only; true does not grant dispatch/execution authority.
+    pub fn may_execute(&self) -> bool {
+        self.state == CodeState::Publishing
+            && self.target_mask != 0
+            && self.aliases_revoked
+            && self.acked_mask == self.target_mask
+            && self.descriptor_key.is_some()
+    }
+
+    /// PUBLISHING → EXECUTABLE. Requires write aliases revoked, every target CPU's
+    /// publication ACK, a bound descriptor transition, and the SAME still-valid
+    /// authorization. A changed authorization or any missing ACK fails closed and
+    /// never opens the new generation for execution.
+    pub fn complete_publication(
+        &mut self,
+        request_id: u64,
+        authorization_generation: u64,
+    ) -> Result<(), Error> {
+        if self.state != CodeState::Publishing {
+            return Err(Error::Busy);
+        }
+        if request_id != self.request_id {
+            return Err(Error::Stale);
+        }
+        if authorization_generation != self.authorization_generation {
+            return Err(Error::Unauthorized);
+        }
+        if !self.may_execute() {
+            return Err(Error::Busy);
+        }
+        self.state = CodeState::Executable;
+        Ok(())
+    }
+
+    /// Controlled in-place modification path: EXECUTABLE → WRITABLE_NX. Only after
+    /// affected new entries are closed and the necessary execution/reference
+    /// conditions are proven (`entries_closed` evidence). Revokes execute, advances
+    /// the object generation and clears publication state so the next content must
+    /// be re-sealed and re-published. The replacement-object path is a separate new
+    /// `Publication` plus a frozen entry switch owned by the adapter.
+    pub fn begin_rewrite(&mut self, entries_closed: bool) -> Result<(), Error> {
+        if self.state != CodeState::Executable {
+            return Err(Error::Busy);
+        }
+        if !entries_closed {
+            return Err(Error::Unauthorized);
+        }
+        self.object_generation = self
+            .object_generation
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
+        self.content_generation = 0;
+        self.publication_generation = 0;
+        self.request_id = 0;
+        self.cpu_generations = [0; N];
+        self.target_mask = 0;
+        self.acked_mask = 0;
+        self.aliases_revoked = false;
+        self.descriptor = None;
+        self.descriptor_key = None;
+        self.state = CodeState::WritableNx;
+        Ok(())
+    }
+
+    /// BR-26 migration re-ACK candidate: EXECUTABLE → PUBLISHING for a new executing
+    /// CPU set. Resets only the publication ACK requirement, bound to the new
+    /// protected CPU generations, and advances the publication generation. It keeps
+    /// the SAME request_id (no new key may mask unknown side effects) and the SAME
+    /// authorization; a changed authorization fails closed. Cumulative retirement
+    /// and budget obligations live outside this object and are never reset here.
+    pub fn migrate(
+        &mut self,
+        request_id: u64,
+        authorization_generation: u64,
+        new_target_generations: [u64; N],
+    ) -> Result<(), Error> {
+        if self.state != CodeState::Executable {
+            return Err(Error::Busy);
+        }
+        if request_id != self.request_id {
+            return Err(Error::Stale);
+        }
+        if authorization_generation != self.authorization_generation {
+            return Err(Error::Unauthorized);
+        }
+        let mut target_mask = 0;
+        for (slot, generation) in new_target_generations.iter().enumerate() {
+            if *generation != 0 {
+                target_mask |= 1u64 << slot;
+            }
+        }
+        if target_mask == 0 {
+            return Err(Error::Invalid);
+        }
+        self.cpu_generations = new_target_generations;
+        self.target_mask = target_mask;
+        self.acked_mask = 0;
+        self.publication_generation = self
+            .publication_generation
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
+        self.state = CodeState::Publishing;
+        Ok(())
+    }
+
+    pub fn state(&self) -> CodeState {
+        self.state
+    }
+
+    pub fn owner(&self) -> u64 {
+        self.owner
+    }
+
+    pub fn object_generation(&self) -> u64 {
+        self.object_generation
+    }
+
+    pub fn publication_generation(&self) -> u64 {
+        self.publication_generation
+    }
+
+    pub fn target_mask(&self) -> u64 {
+        self.target_mask
+    }
+
+    pub fn acked_mask(&self) -> u64 {
+        self.acked_mask
+    }
+
+    pub fn descriptor_key(&self) -> Option<TransitionKey> {
+        self.descriptor_key
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -732,5 +1063,343 @@ mod tests {
         assert_eq!(page.acknowledge(key, 0, 1), Err(Error::Unauthorized));
         page.verify_invalid(key, change, 0).unwrap();
         page.finish(key, change, 0).unwrap();
+    }
+
+    // --- WP-08 candidate publication protocol (host bookkeeping only) ---
+
+    const PUB_REQUEST: u64 = 77;
+    const PUB_TARGETS: [u64; 4] = [0, 7, 9, 0];
+
+    fn publish_request(space: u64, va: u64) -> TransitionRequest {
+        TransitionRequest {
+            address_space_id: space,
+            address_space_generation: 2,
+            va,
+            old_pte: 0x4000_0703,
+            proposed_pte: 0x4000_0743,
+        }
+    }
+
+    fn sealed() -> Publication<4> {
+        let mut publication = Publication::admit(101, 3, 5, true).unwrap();
+        publication.seal(11).unwrap();
+        publication
+    }
+
+    fn publishing(page: &mut TransitionPage, sequence: &mut u64) -> Publication<4> {
+        let mut publication = sealed();
+        publication
+            .begin_publish(
+                page,
+                0,
+                7,
+                sequence,
+                publish_request(101, 0x1000),
+                PUB_REQUEST,
+                PUB_TARGETS,
+            )
+            .unwrap();
+        publication
+    }
+
+    fn executable(page: &mut TransitionPage, sequence: &mut u64) -> Publication<4> {
+        let mut publication = publishing(page, sequence);
+        publication.revoke_write_aliases().unwrap();
+        publication.ack_published(PUB_REQUEST, 1, 7).unwrap();
+        publication.ack_published(PUB_REQUEST, 2, 9).unwrap();
+        publication.complete_publication(PUB_REQUEST, 5).unwrap();
+        publication
+    }
+
+    #[test]
+    fn publication_admission_requires_identity_and_no_executable_alias() {
+        assert!(matches!(
+            Publication::<0>::admit(101, 3, 5, true),
+            Err(Error::Invalid)
+        ));
+        assert!(matches!(
+            Publication::<65>::admit(101, 3, 5, true),
+            Err(Error::Invalid)
+        ));
+        for bad in [
+            Publication::<4>::admit(0, 3, 5, true),
+            Publication::<4>::admit(101, 0, 5, true),
+            Publication::<4>::admit(101, 3, 0, true),
+            Publication::<4>::admit(101, 3, 5, false),
+        ] {
+            assert!(matches!(bad, Err(Error::Invalid)));
+        }
+        let publication = Publication::<4>::admit(101, 3, 5, true).unwrap();
+        assert_eq!(publication.state(), CodeState::WritableNx);
+        assert!(!publication.may_execute());
+    }
+
+    #[test]
+    fn publication_full_path_maps_onto_transition_page_descriptor_owner() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut publication = publishing(&mut page, &mut sequence);
+        assert_eq!(publication.state(), CodeState::Publishing);
+        let key = publication.descriptor_key().unwrap();
+        // The bound descriptor transition is the existing owner's record; drive it
+        // through the real BBM sequence and confirm the candidate key agrees.
+        assert_eq!(page.occupied(), 1);
+        page.wait_ack(key, 0).unwrap();
+        page.acknowledge(key, 0, 7).unwrap();
+        page.finish(key, publish_request(101, 0x1000), 0x4000_0743)
+            .unwrap();
+        assert_eq!(page.occupied(), 0);
+        publication.revoke_write_aliases().unwrap();
+        publication.ack_published(PUB_REQUEST, 1, 7).unwrap();
+        publication.ack_published(PUB_REQUEST, 2, 9).unwrap();
+        assert!(publication.may_execute());
+        publication.complete_publication(PUB_REQUEST, 5).unwrap();
+        assert_eq!(publication.state(), CodeState::Executable);
+        assert_eq!(publication.publication_generation(), 1);
+    }
+
+    #[test]
+    fn begin_publish_failure_leaves_candidate_and_descriptor_unchanged() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut publication = sealed();
+        // An invalid descriptor request is rejected by the owner before any state
+        // change; the candidate stays WRITE_SEALED and reserves nothing.
+        let mut bad = publish_request(101, 0x1000);
+        bad.proposed_pte = bad.old_pte;
+        assert_eq!(
+            publication.begin_publish(
+                &mut page,
+                0,
+                7,
+                &mut sequence,
+                bad,
+                PUB_REQUEST,
+                PUB_TARGETS
+            ),
+            Err(Error::Invalid)
+        );
+        assert_eq!(publication.state(), CodeState::WriteSealed);
+        assert_eq!(page.occupied(), 0);
+        assert_eq!(sequence, 0);
+        assert_eq!(
+            publication.begin_publish(
+                &mut page,
+                0,
+                7,
+                &mut sequence,
+                publish_request(101, 0x1000),
+                0,
+                PUB_TARGETS
+            ),
+            Err(Error::Invalid)
+        );
+        assert_eq!(
+            publication.begin_publish(
+                &mut page,
+                0,
+                7,
+                &mut sequence,
+                publish_request(101, 0x1000),
+                PUB_REQUEST,
+                [0; 4]
+            ),
+            Err(Error::Invalid)
+        );
+        assert_eq!(publication.state(), CodeState::WriteSealed);
+    }
+
+    #[test]
+    fn missing_publication_ack_never_opens_execution() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut publication = publishing(&mut page, &mut sequence);
+        publication.revoke_write_aliases().unwrap();
+        publication.ack_published(PUB_REQUEST, 1, 7).unwrap();
+        for _ in 0..50 {
+            publication.ack_published(PUB_REQUEST, 1, 7).unwrap();
+            assert!(!publication.may_execute());
+            assert_eq!(
+                publication.complete_publication(PUB_REQUEST, 5),
+                Err(Error::Busy)
+            );
+        }
+        assert_eq!(publication.acked_mask(), 0b0010);
+        publication.ack_published(PUB_REQUEST, 2, 9).unwrap();
+        publication.complete_publication(PUB_REQUEST, 5).unwrap();
+        // A late ACK after EXECUTABLE cannot re-enter or stand in for anything.
+        assert_eq!(
+            publication.ack_published(PUB_REQUEST, 2, 9),
+            Err(Error::Busy)
+        );
+    }
+
+    #[test]
+    fn missing_alias_revocation_never_opens_execution() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut publication = publishing(&mut page, &mut sequence);
+        publication.ack_published(PUB_REQUEST, 1, 7).unwrap();
+        publication.ack_published(PUB_REQUEST, 2, 9).unwrap();
+        assert!(!publication.may_execute());
+        assert_eq!(
+            publication.complete_publication(PUB_REQUEST, 5),
+            Err(Error::Busy)
+        );
+        publication.revoke_write_aliases().unwrap();
+        publication.complete_publication(PUB_REQUEST, 5).unwrap();
+    }
+
+    #[test]
+    fn concurrent_rewrite_after_seal_is_rejected() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut publication = sealed();
+        assert_eq!(publication.seal(12), Err(Error::Busy));
+        assert_eq!(publication.begin_rewrite(true), Err(Error::Busy));
+        assert_eq!(
+            publication.ack_published(PUB_REQUEST, 1, 7),
+            Err(Error::Busy)
+        );
+        publication
+            .begin_publish(
+                &mut page,
+                0,
+                7,
+                &mut sequence,
+                publish_request(101, 0x1000),
+                PUB_REQUEST,
+                PUB_TARGETS,
+            )
+            .unwrap();
+        // A second concurrent publication for the same sealed object is rejected.
+        assert_eq!(
+            publication.begin_publish(
+                &mut page,
+                0,
+                7,
+                &mut sequence,
+                publish_request(101, 0x2000),
+                PUB_REQUEST + 1,
+                PUB_TARGETS
+            ),
+            Err(Error::Busy)
+        );
+        assert_eq!(publication.seal(13), Err(Error::Busy));
+        assert_eq!(publication.begin_rewrite(true), Err(Error::Busy));
+        assert_eq!(page.occupied(), 1);
+    }
+
+    #[test]
+    fn authorization_change_fails_closed_at_publication_and_migration() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut publication = publishing(&mut page, &mut sequence);
+        publication.revoke_write_aliases().unwrap();
+        publication.ack_published(PUB_REQUEST, 1, 7).unwrap();
+        publication.ack_published(PUB_REQUEST, 2, 9).unwrap();
+        assert_eq!(
+            publication.complete_publication(PUB_REQUEST, 6),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(publication.state(), CodeState::Publishing);
+        publication.complete_publication(PUB_REQUEST, 5).unwrap();
+        assert_eq!(
+            publication.migrate(PUB_REQUEST, 6, [5, 0, 0, 0]),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(publication.state(), CodeState::Executable);
+    }
+
+    #[test]
+    fn in_place_rewrite_requires_executable_and_closed_entries() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut publication = executable(&mut page, &mut sequence);
+        assert_eq!(publication.begin_rewrite(false), Err(Error::Unauthorized));
+        assert_eq!(publication.state(), CodeState::Executable);
+        publication.begin_rewrite(true).unwrap();
+        assert_eq!(publication.state(), CodeState::WritableNx);
+        assert_eq!(publication.object_generation(), 4);
+        assert_eq!(publication.publication_generation(), 0);
+        assert_eq!(publication.target_mask(), 0);
+        assert!(publication.descriptor_key().is_none());
+        // The rewritten object must be re-sealed and re-published from scratch.
+        assert_eq!(
+            publication.complete_publication(PUB_REQUEST, 5),
+            Err(Error::Busy)
+        );
+        publication.seal(21).unwrap();
+    }
+
+    #[test]
+    fn migration_reack_resets_only_publication_and_keeps_request() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut publication = executable(&mut page, &mut sequence);
+        let generation_before = publication.publication_generation();
+        publication.migrate(PUB_REQUEST, 5, [5, 0, 0, 7]).unwrap();
+        assert_eq!(publication.state(), CodeState::Publishing);
+        assert_eq!(publication.acked_mask(), 0);
+        assert_eq!(publication.target_mask(), 0b1001);
+        assert_eq!(publication.publication_generation(), generation_before + 1);
+        assert!(!publication.may_execute());
+        assert_eq!(
+            publication.complete_publication(PUB_REQUEST, 5),
+            Err(Error::Busy)
+        );
+        // Old-incarnation ACKs cannot satisfy the new executing set.
+        assert_eq!(
+            publication.ack_published(PUB_REQUEST, 1, 7),
+            Err(Error::Unauthorized)
+        );
+        publication.ack_published(PUB_REQUEST, 0, 5).unwrap();
+        publication.ack_published(PUB_REQUEST, 3, 7).unwrap();
+        publication.complete_publication(PUB_REQUEST, 5).unwrap();
+        assert_eq!(publication.state(), CodeState::Executable);
+    }
+
+    #[test]
+    fn migration_rejects_stale_request_and_empty_target() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut publication = executable(&mut page, &mut sequence);
+        assert_eq!(
+            publication.migrate(PUB_REQUEST + 1, 5, [5, 0, 0, 0]),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            publication.migrate(PUB_REQUEST, 5, [0; 4]),
+            Err(Error::Invalid)
+        );
+        assert_eq!(publication.state(), CodeState::Executable);
+    }
+
+    #[test]
+    fn stale_request_or_cpu_epoch_cannot_supply_publication_ack() {
+        let mut page = TransitionPage::new();
+        let mut sequence = 0;
+        let mut publication = publishing(&mut page, &mut sequence);
+        assert_eq!(
+            publication.ack_published(PUB_REQUEST + 1, 1, 7),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            publication.ack_published(PUB_REQUEST, 1, 8),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            publication.ack_published(PUB_REQUEST, 0, 7),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(
+            publication.ack_published(PUB_REQUEST, 4, 7),
+            Err(Error::Invalid)
+        );
+        assert_eq!(
+            publication.complete_publication(PUB_REQUEST + 1, 5),
+            Err(Error::Stale)
+        );
+        assert_eq!(publication.acked_mask(), 0);
     }
 }

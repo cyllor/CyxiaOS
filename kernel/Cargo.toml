@@ -10,6 +10,7 @@ test = false
 bench = false
 
 [features]
+openssh-server = ["ported", "large-memory", "dep:cyxia-net-transport", "cyxia-net-transport/smoltcp", "cyxia-posix/inet-sockets"]
 # V0.20 canonical default: resident AArch64 startup.
 # With no deployment startup authority, it runs trusted read-only diagnostics.
 # The isolated fixed-CPU0 fixture stays reachable via
@@ -85,6 +86,15 @@ v0303-linux-vm-trial = ["v0303-browser-vm-trial"]
 # Signed, single-threaded AArch64 Linux process slice on the existing VM owner.
 # Separate package signature domain; absent from every default configuration.
 v0303-linux-process-trial = ["v0303-linux-vm-trial", "v020-production", "cyxia-kernel-core/v0303-linux-process-trial"]
+# Opt-in write-protection migration candidate for the remaining static control
+# tables: bootstrap identity/device/RAM-L2 seal, the role_loader fixed-table
+# geometry/protected-edit path, and the RAM-mapping (direct-map ram_l3) L3
+# geometry/protected-edit/one-shot-seal candidate. No default closure, grant,
+# syscall, wire or reserved change. Live ram_l3/KASLR-L3 sealing and the
+# role_loader content writes stay blocked on the PTE-write-path migration
+# (kernel_address/role_loader/task_vm call sites, outside WP-05); the mechanisms
+# are unwired compile-proven candidates until those call sites are migrated.
+v0303-control-table-trial = ["v0302-candidate"]
 # Isolated EL1 window protocol fixture. Each negative image terminates; it
 # never installs a recoverable fault handler or authorizes a business package.
 v0303-window-selftest = ["v0302-candidate", "v020-production"]
@@ -139,6 +149,13 @@ v020-production-snapshot-read = ["v020-production-snapshot-catalog", "v020-produ
 v020-production-file-sessions = ["v020-production-file-read"]
 v020-production-file-volatile-write = ["v020-production-file-read"]
 v020-production-frame-pool = ["v020-production-diagnostic"]
+# V0.30.3 slice 1 (candidate, G1-pending): EL1 application TCP sockets for the
+# netconfig EL0 guest over SVC 0x46. Replaces the one-shot SEC-N Echo service
+# in this diagnostic image (the NIC is claimed once). Requires
+# CYXIA_NET_PROFILE_FILE and a prior release build of cyxia-net-user (guest).
+v0303-app-net = ["v020-production-diagnostic", "prototype-memory", "cyxia-posix/inet-sockets", "cyxia-net-transport/dhcpv4"]
+# Run the EL0 listener fixture when a host acceptance peer is supplied.
+v0303-app-net-passive-probe = ["v0303-app-net"]
 # Explicit native ABI3 role bootstrap. Never a production G0/BootEpoch claim.
 v0199-control-bringup = ["v0199-cpu0-role-selftest"]
 # Same diagnostic program inventory with the normative RAM topology; not G0.
@@ -215,6 +232,9 @@ abi-trace = []
 large-memory = ["cyxia-posix/large-memory", "cyxia-platform-virt/large-memory"]
 
 [dependencies]
+# Optional single-machine transport for sec-n-native and the explicit OpenSSH
+# compatibility profile. Neither selects rustls/ring in the bare-metal closure.
+cyxia-net-transport = { path = "../crates/net-transport", optional = true }
 cyxia-contracts = { path = "../crates/contracts" }
 cyxia-kernel-core = { path = "../crates/kernel-core" }
 cyxia-control-model = { path = "../crates/control-model" }
@@ -232,10 +252,6 @@ cyxia-driver-virtio = { path = "../crates/driver-virtio" }
 [target.'cfg(target_arch = "aarch64")'.dependencies]
 sha2 = { version = "=0.10.9", default-features = false, optional = true }
 zeroize = { version = "=1.9.2", default-features = false, optional = true }
-# Single-machine native transport (relocated smoltcp stack). Optional; only the
-# sec-n-native feature activates it, and only with the `smoltcp` feature so the
-# EL1 soft-float closure never pulls rustls/ring. See sec-n-native above.
-cyxia-net-transport = { path = "../crates/net-transport", optional = true }
 cyxia-prototype = { path = "../crates/prototype", features = ["hardware-sha256"] }
 cyxia-arch-aarch64 = { path = "../crates/arch-aarch64" }
 cyxia-platform-virt = { path = "../crates/platform-virt" }

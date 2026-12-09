@@ -6,6 +6,7 @@
 mod brain;
 pub mod checkpoint;
 pub mod events;
+mod ownership;
 #[rustfmt::skip]
 mod weights;
 pub use brain::{LearningStatus, ValidationStatus};
@@ -132,6 +133,8 @@ struct Node {
     pins: u16,
     boot_children: bool,
     mode: u16,
+    uid: u32,
+    gid: u32,
     len: usize,
     data: [u8; FILE_BYTES],
     reads: u8,
@@ -148,6 +151,8 @@ impl Node {
         pins: 0,
         boot_children: false,
         mode: 0o666,
+        uid: 0,
+        gid: 0,
         len: 0,
         data: [0; FILE_BYTES],
         reads: 0,
@@ -180,6 +185,8 @@ pub struct Entry {
     pub reads: u8,
     pub cached: bool,
     pub mode: u16,
+    pub uid: u32,
+    pub gid: u32,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Status {
@@ -227,6 +234,9 @@ struct CacheDecision {
 }
 pub struct FileSystem {
     nodes: [Node; NODES],
+    root_mode: u16,
+    root_uid: u32,
+    root_gid: u32,
     cache: [Cached; CACHE_LINES],
     brain: brain::Brain,
     revision: u64,
@@ -249,6 +259,9 @@ impl FileSystem {
     pub const fn new() -> Self {
         Self {
             nodes: [Node::EMPTY; NODES],
+            root_mode: 0o755,
+            root_uid: 0,
+            root_gid: 0,
             cache: [Cached::EMPTY; CACHE_LINES],
             brain: brain::Brain::new(),
             revision: 1,
@@ -277,7 +290,9 @@ impl FileSystem {
                 len: 0,
                 reads: 0,
                 cached: false,
-                mode: 0o777,
+                mode: self.root_mode,
+                uid: self.root_uid,
+                gid: self.root_gid,
             });
         }
         let i = self.find(p)?;
@@ -289,6 +304,8 @@ impl FileSystem {
             reads: n.reads,
             cached: self.cache.iter().any(|c| c.id == Some(i)),
             mode: n.mode,
+            uid: n.uid,
+            gid: n.gid,
         })
     }
     pub fn entries(&self) -> impl Iterator<Item = Entry> + '_ {
@@ -303,6 +320,8 @@ impl FileSystem {
                 reads: n.reads,
                 cached: self.cache.iter().any(|c| c.id == Some(i)),
                 mode: n.mode,
+                uid: n.uid,
+                gid: n.gid,
             })
     }
     pub fn status(&self) -> Status {
@@ -366,6 +385,11 @@ impl FileSystem {
         self.mkdir_with_mode(p, 0o777)
     }
     pub fn mkdir_with_mode(&mut self, p: Path, mode: u16) -> Result<(), Error> {
+        self.mkdir_owned(p, mode, 0, 0)
+    }
+    /// Creation ownership is committed with the inode, never a later chown.
+    pub fn mkdir_owned(&mut self, p: Path, mode: u16, uid: u32, gid: u32) -> Result<(), Error> {
+        Self::validate_owner(uid, gid)?;
         if self.stat(p).is_ok() {
             return Err(Error::Exists);
         }
@@ -381,6 +405,8 @@ impl FileSystem {
             linked: true,
             serial: next,
             mode: mode & 0o7777,
+            uid,
+            gid,
             ..Node::EMPTY
         };
         self.changed(next);
@@ -390,6 +416,16 @@ impl FileSystem {
     /// Create a link inode without resolving or normalizing its UTF-8 target.
     /// Path traversal and link following belong to the syscall adapter.
     pub fn symlink(&mut self, p: Path, target: &str) -> Result<(), Error> {
+        self.symlink_owned(p, target, 0, 0)
+    }
+    pub fn symlink_owned(
+        &mut self,
+        p: Path,
+        target: &str,
+        uid: u32,
+        gid: u32,
+    ) -> Result<(), Error> {
+        Self::validate_owner(uid, gid)?;
         Self::validate_link_target(target)?;
         if self.stat(p).is_ok() {
             return Err(Error::Exists);
@@ -406,6 +442,8 @@ impl FileSystem {
             linked: true,
             serial: next,
             mode: 0o777,
+            uid,
+            gid,
             len: target.len(),
             ..Node::EMPTY
         };
@@ -439,14 +477,24 @@ impl FileSystem {
     }
     /// Atomic bounded write: failed validation/admission leaves existing bytes intact.
     pub fn write(&mut self, p: Path, data: &[u8], append: bool) -> Result<(), Error> {
-        self.write_with_mode(p, data, append, Node::EMPTY.mode)
+        self.write_with_mode(p, data, append, Node::EMPTY.mode, 0, 0)
     }
     /// Creation permissions are part of the new inode, not a later chmod.
     pub fn create_file(&mut self, p: Path, mode: u16) -> Result<(), Error> {
+        self.create_file_owned(p, mode, 0, 0)
+    }
+    pub fn create_file_owned(
+        &mut self,
+        p: Path,
+        mode: u16,
+        uid: u32,
+        gid: u32,
+    ) -> Result<(), Error> {
+        Self::validate_owner(uid, gid)?;
         if self.stat(p).is_ok() {
             return Err(Error::Exists);
         }
-        self.write_with_mode(p, &[], false, mode)
+        self.write_with_mode(p, &[], false, mode, uid, gid)
     }
     fn write_with_mode(
         &mut self,
@@ -454,6 +502,8 @@ impl FileSystem {
         data: &[u8],
         append: bool,
         mode: u16,
+        uid: u32,
+        gid: u32,
     ) -> Result<(), Error> {
         if p == Path::ROOT {
             return Err(Error::IsDirectory);
@@ -486,6 +536,8 @@ impl FileSystem {
                 linked: true,
                 serial: next,
                 mode: mode & 0o7777,
+                uid,
+                gid,
                 ..Node::EMPTY
             };
         }
@@ -844,8 +896,16 @@ impl FileSystem {
         self.record_change(i, events::Action::Modify, 0);
         Ok(count)
     }
-    /// Mode metadata for the single-UID compatibility layer; shell remains the trusted operator.
+    /// Raw metadata mechanism; the POSIX adapter checks caller ownership.
     pub fn set_mode(&mut self, p: Path, mode: u16) -> Result<(), Error> {
+        if p == Path::ROOT {
+            if self.root_mode != mode & 0o7777 {
+                self.snapshot_generation = None;
+            }
+            self.root_mode = mode & 0o7777;
+            self.notify_activity(None, events::Action::Attrib)?;
+            return Ok(());
+        }
         let i = self.find(p)?;
         self.set_node_mode(i, mode);
         Ok(())

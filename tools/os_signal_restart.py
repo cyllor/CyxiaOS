@@ -25,9 +25,17 @@ def rights_snapshot(console):
     output = bytes(console.raw[at:])
 
     def row(prefix, required):
-        rows = re.findall(rb'^' + re.escape(prefix) + rb' ([^\r\n]+)\r?$', output, re.MULTILINE)
+        rows = re.findall(rb'^' + re.escape(prefix) + rb'(?=[ \t]|\r?$)([^\r\n]*)\r?$',
+                          output, re.MULTILINE)
         pc.require(len(rows) == 1, 'missing or ambiguous guest receipt: ' + repr(prefix))
-        values = {key.decode(): int(value) for key, value in re.findall(rb'(\w+)=(\d+)', rows[0])}
+        pc.require(rows[0].startswith(b' '), 'malformed guest receipt: ' + repr(prefix))
+        values = {}
+        for token in rows[0][1:].split(b' '):
+            field = re.fullmatch(rb'([A-Za-z_][A-Za-z0-9_]*)=([0-9]+)', token)
+            pc.require(field is not None, 'malformed guest receipt field: ' + repr(token))
+            key = field.group(1).decode('ascii')
+            pc.require(key not in values, 'duplicate guest receipt field: ' + key)
+            values[key] = int(field.group(2))
         pc.require(set(required) <= values.keys(), 'incomplete guest receipt: ' + repr(prefix))
         return values
 
@@ -41,7 +49,10 @@ def rights_snapshot(console):
 
 
 def run_probe(build, output, program, marker, checks, *, producer_entry=None, end_pattern=None,
-              required_fragments=(), verify_reclamation=False, observe_exit=None):
+              required_fragments=(), verify_reclamation=False, observe_exit=None,
+              prepare=None, probe_timeout=20):
+    pc.require(isinstance(probe_timeout, (int, float)) and 0 < probe_timeout <= 120,
+               'probe timeout must be bounded to 120 seconds')
     output.mkdir(parents=True, exist_ok=False)
     manifest = pc.read_json(build / 'build-manifest.json')
     image = build / 'boot.bin'
@@ -56,9 +67,11 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
         disk = create_disk(output / 'data.raw')
         argv = os_x86.launch_argv(pc.executable('qemu-system-x86_64'), image,
                                  disk=disk, qmp=control / 'q.sock')
+        result['qemu'] = pc.qemu_identity(argv[0])
         index = argv.index('-serial')
         argv[index:index+2] = ['-chardev', f'socket,id=console,path={control / "s.sock"},server=on,wait=on',
                                '-serial', 'chardev:console']
+        pc.write_json(output / 'qemu-command.json', argv)
         with (output / 'qemu-stderr.log').open('wb') as errors:
             try:
                 process = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=errors, env=pc.env())
@@ -68,6 +81,8 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                 qmp.receive(time.monotonic() + 10)
                 qmp.execute('qmp_capabilities')
                 console.until(os_smoke.PROMPT, timeout=60)
+                if prepare is not None:
+                    prepare(console)
                 if verify_reclamation:
                     before = rights_snapshot(console)
                     result['reclamation'] = dict(status='FAIL', before=before)
@@ -77,7 +92,7 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                 started = time.monotonic()
                 at = console.command('posix exec ' + program)
                 pid = console.until(rb'ELF pid=(\d+) started;', at).group(1)
-                console.until(end_pattern or marker.encode() + rb' PASS\r?\n', at, timeout=20)
+                console.until(end_pattern or marker.encode() + rb' PASS\r?\n', at, timeout=probe_timeout)
                 console.until(rb'USER pid=' + pid + rb' Exited code=0\b', at, timeout=10)
                 if observe_exit is not None:
                     result['exit_receipts'] = observe_exit(console)

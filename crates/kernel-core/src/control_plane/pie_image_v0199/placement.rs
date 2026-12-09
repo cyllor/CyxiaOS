@@ -8,6 +8,14 @@ pub const ANONYMOUS_WINDOW: Range<u64> = 0x0000_0010_0000_0000..0x0000_0040_0000
 pub const STACK_TOP_WINDOW: Range<u64> = 0x0000_0060_0000_0000..0x0000_0070_0000_0000;
 pub const EL0_LEAF_BYTES: u64 = 2 * 1024 * 1024;
 pub const MAX_RANDOM_ATTEMPTS: usize = 16;
+/// Minimum aligned placement slots for an ASLR candidate (>= 1 bit of freedom).
+/// The fixed 256 GiB browser trial window has a single slot and zero placement
+/// entropy, so it must fail closed rather than claim randomization. CANDIDATE
+/// policy floor, not a frozen BrowserProfile value.
+pub const MIN_ASLR_PLACEMENT_SLOTS: u64 = 2;
+/// Minimum pairwise-distinct draws among the considered attempts; an empty or
+/// stuck entropy source fails closed. CANDIDATE policy floor.
+pub const MIN_ASLR_DISTINCT_DRAWS: usize = 2;
 
 const STACK_BYTES: u64 = ROLE_STACK_BYTES as u64;
 const STACK_TOPS_PER_LEAF: u64 = (EL0_LEAF_BYTES - STACK_BYTES) / PAGE_BYTES;
@@ -110,6 +118,56 @@ pub fn select_anonymous_region(
 ) -> Result<AnonymousRegion, Error> {
     let window = geometry.window();
     let slots = (window.end - window.start - geometry.bytes()) / geometry.alignment() + 1;
+    select(draws, |draw| {
+        let index = slot(u64::from_le_bytes(*draw), slots)?;
+        AnonymousRegion::new(geometry, window.start + index * geometry.alignment()).ok()
+    })
+}
+
+/// Bounded ASLR candidate over the existing geometry windows (CANDIDATE).
+///
+/// Fails closed (`Exhausted`) when the window offers fewer than
+/// `MIN_ASLR_PLACEMENT_SLOTS` aligned slots (zero placement entropy, e.g. the
+/// fixed 256 GiB browser trial window), the draw stream is empty or has fewer
+/// than `MIN_ASLR_DISTINCT_DRAWS` distinct words among the considered attempts,
+/// or every bounded attempt is rejected. It never falls back to a deterministic
+/// base. The existing `select_anonymous_region` / `select_anonymous_aperture`
+/// selectors and the default grant geometry are unchanged; this grants no VA
+/// ownership, physical commitment or production authorization.
+pub fn select_anonymous_region_aslr(
+    draws: &[[u8; 8]],
+    geometry: AnonymousGeometry,
+) -> Result<AnonymousRegion, Error> {
+    let window = geometry.window();
+    let slots = (window.end - window.start - geometry.bytes()) / geometry.alignment() + 1;
+    if slots < MIN_ASLR_PLACEMENT_SLOTS {
+        return Err(Error::Exhausted);
+    }
+    let mut words = [0u64; MAX_RANDOM_ATTEMPTS];
+    let mut count = 0usize;
+    for draw in draws.iter().take(MAX_RANDOM_ATTEMPTS) {
+        words[count] = u64::from_le_bytes(*draw);
+        count += 1;
+    }
+    if count == 0 {
+        return Err(Error::Exhausted);
+    }
+    let mut distinct = 0usize;
+    for i in 0..count {
+        let mut duplicate = false;
+        for j in 0..i {
+            if words[i] == words[j] {
+                duplicate = true;
+                break;
+            }
+        }
+        if !duplicate {
+            distinct += 1;
+        }
+    }
+    if distinct < MIN_ASLR_DISTINCT_DRAWS {
+        return Err(Error::Exhausted);
+    }
     select(draws, |draw| {
         let index = slot(u64::from_le_bytes(*draw), slots)?;
         AnonymousRegion::new(geometry, window.start + index * geometry.alignment()).ok()

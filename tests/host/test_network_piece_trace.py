@@ -18,7 +18,7 @@ class NetworkPieceTrace(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             shutil.copytree(ROOT / 'crates/driver-virtio/src', directory / 'src')
-            (directory / 'Cargo.toml').write_text('[package]\nname="cyxia-driver-virtio"\nversion="0.1.0"\nedition="2024"\n[workspace]\n')
+            (directory / 'Cargo.toml').write_text('[package]\nname="cyxia-driver-virtio"\nversion="0.1.0"\nedition="2024"\n[dependencies]\ncyxia-contracts={path=' + json.dumps(str(ROOT / 'crates/contracts')) + '}\n[workspace]\n')
             has_hook = 'fn diagnostic_stage(' in (directory / 'src/lib.rs').read_text()
             for name, fixture in [('queue.rs', 'queue'), ('net/batched.rs', 'rx')]:
                 path = directory / 'src' / name

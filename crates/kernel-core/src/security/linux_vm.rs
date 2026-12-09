@@ -568,4 +568,89 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn file_mapping_noreplace_preserves_backing_request() {
+        let mut regs = mmap();
+        regs[4] = 7;
+        regs[0] = 0x2000;
+        // File mappings now reach the native object gate. NOREPLACE must not
+        // turn their descriptor/offset responsibility into anonymous backing.
+        // Decoding still grants neither a capability nor a physical page.
+        for fixed_noreplace in [false, true] {
+            regs[3] = MAP_PRIVATE
+                | if fixed_noreplace {
+                    MAP_FIXED_NOREPLACE
+                } else {
+                    0
+                };
+            for offset in [0, PAGE_BYTES] {
+                regs[5] = offset;
+                assert!(matches!(
+                    decode_aarch64(SVC64, &regs),
+                    Ok(Call::Mmap {
+                        backing: Backing::File {
+                            fd: 7,
+                            offset: actual,
+                            shared: false,
+                        },
+                        fixed_noreplace: actual_fixed,
+                        ..
+                    }) if actual == offset && actual_fixed == fixed_noreplace
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn shared_validate_mappings_are_declined() {
+        let mut regs = mmap();
+        const MAP_SHARED_VALIDATE: u64 = 3;
+        // MAP_SHARED has a bounded native object path; SHARED_VALIDATE is a
+        // separate, unsupported flag contract and must still be refused.
+        for anon in [0, MAP_ANONYMOUS] {
+            regs[3] = MAP_SHARED_VALIDATE | anon;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
+        }
+    }
+
+    #[test]
+    fn destructive_map_fixed_is_declined() {
+        let mut regs = mmap();
+        const MAP_FIXED: u64 = 0x10;
+        regs[0] = 0x2000;
+        // Destructive MAP_FIXED is refused even with private anonymous flags;
+        // OR-ing MAP_FIXED_NOREPLACE does not make the pair non-destructive.
+        for flags in [
+            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
+            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_FIXED_NOREPLACE,
+        ] {
+            regs[3] = flags;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
+        }
+        // The non-destructive MAP_FIXED_NOREPLACE alone remains accepted.
+        regs[3] = MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE;
+        assert!(matches!(
+            decode_aarch64(SVC64, &regs),
+            Ok(Call::Mmap {
+                fixed_noreplace: true,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn executable_protection_is_declined_for_mmap_and_mprotect() {
+        for protection in [4, 5, 6, 7] {
+            let mut regs = mmap();
+            regs[2] = protection;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Permission));
+            regs[8] = MPROTECT;
+            regs[0] = 0x2000;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Permission));
+            // Even an aligned empty mprotect range must not carry PROT_EXEC.
+            regs[1] = 0;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Permission));
+        }
+    }
 }

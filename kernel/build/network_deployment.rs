@@ -1,6 +1,9 @@
 //! Authorized AArch64 TLS package inputs. No test identity is consulted.
 use super::startup_catalog::{copy_policy_inputs, load};
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 const PREDECESSOR: &str = "CYXIA_PREDECESSOR_STARTUP_CATALOG_DIR";
 const PRIVATE_KEY: &str = "CYXIA_TLS_SIGNER_KEY_FILE";
@@ -73,4 +76,58 @@ pub(super) fn build(default_catalog: bool) {
         key.display()
     );
     println!("cargo:rustc-cfg=cyxia_resident_net");
+}
+
+/// Opt-in V0.30.3 app-net slice: stage the 64-byte NetworkProfile wire from a
+/// dedicated absolute path. Size is the only build-time check; magic and
+/// field bounds are parsed at boot so a corrupt profile fails closed there.
+/// Embed the matching guest artifact from this build's target directory or
+/// the explicit CYXIA_APP_NET_GUEST_ELF input.
+/// Never reads CYXIA_STARTUP_CATALOG_DIR (that would select authorized.rs).
+pub(super) fn app_net_inputs() {
+    const PROFILE: &str = "CYXIA_NET_PROFILE_FILE";
+    const GUEST: &str = "CYXIA_APP_NET_GUEST_ELF";
+    const WIRE_LEN: u64 = 64;
+    if env::var_os("CARGO_FEATURE_V0303_APP_NET").is_none() {
+        return;
+    }
+    println!("cargo:rerun-if-env-changed={PROFILE}");
+    println!("cargo:rerun-if-env-changed={GUEST}");
+    let path =
+        PathBuf::from(env::var_os(PROFILE).expect("v0303-app-net requires CYXIA_NET_PROFILE_FILE"));
+    assert!(
+        path.is_absolute(),
+        "CYXIA_NET_PROFILE_FILE must be absolute"
+    );
+    let metadata = fs::symlink_metadata(&path).expect("missing NetworkProfile file");
+    assert!(
+        metadata.is_file() && metadata.len() == WIRE_LEN,
+        "NetworkProfile must be a regular {WIRE_LEN}-byte file"
+    );
+    println!("cargo:rerun-if-changed={}", path.display());
+    let bytes = fs::read(&path).expect("read NetworkProfile");
+    assert_eq!(
+        bytes.len() as u64,
+        WIRE_LEN,
+        "NetworkProfile changed while read"
+    );
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("build output directory"));
+    fs::write(out.join("net-profile.bin"), bytes).expect("stage NetworkProfile");
+    let guest = env::var_os(GUEST).map(PathBuf::from).unwrap_or_else(|| {
+        // In a normal cross-build, guest and kernel target triples live in
+        // the same Cargo target directory (including with --target-dir).
+        let target = env::var_os("TARGET").expect("kernel target");
+        out.ancestors()
+            .find(|dir| dir.file_name() == Some(target.as_os_str()))
+            .and_then(Path::parent)
+            .expect("set CYXIA_APP_NET_GUEST_ELF for a separate build directory")
+            .join("aarch64-unknown-none/release/netconfig")
+    });
+    assert!(
+        guest.is_absolute() && guest.is_file(),
+        "build the netconfig guest first or set {GUEST} to its absolute path: {}",
+        guest.display()
+    );
+    println!("cargo:rerun-if-changed={}", guest.display());
+    println!("cargo:rustc-env={GUEST}={}", guest.display());
 }

@@ -86,7 +86,8 @@
       },
       {
         "path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
-        "sha256": "cf9a19f9509f0b549c53004b49a8c11cc8aeaf624ffd7a717c71b6d7a34b4502"
+        "sha256": "9f3e26c2bf211c207573f065ead0ecc0e6749455148326f92d03805bbddc950e",
+        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-04 bounded ASLR/guard/process-class layout candidates (236f0357). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change."
       },
       {
         "path": "crates/kernel-core/src/frame_meta_v0199.rs",
@@ -106,7 +107,8 @@
       },
       {
         "path": "crates/kernel-core/src/security/linux_vm.rs",
-        "sha256": "1e196690b4e48006cc335202bf304acf9ac99dceec1f026bf6d990f884f1c718"
+        "sha256": "ace81b1445e5113cbe1476a5bc171a2c34b23e88b2a120c39ef8a657ef5b6971",
+        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-06 Linux VM candidate rejection negatives and pending request-id proof (3ff3edb5). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change. Integration of PR #283 with V0.30.3 e4b3e6fe on 2026-12-10: preserve the default-disabled protected Linux process trial and current mainline mechanisms; rebind the merged implementation bytes without changing capacity or runtime acceptance. Previous digest d0f5c854315b55409cec32c459eebbf9cca392f5e3623e7edb2d3b2705a5fb2b. 2026-12-10 PR285 integration with PR283/mainline: re-bound to merged source bytes from prior digest 087388027e9dd91f8e25091f86f89b6540a4dddef0e8731fb4863346aab3a29b; bounded trial only, no browser runtime claim."
       },
       {
         "path": "crates/kernel-core/src/security/memory.rs",
@@ -114,7 +116,8 @@
       },
       {
         "path": "crates/kernel-core/src/security/memory/browser_layout.rs",
-        "sha256": "e4e16a06bbea8ab3de5bb1a2da77be2c2bc7704ce5f98d5efd9a8928e0553c1a"
+        "sha256": "fb284ba927264729a76ff87292b31087a7f84e2c271e821bf5993bc516e7465c",
+        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-04 bounded ASLR/guard/process-class layout candidates (236f0357). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change."
       },
       {
         "path": "crates/kernel-core/src/security/memory/table_budget.rs",
@@ -122,15 +125,18 @@
       },
       {
         "path": "crates/kernel-core/src/security/memory/virtual_ranges.rs",
-        "sha256": "8af1ff39f815a6f0861e6e54f4962f0cb6cfb3e74c38a6bb153b63c5c4fcfacf"
+        "sha256": "28f3599128346e5aa35a4899bd6bd3a34d4997b4b7e59bd32c31c537c8848ad2",
+        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-04 bounded ASLR/guard/process-class layout candidates (236f0357). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change."
       },
       {
         "path": "crates/kernel-core/src/security/memory/vm_budget.rs",
-        "sha256": "668f6b40a08a10c8a87a94b7e18507e30651fc7023486f9366e4d008e7ea7fb9"
+        "sha256": "843d2080f933e8990b0cd4e651d39e7d42aa764633be1331cd57a20f3b49b560",
+        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-04 bounded ASLR/guard/process-class layout candidates (236f0357). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change."
       },
       {
         "path": "crates/kernel-core/src/security/startup_catalog_v0199.rs",
-        "sha256": "68093fd6e54ff23605deefd8ac7991e2d2dbfc613902a7f3ae95ddb358b2aeb6"
+        "sha256": "68093fd6e54ff23605deefd8ac7991e2d2dbfc613902a7f3ae95ddb358b2aeb6",
+        "drift_reason": "Integration of PR #283 with V0.30.3 e4b3e6fe on 2026-12-10: preserve the default-disabled protected Linux process trial and current mainline mechanisms; rebind the merged implementation bytes without changing capacity or runtime acceptance. Previous digest 913d7616b0c69fb356282891fd27248182f3e84fefd5cbaf27d51aa98a47b2fb."
       },
       {
         "path": "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
@@ -138,7 +144,8 @@
       },
       {
         "path": "kernel/Cargo.toml",
-        "sha256": "0991ccd3270485b3741a6595f92742061009e3d897b0e6f21b56fbf159af7f95"
+        "sha256": "945fffea4554f8b68df6536b0c78e041817cf1f331fc91b03f44725efb2b9049",
+        "drift_reason": "Rebound 2026-12-09 (WP-01/SG-1): unified integration merges 42f3776b/faa732ee (job-control/openssh lane) added the opt-in features openssh-server, v0303-app-net and v0303-app-net-passive-probe and relocated the optional cyxia-net-transport dependency declaration. No default build closure, VA window, aperture or page-grant change. All 34 bound sources were re-verified byte-for-byte; this was the only drift. Previous digest fa72af395605cd5f91427be14360c19e532fa4ad2e86c14004e244c8c00e32b6 (kernel/Cargo.toml at 04b7abe7). Re-drifted afterwards: WP-05 (5f167506) added the control-table/write-protection migration feature surface; final end-of-integration rebind 2026-12-09 re-verified all 34 bound sources byte-for-byte (7 drifted: 4x WP-04 236f0357, linux_vm.rs WP-06 3ff3edb5, kernel/Cargo.toml + fixed_tables.rs WP-05 5f167506). No default build closure, VA window, aperture or page-grant change. Integration of PR #283 with V0.30.3 e4b3e6fe on 2026-12-10: preserve the default-disabled protected Linux process trial and current mainline mechanisms; rebind the merged implementation bytes without changing capacity or runtime acceptance. Previous digest 736ae57f5d6d4b827b6e8fc92df9fec356f23821200513b12da1f4d02c6ef71a."
       },
       {
         "path": "kernel/src/arch/aarch64/copy_window.rs",
@@ -158,27 +165,33 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business.rs",
-        "sha256": "7e6ac53d11bad98386774b51f6811ae9b553746d883756d3b7fa89a50f550c02"
+        "sha256": "7e6ac53d11bad98386774b51f6811ae9b553746d883756d3b7fa89a50f550c02",
+        "drift_reason": "Integration of PR #283 with V0.30.3 e4b3e6fe on 2026-12-10: preserve the default-disabled protected Linux process trial and current mainline mechanisms; rebind the merged implementation bytes without changing capacity or runtime acceptance. Previous digest de2bbe29fbb341ae8126f831b3ac3483c2f79503e9f0934ec128af74ddb4f1be. 2026-12-10 PR285 integration with PR283/mainline: re-bound to merged source bytes from prior digest 79468d7d39d92980086aef91759414f9734179bd13dca64be38b309e19ae0805; bounded trial only, no browser runtime claim."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
-        "sha256": "29dfaf0f10128e271336ba5d2fb34808a013ee118e52a0b9d8296b2387c038c7"
+        "sha256": "29dfaf0f10128e271336ba5d2fb34808a013ee118e52a0b9d8296b2387c038c7",
+        "drift_reason": "Integration of PR #283 with V0.30.3 e4b3e6fe on 2026-12-10: preserve the default-disabled protected Linux process trial and current mainline mechanisms; rebind the merged implementation bytes without changing capacity or runtime acceptance. Previous digest cf2f8460e02b55e1c0390d60ddc9d16a00e0ef8965bfd6126479401fb83d451e."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs",
-        "sha256": "9fbdf175f88832b0a337bd401f6fd439ec3415f0c29beb0142a583851c79c24e"
+        "sha256": "24ff2ed364073f03b77945fbaa3b1ebe821f8232a6734c1b5449dd9e0a39f6a1",
+        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-05 control-table/bootstrap/RAM-mapping write-protection migration candidates and negative fixtures (5f167506). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change. 2026-12-10 PR285 integration with PR283/mainline: re-bound to merged source bytes from prior digest 43cbc638a3a3a03ce5220ae672ac013bc00c28ed27079154b676bdb9b7589578; bounded trial only, no browser runtime claim."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
-        "sha256": "b1f9d983bbfb849ab1a187b7f614029b120281d6208761ef0be941239698a82f"
+        "sha256": "b1f9d983bbfb849ab1a187b7f614029b120281d6208761ef0be941239698a82f",
+        "drift_reason": "Integration of PR #283 with V0.30.3 e4b3e6fe on 2026-12-10: preserve the default-disabled protected Linux process trial and current mainline mechanisms; rebind the merged implementation bytes without changing capacity or runtime acceptance. Previous digest 9b38c952660f0f9c1d9dabc16c0c4e826dd4be2392adf475eff92fad82cf3bac. 2026-12-10 PR285 integration with PR283/mainline: re-bound to merged source bytes from prior digest acac59754ba809ac9a481daf450fb94318922db83f6633435f89ae62638fcfcd; bounded trial only, no browser runtime claim."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-        "sha256": "6f57cad388cf3200efed755a867a882b74702619b585ae12cbd7702708f6bfb6"
+        "sha256": "6f57cad388cf3200efed755a867a882b74702619b585ae12cbd7702708f6bfb6",
+        "drift_reason": "Integration of PR #283 with V0.30.3 e4b3e6fe on 2026-12-10: preserve the default-disabled protected Linux process trial and current mainline mechanisms; rebind the merged implementation bytes without changing capacity or runtime acceptance. Previous digest 1d66639100f90ebc0cfa27fbbea4192bee6b612f185f5001ec0b6694d4194b03. 2026-12-10 PR285 integration with PR283/mainline: re-bound to merged source bytes from prior digest a1c84b0c7b91e258c225e110942627af506f006e5f1debea1c7f639a85d904c0; bounded trial only, no browser runtime claim."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs",
-        "sha256": "32219b666f8dddbea0a976c9ba9a5d2ff2daf28c13fad6cd23284a14e8d2bc7a"
+        "sha256": "32219b666f8dddbea0a976c9ba9a5d2ff2daf28c13fad6cd23284a14e8d2bc7a",
+        "drift_reason": "Integration of PR #283 with V0.30.3 e4b3e6fe on 2026-12-10: preserve the default-disabled protected Linux process trial and current mainline mechanisms; rebind the merged implementation bytes without changing capacity or runtime acceptance. Previous digest 20e430869eee14a122d917032cedbbb9a5d5968a32e12ef66cc72dd2da82c1d9. 2026-12-10 PR285 integration with PR283/mainline: re-bound to merged source bytes from prior digest 98f014266e319d5b2ff8e9552786bf97aee33c027b3616af3cc2e2082f8105bc; bounded trial only, no browser runtime claim."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
@@ -218,7 +231,8 @@
       },
       {
         "path": "crates/kernel-core/src/security/memory/transitions.rs",
-        "sha256": "d4aa622d53c3012f11eb3b63efc755e81526947b463dcfbed4f88c544ca81e72"
+        "sha256": "a39827883ef2c753c74bbd7f5bbc8bf11d658aae96458f5e0f28f8d34ca6a1df",
+        "drift_reason": "2026-12-10 PR285 integration with PR283/mainline: re-bound to merged source bytes from prior digest d4aa622d53c3012f11eb3b63efc755e81526947b463dcfbed4f88c544ca81e72; bounded trial only, no browser runtime claim."
       },
       {
         "path": "kernel/src/arch/aarch64/production/frames/dense.rs",
@@ -246,7 +260,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/smp.rs",
-        "sha256": "b53cec8931dd7baf00a17d76fee6dd83a090d5a6094f5381f9d6971cdd5cdb10"
+        "sha256": "f536c3ca0596bb30934274489a9af8c60a9eb746d33e010dcfac142ba16c3b47",
+        "drift_reason": "2026-12-10 PR285 integration with PR283/mainline: re-bound to merged source bytes from prior digest b53cec8931dd7baf00a17d76fee6dd83a090d5a6094f5381f9d6971cdd5cdb10; bounded trial only, no browser runtime claim."
       },
       {
         "path": "crates/kernel-core/src/control_plane/control_pool_v0199.rs",

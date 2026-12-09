@@ -34,6 +34,18 @@ impl Usage {
         page_table_pages: 0,
         metadata_bytes: 0,
     };
+
+    /// A pure virtual extent (reservation, guard or reserved window): it charges
+    /// virtual pages only and implies no physical commitment, page-table frame
+    /// or metadata growth. Guard pages are never committable through this path.
+    pub const fn virtual_only(virtual_pages: u64) -> Self {
+        Self {
+            virtual_pages,
+            committed_pages: 0,
+            page_table_pages: 0,
+            metadata_bytes: 0,
+        }
+    }
 }
 
 /// Bound to the authenticated native subject, never to CPU number or ABI input.
@@ -269,6 +281,45 @@ mod tests {
                     ..Usage::ZERO
                 }
             ),
+            Err(Error::Capacity)
+        );
+    }
+
+    #[test]
+    fn virtual_only_extent_charges_no_physical_at_browser_scale() {
+        let budget = VmBudget::new(OWNER, limits()).unwrap();
+        let reservation = Usage::virtual_only((256 << 30) / PAGE_SIZE);
+        assert_eq!(reservation.committed_pages, 0);
+        assert_eq!(reservation.page_table_pages, 0);
+        assert_eq!(reservation.metadata_bytes, 0);
+        let next = budget.preflight(OWNER, baseline(), reservation).unwrap();
+        assert_eq!(next.virtual_pages, (256 << 30) / PAGE_SIZE);
+        assert_eq!(next.committed_pages, baseline().committed_pages);
+        assert_eq!(next.page_table_pages, baseline().page_table_pages);
+        assert_eq!(next.metadata_bytes, baseline().metadata_bytes);
+        // One more virtual page exceeds the bound; physical supply is unchanged.
+        assert_eq!(
+            budget.preflight(OWNER, next, Usage::virtual_only(1)),
+            Err(Error::Capacity)
+        );
+    }
+
+    #[test]
+    fn guard_virtual_size_cannot_be_derived_into_physical_commitment() {
+        let budget = VmBudget::new(OWNER, limits()).unwrap();
+        let guard = Usage::virtual_only((64 << 30) / PAGE_SIZE);
+        // Reserving a guard virtually commits nothing.
+        let next = budget.preflight(OWNER, baseline(), guard).unwrap();
+        assert_eq!(next.committed_pages, baseline().committed_pages);
+        // Charging the guard's full virtual size as physical commitment is
+        // refused: a large reservation never implies matching physical supply.
+        let wrongly_committed = Usage {
+            virtual_pages: (64 << 30) / PAGE_SIZE,
+            committed_pages: (64 << 30) / PAGE_SIZE,
+            ..Usage::ZERO
+        };
+        assert_eq!(
+            budget.preflight(OWNER, baseline(), wrongly_committed),
             Err(Error::Capacity)
         );
     }

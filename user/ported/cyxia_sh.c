@@ -76,7 +76,7 @@ static void copy(const char *src, const char *dst) {
 }
 int main(void) {
     setvbuf(stdout, 0, _IONBF, 0); setvbuf(stderr, 0, _IONBF, 0);
-    if (!isatty(0) || ioctl(0, TIOCSCTTY, 0)) { error("controlling PTY"); return 1; }
+    if ((getsid(0) != getpid() && setsid() < 0) || !isatty(0) || ioctl(0, TIOCSCTTY, 0)) { error("controlling PTY"); return 1; }
     struct sigaction action = {0}; action.sa_handler = interrupt;
     sigemptyset(&action.sa_mask);
     if (sigaction(SIGINT, &action, 0)) { error("sigaction"); return 1; }

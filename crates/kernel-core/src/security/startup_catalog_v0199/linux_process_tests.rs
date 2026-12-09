@@ -294,6 +294,17 @@ fn linux_calls_fail_closed_without_native_fallback() {
                 Ok(Dispatch::Return(-38))
             );
         }
+        // Once the signed package is registered, mmap is recognized. Its
+        // unsupported flags and invalid length keep their distinct Linux
+        // errors; neither rejection is an absent browser bridge or a fallback.
+        for (args, errno) in [([0; 6], -95), ([0, 0, 3, 0x22, u64::MAX, 0], -22)] {
+            assert_eq!(
+                binding.dispatch_aarch64(binding, SVC, &registers(222, args), |_, _| panic!(
+                    "rejected Linux mmap reached native authority"
+                )),
+                Ok(Dispatch::Return(errno))
+            );
+        }
         for esr in [SVC | 1, 0, SVC ^ (1 << 25)] {
             for number in [93, 94, 222] {
                 assert_eq!(

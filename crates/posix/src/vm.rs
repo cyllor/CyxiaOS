@@ -274,6 +274,29 @@ impl Vm {
         Ok(self.protections[((address - BASE) / PAGE_SIZE as u64) as usize])
     }
 
+    /// Copy a forked range's access and permanent write-seal policy. Both VMs
+    /// must already own independent backing at these virtual addresses. This
+    /// changes metadata only; the owner must update its unpublished PTEs before
+    /// the child can run. A hole in either range leaves all policy unchanged.
+    pub fn inherit_protections(
+        &mut self,
+        source: &Self,
+        start: u64,
+        pages: usize,
+    ) -> Result<(), Errno> {
+        if !start.is_multiple_of(PAGE_SIZE as u64) || pages == 0 {
+            return Err(Errno::Inval);
+        }
+        let bytes = pages.checked_mul(PAGE_SIZE).ok_or(Errno::Inval)?;
+        self.validate(start, bytes)?;
+        source.validate(start, bytes)?;
+        let first = ((start - BASE) / PAGE_SIZE as u64) as usize;
+        let range = first..first + pages;
+        self.protections[range.clone()].copy_from_slice(&source.protections[range.clone()]);
+        self.may_write[range.clone()].copy_from_slice(&source.may_write[range]);
+        Ok(())
+    }
+
     /// Check allocation and every page's permission before any user copy occurs.
     /// NONE denies both operations; R denies writing. Zero-length policy is left
     /// to the syscall adapter, as with `validate` and `fragments`.
@@ -318,6 +341,48 @@ impl Vm {
             .virtual_free
             .first_fit(&self.slots, page_count)
             .ok_or(Errno::Nomem)?;
+        self.reserve_at(first, page_count, batch)
+    }
+
+    /// Reserve an exact, previously unmapped virtual range for eager fork.
+    /// This never replaces live mappings (it is not MAP_FIXED). Allocation and
+    /// page-policy metadata remain unchanged on error; scratch is emptied.
+    pub fn allocate_at_into(
+        &mut self,
+        start: u64,
+        page_count: usize,
+        batch: &mut PageBatch,
+    ) -> Result<(), Errno> {
+        batch.count = 0;
+        batch.start = 0;
+        if page_count == 0
+            || !start.is_multiple_of(PAGE_SIZE as u64)
+            || !(BASE..END).contains(&start)
+        {
+            return Err(Errno::Inval);
+        }
+        let first = ((start - BASE) / PAGE_SIZE as u64) as usize;
+        if page_count > PAGE_COUNT - first {
+            return Err(Errno::Inval);
+        }
+        if self.slots[first..first + page_count]
+            .iter()
+            .any(|&s| s != UNMAPPED)
+        {
+            return Err(Errno::Busy);
+        }
+        if page_count > self.free() {
+            return Err(Errno::Nomem);
+        }
+        self.reserve_at(first, page_count, batch)
+    }
+
+    fn reserve_at(
+        &mut self,
+        first: usize,
+        page_count: usize,
+        batch: &mut PageBatch,
+    ) -> Result<(), Errno> {
         let mut selected = 0;
         'select: for (word, &in_use) in self
             .physical_in_use

@@ -196,6 +196,87 @@ class ChromiumVALayoutTests(unittest.TestCase):
                 with self.assertRaises(layout.LayoutError):
                     layout.load_profiles(contract)
 
+    def test_process_layout_candidates_partition_and_class_presence(self):
+        for name in layout.PROCESS_CLASSES:
+            report = layout.evaluate_process_layout(layout.process_layout_candidate(name))
+            self.assertEqual(report["status"], "BOUNDED_PROCESS_LAYOUT_CANDIDATE_VALID")
+            self.assertFalse(report["native_ready"])
+            self.assertEqual(report["target_runtime"], "NOT_RUN")
+            self.assertEqual(report["covered_user_va_bytes"], 512 * GIB)
+            self.assertEqual(report["aslr"], "CANDIDATE_FAIL_CLOSED")
+        host = layout.evaluate_process_layout(layout.process_layout_candidate("v8-host"))
+        self.assertEqual(host["virtual_reservation_bytes"], 256 * GIB)
+        self.assertEqual(host["regions"][2]["purpose"], "libc")
+        self.assertEqual(host["regions"][2]["range"], [16 * GIB, 32 * GIB])
+        service = layout.evaluate_process_layout(layout.process_layout_candidate("service"))
+        self.assertEqual(service["virtual_reservation_bytes"], 0)
+        self.assertIsNone(service["v8"])
+        for index in (3, 4, 6):
+            self.assertEqual(service["regions"][index]["purpose"], "reserved")
+
+    def test_process_layout_rejects_gap_overlap_unknown_class_and_v8_drift(self):
+        for change in ("gap", "overlap", "missing", "v8_drift", "service_v8", "host_no_v8"):
+            with self.subTest(change=change):
+                name = "service" if change == "service_v8" else "v8-host"
+                candidate = layout.process_layout_candidate(name)
+                if change == "gap":
+                    candidate["regions"][8]["range"][0] += 4096
+                elif change == "overlap":
+                    candidate["regions"][8]["range"][0] -= 4096
+                elif change == "missing":
+                    candidate["regions"].pop(2)
+                elif change == "v8_drift":
+                    candidate["v8"]["sandbox"][0] -= 4096
+                elif change == "service_v8":
+                    candidate["v8"] = layout.browser_trial_v1()["v8"]
+                else:
+                    candidate["v8"] = None
+                with self.assertRaises(layout.LayoutError):
+                    layout.evaluate_process_layout(candidate)
+        with self.assertRaises(layout.LayoutError):
+            layout.process_layout_candidate("renderer")
+        candidate = layout.process_layout_candidate("v8-host")
+        candidate["status"] = "PRODUCTION_READY"
+        with self.assertRaises(layout.LayoutError):
+            layout.evaluate_process_layout(candidate)
+
+    def test_random_candidate_window_is_class_scoped_and_alignment_checked(self):
+        host = layout.process_layout_candidate("v8-host")
+        ok = layout.check_random_candidate(host, "anonymous", 320 * GIB, 16 * GIB)
+        self.assertEqual(ok["window"], [320 * GIB, 336 * GIB])
+        self.assertFalse(ok["native_ready"])
+        for purpose, base, length in (
+            ("image-loader", 4 * GIB, 4096),       # fixed class, not randomizable
+            ("v8-reservation", 128 * GIB, 4096),   # handled by placement, not here
+            ("reserved", 0, 4096),
+            ("anonymous", 336 * GIB - 4096, 2 * 4096),  # escapes window
+            ("anonymous", 320 * GIB + 1, 4096),    # unaligned
+        ):
+            with self.subTest(purpose=purpose, base=base):
+                with self.assertRaises(layout.LayoutError):
+                    layout.check_random_candidate(host, purpose, base, length)
+        service = layout.process_layout_candidate("service")
+        with self.assertRaises(layout.LayoutError):
+            layout.check_random_candidate(service, "jit-code", 32 * GIB, 4096)
+        layout.check_random_candidate(service, "file", 336 * GIB, 4096)
+
+    def test_aslr_policy_is_a_fail_closed_candidate_not_a_profile(self):
+        policy = layout.aslr_policy()
+        self.assertEqual(policy["status"], "CANDIDATE_FAIL_CLOSED")
+        self.assertFalse(policy["fallback_to_first_fit"])
+        self.assertFalse(policy["native_ready"])
+        self.assertEqual(policy["target_runtime"], "NOT_RUN")
+        self.assertEqual(policy["max_attempts"], 16)
+        self.assertEqual(policy["min_distinct_draws"], 2)
+        self.assertEqual(policy["min_placement_slots"], 2)
+
+    def test_process_candidate_does_not_mutate_input(self):
+        candidate = layout.process_layout_candidate("v8-host")
+        before = deepcopy(candidate)
+        layout.evaluate_process_layout(candidate)
+        layout.check_random_candidate(candidate, "anonymous", 320 * GIB, 4096)
+        self.assertEqual(candidate, before)
+
 
 if __name__ == "__main__":
     unittest.main()

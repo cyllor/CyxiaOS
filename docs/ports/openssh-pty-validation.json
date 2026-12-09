@@ -1,0 +1,869 @@
+{
+  "schema": "cyxia-openssh-pty-final-validation-v1",
+  "status": "PASS",
+  "design_baseline": "v0.30.3",
+  "repository_version": "0.20.0-dev",
+  "base_commit": "99f4e4d75ac0bfbc6b10ebc33fb57f9d93be8353",
+  "source_sha256": "65e2cb6494513799f13434ffd63e6efbca34b179fa821e83e9f5670a139b1325",
+  "evidence_class": "DUAL_ARCHITECTURE_ISOLATED_NATIVE_QEMU",
+  "scope": "OpenSSH public-key login, non-PTY Bash, internal-sftp and bounded interactive SSH PTY",
+  "native_abi": "v3 unchanged",
+  "native_authority": "COMPAT_FOREGROUND",
+  "control_plane": "off",
+  "production_verified": false,
+  "architecture_gate_passed": false,
+  "full_posix_job_control_verified": false,
+  "upstream_test_suite_executed": false,
+  "runtime_profile": {
+    "ptys": 4,
+    "independent_endpoints_per_pty": 32,
+    "canonical_line_bytes": 512,
+    "byte_ring_capacity": 4096,
+    "ramfs_file_bytes": 4096,
+    "terminal": "canonical, ISIG, ECHO/ECHOE/ECHOK/ECHOCTL, ICRNL, OPOST/ONLCR",
+    "erase_character": 8,
+    "input_speed_code": 14,
+    "output_speed_code": 14,
+    "speed_metadata": "B19200 virtual PTY attributes; no physical serial pacing claim",
+    "initial_window": [
+      24,
+      80
+    ],
+    "resized_window": [
+      31,
+      97
+    ]
+  },
+  "sources": {
+    "path": "ports/openssh/sources.lock.json",
+    "sha256": "8a51c04686f442dff6134ed9264db32b5f927edf7409737685e091c612a67f7e",
+    "bytes": 1513
+  },
+  "local_patch_lock": {
+    "path": "ports/openssh/patches.lock.json",
+    "sha256": "4648c298f6a9bba416ac1f97cb17e759202494dc1d45a23c59d1c3061f302a19",
+    "bytes": 567
+  },
+  "port_patchlevel": 1,
+  "architectures": {
+    "x86_64": {
+      "build": {
+        "path": "artifacts/openssh/kernel-pty-x86_64-05/build-manifest.json",
+        "sha256": "1ab99b56b6b47d0dffb529528e13a6d3c3f7a088e2c01841b00eeada1cf002a5",
+        "bytes": 229518
+      },
+      "kernel": {
+        "path": "artifacts/openssh/kernel-pty-x86_64-05/kernel.elf",
+        "sha256": "0ad727f543411022d60676f4e2082b55531e8295df05460993ac76161fb92047",
+        "bytes": 51960000
+      },
+      "catalog": {
+        "path": "artifacts/openssh/catalog-pty-x86_64-03/guest-inputs.json",
+        "sha256": "043ff31d07ea572268cc289dc5725641dbb3e06fab9892dabfb2018163071dd0",
+        "bytes": 128172
+      },
+      "cross_build": {
+        "path": "artifacts/openssh/openssh-pty-x86_64-02/build-report.json",
+        "sha256": "d551f8a5d1e6f326aa73556f9337a83286d6ef88e99d447a4c9e1d3817311556",
+        "bytes": 280993
+      },
+      "prerequisite_report": {
+        "path": "artifacts/openssh/native-pty-x86_64-05/summary.json",
+        "sha256": "95806523aed1187437e72333c676505b19db0444b541ccfd453e7df2777c6498",
+        "bytes": 65877
+      },
+      "prerequisite_counts": {
+        "BLOCKED": 0,
+        "FAIL": 0,
+        "NOT_RUN": 0,
+        "PASS": 8
+      },
+      "service_report": {
+        "path": "artifacts/openssh/service-pty-x86_64-05/summary.json",
+        "sha256": "2ff5dc6abd3db9dd0a5b6d15b0597e72ffc8c5f2437c7be151b5a1fad4ddc01d",
+        "bytes": 36381
+      },
+      "service_counts": {
+        "BLOCKED": 0,
+        "FAIL": 0,
+        "NOT_RUN": 0,
+        "PASS": 7
+      },
+      "pty_report": {
+        "path": "artifacts/openssh/service-pty-x86_64-05/pty_interactive/summary.json",
+        "sha256": "fd0c2ebfd75b44f7612b773efc727b60f31c58a02d7eaebb6675c2b48b77bfc0",
+        "bytes": 7483
+      },
+      "pty_counts": {
+        "FAIL": 0,
+        "NOT_RUN": 0,
+        "PASS": 7
+      },
+      "pty_stages": [
+        {
+          "bash_version": "5.3.20(1)-release",
+          "cwd": "/home/cyxia",
+          "euid": 1000,
+          "flags": "himBHs",
+          "gid": 1000,
+          "home": "/home/cyxia",
+          "parent_pid": 19,
+          "pid": 20,
+          "stage": "interactive_shell",
+          "status": "PASS",
+          "uid": 1000
+        },
+        {
+          "erase_character": 8,
+          "foreground": 21,
+          "foreign_session_steal_rejected": true,
+          "gid": 1000,
+          "ignored_sigcont_resumed_execution": true,
+          "independent_ctty_open_flags": true,
+          "initial_cols": 80,
+          "initial_rows": 24,
+          "input_speed_code": 14,
+          "isolated_child_reaped_once": true,
+          "isolated_no_progress_while_stopped": true,
+          "isolated_pid": 22,
+          "isolated_stop_continue_group_wait": true,
+          "output_speed_code": 14,
+          "parent_pid": 20,
+          "pgrp": 21,
+          "physical_baud_rate_verified": false,
+          "pid": 21,
+          "sid": 20,
+          "slave_owner_mode": "1000:1000:0600",
+          "slave_stat_fstat_match": true,
+          "stage": "tty_identity",
+          "status": "PASS",
+          "terminal_modes_negotiated": true,
+          "tty": "/dev/pts/0",
+          "uid": 1000,
+          "virtual_baud_metadata": 19200
+        },
+        {
+          "bytes": 48,
+          "echo_observed": true,
+          "erase_byte": 8,
+          "erase_echo_hex": "082008",
+          "input_cr_to_nl": true,
+          "stage": "canonical_input",
+          "status": "PASS"
+        },
+        {
+          "control_byte": 3,
+          "count": 1,
+          "foreground_pgrp": 21,
+          "signal": "SIGINT",
+          "stage": "foreground_interrupt",
+          "status": "PASS"
+        },
+        {
+          "cols": 97,
+          "count": 1,
+          "initial_cols": 80,
+          "initial_rows": 24,
+          "rows": 31,
+          "signal": "SIGWINCH",
+          "stage": "window_resize",
+          "status": "PASS"
+        },
+        {
+          "control_byte": 4,
+          "read_bytes": 0,
+          "stage": "canonical_eof",
+          "status": "PASS"
+        },
+        {
+          "host_exit_code": 0,
+          "probe_exit_code": 0,
+          "shell_pid": 20,
+          "shell_read_after_foreground_job": true,
+          "stage": "shell_return",
+          "status": "PASS"
+        }
+      ],
+      "shell": {
+        "bash_version": "5.3.20(1)-release",
+        "cwd": "/home/cyxia",
+        "euid": 1000,
+        "flags": "himBHs",
+        "gid": 1000,
+        "home": "/home/cyxia",
+        "parent_pid": 19,
+        "pid": 20,
+        "uid": 1000
+      },
+      "terminal": {
+        "erase_character": 8,
+        "foreground": 21,
+        "foreign_session_steal_rejected": true,
+        "gid": 1000,
+        "ignored_sigcont_resumed_execution": true,
+        "independent_ctty_open_flags": true,
+        "initial_cols": 80,
+        "initial_rows": 24,
+        "input_speed_code": 14,
+        "isolated_child_reaped_once": true,
+        "isolated_no_progress_while_stopped": true,
+        "isolated_pid": 22,
+        "isolated_stop_continue_group_wait": true,
+        "output_speed_code": 14,
+        "parent_pid": 20,
+        "pgrp": 21,
+        "physical_baud_rate_verified": false,
+        "pid": 21,
+        "sid": 20,
+        "slave_owner_mode": "1000:1000:0600",
+        "slave_stat_fstat_match": true,
+        "terminal_modes_negotiated": true,
+        "tty": "/dev/pts/0",
+        "uid": 1000,
+        "virtual_baud_metadata": 19200
+      },
+      "guest_processes": {
+        "20": {
+          "pid": 20,
+          "parent_pid": 19,
+          "state": "Exited",
+          "code": 0,
+          "syscalls": 322
+        },
+        "21": {
+          "pid": 21,
+          "parent_pid": 20,
+          "state": "Exited",
+          "code": 0,
+          "syscalls": 189
+        },
+        "22": {
+          "pid": 22,
+          "parent_pid": 21,
+          "state": "Exited",
+          "code": 0,
+          "syscalls": 21
+        }
+      },
+      "sftp": {
+        "batch_sha256": "80b8b40212c23f65cd490c332e3ef799e92d8c63ebd69ae09046b53fdbf60c86",
+        "binary_nul_verified": true,
+        "bytes": 3073,
+        "downloaded_sha256": "f64c9988744a1e6fb7dcc00172264157dccfdc580909e77bb8af10a35252ad48",
+        "expected_sha256": "f64c9988744a1e6fb7dcc00172264157dccfdc580909e77bb8af10a35252ad48",
+        "host_exit_code": 0,
+        "nonce": "095f450e52ba5be346ccb1d971246f5a",
+        "operations": [
+          "put",
+          "get",
+          "rm"
+        ],
+        "remote_path": "/tmp/cyx-095f450e52ba5be346ccb1d971246f5a",
+        "stage": "sftp_roundtrip",
+        "status": "PASS",
+        "subsystem": "internal-sftp"
+      },
+      "reclamation": {
+        "method": "explicit-supervisor-stop",
+        "network": {
+          "active": 0,
+          "denied": 0,
+          "draining": 0,
+          "endpoints": 0,
+          "frames": 430,
+          "pending": 0,
+          "turns": 8866
+        },
+        "ptys": {
+          "capacity": 4,
+          "endpoints": 0,
+          "free": 4,
+          "live": 0,
+          "pending_signals": 0,
+          "sessions": 0
+        },
+        "rights": {
+          "domains": {
+            "ancillary_messages": {
+              "ai": 2,
+              "approved": 2,
+              "cancelled": 0,
+              "capacity": 0,
+              "committed": 2,
+              "denied": 0,
+              "elapsed_ms": 0,
+              "enters": 0,
+              "failed": 0,
+              "grant_units": 2,
+              "granted": 2,
+              "guard": 0,
+              "invalid": 0,
+              "last_errno": 0,
+              "last_model": 8193,
+              "proposals": 2,
+              "release_units": 2,
+              "released": 2,
+              "requests": 2,
+              "returns": 0
+            },
+            "ancillary_references": {
+              "ai": 2,
+              "approved": 2,
+              "cancelled": 0,
+              "capacity": 0,
+              "committed": 2,
+              "denied": 0,
+              "elapsed_ms": 0,
+              "enters": 0,
+              "failed": 0,
+              "grant_units": 2,
+              "granted": 2,
+              "guard": 0,
+              "invalid": 0,
+              "last_errno": 0,
+              "last_model": 8193,
+              "proposals": 2,
+              "release_units": 2,
+              "released": 2,
+              "requests": 2,
+              "returns": 0
+            }
+          },
+          "objects": {
+            "capacity": 128,
+            "epolls": 0,
+            "fd_refs": 0,
+            "inflight_messages": 0,
+            "inflight_refs": 0,
+            "inotify_events": 0,
+            "inotify_instances": 0,
+            "inotify_watches": 0,
+            "live": 0,
+            "references": 0,
+            "retired": 0,
+            "staged_messages": 0,
+            "staged_refs": 0,
+            "watches": 0
+          }
+        },
+        "shared_memory": {
+          "available": true,
+          "description_refs": 0,
+          "free_pages": 4096,
+          "grant_reserved": 0,
+          "grant_used": 0,
+          "mapping_refs": 0,
+          "mappings": 0,
+          "metadata_capacity": 16,
+          "objects": 0,
+          "page_capacity": 4096,
+          "pages": 0
+        },
+        "stopped": [
+          {
+            "method": "supervisor-kill-not-natural-exit",
+            "pid": 2,
+            "serial_offset": 70963
+          }
+        ]
+      },
+      "uart": {
+        "path": "artifacts/openssh/service-pty-x86_64-05/serial.raw",
+        "sha256": "6adce9e23fc7b8956126a793c64c985235d7da3a3ba7a9737a2c3f26e9fbb053",
+        "bytes": 97066
+      },
+      "uart_eof_drained": true,
+      "tty_mode_failure_diagnostics_absent": true,
+      "qemu": {
+        "firmware": {
+          "bios256_sha256": "ae6f6aa973aaccc143f57aa960fb035fd9de4daee4ad0cd713322f8c259e7650",
+          "root": "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-source/pc-bios"
+        },
+        "path": "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-x86-01/build/qemu-system-x86_64",
+        "sha256": "ae003989dac398f7303b96173369cf64a54ef578ccab2615d5f995157328e34e",
+        "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers"
+      },
+      "profile": "x86 v0302-candidate, 4 vCPU, 1024 MiB",
+      "production_verified": false
+    },
+    "aarch64": {
+      "build": {
+        "path": "artifacts/openssh/kernel-pty-aarch64-02/build-manifest.json",
+        "sha256": "9e9213c4e18e06d64c4b17abbcb180acbc5626a2a3feafca56e472c6af261354",
+        "bytes": 235005
+      },
+      "kernel": {
+        "path": "artifacts/openssh/kernel-pty-aarch64-02/kernel.elf",
+        "sha256": "ec8c2d670c296e41fee531e8a4acf9da4cbefeea2b6406b97c2d81aa9158b2d8",
+        "bytes": 47592304
+      },
+      "catalog": {
+        "path": "artifacts/openssh/catalog-pty-aarch64-03/guest-inputs.json",
+        "sha256": "f563cee59e27ff47c2880502c2e4ad8b0429c9877860b8af79933b1df34e2e39",
+        "bytes": 125544
+      },
+      "cross_build": {
+        "path": "artifacts/openssh/openssh-pty-aarch64-02/build-report.json",
+        "sha256": "bfb0c260bec67e806d69e46871be74b7bc9caac48723af196cc85901c6e14ef3",
+        "bytes": 275780
+      },
+      "prerequisite_report": {
+        "path": "artifacts/openssh/native-pty-aarch64-02/summary.json",
+        "sha256": "4bd88061b19ee9caf8e8d09c60617c4a9c79345c4d18c64f195ecb9dbc19bcf6",
+        "bytes": 71376
+      },
+      "prerequisite_counts": {
+        "BLOCKED": 0,
+        "FAIL": 0,
+        "NOT_RUN": 0,
+        "PASS": 8
+      },
+      "service_report": {
+        "path": "artifacts/openssh/service-pty-aarch64-02/summary.json",
+        "sha256": "c85dd51e65874ff21045fdeeb76c2269aa06a71b44a3a3cd3750e0a9c1111f75",
+        "bytes": 36610
+      },
+      "service_counts": {
+        "BLOCKED": 0,
+        "FAIL": 0,
+        "NOT_RUN": 0,
+        "PASS": 7
+      },
+      "pty_report": {
+        "path": "artifacts/openssh/service-pty-aarch64-02/pty_interactive/summary.json",
+        "sha256": "12371a85baa80c8b99a6ab0fff3c7feca0fcaabbe9d5972508ac97c058a3a647",
+        "bytes": 7434
+      },
+      "pty_counts": {
+        "FAIL": 0,
+        "NOT_RUN": 0,
+        "PASS": 7
+      },
+      "pty_stages": [
+        {
+          "bash_version": "5.3.20(1)-release",
+          "cwd": "/home/cyxia",
+          "euid": 1000,
+          "flags": "himBHs",
+          "gid": 1000,
+          "home": "/home/cyxia",
+          "parent_pid": 19,
+          "pid": 20,
+          "stage": "interactive_shell",
+          "status": "PASS",
+          "uid": 1000
+        },
+        {
+          "erase_character": 8,
+          "foreground": 21,
+          "foreign_session_steal_rejected": true,
+          "gid": 1000,
+          "ignored_sigcont_resumed_execution": true,
+          "independent_ctty_open_flags": true,
+          "initial_cols": 80,
+          "initial_rows": 24,
+          "input_speed_code": 14,
+          "isolated_child_reaped_once": true,
+          "isolated_no_progress_while_stopped": true,
+          "isolated_pid": 22,
+          "isolated_stop_continue_group_wait": true,
+          "output_speed_code": 14,
+          "parent_pid": 20,
+          "pgrp": 21,
+          "physical_baud_rate_verified": false,
+          "pid": 21,
+          "sid": 20,
+          "slave_owner_mode": "1000:1000:0600",
+          "slave_stat_fstat_match": true,
+          "stage": "tty_identity",
+          "status": "PASS",
+          "terminal_modes_negotiated": true,
+          "tty": "/dev/pts/0",
+          "uid": 1000,
+          "virtual_baud_metadata": 19200
+        },
+        {
+          "bytes": 48,
+          "echo_observed": true,
+          "erase_byte": 8,
+          "erase_echo_hex": "082008",
+          "input_cr_to_nl": true,
+          "stage": "canonical_input",
+          "status": "PASS"
+        },
+        {
+          "control_byte": 3,
+          "count": 1,
+          "foreground_pgrp": 21,
+          "signal": "SIGINT",
+          "stage": "foreground_interrupt",
+          "status": "PASS"
+        },
+        {
+          "cols": 97,
+          "count": 1,
+          "initial_cols": 80,
+          "initial_rows": 24,
+          "rows": 31,
+          "signal": "SIGWINCH",
+          "stage": "window_resize",
+          "status": "PASS"
+        },
+        {
+          "control_byte": 4,
+          "read_bytes": 0,
+          "stage": "canonical_eof",
+          "status": "PASS"
+        },
+        {
+          "host_exit_code": 0,
+          "probe_exit_code": 0,
+          "shell_pid": 20,
+          "shell_read_after_foreground_job": true,
+          "stage": "shell_return",
+          "status": "PASS"
+        }
+      ],
+      "shell": {
+        "bash_version": "5.3.20(1)-release",
+        "cwd": "/home/cyxia",
+        "euid": 1000,
+        "flags": "himBHs",
+        "gid": 1000,
+        "home": "/home/cyxia",
+        "parent_pid": 19,
+        "pid": 20,
+        "uid": 1000
+      },
+      "terminal": {
+        "erase_character": 8,
+        "foreground": 21,
+        "foreign_session_steal_rejected": true,
+        "gid": 1000,
+        "ignored_sigcont_resumed_execution": true,
+        "independent_ctty_open_flags": true,
+        "initial_cols": 80,
+        "initial_rows": 24,
+        "input_speed_code": 14,
+        "isolated_child_reaped_once": true,
+        "isolated_no_progress_while_stopped": true,
+        "isolated_pid": 22,
+        "isolated_stop_continue_group_wait": true,
+        "output_speed_code": 14,
+        "parent_pid": 20,
+        "pgrp": 21,
+        "physical_baud_rate_verified": false,
+        "pid": 21,
+        "sid": 20,
+        "slave_owner_mode": "1000:1000:0600",
+        "slave_stat_fstat_match": true,
+        "terminal_modes_negotiated": true,
+        "tty": "/dev/pts/0",
+        "uid": 1000,
+        "virtual_baud_metadata": 19200
+      },
+      "guest_processes": {
+        "20": {
+          "pid": 20,
+          "parent_pid": 19,
+          "state": "Exited",
+          "code": 0,
+          "syscalls": 287
+        },
+        "21": {
+          "pid": 21,
+          "parent_pid": 20,
+          "state": "Exited",
+          "code": 0,
+          "syscalls": 145
+        },
+        "22": {
+          "pid": 22,
+          "parent_pid": 21,
+          "state": "Exited",
+          "code": 0,
+          "syscalls": 20
+        }
+      },
+      "sftp": {
+        "batch_sha256": "b24db0df5a76f6d5bb18a88d4561f8b29ac9e94b948c2b3d59325e06d0bece75",
+        "binary_nul_verified": true,
+        "bytes": 3073,
+        "downloaded_sha256": "920952caea3e9fe54f4977a87ae62e79b1ec40e1df195518171e283a72c82431",
+        "expected_sha256": "920952caea3e9fe54f4977a87ae62e79b1ec40e1df195518171e283a72c82431",
+        "host_exit_code": 0,
+        "nonce": "4d49e17f71b2b8136dcb238425639cd0",
+        "operations": [
+          "put",
+          "get",
+          "rm"
+        ],
+        "remote_path": "/tmp/cyx-4d49e17f71b2b8136dcb238425639cd0",
+        "stage": "sftp_roundtrip",
+        "status": "PASS",
+        "subsystem": "internal-sftp"
+      },
+      "reclamation": {
+        "method": "explicit-supervisor-stop",
+        "network": {
+          "active": 0,
+          "denied": 0,
+          "draining": 0,
+          "endpoints": 0,
+          "frames": 425,
+          "pending": 0,
+          "turns": 3307
+        },
+        "ptys": {
+          "capacity": 4,
+          "endpoints": 0,
+          "free": 4,
+          "live": 0,
+          "pending_signals": 0,
+          "sessions": 0
+        },
+        "rights": {
+          "domains": {
+            "ancillary_messages": {
+              "ai": 2,
+              "approved": 2,
+              "cancelled": 0,
+              "capacity": 0,
+              "committed": 2,
+              "denied": 0,
+              "elapsed_ms": 0,
+              "enters": 0,
+              "failed": 0,
+              "grant_units": 2,
+              "granted": 2,
+              "guard": 0,
+              "invalid": 0,
+              "last_errno": 0,
+              "last_model": 8193,
+              "proposals": 2,
+              "release_units": 2,
+              "released": 2,
+              "requests": 2,
+              "returns": 0
+            },
+            "ancillary_references": {
+              "ai": 2,
+              "approved": 2,
+              "cancelled": 0,
+              "capacity": 0,
+              "committed": 2,
+              "denied": 0,
+              "elapsed_ms": 0,
+              "enters": 0,
+              "failed": 0,
+              "grant_units": 2,
+              "granted": 2,
+              "guard": 0,
+              "invalid": 0,
+              "last_errno": 0,
+              "last_model": 8193,
+              "proposals": 2,
+              "release_units": 2,
+              "released": 2,
+              "requests": 2,
+              "returns": 0
+            }
+          },
+          "objects": {
+            "capacity": 128,
+            "epolls": 0,
+            "fd_refs": 0,
+            "inflight_messages": 0,
+            "inflight_refs": 0,
+            "inotify_events": 0,
+            "inotify_instances": 0,
+            "inotify_watches": 0,
+            "live": 0,
+            "references": 0,
+            "retired": 0,
+            "staged_messages": 0,
+            "staged_refs": 0,
+            "watches": 0
+          }
+        },
+        "shared_memory": {
+          "available": true,
+          "description_refs": 0,
+          "free_pages": 4096,
+          "grant_reserved": 0,
+          "grant_used": 0,
+          "mapping_refs": 0,
+          "mappings": 0,
+          "metadata_capacity": 16,
+          "objects": 0,
+          "page_capacity": 4096,
+          "pages": 0
+        },
+        "stopped": [
+          {
+            "method": "supervisor-kill-not-natural-exit",
+            "pid": 2,
+            "serial_offset": 66034
+          }
+        ]
+      },
+      "uart": {
+        "path": "artifacts/openssh/service-pty-aarch64-02/console.txt",
+        "sha256": "21912872f7551398c238625ea9eaaf99c88a93d3beec39cd7ae55382ddff1648",
+        "bytes": 90160
+      },
+      "uart_eof_drained": true,
+      "tty_mode_failure_diagnostics_absent": true,
+      "qemu": {
+        "guest_evidence_reuse": "NONE",
+        "patches": {
+          "tools/qemu/cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa",
+          "tools/qemu/cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd"
+        },
+        "path": "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-arm-02/build/qemu-system-aarch64",
+        "sha256": "64e1beea515c1f4e1a1b1f91e6308d2c19581d7a00ec9c1a6a1ec6959af5d0b8",
+        "upstream_commit": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+        "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers"
+      },
+      "profile": "AArch64 legacy CPU0, 1 vCPU, 512 MiB",
+      "production_verified": false
+    }
+  },
+  "host_validation": {
+    "posix": {
+      "passed": 423,
+      "failed": 0,
+      "ignored": 0,
+      "evidence": {
+        "path": "artifacts/openssh/pty-posix-host-04/receipt.json",
+        "sha256": "70fe39b29d5ba85d7a5ac3a4621c6aad53d19777f14349abbaffdd6f296619e7",
+        "bytes": 4740
+      },
+      "source_scope": {
+        "description": "Repository Cargo build configuration and complete crates/ files, including manifests, sources, tests and fixtures. This is the host crate/configuration snapshot, not a snapshot of native build inputs.",
+        "excluded_parallel_work": [
+          "user/ported C probes",
+          "tools/Python harnesses",
+          "kernel sources",
+          "native artifacts"
+        ],
+        "file_count_after": 673,
+        "file_count_before": 673,
+        "posix_files": 70,
+        "recursive_roots": [
+          ".cargo",
+          "crates"
+        ],
+        "root_files": [
+          "Cargo.toml",
+          "Cargo.lock",
+          "rust-toolchain*"
+        ]
+      },
+      "native_execution": false
+    },
+    "driver": {
+      "passed": 84,
+      "evidence": {
+        "path": "artifacts/openssh/pty-host-reference-06/test-suite-result.json",
+        "sha256": "b9fc6f012f53410fdd56d26e68d7169c8fa7d1979b33e1a7be191eac68280a6b",
+        "bytes": 247785
+      },
+      "reference_sessions": {
+        "interactive": {
+          "status": "PASS",
+          "evidence": {
+            "path": "artifacts/openssh/pty-host-reference-06/interactive/summary.json",
+            "sha256": "af79be1cb68b1099df03709501f8aa2a822668bb64d5de16254e6a467c16b8cb",
+            "bytes": 4133
+          }
+        },
+        "old-default-modes": {
+          "status": "FAIL",
+          "evidence": {
+            "path": "artifacts/openssh/pty-host-reference-06/old-default-modes/summary.json",
+            "sha256": "dc96355be5fbecc1b2a9a09086d45f16dce88cf9fbb706504fb6826658a033bf",
+            "bytes": 2066
+          }
+        },
+        "old-speed-metadata": {
+          "status": "FAIL",
+          "evidence": {
+            "path": "artifacts/openssh/pty-host-reference-06/old-speed-metadata/summary.json",
+            "sha256": "8058e8905a839c8eeda2bb99976b24625c64dccbd967d09412f2d01959501ecd",
+            "bytes": 2066
+          }
+        },
+        "bad-permissions": {
+          "status": "FAIL",
+          "evidence": {
+            "path": "artifacts/openssh/pty-host-reference-06/bad-permissions/summary.json",
+            "sha256": "7ad84c7e74a0c6e97b9619c5b70b800abf22ba85175657bbe6922d18e59f3536",
+            "bytes": 2066
+          }
+        }
+      },
+      "native_execution": false
+    }
+  },
+  "development_findings": [
+    {
+      "kind": "SCM_RIGHTS PTY type admission",
+      "evidence": {
+        "path": "artifacts/openssh/service-pty-x86_64-01/failure-analysis.json",
+        "sha256": "acd5cf9f792aaf1f174c8575bc4a79b3735b5b2ad3bba6a82c7716255745fc5e",
+        "bytes": 762
+      }
+    },
+    {
+      "kind": "tty-mode defaults masked CIBAUD rejection; previous PASS superseded",
+      "evidence": {
+        "path": "artifacts/openssh/service-pty-x86_64-02/failure-analysis.json",
+        "sha256": "c8890c04b60bc412a8ac653afa13135b22d31dd212c3aebd6f8a2fecfadf9ee4",
+        "bytes": 780
+      }
+    },
+    {
+      "kind": "same terminal-negotiation gap on ARM; previous PASS superseded",
+      "evidence": {
+        "path": "artifacts/openssh/service-pty-aarch64-01/failure-analysis.json",
+        "sha256": "f6c335a61668b169dd7ab171abe5784eed33425167276123297fb7229531d9f8",
+        "bytes": 780
+      }
+    },
+    {
+      "kind": "strict verifier rejected a remaining real upstream disabled-character conversion failure",
+      "evidence": {
+        "path": "artifacts/openssh/service-pty-x86_64-03/failure-analysis.json",
+        "sha256": "ce6b3dd64675925a28a3b156df756a176b2011cd052ed5cba2f082cb01a1bcb2",
+        "bytes": 571
+      }
+    },
+    {
+      "kind": "native metadata trace of unconverted disabled character 255",
+      "evidence": {
+        "path": "artifacts/openssh/service-pty-x86_64-diag04/failure-analysis.json",
+        "sha256": "b8be041032dff8d94bade7e7c90ed7c8dcc3abc65c2a72bc8a39ed1d0761398a",
+        "bytes": 881
+      }
+    },
+    {
+      "kind": "both target preprocessors confirm missing unistd.h hides _POSIX_VDISABLE",
+      "evidence": {
+        "path": "artifacts/openssh/pty-tty-disable-preprocessor-01.json",
+        "sha256": "52418e835ce18edc648cfdac8778e5909517b890dc4632be06ee6f1335446091",
+        "bytes": 31902
+      }
+    }
+  ],
+  "limitations": [
+    "No production activation, boot service, permanent accounts/keys or key-rotation system.",
+    "Candidate sshd_config remains PermitTTY no; explicit disposable --service-test-pty fixture enables yes.",
+    "No complete orphan-group rules, automatic background TTY SIGTTIN/SIGTTOU, or nonleader TIOCNOTTY.",
+    "Bounded terminal profile: no IXON/IEXTEN/ECHOKE/IUTF8, general VMIN/VTIME or Unicode width.",
+    "Protected synthetic device leaves, not a general devpts/procfs filesystem.",
+    "No complete POSIX/Linux ABI, general siglongjmp frame unwinding or upstream suite certification.",
+    "Existing bounded IPv4 TCP, RAMFS and static single-threaded fork/exec profiles still apply.",
+    "Independent OpenPGP trust-chain verification was not run."
+  ]
+}

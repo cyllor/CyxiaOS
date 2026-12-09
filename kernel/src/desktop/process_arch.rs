@@ -79,6 +79,12 @@ impl Context {
         }
         Ok(context)
     }
+    /// NotReady can report a return without a captured user context.
+    #[cfg(all(target_arch = "x86_64", feature = "v0302-candidate"))]
+    pub(crate) fn dispatch_exit_unknown(&self) -> bool {
+        self.entry_error == Some(cyxia_arch_x86_64::user::Error::NotReady)
+    }
+
     /// CPU0 only, after every user worker and root has been retired.
     #[cfg(target_arch = "x86_64")]
     pub fn trace_entry_failure(&mut self, pid: u32, tid: u32, errno: Errno) {
@@ -165,8 +171,9 @@ impl Context {
         }
     }
     pub fn set_result(&mut self, value: u64) {
-        // A blocked x86 call must retry with its number in RAX, not its FD.
-        #[cfg(target_arch = "x86_64")]
+        // A queued replay owns the syscall registers: x86 needs its number in
+        // RAX and Arm needs its original first argument in X0. A provisional
+        // blocked-call result must not overwrite either before the next entry.
         if self.retry_pc.is_some() {
             return;
         }
@@ -204,14 +211,16 @@ impl Context {
         }
     }
     pub fn restart_syscall(&mut self) -> Result<(), Errno> {
-        self.retry_pc = Some(self.pc());
+        let return_pc = self.pc();
         #[cfg(target_arch = "aarch64")]
         {
-            self.raw.pc = self.raw.pc.checked_sub(4).ok_or(Errno::Fault)?;
+            self.raw.pc = return_pc.checked_sub(4).ok_or(Errno::Fault)?;
             self.raw.regs[..6].copy_from_slice(&self.args);
+            self.raw.regs[8] = self.number;
         }
         #[cfg(target_arch = "x86_64")]
         self.raw.restart_syscall().map_err(|_| Errno::Fault)?;
+        self.retry_pc = Some(return_pc);
         Ok(())
     }
     pub fn cancel_restart(&mut self) -> Result<(), Errno> {
@@ -225,6 +234,17 @@ impl Context {
         }
         Ok(())
     }
+    /// A stopped fork caller resumes after the same syscall in each process.
+    /// Preserve TLS, registers and FPU state; only the child's return value and
+    /// kernel retry bookkeeping differ. The owner supplies independent memory.
+    #[cfg(feature = "ported")]
+    pub fn clone_for_fork(&self) -> Result<Self, Errno> {
+        if self.retry_pc.is_some() {
+            return Err(Errno::Busy);
+        }
+        self.clone_for_thread(self.sp(), self.tls())
+    }
+
     pub fn clone_for_thread(&self, sp: u64, tls: u64) -> Result<Self, Errno> {
         #[cfg(target_arch = "aarch64")]
         let raw = RawContext {
@@ -289,10 +309,12 @@ pub unsafe fn enter(context: &mut Context, root: u64, _deadline: u64) -> Result<
     unsafe {
         cyxia_arch_aarch64::user::enter(&mut context.raw, root);
     }
-    context.retry_pc = None;
     if context.raw.kind == 9 {
+        // A timer may interrupt before the rewound SVC executes. The original
+        // return PC is still needed if a handler declines SA_RESTART here.
         return Ok(Exit::Preempted);
     }
+    context.retry_pc = None;
     if context.raw.esr >> 26 == 0x15 && context.raw.esr & 0xffff == 0 {
         context.number = context.raw.regs[8];
         context.args = context.arguments();
@@ -529,7 +551,11 @@ impl Context {
     pub fn signal_return_address(&self) -> Result<u64, Errno> {
         #[cfg(target_arch = "aarch64")]
         {
-            Ok(self.sp())
+            if self.sp().is_multiple_of(16) {
+                Ok(self.sp())
+            } else {
+                Err(Errno::Fault)
+            }
         }
         #[cfg(target_arch = "x86_64")]
         {
@@ -559,13 +585,16 @@ impl Context {
                 fpcr: self.raw.fpcr as u32,
                 fpsr: self.raw.fpsr as u32,
             };
-            if let Some(pc) = self.retry_pc {
+            // SA_RESTART preserves the rewound SVC and original X0..X5/X8.
+            // Otherwise sigreturn resumes after it with EINTR. Completed
+            // calls have no retry PC and keep their actual result unchanged.
+            if let Some(pc) = self.retry_pc.filter(|_| !restart) {
                 state.pc = pc;
                 state.regs[0] = (-(Errno::Intr as i64)) as u64;
             }
             cyxia_posix::signal::encode_frame(out, &state, mask, signal, info)?;
             cyxia_posix::signal::set_frame_stack(out, stack, self.sp());
-            let _ = (address, restorer, restart);
+            let _ = (address, restorer);
             Ok(())
         }
         #[cfg(target_arch = "x86_64")]
@@ -655,8 +684,10 @@ impl Context {
         &self,
         bytes: &[u8; SIGNAL_FRAME_BYTES],
         address: u64,
-        tls: u64,
     ) -> Result<(Self, u64, cyxia_posix::signal::AltStack), Errno> {
+        // Neither admitted Linux ucontext carries a TLS base. Preserve the
+        // current protected thread value, including legitimate handler updates.
+        let tls = self.tls();
         #[cfg(target_arch = "aarch64")]
         {
             let (state, mask) = cyxia_posix::signal::decode_frame(bytes)?;
