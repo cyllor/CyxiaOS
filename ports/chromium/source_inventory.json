@@ -445,6 +445,366 @@
       "git_blob_sha": "610de7da551e9911d7a65cc601373340255394fd",
       "sha256": "fcf3127547d5f2a73618b4755261ddd96694224577957469979fb02ee209e1cc",
       "bytes": 1203
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/base/build_config.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/base/build_config.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/base/build_config.h",
+      "git_blob_sha": "ee745539dfd268b754a53956f67401e5263993f1",
+      "sha256": "5b809f262ea64aa231e87f2fe218b0720f8b7927ad23b8472ef4da9b813cd6d5",
+      "bytes": 3932
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/base/platform/memory-protection-key.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/base/platform/memory-protection-key.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/base/platform/memory-protection-key.cc",
+      "git_blob_sha": "4f2c1973f153ba40c46886612ca5a5d3f194fb5f",
+      "sha256": "fe0f44e956836fa58a133c400a3eb859d5e065ca8be2d7dcd4689873b8b1f127",
+      "bytes": 6512
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/base/platform/platform.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/base/platform/platform.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/base/platform/platform.h",
+      "git_blob_sha": "7256bb1bff5dad26243a043da5ce20dc80aad078",
+      "sha256": "19aa8fb330bcae2729d6a61cca42c29f5e1344980280358cded7426e21eeac60",
+      "bytes": 28212
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/codegen/arm64/assembler-arm64-inl.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/arm64/assembler-arm64-inl.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/arm64/assembler-arm64-inl.h",
+      "git_blob_sha": "abd4c5e63e8fc650fb613f0f7b9bcdde26344389",
+      "sha256": "d1b403982b6552a5d365a09d64ce7d32a79ad8beec37eda5c76e9b786f7ab5ac",
+      "bytes": 37161
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/codegen/arm64/assembler-arm64.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/arm64/assembler-arm64.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/arm64/assembler-arm64.cc",
+      "git_blob_sha": "b3e5843376d331adc94d54b62cb6d9b39ceb8144",
+      "sha256": "b0949f0f9fd17c88b1fa5860ee92b9e42a5f9d198d34d21a9e1764170ea08162",
+      "bytes": 184717
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/codegen/arm64/assembler-arm64.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/arm64/assembler-arm64.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/arm64/assembler-arm64.h",
+      "git_blob_sha": "522aca8730401b14b6d696a3de047432923faf73",
+      "sha256": "cae9e8b157bae580dc29638631a9a3d0589dbf9dbc92643817fd124914442a72",
+      "bytes": 140038
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/codegen/compiler.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/compiler.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/compiler.cc",
+      "git_blob_sha": "93480a64d0c9395f686e0053e912eacd5cf8bc05",
+      "sha256": "83615ca76cad493f4b44d52e78b19f890020b888efc79c4aa75027031a405664",
+      "bytes": 202861
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/codegen/flush-instruction-cache.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/flush-instruction-cache.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/flush-instruction-cache.cc",
+      "git_blob_sha": "414bc2bd2e5d1dd7015b4fddd3df3a4e3e076ef8",
+      "sha256": "d7cbbc405b2b4a6ee599a44356633b9231b44da0a9aee764cbee96ade510e293",
+      "bytes": 873
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/codegen/reloc-info-inl.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/reloc-info-inl.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/reloc-info-inl.h",
+      "git_blob_sha": "48446db2158f3ac4bcef1835fd8ee6a149468500",
+      "sha256": "d19c99d7acb85125ec183b8691aff998b0c9fe76fd4e8dd3bf88c2b05d248d97",
+      "bytes": 2882
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/codegen/reloc-info.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/reloc-info.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/codegen/reloc-info.cc",
+      "git_blob_sha": "c4b1166101cafb1e003abc2dc09a35e0e0282e6c",
+      "sha256": "30b69c4fcba377d164939854c21ece46c859b51c8ac1802bf7629040b350415c",
+      "bytes": 20551
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/common/code-memory-access.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/common/code-memory-access.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/common/code-memory-access.cc",
+      "git_blob_sha": "135d38927be243e7c197210a603912c72781e4c3",
+      "sha256": "897ac00af477587578813a03ff6426fc1433139ea77d22304e944daa61465267",
+      "bytes": 26519
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/common/globals.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/common/globals.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/common/globals.h",
+      "git_blob_sha": "a2c9e519e6fb5285fd856ce27dfd4fb94dc1630c",
+      "sha256": "e087a08812d8aa3a3f5b7679c36908c297c1e7560a29809f0f032e53608c9688",
+      "bytes": 121233
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/deoptimizer/arm64/deoptimizer-arm64.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/deoptimizer/arm64/deoptimizer-arm64.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/deoptimizer/arm64/deoptimizer-arm64.cc",
+      "git_blob_sha": "18da04fe01fe6cdb3617cece0747a63fd7c51dad",
+      "sha256": "f866c2d3de4e35239b3b6e3a8feff5543eab57ea73e945e261efa15e5efb07b7",
+      "bytes": 3039
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/deoptimizer/deoptimizer.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/deoptimizer/deoptimizer.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/deoptimizer/deoptimizer.cc",
+      "git_blob_sha": "70ac609d9d964c791db36888c8ddc8da846afb47",
+      "sha256": "fae0062de26ac21824e5b59d654eeb95d1240c4502ef59f50e5b72d4bd398eaf",
+      "bytes": 142206
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/deoptimizer/deoptimizer.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/deoptimizer/deoptimizer.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/deoptimizer/deoptimizer.h",
+      "git_blob_sha": "53706dfa7bb67c0c9ba4b15df14c4da3b5e1bee6",
+      "sha256": "0872f476eb41699ceddcf3917bbe9d56f4a6fcaa750d6c8680fc1f324b386fb0",
+      "bytes": 13781
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/execution/isolate.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/execution/isolate.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/execution/isolate.cc",
+      "git_blob_sha": "24685d3983ce767be9a132c020053ed8cc0fac60",
+      "sha256": "30c2a3b90bd731ae020e792451f48f032b4795dd339ec31a77903c935d925632",
+      "bytes": 337569
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/execution/tiering-manager.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/execution/tiering-manager.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/execution/tiering-manager.cc",
+      "git_blob_sha": "f19871d36e881882a2b6d72950dc3dd9750e2f3f",
+      "sha256": "d59fc28f257747d55d5372f559edeffc7579dadbfa0e0c4b67161eec011e732f",
+      "bytes": 27909
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/heap/factory.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/heap/factory.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/heap/factory.cc",
+      "git_blob_sha": "cebec2761df81fe4691230ca8904a605c77f1b93",
+      "sha256": "850785a6e139508bef9e30d52ed799bf8c1c400c99074890db58ca9393d8f294",
+      "bytes": 225958
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/heap/heap.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/heap/heap.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/heap/heap.cc",
+      "git_blob_sha": "5d4350a6dce43e67255b1d79e62774b984aba8f9",
+      "sha256": "09dde7a994a4a50274d5f27c70523f56a7931fd4638db7a155bc7e1a5f56d0e0",
+      "bytes": 293901
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/heap/mark-compact.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/heap/mark-compact.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/heap/mark-compact.cc",
+      "git_blob_sha": "8af32cfe1e4e331a7941cbec31d63aeedbc098d2",
+      "sha256": "4935ed72fde3a9efe1ce52fab31845801847fa5bb1dd807bfc53624d143e38a2",
+      "bytes": 249282
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/heap/memory-allocator.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/heap/memory-allocator.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/heap/memory-allocator.cc",
+      "git_blob_sha": "e6afb230c19732fbe439aae0d33bf86818154c07",
+      "sha256": "7f537cf88ded9a9cca3fadc2e1a3328c77e1e5903d58e7e9067fbe03277a84e5",
+      "bytes": 30668
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/heap/mutable-page.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/heap/mutable-page.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/heap/mutable-page.h",
+      "git_blob_sha": "080c5f838c02baaa898f05b0b76ef30e262fc3fc",
+      "sha256": "fd0cd8a88fe5479d49af241aaffbd7222b34d1d7134efd255ae1ee9e4b01ef47",
+      "bytes": 14114
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/objects/code-inl.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/code-inl.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/code-inl.h",
+      "git_blob_sha": "32e98606640bf902830fd179f9685f577c5bf865",
+      "sha256": "6439b9cf67b1f7e3eb149817100546424f1de517610059093a46a8862de8536d",
+      "bytes": 35427
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/objects/code.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/code.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/code.cc",
+      "git_blob_sha": "8d06ea332167d73d06fcdd5a381da13e2ce85bde",
+      "sha256": "969e603db46c482114e42e054f68b5b4cedc42e25f4cbce6170e53254605920d",
+      "bytes": 17001
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/objects/instruction-stream-inl.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/instruction-stream-inl.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/instruction-stream-inl.h",
+      "git_blob_sha": "653799c782ea0016bdf7467a8b998edabc2e1037",
+      "sha256": "2de9e9d258847d5ab8086764419b691c41e55996a62582335d88e94c8014c4ac",
+      "bytes": 10768
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/objects/instruction-stream.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/instruction-stream.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/instruction-stream.cc",
+      "git_blob_sha": "5e02a28235014244216faddf44cc3aaa3c649e77",
+      "sha256": "88236c0a74cc02a05b67dbee89c62d68cfd8102987092cc74fc3ad84ae318c79",
+      "bytes": 7311
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/objects/js-function-inl.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/js-function-inl.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/js-function-inl.h",
+      "git_blob_sha": "8d8a8f33745874fc523490258dabcae448020b79",
+      "sha256": "b8386b5428abaf8bfa3844ba354a5b2f13dfbc8c9b0d3f4376d2874dad5094f9",
+      "bytes": 24844
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/objects/trusted-object-inl.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/trusted-object-inl.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/objects/trusted-object-inl.h",
+      "git_blob_sha": "8657e04a506cba008a8752dd53bc7a544adf3376",
+      "sha256": "0f7da84ed88f8d2470beebfc9dee92a4cab6dfa8d7f729a6554899817e2c73f5",
+      "bytes": 7300
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/wasm/code-space-access.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/code-space-access.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/code-space-access.cc",
+      "git_blob_sha": "b96c6cd45f5f05fc0c7483d49483cf7a1e0532ac",
+      "sha256": "0dcee4e1f0e82412c96c8766c081504eba0c328e85b7024494145a47257c2e68",
+      "bytes": 428
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/wasm/code-space-access.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/code-space-access.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/code-space-access.h",
+      "git_blob_sha": "6f6162e15382dff349bdb4112f384625b5028a10",
+      "sha256": "2daf2847bb030dfd8f84541778982599d6c0dfd7165a9962a7a5aa2551542617",
+      "bytes": 2559
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/wasm/jump-table-assembler.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/jump-table-assembler.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/jump-table-assembler.cc",
+      "git_blob_sha": "3da5307070b0fad803c08ce418f87d154f294079",
+      "sha256": "1509528abc0d158da3768adf5ec2c2b6ecfe59003558e019c5e587ccb55aa505",
+      "bytes": 34045
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/wasm/jump-table-assembler.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/jump-table-assembler.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/jump-table-assembler.h",
+      "git_blob_sha": "d863b51ef617f604e0b42dfaa148be4101813a5f",
+      "sha256": "a744d9cd479eb647f759b127c0866dc74b911d5aa983a1424364ecfbb02eee94",
+      "bytes": 12686
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/wasm/module-compiler.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/module-compiler.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/module-compiler.cc",
+      "git_blob_sha": "c3d32c7eeb8cf631c360fdcfda20fc0d3094f85a",
+      "sha256": "1afe250220bf6de1d12daaa8865ebfc4153270d107cc0e2dbbc27ca098effda3",
+      "bytes": 179603
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/wasm/wasm-code-manager.h",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/wasm-code-manager.h",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/wasm-code-manager.h",
+      "git_blob_sha": "5cbdb0537d5c56185334679a491935c3462c9b5f",
+      "sha256": "f67823c839473dd595973308b47bd6da475f19bbf1ee2bf9a61a68029b6bbfb9",
+      "bytes": 56208
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/wasm/wasm-engine.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/wasm-engine.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/wasm-engine.cc",
+      "git_blob_sha": "92e8a18e02715dc9310df2655f5c691e76484d71",
+      "sha256": "46dcae4460eb624077dadd02dc05d0e7c9cb2cf88bff980f6dbb1172575373f5",
+      "bytes": 89241
+    },
+    {
+      "repository": "v8",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "path": "src/wasm/wasm-serialization.cc",
+      "source_url": "https://chromium.googlesource.com/v8/v8/+/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/wasm-serialization.cc",
+      "mirror_url": "https://github.com/v8/v8/blob/87d7094b57ea42ac78cc43b88db46808eca9829f/src/wasm/wasm-serialization.cc",
+      "git_blob_sha": "f9d9b065496fc3b3c68232533baefaba496ce428",
+      "sha256": "f2f00a76cb7e293cd1bdd62a303e75d57c362084fe13ee78882796fc66b7662b",
+      "bytes": 51791
     }
   ],
   "postimages": [
@@ -467,7 +827,12 @@
       "bytes": 29162
     }
   ],
-  "inspection_scope": "Pinned source inventory for the first source-port slice; no Chromium build or target execution.",
+  "inspection_scope": "Pinned source inventory for the first source-port slice, extended with the complete JIT write/patch/flush/retirement junction file set (BA-02 candidate); no Chromium build or target execution.",
   "source_bytes_verified": "Each UTF-8 source copy matches the upstream Git blob SHA-1; SHA-256 additionally recorded.",
-  "jit_integration_state": "INCOMPLETE: source entry points inspected; native publication/rewrite/retirement remain UNBOUND."
+  "jit_integration_state": "CANDIDATE_INVENTORY_COMPLETE: all enabled write/patch/flush/retirement junctions at the pinned V8 revision are inventoried in jit_write_inventory.json (host-verified source anchors). Native publication/rewrite/retirement protocol remains UNBOUND (WP-08); no target JIT build or execution.",
+  "extended_at": "2026-12-09",
+  "jit_write_inventory": {
+    "path": "jit_write_inventory.json",
+    "sha256": "6e9c9c21b82de443e89534c6caac3220e079f7614c3c03675d4687333ebcc013"
+  }
 }

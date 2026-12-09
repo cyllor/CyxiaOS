@@ -21,7 +21,9 @@ class ChromiumPortTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        # Resolve the real path: on macOS the system temp dir lives under the
+        # symlinked /var, and the producer rightly refuses symlinked ancestors.
+        self.root = Path(self.temporary.name).resolve()
         self.config = self.root / "ports"
         self.config.mkdir()
         self.sources = self.root / "inputs"
@@ -275,6 +277,231 @@ class ChromiumPortTests(unittest.TestCase):
         self.assertIn("target_cpu = \"arm64\"", plan["gn_args"])
         self.assertNotIn("--no-sandbox", str(plan["commands"]))
         self.assertEqual(plan["commands"][-1][-1], "content_shell")
+
+    # ---- BA-02 candidate: JIT junction inventory integration ----
+
+    ROWS = (
+        ("JIT-A01", "allocation_and_codegen", "allocate"),
+        ("JIT-W01", "code_write_scope", "write"),
+        ("JIT-M01", "optimization_recompile_relocation_deopt", "modify"),
+        ("JIT-S01", "wasm_enabled_paths", "patch"),
+        ("JIT-C01", "cache_page_table_sync", "sync"),
+        ("JIT-R01", "gc_and_code_retirement", "retire"),
+    )
+
+    def junction(self, jid, row, phase, *, repository="chromium", path="DEPS",
+                 symbol="vars", line=1, raw=None, branch=None):
+        if raw is None:
+            raw = self.original[repository + "/" + path]
+        return {
+            "id": jid, "lifecycle_row": row, "protocol_phase": phase,
+            "repository": repository, "path": path, "symbol": symbol, "line": line,
+            "line_sha256": sha(raw.split(b"\n")[line - 1]),
+            "enabled_on_target": True, "behavior": "test behavior",
+            "native_obligation": "test obligation", "callers": [],
+            "thread_context": "main thread", "permission_effect": "none",
+            "cache_operation": "none", "retirement_responsibility": "none",
+            "platform_branch": branch,
+        }
+
+    def default_junctions(self):
+        return [self.junction(jid, row, phase) for jid, row, phase in self.ROWS]
+
+    def make_jit(self, junctions):
+        return {
+            "schema_version": 1, "kind": "v8.jit_write_inventory",
+            "status": "CANDIDATE_NOT_FROZEN",
+            "v8_commit": self.v8_commit, "chromium_commit": self.chromium_commit,
+            "junctions": junctions,
+            "disabled_platform_branches": [], "configuration_evidence": [],
+            "features": {"wasm_scope": {"decision": "ENABLED", "status": "CANDIDATE_UNBOUND",
+                                          "rationale": "test rationale", "evidence": ["test evidence"]}},
+        }
+
+    def write_jit(self, jit):
+        raw = (json.dumps(jit, sort_keys=True) + "\n").encode()
+        (self.config / "jit_write_inventory.json").write_bytes(raw)
+        self.inventory["jit_write_inventory"] = {"path": "jit_write_inventory.json", "sha256": sha(raw)}
+        self.write_contract()
+
+    def attach_jit(self, junctions=None):
+        self.write_jit(self.make_jit(junctions if junctions is not None else self.default_junctions()))
+
+    def test_jit_inventory_extends_verify_report(self):
+        self.attach_jit()
+        report = port.verify_slice(self.contract(), self.sources)
+        self.assertEqual(report["status"], "SOURCE_SLICE_VERIFIED_NOT_BUILT")
+        self.assertEqual(report["jit_junction_count"], 6)
+        self.assertIn("jit_write_inventory_sha256", report)
+        self.assertFalse(report["target_built"])
+
+    def test_without_jit_inventory_reports_omit_jit_fields(self):
+        report = port.verify_slice(self.contract(), self.sources)
+        self.assertNotIn("jit_junction_count", report)
+        self.assertNotIn("jit_write_inventory_sha256", report)
+
+    def test_jit_line_drift_is_rejected(self):
+        self.attach_jit()
+        jit = self.make_jit(self.default_junctions())
+        jit["junctions"][0]["line_sha256"] = "0" * 64
+        self.write_jit(jit)
+        with self.assertRaises(port.PortError):
+            port.verify_slice(self.contract(), self.sources)
+
+    def test_jit_line_out_of_range_is_rejected(self):
+        junctions = self.default_junctions()
+        junctions[0]["line"] = 999
+        self.attach_jit(junctions)
+        with self.assertRaises(port.PortError):
+            port.verify_slice(self.contract(), self.sources)
+
+    def test_jit_symbol_mismatch_is_rejected(self):
+        junctions = self.default_junctions()
+        junctions[0]["symbol"] = "NoSuchSymbol"
+        self.attach_jit(junctions)
+        with self.assertRaises(port.PortError):
+            port.verify_slice(self.contract(), self.sources)
+
+    def test_jit_branch_text_mismatch_is_rejected(self):
+        junctions = self.default_junctions()
+        line = self.original["chromium/DEPS"].split(b"\n")[0]
+        junctions[0]["platform_branch"] = {"condition": "#if SOMETHING_ELSE", "line": 1,
+                                           "line_sha256": sha(line)}
+        self.attach_jit(junctions)
+        with self.assertRaises(port.PortError):
+            port.verify_slice(self.contract(), self.sources)
+
+    def test_jit_branch_anchor_is_verified(self):
+        junctions = self.default_junctions()
+        line = self.original["chromium/DEPS"].split(b"\n")[0]
+        junctions[0]["platform_branch"] = {"condition": line.decode(), "line": 1,
+                                           "line_sha256": sha(line)}
+        self.attach_jit(junctions)
+        self.assertEqual(port.verify_slice(self.contract(), self.sources)["jit_junction_count"], 6)
+
+    def test_jit_unknown_file_is_rejected_at_load(self):
+        junctions = self.default_junctions()
+        junctions[0].update(repository="v8", path="src/absent.cc", symbol="x",
+                            line_sha256="0" * 64)
+        self.attach_jit(junctions)
+        with self.assertRaises(port.PortError):
+            self.contract()
+
+    def test_jit_missing_lifecycle_row_is_rejected(self):
+        self.attach_jit(self.default_junctions()[:5])
+        with self.assertRaises(port.PortError):
+            self.contract()
+
+    def test_jit_wrong_commit_is_rejected(self):
+        jit = self.make_jit(self.default_junctions())
+        jit["v8_commit"] = "d" * 40
+        self.write_jit(jit)
+        with self.assertRaises(port.PortError):
+            self.contract()
+
+    def test_jit_duplicate_id_is_rejected(self):
+        junctions = self.default_junctions()
+        junctions[1]["id"] = junctions[0]["id"]
+        self.attach_jit(junctions)
+        with self.assertRaises(port.PortError):
+            self.contract()
+
+    def test_jit_bad_wasm_scope_decision_is_rejected(self):
+        jit = self.make_jit(self.default_junctions())
+        jit["features"]["wasm_scope"]["decision"] = "MAYBE"
+        self.write_jit(jit)
+        with self.assertRaises(port.PortError):
+            self.contract()
+
+    def test_jit_missing_wasm_scope_is_rejected(self):
+        jit = self.make_jit(self.default_junctions())
+        del jit["features"]
+        self.write_jit(jit)
+        with self.assertRaises(port.PortError):
+            self.contract()
+
+    def test_jit_frozen_status_is_rejected(self):
+        jit = self.make_jit(self.default_junctions())
+        jit["status"] = "FROZEN"
+        self.write_jit(jit)
+        with self.assertRaises(port.PortError):
+            self.contract()
+
+    def test_jit_unbound_file_is_rejected(self):
+        raw = (json.dumps(self.make_jit(self.default_junctions()), sort_keys=True) + "\n").encode()
+        (self.config / "jit_write_inventory.json").write_bytes(raw)
+        self.write_contract()
+        with self.assertRaises(port.PortError):
+            self.contract()
+
+    def test_jit_digest_is_rechecked(self):
+        self.attach_jit()
+        self.inventory["jit_write_inventory"]["sha256"] = "0" * 64
+        self.write_contract()
+        with self.assertRaises(port.PortError):
+            self.contract()
+
+    def test_prepare_rejects_patch_that_rewrites_a_junction_line(self):
+        junctions = self.default_junctions()
+        junctions[0] = self.junction("JIT-A01", "allocation_and_codegen", "allocate",
+                                     repository="v8", path="src/sandbox/sandbox.cc",
+                                     symbol="RequireFull")
+        self.attach_jit(junctions)
+        output = self.root / "prepared-drift"
+        with self.assertRaises(port.PortError):
+            port.prepare_slice(self.contract(), self.sources, output)
+        self.assertFalse(output.exists())
+
+    def test_prepare_keeps_jit_on_unpatched_files(self):
+        self.attach_jit()
+        output = self.root / "prepared-jit"
+        report = port.prepare_slice(self.contract(), self.sources, output)
+        self.assertEqual(report["status"], "SOURCE_SLICE_PREPARED_NOT_BUILT")
+        self.assertEqual(report["jit_junction_count"], 6)
+        self.assertEqual(json.loads((output / "receipt.json").read_text()), report)
+
+    def test_prepare_keeps_upstream_config_evidence_on_patched_files(self):
+        jit = self.make_jit(self.default_junctions())
+        line = self.original["v8/src/sandbox/sandbox.cc"].split(b"\n")[0]
+        jit["configuration_evidence"] = [
+            {"repository": "v8", "path": "src/sandbox/sandbox.cc", "symbol": "RequireFull",
+             "line": 1, "line_sha256": sha(line), "configuration_note": "upstream default"}]
+        self.write_jit(jit)
+        output = self.root / "prepared-evidence"
+        report = port.prepare_slice(self.contract(), self.sources, output)
+        self.assertEqual(report["status"], "SOURCE_SLICE_PREPARED_NOT_BUILT")
+
+    def test_fetch_validates_jit_anchors(self):
+        self.attach_jit()
+        original = self.original
+
+        class Opener:
+            def open(self, request, timeout):
+                key = "chromium/DEPS" if "/chromium/src/" in request.full_url else "v8/src/sandbox/sandbox.cc"
+                return io.BytesIO(base64.b64encode(original[key]))
+
+        report = port.fetch_slice(self.contract(), self.root / "fetched-jit", opener=Opener())
+        self.assertEqual(report["status"], "SOURCE_SLICE_FETCHED_NOT_BUILT")
+        self.assertEqual(report["jit_junction_count"], 6)
+
+    def test_jit_inventory_report_structure_and_source_modes(self):
+        self.attach_jit()
+        contract = self.contract()
+        report = port.jit_inventory_report(contract)
+        self.assertEqual(report["status"], "JIT_INVENTORY_STRUCTURE_VERIFIED")
+        self.assertEqual(report["wasm_scope"], "ENABLED")
+        self.assertEqual(report["wasm_scope_status"], "CANDIDATE_UNBOUND")
+        self.assertEqual(len(report["lifecycle_rows_covered"]), 6)
+        self.assertFalse(report["target_v8_built"])
+        self.assertFalse(report["jit_runtime_execution"])
+        self.assertFalse(report["physical_cache_evidence"])
+        sourced = port.jit_inventory_report(contract, self.sources)
+        self.assertEqual(sourced["status"], "JIT_INVENTORY_SOURCE_VERIFIED_NOT_BUILT")
+        self.assertEqual(sourced["source_file_count"], 2)
+
+    def test_jit_inventory_report_requires_bound_inventory(self):
+        with self.assertRaises(port.PortError):
+            port.jit_inventory_report(self.contract())
 
 
 if __name__ == "__main__":
