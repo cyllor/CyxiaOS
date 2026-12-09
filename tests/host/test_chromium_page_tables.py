@@ -232,7 +232,7 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     command = [str(rustc), "--edition=2024", "--test", str(path), "-o", str(binary),
                "--cfg", "cyxia_business_package", "--cfg", "cyxia_business_task_services",
                "--cfg", "cyxia_file_owner_package", "--cfg", 'feature="smp-selftest"',
-               "--cfg", 'feature="v020-el1-kaslr"']
+               "--cfg", 'feature="v020-el1-kaslr"', "--cfg", 'feature="v0303-control-table-trial"']
     for dependency in sorted({p.parent for p in libraries.values()}):
         command += ["-L", "dependency=" + str(dependency)]
     for name, library in sorted(libraries.items()):
@@ -246,7 +246,7 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
         (directory / "run.log").write_text(result.stdout + result.stderr)
     selected = tuple(item for item in filters if not item.startswith("--"))
     all_scopes = {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs",
-                  "window_predicates", "window_path", "fixed_retry_enter", "aliases"}
+                  "window_predicates", "window_path", "fixed_retry_enter", "aliases", "control"}
     scoped_tests = {
         "production::retire_records_parent_unlink_and_asid_before_each_physical_reclaim":
             all_scopes - {"window_path", "fixed_retry_enter"},
@@ -254,6 +254,22 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
             all_scopes - {"window_path", "fixed_retry_enter"},
         "production::actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias": {"aliases"},
         "production::actual_window_path_requires_all_control_aliases_readonly": {"aliases", "window_path"},
+        "production::control_boot_pages_derive_exact_layout_and_reject_bad_anchors": {"control"},
+        "production::control_role_table_pages_geometry_and_bounds": {"control"},
+        "production::control_seal_breaks_then_makes_all_aliases_with_two_invalidations": {"control", "aliases"},
+        "production::control_seal_is_one_shot_via_rw_preflight": {"control", "aliases"},
+        "production::control_seal_preflight_rejects_any_non_rw_alias_without_writes": {"control", "aliases"},
+        "production::control_boot_seal_requires_cpu0": {"control", "aliases"},
+        "production::control_role_root_edit_uses_protected_static_window":
+            {"control", "aliases", "window_predicates"},
+        "production::control_ram_mapping_pages_derive_exact_array_and_reject_bad_anchors": {"control"},
+        "production::control_ram_mapping_entry_maps_exact_page_and_index": {"control"},
+        "production::control_ram_mapping_seal_breaks_then_makes_with_two_invalidations":
+            {"control", "aliases"},
+        "production::control_ram_mapping_seal_requires_cpu0": {"control", "aliases"},
+        "production::control_ram_mapping_seal_is_one_shot_via_rw_preflight": {"control", "aliases"},
+        "production::control_ram_mapping_entry_edit_uses_protected_static_window":
+            {"control", "aliases", "window_predicates"},
     }
     scopes = set() if result is None else (all_scopes if not selected else
         set().union(*(scoped_tests[name] for name in selected)))
@@ -277,6 +293,8 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
         "physical_bytes_are_sparse_host_mmap_with_child_static_address_translation": True,
         "actual_static_registration_and_proofs_executed": "static_proofs" in scopes,
         "actual_fixed_tables_executed": "fixed_tables" in scopes,
+        "actual_control_table_mechanism_executed": "control" in scopes,
+        "control_table_seal_hardware_tlb_and_ro_fault_are_seams": True,
         "actual_window_path_executed": "window_path" in scopes,
         "actual_fixed_ledger_retry_and_enter_control_flow_executed": "fixed_retry_enter" in scopes,
         "ledger_gate_availability_and_scoped_static_borrow_are_seams": True,
@@ -344,9 +362,98 @@ class ChromiumPageTableTests(unittest.TestCase):
                      "actual_window_path_requires_all_control_aliases_readonly",
                      "r7_normal_path_must_reject_rw_control_leaf",
                      "r7_normal_path_accepts_fully_ro_control_pages",
-                     "actual_window_path_rejects_wrong_parent_links_and_physical_geometry"):
+                     "actual_window_path_rejects_wrong_parent_links_and_physical_geometry",
+                     "control_boot_pages_derive_exact_layout_and_reject_bad_anchors",
+                     "control_role_table_pages_geometry_and_bounds",
+                     "control_seal_breaks_then_makes_all_aliases_with_two_invalidations",
+                     "control_seal_is_one_shot_via_rw_preflight",
+                     "control_seal_preflight_rejects_any_non_rw_alias_without_writes",
+                     "control_boot_seal_requires_cpu0",
+                     "control_role_root_edit_uses_protected_static_window",
+                     "control_ram_mapping_pages_derive_exact_array_and_reject_bad_anchors",
+                     "control_ram_mapping_entry_maps_exact_page_and_index",
+                     "control_ram_mapping_seal_breaks_then_makes_with_two_invalidations",
+                     "control_ram_mapping_seal_requires_cpu0",
+                     "control_ram_mapping_seal_is_one_shot_via_rw_preflight",
+                     "control_ram_mapping_entry_edit_uses_protected_static_window"):
             self.assertIn("::" + name + " ... ok", result.stdout)
         self.assertRegex(result.stdout, r"test result: ok\. [1-9][0-9]* passed; 0 failed")
+
+    def test_control_table_geometry_predicates(self):
+        # Pure identity/geometry predicates need no sparse backing, so they run
+        # on any host (including the macOS dev box); the seal/edit behavior above
+        # additionally requires the Linux-only mmap seam and is CI-gated.
+        result = execute(self.folder / "control-geometry", self.dependencies, TABLES.read_text(),
+            ("--exact", "production::control_boot_pages_derive_exact_layout_and_reject_bad_anchors",
+             "production::control_role_table_pages_geometry_and_bounds",
+             "production::control_ram_mapping_pages_derive_exact_array_and_reject_bad_anchors",
+             "production::control_ram_mapping_entry_maps_exact_page_and_index"),
+            "control-geometry-pure")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("control_boot_pages_derive_exact_layout_and_reject_bad_anchors ... ok", result.stdout)
+        self.assertIn("control_role_table_pages_geometry_and_bounds ... ok", result.stdout)
+        self.assertIn("control_ram_mapping_pages_derive_exact_array_and_reject_bad_anchors ... ok", result.stdout)
+        self.assertIn("control_ram_mapping_entry_maps_exact_page_and_index ... ok", result.stdout)
+        self.assertIn("4 passed; 0 failed", result.stdout)
+
+    def test_negative_control_missing_seal_break_invalidation_is_detected(self):
+        source = FIXED.read_text()
+        original = "        tlbi();\n        for (&page, value) in pages.iter().zip(readonly) {"
+        self.assertEqual(source.count(original), 1)
+        mutant = source.replace(original, "        for (&page, value) in pages.iter().zip(readonly) {")
+        result = execute(self.folder / "negative-seal-missing-break-tlbi", self.dependencies,
+                         TABLES.read_text(),
+            ("--exact", "production::control_seal_breaks_then_makes_all_aliases_with_two_invalidations"),
+            "negative-seal-missing-break-tlbi", fixed_source=mutant)
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("one break and one make broadcast invalidation", result.stdout + result.stderr)
+        self.assertIn("0 passed; 1 failed", result.stdout)
+
+    def test_negative_control_missing_seal_make_invalidation_is_detected(self):
+        source = FIXED.read_text()
+        original = ("        tlbi();\n        for &page in pages.iter() {\n"
+                    "            // SAFETY: bounded read of the just-published RO alias pair.")
+        self.assertEqual(source.count(original), 1)
+        mutant = source.replace(original, ("        for &page in pages.iter() {\n"
+                    "            // SAFETY: bounded read of the just-published RO alias pair."))
+        result = execute(self.folder / "negative-seal-missing-make-tlbi", self.dependencies,
+                         TABLES.read_text(),
+            ("--exact", "production::control_seal_breaks_then_makes_all_aliases_with_two_invalidations"),
+            "negative-seal-missing-make-tlbi", fixed_source=mutant)
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("one break and one make broadcast invalidation", result.stdout + result.stderr)
+        self.assertIn("0 passed; 1 failed", result.stdout)
+
+    def test_negative_control_missing_boot_seal_cpu0_gate_is_detected(self):
+        source = FIXED.read_text()
+        original = ("        if cpu::registered_slot() != Some(0) {\n"
+                    "            return Err(SvcError::Unauthorized);\n"
+                    "        }\n        let pages = boot_pages(anchors)?;")
+        self.assertEqual(source.count(original), 1)
+        mutant = source.replace(original, "        let pages = boot_pages(anchors)?;")
+        result = execute(self.folder / "negative-seal-missing-cpu0", self.dependencies,
+                         TABLES.read_text(),
+            ("--exact", "production::control_boot_seal_requires_cpu0"),
+            "negative-seal-missing-cpu0", fixed_source=mutant)
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("control_boot_seal_requires_cpu0 ... FAILED", result.stdout + result.stderr)
+        self.assertIn("0 passed; 1 failed", result.stdout)
+
+    def test_negative_control_ram_mapping_geometry_bound_is_detected(self):
+        # Pure geometry negative: runs on any host (no sparse backing needed).
+        source = FIXED.read_text()
+        original = ("        validate_static_pages(&pages)?;\n        Ok(pages)\n    }\n\n"
+                    "    /// Exact direct-map L3 page")
+        self.assertEqual(source.count(original), 1)
+        mutant = source.replace(original, "        Ok(pages)\n    }\n\n    /// Exact direct-map L3 page")
+        result = execute(self.folder / "negative-ram-mapping-bound", self.dependencies,
+                         TABLES.read_text(),
+            ("--exact", "production::control_ram_mapping_pages_derive_exact_array_and_reject_bad_anchors"),
+            "negative-ram-mapping-bound", fixed_source=mutant)
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("control_ram_mapping_pages_derive_exact_array_and_reject_bad_anchors ... FAILED",
+                      result.stdout + result.stderr)
+        self.assertIn("0 passed; 1 failed", result.stdout)
 
     def test_negative_control_missing_asid_retirement_is_detected(self):
         source = TABLES.read_text()
