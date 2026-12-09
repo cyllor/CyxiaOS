@@ -1,4 +1,5 @@
 """Reject ASID retirement claims which lack matching architectural/owner evidence."""
+import json
 import struct
 import sys
 import tempfile
@@ -9,7 +10,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from verify_chromium_retirement_native import (
     CASES, FRAME_ROW, HIGH, MAGIC, PAGE, PROBE_WORDS, REQUEST, SEED,
-    USER_RX, USER_RW_NX, failure_diagnostics, validate_probe_instructions, validate_retirement_record,
+    USER_RX, USER_RW_NX, failure_diagnostics, jit_inventory_binding_record,
+    jit_inventory_protocol_binding, publication_contract_candidate,
+    validate_probe_instructions, validate_retirement_record,
 )
 
 
@@ -315,6 +318,187 @@ class NativeRetirementEvidenceTests(unittest.TestCase):
         self.assertEqual(len(result["errors"]), 3)
         self.assertNotIn("status", result)
         self.assertFalse(result["used_for_acceptance"])
+
+
+class PublicationContractCandidateTests(unittest.TestCase):
+    """WP-08 v8.publication_contract migration-ACK candidate (host-only, BR-26)."""
+
+    def test_candidate_binds_every_case_and_topology_without_a_gate_claim(self):
+        for cpus in (1, 2, 4):
+            for case in range(len(CASES)):
+                with self.subTest(cpus=cpus, case=case):
+                    result = validate(fixture(case, cpus))
+                    candidate = publication_contract_candidate(result)
+                    self.assertEqual(candidate["binding_key"], "v8.publication_contract")
+                    self.assertEqual(candidate["status"], "CANDIDATE")
+                    self.assertEqual(candidate["runtime_validation"], "NOT_RUN")
+                    self.assertFalse(candidate["formal_verdict"])
+                    self.assertFalse(candidate["target_jit_run"])
+                    self.assertFalse(candidate["physical_cache_evidence"])
+                    self.assertEqual(candidate["migration_ack"]["real_core_migration"], "NOT_RUN")
+                    self.assertEqual(candidate["migration_ack"]["requirement"], "BR-26")
+                    self.assertEqual(set(candidate["negative_coverage"]),
+                                     {"missing-ack", "concurrent-rewrite", "premature-reclaim"})
+                    self.assertEqual(candidate["state_machine"][0], "WRITABLE_NX")
+                    self.assertEqual(candidate["state_machine"][-1], "RETIRED")
+                    self.assertIn("single authority", candidate["owner_mapping"]["physical_authority"])
+
+    def test_premature_reclaim_without_full_ack_is_rejected(self):
+        result = validate(fixture(1))  # missing-ack: only the pending mask is accepted
+        self.assertEqual(result["reclaimed_pages"], 0)
+        result["reclaimed_pages"] = 4
+        with self.assertRaises(ValueError):
+            publication_contract_candidate(result)
+
+    def test_premature_reclaim_with_retained_data_pin_is_rejected(self):
+        result = validate(fixture(4))  # retained-pin: full ACK but a data Pin remains
+        self.assertEqual(result["retained_data_pin"], 1)
+        result["reclaimed_pages"] = 1
+        with self.assertRaises(ValueError):
+            publication_contract_candidate(result)
+
+    def test_complete_reclaim_requires_the_full_ack_mask(self):
+        result = validate(fixture(0))
+        self.assertEqual(result["reclaimed_pages"], 4)
+        result["accepted_ack_mask"] = result["expected_mask"] ^ 1
+        with self.assertRaises(ValueError):
+            publication_contract_candidate(result)
+
+    def test_concurrent_rewrite_writable_retained_alias_is_rejected(self):
+        for case in (1, 2, 3, 4):
+            result = validate(fixture(case))
+            retained = next(f for f in result["frames"] if not f["reclaimed"] and f["direct_alias"])
+            retained["direct_alias"] &= ~0x80  # forge a writable alias while retained
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                publication_contract_candidate(result)
+
+    def test_candidate_never_writes_guest_or_authorizes_real_migration(self):
+        candidate = publication_contract_candidate(validate(fixture(0)))
+        self.assertFalse(candidate["guest_memory_or_register_writes"])
+        self.assertEqual(candidate["migration_ack"]["status"], "CANDIDATE")
+        self.assertIn("never reset", candidate["migration_ack"]["rule"])
+
+
+def jit_inventory(state="COMPLETE", junctions=None):
+    if junctions is None:
+        junctions = [
+            {"symbol": "CodeMemoryAccess::Allocate", "line": 40, "platform_branch": "cyxiaos",
+             "kind": "allocation", "enabled": True},
+            {"symbol": "WritableJitAllocation::Write", "line": 88, "platform_branch": "cyxiaos",
+             "kind": "write_scope", "enabled": True},
+            {"symbol": "FlushICache", "line": 132, "platform_branch": "cyxiaos",
+             "kind": "flush", "enabled": True},
+            {"symbol": "WasmCodeManager::Retire", "line": 210, "platform_branch": "cyxiaos",
+             "kind": "retirement", "enabled": True},
+        ]
+    return {"v8_revision": "87d7094b", "jit_integration_state": state, "junctions": junctions}
+
+
+class JitInventoryProtocolBindingTests(unittest.TestCase):
+    """WP-08 consumer of the WP-03 jit_write_inventory draft interface (BA-02)."""
+
+    def test_complete_inventory_binds_every_enabled_junction_to_an_owner(self):
+        result = jit_inventory_protocol_binding(jit_inventory())
+        self.assertEqual(result["status"], "CANDIDATE")
+        self.assertEqual(result["schema"], "DRAFT_PENDING_WP03_FREEZE")
+        self.assertEqual(result["dependency"], "WP-03 ports/chromium/jit_write_inventory.json")
+        self.assertFalse(result["target_jit_run"])
+        self.assertEqual(len(result["mapped_junctions"]), 4)
+        for junction in result["mapped_junctions"]:
+            self.assertTrue(junction["native_owner"])
+            self.assertTrue(junction["protocol_transition"])
+
+    def test_incomplete_or_absent_inventory_stays_blocked(self):
+        with self.assertRaises(ValueError):
+            jit_inventory_protocol_binding(jit_inventory(state="INCOMPLETE"))
+        with self.assertRaises(ValueError):
+            jit_inventory_protocol_binding(None)
+        with self.assertRaises(ValueError):
+            jit_inventory_protocol_binding({"jit_integration_state": "COMPLETE", "junctions": []})
+
+    def test_missing_pinned_revision_is_rejected(self):
+        inventory = jit_inventory()
+        del inventory["v8_revision"]
+        with self.assertRaises(ValueError):
+            jit_inventory_protocol_binding(inventory)
+
+    def test_unmapped_enabled_kind_is_rejected(self):
+        inventory = jit_inventory(junctions=[
+            {"symbol": "Mystery", "line": 1, "platform_branch": "cyxiaos",
+             "kind": "unknown_scope", "enabled": True}])
+        with self.assertRaises(ValueError):
+            jit_inventory_protocol_binding(inventory)
+
+    def test_junction_requires_symbol_line_and_platform_branch(self):
+        for field in ("symbol", "line", "platform_branch", "kind"):
+            junction = {"symbol": "S", "line": 1, "platform_branch": "cyxiaos",
+                        "kind": "write_scope", "enabled": True}
+            del junction[field]
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                jit_inventory_protocol_binding(jit_inventory(junctions=[junction]))
+
+    def test_disabled_junctions_are_skipped_not_silently_protected(self):
+        junctions = [
+            {"symbol": "WasmPatch", "line": 5, "platform_branch": "cyxiaos",
+             "kind": "patch", "enabled": False},
+            {"symbol": "FlushICache", "line": 9, "platform_branch": "cyxiaos",
+             "kind": "flush", "enabled": True},
+        ]
+        result = jit_inventory_protocol_binding(jit_inventory(junctions=junctions))
+        self.assertEqual(len(result["mapped_junctions"]), 1)
+        self.assertEqual(result["mapped_junctions"][0]["kind"], "flush")
+        # An inventory with only disabled junctions maps nothing and fails closed.
+        with self.assertRaises(ValueError):
+            jit_inventory_protocol_binding(jit_inventory(junctions=[junctions[0]]))
+
+
+class JitInventoryBindingRecordTests(unittest.TestCase):
+    """WP-08 receipt-level consumption of the WP-03 inventory file (fail-closed)."""
+
+    def test_absent_inventory_stays_blocked_without_fabricating_a_binding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record = jit_inventory_binding_record(Path(tmp) / "jit_write_inventory.json")
+        self.assertEqual(record["status"], "BLOCKED")
+        self.assertEqual(record["binding_key"], "v8.jit_write_inventory")
+        self.assertIn("not yet delivered", record["reason"])
+        self.assertFalse(record["target_jit_run"])
+        self.assertNotIn("mapped_junctions", record)
+
+    def test_complete_inventory_binds_and_records_the_file_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "jit_write_inventory.json"
+            path.write_text(json.dumps(jit_inventory()))
+            record = jit_inventory_binding_record(path)
+            self.assertEqual(record["status"], "CANDIDATE")
+            self.assertEqual(len(record["mapped_junctions"]), 4)
+            self.assertEqual(record["v8_revision"], "87d7094b")
+            self.assertRegex(record["inventory_sha256"], r"^[0-9a-f]{64}$")
+            # A changed inventory file changes the bound digest.
+            path.write_text(json.dumps(jit_inventory(state="INCOMPLETE")))
+            blocked = jit_inventory_binding_record(path)
+            self.assertEqual(blocked["status"], "BLOCKED")
+            self.assertNotEqual(blocked["inventory_sha256"], record["inventory_sha256"])
+
+    def test_malformed_or_incomplete_inventory_never_claims_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "jit_write_inventory.json"
+            for payload in ("{not json", json.dumps(jit_inventory(state="INCOMPLETE")),
+                            json.dumps({"jit_integration_state": "COMPLETE"})):
+                path.write_text(payload)
+                with self.subTest(payload=payload[:32]):
+                    record = jit_inventory_binding_record(path)
+                    self.assertEqual(record["status"], "BLOCKED")
+                    self.assertTrue(record["reason"])
+                    self.assertFalse(record["target_jit_run"])
+
+    def test_repository_default_path_is_blocked_until_wp03_delivers(self):
+        # The real parallel-lane input: WP-03 has not merged its inventory yet.
+        root = Path(__file__).resolve().parents[1]
+        record = jit_inventory_binding_record(root / "ports/chromium/jit_write_inventory.json")
+        self.assertIn(record["status"], ("CANDIDATE", "BLOCKED"))
+        if record["status"] == "BLOCKED":
+            self.assertTrue(record["reason"])
+        self.assertFalse(record["target_jit_run"])
 
 
 if __name__ == "__main__":
