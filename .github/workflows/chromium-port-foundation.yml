@@ -206,6 +206,7 @@ jobs:
           git rev-parse HEAD HEAD^{tree} > artifacts/chromium-ci/source.txt
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tests.host.test_chromium_port tests.host.test_chromium_va_layout \
+            tests.host.test_chromium_compile_receipt \
             tools.test_v19_native_security_source \
             2>&1 | tee artifacts/chromium-ci/python-tests.log
       - name: Fetch fixed source files and apply the real patch
@@ -566,11 +567,18 @@ jobs:
           python3 -B - <<'PY_CHECK_FIXTURE'
           import json
           from pathlib import Path
-          fixture = json.loads(Path('artifacts/chromium-native/file-owner-fixture.json').read_text())
-          if (fixture['status'] != 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'
-                  or not fixture['with_task_services'] or not fixture['with_file_owner']
-                  or fixture['lifecycle_package_signature'] != 'NOT_CREATED'
-                  or fixture['boot_authorized'] or fixture['guest_execution']):
+          # The sibling .json is stdout summary, not the full fixture receipt.
+          fixture = json.loads(Path('artifacts/chromium-native/file-owner-fixture/receipt.json').read_text())
+          if (not isinstance(fixture, dict)
+                  or type(fixture.get('schema_version')) is not int
+                  or fixture.get('schema_version') != 1
+                  or fixture.get('status') != 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'
+                  or fixture.get('with_task_services') is not True
+                  or fixture.get('with_file_owner') is not True
+                  or fixture.get('lifecycle_package_signature') != 'NOT_CREATED'
+                  or fixture.get('boot_authorized') is not False
+                  or fixture.get('boot_image_created') is not False
+                  or fixture.get('guest_execution') is not False):
               raise ValueError('Linux VM compilation requires the bounded compile-only task/file fixture')
           PY_CHECK_FIXTURE
           for profile in linux-vm linux-vm-kaslr; do
