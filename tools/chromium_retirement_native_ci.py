@@ -98,6 +98,13 @@ def run(output, qemu_sha256):
         "browser_execution": "NOT_RUN", "real_hardware_validation": "NOT_RUN",
         "production_linux_retirement_proven": False,
         "transport": "bounded-foreground-mailbox", "cpu_stop_used_as_asid_ack": False,
+        "publication_contract": {
+            "binding_key": "v8.publication_contract", "status": "CANDIDATE",
+            "runtime_validation": "NOT_RUN", "migration_ack_real_core": "NOT_RUN",
+            "note": ("WP-08 candidate only; each run receipt carries the host-side "
+                     "publication_contract_candidate derived by the verifier. No target JIT "
+                     "run, physical cache evidence or real core migration is claimed."),
+        },
     }
     try:
         rustc = shutil.which(os.environ.get("RUSTC", "rustc"))
@@ -224,7 +231,12 @@ def run(output, qemu_sha256):
                         or observed.get("identity", {}).get("case") != CASES.index(case)
                         or observed.get("retirement", {}).get("scenario") != case
                         or len(observed.get("retirement", {}).get("cpus", [])) != cpus
-                        or observed.get("production_linux_retirement_proven") is not False):
+                        or observed.get("production_linux_retirement_proven") is not False
+                        or observed.get("publication_contract_candidate", {}).get("status") != "CANDIDATE"
+                        or observed.get("publication_contract_candidate", {}).get("formal_verdict") is not False
+                        or observed.get("publication_contract_candidate", {}).get("migration_ack", {}).get("real_core_migration") != "NOT_RUN"
+                        or observed.get("jit_inventory_binding", {}).get("status") not in ("CANDIDATE", "BLOCKED")
+                        or observed.get("jit_inventory_binding", {}).get("target_jit_run") is not False):
                     entry["status"] = "RUN_FAILED"
                     raise ValueError(destination.name + ": " + observed.get("error", "native receipt mismatch"))
                 unchanged()

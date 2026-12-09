@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0303-unified-integration",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+  "base_sha": "cccfbbd6c1d9bc77162e1b1cbdd55c3ed12e1fe2",
   "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R252: exact V303 source a4912279823f4cdd7adffb6f390ebd62eb13ee20 tree 80a7a2a7e7244629b60f6aaa2961f32a234bcd38; five historical active grants parked, one narrow conditional IPC successor; private schema identity migration pending; no implicit grants.",
+  "head_binding": "R253: exact V303 source cccfbbd6c1d9bc77162e1b1cbdd55c3ed12e1fe2 tree a70a96e4ffc1864c9fff249ce5dfa2b20ad3b21a; immutable design source a4912279823f4cdd7adffb6f390ebd62eb13ee20 remains byte-identical (design subtree 61dd90dafb32bdd79c43da9cbba892b0d0625c3d). R252 transition preserved historically; five held grants, one conditional IPC successor. New exact PR CI and effective private schema required.",
   "global_prohibitions": [
     "No public repository write or duplicate CI by workers; existing private candidate handoff exception is unchanged",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -3565,8 +3565,8 @@
       "package_id": "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
       "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
       "role": "IPC 通知机制",
-      "base_sha": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
-      "base_tree": "80a7a2a7e7244629b60f6aaa2961f32a234bcd38",
+      "base_sha": "cccfbbd6c1d9bc77162e1b1cbdd55c3ed12e1fe2",
+      "base_tree": "a70a96e4ffc1864c9fff249ce5dfa2b20ad3b21a",
       "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
       "design_refs": "V0.30.3 browser-port-integration-r1 F04 §8.5 and F15 §11.9; original R230 scope retained; auxiliary evidence identity only",
       "authority_objects": [
@@ -5794,5 +5794,23 @@
       }
     ],
     "formal_gates": "unchanged; no new verdict, no L2/L3 claims"
+  },
+  "r253_rebind_checkpoint": {
+    "state": "PROPOSED_UNTIL_MERGED",
+    "prior_candidate_head": "864ed3a8184556fdf51121f3a714b695d9b765e6",
+    "prior_run_id": 48256500736,
+    "prior_ci_scope": "historical test tree only; not inherited",
+    "source_head": "cccfbbd6c1d9bc77162e1b1cbdd55c3ed12e1fe2",
+    "source_tree": "a70a96e4ffc1864c9fff249ce5dfa2b20ad3b21a",
+    "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+    "design_subtree": "61dd90dafb32bdd79c43da9cbba892b0d0625c3d",
+    "ledger_preimage": "838a16fa858a0893a2c69c1e773321db28a4a9e0",
+    "checked_path_references": 25,
+    "changed_preimages": 0,
+    "review_scope": "same five parked packages and narrow IPC successor; no new grant, preserve R252 source/checkpoint; current open PR overlaps and schema activation conditions still apply",
+    "current_development_run": 48264042414,
+    "current_chromium_run": 48264042377,
+    "chromium_open_failure": "linked-artifact negative controls aggregator default, independent of ledger; do not promote formal gates",
+    "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable CI succeeds; main must also verify versioned private handoff schema explicitly accepts this exact design identity and branch, predecessor #276 current dependency/field-parser coverage, latest compatible preimages and no competing file/object authority. Until then read-only and existing private evidence custody only. No public writes, duplicate Actions, new shared interface/ABI/schema or formal verdict by specialist."
   }
 }

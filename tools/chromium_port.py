@@ -4,6 +4,8 @@
 All commands are offline except the explicitly selected fetch-slice command.
 A prepared slice is neither a complete Chromium checkout nor a target build.
 build-plan emits reviewable GN/Ninja commands without executing them.
+jit-inventory host-checks the BA-02 candidate JIT junction inventory against
+the bound source slice; it claims no target build, JIT execution or gate result.
 """
 from __future__ import annotations
 
@@ -38,6 +40,23 @@ MAX_SLICE_BYTES = 64 * 1024 * 1024
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 REPOSITORIES = {"chromium": "chromium/src", "v8": "v8/v8"}
 GITHUB_MIRRORS = {"chromium": "chromium/chromium", "v8": "v8/v8"}
+
+# BA-02 candidate: the JIT junction inventory is a host-checkable source artifact.
+# It never claims a target build, JIT execution or physical cache evidence.
+JIT_INVENTORY_NAME = "jit_write_inventory.json"
+MAX_JIT_ITEMS = 512
+JIT_LIFECYCLE_ROWS = (
+    "allocation_and_codegen",
+    "code_write_scope",
+    "optimization_recompile_relocation_deopt",
+    "wasm_enabled_paths",
+    "cache_page_table_sync",
+    "gc_and_code_retirement",
+)
+JIT_PROTOCOL_PHASES = (
+    "allocate", "write", "seal", "publish", "execute", "modify", "patch",
+    "retire", "sync", "entry_switch", "metadata",
+)
 
 
 class PortError(ValueError):
@@ -149,6 +168,134 @@ def validate_patch_paths(raw, postimages):
     require(seen, "Patch contains no declared Git text changes")
 
 
+def validate_jit_inventory(jit, entries, *, v8_commit, chromium_commit):
+    """Structural validation of the BA-02 candidate junction inventory.
+
+    Host-only: bindings to the fixed commits and the inventoried source slice
+    are enforced; no build, runtime or gate claim is accepted or produced.
+    """
+    require(isinstance(jit, dict) and jit.get("schema_version") == 1
+            and jit.get("kind") == "v8.jit_write_inventory",
+            "Expected v8.jit_write_inventory schema 1")
+    require(jit.get("status") == "CANDIDATE_NOT_FROZEN",
+            "JIT write inventory must stay CANDIDATE_NOT_FROZEN until the design package freezes it")
+    require(jit.get("v8_commit") == v8_commit and jit.get("chromium_commit") == chromium_commit,
+            "JIT write inventory is not bound to the locked Chromium/V8 commits")
+    junctions = jit.get("junctions")
+    require(isinstance(junctions, list) and 1 <= len(junctions) <= MAX_JIT_ITEMS,
+            "JIT inventory must contain 1..512 bounded junctions")
+
+    def anchor(item, what):
+        require(isinstance(item, dict), "JIT " + what + " must be an object")
+        repository = item.get("repository")
+        require(repository in REPOSITORIES, "JIT " + what + " has an unknown repository")
+        key = repository + "/" + str(relative_path(item.get("path")))
+        require(key in entries, "JIT " + what + " file is not in the source slice: " + key)
+        require(type(item.get("line")) is int and item["line"] >= 1,
+                "JIT " + what + " needs a 1-based source line")
+        digest_value(item.get("line_sha256"))
+        require(isinstance(item.get("symbol"), str) and item["symbol"],
+                "JIT " + what + " needs a source symbol")
+        branch = item.get("platform_branch")
+        if branch is not None:
+            require(isinstance(branch, dict) and isinstance(branch.get("condition"), str)
+                    and branch["condition"], "JIT platform branch needs its directive text")
+            require(type(branch.get("line")) is int and branch["line"] >= 1,
+                    "JIT platform branch needs a 1-based directive line")
+            digest_value(branch.get("line_sha256"))
+        return key
+
+    seen, covered = set(), set()
+    for junction in junctions:
+        jid = junction.get("id") if isinstance(junction, dict) else None
+        require(isinstance(jid, str) and re.fullmatch(r"JIT-[AWMSCR][0-9]{2}", jid),
+                "Invalid JIT junction id")
+        require(jid not in seen, "Duplicate JIT junction id: " + jid)
+        seen.add(jid)
+        anchor(junction, "junction")
+        require(junction.get("lifecycle_row") in JIT_LIFECYCLE_ROWS,
+                "JIT junction has an unknown lifecycle row: " + jid)
+        require(junction.get("protocol_phase") in JIT_PROTOCOL_PHASES,
+                "JIT junction has an unknown protocol phase: " + jid)
+        require(type(junction.get("enabled_on_target")) is bool,
+                "JIT junction must state enabled_on_target: " + jid)
+        for field in ("behavior", "native_obligation"):
+            require(isinstance(junction.get(field), str) and junction[field],
+                    "JIT junction missing " + field + ": " + jid)
+        if junction["enabled_on_target"]:
+            covered.add(junction["lifecycle_row"])
+    require(covered == set(JIT_LIFECYCLE_ROWS),
+            "JIT inventory must cover all six design 5.3.2 lifecycle rows with enabled junctions")
+    for name in ("disabled_platform_branches", "configuration_evidence"):
+        items = jit.get(name)
+        require(isinstance(items, list) and len(items) <= MAX_JIT_ITEMS,
+                "JIT inventory " + name + " must be a bounded list")
+        for item in items:
+            anchor(item, name)
+    features = jit.get("features")
+    require(isinstance(features, dict), "JIT inventory must carry a features decision record")
+    wasm = features.get("wasm_scope")
+    require(isinstance(wasm, dict) and wasm.get("decision") in ("ENABLED", "DISABLED"),
+            "features.wasm_scope must decide ENABLED or DISABLED")
+    require(wasm.get("status") == "CANDIDATE_UNBOUND",
+            "features.wasm_scope stays CANDIDATE_UNBOUND until the BrowserProfile freezes it")
+    require(isinstance(wasm.get("rationale"), str) and wasm["rationale"],
+            "features.wasm_scope needs a rationale")
+    require(isinstance(wasm.get("evidence"), list) and wasm["evidence"],
+            "features.wasm_scope needs evidence references")
+    return jit
+
+
+def verify_jit_bytes(jit, files, *, evidence_files=None):
+    """Verify every recorded junction/branch/evidence anchor against real bytes.
+
+    `files` maps inventory keys to source bytes (upstream originals or patch
+    postimages). Any line drift, symbol mismatch or branch-text mismatch fails
+    closed; the inventory may not silently survive a source change.
+    `evidence_files` optionally supplies the upstream originals for the
+    configuration_evidence anchors, which record pre-patch upstream defaults
+    and stay bound to the original bytes even when a patch rewrites the file.
+    """
+    def check(item, what, source):
+        key = item["repository"] + "/" + item["path"]
+        require(key in source, "JIT " + what + " file missing from verified bytes: " + key)
+        lines = source[key].split(b"\n")
+        line = item["line"]
+        require(line <= len(lines), "JIT " + what + " line beyond end of file: " + key)
+        raw_line = lines[line - 1]
+        require(sha256(raw_line) == item["line_sha256"],
+                "JIT " + what + " line drift: " + key + ":" + str(line))
+        try:
+            text = raw_line.decode("utf-8")
+        except UnicodeError as error:
+            raise PortError("JIT anchor line is not UTF-8: " + key) from error
+        symbol_anchor = item["symbol"].split("::")[-1]
+        require(symbol_anchor in text,
+                "JIT symbol not at recorded line: " + key + ":" + str(line) + " " + item["symbol"])
+        branch = item.get("platform_branch")
+        if branch is not None:
+            directive_line = branch["line"]
+            require(directive_line <= len(lines),
+                    "JIT branch directive beyond end of file: " + key)
+            raw_directive = lines[directive_line - 1]
+            require(sha256(raw_directive) == branch["line_sha256"],
+                    "JIT branch directive drift: " + key + ":" + str(directive_line))
+            try:
+                directive = raw_directive.decode("utf-8").strip()
+            except UnicodeError as error:
+                raise PortError("JIT branch directive is not UTF-8: " + key) from error
+            require(directive == branch["condition"].strip(),
+                    "JIT platform branch text mismatch: " + key + ":" + str(directive_line))
+
+    for junction in jit["junctions"]:
+        check(junction, "junction", files)
+    for item in jit.get("disabled_platform_branches", []):
+        check(item, "disabled branch", files)
+    evidence_source = files if evidence_files is None else evidence_files
+    for item in jit.get("configuration_evidence", []):
+        check(item, "configuration evidence", evidence_source)
+
+
 @dataclass
 class Contract:
     path: Path
@@ -159,6 +306,8 @@ class Contract:
     entries: dict
     postimages: dict
     patches: list
+    jit_inventory: dict | None = None
+    jit_inventory_sha256: str | None = None
 
 
 def load_contract(lock_path=DEFAULT_LOCK):
@@ -232,7 +381,22 @@ def load_contract(lock_path=DEFAULT_LOCK):
         validate_patch_paths(raw, postimages)
         patches.append({**patch, "raw": raw})
     require(patches and postimages, "The bounded port requires a patch and fixed postimages")
-    return Contract(path, lock, sha256(lock_raw), inventory, sha256(inventory_raw), entries, postimages, patches)
+    jit_inventory, jit_sha = None, None
+    jit_ref = inventory.get("jit_write_inventory")
+    if jit_ref is not None:
+        require(isinstance(jit_ref, dict)
+                and str(relative_path(jit_ref.get("path"))) == JIT_INVENTORY_NAME,
+                "JIT write inventory reference must name " + JIT_INVENTORY_NAME)
+        digest_value(jit_ref.get("sha256"))
+        jit, jit_raw = read_json(path.parent, JIT_INVENTORY_NAME)
+        require(sha256(jit_raw) == jit_ref["sha256"], "JIT write inventory SHA256 mismatch")
+        validate_jit_inventory(jit, entries, v8_commit=lock["v8"]["commit"],
+                               chromium_commit=lock["chromium"]["commit"])
+        jit_inventory, jit_sha = jit, sha256(jit_raw)
+    elif (path.parent / JIT_INVENTORY_NAME).exists():
+        raise PortError("jit_write_inventory.json exists without a source_inventory binding")
+    return Contract(path, lock, sha256(lock_raw), inventory, sha256(inventory_raw), entries,
+                    postimages, patches, jit_inventory, jit_sha)
 
 
 def slice_files(root):
@@ -273,11 +437,13 @@ def source_bytes(contract, source_root):
                     revisions.append(value.value)
     require(revisions == [contract.lock["v8"]["commit"]],
             "Chromium DEPS must contain exactly one v8_revision matching the locked V8 commit")
+    if contract.jit_inventory is not None:
+        verify_jit_bytes(contract.jit_inventory, result)
     return result
 
 
 def base_report(contract, status):
-    return {
+    report = {
         "schema_version": 1, "status": status, "port_kind": "SOURCE_PORT",
         "chromium_commit": contract.lock["chromium"]["commit"],
         "v8_commit": contract.lock["v8"]["commit"],
@@ -286,6 +452,10 @@ def base_report(contract, status):
         "full_chromium_checkout": False, "target_built": False,
         "guest_execution": False, "native_sandbox_validated": False,
     }
+    if contract.jit_inventory is not None:
+        report["jit_write_inventory_sha256"] = contract.jit_inventory_sha256
+        report["jit_junction_count"] = len(contract.jit_inventory["junctions"])
+    return report
 
 
 def verify_slice(contract, source_root):
@@ -352,11 +522,19 @@ def prepare_slice(contract, source_root, output):
             applied.append({"path": patch["path"], "sha256": patch["sha256"]})
         require(slice_files(tree) == set(contract.entries), "Patch changed the declared source file closure")
         outputs = []
+        post_bytes = {}
         for key, original in contract.entries.items():
             expected = contract.postimages.get(key, original)
             raw = checked_file(tree, key)
             validate_bytes(expected, raw)
+            post_bytes[key] = raw
             outputs.append({"path": key, "bytes": len(raw), "sha256": sha256(raw)})
+        # Junction anchors are recorded against upstream bytes; a patch that
+        # shifts or rewrites an inventoried line must fail closed, not silently
+        # invalidate the inventory. Configuration evidence records pre-patch
+        # upstream defaults and stays bound to the original bytes.
+        if contract.jit_inventory is not None:
+            verify_jit_bytes(contract.jit_inventory, post_bytes, evidence_files=files)
         report = {**base_report(contract, "SOURCE_SLICE_PREPARED_NOT_BUILT"),
                   "source_root": str(output / "source"), "network": False,
                   "file_count": len(files), "patches": applied, "outputs": outputs}
@@ -434,6 +612,30 @@ def inventory(contract):
             "free_disk_bytes": shutil.disk_usage(ROOT).free}
 
 
+def jit_inventory_report(contract, source_root=None):
+    """Host check of the BA-02 candidate junction inventory (no gate claim)."""
+    require(contract.jit_inventory is not None,
+            "No jit_write_inventory.json is bound to this source lock")
+    jit = contract.jit_inventory
+    enabled = [j for j in jit["junctions"] if j["enabled_on_target"]]
+    report = {**base_report(contract, "JIT_INVENTORY_STRUCTURE_VERIFIED"), "network": False,
+              "junction_count": len(jit["junctions"]),
+              "enabled_junction_count": len(enabled),
+              "disabled_platform_branch_count": len(jit.get("disabled_platform_branches", [])),
+              "lifecycle_rows_covered": sorted({j["lifecycle_row"] for j in enabled}),
+              "wasm_scope": jit["features"]["wasm_scope"]["decision"],
+              "wasm_scope_status": jit["features"]["wasm_scope"]["status"],
+              "target_v8_built": False, "jit_runtime_execution": False,
+              "physical_cache_evidence": False,
+              "verification_note": "CANDIDATE host source inspection only; no gate or BP-T17 result."}
+    if source_root is not None:
+        files = source_bytes(contract, source_root)
+        report = {**report, "status": "JIT_INVENTORY_SOURCE_VERIFIED_NOT_BUILT",
+                  "source_root": str(Path(source_root).absolute()),
+                  "source_file_count": len(files)}
+    return report
+
+
 def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="ninja",
                out_dir="out/CyxiaOSArm64", sandbox_profile=None):
     """Emit real commands and explicit unmet prerequisites, without a build claim."""
@@ -494,7 +696,8 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("inventory", "verify", "fetch-slice", "prepare", "build-plan", "layout-check"))
+    parser.add_argument("command", choices=("inventory", "verify", "fetch-slice", "prepare", "build-plan",
+                                            "layout-check", "jit-inventory"))
     parser.add_argument("--lock", type=Path, default=DEFAULT_LOCK)
     parser.add_argument("--source-root", type=Path)
     parser.add_argument("--output", type=Path, help="Fresh output directory for fetch-slice/prepare")
@@ -526,6 +729,8 @@ def main(argv=None):
                 "default_build_plan_profile", "upstream-linux-arm64")
             report = va_layout.report(contract, selected)
             report = {**base_report(contract, report["status"]), **report, "network": False}
+        elif args.command == "jit-inventory":
+            report = jit_inventory_report(contract, args.source_root)
         else:
             report = build_plan(contract, chromium_src=args.chromium_src, sysroot=args.sysroot,
                                 gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,

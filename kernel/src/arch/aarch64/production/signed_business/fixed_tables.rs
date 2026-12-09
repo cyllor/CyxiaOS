@@ -350,3 +350,323 @@ impl Root {
         result
     }
 }
+
+/// Opt-in write-protection migration for the remaining static control tables
+/// (F03 §2.2.1: no long-lived RW direct alias of a page-table page).
+///
+/// This is a CANDIDATE mechanism. It is compiled only under the explicit
+/// `v0303-control-table-trial` feature; the default build closure is unchanged.
+/// It seals the runtime-immutable bootstrap control pages and provides the
+/// exact-purpose geometry plus protected-edit path for the `role_loader` fixed
+/// control tables. It grants no FrameMeta, allocation or reclamation authority.
+///
+/// Scope boundary (registered, not silently resolved): the RAM-mapping L3 array
+/// (`ram_l3`) and the KASLR mirror L3 are deliberately NOT sealed live here,
+/// because every `PageAliases::write`/`direct_leaf` PTE store is itself a write
+/// into `ram_l3`. The geometry, protected-edit path and one-shot seal candidate
+/// for `ram_l3` are provided below (`ram_mapping_pages`/`ram_mapping_entry`/
+/// `with_ram_mapping_entry`/`seal_ram_mapping_with_anchors`), but enabling the
+/// seal first requires migrating every runtime PTE writer (in
+/// `kernel_address.rs`/`role_loader.rs`/`task_vm.rs`, outside this work package)
+/// onto the protected window. The KASLR mirror L3 stays blocked on that same
+/// PTE-write path. Likewise the `role_loader` table *content* writes must be
+/// migrated to `with_role_root_entry` before `role_pages` may be sealed live.
+#[cfg(feature = "v0303-control-table-trial")]
+// Candidate mechanism awaiting the post-boot CPU0 call-site wiring and the
+// role_loader/kernel_address/task_vm PTE-write-path migration (outside WP-05).
+#[allow(dead_code)]
+pub(super) mod control {
+    use super::*;
+    use cyxia_platform_virt::{KERNEL_POOL_END, RAM_BASE, RAM_MIB, USER_RAM_END};
+
+    /// low_l1, identity_l2, identity_l3, dev_l2, ram_l2. These bootstrap pages
+    /// are fully encoded before MMU enablement and have no runtime writer:
+    /// low_l1/identity_* are retired when TTBR0 switches to `empty_l1`, and
+    /// dev_l2/ram_l2 are immutable after boot. `ram_l3` is excluded (see above).
+    const BOOT_PAGES: usize = 5;
+    const ROLE_TABLE_PAGES: usize = 3;
+    /// Direct-map L3 array page count. Bound to the same platform constant the
+    /// boot template uses (`ram_table_count = RAM_MIB / 2` in `arch/aarch64/
+    /// mod.rs`); each L3 page maps 2 MiB of the high RAM alias. The compile-time
+    /// cross-checks bind this candidate to the exact boot reservation geometry.
+    const RAM_L3_PAGES: usize = (RAM_MIB / 2) as usize;
+    const _: () = assert!(RAM_MIB % 2 == 0);
+    const _: () = assert!(
+        RAM_L3_PAGES as u64 * 2 * 1024 * 1024 == USER_RAM_END - RAM_BASE,
+        "ram_l3 candidate geometry diverges from the boot direct-map span"
+    );
+
+    /// Exported boot-linker anchors. The remaining control pages are derived at
+    /// the fixed `entry.S` layout offsets and re-validated, never assumed.
+    #[derive(Clone, Copy)]
+    pub(in super::super) struct BootAnchors {
+        pub(in super::super) low_l1: u64,
+        pub(in super::super) ram_l3: u64,
+        pub(in super::super) ro_end: u64,
+    }
+
+    impl BootAnchors {
+        /// Production constructor reading the fixed boot reservation symbols.
+        /// Host evidence supplies explicit anchors instead (linker selection is
+        /// a seam); this constructor is compile-proven for the native target.
+        pub(in super::super) fn from_linker() -> Self {
+            unsafe extern "C" {
+                static low_l1: u8;
+                static ram_l3: u8;
+                static __window_tables_ro_end: u8;
+            }
+            Self {
+                low_l1: core::ptr::addr_of!(low_l1) as u64,
+                ram_l3: core::ptr::addr_of!(ram_l3) as u64,
+                ro_end: core::ptr::addr_of!(__window_tables_ro_end) as u64,
+            }
+        }
+    }
+
+    /// Every sealed page must be a complete, aligned, distinct page inside the
+    /// static boot reservation, below the ordinary pool. A physical address or
+    /// range alone is never authority; the caller binds the exact boot purpose.
+    fn validate_static_pages(pages: &[u64]) -> Result<(), SvcError> {
+        for (index, &page) in pages.iter().enumerate() {
+            if !page.is_multiple_of(PAGE as u64)
+                || !(RAM_BASE..KERNEL_POOL_END).contains(&page)
+                || page
+                    .checked_add(PAGE as u64)
+                    .is_none_or(|end| end > KERNEL_POOL_END)
+                || pages[..index].contains(&page)
+            {
+                return Err(SvcError::Unauthorized);
+            }
+        }
+        Ok(())
+    }
+
+    /// Derive and validate the five runtime-immutable bootstrap control pages.
+    pub(in super::super) fn boot_pages(anchors: BootAnchors) -> Result<[u64; BOOT_PAGES], SvcError> {
+        let BootAnchors {
+            low_l1,
+            ram_l3,
+            ro_end,
+        } = anchors;
+        let identity_l2 = low_l1.checked_add(PAGE as u64).ok_or(SvcError::Invalid)?;
+        let identity_l3 = low_l1
+            .checked_add(2 * PAGE as u64)
+            .ok_or(SvcError::Invalid)?;
+        let dev_l2 = ram_l3
+            .checked_sub(2 * PAGE as u64)
+            .ok_or(SvcError::Invalid)?;
+        let ram_l2 = ram_l3.checked_sub(PAGE as u64).ok_or(SvcError::Invalid)?;
+        // The device table sits exactly at the end of the boot RO window range;
+        // this cross-check binds the derived layout to the exported reservation.
+        if dev_l2 != ro_end {
+            return Err(SvcError::Unauthorized);
+        }
+        let pages = [low_l1, identity_l2, identity_l3, dev_l2, ram_l2];
+        validate_static_pages(&pages)?;
+        Ok(pages)
+    }
+
+    /// One-way break -> broadcast invalidate -> make RO -> broadcast invalidate
+    /// for a validated static control-page set. The RW preflight is also the
+    /// one-shot guard: an already-sealed (RO) set fails preflight without
+    /// touching any alias. All aliases are preflighted and all RO descriptors
+    /// computed before the first write, so a rejected seal leaves no partial
+    /// state. A post-publish mismatch returns `Stale`; the caller retains the
+    /// obligation and fails closed (panic/fatal is fail-stop, not rollback).
+    pub(in super::super) fn seal_pages<const N: usize>(pages: &[u64; N]) -> Result<(), SvcError> {
+        validate_static_pages(pages)?;
+        let mut readonly = [0u64; N];
+        for (index, &page) in pages.iter().enumerate() {
+            // SAFETY: the caller binds these exact permanent boot/control pages
+            // and excludes concurrent alias writers; both aliases must match.
+            if unsafe { PageAliases::for_page(page).read() } != Some(descriptor(page, true)?) {
+                return Err(SvcError::Unauthorized);
+            }
+            readonly[index] = descriptor(page, false)?;
+        }
+        for &page in pages.iter() {
+            // SAFETY: preflighted above; break every alias before any make.
+            unsafe { PageAliases::for_page(page).write(0) };
+        }
+        tlbi();
+        for (&page, value) in pages.iter().zip(readonly) {
+            // SAFETY: the break completed its broadcast invalidation.
+            unsafe { PageAliases::for_page(page).write(value) };
+        }
+        tlbi();
+        for &page in pages.iter() {
+            // SAFETY: bounded read of the just-published RO alias pair.
+            if unsafe { PageAliases::for_page(page).read() } != Some(descriptor(page, false)?) {
+                return Err(SvcError::Stale);
+            }
+        }
+        Ok(())
+    }
+
+    /// CPU0-only one-shot seal of the bootstrap control pages from explicit
+    /// anchors. Host evidence calls this directly; production uses `BootSeal`.
+    pub(in super::super) fn seal_boot_with_anchors(anchors: BootAnchors) -> Result<(), SvcError> {
+        if cpu::registered_slot() != Some(0) {
+            return Err(SvcError::Unauthorized);
+        }
+        let pages = boot_pages(anchors)?;
+        seal_pages(&pages)
+    }
+
+    /// Production entry: seal the runtime-immutable bootstrap control tables.
+    /// The recommended call site is the post-boot CPU0 control init (outside
+    /// this work package's write surface); until wired it is a compile-proven
+    /// candidate and does not alter any default or existing trial closure.
+    pub(in super::super) struct BootSeal;
+
+    impl BootSeal {
+        pub(in super::super) fn seal() -> Result<(), SvcError> {
+            seal_boot_with_anchors(BootAnchors::from_linker())
+        }
+    }
+
+    /// Derive the three fixed control pages (root/mid/leaf) of one `role_loader`
+    /// role from the exact `TABLES` base. The whole array must stay inside the
+    /// static boot reservation. This is the identity contract the migrated
+    /// `role_loader` write path will use; it grants no ownership by itself.
+    pub(in super::super) fn role_table_pages(
+        tables_pa: u64,
+        role: usize,
+        roles: usize,
+    ) -> Result<[u64; ROLE_TABLE_PAGES], SvcError> {
+        if roles == 0 || role >= roles || !tables_pa.is_multiple_of(PAGE as u64) {
+            return Err(SvcError::Invalid);
+        }
+        let array_bytes = (roles as u64)
+            .checked_mul(ROLE_TABLE_PAGES as u64 * PAGE as u64)
+            .ok_or(SvcError::Invalid)?;
+        let array_end = tables_pa.checked_add(array_bytes).ok_or(SvcError::Invalid)?;
+        if !(RAM_BASE..KERNEL_POOL_END).contains(&tables_pa) || array_end > KERNEL_POOL_END {
+            return Err(SvcError::Unauthorized);
+        }
+        let base = tables_pa
+            .checked_add((role as u64) * (ROLE_TABLE_PAGES as u64 * PAGE as u64))
+            .ok_or(SvcError::Invalid)?;
+        let pages = [
+            base,
+            base + PAGE as u64,
+            base + 2 * PAGE as u64,
+        ];
+        validate_static_pages(&pages)?;
+        Ok(pages)
+    }
+
+    /// Protected single-descriptor edit of one `role_loader` role root through
+    /// the existing static write window. This is the migration target for the
+    /// loader's direct root writes; the caller must hold the exact static
+    /// control-table authority and quiescence (no concurrent stage/restart).
+    ///
+    /// # Safety
+    /// The caller proves the exact `role_loader::TABLES` base, role index and
+    /// live quiescent generation, excludes every concurrent table/alias writer,
+    /// and retains that authority until this returns. The callback obeys the
+    /// `table_window::with_static_entry` contract (no reentry, EL0, blocking or
+    /// untrusted code); every returning path revokes the window.
+    pub(in super::super) unsafe fn with_role_root_entry<R>(
+        tables_pa: u64,
+        role: usize,
+        roles: usize,
+        index: usize,
+        operation: impl FnOnce(&mut Entry<'_>) -> Result<R, SvcError>,
+    ) -> Result<R, SvcError> {
+        let pages = role_table_pages(tables_pa, role, roles)?;
+        // SAFETY: the caller holds the strict static control-table authority
+        // for this exact role root; the window borrows one bounded descriptor.
+        unsafe { table_window::with_static_entry(pages[0], index, operation) }
+    }
+
+    /// Derive and validate the complete direct-map L3 array (`ram_l3`). The
+    /// array starts at the exported `ram_l3` anchor and spans exactly the boot
+    /// `ram_table_count` pages; every page must stay inside the static boot
+    /// reservation below the ordinary pool. A range alone is never authority.
+    pub(in super::super) fn ram_mapping_pages(
+        anchors: BootAnchors,
+    ) -> Result<[u64; RAM_L3_PAGES], SvcError> {
+        let mut pages = [0u64; RAM_L3_PAGES];
+        for (index, slot) in pages.iter_mut().enumerate() {
+            *slot = anchors
+                .ram_l3
+                .checked_add(index as u64 * PAGE as u64)
+                .ok_or(SvcError::Invalid)?;
+        }
+        validate_static_pages(&pages)?;
+        Ok(pages)
+    }
+
+    /// Exact direct-map L3 page and descriptor index for one RAM page. This is
+    /// the identity contract the migrated `direct_leaf`/`PageAliases::write`
+    /// PTE stores will use; it grants no ownership by itself. The derived page
+    /// is re-bound to the validated `ram_l3` array, never assumed from the PA.
+    pub(in super::super) fn ram_mapping_entry(
+        anchors: BootAnchors,
+        physical: u64,
+    ) -> Result<(u64, usize), SvcError> {
+        if !physical.is_multiple_of(PAGE as u64)
+            || !(RAM_BASE..USER_RAM_END).contains(&physical)
+        {
+            return Err(SvcError::Invalid);
+        }
+        let entry = ((physical - RAM_BASE) / PAGE as u64) as usize;
+        let page = anchors
+            .ram_l3
+            .checked_add((entry / ENTRIES) as u64 * PAGE as u64)
+            .ok_or(SvcError::Invalid)?;
+        let array_end = anchors
+            .ram_l3
+            .checked_add(RAM_L3_PAGES as u64 * PAGE as u64)
+            .ok_or(SvcError::Invalid)?;
+        if !(anchors.ram_l3..array_end).contains(&page) {
+            return Err(SvcError::Unauthorized);
+        }
+        Ok((page, entry % ENTRIES))
+    }
+
+    /// Protected single-PTE edit of the direct-map (RAM-mapping) L3 through the
+    /// existing static write window. This is the migration target for the
+    /// `direct_leaf` PTE stores; it is only valid AFTER `seal_ram_mapping` made
+    /// the array RO (the static window requires RO/NX aliases). The caller must
+    /// hold the exact static control-table authority and quiescence.
+    ///
+    /// # Safety
+    /// The caller proves the exact `ram_l3` boot anchor and that the array is
+    /// already sealed, excludes every concurrent table/alias writer, and retains
+    /// that authority until this returns. The callback obeys the
+    /// `table_window::with_static_entry` contract (no reentry, EL0, blocking or
+    /// untrusted code); every returning path revokes the window.
+    pub(in super::super) unsafe fn with_ram_mapping_entry<R>(
+        anchors: BootAnchors,
+        physical: u64,
+        operation: impl FnOnce(&mut Entry<'_>) -> Result<R, SvcError>,
+    ) -> Result<R, SvcError> {
+        let (page, index) = ram_mapping_entry(anchors, physical)?;
+        // SAFETY: the caller holds the strict static control-table authority
+        // for this exact sealed direct-map L3 page; one bounded descriptor.
+        unsafe { table_window::with_static_entry(page, index, operation) }
+    }
+
+    /// CPU0-only one-shot seal of the direct-map L3 array.
+    ///
+    /// ORDERING CONTRACT (registered, not silently resolved): this must be the
+    /// LAST direct-alias PTE write of the boot. Every runtime PTE writer
+    /// (`kernel_address::PageAliases::write`, `role_loader`, `task_vm`
+    /// commit/reclaim/seal, `fixed_tables` staging) must already be migrated to
+    /// `with_ram_mapping_entry`/`with_role_root_entry` before this is enabled,
+    /// because each such store is itself a write into `ram_l3`. Those call sites
+    /// are outside WP-05's write surface, so this stays an unwired compile-proven
+    /// candidate; no default or existing trial closure calls it. The KASLR
+    /// mirror L3 is excluded until that same PTE-write path is migrated.
+    pub(in super::super) fn seal_ram_mapping_with_anchors(
+        anchors: BootAnchors,
+    ) -> Result<(), SvcError> {
+        if cpu::registered_slot() != Some(0) {
+            return Err(SvcError::Unauthorized);
+        }
+        let pages = ram_mapping_pages(anchors)?;
+        seal_pages(&pages)
+    }
+}

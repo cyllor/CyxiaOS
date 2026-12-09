@@ -258,6 +258,14 @@ def negative_controls(raw, paths):
     at = symbol_value_offset(raw, "__boot_phys_file_end", loads)
     reject("bootstrap-exceeds-identity-page", at, struct.pack("<Q", ENTRY + PAGE + 4),
            "physical bootstrap no longer fits")
+    # WP-05 RAM-mapping control table: the direct-map L3 array must stay clear
+    # of the device/RAM-L2 pages that follow the readonly maintenance range.
+    ro_end_at = symbol_value_offset(raw, "__window_tables_ro_end", loads)
+    ro_end, = struct.unpack_from("<Q", raw, ro_end_at)
+    at = symbol_value_offset(raw, "ram_l3", loads)
+    reject("ram-mapping-overlaps-maintenance-reservation", at,
+           struct.pack("<Q", ro_end + PAGE),
+           "maintenance reservation overlaps device/RAM mapping tables")
     if required:
         _, offset = transition_span(raw, loads)
         for name, index, word in (

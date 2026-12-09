@@ -86,7 +86,8 @@
       },
       {
         "path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
-        "sha256": "cf9a19f9509f0b549c53004b49a8c11cc8aeaf624ffd7a717c71b6d7a34b4502"
+        "sha256": "9f3e26c2bf211c207573f065ead0ecc0e6749455148326f92d03805bbddc950e",
+        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-04 bounded ASLR/guard/process-class layout candidates (236f0357). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change."
       },
       {
         "path": "crates/kernel-core/src/frame_meta_v0199.rs",
@@ -106,7 +107,8 @@
       },
       {
         "path": "crates/kernel-core/src/security/linux_vm.rs",
-        "sha256": "fbbd731bf2927350aea81ded113107dc91656158d4d138b7c6ae43f0a8a5afb3"
+        "sha256": "d0f5c854315b55409cec32c459eebbf9cca392f5e3623e7edb2d3b2705a5fb2b",
+        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-06 Linux VM candidate rejection negatives and pending request-id proof (3ff3edb5). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change."
       },
       {
         "path": "crates/kernel-core/src/security/memory.rs",
@@ -114,7 +116,8 @@
       },
       {
         "path": "crates/kernel-core/src/security/memory/browser_layout.rs",
-        "sha256": "e4e16a06bbea8ab3de5bb1a2da77be2c2bc7704ce5f98d5efd9a8928e0553c1a"
+        "sha256": "fb284ba927264729a76ff87292b31087a7f84e2c271e821bf5993bc516e7465c",
+        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-04 bounded ASLR/guard/process-class layout candidates (236f0357). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change."
       },
       {
         "path": "crates/kernel-core/src/security/memory/table_budget.rs",
@@ -122,11 +125,13 @@
       },
       {
         "path": "crates/kernel-core/src/security/memory/virtual_ranges.rs",
-        "sha256": "8af1ff39f815a6f0861e6e54f4962f0cb6cfb3e74c38a6bb153b63c5c4fcfacf"
+        "sha256": "28f3599128346e5aa35a4899bd6bd3a34d4997b4b7e59bd32c31c537c8848ad2",
+        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-04 bounded ASLR/guard/process-class layout candidates (236f0357). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change."
       },
       {
         "path": "crates/kernel-core/src/security/memory/vm_budget.rs",
-        "sha256": "668f6b40a08a10c8a87a94b7e18507e30651fc7023486f9366e4d008e7ea7fb9"
+        "sha256": "843d2080f933e8990b0cd4e651d39e7d42aa764633be1331cd57a20f3b49b560",
+        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-04 bounded ASLR/guard/process-class layout candidates (236f0357). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change."
       },
       {
         "path": "crates/kernel-core/src/security/startup_catalog_v0199.rs",
@@ -138,7 +143,8 @@
       },
       {
         "path": "kernel/Cargo.toml",
-        "sha256": "fa72af395605cd5f91427be14360c19e532fa4ad2e86c14004e244c8c00e32b6"
+        "sha256": "736ae57f5d6d4b827b6e8fc92df9fec356f23821200513b12da1f4d02c6ef71a",
+        "drift_reason": "Rebound 2026-12-09 (WP-01/SG-1): unified integration merges 42f3776b/faa732ee (job-control/openssh lane) added the opt-in features openssh-server, v0303-app-net and v0303-app-net-passive-probe and relocated the optional cyxia-net-transport dependency declaration. No default build closure, VA window, aperture or page-grant change. All 34 bound sources were re-verified byte-for-byte; this was the only drift. Previous digest fa72af395605cd5f91427be14360c19e532fa4ad2e86c14004e244c8c00e32b6 (kernel/Cargo.toml at 04b7abe7). Re-drifted afterwards: WP-05 (5f167506) added the control-table/write-protection migration feature surface; final end-of-integration rebind 2026-12-09 re-verified all 34 bound sources byte-for-byte (7 drifted: 4x WP-04 236f0357, linux_vm.rs WP-06 3ff3edb5, kernel/Cargo.toml + fixed_tables.rs WP-05 5f167506). No default build closure, VA window, aperture or page-grant change."
       },
       {
         "path": "kernel/src/arch/aarch64/copy_window.rs",
@@ -166,7 +172,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs",
-        "sha256": "5311b4bbb1b50f9bf5e18a8b7e5122d20123d755c690da5cf81692964a34fd76"
+        "sha256": "43cbc638a3a3a03ce5220ae672ac013bc00c28ed27079154b676bdb9b7589578",
+        "drift_reason": "Drifted after the WP-01 rebind (ff638446): WP-05 control-table/bootstrap/RAM-mapping write-protection migration candidates and negative fixtures (5f167506). Final end-of-integration rebind 2026-12-09; no default build closure, VA window, aperture or page-grant change."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
