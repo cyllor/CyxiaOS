@@ -19,7 +19,11 @@ impl Process<'_> {
             let candidate = if cookie < 2 {
                 Some((
                     if cookie == 0 { "." } else { ".." },
-                    fs.identity(if cookie == 0 { path } else { path.parent() })?,
+                    fs.identity(if cookie == 0 || path == self.root.path {
+                        path
+                    } else {
+                        path.parent()
+                    })?,
                     4,
                 ))
             } else if cookie < 2 + cyxia_ai_fs::NODES {

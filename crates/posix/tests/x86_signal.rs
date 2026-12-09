@@ -57,7 +57,7 @@ fn restart_eligibility_preserves_abi_and_timed_wait_boundaries() {
         args[1] = operation;
         assert!(!restartable_syscall(ImageAbi::X86_64, 202, args));
     }
-    assert!(!restartable_syscall(ImageAbi::Aarch64, 63, [0; 6]));
+    assert!(restartable_syscall(ImageAbi::Aarch64, 63, [0; 6]));
     use cyxia_posix::signal::{Action, SA_RESTART, SA_RESTORER};
     let action = Action {
         handler: 0x100004,
@@ -65,7 +65,7 @@ fn restart_eligibility_preserves_abi_and_timed_wait_boundaries() {
         restorer: 0x100008,
         mask: 0,
     };
-    assert!(action.validate_for(ImageAbi::Aarch64).is_err());
+    assert!(action.validate_for(ImageAbi::Aarch64).is_ok());
     assert!(
         Action {
             flags: action.flags | 0x20,
@@ -133,7 +133,7 @@ fn x86_signal_frame_roundtrips_actual_register_order_redzone_and_fxsave() {
 }
 
 #[test]
-fn x86_actions_accept_byte_addresses_and_private_signal_frames_accept_call_stack_alignment() {
+fn x86_actions_accept_byte_addresses_and_delivery_requires_call_stack_alignment() {
     use cyxia_posix::{
         ImageAbi,
         signal::{Action, Actions, SA_RESTORER, Signals},
@@ -151,11 +151,18 @@ fn x86_actions_accept_byte_addresses_and_private_signal_frames_accept_call_stack
         .unwrap();
     let mut signals = Signals::new();
     signals.raise(&actions, 10, Info::EMPTY, false).unwrap();
+    assert_eq!(
+        signals.enter_for(&mut actions, 10, 0x3000ff0, ImageAbi::X86_64),
+        Err(cyxia_posix::Errno::Inval)
+    );
+    assert_eq!(signals.pending(), 1 << 9);
+    assert_eq!(signals.mask(), 0);
     signals
-        .enter_for(&mut actions, 10, 0x3000ff8, 0x200000, ImageAbi::X86_64)
+        .enter_for(&mut actions, 10, 0x3000ff8, ImageAbi::X86_64)
         .unwrap();
-    assert_eq!(signals.frame_tls(0x3000ff8).unwrap(), 0x200000);
-    signals.leave(0x3000ff8, 0).unwrap();
+    assert_eq!(signals.pending(), 0);
+    assert_eq!(signals.mask(), 1 << 9);
+    signals.set_mask(0);
 }
 
 #[test]

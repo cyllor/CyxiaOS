@@ -37,8 +37,17 @@ pub(super) struct Thread {
     pub retry_syscall: bool,
     #[cfg(feature = "ported")]
     pub retry_descriptor: Option<(i32, u64)>, // FD + global OFD generation, weak binding
+    // A noncanonical read owns its timer across readiness retries. A real
+    // job-control stop restarts the read's timeout when it resumes.
+    // Neither another thread nor a reused integer FD may inherit that deadline.
+    #[cfg(feature = "ported")]
+    pub pty_read: Option<(i32, u64, cyxia_posix::pty::ReadTimer)>,
     #[cfg(feature = "ported")]
     pub poll_snapshot: super::linux::PollSnapshot,
+    // One interrupted poll owns its original mask until ordinary completion
+    // or a handler frame takes custody. The live Signals mask is temporary.
+    #[cfg(feature = "ported")]
+    pub poll_saved_mask: Option<u64>,
     pub tid: u32,
     pub active: bool,
     pub waiting: Option<Wait>,
@@ -62,7 +71,11 @@ impl Thread {
             #[cfg(feature = "ported")]
             retry_descriptor: None,
             #[cfg(feature = "ported")]
+            pty_read: None,
+            #[cfg(feature = "ported")]
             poll_snapshot: super::linux::PollSnapshot::new(),
+            #[cfg(feature = "ported")]
+            poll_saved_mask: None,
             tid: 0,
             active: false,
             waiting: None,
@@ -81,7 +94,9 @@ impl Thread {
             self.clear_tid = 0;
             self.retry_syscall = false;
             self.retry_descriptor = None;
+            self.pty_read = None;
             self.poll_snapshot.invalidate();
+            self.poll_saved_mask = None;
         }
         self.tid = 0;
         self.active = false;
@@ -91,6 +106,13 @@ impl Thread {
     }
     fn runnable(&self) -> bool {
         self.active && self.waiting.is_none()
+    }
+
+    #[cfg(feature = "ported")]
+    pub(super) fn restore_poll_mask(&mut self) {
+        if let Some(mask) = self.poll_saved_mask.take() {
+            self.signals.set_mask(mask);
+        }
     }
 }
 const _: () = assert!(core::mem::size_of::<Thread>() == 4096);
@@ -157,6 +179,7 @@ pub(super) struct Shared {
     pub dispatch: Option<(u64, cyxia_contracts::DecisionSource)>,
     parked_active: u16,
     pub(super) idle_wait: Option<IdleWait>,
+    pub(super) job: cyxia_posix::process_identity::JobControl,
 }
 #[cfg(feature = "ported")]
 #[repr(C, align(4096))]
@@ -181,6 +204,7 @@ impl Group {
         self.shared.dispatch = None;
         self.shared.parked_active = 0;
         self.shared.idle_wait = None;
+        self.shared.job = cyxia_posix::process_identity::JobControl::new();
     }
     pub const fn new() -> Self {
         Self {
@@ -191,6 +215,7 @@ impl Group {
                 dispatch: None,
                 parked_active: 0,
                 idle_wait: None,
+                job: cyxia_posix::process_identity::JobControl::new(),
             },
             spare: [0; 4096],
         }
@@ -252,6 +277,12 @@ impl Runner {
         }
         #[cfg(feature = "ported")]
         {
+            // A job stop is not an I/O interruption: retain the saved syscall,
+            // FD generation, temporary ppoll mask and every unfinished wait.
+            if self.threads.shared.job.stopped() {
+                self.status.state = UserState::Waiting;
+                return;
+            }
             if self.status.state == UserState::Waiting
                 && self
                     .threads
@@ -268,6 +299,9 @@ impl Runner {
                     .shared
                     .pending
                     .transfer_ready(&mut self.thread.signals, &self.threads.shared.actions);
+                if self.stop_pending_thread(0) {
+                    return;
+                }
             }
             self.wake(0, time, ipc);
             for index in self.threads.parked_slots() {
@@ -276,6 +310,10 @@ impl Runner {
                     .shared
                     .pending
                     .transfer_ready(&mut thread.signals, &self.threads.shared.actions);
+                if self.stop_pending_thread(index + 1) {
+                    return;
+                }
+                let thread = &self.threads.parked[index];
                 if thread.waiting.is_some() {
                     self.wake(index + 1, time, ipc);
                 }
@@ -329,6 +367,10 @@ impl Runner {
         };
     }
     pub(super) fn has_runnable_thread(&self) -> bool {
+        #[cfg(feature = "ported")]
+        if self.threads.shared.job.stopped() {
+            return false;
+        }
         let runnable = self.thread.runnable();
         #[cfg(feature = "ported")]
         let runnable = runnable
@@ -408,6 +450,16 @@ mod linux_threads {
             child_tid: u64,
             attempt: &mut Attempt,
         ) -> Result<u64, Errno> {
+            if self.process.process_creation_denied() {
+                self.status.thread_denials = self.status.thread_denials.saturating_add(1);
+                return Err(Errno::Again);
+            }
+            // The bounded seccomp profile is Process-owned with one live
+            // thread. Do not turn this into an implicit per-process TSYNC or
+            // publish a thread that could execute without its own filter.
+            if self.process.seccomp().no_new_privs() || self.process.seccomp().mode() != 0 {
+                return Err(Errno::Opnotsupp);
+            }
             // Linux ignores obsolete CLONE_DETACHED, which musl 1.2.6 still sets.
             // Process creation, alternate sharing, namespaces, and child-settid
             // are deliberately unsupported rather than silently approximated.
@@ -494,6 +546,8 @@ mod linux_threads {
             self.thread.waiting = None;
             self.thread.retry_syscall = false;
             self.thread.retry_descriptor = None;
+            self.thread.pty_read = None;
+            self.thread.poll_saved_mask = None;
             self.status.thread_count = self.live_threads() as u32;
             if self.status.thread_count == 0 {
                 self.finish(fs, ledger, ipc, UserState::Exited, code);
@@ -520,6 +574,8 @@ mod linux_threads {
                 thread.waiting = None;
                 thread.retry_syscall = false;
                 thread.retry_descriptor = None;
+                thread.pty_read = None;
+                thread.poll_saved_mask = None;
             }
             self.threads.shared.parked_active = 0;
         }
@@ -682,21 +738,24 @@ mod linux_threads {
                 address: 0,
             };
             if number == cyxia_posix::linux_abi::Call::Kill {
-                // Process groups and broadcast delivery have no implementation.
-                // Do not reinterpret kill(0, sig) as a successful self signal.
-                if tid == 0 || (tid as i64) < 0 {
+                let process = tid as i32;
+                if process == -1 {
+                    // All-process broadcast is outside this bounded domain.
                     return Err(Errno::Opnotsupp);
                 }
-                if tid != self.status.pid as u64 {
-                    return self.request_process_signal(tid, signal);
+                if process <= 0 {
+                    let group = if process == 0 {
+                        self.identity.ok_or(Errno::Io)?.getpgid(0)?
+                    } else {
+                        process.checked_neg().ok_or(Errno::Srch)? as u32
+                    };
+                    return self.request_process_group_signal(group, signal);
+                }
+                if process as u32 != self.status.pid {
+                    return self.request_process_signal(process as u64, signal);
                 }
                 if signal != 0 {
-                    self.threads.shared.pending.raise(
-                        &self.threads.shared.actions,
-                        signal,
-                        info,
-                        false,
-                    )?;
+                    self.raise_process_signal(signal, info)?;
                 }
             } else {
                 let index = (0..MAX_THREADS)
@@ -707,6 +766,7 @@ mod linux_threads {
                     .ok_or(Errno::Srch)?;
                 if signal != 0 {
                     self.threads.shared.idle_wait = None;
+                    self.prepare_job_signal(signal);
                     if index == 0 {
                         self.thread.signals.raise(
                             &self.threads.shared.actions,

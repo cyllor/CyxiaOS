@@ -112,7 +112,12 @@ impl<P: Port, const N: usize> TcpSet<'_, P, N> {
     }
 
     fn unapply(&mut self) {
-        self.interface.update_ip_addrs(|ips| ips.clear());
+        self.interface.update_ip_addrs(|ips| {
+            ips.clear();
+            if self.loopback {
+                let _ = ips.push(IpCidr::new(Ipv4Address::new(127, 0, 0, 1).into(), 8));
+            }
+        });
         self.interface.routes_mut().remove_default_ipv4_route();
         self.acquired = None;
         self.dhcp.dns_count = 0;

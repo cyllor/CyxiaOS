@@ -10,6 +10,7 @@ test = false
 bench = false
 
 [features]
+openssh-server = ["ported", "large-memory", "dep:cyxia-net-transport", "cyxia-net-transport/smoltcp", "cyxia-posix/inet-sockets"]
 # V0.20 canonical default: resident AArch64 startup.
 # With no deployment startup authority, it runs trusted read-only diagnostics.
 # The isolated fixed-CPU0 fixture stays reachable via
@@ -219,6 +220,9 @@ abi-trace = []
 large-memory = ["cyxia-posix/large-memory", "cyxia-platform-virt/large-memory"]
 
 [dependencies]
+# Optional single-machine transport for sec-n-native and the explicit OpenSSH
+# compatibility profile. Neither selects rustls/ring in the bare-metal closure.
+cyxia-net-transport = { path = "../crates/net-transport", optional = true }
 cyxia-contracts = { path = "../crates/contracts" }
 cyxia-kernel-core = { path = "../crates/kernel-core" }
 cyxia-control-model = { path = "../crates/control-model" }
@@ -236,10 +240,6 @@ cyxia-driver-virtio = { path = "../crates/driver-virtio" }
 [target.'cfg(target_arch = "aarch64")'.dependencies]
 sha2 = { version = "=0.10.9", default-features = false, optional = true }
 zeroize = { version = "=1.9.2", default-features = false, optional = true }
-# Single-machine native transport (relocated smoltcp stack). Optional; only the
-# sec-n-native feature activates it, and only with the `smoltcp` feature so the
-# EL1 soft-float closure never pulls rustls/ring. See sec-n-native above.
-cyxia-net-transport = { path = "../crates/net-transport", optional = true }
 cyxia-prototype = { path = "../crates/prototype", features = ["hardware-sha256"] }
 cyxia-arch-aarch64 = { path = "../crates/arch-aarch64" }
 cyxia-platform-virt = { path = "../crates/platform-virt" }

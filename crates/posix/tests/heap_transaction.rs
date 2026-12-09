@@ -9,6 +9,75 @@ use cyxia_posix::{
 mod transaction;
 use transaction::Backing;
 
+#[test]
+fn fixed_fork_range_rollback_preserves_parent_holes_and_reclaims_partial_frames() {
+    let mut metadata = [FrameMeta::EMPTY; 8];
+    let mut backing = Pages::new(&mut metadata);
+    let (mut vm, mut batch) = (Vm::new(), PageBatch::new());
+    let mut ledger = BoundedGrantLedger::<16>::new(PageCount(vm::PAGE_COUNT as u32));
+    let mut events = Vec::new();
+    let start = vm::BASE + 12 * 4096;
+    backing.fail_pte = 2;
+    let before = ledger.snapshot();
+    assert_eq!(
+        transaction::allocate_at(
+            &mut vm,
+            &mut batch,
+            &mut ledger,
+            request(3),
+            owner(),
+            3,
+            Some(start),
+            &mut backing,
+            |grant, n| events.push((grant, n)),
+        ),
+        Err(Errno::Io)
+    );
+    assert_eq!(vm.used(), 0);
+    assert_eq!(vm.largest_free_run(), vm::PAGE_COUNT);
+    assert_eq!(ledger.snapshot(), before);
+    assert_eq!(backing.pool.snapshot().used, 0);
+    assert!(backing.frames.iter().all(Option::is_none));
+    assert!(backing.ptes.iter().all(Option::is_none));
+    assert_eq!(events, [(true, 3), (false, 3)]);
+    backing.fail_pte = usize::MAX;
+    transaction::allocate_at(
+        &mut vm,
+        &mut batch,
+        &mut ledger,
+        request(3),
+        owner(),
+        3,
+        Some(start),
+        &mut backing,
+        |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(batch.start(), start);
+    assert_eq!(vm.validate(vm::BASE, 1), Err(Errno::Fault));
+    assert_eq!(vm.validate(start, 3 * 4096), Ok(()));
+    let before = (ledger.snapshot(), backing.pool.snapshot(), backing.stages);
+    assert_eq!(
+        transaction::allocate_at(
+            &mut vm,
+            &mut batch,
+            &mut ledger,
+            request(1),
+            owner(),
+            1,
+            Some(start),
+            &mut backing,
+            |_, _| {},
+        ),
+        Err(Errno::Busy)
+    );
+    assert_eq!(
+        (ledger.snapshot(), backing.pool.snapshot(), backing.stages),
+        before
+    );
+    assert_eq!(vm.used(), 3);
+}
+
 fn owner() -> Owner {
     Owner {
         task: TaskId::new(7).unwrap(),
@@ -41,6 +110,7 @@ struct Pages<'a> {
     stages: usize,
     fail_pte: usize,
     preserved_ptes: usize,
+    fail_release: bool,
 }
 impl<'a> Pages<'a> {
     fn new(metadata: &'a mut [FrameMeta]) -> Self {
@@ -61,6 +131,7 @@ impl<'a> Pages<'a> {
             stages: 0,
             fail_pte: usize::MAX,
             preserved_ptes: 0,
+            fail_release: false,
         }
     }
 }
@@ -93,6 +164,9 @@ impl Backing for Pages<'_> {
             self.preserved_ptes,
             "remove every new PTE before releasing any backing"
         );
+        if self.fail_release {
+            return Err(Errno::Io);
+        }
         if let Some(frame) = self.frames[page.slot] {
             self.pool.begin_revoke(frame, owner().task).unwrap();
             self.zero.zero(frame.address()).unwrap();
@@ -103,6 +177,39 @@ impl Backing for Pages<'_> {
         }
         Ok(())
     }
+}
+
+#[test]
+fn reclamation_failure_cannot_return_an_errno_that_discards_uncharged_custody() {
+    let mut metadata = [FrameMeta::EMPTY; 8];
+    let mut backing = Pages::new(&mut metadata);
+    backing.fail_pte = 2;
+    backing.fail_release = true;
+    let (mut vm, mut batch) = (Vm::new(), PageBatch::new());
+    let mut ledger = BoundedGrantLedger::<16>::new(PageCount(vm::PAGE_COUNT as u32));
+    let mut events = Vec::new();
+    let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = transaction::allocate_at(
+            &mut vm,
+            &mut batch,
+            &mut ledger,
+            request(3),
+            owner(),
+            3,
+            Some(vm::BASE + 5 * 4096),
+            &mut backing,
+            |grant, n| events.push((grant, n)),
+        );
+    }));
+    assert!(
+        stopped.is_err(),
+        "unknown reclamation must never look like recoverable OOM"
+    );
+    assert_eq!(vm.used(), 3);
+    assert_eq!(ledger.snapshot().in_use, 3);
+    assert_eq!(backing.pool.snapshot().used, 2);
+    assert!(backing.ptes.iter().all(Option::is_none));
+    assert_eq!(events, [(true, 3)], "no fabricated completed release");
 }
 
 #[test]

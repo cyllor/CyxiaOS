@@ -112,6 +112,10 @@ impl Runner {
                 return None;
             }
         }
+        #[cfg(feature = "ported")]
+        if self.threads.shared.job.stopped() {
+            return None;
+        }
         if self.prepare_space().is_err() {
             self.finish(fs, ledger, ipc, UserState::Fault, 139);
             return None;
@@ -139,6 +143,10 @@ impl Runner {
                 deadline_ns: 0,
                 #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
                 allow_local_clock: self.linux
+                    // A local completion bypasses Runner::syscall. Restricted
+                    // processes must return through its protected raw filter.
+                    && !self.process.seccomp().no_new_privs()
+                    && self.process.seccomp().mode() == 0
                     && !self.thread.retry_syscall
                     && self.thread.retry_descriptor.is_none(),
             },
@@ -263,6 +271,8 @@ impl Supervisor {
                 // permanently oldest candidate and CPU0 never rotates.
                 runner.thread.ready_since = now();
                 self.report_dispatch(choice.index, out);
+                #[cfg(feature = "ported")]
+                self.refresh_job_control(true);
             }
             return;
         }
@@ -291,6 +301,8 @@ impl Supervisor {
             } else {
                 ai::record(AiDomain::CpuProcess, |c| c.cancelled());
                 self.report_dispatch(choice.index, out);
+                #[cfg(feature = "ported")]
+                self.refresh_job_control(true);
             }
         }
         // Publication starts only after every root and signal frame is complete.
@@ -439,6 +451,8 @@ impl Supervisor {
             outcomes[index] = Some((exit, entered, elapsed));
         }
         // Restore every runner before a completion can address another process.
+        #[cfg(feature = "ported")]
+        self.refresh_job_control(true);
         for index in 0..PHASE_SLOTS {
             let Some(choice) = choices[index] else {
                 continue;
@@ -456,6 +470,8 @@ impl Supervisor {
             );
             runner.record_selection(choice, entered);
             self.report_dispatch(choice.index, out);
+            #[cfg(feature = "ported")]
+            self.refresh_job_control(true);
         }
     }
 }

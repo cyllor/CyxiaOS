@@ -31,6 +31,7 @@ const MAX_GENERATION: u64 = u64::MAX >> SLOT_BITS;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Released {
     Socket { owner: u32, handle: u64 },
+    InetSocket { owner: u32, handle: u64 },
     Pipe { owner: u32, handle: u64 },
     Pty { owner: u32, handle: u64 },
     Memfd { handle: u64 },
@@ -275,6 +276,30 @@ impl OpenDescriptions {
         table.entries[handle.slot].references = references;
         Ok(())
     }
+    /// Acquire one ordinary FD reference per entry, including duplicate aliases.
+    /// The serialized supervisor must not publish the new table before this
+    /// succeeds. Validation and all increments share one borrow: a stale handle
+    /// or any cumulative alias overflow leaves every old reference unchanged.
+    /// Work and scratch space are bounded by OPEN_MAX and CAPACITY respectively.
+    pub(crate) fn retain_many(&self, handles: &[Option<Handle>]) -> Result<(), Errno> {
+        if handles.len() > super::OPEN_MAX {
+            return Err(Errno::Inval);
+        }
+        let mut table = self.inner.borrow_mut();
+        let mut additions = [0u16; CAPACITY];
+        for handle in handles.iter().flatten() {
+            let entry = table.entry(*handle)?;
+            let count = additions[handle.slot]
+                .checked_add(1)
+                .ok_or(Errno::Overflow)?;
+            entry.references.checked_add(count).ok_or(Errno::Overflow)?;
+            additions[handle.slot] = count;
+        }
+        for (entry, count) in table.entries.iter_mut().zip(additions) {
+            entry.references += count;
+        }
+        Ok(())
+    }
     /// Weak watches do not count as references, and are removed only on actual
     /// OFD final release (or explicit DEL / destruction of their epoll instance).
     pub(crate) fn release(
@@ -347,6 +372,7 @@ impl OpenDescriptions {
         let owner = entry.owner;
         Ok(match description.object {
             Object::Socket(handle) => Some(Released::Socket { owner, handle }),
+            Object::InetSocket(handle) => Some(Released::InetSocket { owner, handle }),
             Object::Pipe(handle) => Some(Released::Pipe { owner, handle }),
             Object::Pty(handle) => Some(Released::Pty { owner, handle }),
             Object::Memfd(handle) => Some(Released::Memfd { handle }),
@@ -378,6 +404,23 @@ mod tests {
     };
     use cyxia_ai_fs::FileSystem;
     struct Sink;
+    #[test]
+    fn retain_many_checks_late_stale_handles_before_any_reference_changes() {
+        let objects = OpenDescriptions::new();
+        let mut process = Process::new(&objects, 10).unwrap();
+        let first = process.description(0).unwrap();
+        let mut stale = process.description(2).unwrap();
+        stale.generation += 1;
+        let before = objects.snapshot();
+        assert_eq!(
+            objects.retain_many(&[Some(first), None, Some(stale)]),
+            Err(Errno::Badf)
+        );
+        assert_eq!(objects.snapshot(), before);
+        let mut fs = FileSystem::new();
+        process.close_all(&mut fs).unwrap();
+    }
+
     #[test]
     fn retry_identities_separate_every_actual_slot_and_generation_boundary() {
         let mut seen = [0u64; CAPACITY * 3];

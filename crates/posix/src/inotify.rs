@@ -304,9 +304,7 @@ impl Process<'_> {
         if mask & ONLYDIR != 0 && stat.kind != Kind::Directory {
             return Err(Errno::Notdir);
         }
-        if stat.mode & 0o400 == 0 {
-            return Err(Errno::Access);
-        }
+        self.check_entry_access(&stat, 4, false)?;
         let inode = fs.identity(path)?;
         let mut table = self.objects.inner.borrow_mut();
         let instance = &mut table.inotifies[index];

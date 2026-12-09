@@ -8,6 +8,7 @@
 //! implemented. Check/register/wake for poll must be serialized by the kernel.
 use crate::{
     Errno,
+    credentials::{Credentials, PeerCredentials},
     epoll::{HUP, IN, OUT, RDHUP},
 };
 
@@ -116,6 +117,8 @@ struct Binding {
     target: Option<Handle>,
     inode: u64,
     mode: u16,
+    uid: u32,
+    gid: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -167,6 +170,7 @@ enum Kind {
 struct Endpoint {
     owner: u32,
     actor: u32,
+    credentials: PeerCredentials,
     bound: bool,
     name: Option<Pathname>,
     kind: Kind,
@@ -286,17 +290,17 @@ impl Stream {
 }
 struct Connection {
     names: [Option<Pathname>; 2],
-    owners: [u32; 2],
+    credentials: [PeerCredentials; 2],
     open: [bool; 2],
     read_shutdown: [bool; 2],
     write_shutdown: [bool; 2],
     incoming: [Stream; 2],
 }
 impl Connection {
-    const fn new(names: [Option<Pathname>; 2], owners: [u32; 2]) -> Self {
+    const fn new(names: [Option<Pathname>; 2], credentials: [PeerCredentials; 2]) -> Self {
         Self {
             names,
-            owners,
+            credentials,
             open: [true; 2],
             read_shutdown: [false; 2],
             write_shutdown: [false; 2],
@@ -442,7 +446,14 @@ impl UnixSockets {
 
     /// Allocate one unbound endpoint after the kernel's admission decision.
     pub fn socket(&mut self, owner: u32) -> Result<Handle, Errno> {
-        if owner == 0 {
+        self.socket_with_credentials(owner, Credentials::root().peer(owner))
+    }
+    pub fn socket_with_credentials(
+        &mut self,
+        owner: u32,
+        credentials: PeerCredentials,
+    ) -> Result<Handle, Errno> {
+        if owner == 0 || credentials.pid == 0 {
             return Err(Errno::Inval);
         }
         let slot = self.free_endpoint(None)?;
@@ -451,7 +462,8 @@ impl UnixSockets {
             handle,
             Endpoint {
                 owner,
-                actor: owner,
+                actor: credentials.pid,
+                credentials,
                 bound: false,
                 name: None,
                 kind: Kind::Unconnected,
@@ -462,20 +474,28 @@ impl UnixSockets {
 
     /// Allocate two same-owner endpoints and a connection, or change nothing.
     pub fn socketpair(&mut self, owner: u32) -> Result<[Handle; 2], Errno> {
-        if owner == 0 {
+        self.socketpair_with_credentials(owner, Credentials::root().peer(owner))
+    }
+    pub fn socketpair_with_credentials(
+        &mut self,
+        owner: u32,
+        credentials: PeerCredentials,
+    ) -> Result<[Handle; 2], Errno> {
+        if owner == 0 || credentials.pid == 0 {
             return Err(Errno::Inval);
         }
         let a = self.free_endpoint(None)?;
         let b = self.free_endpoint(Some(a))?;
         let connection = self.free_connection()?;
         let handles = [self.fresh_handle(a)?, self.fresh_handle(b)?];
-        self.connections[connection] = Some(Connection::new([None; 2], [owner; 2]));
+        self.connections[connection] = Some(Connection::new([None; 2], [credentials; 2]));
         for (side, handle) in handles.iter().enumerate() {
             self.install(
                 *handle,
                 Endpoint {
                     owner,
-                    actor: owner,
+                    actor: credentials.pid,
+                    credentials,
                     bound: false,
                     name: None,
                     kind: Kind::Connected { connection, side },
@@ -497,6 +517,20 @@ impl UnixSockets {
         path: &[u8],
         umask: u16,
     ) -> Result<(), Errno> {
+        self.bind_owned(owner, handle, path, umask, 0, 0)
+    }
+    pub fn bind_owned(
+        &mut self,
+        owner: u32,
+        handle: Handle,
+        path: &[u8],
+        umask: u16,
+        uid: u32,
+        gid: u32,
+    ) -> Result<(), Errno> {
+        if uid == u32::MAX || gid == u32::MAX {
+            return Err(Errno::Inval);
+        }
         let mut endpoint = self.owned(owner, handle)?;
         if endpoint.bound || !matches!(endpoint.kind, Kind::Unconnected) {
             return Err(Errno::Inval);
@@ -519,6 +553,8 @@ impl UnixSockets {
             target: Some(handle),
             inode: PATHNAME_INODE_TAG | handle.raw(),
             mode: 0o777 & !umask,
+            uid,
+            gid,
         });
         endpoint.bound = true;
         endpoint.name = Some(path);
@@ -547,11 +583,14 @@ impl UnixSockets {
             size: 0,
             mode: 0o140000 | u32::from(binding.mode),
             links: 1,
+
+            uid: binding.uid,
+            gid: binding.gid,
         })
     }
 
-    /// All filesystem objects currently have UID 0. The kernel authenticates
-    /// that domain and path traversal; this mechanism stores the actual mode.
+    /// The kernel authenticates stored ownership and path traversal before
+    /// this raw metadata mechanism is called.
     pub fn pathname_chmod(&mut self, path: &[u8], mode: u16) -> Result<(), Errno> {
         if path == b"/" {
             return Err(Errno::Noent);
@@ -583,6 +622,16 @@ impl UnixSockets {
         backlog: usize,
         actor: u32,
     ) -> Result<(), Errno> {
+        self.listen_with_credentials(owner, handle, backlog, Credentials::root().peer(actor))
+    }
+    pub fn listen_with_credentials(
+        &mut self,
+        owner: u32,
+        handle: Handle,
+        backlog: usize,
+        credentials: PeerCredentials,
+    ) -> Result<(), Errno> {
+        let actor = credentials.pid;
         if actor == 0 {
             return Err(Errno::Inval);
         }
@@ -602,6 +651,7 @@ impl UnixSockets {
             _ => return Err(Errno::Inval),
         };
         endpoint.actor = actor;
+        endpoint.credentials = credentials;
         self.endpoints[handle.slot()].endpoint = Some(endpoint);
         Ok(())
     }
@@ -619,6 +669,16 @@ impl UnixSockets {
         path: &[u8],
         actor: u32,
     ) -> Result<(), Errno> {
+        self.connect_with_credentials(owner, handle, path, actor, &Credentials::native_root())
+    }
+    pub fn connect_with_credentials(
+        &mut self,
+        owner: u32,
+        handle: Handle,
+        path: &[u8],
+        actor: u32,
+        credentials: &Credentials,
+    ) -> Result<(), Errno> {
         if actor == 0 {
             return Err(Errno::Inval);
         }
@@ -635,9 +695,11 @@ impl UnixSockets {
             .flatten()
             .find(|binding| binding.path == path)
             .ok_or(Errno::Noent)?;
-        // Match the implemented file domain's UID 0 owner-bit policy. PID
-        // capability ownership is separate from filesystem user credentials.
-        if path.bytes[0] != 0 && binding.mode & 0o200 == 0 {
+        // Abstract addresses have no DAC; native endpoint authority remains
+        // separate from the credentials that authorize a pathname connection.
+        if path.bytes[0] != 0
+            && !credentials.allows(binding.uid, binding.gid, binding.mode, 2, false, false)
+        {
             return Err(Errno::Access);
         }
         let listener_handle = binding.target.ok_or(Errno::Connrefused)?;
@@ -660,13 +722,14 @@ impl UnixSockets {
         // All validation/admission-capacity failures precede this commit.
         self.connections[connection] = Some(Connection::new(
             [client.name, listener.name],
-            [actor, listener.actor],
+            [credentials.peer(actor), listener.credentials],
         ));
         self.install(
             server_handle,
             Endpoint {
                 owner: listener.owner,
                 actor: listener.actor,
+                credentials: listener.credentials,
                 bound: false,
                 name: listener.name,
                 kind: Kind::PendingAccept {
@@ -741,7 +804,37 @@ impl UnixSockets {
     }
     pub fn peer_owner(&self, owner: u32, handle: Handle) -> Result<u32, Errno> {
         let (slot, side) = self.stream(owner, handle)?;
-        Ok(self.connections[slot].as_ref().ok_or(Errno::Badf)?.owners[side ^ 1])
+        Ok(self.connections[slot]
+            .as_ref()
+            .ok_or(Errno::Badf)?
+            .credentials[side ^ 1]
+            .pid)
+    }
+
+    pub fn peer_credentials(&self, owner: u32, handle: Handle) -> Result<PeerCredentials, Errno> {
+        let (slot, side) = self.stream(owner, handle)?;
+        Ok(self.connections[slot]
+            .as_ref()
+            .ok_or(Errno::Badf)?
+            .credentials[side ^ 1])
+    }
+    pub fn pathname_chown(&mut self, path: &[u8], uid: u32, gid: u32) -> Result<(), Errno> {
+        if uid == u32::MAX || gid == u32::MAX {
+            return Err(Errno::Inval);
+        }
+        let path = Pathname::parse(path)?;
+        if path.bytes[0] == 0 {
+            return Err(Errno::Noent);
+        }
+        let binding = self
+            .bindings
+            .iter_mut()
+            .flatten()
+            .find(|binding| binding.path == path)
+            .ok_or(Errno::Noent)?;
+        binding.uid = uid;
+        binding.gid = gid;
+        Ok(())
     }
 
     /// Legacy byte-only API refuses to discard attached references. Kernel

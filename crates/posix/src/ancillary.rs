@@ -120,8 +120,10 @@ impl Process<'_> {
                 object,
                 Object::File(_)
                     | Object::Socket(_)
+                    | Object::InetSocket(_)
                     | Object::ReadOnly(..)
                     | Object::Pipe(_)
+                    | Object::Pty(_)
                     | Object::Event { .. }
                     | Object::Memfd(_)
                     | Object::Inotify(_)
@@ -133,6 +135,7 @@ impl Process<'_> {
     }
     /// Validate the entire list before reserving any reference. Duplicate FDs
     /// intentionally reserve duplicate references and yield distinct received FDs.
+    /// PTYs retain the same OFD/backend owner; transfer never reopens an endpoint.
     pub fn stage_rights(&self, descriptors: &[i32]) -> Result<Ticket, Errno> {
         self.validate_rights(descriptors)?;
         let capacity = self.objects.rights_capacity();
@@ -387,10 +390,9 @@ mod tests {
         let event = p.eventfd(1, 0).unwrap();
         let timer = p.timerfd_create(1, 0).unwrap();
         let ep = p.epoll_create(0).unwrap();
-        let pty = p.install_pty(123, 0).unwrap();
         let dir = p.open(&mut fs, "/", crate::O_DIRECTORY, 0).unwrap();
         let before = objects.snapshot();
-        for unsupported in [0, timer, ep, pty, dir] {
+        for unsupported in [0, timer, ep, dir] {
             assert_eq!(p.stage_rights(&[event, unsupported]), Err(Errno::Nosys));
             assert_eq!(objects.snapshot(), before);
         }

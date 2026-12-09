@@ -1,0 +1,15 @@
+OpenSSH 10.6p2: include the POSIX disabled-terminal-character definition.
+
+musl exposes _POSIX_VDISABLE in <unistd.h>. Include it explicitly so the
+existing SSH special-character encode/decode branches use that definition.
+
+--- a/ttymodes.c
++++ b/ttymodes.c
+@@ -51,6 +51,7 @@
+ #include <string.h>
+ #include <termios.h>
+ #include <stdarg.h>
++#include <unistd.h>
+ 
+ #include "packet.h"
+ #include "log.h"

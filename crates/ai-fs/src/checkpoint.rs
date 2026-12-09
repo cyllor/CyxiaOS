@@ -4,7 +4,9 @@ use super::{Error, FILE_BYTES, FileSystem, Kind, NODES, Node, PATH_BYTES, Path, 
 
 const HEADER: usize = 32;
 const RECORD: usize = 16 + PATH_BYTES;
-pub const MAX_BYTES: usize = HEADER + NODES * RECORD + RETAINED_BYTES;
+const OWNED_HEADER: usize = 48;
+const OWNED_RECORD: usize = RECORD + 8;
+pub const MAX_BYTES: usize = OWNED_HEADER + NODES * OWNED_RECORD + RETAINED_BYTES;
 const MAGIC: &[u8; 8] = b"CYXRAM01";
 
 #[derive(Clone, Copy)]
@@ -12,6 +14,8 @@ struct Entry {
     path: Path,
     kind: Kind,
     mode: u16,
+    uid: u32,
+    gid: u32,
     serial: u64,
     data: usize,
     len: usize,
@@ -21,6 +25,8 @@ impl Entry {
         path: Path::ROOT,
         kind: Kind::File,
         mode: 0,
+        uid: 0,
+        gid: 0,
         serial: 0,
         data: 0,
         len: 0,
@@ -52,34 +58,51 @@ impl FileSystem {
         {
             return Err(Error::Exhausted);
         }
-        let length = HEADER
+        // v1/v2 retain their exact historical wire bytes when all ownership
+        // is root:root and root metadata has the default value. v3 carries
+        // root metadata and per-inode UID/GID; absent old IDs mean root:root.
+        let owned = self.root_uid != 0
+            || self.root_gid != 0
+            || self.root_mode != 0o755
+            || self
+                .nodes
+                .iter()
+                .any(|n| n.used && n.linked && (n.uid != 0 || n.gid != 0));
+        let version = if owned {
+            3u32
+        } else if self
+            .nodes
+            .iter()
+            .any(|n| n.used && n.linked && n.kind == Kind::Symlink)
+        {
+            2
+        } else {
+            1
+        };
+        let header = if owned { OWNED_HEADER } else { HEADER };
+        let record = if owned { OWNED_RECORD } else { RECORD };
+        let length = header
             + self
                 .nodes
                 .iter()
                 .filter(|n| n.used && n.linked)
-                .map(|n| RECORD + n.len)
+                .map(|n| record + n.len)
                 .sum::<usize>();
         if output.len() < length || length > MAX_BYTES {
             return Err(Error::TooLarge);
         }
         let count = self.nodes.iter().filter(|n| n.used && n.linked).count();
-        // Preserve the original encoding for ordinary file-only snapshots.
-        // Version 2 adds kind 3, whose payload is the exact link target bytes.
-        let version = if self
-            .nodes
-            .iter()
-            .any(|n| n.used && n.linked && n.kind == Kind::Symlink)
-        {
-            2u32
-        } else {
-            1u32
-        };
         output[..8].copy_from_slice(MAGIC);
         output[8..12].copy_from_slice(&version.to_le_bytes());
         output[12..16].copy_from_slice(&(count as u32).to_le_bytes());
         output[16..24].copy_from_slice(&self.revision.to_le_bytes());
-        output[24..HEADER].fill(0);
-        let mut at = HEADER;
+        output[24..header].fill(0);
+        if owned {
+            output[24..28].copy_from_slice(&self.root_uid.to_le_bytes());
+            output[28..32].copy_from_slice(&self.root_gid.to_le_bytes());
+            output[32..34].copy_from_slice(&self.root_mode.to_le_bytes());
+        }
+        let mut at = header;
         for n in self.nodes.iter().filter(|n| n.used && n.linked) {
             output[at] = match n.kind {
                 Kind::File => 1,
@@ -93,8 +116,12 @@ impl FileSystem {
             let path_end = at + 16 + n.path.len;
             output[at + 16..path_end].copy_from_slice(n.path.as_str().as_bytes());
             output[path_end..at + RECORD].fill(0);
-            output[at + RECORD..at + RECORD + n.len].copy_from_slice(&n.data[..n.len]);
-            at += RECORD + n.len;
+            if owned {
+                output[at + RECORD..at + RECORD + 4].copy_from_slice(&n.uid.to_le_bytes());
+                output[at + RECORD + 4..at + record].copy_from_slice(&n.gid.to_le_bytes());
+            }
+            output[at + record..at + record + n.len].copy_from_slice(&n.data[..n.len]);
+            at += record + n.len;
         }
         Ok(length)
     }
@@ -107,31 +134,47 @@ impl FileSystem {
         if self.nodes.iter().any(|n| n.used) {
             return Err(Error::Exists);
         }
-        if input.len() < HEADER
-            || input.len() > MAX_BYTES
-            || &input[..8] != MAGIC
-            || input[24..32].iter().any(|b| *b != 0)
-        {
+        if input.len() < HEADER || input.len() > MAX_BYTES || &input[..8] != MAGIC {
             return Err(Error::InvalidPath);
         }
         let version = u32::from_le_bytes(input[8..12].try_into().unwrap());
-        if !matches!(version, 1 | 2) {
+        if !matches!(version, 1 | 2 | 3) {
             return Err(Error::InvalidPath);
         }
+        let header = if version == 3 { OWNED_HEADER } else { HEADER };
+        let record_size = if version == 3 { OWNED_RECORD } else { RECORD };
+        if input.len() < header {
+            return Err(Error::InvalidPath);
+        }
+        let (root_uid, root_gid, root_mode) = if version == 3 {
+            let uid = u32::from_le_bytes(input[24..28].try_into().unwrap());
+            let gid = u32::from_le_bytes(input[28..32].try_into().unwrap());
+            let mode = u16::from_le_bytes(input[32..34].try_into().unwrap());
+            Self::validate_owner(uid, gid)?;
+            if mode & !0o7777 != 0 || input[34..header].iter().any(|b| *b != 0) {
+                return Err(Error::InvalidPath);
+            }
+            (uid, gid, mode)
+        } else {
+            if input[24..header].iter().any(|b| *b != 0) {
+                return Err(Error::InvalidPath);
+            }
+            (0, 0, 0o755)
+        };
         let count = u32::from_le_bytes(input[12..16].try_into().unwrap()) as usize;
         let revision = u64::from_le_bytes(input[16..24].try_into().unwrap());
         if count > NODES || revision == 0 {
             return Err(Error::InvalidPath);
         }
         let mut entries = [Entry::EMPTY; NODES];
-        let mut at = HEADER;
+        let mut at = header;
         let mut retained = 0usize;
         for i in 0..count {
-            let record = input.get(at..at + RECORD).ok_or(Error::InvalidPath)?;
+            let record = input.get(at..at + record_size).ok_or(Error::InvalidPath)?;
             let kind = match record[0] {
                 1 => Kind::File,
                 2 => Kind::Directory,
-                3 if version == 2 => Kind::Symlink,
+                3 if version >= 2 => Kind::Symlink,
                 _ => return Err(Error::InvalidPath),
             };
             let path_len = record[1] as usize;
@@ -159,7 +202,15 @@ impl FileSystem {
             {
                 return Err(Error::InvalidPath);
             }
-            let data = at + RECORD;
+            let (uid, gid) = if version == 3 {
+                let uid = u32::from_le_bytes(record[RECORD..RECORD + 4].try_into().unwrap());
+                let gid = u32::from_le_bytes(record[RECORD + 4..record_size].try_into().unwrap());
+                Self::validate_owner(uid, gid)?;
+                (uid, gid)
+            } else {
+                (0, 0)
+            };
+            let data = at + record_size;
             let payload = input.get(data..data + len).ok_or(Error::InvalidPath)?;
             retained = retained.checked_add(len).ok_or(Error::InvalidPath)?;
             if retained > RETAINED_BYTES {
@@ -173,6 +224,8 @@ impl FileSystem {
                 path,
                 kind,
                 mode,
+                uid,
+                gid,
                 serial,
                 data,
                 len,
@@ -209,11 +262,16 @@ impl FileSystem {
                 linked: true,
                 serial: e.serial,
                 mode: e.mode,
+                uid: e.uid,
+                gid: e.gid,
                 len: e.len,
                 ..Node::EMPTY
             };
             node.data[..e.len].copy_from_slice(&input[e.data..e.data + e.len]);
         }
+        self.root_uid = root_uid;
+        self.root_gid = root_gid;
+        self.root_mode = root_mode;
         self.revision = revision;
         self.snapshot_generation = None;
         self.changes = super::events::Journal::new();

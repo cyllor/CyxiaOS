@@ -14,6 +14,21 @@ pub fn encode_timespec(ns: u64) -> [u8; 16] {
     bytes
 }
 
+/// rt_sigpending returns blocked pending signals for the calling thread,
+/// including process-directed signals still waiting in the shared queue.
+/// Neither queue is consumed; other threads' private queues are not inputs.
+/// Both admitted Linux ABIs use an eight-byte kernel sigset_t.
+pub fn encode_sigpending(
+    thread: &crate::signal::Signals,
+    process: &crate::signal::Signals,
+    set_size: u64,
+) -> Result<[u8; 8], Errno> {
+    if set_size != 8 {
+        return Err(Errno::Inval);
+    }
+    Ok(((thread.pending() | process.pending()) & thread.mask()).to_le_bytes())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Call {
     Readlinkat,
@@ -24,6 +39,23 @@ pub enum Call {
     Bind,
     Brk,
     Chdir,
+    Chroot,
+    Fchdir,
+    Fchown,
+    Fchownat,
+    Faccessat2,
+    Fchmodat2,
+    Getgroups,
+    Setgroups,
+    Setuid,
+    Setgid,
+    Setreuid,
+    Setregid,
+    Setresuid,
+    Setresgid,
+    Setfsuid,
+    Setfsgid,
+    Setrlimit,
     ClockGetres,
     ClockGettime,
     ClockNanosleep,
@@ -37,6 +69,7 @@ pub enum Call {
     EpollCtl,
     EpollPwait,
     Eventfd2,
+    Execve,
     Exit,
     ExitGroup,
     Faccessat,
@@ -45,6 +78,7 @@ pub enum Call {
     Fcntl,
     Fdatasync,
     Flock,
+    Fork,
     Fstat,
     Fsync,
     Ftruncate,
@@ -54,6 +88,7 @@ pub enum Call {
     Getegid,
     Geteuid,
     Getgid,
+    Getitimer,
     Getpeername,
     Getpgid,
     Getpid,
@@ -96,6 +131,7 @@ pub enum Call {
     Renameat,
     Renameat2,
     RtSigaction,
+    RtSigpending,
     RtSigprocmask,
     RtSigreturn,
     SchedYield,
@@ -103,6 +139,8 @@ pub enum Call {
     Sendto,
     SetTidAddress,
     Setpgid,
+    Setsid,
+    Setitimer,
     Setsockopt,
     Shutdown,
     Sigaltstack,
@@ -196,6 +234,17 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
                 args = [at, args[0], args[1], 0, 0, 0];
                 Some(Call::Fchmodat)
             }
+            92 | 94 => {
+                args = [
+                    at,
+                    args[0],
+                    args[1],
+                    args[2],
+                    if number == 94 { 0x100 } else { 0 },
+                    0,
+                ];
+                Some(Call::Fchownat)
+            }
             213 => {
                 // Legacy epoll_create takes a signed C int, not a u64 size.
                 if (args[0] as i32) <= 0 {
@@ -248,6 +297,10 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             46 => Call::Ftruncate,
             48 => Call::Faccessat,
             49 => Call::Chdir,
+            50 => Call::Fchdir,
+            51 => Call::Chroot,
+            54 => Call::Fchownat,
+            55 => Call::Fchown,
             52 => Call::Fchmod,
             53 => Call::Fchmodat,
             56 => Call::Openat,
@@ -275,6 +328,8 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             96 => Call::SetTidAddress,
             98 => Call::Futex,
             101 => Call::Nanosleep,
+            102 => Call::Getitimer,
+            103 => Call::Setitimer,
             113 => Call::ClockGettime,
             114 => Call::ClockGetres,
             115 => Call::ClockNanosleep,
@@ -285,12 +340,25 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             132 => Call::Sigaltstack,
             134 => Call::RtSigaction,
             135 => Call::RtSigprocmask,
+            136 => Call::RtSigpending,
             139 => Call::RtSigreturn,
+            143 => Call::Setregid,
+            144 => Call::Setgid,
+            145 => Call::Setreuid,
+            146 => Call::Setuid,
+            147 => Call::Setresuid,
+            149 => Call::Setresgid,
+            151 => Call::Setfsuid,
+            152 => Call::Setfsgid,
+            158 => Call::Getgroups,
+            159 => Call::Setgroups,
+            164 => Call::Setrlimit,
             148 => Call::Getresuid,
             150 => Call::Getresgid,
             154 => Call::Setpgid,
             155 => Call::Getpgid,
             156 => Call::Getsid,
+            157 => Call::Setsid,
             160 => Call::Uname,
             163 => Call::Getrlimit,
             166 => Call::Umask,
@@ -320,6 +388,7 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             214 => Call::Brk,
             215 => Call::Munmap,
             220 => Call::Clone,
+            221 => Call::Execve,
             222 => Call::Mmap,
             226 => Call::Mprotect,
             242 => Call::Accept4,
@@ -328,6 +397,8 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             276 => Call::Renameat2,
             278 => Call::Getrandom,
             279 => Call::MemfdCreate,
+            439 => Call::Faccessat2,
+            452 => Call::Fchmodat2,
             _ => return Err(Errno::Nosys),
         },
         ImageAbi::X86_64 => match number {
@@ -353,6 +424,8 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             32 => Call::Dup,
             33 => Call::Dup2,
             35 => Call::Nanosleep,
+            36 => Call::Getitimer,
+            38 => Call::Setitimer,
             39 => Call::Getpid,
             41 => Call::Socket,
             42 => Call::Connect,
@@ -370,6 +443,8 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             54 => Call::Setsockopt,
             55 => Call::Getsockopt,
             56 => Call::Clone,
+            57 => Call::Fork,
+            59 => Call::Execve,
             60 => Call::Exit,
             61 => Call::Wait4,
             62 => Call::Kill,
@@ -381,6 +456,21 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             77 => Call::Ftruncate,
             79 => Call::Getcwd,
             80 => Call::Chdir,
+            81 => Call::Fchdir,
+            93 => Call::Fchown,
+            105 => Call::Setuid,
+            106 => Call::Setgid,
+            113 => Call::Setreuid,
+            114 => Call::Setregid,
+            115 => Call::Getgroups,
+            116 => Call::Setgroups,
+            117 => Call::Setresuid,
+            119 => Call::Setresgid,
+            122 => Call::Setfsuid,
+            123 => Call::Setfsgid,
+            160 => Call::Setrlimit,
+            161 => Call::Chroot,
+            260 => Call::Fchownat,
             91 => Call::Fchmod,
             95 => Call::Umask,
             96 => Call::Gettimeofday,
@@ -390,11 +480,13 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             107 => Call::Geteuid,
             108 => Call::Getegid,
             109 => Call::Setpgid,
+            112 => Call::Setsid,
             110 => Call::Getppid,
             118 => Call::Getresuid,
             120 => Call::Getresgid,
             121 => Call::Getpgid,
             124 => Call::Getsid,
+            127 => Call::RtSigpending,
             131 => Call::Sigaltstack,
             158 => Call::ArchPrctl,
             186 => Call::Gettid,
@@ -434,6 +526,8 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
             316 => Call::Renameat2,
             318 => Call::Getrandom,
             319 => Call::MemfdCreate,
+            439 => Call::Faccessat2,
+            452 => Call::Fchmodat2,
             _ => return Err(Errno::Nosys),
         },
     };
@@ -511,6 +605,8 @@ pub fn stat_x86_64(info: FileInfo) -> [u8; 144] {
         bytes[at..at + 8].copy_from_slice(&value.to_le_bytes());
     }
     bytes[24..28].copy_from_slice(&info.mode.to_le_bytes());
+    bytes[28..32].copy_from_slice(&info.uid.to_le_bytes());
+    bytes[32..36].copy_from_slice(&info.gid.to_le_bytes());
     bytes
 }
 
@@ -533,5 +629,57 @@ pub fn validate_clone_stack(abi: ImageAbi, stack: u64) -> Result<usize, Errno> {
                 Ok(8)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod process_lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn linux_x86_fork_number_is_admitted_without_relabeling_arm_calls() {
+        // x86-64 has a dedicated fork entry; AArch64 uses clone(SIGCHLD, 0).
+        assert_eq!(
+            decode(ImageAbi::X86_64, 57, [11, 22, 33, 44, 55, 66])
+                .unwrap()
+                .call,
+            Call::Fork
+        );
+        assert_eq!(
+            decode(ImageAbi::Aarch64, 57, [0; 6]).unwrap().call,
+            Call::Close
+        );
+    }
+
+    #[test]
+    fn fork_clone_arguments_remain_architecture_specific() {
+        let args = [17, 0, 0, 0x1111, 0x2222, 0];
+        let arm = decode(ImageAbi::Aarch64, 220, args).unwrap();
+        let x86 = decode(ImageAbi::X86_64, 56, args).unwrap();
+        assert_eq!(arm.call, Call::Clone);
+        assert_eq!(arm.args, args);
+        assert_eq!(x86.call, Call::Clone);
+        assert_eq!(x86.args, [17, 0, 0, 0x2222, 0x1111, 0]);
+    }
+
+    #[test]
+    fn vfork_stays_unsupported_until_its_parent_suspension_contract_exists() {
+        assert_eq!(decode(ImageAbi::X86_64, 58, [0; 6]), Err(Errno::Nosys));
+    }
+
+    #[test]
+    fn execve_uses_each_linux_isa_number_and_preserves_pointer_arguments() {
+        let args = [0x1000, 0x2000, 0x3000, 0, 0, 0];
+        for (abi, number) in [(ImageAbi::X86_64, 59), (ImageAbi::Aarch64, 221)] {
+            assert_eq!(
+                decode(abi, number, args),
+                Ok(Invocation {
+                    call: Call::Execve,
+                    args
+                })
+            );
+        }
+        assert_eq!(decode(ImageAbi::X86_64, 322, args), Err(Errno::Nosys));
+        assert_eq!(decode(ImageAbi::Aarch64, 281, args), Err(Errno::Nosys));
     }
 }

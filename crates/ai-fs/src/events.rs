@@ -103,7 +103,11 @@ impl FileSystem {
         )
     }
 
-    fn notify_activity(&mut self, inode: Option<Inode>, action: Action) -> Result<(), Error> {
+    pub(crate) fn notify_activity(
+        &mut self,
+        inode: Option<Inode>,
+        action: Action,
+    ) -> Result<(), Error> {
         if let Some(inode) = inode {
             self.record_change(self.inode_index(inode)?, action, 0);
         } else {

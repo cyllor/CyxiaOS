@@ -48,7 +48,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     if (argc == 2 && !strcmp(argv[1], "child")) {
         struct sigaction a = {0}; a.sa_handler = signal_seen; sigemptyset(&a.sa_mask);
-        if (sigaction(SIGINT, &a, 0) || sigaction(SIGWINCH, &a, 0) || ioctl(0, TIOCSCTTY, 0) || !isatty(1)) return 71;
+        if (setsid() < 0 || sigaction(SIGINT, &a, 0) || sigaction(SIGWINCH, &a, 0) || ioctl(0, TIOCSCTTY, 0) || !isatty(1)) return 71;
         puts("CHILD_READY"); char bytes[128]; ssize_t n = read(0, bytes, sizeof bytes);
         if (n != 6 || memcmp(bytes, "hello\n", 6)) return 72;
         puts("LINE_OK");

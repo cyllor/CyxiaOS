@@ -4,14 +4,15 @@
 //! <https://github.com/torvalds/linux/blob/v6.12/arch/arm64/include/uapi/asm/sigcontext.h>
 //! <https://github.com/torvalds/linux/blob/v6.12/arch/arm64/include/uapi/asm/ucontext.h>
 //! The shipped musl 1.2.6 aarch64 bits/signal.h agrees with these offsets.
-//! Bounded per-thread alternate stacks; x86 handler syscall restart, no job control,
-//! SVE/SME, or siglongjmp. Sigreturn restores a validated uc_stack descriptor.
+//! Bounded per-thread alternate stacks and handler syscall restart. Stop/continue
+//! state and child notifications belong to the process supervisor; no SVE/SME.
+//! Linux signal frames live in validated user mappings. No private frame chain
+//! survives a siglongjmp, and sigreturn validates the supplied user context.
 //! Each realtime signal has one pending slot; overflow returns Again, never
 //! silently coalesces. Standard signals coalesce as required by their ABI.
 use crate::Errno;
 
 pub const COUNT: usize = 64;
-pub const MAX_FRAMES: usize = 4;
 pub const SA_SIGINFO: u64 = 4;
 pub const SA_NOCLDSTOP: u64 = 1;
 pub const SA_ONSTACK: u64 = 0x08000000;
@@ -19,8 +20,7 @@ pub const SA_RESTART: u64 = 0x10000000;
 pub const SA_RESTORER: u64 = 0x04000000;
 pub const SA_NODEFER: u64 = 0x40000000;
 pub const SA_RESETHAND: u64 = 0x80000000;
-// No job-control stop notifications exist yet; this flag suppresses such
-// notifications and is retained in the action for later child-process support.
+// The process supervisor suppresses stop/continue notifications for this flag.
 pub const SUPPORTED_FLAGS: u64 =
     SA_NOCLDSTOP | SA_SIGINFO | SA_RESTORER | SA_NODEFER | SA_RESETHAND | SA_ONSTACK;
 pub const MINSIGSTKSZ: u64 = 6144;
@@ -87,15 +87,10 @@ impl Action {
         self.validate_for(crate::ImageAbi::Aarch64)
     }
     pub fn validate_for(self, abi: crate::ImageAbi) -> Result<(), Errno> {
-        // SIG_DFL/SIG_IGN never invoke a returning handler, so retaining
-        // SA_RESTART creates no syscall-restart obligation. Returning handlers
-        // support it on x86 only, where the kernel saves a replayable context.
-        let supported = SUPPORTED_FLAGS
-            | if self.handler <= 1 || abi == crate::ImageAbi::X86_64 {
-                SA_RESTART
-            } else {
-                0
-            };
+        // Both supported Linux ISAs preserve the interrupted syscall number,
+        // arguments and instruction address in the handler's saved context.
+        // Only unfinished restartable waits replay; ppoll remains EINTR.
+        let supported = SUPPORTED_FLAGS | SA_RESTART;
         if self.flags & !supported != 0
             || (self.handler > 1
                 && (!user_pc_for(self.handler, abi)
@@ -108,15 +103,12 @@ impl Action {
     }
 }
 
-/// Calls whose interrupted, unfinished waits may replay after an x86 handler.
+/// Calls whose interrupted, unfinished waits may replay after a caught handler.
 /// This is eligibility, not an instruction to replay a completed operation.
 /// In particular, timed futex waits need restart-block semantics and remain
 /// EINTR after a caught signal, just like poll/epoll and nanosleep.
 pub fn restartable_syscall(abi: crate::ImageAbi, number: u64, args: [u64; 6]) -> bool {
     use crate::linux_abi::{Call, decode};
-    if abi != crate::ImageAbi::X86_64 {
-        return false;
-    }
     let Ok(call) = decode(abi, number, args) else {
         return false;
     };
@@ -245,19 +237,13 @@ impl Info {
 pub enum Delivery {
     Ignore(u32),
     Terminate(u32),
+    Stop(u32),
     Handler {
         signal: u32,
         action: Action,
         info: Info,
     },
 }
-#[derive(Clone, Copy)]
-struct ActiveFrame {
-    address: u64,
-    tls: u64,
-}
-const EMPTY_FRAME: ActiveFrame = ActiveFrame { address: 0, tls: 0 };
-
 /// One disposition table shared by all threads in a process.
 pub struct Actions {
     actions: [Action; COUNT],
@@ -304,15 +290,20 @@ impl Actions {
         self.actions[index(signal)?] = action;
         Ok(())
     }
-    /// exec discards installed handlers and preserves explicit SIG_IGN.
+    /// A fork child gets an independent copy of every signal disposition.
+    pub fn for_fork(&self) -> Self {
+        Self {
+            actions: self.actions,
+        }
+    }
+    /// Exec discards handler addresses, masks and flags, preserving SIG_IGN.
+    /// This follows Linux kernel/signal.c::flush_signal_handlers: an ignored
+    /// disposition does not carry an old restorer or action mask into the image.
     pub fn for_exec(&self) -> Self {
         Self {
-            actions: core::array::from_fn(|i| {
-                if self.actions[i].handler == 1 {
-                    self.actions[i]
-                } else {
-                    Action::DEFAULT
-                }
+            actions: core::array::from_fn(|i| Action {
+                handler: u64::from(self.actions[i].handler == 1),
+                ..Action::DEFAULT
             }),
         }
     }
@@ -327,8 +318,6 @@ pub struct Signals {
     pending: u64,
     forced: u64,
     infos: [Info; COUNT],
-    frames: [ActiveFrame; MAX_FRAMES],
-    depth: usize,
 }
 impl Default for Signals {
     fn default() -> Self {
@@ -342,8 +331,26 @@ impl Signals {
             pending: 0,
             forced: 0,
             infos: [Info::EMPTY; COUNT],
-            frames: [EMPTY_FRAME; MAX_FRAMES],
-            depth: 0,
+        }
+    }
+    /// Fork copies the calling thread's mask. Any user signal frame is already
+    /// copied with its user stack and needs no private lifetime record. Pending
+    /// signals, forced delivery and queued siginfo are not inherited.
+    pub fn for_fork(&self) -> Self {
+        Self {
+            mask: self.mask,
+            ..Self::new()
+        }
+    }
+    /// Exec retains pending signal obligations and the calling thread's mask,
+    /// while the supervisor replaces the user mappings and resets the separate
+    /// alternate-stack descriptor at commit.
+    pub fn for_exec(&self) -> Self {
+        Self {
+            mask: self.mask,
+            pending: self.pending,
+            forced: self.forced,
+            infos: self.infos,
         }
     }
     pub fn mask(&self) -> u64 {
@@ -375,9 +382,7 @@ impl Signals {
         forced: bool,
     ) -> Result<(), Errno> {
         let i = index(signal)?;
-        if (18..=22).contains(&signal) {
-            return Err(Errno::Nosys);
-        }
+        self.cancel_opposite_job_signals(signal);
         let bit = 1u64 << i;
         if !forced
             && (actions.actions[i].handler == 1
@@ -398,6 +403,13 @@ impl Signals {
         Ok(())
     }
     pub fn next(&self, actions: &Actions) -> Option<Delivery> {
+        self.next_for_group(actions, false)
+    }
+    /// The current orphan state is supplied by the protected process registry.
+    /// Only a default catchable job-control stop is discarded. Caught signals
+    /// and blocked pending signals keep their ordinary delivery semantics;
+    /// SIGSTOP and SIGKILL are unaffected.
+    pub fn next_for_group(&self, actions: &Actions, orphaned: bool) -> Option<Delivery> {
         let ready = self.pending & (!self.mask | self.forced);
         if ready == 0 {
             return None;
@@ -416,6 +428,8 @@ impl Signals {
         Some(match action.handler {
             1 => Delivery::Ignore(signal),
             0 if default_ignored(signal) => Delivery::Ignore(signal),
+            0 if orphaned && (20..=22).contains(&signal) => Delivery::Ignore(signal),
+            0 if (19..=22).contains(&signal) => Delivery::Stop(signal),
             0 => Delivery::Terminate(signal),
             _ => Delivery::Handler {
                 signal,
@@ -443,32 +457,31 @@ impl Signals {
         self.infos[i] = Info::EMPTY;
         Ok(())
     }
-    pub fn can_enter(&self) -> Result<(), Errno> {
-        if self.depth == MAX_FRAMES {
-            Err(Errno::Overflow)
-        } else {
-            Ok(())
+    /// A process supervisor applies this to every thread and shared queue at
+    /// generation, including ignored or blocked SIGCONT. It must also perform
+    /// the process-wide resume; changing a pending bitmap is insufficient.
+    pub fn cancel_opposite_job_signals(&mut self, signal: u32) {
+        if signal == 18 {
+            for stop in 19..=22 {
+                let _ = self.consume(stop);
+            }
+        } else if (19..=22).contains(&signal) {
+            let _ = self.consume(18);
         }
     }
-    /// Call only after the entire user frame has been written successfully.
-    pub fn enter(
-        &mut self,
-        actions: &mut Actions,
-        signal: u32,
-        address: u64,
-        tls: u64,
-    ) -> Result<(), Errno> {
-        self.enter_for(actions, signal, address, tls, crate::ImageAbi::Aarch64)
+    /// Commit masks/disposition only after the entire user frame is written.
+    /// User stack capacity bounds nesting; nonlocal handler exits do not create
+    /// an unobservable kernel allocation or lifetime obligation.
+    pub fn enter(&mut self, actions: &mut Actions, signal: u32, address: u64) -> Result<(), Errno> {
+        self.enter_for(actions, signal, address, crate::ImageAbi::Aarch64)
     }
     pub fn enter_for(
         &mut self,
         actions: &mut Actions,
         signal: u32,
         address: u64,
-        tls: u64,
         abi: crate::ImageAbi,
     ) -> Result<(), Errno> {
-        self.can_enter()?;
         let action = actions.action(signal)?;
         if !matches!(self.next(actions), Some(Delivery::Handler { signal: s, .. }) if s == signal)
             || address % 16 != if abi == crate::ImageAbi::X86_64 { 8 } else { 0 }
@@ -476,8 +489,6 @@ impl Signals {
             return Err(Errno::Inval);
         }
         self.consume(signal)?;
-        self.frames[self.depth] = ActiveFrame { address, tls };
-        self.depth += 1;
         self.mask |= action.mask;
         if action.flags & SA_NODEFER == 0 {
             self.mask |= 1 << (signal - 1);
@@ -486,20 +497,6 @@ impl Signals {
         if action.flags & SA_RESETHAND != 0 {
             actions.actions[signal as usize - 1] = Action::DEFAULT;
         }
-        Ok(())
-    }
-    pub fn frame_tls(&self, address: u64) -> Result<u64, Errno> {
-        if self.depth == 0 || self.frames[self.depth - 1].address != address {
-            return Err(Errno::Fault);
-        }
-        Ok(self.frames[self.depth - 1].tls)
-    }
-    /// Commit a fully validated frame return, including a handler-edited mask.
-    pub fn leave(&mut self, address: u64, mask: u64) -> Result<(), Errno> {
-        self.frame_tls(address)?;
-        self.depth -= 1;
-        self.frames[self.depth] = EMPTY_FRAME;
-        self.set_mask(mask);
         Ok(())
     }
 }
@@ -511,7 +508,7 @@ fn index(signal: u32) -> Result<usize, Errno> {
     }
 }
 fn default_ignored(signal: u32) -> bool {
-    matches!(signal, 17 | 23 | 28)
+    matches!(signal, 17 | 18 | 23 | 28)
 }
 fn user_pc(pc: u64) -> bool {
     pc != 0 && pc < (1u64 << 48) && pc.is_multiple_of(4)
@@ -665,6 +662,78 @@ const _: () = {
 mod tests {
     use super::*;
 
+    #[test]
+    fn fork_copies_dispositions_and_mask_but_starts_without_pending_signals() {
+        let mut actions = Actions::new();
+        let mut parent = Signals::new();
+        actions.set_action(13, handler(0)).unwrap();
+        parent.raise(&actions, 13, Info::EMPTY, false).unwrap();
+        parent.enter(&mut actions, 13, 0x03006000).unwrap();
+        parent.raise(&actions, 11, Info::EMPTY, true).unwrap();
+        parent.raise(&actions, 12, Info::EMPTY, false).unwrap();
+        let mut child_actions = actions.for_fork();
+        let mut child = parent.for_fork();
+        assert_eq!(child.mask(), parent.mask());
+        assert_eq!(child.pending(), 0);
+        assert!(!child.ready());
+        assert_ne!(parent.pending(), 0);
+        child.set_mask(0);
+        assert_eq!(child.mask(), 0);
+        assert_eq!(parent.mask(), 1 << 12);
+        child_actions.set_action(13, Action::DEFAULT).unwrap();
+        assert_eq!(actions.action(13), Ok(handler(0)));
+        assert_eq!(child_actions.action(13), Ok(Action::DEFAULT));
+    }
+
+    #[test]
+    fn exec_discards_handler_addresses_but_retains_pending_signal_obligations() {
+        let mut actions = Actions::new();
+        let mut original = Signals::new();
+        actions.set_action(13, handler(0)).unwrap();
+        let ignored = Action {
+            handler: 1,
+            flags: SA_RESTART | SA_RESTORER,
+            restorer: 0x01002000,
+            mask: 1 << 9,
+        };
+        actions.set_action(12, ignored).unwrap();
+        original.raise(&actions, 13, Info::EMPTY, false).unwrap();
+        original.enter(&mut actions, 13, 0x03006000).unwrap();
+        original.set_mask((1 << 9) | (1 << 10));
+        let info = Info {
+            code: 7,
+            sender_pid: 42,
+            address: 0x1234,
+        };
+        original.raise(&actions, 10, info, false).unwrap();
+        original.raise(&actions, 11, info, true).unwrap();
+        let mut after = original.for_exec();
+        let mut after_actions = actions.for_exec();
+        assert_eq!(
+            after_actions.action(12),
+            Ok(Action {
+                handler: 1,
+                ..Action::DEFAULT
+            })
+        );
+        assert_eq!(after_actions.action(13), Ok(Action::DEFAULT));
+        assert_eq!(actions.action(12), Ok(ignored));
+        assert_eq!(after.mask(), original.mask());
+        assert_eq!(after.pending(), original.pending());
+        assert_eq!(after.next(&after_actions), Some(Delivery::Terminate(11)));
+        after.consume(11).unwrap();
+        after.set_mask(0);
+        after_actions.set_action(10, handler(0)).unwrap();
+        assert_eq!(
+            after.next(&after_actions),
+            Some(Delivery::Handler {
+                signal: 10,
+                action: handler(0),
+                info
+            })
+        );
+    }
+
     fn handler(flags: u64) -> Action {
         Action {
             handler: 0x01001000,
@@ -730,12 +799,12 @@ mod tests {
         fn next(&self) -> Option<Delivery> {
             self.signals.next(&self.actions)
         }
-        fn enter(&mut self, n: u32, a: u64, t: u64) -> Result<(), Errno> {
-            self.signals.enter(&mut self.actions, n, a, t)
+        fn enter(&mut self, n: u32, a: u64) -> Result<(), Errno> {
+            self.signals.enter(&mut self.actions, n, a)
         }
     }
     #[test]
-    fn threads_share_dispositions_but_keep_masks_pending_and_frames_separate() {
+    fn threads_share_dispositions_but_keep_masks_and_pending_separate() {
         let mut actions = Actions::new();
         let mut a = Signals::new();
         let mut b = Signals::new();
@@ -748,10 +817,11 @@ mod tests {
         assert_eq!(process.pending(), 1 << 12);
         process.transfer_ready(&mut b, &actions);
         assert_eq!(process.pending(), 0);
-        b.enter(&mut actions, 13, 0x03006000, 0x01005000).unwrap();
+        b.enter(&mut actions, 13, 0x03006000).unwrap();
         assert_eq!(actions.action(13), Ok(Action::DEFAULT));
-        assert_eq!(a.frame_tls(0x03006000), Err(Errno::Fault));
-        assert_eq!(b.frame_tls(0x03006000), Ok(0x01005000));
+        assert_eq!(b.mask(), 1 << 12);
+        b.set_mask(0);
+        assert_eq!(a.mask(), 1 << 12);
         a.raise(&actions, 13, Info::EMPTY, false).unwrap();
         assert_eq!(a.next(&actions), None);
         a.set_mask(0);
@@ -776,7 +846,11 @@ mod tests {
             };
             assert_eq!(Action::decode(&action.encode()), Ok(action));
         }
-        for flags in [SA_RESTART, 2, 1u64 << 63] {
+        assert_eq!(
+            Action::decode(&handler(SA_RESTART).encode()),
+            Ok(handler(SA_RESTART))
+        );
+        for flags in [2, 1u64 << 63] {
             assert_eq!(signals.set_action(11, handler(flags)), Err(Errno::Inval));
         }
         for action in [
@@ -875,11 +949,16 @@ mod tests {
         let mut encoded = action.encode();
         put64(&mut encoded, 8, 0xffff_ffff_8400_0004);
         assert_eq!(Action::decode(&encoded), Ok(action));
+        put64(&mut encoded, 8, 0xffff_ffff_9400_0004);
+        assert_eq!(
+            Action::decode(&encoded),
+            Ok(handler(SA_SIGINFO | SA_RESETHAND | SA_RESTART))
+        );
         for flags in [
             0xffff_ffff_0400_0004,
             0x0000_0001_8400_0004,
             0xffff_fffe_8400_0004,
-            0xffff_ffff_9400_0004,
+            0xffff_ffff_9400_0006,
         ] {
             put64(&mut encoded, 8, flags);
             assert_eq!(Action::decode(&encoded), Err(Errno::Inval));
@@ -935,9 +1014,45 @@ mod tests {
             assert_eq!(signals.raise(number, Info::EMPTY, false), Err(Errno::Again));
         }
         assert_eq!(signals.pending().count_ones(), 33);
-        for number in 18..=22 {
-            assert_eq!(signals.raise(number, Info::EMPTY, false), Err(Errno::Nosys));
+    }
+
+    #[test]
+    fn default_stop_is_real_and_cont_generation_cancels_every_stop() {
+        let actions = Actions::new();
+        let mut signals = Signals::new();
+        for number in 19..=22 {
+            signals.raise(&actions, number, Info::EMPTY, false).unwrap();
         }
+        assert_eq!(signals.next(&actions), Some(Delivery::Stop(19)));
+        // Default-ignored CONT still has generation side effects.
+        signals.raise(&actions, 18, Info::EMPTY, false).unwrap();
+        assert_eq!(signals.pending(), 0);
+        assert_eq!(signals.next(&actions), None);
+    }
+
+    #[test]
+    fn caught_and_blocked_job_signals_keep_disposition_and_mask_contracts() {
+        let mut actions = Actions::new();
+        actions.set_action(20, handler(0)).unwrap();
+        actions.set_action(18, handler(0)).unwrap();
+        let mut signals = Signals::new();
+        signals.set_mask((1 << 17) | (1 << 19));
+        signals.raise(&actions, 20, Info::EMPTY, false).unwrap();
+        assert!(!signals.ready());
+        signals.raise(&actions, 18, Info::EMPTY, false).unwrap();
+        assert_eq!(signals.pending(), 1 << 17);
+        signals.raise(&actions, 19, Info::EMPTY, false).unwrap();
+        assert_eq!(signals.pending(), 1 << 18);
+        assert_eq!(signals.next(&actions), Some(Delivery::Stop(19)));
+        signals.consume(19).unwrap();
+        signals.set_mask(0);
+        signals.raise(&actions, 20, Info::EMPTY, false).unwrap();
+        assert!(matches!(
+            signals.next(&actions),
+            Some(Delivery::Handler { signal: 20, .. })
+        ));
+        signals.raise(&actions, 9, Info::EMPTY, false).unwrap();
+        assert_eq!(signals.next(&actions), Some(Delivery::Terminate(9)));
     }
 
     #[test]
@@ -979,34 +1094,26 @@ mod tests {
         signals.set_action(11, action).unwrap();
         signals.raise(11, Info::EMPTY, false).unwrap();
         assert_ne!(signals.action(11).unwrap().handler, 0);
-        signals.enter(11, 0x03006000, 0x01005000).unwrap();
+        signals.enter(11, 0x03006000).unwrap();
         assert_eq!(signals.mask(), (1 << 10) | (1 << 14));
         assert_eq!(signals.action(11), Ok(Action::DEFAULT));
-        assert_eq!(signals.frame_tls(0x03006000), Ok(0x01005000));
-        assert_eq!(signals.leave(0x03006010, 0), Err(Errno::Fault));
-        signals.leave(0x03006000, u64::MAX).unwrap();
+        signals.set_mask(u64::MAX);
         assert_eq!(signals.mask(), !UNBLOCKABLE);
-        assert_eq!(signals.frame_tls(0x03006000), Err(Errno::Fault));
+        assert_eq!(signals.pending(), 0);
     }
 
     #[test]
-    fn nodefer_nested_frames_preserve_each_tls_and_enforce_bound() {
+    fn nodefer_nested_delivery_is_bounded_by_user_stack_not_private_frame_slots() {
         let mut signals = TestSignals::new();
         signals.set_action(13, handler(SA_NODEFER)).unwrap();
-        for depth in 0..MAX_FRAMES {
+        for depth in 0..8 {
             signals.raise(13, Info::EMPTY, false).unwrap();
             signals
-                .enter(13, 0x03007000 - depth as u64 * 0x1000, depth as u64 + 1)
+                .enter(13, 0x03007000 - depth as u64 * 0x1000)
                 .unwrap();
             assert_eq!(signals.mask(), 0);
         }
-        signals.raise(13, Info::EMPTY, false).unwrap();
-        assert_eq!(signals.enter(13, 0x03001000, 99), Err(Errno::Overflow));
-        for depth in (0..MAX_FRAMES).rev() {
-            let address = 0x03007000 - depth as u64 * 0x1000;
-            assert_eq!(signals.frame_tls(address), Ok(depth as u64 + 1));
-            signals.leave(address, 0).unwrap();
-        }
+        assert_eq!(signals.pending(), 0);
     }
 
     #[test]
