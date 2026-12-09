@@ -279,3 +279,140 @@ fn waitpid_zero_snapshots_group_one_without_becoming_any_child() {
     assert_eq!(WaitTarget::decode(i32::MIN, 1), Err(Errno::Inval));
     assert_eq!(WaitTarget::decode(0, 0), Err(Errno::Inval));
 }
+
+// --- LA-T03 fork/clone/exec/wait semantics contract (CANDIDATE / NOT_RUN) ---
+
+#[test]
+fn aarch64_fork_class_is_a_clone_composition_not_a_dedicated_number() {
+    use cyxia_posix::process_identity::{
+        CLONE_CHILD_CLEARTID, CLONE_PARENT_SETTID, CLONE_SETTLS, CLONE_SIGHAND, CLONE_THREAD,
+        CLONE_VFORK, CLONE_VM, CloneClass, SIGCHLD, classify_clone,
+    };
+    // fork-class = clone(SIGCHLD, 0): private VM, calling thread only.
+    assert_eq!(classify_clone(SIGCHLD), Ok(CloneClass::Fork));
+    // vfork-class = CLONE_VM | CLONE_VFORK | SIGCHLD (real sharing, gated).
+    assert_eq!(
+        classify_clone(CLONE_VM | CLONE_VFORK | SIGCHLD),
+        Ok(CloneClass::Vfork)
+    );
+    // thread clone = CLONE_VM | CLONE_THREAD | CLONE_SIGHAND, no exit signal.
+    let thread = CLONE_VM | CLONE_THREAD | CLONE_SIGHAND;
+    assert_eq!(classify_clone(thread), Ok(CloneClass::Thread));
+    // The frozen runtime's TLS/TID bits do not change the thread class.
+    assert_eq!(
+        classify_clone(thread | CLONE_SETTLS | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID),
+        Ok(CloneClass::Thread)
+    );
+}
+
+#[test]
+fn unknown_bits_and_malformed_clone_combinations_fail_closed() {
+    use cyxia_posix::process_identity::{
+        CLONE_FILES, CLONE_SIGHAND, CLONE_THREAD, CLONE_VFORK, CLONE_VM, SIGCHLD, classify_clone,
+    };
+    // Unknown sharing bit: EINVAL, never silently ignored.
+    assert_eq!(classify_clone((1 << 32) | SIGCHLD), Err(Errno::Inval));
+    // CLONE_THREAD requires CLONE_SIGHAND; CLONE_SIGHAND requires CLONE_VM.
+    assert_eq!(classify_clone(CLONE_THREAD | SIGCHLD), Err(Errno::Inval));
+    assert_eq!(classify_clone(CLONE_SIGHAND | SIGCHLD), Err(Errno::Inval));
+    // A thread sends no exit signal and is never vfork.
+    assert_eq!(
+        classify_clone(CLONE_VM | CLONE_THREAD | CLONE_SIGHAND | SIGCHLD),
+        Err(Errno::Inval)
+    );
+    assert_eq!(
+        classify_clone(CLONE_VM | CLONE_THREAD | CLONE_SIGHAND | CLONE_VFORK),
+        Err(Errno::Inval)
+    );
+    // CLONE_VFORK without CLONE_VM is malformed.
+    assert_eq!(classify_clone(CLONE_VFORK | SIGCHLD), Err(Errno::Inval));
+    // Invalid termination signal number.
+    assert_eq!(classify_clone(65), Err(Errno::Inval));
+    // Known-but-unadmitted relations report honest missing capability, never
+    // faking success or falling back to a different relation.
+    assert_eq!(classify_clone(CLONE_VM | SIGCHLD), Err(Errno::Opnotsupp));
+    assert_eq!(classify_clone(CLONE_FILES | SIGCHLD), Err(Errno::Opnotsupp));
+    assert_eq!(classify_clone(0), Err(Errno::Opnotsupp));
+    // Namespace creation (CLONE_NEWPID = 0x2000_0000) is not admitted.
+    assert_eq!(classify_clone(0x2000_0000 | SIGCHLD), Err(Errno::Opnotsupp));
+}
+
+#[test]
+fn exit_status_encodes_the_linux_wait_word_exactly() {
+    use cyxia_posix::process_identity::ExitStatus;
+    let exited = ExitStatus::exited(3);
+    assert_eq!(exited.raw(), 0x0300);
+    assert_eq!(exited.if_exited(), Some(3));
+    assert_eq!(exited.if_signaled(), None);
+    let killed = ExitStatus::signaled(9, false).unwrap();
+    assert_eq!(killed.raw(), 9);
+    assert_eq!(killed.if_signaled(), Some(9));
+    assert_eq!(killed.if_exited(), None);
+    let core = ExitStatus::signaled(11, true).unwrap();
+    assert_eq!(core.raw(), 0x8b);
+    assert_eq!(core.if_signaled(), Some(11));
+    assert_eq!(ExitStatus::signaled(0, false), Err(Errno::Inval));
+    assert_eq!(ExitStatus::signaled(65, true), Err(Errno::Inval));
+}
+
+#[test]
+fn exit_receipt_records_once_and_reaps_once_then_reports_echild() {
+    use cyxia_posix::process_identity::{ExitReceipt, ExitStatus, WNOHANG, WNOWAIT};
+    let mut receipt = ExitReceipt::new();
+    assert!(!receipt.is_zombie());
+    assert!(!receipt.is_reaped());
+    // WNOHANG with no zombie yields waitpid 0.
+    assert_eq!(receipt.reap(WNOHANG), Ok(None));
+    let status = ExitStatus::exited(0);
+    receipt.record_exit(status).unwrap();
+    assert!(receipt.is_zombie());
+    // A racing second exit notification never overwrites the first.
+    assert_eq!(receipt.record_exit(ExitStatus::exited(1)), Err(Errno::Busy));
+    // WNOWAIT peeks without consuming the zombie.
+    assert_eq!(receipt.reap(WNOWAIT), Ok(Some(status)));
+    assert!(receipt.is_zombie());
+    // A consuming reap retires the receipt exactly once.
+    assert_eq!(receipt.reap(0), Ok(Some(status)));
+    assert!(receipt.is_reaped());
+    assert!(!receipt.is_zombie());
+    assert_eq!(receipt.reap(0), Err(Errno::Child));
+    assert_eq!(receipt.reap(WNOHANG), Err(Errno::Child));
+    // Unknown option bits fail closed.
+    let mut fresh = ExitReceipt::new();
+    fresh.record_exit(status).unwrap();
+    assert_eq!(fresh.reap(0x100), Err(Errno::Inval));
+}
+
+#[test]
+fn orphan_adoption_reparents_living_children_to_the_supervisor() {
+    use cyxia_posix::process_identity::{Membership, adopt_orphans};
+    let leader = Identity::session_leader(41).unwrap();
+    let mut members = [
+        Some(Membership {
+            identity: leader,
+            parent_pid: 1,
+        }),
+        Some(Membership {
+            identity: leader.child(42).unwrap(),
+            parent_pid: 41,
+        }),
+        Some(Membership {
+            identity: leader.child(43).unwrap(),
+            parent_pid: 41,
+        }),
+        Some(Membership {
+            identity: leader.child(42).unwrap().child(44).unwrap(),
+            parent_pid: 42,
+        }),
+        None,
+    ];
+    // The exited parent (41) reparents its two living children to supervisor 1.
+    assert_eq!(adopt_orphans(&mut members, 41, 1), 2);
+    assert_eq!(members[1].unwrap().parent_pid, 1);
+    assert_eq!(members[2].unwrap().parent_pid, 1);
+    // The grandchild's living parent (42) is untouched; identities unchanged.
+    assert_eq!(members[3].unwrap().parent_pid, 42);
+    assert_eq!(members[1].unwrap().identity.pid(), 42);
+    // Adopting an already-exited pid again is a no-op (no living children).
+    assert_eq!(adopt_orphans(&mut members, 41, 1), 0);
+}
