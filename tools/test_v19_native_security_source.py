@@ -804,25 +804,44 @@ class NativeSecurityWiring(unittest.TestCase):
         arm = ROOT / "kernel/src/arch/aarch64/production"
         signed = source(arm / "signed_resident.rs")
         loader = source(arm / "role_loader.rs")
+        binding = source(ROOT / "crates/kernel-core/src/security/syscall_binding.rs")
         self.assertIn("let syscall_abi = verified.syscall_abi();", loader)
         self.assertIn("PIE_SYSCALL_ABI[index].store(syscall_abi, Ordering::Release);", loader)
-        self.assertIn("decode_aarch64_lifecycle_svc_v3(syscall_abi, ctx.esr, &ctx.regs)", signed)
+        self.assertIn("LifecycleBinding::new(member, asid, syscall_abi)?", loader)
+        self.assertIn("binding.authenticate_binding(member, captured_ttbr0, cpu)", loader)
+        self.assertIn("Syscall::Exit | Syscall::Yield | Syscall::Sleep | Syscall::Clock", signed)
+        self.assertNotIn("decode_aarch64_authorized_svc_v3(", signed)
+        dispatch = binding.split("pub fn dispatch_aarch64(", 1)[1]
+        self.assertLess(dispatch.index("if self != current"), dispatch.index("match self.personality"))
+        self.assertLess(dispatch.index("match self.personality"),
+                        dispatch.index("match decode_aarch64_authorized_svc_v3("))
+        self.assertIn("Personality::LinuxAarch64 => Ok(Dispatch::Return(-38))", binding)
         adapter = signed.split("impl Task {", 1)[1].split("fn reservation(", 1)[0]
-        self.assertLess(adapter.index("registered_role_abi(index, member, captured_ttbr0)"),
-                        adapter.index("decode_aarch64_authorized_svc_v3("))
+        self.assertLess(adapter.index("registered_role_binding(index, member, captured_ttbr0)"),
+                        adapter.index("binding.dispatch_aarch64("))
         self.assertLess(adapter.index("services.permits(&caller, operation, first)"),
                         adapter.index("services.dispatch(&caller, call, policy)"))
         self.assertIn("captured | CAPTURED", signed)
         self.assertNotIn("trapped_ttbr0()", adapter)
         quantum = signed.split("fn run_quantum(", 1)[1].split("fn run_tasks(", 1)[0]
-        self.assertLess(quantum.index("registered_role_abi(index, member, ttbr0)"),
+        self.assertLess(quantum.index("registered_role_binding(index, member, ttbr0)"),
                         quantum.index("user::enter_pinned_until_retired("))
         self.assertLess(quantum.index("ACTIVE_ROLE_TTBR0.swap(0, Ordering::AcqRel)"),
                         quantum.index("let captured_ttbr0 = capture & !CAPTURED"))
         self.assertLess(quantum.index("let captured_ttbr0 = capture & !CAPTURED"),
                         quantum.index("execution.handle_return(&mut task.context)"))
         self.assertLess(quantum.index("execution.handle_return(&mut task.context)"),
-                        quantum.index("task.syscall(syscall_abi,"))
+                        quantum.index("Return::Syscall => {"))
+        returned = quantum.split("Return::Syscall => {", 1)[1]
+        self.assertIn("task.syscall(binding, index, member, services, captured_ttbr0, policy)", returned)
+        self.assertLess(returned.index("registered_role_binding(index, member, captured_ttbr0)"),
+                        returned.index("let number = task.context.regs[8]"))
+        self.assertLess(returned.index("current_binding != binding"),
+                        returned.index("let number = task.context.regs[8]"))
+        self.assertLess(returned.index("binding.native_version() == Some(ABI_VERSION)"),
+                        returned.index("matches!(number, 0x40 | 0x41 | 0x50)"))
+        self.assertIn(".dispatch_aarch64(", returned)
+        self.assertIn("Dispatch::Native(call) => Some(call)", returned)
 
         window = source(arm / "copy_window.rs")
         self.assertIn("Signed(&'call SignedCaller)", window)
@@ -868,7 +887,9 @@ class NativeSecurityWiring(unittest.TestCase):
             r"if staged_decision\s*&& member.role == Role::DeterministicController\s*"
             r"&& matches!\(number, 0x40 \| 0x50\)",
         )
-        self.assertIn("decode_aarch64_authorized_svc_v3(", capture)
+        self.assertRegex(capture, r"binding\s*\.dispatch_aarch64\(\s*current_binding,")
+        self.assertIn("Dispatch::Native(call) => Some(call)", capture)
+        self.assertIn("Dispatch::Return(_) => None", capture)
         self.assertIn("services.permits(&caller, operation, first)", capture)
         self.assertRegex(
             capture,

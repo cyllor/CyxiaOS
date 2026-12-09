@@ -1,0 +1,311 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-08",
+  "timezone": "Asia/Shanghai",
+  "status": "FOUNDATION_SLICE_VALIDATED_NOT_BROWSER_READY",
+  "repository": "https://github.com/cyllor/CyxiaOS",
+  "source_base_commit": "6c3899fc0e9536d385507f19fbfa556a02b74888",
+  "source_delta_sha256": {
+    "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "a5715939fac7f8ef04e433e427a4b025868bfe41743c937d3f2761cd9d29ef92",
+    "crates/kernel-core/src/security/mod.rs": "0fb9b373496ea0fa5196496fa1ced643398d384a40e2572836e1e7b12a6b894a",
+    "crates/kernel-core/src/security/syscall_binding.rs": "09a3e5c11c5769c9cdc5769d76deaf25308d557ae54e0a6d53895f7d3b5697dc",
+    "crates/kernel-core/src/security/syscall_binding/tests.rs": "52b3449e890112ac34c2bf51ecbecbba92fe86fd98aad7e3f7fc6469eaa2abc2",
+    "kernel/src/arch/aarch64/production/role_loader.rs": "9176397d4bb73de503ef13ca5c77ed4488ce190bdd2ccaf071e2a8bbb60bef26",
+    "kernel/src/arch/aarch64/production/signed_resident.rs": "ba6355c7b120ba16f9e8e877d97614982bc78f1503d78629f63d017eb538f494",
+    "ports/chromium/patches/v8/0001-cyxiaos-require-full-sandbox.patch": "83599da74ebd01b921249f9e0ee10f650f8d4fad67609b7d990ae3203c33d93b",
+    "ports/chromium/source_inventory.json": "97b5276fd98c1d5bf0afb8d0af39dbd56885339a37f3c90e63736f7e9985b84a",
+    "ports/chromium/upstream.lock.json": "03bf98b669f713a4f2445f3dfa020ea94700a1d7786bf5395c4c00a0a4af53c3",
+    "tests/host/chromium_sandbox_flow_harness.cc.in": "dfbd6706b13172681dfb4b9aef4e98b4516fb7581c68653c9332d7ecbff0ff91",
+    "tests/host/test_chromium_port.py": "bd1601b9c0913d971a2fe55b8516a506c125672961414257759959382921eb44",
+    "tests/host/test_chromium_sandbox_flow.py": "ff481f960a49457a32880a91598ee6e802c08e0b35b64c4156f1d6c3f0405169",
+    "tools/chromium_native_compile_fixture.py": "be9959ca5a73ff5cb0b5dea1bd4c334216fbd37d39c4ef3a45aa9488ba7ccac3",
+    "tools/chromium_port.py": "e9c450b4c32a9e889c5d63bd545f99c8f5155a5f9972e254d0f4dad5c5e14781",
+    "tools/test_v19_native_security_source.py": "c82a75a961e5a58b9bb69a1464f375f595b3191ef97b5180da80834a5e1d7cca"
+  },
+  "scope": "B0 fixed source preparation and a bounded B1 protected-ABI internal implementation; not complete B0/B1 exit, Linux admission, browser build or runtime acceptance.",
+  "source_lock_sha256": "03bf98b669f713a4f2445f3dfa020ea94700a1d7786bf5395c4c00a0a4af53c3",
+  "source_inventory_sha256": "97b5276fd98c1d5bf0afb8d0af39dbd56885339a37f3c90e63736f7e9985b84a",
+  "chromium_commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+  "v8_commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+  "host": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "python": "3.12.16",
+    "rustc": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.95.0\nLLVM version: 22.1.2",
+    "clang": "clang version 24.0.0git (https://chromium.googlesource.com/a/external/github.com/llvm/llvm-project e063be79adf127cce301fe5948273102a33012b6)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /workspace/scratch/303fe6fdf8c1/toolchains/chromium-clang/bin",
+    "gpp": "g++ (Debian 14.2.0-19) 14.2.0"
+  },
+  "checks": [
+    {
+      "id": "ABI_RED",
+      "expected_exit_code": 101,
+      "observed_exit_code": 101,
+      "result": "EXPECTED_FAILURE",
+      "reason": "AbiBinding/Dispatch implementation absent, not dependency failure",
+      "raw": "native/abi-red.log"
+    },
+    {
+      "id": "ABI_AND_EXISTING_PREFLIGHT",
+      "result": "PASS",
+      "tests": 36,
+      "new_test_groups": 8,
+      "raw": "native/abi-green.log"
+    },
+    {
+      "id": "LIFECYCLE_REGISTRATION",
+      "result": "PASS",
+      "tests": 8,
+      "raw": "native/abi-registration.log"
+    },
+    {
+      "id": "KERNEL_CORE_REGRESSION",
+      "result": "PASS",
+      "tests_passed": 1022,
+      "tests_failed": 0,
+      "tests_ignored": 1,
+      "ignored_case": "export_native_power_cases (disposable fixture export requiring an explicit directory)",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "-p",
+        "cyxia-kernel-core",
+        "--features",
+        "v0302-candidate"
+      ],
+      "raw": "native/kernel-core-regression.log"
+    },
+    {
+      "id": "NATIVE_SOURCE_WIRING",
+      "result": "PASS",
+      "tests": 58,
+      "raw": "native/abi-source-wiring.log"
+    },
+    {
+      "id": "SOURCE_DRIVER_BEHAVIOR",
+      "result": "PASS",
+      "tests": 22,
+      "raw": "source-driver/driver-tests.stderr"
+    },
+    {
+      "id": "ACTUAL_SOURCE_PREPARE",
+      "result": "PASS",
+      "fixed_preimages": 34,
+      "evidence_kind": "FIXED_SOURCE_PATCH_APPLICATION",
+      "raw": "source-driver/prepared-receipt.json"
+    },
+    {
+      "id": "V8_SANDBOX_METHOD_FLOW",
+      "result": "PASS",
+      "scenarios": 18,
+      "test_methods": 1,
+      "build_modes": 2,
+      "evidence_kind": "HOST_EXTRACTED_METHOD_CONTROL_FLOW",
+      "full_v8_build": "NOT_RUN",
+      "raw": "source-driver/sandbox-flow-report.json"
+    },
+    {
+      "id": "PUBLIC_FIXTURE_PRODUCER",
+      "result": "PASS",
+      "signature_checks": 4,
+      "deterministic_repeated_outputs": 22,
+      "guest_execution": false,
+      "raw": "fixture/validation.json"
+    },
+    {
+      "id": "FROZEN_DESIGN_CUSTODY",
+      "result": "PASS",
+      "mutation_controls": 36,
+      "raw": "native/design-custody.json"
+    },
+    {
+      "id": "FORMATTING",
+      "result": "PASS",
+      "commands": [
+        "cargo fmt --all -- --check",
+        "git diff --check"
+      ]
+    }
+  ],
+  "native_builds": [
+    {
+      "profile": "aarch64-default",
+      "command": [
+        "cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0302-candidate",
+        "--message-format=json-render-diagnostics"
+      ],
+      "exit_code": 0,
+      "elf_bytes": 1927376,
+      "elf_sha256": "1e93b7c8202e6d05eb40919dff62afa8ea9ee3ce970b87c29dba3da2a2f2e2b0",
+      "elf_machine": 183,
+      "compiled_cfg": [],
+      "build_messages": "aarch64-default-build.jsonl",
+      "guest_execution": false
+    },
+    {
+      "profile": "aarch64-catalog-off",
+      "command": [
+        "cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0302-candidate,prototype-memory",
+        "--message-format=json-render-diagnostics"
+      ],
+      "exit_code": 0,
+      "elf_bytes": 6373152,
+      "elf_sha256": "cb501790424976de8727ace69272fae027e34695caad478e2d22b009cbe5d49c",
+      "elf_machine": 183,
+      "compiled_cfg": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "build_messages": "aarch64-catalog-build.jsonl",
+      "guest_execution": false
+    },
+    {
+      "profile": "aarch64-lifecycle",
+      "command": [
+        "cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--no-default-features",
+        "--features",
+        "v0302-candidate,v020-production-signed-resident",
+        "--message-format=json-render-diagnostics"
+      ],
+      "exit_code": 0,
+      "elf_bytes": 10184312,
+      "elf_sha256": "973b981ac7b2a1886ce885c2246b655fedd3f7e18f59c9bd7385b033cc6b3e2e",
+      "elf_machine": 183,
+      "compiled_cfg": [
+        "cyxia_signed_resident"
+      ],
+      "build_messages": "aarch64-lifecycle-rebuild.jsonl",
+      "guest_execution": false
+    }
+  ],
+  "resolved_build_attempt": {
+    "profile": "aarch64-lifecycle",
+    "initial_exit_code": 101,
+    "initial_reason": "Missing existing prerequisite target/aarch64-unknown-none/release/cyxia-local-echo",
+    "resolution": "Built real Echo guest with existing public test certificate/pin and fixed Rust/Clang, then repeated same kernel command successfully",
+    "initial_raw": "native/aarch64-lifecycle-build.log",
+    "dependency_raw": "native/echo-guest-build.log",
+    "retry_raw": "native/aarch64-lifecycle-rebuild.log"
+  },
+  "independent_review": {
+    "native_current_paths": "NO_REACHABLE_P0_P1_P2_FOUND",
+    "driver_findings": [
+      {
+        "severity": "P2",
+        "issue": "Ancestor symlink allowed output inside input slice",
+        "fix": "Reject existing symlink ancestors and compare resolved roots",
+        "independent_retest": "PASS_CLOSURE_RECOMMENDED"
+      },
+      {
+        "severity": "P2",
+        "issue": "DEPS selected V8 revision was not tied to lock",
+        "fix": "Non-executing AST parse requires unique literal v8_revision equal to lock",
+        "independent_retest": "PASS_CLOSURE_RECOMMENDED"
+      }
+    ],
+    "closure_retest_cases": 4,
+    "formal_cyxaudit_gate_approval": false
+  },
+  "not_run": [
+    "complete_Chromium_DEPS_checkout",
+    "GN_generation",
+    "full_V8_target_build",
+    "content_shell_build",
+    "browser_guest_execution",
+    "native_process_sandbox_attacks",
+    "native_JIT_publication",
+    "physical_cache_validation"
+  ],
+  "open_dependencies": [
+    "AArch64 loader/libc/libc++ runtime closure",
+    "compatible native VA layout and sparse committed pages",
+    "full JIT publication/rewrite/retirement protocol",
+    "Linux package admission and authenticated native service transport",
+    "fork/zygote/exec inheritance purification",
+    "native sandbox and trusted Web-principal mapping",
+    "software graphics/input/network/persistence browser workflows"
+  ],
+  "formal_gate_status_unchanged": {
+    "G0": "REVIEW_PENDING",
+    "G1": "NOT_READY",
+    "G2": "NOT_RUN",
+    "G3": "NOT_RUN",
+    "G4-QEMU": "NOT_RUN",
+    "G5-ARCH": "NOT_RUN"
+  },
+  "raw_archive": {
+    "path": "raw-evidence.zip",
+    "sha256": "0e0e0abe162635d9c23e89c46bb5e0419622532cb89a7d4022f096aa746b0b41",
+    "bytes": 82052,
+    "entry_sha256": {
+      "fixture/receipt.json": "dd51e1cc0b0edfb940b8550bc1174b9e119c748719497fae4b56c84e45432d62",
+      "fixture/validation.json": "73c52c030a45f905ebd49975889ca31763ca15ed989699db83ac47c4b4e2235a",
+      "native/aarch64-catalog-build.jsonl": "9533ef23c259ba51c615405ce51a9c587b8e5b97a4abb4fdaeda335787e6245f",
+      "native/aarch64-catalog-build.log": "0accdc79d2bbec15a98101dbca0e59b2996486fd7863e7807e640a7ba89692d3",
+      "native/aarch64-default-build.jsonl": "5fd06bf1dd28cb2d8cfefe0258b1210b764a9067c0e73a47e10a81e660154e45",
+      "native/aarch64-default-build.log": "82e28203eb3fb54df6f369076e302e3a40d056bd23745cde7355c0d7af9681df",
+      "native/aarch64-lifecycle-build.jsonl": "ac87fb6c42a65c050dd9143f29ee4d5d7bf62765b2b3ca6968e4f1ea093113ca",
+      "native/aarch64-lifecycle-build.log": "790c4d30fb8f7f3c18bda01ecede5b237852ba750a08ba8ea4c61736f3c32173",
+      "native/aarch64-lifecycle-rebuild.jsonl": "0dd3d7e6a6942952d0806521f74dcb9a8833eab41d504f1e9faf9d9df89b7686",
+      "native/aarch64-lifecycle-rebuild.log": "05ffcc09bd1b5b5a0befb796126983f65eb6455f4ebf740e7e7aaacce3a6885c",
+      "native/abi-green.log": "c35ad16c9ae7b265a8820dce13c904aa990e939959954fb2456a47749adb1e8d",
+      "native/abi-red.log": "b331f482bb611ab9e0c686beb9e3788862c7c751fb6d7872924e5774938aabc2",
+      "native/abi-registration.log": "bd9c6cd8e28ac91f57e06ace67200d23ad5fb9b99b1eeba1e034c40506f13663",
+      "native/abi-source-wiring.log": "13a7e968b084c7015521c04c451c08a47944d13745aa85c7e97fcb7f68ed3345",
+      "native/design-custody.json": "fa5bd050f9f62894f6862f5b2adb7f9162acdd9c2acbfa7bdb4c27a43f28f5b1",
+      "native/design-custody.log": "fa5bd050f9f62894f6862f5b2adb7f9162acdd9c2acbfa7bdb4c27a43f28f5b1",
+      "native/echo-guest-build.log": "2157abae71846fed9f78f5d999b2a75fe2031bc4dcc06beb9002336a850b7bdf",
+      "native/kernel-core-regression.log": "2bfc3959479b3029ac50771dda711a44859c51699e13c7e6716539fa04eac06f",
+      "source-driver/build-plan.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source-driver/build-plan.stdout": "6a8ec11aee7f34dabbf40d956df87d05df35ce4102ba2a86f62f860c89727572",
+      "source-driver/diff-check.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source-driver/diff-check.stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source-driver/driver-tests.stderr": "5e85d805b7139135c835455ecace115ced5c60bcd69b7e74aeff15bd1952517e",
+      "source-driver/driver-tests.stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source-driver/fetch-receipt.json": "b99f0b3cffb96751588de24412a8dd0bd1c68433f677ac0b772490371578dc3d",
+      "source-driver/prepare-fetched.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source-driver/prepare-fetched.stdout": "d4be451f178153d3b229ea3153177192941b73521212c6837b2c0ecfc73817cb",
+      "source-driver/prepared-receipt.json": "d4be451f178153d3b229ea3153177192941b73521212c6837b2c0ecfc73817cb",
+      "source-driver/sandbox-flow-report.json": "0dbe454c8d83c605800ec7b5c6cc4a72b754cc941dc6414eac2583c8dcf8d84d",
+      "source-driver/sandbox-flow.stderr": "dd5467a3d7cbb5f451f1ea785938f5ecd8e916305149c9c4a93dfa4e58cd7f02",
+      "source-driver/sandbox-flow.stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source-driver/summary.json": "792ca58ddc87e77c799d0279a461df7a5f1ad98f48a91f0f5ea4dd7a9ba119b2",
+      "source-driver/verify-fetched.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source-driver/verify-fetched.stdout": "15bd9563e2e32726228db2230be7a827928c1531cd78d9e741f7376087b0132f",
+      "toolchain/rust-components.json": "e902b182ee75b7e52129f991063b26ac8b40a2c3ad2d4958f2096fc4d8ff7bbb",
+      "upstream/patch_apply_report_final.json": "4dc983c3128e4e8113239b9a9073c3633762ba36fa9ad1f4e0aff8f746df53b5",
+      "upstream/red_sandbox_flow.json": "ca3bc7bcbd8655116b879a75582c914136d328db04a306cd1f6ca56c7b77d5cc"
+    }
+  },
+  "ci": "See repository workflow runs for exact published commit; no CI success is inferred by this local record."
+}

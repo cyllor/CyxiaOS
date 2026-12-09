@@ -12,14 +12,14 @@ use cyxia_kernel_core::{
 };
 use cyxia_platform_virt::{RAM_BASE, USER_RAM_END};
 
+use super::{window_maintenance, window_path};
+
 const WINDOW_VA: u64 = super::HIGH + 0x8000_0000;
-const LOCAL_TLBI: u64 = (WINDOW_VA >> 12) & ((1 << 44) - 1);
 const PAGE_MASK: u64 = PAGE_SIZE - 1;
 const NON_GLOBAL: u64 = 1 << 11;
 const DAIF_MASK: u64 = 0x3c0;
 const TCR_A1: u64 = 1 << 22;
 const TCR_EPD0: u64 = 1 << 7;
-const FATAL_WINDOW: u64 = 0x5732_1657;
 const _: () = {
     assert!(WINDOW_VA - super::HIGH >= USER_RAM_END);
     assert!((WINDOW_VA >> 30) & 511 == 258);
@@ -27,44 +27,12 @@ const _: () = {
 
 unsafe extern "C" {
     static empty_l1: u8;
-    static high_l1: u8;
-    static __copy_window_l3: u8;
-    #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
-    static __copy_secondary_l1: u8;
-    #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
-    static __copy_secondary_l3: u8;
-}
-
-fn slot_path(slot: usize) -> Option<(u64, *mut u64)> {
-    let (root, leaf) = match slot {
-        0 => (
-            ptr::addr_of!(high_l1) as u64,
-            ptr::addr_of!(__copy_window_l3) as u64,
-        ),
-        #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
-        1..=super::SECONDARY_COPY_WINDOWS => {
-            let offset = (slot as u64 - 1) * PAGE_SIZE;
-            (
-                ptr::addr_of!(__copy_secondary_l1) as u64 + offset,
-                ptr::addr_of!(__copy_secondary_l3) as u64 + offset,
-            )
-        }
-        _ => return None,
-    };
-    Some((
-        root,
-        ptr::without_provenance_mut((super::HIGH + leaf) as usize),
-    ))
 }
 
 #[cfg(feature = "v020-production-diagnostic")]
 pub(crate) fn cpu0_closed() -> bool {
-    if cpu::registered_slot() != Some(0) {
-        return false;
-    }
-    let (_, entry) = slot_path(0).expect("CPU0 copy slot");
-    // SAFETY: CPU0 callers inspect their own descriptor between copies.
-    unsafe { entry.read_volatile() == 0 }
+    let _mask = MaskDaif::all();
+    cpu::registered_slot() == Some(0) && window_maintenance::closed()
 }
 
 struct MaskDaif(u64);
@@ -203,7 +171,7 @@ fn copy_fragment<R>(
 
     let _mask = MaskDaif::all();
     let slot = cpu::registered_slot().ok_or(Error::Unauthorized)?;
-    let (root, entry) = slot_path(slot).ok_or(Error::Unauthorized)?;
+    let path = window_path::for_cpu(slot).ok_or(Error::Unauthorized)?;
     let (root0, root1, daif, tcr): (u64, u64, u64, u64);
     // SAFETY: these are read-only observations of the executing CPU.
     unsafe {
@@ -216,7 +184,7 @@ fn copy_fragment<R>(
     }
     let pan = SoftwarePanContext {
         ttbr0_empty_root: root0 == ptr::addr_of!(empty_l1) as u64,
-        ttbr1_asid_zero: root1 == root,
+        ttbr1_asid_zero: root1 == path.root(),
         daif_masked: daif & DAIF_MASK == DAIF_MASK,
         epd0: tcr & TCR_EPD0 != 0,
     };
@@ -239,34 +207,16 @@ fn copy_fragment<R>(
         aligned,
         (start - aligned) as usize + length,
     )?;
-    // SAFETY: the observed TTBR1 uses this CPU's dedicated descriptor.
-    // DAIF is masked and the same CPU cannot re-enter the copy path.
-    unsafe {
-        if entry.read_volatile() != 0 {
-            cyxia_revoke_copy_window(entry);
-            crate::smp::fatal(FATAL_WINDOW);
-        }
-        entry.write_volatile(leaf);
-        asm!("dsb ishst", "isb", options(nostack, preserves_flags));
-    }
-    let result = transfer(ptr::without_provenance_mut(start as usize));
-    let invalidating = window.begin_teardown();
-    // SAFETY: complete local invalidation before returning to the caller
-    // (which still owns the pin) or restoring the interrupt masks.
-    unsafe { cyxia_revoke_copy_window(entry) };
+    // SAFETY: the checked copy authority and physical Pin stay live across
+    // this lease. The maintenance owner closes its control alias before the
+    // transfer, then revokes the copy slot before returning either value.
+    let (result, invalidating) = unsafe {
+        window_maintenance::with_slot(window_path::COPY_SLOT, leaf, || {
+            let result = transfer(ptr::without_provenance_mut(start as usize));
+            (result, window.begin_teardown())
+        })
+    }?;
     invalidating?;
     window.finish_teardown(true)?;
     Ok(result)
-}
-
-#[inline(never)]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn cyxia_revoke_copy_window(entry: *mut u64) {
-    // SAFETY: caller holds the local copy descriptor with DAIF masked.
-    // VAE1 targets this high VA and the kernel-reserved ASID 0.
-    unsafe {
-        entry.write_volatile(0);
-        asm!("dsb ishst", "tlbi vae1, {}", "dsb ish", "isb", in(reg) LOCAL_TLBI,
-             options(nostack, preserves_flags));
-    }
 }

@@ -1,0 +1,448 @@
+"""Run actual native Tables/fixed tables with canonical Ledger and TableBudget.
+
+Sparse host mmap backs HIGH+PA bytes, never physical allocation authority. CPU
+state, direct-alias descriptors and window/TLBI effects are explicit host seams.
+The full Backing layout, real PageAliases read/write methods, shared window
+path validation, window predicates and Entry methods execute; native asm does
+not. Linker symbols/physical-address translation and for_page remain seams.
+Requires the pinned absolute RUSTC and cached Cargo dependencies; no network.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+from tests.host.test_chromium_native_vm import block, declaration
+
+ROOT = Path(__file__).resolve().parents[2]
+TABLES = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs"
+WINDOW = ROOT / "kernel/src/arch/aarch64/table_window.rs"
+WINDOW_PATH = WINDOW.with_name("window_path.rs")
+MAINTENANCE = WINDOW.with_name("window_maintenance.rs")
+MAINTENANCE_ARCH = WINDOW.with_name("window_maintenance_arch.rs")
+MAINTENANCE_ASM = WINDOW.with_name("window_maintenance.S")
+COPY_WINDOW = WINDOW.with_name("copy_window.rs")
+ALIASES = WINDOW.with_name("kernel_address.rs")
+SMP = WINDOW.with_name("smp.rs")
+NATIVE = TABLES.parent.with_suffix(".rs")
+SERVICES = NATIVE.with_name("task_services.rs")
+BUSINESS = NATIVE.parent.with_suffix(".rs")
+FIXED = NATIVE.with_name("fixed_tables.rs")
+FILE_OWNER = NATIVE.with_name("file_owner.rs")
+TRAP = BUSINESS.with_name("signed_exec_trap.rs")
+USER = ROOT / "crates/arch-aarch64/src/user.rs"
+TEMPLATE = Path(__file__).with_name("chromium_page_tables_harness.rs.in")
+OBSERVER = """
+// Host-test observer only: the production module above is a verbatim snapshot.
+// No state change, allocation, authority check or cleanup is replaced here.
+pub(super) fn observe_frames(tables: &Tables) -> Vec<Frame> {
+    tables.nodes.iter().flatten().map(|node| node.frame).collect()
+}
+pub(super) fn observe_nodes(tables: &Tables) -> Vec<(u8, u16, u16, Frame)> {
+    tables.nodes.iter().flatten().map(|node| match node.key {
+        Key::Middle { root } => (2, root, 0, node.frame),
+        Key::Leaf { root, middle } => (3, root, middle, node.frame),
+    }).collect()
+}
+"""
+PATH_OBSERVER = """
+// Host observer: construct an explicit boot-linker path, then execute the
+// unchanged production validator. No check or page read is substituted.
+pub(crate) unsafe fn observe_validate(root: u64, middle: u64, leaf: u64)
+    -> Result<(), Error>
+{
+    unsafe { observe_path(root, middle, leaf).validate() }
+}
+pub(crate) fn observe_entry(root: u64, middle: u64, leaf: u64, index: usize)
+    -> Result<usize, Error>
+{
+    observe_path(root, middle, leaf).entry(index).map(|p| p as usize)
+}
+fn observe_path(root: u64, middle: u64, leaf: u64) -> Path {
+    Path {
+        root, middle, leaf,
+        bridge: root.wrapping_add(3 * PAGE_SIZE),
+        maintenance: root.wrapping_add(4 * PAGE_SIZE),
+        maintenance_middle: root.wrapping_add(5 * PAGE_SIZE),
+        maintenance_leaf: root.wrapping_add(6 * PAGE_SIZE),
+    }
+}
+"""
+
+
+def digest(value):
+    return hashlib.sha256(value).hexdigest()
+
+
+def input_hashes():
+    files = [TABLES, WINDOW, WINDOW_PATH, MAINTENANCE, MAINTENANCE_ARCH, MAINTENANCE_ASM,
+             COPY_WINDOW, ALIASES, SMP, FIXED, FILE_OWNER, TRAP,
+             NATIVE, SERVICES, BUSINESS, TEMPLATE, Path(__file__),
+             Path(__file__).with_name("test_chromium_native_vm.py"), ROOT / "Cargo.toml",
+             ROOT / "Cargo.lock", ROOT / "rust-toolchain.toml",
+             ROOT / "crates/arch-aarch64/src/entry.S", ROOT / "crates/arch-aarch64/src/vectors.S"]
+    for name in ("kernel-core", "arch-aarch64", "contracts", "platform-virt", "control-model"):
+        folder = ROOT / "crates" / name
+        files.extend(folder.rglob("*.rs"))
+        files.append(folder / "Cargo.toml")
+    return {str(path.relative_to(ROOT)): digest(path.read_bytes()) for path in sorted(set(files))}
+
+
+def harness_source(module_path, fixed_path, window_path, alias_source=None):
+    native, business, services, window, aliases, smp, file_owner = (
+        p.read_text() for p in (NATIVE, BUSINESS, SERVICES, WINDOW, ALIASES, SMP, FILE_OWNER))
+    aliases = aliases if alias_source is None else alias_source
+    trap, user = TRAP.read_text(), USER.read_text()
+    page = re.search(r"#\[repr\(C, align\(4096\)\)\]\nstruct Page\(\[u64; 512\]\);", smp).group(0)
+    replacements = {
+        "// ACTUAL_TABLES_PATH": "#[path = " + json.dumps(str(module_path)) + "]",
+        "// ACTUAL_FIXED_PATH": "#[path = " + json.dumps(str(fixed_path)) + "]",
+        "// ACTUAL_WINDOW_PATH": "#[path = " + json.dumps(str(window_path)) + "]",
+        "// ACTUAL_PAGE_ALIASES": block(aliases, "pub(crate) struct PageAliases {", True),
+        "// ACTUAL_ALIAS_READ_WRITE": "\n".join(block(aliases, sig) for sig in (
+            "pub(crate) unsafe fn read(self)", "pub(crate) unsafe fn write(self,")),
+        "// ACTUAL_PARENT_CONSTANTS": "\n".join([
+            *(declaration(business, name) for name in (
+                "PAGE", "IMAGE_BYTES", "BUSINESS_CORES", "CLOSED", "BUSINESS_FAULT")),
+            # Only the enclosing host module depth differs for this constant.
+            *(declaration(services, name).replace("pub(in super::super) ", "")
+              for name in ("GROUP_CPU", "OWNER_ASID")),
+            *(declaration(native, name) for name in ("DIRECT_FLAGS", "MAX_PAGES")),
+        ]),
+        "// ACTUAL_PARENT_LAYOUTS": "\n".join([
+            page, block(smp, "impl Page {"),
+            block(business, "struct Backing {", True), block(business, "impl Backing {"),
+            block(business, "pub(super) struct Layout {", True),
+            block(services, "struct Space {", True),
+            "impl Space {\n" + block(services, "fn root(self)") + "\n}",
+        ]),
+        "// ACTUAL_CHILD_CONSTANTS": "\n".join(declaration(services, name)
+                                                  for name in ("CHILD_ID", "CHILD_ASID")),
+        "// ACTUAL_FILE_CONSTANTS": "\n".join([
+            re.search(r"(?m)^pub\(super\) use .*::CPU;", file_owner).group(0),
+            declaration(file_owner, "ASID"),
+        ]),
+        "// ACTUAL_EXECUTION_ROUTINES": "\n".join([
+            re.search(r"(?m)^static ACTIVE:.*;$", business).group(0),
+            block(business, "pub(super) fn is_live_epoch("),
+            block(business, "fn with_fixed_table_ledger<T>("),
+            block(business, "fn enter("),
+        ]),
+        "// ACTUAL_USER_CONTEXT": "\n".join([
+            block(user, "pub struct Context {", True), block(user, "impl Context {"),
+        ]),
+        "// ACTUAL_EXECUTION_TYPE": "\n".join([
+            block(trap, "pub(super) enum Return {"),
+            block(trap, "pub(super) struct Execution {", True),
+        ]),
+        "// ACTUAL_EXECUTION_RETURN_HANDLER": block(trap, "pub(super) fn handle_return("),
+        "// ACTUAL_FRAME": block(native, "struct Frame {", True),
+        "// ACTUAL_FRAME_FOR": block(native, "fn frame_for("),
+        "// ACTUAL_WINDOW_CONSTANTS": "\n".join(
+            declaration(window, name) for name in ("PAGE_MASK", "ENTRIES", "NON_GLOBAL", "DAIF_MASK", "TCR_A1")),
+        "// ACTUAL_WINDOW_HELPERS_AND_ENTRY": "\n".join([
+            *(block(window, sig) for sig in (
+                "fn descriptors(", "fn static_descriptors(", "fn validate_context(", "fn validate_alias(")),
+            block(window, "pub(crate) struct Entry<'a> {"), block(window, "impl Entry<'_> {"),
+        ]),
+        "// ACTUAL_WINDOW_FUNCTION_SIGNATURE": block(
+            window, "pub(crate) unsafe fn with_entry<R>(").split("{", 1)[0].rstrip(),
+        "// ACTUAL_WINDOW_STATIC_FUNCTION_SIGNATURE": block(
+            window, "pub(crate) unsafe fn with_static_entry<R>(").split("{", 1)[0].rstrip(),
+    }
+    source = TEMPLATE.read_text()
+    for marker, body in replacements.items():
+        if source.count(marker + "\n") != 1:
+            raise AssertionError(f"expected unique marker {marker}")
+        source = source.replace(marker + "\n", body + "\n")
+    return source
+
+
+def build_dependencies(directory):
+    rustc = Path(os.environ["RUSTC"])
+    if not rustc.is_absolute() or not rustc.is_file():
+        raise AssertionError("RUSTC must be an absolute executable path")
+    cargo = Path(os.environ.get("CARGO", str(rustc.with_name("cargo"))))
+    environment = dict(os.environ, RUSTC=str(rustc), PATH=str(rustc.parent) + os.pathsep + os.environ.get("PATH", ""))
+    version = subprocess.run([str(rustc), "-vV"], capture_output=True, text=True, env=environment, timeout=30)
+    if version.returncode or not version.stdout.startswith("rustc 1.95.0 "):
+        raise AssertionError("pinned Rust 1.95.0 unavailable: " + version.stdout + version.stderr)
+    # This is a host Rust test binary; the native workspace's panic=abort
+    # profile cannot link into libtest's unwind runner. Production is unchanged.
+    command = [str(cargo), "build", "--config", 'profile.dev.panic="unwind"',
+               "--locked", "--offline", "--lib", "-p", "cyxia-kernel-core",
+               "-p", "cyxia-arch-aarch64", "-p", "cyxia-platform-virt", "--features",
+               "cyxia-kernel-core/v0302-candidate,cyxia-platform-virt/prototype-memory", "--message-format=json"]
+    build = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True, text=True, timeout=180)
+    (directory / "cargo-build.jsonl").write_text(build.stdout)
+    (directory / "cargo-build.log").write_text(build.stderr)
+    if build.returncode:
+        raise AssertionError(build.stdout + build.stderr)
+    targets = {"cyxia_kernel_core", "cyxia_arch_aarch64", "cyxia_platform_virt", "cyxia_contracts"}
+    libraries = {}
+    for line in build.stdout.splitlines():
+        row = json.loads(line)
+        if row.get("reason") != "compiler-artifact" or row["target"]["name"] not in targets:
+            continue
+        # Cargo reports hashed metadata for each exact compiler artifact. Its
+        # adjacent rlib is that artifact, not a glob-selected cached variant.
+        hashed = [Path(p).with_suffix(".rlib") for p in row["filenames"] if p.endswith(".rmeta")]
+        candidates = hashed + [Path(p) for p in row["filenames"] if p.endswith(".rlib")]
+        library = next((p for p in candidates if p.is_file()), None)
+        if library is None:
+            raise AssertionError(f"missing rlib for emitted artifact {row['target']['name']}")
+        libraries[row["target"]["name"]] = library
+    if set(libraries) != targets:
+        raise AssertionError(f"missing exact Cargo artifacts: {targets - set(libraries)}")
+    metadata = {"cargo_command": command, "cargo_exit": build.returncode,
+                "rustc": str(rustc), "rustc_vV": version.stdout, "rustc_vV_exit": version.returncode,
+                "rlibs": {name: {"path": str(path), "sha256": digest(path.read_bytes())}
+                          for name, path in libraries.items()}}
+    (directory / "dependencies.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    return rustc, environment, libraries, metadata
+
+
+def execute(directory, dependencies, table_source, filters=(), variant="actual", *,
+            extra_source="", compile_only=False, fixed_source=None, alias_source=None,
+            window_path_source=None, production_extra_source=""):
+    directory.mkdir(parents=True, exist_ok=True)
+    rustc, environment, libraries, metadata = dependencies
+    module = directory / "actual_tables.rs"
+    module.write_text(table_source + OBSERVER)
+    fixed_source = FIXED.read_text() if fixed_source is None else fixed_source
+    fixed_module = directory / "actual_fixed_tables.rs"
+    fixed_module.write_text(fixed_source)
+    path_source = WINDOW_PATH.read_text() if window_path_source is None else window_path_source
+    path_module = directory / "actual_window_path.rs"
+    path_module.write_text(path_source + PATH_OBSERVER)
+    source = harness_source(module, fixed_module, path_module, alias_source)
+    if production_extra_source:
+        # The template ends at the production module brace. Insert only a
+        # compile-fail probe in that module; actual modules remain unchanged.
+        assert source.rstrip().endswith("}")
+        source = source.rstrip()[:-1] + production_extra_source + "\n}\n"
+    source += extra_source
+    path, binary = directory / "harness.rs", directory / "harness"
+    path.write_text(source)
+    hashes = input_hashes()
+    command = [str(rustc), "--edition=2024", "--test", str(path), "-o", str(binary),
+               "--cfg", "cyxia_business_package", "--cfg", "cyxia_business_task_services",
+               "--cfg", "cyxia_file_owner_package", "--cfg", 'feature="smp-selftest"',
+               "--cfg", 'feature="v020-el1-kaslr"']
+    for dependency in sorted({p.parent for p in libraries.values()}):
+        command += ["-L", "dependency=" + str(dependency)]
+    for name, library in sorted(libraries.items()):
+        command += ["--extern", name + "=" + str(library)]
+    compiled = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True, text=True, timeout=120)
+    (directory / "compile.log").write_text(compiled.stdout + compiled.stderr)
+    run_command = [str(binary), "--test-threads=1", *filters]
+    result = None if compiled.returncode or compile_only else subprocess.run(run_command, cwd=ROOT, env=environment,
+                capture_output=True, text=True, timeout=60)
+    if result is not None:
+        (directory / "run.log").write_text(result.stdout + result.stderr)
+    selected = tuple(item for item in filters if not item.startswith("--"))
+    all_scopes = {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs",
+                  "window_predicates", "window_path", "fixed_retry_enter", "aliases"}
+    scoped_tests = {
+        "production::retire_records_parent_unlink_and_asid_before_each_physical_reclaim":
+            all_scopes - {"window_path", "fixed_retry_enter"},
+        "production::actual_pin_is_held_inside_window_and_released_after_both_results":
+            all_scopes - {"window_path", "fixed_retry_enter"},
+        "production::actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias": {"aliases"},
+        "production::actual_window_path_requires_all_control_aliases_readonly": {"aliases", "window_path"},
+    }
+    scopes = set() if result is None else (all_scopes if not selected else
+        set().union(*(scoped_tests[name] for name in selected)))
+    alias_methods = "\n".join(block(ALIASES.read_text() if alias_source is None else alias_source, sig)
+                              for sig in ("pub(crate) unsafe fn read(self)", "pub(crate) unsafe fn write(self,"))
+    business_routines = "\n".join(block(BUSINESS.read_text(), sig) for sig in (
+        "pub(super) fn is_live_epoch(", "fn with_fixed_table_ledger<T>(", "fn enter("))
+    receipt = {
+        "kind": "HOST_ACTUAL_FIXED_AND_DYNAMIC_TABLES_CANONICAL_LEDGER_BOUNDED_HARDWARE_SEAMS", "variant": variant,
+        "guest_execution": False, "real_pte_tlb_execution": False, "window_asm_executed": False,
+        "selected_tests": selected or (["ALL"] if result is not None else []),
+        "execution_scopes": sorted(scopes),
+        "real_frame_meta_lifecycle": "ledger" in scopes,
+        "real_table_owner_executed": "dynamic_tables" in scopes,
+        "real_table_budget_executed": "budget" in scopes,
+        "actual_window_pure_helpers_executed": "window_predicates" in scopes,
+        "parent_backing_layout_is_a_seam": False, "backing_layout_extracted_verbatim": True,
+        "fixed_backing_linker_addresses_are_a_seam": True,
+        "page_aliases_for_page_is_a_seam": True, "page_aliases_read_write_extracted_verbatim": alias_source is None,
+        "page_aliases_both_aliases_enabled": True,
+        "physical_bytes_are_sparse_host_mmap_with_child_static_address_translation": True,
+        "actual_static_registration_and_proofs_executed": "static_proofs" in scopes,
+        "actual_fixed_tables_executed": "fixed_tables" in scopes,
+        "actual_window_path_executed": "window_path" in scopes,
+        "actual_fixed_ledger_retry_and_enter_control_flow_executed": "fixed_retry_enter" in scopes,
+        "ledger_gate_availability_and_scoped_static_borrow_are_seams": True,
+        "timer_user_transition_and_active_retirement_are_counted_seams": True,
+        "actual_user_context_and_trap_return_handler_extracted_verbatim": True,
+        "extracted_page_alias_methods_sha256": digest(alias_methods.encode()),
+        "extracted_business_retry_and_entry_routines_sha256": digest(business_routines.encode()),
+        "executed_fixed_tables_sha256": digest(fixed_source.encode()),
+        "fixed_source_matches_current_tree": fixed_source == FIXED.read_text(),
+        "executed_window_path_sha256": digest(path_source.encode()),
+        "window_path_source_matches_current_tree": path_source == WINDOW_PATH.read_text(),
+        "path_observer_sha256": digest(PATH_OBSERVER.encode()),
+        "input_sha256": hashes, "executed_tables_source_sha256": digest(table_source.encode()),
+        "tables_source_matches_current_tree": table_source == TABLES.read_text(),
+        "observer_sha256": digest(OBSERVER.encode()), "harness_sha256": digest(source.encode()),
+        "dependencies": metadata, "compile_command": command, "compile_exit": compiled.returncode,
+        "run_command": None if result is None else run_command, "run_exit": None if result is None else result.returncode,
+        "inputs_unchanged_during_execution": hashes == input_hashes(),
+    }
+    (directory / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    if compiled.returncode and not compile_only:
+        raise AssertionError(compiled.stdout + compiled.stderr)
+    return compiled if compile_only else result
+
+
+class ChromiumPageTableTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(prefix="cyx-page-tables-")
+        cls.folder = Path(os.environ.get("CYX_PAGE_TABLE_EVIDENCE_DIR", cls.temporary.name))
+        cls.folder.mkdir(parents=True, exist_ok=True)
+        cls.dependencies = build_dependencies(cls.folder)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temporary.cleanup()
+
+    def test_actual_native_table_owner_and_real_ledger(self):
+        result = execute(self.folder / "actual", self.dependencies, TABLES.read_text())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for name in ("empty_prepare_and_reads_allocate_no_dynamic_tables",
+                     "same_owner_crosses_l3_l2_and_charges_only_missing_real_tables",
+                     "data_and_tables_share_one_atomic_physical_batch_and_only_tables_charge",
+                     "every_initial_table_zero_failure_cleans_full_table_and_data_batch",
+                     "actual_pin_is_held_inside_window_and_released_after_both_results",
+                     "eager_retained_pages_keep_empty_paths_until_real_claim_is_released",
+                     "retire_records_parent_unlink_and_asid_before_each_physical_reclaim",
+                     "fixed_layout_proofs_and_five_page_alias_batch_use_actual_production",
+                     "fixed_prepare_checks_each_member_alias_and_zero_page_before_writes",
+                     "fixed_seal_rechecks_last_alias_and_provenance_before_any_bbm",
+                     "fixed_whitelist_and_binding_reject_arbitrary_registered_arena_pages",
+                     "fixed_prepare_needs_explicit_arena_class_not_permanent_reservation_alone",
+                     "r6_rw_root_must_be_refused_before_dynamic_tables_prepare",
+                     "r6_root_parent_publication_must_use_protected_window",
+                     "static_root_editor_keeps_provenance_and_revokes_on_callback_error",
+                     "static_root_revalidates_foreign_ledger_dma_and_either_alias_before_window",
+                     "static_clear_uses_two_windows_then_asid_and_copied_token_cannot_enter",
+                     "static_clear_failure_keeps_cleanup_debt_and_completes_asid_before_return",
+                     "fixed_all_business_cpus_and_file_generation_bind_entry_and_closed_cleanup",
+                     "actual_fixed_ledger_gate_retries_only_before_one_operation_runs",
+                     "actual_fixed_ledger_callback_busy_is_returned_once_without_replay",
+                     "actual_enter_busy_and_closed_leave_active_context_and_el0_untouched",
+                     "failed_static_root_publication_releases_only_temporary_mapping_and_keeps_custody",
+                     "actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias",
+                     "actual_window_path_requires_all_control_aliases_readonly",
+                     "r7_normal_path_must_reject_rw_control_leaf",
+                     "r7_normal_path_accepts_fully_ro_control_pages",
+                     "actual_window_path_rejects_wrong_parent_links_and_physical_geometry"):
+            self.assertIn("::" + name + " ... ok", result.stdout)
+        self.assertRegex(result.stdout, r"test result: ok\. [1-9][0-9]* passed; 0 failed")
+
+    def test_negative_control_missing_asid_retirement_is_detected(self):
+        source = TABLES.read_text()
+        original = "invalidate_user_asid(OWNER_ASID);"
+        self.assertGreater(source.count(original), 0)
+        mutant = source.replace(original, "// negative: missing completed ASID invalidation")
+        result = execute(self.folder / "negative-missing-asid", self.dependencies, mutant,
+            ("--exact", "production::retire_records_parent_unlink_and_asid_before_each_physical_reclaim"), "negative-missing-asid")
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("ASID retirement must precede physical table reclaim", result.stdout + result.stderr)
+        self.assertIn("0 passed; 1 failed", result.stdout)
+
+    def test_negative_control_pin_release_before_window_is_detected(self):
+        source = TABLES.read_text()
+        edit = block(source, "fn edit<R>(")
+        window = re.search(r"    let result =\s*unsafe \{.*?\};", edit, re.S).group(0)
+        release = re.search(r"    ledger\n        \.release_ref\(.*?\n        \.unwrap_or_else\(.*?;", edit, re.S).group(0)
+        self.assertEqual(edit.count(window), 1); self.assertEqual(edit.count(release), 1)
+        changed = edit.replace(window, "// negative: defer window until after Pin release").replace(release, release + "\n" + window)
+        mutant = source.replace(edit, changed)
+        result = execute(self.folder / "negative-early-unpin", self.dependencies, mutant,
+            ("--exact", "production::actual_pin_is_held_inside_window_and_released_after_both_results"), "negative-early-unpin")
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("actual Pin missing while table window is open", result.stdout + result.stderr)
+        self.assertIn("0 passed; 1 failed", result.stdout)
+
+    def test_actual_entry_borrow_cannot_escape_actual_window_signature(self):
+        probe = """
+#[test]
+fn entry_borrow_must_not_escape() {
+    let _escaped = unsafe {
+        machine::table_window::with_entry(0x45a0_0000, 0, |entry| Ok(entry))
+    };
+}
+"""
+        result = execute(self.folder / "compile-fail-entry-escape", self.dependencies,
+                         TABLES.read_text(), variant="COMPILE_FAIL_ENTRY_BORROW_ESCAPE",
+                         extra_source=probe, compile_only=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("lifetime may not live long enough", result.stderr)
+
+    def test_actual_static_entry_borrow_cannot_escape_actual_window_signature(self):
+        probe = """
+#[test]
+fn static_entry_borrow_must_not_escape() {
+    let _escaped = unsafe {
+        machine::table_window::with_static_entry(0x4020_0000, 0, |entry| Ok(entry))
+    };
+}
+"""
+        result = execute(self.folder / "compile-fail-static-entry-escape", self.dependencies,
+                         TABLES.read_text(), variant="COMPILE_FAIL_STATIC_ENTRY_BORROW_ESCAPE",
+                         extra_source=probe, compile_only=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("lifetime may not live long enough", result.stderr)
+
+    def test_static_window_callback_cannot_invalidate_borrowed_ledger_proof(self):
+        probe = """
+fn static_ledger_must_not_mutate_in_callback(fixed: fixed_tables::Root, ledger: &mut Ledger<'_>) {
+    let _ = fixed.with_entry(ledger, 0, |_| {
+        ledger.claim_static_dma(fixed.address()..fixed.address() + PAGE as u64,
+            Owner { slot: 0x8000_0000, generation: 1 })
+    });
+}
+"""
+        result = execute(self.folder / "compile-fail-static-ledger-mutation", self.dependencies,
+                         TABLES.read_text(), variant="COMPILE_FAIL_STATIC_LEDGER_MUTATION",
+                         production_extra_source=probe, compile_only=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("E0500", result.stderr)
+        self.assertIn("closure requires unique access", result.stderr)
+
+    def test_negative_control_missing_image_alias_write_is_detected(self):
+        source = ALIASES.read_text()
+        original = "unsafe { leaf.write_volatile(descriptor) };"
+        self.assertEqual(source.count(original), 1)
+        mutant = source.replace(original, "let _ = (leaf, descriptor); // negative: omit relocated-image write")
+        result = execute(self.folder / "negative-missing-image-alias", self.dependencies, TABLES.read_text(),
+            ("--exact", "production::actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias"),
+            "negative-missing-image-alias", alias_source=mutant)
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("both alias writes must happen", result.stdout + result.stderr)
+        self.assertIn("0 passed; 1 failed", result.stdout)
+
+    def test_negative_control_missing_root_ancestor_check_is_detected(self):
+        source = WINDOW_PATH.read_text()
+        original = "if observed != Some(expected) {"
+        self.assertEqual(source.count(original), 1)
+        mutant = source.replace(original, "if physical != self.root && observed != Some(expected) {")
+        result = execute(self.folder / "negative-missing-root-ancestor", self.dependencies, TABLES.read_text(),
+            ("--exact", "production::actual_window_path_requires_all_control_aliases_readonly"),
+            "negative-missing-root-ancestor", window_path_source=mutant)
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("right: Err(Unauthorized)", result.stdout + result.stderr)
+        self.assertIn("0 passed; 1 failed", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

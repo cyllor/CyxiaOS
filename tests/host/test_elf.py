@@ -1,6 +1,6 @@
 import struct
 import unittest
-from tools.check_elf import inspect_elf, boot_profile, symbol
+from tools.check_elf import inspect_elf, inspect_linked_kernel, boot_profile, symbol
 
 def fixture(flags=5,pa=0x40200000,mem=4096):
  b=bytearray(512)
@@ -57,6 +57,32 @@ class ElfTests(unittest.TestCase):
   b=bytearray(fixture());struct.pack_into('<H',b,56,2)
   struct.pack_into('<IIQQQQQQ',b,120,1,7,256,0x40000000,0x40000000,16,0,1)
   with self.assertRaises(ValueError):inspect_elf(b)
+
+class LinkedKernelTests(unittest.TestCase):
+ def test_linked_pie_is_explicit_and_never_broadens_boot_input(self):
+  for kind in (2, 3):
+   b=bytearray(fixture());struct.pack_into('<H',b,16,kind)
+   self.assertEqual(inspect_linked_kernel(b)['linked_elf_kind'],kind)
+   if kind==3:
+    for inspect in (inspect_elf,boot_profile):
+     with self.assertRaisesRegex(ValueError,'not AArch64 executable'):inspect(b)
+  b=bytearray(fixture());struct.pack_into('<H',b,16,1)
+  with self.assertRaisesRegex(ValueError,'not AArch64 executable'):inspect_linked_kernel(b)
+
+ def test_linked_kernel_refuses_an_interpreter(self):
+  for kind in (2,3):
+   b=bytearray(fixture());struct.pack_into('<H',b,16,kind)
+   struct.pack_into('<H',b,56,2)
+   struct.pack_into('<IIQQQQQQ',b,120,3,4,288,0,0,8,8,1)
+   with self.assertRaisesRegex(ValueError,'must not request an interpreter'):inspect_linked_kernel(b)
+
+ def test_linked_pie_keeps_entry_pool_overflow_and_wx_constraints(self):
+  cases=[(24,'<Q',0x40200004),(64+24,'<Q',0x50000000),
+         (64+4,'<I',7),(64+32,'<Q',3),(64+40,'<Q',2**64-1)]
+  for offset,fmt,value in cases:
+   b=bytearray(fixture());struct.pack_into('<H',b,16,3)
+   struct.pack_into(fmt,b,offset,value)
+   with self.subTest(offset=offset),self.assertRaises(ValueError):inspect_linked_kernel(b)
 
 class BootProfileTests(unittest.TestCase):
  def image(self, version=1, ram=512, heap=4096, size=24, backed=True):

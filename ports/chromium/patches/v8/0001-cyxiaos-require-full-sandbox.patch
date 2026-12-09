@@ -1,0 +1,114 @@
+From: CyxiaOS source port
+Subject: [PATCH] v8: require full sandbox reservation in the CyxiaOS candidate
+
+Applies to V8 87d7094b57ea42ac78cc43b88db46808eca9829f, selected by
+Chromium 158.0.8127.107 (03768130ff041b65ae5b9ec12e4f1902756ffb44).
+
+The explicit GN option defaults OFF. When enabled for the Linux/arm64
+source-port candidate, fail before insecure partial reservation, do not
+fall back to it after a full reservation fails, and require the zero
+segment regardless of runtime flags. Keep all upstream sandbox dimensions,
+OS identities, pointer compression, and JIT configuration unchanged.
+
+Host cross-snapshot generators retain the upstream policy; the compile-time
+requirement applies to code built for the selected target OS and CPU.
+
+This patch only enforces V8 address-space admission. It does not supply
+CyxiaOS process sandboxing, a JIT publisher, or a compatible VM backend.
+The native owners remain UNBOUND and browser execution remains NOT_RUN.
+
+diff --git a/BUILD.gn b/BUILD.gn
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -403,6 +403,11 @@
+   # Enable the V8 sandbox.
+   # Sets -DV8_ENABLE_SANDBOX.
+   v8_enable_sandbox = ""
++
++  # CyxiaOS SOURCE_PORT requires a full sandbox reservation and zero segment.
++  # This policy does not provide the native process sandbox or JIT publisher.
++  # Sets -DV8_CYXIAOS_REQUIRE_SECURE_SANDBOX.
++  v8_cyxiaos_require_secure_sandbox = false
+ 
+   # Enable experimental hardware support for the V8 sandbox if available.
+   # Sets -DV8_ENABLE_SANDBOX_HARDWARE_SUPPORT
+@@ -910,6 +915,10 @@
+ 
+ assert(!v8_enable_sandbox || use_safe_libcxx,
+        "The sandbox requires libc++ hardening")
++
++assert(!v8_cyxiaos_require_secure_sandbox ||
++           (target_os == "linux" && target_cpu == "arm64" && v8_enable_sandbox),
++       "CyxiaOS sandbox policy requires Linux/arm64 with the V8 sandbox enabled")
+ 
+ assert(!v8_enable_memory_corruption_api || v8_enable_sandbox,
+        "The Memory Corruption API requires the sandbox")
+@@ -1357,6 +1366,12 @@
+     "V8_TYPED_ARRAY_MAX_SIZE_IN_HEAP=${v8_typed_array_max_size_in_heap}",
+     "V8_LOGGING_LEVEL=${v8_logging_level}",
+   ]
++
++  # Host snapshot generators do not run under the CyxiaOS target runtime.
++  if (v8_cyxiaos_require_secure_sandbox && current_os == target_os &&
++      current_cpu == target_cpu) {
++    defines += [ "V8_CYXIAOS_REQUIRE_SECURE_SANDBOX" ]
++  }
+ 
+   # Selects metagen vs Torque instance-type output (see
+   # src/objects/instance-types-gen.h). The header defaults to metagen
+diff --git a/src/sandbox/sandbox.cc b/src/sandbox/sandbox.cc
+--- a/src/sandbox/sandbox.cc
++++ b/src/sandbox/sandbox.cc
+@@ -346,6 +346,14 @@
+ }
+ 
+ void Sandbox::Initialize(v8::Platform* platform, v8::VirtualAddressSpace* vas) {
++#if defined(V8_CYXIAOS_REQUIRE_SECURE_SANDBOX)
++  // This build policy cannot be weakened by --js-flags. It does not replace
++  // CyxiaOS process isolation, JIT publication, or address-space validation.
++  constexpr bool require_secure_sandbox = true;
++#else
++  constexpr bool require_secure_sandbox = false;
++#endif
++
+   // Take the size of the virtual address space into account when determining
+   // the size of the address space reservation backing the sandbox. For
+   // example, if we only have a 40-bit address space, split evenly between
+@@ -384,6 +392,12 @@
+   // gives us 16 GB which won't work so use the minimum size i.e. 8 GB instead.
+   max_reservation_size = kSandboxMinimumReservationSize;
+ #endif
++
++  if (require_secure_sandbox &&
++      (!vas->CanAllocateSubspaces() || max_reservation_size < kSandboxSize)) {
++    V8::FatalProcessOutOfMemory(
++        nullptr, "CyxiaOS requires a fully reserved V8 sandbox with guard regions");
++  }
+ 
+   // If the maximum reservation size is less than the size of the sandbox, we
+   // can only create a partially-reserved sandbox.
+@@ -401,7 +415,8 @@
+   }
+ 
+   // Fall back to creating a (smaller) partially reserved sandbox.
+-  while (!success && reservation_size > kSandboxMinimumReservationSize) {
++  while (!require_secure_sandbox && !success &&
++         reservation_size > kSandboxMinimumReservationSize) {
+     static_assert(kFallbackToPartiallyReservedSandboxAllowed);
+     reservation_size /= 2;
+     DCHECK_GE(reservation_size, kSandboxMinimumReservationSize);
+@@ -417,12 +432,12 @@
+ 
+   CHECK(IsTaggingMaskCompatible(kCodeEntrypointTagMask));
+ 
+-  if (v8_flags.sandbox_prohibit_insecure_mode) {
++  if (require_secure_sandbox || v8_flags.sandbox_prohibit_insecure_mode) {
+     if (is_partially_reserved() || !has_zero_segment()) {
+       V8::FatalProcessOutOfMemory(
+           nullptr,
+           "Failed to initialize sandbox in a secure mode which is required by "
+-          "--sandbox_prohibit_insecure_mode.");
++          "this build or --sandbox_prohibit_insecure_mode.");
+     }
+   }
+ 

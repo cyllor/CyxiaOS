@@ -1,0 +1,227 @@
+// Real V8 public header plus verbatim extracted production methods.
+// The memory and code-assembler seams below are host-test adapters. The latter
+// evaluates only the single-forward-branch graph shape used by these methods;
+// this does not run V8-generated machine code or prove compiler correctness.
+#include "v8-internal.h"
+#include <array>
+#include <bit>
+#include <cstring>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+
+namespace v8::internal {
+namespace base {
+template <typename T> T ReadUnalignedValue(Address address) {
+  T result;
+  std::memcpy(&result, reinterpret_cast<const void*>(address), sizeof(result));
+  return result;
+}
+namespace bits {
+unsigned CountLeadingZeros(Address value) { return std::countl_zero(value); }
+}
+struct SysInfo {
+  static Address AddressSpaceEnd() { return Address{1} << 48; }
+};
+}  // namespace base
+struct PtrComprCageBase {
+  Address value;
+  Address address() const { return value; }
+};
+
+//UPSTREAM_POINTER_READER
+
+//UPSTREAM_BOUNDED_READER
+
+//UPSTREAM_ADDRESS_LIMIT
+
+template <typename ElementType> struct ElementsAccessor {
+//UPSTREAM_ELEMENTS_STORE
+};
+
+struct IntPtrT {};
+struct UintPtrT {};
+struct WordT {};
+template <typename T> using TNode = uint64_t;
+enum ElementsKind { Byte = 1, Half = 2, Word = 4, DoubleWord = 8 };
+int ElementsKindToByteSize(ElementsKind kind) { return static_cast<int>(kind); }
+
+// A scalar evaluator for the production methods' forward conditional block.
+// Graph operators retain word semantics; only the selected branch writes its
+// TVariable. Label binding restores the joined path, as in the tested graph.
+bool current_path = true;
+struct Label { explicit Label(void*) {} };
+template <typename T> struct Variable {
+  explicit Variable(uint64_t value) : value_(value) {}
+  Variable& operator=(uint64_t value) {
+    if (current_path) value_ = value;
+    return *this;
+  }
+  uint64_t value() const { return value_; }
+  uint64_t value_;
+};
+#define TVARIABLE(type, name, value) Variable<type> name(value)
+#define BIND(label) do { (void)(label); current_path = true; } while (false)
+struct CodeStubAssembler {
+  uint64_t UniqueInt32Constant(bool value) { return value; }
+  uint64_t IntPtrConstant(uint64_t value) { return value; }
+  uint64_t UintPtrConstant(uint64_t value) { return value; }
+  uint64_t WordAnd(uint64_t a, uint64_t b) { return a & b; }
+  uint64_t WordShl(uint64_t value, int shift) { return value << shift; }
+  uint64_t Unsigned(uint64_t value) { return value; }
+  void GotoIfNot(uint64_t condition, Label*) {
+    if (!condition) current_path = false;
+  }
+  void Goto(Label*) { current_path = false; }
+  TNode<IntPtrT> ComputeTypedArrayAccessOffset(TNode<IntPtrT>, ElementsKind);
+};
+
+//UPSTREAM_CSA_OFFSET
+
+struct SharedArrayBufferBuiltinsAssembler : CodeStubAssembler {
+//UPSTREAM_ATOMICS_OFFSET
+};
+#undef TVARIABLE
+#undef BIND
+
+constexpr uint64_t GiB = uint64_t{1} << 30;
+constexpr uint64_t full_reservation =
+    kSandboxSize + 2 * kSandboxGuardRegionSize + kAdditionalTrailingGuardRegionSize;
+static_assert(kSandboxSize == EXPECT_SANDBOX_GIB * GiB);
+static_assert(full_reservation == EXPECT_TOTAL_GIB * GiB);
+static_assert(kRequiresTypedArrayAccessMasks == bool(EXPECT_ACCESS_MASKS));
+static_assert(kSandboxAlignment == 4 * GiB);
+static_assert(kPtrComprCageReservationSize == 4 * GiB);
+static_assert(kSandboxGuardRegionSize == 64 * GiB);
+static_assert(kMaxSafeBufferSizeForSandbox == 32 * GiB - 1);
+static_assert(kBoundedSizeMask == 32 * GiB - 1);
+
+size_t checks = 0;
+void expect(bool condition, const char* message) {
+  ++checks;
+  if (!condition) throw std::runtime_error(message);
+}
+
+void exercise_pointer_and_bound_decoders() {
+  uint64_t field = 0;
+  Address address = reinterpret_cast<Address>(&field);
+  PtrComprCageBase base{64 * GiB};
+  expect(ReadSandboxedPointerField(address, base) == base.address(), "zero pointer");
+  field = std::numeric_limits<uint64_t>::max();
+  expect(ReadSandboxedPointerField(address, base) == base.address() + kSandboxSize - 1,
+         "all-ones encoded pointer stays at the last sandbox byte");
+  expect(ReadBoundedSizeField(address) == 32 * GiB - 1,
+         "all-ones bounded size is at most 32 GiB minus one");
+  field = (uint64_t{1} << kSandboxedPointerShift) - 1;
+  expect(ReadSandboxedPointerField(address, base) == base.address(),
+         "low encoded pointer bits do not escape");
+  ++field;
+  expect(ReadSandboxedPointerField(address, base) == base.address() + 1,
+         "first represented sandbox offset");
+  field = (uint64_t{1} << kBoundedSizeShift) - 1;
+  expect(ReadBoundedSizeField(address) == 0, "low bounded bits truncate");
+  ++field;
+  expect(ReadBoundedSizeField(address) == 1, "first represented bounded size");
+  for (unsigned bit = 0; bit < 64; ++bit) {
+    for (bool complement : {false, true}) {
+      field = uint64_t{1} << bit;
+      if (complement) field = ~field;
+      const Address pointer = ReadSandboxedPointerField(address, base);
+      expect(pointer >= base.address() && pointer - base.address() < kSandboxSize,
+             "every single-bit/complement pointer lies within the sandbox");
+      expect(ReadBoundedSizeField(address) <= kMaxSafeBufferSizeForSandbox,
+             "every single-bit/complement bounded size stays bounded");
+    }
+  }
+}
+
+template <typename Element> void exercise_cpp_store_mask() {
+  constexpr uint64_t count_limit = (32 * GiB) / sizeof(Element);
+  const uint64_t values[] = {0, 1, count_limit - 1, count_limit,
+                            32 * GiB - 1, std::numeric_limits<uint64_t>::max()};
+  for (auto value : values) {
+    const auto offset = ElementsAccessor<Element>::ComputeStoreOffset(value);
+    if (kRequiresTypedArrayAccessMasks && sizeof(Element) > 1) {
+      expect(offset < count_limit, "C++ element offset respects byte bound");
+    } else {
+      expect(offset == value, "unmasked C++ element offset remains unchanged");
+    }
+  }
+  if (kRequiresTypedArrayAccessMasks && sizeof(Element) > 1) {
+    expect(ElementsAccessor<Element>::ComputeStoreOffset(count_limit - 1) == count_limit - 1,
+           "last representable C++ element offset preserved");
+    expect(ElementsAccessor<Element>::ComputeStoreOffset(count_limit) == 0,
+           "first overflowing C++ element offset masked");
+  }
+}
+
+void exercise_codegen_masks() {
+  CodeStubAssembler csa;
+  SharedArrayBufferBuiltinsAssembler atomics;
+  const uint64_t values[] = {0, 1, 32 * GiB - 1, 32 * GiB, 256 * GiB - 1,
+                            std::numeric_limits<uint64_t>::max()};
+  for (auto kind : {Byte, Half, Word, DoubleWord}) {
+    for (auto value : values) {
+      current_path = true;
+      const uint64_t result = csa.ComputeTypedArrayAccessOffset(value, kind);
+      if (kRequiresTypedArrayAccessMasks && kind != Byte) {
+        expect(result < 32 * GiB, "CSA byte offset stays bounded");
+      } else {
+        expect(result == value, "unmasked CSA byte offset remains unchanged");
+      }
+    }
+    current_path = true;
+    const auto edge = csa.ComputeTypedArrayAccessOffset(32 * GiB, kind);
+    expect(edge == ((kRequiresTypedArrayAccessMasks && kind != Byte) ? 0 : 32 * GiB),
+           "CSA first overflowing byte offset");
+  }
+  for (int shift = 0; shift <= 3; ++shift) {
+    for (auto value : values) {
+      current_path = true;
+      const auto offset = atomics.ComputeStoreOffset(value, shift);
+      if (kRequiresTypedArrayAccessMasks && shift != 0) {
+        expect(offset < 32 * GiB, "Atomics scaled offset stays bounded");
+      } else {
+        expect(offset == (value << shift), "unmasked Atomics offset preserved");
+      }
+    }
+    current_path = true;
+    const auto edge = atomics.ComputeStoreOffset((32 * GiB) >> shift, shift);
+    expect(edge == ((kRequiresTypedArrayAccessMasks && shift != 0) ? 0 : 32 * GiB),
+           "Atomics first overflowing byte offset");
+  }
+}
+
+void run() {
+  exercise_pointer_and_bound_decoders();
+  exercise_cpp_store_mask<uint8_t>();
+  exercise_cpp_store_mask<uint16_t>();
+  exercise_cpp_store_mask<uint32_t>();
+  exercise_cpp_store_mask<uint64_t>();
+  exercise_codegen_masks();
+#if defined(V8_CYXIAOS_SMALL_VA_SANDBOX)
+  expect(DetermineAddressSpaceLimit() == 512 * GiB,
+         "candidate explicitly constrains its assumed userspace to 39 bits");
+#endif
+  std::cout << "{\"sandbox_size_bytes\":" << kSandboxSize
+            << ",\"guard_each_bytes\":" << kSandboxGuardRegionSize
+            << ",\"additional_trailing_guard_bytes\":" << kAdditionalTrailingGuardRegionSize
+            << ",\"alignment_bytes\":" << kSandboxAlignment
+            << ",\"pointer_compression_cage_bytes\":" << kPtrComprCageReservationSize
+            << ",\"pointer_shift\":" << kSandboxedPointerShift
+            << ",\"access_masks\":" << (kRequiresTypedArrayAccessMasks ? "true" : "false")
+            << ",\"full_reservation_bytes\":" << full_reservation
+            << ",\"assumed_address_space_limit_bytes\":" << DetermineAddressSpaceLimit()
+            << ",\"boundary_checks\":" << checks << "}\n";
+}
+}  // namespace v8::internal
+
+int main() {
+  try {
+    v8::internal::run();
+    return 0;
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}

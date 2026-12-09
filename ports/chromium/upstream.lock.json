@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "port_kind": "SOURCE_PORT",
+  "status": "PROPOSED",
+  "selected_at": "2026-12-08",
+  "design_baseline": {
+    "version": "v0.30.3",
+    "browser_plan_revision": "0.2",
+    "commit": "6c3899fc0e9536d385507f19fbfa556a02b74888",
+    "path": "docs/design/v0.30.3/05_\u6d4f\u89c8\u5668\u79fb\u690d/CyxiaOS-V0.30.3-Browser-Port-Plan.md"
+  },
+  "target": {
+    "os": "linux",
+    "cpu": "arm64",
+    "native_runtime_state": "UNBOUND",
+    "native_sandbox_owner": "UNBOUND",
+    "native_jit_owner": "UNBOUND",
+    "runtime_bundle": "UNBOUND",
+    "window_backend_candidate": "ozone/x11",
+    "browser_execution": "NOT_RUN",
+    "full_build": "NOT_RUN"
+  },
+  "chromium": {
+    "repository_url": "https://chromium.googlesource.com/chromium/src.git",
+    "version": "158.0.8127.107",
+    "tag": "refs/tags/158.0.8127.107",
+    "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+    "tree": "ad2af0bc0d24f10ef100e7c0b308461b039fb8c1",
+    "deps_sha256": "8cd97bf5d05e75580f6e69d24ddbd8cb2a53570e05ff4f58950fd02332c511dc",
+    "release_source": "https://chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop.html",
+    "release_date": "2026-12-01",
+    "selection_note": "Observed official Linux stable release; frozen source candidate, not a claim of latest release or runtime approval."
+  },
+  "v8": {
+    "repository_url": "https://chromium.googlesource.com/v8/v8.git",
+    "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+    "selected_by": "chromium/DEPS:v8_revision",
+    "patches": [
+      {
+        "path": "patches/v8/0001-cyxiaos-require-full-sandbox.patch",
+        "sha256": "83599da74ebd01b921249f9e0ee10f650f8d4fad67609b7d990ae3203c33d93b",
+        "strip": 1
+      },
+      {
+        "path": "patches/v8/0002-cyxiaos-small-va-sandbox.patch",
+        "sha256": "960479511cb40352dc24a50bdc4a203151155e8e619d13953c50f26de4633c6d",
+        "strip": 1
+      }
+    ],
+    "gn_arg": "v8_cyxiaos_require_secure_sandbox",
+    "gn_arg_default": false,
+    "compile_define": "V8_CYXIAOS_REQUIRE_SECURE_SANDBOX",
+    "upstream_os_identity_changed": false,
+    "jit_disabled": false,
+    "upstream_default_dimensions_changed": false,
+    "small_va_gn_arg": "v8_cyxiaos_small_va_sandbox",
+    "small_va_gn_arg_default": false,
+    "small_va_compile_define": "V8_CYXIAOS_SMALL_VA_SANDBOX",
+    "small_va_status": "EXPERIMENTAL_SOURCE_CONFIGURATION",
+    "small_va_public_scope": "v8_current_cpu == arm64; includes cross-host snapshot and embedder",
+    "small_va_ordinary_host_scope": "disabled when v8_current_cpu != arm64"
+  },
+  "address_space": {
+    "configuration": "upstream Linux/arm64 with V8 sandbox enabled; non-Android, non-ChromeOS",
+    "sandbox_size_bytes": 1099511627776,
+    "guard_each_bytes": 68719476736,
+    "additional_trailing_guard_bytes": 240518168576,
+    "alignment_bytes": 4294967296,
+    "full_reservation_bytes": 1477468749824,
+    "full_reservation_gib": 1376,
+    "formula": "1024 + 2 * 64 + 224 GiB; includes guards, excludes other process reservations",
+    "reference_hal": "REF-A53-QEMU-4",
+    "reference_user_va_bits": 39,
+    "reference_anon_vma_window_bytes": 206158430208,
+    "reference_window_result": "INCOMPATIBLE",
+    "native_layout_binding": "UNBOUND",
+    "partial_reservation_allowed_in_port": false,
+    "note": "This section records the unchanged ordinary Linux/arm64 baseline. The explicit small-VA candidate is separately bound in sandbox_profiles.json; both remain incompatible with the current native VM backend."
+  },
+  "dependencies": {
+    "libcxx_revision": "9ba7713d3a0f1e179904c984bb626748b15e57d6",
+    "skia_revision": "398bc27b7debbe2a494698fd090be72a86f4eaa2",
+    "angle_revision": "5325970247c108762b103c803fda46d81ce23c67",
+    "swiftshader_revision": "cddb5c91b23ff70a1f607ea31610aa0d7f4b5ad5",
+    "full_deps_sync": "NOT_RUN",
+    "runtime_closure": "UNBOUND"
+  },
+  "tools": {
+    "gn": {
+      "git_revision": "938087829fcbcc8fd87835ee301dd522c7637685",
+      "cipd_version": "git_revision:938087829fcbcc8fd87835ee301dd522c7637685",
+      "artifact_state": "DOWNLOADED_AND_IDENTITY_VERIFIED",
+      "archive_url": "https://chrome-infra-packages.appspot.com/dl/gn/gn/linux-amd64/+/git_revision:938087829fcbcc8fd87835ee301dd522c7637685",
+      "archive_bytes": 3658470,
+      "archive_sha256": "2d755b51f98e70a8d13cad6ec3b4c3b03fa5df0e657fcd0c444dedb4f2276de8",
+      "binary_sha256": "b6d5532c6bc472c1f7ef6dccfec2d03a8404cb50053821bc7c52629bfd35bc8f",
+      "version": "2603 (938087829fcb)"
+    },
+    "ninja": {
+      "cipd_package": "infra/3pp/tools/ninja/",
+      "cipd_version": "version:3@1.12.1.chromium.4",
+      "artifact_state": "NOT_DOWNLOADED"
+    },
+    "siso": {
+      "git_revision": "dfc32e4edca158cff2b64a1658ee3940f0116b3a",
+      "cipd_version": "git_revision:dfc32e4edca158cff2b64a1658ee3940f0116b3a",
+      "artifact_state": "NOT_DOWNLOADED"
+    },
+    "clang": {
+      "revision": "llvmorg-24-init-14453-ge063be79",
+      "sub_revision": 1,
+      "package_version": "llvmorg-24-init-14453-ge063be79-1",
+      "bucket": "chromium-browser-clang",
+      "object_name": "Linux_x64/clang-llvmorg-24-init-14453-ge063be79-1.tar.xz",
+      "archive_sha256": "0b76afc1a29b0583f7723e966b9b65a22b15d8fdcd38e7c567ae32343c68944d",
+      "archive_bytes": 58394648,
+      "artifact_state": "NOT_DOWNLOADED"
+    }
+  },
+  "sysroots": {
+    "arm64": {
+      "name": "debian_bullseye_arm64-sysroot",
+      "source_path": "build/linux/sysroot_scripts/sysroots.json",
+      "bucket": "chrome-linux-sysroot",
+      "object_name": "278c36fe3a785d7f89fbe3f46956899a3bd49fe665f68dc667d6f626a951fcd6",
+      "archive_sha256": "278c36fe3a785d7f89fbe3f46956899a3bd49fe665f68dc667d6f626a951fcd6",
+      "archive_bytes": 18015920,
+      "artifact_state": "NOT_DOWNLOADED",
+      "runtime_approval": "UNBOUND"
+    }
+  },
+  "source_inventory": {
+    "path": "source_inventory.json",
+    "sha256": "e7827d9598e96793b71ac8e93fb4c97f4a37979ca24911adab7df106f6dad6a3"
+  },
+  "validation_scope": {
+    "source_hashes": "VERIFIED",
+    "patch_application": "VERIFIED",
+    "sandbox_method_host_flow": "VERIFIED",
+    "gn_generation": "NOT_RUN",
+    "chromium_build": "NOT_RUN",
+    "target_runtime": "NOT_RUN",
+    "native_jit_publication": "NOT_RUN",
+    "native_process_sandbox": "NOT_RUN",
+    "host_toolchain_policy": "EXTRACTED_GN_CONFIG_TESTED",
+    "sandbox_header_and_mask_methods_host": "VERIFIED_HOST_ONLY",
+    "gn_config_fragments": "VERIFIED_EXTRACTED_SCOPE_ONLY",
+    "complete_native_layout": "BLOCKED"
+  },
+  "build_host": {
+    "os": "linux",
+    "cpu": "x64",
+    "snapshot_toolchain": "//build/toolchain/linux:clang_x64_v8_arm64",
+    "snapshot_current_cpu": "x64",
+    "snapshot_v8_current_cpu": "arm64",
+    "strict_macro_scope": "current_os == target_os && current_cpu == target_cpu",
+    "gn_generation": "NOT_RUN",
+    "host_generator_execution": "NOT_RUN",
+    "native_arm64_host": "UNVALIDATED",
+    "extracted_gn_config": "VERIFIED"
+  },
+  "sandbox_profiles": {
+    "path": "sandbox_profiles.json",
+    "sha256": "ede9872fa98c58e7cd0ef10638310acfcd1af94d2935341f48c591dba966c974",
+    "default_build_plan_profile": "upstream-linux-arm64",
+    "experimental_profile": "cyxiaos-arm64-small-va"
+  }
+}

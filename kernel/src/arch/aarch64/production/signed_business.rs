@@ -5,6 +5,7 @@
 //! Closing the shared epoch denies new turns without discarding live grants.
 //! Only a separately signed task group may create a child or map owned pages.
 use super::super::{GATES, ONLINE, Page, fatal, signed_exec_trap};
+use super::frames::with_static_table_ledger;
 #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
 use super::role_loader::high_leaf;
 use super::role_loader::{COPY_BUFFER, now_ns, read_clock_v3, sync_code, tlbi};
@@ -43,6 +44,8 @@ use cyxia_prototype::domains::{
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
+#[path = "signed_business/fixed_tables.rs"]
+mod fixed_tables;
 #[cfg(cyxia_business_task_services)]
 #[path = "signed_business/task_services.rs"]
 mod task_services;
@@ -63,7 +66,7 @@ pub(super) use file_owner::client_read::{
 #[cfg(cyxia_file_read_client)]
 pub(super) use file_owner::durable::{pending as file_runtime_pending, turn as file_runtime_turn};
 
-const BUSINESS_CORES: usize = 3;
+pub(super) const BUSINESS_CORES: usize = 3;
 const PAGE: usize = 4096;
 const IMAGE_BYTES: usize = 64 * 1024;
 const CLOSED: u64 = u64::MAX;
@@ -102,7 +105,7 @@ pub(super) struct Layout {
     #[cfg(cyxia_business_task_services)]
     child: Option<(u64, u64)>,
     #[cfg(cyxia_business_task_services)]
-    anonymous: Option<u64>,
+    anonymous: Option<placement::AnonymousRegion>,
     #[cfg(cyxia_file_owner_package)]
     file_owner: Option<(u64, u64)>,
 }
@@ -141,6 +144,7 @@ impl Backing {
 static mut BACKING: [Backing; BUSINESS_CORES] = [const { Backing::ZERO }; BUSINESS_CORES];
 static mut CONTEXTS: [user::Context; BUSINESS_CORES] =
     [const { user::Context::empty() }; BUSINESS_CORES];
+static mut ROOTS: [Option<fixed_tables::Root>; BUSINESS_CORES] = [None; BUSINESS_CORES];
 static PREPARED: AtomicU64 = AtomicU64::new(0);
 static STAGED_EPOCH: AtomicU64 = AtomicU64::new(0);
 static PUBLISHED: AtomicU64 = AtomicU64::new(0);
@@ -248,7 +252,17 @@ pub(super) fn addresses(
             #[cfg(cyxia_business_task_services)]
             anonymous: (index + 1 == GROUP_CPU)
                 .then(|| {
-                    placement::select_anonymous_aperture(randomness[PAIR_BYTES..].as_chunks().0)
+                    let geometry = if cfg!(feature = "v0303-browser-vm-trial") {
+                        placement::AnonymousGeometry::BrowserTrial256GiBV1
+                    } else if cfg!(feature = "v0303-vm-table-trial") {
+                        placement::AnonymousGeometry::Trial2GiBV1
+                    } else {
+                        placement::AnonymousGeometry::Legacy2MiB
+                    };
+                    placement::select_anonymous_region(
+                        randomness[PAIR_BYTES..].as_chunks().0,
+                        geometry,
+                    )
                 })
                 .transpose()?,
             #[cfg(cyxia_file_owner_package)]
@@ -360,8 +374,9 @@ fn stage_package(
     package: &ApprovedPackage,
     layout: Layout,
     args: &[u8],
-) -> Result<user::Context, Error> {
-    stage_isolated_pie(storage, PACKAGE, package.digest, layout, args)
+    binding: fixed_tables::Binding,
+) -> Result<(user::Context, fixed_tables::Root), Error> {
+    stage_isolated_pie(storage, PACKAGE, package.digest, layout, args, binding)
 }
 
 fn stage_isolated_pie(
@@ -370,10 +385,17 @@ fn stage_isolated_pie(
     digest: [u8; 32],
     layout: Layout,
     args: &[u8],
-) -> Result<user::Context, Error> {
+    binding: fixed_tables::Binding,
+) -> Result<(user::Context, fixed_tables::Root), Error> {
     if !placement::validate_image_and_stack(layout.image, layout.stack_top, IMAGE_BYTES as u64) {
         return Err(Error::Denied);
     }
+    // Prove all five exact-purpose pages are zero and still writable before
+    // taking any mutable reference to this Backing. A sealed or partially
+    // encoded retry fails here, before it can touch protected image/table data.
+    let staging =
+        with_fixed_table_ledger(|ledger| fixed_tables::Staging::prepare(storage, binding, ledger))
+            .map_err(|_| Error::Denied)?;
     let _load = super::role_loader::PACKAGE_LOAD.acquire()?;
     // SAFETY: boot's serial CPU0 loader owns this registered scratch buffer.
     let scratch = unsafe { &mut *addr_of_mut!(COPY_BUFFER.0) };
@@ -412,7 +434,9 @@ fn stage_isolated_pie(
         context.regs[0] = stack.x0;
         context.regs[1] = stack.x1;
         encode_tables(storage, layout, flags)?;
-        Ok(context)
+        let tables =
+            with_fixed_table_ledger(|ledger| staging.seal(ledger)).map_err(|_| Error::Denied)?;
+        Ok((context, tables))
     })();
     scratch.fill(0);
     result
@@ -497,7 +521,22 @@ pub(super) fn prepare(
     } else {
         args
     };
-    let context = stage_package(storage, package, addresses, args)?;
+    let task = thread(slot, epoch);
+    let (context, tables) = stage_package(
+        storage,
+        package,
+        addresses,
+        args,
+        fixed_tables::Binding {
+            actor: Identity {
+                id: task.id,
+                generation: task.generation,
+            },
+            epoch,
+            slot,
+            asid: 0xB0 + slot as u8,
+        },
+    )?;
     #[cfg(cyxia_file_read_client)]
     if slot == file_owner::CPU {
         let client = thread(slot, epoch);
@@ -524,7 +563,7 @@ pub(super) fn prepare(
     let group = ordinary_group;
     #[cfg(cyxia_business_task_services)]
     let group = if slot == GROUP_CPU {
-        task_services::prepare(policy, package.grant, addresses, storage)?;
+        task_services::prepare(policy, package.grant, addresses, storage, tables)?;
         package.grant.group(epoch)
     } else {
         group
@@ -577,7 +616,11 @@ pub(super) fn prepare(
         addr_of_mut!(CONTEXTS)
             .cast::<user::Context>()
             .add(slot - 1)
-            .write(context)
+            .write(context);
+        addr_of_mut!(ROOTS)
+            .cast::<Option<fixed_tables::Root>>()
+            .add(slot - 1)
+            .write(Some(tables));
     };
     PREPARED.fetch_or(bit, Ordering::Release);
     Ok(())
@@ -782,6 +825,38 @@ fn poll_later() {
     sleep_until(now_ns().saturating_add(POLL_NS));
 }
 
+// Staging and retirement retain already-owned obligations while another CPU
+// holds the canonical ledger. Retry only failure to acquire that gate: once
+// the closure has run, even its Busy/error is returned without replaying it.
+// Each secondary wait returns through its existing bounded idle/timer path;
+// unpublished CPU0 has no secondary idle slot and only retries the atomic gate.
+fn with_fixed_table_ledger<T>(
+    operation: impl FnOnce(&cyxia_kernel_core::frame_meta_v0199::Ledger<'static>) -> Result<T, SvcError>,
+) -> Result<T, SvcError> {
+    let mut operation = Some(operation);
+    loop {
+        let result = with_static_table_ledger(|ledger| {
+            operation.take().unwrap_or_else(|| fatal(BUSINESS_FAULT))(ledger)
+        });
+        if operation.is_none() {
+            return result;
+        }
+        match result {
+            Err(SvcError::Busy) => match cpu::registered_slot() {
+                Some(0) => core::hint::spin_loop(),
+                Some(_) => poll_later(),
+                None => return Err(SvcError::Unauthorized),
+            },
+            result => return result,
+        }
+    }
+}
+
+fn clear_fixed_root(tables: fixed_tables::Root) {
+    with_fixed_table_ledger(|ledger| tables.clear(ledger))
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+}
+
 fn invalidate_user_asid(asid: u8) {
     let operand = u64::from(asid) << 48;
     // SAFETY: these ASIDs were uniquely reserved for the pinned business
@@ -807,11 +882,28 @@ fn retire(
     if let Some(group) = group {
         group.retire();
     }
-    // SAFETY: the sole owner has returned to EL1. This root and ASID are
-    // never used again; there are no protected async calls. The scheduler
-    // still owns any unanswered receipt independently from this root.
-    unsafe { addr_of_mut!((*storage).root).write_volatile(Page::ZERO) };
-    invalidate_user_asid(0xB0 + slot as u8);
+    // The sole owner is stopped in EL1. The fixed table token remains bound
+    // to its actor and ASID, and clear completes the real ASID invalidation
+    // before scheduler retirement can discharge any later obligation.
+    let tables = unsafe {
+        addr_of!(ROOTS)
+            .cast::<Option<fixed_tables::Root>>()
+            .add(slot - 1)
+            .read()
+    }
+    .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    if !tables.bound_to(
+        storage,
+        Identity {
+            id: task.id,
+            generation: task.generation,
+        },
+        slot,
+        0xB0 + slot as u8,
+    ) {
+        fatal(BUSINESS_FAULT);
+    }
+    clear_fixed_root(tables);
     *context = user::Context::empty();
     loop {
         if let Some(result) = try_scheduler(|scheduler| scheduler.remove(task)) {
@@ -833,24 +925,46 @@ fn retire(
 fn enter(
     index: usize,
     context: &mut user::Context,
-    root: u64,
-    asid: u8,
+    tables: fixed_tables::Root,
     exec: signed_exec_trap::Execution,
     deadline: u64,
-) -> signed_exec_trap::Return {
+) -> Option<signed_exec_trap::Return> {
+    if index + 1 != tables.slot() || !crate::machine::table_window::closed() {
+        fatal(BUSINESS_FAULT);
+    }
+    if !is_live_epoch(tables.epoch()) {
+        return None;
+    }
+    match with_static_table_ledger(|ledger| tables.validate_for_enter(ledger)) {
+        Ok(()) => {}
+        // This turn has not touched ACTIVE or entered EL0. Let the caller
+        // settle its actual foreground cost and retry a later dispatch.
+        Err(SvcError::Busy) => return None,
+        Err(SvcError::Unauthorized) if !is_live_epoch(tables.epoch()) => return None,
+        Err(_) => fatal(BUSINESS_FAULT),
+    }
+    if !is_live_epoch(tables.epoch()) {
+        return None;
+    }
+    let root = tables.address();
+    let asid = tables.asid();
     context.kind = 0;
     ACTIVE[index].store(root | u64::from(asid) << 48, Ordering::Release);
-    // SAFETY: this is the pinned, uniquely assigned address space and
-    // ASID. The interrupt bounds the outstanding dispatch grant.
+    // SAFETY: the appointed worker alone runs this root and boot-unique ASID.
+    // Native VM edits occur only in its stopped EL1 turn. The table owner
+    // holds parent references and completes descriptor/TLB changes before
+    // returning; the actual local copy/edit slots above are empty. Retirement
+    // disconnects each managed subtree before reclaim and then the root.
+    // The timer still bounds the outstanding dispatch grant.
     unsafe {
         timer::arm(deadline);
-        user::enter_pinned_until_retired(context, root, asid);
+        user::enter_owned_until_retired(context, root, asid);
         cpu::disable_timer();
     }
     if ACTIVE[index].swap(0, Ordering::AcqRel) != 0 || context.kind == 0 {
         fatal(BUSINESS_FAULT);
     }
-    exec.handle_return(context)
+    Some(exec.handle_return(context))
 }
 
 pub(crate) fn worker(slot: usize) -> ! {
@@ -877,8 +991,17 @@ pub(crate) fn worker(slot: usize) -> ! {
     let storage = backing(index);
     // SAFETY: the epoch publication handed this secondary its private context.
     let context = unsafe { &mut *addr_of_mut!(CONTEXTS).cast::<user::Context>().add(index) };
-    let root = pa(unsafe { addr_of!((*storage).root).cast() }).0;
-    let asid = 0xB0 + slot as u8;
+    let tables = unsafe {
+        addr_of!(ROOTS)
+            .cast::<Option<fixed_tables::Root>>()
+            .add(index)
+            .read()
+    }
+    .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    #[cfg(cyxia_file_read_client)]
+    let root = tables.address();
+    #[cfg(cyxia_file_read_client)]
+    let asid = tables.asid();
     let token = Token {
         generation: epoch,
         plane: Plane::Business,
@@ -1070,7 +1193,7 @@ pub(crate) fn worker(slot: usize) -> ! {
         let wall = remaining.min(latest.saturating_sub(now));
         let deadline =
             (u128::from(now.saturating_add(wall)) * u128::from(timer::frequency())) / 1_000_000_000;
-        let entered = wall != 0 && EPOCH.load(Ordering::Acquire) == epoch;
+        let mut entered = wall != 0 && EPOCH.load(Ordering::Acquire) == epoch;
         let mut failed = false;
         #[cfg(cyxia_business_task_services)]
         let mut child_exit = 0;
@@ -1081,7 +1204,9 @@ pub(crate) fn worker(slot: usize) -> ! {
             let deadline = u64::try_from(deadline).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             #[cfg(cyxia_file_owner_package)]
             if owner_turn {
-                break 'turn file_owner::drive(slot, epoch, exec, deadline);
+                let (state, ran) = file_owner::drive(slot, epoch, exec, deadline);
+                entered = ran;
+                break 'turn state;
             }
             #[cfg(cyxia_business_task_services)]
             if dispatch.thread != thread {
@@ -1089,11 +1214,16 @@ pub(crate) fn worker(slot: usize) -> ! {
                     .as_mut()
                     .filter(|group| group.child_key() == dispatch.thread)
                     .unwrap_or_else(|| fatal(BUSINESS_FAULT));
-                let (state, code) = group.drive_child(exec, deadline);
+                let (state, code, ran) = group.drive_child(exec, deadline);
+                entered = ran;
                 child_exit = code;
                 break 'turn state;
             }
-            match enter(index, context, root, asid, exec, deadline) {
+            let Some(returned) = enter(index, context, tables, exec, deadline) else {
+                entered = false;
+                break 'turn RunState::Runnable;
+            };
+            match returned {
                 signed_exec_trap::Return::Timer
                 | signed_exec_trap::Return::Yield
                 | signed_exec_trap::Return::Emulated => RunState::Runnable,

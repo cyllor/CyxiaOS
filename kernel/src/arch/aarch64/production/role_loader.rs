@@ -21,6 +21,8 @@ use cyxia_kernel_core::control_plane::{
     },
     role_manifest_v0199::{NativeRole, PrivateRegion, ROLE_COUNT, ROLES, Role},
 };
+#[cfg(cyxia_signed_resident)]
+use cyxia_kernel_core::security::syscall_binding::AbiBinding;
 
 // PIE loader layout (mirrors v0199_control_bringup).
 const PAGE: usize = 4096;
@@ -563,13 +565,26 @@ pub(super) fn registered_role_abi(
     member: NativeRole,
     captured_ttbr0: u64,
 ) -> Option<u16> {
+    registered_role_binding(index, member, captured_ttbr0).and_then(AbiBinding::native_version)
+}
+
+/// Return the installed personality only after the existing live registration,
+/// complete role record, root/ASID and foreground owner have authenticated.
+/// A user register/ELF label cannot construct this binding. Linux package
+/// admission remains closed: LifecycleBinding::new accepts native ABI v3 only.
+#[cfg(cyxia_signed_resident)]
+pub(super) fn registered_role_binding(
+    index: usize,
+    member: NativeRole,
+    captured_ttbr0: u64,
+) -> Option<AbiBinding> {
     let cpu = super::cpu::registered_slot()?;
     if cpu != profile::CONTROL_CPU || ROLES.get(index) != Some(&member.role) {
         return None;
     }
     // SAFETY: CPU0 is the only accessor, including for task retirement.
     match unsafe { registration(index).read() } {
-        Registration::Live(binding) => binding.authenticate(member, captured_ttbr0, cpu),
+        Registration::Live(binding) => binding.authenticate_binding(member, captured_ttbr0, cpu),
         _ => None,
     }
 }

@@ -1,0 +1,740 @@
+name: Chromium port foundation
+
+on:
+  push:
+    branches: ['work/v0303-*', 'work/v0302-unified-cpu-refactor']
+    paths:
+      - 'ports/chromium/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'kernel/build.rs'
+      - 'kernel/build/**'
+      - 'crates/driver-virtio/**'
+      - 'tools/cdcf_*.py'
+      - 'docs/implementation/v0303-chromium-*.md'
+      - 'docs/implementation/evidence/chromium-*/**'
+      - 'tools/chromium_*.py'
+      - 'tests/host/test_chromium_*.py'
+      - 'tests/host/chromium_sandbox_flow_harness.cc.in'
+      - 'tests/host/chromium_sandbox_layout_harness.cc.in'
+      - 'tests/host/chromium_native_vm_harness.rs.in'
+      - 'tests/host/chromium_page_tables_harness.rs.in'
+      - 'tests/host/chromium_window_maintenance_harness.rs.in'
+      - 'crates/kernel-core/src/security/mod.rs'
+      - 'crates/kernel-core/src/security/linux_vm.rs'
+      - 'crates/kernel-core/src/security/memory.rs'
+      - 'crates/kernel-core/src/security/memory/**'
+      - 'crates/arch-aarch64/src/entry.S'
+      - 'crates/arch-aarch64/src/vectors.S'
+      - 'crates/arch-aarch64/src/user.rs'
+      - 'crates/arch-aarch64/src/mmu.rs'
+      - 'crates/kernel-core/src/frame_meta_v0199.rs'
+      - 'crates/kernel-core/src/frame_meta_v0199/**'
+      - 'user/local-echo/**'
+      - 'crates/net-transport/**'
+      - 'tools/verify_v0199_sec_n.py'
+      - 'kernel/src/arch/aarch64/production/frames.rs'
+      - 'kernel/src/arch/aarch64/production/frames/**'
+      - 'kernel/src/arch/aarch64/production.rs'
+      - 'crates/arch-aarch64/src/secondary.S'
+      - 'kernel/src/arch/aarch64/kernel_address.rs'
+      - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
+      - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'
+      - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement/**'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199/profile.rs'
+      - 'kernel/Cargo.toml'
+      - 'crates/kernel-core/src/security/syscall_binding*'
+      - 'crates/kernel-core/src/security/syscall_binding/**'
+      - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
+      - 'kernel/src/arch/aarch64/production/role_loader.rs'
+      - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_vm.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_vm/**'
+      - 'kernel/src/arch/aarch64/table_window.rs'
+      - 'kernel/src/arch/aarch64/window_path.rs'
+      - 'kernel/src/arch/aarch64/window_maintenance*'
+      - 'kernel/src/arch/aarch64/window_selftest*'
+      - 'kernel/src/arch/aarch64/smp.rs'
+      - 'kernel/src/arch/aarch64/panic_stop.rs'
+      - 'kernel/src/arch/aarch64/panic_stop/**'
+      - 'kernel/src/arch/aarch64/copy_window.rs'
+      - 'kernel/src/arch/aarch64/mod.rs'
+      - 'kernel/src/arch/aarch64/boot.rs'
+      - 'kernel/src/arch/aarch64/boot/kaslr.rs'
+      - 'kernel/src/arch/aarch64/boot/kaslr.S'
+      - 'kernel/src/arch/aarch64/production/signed_business.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_services.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/file_owner.rs'
+      - 'tools/test_v19_native_security_source.py'
+      - 'tools/check_chromium_window_maintenance.py'
+      - 'tools/verify_chromium_window_native.py'
+      - 'tools/test_verify_chromium_window_native.py'
+      - 'tools/verify_chromium_retirement_native.py'
+      - 'tools/test_verify_chromium_retirement_native.py'
+      - 'tools/verify_v020_signed_resident.py'
+      - 'vendor/**'
+      - 'tools/qmp_stdio.py'
+      - 'tools/test_qmp_stdio.py'
+      - 'tools/run_qemu.py'
+      - 'tools/v020_production_qemu.py'
+      - 'tools/verify_v020_panic_stop.py'
+      - 'tools/verify_smp.py'
+      - 'tools/check_v0199_el1_vectors.py'
+      - 'tools/test_check_v0199_el1_vectors.py'
+      - 'tools/check_v0199_el1_fp.py'
+      - 'tools/check_elf.py'
+      - 'tests/host/test_elf.py'
+      - 'tools/elf64.py'
+      - 'tools/doctor.py'
+      - '.github/workflows/chromium-port-foundation.yml'
+  pull_request:
+    paths:
+      - 'ports/chromium/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'kernel/build.rs'
+      - 'kernel/build/**'
+      - 'crates/driver-virtio/**'
+      - 'tools/cdcf_*.py'
+      - 'docs/implementation/v0303-chromium-*.md'
+      - 'docs/implementation/evidence/chromium-*/**'
+      - 'tools/chromium_*.py'
+      - 'tests/host/test_chromium_*.py'
+      - 'tests/host/chromium_sandbox_flow_harness.cc.in'
+      - 'tests/host/chromium_sandbox_layout_harness.cc.in'
+      - 'tests/host/chromium_native_vm_harness.rs.in'
+      - 'tests/host/chromium_page_tables_harness.rs.in'
+      - 'tests/host/chromium_window_maintenance_harness.rs.in'
+      - 'crates/kernel-core/src/security/mod.rs'
+      - 'crates/kernel-core/src/security/linux_vm.rs'
+      - 'crates/kernel-core/src/security/memory.rs'
+      - 'crates/kernel-core/src/security/memory/**'
+      - 'crates/arch-aarch64/src/entry.S'
+      - 'crates/arch-aarch64/src/vectors.S'
+      - 'crates/arch-aarch64/src/user.rs'
+      - 'crates/arch-aarch64/src/mmu.rs'
+      - 'crates/kernel-core/src/frame_meta_v0199.rs'
+      - 'crates/kernel-core/src/frame_meta_v0199/**'
+      - 'user/local-echo/**'
+      - 'crates/net-transport/**'
+      - 'tools/verify_v0199_sec_n.py'
+      - 'kernel/src/arch/aarch64/production/frames.rs'
+      - 'kernel/src/arch/aarch64/production/frames/**'
+      - 'kernel/src/arch/aarch64/production.rs'
+      - 'crates/arch-aarch64/src/secondary.S'
+      - 'kernel/src/arch/aarch64/kernel_address.rs'
+      - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
+      - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'
+      - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement/**'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199/profile.rs'
+      - 'kernel/Cargo.toml'
+      - 'crates/kernel-core/src/security/syscall_binding*'
+      - 'crates/kernel-core/src/security/syscall_binding/**'
+      - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
+      - 'kernel/src/arch/aarch64/production/role_loader.rs'
+      - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_vm.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_vm/**'
+      - 'kernel/src/arch/aarch64/table_window.rs'
+      - 'kernel/src/arch/aarch64/window_path.rs'
+      - 'kernel/src/arch/aarch64/window_maintenance*'
+      - 'kernel/src/arch/aarch64/window_selftest*'
+      - 'kernel/src/arch/aarch64/smp.rs'
+      - 'kernel/src/arch/aarch64/panic_stop.rs'
+      - 'kernel/src/arch/aarch64/panic_stop/**'
+      - 'kernel/src/arch/aarch64/copy_window.rs'
+      - 'kernel/src/arch/aarch64/mod.rs'
+      - 'kernel/src/arch/aarch64/boot.rs'
+      - 'kernel/src/arch/aarch64/boot/kaslr.rs'
+      - 'kernel/src/arch/aarch64/boot/kaslr.S'
+      - 'kernel/src/arch/aarch64/production/signed_business.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_services.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/file_owner.rs'
+      - 'tools/test_v19_native_security_source.py'
+      - 'tools/check_chromium_window_maintenance.py'
+      - 'tools/verify_chromium_window_native.py'
+      - 'tools/test_verify_chromium_window_native.py'
+      - 'tools/verify_chromium_retirement_native.py'
+      - 'tools/test_verify_chromium_retirement_native.py'
+      - 'tools/verify_v020_signed_resident.py'
+      - 'vendor/**'
+      - 'tools/qmp_stdio.py'
+      - 'tools/test_qmp_stdio.py'
+      - 'tools/run_qemu.py'
+      - 'tools/v020_production_qemu.py'
+      - 'tools/verify_v020_panic_stop.py'
+      - 'tools/verify_smp.py'
+      - 'tools/check_v0199_el1_vectors.py'
+      - 'tools/test_check_v0199_el1_vectors.py'
+      - 'tools/check_v0199_el1_fp.py'
+      - 'tools/check_elf.py'
+      - 'tests/host/test_elf.py'
+      - 'tools/elf64.py'
+      - 'tools/doctor.py'
+      - '.github/workflows/chromium-port-foundation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  source-and-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bind source and test source preparation
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/chromium-ci
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD HEAD^{tree} > artifacts/chromium-ci/source.txt
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_chromium_port tests.host.test_chromium_va_layout \
+            tests.host.test_chromium_compile_receipt \
+            tools.test_v19_native_security_source \
+            2>&1 | tee artifacts/chromium-ci/python-tests.log
+      - name: Fetch fixed source files and apply the real patch
+        run: |
+          set -euo pipefail
+          python3 -B tools/chromium_port.py fetch-slice --source github-mirror \
+            --output artifacts/chromium-ci/fetched > artifacts/chromium-ci/fetch.json
+          python3 -B tools/chromium_port.py verify \
+            --source-root artifacts/chromium-ci/fetched/source > artifacts/chromium-ci/verify.json
+          python3 -B tools/chromium_port.py prepare \
+            --source-root artifacts/chromium-ci/fetched/source \
+            --output artifacts/chromium-ci/prepared > artifacts/chromium-ci/prepare.json
+          python3 -B tests/host/test_chromium_sandbox_flow.py \
+            --source-root artifacts/chromium-ci/prepared/source \
+            --report artifacts/chromium-ci/sandbox-flow.json -v \
+            2>&1 | tee artifacts/chromium-ci/sandbox-flow.log
+          python3 -B tests/host/test_chromium_sandbox_layout.py \
+            --source-root artifacts/chromium-ci/prepared/source \
+            --report artifacts/chromium-ci/sandbox-layout.json -v \
+            2>&1 | tee artifacts/chromium-ci/sandbox-layout.log
+          python3 -B tools/chromium_port.py build-plan > artifacts/chromium-ci/build-plan.json
+          python3 -B tools/chromium_port.py build-plan --sandbox-profile cyxiaos-arm64-small-va \
+            > artifacts/chromium-ci/build-plan-small-va.json
+      - name: Verify the fixed GN tool and actual configuration fragments
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import hashlib, io, json, urllib.request, zipfile
+          from pathlib import Path
+          fixed = json.loads(Path('ports/chromium/upstream.lock.json').read_text())['tools']['gn']
+          with urllib.request.urlopen(fixed['archive_url'], timeout=45) as response:
+              raw = response.read(fixed['archive_bytes'] + 1)
+          if len(raw) != fixed['archive_bytes'] or hashlib.sha256(raw).hexdigest() != fixed['archive_sha256']:
+              raise ValueError('Fixed GN archive identity mismatch')
+          with zipfile.ZipFile(io.BytesIO(raw)) as package:
+              if package.namelist().count('gn') != 1 or set(package.namelist()) != {'gn', '.cipdpkg/manifest.json'}:
+                  raise ValueError('Unexpected GN archive members')
+              info = package.getinfo('gn')
+              if info.file_size > 32 * 1024 * 1024:
+                  raise ValueError('GN binary exceeds bounded extraction size')
+              binary = package.read('gn')
+          if hashlib.sha256(binary).hexdigest() != fixed['binary_sha256']:
+              raise ValueError('Fixed GN binary identity mismatch')
+          executable = Path('artifacts/chromium-ci/gn')
+          executable.write_bytes(binary)
+          executable.chmod(0o755)
+          PY
+          python3 -B tests/host/test_chromium_gn_config.py \
+            --source-root artifacts/chromium-ci/prepared/source \
+            --gn "$PWD/artifacts/chromium-ci/gn" \
+            --report artifacts/chromium-ci/gn-config.json -v \
+            2>&1 | tee artifacts/chromium-ci/gn-config.log
+      - name: Keep the incompatible native VA backend blocked
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import json, subprocess, sys
+          from pathlib import Path
+          for profile in ('upstream-linux-arm64', 'cyxiaos-arm64-small-va'):
+              result = subprocess.run([sys.executable, '-B', 'tools/chromium_port.py', 'layout-check',
+                                       '--sandbox-profile', profile], capture_output=True, text=True)
+              Path('artifacts/chromium-ci/layout-' + profile + '.json').write_text(result.stdout)
+              if result.returncode != 2:
+                  raise ValueError('Expected explicit native runtime BLOCKED exit 2: ' + result.stderr)
+              report = json.loads(result.stdout)
+              if report['native_ready'] or report['geometry']['fits'] or report['target_runtime'] != 'NOT_RUN':
+                  raise ValueError('Current native backend must not pass browser VA admission')
+          PY
+      - name: Run native core host regression
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --component rustfmt
+          cargo fetch --locked
+          cargo fmt --all -- --check
+          cargo test --locked --offline -p cyxia-kernel-core --features v0302-candidate \
+            2>&1 | tee artifacts/chromium-ci/kernel-core.log
+      - name: Execute production VM methods with bounded host seams
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" CYX_NATIVE_VM_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/native-vm" \
+            python3 -B -m unittest -v tests.host.test_chromium_native_vm \
+            2>&1 | tee artifacts/chromium-ci/native-vm.log
+      - name: Execute the production table owner with the canonical FrameMeta ledger
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" CYX_PAGE_TABLE_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/page-tables" \
+            python3 -B -m unittest -v tests.host.test_chromium_page_tables \
+            2>&1 | tee artifacts/chromium-ci/page-tables.log
+      - name: Execute the maintenance protocol with bounded hardware seams
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" CYX_WINDOW_MAINTENANCE_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/window-maintenance" \
+            python3 -B -m unittest -v tests.host.test_chromium_window_maintenance \
+            2>&1 | tee artifacts/chromium-ci/window-maintenance.log
+          python3 -B -m unittest -v tools.test_check_v0199_el1_vectors tests.host.test_elf \
+            2>&1 | tee artifacts/chromium-ci/vector-oracle.log
+      - name: Check bounded browser layout and Linux VM candidate semantics
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" python3 -B -m unittest -v \
+            tests.host.test_chromium_browser_vm tests.host.test_chromium_linux_vm \
+            2>&1 | tee artifacts/chromium-ci/browser-linux-vm.log
+      - name: Reject invalid native-window evidence and exercise QMP pipe deadlines
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tools.test_verify_chromium_window_native tools.test_verify_chromium_retirement_native tools.test_qmp_stdio \
+            2>&1 | tee artifacts/chromium-ci/native-window-oracle.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: chromium-foundation-host-${{ github.sha }}
+          path: |
+            artifacts/chromium-ci/*.json
+            artifacts/chromium-ci/*.log
+            artifacts/chromium-ci/*.txt
+            artifacts/chromium-ci/fetched/receipt.json
+            artifacts/chromium-ci/prepared/receipt.json
+            artifacts/chromium-ci/native-vm/**/*.json
+            artifacts/chromium-ci/native-vm/**/*.log
+            artifacts/chromium-ci/native-vm/**/*.rs
+            artifacts/chromium-ci/page-tables/**/*.json
+            artifacts/chromium-ci/page-tables/**/*.jsonl
+            artifacts/chromium-ci/page-tables/**/*.log
+            artifacts/chromium-ci/page-tables/**/*.rs
+            artifacts/chromium-ci/window-maintenance/**/*.json
+            artifacts/chromium-ci/window-maintenance/**/*.jsonl
+            artifacts/chromium-ci/window-maintenance/**/*.log
+            artifacts/chromium-ci/window-maintenance/**/*.rs
+          retention-days: 14
+
+  native-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare the fixed Rust and Clang tools
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/chromium-native
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD HEAD^{tree} > artifacts/chromium-native/source.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --component llvm-tools-preview \
+            --target aarch64-unknown-none-softfloat --target aarch64-unknown-none
+          cargo fetch --locked
+          python3 -B - <<'PY'
+          import hashlib, json, tarfile, urllib.request
+          from pathlib import Path
+          tool = json.loads(Path('ports/chromium/upstream.lock.json').read_text())['tools']['clang']
+          archive = Path('artifacts/chromium-native/clang.tar.xz')
+          url = 'https://commondatastorage.googleapis.com/' + tool['bucket'] + '/' + tool['object_name']
+          digest = hashlib.sha256()
+          size = 0
+          with urllib.request.urlopen(url, timeout=60) as response, archive.open('wb') as output:
+              while chunk := response.read(1024 * 1024):
+                  size += len(chunk)
+                  if size > tool['archive_bytes']:
+                      raise ValueError('Clang archive exceeds the fixed bound')
+                  output.write(chunk)
+                  digest.update(chunk)
+          if size != tool['archive_bytes'] or digest.hexdigest() != tool['archive_sha256']:
+              raise ValueError('Clang archive identity mismatch')
+          with tarfile.open(archive) as package:
+              package.extractall('artifacts/chromium-native/clang', filter='data')
+          archive.unlink()
+          PY
+      - name: Link the ordinary AArch64 candidate
+        run: |
+          set -euo pipefail
+          cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+            --features v0302-candidate --message-format=json-render-diagnostics \
+            > artifacts/chromium-native/default-build.jsonl 2> artifacts/chromium-native/default-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/default.elf
+      - name: Build the diagnostic Echo compile input
+        run: |
+          set -euo pipefail
+          # This legacy diagnostic embeds the actual EL0 Echo executable.
+          # Build the verifier only: no private key, signer, disk or guest run.
+          PATH="$PWD/artifacts/chromium-native/clang/bin:$PATH" PYTHONPATH=tools \
+            python3 -B -c 'from verify_v0199_sec_n import build_guest; build_guest()' \
+              > artifacts/chromium-native/diagnostic-echo-build.log 2>&1
+          sha256sum target/aarch64-unknown-none/release/cyxia-local-echo \
+            > artifacts/chromium-native/diagnostic-echo.sha256
+      - name: Compile the CPU0 diagnostic window check
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+            --features v0302-candidate,v020-production-diagnostic --message-format=json-render-diagnostics \
+            > artifacts/chromium-native/diagnostic-build.jsonl 2> artifacts/chromium-native/diagnostic-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/diagnostic.elf
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path('artifacts/chromium-native/diagnostic-build.jsonl').read_text().splitlines()]
+          binaries = [row for row in rows if row.get('reason') == 'compiler-artifact'
+                      and row.get('target', {}).get('name') == 'cyxia-kernel' and row.get('executable')]
+          if len(binaries) != 1 or 'v020-production-diagnostic' not in binaries[0]['features']:
+              raise ValueError('Actual kernel artifact lacks the CPU0 diagnostic window check')
+          Path('artifacts/chromium-native/diagnostic-coverage.json').write_text(json.dumps({
+              'features': binaries[0]['features'], 'guest_execution': False}, indent=2) + '\n')
+          PY
+      - name: Compile the real catalog and deferred syscall consumer
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          python3 -B tools/chromium_native_compile_fixture.py --output artifacts/chromium-native/fixture \
+            --clang "$CYXIA_CC" --rustc "$(rustup which rustc)" --with-task-services \
+            > artifacts/chromium-native/fixture.json
+          CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$PWD/artifacts/chromium-native/fixture/catalog" \
+            cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+              --features v0302-candidate,prototype-memory --message-format=json-render-diagnostics \
+              > artifacts/chromium-native/catalog-build.jsonl 2> artifacts/chromium-native/catalog-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/catalog.elf
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path('artifacts/chromium-native/catalog-build.jsonl').read_text().splitlines()]
+          cfgs = {cfg for row in rows if row.get('reason') == 'build-script-executed'
+                  and 'cyxia-kernel' in row.get('package_id', '') for cfg in row['cfgs']}
+          expected = {'cyxia_startup_catalog', 'cyxia_signed_resident', 'cyxia_business_package', 'cyxia_business_task_services'}
+          if not expected.issubset(cfgs):
+              raise ValueError('Actual kernel build did not compile the expected protected dispatch consumers')
+          Path('artifacts/chromium-native/cfg-coverage.json').write_text(json.dumps({'expected': sorted(expected), 'actual': sorted(cfgs), 'guest_execution': False}, indent=2) + '\n')
+          PY
+          sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
+          rustc -vV > artifacts/chromium-native/rustc.txt
+          "$CYXIA_CC" --version > artifacts/chromium-native/clang.txt
+      - name: Compile the explicit 2 GiB multi-level table trial
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$PWD/artifacts/chromium-native/fixture/catalog" \
+            cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+              --features v0303-vm-table-trial --message-format=json-render-diagnostics \
+              > artifacts/chromium-native/trial-build.jsonl 2> artifacts/chromium-native/trial-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/trial.elf
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path('artifacts/chromium-native/trial-build.jsonl').read_text().splitlines()]
+          cfgs = {cfg for row in rows if row.get('reason') == 'build-script-executed'
+                  and 'cyxia-kernel' in row.get('package_id', '') for cfg in row['cfgs']}
+          expected = {'cyxia_startup_catalog', 'cyxia_signed_resident', 'cyxia_business_package', 'cyxia_business_task_services'}
+          binaries = [row for row in rows if row.get('reason') == 'compiler-artifact'
+                      and row.get('target', {}).get('name') == 'cyxia-kernel' and row.get('executable')]
+          if not expected.issubset(cfgs) or len(binaries) != 1 or 'v0303-vm-table-trial' not in binaries[0]['features']:
+              raise ValueError('Actual kernel artifact lacks the explicit table trial or its protected consumer')
+          Path('artifacts/chromium-native/trial-coverage.json').write_text(json.dumps({
+              'expected_cfgs': sorted(expected), 'actual_cfgs': sorted(cfgs),
+              'features': binaries[0]['features'], 'aperture_bytes': 2 * 1024**3,
+              'vm_grant_max_pages': 8, 'guest_execution': False,
+              'fixture_authority': 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'}, indent=2) + '\n')
+          PY
+          sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
+      - name: Compile fixed tables with relocated image aliases
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          python3 -B tools/chromium_native_compile_fixture.py --output artifacts/chromium-native/file-owner-fixture \
+            --clang "$CYXIA_CC" --rustc "$(rustup which rustc)" --with-task-services --with-file-owner \
+            > artifacts/chromium-native/file-owner-fixture.json
+          export RUSTFLAGS='-C relocation-model=pic -C code-model=small'
+          CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$PWD/artifacts/chromium-native/file-owner-fixture/catalog" \
+            cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+              --features v0303-vm-table-trial,v020-el1-kaslr --message-format=json-render-diagnostics \
+              > artifacts/chromium-native/kaslr-build.jsonl 2> artifacts/chromium-native/kaslr-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/kaslr.elf
+          python3 -B - <<'PY'
+          import json, os
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path('artifacts/chromium-native/kaslr-build.jsonl').read_text().splitlines()]
+          cfgs = {cfg for row in rows if row.get('reason') == 'build-script-executed'
+                  and 'cyxia-kernel' in row.get('package_id', '') for cfg in row['cfgs']}
+          expected = {'cyxia_startup_catalog', 'cyxia_signed_resident', 'cyxia_business_package',
+                      'cyxia_business_task_services', 'cyxia_file_owner_package'}
+          binaries = [row for row in rows if row.get('reason') == 'compiler-artifact'
+                      and row.get('target', {}).get('name') == 'cyxia-kernel' and row.get('executable')]
+          features = {'v0303-vm-table-trial', 'v020-el1-kaslr', 'prototype-memory'}
+          if not expected.issubset(cfgs) or len(binaries) != 1 or not features.issubset(binaries[0]['features']):
+              raise ValueError('Actual kernel artifact lacks the KASLR fixed-table consumer')
+          Path('artifacts/chromium-native/kaslr-coverage.json').write_text(json.dumps({
+              'expected_cfgs': sorted(expected), 'actual_cfgs': sorted(cfgs),
+              'features': binaries[0]['features'], 'rustflags': os.environ['RUSTFLAGS'],
+              'guest_execution': False, 'fixture_authority': 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'}, indent=2) + '\n')
+          PY
+          sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
+      - name: Compile the business family with the sparse static ledger
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          python3 -B tools/chromium_native_compile_fixture.py --output artifacts/chromium-native/static-fixture \
+            --clang "$CYXIA_CC" --rustc "$(rustup which rustc)" \
+            > artifacts/chromium-native/static-fixture.json
+          CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$PWD/artifacts/chromium-native/static-fixture/catalog" \
+            cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+              --features v0302-candidate --message-format=json-render-diagnostics \
+              > artifacts/chromium-native/static-build.jsonl 2> artifacts/chromium-native/static-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/static.elf
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path('artifacts/chromium-native/static-build.jsonl').read_text().splitlines()]
+          cfgs = {cfg for row in rows if row.get('reason') == 'build-script-executed'
+                  and 'cyxia-kernel' in row.get('package_id', '') for cfg in row['cfgs']}
+          expected = {'cyxia_startup_catalog', 'cyxia_signed_resident', 'cyxia_business_package'}
+          binaries = [row for row in rows if row.get('reason') == 'compiler-artifact'
+                      and row.get('target', {}).get('name') == 'cyxia-kernel' and row.get('executable')]
+          if (not expected.issubset(cfgs) or 'cyxia_business_task_services' in cfgs
+                  or len(binaries) != 1 or 'prototype-memory' in binaries[0]['features']):
+              raise ValueError('Actual kernel artifact did not compile the sparse static business family')
+          Path('artifacts/chromium-native/static-coverage.json').write_text(json.dumps({
+              'expected_cfgs': sorted(expected), 'actual_cfgs': sorted(cfgs),
+              'features': binaries[0]['features'], 'guest_execution': False,
+              'fixture_authority': 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'}, indent=2) + '\n')
+          PY
+          sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
+      - name: Retain the KASLR maintenance leaf for static inspection
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          # This leaf is retained only by the linker, with no live business
+          # authorization. Do not bypass the diagnostic+KASLR profile guard.
+          export RUSTFLAGS='-C relocation-model=pic -C code-model=small -C link-arg=--undefined=cyxia_window_maintenance_exchange'
+          CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$PWD/artifacts/chromium-native/file-owner-fixture/catalog" \
+            cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+              --features v0303-vm-table-trial,v020-el1-kaslr --message-format=json-render-diagnostics \
+              > artifacts/chromium-native/kaslr-retained-build.jsonl 2> artifacts/chromium-native/kaslr-retained-build.log
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/chromium-native/kaslr-retained.elf
+          python3 -B - <<'PY'
+          import json, os
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path('artifacts/chromium-native/kaslr-retained-build.jsonl').read_text().splitlines()]
+          cfgs = {cfg for row in rows if row.get('reason') == 'build-script-executed'
+                  and 'cyxia-kernel' in row.get('package_id', '') for cfg in row['cfgs']}
+          expected = {'cyxia_startup_catalog', 'cyxia_signed_resident', 'cyxia_business_package',
+                      'cyxia_business_task_services', 'cyxia_file_owner_package'}
+          binaries = [row for row in rows if row.get('reason') == 'compiler-artifact'
+                      and row.get('target', {}).get('name') == 'cyxia-kernel' and row.get('executable')]
+          features = {'v0303-vm-table-trial', 'v020-el1-kaslr', 'prototype-memory'}
+          if (not expected.issubset(cfgs) or 'cyxia_lifecycle_package_signature' in cfgs
+                  or len(binaries) != 1 or not features.issubset(binaries[0]['features'])
+                  or 'v020-production-diagnostic' in binaries[0]['features']):
+              raise ValueError('Retained KASLR leaf changed the compile-only authorization/profile boundary')
+          Path('artifacts/chromium-native/kaslr-retained-coverage.json').write_text(json.dumps({
+              'expected_cfgs': sorted(expected), 'actual_cfgs': sorted(cfgs),
+              'features': binaries[0]['features'], 'rustflags': os.environ['RUSTFLAGS'],
+              'linker_retained_leaf_only': True, 'business_consumer_reachability_proven': False,
+              'guest_execution': False, 'fixture_authority': 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'}, indent=2) + '\n')
+          PY
+          sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
+      - name: Compile the real Linux VM candidate in ordinary and KASLR configurations
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          python3 -B - <<'PY_CHECK_FIXTURE'
+          import json
+          from pathlib import Path
+          # The sibling .json is stdout summary, not the full fixture receipt.
+          fixture = json.loads(Path('artifacts/chromium-native/file-owner-fixture/receipt.json').read_text())
+          if (not isinstance(fixture, dict)
+                  or type(fixture.get('schema_version')) is not int
+                  or fixture.get('schema_version') != 1
+                  or fixture.get('status') != 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'
+                  or fixture.get('with_task_services') is not True
+                  or fixture.get('with_file_owner') is not True
+                  or fixture.get('lifecycle_package_signature') != 'NOT_CREATED'
+                  or fixture.get('boot_authorized') is not False
+                  or fixture.get('boot_image_created') is not False
+                  or fixture.get('guest_execution') is not False):
+              raise ValueError('Linux VM compilation requires the bounded compile-only task/file fixture')
+          PY_CHECK_FIXTURE
+          for profile in linux-vm linux-vm-kaslr; do
+            if [[ "$profile" = linux-vm-kaslr ]]; then
+              export RUSTFLAGS='-C relocation-model=pic -C code-model=small'
+              features=v0303-linux-vm-trial,v020-el1-kaslr
+            else
+              unset RUSTFLAGS
+              features=v0303-linux-vm-trial
+            fi
+            CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$PWD/artifacts/chromium-native/file-owner-fixture/catalog" \
+              cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+                --features "$features" --message-format=json-render-diagnostics \
+                > "artifacts/chromium-native/$profile-build.jsonl" 2> "artifacts/chromium-native/$profile-build.log"
+            cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel "artifacts/chromium-native/$profile.elf"
+            python3 -B - "$profile" <<'PY_CHECK_LINUX'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          profile = sys.argv[1]
+          root = Path('artifacts/chromium-native')
+          rows = [json.loads(line) for line in (root / (profile + '-build.jsonl')).read_text().splitlines()]
+          cfgs = {cfg for row in rows if row.get('reason') == 'build-script-executed'
+                  and 'cyxia-kernel' in row.get('package_id', '') for cfg in row['cfgs']}
+          expected = {'cyxia_startup_catalog', 'cyxia_signed_resident', 'cyxia_business_package',
+                      'cyxia_business_task_services', 'cyxia_file_owner_package'}
+          binaries = [row for row in rows if row.get('reason') == 'compiler-artifact'
+                      and row.get('target', {}).get('name') == 'cyxia-kernel' and row.get('executable')]
+          required = {'v0303-linux-vm-trial', 'v0303-browser-vm-trial', 'v0303-vm-table-trial',
+                      'v0302-candidate', 'prototype-memory'}
+          actual = set(binaries[0]['features']) if len(binaries) == 1 else set()
+          if (not expected.issubset(cfgs) or 'cyxia_lifecycle_package_signature' in cfgs
+                  or not required.issubset(actual)
+                  or ('v020-el1-kaslr' in actual) != (profile == 'linux-vm-kaslr')
+                  or actual & {'v020-production-diagnostic', 'v0303-window-selftest'}):
+              raise ValueError('Actual Linux VM artifact changed its consumer/profile/authorization boundary')
+          elf = root / (profile + '.elf')
+          (root / (profile + '-coverage.json')).write_text(json.dumps({
+              'expected_cfgs': sorted(expected), 'actual_cfgs': sorted(cfgs),
+              'features': sorted(actual), 'rustflags': os.environ.get('RUSTFLAGS', ''),
+              'elf_sha256': hashlib.sha256(elf.read_bytes()).hexdigest(),
+              'linux_loader_enrolled': False, 'business_consumer_reachability_proven': False,
+              'guest_execution': False, 'fixture_authority': 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED'}, indent=2) + '\n')
+          PY_CHECK_LINUX
+          done
+          sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
+      - name: Check linked maintenance transitions and terminal vectors
+        run: |
+          set -euo pipefail
+          python3 -B tools/chromium_window_maintenance_ci.py \
+            --artifact-root artifacts/chromium-native --rustc "$(rustup which rustc)" \
+            2>&1 | tee artifacts/chromium-native/window-maintenance-check.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: chromium-foundation-native-build-${{ github.sha }}
+          path: |
+            artifacts/chromium-native/*.json
+            artifacts/chromium-native/*.jsonl
+            artifacts/chromium-native/*.log
+            artifacts/chromium-native/*.txt
+            artifacts/chromium-native/*.sha256
+            artifacts/chromium-native/*.elf
+            artifacts/chromium-native/window-maintenance/
+            artifacts/chromium-native/fixture/
+            artifacts/chromium-native/static-fixture/
+            artifacts/chromium-native/file-owner-fixture/
+          retention-days: 14
+
+  native-window:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bind source and install the fixed native Rust toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/chromium-window-native-tools
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD HEAD^{tree} > artifacts/chromium-window-native-tools/source.txt
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update \
+            --target aarch64-unknown-none-softfloat --target aarch64-unknown-none
+          rustc -vV > artifacts/chromium-window-native-tools/rustc.txt
+          cargo fetch --locked
+      - name: Build the pinned AArch64 QEMU source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make ninja-build pkg-config \
+            libglib2.0-dev libpixman-1-dev libfdt-dev libslirp-dev python3-venv
+          qemu_source="$RUNNER_TEMP/chromium-window-qemu-source"
+          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qemu_source"
+          test "$(git -C "$qemu_source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          git -C "$qemu_source" rev-parse HEAD > artifacts/chromium-window-native-tools/qemu-source.txt
+          (
+            cd "$qemu_source"
+            ./configure --target-list=aarch64-softmmu --enable-slirp --disable-docs \
+              --disable-gtk --disable-sdl --disable-opengl --disable-werror \
+              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/chromium-window-native-tools/configure.log"
+            ninja -C build qemu-system-aarch64 \
+              2>&1 | tee "$GITHUB_WORKSPACE/artifacts/chromium-window-native-tools/build.log"
+          )
+          "$qemu_source/build/qemu-system-aarch64" --version > artifacts/chromium-window-native-tools/qemu.txt
+          sha256sum "$qemu_source/build/qemu-system-aarch64" > artifacts/chromium-window-native-tools/qemu.sha256
+      - name: Run all eight isolated window fixtures on one and four CPUs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export PATH="$RUNNER_TEMP/chromium-window-qemu-source/build:$PATH"
+          sha256sum -c artifacts/chromium-window-native-tools/qemu.sha256
+          qemu_digest="$(cut -d' ' -f1 artifacts/chromium-window-native-tools/qemu.sha256)"
+          RUSTC="$(rustup which rustc)" python3 -B tools/chromium_window_native_ci.py \
+            --output artifacts/chromium-window-native --qemu-sha256 "$qemu_digest" \
+            2>&1 | tee artifacts/chromium-window-native-tools/matrix.log
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('artifacts/chromium-window-native/summary.json').read_text())
+          if (report['status'] != 'PASS' or report['proof_class'] != 'RUNTIME_QEMU'
+                  or report['native_runs'] != 16 or len(report['configurations']) != 8
+                  or not report['inputs_unchanged'] or report['formal_verdict']
+                  or report['table_frame_reclamation_proven']
+                  or report['browser_execution'] != 'NOT_RUN'
+                  or report['real_hardware_validation'] != 'NOT_RUN'):
+              raise ValueError('Native window matrix changed the bounded runtime evidence scope')
+          PY
+      - name: Run canonical frame retirement on one, two and four CPUs
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/chromium-window-qemu-source/build:$PATH"
+          sha256sum -c artifacts/chromium-window-native-tools/qemu.sha256
+          qemu_digest="$(cut -d' ' -f1 artifacts/chromium-window-native-tools/qemu.sha256)"
+          RUSTC="$(rustup which rustc)" python3 -B tools/chromium_retirement_native_ci.py \
+            --output artifacts/chromium-retirement-native --qemu-sha256 "$qemu_digest" \
+            2>&1 | tee artifacts/chromium-window-native-tools/retirement-matrix.log
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('artifacts/chromium-retirement-native/summary.json').read_text())
+          if (report['status'] != 'PASS' or report['proof_class'] != 'RUNTIME_QEMU'
+                  or report['native_runs'] != 15 or len(report['configurations']) != 5
+                  or not report['inputs_unchanged'] or report['formal_verdict']
+                  or report['production_linux_retirement_proven']
+                  or report['cpu_stop_used_as_asid_ack']
+                  or report['browser_execution'] != 'NOT_RUN'
+                  or report['real_hardware_validation'] != 'NOT_RUN'):
+              raise ValueError('Native retirement matrix exceeded its diagnostic evidence scope')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: chromium-window-native-${{ github.sha }}
+          path: |
+            artifacts/chromium-window-native-tools/
+            artifacts/chromium-window-native/
+            artifacts/chromium-retirement-native/
+          if-no-files-found: error
+          retention-days: 14

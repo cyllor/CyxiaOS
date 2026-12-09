@@ -1,0 +1,199 @@
+{
+  "schema_version": 1,
+  "kind": "CHROMIUM_NATIVE_VM_INTERVAL_AND_SPARSE_METADATA_INCREMENT",
+  "date": "2026-12-08",
+  "base_commit": "22ec64fb7e47daee98d1237b7f470e76a69d2415",
+  "design_baseline": "v0.30.3",
+  "scope": {
+    "production_owner_connected": true,
+    "native_aperture_bytes": 2097152,
+    "native_max_vm_pages": 8,
+    "native_max_owned_set_pages": 8,
+    "native_cpu2_owner_unchanged": true,
+    "dynamic_page_tables": "NOT_IMPLEMENTED",
+    "unmap_retire_hardware_execution": "NOT_RUN",
+    "real_frame_meta_lifecycle_in_host_harness": false,
+    "guest_qemu_execution": "NOT_RUN",
+    "full_v8_chromium_target_build": "NOT_RUN",
+    "browser_execution": "NOT_RUN",
+    "formal_gate_status_changed": false
+  },
+  "checks": {
+    "new_core_cases": {
+      "passed": 16,
+      "included_in_full_regression": true
+    },
+    "full_kernel_core": {
+      "passed": 1038,
+      "failed": 0,
+      "ignored": 1,
+      "receipt": "core/full-regression.json"
+    },
+    "native_vm_host": {
+      "production_cases": 22,
+      "repeated_core_cases": 16,
+      "total_passed": 38,
+      "python_entry_passed": 3,
+      "receipt": "host/actual/receipt.json"
+    },
+    "negative_controls": {
+      "negative-lost-reservation": {
+        "compile_exit": 0,
+        "run_exit": 101,
+        "expected_assertion": "owned mapping discarded the eager reserved frame"
+      },
+      "negative-abandoned-fault-row": {
+        "compile_exit": 0,
+        "run_exit": 101,
+        "expected_assertion": "failed fault leaked an empty sparse slot"
+      }
+    },
+    "existing_python_regression": {
+      "passed": 97,
+      "split": [
+        23,
+        16,
+        58
+      ]
+    },
+    "independent_finite_probe": {
+      "reservation_states": 6084,
+      "removal_range_cases": 497181,
+      "overlap_cases": 479068,
+      "first_fit_oracle_cases": 597856,
+      "sparse_preflights": 918064,
+      "accepted_insert_batches": 225790,
+      "scope": "Finite host model comparisons; not a full proof or performance measurement"
+    },
+    "native_builds": {
+      "default": {
+        "command": [
+          "cargo",
+          "build",
+          "--locked",
+          "--offline",
+          "-p",
+          "cyxia-kernel",
+          "--target",
+          "aarch64-unknown-none-softfloat",
+          "--features",
+          "v0302-candidate",
+          "--message-format=json-render-diagnostics"
+        ],
+        "environment_overrides": {},
+        "exit_code": 0,
+        "guest_execution": false,
+        "source_sha256": {
+          "Cargo.toml": "abcf243611b7bf262065efde41dfadbf7924b9e50e49be54b05e3e5360159124",
+          "Cargo.lock": "1055109297f9302dc97b07dcbdc505f2a9af608b717fb1d75f9c4a6fc519114f",
+          "kernel/Cargo.toml": "4876d64cf6600848fba9cff987337067b40dd315fd04240688e874eae61acc3f",
+          "kernel/build.rs": "6b6faa0da1025f38d8cd6084ceb382bd59108e498b590669fbd7afda709558f2",
+          "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "c870487e07a8be35baa5d6a6c026812eb944d00b2fbec8cd0a0b2feb45ef2010",
+          "crates/kernel-core/src/security/memory.rs": "e30181927ed1422baf3c7c906b505c0f09d1d1ac985429e490edf07a638811ec",
+          "crates/kernel-core/src/security/memory/virtual_ranges.rs": "ad5d90b381fe4e9af50fd180fab5f43a401246c04a6f957bdb170e98ebefe609"
+        },
+        "build_finished": true,
+        "elf_sha256": "1e93b7c8202e6d05eb40919dff62afa8ea9ee3ce970b87c29dba3da2a2f2e2b0",
+        "elf_bytes": 1927376,
+        "elf_machine": 183
+      },
+      "catalog": {
+        "command": [
+          "cargo",
+          "build",
+          "--locked",
+          "--offline",
+          "-p",
+          "cyxia-kernel",
+          "--target",
+          "aarch64-unknown-none-softfloat",
+          "--features",
+          "v0302-candidate,prototype-memory",
+          "--message-format=json-render-diagnostics"
+        ],
+        "environment_overrides": {
+          "CYXIA_CONTROL_PLANE": "off",
+          "CYXIA_STARTUP_CATALOG_DIR": "/workspace/scratch/303fe6fdf8c1/chromium-native-vm-r3-test-probe/compile-fixture/catalog"
+        },
+        "exit_code": 0,
+        "guest_execution": false,
+        "source_sha256": {
+          "Cargo.toml": "abcf243611b7bf262065efde41dfadbf7924b9e50e49be54b05e3e5360159124",
+          "Cargo.lock": "1055109297f9302dc97b07dcbdc505f2a9af608b717fb1d75f9c4a6fc519114f",
+          "kernel/Cargo.toml": "4876d64cf6600848fba9cff987337067b40dd315fd04240688e874eae61acc3f",
+          "kernel/build.rs": "6b6faa0da1025f38d8cd6084ceb382bd59108e498b590669fbd7afda709558f2",
+          "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "c870487e07a8be35baa5d6a6c026812eb944d00b2fbec8cd0a0b2feb45ef2010",
+          "crates/kernel-core/src/security/memory.rs": "e30181927ed1422baf3c7c906b505c0f09d1d1ac985429e490edf07a638811ec",
+          "crates/kernel-core/src/security/memory/virtual_ranges.rs": "ad5d90b381fe4e9af50fd180fab5f43a401246c04a6f957bdb170e98ebefe609"
+        },
+        "build_finished": true,
+        "elf_sha256": "1d5b21d51bafe5d18c78cd4cd02f625017c50d19209b3c968285b4e4b4601e7f",
+        "elf_bytes": 6525320,
+        "elf_machine": 183,
+        "cfg_coverage": {
+          "expected": [
+            "cyxia_business_package",
+            "cyxia_business_task_services",
+            "cyxia_control_plane_disabled",
+            "cyxia_signed_resident",
+            "cyxia_startup_catalog"
+          ],
+          "actual": [
+            "cyxia_business_package",
+            "cyxia_business_task_services",
+            "cyxia_control_plane_disabled",
+            "cyxia_signed_resident",
+            "cyxia_startup_catalog"
+          ]
+        }
+      }
+    },
+    "compile_fixture_signatures_verified": 4,
+    "layout_profiles": {
+      "count": 2,
+      "exit_code_each": 2,
+      "status": "BLOCKED_NATIVE_RUNTIME",
+      "bound_native_sources": 8
+    },
+    "format": {
+      "exit_code": 0
+    }
+  },
+  "review": {
+    "scope": "Independent source and host-test review; no formal gate upgrade",
+    "unresolved_P0_P1_P2": 0,
+    "core_probe_source_sha256": "edea4013e99c687ff5c48ab7148d8978584742bdad6030dedceefc94276f4c71",
+    "core_probe_to_final_difference": "Doc comment only; native/core-comment-only.diff",
+    "reports": [
+      "independent/review.md",
+      "independent/native-review.md"
+    ]
+  },
+  "source_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "c870487e07a8be35baa5d6a6c026812eb944d00b2fbec8cd0a0b2feb45ef2010",
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": "bc20c8fc7900109e7b4c8350366fea6ac85ce645cfbe43d3b7589d8980d72bd9",
+    "kernel/src/arch/aarch64/production/signed_business.rs": "1f072713be0ef39ff0d0bcca4da9ae4f94957f9b29248457990af835c2d5ec39",
+    "crates/kernel-core/src/frame_meta_v0199.rs": "5aa9338d6d174e587d7b742bc935334c65d51b137b3052db04f3caf7a7eebc29",
+    "crates/kernel-core/src/security/mod.rs": "0fb9b373496ea0fa5196496fa1ced643398d384a40e2572836e1e7b12a6b894a",
+    "crates/kernel-core/src/control_plane/control_rpc_v1.rs": "2b2afd241e7b4759c285efaaa9339916881e3fc563430146a815a7a0d2649818",
+    "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs": "bde165cd832bc217f2fb6ed7862409f5b115af5d1a15df84a9ddd9c6d30966a1",
+    "crates/kernel-core/src/security/memory/virtual_ranges.rs": "ad5d90b381fe4e9af50fd180fab5f43a401246c04a6f957bdb170e98ebefe609",
+    "crates/kernel-core/src/security/memory/virtual_ranges/tests.rs": "200556964d70241150bea0c41cf3ad9192c278974c8bc3956764bcb8716a7dc3",
+    "tests/host/chromium_native_vm_harness.rs.in": "8ce9f84b834487a5db2bfd084d330f01ff3579a6c098085aa1a42126ccca0b37",
+    "tests/host/test_chromium_native_vm.py": "e975b43c85c9295d1b5410b1ba920558d634dc42729d423274b855550027fb0f",
+    "tools/doctor.py": "b5fd4d96dda1fa96a1eaeee506748165f12b1a775a510c181c353f1688bc55fe",
+    "crates/kernel-core/src/security/memory.rs": "e30181927ed1422baf3c7c906b505c0f09d1d1ac985429e490edf07a638811ec",
+    "tools/chromium_va_layout.py": "56106b9633a645991512bf9c3b978118b1f1f0145b589ca0c995d817371f06b5",
+    "ports/chromium/sandbox_profiles.json": "3365ecfc55439b0cac7ae585da8e600e5c37e04a02f242df5c9c54f68d324334",
+    "ports/chromium/upstream.lock.json": "848124ddf9d19c2bf2d1e7db3ec38eb356a187d0ddd45e98c34dff88580cea19",
+    ".github/workflows/chromium-port-foundation.yml": "26a8043d3d529eff97deaf1af8fef51350e611460f429d0682dcabb98dd05ca3",
+    "docs/implementation/v0303-chromium-native-vm.md": "116535a02b42cb4ae03f95bdc300c7cc81ddd62ccd861d3f20215230f7538ac0"
+  },
+  "raw_archive": {
+    "path": "raw-evidence.zip",
+    "bytes": 152810,
+    "sha256": "76b1333576d33e9818d42db4c55b2080b17e384eb3e07ec15ac9aea6baa52fff",
+    "entries": 51
+  },
+  "ci_binding": "Record exact published commit/tree and Actions observations in delivery receipt; no self-referential commit claim here."
+}

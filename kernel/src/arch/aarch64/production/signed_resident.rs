@@ -12,7 +12,9 @@ use super::super::IRQ_TIMING_BYTES;
 #[cfg(cyxia_resident_net)]
 use super::super::sec_n_broker::{BootIdentity, signer::Signer};
 use super::super::signed_exec_trap::{Execution, Return};
-use super::role_loader::{RoleLaunch, read_clock_v3, registered_role_abi, retire_stopped_role};
+use super::role_loader::{
+    RoleLaunch, read_clock_v3, registered_role_abi, registered_role_binding, retire_stopped_role,
+};
 #[cfg(cyxia_business_package)]
 use super::signed_business;
 #[cfg(cyxia_business_package)]
@@ -46,12 +48,8 @@ use cyxia_kernel_core::control_plane::security_finding::{
 use cyxia_kernel_core::control_plane::{
     decision_record_v3::DECISION_BYTES, role_budget_v0199::DECISION_DOMAIN_LIMIT_NS,
 };
-#[cfg(not(cyxia_startup_catalog))]
-use cyxia_kernel_core::security::syscall_v3::decode_aarch64_lifecycle_svc_v3;
 #[cfg(cyxia_startup_catalog)]
-use cyxia_kernel_core::security::syscall_v3::{
-    ABI_VERSION, ValidatedCall, decode_aarch64_authorized_svc_v3,
-};
+use cyxia_kernel_core::security::syscall_v3::{ABI_VERSION, ValidatedCall};
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::security::{Error as SvcError, durable_role_epoch_v0199::StopEvidence};
 use cyxia_kernel_core::{
@@ -65,10 +63,12 @@ use cyxia_kernel_core::{
         role_manifest_v0199::ValidatedLifecycleManifest,
     },
     security::{
-        audit_denials_v2::DenialCounters, durable_role_epoch_v0199::ConfirmedBootPolicy,
+        audit_denials_v2::DenialCounters,
+        durable_role_epoch_v0199::ConfirmedBootPolicy,
         offline_config_v1::VerifiedOfflineConfig,
-        startup_catalog_v0199::role_services::RoleServices, syscall::Syscall,
-        syscall_v3::preflight_errno,
+        startup_catalog_v0199::role_services::RoleServices,
+        syscall::Syscall,
+        syscall_binding::{AbiBinding, Dispatch},
     },
 };
 
@@ -1292,16 +1292,15 @@ impl Task {
 
     fn syscall(
         &mut self,
-        syscall_abi: u16,
+        binding: AbiBinding,
         index: usize,
         member: NativeRole,
         services: &mut Services,
         captured_ttbr0: u64,
         policy: &ConfirmedBootPolicy<'_>,
     ) -> Result<TaskAction, Error> {
-        if registered_role_abi(index, member, captured_ttbr0) != Some(syscall_abi) {
-            return Err(Error::Denied);
-        }
+        let current =
+            registered_role_binding(index, member, captured_ttbr0).ok_or(Error::Denied)?;
         #[cfg(not(cyxia_startup_catalog))]
         let _ = (services, policy);
         #[cfg(cyxia_startup_catalog)]
@@ -1318,18 +1317,19 @@ impl Task {
         };
         let ctx = &mut self.context;
         #[cfg(cyxia_startup_catalog)]
-        let decoded = decode_aarch64_authorized_svc_v3(
-            syscall_abi,
-            ctx.esr,
-            &ctx.regs,
-            |operation, first| services.permits(&caller, operation, first),
-        );
+        let decoded = binding.dispatch_aarch64(current, ctx.esr, &ctx.regs, |operation, first| {
+            services.permits(&caller, operation, first)
+        });
         #[cfg(not(cyxia_startup_catalog))]
-        let decoded = decode_aarch64_lifecycle_svc_v3(syscall_abi, ctx.esr, &ctx.regs);
-        let call = match decoded {
-            Ok(call) => call,
-            Err(error) => {
-                let result = preflight_errno(error);
+        let decoded = binding.dispatch_aarch64(current, ctx.esr, &ctx.regs, |operation, _| {
+            matches!(
+                operation,
+                Syscall::Exit | Syscall::Yield | Syscall::Sleep | Syscall::Clock
+            )
+        });
+        let call = match decoded.map_err(|_| Error::Denied)? {
+            Dispatch::Native(call) => call,
+            Dispatch::Return(result) => {
                 ctx.regs[0] = result as u64;
                 self.record_rejection(result);
                 return Ok(TaskAction::Resume);
@@ -2169,10 +2169,13 @@ fn run_quantum(
     };
     let asid = role_asid(index);
     let ttbr0 = member.ttbr0_root | (u64::from(asid) << 48);
-    let syscall_abi = registered_role_abi(index, member, ttbr0).ok_or(Error::Denied)?;
+    let binding = registered_role_binding(index, member, ttbr0).ok_or(Error::Denied)?;
     #[cfg(cyxia_business_package)]
     if let Some(stopped) = task.decision_svc {
-        if stopped.actor != member.actor || stopped.root_asid != ttbr0 {
+        if stopped.actor != member.actor
+            || stopped.root_asid != ttbr0
+            || binding.native_version() != Some(ABI_VERSION)
+        {
             return Err(Error::Denied);
         }
         // The captured role has remained stopped. The normal syscall path
@@ -2184,14 +2187,7 @@ fn run_quantum(
             0
         };
         let entry = timer::cpu_ticks();
-        let action = task.syscall(
-            syscall_abi,
-            index,
-            member,
-            services,
-            stopped.root_asid,
-            policy,
-        );
+        let action = task.syscall(binding, index, member, services, stopped.root_asid, policy);
         charge.record_svc(number, entry);
         return match action? {
             TaskAction::ContinueService(phase) => {
@@ -2275,9 +2271,15 @@ fn run_quantum(
             Return::Yield => break,
             Return::Emulated => {}
             Return::Syscall => {
+                let current_binding =
+                    registered_role_binding(index, member, captured_ttbr0).ok_or(Error::Denied)?;
+                if current_binding != binding {
+                    return Err(Error::Denied);
+                }
                 let number = task.context.regs[8];
                 #[cfg(cyxia_business_package)]
-                if grant.accounting_scope().0 == Class::Decision
+                if binding.native_version() == Some(ABI_VERSION)
+                    && grant.accounting_scope().0 == Class::Decision
                     && signed_control::native_active()
                     && matches!(number, 0x40 | 0x41 | 0x50)
                 {
@@ -2288,16 +2290,23 @@ fn run_quantum(
                         && matches!(number, 0x40 | 0x50)
                     {
                         let caller = services.caller(index, member, captured_ttbr0);
-                        decode_aarch64_authorized_svc_v3(
-                            syscall_abi,
-                            task.context.esr,
-                            &task.context.regs,
-                            |operation, first| {
-                                matches!(operation, Syscall::ReadSnapshot | Syscall::ServiceCall)
-                                    && services.permits(&caller, operation, first)
-                            },
-                        )
-                        .ok()
+                        binding
+                            .dispatch_aarch64(
+                                current_binding,
+                                task.context.esr,
+                                &task.context.regs,
+                                |operation, first| {
+                                    matches!(
+                                        operation,
+                                        Syscall::ReadSnapshot | Syscall::ServiceCall
+                                    ) && services.permits(&caller, operation, first)
+                                },
+                            )
+                            .ok()
+                            .and_then(|dispatch| match dispatch {
+                                Dispatch::Native(call) => Some(call),
+                                Dispatch::Return(_) => None,
+                            })
                     } else {
                         None
                     };
@@ -2336,8 +2345,7 @@ fn run_quantum(
                     break;
                 }
                 let entry = timer::cpu_ticks();
-                let action =
-                    task.syscall(syscall_abi, index, member, services, captured_ttbr0, policy);
+                let action = task.syscall(binding, index, member, services, captured_ttbr0, policy);
                 charge.record_svc(number, entry);
                 match action? {
                     TaskAction::Resume => {}
