@@ -161,6 +161,18 @@ def qemu_args(binary: str, qmp: str, elf: Path, netdev: str) -> list[str]:
             "-qmp", f"unix:{qmp},server=on,wait=off", "-kernel", str(elf), "-no-reboot"]
 
 
+def dhcp_pending_observed(decoded: bytes) -> bool:
+    """Release the test link only after the first successful pending SHOW."""
+    lines = decoded.splitlines()
+    pending = b"netconfig: mode=dhcp dhcp=pending ipv4=0.0.0.0/0 gateway=0.0.0.0"
+    configs = [i for i, line in enumerate(lines) if line.startswith(b"netconfig: mode=")]
+    runs = [i for i, line in enumerate(lines) if line.startswith(RUN_MARKER.encode())]
+    return (len(configs) == 1 and len(runs) == 1
+            and lines[configs[0]] == pending
+            and lines[runs[0]] == RUN_MARKER.encode() + b"a=1 b=0 c=0"
+            and configs[0] < runs[0])
+
+
 def boot(name: str, binary: str, elf: Path, out: Path, netdev: str, *, passive: bool = False) -> Boot:
     result = Boot(name)
     decoder = FrameDecoder()
@@ -171,6 +183,13 @@ def boot(name: str, binary: str, elf: Path, out: Path, netdev: str, *, passive: 
             (out / f"{name}-qemu-stderr.log").open("wb") as err:
         path = str(Path(td) / "q.sock")
         args = qemu_args(binary, path, elf, netdev)
+        # A fast DHCP server may answer before the first SHOW. Control only
+        # the positive test's link, leaving the real guest deadline intact.
+        controlled = name == "dhcp"
+        released = False
+        if controlled:
+            args[args.index("-device") + 1] += ",id=appnet-dhcp-nic"
+            args.append("-S")
         (out / f"{name}-argv.json").write_text(json.dumps(args, indent=2) + "\n")
         try:
             proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=err)
@@ -178,17 +197,25 @@ def boot(name: str, binary: str, elf: Path, out: Path, netdev: str, *, passive: 
             qmp = Qmp(connect_qmp(proc, path, end), deadline=end)
             qmp.receive(end)
             qmp.execute("qmp_capabilities")
+            if controlled:
+                qmp.execute("set_link", {"name": "appnet-dhcp-nic", "up": False})
+                qmp.execute("cont")
             while time.monotonic() < end and proc.poll() is None:
                 data = base64.b64decode(qmp.execute(
                     "ringbuf-read", {"device": "cyxlog", "size": 1048576, "format": "base64"}))
                 for frame in decoder.feed(data):
                     decoded.extend(frame)
+                if controlled and not released and dhcp_pending_observed(decoded):
+                    qmp.execute("set_link", {"name": "appnet-dhcp-nic", "up": True})
+                    released = True
                 if passive and not result.passive and b"APPNET_LISTEN_READY\n" in decoded:
                     passive_client(qmp, result)
                 if COMPLETION in decoded:
                     result.completed = True
                     break
                 time.sleep(0.2)
+            if controlled and not released:
+                raise RuntimeError("controlled DHCP pending observation was not obtained")
             if result.completed:
                 location = verify_smp.profile(elf.read_bytes())
                 qmp.execute("stop")
@@ -200,10 +227,20 @@ def boot(name: str, binary: str, elf: Path, out: Path, netdev: str, *, passive: 
                                 for w in (W_DEVICE, *range(200, 208))}
         finally:
             (out / f"{name}-serial.log").write_bytes(bytes(decoded))
-            if proc is not None:
-                shutdown(proc, qmp)
-            if qmp is not None:
-                qmp.sock.close()
+            try:
+                if proc is not None:
+                    shutdown(proc, qmp)
+            finally:
+                if qmp is not None:
+                    try:
+                        if controlled:
+                            (out / "dhcp-gate-qmp.json").write_text(
+                                json.dumps(qmp.transcript, indent=2) + "\n")
+                    finally:
+                        qmp.sock.close()
+                if proc is not None:
+                    (out / f"{name}-qemu-exit.json").write_text(
+                        json.dumps({"returncode": proc.poll()}) + "\n")
     result.seconds = round(time.monotonic() - started, 1)
     result.lines = decoded.decode("ascii", "replace").splitlines()
     return result
