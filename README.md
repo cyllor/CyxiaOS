@@ -30,9 +30,19 @@ python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/
 
 主包修订为 `browser-port-integration-r1`，同步 Markdown/Word、相关分册、治理附件、合订本及清单；合入前快照和原审计保留，静态校验不提升正式工程门。[浏览器方案](docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) · [验证计划](docs/design/v0.30.3/05_浏览器移植/verification_plan.json) · [合入与复现](docs/implementation/v0303-browser-port-integration.md)
 
+## V0.30.3 开发主线（统一集成）
+
+开发主线分支为 `work/v0303-unified-integration`，在 V0.30.2 线（`work/v0302-unified-cpu-refactor`）之上统一集成三条候选工作流：
+
+- **应用网络 Slice 1**（`work/v0303-app-net-slice1-01`）：opt-in feature `v0303-app-net`，为 EL0 任务提供 AF_INET/SOCK_STREAM socket 与静态/DHCPv4 地址配置。该配置是候选（G1-pending），不是生产部署；默认构建闭包与原生 SEC-N 认证回声端点不变。[实施计划](docs/superpowers/plans/2026-12-07-v0303-app-net-slice1.md) · [F07 规格](docs/design/v0.30.3/01_功能设计/F07_原生网络与认证隔离.md)；实施台账 `docs/implementation/v0303-app-net-slice1.md` 随集成合入。
+- **Chromium 移植基础**（`work/v0303-chromium-port-foundation`）：固定上游来源与源码准备、V8 沙箱预留补丁、受保护 ABI 分派，以及 VM 页表、窗口维护与 ASID 回收等自测增量；尚未生成完整目标二进制，也未在 CyxiaOS 运行浏览器。实施记录 `docs/implementation/v0303-chromium-port-foundation.md` 与 `ports/chromium/` 随集成合入；[浏览器移植设计](docs/design/v0.30.3/05_浏览器移植/README.md)。
+- **POSIX 作业控制与 OpenSSH**（`work/posix-job-control-v0303-20261209`）：有界作业控制与终端语义、Bash fork/exec 前置、OpenSSH 服务端与交互 PTY 移植。记录 `docs/ports/posix-job-control.md`、`docs/ports/openssh.md` 等随集成合入。
+
+V0.30.3 设计包仍为 DRAFT：G0 `REVIEW_PENDING`、G1 `NOT_READY`。上述集成均为候选实现与证据，不构成任何验收门通过；下方 V0.30.2 构建命令在主线继续有效。[设计文档索引](docs/design/v0.30.3/README_设计文档索引.md)
+
 ## V0.30.2 单机开发候选
 
-当前开发分支支持单核与多核启动。本机网络提供认证只读 Echo，集群节点、传输、计费及远端任务入口已从可构建配置中退役。旧介质按原格式做离线识别，新统一卷使用八个本机系统对象。 [V0.30.2 实现与验证](docs/implementation/v0302-refactor.md)
+V0.30.2 线支持单核与多核启动，是 V0.30.3 开发主线的集成基线；以下 `v0302-candidate` 构建命令继续有效。本机网络提供认证只读 Echo，集群节点、传输、计费及远端任务入口已从可构建配置中退役。旧介质按原格式做离线识别，新统一卷使用八个本机系统对象。 [V0.30.2 实现与验证](docs/implementation/v0302-refactor.md)
 
 ```sh
 cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v0302-candidate
