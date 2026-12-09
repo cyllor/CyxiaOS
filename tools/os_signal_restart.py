@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import socket
 import subprocess
 import tempfile
 import time
@@ -21,16 +22,32 @@ CHECKS = ('REGISTRATION', 'READ_RESTART', 'READ_EINTR', 'POLL_EINTR', 'SLEEP_EIN
 
 def rights_snapshot(console):
     at = console.command('ai system')
-    console.until(rb'AI_SYSTEM_END\r?\n', at)
+    console.until(rb'^AI_SYSTEM_END\r?\n', at)
     output = bytes(console.raw[at:])
+    # The command window may contain a prompt or an unrelated asynchronous
+    # suffix. It must not supply rows from outside the one complete frame.
+    headers = list(re.finditer(rb'^AI_SYSTEM(?=[ \t]|\r?$)[^\r\n]*\r?$',
+                               output, re.MULTILINE))
+    ends = list(re.finditer(rb'^AI_SYSTEM_END[^\r\n]*\r?$', output, re.MULTILINE))
+    pc.require(len(headers) == len(ends) == 1, 'missing or ambiguous snapshot frame')
+    header, end = headers[0], ends[0]
+    pc.require(re.fullmatch(rb'AI_SYSTEM schema=1(?: [A-Za-z_][A-Za-z0-9_]*=[^ \t\r\n]+)*\r?',
+                            header.group()) is not None
+               and len(re.findall(rb'(?:^| )schema=', header.group())) == 1,
+               'malformed snapshot header')
+    pc.require(end.group().rstrip(b'\r') == b'AI_SYSTEM_END'
+               and header.end() < end.start(), 'malformed snapshot end')
 
     def row(prefix, required):
-        rows = re.findall(rb'^' + re.escape(prefix) + rb'(?=[ \t]|\r?$)([^\r\n]*)\r?$',
-                          output, re.MULTILINE)
+        rows = list(re.finditer(rb'^' + re.escape(prefix) + rb'(?=[ \t]|\r?$)([^\r\n]*)\r?$',
+                                output, re.MULTILINE))
         pc.require(len(rows) == 1, 'missing or ambiguous guest receipt: ' + repr(prefix))
-        pc.require(rows[0].startswith(b' '), 'malformed guest receipt: ' + repr(prefix))
+        pc.require(header.end() < rows[0].start() and rows[0].end() <= end.start(),
+                   'guest receipt outside snapshot frame: ' + repr(prefix))
+        fields = rows[0].group(1)
+        pc.require(fields.startswith(b' '), 'malformed guest receipt: ' + repr(prefix))
         values = {}
-        for token in rows[0][1:].split(b' '):
+        for token in fields[1:].split(b' '):
             field = re.fullmatch(rb'([A-Za-z_][A-Za-z0-9_]*)=([0-9]+)', token)
             pc.require(field is not None, 'malformed guest receipt field: ' + repr(token))
             key = field.group(1).decode('ascii')
@@ -53,6 +70,42 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
               prepare=None, probe_timeout=20):
     pc.require(isinstance(probe_timeout, (int, float)) and 0 < probe_timeout <= 120,
                'probe timeout must be bounded to 120 seconds')
+    def validate_scm_stages(raw, checks, pid):
+        lines = bytes(raw).splitlines()
+        expected = [('SCM_PROBE ' + name + ' PASS').encode() for name in checks]
+        expected.append(b'SCM_PROBE PASS')
+        positions = [i for i, line in enumerate(lines) if b'SCM_PROBE ' in line]
+        pc.require([lines[i] for i in positions] == expected,
+                   'SCM stage identity, order or multiplicity mismatch')
+        starts = [i for i, line in enumerate(lines) if re.match(rb'ELF pid=' + pid + rb' started;', line)]
+        exits = [i for i, line in enumerate(lines) if re.match(rb'USER pid=' + pid + rb' Exited code=', line)]
+        pc.require(len(starts) == len(exits) == 1 and
+                   starts[0] < positions[0] <= positions[-1] < exits[0],
+                   'SCM stage outside the matched process lifetime')
+    def validate_terminal_receipt(raw, pid):
+        # A word boundary after 0 also admits 0.5 and 0-1. Match the
+        # exact status token and reject contradictory duplicate code fields.
+        prefix = rb'USER pid=' + pid + rb' Exited code='
+        rows = [line for line in bytes(raw).splitlines()
+                if re.match(prefix, line)]
+        pc.require(len(rows) == 1, 'missing or ambiguous probe terminal receipt')
+        pc.require(re.fullmatch(prefix + rb'0(?: [A-Za-z_][A-Za-z0-9_]*=[^ \t\r\n]+)*', rows[0])
+                   is not None and len(re.findall(rb' code=', rows[0])) == 1,
+                   'malformed or contradictory probe terminal receipt')
+    def validate_socket_stages(raw, checks, pid):
+        lines = bytes(raw).splitlines()
+        expected = [b'SOCKET_RIGHTS_PROBE START']
+        expected.extend(('SOCKET_RIGHTS_PROBE ' + name + ' PASS').encode() for name in checks)
+        expected.append(b'SOCKET_RIGHTS_PROBE PASS')
+        positions = [i for i, line in enumerate(lines) if b'SOCKET_RIGHTS_PROBE ' in line]
+        pc.require([lines[i] for i in positions] == expected,
+                   'socket stage identity, order or multiplicity mismatch')
+        starts = [i for i, line in enumerate(lines) if re.match(rb'ELF pid=' + pid + rb' started;', line)]
+        exits = [i for i, line in enumerate(lines) if re.match(rb'USER pid=' + pid + rb' Exited code=', line)]
+        pc.require(len(starts) == len(exits) == 1 and
+                   re.match(rb'USER pid=' + pid + rb' Exited code=0\b', lines[exits[0]]) and
+                   starts[0] < positions[0] <= positions[-1] < exits[0],
+                   'socket stage outside the matched process lifetime')
     output.mkdir(parents=True, exist_ok=False)
     manifest = pc.read_json(build / 'build-manifest.json')
     image = build / 'boot.bin'
@@ -61,6 +114,9 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
     result = dict(status='FAIL', program=program, image_sha256=pc.sha(image), full_os_verified=False,
                   producers=os_x86.producer_sources(producer_entry or __file__))
     process = qmp = console = None
+    checks_passed = False
+    terminal_errors = []
+    clean_shutdown = False
     with native_lease(DEFAULT_NATIVE_LOCK), tempfile.TemporaryDirectory(prefix='cyx-signal-') as temporary:
         idle_native_host()
         control = Path(temporary).resolve()
@@ -96,9 +152,16 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                 console.until(rb'USER pid=' + pid + rb' Exited code=0\b', at, timeout=10)
                 if observe_exit is not None:
                     result['exit_receipts'] = observe_exit(console)
-                for name in checks:
-                    pc.require((marker + ' ' + name + ' PASS').encode() in console.raw[at:],
-                               'missing actual guest check: ' + name)
+                if marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE'):
+                    validate_terminal_receipt(console.raw[at:], pid)
+                if marker == 'SCM_PROBE':
+                    validate_scm_stages(console.raw[at:], checks, pid)
+                elif marker == 'SOCKET_RIGHTS_PROBE':
+                    validate_socket_stages(console.raw[at:], checks, pid)
+                else:
+                    for name in checks:
+                        pc.require((marker + ' ' + name + ' PASS').encode() in console.raw[at:],
+                                   'missing actual guest check: ' + name)
                 for fragment in required_fragments:
                     pc.require(fragment in console.raw[at:], 'missing actual guest result: ' + repr(fragment))
                 elapsed = round(time.monotonic() - started, 3)
@@ -114,39 +177,100 @@ def run_probe(build, output, program, marker, checks, *, producer_entry=None, en
                         released_units = counters['release_units'] - initial['release_units']
                         pc.require(grants == releases and grants > 0 and units == released_units
                                    and units > 0, 'unbalanced guest rights receipts: ' + name)
-                    result['reclamation']['status'] = 'PASS'
-                result.update(status='PASS', checks=list(checks),
-                              probe_seconds=elapsed)
+                checks_passed = True
+                result.update(checks=list(checks), probe_seconds=elapsed)
             except Exception as error:
                 result['error'] = str(error)
             finally:
                 if console is not None:
-                    # A failure token may arrive before the end of its line.
+                    # Preserve the first failure even if further reads succeed.
+                    # Drain before quit, and again after the actual process exit.
                     for _ in range(10):
                         try:
                             console.pump(require_running=False)
-                        except (ValueError, OSError):
-                            pass  # Already recorded; still drain the real line.
+                        except (ValueError, OSError) as error:
+                            terminal_errors.append('pre-quit serial: ' + str(error))
                         time.sleep(.01)
-                    pc.write_json(output / 'commands.json', console.commands)
-                    result['serial_sha256'] = pc.sha(output / 'serial.raw')
-                if qmp is not None and process.poll() is None:
+                if process is not None:
                     try:
-                        qmp.execute('quit')
-                        process.wait(timeout=10)
-                        result['qemu_exit_code'] = process.returncode
-                        if process.returncode != 0:
-                            result['status'] = 'FAIL'
+                        if process.poll() is not None:
+                            terminal_errors.append('QEMU exited before requested shutdown')
+                        elif qmp is None:
+                            terminal_errors.append('QMP unavailable for shutdown')
+                        else:
+                            qmp.execute('quit')
+                            process.wait(timeout=10)
+                            clean_shutdown = process.poll() == 0
+                            if not clean_shutdown:
+                                terminal_errors.append('QEMU shutdown nonzero or unknown')
                     except Exception as error:
                         result['shutdown_error'] = str(error)
-                        result['status'] = 'FAIL'
-                if process is not None and process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait(timeout=5)
+                        terminal_errors.append('QEMU shutdown: ' + str(error))
+                    finally:
+                        # Record the observed terminal code before any forced cleanup.
+                        result['qemu_exit_code'] = process.poll()
+                        if process.poll() is None:
+                            terminal_errors.append('QEMU required forced cleanup')
+                            try:
+                                process.terminate()
+                                try:
+                                    process.wait(timeout=5)
+                                except subprocess.TimeoutExpired:
+                                    process.kill()
+                                    process.wait(timeout=5)
+                            except Exception as error:
+                                terminal_errors.append('QEMU cleanup: ' + str(error))
+                            result['cleanup_exit_code'] = process.poll()
+                if console is not None:
+                    # Console.pump drains pending bytes but does not distinguish
+                    # EAGAIN from EOF. Require EOF on the existing nonblocking
+                    # socket after shutdown and retain any late failure/error.
+                    serial_eof = False
+                    for _ in range(10):
+                        try:
+                            console.pump(require_running=False)
+                        except (ValueError, OSError) as error:
+                            terminal_errors.append('post-quit serial: ' + str(error))
+                        try:
+                            if console.sock.recv(1, socket.MSG_PEEK) == b'':
+                                serial_eof = True
+                                break
+                        except BlockingIOError:
+                            pass
+                        except OSError as error:
+                            terminal_errors.append('serial EOF check: ' + str(error))
+                            break
+                        time.sleep(.01)
+                    result['serial_eof'] = serial_eof
+                    if not serial_eof:
+                        terminal_errors.append('serial EOF not observed')
+                    elif re.search(rb'_PROBE (?:RESULT )?FAIL\Z', console.raw):
+                        # At confirmed EOF a failure token cannot acquire a delimiter
+                        # or become a longer non-failure token on a subsequent read.
+                        terminal_errors.append('guest failure at serial EOF')
+                    if checks_passed and marker in ('SCM_PROBE', 'SOCKET_RIGHTS_PROBE'):
+                        try:
+                            validate_terminal_receipt(console.raw[at:], pid)
+                        except ValueError as error:
+                            terminal_errors.append('final probe terminal receipt: ' + str(error))
+                    if checks_passed and marker == 'SCM_PROBE':
+                        try:
+                            validate_scm_stages(console.raw[at:], checks, pid)
+                        except ValueError as error:
+                            terminal_errors.append('final SCM stage identity: ' + str(error))
+                    if checks_passed and marker == 'SOCKET_RIGHTS_PROBE':
+                        try:
+                            validate_socket_stages(console.raw[at:], checks, pid)
+                        except ValueError as error:
+                            terminal_errors.append('final socket stage identity: ' + str(error))
+                    pc.write_json(output / 'commands.json', console.commands)
+                    result['serial_sha256'] = pc.sha(output / 'serial.raw')
+                if terminal_errors:
+                    result['terminal_errors'] = terminal_errors
+                if checks_passed and clean_shutdown and not terminal_errors:
+                    result['status'] = 'PASS'
+                    if verify_reclamation:
+                        result['reclamation']['status'] = 'PASS'
     pc.write_json(output / 'result.json', result)
     print(json.dumps(result, indent=2))
     return int(result['status'] != 'PASS')
