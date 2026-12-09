@@ -1,8 +1,8 @@
 //! Explicit internal Linux VM trial using the existing native VM owner.
 //!
-//! This module is reachable only with v0303-linux-vm-trial. It is not connected
-//! to Linux package admission: production AbiBinding still rejects Linux calls.
-//! A future trusted process owner must keep the kernel-generated request_id and
+//! This module is reachable only with v0303-linux-vm-trial. The separately
+//! enabled linux-process-trial connects its authenticated package owner.
+//! That trusted process owner must keep the kernel-generated request_id and
 //! stopped context when Pending is returned. It must not expose Pending as a
 //! Linux errno, execute a later syscall, or replace the original request key.
 use super::*;

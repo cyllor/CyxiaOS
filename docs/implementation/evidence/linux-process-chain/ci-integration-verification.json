@@ -1,0 +1,144 @@
+{
+  "schema_version": 1,
+  "kind": "LOCAL_CI_INTEGRATION_VERIFICATION",
+  "status": "PASS",
+  "recorded_client_date": "2026-12-09",
+  "working_directory": "/workspace/scratch/537f26bc28f9/CyxiaOS",
+  "provenance": {
+    "recording_method": "POST_RUN_TRANSCRIPTION_OF_ALREADY_RETURNED_EXEC_TOOL_OUTPUT",
+    "raw_logs_persisted_during_execution": false,
+    "verification_rerun_to_create_this_receipt": false,
+    "note": "Results below were captured in exec_command tool outputs before this file was written. This receipt transcribes those results; it is not an independently collected raw execution log."
+  },
+  "changed_files_in_this_integration": [
+    "ports/chromium/sandbox_profiles.json",
+    "ports/chromium/upstream.lock.json",
+    ".github/workflows/chromium-port-foundation.yml"
+  ],
+  "manifest_changes": {
+    "refreshed_native_sha256_entries": 8,
+    "verified_native_source_entries": 34,
+    "profile_sha256": "07d059921e9a1fad4be408da9af983f9fd2b5ed43fa30af7628070ab49b5e96f",
+    "non_digest_json_fields_unchanged_from_head": true
+  },
+  "executed_checks": [
+    {
+      "name": "manifest bindings and retained native runtime block",
+      "tool_output_chunk_id": "70bb52",
+      "invocation": "python -B - (inline Python through a quoted heredoc)",
+      "inline_check_operations": [
+        "Parse both JSON files and git show HEAD versions; ignore source SHA fields only when comparing profile content; compare every other profile/lock field.",
+        "Recompute SHA-256 for all 34 manifest source inputs and the profile file; compare with recorded bindings.",
+        "Run the two exact layout-check commands below using subprocess.run(capture_output=True, text=True); require exit 2 and parse their JSON outputs.",
+        "Require status BLOCKED_NATIVE_RUNTIME, native_ready false, target_runtime NOT_RUN, geometry.fits false and native_sources_verified true."
+      ],
+      "subprocess_commands": [
+        [
+          "python",
+          "-B",
+          "tools/chromium_port.py",
+          "layout-check",
+          "--sandbox-profile",
+          "upstream-linux-arm64"
+        ],
+        [
+          "python",
+          "-B",
+          "tools/chromium_port.py",
+          "layout-check",
+          "--sandbox-profile",
+          "cyxiaos-arm64-small-va"
+        ]
+      ],
+      "python_executable_note": "The inline script used sys.executable for both subprocess commands; python in this normalized argv denotes that same interpreter.",
+      "exit_code": 0,
+      "result": {
+        "manifest": "PASS",
+        "unchanged_non_digest_fields": true,
+        "verified_native_sources": 34,
+        "profiles": [
+          {
+            "profile": "upstream-linux-arm64",
+            "exit": 2,
+            "status": "BLOCKED_NATIVE_RUNTIME",
+            "native_ready": false,
+            "target_runtime": "NOT_RUN"
+          },
+          {
+            "profile": "cyxiaos-arm64-small-va",
+            "exit": 2,
+            "status": "BLOCKED_NATIVE_RUNTIME",
+            "native_ready": false,
+            "target_runtime": "NOT_RUN"
+          }
+        ]
+      }
+    },
+    {
+      "name": "local layout contract unit tests",
+      "tool_output_chunk_id": "f767ca",
+      "command": "python -B -m unittest -v tests.host.test_chromium_va_layout",
+      "exit_code": 0,
+      "tests_run": 16,
+      "tests_passed": 16,
+      "result": "OK",
+      "reported_test_duration_seconds": 0.02
+    },
+    {
+      "name": "workflow YAML, shell and inline Python structure",
+      "tool_output_chunk_id": "46366b",
+      "invocation": "python -B - (inline Python through a quoted heredoc)",
+      "inline_check_operations": [
+        "Parse current workflow and git show HEAD workflow using a PyYAML BaseLoader subclass that rejects duplicate mapping keys.",
+        "Require the native-window job and original Run native core host regression step to be exactly unchanged; require the job-name set unchanged.",
+        "Check both push and pull_request paths contain no duplicate patterns and cover the 11 newly relevant file paths using fnmatch.fnmatchcase.",
+        "Run bash -n with each run block on stdin; require every return code to be zero.",
+        "Extract quoted Python heredocs from run blocks and parse them with ast.parse without executing them.",
+        "Check the new native process step invokes prepare, does not invoke run or sign-lifecycle, and declares COMPILED_NOT_RUN, guest_execution false, target_runtime NOT_RUN and native_ready false."
+      ],
+      "subprocess_command": [
+        "bash",
+        "-n"
+      ],
+      "subprocess_stdin": "Each workflow run block, 28 invocations.",
+      "exit_code": 0,
+      "result": {
+        "yaml": "PASS",
+        "shell_blocks_checked": 28,
+        "inline_python_blocks_checked": 14,
+        "new_paths_covered_both_events": 11,
+        "original_default_core_step_unchanged": true,
+        "original_qemu_job_unchanged": true,
+        "new_native_step": "COMPILE_ONLY_NO_LIFECYCLE_SIGNATURE_NO_QEMU"
+      }
+    },
+    {
+      "name": "patch whitespace and integration scope",
+      "tool_output_chunk_id": "fe67c7",
+      "command": "git diff --check -- ports/chromium/sandbox_profiles.json ports/chromium/upstream.lock.json .github/workflows/chromium-port-foundation.yml\ngit diff --stat -- ports/chromium/sandbox_profiles.json ports/chromium/upstream.lock.json .github/workflows/chromium-port-foundation.yml",
+      "exit_code": 0,
+      "whitespace_diagnostics": [],
+      "diff_stat_at_execution": {
+        "files_changed": 3,
+        "insertions": 109,
+        "deletions": 9,
+        "workflow_added_lines": 100
+      }
+    }
+  ],
+  "evidence_boundaries": {
+    "remote_github_actions_executed": false,
+    "new_native_compile_step_executed_in_this_integration_check": false,
+    "new_core_security_test_step_executed_in_this_integration_check": false,
+    "owner_and_parser_tests_rerun_in_this_integration_check": false,
+    "qemu_executed_in_this_integration_check": false,
+    "full_browser_build_executed": false,
+    "full_ci_matrix_executed": false,
+    "new_qemu_ci_gate_added": false,
+    "lifecycle_signature_created_by_integration_checks": false,
+    "native_ready": false,
+    "target_runtime": "NOT_RUN",
+    "formal_gate_status_changed": false,
+    "note": "Previously obtained owner behavior tests, native builds, dev run06 and release startup-budget observations belong to separate evidence and are not claimed by this receipt."
+  }
+}

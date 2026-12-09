@@ -1,7 +1,8 @@
 //! Bounded AArch64 Linux anonymous-VM candidate, not process authorization.
 //!
 //! The protected process binding must select Linux before calling this decoder.
-//! The production binding still has no Linux loader/enrollment constructor.
+//! The separately signed Linux-process trial may install that binding only
+//! through its native loader/registration owner; default builds do not enroll it.
 //! A validated call grants no native capability, physical page or executable
 //! mapping: the native VM owner rechecks its space, admission and budgets.
 //! This slice accepts private anonymous mappings and declines file/shared,

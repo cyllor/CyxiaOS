@@ -1329,6 +1329,8 @@ impl Task {
         });
         let call = match decoded.map_err(|_| Error::Denied)? {
             Dispatch::Native(call) => call,
+            #[cfg(feature = "v0303-linux-process-trial")]
+            Dispatch::LinuxVm(_) | Dispatch::LinuxExit(_) => return Err(Error::Denied),
             Dispatch::Return(result) => {
                 ctx.regs[0] = result as u64;
                 self.record_rejection(result);
@@ -2306,6 +2308,8 @@ fn run_quantum(
                             .and_then(|dispatch| match dispatch {
                                 Dispatch::Native(call) => Some(call),
                                 Dispatch::Return(_) => None,
+                                #[cfg(feature = "v0303-linux-process-trial")]
+                                Dispatch::LinuxVm(_) | Dispatch::LinuxExit(_) => None,
                             })
                     } else {
                         None

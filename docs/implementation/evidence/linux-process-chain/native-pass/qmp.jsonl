@@ -1,0 +1,1093 @@
+{"direction": "receive", "message": {"QMP": {"version": {"qemu": {"micro": 2, "minor": 2, "major": 10}, "package": "v10.2.2-dirty"}, "capabilities": ["oob"]}}}
+{"direction": "send", "message": {"execute": "qmp_capabilities", "id": 1}}
+{"direction": "receive", "message": {"return": {}, "id": 1}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 2, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 2}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 3, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 3}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 4, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEAIQABAAAAAAAAAAEAAAAAAAAAQk9PVF9FTlRSWSB2MSBFTDEgQ1BVMCBCT09UU1RSQVAKYH7kJkNZWDEBAC0AAQAAAAAAAAACAAAAAAAAAFBMQVRGT1JNX09LIERUQiBSQU0gVUFSVCBHSUMgVElNRVIgQk9PVFNUUkFQCovRxZZDWVgxAQAVAAEAAAAAAAAAAwAAAAAAAABISUdIX1ZBX09LIEJPT1RTVFJBUAqiCMNLQ1lYMQEALwABAAAAAAAAAAQAAAAAAAAAV0FMTF9DTE9DS19SRUFEWSBQTDAzMSByZXNvbHV0aW9uPTFzIE1FQ0hBTklTTQr5ZX5KQ1lYMQEAFwABAAAAAAAAAAUAAAAAAAAAU01QX0NQVV9PTiBhPTEgYj0xIGM9MApBLELmQ1lYMQEAFwABAAAAAAAAAAYAAAAAAAAAU01QX0NQVV9PTiBhPTIgYj0yIGM9MAqf3MmYQ1lYMQEAFwABAAAAAAAAAAcAAAAAAAAAU01QX0NQVV9PTiBhPTMgYj0zIGM9MArVjLCyQ1lYMQEAGQABAAAAAAAAAAgAAAAAAAAAU01QX0JPT1RfT0sgYT00IGI9MTUgYz0wCmBU8sJDWVgxAQA1AAEAAAAAAAAACQAAAAAAAABWMDIwX1NJR05FRF9SRVNJREVOVF9SRUNPVkVSWSBhPTAgYj01NDY4NDcgYz04MDAwMDAwCre5hfY=", "id": 4}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 5, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 5}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 6, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 6}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 7, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 7}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 8, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 8}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 9, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 9}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 10, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 10}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 11, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 11}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 12, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 12}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 13, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 13}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 14, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 14}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 15, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 15}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 16, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 16}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 17, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 17}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 18, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 18}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 19, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 19}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 20, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 20}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 21, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 21}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 22, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 22}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 23, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 23}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 24, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 24}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 25, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 25}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 26, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 26}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 27, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 27}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 28, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 28}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 29, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 29}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 30, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 30}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 31, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 31}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 32, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 32}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 33, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 33}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 34, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 34}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 35, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 35}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 36, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 36}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 37, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 37}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 38, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 38}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 39, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 39}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 40, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 40}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 41, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 41}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 42, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEAPgABAAAAAAAAAAoAAAAAAAAAVjAyMF9TRUNfTV9ERU5TRV9GUkFNRV9UQUJMRSBhPTExNDA4NTA2ODggYj0yNjIxNDQgYz0xMDQ4NTc2MApJSwnBQ1lYMQEAQQABAAAAAAAAAAsAAAAAAAAAVjAyMF9TRUNfTV9ERU5TRV9GUkFNRV9QT09MUyBhPTExNTEzMzY0NDggYj0xMTU5NzI1MDU2IGM9ODM4ODYwOAptgVPgQ1lYMQEAMQABAAAAAAAAAAwAAAAAAAAAVjAyMF9TRUNfTV9ERU5TRV9GUkFNRV9ST1dTIGE9MjMwNDAgYj0yMzkxMDQgYz0wCmaaGlFDWVgxAQA4AAEAAAAAAAAADQAAAAAAAABWMDIwX1NJR05FRF9GUkFNRV9NRVRBX0JVREdFVCBhPTEwIGI9NjExODQ4NjAgYz04MDAwMDAwCvW4zIQ=", "id": 42}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 43, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 43}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 44, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 44}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 45, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 45}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 46, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANgABAAAAAAAAAA4AAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT0xIGI9Mzk0NDU2MCBjPTgwMDAwMDAKY5F7Kw==", "id": 46}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 47, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 47}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 48, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 48}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 49, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 49}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 50, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANAABAAAAAAAAAA8AAAAAAAAAVjAyMF9TRUNfRF9CTE9DS19SRVNUQVJUX1JFU0VUIGE9MiBiPTAgYz0xMjAzNzQ4OTYwCjL9bQtDWVgxAQAgAAEAAAAAAAAAEAAAAAAAAABWMDIwX1cxMV9NRURJQV9TVEVQIGE9MSBiPTEgYz0xCqo4eYE=", "id": 50}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 51, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 51}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 52, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 52}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 53, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 53}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 54, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 54}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 55, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 55}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 56, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 56}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 57, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 57}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 58, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 58}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 59, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 59}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 60, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 60}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 61, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 61}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 62, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 62}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 63, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 63}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 64, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 64}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 65, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 65}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 66, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 66}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 67, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 67}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 68, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 68}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 69, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 69}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 70, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 70}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 71, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 71}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 72, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 72}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 73, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 73}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 74, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 74}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 75, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 75}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 76, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 76}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 77, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 77}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 78, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 78}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 79, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 79}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 80, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 80}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 81, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 81}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 82, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 82}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 83, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 83}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 84, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 84}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 85, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 85}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 86, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 86}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 87, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 87}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 88, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 88}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 89, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 89}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 90, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 90}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 91, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 91}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 92, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 92}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 93, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 93}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 94, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 94}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 95, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 95}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 96, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 96}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 97, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 97}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 98, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 98}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 99, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 99}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 100, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 100}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 101, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 101}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 102, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 102}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 103, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 103}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 104, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 104}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 105, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 105}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 106, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 106}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 107, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 107}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 108, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 108}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 109, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 109}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 110, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 110}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 111, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 111}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 112, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 112}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 113, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 113}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 114, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 114}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 115, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 115}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 116, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 116}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 117, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 117}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 118, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 118}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 119, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 119}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 120, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 120}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 121, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 121}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 122, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 122}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 123, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 123}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 124, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 124}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 125, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 125}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 126, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 126}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 127, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 127}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 128, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 128}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 129, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 129}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 130, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 130}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 131, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 131}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 132, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 132}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 133, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 133}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 134, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 134}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 135, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 135}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 136, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 136}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 137, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 137}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 138, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 138}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 139, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 139}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 140, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 140}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 141, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 141}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 142, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 142}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 143, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 143}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 144, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 144}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 145, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 145}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 146, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 146}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 147, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 147}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 148, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 148}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 149, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 149}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 150, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 150}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 151, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 151}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 152, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 152}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 153, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 153}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 154, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 154}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 155, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 155}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 156, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 156}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 157, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 157}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 158, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 158}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 159, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 159}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 160, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 160}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 161, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 161}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 162, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 162}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 163, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 163}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 164, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 164}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 165, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 165}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 166, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 166}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 167, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 167}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 168, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 168}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 169, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 169}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 170, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 170}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 171, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 171}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 172, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 172}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 173, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 173}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 174, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 174}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 175, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 175}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 176, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 176}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 177, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 177}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 178, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 178}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 179, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 179}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 180, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 180}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 181, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 181}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 182, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 182}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 183, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 183}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 184, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 184}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 185, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 185}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 186, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 186}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 187, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 187}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 188, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 188}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 189, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 189}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 190, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 190}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 191, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 191}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 192, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 192}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 193, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 193}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 194, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 194}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 195, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 195}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 196, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 196}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 197, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 197}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 198, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 198}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 199, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 199}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 200, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 200}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 201, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 201}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 202, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 202}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 203, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 203}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 204, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 204}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 205, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 205}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 206, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 206}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 207, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 207}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 208, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 208}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 209, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 209}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 210, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 210}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 211, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 211}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 212, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 212}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 213, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 213}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 214, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 214}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 215, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 215}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 216, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 216}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 217, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 217}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 218, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 218}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 219, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 219}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 220, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 220}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 221, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 221}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 222, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 222}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 223, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 223}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 224, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 224}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 225, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 225}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 226, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 226}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 227, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 227}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 228, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 228}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 229, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 229}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 230, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 230}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 231, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 231}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 232, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 232}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 233, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 233}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 234, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 234}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 235, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 235}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 236, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 236}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 237, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 237}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 238, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 238}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 239, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 239}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 240, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 240}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 241, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 241}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 242, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 242}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 243, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 243}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 244, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 244}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 245, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 245}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 246, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 246}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 247, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 247}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 248, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 248}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 249, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 249}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 250, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 250}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 251, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 251}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 252, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 252}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 253, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 253}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 254, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 254}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 255, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 255}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 256, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 256}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 257, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 257}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 258, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 258}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 259, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 259}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 260, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 260}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 261, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 261}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 262, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 262}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 263, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 263}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 264, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 264}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 265, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 265}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 266, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 266}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 267, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 267}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 268, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 268}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 269, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 269}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 270, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 270}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 271, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 271}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 272, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 272}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 273, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 273}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 274, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 274}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 275, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 275}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 276, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 276}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 277, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 277}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 278, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 278}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 279, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 279}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 280, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 280}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 281, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 281}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 282, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 282}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 283, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 283}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 284, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 284}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 285, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 285}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 286, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 286}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 287, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 287}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 288, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 288}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 289, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 289}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 290, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 290}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 291, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 291}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 292, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 292}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 293, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 293}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 294, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 294}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 295, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 295}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 296, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 296}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 297, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 297}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 298, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 298}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 299, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 299}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 300, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 300}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 301, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 301}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 302, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 302}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 303, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 303}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 304, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 304}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 305, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 305}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 306, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 306}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 307, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 307}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 308, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 308}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 309, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 309}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 310, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 310}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 311, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 311}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 312, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 312}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 313, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 313}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 314, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 314}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 315, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 315}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 316, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 316}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 317, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 317}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 318, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 318}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 319, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 319}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 320, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 320}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 321, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 321}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 322, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 322}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 323, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 323}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 324, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 324}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 325, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 325}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 326, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 326}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 327, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 327}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 328, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 328}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 329, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 329}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 330, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 330}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 331, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 331}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 332, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 332}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 333, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 333}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 334, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 334}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 335, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 335}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 336, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 336}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 337, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 337}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 338, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 338}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 339, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 339}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 340, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 340}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 341, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 341}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 342, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 342}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 343, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 343}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 344, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 344}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 345, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 345}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 346, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 346}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 347, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 347}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 348, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 348}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 349, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 349}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 350, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 350}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 351, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 351}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 352, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 352}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 353, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 353}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 354, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 354}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 355, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 355}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 356, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 356}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 357, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 357}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 358, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 358}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 359, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 359}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 360, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 360}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 361, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 361}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 362, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 362}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 363, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 363}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 364, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 364}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 365, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 365}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 366, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 366}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 367, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 367}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 368, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 368}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 369, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 369}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 370, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 370}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 371, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 371}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 372, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 372}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 373, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 373}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 374, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 374}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 375, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 375}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 376, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 376}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 377, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 377}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 378, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 378}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 379, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 379}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 380, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 380}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 381, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 381}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 382, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 382}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 383, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 383}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 384, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 384}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 385, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 385}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 386, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 386}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 387, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 387}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 388, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 388}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 389, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 389}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 390, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 390}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 391, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 391}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 392, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 392}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 393, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 393}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 394, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 394}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 395, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 395}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 396, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 396}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 397, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 397}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 398, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 398}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 399, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 399}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 400, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 400}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 401, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 401}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 402, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 402}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 403, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 403}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 404, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 404}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 405, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 405}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 406, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 406}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 407, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 407}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 408, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 408}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 409, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 409}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 410, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 410}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 411, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 411}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 412, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 412}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 413, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 413}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 414, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 414}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 415, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 415}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 416, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 416}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 417, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 417}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 418, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 418}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 419, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 419}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 420, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 420}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 421, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 421}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 422, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 422}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 423, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 423}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 424, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 424}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 425, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 425}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 426, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 426}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 427, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 427}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 428, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 428}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 429, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 429}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 430, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 430}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 431, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 431}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 432, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 432}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 433, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 433}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 434, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 434}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 435, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 435}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 436, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 436}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 437, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 437}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 438, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 438}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 439, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 439}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 440, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 440}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 441, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 441}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 442, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 442}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 443, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 443}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 444, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 444}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 445, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 445}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 446, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 446}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 447, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 447}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 448, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 448}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 449, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 449}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 450, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 450}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 451, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 451}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 452, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 452}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 453, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 453}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 454, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 454}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 455, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 455}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 456, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 456}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 457, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 457}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 458, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 458}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 459, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 459}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 460, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 460}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 461, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 461}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 462, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 462}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 463, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 463}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 464, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 464}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 465, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 465}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 466, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 466}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 467, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 467}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 468, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 468}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 469, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 469}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 470, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEAJgABAAAAAAAAABEAAAAAAAAAVjAyMF9TRUNfRF9CT09UX1JFQ09OQ0lMRSBhPTAgYj0wIGM9MAr3QKG9Q1lYMQEAIAABAAAAAAAAABIAAAAAAAAAVjAyMF9XMTFfTUVESUFfU1RFUCBhPTIgYj0xIGM9OQpuK28nQ1lYMQEAJgABAAAAAAAAABMAAAAAAAAAVjAyMF9TRUNfRl9TTkFQU0hPVF9NT1VOVCBhPTAgYj0wIGM9MAp5/1n9Q1lYMQEAIgABAAAAAAAAABQAAAAAAAAAVjAyMF9XMTFfTUVESUFfU1RFUCBhPTMgYj0xIGM9MTUxCoRMW+I=", "id": 470}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 471, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 471}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 472, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 472}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 473, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 473}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 474, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEAIAABAAAAAAAAABUAAAAAAAAAVjAyMF9XMTFfTUVESUFfU1RFUCBhPTQgYj0xIGM9MQp2IpUY", "id": 474}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 475, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 475}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 476, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 476}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 477, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 477}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 478, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEAIQABAAAAAAAAABYAAAAAAAAAVjAyMF9XMTJfTUVESUFfRVBPQ0ggYT0wIGI9MSBjPTEKHSqeakNZWDEBACcAAQAAAAAAAAAXAAAAAAAAAFYwMjBfU0VDX0ZfUkVTSURFTlRfVk9MVU1FIGE9MSBiPTAgYz0wChv+7LVDWVgxAQAlAAEAAAAAAAAAGAAAAAAAAABWMDIwX1NFQ19EX0ZJTEVfUkVDRUlQVFMgYT0xIGI9MCBjPTAKdKp2vkNZWDEBACEAAQAAAAAAAAAZAAAAAAAAAFYwMjBfVzExX01FRElBX0lPIGE9NDMwMSBiPTYgYz0yCuiEysJDWVgxAQAqAAEAAAAAAAAAGgAAAAAAAABWMDIwX1cxMV9NRURJQV9RVUVVRSBhPTg2MTYgYj04NjE2IGM9NDM0MApqnRdeQ1lYMQEANQABAAAAAAAAABsAAAAAAAAAVjAyMF9XMTFfTUVESUFfSU9fTUFYX0xBVEVOQ1lfVVMgYT05OTkxMSBiPTYyNiBjPTkyMQotnYaOQ1lYMQEAMAABAAAAAAAAABwAAAAAAAAAVjAyMF9XMTFfTUVESUFfSU9fV09SU1RfU0VDVE9SIGE9Mjk1MDQgYj0xNiBjPTAKBk7a+ENZWDEBACoAAQAAAAAAAAAdAAAAAAAAAFYwMjBfVzExX01FRElBX0lPX1NMT1dfNTBNUyBhPTEwOCBiPTAgYz0wCrC2mchDWVgxAQA1AAEAAAAAAAAAHgAAAAAAAABWMDIwX1NJR05FRF9NRURJQV9CVURHRVQgYT0xMTEgYj01MDQyMjczMDUgYz04MDAwMDAwCvYv6z4=", "id": 478}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 479, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 479}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 480, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 480}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 481, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 481}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 482, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANAABAAAAAAAAAB8AAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT0yIGI9Njg2MTggYz04MDAwMDAwCgUbdXM=", "id": 482}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 483, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 483}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 484, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 484}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 485, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 485}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 486, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANgABAAAAAAAAACAAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT0zIGI9MTAyODM3MSBjPTgwMDAwMDAK279d1A==", "id": 486}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 487, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 487}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 488, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 488}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 489, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 489}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 490, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANQABAAAAAAAAACEAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT00IGI9OTcxMTU1IGM9ODAwMDAwMAo8II69", "id": 490}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 491, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 491}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 492, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 492}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 493, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 493}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 494, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANQABAAAAAAAAACIAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT01IGI9ODg4NzMyIGM9ODAwMDAwMAoRsoL3", "id": 494}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 495, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 495}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 496, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANQABAAAAAAAAACMAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT02IGI9ODM5MjA4IGM9ODAwMDAwMApaZy/B", "id": 496}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 497, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 497}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 498, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 498}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 499, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 499}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 500, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANQABAAAAAAAAACQAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT03IGI9OTE3NTU1IGM9ODAwMDAwMApQ797/", "id": 500}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 501, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 501}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 502, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 502}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 503, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 503}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 504, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANQABAAAAAAAAACUAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT04IGI9OTc5OTA5IGM9ODAwMDAwMApvMzRC", "id": 504}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 505, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 505}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 506, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 506}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 507, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 507}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 508, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANQABAAAAAAAAACYAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT05IGI9ODU4NDc2IGM9ODAwMDAwMAoKu1la", "id": 508}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 509, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 509}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 510, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 510}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 511, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 511}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 512, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANgABAAAAAAAAACcAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT0xMCBiPTk1MjY3OCBjPTgwMDAwMDAKW3IYGQ==", "id": 512}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 513, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 513}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 514, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 514}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 515, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 515}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 516, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANQABAAAAAAAAACgAAAAAAAAAVjAyMF9TSUdORURfQlVTSU5FU1NfRU5UUk9QWSBhPTEgYj0xMjA4MTYxIGM9ODAwMDAwMArU6CxP", "id": 516}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 517, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 517}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 518, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 518}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 519, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 519}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 520, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANgABAAAAAAAAACkAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT0xMSBiPTY5NTc0MCBjPTgwMDAwMDAKYbiY6A==", "id": 520}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 521, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 521}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 522, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 522}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 523, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 523}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 524, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANwABAAAAAAAAACoAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT0xMiBiPTE1OTcxMDkgYz04MDAwMDAwCqTAQaU=", "id": 524}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 525, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 525}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 526, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 526}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 527, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 527}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 528, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANgABAAAAAAAAACsAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT0xMyBiPTQ1NjkwOCBjPTgwMDAwMDAKIx9X1A==", "id": 528}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 529, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 529}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 530, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 530}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 531, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 531}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 532, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEANwABAAAAAAAAACwAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUkVDT1ZFUlkgYT0xNCBiPTYyOTI4NDMgYz04MDAwMDAwCr5XiZlDWVgxAQAoAAEAAAAAAAAALQAAAAAAAABWMDIwX1NJR05FRF9CVVNJTkVTU19SRUFEWSBhPTEgYj0xNCBjPTAKqab3vUNZWDEBACAAAQAAAAAAAAAuAAAAAAAAAENZWElBX0NPTlRST0xfUExBTkUgYT0wIGI9MCBjPTEKanm3HkNZWDEBACYAAQAAAAAAAAAvAAAAAAAAAFYwMjBfU0lHTkVEX1JFU0lERU5UX0JPT1QgYT0xIGI9OCBjPTAKCQGJPENZWDEBACYAAQAAAAAAAAAwAAAAAAAAAFYwMjBfU0lHTkVEX1JFU0lERU5UX1JPTEUgYT0wIGI9NiBjPTEKjqA1cENZWDEBACYAAQAAAAAAAAAxAAAAAAAAAFYwMjBfU0lHTkVEX1JFU0lERU5UX1JPTEUgYT0xIGI9NyBjPTEKhoNiKw==", "id": 532}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 533, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 533}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 534, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 534}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 535, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 535}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 536, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "Q1lYMQEAJgABAAAAAAAAADIAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUk9MRSBhPTIgYj0yIGM9MQqDBcIQQ1lYMQEAJgABAAAAAAAAADMAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUk9MRSBhPTMgYj04IGM9MQpI1lIhQ1lYMQEAJgABAAAAAAAAADQAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUk9MRSBhPTQgYj05IGM9MQos2t+sQ1lYMQEAJgABAAAAAAAAADUAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUk9MRSBhPTUgYj0zIGM9MQrnCU+dQ1lYMQEAJwABAAAAAAAAADYAAAAAAAAAVjAyMF9TSUdORURfUkVTSURFTlRfUk9MRSBhPTYgYj0xMCBjPTEKbciHow==", "id": 536}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 537, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 537}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 538, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 538}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 539, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report-latest.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 539}}
+{"direction": "send", "message": {"execute": "stop", "id": 540}}
+{"direction": "receive", "message": {"timestamp": {"seconds": 1796779719, "microseconds": 746207}, "event": "STOP"}}
+{"direction": "receive", "message": {"return": {}, "id": 540}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 541, "arguments": {"val": 1081653456, "size": 96, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/report.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 541}}
+{"direction": "send", "message": {"execute": "pmemsave", "id": 542, "arguments": {"val": 1081653384, "size": 72, "filename": "/workspace/scratch/537f26bc28f9/linux-native-run-06/diagnostic.bin"}}}
+{"direction": "receive", "message": {"return": {}, "id": 542}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 543, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 543}}
+{"direction": "send", "message": {"execute": "ringbuf-read", "id": 544, "arguments": {"device": "cyxlog", "size": 1048576, "format": "base64"}}}
+{"direction": "receive", "message": {"return": "", "id": 544}}
+{"direction": "send", "message": {"execute": "quit", "id": 545}}
+{"direction": "receive", "message": {"timestamp": {"seconds": 1796779719, "microseconds": 755703}, "event": "SHUTDOWN", "data": {"guest": false, "reason": "host-qmp-quit"}}}
+{"direction": "receive", "message": {"return": {}, "id": 545}}

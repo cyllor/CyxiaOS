@@ -12,6 +12,9 @@ use cyxia_kernel_core::{
     },
 };
 
+#[cfg(feature = "v0303-linux-process-trial")]
+#[path = "task_services/linux_process.rs"]
+mod linux_process;
 #[path = "task_vm.rs"]
 mod vm;
 
@@ -305,6 +308,8 @@ pub(super) struct Group {
     last_spawn_id: u64,
     join: Option<Join>,
     vm: vm::Vm,
+    #[cfg(feature = "v0303-linux-process-trial")]
+    linux: linux_process::Process,
 }
 
 #[unsafe(link_section = ".bss.sec_n")]
@@ -346,6 +351,8 @@ pub(super) fn prepare(
     root_layout: Layout,
     storage: *mut Backing,
     tables: fixed_tables::Root,
+    #[cfg(feature = "v0303-linux-process-trial")]
+    linux_package: cyxia_kernel_core::security::startup_catalog_v0199::VerifiedLinuxPackage,
 ) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
     if cpu::slot() != 0 || GROUP_PREPARED.load(Ordering::Acquire) {
@@ -393,6 +400,8 @@ pub(super) fn prepare(
             || Ok(()),
         )?;
     }
+    #[cfg(feature = "v0303-linux-process-trial")]
+    let linux = linux_process::Process::new(linux_package, owner)?;
     let vm = vm::Vm::prepare(owner, grant).map_err(|_| Error::Denied)?;
     // SAFETY: only CPU0 initializes GROUP before publishing the epoch.
     unsafe {
@@ -407,6 +416,8 @@ pub(super) fn prepare(
             last_spawn_id: 0,
             join: None,
             vm,
+            #[cfg(feature = "v0303-linux-process-trial")]
+            linux,
         }));
     }
     GROUP_PREPARED.store(true, Ordering::Release);
@@ -421,6 +432,8 @@ pub(super) fn abort_prepared() {
         // SAFETY: only CPU0 can reach a staged group before handoff; the
         // unpublished root has never run and carries no EL0 references.
         let group = unsafe { (&mut *addr_of_mut!(GROUP)).assume_init_mut() };
+        #[cfg(feature = "v0303-linux-process-trial")]
+        group.linux.close();
         // The child may not have reached staging. Only an existing sealed
         // token authorizes a root edit; an unstaged zero Backing needs none.
         group.disconnect_child();
@@ -527,6 +540,32 @@ impl Group {
     }
 
     pub(super) fn syscall(
+        &mut self,
+        context: &mut user::Context,
+        sleeping_until: &mut Option<u64>,
+        deadline_ns: u64,
+        captured_root: u64,
+    ) -> RunState {
+        #[cfg(feature = "v0303-linux-process-trial")]
+        {
+            let _ = sleeping_until;
+            return self.linux.syscall(
+                self.owner,
+                captured_root,
+                context,
+                &mut self.vm,
+                deadline_ns,
+            );
+        }
+        #[cfg(not(feature = "v0303-linux-process-trial"))]
+        {
+            let _ = captured_root;
+            self.native_syscall(context, sleeping_until, deadline_ns)
+        }
+    }
+
+    #[cfg(not(feature = "v0303-linux-process-trial"))]
+    fn native_syscall(
         &mut self,
         context: &mut user::Context,
         sleeping_until: &mut Option<u64>,
@@ -849,6 +888,16 @@ impl Group {
     }
 
     pub(super) fn wake(&mut self) {
+        #[cfg(feature = "v0303-linux-process-trial")]
+        if self.linux.pending() {
+            let key = thread(GROUP_CPU, self.owner.actor.generation);
+            if let Some(result) =
+                try_scheduler(|scheduler| scheduler.set_runnable(key, true, now_ns()))
+            {
+                result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            }
+            return;
+        }
         let now = now_ns();
         let child = self.child_key();
         if self.child_sleep.is_some_and(|deadline| now >= deadline)
@@ -876,6 +925,12 @@ impl Group {
     /// Settle pending VM reclamation and authorize any deferred join reply
     /// on the owner's next D01 credit.
     pub(super) fn finish_owner_work(&mut self, owner: &mut user::Context) {
+        #[cfg(feature = "v0303-linux-process-trial")]
+        if self.linux.pending() {
+            // Only resume_linux may consume this request's completion and
+            // restore its saved user context. The native path cannot bypass it.
+            return;
+        }
         match self.vm.advance_unmap() {
             Ok(()) | Err(Errno::Again) => (),
             Err(_) => fatal(BUSINESS_FAULT),
@@ -912,7 +967,7 @@ impl Group {
             return (RunState::Runnable, 0, false);
         };
         let exit = context.regs[0] as i32;
-        let state = match returned {
+        let state = match returned.event {
             signed_exec_trap::Return::Syscall => lifecycle_syscall(context, &mut self.child_sleep),
             signed_exec_trap::Return::TerminateTask => {
                 recovery::record_business_failure(self.child.actor, context.esr, context.far)
@@ -925,8 +980,53 @@ impl Group {
         (state, exit, true)
     }
 
-    pub(super) fn fault(&mut self, context: &user::Context) -> bool {
-        self.vm.fault(self.owner, context)
+    pub(super) fn fault(&mut self, context: &user::Context, captured_root: u64) -> bool {
+        #[cfg(feature = "v0303-linux-process-trial")]
+        if !self.linux.authenticate_stop(self.owner, captured_root) || self.linux.pending() {
+            return false;
+        }
+        let _ = captured_root;
+        let handled = self.vm.fault(self.owner, context);
+        #[cfg(feature = "v0303-linux-process-trial")]
+        if handled {
+            self.linux.fault();
+        }
+        handled
+    }
+
+    #[cfg(feature = "v0303-linux-process-trial")]
+    pub(super) fn authenticate_linux_stop(&self, captured_root: u64) {
+        if !self.linux.authenticate_stop(self.owner, captured_root) {
+            fatal(BUSINESS_FAULT);
+        }
+    }
+
+    #[cfg(feature = "v0303-linux-process-trial")]
+    pub(super) fn resume_linux(
+        &mut self,
+        context: &mut user::Context,
+        deadline_ns: u64,
+    ) -> Option<RunState> {
+        self.linux
+            .resume(self.owner, context, &mut self.vm, deadline_ns)
+    }
+
+    #[cfg(feature = "v0303-linux-process-trial")]
+    pub(super) fn finish_linux_retirement(&self) {
+        self.linux.finish_retirement(self.owner);
+    }
+
+    #[cfg(feature = "v0303-linux-process-trial")]
+    pub(super) fn observe_linux_dispatch(
+        &self,
+        reserved: u64,
+        actual: u64,
+        finished: u64,
+        settled: bool,
+        phases: [u64; 3],
+    ) {
+        self.linux
+            .observe_dispatch(reserved, actual, finished, settled, phases);
     }
 
     fn disconnect_child(&mut self) {
@@ -966,6 +1066,8 @@ impl Group {
     }
 
     pub(super) fn retire(&mut self) {
+        #[cfg(feature = "v0303-linux-process-trial")]
+        self.linux.close();
         if self.has_child() {
             self.retire_child(Errno::Stale as i32);
         } else if self.receipt.is_none() {
@@ -979,5 +1081,7 @@ impl Group {
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
         }
         self.vm.retire();
+        #[cfg(feature = "v0303-linux-process-trial")]
+        self.linux.vm_retired(&self.vm);
     }
 }

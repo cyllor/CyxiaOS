@@ -83,6 +83,9 @@ v0303-vm-table-trial = ["v0302-candidate", "prototype-memory"]
 v0303-browser-vm-trial = ["v0303-vm-table-trial"]
 # Restricted internal Linux VM adapter; no Linux package admission is enabled.
 v0303-linux-vm-trial = ["v0303-browser-vm-trial"]
+# Signed, single-threaded AArch64 Linux process slice on the existing VM owner.
+# Separate package signature domain; absent from every default configuration.
+v0303-linux-process-trial = ["v0303-linux-vm-trial", "v020-production", "cyxia-kernel-core/v0303-linux-process-trial"]
 # Opt-in write-protection migration candidate for the remaining static control
 # tables: bootstrap identity/device/RAM-L2 seal, the role_loader fixed-table
 # geometry/protected-edit path, and the RAM-mapping (direct-map ram_l3) L3

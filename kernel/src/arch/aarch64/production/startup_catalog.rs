@@ -293,10 +293,15 @@ pub(super) fn snapshot_authority(
         return Ok(Some(authority));
     }
     checkpoint()?;
-    authority.with_restore_intent(
-        restore.as_slice().try_into().map_err(|_| Error::Invalid)?,
-        restore_signature.as_slice().try_into().map_err(|_| Error::Invalid)?,
-    ).map(Some)
+    authority
+        .with_restore_intent(
+            restore.as_slice().try_into().map_err(|_| Error::Invalid)?,
+            restore_signature
+                .as_slice()
+                .try_into()
+                .map_err(|_| Error::Invalid)?,
+        )
+        .map(Some)
 }
 
 #[cfg(all(cyxia_startup_catalog, not(cyxia_lifecycle_package_signature)))]
@@ -359,6 +364,15 @@ pub(super) fn qualify_business_package(
     signature: &[u8; 64],
 ) -> Result<(), Error> {
     CATALOG.qualify_business_package(config, package_digest, signature)
+}
+
+#[cfg(all(cyxia_business_package, feature = "v0303-linux-process-trial"))]
+pub(super) fn qualify_linux_package(
+    config: &VerifiedOfflineConfig<'_>,
+    package_digest: [u8; 32],
+    signature: &[u8; 64],
+) -> Result<cyxia_kernel_core::security::startup_catalog_v0199::VerifiedLinuxPackage, Error> {
+    CATALOG.qualify_linux_business_package(config, package_digest, signature)
 }
 
 #[cfg(cyxia_file_owner_package)]

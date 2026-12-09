@@ -4,11 +4,16 @@ use std::{env, fs, path::Path};
 const MAX_ELF_BYTES: usize = 128 * 1024;
 
 pub(super) fn build(default_catalog: bool) {
+    let linux_process = env::var_os("CARGO_FEATURE_V0303_LINUX_PROCESS_TRIAL").is_some();
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_package)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_task_services)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_file_owner_package)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_file_read_client)");
     if !default_catalog {
+        assert!(
+            !linux_process,
+            "Linux process trial requires a signed startup catalog"
+        );
         return;
     }
     let input = env::var_os("CYXIA_STARTUP_CATALOG_DIR").expect("startup catalog directory");
@@ -17,6 +22,24 @@ pub(super) fn build(default_catalog: bool) {
     let signature = input.join("business-package.sig");
     let grants = input.join("business-task-services.bin");
     let grant_signature = input.join("business-task-services.sig");
+    let linux_inputs = [
+        ("linux-process.elf", 64, MAX_ELF_BYTES),
+        ("linux-process.sig", 64, 64),
+    ];
+    let linux_count = linux_inputs
+        .iter()
+        .filter(|(name, _, _)| {
+            input
+                .join(name)
+                .try_exists()
+                .expect("Linux process input metadata")
+        })
+        .count();
+    assert!(
+        (linux_process && linux_count == linux_inputs.len())
+            || (!linux_process && linux_count == 0),
+        "Linux process assets require the explicit trial and a complete ELF/signature pair"
+    );
     let file_owner = [
         ("file-owner.elf", 64, MAX_ELF_BYTES),
         ("file-owner.bin", 24, 24),
@@ -53,6 +76,10 @@ pub(super) fn build(default_catalog: bool) {
             "business-task-services.bin and business-task-services.sig must be supplied together"
         ),
     };
+    assert!(
+        !linux_process || has_grants,
+        "Linux process trial requires a signed native VM grant"
+    );
     match (package.try_exists(), signature.try_exists()) {
         (Ok(false), Ok(false)) if !has_grants && owner_inputs == 0 => return,
         (Ok(true), Ok(true)) => (),
@@ -67,6 +94,11 @@ pub(super) fn build(default_catalog: bool) {
         fs::write(out.join(name), load(input, name, min, max)).expect(name);
     }
     println!("cargo:rustc-cfg=cyxia_business_package");
+    if linux_process {
+        for (name, min, max) in linux_inputs {
+            fs::write(out.join(name), load(input, name, min, max)).expect(name);
+        }
+    }
     if owner_inputs != 0 {
         assert!(
             env::var_os("CARGO_FEATURE_PROTOTYPE_MEMORY").is_some(),

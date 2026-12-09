@@ -18,8 +18,8 @@ fn native() -> AbiBinding {
     AbiBinding::native_from_registry(HOLDER, ROOT_ASID, ABI_VERSION).unwrap()
 }
 
-// There is intentionally no public or production Linux package constructor.
-// Exercise the reserved internal branch without enrolling a Linux task.
+// Exercise the selector without enrolling a task. The feature's public loader
+// path is separately tested using actual catalog/package signatures.
 fn linux() -> AbiBinding {
     AbiBinding {
         holder: HOLDER,
@@ -44,6 +44,29 @@ fn linux_collision_numbers_never_enter_native_or_legacy_authorization() {
         assert_eq!(
             binding.dispatch_aarch64(binding, SVC, &regs(number, [u64::MAX; 6]), |_, _| panic!(
                 "wrong ABI table"
+            )),
+            Ok(Dispatch::Return(-38)),
+        );
+    }
+}
+
+#[cfg(not(feature = "v0303-linux-process-trial"))]
+#[test]
+fn disabled_linux_trial_refuses_vm_and_exit_calls_before_decode() {
+    // No Linux registration can be installed in this build. Even an internal
+    // selector fixture must not reach the opt-in VM decoder or process exit.
+    let binding = linux();
+    for (number, args) in [
+        (222, [0, 4096, 3, 0x22, u64::MAX, 0]),
+        (222, [0; 6]),
+        (226, [0x2000, 4096, 1, 0, 0, 0]),
+        (215, [0x2000, 4096, 0, 0, 0, 0]),
+        (93, [0; 6]),
+        (94, [0; 6]),
+    ] {
+        assert_eq!(
+            binding.dispatch_aarch64(binding, SVC, &regs(number, args), |_, _| panic!(
+                "disabled Linux trial reached native authority"
             )),
             Ok(Dispatch::Return(-38)),
         );
@@ -432,13 +455,21 @@ mod wp07_cross_checks {
     }
 
     #[test]
-    fn linux_bridge_entries_refuse_with_the_same_enosys_as_the_binding() {
-        let linux_result = linux().dispatch_aarch64(linux(), SVC, &regs(222, [0; 6]), |_, _| {
-            panic!("linux reached authority")
-        });
-        assert_eq!(linux_result, Ok(Dispatch::Return(-38)));
+    fn unenrolled_linux_bridge_entries_and_unknown_calls_refuse_without_fallback() {
+        // Bridge classes have no syscall encoding. mmap (222) is a separate
+        // supported VM call in the signed process trial, not an absent bridge.
+        let binding = linux();
+        for number in [0x40, 0x50, 0x4359_5810, u64::MAX] {
+            assert_eq!(
+                binding.dispatch_aarch64(binding, SVC, &regs(number, [0; 6]), |_, _| panic!(
+                    "unknown Linux call reached native authority"
+                )),
+                Ok(Dispatch::Return(-38)),
+            );
+        }
         for entry in abi_bridge_matrix::MATRIX.iter() {
             if entry.caller_abi == AbiKind::LinuxAarch64 {
+                assert!(!entry.linux_backend_enrolled);
                 assert_eq!(abi_bridge_matrix::linux_missing_result(entry), Some(-38));
             }
         }
