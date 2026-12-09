@@ -116,9 +116,9 @@
             assert_eq!(v.backings.close(SPACE.actor, 4).unwrap(), BACKING_SHARED);
             assert_eq!(v.linux_vm(SPACE, 123, 3,
                 backing_map(4, 0, 1, Protection::Read, true)), Err(linux_vm::Error::Access));
-            complete(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Munmap {
+            finish_unmap(&mut v, 3, linux_vm::Call::Munmap {
                 address: first, length: 2 * PAGE as u64,
-            }));
+            });
             for offset in [0, PAGE as u64] {
                 assert_eq!(backing_read(backing_frame(&v, second + offset), 19),
                            (offset / PAGE as u64) as u8 + 0x70);
@@ -126,9 +126,9 @@
             assert_eq!(v.backings.committed_pages(), 2);
             LEDGER.with(|l| { let l = l.borrow(); assert_eq!(l.retained.len(), 2); assert_eq!(l.shares.len(), 2); });
             assert!(EFFECTS.with(|e| e.borrow().reclaimed.is_empty()));
-            complete(v.linux_vm(SPACE, 123, 4, linux_vm::Call::Munmap {
+            finish_unmap(&mut v, 4, linux_vm::Call::Munmap {
                 address: second, length: 2 * PAGE as u64,
-            }));
+            });
             assert_eq!(v.backings.custody_count(), 0);
             assert_eq!(v.usage().unwrap().committed_pages, 2);
             EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 2));
@@ -167,7 +167,7 @@
             assert!(v.fault(SPACE, &current_fault(&v, address, true)));
             assert_eq!(v.backings.committed_pages(), 1);
             LEDGER.with(|l| { let l = l.borrow(); assert_eq!(l.retained.len(), 1); assert_eq!(l.shares.len(), 1); });
-            complete(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Munmap { address, length: PAGE as u64 }));
+            finish_unmap(&mut v, 2, linux_vm::Call::Munmap { address, length: PAGE as u64 });
             assert_eq!(v.backings.custody_count(), 2);
             assert_eq!(v.backings.committed_pages(), 0);
             v.retire(); backing_assert_empty(&v);
@@ -196,7 +196,7 @@
             assert_eq!(backing_read(backing_frame(&v, address), 0), 0x7f);
             assert_eq!(v.linux_vm(SPACE, 123, 3,
                 backing_map(3, 0, 1, Protection::Read, false)), Err(linux_vm::Error::Access));
-            complete(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Munmap { address, length: PAGE as u64 }));
+            finish_unmap(&mut v, 3, linux_vm::Call::Munmap { address, length: PAGE as u64 });
             assert_eq!(v.backings.custody_count(), 0);
             v.retire(); backing_assert_empty(&v);
         }
@@ -254,7 +254,7 @@
                 // could make the stale proposed writable descriptor later.
                 assert_eq!(v.linux_vm(SPACE, 123, 2, upgrade), Err(linux_vm::Error::Access));
                 v.backings.close(SPACE.actor, 4).unwrap();
-                complete(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Munmap { address, length: PAGE as u64 }));
+                finish_unmap(&mut v, 3, linux_vm::Call::Munmap { address, length: PAGE as u64 });
                 assert_eq!(v.backings.custody_count(), 0);
                 v.retire(); backing_assert_empty(&v);
             }
@@ -277,13 +277,15 @@
             assert!(v.backing_leases[0].is_some());
             assert_eq!(v.active_pages(), 2);
             assert_eq!(v.used, 1);
-            LEDGER.with(|l| { let l = l.borrow(); assert!(l.retained.is_empty()); assert_eq!(l.pins, [held]); });
+            // The bounded first turn has not started the second row.
+            LEDGER.with(|l| { let l = l.borrow(); assert_eq!(l.retained, [held]); assert_eq!(l.pins, [held, held]); });
             EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 1));
             assert_eq!(v.linux_vm(SPACE, 123, 2, remove), Ok(linux::Outcome::Pending));
+            LEDGER.with(|l| { let l = l.borrow(); assert!(l.retained.is_empty()); assert_eq!(l.pins, [held]); });
             EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 1));
             with_business_ledger(|l|l.release_ref(held, Reference::Pin, |_|Ok(()))).unwrap();
-            complete(v.linux_vm(SPACE, 123, 2, remove));
-            complete(v.linux_vm(SPACE, 123, 2, remove));
+            finish_unmap(&mut v, 2, remove);
+            finish_unmap(&mut v, 2, remove);
             assert!(v.states.is_empty()); assert_eq!(v.active_pages(), 0);
             EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 2));
             v.retire(); backing_assert_empty(&v);

@@ -190,6 +190,7 @@ def execute(source, name, filters=()):
                 "pte_markers_are_sparse_host_seams": True,
                 "fault_method_executed_with_counted_seams": result is not None and not filters,
                 "unmap_retire_methods_executed": result is not None and not filters,
+                "linux_munmap_bounded_cleanup_executed": result is not None and not filters,
                 "input_sha256": {str(item.relative_to(ROOT)): hashlib.sha256(item.read_bytes()).hexdigest()
                                  for item in inputs},
                 "harness_sha256": hashlib.sha256(source.encode()).hexdigest(),
@@ -236,6 +237,13 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "lazy_fault_requires_actual_missing_level_and_prepares_one_data_page",
             "eager_fault_reuses_reserved_path_and_rejects_missing_parent_level",
             "retained_table_pages_include_eager_and_mapped_anchor_relative_claims_once",
+            "linux_unmap_one_data_page_per_turn_keeps_fence_hole_and_exact_replay",
+            "linux_unmap_expired_deadline_has_no_new_effects_and_fresh_resume_progresses",
+            "linux_unmap_deadline_expiring_during_ack_keeps_data_custody",
+            "linux_unmap_partial_release_busy_retries_without_double_release",
+            "linux_unmap_without_data_does_not_create_synthetic_pending",
+            "native_unmap_continuation_keeps_legacy_drain_without_linux_deadline",
+            "retirement_drains_linux_pending_without_an_expired_user_deadline",
             "linux_large_none_activate_read_fault_and_sparse_unmap_use_native_owner",
             "linux_pending_unmap_keeps_native_request_and_prevents_new_effects",
             "linux_committed_permissions_use_bbm_and_preserve_backing_through_none",
@@ -296,6 +304,46 @@ class ChromiumNativeVmTests(unittest.TestCase):
                          "production::tests::linux_fixed_zero_and_unaligned_internal_calls_have_no_effect"))
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("fixed zero/unaligned call must not select a new address", result.stdout + result.stderr)
+
+    def test_negative_control_unmap_data_batch_drain_is_detected(self):
+        source = harness_source()
+        original = "if bounded {\n                            break;\n                        }"
+        self.assertEqual(source.count(original), 1)
+        result = execute(source.replace(original, "// negative control: drain the data batch"),
+                         "negative-unmap-data-batch", ("--exact",
+                         "production::tests::linux_unmap_one_data_page_per_turn_keeps_fence_hole_and_exact_replay"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("one dispatch must not clean a second data page", result.stdout + result.stderr)
+
+    def test_negative_control_unmap_partial_release_replay_is_detected(self):
+        source = harness_source()
+        original = "if state.cleanup_stage == 0 {"
+        self.assertEqual(source.count(original), 1)
+        result = execute(source.replace(original, "if state.cleanup_stage <= 2 {"),
+                         "negative-unmap-double-release", ("--exact",
+                         "production::tests::linux_unmap_partial_release_busy_retries_without_double_release"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("partial data cleanup must not release Mapping/Pin twice", result.stdout + result.stderr)
+
+    def test_negative_control_unmap_expired_continuation_is_detected(self):
+        source = harness_source()
+        original = "let expired = || bounded && deadline_ns.is_none_or(|deadline| now_ns() >= deadline);"
+        self.assertEqual(source.count(original), 1)
+        result = execute(source.replace(original, "let expired = || false;"),
+                         "negative-unmap-expired-continuation", ("--exact",
+                         "production::tests::linux_unmap_expired_deadline_has_no_new_effects_and_fresh_resume_progresses"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("expired continuation performed another data effect", result.stdout + result.stderr)
+
+    def test_negative_control_unmap_no_progress_pending_is_detected(self):
+        source = harness_source()
+        original = "if bounded && removed_data {"
+        self.assertEqual(source.count(original), 1)
+        result = execute(source.replace(original, "if bounded {"),
+                         "negative-unmap-no-progress", ("--exact",
+                         "production::tests::linux_unmap_without_data_does_not_create_synthetic_pending"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("no-data unmap must not create a synthetic Pending", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

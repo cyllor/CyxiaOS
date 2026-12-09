@@ -1203,7 +1203,7 @@ impl Vm {
             } else if pending.receipt.operation != operation {
                 Err(Errno::Conflict)
             } else {
-                self.advance_unmap()
+                self.advance_unmap(Some(deadline_ns))
             };
         }
         let pages = len / PAGE as u64;
@@ -1314,7 +1314,7 @@ impl Vm {
             }))
         })?;
         self.acknowledge_targets(self.pending_unmap.unwrap().fence, &tickets)?;
-        self.advance_unmap()
+        self.advance_unmap(Some(deadline_ns))
     }
 
     fn unmap_request(
@@ -1339,23 +1339,38 @@ impl Vm {
         }))
     }
 
-    pub(super) fn advance_unmap(&mut self) -> Result<(), Errno> {
+    pub(super) fn advance_unmap(&mut self, deadline_ns: Option<u64>) -> Result<(), Errno> {
         let Some(pending) = self.pending_unmap else {
             return Ok(());
         };
+        // A live Linux continuation consumes its caller's current dispatch;
+        // its old request/fence remains in custody across bounded turns.
+        // Native RPC and prepaid retirement retain their existing drain path.
+        let bounded = !self.retiring
+            && matches!(
+                pending.receipt.operation,
+                Operation::Linux(linux_vm::Call::Munmap { .. })
+            );
+        let expired = || bounded && deadline_ns.is_none_or(|deadline| now_ns() >= deadline);
+        if expired() {
+            return Err(Errno::Again);
+        }
         #[cfg(feature = "v0303-linux-process-trial")]
         let mut diagnostic = unmap_diagnostic::Turn::begin(self, pending);
         self.acknowledge_targets(pending.fence, &pending.tickets)?;
         #[cfg(feature = "v0303-linux-process-trial")]
         diagnostic.acknowledged(self.execution.pending_mask());
-        if self.execution.pending_mask() != 0 {
+        if self.execution.pending_mask() != 0 || expired() {
             return Err(Errno::Again);
         }
         let index = pending.receipt.region;
         let region = self.regions[index].unwrap();
         managed(with_business_ledger(|ledger| {
+            if expired() {
+                return Err(SvcError::Busy);
+            }
             if !pending.data_retired {
-                with_transitions(|transitions| {
+                let removed_data = with_transitions(|transitions| {
                     // Check the whole batch before releasing any physical reference.
                     for (n, offset) in pending
                         .offsets
@@ -1378,6 +1393,10 @@ impl Vm {
                     }
                     #[cfg(feature = "v0303-linux-process-trial")]
                     diagnostic.verified();
+                    if expired() {
+                        return Err(SvcError::Busy);
+                    }
+                    let mut removed = false;
                     for (n, i) in pending
                         .offsets
                         .iter()
@@ -1413,13 +1432,25 @@ impl Vm {
                             )?;
                         }
                         self.states.remove(index, i);
+                        removed = true;
                         #[cfg(feature = "v0303-linux-process-trial")]
                         diagnostic.removed_page();
+                        if bounded {
+                            break;
+                        }
                     }
                     #[cfg(feature = "v0303-linux-process-trial")]
                     diagnostic.data();
-                    Ok(())
+                    Ok(removed)
                 })?;
+                if bounded && removed_data {
+                    // This page's references, transition and sparse row are
+                    // all settled. Returning releases both owner gates before
+                    // Pending reaches the process. The original region/fence
+                    // stays closed; no completion receipt or free hole exists.
+                    // A later turn sees the removed row and cannot drop it twice.
+                    return Err(SvcError::Busy);
+                }
                 // Every affected data mapping, pin, ACK and transition is now
                 // retired. Outstanding eager commitments elsewhere retain their
                 // actual page paths even when no data PTE is present yet.
@@ -1815,7 +1846,9 @@ impl Vm {
                 return Err(error);
             }
         }
-        self.advance_unmap()?;
+        // Recovery drains existing obligations under its own prepaid budget;
+        // an expired user-dispatch deadline must never starve retirement.
+        self.advance_unmap(None)?;
         let key = if let Some(key) = self.retirement_key {
             key
         } else {
