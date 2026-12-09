@@ -13,7 +13,7 @@
   ],
   "proposal": {
     "path": "CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-    "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d"
+    "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf"
   },
   "verification_plan": {
     "path": "verification_plan.json",
@@ -39,13 +39,13 @@
   "files": [
     {
       "path": "CyxiaOS-V0.30.3-Browser-Port-Plan.docx",
-      "bytes": 67525,
-      "sha256": "3915b4adb2b97ef1a34e09c2b805f49c038e95a04c5e618c4477feae98f7a5b3"
+      "bytes": 68667,
+      "sha256": "32a9ef0f75524d7bc81093baafd386e130397cadf84f727d79b0a0e59f843849"
     },
     {
       "path": "CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-      "bytes": 46874,
-      "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d"
+      "bytes": 49134,
+      "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf"
     },
     {
       "path": "README.md",

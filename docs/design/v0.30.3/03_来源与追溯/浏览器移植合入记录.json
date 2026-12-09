@@ -1030,13 +1030,13 @@
     {
       "path": "05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.docx",
       "before_sha256": null,
-      "after_sha256": "3915b4adb2b97ef1a34e09c2b805f49c038e95a04c5e618c4477feae98f7a5b3",
+      "after_sha256": "32a9ef0f75524d7bc81093baafd386e130397cadf84f727d79b0a0e59f843849",
       "change_kind": "ADDED"
     },
     {
       "path": "05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
       "before_sha256": null,
-      "after_sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+      "after_sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
       "change_kind": "ADDED"
     },
     {
@@ -1048,7 +1048,7 @@
     {
       "path": "05_浏览器移植/SHA256SUMS.txt",
       "before_sha256": null,
-      "after_sha256": "6713ef29cb6cd6a926953198f42c35f69de09d41c9b5387c2789e5792bbf57ef",
+      "after_sha256": "2712e93cbfcb80a3b304317d811cf152791abaf950a29fcd8e307937cd941b4f",
       "change_kind": "ADDED"
     },
     {
@@ -1078,7 +1078,7 @@
     {
       "path": "05_浏览器移植/manifest.json",
       "before_sha256": null,
-      "after_sha256": "a8fb30a4ba3d7d488226305cdf1a21573abaefd09233e2f4270610ecc7b98c39",
+      "after_sha256": "9c308c53082e81dce09eac650525b2aab73a24067af4e1c4ddee927d49f30d97",
       "change_kind": "ADDED"
     },
     {
@@ -1096,7 +1096,7 @@
     {
       "path": "CyxiaOS-V0.30.3_完整合订设计.md",
       "before_sha256": "6eaf527ba27a9f60adedc6ec6b65345e15735d7e72cc7d0d4d155dd4e3207e4d",
-      "after_sha256": "ba6eb9b4294043adc92385d9af4b7c3a2a6a34341ab0827b308106ce0cc1bd85",
+      "after_sha256": "12ae915530169d24b8cdb67c52bf9fe16dced97eb2561f7b5c0d2d645c99b2b1",
       "change_kind": "MODIFIED"
     },
     {
@@ -1467,7 +1467,7 @@
       },
       {
         "path": "05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-        "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d"
+        "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf"
       }
     ]
   },

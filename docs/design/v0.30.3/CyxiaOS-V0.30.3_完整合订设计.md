@@ -6563,7 +6563,13 @@ B0 的布局清单对每个进程类别/地址空间记录下表内容，具体�
 | 容量与压力 | 虚拟区间/元数据上界、物理提交预算、COW 承诺及页表占用；大预留不得隐含无限记录或按全部虚拟页立即提交 |
 | 失败与安全属性 | 无空间、熵不足、对齐失败和 guard 不可满足时的可观察失败；安全模式变化需新 Profile 和对应证据 |
 
-候选决策比较至少保留两条合法路径：在目标已支持 VA 后端上适配受验证的 V8 配置；或为另一个已验证 HAL/VA 后端建立独立 BrowserProfile。扩大参考 VA 位宽、修改 sandbox 大小/guard 或启用部分保留均不是纯配置豁免，必须核对各自安全属性与原生契约；当前不替实现方预选。不能以静默关闭 V8 内部 sandbox、OS 沙箱或站点隔离取得兼容成功。
+候选决策比较至少保留两条合法路径：在目标已支持 VA 后端上适配受验证的 V8 配置；或为另一个已验证 HAL/VA 后端建立独立 BrowserProfile。扩大参考 VA 位宽、修改 sandbox 大小/guard 或启用部分保留均不是纯配置豁免，必须核对各自安全属性与原生契约。不能以静默关闭 V8 内部 sandbox、OS 沙箱或站点隔离取得兼容成功。
+
+**容量决策（本修订选定，路径 A：在目标已支持 VA 后端上适配受验证的 V8 配置）**：采用既有 REF-A53-QEMU-4 39-bit EL0 参考后端（用户 VA 总范围 512 GiB）与已验证 small-VA V8 配置——完整预留 256 GiB（前 guard 64 GiB + sandbox 128 GiB + 后 guard 64 GiB），4 GiB 对齐，4 GiB pointer cage 被包含于 sandbox；不扩大 VA 位宽、不缩小 sandbox/guard、不启用部分保留。256 GiB 完整预留置于 512 GiB 布局内的专属预留区 `[64 GiB, 320 GiB)`（与 `browser_layout.rs` trial v1 及 `placement.rs` `BrowserTrial256GiBV1` 几何一致：sandbox `[128 GiB, 256 GiB)`、前后 guard 各 64 GiB），其余 256 GiB（`[0, 64 GiB)` 与 `[320 GiB, 512 GiB)`）由 loader/libc/线程栈/guard/共享页/IPC/allocator 等区域按完整包含/不相交布局占用，每个间隙显式归属保留区。
+
+为此定义独立 BrowserProfile：把浏览器进程类的匿名选址窗扩展为包含该 256 GiB 专属预留区，aperture 扩至 256 GiB，grant 配额扩至浏览器级**有界**值；虚拟预留、物理提交、页表与元数据分别有界计账，大预留不立即提交全部物理页、也不隐含无限元数据。无空间、熵不足、对齐失败或 guard 不可满足时 fail-closed 可观察失败；ASLR 在扩展窗内保持候选熵（单槽/零熵仍拒绝）。该决策把原 192 GiB 匿名窗 / 8 页 grant / 2 MiB（2 GiB trial）aperture 的容量冲突，解除为专属 256 GiB 预留区 + 浏览器级有界 aperture/grant；V8 内部 sandbox 完整预留、OS 进程沙箱与站点隔离三项安全属性均不弱化，亦不以关沙箱/换 OS 身份取得兼容。
+
+上述 trial 常数（`browser_layout.rs` trial v1、`BrowserTrial256GiBV1`）自此成为已决策 BrowserProfile 的候选几何基础；将其由 opt-in trial 提升为生产准入、绑定 `platform.va_layout`/`v8.reservation_layout`/`v8.sandbox_security_profile` 与 `budget.virtual_ranges_and_mappings`/`budget.physical_commit_and_metadata` 的具体数值，以及预留/提交/释放/guard/压力/失败路径的真实运行证据，仍待 B0 当前切片冻结与 B1 生产阶段取得。运行状态保持 NOT_RUN，本决策不提升 G0–G5，也不把几何可容纳当作运行资格。
 
 BP-T22 的设计检查验证完整范围、对齐、包含关系及随机候选约束；B1 在目标构建验证预留/提交/释放、guard、压力和失败路径，分别记录 VA、物理页、页表与元数据。V8 进程内 sandbox、OS 进程沙箱和站点隔离分别说明威胁边界与证据，不互相替代。运行状态 NOT_RUN。
 

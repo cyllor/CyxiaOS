@@ -799,7 +799,7 @@
     {
       "path": "03_来源与追溯/浏览器移植合入记录.json",
       "bytes": 58051,
-      "sha256": "fe1274170cf6be0e74c4972e28b7303c504f759729ef4d4295897e675f94e09c"
+      "sha256": "592205300d576bb3159bed5b355760173a7b3b04c15867c0c29067a269aacb62"
     },
     {
       "path": "03_来源与追溯/源文件清单.json",
@@ -898,13 +898,13 @@
     },
     {
       "path": "05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.docx",
-      "bytes": 67525,
-      "sha256": "3915b4adb2b97ef1a34e09c2b805f49c038e95a04c5e618c4477feae98f7a5b3"
+      "bytes": 68667,
+      "sha256": "32a9ef0f75524d7bc81093baafd386e130397cadf84f727d79b0a0e59f843849"
     },
     {
       "path": "05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-      "bytes": 46874,
-      "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d"
+      "bytes": 49134,
+      "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf"
     },
     {
       "path": "05_浏览器移植/README.md",
@@ -914,7 +914,7 @@
     {
       "path": "05_浏览器移植/SHA256SUMS.txt",
       "bytes": 912,
-      "sha256": "6713ef29cb6cd6a926953198f42c35f69de09d41c9b5387c2789e5792bbf57ef"
+      "sha256": "2712e93cbfcb80a3b304317d811cf152791abaf950a29fcd8e307937cd941b4f"
     },
     {
       "path": "05_浏览器移植/audit_response.json",
@@ -939,7 +939,7 @@
     {
       "path": "05_浏览器移植/manifest.json",
       "bytes": 2687,
-      "sha256": "a8fb30a4ba3d7d488226305cdf1a21573abaefd09233e2f4270610ecc7b98c39"
+      "sha256": "9c308c53082e81dce09eac650525b2aab73a24067af4e1c4ddee927d49f30d97"
     },
     {
       "path": "05_浏览器移植/profile_candidate.json",
@@ -953,8 +953,8 @@
     },
     {
       "path": "CyxiaOS-V0.30.3_完整合订设计.md",
-      "bytes": 1012224,
-      "sha256": "ba6eb9b4294043adc92385d9af4b7c3a2a6a34341ab0827b308106ce0cc1bd85"
+      "bytes": 1014484,
+      "sha256": "12ae915530169d24b8cdb67c52bf9fe16dced97eb2561f7b5c0d2d645c99b2b1"
     },
     {
       "path": "README_设计文档索引.md",
@@ -999,7 +999,7 @@
     "tracking_record": "03_来源与追溯/浏览器移植合入记录.json",
     "baseline_archive_sha256": "6382ad2e336c23b0555774d615669821d7312c0e9fe38f1e092b2f6db3ee09a2",
     "baseline_manifest_sha256": "ccca7c36f15208c92a3b89e19d5e2625d9db25d07ee8f0ab0046f48a28d37903",
-    "proposal_sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+    "proposal_sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
     "verification_plan_sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18",
     "profile_candidate_sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
     "browser_requirements": 28,
