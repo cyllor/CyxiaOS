@@ -1,5 +1,17 @@
 use super::*;
 
+// gap3 L10 CANDIDATE modules (LA-T10/T11/T12). Mounted test-only so the default
+// build closure is unchanged. Promotion to production (opt-in feature-gated
+// `pub mod` under seccomp) is a declared serial point in the lane report.
+#[path = "capability_view.rs"]
+mod capability_view;
+#[path = "cold_off.rs"]
+mod cold_off;
+#[path = "exhaustion.rs"]
+mod exhaustion;
+#[path = "negative_controls.rs"]
+mod negative_controls;
+
 const LD_ABS: u16 = 0x20;
 const LD_IMM: u16 = 0;
 const LDX_IMM: u16 = 1;
