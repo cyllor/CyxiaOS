@@ -36,8 +36,41 @@ class LinuxVmCoreTests(unittest.TestCase):
                 "no_execute_or_shared_authority_from_linux_flags",
                 "permission_split_capacity_failure_is_atomic",
                 "sparse_permission_ranges_cover_large_reservations",
+                "file_backed_private_mappings_are_declined",
+                "shared_and_shared_validate_mappings_are_declined",
+                "destructive_map_fixed_is_declined",
+                "executable_protection_is_declined_for_mmap_and_mprotect",
             ):
                 self.assertIn(name + " ... ok", run.stdout)
+
+    def test_negative_control_removed_prot_exec_guard_is_detected(self):
+        # Recreate the specific regression: let a Linux PROT_EXEC bit decode to
+        # a writable mapping. The actual test must detect the lost refusal
+        # rather than merely a source pattern.
+        original = "            return Err(Error::Permission);"
+        source = SOURCE.read_text()
+        self.assertEqual(source.count(original), 1)
+        mutant = source.replace(original, "            return Ok(Self::ReadWrite);")
+        rustc = os.environ.get("RUSTC", "rustc")
+        with tempfile.TemporaryDirectory(prefix="cyx-linux-vm-neg-") as directory:
+            path = Path(directory) / "linux_vm_mutant.rs"
+            path.write_text(mutant)
+            executable = str(Path(directory) / "linux-vm-mutant")
+            compiled = subprocess.run(
+                [rustc, "--edition=2024", "--test", str(path), "-o", executable],
+                cwd=ROOT, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+            run = subprocess.run(
+                [executable, "--test-threads=1", "--exact",
+                 "tests::executable_protection_is_declined_for_mmap_and_mprotect"],
+                cwd=ROOT, capture_output=True, text=True, timeout=30,
+            )
+            self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn(
+                "executable_protection_is_declined_for_mmap_and_mprotect",
+                run.stdout + run.stderr,
+            )
 
 
 if __name__ == "__main__":
