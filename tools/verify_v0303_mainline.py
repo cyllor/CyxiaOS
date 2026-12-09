@@ -18,8 +18,9 @@ Steps:
   kernel-check-aarch64       cargo check -p cyxia-kernel --target aarch64-unknown-none-softfloat (default)
   kernel-check-x86_64        cargo check -p cyxia-kernel --target x86_64-unknown-none --no-default-features (base)
   native-security-guards     python3 tools/test_v19_native_security_source.py
-  app-net-optin-check        tools/net_profile.py profile + CYXIA_NET_PROFILE_FILE
-                             cargo check -p cyxia-kernel --features v0303-app-net
+  app-net-optin-check        netconfig guest pre-build + tools/net_profile.py profile
+                             + CYXIA_NET_PROFILE_FILE cargo check -p cyxia-kernel
+                             --features v0303-app-net
   app-net-qemu-functional    python3 tools/verify_app_net.py (QEMU functional suite)
   spawn-ofd-r244-regression  r244 atomic-preflight regression added by commit 5d825893:
                              spawn::tests::mixed_new_descriptions_use_distinct_slots_or_reject_before_commit
@@ -224,6 +225,19 @@ def step_app_net_optin(log_dir: Path) -> dict:
             return {"id": step_id, "title": title, "status": "FAIL", "exit_code": code,
                     "detail": f"profile is {size} bytes, expected 64",
                     "commands": [gen_argv], "log": str(gen_log), "tail": tail(output)}
+        # Documented fail-closed prerequisite: the kernel build script embeds
+        # target/aarch64-unknown-none/release/netconfig, and that bin carries
+        # required-features = ["guest"]. Build it here so a fresh checkout
+        # passes this step without manual preparation. The guest target is
+        # aarch64-unknown-none (not the kernel's softfloat target).
+        guest_argv = ["cargo", "build", "--locked", "--release", "-p", "cyxia-net-user",
+                      "--features", "guest", "--target", "aarch64-unknown-none"]
+        guest_log = log_dir / f"{step_id}-guest.log"
+        code, output, error = run_logged(guest_argv, guest_log, timeout=CARGO_TIMEOUT)
+        if error is not None or code != 0:
+            result = verdict(step_id, title, [gen_argv, guest_argv], code, output, error, guest_log)
+            result["detail"] = "netconfig guest pre-build failed: " + result["detail"]
+            return result
         env = dict(os.environ)
         env["CYXIA_NET_PROFILE_FILE"] = str(profile)
         # Preflight ruling P2: the startup-catalog env would reroute production
@@ -231,8 +245,9 @@ def step_app_net_optin(log_dir: Path) -> dict:
         env.pop("CYXIA_STARTUP_CATALOG_DIR", None)
         check_log = log_dir / f"{step_id}.log"
         code, output, error = run_logged(check_argv, check_log, env=env, timeout=CARGO_TIMEOUT)
-        result = verdict(step_id, title, [gen_argv, check_argv], code, output, error, check_log)
+        result = verdict(step_id, title, [gen_argv, guest_argv, check_argv], code, output, error, check_log)
         result["profile_log"] = str(gen_log)
+        result["guest_log"] = str(guest_log)
         if result["status"] == "PASS":
             result["detail"] += "; profile 64B"
         return result

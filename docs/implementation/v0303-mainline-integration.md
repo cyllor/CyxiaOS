@@ -109,6 +109,8 @@ job-control 的 3 提交链（`a3d6c639..ab662524`）：
 
 **裁定登记**：R-L9（x86 验收步用 base profile，构建设计守卫不放宽）；L4 cherry-pick 免除（内容经 L3 已在树中，blob 一致）。
 
+**复核补正（2026-12-09 推送后）**：复核发现验收脚本 app-net opt-in 步缺 netconfig guest 预构建（新鲜环境会被 fail-closed 守卫拦截）；已在步内加入文档化预构建（`cargo build --locked --release -p cyxia-net-user --features guest --target aarch64-unknown-none`），删除预建产物模拟新鲜环境重跑全量验收 **9/9 PASS** 确证。另登记：CI 工作流尚未覆盖 v0303-app-net opt-in profile（仅本地验证，加 CI job 待决）；车道报告与 SDD scratch 已归档 `artifacts/v0303-integration-lane-archive-20261209/`。
+
 ## 8. 证据与复现
 
 本文事实均可由以下命令复核（仓库根目录）：
