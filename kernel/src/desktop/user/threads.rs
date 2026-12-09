@@ -23,6 +23,8 @@ fn thread_slots(mut occupied: u16) -> impl Iterator<Item = usize> {
 #[repr(C, align(4096))]
 pub(super) struct Thread {
     pub context: Context,
+    #[cfg(all(target_arch = "x86_64", feature = "v0302-candidate"))]
+    pub(super) placement: Option<cyxia_kernel_core::v0302::scheduling::TaskPlacement>,
     #[cfg(feature = "ported")]
     pub signals: cyxia_posix::signal::Signals,
     #[cfg(feature = "ported")]
@@ -58,6 +60,8 @@ impl Thread {
     pub const fn new() -> Self {
         Self {
             context: Context::empty(),
+            #[cfg(all(target_arch = "x86_64", feature = "v0302-candidate"))]
+            placement: None,
             #[cfg(feature = "ported")]
             signals: cyxia_posix::signal::Signals::new(),
             #[cfg(feature = "ported")]
@@ -85,6 +89,16 @@ impl Thread {
     }
     #[inline(never)]
     pub fn reset(&mut self) {
+        #[cfg(all(target_arch = "x86_64", feature = "v0302-candidate"))]
+        {
+            if let Some(placement) = &self.placement {
+                assert_eq!(
+                    placement.execution_state(),
+                    cyxia_kernel_core::v0302::scheduling::ExecutionState::Stopped
+                );
+            }
+            self.placement = None;
+        }
         self.context = Context::empty();
         #[cfg(feature = "ported")]
         {
