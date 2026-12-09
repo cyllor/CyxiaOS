@@ -614,7 +614,10 @@ mod linux_candidate_admission {
         let candidate = linux_binding();
         let process = AbiBinding::linux_from_registry(HOLDER, ROOT_ASID).unwrap();
         let mapping = regs(222, [0, 4096, 3, 0x22, u64::MAX, 0]);
-        assert_ne!(candidate, process, "content proof is not process registration");
+        assert_ne!(
+            candidate, process,
+            "content proof is not process registration"
+        );
         for call in [mapping, regs(93, [0; 6])] {
             assert_eq!(
                 candidate.dispatch_aarch64(candidate, SVC, &call, |_, _| {
