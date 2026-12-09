@@ -78,8 +78,7 @@ impl<'a> Process<'a> {
         // Select distinct free generations for both kinds in one inventory scan.
         let total = null_count + console_count;
         self.objects.free_into(&mut prepared.nulls[..total])?;
-        prepared.consoles[..console_count]
-            .copy_from_slice(&prepared.nulls[null_count..total]);
+        prepared.consoles[..console_count].copy_from_slice(&prepared.nulls[null_count..total]);
         Ok(prepared)
     }
     /// Validate before process admission/publication. No references are acquired.
