@@ -1,0 +1,276 @@
+//! One protected Linux owner, using the existing scheduler and native VM.
+//!
+//! The vector's observed root is carried out of the trap, never reread from
+//! expired per-CPU scratch. A deferred operation owns its complete stopped
+//! context and original key; no user entry is possible until it completes.
+use super::*;
+use cyxia_kernel_core::security::{
+    linux_process::Registration,
+    linux_vm::{Call, Error as LinuxError},
+    startup_catalog_v0199::VerifiedLinuxPackage,
+    syscall_binding::{AbiBinding, Dispatch},
+};
+
+const MAGIC: u64 = 0x4359584c50524331;
+#[used]
+#[unsafe(export_name = "V0303_LINUX_PROCESS_REPORT")]
+static REPORT: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
+
+// Bounded trial observation, never authority or a substitute for D01's ledger.
+// VM stage/result, then the exact reserved/actual/finished values submitted to
+// the scheduler and its result. Signed errors retain their two's-complement bits.
+#[used]
+#[unsafe(export_name = "V0303_LINUX_PROCESS_DIAGNOSTIC")]
+static DIAGNOSTIC: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
+
+fn observe_vm(stage: u64, result: &Result<vm::linux::Outcome, LinuxError>) {
+    let value = match result {
+        Ok(vm::linux::Outcome::Complete(_)) => 1,
+        Ok(vm::linux::Outcome::Pending) => 2,
+        Err(error) => *error as i64 as u64,
+    };
+    DIAGNOSTIC[0].store(stage, Ordering::Relaxed);
+    DIAGNOSTIC[1].store(value, Ordering::Release);
+}
+
+fn write(index: usize, value: u64) {
+    REPORT[index].store(value, Ordering::Release);
+}
+
+fn count(index: usize) {
+    REPORT[index]
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |old| {
+            old.checked_add(1)
+        })
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+}
+
+struct PendingCall {
+    binding: AbiBinding,
+    root_asid: u64,
+    request_id: u64,
+    call: Call,
+    accepted: bool,
+    context: user::Context,
+}
+
+pub(super) struct Process {
+    registration: Registration,
+    binding: AbiBinding,
+    root_asid: u64,
+    request_id: u64,
+    pending: Option<PendingCall>,
+    exit_code: Option<u8>,
+    vm_reclaimed: bool,
+}
+
+impl Process {
+    /// Perform every fallible registration check before Vm::prepare allocates
+    /// frames. This owner is still unpublished and cannot enter EL0.
+    pub(super) fn new(package: VerifiedLinuxPackage, space: Space) -> Result<Self, Error> {
+        let root_asid = space.root() | u64::from(space.asid) << 48;
+        let registration =
+            Registration::new(package, space.actor, root_asid).map_err(|_| Error::Denied)?;
+        let binding = registration
+            .authenticate(space.actor, root_asid)
+            .ok_or(Error::Denied)?;
+        for value in &REPORT {
+            value.store(0, Ordering::Relaxed);
+        }
+        for value in &DIAGNOSTIC {
+            value.store(0, Ordering::Relaxed);
+        }
+        write(0, MAGIC);
+        write(1, 1);
+        write(3, space.actor.id);
+        write(4, space.actor.generation);
+        write(8, u64::MAX);
+        write(2, 1);
+        Ok(Self {
+            registration,
+            binding,
+            root_asid,
+            request_id: 0,
+            pending: None,
+            exit_code: None,
+            vm_reclaimed: false,
+        })
+    }
+
+    pub(super) fn authenticate_stop(&self, space: Space, captured_root: u64) -> bool {
+        captured_root == self.root_asid
+            && self.registration.authenticate(space.actor, captured_root) == Some(self.binding)
+    }
+
+    pub(super) fn pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(super) fn syscall(
+        &mut self,
+        space: Space,
+        captured_root: u64,
+        context: &mut user::Context,
+        vm: &mut vm::Vm,
+        deadline_ns: u64,
+    ) -> RunState {
+        // A later call cannot overwrite an in-flight key, arguments or context.
+        if self.pending() {
+            return RunState::Blocked;
+        }
+        if !self.authenticate_stop(space, captured_root) || !is_live_epoch(space.actor.generation) {
+            self.close();
+            return RunState::Exited;
+        }
+        let current = self
+            .registration
+            .authenticate(space.actor, captured_root)
+            .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+        write(2, 2);
+        count(5);
+        // The protected binding is checked before the decoder can inspect x8.
+        let decoded = self
+            .binding
+            .dispatch_aarch64(current, context.esr, &context.regs, |_, _| false);
+        match decoded {
+            Ok(Dispatch::Return(result)) => {
+                context.regs[0] = result as u64;
+                RunState::Runnable
+            }
+            Ok(Dispatch::LinuxExit(code)) => {
+                self.exit_code = Some(code as u8);
+                self.close();
+                RunState::Exited
+            }
+            Ok(Dispatch::LinuxVm(call)) => {
+                let Some(request_id) = self.request_id.checked_add(1) else {
+                    self.close();
+                    return RunState::Exited;
+                };
+                self.request_id = request_id;
+                write(11, request_id);
+                let result = vm.linux_vm(space, deadline_ns, request_id, call);
+                observe_vm(1, &result);
+                match result {
+                    Ok(vm::linux::Outcome::Complete(value)) => {
+                        context.regs[0] = value;
+                        RunState::Runnable
+                    }
+                    result @ (Ok(vm::linux::Outcome::Pending) | Err(LinuxError::Again)) => {
+                        self.pending = Some(PendingCall {
+                            binding: current,
+                            root_asid: captured_root,
+                            request_id,
+                            call,
+                            accepted: matches!(result, Ok(vm::linux::Outcome::Pending)),
+                            context: core::mem::replace(context, user::Context::empty()),
+                        });
+                        RunState::Blocked
+                    }
+                    Err(error) => {
+                        context.regs[0] = error as i64 as u64;
+                        RunState::Runnable
+                    }
+                }
+            }
+            // A Linux registration can never fall back to a native dispatcher.
+            _ => {
+                self.close();
+                RunState::Exited
+            }
+        }
+    }
+
+    /// Runs under the owner's next scheduler credit. Its original captured
+    /// root is task-owned; another CPU trap or a child cannot replace it.
+    pub(super) fn resume(
+        &mut self,
+        space: Space,
+        context: &mut user::Context,
+        vm: &mut vm::Vm,
+        deadline_ns: u64,
+    ) -> Option<RunState> {
+        let pending = self.pending.as_ref()?;
+        if !self.authenticate_stop(space, pending.root_asid) || pending.binding != self.binding {
+            self.close();
+            return Some(RunState::Exited);
+        }
+        count(7);
+        let result = vm.linux_vm(space, deadline_ns, pending.request_id, pending.call);
+        observe_vm(2, &result);
+        let value = match result {
+            Ok(vm::linux::Outcome::Pending) => {
+                self.pending.as_mut().unwrap().accepted = true;
+                return Some(RunState::Blocked);
+            }
+            Err(LinuxError::Again) => return Some(RunState::Blocked),
+            Ok(vm::linux::Outcome::Complete(value)) => value,
+            Err(error) if !pending.accepted => error as i64 as u64,
+            Err(_) => {
+                // Keep accepted obligations and the saved context in custody.
+                // Retirement drains the native owner, even after epoch fencing.
+                self.close();
+                return Some(RunState::Exited);
+            }
+        };
+        let pending = self.pending.take().unwrap();
+        *context = pending.context;
+        context.regs[0] = value;
+        Some(RunState::Runnable)
+    }
+
+    pub(super) fn fault(&self) {
+        count(6);
+    }
+
+    pub(super) fn observe_dispatch(
+        &self,
+        reserved: u64,
+        actual: u64,
+        finished: u64,
+        settled: bool,
+        phases: [u64; 3],
+    ) {
+        DIAGNOSTIC[2].store(reserved, Ordering::Relaxed);
+        DIAGNOSTIC[3].store(actual, Ordering::Relaxed);
+        DIAGNOSTIC[4].store(finished, Ordering::Relaxed);
+        for (cell, value) in DIAGNOSTIC[6..].iter().zip(phases) {
+            cell.store(value, Ordering::Relaxed);
+        }
+        DIAGNOSTIC[5].store(if settled { 1 } else { 2 }, Ordering::Release);
+    }
+
+    pub(super) fn close(&mut self) {
+        self.registration.retire();
+        write(8, u64::from(*self.exit_code.get_or_insert(125)));
+        write(2, 3);
+    }
+
+    /// Called only after native pending/BBM/physical and anonymous-table
+    /// retirement returned. Fixed pinned image/root arenas are not heap pages.
+    pub(super) fn vm_retired(&mut self, vm: &vm::Vm) {
+        let (physical, reservations) = vm.linux_retirement_usage();
+        write(9, physical);
+        write(10, reservations);
+        if physical != 0 || reservations != 0 {
+            fatal(BUSINESS_FAULT);
+        }
+        self.vm_reclaimed = true;
+        self.pending = None;
+    }
+
+    /// The outer owner has also cleared its fixed root and Context and removed
+    /// its scheduler record. State 4 is the last publication, never an intention.
+    pub(super) fn finish_retirement(&self, space: Space) {
+        if !self.vm_reclaimed
+            || self.pending.is_some()
+            || self
+                .registration
+                .authenticate(space.actor, self.root_asid)
+                .is_some()
+        {
+            fatal(BUSINESS_FAULT);
+        }
+        write(2, 4);
+    }
+}

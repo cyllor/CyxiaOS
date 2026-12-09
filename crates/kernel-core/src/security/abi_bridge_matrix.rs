@@ -7,8 +7,9 @@
 //! reserved numbers or a user-writable ABI switch to connect an entry. The
 //! protected `AbiBinding` still precedes any syscall-number interpretation;
 //! the native 19 numbers, the old wire and reserved semantics keep their
-//! existing meaning, and the Linux personality keeps refusing with ENOSYS
-//! until a verified Linux package loader exists.
+//! existing meaning. Unenrolled browser bridge entries keep returning ENOSYS;
+//! the isolated signed Linux-process trial's VM/exit syscalls do not enroll
+//! these logical entries or assign them a syscall encoding.
 //!
 //! Encoding caps and versions below are bounded candidate proposals for the
 //! B0 freeze, not frozen bindings. Failure semantics are fail-closed per row:
@@ -96,8 +97,9 @@ pub enum FailureSemantics {
 }
 
 /// One machine-readable matrix entry. `linux_backend_enrolled` is false for
-/// every Linux-ABI entry in the current slice: there is no verified Linux
-/// package loader, so the entry is a recorded contract, not a callable path.
+/// every Linux-ABI entry in this browser slice: the entry is a recorded
+/// contract, not a callable browser path. The separate signed process trial
+/// does not install browser sessions or broker entries.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BridgeEntry {
     pub class: EntryClass,
@@ -234,13 +236,13 @@ pub fn validate_request(request: BridgeRequest) -> Result<&'static BridgeEntry, 
     Ok(entry)
 }
 
-/// The real missing-result for an unenrolled Linux-ABI entry, matching the
-/// protected `AbiBinding` Linux branch (Linux ENOSYS). This is the existing
-/// refusal semantics recorded in the matrix, not a new syscall result: the
-/// entry never falls back to native v3 or the historical desktop table.
+/// The real missing-result for an unenrolled Linux-ABI bridge entry (ENOSYS).
+/// This does not override the signed process trial's supported VM/exit syscall
+/// results. The entry never falls back to native v3 or the historical desktop
+/// table, and a supported syscall does not implicitly enroll a bridge entry.
 pub fn linux_missing_result(entry: &BridgeEntry) -> Option<i64> {
     if entry.caller_abi == AbiKind::LinuxAarch64 && !entry.linux_backend_enrolled {
-        Some(-38) // ENOSYS, identical to AbiBinding's Linux dispatch refusal.
+        Some(-38) // ENOSYS for this missing bridge entry.
     } else {
         None
     }

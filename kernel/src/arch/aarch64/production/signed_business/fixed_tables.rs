@@ -255,6 +255,24 @@ impl Root {
     fn context(&self) -> Result<(), SvcError> {
         let epoch = EPOCH.load(Ordering::Acquire);
         let published = PUBLISHED.load(Ordering::Acquire);
+        #[cfg(cyxia_business_task_services)]
+        if let Some(registered) =
+            task_services::owner_context::registered_binding(self.binding.actor)?
+        {
+            // The seal slot identifies the original static Backing only. A
+            // registered VM's current execution location comes from its live
+            // owner activation, including CPU0 or a migrated owner.
+            if !registered.matches(self.binding.actor, self.address(), u16::from(self.asid())) {
+                return Err(SvcError::Stale);
+            }
+            if !(task_services::owner_context::staging() && (epoch == 0 || epoch == CLOSED)) {
+                let (current, _, _) = task_services::owner_context::authorize(self.binding.actor)?;
+                if current != registered {
+                    return Err(SvcError::Stale);
+                }
+            }
+            return Ok(());
+        }
         let allowed = match cpu::registered_slot() {
             // Admission close does not discard CPU0's existing cleanup debt.
             Some(0) => published == 0 && (epoch == 0 || epoch == CLOSED),
@@ -298,13 +316,14 @@ impl Root {
 
     pub(super) fn validate_for_enter(&self, ledger: &Ledger<'_>) -> Result<(), SvcError> {
         // Cleanup remains legal after close, but a new EL0 turn requires the
-        // exact appointed CPU and a still-open publication epoch.
-        if cpu::registered_slot() != Some(self.binding.slot)
-            || EPOCH.load(Ordering::Acquire) != self.binding.epoch
+        // current registered owner activation and an open publication epoch.
+        if EPOCH.load(Ordering::Acquire) != self.binding.epoch
             || PUBLISHED.load(Ordering::Acquire) != self.binding.epoch
         {
             return Err(SvcError::Unauthorized);
         }
+        // context() uses the exact registry for enrolled VM owners and the
+        // original fixed-role context for roots outside that registry.
         self.validate_ready(ledger)
     }
 

@@ -1,0 +1,327 @@
+//! Bind finite process-VM deployment capacity to real hardware and this build.
+//!
+//! These are internal admission inputs, not a new ABI or resource authority.
+//! The caller supplies observed pool capacity and the actual owner/continuation
+//! storage size. Passing this check neither allocates frames nor grants access;
+//! current authorization, FrameMeta and TableBudget remain authoritative.
+use super::super::Error;
+use super::PAGE_SIZE;
+use super::vm_budget::Limits;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HardwareCapabilities {
+    pub user_va_bits: u8,
+    pub page_bytes: u64,
+    /// Capacity of the canonical pool used for data and dynamic table pages.
+    /// This is not a free-page observation or a reservation of that capacity.
+    pub pool_pages: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ImplementationLimits {
+    pub vm: Limits,
+    pub region_slots: u16,
+    pub sparse_pages: u16,
+    pub receipt_slots: u16,
+    pub transition_pages: u16,
+    pub backing_objects: u16,
+    pub mapping_references: u16,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DeploymentProfile {
+    pub revision: u32,
+    pub vm: Limits,
+    pub region_slots: u16,
+    pub sparse_pages: u16,
+    pub receipt_slots: u16,
+    /// Physically preallocated receipt slots unavailable to ordinary admission.
+    /// Existing per-obligation completion checks remain necessary as well.
+    pub completion_receipts: u16,
+    pub transition_pages: u16,
+    pub backing_objects: u16,
+    pub mapping_references: u16,
+    /// Includes the entire selected reservation and guards, never a nested cage.
+    pub required_reservation_bytes: u64,
+}
+
+impl DeploymentProfile {
+    /// Explicit finite diagnostic configuration, not a Chromium workload claim.
+    /// The caller still intersects its grants with these structural maxima.
+    pub const fn bounded_trial_v1() -> Self {
+        Self {
+            revision: 1,
+            vm: Limits {
+                virtual_pages: (256 << 30) / PAGE_SIZE,
+                committed_pages: 16,
+                page_table_pages: 123,
+                metadata_bytes: 64 * 1024,
+            },
+            region_slots: 16,
+            sparse_pages: 8,
+            receipt_slots: 64,
+            completion_receipts: 16,
+            transition_pages: 8,
+            backing_objects: 4,
+            mapping_references: 32,
+            required_reservation_bytes: 256 << 30,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BoundVmCapacity {
+    profile: DeploymentProfile,
+}
+
+fn valid_limits(limits: Limits) -> bool {
+    limits.virtual_pages != 0
+        && limits.page_table_pages != 0
+        && limits.metadata_bytes != 0
+        && limits.virtual_pages.checked_mul(PAGE_SIZE).is_some()
+        && limits.committed_pages.checked_mul(PAGE_SIZE).is_some()
+        && limits.page_table_pages.checked_mul(PAGE_SIZE).is_some()
+}
+
+impl BoundVmCapacity {
+    pub fn bind(
+        hardware: HardwareCapabilities,
+        implementation: ImplementationLimits,
+        profile: DeploymentProfile,
+        actual_metadata_bytes: u64,
+    ) -> Result<Self, Error> {
+        if !(13..=63).contains(&hardware.user_va_bits)
+            || hardware.page_bytes != PAGE_SIZE
+            || hardware.pool_pages == 0
+            || hardware.pool_pages.checked_mul(PAGE_SIZE).is_none()
+            || profile.revision == 0
+            || !valid_limits(implementation.vm)
+            || !valid_limits(profile.vm)
+            || actual_metadata_bytes == 0
+            || profile.required_reservation_bytes == 0
+            || !profile.required_reservation_bytes.is_multiple_of(PAGE_SIZE)
+            || implementation.region_slots == 0
+            || implementation.sparse_pages == 0
+            || implementation.receipt_slots == 0
+            || implementation.transition_pages == 0
+            || implementation.backing_objects == 0
+            || implementation.mapping_references == 0
+            || profile.region_slots == 0
+            || profile.sparse_pages == 0
+            || profile.receipt_slots == 0
+            || profile.transition_pages == 0
+            || profile.backing_objects == 0
+            || profile.mapping_references == 0
+            || profile.completion_receipts < profile.transition_pages
+            || profile.completion_receipts >= profile.receipt_slots
+        {
+            return Err(Error::Invalid);
+        }
+        if profile.vm.virtual_pages > implementation.vm.virtual_pages
+            || profile.vm.committed_pages > implementation.vm.committed_pages
+            || profile.vm.page_table_pages > implementation.vm.page_table_pages
+            || profile.vm.metadata_bytes > implementation.vm.metadata_bytes
+            || profile.region_slots > implementation.region_slots
+            || profile.sparse_pages > implementation.sparse_pages
+            || profile.receipt_slots > implementation.receipt_slots
+            || profile.transition_pages > implementation.transition_pages
+            || profile.transition_pages > profile.sparse_pages
+            || profile.backing_objects > implementation.backing_objects
+            || profile.mapping_references > implementation.mapping_references
+            || profile.mapping_references < profile.backing_objects
+            || actual_metadata_bytes > profile.vm.metadata_bytes
+            || profile.vm.virtual_pages > (1u64 << hardware.user_va_bits) / PAGE_SIZE
+            || profile.required_reservation_bytes / PAGE_SIZE > profile.vm.virtual_pages
+            || profile
+                .vm
+                .committed_pages
+                .checked_add(profile.vm.page_table_pages)
+                .is_none_or(|pages| pages > hardware.pool_pages)
+        {
+            return Err(Error::Capacity);
+        }
+        Ok(Self { profile })
+    }
+
+    pub const fn vm_limits(self) -> Limits {
+        self.profile.vm
+    }
+
+    pub const fn profile(self) -> DeploymentProfile {
+        self.profile
+    }
+
+    pub const fn ordinary_receipts(self) -> u16 {
+        self.profile.receipt_slots - self.profile.completion_receipts
+    }
+
+    pub const fn completion_receipts(self) -> u16 {
+        self.profile.completion_receipts
+    }
+
+    /// Ordinary requests must leave the independently provisioned tail intact.
+    /// Only the trusted owner may choose its completion/retirement path.
+    pub fn check_ordinary_receipt(self, retained: usize) -> Result<(), Error> {
+        if retained >= usize::from(self.ordinary_receipts()) {
+            Err(Error::Capacity)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn check_completion_receipt(self, retained: usize) -> Result<(), Error> {
+        if retained >= usize::from(self.profile.receipt_slots) {
+            Err(Error::Capacity)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hardware() -> HardwareCapabilities {
+        HardwareCapabilities {
+            user_va_bits: 39,
+            page_bytes: PAGE_SIZE,
+            pool_pages: 256,
+        }
+    }
+
+    fn implementation() -> ImplementationLimits {
+        let p = DeploymentProfile::bounded_trial_v1();
+        ImplementationLimits {
+            vm: p.vm,
+            region_slots: p.region_slots,
+            sparse_pages: p.sparse_pages,
+            receipt_slots: p.receipt_slots,
+            transition_pages: p.transition_pages,
+            backing_objects: p.backing_objects,
+            mapping_references: p.mapping_references,
+        }
+    }
+
+    fn bind(profile: DeploymentProfile) -> Result<BoundVmCapacity, Error> {
+        BoundVmCapacity::bind(hardware(), implementation(), profile, 48 * 1024)
+    }
+
+    #[test]
+    fn complete_reservation_and_physical_supply_remain_separate() {
+        let capacity = bind(DeploymentProfile::bounded_trial_v1()).unwrap();
+        assert_eq!(capacity.vm_limits().virtual_pages, 67_108_864);
+        assert_eq!(capacity.vm_limits().committed_pages, 16);
+        assert_eq!(capacity.vm_limits().page_table_pages, 123);
+        assert_eq!(capacity.ordinary_receipts(), 48);
+        assert_eq!(capacity.completion_receipts(), 16);
+    }
+
+    #[test]
+    fn exhausted_ordinary_capacity_preserves_completion_tail() {
+        let capacity = bind(DeploymentProfile::bounded_trial_v1()).unwrap();
+        capacity.check_ordinary_receipt(47).unwrap();
+        assert_eq!(capacity.check_ordinary_receipt(48), Err(Error::Capacity));
+        capacity.check_completion_receipt(48).unwrap();
+        capacity.check_completion_receipt(63).unwrap();
+        assert_eq!(capacity.check_completion_receipt(64), Err(Error::Capacity));
+        assert_eq!(
+            capacity.check_completion_receipt(usize::MAX),
+            Err(Error::Capacity)
+        );
+    }
+
+    #[test]
+    fn each_resource_dimension_rejects_a_larger_deployment() {
+        for dimension in 0..4 {
+            let mut p = DeploymentProfile::bounded_trial_v1();
+            match dimension {
+                0 => p.vm.virtual_pages += 1,
+                1 => p.vm.committed_pages += 1,
+                2 => p.vm.page_table_pages += 1,
+                _ => p.vm.metadata_bytes += 1,
+            }
+            assert_eq!(bind(p), Err(Error::Capacity));
+        }
+    }
+
+    #[test]
+    fn each_structural_limit_rejects_a_larger_deployment() {
+        for dimension in 0..6 {
+            let mut p = DeploymentProfile::bounded_trial_v1();
+            match dimension {
+                0 => p.region_slots += 1,
+                1 => p.sparse_pages += 1,
+                2 => p.receipt_slots += 1,
+                3 => p.transition_pages += 1,
+                4 => p.backing_objects += 1,
+                _ => p.mapping_references += 1,
+            }
+            assert_eq!(bind(p), Err(Error::Capacity));
+        }
+    }
+
+    #[test]
+    fn real_storage_pool_and_hardware_width_are_required() {
+        let p = DeploymentProfile::bounded_trial_v1();
+        assert_eq!(
+            BoundVmCapacity::bind(hardware(), implementation(), p, p.vm.metadata_bytes + 1),
+            Err(Error::Capacity)
+        );
+        assert_eq!(
+            BoundVmCapacity::bind(
+                HardwareCapabilities {
+                    pool_pages: 138,
+                    ..hardware()
+                },
+                implementation(),
+                p,
+                1
+            ),
+            Err(Error::Capacity)
+        );
+        assert_eq!(
+            BoundVmCapacity::bind(
+                HardwareCapabilities {
+                    user_va_bits: 37,
+                    ..hardware()
+                },
+                implementation(),
+                p,
+                1
+            ),
+            Err(Error::Capacity)
+        );
+        for page_bytes in [0, 16384] {
+            assert_eq!(
+                BoundVmCapacity::bind(
+                    HardwareCapabilities {
+                        page_bytes,
+                        ..hardware()
+                    },
+                    implementation(),
+                    p,
+                    1
+                ),
+                Err(Error::Invalid)
+            );
+        }
+    }
+
+    #[test]
+    fn overflow_empty_completion_and_incomplete_reservations_fail() {
+        for value in [0, u64::MAX] {
+            let mut p = DeploymentProfile::bounded_trial_v1();
+            p.vm.virtual_pages = value;
+            assert_eq!(bind(p), Err(Error::Invalid));
+        }
+        for reserve in [0, 7, 64, 65] {
+            let mut p = DeploymentProfile::bounded_trial_v1();
+            p.completion_receipts = reserve;
+            assert_eq!(bind(p), Err(Error::Invalid));
+        }
+        let mut p = DeploymentProfile::bounded_trial_v1();
+        p.required_reservation_bytes = 1376 << 30;
+        assert_eq!(bind(p), Err(Error::Capacity));
+    }
+}

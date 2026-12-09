@@ -6,13 +6,15 @@
 //! publishing its protected task registration. A consumer must obtain a fresh
 //! binding from that same owner after each captured return or blocked phase.
 //!
-//! The default production constructor admits only the existing native ABI v3.
-//! An opt-in candidate (`v0302-candidate`) adds an owner-installed Linux
-//! constructor gated on an authenticated frozen RuntimeBundle candidate; it
-//! enrolls no syscall backend, so the internal Linux branch still refuses every
-//! call with Linux ENOSYS, without trying native v3 or the historical desktop
-//! table. No syscall number, register, ELF label, role string or CPU number can
-//! install/change the personality.
+//! Native ABI v3 remains the default. The explicitly enabled Linux-process
+//! trial uses a separately authenticated package and an owner-held registration
+//! before reaching its bounded VM/exit decoder. Without that feature its Linux
+//! branch refuses every call. No syscall number, register, ELF label, role
+//! string or CPU number can install/change the personality.
+//!
+//! The separate v0302 RuntimeBundle candidate has its own private personality.
+//! Candidate registration never enables the process-trial backend, even when
+//! both features are built together; all candidate calls remain ENOSYS.
 
 #[cfg(feature = "v0302-candidate")]
 use super::abi_bridge_matrix::AbiKind;
@@ -26,12 +28,12 @@ use crate::control_plane::Identity;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Personality {
     NativeV3,
-    // Default production has no Linux constructor. The gated candidate
-    // constructor (`linux_from_registry`, v0302-candidate) is owner-installed
-    // only; a verified Linux package loader + LA-T real evidence are still
-    // required before production admission. The dispatch branch stays ENOSYS.
-    #[cfg_attr(not(feature = "v0302-candidate"), allow(dead_code))]
+    // Installed only through the feature-gated, qualified-package registry.
+    #[allow(dead_code)]
     LinuxAarch64,
+    // Content-authenticated candidate only; not a qualified process package.
+    #[cfg(feature = "v0302-candidate")]
+    LinuxCandidateAarch64,
 }
 
 /// Snapshot of an already authenticated native registration. Private fields and
@@ -49,6 +51,13 @@ pub enum Dispatch {
     /// Native preflight succeeded; the caller still owns actual capability,
     /// user-copy, object-generation, budget and publication checks.
     Native(ValidatedCall),
+    /// Normalized Linux request; the existing native VM owner still checks its
+    /// live space, permission, request custody and resource budgets.
+    #[cfg(feature = "v0303-linux-process-trial")]
+    LinuxVm(super::linux_vm::Call),
+    /// exit/exit_group in the bounded single-thread process slice.
+    #[cfg(feature = "v0303-linux-process-trial")]
+    LinuxExit(i32),
     /// An ABI-specific refusal to place in the stopped context's result register.
     Return(i64),
 }
@@ -57,7 +66,7 @@ pub enum Dispatch {
 //
 // The default production closure is unchanged: `native_from_registry` still
 // admits native ABI v3 only, `LifecycleBinding::new` still rejects every other
-// ABI, and the Linux dispatch branch still refuses every call with ENOSYS. These
+// ABI, and the candidate dispatch branch refuses every call with ENOSYS. These
 // gated items let the protected owner install a Linux binding ONLY after
 // authenticating a frozen L1 RuntimeBundle candidate and publishing the protected
 // task registration. No syscall number, register, ELF tag, role string or CPU
@@ -99,7 +108,7 @@ pub struct LinuxPackageInput<'a> {
 /// keep it owner-installed: only `VerifiedLinuxRuntime::verify` can mint it, and
 /// only after every frozen digest is bound and every presented byte hashes to
 /// the frozen candidate. It grants no object/capability rights. The personality
-/// constructor (`AbiBinding::linux_from_registry`) stays crate-private, so no
+/// constructor (`AbiBinding::linux_candidate_from_registry`) stays crate-private, so no
 /// external crate can install a Linux binding without this authenticated proof.
 #[cfg(feature = "v0302-candidate")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -114,7 +123,7 @@ impl VerifiedLinuxRuntime {
     /// RuntimeBundle candidate. Fail-closed: UNBOUND digests, empty/oversize
     /// inputs or any hash mismatch deny admission and mint no proof. This
     /// authenticates immutable content only; it is not a trusted-launch proof and
-    /// enrolls no syscall backend (the Linux dispatch branch still returns
+    /// enrolls no syscall backend (the candidate dispatch branch still returns
     /// ENOSYS). Mirrors the native `VerifiedRolePackage::verify` owner discipline.
     pub fn verify(
         frozen: &RuntimeBundleCandidate,
@@ -161,6 +170,11 @@ impl VerifiedLinuxRuntime {
 }
 
 impl AbiBinding {
+    fn valid_registration(holder: Identity, root_asid: u64) -> bool {
+        let root = root_asid & ((1u64 << 48) - 1);
+        holder.valid() && root != 0 && root.is_multiple_of(4096) && root_asid >> 48 != 0
+    }
+
     /// Called by the existing protected registry, never by an ELF/tag decoder.
     /// The caller already verified the native package and owns its live identity.
     pub(crate) fn native_from_registry(
@@ -168,13 +182,7 @@ impl AbiBinding {
         root_asid: u64,
         verified_package_abi: u16,
     ) -> Result<Self, Error> {
-        let root = root_asid & ((1u64 << 48) - 1);
-        if !holder.valid()
-            || verified_package_abi != ABI_VERSION
-            || root == 0
-            || !root.is_multiple_of(4096)
-            || root_asid >> 48 == 0
-        {
+        if verified_package_abi != ABI_VERSION || !Self::valid_registration(holder, root_asid) {
             return Err(Error::Invalid);
         }
         Ok(Self {
@@ -184,7 +192,7 @@ impl AbiBinding {
         })
     }
 
-    /// Gated candidate Linux production constructor (LA-T01; opt-in, NOT_RUN).
+    /// Gated candidate Linux content-registration constructor (LA-T01; opt-in, NOT_RUN).
     /// Called by the protected registry owner ONLY after it authenticated the
     /// frozen RuntimeBundle candidate (`verify_runtime_bundle_candidate`) and
     /// owns the live protected task registration. The personality is fixed here;
@@ -193,7 +201,7 @@ impl AbiBinding {
     /// (`native_from_registry`); this constructor is unreachable without the
     /// candidate feature and an owner-minted proof.
     #[cfg(feature = "v0302-candidate")]
-    pub(crate) fn linux_from_registry(
+    pub(crate) fn linux_candidate_from_registry(
         holder: Identity,
         root_asid: u64,
         verified: &VerifiedLinuxRuntime,
@@ -206,6 +214,19 @@ impl AbiBinding {
             || !root.is_multiple_of(4096)
             || root_asid >> 48 == 0
         {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            holder,
+            root_asid,
+            personality: Personality::LinuxCandidateAarch64,
+        })
+    }
+
+    /// Only the qualified-package registration owner selects this personality.
+    #[cfg(feature = "v0303-linux-process-trial")]
+    pub(crate) fn linux_from_registry(holder: Identity, root_asid: u64) -> Result<Self, Error> {
+        if !Self::valid_registration(holder, root_asid) {
             return Err(Error::Invalid);
         }
         Ok(Self {
@@ -227,6 +248,8 @@ impl AbiBinding {
         match self.personality {
             Personality::NativeV3 => Some(ABI_VERSION),
             Personality::LinuxAarch64 => None,
+            #[cfg(feature = "v0302-candidate")]
+            Personality::LinuxCandidateAarch64 => None,
         }
     }
 
@@ -240,7 +263,7 @@ impl AbiBinding {
     pub const fn abi_kind(self) -> AbiKind {
         match self.personality {
             Personality::NativeV3 => AbiKind::NativeV3,
-            Personality::LinuxAarch64 => AbiKind::LinuxAarch64,
+            Personality::LinuxAarch64 | Personality::LinuxCandidateAarch64 => AbiKind::LinuxAarch64,
         }
     }
 
@@ -265,11 +288,28 @@ impl AbiBinding {
                     Err(error) => Dispatch::Return(preflight_errno(error)),
                 },
             ),
-            // No verified Linux package loader/backend is enrolled. Even a
-            // candidate-installed binding (v0302-candidate) refuses every call
-            // with Linux ENOSYS: do not inspect a number, call native
-            // authorization, or fall back to native v3 / historical NativeOs.
+            // A RuntimeBundle content proof is never process-trial authority.
+            #[cfg(feature = "v0302-candidate")]
+            Personality::LinuxCandidateAarch64 => Ok(Dispatch::Return(-38)),
+            #[cfg(feature = "v0303-linux-process-trial")]
+            Personality::LinuxAarch64 => Ok(Self::dispatch_linux(esr, registers)),
+            // A default build cannot enroll Linux or reach its VM backend.
+            #[cfg(not(feature = "v0303-linux-process-trial"))]
             Personality::LinuxAarch64 => Ok(Dispatch::Return(-38)), // ENOSYS
+        }
+    }
+
+    #[cfg(feature = "v0303-linux-process-trial")]
+    fn dispatch_linux(esr: u64, registers: &[u64; 31]) -> Dispatch {
+        if esr != 0x5600_0000 {
+            return Dispatch::Return(super::linux_vm::Error::Invalid as i64);
+        }
+        match registers[8] {
+            93 | 94 => Dispatch::LinuxExit((registers[0] & 0xff) as i32),
+            _ => match super::linux_vm::decode_aarch64(esr, registers) {
+                Ok(call) => Dispatch::LinuxVm(call),
+                Err(error) => Dispatch::Return(error as i64),
+            },
         }
     }
 }

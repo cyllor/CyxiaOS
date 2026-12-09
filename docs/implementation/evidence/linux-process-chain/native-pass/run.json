@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "kind": "NATIVE_QEMU_PROTECTED_LINUX_PROCESS",
+  "status": "PASS",
+  "guest_execution": true,
+  "production_acceptance": false,
+  "qemu_started": true,
+  "qmp_transport": "owned_stdio_pipes",
+  "control_plane": "off",
+  "feature": "v0303-linux-process-trial",
+  "kernel": {
+    "path": "/workspace/scratch/537f26bc28f9/native-target/aarch64-unknown-none-softfloat/debug/cyxia-kernel",
+    "bytes": 26805968,
+    "sha256": "4e054ae9ab22ea4cd6504791dbba306268aa13abf70ba49ca4957c55450ee718"
+  },
+  "qemu": {
+    "path": "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-arm-02/build/qemu-system-aarch64",
+    "bytes": 111629808,
+    "sha256": "64e1beea515c1f4e1a1b1f91e6308d2c19581d7a00ec9c1a6a1ec6959af5d0b8",
+    "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+  },
+  "linux_package": {
+    "bytes": 5304,
+    "sha256": "8e50c88760af9dac98ee666c92109d5cf37a76841eac6f4a1b377ea09ed22053"
+  },
+  "offline_config": {
+    "bytes": 588,
+    "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+  },
+  "seed": {
+    "candidate": "g1-v1-independent-signed-genesis",
+    "legacy_continuity": "NOT_RUN",
+    "fs_uuid": "d15669e6dc8c470a9c047b10ebcbd37e",
+    "boot_epoch": 0,
+    "security_state_generation": 1,
+    "root_principal": {
+      "id": 2,
+      "generation": 1
+    },
+    "writes_open": false,
+    "signed_config_sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+    "file_volume_sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef",
+    "public_key_sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "image_bytes": 536870912,
+    "image_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+    "nonzero_blocks": 31
+  },
+  "report_location": {
+    "va": 18446743799913298128,
+    "pa": 1081653456,
+    "size": 96
+  },
+  "diagnostic_location": {
+    "va": 18446743799913298056,
+    "pa": 1081653384,
+    "size": 72
+  },
+  "timeout_seconds": 45.0,
+  "judge_sha256": "94a5117400b88bba47806e55c56a9803ae012130efee6c730fccf8e7b9641f1e",
+  "command": [
+    "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-arm-02/build/qemu-system-aarch64",
+    "-machine",
+    "virt-10.2,gic-version=2,secure=off,virtualization=off",
+    "-cpu",
+    "cortex-a53",
+    "-smp",
+    "4",
+    "-m",
+    "1024M",
+    "-accel",
+    "tcg,thread=multi",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-nic",
+    "none",
+    "-global",
+    "virtio-mmio.force-legacy=false",
+    "-object",
+    "rng-random,id=rng0,filename=/dev/urandom",
+    "-device",
+    "virtio-rng-device,rng=rng0",
+    "-drive",
+    "file=/workspace/scratch/537f26bc28f9/linux-native-run-06/disposable.raw,if=none,id=scratch,format=raw,cache=none",
+    "-device",
+    "virtio-blk-device,drive=scratch",
+    "-chardev",
+    "ringbuf,id=cyxlog,size=1048576",
+    "-serial",
+    "chardev:cyxlog",
+    "-qmp",
+    "stdio",
+    "-kernel",
+    "/workspace/scratch/537f26bc28f9/native-target/aarch64-unknown-none-softfloat/debug/cyxia-kernel",
+    "-no-reboot",
+    "-L",
+    "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-source/pc-bios"
+  ],
+  "diagnostic": {
+    "vm_stage": 1,
+    "vm_result": 1,
+    "reserved_ns": 2000000,
+    "actual_ns": 130420,
+    "finished_ns": 13739638672,
+    "settled": 1,
+    "setup_ns": 47157,
+    "before_settle_ns": 129349,
+    "continued": 0
+  },
+  "last_report": {
+    "magic": 4853007158256747313,
+    "version": 1,
+    "state": 4,
+    "task_id": 258,
+    "generation": 1,
+    "syscalls": 15,
+    "faults": 3,
+    "pending_resumes": 3,
+    "exit_code": 0,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 8
+  },
+  "report": {
+    "status": "PASS",
+    "magic": 4853007158256747313,
+    "version": 1,
+    "state": 4,
+    "task_id": 258,
+    "generation": 1,
+    "syscalls": 15,
+    "faults": 3,
+    "pending_resumes": 3,
+    "exit_code": 0,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 8
+  },
+  "qemu_exit": 0,
+  "transport": {
+    "frames": 54,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0
+  },
+  "serial_sha256": "40916bb50c62adf79497c18369c12ee178b02fbbd32a8b11f60b6b0370493a6f"
+}

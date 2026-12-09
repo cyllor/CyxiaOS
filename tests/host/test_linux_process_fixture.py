@@ -1,0 +1,109 @@
+"""Independent rejection tests for the native Linux-process evidence reader."""
+
+from pathlib import Path
+from collections import Counter
+import re
+import struct
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import v0303_linux_process_fixture as fixture
+
+
+class LinuxProcessEvidenceTests(unittest.TestCase):
+    def wire(self, **changes):
+        row = dict(magic=fixture.REPORT_MAGIC, version=1, state=4,
+                   task_id=0x102, generation=1, syscalls=27, faults=11,
+                   pending_resumes=0, exit_code=0, vm_live_pages=0,
+                   reservations=0, request_id=20)
+        row.update(changes)
+        return struct.pack("<12Q", *row.values())
+
+    def test_retired_success_does_not_require_artificial_pending(self):
+        report = fixture.verify_report(self.wire())
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["faults"], 11)
+        self.assertEqual(report["pending_resumes"], 0)
+
+    def test_busy_fault_retry_does_not_claim_an_extra_page(self):
+        report = fixture.verify_report(self.wire(faults=12))
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["faults"], 12)
+
+    def test_loaded_running_and_stopped_are_not_retirement(self):
+        for state in (0, 1, 2, 3, 5):
+            with self.subTest(state=state), self.assertRaises(ValueError):
+                fixture.verify_report(self.wire(state=state))
+
+    def test_exit_failure_or_remaining_obligations_cannot_pass(self):
+        for change in (dict(exit_code=13), dict(vm_live_pages=1), dict(reservations=1)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                fixture.verify_report(self.wire(**change))
+
+    def test_kernel_conservative_close_is_not_an_el0_assertion_phase(self):
+        with self.assertRaisesRegex(ValueError, "kernel conservatively closed") as error:
+            fixture.verify_report(self.wire(exit_code=125))
+        self.assertNotIn("phase 125", str(error.exception))
+
+    def test_only_declared_assertion_codes_are_reported_as_fixture_phases(self):
+        for code in (1, 18, 37, 38):
+            with self.subTest(code=code), self.assertRaisesRegex(ValueError, f"phase {code}$"):
+                fixture.verify_report(self.wire(exit_code=code))
+        for code in (39, 124, 255):
+            with self.subTest(code=code), self.assertRaisesRegex(ValueError, "outside fixture phases"):
+                fixture.verify_report(self.wire(exit_code=code))
+
+    def test_no_false_success_without_real_calls_faults_and_identity(self):
+        for change in (dict(task_id=0), dict(generation=0), dict(syscalls=26),
+                       dict(syscalls=28), dict(faults=10), dict(request_id=0),
+                       dict(request_id=19), dict(request_id=21)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                fixture.verify_report(self.wire(**change))
+
+    def test_old_private_only_workload_cannot_satisfy_completed_vm_trial(self):
+        with self.assertRaises(ValueError):
+            fixture.verify_report(self.wire(syscalls=15, faults=3, request_id=8))
+
+    def test_signed_assembly_has_independently_counted_calls_and_phases(self):
+        source = (ROOT / "tools/fixtures/v0303-linux-process.S").read_text()
+        success = source.split("_start:\n", 1)[1].split(".Lfailed:\n", 1)[0]
+        phases = [int(value) for value in re.findall(r"(?m)^    phase (\d+)\s*$", success)]
+        self.assertEqual(phases, list(range(1, 39)))
+        calls = Counter(int(value, 0) for value in re.findall(r"(?m)^    call (0x[0-9a-f]+|\d+)\b", success))
+        # Eleven mmap SVCs include two parser refusals; five mprotect SVCs
+        # include one EXEC refusal. The seven munmaps all reach the owner.
+        self.assertEqual(calls, {64: 1, 80: 1, 233: 1, 222: 11, 226: 5, 215: 7, 93: 1})
+        self.assertEqual(sum(calls.values()), 27)
+        self.assertEqual(calls[222] - 2 + calls[226] - 1 + calls[215], 20)
+
+    def test_actual_instruction_reader_refuses_missing_extra_or_changed_calls(self):
+        # A separate test vector checks strict binary counting without claiming
+        # these synthetic instruction bytes are a compiled or executed guest.
+        expected = [64, 80, 233, 222, 222, 222, 226, 226, 226, 226, 226,
+                    215, 215, 222, 215, 222, 215, 222, 222, 215, 222, 215,
+                    222, 222, 215, 222, 93]
+
+        def code(calls):
+            return b"".join(struct.pack("<II", 0xD2800008 | value << 5, 0xD4000001)
+                            for value in calls)
+
+        self.assertEqual(fixture.validate_svc_sequence(code(expected)), expected)
+        for bad in (expected[:-1], expected + [93], [65] + expected[1:]):
+            with self.subTest(calls=bad), self.assertRaisesRegex(ValueError, "sequence changed"):
+                fixture.validate_svc_sequence(code(bad))
+        for bad in (b"", b"\0", struct.pack("<I", 0xD4000001),
+                    struct.pack("<II", 0xD2800000, 0xD4000001)):
+            with self.subTest(bytes=len(bad)), self.assertRaises(ValueError):
+                fixture.validate_svc_sequence(bad)
+
+    def test_unknown_or_truncated_wire_is_rejected(self):
+        for wire in (bytes(96), self.wire()[:-1], self.wire() + b"\0",
+                     self.wire(version=2), self.wire(magic=1)):
+            with self.subTest(bytes=len(wire)), self.assertRaises(ValueError):
+                fixture.verify_report(wire)
+
+
+if __name__ == "__main__":
+    unittest.main()

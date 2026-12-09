@@ -452,8 +452,14 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
     #[cfg(feature = "v0303-window-selftest")]
     crate::machine::window_selftest::observe_dispatch(frame, kind);
     #[cfg(any(cyxia_business_package, cyxia_resident_net))]
-    if slot != 0 && matches!(kind, 8 | 9) {
-        verify_business_trap(slot, frame, kind);
+    {
+        #[cfg(not(cyxia_business_task_services))]
+        let tracked = false;
+        #[cfg(cyxia_business_task_services)]
+        let tracked = production::signed_business::tracked_entry_active(slot);
+        if (slot != 0 || tracked) && matches!(kind, 8 | 9) {
+            verify_business_trap(slot, frame, kind);
+        }
     }
     LAST_ESR[slot].store(frame.esr, Ordering::Relaxed);
     LAST_FAR[slot].store(frame.far, Ordering::Relaxed);
@@ -483,6 +489,14 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
             timer_irq,
         );
         match ack {
+            #[cfg(cyxia_business_task_services)]
+            IrqAck::Active { id, .. } if id == production::signed_business::VM_TLB_IRQ => {
+                // The target executes its own maintenance before publishing
+                // its keyed ACK. No VM/ledger lock or foreground activation
+                // is taken in this bounded IRQ path.
+                production::signed_business::handle_vm_tlb_irq(slot);
+                gic.end(ack);
+            }
             #[cfg(feature = "v0302-cdcf-device-irqs")]
             IrqAck::Active { .. } if crate::virtio_platform::irq::handle(gic, slot, ack) => return,
             IrqAck::Active { id, .. } if id == timer_irq => {
@@ -586,6 +600,10 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
 
 #[cfg(any(cyxia_business_package, cyxia_resident_net))]
 fn verify_business_trap(slot: usize, _frame: &super::ExceptionFrame, _kind: u64) {
+    #[cfg(cyxia_business_task_services)]
+    if production::signed_business::verify_tracked_capture(slot, _kind, _frame.spsr) {
+        return;
+    }
     #[cfg(cyxia_resident_net)]
     if production::net_resident::verify_resident_trap(slot, _frame, _kind) {
         return;
@@ -704,11 +722,21 @@ fn bring_up_production(info: &BootInfo) {
     let irq = info.timer_irq.unwrap();
     assert!((16..32).contains(&irq));
     TIMER_IRQ.store(irq as u64, Ordering::Relaxed);
-    // SAFETY: CPU0 owns these pre-SMP writes. The DTB-validated resources use
-    // the mapped high Device alias. BOOT_READY releases all state to workers.
+    // SAFETY: The DTB-validated resources use the high Device alias. CPU0
+    // exclusively controls the GIC before starting secondaries.
+    let controller = unsafe { Gic::new(resource) }.unwrap();
+    if VARIABLE_RESIDENT_CPUS {
+        let interfaces = controller.cpu_interface_count() as usize;
+        if count > interfaces {
+            report("SMP_REJECT_GIC_CAPACITY", count as u64, interfaces as u64, 0);
+            panic!("DTB CPUs exceed GIC CPU interfaces");
+        }
+    }
+    // SAFETY: CPU0 owns these pre-SMP writes. BOOT_READY releases all state
+    // to workers.
     unsafe {
         *core::ptr::addr_of_mut!(RESOURCE) = Some(resource);
-        *core::ptr::addr_of_mut!(GICS).cast::<Option<Gic>>() = Some(Gic::new(resource).unwrap());
+        *core::ptr::addr_of_mut!(GICS).cast::<Option<Gic>>() = Some(controller);
         #[cfg(not(feature = "prototype-runtime"))]
         irq_timing::register_iar(gic());
         #[cfg(feature = "v020-production-diagnostic")]
@@ -720,6 +748,8 @@ fn bring_up_production(info: &BootInfo) {
         AFFINITIES[slot].store(affinity, Ordering::Release);
     }
     crate::machine::panic_stop::register_cpu(gic(), 0, count == 1);
+    #[cfg(cyxia_business_task_services)]
+    production::signed_business::register_vm_tlb_cpu(gic(), 0);
     BOOT_READY.store(true, Ordering::Release);
     unsafe {
         core::arch::asm!("dsb sy", options(nostack));
@@ -878,6 +908,8 @@ extern "C" fn secondary_entry(slot: usize) -> ! {
     }
     #[cfg(feature = "v020-production")]
     crate::machine::panic_stop::register_cpu(gic(), slot, false);
+    #[cfg(cyxia_business_task_services)]
+    production::signed_business::register_vm_tlb_cpu(gic(), slot);
     ONLINE.fetch_or(1 << slot, Ordering::Release);
     #[cfg(feature = "v0303-asid-retire-selftest")]
     production::frames::retirement_worker(slot);

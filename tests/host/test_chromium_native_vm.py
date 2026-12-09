@@ -59,6 +59,15 @@ def declaration(source, name, kind="const"):
     return found[0]
 
 
+def cfg_declaration(source, name, condition):
+    """Preserve the production cfg and selected declaration verbatim."""
+    found = re.findall(
+        rf"(?m)^#\[cfg\({re.escape(condition)}\)\]\nconst {name}\b[^;]*;", source)
+    if len(found) != 1:
+        raise ValueError(f"expected one cfg({condition}) declaration for {name}")
+    return found[0]
+
+
 def harness_source():
     native = NATIVE.read_text()
     services = SERVICES.read_text()
@@ -69,18 +78,23 @@ def harness_source():
         "fn region(", "fn retry(", "fn record(", "fn active_pages(",
         "fn reserve_receipt(", "fn reserve_completion(", "fn available(", "fn choose(",
         "fn subject(", "fn browser_trial(", "fn usage(", "fn preflight_budget(",
+        "fn asid(", "fn live(", "pub(super) fn observe_enter(", "pub(super) fn observe_stopped(", "fn acknowledge_targets(",
+        "fn begin_execution_fence(", "fn finish_execution_fence(",
         "fn completion_runs(", "fn check_mapping_range(", "fn reserve_owned(",
         "pub(super) fn reserve(", "pub(super) fn map(",
         "fn mapping(&self,", "pub(super) fn fault(", "fn retained_table_pages(&self)",
         "pub(super) fn unmap(", "fn unmap_owned(", "fn unmap_request(",
         "pub(super) fn advance_unmap(", "fn validate_leaves(", "fn drop_page(",
         "pub(super) fn retire(",
+        "pub(super) fn try_retire(",
     )
     replacements = {
         "// ACTUAL_IDENTITY": "\n".join(block((CORE / "control_plane/mod.rs").read_text(), signature, True)
             for signature in ("pub struct Identity {", "impl Identity {")),
         "// ACTUAL_LINUX_CORE": f"#[path = {json.dumps(str(CORE / 'security/linux_vm.rs'))}] pub mod linux_vm;",
         "// ACTUAL_LINUX_OWNER": "mod linux {\n" + (NATIVE.parent / "task_vm/linux.rs").read_text() + "\n}",
+        "// ACTUAL_PROTECT_OWNER": "mod protect {\n" + (NATIVE.parent / "task_vm/protect.rs").read_text() + "\n}",
+        "// ACTUAL_BACKING_OWNER": "mod backing {\n" + (NATIVE.parent / "task_vm/backing.rs").read_text() + "\n}",
         "// ACTUAL_SECURITY_ERROR": block(
             (CORE / "security/mod.rs").read_text(), "pub enum Error {", True),
         "// ACTUAL_RPC_ERROR": block(
@@ -96,15 +110,20 @@ def harness_source():
             declaration(BUSINESS.read_text(), "PAGE"),
             declaration(services, "OWNED_PAGE_SLOT"),
             *(declaration(native, name) for name in (
-                "MAX_PAGES", "REGION_SLOTS", "REGION_CAP", "RECEIPTS", "REPLY_BYTES", "VM_METADATA_LIMIT_BYTES")),
+                "MAX_PAGES", "REGION_SLOTS", "REGION_CAP", "RECEIPTS", "REPLY_BYTES", "VM_METADATA_LIMIT_BYTES", "VM_EXECUTION_CPUS")),
+            # This harness exercises the VM owner without enrolling a process.
+            # Extract that build's zero continuation charge, not a host guess
+            # about the production Process/Context layout or allocation.
+            cfg_declaration(native, "CONTINUATION_BYTES",
+                            'not(feature = "v0303-linux-process-trial")'),
         ]),
         "// ACTUAL_IDENTITIES": "\n".join(
             block(frame_meta, signature, True) for signature in (
-                "pub struct Owner {", "pub struct Handle {", "pub enum Reference {")),
+                "pub struct Owner {", "pub struct Handle {", "impl Handle {", "pub enum Reference {")),
         "// ACTUAL_TYPES": "\n".join([
             *(block(native, signature, True) for signature in (
-                "struct Frame {", "struct Mapping {", "struct PageState {",
-                "enum Operation {", "struct Receipt {", "struct PendingUnmap {",
+                "struct Frame {", "struct Mapping {", "impl Mapping {", "struct PageState {",
+                "enum Operation {", "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {",
                 "pub(super) struct Vm {")),
             declaration(native, "Region", "type"),
         ]),
@@ -152,7 +171,9 @@ def execute(source, name, filters=()):
                 CORE / "control_plane/pie_image_v0199/placement.rs", CORE / "control_plane/pie_image_v0199.rs", VIRTUAL,
                 VIRTUAL.with_suffix("") / "tests.rs", CORE / "security/linux_vm.rs",
                 CORE / "security/memory/vm_budget.rs", CORE / "security/memory/browser_layout.rs",
-                CORE / "security/memory/transitions.rs", NATIVE.parent / "task_vm/linux.rs",
+                CORE / "security/memory/transitions.rs", NATIVE.parent / "task_vm/linux.rs", NATIVE.parent / "task_vm/protect.rs",
+                CORE / "security/memory/process_owner.rs", CORE / "security/memory/vm_capacity.rs",
+                CORE / "security/memory/mapped_backing.rs", NATIVE.parent / "task_vm/backing.rs",
                 TEMPLATE, Path(__file__), ROOT / "tools/doctor.py",
             )
             receipt = {
@@ -164,6 +185,8 @@ def execute(source, name, filters=()):
                 "real_table_budget_executed": False,
                 "prepare_method_executed": False,
                 "fixed_root_sealing_executed": False,
+                "linux_process_feature_enabled": False,
+                "continuation_metadata_constant_extracted_for_disabled_feature": True,
                 "pte_markers_are_sparse_host_seams": True,
                 "fault_method_executed_with_counted_seams": result is not None and not filters,
                 "unmap_retire_methods_executed": result is not None and not filters,
@@ -215,6 +238,8 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "retained_table_pages_include_eager_and_mapped_anchor_relative_claims_once",
             "linux_large_none_activate_read_fault_and_sparse_unmap_use_native_owner",
             "linux_pending_unmap_keeps_native_request_and_prevents_new_effects",
+            "linux_committed_permissions_use_bbm_and_preserve_backing_through_none",
+            "linux_permission_pending_keeps_key_pins_and_blocks_other_work",
             "linux_hole_noop_receipt_does_not_unmap_later_va_reuse",
             "linux_mprotect_unbacked_subrange_preserves_neighbor_permissions",
             "linux_native_selector_and_foreign_context_cannot_change_permissions",

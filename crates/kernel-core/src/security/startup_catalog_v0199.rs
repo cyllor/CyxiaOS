@@ -16,6 +16,8 @@ mod business_package;
 pub mod file_owner;
 pub mod file_volume;
 mod lifecycle_packages;
+#[cfg(feature = "v0303-linux-process-trial")]
+mod linux_process;
 mod profile;
 pub mod role_services;
 pub mod snapshot_authority;
@@ -24,6 +26,8 @@ pub use business_package::TASK_SERVICES_BYTES;
 use business_package::{business_package_message, task_services_message};
 pub use lifecycle_packages::LifecyclePackageDigest;
 use lifecycle_packages::lifecycle_package_message;
+#[cfg(feature = "v0303-linux-process-trial")]
+pub use linux_process::{LINUX_PROCESS_SIGNATURE_LABEL, VerifiedLinuxPackage};
 pub use profile::{
     FILE_ALLOC_GROUP_PER_SECOND, FILE_FSYNC_TASK_PER_SECOND, FILE_RETIRE_GROUP_PER_SECOND,
     PAGE_TABLE_PAGES_PER_GROUP,
@@ -161,6 +165,10 @@ fn verify_startup_signature(
         .and_then(|key| key.verify_strict(message, &Signature::from_bytes(signature)))
         .map_err(|_| Error::Unauthorized)
 }
+
+#[cfg(all(test, feature = "v0303-linux-process-trial"))]
+#[path = "startup_catalog_v0199/linux_process_tests.rs"]
+mod linux_process_tests;
 
 #[cfg(test)]
 mod tests {

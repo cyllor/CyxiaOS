@@ -280,6 +280,13 @@ const _: () = assert!(core::mem::size_of::<ExecutorBindingV1>() <= BINDING_BYTES
 
 pub(super) fn verify_captured_role(frame: &ExceptionFrame, kind: u64) {
     if cpu::slot() == 0 && matches!(kind, 8 | 9) {
+        #[cfg(cyxia_business_task_services)]
+        if signed_business::tracked_entry_active(0) {
+            // This is a registered process entry, not a role turn. The shared
+            // SMP capture path next verifies its exact root/ASID, EL0 mode and
+            // one-shot tracked mailbox before returning to its original Context.
+            return;
+        }
         let captured = trapped_ttbr0();
         if captured == 0
             || frame.spsr & 0x1f != 0
@@ -1329,6 +1336,8 @@ impl Task {
         });
         let call = match decoded.map_err(|_| Error::Denied)? {
             Dispatch::Native(call) => call,
+            #[cfg(feature = "v0303-linux-process-trial")]
+            Dispatch::LinuxVm(_) | Dispatch::LinuxExit(_) => return Err(Error::Denied),
             Dispatch::Return(result) => {
                 ctx.regs[0] = result as u64;
                 self.record_rejection(result);
@@ -2306,6 +2315,8 @@ fn run_quantum(
                             .and_then(|dispatch| match dispatch {
                                 Dispatch::Native(call) => Some(call),
                                 Dispatch::Return(_) => None,
+                                #[cfg(feature = "v0303-linux-process-trial")]
+                                Dispatch::LinuxVm(_) | Dispatch::LinuxExit(_) => None,
                             })
                     } else {
                         None
@@ -3234,6 +3245,9 @@ pub(super) fn run(info: &BootInfo) -> ! {
     let (bbm_bytes, lock_ticket_bytes) = (0, 0);
     let kernel_metadata_bytes =
         core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES + lock_ticket_bytes;
+    #[cfg(cyxia_business_task_services)]
+    let kernel_metadata_bytes =
+        kernel_metadata_bytes + signed_business::OWNER_CONTEXT_METADATA_BYTES;
     #[cfg(cyxia_business_package)]
     let kernel_metadata_bytes = kernel_metadata_bytes
         + core::mem::size_of::<[DecisionTotals; 2]>()

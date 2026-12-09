@@ -220,7 +220,7 @@ impl LifecycleBinding {
         }
         Ok(Self {
             member,
-            abi: AbiBinding::linux_from_registry(
+            abi: AbiBinding::linux_candidate_from_registry(
                 member.actor,
                 member.ttbr0_root | (u64::from(asid) << 48),
                 verified,

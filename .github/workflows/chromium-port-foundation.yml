@@ -2,7 +2,7 @@ name: Chromium port foundation
 
 on:
   push:
-    branches: ['work/v0303-*', 'work/v0302-unified-cpu-refactor']
+    branches: ['work/v0303-*', 'work/v0302-unified-cpu-refactor', 'work/process-vm-*']
     paths:
       - 'ports/chromium/**'
       - 'Cargo.toml'
@@ -16,15 +16,25 @@ on:
       - 'docs/implementation/v0303-chromium-*.md'
       - 'docs/implementation/evidence/chromium-*/**'
       - 'tools/chromium_*.py'
+      - 'tools/v0303_linux_process_fixture.py'
+      - 'tools/fixtures/v0303-linux-process.S'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/test_lac_gap3_*.py'
       - 'tests/host/test_verify_lac_gap3_*.py'
+      - 'tests/host/test_linux_process_*.py'
+      - 'tests/host/test_process_vm_*.py'
+      - 'tests/host/test_mapped_backing*.py'
+      - 'tests/host/process_vm_*harness.rs.in'
+      - 'tests/host/mapped_backing_*harness.rs.in'
+      - 'tests/host/linux_process_owner_harness.rs.in'
       - 'tests/host/chromium_sandbox_flow_harness.cc.in'
       - 'tests/host/chromium_sandbox_layout_harness.cc.in'
       - 'tests/host/chromium_native_vm_harness.rs.in'
       - 'tests/host/chromium_page_tables_harness.rs.in'
       - 'tests/host/chromium_window_maintenance_harness.rs.in'
       - 'crates/kernel-core/src/security/mod.rs'
+      - 'crates/kernel-core/Cargo.toml'
+      - 'crates/kernel-core/src/security/linux_process.rs'
       - 'crates/kernel-core/src/security/linux_vm.rs'
       - 'crates/kernel-core/src/security/memory.rs'
       - 'crates/kernel-core/src/security/memory/**'
@@ -43,10 +53,12 @@ on:
       - 'crates/arch-aarch64/src/secondary.S'
       - 'kernel/src/arch/aarch64/kernel_address.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
+      - 'crates/kernel-core/src/control_plane/control_pool_v0199.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement/**'
       - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
       - 'crates/kernel-core/src/security/startup_catalog_v0199/profile.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199/linux_process*.rs'
       - 'kernel/Cargo.toml'
       - 'crates/kernel-core/src/security/syscall_binding*'
       - 'crates/kernel-core/src/security/syscall_binding/**'
@@ -56,6 +68,7 @@ on:
       - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
       - 'kernel/src/arch/aarch64/production/role_loader.rs'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/startup_catalog.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_vm.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_vm/**'
       - 'kernel/src/arch/aarch64/table_window.rs'
@@ -72,6 +85,7 @@ on:
       - 'kernel/src/arch/aarch64/boot/kaslr.S'
       - 'kernel/src/arch/aarch64/production/signed_business.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_services.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_services/**'
       - 'kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/file_owner.rs'
       - 'tools/test_v19_native_security_source.py'
@@ -111,15 +125,25 @@ on:
       - 'docs/implementation/v0303-chromium-*.md'
       - 'docs/implementation/evidence/chromium-*/**'
       - 'tools/chromium_*.py'
+      - 'tools/v0303_linux_process_fixture.py'
+      - 'tools/fixtures/v0303-linux-process.S'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/test_lac_gap3_*.py'
       - 'tests/host/test_verify_lac_gap3_*.py'
+      - 'tests/host/test_linux_process_*.py'
+      - 'tests/host/test_process_vm_*.py'
+      - 'tests/host/test_mapped_backing*.py'
+      - 'tests/host/process_vm_*harness.rs.in'
+      - 'tests/host/mapped_backing_*harness.rs.in'
+      - 'tests/host/linux_process_owner_harness.rs.in'
       - 'tests/host/chromium_sandbox_flow_harness.cc.in'
       - 'tests/host/chromium_sandbox_layout_harness.cc.in'
       - 'tests/host/chromium_native_vm_harness.rs.in'
       - 'tests/host/chromium_page_tables_harness.rs.in'
       - 'tests/host/chromium_window_maintenance_harness.rs.in'
       - 'crates/kernel-core/src/security/mod.rs'
+      - 'crates/kernel-core/Cargo.toml'
+      - 'crates/kernel-core/src/security/linux_process.rs'
       - 'crates/kernel-core/src/security/linux_vm.rs'
       - 'crates/kernel-core/src/security/memory.rs'
       - 'crates/kernel-core/src/security/memory/**'
@@ -138,10 +162,12 @@ on:
       - 'crates/arch-aarch64/src/secondary.S'
       - 'kernel/src/arch/aarch64/kernel_address.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199.rs'
+      - 'crates/kernel-core/src/control_plane/control_pool_v0199.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs'
       - 'crates/kernel-core/src/control_plane/pie_image_v0199/placement/**'
       - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
       - 'crates/kernel-core/src/security/startup_catalog_v0199/profile.rs'
+      - 'crates/kernel-core/src/security/startup_catalog_v0199/linux_process*.rs'
       - 'kernel/Cargo.toml'
       - 'crates/kernel-core/src/security/syscall_binding*'
       - 'crates/kernel-core/src/security/syscall_binding/**'
@@ -151,6 +177,7 @@ on:
       - 'crates/kernel-core/src/control_plane/role_manifest_v0199.rs'
       - 'kernel/src/arch/aarch64/production/role_loader.rs'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/startup_catalog.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_vm.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_vm/**'
       - 'kernel/src/arch/aarch64/table_window.rs'
@@ -167,6 +194,7 @@ on:
       - 'kernel/src/arch/aarch64/boot/kaslr.S'
       - 'kernel/src/arch/aarch64/production/signed_business.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/task_services.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/task_services/**'
       - 'kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/file_owner.rs'
       - 'tools/test_v19_native_security_source.py'
@@ -295,6 +323,20 @@ jobs:
           cargo fmt --all -- --check
           cargo test --locked --offline -p cyxia-kernel-core --features v0302-candidate \
             2>&1 | tee artifacts/chromium-ci/kernel-core.log
+      - name: Run Linux process feature security regressions
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p cyxia-kernel-core \
+            --features v0302-candidate,v0303-linux-process-trial security:: \
+            2>&1 | tee artifacts/chromium-ci/linux-process-core.log
+      - name: Execute Linux process continuation and evidence-reader tests
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" \
+            CYX_LINUX_PROCESS_OWNER_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/linux-process-owner" \
+            python3 -B -m unittest -v \
+              tests.host.test_linux_process_owner tests.host.test_linux_process_fixture \
+            2>&1 | tee artifacts/chromium-ci/linux-process-owner.log
       - name: Execute production VM methods with bounded host seams
         run: |
           set -euo pipefail
@@ -320,6 +362,9 @@ jobs:
           set -euo pipefail
           RUSTC="$(rustup which rustc)" python3 -B -m unittest -v \
             tests.host.test_chromium_browser_vm tests.host.test_chromium_linux_vm \
+            tests.host.test_chromium_vm_capacity tests.host.test_process_vm_owner \
+            tests.host.test_mapped_backing tests.host.test_mapped_backing_native \
+            tests.host.test_mapped_backing_linux \
             2>&1 | tee artifacts/chromium-ci/browser-linux-vm.log
       - name: LAC gap3 candidate host negative controls + evidence aggregator
         run: |
@@ -422,6 +467,9 @@ jobs:
             artifacts/chromium-ci/*.txt
             artifacts/chromium-ci/fetched/receipt.json
             artifacts/chromium-ci/prepared/receipt.json
+            artifacts/chromium-ci/linux-process-owner/**/*.json
+            artifacts/chromium-ci/linux-process-owner/**/*.log
+            artifacts/chromium-ci/linux-process-owner/**/*.rs
             artifacts/chromium-ci/native-vm/**/*.json
             artifacts/chromium-ci/native-vm/**/*.log
             artifacts/chromium-ci/native-vm/**/*.rs
@@ -721,6 +769,64 @@ jobs:
           PY_CHECK_LINUX
           done
           sha256sum artifacts/chromium-native/*.elf > artifacts/chromium-native/elf.sha256
+      - name: Compile the Linux process feature with a separate unsigned-lifecycle fixture
+        run: |
+          set -euo pipefail
+          export CYXIA_CC="$PWD/artifacts/chromium-native/clang/bin/clang"
+          unset RUSTFLAGS
+          process_output="$PWD/artifacts/chromium-native/linux-process-compile"
+          mkdir -p "$process_output"
+          # This separate test catalog signs the Linux package, but never the
+          # lifecycle approval needed to boot it. This step does not run QEMU.
+          python3 -B tools/v0303_linux_process_fixture.py prepare \
+            --output "$process_output/fixture" --clang "$CYXIA_CC" \
+            --rustc "$(rustup which rustc)" \
+            > "$process_output/prepare.json" 2> "$process_output/prepare.log"
+          CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$process_output/fixture/catalog" \
+            cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
+              --features v0303-linux-process-trial --message-format=json-render-diagnostics \
+              > "$process_output/build.jsonl" 2> "$process_output/build.log"
+          cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel "$process_output/kernel.elf"
+          python3 -B - <<'PY_CHECK_PROCESS'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path('artifacts/chromium-native/linux-process-compile')
+          prepared = root / 'fixture/prepare.json'
+          fixture = json.loads(prepared.read_text())
+          rows = [json.loads(line) for line in (root / 'build.jsonl').read_text().splitlines()]
+          cfgs = {cfg for row in rows if row.get('reason') == 'build-script-executed'
+                  and 'cyxia-kernel' in row.get('package_id', '') for cfg in row['cfgs']}
+          expected = {'cyxia_startup_catalog', 'cyxia_signed_resident',
+                      'cyxia_business_package', 'cyxia_business_task_services'}
+          binaries = [row for row in rows if row.get('reason') == 'compiler-artifact'
+                      and row.get('target', {}).get('name') == 'cyxia-kernel' and row.get('executable')]
+          required = {'v0303-linux-process-trial', 'v0303-linux-vm-trial',
+                      'v0303-browser-vm-trial', 'v0303-vm-table-trial',
+                      'v0302-candidate', 'prototype-memory', 'v020-production'}
+          actual = set(binaries[0]['features']) if len(binaries) == 1 else set()
+          if (fixture.get('kind') != 'ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT'
+                  or fixture.get('feature') != 'v0303-linux-process-trial'
+                  or fixture.get('guest_execution') is not False
+                  or fixture.get('production_authority') is not False
+                  or fixture.get('lifecycle_signature') != 'NOT_CREATED'
+                  or (root / 'fixture/catalog/lifecycle-packages.sig').exists()
+                  or not expected.issubset(cfgs) or 'cyxia_lifecycle_package_signature' in cfgs
+                  or not required.issubset(actual)
+                  or actual & {'v020-production-diagnostic', 'v020-el1-kaslr', 'v0303-window-selftest'}):
+              raise ValueError('Linux process compilation changed its bounded compile-only authority')
+          (root / 'coverage.json').write_text(json.dumps({
+              'status': 'COMPILED_NOT_RUN', 'source_commit': os.environ['GITHUB_SHA'],
+              'expected_cfgs': sorted(expected), 'actual_cfgs': sorted(cfgs),
+              'features': sorted(actual), 'rustflags': os.environ.get('RUSTFLAGS', ''),
+              'elf_sha256': hashlib.sha256((root / 'kernel.elf').read_bytes()).hexdigest(),
+              'fixture_receipt_sha256': hashlib.sha256(prepared.read_bytes()).hexdigest(),
+              'fixture_authority': 'COMPILE_ONLY_NOT_BOOT_AUTHORIZED',
+              'lifecycle_signature': 'NOT_CREATED', 'guest_execution': False,
+              'business_consumer_reachability_proven': False,
+              'production_acceptance': False, 'native_ready': False,
+              'target_runtime': 'NOT_RUN', 'formal_gate_status_changed': False}, indent=2) + '\n')
+          PY_CHECK_PROCESS
+          sha256sum "$process_output/kernel.elf" > "$process_output/elf.sha256"
       - name: Check linked maintenance transitions and terminal vectors (WP-05 checker)
         run: |
           set -euo pipefail
@@ -742,6 +848,13 @@ jobs:
             artifacts/chromium-native/fixture/
             artifacts/chromium-native/static-fixture/
             artifacts/chromium-native/file-owner-fixture/
+            artifacts/chromium-native/linux-process-compile/*.json
+            artifacts/chromium-native/linux-process-compile/*.jsonl
+            artifacts/chromium-native/linux-process-compile/*.log
+            artifacts/chromium-native/linux-process-compile/*.sha256
+            artifacts/chromium-native/linux-process-compile/*.elf
+            artifacts/chromium-native/linux-process-compile/fixture/prepare.json
+            artifacts/chromium-native/linux-process-compile/fixture/catalog/
           retention-days: 14
 
   native-window:

@@ -1,0 +1,44 @@
+"""Exercise real Linux VM/backing consumers with the native owner's host seams.
+
+Production methods are included verbatim by test_chromium_native_vm. These
+additional tests are inserted inside its test module; no production operation
+is replaced. Physical bytes, FrameMeta effects, table windows and TLB remain
+explicit counted host seams. Guest/hardware acceptance is a separate gate.
+"""
+from pathlib import Path
+import unittest
+
+from tests.host.test_chromium_native_vm import block, execute, harness_source
+
+CASES = (
+    "backing_linux_snapshot_offset_tail_eof_and_private_isolation",
+    "backing_linux_shared_aliases_close_partial_lifetime_and_final_retirement",
+    "backing_linux_lease_rollback_and_receipt_replay_are_exact",
+    "backing_linux_snapshot_rights_and_closed_descriptor_do_not_change_old_lease",
+    "backing_linux_seal_denies_upgrade_and_revocation_allows_none_retirement",
+    "backing_linux_pending_upgrade_revalidates_revoke_and_write_seal",
+    "backing_linux_private_batch_reclaim_busy_resumes_without_duplicate_release",
+    "backing_linux_retire_retains_data_and_owned_frames_until_external_pins_drain",
+    "backing_linux_generic_import_keeps_foreign_frame_owner_and_charge",
+    "backing_linux_failed_mixed_permission_range_keeps_existing_writer_accounted",
+    "backing_linux_failed_commit_or_snapshot_copy_keeps_unpublished_custody",
+)
+
+
+def backing_harness_source():
+    source = harness_source()
+    test_module = block(source, "    mod tests {")
+    extra = Path(__file__).with_name("mapped_backing_linux_harness.rs.in").read_text()
+    return source.replace(test_module, test_module[:-1] + extra + "\n    }", 1)
+
+
+class LinuxMappedBackingConsumerTests(unittest.TestCase):
+    def test_actual_linux_backing_consumers(self):
+        result = execute(backing_harness_source(), "mapped-backing-linux", ("backing_linux_",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for case in CASES:
+            self.assertIn(case + " ... ok", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

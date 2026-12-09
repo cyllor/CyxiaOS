@@ -1,0 +1,105 @@
+//! Actual registration/activation/ticket code; CPU and boot publication seams.
+#![allow(dead_code)]
+extern crate self as cyxia_kernel_core;
+// ACTUAL_TYPES
+mod native {
+    use crate::control_plane::Identity;
+    use crate::security::Error as SvcError;
+    use crate::rpc::Error as Errno;
+    use core::ptr::{addr_of, addr_of_mut};
+    use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    const CLOSED: u64 = u64::MAX;
+    const BUSINESS_FAULT: u64 = 9;
+    static EPOCH: AtomicU64 = AtomicU64::new(0);
+    static PUBLISHED: AtomicU64 = AtomicU64::new(0);
+    static CLOCK: AtomicU64 = AtomicU64::new(1);
+    mod cpu {
+        use super::*;
+        pub const MAX_CPUS: usize = 8;
+        pub static SLOT: AtomicUsize = AtomicUsize::new(0);
+        pub fn registered_slot() -> Option<usize> {
+            let slot = SLOT.load(Ordering::Relaxed);
+            (slot < MAX_CPUS).then_some(slot)
+        }
+    }
+    #[derive(Clone, Copy)]
+    struct Space { actor: Identity, root: u64, asid: u8 }
+    impl Space { fn root(self) -> u64 { self.root } }
+    fn now_ns() -> u64 { CLOCK.load(Ordering::Relaxed) }
+    fn is_live_epoch(epoch: u64) -> bool {
+        epoch != 0 && epoch != CLOSED && EPOCH.load(Ordering::Acquire) == epoch
+    }
+    fn fatal(reason: u64) -> ! { panic!("native fail-stop: {reason}"); }
+    mod task_services {
+        use super::*;
+        // ACTUAL_NATIVE_OWNER
+        // ACTUAL_NATIVE_ADMISSION
+        #[test]
+        fn actual_registration_activates_cpu0_and_migrates_without_cpu_authority() {
+            use owner_context::*;
+            use crate::frame_meta_v0199::Owner;
+            let first = Space { actor: Identity { id: 0x1_0000_0008, generation: 9 }, root: 0x4000, asid: 8 };
+            let second = Space { actor: Identity { id: 900, generation: 11 }, root: 0x8000, asid: 20 };
+            let first_token = register(first, Owner { slot: 27, generation: 3 }, 17).unwrap();
+            let second_token = register(second, Owner { slot: 28, generation: 4 }, 17).unwrap();
+            assert_eq!(binding(first).unwrap().frames().slot, 27);
+            assert_eq!(binding(first).unwrap().subject().id, first.actor.id);
+            assert_eq!(registered_root(first.root, u16::from(first.asid)).unwrap(), Some(binding(first).unwrap()));
+            assert_eq!(registered_root(first.root, u16::from(second.asid)), Err(SvcError::Stale));
+            assert_eq!(registered_root(0xc000, 40), Ok(None));
+            assert_eq!(registered_binding(Identity { generation: 10, ..first.actor }), Err(SvcError::Stale));
+            assert_eq!(binding(Space { root: 0xc000, ..first }), Err(SvcError::Stale));
+            assert_eq!(current(), Err(SvcError::Unauthorized));
+            PUBLISHED.store(17, Ordering::Release);
+            EPOCH.store(17, Ordering::Release);
+            assert!(!staging());
+            assert!(!ledger_context());
+            let first_guard = activate(first_token).unwrap();
+            let (owner, cpu, generation) = authorize(first.actor).unwrap();
+            assert_eq!((cpu, generation), (0, 17));
+            assert_ne!(owner.subject().generation, generation);
+            open_vm_admission(17).unwrap();
+            assert_eq!(revalidate_vm_make(first.actor), Ok(()));
+            assert_eq!(revalidate_vm_make(second.actor), Err(SvcError::Unauthorized));
+            assert!(activate(second_token).is_err());
+            assert_eq!(authorize(second.actor), Err(SvcError::Unauthorized));
+            assert_eq!(with_metadata(first.actor, 5, || {
+                assert_eq!(with_metadata(first.actor, 5, || Ok(())), Err(Errno::Again));
+                Ok(23)
+            }), Ok(23));
+            assert_eq!(with_metadata(first.actor, 5, || Err::<(), _>(Errno::Fault)), Err(Errno::Fault));
+            assert_eq!(with_metadata(first.actor, 5, || Ok(())), Ok(()));
+            assert_eq!(with_transitions(|| with_transitions(|| Ok(()))), Err(SvcError::Busy));
+            assert_eq!(with_transitions(|| Ok(())), Ok(()));
+            cpu::SLOT.store(3, Ordering::Relaxed);
+            assert_eq!(current(), Err(SvcError::Unauthorized));
+            assert!(activate(first_token).is_err(), "same owner already has a foreground on CPU0");
+            cpu::SLOT.store(0, Ordering::Relaxed);
+            drop(first_guard);
+            let second_guard = activate(second_token).unwrap();
+            assert_eq!(current().unwrap().0.subject(), second.actor);
+            assert_eq!(revalidate_vm_make(second.actor), Ok(()));
+            fence_vm_admission();
+            assert!(is_live_epoch(17), "VM gate is fenced before global epoch closes");
+            assert!(authorize(second.actor).is_ok(), "ownership alone is not permission to make");
+            assert_eq!(revalidate_vm_make(second.actor), Err(SvcError::Unauthorized));
+            EPOCH.store(CLOSED, Ordering::Release);
+            assert!(authorize(second.actor).is_ok(), "closed admission retains cleanup custody");
+            assert!(ledger_context());
+            assert_eq!(with_metadata(second.actor, 5, || Ok(())), Err(Errno::Auth));
+            drop(second_guard);
+            assert_eq!(current(), Err(SvcError::Unauthorized));
+            EPOCH.store(17, Ordering::Release);
+            cpu::SLOT.store(3, Ordering::Relaxed);
+            let migrated = activate(first_token).unwrap();
+            assert_eq!(authorize(first.actor).unwrap().1, 3);
+            assert_eq!(authorize(first.actor).unwrap().0, owner);
+            drop(migrated);
+            cpu::SLOT.store(4, Ordering::Relaxed);
+            assert!(activate(first_token).is_err(), "platform reserve CPU slots exceed this VM profile's four targets");
+            cpu::SLOT.store(2, Ordering::Relaxed);
+            assert!(!ledger_context(), "CPU2 is not implicit owner authority");
+            assert_eq!(with_metadata(first.actor, 5, || Ok(())), Err(Errno::Auth));
+        }
+    }
+}

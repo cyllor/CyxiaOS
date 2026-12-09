@@ -1,0 +1,364 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-09",
+  "timezone": "Asia/Shanghai",
+  "status": "IMPLEMENTED_BOUNDED_CHAIN_WITH_NATIVE_PASS",
+  "base_commit": "1e76faa54b43aa3c23efa5278ad3fa67566d7fab",
+  "work_branch": "work/protected-linux-process-chain-20261209",
+  "worktree_changes_not_in_base_commit": true,
+  "feature": "v0303-linux-process-trial",
+  "default_enabled": false,
+  "production_acceptance": false,
+  "formal_gate_status_changed": false,
+  "full_linux_or_browser_runtime": false,
+  "physical_hardware_execution": false,
+  "performance_stability": "NOT_ESTABLISHED",
+  "release_runtime": "FAIL_BEFORE_LINUX_ADMISSION",
+  "native_pass": {
+    "evidence_class": "AARCH64_QEMU_TCG_BOUNDED_NATIVE_RUNTIME",
+    "receipt": "native-pass/run.json",
+    "kernel": {
+      "path": "/workspace/scratch/537f26bc28f9/native-target/aarch64-unknown-none-softfloat/debug/cyxia-kernel",
+      "bytes": 26805968,
+      "sha256": "4e054ae9ab22ea4cd6504791dbba306268aa13abf70ba49ca4957c55450ee718"
+    },
+    "package": {
+      "bytes": 5304,
+      "sha256": "8e50c88760af9dac98ee666c92109d5cf37a76841eac6f4a1b377ea09ed22053"
+    },
+    "qemu": {
+      "path": "/workspace/scratch/97fbcb6fda8e/toolchain/recovery/qemu-arm-02/build/qemu-system-aarch64",
+      "bytes": 111629808,
+      "sha256": "64e1beea515c1f4e1a1b1f91e6308d2c19581d7a00ec9c1a6a1ec6959af5d0b8",
+      "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+    },
+    "report": {
+      "status": "PASS",
+      "magic": 4853007158256747313,
+      "version": 1,
+      "state": 4,
+      "task_id": 258,
+      "generation": 1,
+      "syscalls": 15,
+      "faults": 3,
+      "pending_resumes": 3,
+      "exit_code": 0,
+      "vm_live_pages": 0,
+      "reservations": 0,
+      "request_id": 8
+    },
+    "control_plane": "off",
+    "transport": {
+      "frames": 54,
+      "lost": 0,
+      "corrupt": 0,
+      "pending_bytes": 0
+    },
+    "judge_sha256": "94a5117400b88bba47806e55c56a9803ae012130efee6c730fccf8e7b9641f1e",
+    "serial_text_view": {
+      "path": "native-pass/serial.txt",
+      "trailing_blank_lines_normalized": true,
+      "sha256": "ccab0e1e733cbdb3d18e0e0109a017d7d0c52c60bf1d920074a17c9b49adfd29",
+      "original_text_sha256": "b16dd15969894f5c726685d0e474dcd198e2042226af08b5dcdaf03fee5f9a7a",
+      "original_text_in_archive": "runs/linux-native-run-06/serial.txt",
+      "raw_serial_unchanged": true
+    }
+  },
+  "host": {
+    "security_feature_on": {
+      "passed": 546,
+      "log": "logs/abi-security-feature.log"
+    },
+    "default_abi": {
+      "passed": 8,
+      "log": "logs/abi-native-default.log"
+    },
+    "process_owner": {
+      "passed": 13,
+      "negative_controls_detected": 3
+    },
+    "native_vm": {
+      "passed": 82
+    },
+    "page_tables": {
+      "passed": 48
+    },
+    "reader_python": {
+      "passed": 8
+    },
+    "final_python_wrapper_tests": {
+      "passed": 14,
+      "receipt": "host-verification.json"
+    },
+    "counts_are_not_additive": true
+  },
+  "builds": {
+    "default_native": {
+      "exit_code": 0,
+      "log": "logs/native-default-build.log"
+    },
+    "signed_native_linux_disabled_final": {
+      "exit_code": 0,
+      "log": "logs/native-signed-final.log"
+    },
+    "linux_process_dev_final": {
+      "exit_code": 0,
+      "log": "logs/native-build-06.log"
+    },
+    "linux_process_release": {
+      "exit_code": 0,
+      "log": "logs/native-release-build.log"
+    }
+  },
+  "checks": {
+    "cargo_fmt_all_check": {
+      "exit_code": 0,
+      "log": "logs/final-format.log"
+    },
+    "git_diff_check": {
+      "exit_code": 0
+    },
+    "native_manifest_sources_match": 34,
+    "ci_receipt": "ci-integration-verification.json",
+    "remote_ci": "NOT_RUN",
+    "new_workflow_native_compile_step": "STRUCTURE_VALIDATED_NOT_EXECUTED_IN_CI",
+    "browser_layout": "BLOCKED_NATIVE_RUNTIME_EXIT_2"
+  },
+  "raw_runs": [
+    {
+      "name": "linux-native-run-01",
+      "status": "FAIL",
+      "interpretation": "QMP Unix socket refused by host; no guest execution evidence. Original early runner guest_execution flag is not accepted as evidence.",
+      "receipt": {
+        "bytes": 3402,
+        "sha256": "73d11cc7bd6fd5316bbf901547cfd30cf061d1bcd5521c06d4ccf3f0a13284a5"
+      },
+      "kernel_sha256": "dc8be4730fa3bac28f327ddc9996078d7e70ebba539b851edaaf93bd6cbb46d2",
+      "report": null,
+      "diagnostic": null
+    },
+    {
+      "name": "linux-native-run-02",
+      "status": "FAIL",
+      "interpretation": "EL0 assertion phase 9: PROT_NONE first-fit selected immutable guard; fixture v2 selects a valid nonfixed hint.",
+      "receipt": {
+        "bytes": 3420,
+        "sha256": "f96f9b9e37abdcddc80824b977181ca0eb236091176eb8ff90797e9be2794bae"
+      },
+      "kernel_sha256": "dc8be4730fa3bac28f327ddc9996078d7e70ebba539b851edaaf93bd6cbb46d2",
+      "report": null,
+      "diagnostic": null
+    },
+    {
+      "name": "linux-native-run-03",
+      "status": "FAIL",
+      "interpretation": "Kernel conservative closure 125 after syscall 11/request 5; exact cause not captured. Original phase-125 text is incorrect.",
+      "receipt": {
+        "bytes": 3706,
+        "sha256": "39ab74aa9fa0c42f67a6a44428c1ec3ad2b0bdb530daeb0a871be49102dae924"
+      },
+      "kernel_sha256": "e5132fcafcbf1e1dc3091fe17790b7a6780cac512d671846cfb2565130ad5636",
+      "report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 11,
+        "faults": 1,
+        "pending_resumes": 4,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 5
+      },
+      "diagnostic": null
+    },
+    {
+      "name": "linux-native-run-04",
+      "status": "FAIL",
+      "interpretation": "Startup signed resident budget failure and SECURE_DEGRADED before Linux registration.",
+      "receipt": {
+        "bytes": 3954,
+        "sha256": "4d8336c5e3f1c7b4bd5a02fed717eb7330e9261d90b43d7fd49fd6eae77919ef"
+      },
+      "kernel_sha256": "d025cb73b13a5d3b3c302d1982712d523a35d1e2f2f8ec26eadd04f092092482",
+      "report": {
+        "magic": 0,
+        "version": 0,
+        "state": 0,
+        "task_id": 0,
+        "generation": 0,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "diagnostic": {
+        "vm_stage": 0,
+        "vm_result": 0,
+        "reserved_ns": 0,
+        "actual_ns": 0,
+        "finished_ns": 0,
+        "settled": 0
+      }
+    },
+    {
+      "name": "linux-native-run-05",
+      "status": "FAIL",
+      "interpretation": "D01 actual CPU 2473678 ns exceeded reserved 2000000 ns; conservative closure, cleanup completed. Last VM result can belong to an earlier turn.",
+      "receipt": {
+        "bytes": 3974,
+        "sha256": "9fe93f69409685bd0dec1ffea9f345851631444fc5b9b189adebfd1c8d87423d"
+      },
+      "kernel_sha256": "d025cb73b13a5d3b3c302d1982712d523a35d1e2f2f8ec26eadd04f092092482",
+      "report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 8,
+        "faults": 0,
+        "pending_resumes": 3,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 2
+      },
+      "diagnostic": {
+        "vm_stage": 2,
+        "vm_result": -11,
+        "reserved_ns": 2000000,
+        "actual_ns": 2473678,
+        "finished_ns": 13591119936,
+        "settled": 2
+      }
+    },
+    {
+      "name": "linux-native-run-06",
+      "status": "PASS",
+      "interpretation": "Bounded protected Linux process runtime PASS; natural continuation and exit cleanup observed.",
+      "receipt": {
+        "bytes": 4283,
+        "sha256": "bb67883f0c85d0b216223a95c37f5859d3d18dae4768a415785f3b8d5e7feae3"
+      },
+      "kernel_sha256": "4e054ae9ab22ea4cd6504791dbba306268aa13abf70ba49ca4957c55450ee718",
+      "report": {
+        "status": "PASS",
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 15,
+        "faults": 3,
+        "pending_resumes": 3,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 8
+      },
+      "diagnostic": {
+        "vm_stage": 1,
+        "vm_result": 1,
+        "reserved_ns": 2000000,
+        "actual_ns": 130420,
+        "finished_ns": 13739638672,
+        "settled": 1,
+        "setup_ns": 47157,
+        "before_settle_ns": 129349,
+        "continued": 0
+      }
+    },
+    {
+      "name": "linux-native-release-run-01",
+      "status": "FAIL",
+      "interpretation": "Release build succeeded; startup actual CPU 8313636 ns exceeded 8000000 ns before Linux admission.",
+      "receipt": {
+        "bytes": 4021,
+        "sha256": "7145a68c811785eeb1add534d399d7fc22f7d822d1f21f081e41579ded9ed566"
+      },
+      "kernel_sha256": "40c63d2d879689a235407635cc57a4bf2af4c1824d2156ba15e1edb221d87cb1",
+      "report": {
+        "magic": 0,
+        "version": 0,
+        "state": 0,
+        "task_id": 0,
+        "generation": 0,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "diagnostic": {
+        "vm_stage": 0,
+        "vm_result": 0,
+        "reserved_ns": 0,
+        "actual_ns": 0,
+        "finished_ns": 0,
+        "settled": 0,
+        "setup_ns": 0,
+        "before_settle_ns": 0,
+        "continued": 0
+      }
+    }
+  ],
+  "modified_code_and_ci_sha256": {
+    ".github/workflows/chromium-port-foundation.yml": "681983fc61a5de3a50c79435db0f849a0ecb25e963fbe47d74675e16b4cb068e",
+    "crates/kernel-core/Cargo.toml": "0c797dd4b2e73b22ce4c96f244b8919da1a0ad54dbdb6bb8888f2ec6b1e3770d",
+    "crates/kernel-core/src/security/linux_process.rs": "21e33fa7988c4d28383296ba3088074a4c5f8b3b3016e660f27cec5bc6b13b15",
+    "crates/kernel-core/src/security/linux_vm.rs": "6069574557be17b72323842c49adf71dbd8f4b63faf3d28eccee0134f7864712",
+    "crates/kernel-core/src/security/mod.rs": "32f6ed6e979db0dbd740be47703f82fc83cb801e02bc256c59ecb11b5b20b03f",
+    "crates/kernel-core/src/security/startup_catalog_v0199.rs": "68093fd6e54ff23605deefd8ac7991e2d2dbfc613902a7f3ae95ddb358b2aeb6",
+    "crates/kernel-core/src/security/startup_catalog_v0199/linux_process.rs": "2c48101e0595b2ba67250318bbf708545c803b4f280efe84f65d26bb79ce24b1",
+    "crates/kernel-core/src/security/startup_catalog_v0199/linux_process_tests.rs": "11342985527af370cf6cdd410610593c264a94945cc211a9b07b38198395416c",
+    "crates/kernel-core/src/security/syscall_binding.rs": "b34c1e6659da8c3a89d004c99c9978da63b79e91d4528fc4e7fd2d4ebcbc0335",
+    "crates/kernel-core/src/security/syscall_binding/tests.rs": "83dbbad6b85fe0adcaab3c5cf3e83830fecebe27d6022ce1005cd119f34b85e8",
+    "kernel/Cargo.toml": "0991ccd3270485b3741a6595f92742061009e3d897b0e6f21b56fbf159af7f95",
+    "kernel/build/business_package.rs": "d980bfeda2ba3296825523d7e2ecbe00f042ef38b4245c07378c9e3be509c49c",
+    "kernel/src/arch/aarch64/production/signed_business.rs": "79468d7d39d92980086aef91759414f9734179bd13dca64be38b309e19ae0805",
+    "kernel/src/arch/aarch64/production/signed_business/file_owner.rs": "29dfaf0f10128e271336ba5d2fb34808a013ee118e52a0b9d8296b2387c038c7",
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": "acac59754ba809ac9a481daf450fb94318922db83f6633435f89ae62638fcfcd",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": "eacea2cd985a515c5ca2dfe5f2577cf6cd2e63e96e9b99ec0e36e98bf1f0e3af",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "a1c84b0c7b91e258c225e110942627af506f006e5f1debea1c7f639a85d904c0",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs": "98f014266e319d5b2ff8e9552786bf97aee33c027b3616af3cc2e2082f8105bc",
+    "kernel/src/arch/aarch64/production/signed_resident.rs": "242652c802578cbac2bd03f3fa97b031166785c27731267e748212fa8d766531",
+    "kernel/src/arch/aarch64/production/startup_catalog.rs": "df354f0f7aed0ccc6e1c2f13ea0c727123c5cefc8fc6abbccaeb906cafc8d350",
+    "ports/chromium/sandbox_profiles.json": "07d059921e9a1fad4be408da9af983f9fd2b5ed43fa30af7628070ab49b5e96f",
+    "ports/chromium/upstream.lock.json": "1f0e6945e7e5e77aa3678eebeb2328f369f9fb68fb953088c4dfec39a25a12ff",
+    "tests/host/chromium_page_tables_harness.rs.in": "d9228c1f30eab7efd5393e22360bc76d589908566bb752c1177911b666acd239",
+    "tests/host/linux_process_owner_harness.rs.in": "9fcdb91ad74f5562ef52e0647be40a492c4ba19cd83cfb0fcb523afce2c73e81",
+    "tests/host/test_chromium_native_vm.py": "50e752d66dfc3dfda30aec65a3ebe6e005e58e24f3ff0635fdbcf4ab41371d04",
+    "tests/host/test_chromium_page_tables.py": "cf41096b7d1fac137198ab9dec6435ad5575a433b6689480b8091154695dca7d",
+    "tests/host/test_linux_process_fixture.py": "2e02cb787318fbe39dd1d3fcd8e8cad2d0ada3e8d4823c672e6d165858233e99",
+    "tests/host/test_linux_process_owner.py": "b44bf9b9bb6290758897ce7e2c8828319cfdf0e4b1a892c749a3a1455a658cae",
+    "tools/fixtures/v0303-linux-process.S": "dfd1a528e649ffc0146673a86269e5d57da91db67a6e9dca81d2f094f1a66d54",
+    "tools/v0303_linux_process_fixture.py": "94a5117400b88bba47806e55c56a9803ae012130efee6c730fccf8e7b9641f1e"
+  },
+  "raw_archive": {
+    "path": "raw-evidence.zip",
+    "bytes": 1043317,
+    "sha256": "41eeb0da61b1f2baed46250160ce2d973de35ed3647b3d9d4412c1d7759ba96d",
+    "members": 263,
+    "embedded_sha256_manifest": "MANIFEST.json",
+    "excluded": [
+      "guest disks",
+      "QEMU executable",
+      "kernel executable",
+      "host harness executables"
+    ]
+  },
+  "limitations": [
+    "Static self-relative single-thread AArch64 trial ELF only; no libc/interpreter/threads/fork/exec/files/network/browser acceptance.",
+    "Inherited bounded CPU2 owner and browser-trial geometry; not generic Linux address-selection or process migration.",
+    "Fixed image/stack/root arenas stay pinned; zero counters cover dynamic VM and pending obligations.",
+    "QEMU timing overrun cause breakdown and stable repeated execution remain unproven."
+  ]
+}

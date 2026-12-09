@@ -1,26 +1,19 @@
-//! Bounded AArch64 Linux anonymous-VM candidate, not process authorization.
+//! Bounded AArch64 Linux VM candidate, not process or object authorization.
 //!
 //! The protected process binding must select Linux before calling this decoder.
-//! The production binding still has no Linux loader/enrollment constructor.
+//! The separately signed Linux-process trial may install that binding only
+//! through its native loader/registration owner; default builds do not enroll it.
 //! A validated call grants no native capability, physical page or executable
 //! mapping: the native VM owner rechecks its space, admission and budgets.
-//! This slice accepts private anonymous mappings and declines file/shared,
-//! destructive MAP_FIXED and executable mappings. The owner controls which
-//! protection changes can be completed with real PTE/TLB evidence.
+//! Anonymous/private, anonymous/shared and descriptor-backed requests retain
+//! distinct backing information. Descriptors are lookup keys, never native
+//! capabilities. The native owner resolves only explicitly imported snapshots
+//! and shared objects, and controls real PTE/TLB completion. Destructive
+//! MAP_FIXED, unlisted flags and executable mappings remain unsupported.
 //!
-//! Flag classification follows the frozen Linux mmap(2) contract rather than a
-//! native "reject every unknown bit" rule: MAP_SHARED and MAP_PRIVATE legally
-//! ignore unknown bits, while MAP_SHARED_VALIDATE must refuse them with
-//! EOPNOTSUPP. Uniform rejection would break working frozen-runtime programs
-//! (for example glibc thread stacks carry MAP_STACK). Known bits that change
-//! mapping semantics this slice cannot honor (MAP_GROWSDOWN/MAP_HUGETLB/
-//! MAP_SYNC) still fail closed instead of being silently dropped.
-//!
-//! `FileExtent` models the file/truncation boundary (partial final page is
-//! zero-filled, wholly-beyond-EOF pages fault) and `CowPromises` keeps shared
-//! physical pages counted once while potential private-write commitments are
-//! accounted separately. Both are bounded contracts for the file/fork owners;
-//! neither grants a mapping, a physical page or executable authority here.
+//! LAC flag classification, FileExtent and CowPromises are separate bounded
+//! contracts retained for later runtime integration. They do not widen this
+//! trial decoder, replace the native backing owner or install execution rights.
 
 use core::ops::Range;
 
@@ -61,9 +54,9 @@ const KNOWN_FLAGS: u64 = MAP_SHARED_VALIDATE
     | MAP_HUGETLB
     | MAP_SYNC
     | MAP_FIXED_NOREPLACE;
-/// Known bits whose semantics this anonymous slice cannot honor. They fail
-/// closed rather than being ignored, so a huge-page/growsdown/sync request is
-/// never silently served with ordinary pages.
+/// Known bits whose semantics this candidate contract cannot honor. They fail
+/// closed rather than being ignored, so classification never treats a
+/// huge-page/growsdown/sync request as ordinary pages.
 const UNSUPPORTED_SEMANTIC: u64 = MAP_GROWSDOWN | MAP_HUGETLB | MAP_SYNC;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -116,10 +109,10 @@ impl Protection {
     }
 }
 
-/// Linux-accurate classification of mmap type/flag bits. Only
-/// `PrivateAnonymous` is servable by this slice; the other classes are real
-/// Linux requests this candidate declines fail-closed, and `classify_map_flags`
-/// reports the distinct unknown-bit refusal for MAP_SHARED_VALIDATE.
+/// LAC candidate classification of Linux mmap type/flag bits. This is a
+/// contract helper, not the process-trial decoder admission policy. The native
+/// trial below retains its narrower explicitly listed flags; the helper alone
+/// does not admit a mapping or enable a RuntimeBundle.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MapClass {
     PrivateAnonymous { fixed_noreplace: bool },
@@ -167,6 +160,16 @@ pub fn classify_map_flags(flags: u64) -> Result<MapClass, Error> {
     }
 }
 
+/// Backing selection from untrusted registers. It carries no native authority.
+/// File identity, rights, current authorization and bytes are resolved only
+/// from the protected process owner's imported descriptor table.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Backing {
+    Anonymous,
+    AnonymousShared,
+    File { fd: u32, offset: u64, shared: bool },
+}
+
 /// Normalized request data, not an admitted operation or replay key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Call {
@@ -175,6 +178,7 @@ pub enum Call {
         length: u64,
         protection: Protection,
         fixed_noreplace: bool,
+        backing: Backing,
     },
     Munmap {
         address: u64,
@@ -215,20 +219,45 @@ pub fn decode_aarch64(esr: u64, regs: &[u64; 31]) -> Result<Call, Error> {
     }
     match regs[8] {
         MMAP => {
-            let fixed_noreplace = match classify_map_flags(regs[3])? {
-                MapClass::PrivateAnonymous { fixed_noreplace } => fixed_noreplace,
-                // File-backed private and shared mappings are real Linux
-                // requests this anonymous slice declines fail-closed.
-                _ => return Err(Error::NotSupported),
-            };
-            // This anonymous slice has no file offset responsibility.
-            if regs[5] != 0 {
-                return Err(Error::Invalid);
+            let flags = regs[3];
+            let kind = flags & 0xf;
+            if !matches!(kind, MAP_PRIVATE | MAP_SHARED)
+                || flags & !(MAP_SHARED | MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE) != 0
+            {
+                return Err(Error::NotSupported);
             }
+            let fixed_noreplace = flags & MAP_FIXED_NOREPLACE != 0;
             if fixed_noreplace && (regs[0] == 0 || !regs[0].is_multiple_of(PAGE_BYTES)) {
                 return Err(Error::Invalid);
             }
             let length = rounded(regs[1])?;
+            let backing = if flags & MAP_ANONYMOUS != 0 {
+                // Anonymous fd is ignored; no object is looked up. Keep the
+                // bounded profile's explicit zero-offset contract.
+                if regs[5] != 0 {
+                    return Err(Error::Invalid);
+                }
+                if kind == MAP_SHARED {
+                    Backing::AnonymousShared
+                } else {
+                    Backing::Anonymous
+                }
+            } else {
+                let offset = regs[5];
+                if regs[4] > i32::MAX as u64
+                    || !offset.is_multiple_of(PAGE_BYTES)
+                    || offset
+                        .checked_add(length)
+                        .is_none_or(|end| end > i64::MAX as u64)
+                {
+                    return Err(Error::Invalid);
+                }
+                Backing::File {
+                    fd: regs[4] as u32,
+                    offset,
+                    shared: kind == MAP_SHARED,
+                }
+            };
             let hint = regs[0] & !(PAGE_BYTES - 1);
             if fixed_noreplace {
                 hint.checked_add(length).ok_or(Error::Invalid)?;
@@ -238,6 +267,7 @@ pub fn decode_aarch64(esr: u64, regs: &[u64; 31]) -> Result<Call, Error> {
                 length,
                 protection: Protection::parse(regs[2])?,
                 fixed_noreplace,
+                backing,
             })
         }
         MUNMAP => Ok(Call::Munmap {
@@ -601,6 +631,25 @@ impl<const N: usize> Permissions<N> {
             .find_map(|span| (span.start <= page && page < span.end).then_some(span.protection))
     }
 
+    /// Strongest permission of the remaining live extents. The owner answers
+    /// whether each relative interval intersects any live reservation run.
+    /// Work is bounded by N, even for a very large sparse virtual range.
+    pub fn aggregate_in(&self, mut live: impl FnMut(Range<u64>) -> bool) -> Protection {
+        let mut aggregate = Protection::None;
+        for span in self.spans.iter().flatten() {
+            if !live(span.start..span.end) {
+                continue;
+            }
+            if span.protection.writable() {
+                return Protection::ReadWrite;
+            }
+            if span.protection.readable() {
+                aggregate = Protection::Read;
+            }
+        }
+        aggregate
+    }
+
     pub fn changed(&self, range: Range<u64>, protection: Protection) -> Result<Self, Error> {
         if range.start >= range.end || range.end > self.pages {
             return Err(Error::Invalid);
@@ -655,6 +704,34 @@ impl<const N: usize> Permissions<N> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn aggregate_permissions_scan_live_intervals_not_virtual_pages() {
+        let huge = 1 << 36;
+        let permissions = Permissions::<8>::new(huge, Protection::None)
+            .unwrap()
+            .changed(4..8, Protection::ReadWrite)
+            .unwrap()
+            .changed(huge - 1..huge, Protection::Read)
+            .unwrap();
+        let mut calls = 0;
+        assert_eq!(
+            permissions.aggregate_in(|range| {
+                calls += 1;
+                range.end > 8
+            }),
+            Protection::Read
+        );
+        assert!(calls <= 8);
+        assert_eq!(permissions.aggregate_in(|_| true), Protection::ReadWrite);
+        assert_eq!(permissions.aggregate_in(|_| false), Protection::None);
+        // A live suffix intersects the writable span even if its first page
+        // has already been unmapped. It must still prevent write sealing.
+        assert_eq!(
+            permissions.aggregate_in(|range| range.start < 8 && 7 < range.end),
+            Protection::ReadWrite
+        );
+    }
+
     fn mmap() -> [u64; 31] {
         let mut regs = [0; 31];
         regs[1] = PAGE_BYTES;
@@ -695,8 +772,50 @@ mod tests {
                 length: 2 * PAGE_BYTES,
                 protection: Protection::ReadWrite,
                 fixed_noreplace: false,
+                backing: Backing::Anonymous,
             })
         );
+    }
+
+    #[test]
+    fn file_private_and_shared_requests_reach_the_native_object_gate() {
+        for flags in [1, MAP_PRIVATE] {
+            let mut regs = mmap();
+            regs[3] = flags;
+            regs[4] = 7;
+            regs[5] = 2 * PAGE_BYTES;
+            assert!(matches!(decode_aarch64(SVC64, &regs), Ok(Call::Mmap {
+                backing: Backing::File { fd: 7, offset, shared }, ..
+            }) if offset == 2 * PAGE_BYTES && shared == (flags == MAP_SHARED)));
+        }
+    }
+
+    #[test]
+    fn anonymous_shared_is_a_distinct_native_object_request() {
+        let mut regs = mmap();
+        regs[3] = 1 | MAP_ANONYMOUS;
+        assert!(matches!(
+            decode_aarch64(SVC64, &regs),
+            Ok(Call::Mmap {
+                backing: Backing::AnonymousShared,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn file_descriptor_and_offset_width_are_not_capability_casts() {
+        let mut regs = mmap();
+        regs[3] = MAP_PRIVATE;
+        for fd in [u64::MAX, (i32::MAX as u64) + 1, (1u64 << 32) + 7] {
+            regs[4] = fd;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Invalid));
+        }
+        regs[4] = 7;
+        for offset in [1, PAGE_BYTES - 1, 1u64 << 63, u64::MAX - PAGE_BYTES + 1] {
+            regs[5] = offset;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Invalid));
+        }
     }
 
     #[test]
@@ -718,7 +837,7 @@ mod tests {
     }
 
     #[test]
-    fn no_execute_or_shared_authority_from_linux_flags() {
+    fn no_execute_or_unlisted_semantics_from_linux_flags() {
         let mut regs = mmap();
         for protection in [4, 5, 6, 7] {
             regs[2] = protection;
@@ -727,9 +846,7 @@ mod tests {
         regs[2] = 8;
         assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Invalid));
         regs[2] = 3;
-        // 0x21 shared-anon, 0x23 shared-validate-anon, 0x32 destructive fixed,
-        // 2 file-private, u64::MAX is shared-validate with unknown bits.
-        for flags in [0x21, 0x23, 0x32, 2, u64::MAX] {
+        for flags in [0, 0x23, 0x32, 3, 0x22 | (1 << 14), u64::MAX] {
             regs[3] = flags;
             assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
         }
@@ -846,36 +963,54 @@ mod tests {
     }
 
     #[test]
-    fn file_backed_private_mappings_are_declined() {
+    fn file_mapping_noreplace_preserves_backing_request() {
         let mut regs = mmap();
-        // MAP_PRIVATE without MAP_ANONYMOUS is a file-backed request even when
-        // the offset is zero; the fd integer is never resolved as a capability.
-        regs[3] = MAP_PRIVATE;
-        for offset in [0, PAGE_BYTES] {
-            regs[5] = offset;
-            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
-        }
-        // MAP_FIXED_NOREPLACE does not turn a file mapping into anonymous.
-        regs[3] = MAP_PRIVATE | MAP_FIXED_NOREPLACE;
+        regs[4] = 7;
         regs[0] = 0x2000;
-        regs[5] = 0;
-        assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
+        // File mappings now reach the native object gate. NOREPLACE must not
+        // turn their descriptor/offset responsibility into anonymous backing.
+        // Decoding still grants neither a capability nor a physical page.
+        for fixed_noreplace in [false, true] {
+            regs[3] = MAP_PRIVATE
+                | if fixed_noreplace {
+                    MAP_FIXED_NOREPLACE
+                } else {
+                    0
+                };
+            for offset in [0, PAGE_BYTES] {
+                regs[5] = offset;
+                assert!(matches!(
+                    decode_aarch64(SVC64, &regs),
+                    Ok(Call::Mmap {
+                        backing: Backing::File {
+                            fd: 7,
+                            offset: actual,
+                            shared: false,
+                        },
+                        fixed_noreplace: actual_fixed,
+                        ..
+                    }) if actual == offset && actual_fixed == fixed_noreplace
+                ));
+            }
+        }
     }
 
     #[test]
-    fn shared_and_shared_validate_mappings_are_declined() {
+    fn shared_validate_mappings_are_declined() {
         let mut regs = mmap();
-        for type_bits in [MAP_SHARED, MAP_SHARED_VALIDATE] {
-            for anon in [0, MAP_ANONYMOUS] {
-                regs[3] = type_bits | anon;
-                assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
-            }
+        const MAP_SHARED_VALIDATE: u64 = 3;
+        // MAP_SHARED has a bounded native object path; SHARED_VALIDATE is a
+        // separate, unsupported flag contract and must still be refused.
+        for anon in [0, MAP_ANONYMOUS] {
+            regs[3] = MAP_SHARED_VALIDATE | anon;
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
         }
     }
 
     #[test]
     fn destructive_map_fixed_is_declined() {
         let mut regs = mmap();
+        const MAP_FIXED: u64 = 0x10;
         regs[0] = 0x2000;
         // Destructive MAP_FIXED is refused even with private anonymous flags;
         // OR-ing MAP_FIXED_NOREPLACE does not make the pair non-destructive.
@@ -911,36 +1046,6 @@ mod tests {
             assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Permission));
         }
     }
-
-    #[test]
-    fn private_anonymous_ignores_unknown_and_hint_bits_like_linux() {
-        // glibc thread stacks carry MAP_STACK; malloc may carry MAP_NORESERVE.
-        // Linux ignores unknown bits for MAP_PRIVATE, so these must decode.
-        for hint in [
-            MAP_STACK,
-            MAP_NORESERVE,
-            MAP_POPULATE,
-            MAP_NONBLOCK,
-            MAP_DENYWRITE,
-            MAP_EXECUTABLE,
-            1 << 40,
-            1 << 63,
-        ] {
-            let mut regs = mmap();
-            regs[3] = MAP_PRIVATE | MAP_ANONYMOUS | hint;
-            assert!(
-                matches!(
-                    decode_aarch64(SVC64, &regs),
-                    Ok(Call::Mmap {
-                        fixed_noreplace: false,
-                        ..
-                    })
-                ),
-                "private anonymous hint {hint:#x} must be ignored, not refused"
-            );
-        }
-    }
-
     #[test]
     fn shared_validate_unknown_bits_refuse_but_shared_ignores_them() {
         // The W06/W07 counterexample: the two shared types treat unknown bits
@@ -1129,5 +1234,42 @@ mod tests {
         assert_eq!(cow.share(7, 1, 0), Err(Error::Invalid));
         assert_eq!(cow.promise(0, 7, 1, 1), Err(Error::Invalid));
         assert_eq!(cow.promise(100, 9, 1, 1), Err(Error::Invalid));
+    }
+
+    #[test]
+    fn candidate_classification_does_not_widen_process_trial_flags() {
+        for hint in [
+            MAP_STACK,
+            MAP_NORESERVE,
+            MAP_POPULATE,
+            MAP_NONBLOCK,
+            MAP_DENYWRITE,
+            MAP_EXECUTABLE,
+            1 << 40,
+            1 << 63,
+        ] {
+            let flags = MAP_PRIVATE | MAP_ANONYMOUS | hint;
+            assert_eq!(
+                classify_map_flags(flags),
+                Ok(MapClass::PrivateAnonymous {
+                    fixed_noreplace: false
+                })
+            );
+            let mut regs = mmap();
+            regs[3] = flags;
+            // Candidate classification is not runtime admission. Preserve the
+            // separately bounded process trial's tested flag/Backing contract.
+            assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
+        }
+    }
+
+    #[test]
+    fn candidate_classification_rejects_destructive_fixed() {
+        for flags in [
+            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
+            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_FIXED_NOREPLACE,
+        ] {
+            assert_eq!(classify_map_flags(flags), Err(Error::NotSupported));
+        }
     }
 }

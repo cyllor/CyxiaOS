@@ -1,0 +1,538 @@
+#!/usr/bin/env python3
+"""Prepare and verify an isolated, signed native Linux-process trial.
+
+Only the repository's public RFC 8032 test key is used. This tool creates a
+separate disposable catalog and genesis volume; it does not repurpose the
+compile-only Chromium fixture or authorize a production deployment. Native
+execution is recorded only by ``run``, using a real kernel ELF and QEMU.
+"""
+
+import argparse
+import base64
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+import time
+
+from elf64 import decode, require, symbol
+from package_v020_file_volume import prepare as prepare_volume
+from test_v020_signed_scratch_vector import LABEL, sign_scratch_fixture, unsigned_bytes
+from verify_ed25519 import signature as verify_signature
+import v020_g1_genesis as genesis
+import v020_task_vm_fixture as native_fixture
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = "aarch64-unknown-none-softfloat"
+FEATURE = "v0303-linux-process-trial"
+PUBLIC_KEY = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+UUID = bytes.fromhex("d15669e6dc8c470a9c047b10ebcbd37e")
+LINUX_LABEL = b"CYX/STARTUP-LINUX-PROCESS-TRIAL/v1"
+REPORT_MAGIC = 0x4359584C50524331
+REPORT_SYMBOL = "V0303_LINUX_PROCESS_REPORT"
+REPORT_FIELDS = ("magic", "version", "state", "task_id", "generation", "syscalls",
+                 "faults", "pending_resumes", "exit_code", "vm_live_pages",
+                 "reservations", "request_id")
+REPORT_BYTES = 8 * len(REPORT_FIELDS)
+ASSERTION_PHASES = 38
+# Independent expectation for the signed success path, excluding the failure
+# handler's exit. Parser refusals are mmap phases 5/6 and mprotect phase 13.
+SUCCESS_SVCS = (64, 80, 233, 222, 222, 222, 226, 226, 226, 226, 226,
+                215, 215, 222, 215, 222, 215, 222, 222, 215, 222, 215,
+                222, 222, 215, 222, 93)
+VM_REQUESTS = 20
+# First touches of new mappings, not unique physical frames: FD4's two aliases
+# each fault once per page, while their shared object owns only two frames.
+NECESSARY_FAULTS_BY_PHASE = {9: 1, 17: 1, 20: 1, 23: 1, 25: 1, 28: 1,
+                            31: 2, 33: 2, 37: 1}
+
+
+def validate_svc_sequence(code):
+    """Check actual AArch64 MOVZ x8 / SVC encoding in the success symbol.
+
+    This verifies the compiled workload's declared calls; it is not guest
+    execution or evidence that the kernel accepted any request.
+    """
+    require(code and len(code) % 4 == 0, "invalid fixture instruction extent")
+    words = struct.unpack("<" + "I" * (len(code) // 4), code)
+    calls = []
+    for index, word in enumerate(words):
+        if word != 0xD4000001:  # SVC #0
+            continue
+        require(index > 0 and words[index - 1] & 0xFFE0001F == 0xD2800008,
+                "fixture SVC must use its immediately preceding MOVZ x8")
+        calls.append((words[index - 1] >> 5) & 0xFFFF)
+    require(tuple(calls) == SUCCESS_SVCS, "compiled fixture syscall sequence changed")
+    return calls
+
+
+def workload_contract(raw, parsed):
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    start = symbol(raw, "_start", loads)
+    require(start["va"] == parsed["entry"] and start["size"] > 0,
+            "fixture success-path symbol is missing or empty")
+    load = next(segment for segment in loads if segment["va"] <= start["va"]
+                and start["va"] + start["size"] <= segment["va"] + segment["size"])
+    offset = load["offset"] + start["va"] - load["va"]
+    code = raw[offset:offset + start["size"]]
+    calls = validate_svc_sequence(code)
+    words = struct.unpack("<" + "I" * (len(code) // 4), code)
+    phases = [(word >> 5) & 0xFFFF for word in words
+              if word & 0xFFE0001F == 0xD2800013]  # MOVZ x19
+    require(phases == list(range(1, ASSERTION_PHASES + 1)),
+            "compiled fixture assertion phase sequence changed")
+    end = parsed["section_offset"] + parsed["section_size"] * parsed["section_count"]
+    require(end == len(raw) and len(raw) > 4096 and len(raw) % 4096 != 0,
+            "fixture tail test requires a nonempty partial final page ending at section-table EOF")
+    return {"syscalls": len(calls), "vm_requests": VM_REQUESTS,
+            "necessary_mapping_faults": sum(NECESSARY_FAULTS_BY_PHASE.values()),
+            "necessary_faults_by_phase": NECESSARY_FAULTS_BY_PHASE,
+            "fault_counter_semantics": "handled traps including Busy retries; minimum is exact distinct first touches",
+            "assertion_phases": phases, "compiled_success_svc_numbers": calls,
+            "compiled_success_sha256": sha256(code).hexdigest(),
+            "peak_sparse_mappings": 5, "stable_reservations": 9,
+            "peak_committed_including_owned": 5, "exit_live_mapping_pages": 4,
+            "exit_backings": ["file-private", "shared-object", "anonymous"],
+            "file_bytes": len(raw), "tail_file_offset": len(raw) & ~4095,
+            "tail_zero_from": len(raw) % 4096, "whole_page_past_eof_accessed": False}
+
+
+def identity(path):
+    digest = sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"bytes": path.stat().st_size, "sha256": digest.hexdigest()}
+
+
+def canonical_rules():
+    """One ordinary D01 rule, independently encoded in frozen RuleProfile v2."""
+    header = struct.pack("<IHHQIIQ", 0x43595255, 2, 32, 1, 1, 80, 0)
+    entry = struct.pack("<IHHQHHHHII", 1, 1, 1, 0x100, 0, 0, 2, 0, 48, 0)
+    return header + entry + struct.pack("<HHIHHI", 2, 0, 0, 4, 1, 0)
+
+
+def canonical_security(rustc, rule_hash, scratch):
+    """Use the actual immutable profile producer, including its validation.
+
+    No hand-copied quota bytes or relaxed parser is used. cfg(test) exposes the
+    existing fixture constructor; this small host helper does not run a guest.
+    """
+    core = ROOT / "crates/kernel-core/src/security"
+    profile = core / "startup_catalog_v0199/profile.rs"
+    tls = core / "network/tls_deadline.rs"
+    helper = scratch / "security_profile.rs"
+    helper.write_text(f"""
+#![allow(dead_code, unused_imports)]
+mod security {{
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Error {{ Invalid, Conflict }}
+    pub mod network {{
+        #[path = {json.dumps(str(tls))}]
+        pub mod tls_deadline;
+    }}
+    #[path = {json.dumps(str(profile))}]
+    mod profile;
+    pub fn encoded() -> [u8; 256] {{
+        let hash = {list(rule_hash)!r};
+        let wire = profile::fixture(1, hash);
+        assert_eq!(profile::generation(&wire, &hash), Ok(1));
+        wire
+    }}
+}}
+fn main() {{
+    use std::io::Write;
+    std::io::stdout().write_all(&security::encoded()).unwrap();
+}}
+""", encoding="utf-8")
+    binary = scratch / "security-profile"
+    compiled = subprocess.run([str(rustc), "--edition=2024", "--cfg", "test", str(helper),
+                               "-o", str(binary)], capture_output=True, text=True, timeout=90)
+    require(compiled.returncode == 0, "canonical SecurityProfile producer: " + compiled.stderr)
+    wire = subprocess.check_output([str(binary)], timeout=10)
+    require(len(wire) == 256 and wire[16:48] == rule_hash, "invalid canonical SecurityProfile")
+    return wire
+
+
+def compile_linux(clang, linker, output):
+    source = ROOT / "tools/fixtures/v0303-linux-process.S"
+    with tempfile.TemporaryDirectory(prefix="cyx-linux-elf-") as directory:
+        scratch = Path(directory)
+        obj, script = scratch / "linux.o", scratch / "linux.ld"
+        script.write_text(native_fixture.LINKER, encoding="ascii")
+        commands = [
+            [str(clang), "--target=aarch64-none-elf", "-c", str(source), "-o", str(obj)],
+            [str(linker), "-flavor", "gnu", "-m", "aarch64elf", "-pie", "-z",
+             "max-page-size=4096", "-T", str(script), str(obj), "-o", str(output)],
+        ]
+        for command in commands:
+            subprocess.run(command, check=True, capture_output=True, text=True, timeout=60)
+    raw = output.read_bytes()
+    parsed = decode(raw)
+    require((parsed["kind"], parsed["machine"], parsed["entry"]) == (3, 183, 4096)
+            and len(parsed["segments"]) == 1, "Linux fixture must be a static AArch64 PIE")
+    load = parsed["segments"][0]
+    require((load["type"], load["flags"], load["align"]) == (1, 5, 4096)
+            and 0 < load["mem"] and load["va"] + load["mem"] <= 65536,
+            "Linux fixture image exceeds the bounded executable layout")
+    return parsed, commands, workload_contract(raw, parsed)
+
+
+def prepare(output, clang, rustc):
+    output, clang, rustc = output.absolute(), clang.absolute(), rustc.absolute()
+    require(clang.is_file() and os.access(clang, os.X_OK), "clang is not executable")
+    require(rustc.is_file() and os.access(rustc, os.X_OK), "rustc is not executable")
+    require(shutil.which("openssl") is not None, "OpenSSL is required for test signing")
+    output.mkdir()  # Never replace an existing catalog or evidence directory.
+    catalog = output / "catalog"
+    catalog.mkdir()
+    (output / "bootstrap-public.bin").write_bytes(PUBLIC_KEY)
+    (catalog / "offline-ed25519-pubkey.bin").write_bytes(PUBLIC_KEY)
+    proofs = []
+    previous = {name: os.environ.get(name) for name in ("RUSTC", "CYXIA_CC")}
+    os.environ.update(RUSTC=str(rustc), CYXIA_CC=str(clang))
+    try:
+        linker = native_fixture.toolchain_bin() / "rust-lld"
+        with tempfile.TemporaryDirectory(prefix="cyx-linux-sign-") as directory:
+            scratch = Path(directory)
+
+            def sign(name, message):
+                signed = sign_scratch_fixture(scratch, message)
+                verify_signature(PUBLIC_KEY, message, signed)
+                proofs.append({"name": name, "message_sha256": sha256(message).hexdigest(),
+                               "signature_sha256": sha256(signed).hexdigest()})
+                return signed
+
+            rules = canonical_rules()
+            security = canonical_security(rustc, sha256(rules).digest(), scratch)
+            config = bytearray(unsigned_bytes(UUID))
+            for name, data, offset in (("rule-profile.bin", rules, 64),
+                                       ("security-profile.bin", security, 96),
+                                       ("key-manifest.bin", b"linux-process-test-no-network", 128)):
+                (catalog / name).write_bytes(data)
+                config[offset:offset + 32] = sha256(data).digest()
+            config = bytes(config) + sign("offline-config", LABEL + config)
+            (catalog / "offline-config.bin").write_bytes(config)
+            (catalog / "key-generation.txt").write_text("1\n", encoding="ascii")
+            volume, message = prepare_volume(config, (2, 1))
+            (catalog / "file-volume.bin").write_bytes(volume)
+            (catalog / "file-volume.sig").write_bytes(sign("file-volume", message))
+
+            native = output / "native"
+            native_fixture.build(catalog / "offline-config.bin", native)
+            native_bytes = (native / "business-package.elf").read_bytes()
+            (catalog / "business-package.elf").write_bytes(native_bytes)
+            message = b"CYX/STARTUP-BUSINESS-PACKAGE/v1" + sha256(config).digest() + sha256(native_bytes).digest()
+            (catalog / "business-package.sig").write_bytes(sign("native-business", message))
+            linux_elf, commands, workload = compile_linux(clang, linker, catalog / "linux-process.elf")
+            linux_bytes = (catalog / "linux-process.elf").read_bytes()
+            binding = sha256(config).digest() + sha256(linux_bytes).digest()
+            (catalog / "linux-process-to-sign.bin").write_bytes(LINUX_LABEL + binding)
+            (catalog / "linux-process.sig").write_bytes(sign("linux-process", LINUX_LABEL + binding))
+            grant = native_fixture.TASK_GRANT
+            (catalog / "business-task-services.bin").write_bytes(grant)
+            message = b"CYX/STARTUP-BUSINESS-TASK-SERVICES/v1" + binding + grant
+            (catalog / "business-task-services.sig").write_bytes(sign("linux-task-services", message))
+        genesis_report = genesis.generate_image(output / "seed.raw", catalog=catalog,
+                                                public_key=output / "bootstrap-public.bin")
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+    receipt = {
+        "schema_version": 1, "kind": "ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT",
+        "feature": FEATURE, "guest_execution": False, "production_authority": False,
+        "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
+        "public_key_hex": PUBLIC_KEY.hex(), "lifecycle_signature": "NOT_CREATED",
+        "catalog": str(catalog), "linux_elf": linux_elf, "elf_commands": commands,
+        "workload_contract": workload,
+        "signature_checks": proofs, "genesis": genesis_report,
+        "tools": {"clang": {"path": str(clang), **identity(clang)},
+                  "rustc": {"path": str(rustc), **identity(rustc)},
+                  "linker": {"path": str(linker), **identity(linker)}},
+        "source_sha256": {str(path.relative_to(ROOT)): identity(path)["sha256"] for path in (
+            Path(__file__).resolve(), ROOT / "tools/fixtures/v0303-linux-process.S",
+            ROOT / "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
+            ROOT / "crates/kernel-core/src/security/network/tls_deadline.rs",
+            ROOT / "tools/v020_task_vm_fixture.py", ROOT / "tools/fixtures/v020-task-vm.S")},
+        "outputs": {str(path.relative_to(output)): identity(path)
+                    for path in sorted(catalog.iterdir()) if path.is_file()},
+    }
+    (output / "prepare.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    return receipt
+
+
+def sign_lifecycle(fixture, message):
+    catalog = fixture / "catalog"
+    require((catalog / "offline-ed25519-pubkey.bin").read_bytes() == PUBLIC_KEY,
+            "only the explicit public test trust anchor is accepted")
+    raw = message.read_bytes()
+    label = b"CYX/STARTUP-LIFECYCLE-PACKAGES/v1"
+    require(raw.startswith(label + sha256((catalog / "offline-config.bin").read_bytes()).digest())
+            and len(raw) == len(label) + 32 + 8 * 66,
+            "compiled lifecycle roster does not bind this fixture config")
+    with tempfile.TemporaryDirectory(prefix="cyx-linux-lifecycle-") as directory:
+        signed = sign_scratch_fixture(Path(directory), raw)
+    verify_signature(PUBLIC_KEY, raw, signed)
+    destination = catalog / "lifecycle-packages.sig"
+    with destination.open("xb") as stream:
+        stream.write(signed)
+    receipt = {"kind": "PUBLIC_TEST_LIFECYCLE_SIGNATURE", "guest_execution": False,
+               "message": str(message), "message_sha256": sha256(raw).hexdigest(),
+               "signature_sha256": sha256(signed).hexdigest(), "rebuild_required": True}
+    (fixture / "lifecycle.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    return receipt
+
+
+def verify_report(raw):
+    require(len(raw) == REPORT_BYTES, "incomplete Linux process report")
+    values = dict(zip(REPORT_FIELDS, struct.unpack("<12Q", raw), strict=True))
+    require(values["magic"] == REPORT_MAGIC and values["version"] == 1,
+            "unrecognized Linux process report")
+    require(values["state"] == 4, "Linux process has not completed physical retirement")
+    require(values["task_id"] != 0 and values["generation"] != 0,
+            "missing protected Linux process identity")
+    code = values["exit_code"]
+    if code == 125:
+        raise ValueError("kernel conservatively closed the Linux process (exit 125); "
+                         "this is not an EL0 fixture assertion phase")
+    require(code == 0, f"Linux EL0 assertion failed at phase {code}" if 1 <= code <= ASSERTION_PHASES else
+            f"Linux process returned nonzero exit code {code} outside fixture phases 1..{ASSERTION_PHASES}")
+    # Exactly 27 SVCs and 20 decoded VM requests. Eleven distinct mapping first
+    # touches must fault. The existing protected counter also includes Busy
+    # retries; an exact trap total would falsely claim allocation on a retry.
+    require(values["syscalls"] == len(SUCCESS_SVCS)
+            and values["faults"] >= sum(NECESSARY_FAULTS_BY_PHASE.values())
+            and values["request_id"] == VM_REQUESTS,
+            "real syscall/fault progress differs from the signed workload")
+    require(values["vm_live_pages"] == values["reservations"] == 0,
+            "Linux process retains VM obligations after exit")
+    return {"status": "PASS", **values}
+
+
+def run(qemu_binary, kernel, fixture, output, timeout=30):
+    from qmp_stdio import PipeTransport
+    from run_qemu import Qmp
+    from transport import FrameDecoder
+    from v020_production_modes import rows
+    from v020_production_qemu import qemu_args, shutdown
+
+    require(0 < timeout <= 120, "native trial timeout must be finite and at most 120 seconds")
+    qemu_binary, kernel, fixture, output = (
+        path.absolute() for path in (qemu_binary, kernel, fixture, output))
+    output.mkdir()
+    catalog = fixture / "catalog"
+    prepared = json.loads((fixture / "prepare.json").read_text())
+    require(prepared["kind"] == "ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT",
+            "expected a separate native process test fixture")
+    source = ROOT / "tools/fixtures/v0303-linux-process.S"
+    require(prepared["source_sha256"][str(source.relative_to(ROOT))] == identity(source)["sha256"],
+            "workload source changed after fixture preparation")
+    for name in ("linux-process.elf", "linux-process.sig", "offline-config.bin"):
+        require(prepared["outputs"]["catalog/" + name] == identity(catalog / name),
+                f"prepared input changed: {name}")
+    elf = kernel.read_bytes()
+    parsed = decode(elf)
+    require(parsed["kind"] == 2 and parsed["machine"] == 183,
+            "this fixed-address evidence reader requires a non-KASLR AArch64 kernel")
+    linux_bytes = (catalog / "linux-process.elf").read_bytes()
+    expected_workload = workload_contract(linux_bytes, decode(linux_bytes))
+    # JSON keys are strings after loading; normalize the independently derived
+    # contract before comparing it with the signed fixture's preparation log.
+    require(prepared.get("workload_contract") == json.loads(json.dumps(expected_workload)),
+            "prepared workload counters or resource contract changed")
+    require(linux_bytes in elf, "kernel does not embed the exact tested Linux ELF")
+    config = (catalog / "offline-config.bin").read_bytes()
+    require(config in elf, "kernel does not embed the exact signed fixture configuration")
+    verify_signature(PUBLIC_KEY, LINUX_LABEL + sha256(config).digest() + sha256(linux_bytes).digest(),
+                     (catalog / "linux-process.sig").read_bytes())
+    report_location = symbol(elf, REPORT_SYMBOL, [segment for segment in parsed["segments"]
+                                                if segment["type"] == 1])
+    require(report_location["size"] == REPORT_BYTES, "unexpected protected report extent")
+    diagnostic_location = symbol(elf, "V0303_LINUX_PROCESS_DIAGNOSTIC", [
+        segment for segment in parsed["segments"] if segment["type"] == 1])
+    require(diagnostic_location["size"] == 72, "unexpected process diagnostic extent")
+    seed_report = genesis.verify_image(fixture / "seed.raw", catalog=catalog,
+                                       public_key=fixture / "bootstrap-public.bin")
+    disk = output / "disposable.raw"
+    # Clone only this disposable, verified genesis; no user disk is modified.
+    subprocess.run(["cp", "--reflink=auto", "--sparse=always", "--no-clobber",
+                    str(fixture / "seed.raw"), str(disk)], check=True)
+    result = {
+        "schema_version": 1, "kind": "NATIVE_QEMU_PROTECTED_LINUX_PROCESS",
+        "status": "FAIL", "guest_execution": False, "production_acceptance": False,
+        "qemu_started": False, "qmp_transport": "owned_stdio_pipes",
+        "control_plane": "UNVERIFIED", "feature": FEATURE,
+        "kernel": {"path": str(kernel), **identity(kernel)},
+        "qemu": {"path": str(qemu_binary), **identity(qemu_binary),
+                 "version": subprocess.check_output([str(qemu_binary), "--version"],
+                                                    text=True, timeout=10)},
+        "linux_package": identity(catalog / "linux-process.elf"),
+        "workload_contract": expected_workload,
+        "offline_config": identity(catalog / "offline-config.bin"),
+        "seed": seed_report, "report_location": report_location,
+        "diagnostic_location": diagnostic_location,
+        "timeout_seconds": timeout, "judge_sha256": identity(Path(__file__).resolve())["sha256"],
+    }
+    raw_serial, serial = bytearray(), bytearray()
+    decoder = FrameDecoder()
+    proc = sock = qmp = None
+    with (output / "qemu-stderr.log").open("wb") as stderr:
+        command = qemu_args(str(qemu_binary), "", kernel, 0, scratch=disk,
+                            nic=False, rng=True, qmp_stdio=True)
+        firmware = os.environ.get("CYXIA_PINNED_QEMU_FIRMWARE")
+        if firmware:
+            command += ["-L", firmware]
+        result["command"] = command
+
+        def serial_read():
+            chunk = base64.b64decode(qmp.execute("ringbuf-read", {
+                "device": "cyxlog", "size": 1048576, "format": "base64"}), validate=True)
+            raw_serial.extend(chunk)
+            require(len(raw_serial) <= 8 * 1024 * 1024, "native UART capture limit")
+            for payload in decoder.feed(chunk):
+                serial.extend(payload + b"\n")
+
+        def capture(name, location=report_location):
+            path = output / name
+            qmp.execute("pmemsave", {"val": location["pa"], "size": location["size"],
+                                    "filename": str(path)})
+            raw = path.read_bytes()
+            require(len(raw) == location["size"], "partial protected report readback")
+            return raw
+
+        def diagnostic_read():
+            raw = capture("diagnostic.bin", diagnostic_location)
+            values = list(struct.unpack("<9Q", raw))
+            if values[1] >= 1 << 63:
+                values[1] -= 1 << 64
+            result["diagnostic"] = dict(zip(("vm_stage", "vm_result", "reserved_ns",
+                "actual_ns", "finished_ns", "settled", "setup_ns", "before_settle_ns",
+                "continued"), values, strict=True))
+
+        def stop_snapshot():
+            qmp.execute("stop")
+            raw = capture("report.bin")
+            diagnostic_read()
+            result["last_report"] = dict(zip(REPORT_FIELDS,
+                                             struct.unpack("<12Q", raw), strict=True))
+            return raw
+
+        try:
+            proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=stderr, bufsize=0)
+            result["qemu_started"] = True
+            deadline = time.monotonic() + timeout
+            sock = PipeTransport(proc)
+            qmp = Qmp(sock)
+            require("QMP" in qmp.receive(deadline), "missing QMP greeting")
+            result["guest_execution"] = True
+            qmp.execute("qmp_capabilities")
+            while time.monotonic() < deadline:
+                serial_read()
+                if b"SECURE_DEGRADED" in serial or b"FAIL" in serial:
+                    stop_snapshot()
+                    raise ValueError("guest reported a startup failure before Linux retirement")
+                observed = capture("report-latest.bin")
+                if struct.unpack_from("<Q", observed, 16)[0] == 4:
+                    control = rows(serial.decode("utf-8", errors="replace").splitlines(),
+                                   "CYXIA_CONTROL_PLANE")
+                    if not control:
+                        # The retired Linux owner and CPU0's bounded log
+                        # publisher are independent; wait for the actual boot
+                        # state, rather than infer OFF from the host environment.
+                        time.sleep(0.05)
+                        continue
+                    stable = stop_snapshot()
+                    result["report"] = verify_report(stable)
+                    require(control == [(0, 0, result["report"]["generation"])],
+                            "trial did not establish control-plane OFF at this boot epoch")
+                    result["control_plane"] = "off"
+                    serial_read()
+                    require(b"SECURE_DEGRADED" not in serial and b"FAIL" not in serial,
+                            "guest reported a startup failure")
+                    result["status"] = "PASS"
+                    break
+                require(proc.poll() is None, "QEMU exited before Linux retirement")
+                time.sleep(0.05)
+            else:
+                stop_snapshot()
+                raise TimeoutError("protected Linux process did not retire before the capture deadline")
+        except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+            result["error"] = str(error)
+        finally:
+            if qmp:
+                try:
+                    serial_read()
+                except (OSError, ValueError, RuntimeError, TimeoutError):
+                    pass
+            if proc:
+                shutdown(proc, qmp)
+                result["qemu_exit"] = proc.returncode
+            if sock:
+                sock.close()
+            if qmp:
+                (output / "qmp.jsonl").write_text("".join(json.dumps(row) + "\n"
+                                                          for row in qmp.transcript))
+    (output / "serial.bin").write_bytes(raw_serial)
+    (output / "serial.txt").write_bytes(serial)
+    result["transport"] = {"frames": decoder.frames, "lost": decoder.loss,
+                           "corrupt": decoder.corrupt, "pending_bytes": len(decoder.buffer)}
+    if result["status"] == "PASS":
+        control = rows(serial.decode("utf-8", errors="replace").splitlines(),
+                       "CYXIA_CONTROL_PLANE")
+        if decoder.loss or decoder.corrupt:
+            result.update(status="FAIL", error="native UART evidence is incomplete or corrupt")
+        elif control != [(0, 0, result["report"]["generation"])]:
+            result.update(status="FAIL", error="conflicting final control-plane evidence")
+        elif b"SECURE_DEGRADED" in serial or b"FAIL" in serial:
+            result.update(status="FAIL", error="guest reported a failure in final capture")
+    result["serial_sha256"] = sha256(raw_serial).hexdigest()
+    (output / "run.json").write_text(json.dumps(result, indent=2) + "\n")
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    make = sub.add_parser("prepare")
+    make.add_argument("--output", type=Path, required=True)
+    make.add_argument("--clang", type=Path, required=True)
+    make.add_argument("--rustc", type=Path, required=True)
+    lifecycle = sub.add_parser("sign-lifecycle")
+    lifecycle.add_argument("--fixture", type=Path, required=True)
+    lifecycle.add_argument("--message", type=Path, required=True)
+    verify = sub.add_parser("verify-report")
+    verify.add_argument("--report", type=Path, required=True)
+    guest = sub.add_parser("run")
+    for name in ("qemu", "kernel", "fixture", "output"):
+        guest.add_argument("--" + name, type=Path, required=True)
+    guest.add_argument("--timeout", type=float, default=30)
+    args = parser.parse_args()
+    try:
+        if args.command == "prepare":
+            receipt = prepare(args.output, args.clang, args.rustc)
+            result = {"catalog": receipt["catalog"], "guest_execution": False,
+                      "receipt": str(args.output.absolute() / "prepare.json")}
+        elif args.command == "sign-lifecycle":
+            result = sign_lifecycle(args.fixture, args.message)
+        elif args.command == "run":
+            result = run(args.qemu, args.kernel, args.fixture, args.output, args.timeout)
+        else:
+            result = verify_report(args.report.read_bytes())
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"Linux process trial failed: {error}\n")
+    print(json.dumps(result, indent=2))
+    if result.get("status") == "FAIL":
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

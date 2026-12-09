@@ -8,7 +8,9 @@ documented counted seams of test_chromium_native_vm.
 
 Decoder controls compile crates/kernel-core/src/security/linux_vm.rs standalone
 (exactly like test_chromium_linux_vm). Owner controls reuse the native_vm
-harness by import so the production task_vm/linux.rs body is exercised verbatim.
+harness by import so the production task_vm/protect.rs and execution-fence
+methods are exercised verbatim. Candidate flag classification remains separate
+from the process trial's narrower decoded Backing contract.
 """
 import os
 from pathlib import Path
@@ -80,9 +82,9 @@ class DecoderNegativeControls(unittest.TestCase):
         self.assertEqual(source.count(original), 1)
         mutant = source.replace(
             original, "        // negative control: destructive MAP_FIXED refusal removed")
-        rc, output = run_decoder_mutant(mutant, "tests::destructive_map_fixed_is_declined")
+        rc, output = run_decoder_mutant(mutant, "tests::candidate_classification_rejects_destructive_fixed")
         self.assertNotEqual(rc, 0, output)
-        self.assertIn("destructive_map_fixed_is_declined", output)
+        self.assertIn("candidate_classification_rejects_destructive_fixed", output)
 
     def test_truncation_fault_boundary_is_load_bearing(self):
         source = DECODER.read_text()
@@ -97,50 +99,38 @@ class DecoderNegativeControls(unittest.TestCase):
 
 class OwnerNegativeControls(unittest.TestCase):
     def test_break_tlbi_is_load_bearing(self):
-        # Removing the break broadcast invalidation must break the ordering
-        # assertion (no TLBI between the break barrier and the make).
+        # Removing actual-target service prevents its TLBI/ACK. The owner must
+        # retain PendingProtect instead of publishing the requested permission.
         source = native_vm.harness_source()
-        original = (
-            "        // Only this CPU loads the owner ASID; its completed TLBI establishes\n"
-            "        // the break ACK before any leaf is made valid again.\n"
-            "        invalidate_user_asid(OWNER_ASID);"
-        )
+        original = "        tlb_requests::service_current();"
         self.assertEqual(source.count(original), 1, "break TLBI anchor must be unique")
         mutant = source.replace(
-            original, "        // negative control: break broadcast invalidation removed")
+            original, "        // negative control: actual-target TLBI/ACK service removed")
         result = native_vm.execute(mutant, "lac-l7-negative-dropped-break-tlbi", (
             "--exact",
-            "production::tests::linux_mprotect_downgrade_uses_break_before_make_and_keeps_data"))
+            "production::tests::linux_committed_permissions_use_bbm_and_preserve_backing_through_none"))
         self.assertIsNotNone(result)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(
-            "linux_mprotect_downgrade_uses_break_before_make_and_keeps_data",
+            "linux_committed_permissions_use_bbm_and_preserve_backing_through_none",
             result.stdout + result.stderr)
 
     def test_permission_metadata_sync_is_load_bearing(self):
         # Republishing the leaf without syncing state.mapping.write must be
         # detected: the metadata would still claim the old write permission.
         source = native_vm.harness_source()
-        original = (
-            "            self.states\n"
-            "                .get_mut(slot, offset)\n"
-            "                .unwrap()\n"
-            "                .mapping\n"
-            "                .as_mut()\n"
-            "                .unwrap()\n"
-            "                .write = new_write;"
-        )
+        original = "                    self.states.get_mut(slot, offset).unwrap().mapping = Some(mapping);"
         self.assertEqual(source.count(original), 1, "metadata-sync anchor must be unique")
         mutant = source.replace(
             original,
             "            // negative control: permission metadata not synced with the leaf")
         result = native_vm.execute(mutant, "lac-l7-negative-desynced-permission-metadata", (
             "--exact",
-            "production::tests::linux_mprotect_downgrade_uses_break_before_make_and_keeps_data"))
+            "production::tests::linux_committed_permissions_use_bbm_and_preserve_backing_through_none"))
         self.assertIsNotNone(result)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(
-            "linux_mprotect_downgrade_uses_break_before_make_and_keeps_data",
+            "linux_committed_permissions_use_bbm_and_preserve_backing_through_none",
             result.stdout + result.stderr)
 
 

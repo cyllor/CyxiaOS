@@ -1,5 +1,6 @@
-//! CPU2 owns the signed GROUP_OWNER root, the admitted BUSINESS child and
-//! every mutation of their local task/VM registries. No rights are inherited.
+//! The authenticated signed group owns its task/VM registries. The boot
+//! fixture appoints CPU2; native VM custody uses an explicit owner registration
+//! rather than inferring identity or authority from that CPU number.
 use super::*;
 use crate::machine::copy_window;
 use cyxia_kernel_core::{
@@ -12,11 +13,21 @@ use cyxia_kernel_core::{
     },
 };
 
+#[cfg(feature = "v0303-linux-process-trial")]
+#[path = "task_services/linux_process.rs"]
+mod linux_process;
+#[path = "task_services/owner_context.rs"]
+pub(super) mod owner_context;
+#[path = "task_services/tlb_requests.rs"]
+pub(super) mod tlb_requests;
 #[path = "task_vm.rs"]
 mod vm;
 
 pub(in super::super) const BBM_PROTECTED_BYTES: usize = vm::BBM_PROTECTED_BYTES;
 pub(in super::super) const LOCK_TICKET_PROTECTED_BYTES: usize = vm::LOCK_TICKET_PROTECTED_BYTES;
+pub(in super::super) const OWNER_CONTEXT_METADATA_BYTES: usize = owner_context::METADATA_BYTES
+    + tlb_requests::METADATA_BYTES
+    + 2 * TRACKED_CPUS * core::mem::size_of::<AtomicU64>();
 pub(in super::super) const GROUP_CPU: usize = 2;
 pub(super) const CHILD_ASID: u8 = 0xB4;
 const OWNER_ASID: u8 = 0xB0 + GROUP_CPU as u8;
@@ -305,6 +316,11 @@ pub(super) struct Group {
     last_spawn_id: u64,
     join: Option<Join>,
     vm: vm::Vm,
+    registration: owner_context::Registration,
+    owner_context: *mut user::Context,
+    foreground: Option<owner_context::Activation>,
+    #[cfg(feature = "v0303-linux-process-trial")]
+    linux: linux_process::Process,
 }
 
 #[unsafe(link_section = ".bss.sec_n")]
@@ -324,16 +340,22 @@ pub(super) fn fence_vm_admission() {
     VM_ADMISSION.close();
 }
 
-fn admit_vm(epoch: u64, deadline_ns: Option<u64>) -> Result<(), SvcError> {
-    if cpu::registered_slot() != Some(GROUP_CPU) {
-        return Err(SvcError::Unauthorized);
-    }
+fn admit_vm(holder: Identity, deadline_ns: Option<u64>) -> Result<(), SvcError> {
     if deadline_ns.is_some_and(|deadline| now_ns() >= deadline) {
         return Err(SvcError::Busy);
     }
     if recovery::audit_degraded() {
         return Err(SvcError::Unauthorized);
     }
+    revalidate_vm_make(holder)
+}
+
+/// Revalidate the same protected owner at the make linearization point.
+/// No new receipt or resource is admitted here: the caller already holds its
+/// recorded operation, frame and transition gates. The RMW orders publication
+/// against the VM admission fence, including before the global epoch closes.
+fn revalidate_vm_make(holder: Identity) -> Result<(), SvcError> {
+    let (_, _, epoch) = owner_context::authorize(holder)?;
     VM_ADMISSION.try_admit(epoch).map_err(|error| match error {
         Error::Stale => SvcError::Stale,
         _ => SvcError::Unauthorized,
@@ -346,9 +368,12 @@ pub(super) fn prepare(
     root_layout: Layout,
     storage: *mut Backing,
     tables: fixed_tables::Root,
+    owner_context: *mut user::Context,
+    #[cfg(feature = "v0303-linux-process-trial")]
+    linux_package: cyxia_kernel_core::security::startup_catalog_v0199::VerifiedLinuxPackage,
 ) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
-    if cpu::slot() != 0 || GROUP_PREPARED.load(Ordering::Acquire) {
+    if cpu::slot() != 0 || GROUP_PREPARED.load(Ordering::Acquire) || owner_context.is_null() {
         return Err(Error::Denied);
     }
     let (image, stack_top) = root_layout.child.ok_or(Error::Denied)?;
@@ -393,7 +418,55 @@ pub(super) fn prepare(
             || Ok(()),
         )?;
     }
-    let vm = vm::Vm::prepare(owner, grant).map_err(|_| Error::Denied)?;
+    #[cfg(feature = "v0303-linux-process-trial")]
+    let linux = linux_process::Process::new(linux_package, owner)?;
+    let registration = owner_context::register(
+        owner,
+        cyxia_kernel_core::frame_meta_v0199::Owner {
+            // The signed group registry ID is the frame owner; it is not the
+            // process's truncated ID or the hardware execution CPU.
+            slot: grant.group_id,
+            generation: epoch,
+        },
+        epoch,
+    )
+    .map_err(|_| Error::Denied)?;
+    let vm = vm::Vm::prepare(owner, grant, epoch).map_err(|_| Error::Denied)?;
+    #[cfg(feature = "v0303-linux-process-trial")]
+    let vm = {
+        let mut vm = vm;
+        // Only this already-authenticated package is exposed as immutable
+        // non-executable file bytes. Private writes allocate private copies.
+        // These IDs and FD3/FD4 belong to this bounded fixture; they allocate
+        // no new native ABI, wire/media encoding or file-service authority.
+        let imported = vm
+            .import_trial_snapshot(
+                3,
+                Identity {
+                    id: 0x564d_0003,
+                    generation: owner.actor.generation,
+                },
+                owner.actor,
+                LINUX_PACKAGE,
+                true,
+            )
+            .and_then(|()| {
+                vm.import_trial_shared(
+                    4,
+                    Identity {
+                        id: 0x564d_0004,
+                        generation: owner.actor.generation,
+                    },
+                    2,
+                    true,
+                )
+            });
+        if imported.is_err() {
+            vm.retire();
+            return Err(Error::Denied);
+        }
+        vm
+    };
     // SAFETY: only CPU0 initializes GROUP before publishing the epoch.
     unsafe {
         addr_of_mut!(GROUP).write(core::mem::MaybeUninit::new(Group {
@@ -407,6 +480,11 @@ pub(super) fn prepare(
             last_spawn_id: 0,
             join: None,
             vm,
+            registration,
+            owner_context,
+            foreground: None,
+            #[cfg(feature = "v0303-linux-process-trial")]
+            linux,
         }));
     }
     GROUP_PREPARED.store(true, Ordering::Release);
@@ -421,6 +499,8 @@ pub(super) fn abort_prepared() {
         // SAFETY: only CPU0 can reach a staged group before handoff; the
         // unpublished root has never run and carries no EL0 references.
         let group = unsafe { (&mut *addr_of_mut!(GROUP)).assume_init_mut() };
+        #[cfg(feature = "v0303-linux-process-trial")]
+        group.linux.close();
         // The child may not have reached staging. Only an existing sealed
         // token authorizes a root edit; an unstaged zero Backing needs none.
         group.disconnect_child();
@@ -483,7 +563,10 @@ pub(super) fn take(slot: usize, epoch: u64) -> Option<&'static mut Group> {
     }
     // SAFETY: this runs once in the designated secondary's non-returning
     // worker, after the epoch handoff. No other CPU dereferences the group.
-    Some(unsafe { (&mut *addr_of_mut!(GROUP)).assume_init_mut() })
+    let group = unsafe { (&mut *addr_of_mut!(GROUP)).assume_init_mut() };
+    group.foreground =
+        Some(owner_context::activate(group.registration).unwrap_or_else(|_| fatal(BUSINESS_FAULT)));
+    Some(group)
 }
 
 fn control_errno(error: Error) -> Errno {
@@ -498,6 +581,35 @@ fn control_errno(error: Error) -> Errno {
 }
 
 impl Group {
+    pub(super) fn observe_owner_enter(
+        &mut self,
+        tables: fixed_tables::Root,
+        context: &user::Context,
+    ) -> Result<(), SvcError> {
+        let (binding, cpu, generation) = owner_context::authorize(self.owner.actor)?;
+        if self.owner_context != core::ptr::from_ref(context).cast_mut()
+            || !binding.matches(self.owner.actor, tables.address(), u16::from(tables.asid()))
+        {
+            return Err(SvcError::Stale);
+        }
+        self.vm.observe_enter(cpu, generation)
+    }
+
+    pub(super) fn observe_owner_stopped(
+        &mut self,
+        context: &user::Context,
+    ) -> Result<(), SvcError> {
+        if self.owner_context != core::ptr::from_ref(context).cast_mut() {
+            return Err(SvcError::Stale);
+        }
+        let (_, cpu, generation) = owner_context::authorize(self.owner.actor)?;
+        self.vm.observe_stopped(cpu, generation)
+    }
+
+    pub(super) fn release_foreground(&mut self) {
+        drop(self.foreground.take());
+    }
+
     pub(super) fn child_key(&self) -> ObjectKey {
         ObjectKey {
             id: self.child.actor.id,
@@ -527,6 +639,32 @@ impl Group {
     }
 
     pub(super) fn syscall(
+        &mut self,
+        context: &mut user::Context,
+        sleeping_until: &mut Option<u64>,
+        deadline_ns: u64,
+        captured_root: u64,
+    ) -> RunState {
+        #[cfg(feature = "v0303-linux-process-trial")]
+        {
+            let _ = sleeping_until;
+            return self.linux.syscall(
+                self.owner,
+                captured_root,
+                context,
+                &mut self.vm,
+                deadline_ns,
+            );
+        }
+        #[cfg(not(feature = "v0303-linux-process-trial"))]
+        {
+            let _ = captured_root;
+            self.native_syscall(context, sleeping_until, deadline_ns)
+        }
+    }
+
+    #[cfg(not(feature = "v0303-linux-process-trial"))]
+    fn native_syscall(
         &mut self,
         context: &mut user::Context,
         sleeping_until: &mut Option<u64>,
@@ -849,6 +987,16 @@ impl Group {
     }
 
     pub(super) fn wake(&mut self) {
+        #[cfg(feature = "v0303-linux-process-trial")]
+        if self.linux.pending() {
+            let key = thread(GROUP_CPU, self.owner.actor.generation);
+            if let Some(result) =
+                try_scheduler(|scheduler| scheduler.set_runnable(key, true, now_ns()))
+            {
+                result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            }
+            return;
+        }
         let now = now_ns();
         let child = self.child_key();
         if self.child_sleep.is_some_and(|deadline| now >= deadline)
@@ -876,6 +1024,12 @@ impl Group {
     /// Settle pending VM reclamation and authorize any deferred join reply
     /// on the owner's next D01 credit.
     pub(super) fn finish_owner_work(&mut self, owner: &mut user::Context) {
+        #[cfg(feature = "v0303-linux-process-trial")]
+        if self.linux.pending() {
+            // Only resume_linux may consume this request's completion and
+            // restore its saved user context. The native path cannot bypass it.
+            return;
+        }
         match self.vm.advance_unmap() {
             Ok(()) | Err(Errno::Again) => (),
             Err(_) => fatal(BUSINESS_FAULT),
@@ -912,7 +1066,7 @@ impl Group {
             return (RunState::Runnable, 0, false);
         };
         let exit = context.regs[0] as i32;
-        let state = match returned {
+        let state = match returned.event {
             signed_exec_trap::Return::Syscall => lifecycle_syscall(context, &mut self.child_sleep),
             signed_exec_trap::Return::TerminateTask => {
                 recovery::record_business_failure(self.child.actor, context.esr, context.far)
@@ -925,8 +1079,53 @@ impl Group {
         (state, exit, true)
     }
 
-    pub(super) fn fault(&mut self, context: &user::Context) -> bool {
-        self.vm.fault(self.owner, context)
+    pub(super) fn fault(&mut self, context: &user::Context, captured_root: u64) -> bool {
+        #[cfg(feature = "v0303-linux-process-trial")]
+        if !self.linux.authenticate_stop(self.owner, captured_root) || self.linux.pending() {
+            return false;
+        }
+        let _ = captured_root;
+        let handled = self.vm.fault(self.owner, context);
+        #[cfg(feature = "v0303-linux-process-trial")]
+        if handled {
+            self.linux.fault();
+        }
+        handled
+    }
+
+    #[cfg(feature = "v0303-linux-process-trial")]
+    pub(super) fn authenticate_linux_stop(&self, captured_root: u64) {
+        if !self.linux.authenticate_stop(self.owner, captured_root) {
+            fatal(BUSINESS_FAULT);
+        }
+    }
+
+    #[cfg(feature = "v0303-linux-process-trial")]
+    pub(super) fn resume_linux(
+        &mut self,
+        context: &mut user::Context,
+        deadline_ns: u64,
+    ) -> Option<RunState> {
+        self.linux
+            .resume(self.owner, context, &mut self.vm, deadline_ns)
+    }
+
+    #[cfg(feature = "v0303-linux-process-trial")]
+    pub(super) fn finish_linux_retirement(&self) {
+        self.linux.finish_retirement(self.owner);
+    }
+
+    #[cfg(feature = "v0303-linux-process-trial")]
+    pub(super) fn observe_linux_dispatch(
+        &self,
+        reserved: u64,
+        actual: u64,
+        finished: u64,
+        settled: bool,
+        phases: [u64; 3],
+    ) {
+        self.linux
+            .observe_dispatch(reserved, actual, finished, settled, phases);
     }
 
     fn disconnect_child(&mut self) {
@@ -966,6 +1165,8 @@ impl Group {
     }
 
     pub(super) fn retire(&mut self) {
+        #[cfg(feature = "v0303-linux-process-trial")]
+        self.linux.close();
         if self.has_child() {
             self.retire_child(Errno::Stale as i32);
         } else if self.receipt.is_none() {
@@ -979,5 +1180,7 @@ impl Group {
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
         }
         self.vm.retire();
+        #[cfg(feature = "v0303-linux-process-trial")]
+        self.linux.vm_retired(&self.vm);
     }
 }

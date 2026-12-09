@@ -50,7 +50,35 @@ mod fixed_tables;
 #[path = "signed_business/task_services.rs"]
 mod task_services;
 #[cfg(cyxia_business_task_services)]
-pub(super) use task_services::{BBM_PROTECTED_BYTES, GROUP_CPU, LOCK_TICKET_PROTECTED_BYTES};
+pub(super) use task_services::{
+    BBM_PROTECTED_BYTES, GROUP_CPU, LOCK_TICKET_PROTECTED_BYTES, OWNER_CONTEXT_METADATA_BYTES,
+};
+#[cfg(cyxia_business_task_services)]
+pub(super) fn vm_ledger_context() -> bool {
+    task_services::owner_context::ledger_context()
+}
+#[cfg(cyxia_business_task_services)]
+pub(in super::super) const VM_TLB_IRQ: u32 = task_services::tlb_requests::IRQ;
+#[cfg(cyxia_business_task_services)]
+pub(in super::super) fn register_vm_tlb_cpu(gic: &cyxia_driver_gicv2::Gic, slot: usize) {
+    // The bounded VM profile supports four execution targets. Other platform
+    // CPU slots may boot, but cannot activate this profile's VM owner.
+    if slot >= cyxia_kernel_core::security::memory::transitions::CPU_COUNT {
+        return;
+    }
+    task_services::tlb_requests::register_cpu(gic, slot).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+}
+#[cfg(cyxia_business_task_services)]
+pub(in super::super) fn handle_vm_tlb_irq(slot: usize) {
+    if cpu::registered_slot() != Some(slot) {
+        fatal(BUSINESS_FAULT);
+    }
+    task_services::tlb_requests::service_current();
+}
+#[cfg(cyxia_business_task_services)]
+fn vm_tlb_gic() -> &'static cyxia_driver_gicv2::Gic {
+    super::super::gic()
+}
 #[cfg(cyxia_file_owner_package)]
 #[path = "signed_business/file_owner.rs"]
 mod file_owner;
@@ -89,9 +117,22 @@ const SIGNATURE: &[u8; 64] = include_bytes!(concat!(
     "/startup-catalog/business-package.sig"
 ));
 
+#[cfg(feature = "v0303-linux-process-trial")]
+const LINUX_PACKAGE: &[u8] = include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/startup-catalog/linux-process.elf"
+));
+#[cfg(feature = "v0303-linux-process-trial")]
+const LINUX_SIGNATURE: &[u8; 64] = include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/startup-catalog/linux-process.sig"
+));
+
 pub(super) struct ApprovedPackage {
     config: [u8; 32],
     digest: [u8; 32],
+    #[cfg(feature = "v0303-linux-process-trial")]
+    linux: cyxia_kernel_core::security::startup_catalog_v0199::VerifiedLinuxPackage,
     #[cfg(cyxia_business_task_services)]
     grant: task_services::Grant,
     #[cfg(cyxia_file_owner_package)]
@@ -153,6 +194,15 @@ static EPOCH: AtomicU64 = AtomicU64::new(0);
 #[unsafe(export_name = "V020_SIGNED_BUSINESS_RETIRED")]
 static RETIRED: AtomicU64 = AtomicU64::new(0);
 static ACTIVE: [AtomicU64; BUSINESS_CORES] = [const { AtomicU64::new(0) }; BUSINESS_CORES];
+// The vector captures this while its scratch root is still valid. The exact
+// enter call consumes it after user.S has saved the complete user context.
+static STOPPED_ROOTS: [AtomicU64; BUSINESS_CORES] = [const { AtomicU64::new(0) }; BUSINESS_CORES];
+#[cfg(cyxia_business_task_services)]
+const TRACKED_CPUS: usize = cyxia_kernel_core::security::memory::transitions::CPU_COUNT;
+#[cfg(cyxia_business_task_services)]
+static TRACKED_ACTIVE: [AtomicU64; TRACKED_CPUS] = [const { AtomicU64::new(0) }; TRACKED_CPUS];
+#[cfg(cyxia_business_task_services)]
+static TRACKED_STOPPED: [AtomicU64; TRACKED_CPUS] = [const { AtomicU64::new(0) }; TRACKED_CPUS];
 static IDLE_ARMED: [AtomicBool; BUSINESS_CORES] =
     [const { AtomicBool::new(false) }; BUSINESS_CORES];
 static TURNS: [AtomicU64; BUSINESS_CORES] = [const { AtomicU64::new(0) }; BUSINESS_CORES];
@@ -189,6 +239,20 @@ pub(super) fn authorize(config: &VerifiedOfflineConfig<'_>) -> Result<ApprovedPa
     let digest = Sha256::digest(PACKAGE).into();
     startup_catalog::qualify_business_package(config, digest, SIGNATURE)
         .map_err(|_| Error::Denied)?;
+    #[cfg(feature = "v0303-linux-process-trial")]
+    let linux = startup_catalog::qualify_linux_package(
+        config,
+        Sha256::digest(LINUX_PACKAGE).into(),
+        LINUX_SIGNATURE,
+    )
+    .map_err(|_| Error::Denied)?;
+    #[cfg(all(
+        cyxia_business_task_services,
+        not(feature = "v0303-linux-process-trial")
+    ))]
+    let group_digest = digest;
+    #[cfg(feature = "v0303-linux-process-trial")]
+    let group_digest = linux.digest();
     #[cfg(cyxia_file_owner_package)]
     let file_owner = file_owner::qualify(config)?;
     #[cfg(cyxia_file_read_client)]
@@ -196,8 +260,10 @@ pub(super) fn authorize(config: &VerifiedOfflineConfig<'_>) -> Result<ApprovedPa
     Ok(ApprovedPackage {
         config: config.digest(),
         digest,
+        #[cfg(feature = "v0303-linux-process-trial")]
+        linux,
         #[cfg(cyxia_business_task_services)]
-        grant: task_services::qualify(config, digest)?,
+        grant: task_services::qualify(config, group_digest)?,
         #[cfg(cyxia_file_owner_package)]
         file_owner,
     })
@@ -387,6 +453,21 @@ fn stage_isolated_pie(
     args: &[u8],
     binding: fixed_tables::Binding,
 ) -> Result<(user::Context, fixed_tables::Root), Error> {
+    stage_pie_with_stack(storage, package, digest, layout, args, binding, false)
+}
+
+fn stage_pie_with_stack(
+    storage: *mut Backing,
+    package: &[u8],
+    digest: [u8; 32],
+    layout: Layout,
+    args: &[u8],
+    binding: fixed_tables::Binding,
+    linux_stack: bool,
+) -> Result<(user::Context, fixed_tables::Root), Error> {
+    if linux_stack && !cfg!(feature = "v0303-linux-process-trial") {
+        return Err(Error::Denied);
+    }
     if !placement::validate_image_and_stack(layout.image, layout.stack_top, IMAGE_BYTES as u64) {
         return Err(Error::Denied);
     }
@@ -426,13 +507,29 @@ fn stage_isolated_pie(
             flags[(start / PAGE as u64) as usize..end].fill(4);
         }
         let stack = unsafe { &mut *addr_of_mut!((*storage).stack) };
-        let stack = stage_spawn_args(stack, layout.stack_top - ROLE_STACK_BYTES as u64, args)
-            .map_err(|_| Error::Invalid)?;
         let mut context = user::Context::empty();
         context.pc = layout.image + pie.entry;
-        context.sp = stack.sp;
-        context.regs[0] = stack.x0;
-        context.regs[1] = stack.x1;
+        if linux_stack {
+            // This bounded static-PIE slice has no argv/env, interpreter, libc
+            // or vDSO. Linux argc/argv/envp/auxv are on the aligned EL0 stack;
+            // native capability bootstrap bytes are never exposed to it.
+            stack.fill(0);
+            let words = [0u64, 0, 0, 6, PAGE as u64, 9, context.pc, 0, 0, 0];
+            let start = stack
+                .len()
+                .checked_sub(words.len() * 8)
+                .ok_or(Error::Invalid)?;
+            for (word, out) in words.iter().zip(stack[start..].chunks_exact_mut(8)) {
+                out.copy_from_slice(&word.to_le_bytes());
+            }
+            context.sp = layout.stack_top - (words.len() * 8) as u64;
+        } else {
+            let stack = stage_spawn_args(stack, layout.stack_top - ROLE_STACK_BYTES as u64, args)
+                .map_err(|_| Error::Invalid)?;
+            context.sp = stack.sp;
+            context.regs[0] = stack.x0;
+            context.regs[1] = stack.x1;
+        }
         encode_tables(storage, layout, flags)?;
         let tables =
             with_fixed_table_ledger(|ledger| staging.seal(ledger)).map_err(|_| Error::Denied)?;
@@ -522,21 +619,31 @@ pub(super) fn prepare(
         args
     };
     let task = thread(slot, epoch);
-    let (context, tables) = stage_package(
-        storage,
-        package,
-        addresses,
-        args,
-        fixed_tables::Binding {
-            actor: Identity {
-                id: task.id,
-                generation: task.generation,
-            },
-            epoch,
-            slot,
-            asid: 0xB0 + slot as u8,
+    let binding = fixed_tables::Binding {
+        actor: Identity {
+            id: task.id,
+            generation: task.generation,
         },
-    )?;
+        epoch,
+        slot,
+        asid: 0xB0 + slot as u8,
+    };
+    #[cfg(feature = "v0303-linux-process-trial")]
+    let (context, tables) = if slot == GROUP_CPU {
+        stage_pie_with_stack(
+            storage,
+            LINUX_PACKAGE,
+            package.linux.digest(),
+            addresses,
+            &[],
+            binding,
+            true,
+        )?
+    } else {
+        stage_package(storage, package, addresses, args, binding)?
+    };
+    #[cfg(not(feature = "v0303-linux-process-trial"))]
+    let (context, tables) = stage_package(storage, package, addresses, args, binding)?;
     #[cfg(cyxia_file_read_client)]
     if slot == file_owner::CPU {
         let client = thread(slot, epoch);
@@ -563,7 +670,17 @@ pub(super) fn prepare(
     let group = ordinary_group;
     #[cfg(cyxia_business_task_services)]
     let group = if slot == GROUP_CPU {
-        task_services::prepare(policy, package.grant, addresses, storage, tables)?;
+        task_services::prepare(
+            policy,
+            package.grant,
+            addresses,
+            storage,
+            tables,
+            // Stable process Context storage remains the same across CPUs.
+            unsafe { addr_of_mut!(CONTEXTS).cast::<user::Context>().add(slot - 1) },
+            #[cfg(feature = "v0303-linux-process-trial")]
+            package.linux,
+        )?;
         package.grant.group(epoch)
     } else {
         group
@@ -773,10 +890,55 @@ pub(super) fn progress() -> [u64; BUSINESS_CORES] {
 }
 
 pub(crate) fn verify_captured_root(slot: usize) {
-    let expected = ACTIVE[slot - 1].swap(0, Ordering::AcqRel);
-    if expected == 0 || expected != user::captured_user_root() {
+    let (active, stopped) = entry_mailboxes(slot, false);
+    consume_captured_root(active, stopped);
+}
+
+fn consume_captured_root(active: &AtomicU64, stopped: &AtomicU64) {
+    let expected = active.swap(0, Ordering::AcqRel);
+    let captured = user::captured_user_root();
+    if expected == 0 || expected != captured {
         fatal(BUSINESS_FAULT);
     }
+    if stopped.swap(captured, Ordering::AcqRel) != 0 {
+        fatal(BUSINESS_FAULT);
+    }
+}
+
+#[cfg(cyxia_business_task_services)]
+pub(in super::super) fn tracked_entry_active(slot: usize) -> bool {
+    TRACKED_ACTIVE
+        .get(slot)
+        .is_some_and(|active| active.load(Ordering::Acquire) != 0)
+}
+
+#[cfg(cyxia_business_task_services)]
+pub(in super::super) fn verify_tracked_capture(slot: usize, kind: u64, status: u64) -> bool {
+    if !tracked_entry_active(slot) {
+        return false;
+    }
+    if cpu::registered_slot() != Some(slot) || !matches!(kind, 8 | 9) || status & 0x1f != 0 {
+        fatal(BUSINESS_FAULT);
+    }
+    let (active, stopped) = entry_mailboxes(slot, true);
+    consume_captured_root(active, stopped);
+    true
+}
+
+fn entry_mailboxes(slot: usize, tracked: bool) -> (&'static AtomicU64, &'static AtomicU64) {
+    if tracked {
+        #[cfg(cyxia_business_task_services)]
+        if let (Some(active), Some(stopped)) = (TRACKED_ACTIVE.get(slot), TRACKED_STOPPED.get(slot))
+        {
+            return (active, stopped);
+        }
+        fatal(BUSINESS_FAULT);
+    }
+    let index = slot
+        .checked_sub(1)
+        .filter(|&index| index < BUSINESS_CORES)
+        .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    (&ACTIVE[index], &STOPPED_ROOTS[index])
 }
 
 fn park() -> ! {
@@ -822,7 +984,16 @@ pub(crate) fn idle_timer_period(slot: usize) -> Option<u64> {
 }
 
 fn poll_later() {
-    sleep_until(now_ns().saturating_add(POLL_NS));
+    match cpu::registered_slot() {
+        // Bootstrap or a registered CPU0 owner has no secondary idle mailbox;
+        // its resident timer belongs to another service. Retry the bounded
+        // foreground turn without borrowing that timer or indexing slot - 1.
+        Some(0) => core::hint::spin_loop(),
+        Some(slot) if slot <= BUSINESS_CORES => {
+            sleep_until(now_ns().saturating_add(POLL_NS));
+        }
+        _ => fatal(BUSINESS_FAULT),
+    }
 }
 
 // Staging and retirement retain already-owned obligations while another CPU
@@ -869,6 +1040,21 @@ fn invalidate_user_asid(asid: u8) {
     }
 }
 
+#[cfg(cyxia_business_task_services)]
+fn invalidate_local_user_asid(asid: u16) {
+    let operand = u64::from(asid) << 48;
+    // SAFETY: this actual CPU services a protected request for a boot-unique
+    // ASID whose owner has frozen entry and published invalid descriptors.
+    // ASIDE1 is deliberately local. Its DSB/ISB precedes this CPU's ACK; a
+    // broadcast from another PE is never substituted for that completion.
+    unsafe {
+        core::arch::asm!(
+            "dsb ishst", "tlbi aside1, {}", "dsb ish", "isb",
+            in(reg) operand, options(nostack, preserves_flags),
+        );
+    }
+}
+
 fn retire(
     slot: usize,
     task: ObjectKey,
@@ -908,11 +1094,19 @@ fn retire(
     loop {
         if let Some(result) = try_scheduler(|scheduler| scheduler.remove(task)) {
             if result.is_ok() {
+                #[cfg(feature = "v0303-linux-process-trial")]
+                if let Some(group) = group {
+                    group.finish_linux_retirement();
+                }
                 RETIRED.fetch_or(1 << slot, Ordering::Release);
             }
             break;
         }
         poll_later();
+    }
+    #[cfg(cyxia_business_task_services)]
+    if let Some(group) = group {
+        group.release_foreground();
     }
     recovery::stop_business_writer();
     #[cfg(cyxia_resident_net)]
@@ -922,14 +1116,58 @@ fn retire(
     park()
 }
 
+struct Stopped {
+    event: signed_exec_trap::Return,
+    root_asid: u64,
+}
+
 fn enter(
     index: usize,
     context: &mut user::Context,
     tables: fixed_tables::Root,
     exec: signed_exec_trap::Execution,
     deadline: u64,
-) -> Option<signed_exec_trap::Return> {
-    if index + 1 != tables.slot() || !crate::machine::table_window::closed() {
+) -> Option<Stopped> {
+    enter_tracked(
+        index
+            .checked_add(1)
+            .unwrap_or_else(|| fatal(BUSINESS_FAULT)),
+        context,
+        tables,
+        exec,
+        deadline,
+        #[cfg(cyxia_business_task_services)]
+        None,
+    )
+}
+
+fn enter_tracked(
+    slot: usize,
+    context: &mut user::Context,
+    tables: fixed_tables::Root,
+    exec: signed_exec_trap::Execution,
+    deadline: u64,
+    #[cfg(cyxia_business_task_services)] mut owner: Option<&mut task_services::Group>,
+) -> Option<Stopped> {
+    if cpu::registered_slot() != Some(slot) || !crate::machine::table_window::closed() {
+        fatal(BUSINESS_FAULT);
+    }
+    // Mailboxes belong to the actual executing CPU. A root's seal slot names
+    // its immutable construction identity, not its current execution CPU.
+    #[cfg(cyxia_business_task_services)]
+    let legacy = owner.is_none();
+    #[cfg(not(cyxia_business_task_services))]
+    let legacy = true;
+    let (active, stopped) = entry_mailboxes(slot, !legacy);
+    if legacy && slot != tables.slot() {
+        fatal(BUSINESS_FAULT);
+    }
+    #[cfg(cyxia_business_task_services)]
+    if legacy
+        && task_services::owner_context::registered_root(tables.address(), u16::from(tables.asid()))
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT))
+            .is_some()
+    {
         fatal(BUSINESS_FAULT);
     }
     if !is_live_epoch(tables.epoch()) {
@@ -949,8 +1187,20 @@ fn enter(
     let root = tables.address();
     let asid = tables.asid();
     context.kind = 0;
-    ACTIVE[index].store(root | u64::from(asid) << 48, Ordering::Release);
-    // SAFETY: the appointed worker alone runs this root and boot-unique ASID.
+    if stopped.load(Ordering::Acquire) != 0 {
+        fatal(BUSINESS_FAULT);
+    }
+    #[cfg(cyxia_business_task_services)]
+    if let Some(group) = owner.as_mut() {
+        match group.observe_owner_enter(tables, context) {
+            Ok(()) => (),
+            Err(SvcError::Busy) => return None,
+            Err(_) => fatal(BUSINESS_FAULT),
+        }
+    }
+    active.store(root | u64::from(asid) << 48, Ordering::Release);
+    // SAFETY: its registered foreground alone runs this root and boot-unique
+    // ASID. The tracked path records this actual CPU before enabling EL0.
     // Native VM edits occur only in its stopped EL1 turn. The table owner
     // holds parent references and completes descriptor/TLB changes before
     // returning; the actual local copy/edit slots above are empty. Retirement
@@ -961,10 +1211,23 @@ fn enter(
         user::enter_owned_until_retired(context, root, asid);
         cpu::disable_timer();
     }
-    if ACTIVE[index].swap(0, Ordering::AcqRel) != 0 || context.kind == 0 {
+    let root_asid = stopped.swap(0, Ordering::AcqRel);
+    if active.swap(0, Ordering::AcqRel) != 0
+        || context.kind == 0
+        || root_asid != root | u64::from(asid) << 48
+    {
         fatal(BUSINESS_FAULT);
     }
-    Some(exec.handle_return(context))
+    #[cfg(cyxia_business_task_services)]
+    if let Some(group) = owner {
+        group
+            .observe_owner_stopped(context)
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    }
+    Some(Stopped {
+        event: exec.handle_return(context),
+        root_asid,
+    })
 }
 
 pub(crate) fn worker(slot: usize) -> ! {
@@ -1197,6 +1460,10 @@ pub(crate) fn worker(slot: usize) -> ! {
         let mut failed = false;
         #[cfg(cyxia_business_task_services)]
         let mut child_exit = 0;
+        #[cfg(feature = "v0303-linux-process-trial")]
+        let linux_setup_ns = timer::cpu_elapsed_ns(started);
+        #[cfg(feature = "v0303-linux-process-trial")]
+        let mut linux_continued = false;
         let next = 'turn: {
             if !entered {
                 break 'turn RunState::Runnable;
@@ -1219,17 +1486,43 @@ pub(crate) fn worker(slot: usize) -> ! {
                 child_exit = code;
                 break 'turn state;
             }
-            let Some(returned) = enter(index, context, tables, exec, deadline) else {
+            #[cfg(feature = "v0303-linux-process-trial")]
+            if let Some(group) = group.as_mut()
+                && let Some(state) = group.resume_linux(context, now.saturating_add(wall))
+            {
+                // Continuation work consumes this dispatch, without a
+                // second EL0 entry or a replacement Linux request key.
+                linux_continued = true;
+                entered = false;
+                break 'turn state;
+            }
+            let returned = enter_tracked(
+                slot,
+                context,
+                tables,
+                exec,
+                deadline,
+                #[cfg(cyxia_business_task_services)]
+                group.as_deref_mut(),
+            );
+            let Some(returned) = returned else {
                 entered = false;
                 break 'turn RunState::Runnable;
             };
-            match returned {
+            #[cfg(feature = "v0303-linux-process-trial")]
+            if let Some(group) = group.as_mut() {
+                group.authenticate_linux_stop(returned.root_asid);
+            }
+            match returned.event {
                 signed_exec_trap::Return::Timer
                 | signed_exec_trap::Return::Yield
                 | signed_exec_trap::Return::Emulated => RunState::Runnable,
                 signed_exec_trap::Return::TerminateTask => {
                     #[cfg(cyxia_business_task_services)]
-                    if group.as_mut().is_some_and(|group| group.fault(context)) {
+                    if group
+                        .as_mut()
+                        .is_some_and(|group| group.fault(context, returned.root_asid))
+                    {
                         break 'turn RunState::Runnable;
                     }
                     let actor = Identity {
@@ -1245,7 +1538,16 @@ pub(crate) fn worker(slot: usize) -> ! {
                 signed_exec_trap::Return::Syscall => {
                     #[cfg(cyxia_business_task_services)]
                     if let Some(group) = group.as_mut() {
-                        break 'turn group.syscall(context, &mut sleeping_until, latest);
+                        #[cfg(feature = "v0303-linux-process-trial")]
+                        let syscall_deadline = now.saturating_add(wall);
+                        #[cfg(not(feature = "v0303-linux-process-trial"))]
+                        let syscall_deadline = latest;
+                        break 'turn group.syscall(
+                            context,
+                            &mut sleeping_until,
+                            syscall_deadline,
+                            returned.root_asid,
+                        );
                     }
                     #[cfg(cyxia_file_read_client)]
                     if file_owner::client_read::client_syscall(
@@ -1264,6 +1566,8 @@ pub(crate) fn worker(slot: usize) -> ! {
                 }
             }
         };
+        #[cfg(feature = "v0303-linux-process-trial")]
+        let linux_before_settle_ns = timer::cpu_elapsed_ns(started);
         let (settled, _cost, _finished_ns) = loop {
             if let Some(settled) = try_scheduler(|scheduler| {
                 let cost = timer::cpu_elapsed_ns(started);
@@ -1286,6 +1590,22 @@ pub(crate) fn worker(slot: usize) -> ! {
         };
         #[cfg(cyxia_file_owner_package)]
         file_owner_budget::observe(slot, dispatch, _cost, _finished_ns, settled.is_ok());
+        #[cfg(feature = "v0303-linux-process-trial")]
+        if dispatch.thread == thread
+            && let Some(group) = group.as_ref()
+        {
+            group.observe_linux_dispatch(
+                dispatch.reserved_ns,
+                _cost,
+                _finished_ns,
+                settled.is_ok(),
+                [
+                    linux_setup_ns,
+                    linux_before_settle_ns,
+                    u64::from(linux_continued),
+                ],
+            );
+        }
         drop(permit);
         if settled.is_err() {
             retire(

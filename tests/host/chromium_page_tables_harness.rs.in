@@ -121,6 +121,7 @@ mod production {
             StaticClass, StaticRegion},
         security::{Error as SvcError, memory::table_budget::{TableBudget, SubjectLimit, Account, Charge, Usage}},
     };
+    use cyxia_kernel_core::security::memory::process_owner::{ExecutionSet, OwnerBinding};
     use cyxia_platform_virt::{RAM_BASE, USER_RAM_END, KERNEL_POOL_END};
     use placement::{AnonymousGeometry, AnonymousRegion};
     // ACTUAL_PARENT_CONSTANTS
@@ -134,11 +135,81 @@ mod production {
     static EPOCH: AtomicU64 = AtomicU64::new(0);
     static PUBLISHED: AtomicU64 = AtomicU64::new(0);
     static SLOT: AtomicUsize = AtomicUsize::new(0);
+    // Registry activation is an explicit host seam. The production Tables and
+    // fixed-root code consume its exact identity/CPU result; the real registry
+    // and scheduler-entry synchronization have their own owner tests.
+    pub(crate) mod owner_context {
+        use super::*;
+        thread_local! {
+            static REGISTERED: RefCell<Vec<OwnerBinding>> = const { RefCell::new(Vec::new()) };
+            static ACTIVATED: Cell<Option<(OwnerBinding, usize, u64)>> = const { Cell::new(None) };
+        }
+        pub(super) fn reset() {
+            REGISTERED.with(|v| v.borrow_mut().clear()); ACTIVATED.with(|v| v.set(None));
+        }
+        pub(super) fn install(binding: OwnerBinding, slot: usize) {
+            REGISTERED.with(|v| {
+                let mut entries = v.borrow_mut();
+                entries.retain(|b| b.subject().id != binding.subject().id);
+                entries.push(binding);
+            });
+            activate(binding, slot);
+        }
+        pub(super) fn activate(binding: OwnerBinding, slot: usize) {
+            ACTIVATED.with(|v| v.set(Some((binding, slot, 71))));
+        }
+        pub(super) fn registered_binding(holder: Identity) -> Result<Option<OwnerBinding>, SvcError> {
+            REGISTERED.with(|v| match v.borrow().iter().copied().find(|b| b.subject().id == holder.id) {
+                Some(binding) if binding.subject() != holder => Err(SvcError::Stale),
+                result => Ok(result),
+            })
+        }
+        pub(super) fn registered_root(root: u64, asid: u16) -> Result<Option<OwnerBinding>, SvcError> {
+            REGISTERED.with(|v| match v.borrow().iter().copied().find(|b| b.root_pa() == root || b.asid() == asid) {
+                Some(binding) if binding.root_pa() != root || binding.asid() != asid => Err(SvcError::Stale),
+                result => Ok(result),
+            })
+        }
+        pub(super) fn authorize(holder: Identity) -> Result<(OwnerBinding, usize, u64), SvcError> {
+            let binding = registered_binding(holder)?.ok_or(SvcError::Unauthorized)?;
+            let active = ACTIVATED.with(Cell::get).ok_or(SvcError::Unauthorized)?;
+            if active.0 != binding || cpu::registered_slot() != Some(active.1)
+                || PUBLISHED.load(Ordering::Acquire) != holder.generation
+                || ![holder.generation, CLOSED].contains(&EPOCH.load(Ordering::Acquire)) {
+                return Err(SvcError::Unauthorized);
+            }
+            Ok(active)
+        }
+        pub(super) fn staging() -> bool {
+            cpu::registered_slot() == Some(0) && PUBLISHED.load(Ordering::Acquire) == 0
+        }
+        pub(super) fn binding(space: Space) -> Result<OwnerBinding, SvcError> {
+            let binding = registered_binding(space.actor)?.ok_or(SvcError::Unauthorized)?;
+            if !binding.matches(space.actor, space.root(), u16::from(space.asid)) {
+                return Err(SvcError::Stale);
+            }
+            if !staging() && authorize(space.actor)?.0 != binding {
+                return Err(SvcError::Unauthorized);
+            }
+            Ok(binding)
+        }
+    }
     // ACTUAL_EXECUTION_ROUTINES
+    struct ExceptionFrame { spsr: u64 }
+    // ACTUAL_ENTRY_ROUTING
+    mod signed_resident {
+        use super::*;
+        static ACTIVE_ROLE_TTBR0: AtomicU64 = AtomicU64::new(0);
+        fn trapped_ttbr0() -> u64 { user::captured_user_root() }
+        // ACTUAL_ROLE_VERIFY
+        pub(super) fn active(value: u64) { ACTIVE_ROLE_TTBR0.store(value, Ordering::Release); }
+        pub(super) fn observed() -> u64 { ACTIVE_ROLE_TTBR0.load(Ordering::Acquire) }
+    }
     mod cpu {
         pub(super) fn registered_slot() -> Option<usize> {
             match super::SLOT.load(super::Ordering::Relaxed) { usize::MAX => None, slot => Some(slot) }
         }
+        pub(super) fn slot() -> usize { registered_slot().unwrap() }
         pub(super) unsafe fn disable_timer() { super::effects(|e| e.events.push(super::Event::TimerDisable)); }
     }
     mod timer {
@@ -148,13 +219,43 @@ mod production {
         // ACTUAL_USER_CONTEXT
         // The transition and trap-retirement protocol is an explicit seam.
         // No EL0 instruction, physical timer or architectural register runs.
+        // The captured value is hardware stand-in input to the actual vector
+        // validator; its task-owned mailbox is consumed by the actual enter.
+        pub(super) fn captured_user_root() -> u64 {
+            super::effects(|e| e.captured_root)
+        }
         pub(super) unsafe fn enter_owned_until_retired(context: &mut Context, root: u64, asid: u8) {
-            let index = super::cpu::registered_slot().unwrap() - 1;
-            assert_eq!(super::ACTIVE[index].load(super::Ordering::Acquire), root | u64::from(asid) << 48);
+            let slot = super::cpu::registered_slot().unwrap();
+            let tracked = super::TRACKED_ACTIVE.get(slot).is_some_and(|active| active.load(super::Ordering::Acquire) != 0);
+            let (active, stopped) = super::entry_mailboxes(slot, tracked);
+            assert_eq!(active.load(super::Ordering::Acquire), root | u64::from(asid) << 48);
             assert_eq!(context.kind, 0);
+            super::effects(|e| {
+                if e.expect_tracked_entry {
+                    assert_eq!(e.tracked_running, Some((root, asid)),
+                        "actual entry must record its owner before the EL0 transition");
+                }
+            });
             super::effects(|e| e.events.push(super::Event::UserEnter(root, asid)));
+            let mode = super::effects(|e| {
+                let captured = root | u64::from(asid) << 48;
+                e.captured_root = if matches!(e.capture_mode, super::CaptureMode::WrongRoot) {
+                    captured ^ (1 << 48)
+                } else { captured };
+                e.capture_mode
+            });
+            if !matches!(mode, super::CaptureMode::Missing) {
+                let frame = super::ExceptionFrame { spsr: if matches!(mode, super::CaptureMode::WrongMode) { 5 } else { 0 } };
+                super::signed_resident::verify_captured_role(&frame, 9);
+                super::verify_business_trap(slot, &frame, 9);
+            }
+            if matches!(mode, super::CaptureMode::LostMailbox) {
+                stopped.store(0, super::Ordering::Release);
+            }
+            // Per-CPU scratch expires before enter returns, as on the actual
+            // vector/user.S path. Only STOPPED_ROOTS carries the checked value.
+            super::effects(|e| e.captured_root = 0);
             context.kind = 9; context.status = 0;
-            super::ACTIVE[index].store(0, super::Ordering::Release);
         }
     }
     mod signed_exec_trap {
@@ -180,6 +281,46 @@ mod production {
     }
     mod task_services {
         use super::*;
+        pub(super) use super::owner_context;
+        // Actual Group entry/stop hooks, including its stable Context binding.
+        // VM-to-hardware scheduling remains an explicit ExecutionSet seam.
+        struct OwnerActor { actor: Identity }
+        pub(super) struct Group { owner: OwnerActor, owner_context: *mut user::Context, pub(super) vm: Vm }
+        impl Group {
+            pub(super) fn new(binding: OwnerBinding, context: &mut user::Context) -> Self {
+                Self { owner: OwnerActor { actor: binding.subject() }, owner_context: core::ptr::from_mut(context),
+                    vm: Vm { execution: ExecutionSet::new(binding).unwrap() } }
+            }
+            // ACTUAL_OWNER_ENTER_STOP
+        }
+        pub(super) struct Vm { pub(super) execution: ExecutionSet<4> }
+        impl Vm {
+            fn observe_enter(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
+                let binding = self.execution.binding();
+                assert_eq!(TRACKED_ACTIVE[cpu].load(Ordering::Acquire), 0,
+                    "owner history must precede ACTIVE publication");
+                self.execution.enter(binding, cpu, generation).map_err(|_| SvcError::Busy)?;
+                effects(|e| {
+                    assert!(e.tracked_running.is_none());
+                    e.tracked_running = Some((binding.root_pa(), binding.asid() as u8));
+                    e.events.push(Event::OwnerEnter(cpu, generation));
+                });
+                Ok(())
+            }
+            fn observe_stopped(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
+                let binding = self.execution.binding();
+                assert_eq!(TRACKED_ACTIVE[cpu].load(Ordering::Acquire), 0);
+                assert_eq!(TRACKED_STOPPED[cpu].load(Ordering::Acquire), 0,
+                    "owner stop must follow consumption of the validated captured root");
+                self.execution.stopped(binding, cpu, generation).unwrap();
+                effects(|e| {
+                    assert_eq!(e.events.last(), Some(&Event::TimerDisable));
+                    assert_eq!(e.tracked_running.take(), Some((binding.root_pa(), binding.asid() as u8)));
+                    e.events.push(Event::OwnerStopped(cpu, generation));
+                });
+                Ok(())
+            }
+        }
         // ACTUAL_CHILD_CONSTANTS
         pub(super) static mut CHILD_BACKING: Backing = Backing::ZERO;
     }
@@ -209,7 +350,10 @@ mod production {
         AsidInvalidate { asid: u8, observed_links: Vec<u64> },
         WindowOpen(u64, usize), WindowClose(u64, usize),
         TimerArm(u64), TimerDisable, UserEnter(u64, u8),
+        OwnerEnter(usize, u64), OwnerStopped(usize, u64),
     }
+    #[derive(Clone, Copy)]
+    enum CaptureMode { Normal, WrongRoot, WrongMode, Missing, LostMailbox }
     struct Effects {
         aliases: Vec<u64>, image_aliases: Vec<u64>, events: Vec<Event>, window: bool,
         zero_calls: usize, fail_zero: Option<usize>,
@@ -217,6 +361,8 @@ mod production {
         gate_attempts: usize, gate_callbacks: usize, gate_busy: usize,
         gate_failure: Option<SvcError>, close_before_gate_callback: bool,
         close_after_gate_callback: bool, polls: usize,
+        captured_root: u64, capture_mode: CaptureMode,
+        expect_tracked_entry: bool, tracked_running: Option<(u64, u8)>,
     }
     thread_local! { static EFFECTS: RefCell<Option<Effects>> = const { RefCell::new(None) }; }
     fn effects<R>(f: impl FnOnce(&mut Effects) -> R) -> R {
@@ -355,11 +501,19 @@ mod production {
                 window_calls: 0, fail_window: None,
                 gate_attempts: 0, gate_callbacks: 0, gate_busy: 0, gate_failure: None,
                 close_before_gate_callback: false, close_after_gate_callback: false, polls: 0,
+                captured_root: 0, capture_mode: CaptureMode::Normal,
+                expect_tracked_entry: false, tracked_running: None,
             }));
             unsafe { addr_of_mut!(task_services::CHILD_BACKING).write(Backing::ZERO) };
             CONTROL_PAGES.with(|c| c.borrow_mut().clear());
             EPOCH.store(0, Ordering::Relaxed); PUBLISHED.store(0, Ordering::Relaxed); SLOT.store(0, Ordering::Relaxed);
-            for active in &ACTIVE { active.store(0, Ordering::Relaxed); } Self
+            owner_context::reset();
+            for active in &ACTIVE { active.store(0, Ordering::Relaxed); }
+            for stopped in &STOPPED_ROOTS { stopped.store(0, Ordering::Relaxed); }
+            for active in &TRACKED_ACTIVE { active.store(0, Ordering::Relaxed); }
+            for stopped in &TRACKED_STOPPED { stopped.store(0, Ordering::Relaxed); }
+            signed_resident::active(0);
+            Self
         }
         fn space(&self, region: AnonymousRegion) -> Space {
             Space { actor: SUBJECT, backing: backing(GROUP_CPU - 1),
@@ -418,6 +572,7 @@ mod production {
         let mut budget = budget(limit); let account = budget.account(SUBJECT).unwrap();
         let mut space = memory.space(region);
         space.tables = Some(stage_fixed(space.backing, fixed_binding(space), &ledger));
+        owner_context::install(vm_binding(space, OWNER), GROUP_CPU);
         effects(|e| { e.events.clear(); e.window_calls = 0; });
         test(space, &mut ledger, &mut budget, account);
     }
@@ -439,7 +594,10 @@ mod production {
         stage.seal(ledger).unwrap()
     }
     fn empty(space: Space, ledger: &Ledger<'_>, budget: &TableBudget<2>, account: Account) -> tables::Tables {
-        tables::Tables::prepare(space, OWNER, space.layout.anonymous.unwrap(), budget, account, ledger).unwrap()
+        tables::Tables::prepare(space, vm_binding(space, OWNER), space.layout.anonymous.unwrap(), budget, account, ledger).unwrap()
+    }
+    fn vm_binding(space: Space, frames: Owner) -> OwnerBinding {
+        OwnerBinding::new(space.actor, frames, space.root(), u16::from(space.asid), 55).unwrap()
     }
     fn grow(tables: &mut tables::Tables, ledger: &mut Ledger<'_>, budget: &mut TableBudget<2>, first: u64, pages: u64) -> Result<(), SvcError> {
         tables.prepare_range(ledger, budget, first, pages, 0, || Ok(())).map(|frames| { assert!(frames.iter().all(Option::is_none)); })
@@ -574,9 +732,9 @@ mod production {
     fn r6_rw_root_must_be_refused_before_dynamic_tables_prepare() { fixture(|space, ledger, budget, account| {
         let before = ledger.inventory().unwrap();
         set_alias(space.root(), space.root() | DIRECT_FLAGS);
-        assert!(tables::Tables::prepare(space, OWNER, space.layout.anonymous.unwrap(), budget, account, ledger).is_err(),
+        assert!(tables::Tables::prepare(space, vm_binding(space, OWNER), space.layout.anonymous.unwrap(), budget, account, ledger).is_err(),
             "a root with writable direct/image aliases must not be admitted");
-        assert!(tables::Tables::prepare(Space { tables: None, ..space }, OWNER, space.layout.anonymous.unwrap(), budget, account, ledger).is_err());
+        assert!(tables::Tables::prepare(Space { tables: None, ..space }, vm_binding(space, OWNER), space.layout.anonymous.unwrap(), budget, account, ledger).is_err());
         assert_eq!(ledger.inventory().unwrap(), before); assert!(events().is_empty());
     }); }
 
@@ -738,6 +896,7 @@ mod production {
     }); }
     #[test]
     fn actual_enter_busy_and_closed_leave_active_context_and_el0_untouched() { fixture(|space, ledger, _, _| {
+        owner_context::reset(); // This case exercises the unregistered legacy entry wrapper.
         let fixed = space.tables.unwrap(); let index = GROUP_CPU - 1;
         SLOT.store(GROUP_CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
         let mut context = user::Context::empty(); context.kind = 77; context.pc = 0x1234; context.regs[3] = 91;
@@ -760,9 +919,202 @@ mod production {
         effects(|e| { e.close_before_gate_callback = false; e.close_after_gate_callback = false; });
         let result = scoped_gate(ledger, || enter(index, &mut context, fixed,
             signed_exec_trap::Execution::host_execution(), 500));
-        assert!(matches!(result, Some(signed_exec_trap::Return::Timer)));
+        let stopped = result.expect("actual enter must return the captured stop record");
+        assert!(matches!(stopped.event, signed_exec_trap::Return::Timer));
+        assert_eq!(stopped.root_asid, fixed.address() | u64::from(fixed.asid()) << 48);
         assert_eq!(events(), vec![Event::TimerArm(500), Event::UserEnter(fixed.address(), fixed.asid()), Event::TimerDisable]);
         assert_eq!(ACTIVE[index].load(Ordering::Relaxed), 0); assert_eq!(context.kind, 9);
+        assert_eq!(STOPPED_ROOTS[index].load(Ordering::Relaxed), 0, "stop mailbox must be consumed once");
+        assert_eq!(user::captured_user_root(), 0, "hardware scratch has expired before owner resumes");
+    }); }
+    #[test]
+    fn actual_enter_rejects_wrong_missing_and_lost_vector_capture() {
+        for mode in [CaptureMode::WrongRoot, CaptureMode::Missing, CaptureMode::LostMailbox] {
+            fixture(|space, ledger, _, _| {
+                owner_context::reset();
+                let fixed = space.tables.unwrap(); let index = GROUP_CPU - 1;
+                SLOT.store(GROUP_CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed);
+                PUBLISHED.store(7, Ordering::Relaxed);
+                effects(|e| e.capture_mode = mode);
+                let mut context = user::Context::empty();
+                let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    scoped_gate(ledger, || enter(index, &mut context, fixed,
+                        signed_exec_trap::Execution::host_execution(), 500))
+                }));
+                let message = failure.err().and_then(|error| error.downcast::<String>().ok())
+                    .map(|message| *message).unwrap_or_default();
+                assert!(message.contains("production fail-stop"),
+                    "actual vector/entry guards must reject an unproved stopped root");
+            });
+        }
+    }
+    #[test]
+    fn actual_enter_rejects_unconsumed_stopped_root_before_user_entry() { fixture(|space, ledger, _, _| {
+        owner_context::reset();
+        let fixed = space.tables.unwrap(); let index = GROUP_CPU - 1;
+        SLOT.store(GROUP_CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed);
+        PUBLISHED.store(7, Ordering::Relaxed);
+        STOPPED_ROOTS[index].store(fixed.address() | u64::from(fixed.asid()) << 48, Ordering::Relaxed);
+        let mut context = user::Context::empty();
+        let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scoped_gate(ledger, || enter(index, &mut context, fixed,
+                signed_exec_trap::Execution::host_execution(), 500))
+        }));
+        assert!(failure.is_err(), "an old stop record cannot be overwritten by a new entry");
+        assert_eq!(ACTIVE[index].load(Ordering::Relaxed), 0);
+        assert!(events().is_empty(), "stale capture must be refused before timer/EL0 effects");
+    }); }
+    #[test]
+    fn actual_tracked_entry_observes_enter_and_validated_stop_in_order() { fixture(|space, ledger, _, _| {
+        let fixed = space.tables.unwrap(); let index = GROUP_CPU - 1;
+        SLOT.store(GROUP_CPU, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed);
+        PUBLISHED.store(7, Ordering::Relaxed);
+        let mut context = user::Context::empty();
+        let mut group = task_services::Group::new(vm_binding(space, OWNER), &mut context);
+        effects(|e| { e.expect_tracked_entry = true; e.gate_busy = 1; });
+        assert!(scoped_gate(ledger, || enter_tracked(index + 1, &mut context, fixed,
+            signed_exec_trap::Execution::host_execution(), 500, Some(&mut group))).is_none());
+        assert_eq!(group.vm.execution.seen_mask(), 0);
+        assert_eq!(group.vm.execution.running_mask(), 0);
+        assert!(events().is_empty(), "unentered table Busy must not register execution");
+        let root_alias = alias_value(fixed.address()).unwrap();
+        set_alias(fixed.address(), root_alias & !(1 << 7));
+        let rejected = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scoped_gate(ledger, || enter_tracked(index + 1, &mut context, fixed,
+                signed_exec_trap::Execution::host_execution(), 500, Some(&mut group)))
+        }));
+        assert!(rejected.is_err(), "invalid table alias must fail before owner entry");
+        assert_eq!(group.vm.execution.seen_mask(), 0);
+        assert!(events().is_empty());
+        set_alias(fixed.address(), root_alias);
+        let stopped = scoped_gate(ledger, || enter_tracked(index + 1, &mut context, fixed,
+            signed_exec_trap::Execution::host_execution(), 500, Some(&mut group))).unwrap();
+        assert_eq!(stopped.root_asid, fixed.address() | u64::from(fixed.asid()) << 48);
+        assert_eq!(events(), vec![Event::OwnerEnter(GROUP_CPU, 71), Event::TimerArm(500),
+            Event::UserEnter(fixed.address(), fixed.asid()), Event::TimerDisable,
+            Event::OwnerStopped(GROUP_CPU, 71)]);
+        assert_eq!(group.vm.execution.seen_mask(), 1 << GROUP_CPU);
+        assert_eq!(group.vm.execution.running_mask(), 0);
+        assert_eq!(group.vm.execution.cpu_generation(GROUP_CPU), Some(71));
+        assert_eq!(effects(|e| e.tracked_running), None);
+    }); }
+    #[test]
+    fn actual_tracked_entry_keeps_owner_running_when_stop_is_unproved() {
+        for slot in [0, GROUP_CPU] {
+        for mode in [CaptureMode::WrongRoot, CaptureMode::WrongMode, CaptureMode::Missing, CaptureMode::LostMailbox] {
+            fixture(|space, ledger, _, _| {
+                let fixed = space.tables.unwrap();
+                owner_context::activate(vm_binding(space, OWNER), slot);
+                SLOT.store(slot, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed);
+                PUBLISHED.store(7, Ordering::Relaxed);
+                let mut context = user::Context::empty();
+                let mut group = task_services::Group::new(vm_binding(space, OWNER), &mut context);
+                effects(|e| { e.expect_tracked_entry = true; e.capture_mode = mode; });
+                let rejected = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    scoped_gate(ledger, || enter_tracked(slot, &mut context, fixed,
+                        signed_exec_trap::Execution::host_execution(), 500, Some(&mut group)))
+                }));
+                assert!(rejected.is_err());
+                assert_eq!(group.vm.execution.running_mask(), 1 << slot,
+                    "invalid return evidence must not clear actual CPU execution debt");
+                assert!(!events().iter().any(|event| matches!(event, Event::OwnerStopped(..))));
+            });
+        }
+        }
+    }
+    #[test]
+    fn actual_tracked_cpu0_entry_uses_registered_mailbox_and_stable_context() { fixture(|space, ledger, _, _| {
+        let fixed = space.tables.unwrap(); let binding = vm_binding(space, OWNER);
+        owner_context::activate(binding, 0); SLOT.store(0, Ordering::Relaxed);
+        EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
+        // With no tracked entry, the exact original CPU0 role validator still
+        // consumes its own captured tag. Merely activating a VM is insufficient.
+        let role = 0xa0u64 << 48 | 0x8000;
+        signed_resident::active(role); effects(|e| e.captured_root = role);
+        signed_resident::verify_captured_role(&ExceptionFrame { spsr: 0 }, 9);
+        assert_eq!(signed_resident::observed(), role | 1);
+        assert!(!tracked_entry_active(0));
+        signed_resident::active(0); effects(|e| e.captured_root = 0);
+        let mut context = user::Context::empty(); context.regs[7] = 0x55;
+        let mut group = task_services::Group::new(binding, &mut context);
+        let mut foreign = user::Context::empty();
+        let mismatched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scoped_gate(ledger, || enter_tracked(0, &mut foreign, fixed,
+                signed_exec_trap::Execution::host_execution(), 500, Some(&mut group)))
+        }));
+        assert!(mismatched.is_err(), "a registered root cannot borrow another saved Context");
+        assert_eq!(group.vm.execution.seen_mask(), 0);
+        assert!(!tracked_entry_active(0)); assert!(events().is_empty());
+        TRACKED_STOPPED[0].store(fixed.address() | u64::from(fixed.asid()) << 48, Ordering::Release);
+        let stale = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scoped_gate(ledger, || enter_tracked(0, &mut context, fixed,
+                signed_exec_trap::Execution::host_execution(), 500, Some(&mut group)))
+        }));
+        assert!(stale.is_err(), "a stale CPU0 stopped capture cannot be reused");
+        assert_eq!(group.vm.execution.seen_mask(), 0); assert!(events().is_empty());
+        TRACKED_STOPPED[0].store(0, Ordering::Release);
+        effects(|e| e.expect_tracked_entry = true);
+        let stopped = scoped_gate(ledger, || enter_tracked(0, &mut context, fixed,
+            signed_exec_trap::Execution::host_execution(), 500, Some(&mut group))).unwrap();
+        assert_eq!(stopped.root_asid, fixed.address() | u64::from(fixed.asid()) << 48);
+        assert_eq!(context.regs[7], 0x55); assert_eq!(foreign.kind, 0);
+        assert_eq!(events(), vec![Event::OwnerEnter(0, 71), Event::TimerArm(500),
+            Event::UserEnter(fixed.address(), fixed.asid()), Event::TimerDisable, Event::OwnerStopped(0, 71)]);
+        assert_eq!(group.vm.execution.seen_mask(), 1); assert_eq!(group.vm.execution.running_mask(), 0);
+        assert_eq!(TRACKED_STOPPED[0].load(Ordering::Acquire), 0);
+        assert_eq!(signed_resident::observed(), 0, "tracked CPU0 entry must not consume a control-role token");
+        assert!(ACTIVE.iter().all(|active| active.load(Ordering::Acquire) == 0));
+        assert!(STOPPED_ROOTS.iter().all(|stopped| stopped.load(Ordering::Acquire) == 0));
+        // Legitimate context restoration changes bytes, not ownership of its
+        // pinned storage. The same saved Context moves with the process.
+        context.regs[7] = 0x77;
+        owner_context::activate(binding, 3); SLOT.store(3, Ordering::Relaxed);
+        scoped_gate(ledger, || enter_tracked(3, &mut context, fixed,
+            signed_exec_trap::Execution::host_execution(), 600, Some(&mut group))).unwrap();
+        assert_eq!(context.regs[7], 0x77);
+        assert_eq!(group.vm.execution.seen_mask(), (1 << 0) | (1 << 3));
+        assert_eq!(group.vm.execution.running_mask(), 0);
+    }); }
+    #[test]
+    fn actual_tracked_entry_migrates_seal_cpu2_to_cpu3_without_losing_history() { fixture(|space, ledger, _, _| {
+        let fixed = space.tables.unwrap(); let binding = vm_binding(space, OWNER);
+        assert_eq!(fixed.slot(), 2);
+        SLOT.store(2, Ordering::Relaxed); EPOCH.store(7, Ordering::Relaxed);
+        PUBLISHED.store(7, Ordering::Relaxed);
+        let mut context = user::Context::empty();
+        let mut group = task_services::Group::new(binding, &mut context);
+        let untracked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scoped_gate(ledger, || enter(1, &mut context, fixed,
+                signed_exec_trap::Execution::host_execution(), 500))
+        }));
+        assert!(untracked.is_err(), "registered roots must never skip actual execution tracking");
+        assert!(events().is_empty());
+        effects(|e| e.expect_tracked_entry = true);
+        scoped_gate(ledger, || enter_tracked(2, &mut context, fixed,
+            signed_exec_trap::Execution::host_execution(), 500, Some(&mut group))).unwrap();
+        owner_context::activate(binding, 3); SLOT.store(3, Ordering::Relaxed);
+        effects(|e| e.events.clear());
+        let wrong_mailbox = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scoped_gate(ledger, || enter_tracked(2, &mut context, fixed,
+                signed_exec_trap::Execution::host_execution(), 600, Some(&mut group)))
+        }));
+        assert!(wrong_mailbox.is_err(), "execution must use its actual CPU mailbox");
+        let legacy = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scoped_gate(ledger, || enter_tracked(3, &mut context, fixed,
+                signed_exec_trap::Execution::host_execution(), 600, None))
+        }));
+        assert!(legacy.is_err(), "unregistered legacy entry remains bound to its seal CPU");
+        assert!(events().is_empty());
+        let stopped = scoped_gate(ledger, || enter_tracked(3, &mut context, fixed,
+            signed_exec_trap::Execution::host_execution(), 600, Some(&mut group))).unwrap();
+        assert_eq!(stopped.root_asid, fixed.address() | u64::from(fixed.asid()) << 48);
+        assert_eq!(events(), vec![Event::OwnerEnter(3, 71), Event::TimerArm(600),
+            Event::UserEnter(fixed.address(), fixed.asid()), Event::TimerDisable,
+            Event::OwnerStopped(3, 71)]);
+        assert_eq!(group.vm.execution.seen_mask(), (1 << 2) | (1 << 3));
+        assert_eq!(group.vm.execution.running_mask(), 0);
+        assert_eq!(group.vm.execution.cpu_generation(2), Some(71));
+        assert_eq!(group.vm.execution.cpu_generation(3), Some(71));
     }); }
     #[test]
     fn failed_static_root_publication_releases_only_temporary_mapping_and_keeps_custody() { fixture(|space, ledger, budget, account| {
@@ -1299,9 +1651,12 @@ mod production {
             backing: addr_of_mut!(task_services::CHILD_BACKING), asid: task_services::CHILD_ASID, tables: None, ..space };
         child_space.tables = Some(stage_fixed(child_space.backing, fixed_binding(child_space), ledger));
         let child_owner = Owner { slot: CHILD.id as u32, generation: CHILD.generation };
-        // The actual child has CHILD_ASID and only its fixed allowance. The
-        // native dynamic-table owner does not admit a child/owner-ASID hybrid.
-        assert!(tables::Tables::prepare(child_space, child_owner, space.layout.anonymous.unwrap(), budget, child_account, ledger).is_err());
+        owner_context::install(vm_binding(child_space, child_owner), GROUP_CPU);
+        // A separately bound child may own table metadata, but its exact
+        // CHILD_ASID and fixed-only budget cannot create any dynamic path.
+        let mut child_tables = tables::Tables::prepare(child_space, vm_binding(child_space, child_owner), space.layout.anonymous.unwrap(), budget, child_account, ledger).unwrap();
+        assert_eq!(grow(&mut child_tables, ledger, budget, 0, 1), Err(SvcError::Capacity));
+        child_tables.retire(ledger, budget).unwrap();
         assert_eq!(budget.preflight(child_account, 1), Err(SvcError::Capacity));
         let parent_usage = budget.snapshot(account).unwrap(); let child_usage = budget.snapshot(child_account).unwrap();
         assert_eq!((parent_usage.dynamic, child_usage.dynamic, child_usage.group_dynamic), (2, 0, 2));
@@ -1394,17 +1749,104 @@ mod production {
         assert_eq!(ledger.inventory().unwrap().quarantined, 2); assert_eq!(budget.snapshot(account).unwrap().dynamic, 2);
     }); }
     #[test]
+    fn owner_frame_slot_is_independent_of_signed_subject_identity() { fixture(|space, ledger, budget, account| {
+        let independent = Owner { slot: 41, generation: 91 };
+        let binding = vm_binding(space, independent);
+        owner_context::install(binding, GROUP_CPU);
+        let before = ledger.inventory().unwrap();
+        let mut tables = tables::Tables::prepare(space, binding, space.layout.anonymous.unwrap(), budget, account, ledger).unwrap();
+        grow(&mut tables, ledger, budget, 0, 1).unwrap();
+        for frame in tables::observe_frames(&tables) {
+            ledger.retain(frame.handle, Reference::Pin, |_| Ok(())).unwrap();
+            ledger.release_ref(frame.handle, Reference::Pin, |_| Ok(())).unwrap();
+        }
+        tables.retire(ledger, budget).unwrap();
+        assert_eq!(ledger.inventory().unwrap(), before);
+    }); }
+    #[test]
+    fn registered_vm_uses_bound_asid_and_live_cpu_instead_of_seal_cpu() { fixture(|space, ledger, _, _| {
+        let subject = Identity { id: BUSINESS_THREAD_ID_BASE + 3, generation: 7 };
+        let other = Identity { id: 1001, generation: 7 };
+        let frames = Owner { slot: 42, generation: 91 };
+        let mut space = Space { actor: subject, backing: backing(2), asid: 0xB3, tables: None, ..space };
+        space.tables = Some(stage_fixed(space.backing, fixed_tables::Binding {
+            actor: subject, epoch: 7, slot: 3, asid: space.asid,
+        }, ledger));
+        let binding = vm_binding(space, frames);
+        owner_context::install(binding, 0);
+        let mut budget = TableBudget::new(GROUP, 128, [
+            SubjectLimit { subject, limit: 123, fixed: 5 },
+            SubjectLimit { subject: other, limit: 5, fixed: 5 },
+        ]).unwrap();
+        let account = budget.account(subject).unwrap();
+        let before = ledger.inventory().unwrap();
+        let mut t = tables::Tables::prepare(space, binding, space.layout.anonymous.unwrap(), &budget, account, ledger).unwrap();
+        EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
+        // CPU0 is an explicit runtime activation, distinct from unpublished
+        // CPU0 initialization. Seal slot3 grants it no implicit authority.
+        SLOT.store(0, Ordering::Relaxed);
+        effects(|e| e.events.clear());
+        grow(&mut t, ledger, &mut budget, 0, 1).unwrap();
+        space.tables.unwrap().validate_for_enter(ledger).unwrap();
+        assert_eq!(t.read_leaf(0), Ok(0));
+        owner_context::activate(binding, 1); SLOT.store(1, Ordering::Relaxed);
+        grow(&mut t, ledger, &mut budget, 512, 1).unwrap();
+        space.tables.unwrap().validate_for_enter(ledger).unwrap();
+        SLOT.store(3, Ordering::Relaxed);
+        assert_eq!(t.read_leaf(0), Err(SvcError::Unauthorized));
+        assert_eq!(space.tables.unwrap().validate_for_enter(ledger), Err(SvcError::Unauthorized));
+        SLOT.store(1, Ordering::Relaxed);
+        t.retire(ledger, &mut budget).unwrap();
+        let asids: Vec<_> = events().into_iter().filter_map(|event| match event {
+            Event::AsidInvalidate { asid, .. } => Some(asid), _ => None,
+        }).collect();
+        assert!(!asids.is_empty());
+        assert!(asids.iter().all(|asid| *asid == 0xB3), "unrelated legacy owner ASID invalidated");
+        assert_eq!(ledger.inventory().unwrap(), before);
+        assert_eq!(budget.snapshot(account).unwrap().dynamic, 0);
+    }); }
+    #[test]
+    fn changed_registry_asid_generation_cannot_reuse_table_owner() { fixture(|space, ledger, budget, account| {
+        let mut t = empty(space, ledger, budget, account);
+        grow(&mut t, ledger, budget, 0, 1).unwrap();
+        EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed); SLOT.store(GROUP_CPU, Ordering::Relaxed);
+        let previous = vm_binding(space, OWNER);
+        let replacement = OwnerBinding::new(space.actor, OWNER, space.root(), u16::from(space.asid), 56).unwrap();
+        owner_context::install(replacement, GROUP_CPU);
+        assert_eq!(t.read_leaf(0), Err(SvcError::Stale));
+        assert_eq!(t.prune_empty(ledger, budget, &[]), Err(SvcError::Stale));
+        owner_context::install(previous, GROUP_CPU);
+        t.retire(ledger, budget).unwrap();
+    }); }
+    #[test]
+    fn registered_vm_cannot_fall_back_to_legacy_seal_cpu() { fixture(|space, ledger, budget, account| {
+        let t = empty(space, ledger, budget, account);
+        EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
+        owner_context::activate(vm_binding(space, OWNER), 1);
+        SLOT.store(GROUP_CPU, Ordering::Relaxed);
+        assert_eq!(t.read_leaf(0), Err(SvcError::Unauthorized));
+        assert_eq!(space.tables.unwrap().validate(ledger), Err(SvcError::Unauthorized));
+        assert_eq!(space.tables.unwrap().validate_for_enter(ledger), Err(SvcError::Unauthorized));
+        assert_eq!(space.tables.unwrap().clear(ledger), Err(SvcError::Unauthorized));
+    }); }
+    #[test]
     fn owner_root_subject_and_budget_registration_are_exact() { fixture(|space, ledger, budget, account| {
         let before = ledger.inventory().unwrap(); let region = space.layout.anonymous.unwrap();
-        for owner in [Owner { slot: 10, ..OWNER }, Owner { generation: 8, ..OWNER }, Owner { generation: 0, ..OWNER }] {
-            assert!(tables::Tables::prepare(space, owner, region, budget, account, ledger).is_err());
+        for binding in [
+            OwnerBinding::new(Identity { id: 10, ..space.actor }, OWNER, space.root(), u16::from(space.asid), 55).unwrap(),
+            OwnerBinding::new(Identity { generation: 8, ..space.actor }, OWNER, space.root(), u16::from(space.asid), 55).unwrap(),
+            OwnerBinding::new(space.actor, OWNER, space.root(), u16::from(space.asid) + 1, 55).unwrap(),
+            OwnerBinding::new(space.actor, Owner { slot: 41, generation: 91 }, space.root(), u16::from(space.asid), 55).unwrap(),
+            OwnerBinding::new(space.actor, OWNER, space.root(), u16::from(space.asid), 56).unwrap(),
+        ] {
+            assert!(tables::Tables::prepare(space, binding, region, budget, account, ledger).is_err());
         }
         for bad in [0, RAM_BASE + 1, 1 << 48] {
             let wrong = Space { backing: (crate::HIGH + bad) as *mut Backing, ..space };
-            assert!(tables::Tables::prepare(wrong, OWNER, region, budget, account, ledger).is_err());
+            assert!(tables::Tables::prepare(wrong, vm_binding(space, OWNER), region, budget, account, ledger).is_err());
         }
-        assert!(tables::Tables::prepare(Space { asid: OWNER_ASID + 1, ..space }, OWNER, region, budget, account, ledger).is_err());
-        let child = budget.account(CHILD).unwrap(); assert!(tables::Tables::prepare(space, OWNER, region, budget, child, ledger).is_err());
+        assert!(tables::Tables::prepare(Space { asid: OWNER_ASID + 1, ..space }, vm_binding(space, OWNER), region, budget, account, ledger).is_err());
+        let child = budget.account(CHILD).unwrap(); assert!(tables::Tables::prepare(space, vm_binding(space, OWNER), region, budget, child, ledger).is_err());
         let mut t = empty(space, ledger, budget, account); let mut other = self::budget(123);
         assert!(grow(&mut t, ledger, &mut other, 0, 1).is_err()); assert_no_effects(ledger, before, space);
         assert_eq!(other.account(Identity { generation: 8, ..SUBJECT }), Err(SvcError::Stale));
@@ -1451,7 +1893,7 @@ mod production {
         EPOCH.store(0, Ordering::Relaxed); PUBLISHED.store(0, Ordering::Relaxed); SLOT.store(0, Ordering::Relaxed);
         let mut staged = empty(space, ledger, budget, account); grow(&mut staged, ledger, budget, 0, 1).unwrap(); EPOCH.store(CLOSED, Ordering::Relaxed);
         staged.retire(ledger, budget).unwrap(); assert_eq!(ledger.inventory().unwrap(), before); assert_eq!(budget.snapshot(account).unwrap().dynamic, 0);
-        assert!(tables::Tables::prepare(space, OWNER, space.layout.anonymous.unwrap(), budget, account, ledger).is_err());
+        assert!(tables::Tables::prepare(space, vm_binding(space, OWNER), space.layout.anonymous.unwrap(), budget, account, ledger).is_err());
     }); }
     #[test]
     fn retire_records_parent_unlink_and_asid_before_each_physical_reclaim() { fixture(|space, ledger, budget, account| {
