@@ -23,6 +23,15 @@ inet-sockets = []
 # source/permission lineage recorded at staging and exposed at receive. Opt-in;
 # the default descriptor/epoll/SCM behavior is byte-for-byte unchanged.
 fd-ofd-candidate = []
+# Candidate (LA-T02, G1-pending) ELF/PT_INTERP trusted loading + auxv/HWCAP/vDSO
+# for the Linux app-compat slice. Opt-in; default static closure byte-unchanged.
+linux-elf = []
+# Candidate (LA-T05, G1-pending) bounded Linux futex/robust/exit/address-reuse
+# semantics. Opt-in; NOT wired into production dispatch. Default closure unchanged.
+futex-candidate = []
+# Candidate (LA-T10/T11/T12, G1-pending) seccomp capability view / resource
+# exhaustion / cold-OFF semantics. Opt-in; default closure unchanged.
+lac-gap3-candidate = []
 
 [dependencies]
 cyxia-ai-fs = { path = "../ai-fs" }

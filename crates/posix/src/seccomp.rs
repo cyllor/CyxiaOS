@@ -397,6 +397,15 @@ fn execute(program: &[Instruction], data: &Data) -> u32 {
     RET_KILL_PROCESS
 }
 
+#[cfg(feature = "lac-gap3-candidate")]
+pub mod capability_view;
+#[cfg(feature = "lac-gap3-candidate")]
+pub mod cold_off;
+#[cfg(feature = "lac-gap3-candidate")]
+pub mod exhaustion;
+#[cfg(all(test, feature = "lac-gap3-candidate"))]
+mod negative_controls;
+
 #[cfg(test)]
 #[path = "seccomp/openssh_fixture.rs"]
 mod openssh_fixture;

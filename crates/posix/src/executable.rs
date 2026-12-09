@@ -1169,11 +1169,3 @@ fn parse_dynamic_object(
 #[cfg(test)]
 #[path = "executable_tests.rs"]
 mod tests;
-
-// Test-only mount of the auxv/vDSO candidate module so lane tests run before
-// the integrator adds the serial-point declarations. Integration: declare
-// `#[cfg(feature = "linux-elf")] pub mod auxv;` in lib.rs, add the feature to
-// crates/posix/Cargo.toml, and REMOVE this mount (see lane-L3-report.md).
-#[cfg(all(test, feature = "linux-elf"))]
-#[path = "auxv.rs"]
-pub(crate) mod auxv_candidate;
