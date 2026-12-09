@@ -1,0 +1,326 @@
+"""Run the real CPU-incarnation/owner and BBM records on the host.
+
+Only platform-independent records execute here. Native dispatch, TLBI, barriers
+and target CPU acknowledgements require separate AArch64 evidence.
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+CORE = ROOT / "crates/kernel-core/src"
+
+
+def item(text, signature):
+    start = text.index(signature)
+    opening = text.index("{", start)
+    depth = 1
+    for end in range(opening + 1, len(text)):
+        depth += (text[end] == "{") - (text[end] == "}")
+        if not depth:
+            return text[start:end + 1]
+    raise ValueError(signature)
+
+
+def native_types():
+    identity = (CORE / "control_plane/mod.rs").read_text()
+    frame = (CORE / "frame_meta_v0199.rs").read_text()
+    security = (CORE / "security/mod.rs").read_text()
+    rpc = (CORE / "control_plane/control_rpc_v1.rs").read_text()
+    dispatch = (CORE / "control_plane/dispatch.rs").read_text()
+    tickets = (CORE / "control_plane/policy_lock_v0199/tickets.rs").read_text().replace(
+        "pub mod sharded;", f'#[path = "{CORE / "control_plane/policy_lock_v0199/tickets/sharded.rs"}"] pub mod sharded;')
+    pool = (CORE / "control_plane/control_pool_v0199.rs").read_text().split("#[cfg(test)]", 1)[0]
+    media = (CORE / "security/file_media_unified_v1.rs").read_text()
+    snapshot_charge = re.search(r"pub const SNAP_MGMT_CONTROL_KIB: u32 = \d+;", media).group(0)
+    return "\n".join((
+        "pub mod control_plane {",
+        "#[derive(Clone, Copy, Debug, Eq, PartialEq)]",
+        item(identity, "pub struct Identity {"), item(identity, "impl Identity {"),
+        "#[derive(Clone, Copy, Debug, Eq, PartialEq)]", item(identity, "pub enum Error {"),
+        "pub mod control_pool_v0199 {", pool, "}",
+        "pub mod dispatch { use super::Error; use core::sync::atomic::{AtomicU64, Ordering};",
+        dispatch[dispatch.index("pub struct AdmissionGate("):dispatch.index(";", dispatch.index("pub struct AdmissionGate(")) + 1],
+        item(dispatch, "impl AdmissionGate {"), "}",
+        "pub mod policy_lock_v0199 { pub use super::{Error, Identity};",
+        "pub mod tickets {", tickets, "}}}",
+        "pub mod frame_meta_v0199 { #[derive(Clone, Copy, Debug, Eq, PartialEq)]",
+        item(frame, "pub struct Owner {"), "}",
+        "pub mod security { #[derive(Clone, Copy, Debug, Eq, PartialEq)]",
+        item(security, "pub enum Error {"),
+        "pub mod file_media_unified_v1 {", snapshot_charge, "}",
+        "pub mod memory { pub use super::Error; pub const PAGE_SIZE: u64 = 4096;",
+        f'#[path = "{CORE / "security/memory/process_owner.rs"}"] pub mod process_owner;',
+        f'#[path = "{CORE / "security/memory/transitions.rs"}"] pub mod transitions;', "}}",
+        "pub mod rpc { #[repr(i32)] #[derive(Clone, Copy, Debug, Eq, PartialEq)]",
+        item(rpc, "pub enum Error {"), "}",
+    ))
+
+
+def native_startup_charge_check():
+    """Compile real layouts, ledger limits and the resident charge expression.
+
+    Hardware instruction methods are unnecessary for size_of. Their protected
+    field layouts and initializer are taken unchanged from production source.
+    """
+    resident = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
+    services = (ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services.rs").read_text()
+    irq = (ROOT / "kernel/src/arch/aarch64/smp/irq_timing.rs").read_text()
+    denials = (CORE / "security/audit_denials_v2.rs").read_text()
+    bindings = (CORE / "control_plane/apply_report_v1.rs").read_text()
+    rpc = (CORE / "control_plane/control_rpc_v1.rs").read_text()
+    contracts = (ROOT / "crates/contracts/src/platform.rs").read_text()
+    boot_cpus = re.search(r"pub const BOOT_CPUS: usize = \d+;", contracts).group(0)
+    charge_start = resident.index("    let kernel_metadata_bytes =")
+    charge_end = resident.index("    #[cfg(cyxia_startup_catalog)]\n    let finding_bytes", charge_start)
+    owner_charge = re.search(r"pub\(in super::super\) const OWNER_CONTEXT_METADATA_BYTES:[\s\S]*?;", services).group(0)
+    irq_charge = re.search(r"pub\(super\) const PROTECTED_BYTES:[\s\S]*?;", irq).group(0)
+    irq_array = next(line for line in irq.splitlines() if line.startswith("static V020_IRQ_TIMING:"))
+    return "\n".join((
+        "mod startup_sizes { use core::sync::atomic::AtomicU64;", boot_cpus,
+        "const C: usize = BOOT_CPUS;",
+        "mod irq { use core::sync::atomic::AtomicU64;",
+        "#[repr(C, align(64))]", item(irq, "struct EvidenceRow {"),
+        "impl EvidenceRow {", item(irq, "const EMPTY: Self = {"), ";}",
+        irq_array, irq_charge, "}",
+        "pub const IRQ_TIMING_BYTES: usize = irq::PROTECTED_BYTES;",
+        re.search(r"pub const DENY_REASON_COUNT: usize = \d+;", denials).group(0),
+        re.search(r"const GROUP_SLOTS: usize = \d+;", denials).group(0),
+        "#[repr(C)]", item(denials, "pub struct DenialRow {"),
+        "#[repr(C)]", item(denials, "pub struct DenialCounters {"),
+        "#[repr(C)]", item(resident, "struct DecisionTotals {").replace("struct DecisionTotals", "pub struct DecisionTotals"),
+        "}",
+        "mod protected_contract_sizes {",
+        *(re.search(rf"pub const {name}: usize = [^;]+;", bindings).group(0)
+          for name in ("BINDING_BYTES", "MAX_BINDINGS")),
+        *(re.search(rf"pub const {name}: usize = [^;]+;", rpc).group(0)
+          for name in ("NORMAL_SLOTS", "RECOVERY_SLOTS", "CONTROL_RPC_SLOT_BYTES", "CONTROL_RPC_POOL_BYTES")),
+        "}",
+        "const TRACKED_CPUS: usize = crate::security::memory::transitions::CPU_COUNT;",
+        owner_charge,
+        "fn actual_kernel_metadata_charge() -> usize {",
+        "use startup_sizes::{DenialCounters, DecisionTotals, IRQ_TIMING_BYTES};",
+        "let lock_ticket_bytes = crate::control_plane::policy_lock_v0199::tickets::LOCK_TICKET_PAGE_BYTES;",
+        "mod signed_business { pub const OWNER_CONTEXT_METADATA_BYTES: usize = super::OWNER_CONTEXT_METADATA_BYTES; }",
+        resident[charge_start:charge_end], "kernel_metadata_bytes }",
+        """
+        #[test]
+        fn actual_frozen_startup_storage_contracts() {
+            use crate::control_plane::control_pool_v0199::{Contract, Row, check_charges};
+            use crate::control_plane::Error;
+            use crate::security::memory::transitions::{TransitionPage, BBM_TRANSITION_PAGE_BYTES};
+            use protected_contract_sizes::{MAX_BINDINGS, BINDING_BYTES, CONTROL_RPC_POOL_BYTES};
+            let bbm_bytes = core::mem::size_of::<TransitionPage>();
+            let metadata_bytes = actual_kernel_metadata_charge();
+            let executor_bytes = MAX_BINDINGS * BINDING_BYTES;
+            let rpc_bytes = CONTROL_RPC_POOL_BYTES;
+            assert_eq!(Contract::Bbm.limit_bytes(), 4096, "frozen BBM contract");
+            assert_eq!(Row::KernelMetadata.limit_bytes(), 512 * 1024, "frozen metadata row");
+            assert_eq!(bbm_bytes, BBM_TRANSITION_PAGE_BYTES);
+            let check = |actual_bbm, actual_metadata| {
+                if [(Contract::Bbm, actual_bbm), (Contract::ExecutorBindings, executor_bytes),
+                    (Contract::ControlRpc, rpc_bytes)].iter().any(|(contract, bytes)| *bytes > contract.limit_bytes()) {
+                    return Err(Error::Exhausted);
+                }
+                check_charges(&[(Row::ProtectedContracts, actual_bbm + executor_bytes + rpc_bytes),
+                               (Row::KernelMetadata, actual_metadata)])
+            };
+            assert_eq!(OWNER_CONTEXT_METADATA_BYTES, 3358);
+            assert_eq!(metadata_bytes, 13_726);
+            assert_eq!(4096 + executor_bytes + rpc_bytes, 43_008);
+            assert_eq!(check(8192, metadata_bytes), Err(Error::Exhausted));
+            assert_eq!(check(4096, Row::KernelMetadata.limit_bytes() + 1), Err(Error::Exhausted));
+            assert_eq!(check(bbm_bytes, metadata_bytes), Ok(()),
+                       "actual TransitionPage and complete native KernelMetadata must fit frozen limits");
+        }
+        """,
+    ))
+
+
+def native_tlb_observer():
+    return '''
+pub(in super::super) fn host_lane(asid: u16, cpu: usize) -> (u64, u64) {
+    for slot in 0..owner_context::OWNER_SLOTS {
+        if let Ok((binding, _)) = owner_context::registered_at(slot) {
+            if binding.asid() == asid {
+                let lane = &REQUESTS[slot].lanes[cpu];
+                return (lane.request.load(Ordering::Acquire), lane.ack.load(Ordering::Acquire));
+            }
+        }
+    }
+    panic!("unknown ASID");
+}
+'''
+
+
+class ProcessVmOwnerTests(unittest.TestCase):
+    def test_actual_frozen_startup_storage_contracts(self):
+        owner = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs"
+        transport = owner.with_name("tlb_requests.rs")
+        driver = (ROOT / "crates/driver-gicv2/src/lib.rs").read_text()
+        targets = "\n".join((
+            driver[driver.index("pub struct CpuTargets("):driver.index(";", driver.index("pub struct CpuTargets(")) + 1],
+            item(driver, "impl Default for CpuTargets {"), item(driver, "impl CpuTargets {"),
+        ))
+        template = Path(__file__).with_name("process_vm_tlb_requests_harness.rs.in").read_text()
+        source = template.replace("// ACTUAL_TYPES", native_types()).replace(
+            "// ACTUAL_CPU_TARGETS", targets).replace(
+            "// ACTUAL_NATIVE_OWNER", f'#[path = "{owner}"] mod owner_context;\n' + native_startup_charge_check())
+        rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
+        for variant, expected in (("actual", 0), ("oversized-self-consistent-layout", 101)):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory(prefix="cyx-vm-charges-") as directory:
+                path = Path(directory)
+                (path / "tlb.rs").write_text(transport.read_text() + native_tlb_observer())
+                selected = source.replace("// ACTUAL_NATIVE_TLB", f'#[path = "{path / "tlb.rs"}"] pub(super) mod tlb_requests;')
+                if expected:
+                    transitions = CORE / "security/memory/transitions.rs"
+                    actual = transitions.read_text()
+                    changed = actual.replace("BBM_TRANSITION_PAGE_BYTES: usize = 4096;", "BBM_TRANSITION_PAGE_BYTES: usize = 8192;").replace(
+                        "#[repr(C, align(4096))]", "#[repr(C, align(8192))]")
+                    self.assertNotEqual(changed, actual)
+                    (path / "transitions.rs").write_text(changed)
+                    selected = selected.replace(str(transitions), str(path / "transitions.rs"))
+                (path / "charges.rs").write_text(selected)
+                build = subprocess.run([rustc, "--edition=2024", "--test", str(path / "charges.rs"),
+                                        "--cfg", "cyxia_business_task_services", "--cfg", "cyxia_business_package",
+                                        "-o", str(path / "charges")], capture_output=True, text=True, timeout=120)
+                self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+                run = subprocess.run([str(path / "charges"), "--exact", "native::task_services::actual_frozen_startup_storage_contracts", "--nocapture"],
+                                     capture_output=True, text=True, timeout=30)
+                self.assertEqual(run.returncode, expected, run.stdout + run.stderr)
+                self.assertIn("::actual_frozen_startup_storage_contracts ... " + ("ok" if not expected else "FAILED"), run.stdout)
+
+    def test_shared_transition_snapshot_and_owner_key_negative_controls(self):
+        transitions = CORE / "security/memory/transitions.rs"
+        actual = transitions.read_text()
+        source = "#![allow(dead_code)]\n" + native_types()
+        rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
+        variants = (
+            ("missing-subject", actual.replace("|| record.address_space_id != key.address_space_id", ""),
+             "bbm_reused_partition_slot_rejects_another_owners_old_key"),
+            ("missing-subject-generation", actual.replace("|| record.address_space_generation != key.address_space_generation", ""),
+             "bbm_same_subject_new_generation_cannot_accept_its_old_key"),
+            ("replace-still-referenced-snapshot", re.sub(r"record\.state != 0\s*&&\s*usize::from\(record\.target_set\) == index", "false", actual),
+             "bbm_full_snapshot_pool_is_atomic_and_empty_batches_have_no_effect"),
+        )
+        for variant, changed, case in variants:
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory(prefix="cyx-vm-bbm-negative-") as directory:
+                self.assertNotEqual(changed, actual)
+                path = Path(directory)
+                (path / "transitions.rs").write_text(changed)
+                (path / "test.rs").write_text(source.replace(str(transitions), str(path / "transitions.rs")))
+                build = subprocess.run([rustc, "--edition=2024", "--test", str(path / "test.rs"), "-o", str(path / "test")],
+                                       capture_output=True, text=True, timeout=120)
+                self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+                run = subprocess.run([str(path / "test"), "--exact", f"security::memory::transitions::tests::{case}", "--nocapture"],
+                                     capture_output=True, text=True, timeout=30)
+                self.assertEqual(run.returncode, 101, run.stdout + run.stderr)
+                self.assertIn(f"::{case} ... FAILED", run.stdout)
+
+    def test_actual_native_target_tlb_request_delivery_and_completion(self):
+        owner = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs"
+        transport = owner.with_name("tlb_requests.rs")
+        driver = (ROOT / "crates/driver-gicv2/src/lib.rs").read_text()
+        cpu_targets = "\n".join((
+            driver[driver.index("pub struct CpuTargets("):driver.index(";", driver.index("pub struct CpuTargets(")) + 1],
+            item(driver, "impl Default for CpuTargets {"), item(driver, "impl CpuTargets {"),
+        ))
+        template = Path(__file__).with_name("process_vm_tlb_requests_harness.rs.in").read_text()
+        observer = native_tlb_observer()
+        actual = transport.read_text()
+        rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
+        self.assertEqual(actual.count("invalidate_local_user_asid(binding.asid());"), 1)
+        for variant, changed, expected in (("actual", actual, 0),
+            ("missing-local-invalidation", actual.replace("invalidate_local_user_asid(binding.asid());", "// omitted target invalidation"), 101),
+            ("early-ack", actual.replace("invalidate_local_user_asid(binding.asid());", "lane.ack.store(fence, Ordering::Release); invalidate_local_user_asid(binding.asid());"), 101)):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory(prefix="cyx-vm-tlb-") as directory:
+                path = Path(directory)
+                (path / "tlb.rs").write_text(changed + observer)
+                source = template.replace("// ACTUAL_TYPES", native_types()).replace(
+                    "// ACTUAL_CPU_TARGETS", cpu_targets).replace(
+                    "// ACTUAL_NATIVE_OWNER", f'#[path = "{owner}"] mod owner_context;').replace(
+                    "// ACTUAL_NATIVE_TLB", f'#[path = "{path / "tlb.rs"}"] pub(super) mod tlb_requests;')
+                (path / "test.rs").write_text(source)
+                build = subprocess.run([rustc, "--edition=2024", "--test", str(path / "test.rs"), "-o", str(path / "test")],
+                                       capture_output=True, text=True, timeout=120)
+                self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+                run = subprocess.run([str(path / "test"), "--test-threads=1"], capture_output=True, text=True, timeout=30)
+                self.assertEqual(run.returncode, expected, run.stdout + run.stderr)
+                self.assertIn("::each_target_cpu_must_execute_its_own_keyed_invalidation ... " + ("ok" if expected == 0 else "FAILED"), run.stdout)
+
+    def test_actual_native_owner_registration_and_tickets(self):
+        types = native_types()
+        template = Path(__file__).with_name("process_vm_owner_context_harness.rs.in").read_text()
+        native = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs"
+        task_services = native.parent.with_suffix(".rs").read_text()
+        admission = "\n".join((
+            "use crate::control_plane::{Error, dispatch::AdmissionGate};",
+            "static VM_ADMISSION: AdmissionGate = AdmissionGate::new();",
+            item(task_services, "pub(super) fn open_vm_admission("),
+            item(task_services, "pub(super) fn fence_vm_admission("),
+            item(task_services, "fn revalidate_vm_make("),
+        ))
+        source = template.replace("// ACTUAL_TYPES", types).replace(
+            "// ACTUAL_NATIVE_OWNER", f'#[path = "{native}"] mod owner_context;').replace(
+            "// ACTUAL_NATIVE_ADMISSION", admission)
+        rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
+        for sharded in (False, True):
+            with self.subTest(sharded=sharded), tempfile.TemporaryDirectory(prefix="cyx-vm-context-") as directory:
+                path = Path(directory)
+                (path / "context.rs").write_text(source)
+                command = [rustc, "--edition=2024", "--test", str(path / "context.rs"), "-o", str(path / "context")]
+                if sharded:
+                    command.extend(("--cfg", 'feature="v0301-sharded-tickets"'))
+                build = subprocess.run(command, capture_output=True, text=True, timeout=120)
+                self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+                run = subprocess.run([str(path / "context"), "--test-threads=1"],
+                                     capture_output=True, text=True, timeout=30)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertIn("::actual_registration_activates_cpu0_and_migrates_without_cpu_authority ... ok", run.stdout)
+
+    def test_actual_owner_execution_and_bbm_records(self):
+        identity = (CORE / "control_plane/mod.rs").read_text()
+        frame = (CORE / "frame_meta_v0199.rs").read_text()
+        error = (CORE / "security/mod.rs").read_text()
+        source = "\n".join((
+            "#![allow(dead_code)]",
+            "mod control_plane {",
+            "#[derive(Clone, Copy, Debug, Eq, PartialEq)]",
+            item(identity, "pub struct Identity {"),
+            item(identity, "impl Identity {"), "}",
+            "mod frame_meta_v0199 {",
+            "#[derive(Clone, Copy, Debug, Eq, PartialEq)]",
+            item(frame, "pub struct Owner {"), "}",
+            "mod security {",
+            "#[derive(Clone, Copy, Debug, Eq, PartialEq)]",
+            item(error, "pub enum Error {"),
+            "pub mod memory { pub use super::Error; pub const PAGE_SIZE: u64 = 4096;",
+            f'#[path = "{CORE / "security/memory/process_owner.rs"}"] pub mod process_owner;',
+            f'#[path = "{CORE / "security/memory/transitions.rs"}"] pub mod transitions;',
+            "}}",
+        ))
+        rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
+        with tempfile.TemporaryDirectory(prefix="cyx-process-vm-owner-") as directory:
+            path = Path(directory)
+            (path / "owner.rs").write_text(source)
+            build = subprocess.run([rustc, "--edition=2024", "--test", str(path / "owner.rs"),
+                                    "-o", str(path / "owner")], capture_output=True,
+                                   text=True, timeout=120)
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            run = subprocess.run([str(path / "owner"), "--test-threads=1"],
+                                 capture_output=True, text=True, timeout=30)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            for case in ("cpu0_and_migration_preserve_exact_incarnations",
+                         "owner_identity_is_not_a_cpu_or_frame_slot",
+                         "frozen_targets_block_new_entry_until_each_native_ack",
+                         "missing_ack_and_cpu_reuse_cannot_forget_old_obligations",
+                         "bbm_multiple_cpu_generations_require_every_target",
+                         "bbm_cancelled_make_keeps_invalid_after_all_acks"):
+                self.assertIn(f"::{case} ... ok", run.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

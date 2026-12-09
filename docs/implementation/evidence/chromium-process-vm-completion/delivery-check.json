@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "base_commit": "bba1b224fa0d241b567e97601d2aa2396d1e9e77",
+  "archive_sha256": "81dad4eeb030745d5c2f5b8fec24a4e1773360b1a1a3c47b4ae605f19854723d",
+  "archive_entries_verified": 470,
+  "archive_crc_and_entry_hashes": "PASS",
+  "original_evidence_bytes_preserved": "PASS",
+  "review_patch_applies_to_base": "PASS",
+  "applied_patch_matches_current_changed_files": 47,
+  "compiled_source_files_match_current_worktree": 1794,
+  "relative_document_links_verified": 17,
+  "native_kernel_sha256": "e57a46d747b452abfb3dfa2a0fea2616b8f036e20d6bc13d8ea0d9b096cbbec4",
+  "tracked_and_untracked_diff_whitespace": "PASS",
+  "real_git_index_unchanged": true,
+  "commit_or_push_performed": false
+}

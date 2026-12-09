@@ -39,6 +39,67 @@ REPORT_FIELDS = ("magic", "version", "state", "task_id", "generation", "syscalls
                  "faults", "pending_resumes", "exit_code", "vm_live_pages",
                  "reservations", "request_id")
 REPORT_BYTES = 8 * len(REPORT_FIELDS)
+ASSERTION_PHASES = 38
+# Independent expectation for the signed success path, excluding the failure
+# handler's exit. Parser refusals are mmap phases 5/6 and mprotect phase 13.
+SUCCESS_SVCS = (64, 80, 233, 222, 222, 222, 226, 226, 226, 226, 226,
+                215, 215, 222, 215, 222, 215, 222, 222, 215, 222, 215,
+                222, 222, 215, 222, 93)
+VM_REQUESTS = 20
+# First touches of new mappings, not unique physical frames: FD4's two aliases
+# each fault once per page, while their shared object owns only two frames.
+NECESSARY_FAULTS_BY_PHASE = {9: 1, 17: 1, 20: 1, 23: 1, 25: 1, 28: 1,
+                            31: 2, 33: 2, 37: 1}
+
+
+def validate_svc_sequence(code):
+    """Check actual AArch64 MOVZ x8 / SVC encoding in the success symbol.
+
+    This verifies the compiled workload's declared calls; it is not guest
+    execution or evidence that the kernel accepted any request.
+    """
+    require(code and len(code) % 4 == 0, "invalid fixture instruction extent")
+    words = struct.unpack("<" + "I" * (len(code) // 4), code)
+    calls = []
+    for index, word in enumerate(words):
+        if word != 0xD4000001:  # SVC #0
+            continue
+        require(index > 0 and words[index - 1] & 0xFFE0001F == 0xD2800008,
+                "fixture SVC must use its immediately preceding MOVZ x8")
+        calls.append((words[index - 1] >> 5) & 0xFFFF)
+    require(tuple(calls) == SUCCESS_SVCS, "compiled fixture syscall sequence changed")
+    return calls
+
+
+def workload_contract(raw, parsed):
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    start = symbol(raw, "_start", loads)
+    require(start["va"] == parsed["entry"] and start["size"] > 0,
+            "fixture success-path symbol is missing or empty")
+    load = next(segment for segment in loads if segment["va"] <= start["va"]
+                and start["va"] + start["size"] <= segment["va"] + segment["size"])
+    offset = load["offset"] + start["va"] - load["va"]
+    code = raw[offset:offset + start["size"]]
+    calls = validate_svc_sequence(code)
+    words = struct.unpack("<" + "I" * (len(code) // 4), code)
+    phases = [(word >> 5) & 0xFFFF for word in words
+              if word & 0xFFE0001F == 0xD2800013]  # MOVZ x19
+    require(phases == list(range(1, ASSERTION_PHASES + 1)),
+            "compiled fixture assertion phase sequence changed")
+    end = parsed["section_offset"] + parsed["section_size"] * parsed["section_count"]
+    require(end == len(raw) and len(raw) > 4096 and len(raw) % 4096 != 0,
+            "fixture tail test requires a nonempty partial final page ending at section-table EOF")
+    return {"syscalls": len(calls), "vm_requests": VM_REQUESTS,
+            "necessary_mapping_faults": sum(NECESSARY_FAULTS_BY_PHASE.values()),
+            "necessary_faults_by_phase": NECESSARY_FAULTS_BY_PHASE,
+            "fault_counter_semantics": "handled traps including Busy retries; minimum is exact distinct first touches",
+            "assertion_phases": phases, "compiled_success_svc_numbers": calls,
+            "compiled_success_sha256": sha256(code).hexdigest(),
+            "peak_sparse_mappings": 5, "stable_reservations": 9,
+            "peak_committed_including_owned": 5, "exit_live_mapping_pages": 4,
+            "exit_backings": ["file-private", "shared-object", "anonymous"],
+            "file_bytes": len(raw), "tail_file_offset": len(raw) & ~4095,
+            "tail_zero_from": len(raw) % 4096, "whole_page_past_eof_accessed": False}
 
 
 def identity(path):
@@ -111,14 +172,15 @@ def compile_linux(clang, linker, output):
         ]
         for command in commands:
             subprocess.run(command, check=True, capture_output=True, text=True, timeout=60)
-    parsed = decode(output.read_bytes())
+    raw = output.read_bytes()
+    parsed = decode(raw)
     require((parsed["kind"], parsed["machine"], parsed["entry"]) == (3, 183, 4096)
             and len(parsed["segments"]) == 1, "Linux fixture must be a static AArch64 PIE")
     load = parsed["segments"][0]
     require((load["type"], load["flags"], load["align"]) == (1, 5, 4096)
             and 0 < load["mem"] and load["va"] + load["mem"] <= 65536,
             "Linux fixture image exceeds the bounded executable layout")
-    return parsed, commands
+    return parsed, commands, workload_contract(raw, parsed)
 
 
 def prepare(output, clang, rustc):
@@ -167,7 +229,7 @@ def prepare(output, clang, rustc):
             (catalog / "business-package.elf").write_bytes(native_bytes)
             message = b"CYX/STARTUP-BUSINESS-PACKAGE/v1" + sha256(config).digest() + sha256(native_bytes).digest()
             (catalog / "business-package.sig").write_bytes(sign("native-business", message))
-            linux_elf, commands = compile_linux(clang, linker, catalog / "linux-process.elf")
+            linux_elf, commands, workload = compile_linux(clang, linker, catalog / "linux-process.elf")
             linux_bytes = (catalog / "linux-process.elf").read_bytes()
             binding = sha256(config).digest() + sha256(linux_bytes).digest()
             (catalog / "linux-process-to-sign.bin").write_bytes(LINUX_LABEL + binding)
@@ -190,6 +252,7 @@ def prepare(output, clang, rustc):
         "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
         "public_key_hex": PUBLIC_KEY.hex(), "lifecycle_signature": "NOT_CREATED",
         "catalog": str(catalog), "linux_elf": linux_elf, "elf_commands": commands,
+        "workload_contract": workload,
         "signature_checks": proofs, "genesis": genesis_report,
         "tools": {"clang": {"path": str(clang), **identity(clang)},
                   "rustc": {"path": str(rustc), **identity(rustc)},
@@ -240,13 +303,14 @@ def verify_report(raw):
     if code == 125:
         raise ValueError("kernel conservatively closed the Linux process (exit 125); "
                          "this is not an EL0 fixture assertion phase")
-    require(code == 0, f"Linux EL0 assertion failed at phase {code}" if 1 <= code <= 18 else
-            f"Linux process returned nonzero exit code {code} outside fixture phases 1..18")
-    # The signed straight-line workload has exactly 15 SVCs and 8 decoded VM
-    # requests. It touches three distinct unbacked anonymous pages. The kernel
-    # counts handled VM fault traps, including a retry after a Busy allocation,
-    # so three is a lower bound for that counter, not an exact trap count.
-    require(values["syscalls"] == 15 and values["faults"] >= 3 and values["request_id"] == 8,
+    require(code == 0, f"Linux EL0 assertion failed at phase {code}" if 1 <= code <= ASSERTION_PHASES else
+            f"Linux process returned nonzero exit code {code} outside fixture phases 1..{ASSERTION_PHASES}")
+    # Exactly 27 SVCs and 20 decoded VM requests. Eleven distinct mapping first
+    # touches must fault. The existing protected counter also includes Busy
+    # retries; an exact trap total would falsely claim allocation on a retry.
+    require(values["syscalls"] == len(SUCCESS_SVCS)
+            and values["faults"] >= sum(NECESSARY_FAULTS_BY_PHASE.values())
+            and values["request_id"] == VM_REQUESTS,
             "real syscall/fault progress differs from the signed workload")
     require(values["vm_live_pages"] == values["reservations"] == 0,
             "Linux process retains VM obligations after exit")
@@ -279,6 +343,11 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
     require(parsed["kind"] == 2 and parsed["machine"] == 183,
             "this fixed-address evidence reader requires a non-KASLR AArch64 kernel")
     linux_bytes = (catalog / "linux-process.elf").read_bytes()
+    expected_workload = workload_contract(linux_bytes, decode(linux_bytes))
+    # JSON keys are strings after loading; normalize the independently derived
+    # contract before comparing it with the signed fixture's preparation log.
+    require(prepared.get("workload_contract") == json.loads(json.dumps(expected_workload)),
+            "prepared workload counters or resource contract changed")
     require(linux_bytes in elf, "kernel does not embed the exact tested Linux ELF")
     config = (catalog / "offline-config.bin").read_bytes()
     require(config in elf, "kernel does not embed the exact signed fixture configuration")
@@ -306,6 +375,7 @@ def run(qemu_binary, kernel, fixture, output, timeout=30):
                  "version": subprocess.check_output([str(qemu_binary), "--version"],
                                                     text=True, timeout=10)},
         "linux_package": identity(catalog / "linux-process.elf"),
+        "workload_contract": expected_workload,
         "offline_config": identity(catalog / "offline-config.bin"),
         "seed": seed_report, "report_location": report_location,
         "diagnostic_location": diagnostic_location,

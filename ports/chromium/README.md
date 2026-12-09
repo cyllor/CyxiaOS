@@ -12,24 +12,24 @@ V8 补丁新增默认关闭的 `v8_cyxiaos_require_secure_sandbox` 构建选择�
 
 普通 Linux/AArch64 配置仍需要 **1,376 GiB 虚拟地址预留**。新增的默认关闭选项 `v8_cyxiaos_small_va_sandbox` 显式采用 128 GiB sandbox、前后各 64 GiB guard，并启用上游三个 typed-array 访问路径的掩码，完整预留为 **256 GiB**。公开宏按照 `v8_current_cpu` 同时传播到目标、embedder 和 arm64 snapshot 生成器；普通 x64 宿主工具保留原布局。特性 JSON 记录各工具链实际生效值。没有改用 Android/ChromeOS 身份，JIT 与严格完整预留要求保持。
 
-这仍是实验源码配置。参考平台的 39-bit EL0 总范围为 512 GiB，匿名选址窗口为 192 GiB；默认业务 VM 的地址区域仍为 **2 MiB**；显式内核特性 `v0303-vm-table-trial` 提供 **2 GiB** 内部试验区域，两者的最大 VM 预留配额均为 **8 页**。窗口大小不等于已经具备的 `mmap` 容量。两种 V8 配置都被 `layout-check` 明确拒绝；256 GiB 配置尚未成为可运行的 BrowserProfile。完整来源见 [第二批实施记录](../../docs/implementation/v0303-chromium-small-va.md)，后续原生接线见 [第三批实施记录](../../docs/implementation/v0303-chromium-native-vm.md) 、[第四批动态表页记录](../../docs/implementation/v0303-chromium-table-pages.md) 、[第五批按需多级表记录](../../docs/implementation/v0303-chromium-demand-tables.md) 、[第六批固定表封存记录](../../docs/implementation/v0303-chromium-fixed-tables.md) 和 [第七批窗口维护记录](../../docs/implementation/v0303-chromium-window-maintenance.md)。
+这仍是实验源码配置。参考平台的 39-bit EL0 总范围为 512 GiB，匿名选址窗口为 192 GiB；默认业务 VM 的地址区域仍为 **2 MiB**；显式内核特性 `v0303-vm-table-trial` 提供 **2 GiB** 内部试验区域，两者的最大 VM 预留配额均为 **8 页**。窗口大小不等于已经具备的 `mmap` 容量。另有默认关闭的 `v0303-browser-vm-trial` 提供有限稀疏 backing 的 256 GiB 试验几何；它不扩大物理 grant，也未绑定浏览器工作负载。两种 V8 配置都被 `layout-check` 明确拒绝；256 GiB 配置尚未成为可运行的 BrowserProfile。完整来源见 [第二批实施记录](../../docs/implementation/v0303-chromium-small-va.md)，后续原生接线见 [第三批实施记录](../../docs/implementation/v0303-chromium-native-vm.md) 、[第四批动态表页记录](../../docs/implementation/v0303-chromium-table-pages.md) 、[第五批按需多级表记录](../../docs/implementation/v0303-chromium-demand-tables.md) 、[第六批固定表封存记录](../../docs/implementation/v0303-chromium-fixed-tables.md) 和 [第七批窗口维护记录](../../docs/implementation/v0303-chromium-window-maintenance.md)。
 
 ## 原生 ABI 分派增量
 
 `crates/kernel-core/src/security/syscall_binding.rs` 提供内部类型化绑定；现有角色注册所有者仍负责包验证、主体代际、地址空间、调度所有权和退休。`LifecycleBinding`、`role_loader` 与 `signed_resident` 消费这个绑定，在解释调用号之前核对受保护的当前状态。
 
 - Native ABI v3 的 19 个调用及其参数、保留位、权限检查继续使用原实现。
-- Linux/AArch64 分支目前没有可用的生产包加载入口或系统调用后端；内部拒绝路径返回 Linux `-ENOSYS`，不尝试 Native v3 或历史 `NativeOs` 表。
+- 默认关闭的 `v0303-linux-process-trial` 已通过独立签名包和受保护进程注册连接有限 Linux VM 后端，支持本轮授权映射、权限变更、解映射和单线程退出；未实现调用返回 Linux `-ENOSYS`，不尝试 Native v3 或历史 `NativeOs` 表。
 - `0x40`、`0x50`、用户提供的寄存器、ELF 标签和角色字符串均不能改变已安装的 ABI；CPU 编号不作为本绑定的授权来源。
 - 当前接口是 Rust 内部契约，没有新增 syscall 号码、外部 wire 格式或旧 `reserved` 含义。
 
-这完成的是浏览器/LAC 前置接口的一部分。它不等于已接通 Linux 进程，也不构成 BR-18/BP-T18 的完整原生沙箱验收。
+该入口已连接有限的受保护单进程执行链；进程派生、完整应用依赖和 BR-18/BP-T18 的完整原生沙箱验收仍有独立前置。当前进程 VM 增量见文末实施记录。
 
 ## 原生 VM 区间与稀疏状态
 
 `VirtualReservation` 保存不可复用的 region 身份和剩余 live 区间，`SparsePages` 只为实际 backing 职责保存条目。它们已经接入现有 owner 的 `reserve/map/fault/unmap/retire`，空预留不会创建逐页 backing 行。原生仍保持 16 个 region slot、每 region 最多 8 个 live 区间、全 VM 最多 8 个 sparse 条目及 64 个 receipt；没有增加物理分配权威。
 
-完全释放的 region 保留原身份，之后复用 VA 时使用新 slot；owned mapping 保留可能并存的匿名承诺帧。解除映射先预计算区间删除，完成原 PTE、TLB 和 FrameMeta 责任后才释放 VA。按需表 owner 已接入 FrameMeta、临时写窗口和断链回收；`COMMIT_RESERVE` 一次预检所需表页与数据页，owned map 在发布第一个 PTE 前备齐全范围路径。迁移执行域、完整 BrowserProfile 预算和 Linux mmap 后端仍需后续实现。宿主元数据能表达 256 GiB 不能当作原生已可映射该范围。
+完全释放的 region 保留原身份，之后复用 VA 时使用新 slot；owned mapping 保留可能并存的匿名承诺帧。解除映射先预计算区间删除，完成原 PTE、TLB 和 FrameMeta 责任后才释放 VA。按需表 owner 已接入 FrameMeta、临时写窗口和断链回收；`COMMIT_RESERVE` 一次预检所需表页与数据页，owned map 在发布第一个 PTE 前备齐全范围路径。当前受保护 owner 已记录真实执行 CPU 代际，并使用目标核 ACK 完成 BBM；有限 Linux mmap 后端已连接文件快照和共享对象。通用调度迁移策略、完整 BrowserProfile 预算与浏览器实际工作负载仍需独立验证。能表达 256 GiB VA 不代表已经提供相应物理 backing。
 
 ## 动态表页与受保护写窗口
 
@@ -70,7 +70,7 @@ python3 -B tests/host/test_chromium_gn_config.py --source-root artifacts/chromiu
 python3 -B -m unittest tests.host.test_chromium_va_layout -v
 ```
 
-`layout-check` 对当前后端返回 JSON 与退出码 **2**，表示 `BLOCKED_NATIVE_RUNTIME`；输入错误返回 1。它核对完整范围、guard、对齐、pointer cage 包含关系、区间碰撞、当前 aperture/配额和三十份原生源码摘要，其中包括区间/稀疏状态、表页 owner、窗口与 EL0 入口的真实生产实现。它不执行预留、不测量物理内存、不凭几何可容纳提升运行资格。Profile 的八个关键数值与真实 public header 编译输出在源码测试中逐项比对。
+`layout-check` 对当前后端返回 JSON 与退出码 **2**，表示 `BLOCKED_NATIVE_RUNTIME`；输入错误返回 1。它核对完整范围、guard、对齐、pointer cage 包含关系、区间碰撞、当前 aperture/配额和逐份原生源码摘要，其中包括区间/稀疏状态、表页 owner、窗口与 EL0 入口的真实生产实现。它不执行预留、不测量物理内存、不凭几何可容纳提升运行资格。Profile 的八个关键数值与真实 public header 编译输出在源码测试中逐项比对。
 
 GN 测试使用锁中固定的 GN 二进制执行实际源片段，分别检查目标、snapshot 和宿主工具链以及 embedder；它不生成完整 V8/Chromium 构建图，也不运行 snapshot。公有头与方法测试为宿主编译执行，完整目标构建仍需另行完成。
 
@@ -96,7 +96,37 @@ cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-sof
 
 1. 为三根窗口维护协议取得授权目标侧 RO 拒绝、开关窗、异常终止及 TLB／退休证据；完成剩余控制角色与 bootstrap/RAM 表的写保护，再扩展完整浏览器 VA 布局及祖先预算。
 2. 冻结实际 AArch64 loader/libc/libc++/依赖闭包和 BrowserProfile，形成可链接的目标 SDK；落实全部 JIT 写入、发布、修改与退休接点。
-3. 在原生进程所有者接入 Linux 包加载与受限服务入口，实现进程派生、继承净化及不可绕过的沙箱安装。
+3. 继续扩展已有受保护 Linux 包加载与有限 VM 入口，落实进程派生、继承净化及不可绕过的沙箱安装。
 4. 达到相应出口后才构建并运行多进程 `content_shell`，随后接入软件显示、网络、输入和资料工作流。
 
 宿主行为测试、目标内核链接、原生运行及实体缓存验证分别记账。`--no-sandbox`、`--single-process`、宿主 Linux 启动或 `jitless` 演示不能代替设计要求的浏览器运行结果。
+
+## 进程 VM 容量配置
+
+[vm_capacity.json](vm_capacity.json) 将当前进程 VM 切片的硬件要求、构建上界和部署配置分开登记。它选择已存在的 `cyxiaos-arm64-small-va` 实验构建，保留完整 **256 GiB** V8 预留及两侧 guard；这不是对上游普通 Linux 配置的隐式降级。
+
+| 维度 | 当前有限切片 |
+| --- | --- |
+| VA 预留 | 67,108,864 页，即 256 GiB；包含 cage，避免重复计数 |
+| 数据承诺 | 最多 16 页；实际仍与受保护 native grant 求交 |
+| 页表预算 | owner 最多 123 页，包含固定表；原 task/group 总账继续负责准入 |
+| 元数据 | 64 KiB 上界；装载时必须核对真实 owner 和 continuation 尺寸 |
+| 描述符 | 16 region、8 sparse page、4 backing object、32 mapping reference |
+| 收据与完成 | 64 槽；普通准入最多使用前 48 槽，另外 16 槽为完成与回收保留 |
+| 单次页表转换 | 最多 8 页；缺失 ACK 时保留原义务 |
+
+`memory::vm_capacity::BoundVmCapacity::bind` 在原生 owner 准备阶段校验四维预算、描述符上限、全部预留、真实元数据尺寸及 canonical pool 容量。它只做容量准入，既不分配资源，也不产生权限。普通请求耗尽时仍保留完成供给；每个已受理义务原有的动态回收预留检查继续生效。
+
+JSON 中的 pool 容量和实际元数据尺寸保持 `null`，因为只有对应运行构建的原生准备路径能绑定它们。`layout-check` 同时输出 `bounded_vm_capacity`：静态配置出现未绑定运行输入时为 `BLOCKED_RUNTIME_BINDING`，通过算术检查仍不改变 `native_ready=false`。完整 Chromium 的进程数、工作集、共享缓存及恢复供给仍为 `browser_workload_capacity=UNBOUND`；8 个 sparse page 的诊断上界不能作为浏览器容量足够的证据。主设计包的候选 Profile、正式工程门与浏览器运行状态保持各自原有身份。
+
+定向验证：
+
+```sh
+RUSTC="$(rustup which rustc)" python3 -B -m unittest -v tests.host.test_chromium_vm_capacity
+```
+
+测试覆盖四维分别超限、描述符不足、普通/完成收据隔离、真实元数据及物理池不足、未绑定输入、上游预留不匹配和 JSON/Rust 配置一致性。这些是宿主行为检查，目标 PTE/TLB 与完整浏览器工作流使用各自的运行证据。
+
+### 受保护进程 VM 实现
+
+[进程 VM 补齐记录](../../docs/implementation/v0303-chromium-process-vm.md) 说明已提交页权限 BBM、保持 backing 的 `PROT_NONE`、授权文件快照和共享对象、通用 owner、实际 CPU 代际集合及 SGI 目标确认。新增后端与有限容量配置均不自动绑定完整 Chromium workload；文件回写、全局 memfd seal、动态执行映射及调度器迁移另有前置契约。

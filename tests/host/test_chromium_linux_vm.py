@@ -33,9 +33,13 @@ class LinuxVmCoreTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             for name in (
                 "linux_numbers_do_not_fall_back_to_native",
-                "no_execute_or_shared_authority_from_linux_flags",
+                "no_execute_or_unlisted_semantics_from_linux_flags",
+                "file_private_and_shared_requests_reach_the_native_object_gate",
+                "anonymous_shared_is_a_distinct_native_object_request",
+                "file_descriptor_and_offset_width_are_not_capability_casts",
                 "permission_split_capacity_failure_is_atomic",
                 "sparse_permission_ranges_cover_large_reservations",
+                "aggregate_permissions_scan_live_intervals_not_virtual_pages",
             ):
                 self.assertIn(name + " ... ok", run.stdout)
 

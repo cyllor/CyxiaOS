@@ -14,6 +14,7 @@ REFERENCE_SOURCES = frozenset((
     "crates/arch-aarch64/src/entry.S",
     "crates/arch-aarch64/src/vectors.S",
     "crates/arch-aarch64/src/user.rs",
+    "crates/kernel-core/src/control_plane/control_pool_v0199.rs",
     "crates/kernel-core/src/control_plane/pie_image_v0199.rs",
     "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
     "crates/kernel-core/src/security/memory.rs",
@@ -21,6 +22,10 @@ REFERENCE_SOURCES = frozenset((
     "crates/kernel-core/src/security/memory/table_budget.rs",
     "crates/kernel-core/src/security/memory/browser_layout.rs",
     "crates/kernel-core/src/security/memory/vm_budget.rs",
+    "crates/kernel-core/src/security/memory/vm_capacity.rs",
+    "crates/kernel-core/src/security/memory/process_owner.rs",
+    "crates/kernel-core/src/security/memory/mapped_backing.rs",
+    "crates/kernel-core/src/security/memory/transitions.rs",
     "crates/kernel-core/src/security/linux_vm.rs",
     "crates/kernel-core/src/security/startup_catalog_v0199.rs",
     "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
@@ -32,11 +37,18 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/signed_business.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/tlb_requests.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/backing.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs",
     "kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs",
     "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
     "kernel/src/arch/aarch64/production/frames.rs",
+    "kernel/src/arch/aarch64/production/frames/dense.rs",
+    "kernel/src/arch/aarch64/production/signed_resident.rs",
+    "kernel/src/arch/aarch64/smp.rs",
     "kernel/src/arch/aarch64/kernel_address.rs",
     "kernel/src/arch/aarch64/table_window.rs",
     "kernel/src/arch/aarch64/window_path.rs",
@@ -170,6 +182,86 @@ def evaluate_trial_layout(trial):
     }
 
 
+def evaluate_capacity(value, *, hardware_pool_pages=None, actual_metadata_bytes=None):
+    """Check the finite VM slice without inventing runtime supply or evidence.
+
+    Hardware pool size and real owner storage are bound by native prepare, not
+    inferred from VA width or a JSON result. This mirrors vm_capacity::bind; it
+    is a configuration check and cannot allocate pages or grant native_ready.
+    """
+    require(isinstance(value, dict) and value.get("schema_version") == 1,
+            "Unsupported VM capacity configuration")
+    require(value.get("status") == "EXPERIMENTAL_BOUNDED_TRIAL"
+            and value.get("native_ready") is False
+            and value.get("browser_workload_capacity") == "UNBOUND",
+            "VM capacity cannot grant browser runtime readiness")
+    require(value.get("sandbox_profile") == "cyxiaos-arm64-small-va",
+            "Capacity profile must explicitly select the existing small-VA build")
+    hardware, implementation, deployment = (value.get(key) for key in
+                                            ("hardware", "implementation", "deployment"))
+    require(all(isinstance(item, dict) for item in (hardware, implementation, deployment)),
+            "Hardware, implementation and deployment must remain separate")
+    bits = uint(hardware.get("user_va_bits"), "hardware.user_va_bits", positive=True, maximum=63)
+    page = uint(hardware.get("page_bytes"), "hardware.page_bytes", positive=True)
+    require(bits == 39 and page == 4096, "This capacity slice requires the actual 39-bit/4KiB backend")
+    dimensions = ("virtual_pages", "committed_pages", "page_table_pages", "metadata_bytes")
+    slots = ("region_slots", "sparse_pages", "receipt_slots", "transition_pages",
+             "backing_objects", "mapping_references")
+    for name, entry in (("implementation", implementation), ("deployment", deployment)):
+        vm = entry.get("vm")
+        require(isinstance(vm, dict) and set(vm) == set(dimensions), "Incomplete VM dimensions: " + name)
+        for key in dimensions:
+            uint(vm[key], name + ".vm." + key, positive=key != "committed_pages")
+            if key != "metadata_bytes":
+                require(vm[key] * page < 1 << 64, "VM dimension byte conversion overflow")
+        for key in slots:
+            uint(entry.get(key), name + "." + key, positive=True, maximum=65535)
+    uint(deployment.get("revision"), "deployment.revision", positive=True, maximum=(1 << 32) - 1)
+    for key in dimensions:
+        require(deployment["vm"][key] <= implementation["vm"][key], "Deployment exceeds build VM limit: " + key)
+    for key in slots:
+        require(deployment[key] <= implementation[key], "Deployment exceeds build slot limit: " + key)
+    reserve = uint(deployment.get("completion_receipts"), "deployment.completion_receipts", positive=True,
+                   maximum=65535)
+    require(deployment["transition_pages"] <= reserve < deployment["receipt_slots"],
+            "Independent completion supply is missing or consumes all ordinary capacity")
+    require(deployment["transition_pages"] <= deployment["sparse_pages"],
+            "Transition batch exceeds real sparse-page storage")
+    require(deployment["mapping_references"] >= deployment["backing_objects"],
+            "Backing objects have no bounded mapping-reference supply")
+    required = uint(deployment.get("required_reservation_bytes"), "deployment.required_reservation_bytes", positive=True)
+    require(required == 256 << 30, "The selected V8 build requires its entire 256 GiB guarded reservation")
+    require(required <= deployment["vm"]["virtual_pages"] * page <= 1 << bits,
+            "Required reservation exceeds deployment or hardware VA capacity")
+    pool = hardware.get("pool_pages") if hardware_pool_pages is None else hardware_pool_pages
+    actual = value.get("actual_metadata_bytes") if actual_metadata_bytes is None else actual_metadata_bytes
+    unbound = []
+    if pool is None:
+        unbound.append("hardware.pool_pages")
+    else:
+        uint(pool, "hardware.pool_pages", positive=True)
+        require(pool * page < 1 << 64, "Hardware pool byte conversion overflow")
+        require(deployment["vm"]["committed_pages"] + deployment["vm"]["page_table_pages"] <= pool,
+                "Data and page-table capacity exceed the canonical physical pool")
+    if actual is None:
+        unbound.append("actual_metadata_bytes")
+    else:
+        uint(actual, "actual_metadata_bytes", positive=True)
+        require(actual <= deployment["vm"]["metadata_bytes"],
+                "Actual owner and continuation storage exceed the deployment metadata budget")
+    return {
+        "id": value.get("id"),
+        "kind": "BOUND_CAPACITY_CONFIGURATION_NOT_RUNTIME",
+        "status": "BLOCKED_RUNTIME_BINDING" if unbound else "BOUNDED_CAPACITY_VALID",
+        "native_ready": False, "browser_workload_capacity": "UNBOUND",
+        "target_runtime": "NOT_RUN", "physical_supply_measured": False,
+        "unbound": unbound, "deployment": {**deployment, "vm": dict(deployment["vm"])},
+        "ordinary_receipts": deployment["receipt_slots"] - reserve,
+        "completion_receipts": reserve,
+        "hardware_pool_pages": pool, "actual_metadata_bytes": actual,
+    }
+
+
 def evaluate(dimensions, reference):
     d = validate_dimensions(dimensions)
     require(isinstance(reference, dict), "Expected reference backend object")
@@ -255,6 +347,23 @@ def evaluate(dimensions, reference):
     }
 
 
+def load_capacity(contract, document):
+    if __package__:
+        from . import chromium_port as port
+    else:
+        import chromium_port as port
+
+    reference = document.get("bounded_vm_capacity")
+    require(isinstance(reference, dict) and set(reference) == {"path", "sha256"},
+            "Missing bounded VM capacity source binding")
+    name = str(port.relative_path(reference.get("path")))
+    value, raw = port.read_json(contract.path.parent, name)
+    port.digest_value(reference.get("sha256"))
+    require(hashlib.sha256(raw).hexdigest() == reference["sha256"], "VM capacity digest mismatch")
+    evaluate_capacity(value)
+    return value
+
+
 def load_profiles(contract):
     """Read hash-bound profiles and recheck the native sources behind capacity."""
     if __package__:
@@ -294,6 +403,7 @@ def load_profiles(contract):
         require(hashlib.sha256(source).hexdigest() == item["sha256"], "Native reference changed: " + item["path"])
     for profile in profiles.values():
         evaluate(profile["dimensions"], reference)
+    load_capacity(contract, document)
     return document
 
 
@@ -311,4 +421,5 @@ def report(contract, profile_name):
                   dimensions_evidence="PROFILE_VALUES_REQUIRE_MATCHING_COMPILED_HEADER_EVIDENCE",
                   dimensions_compiled_in_this_run=False)
     result["bounded_trial_layout"] = evaluate_trial_layout(browser_trial_v1())
+    result["bounded_vm_capacity"] = evaluate_capacity(load_capacity(contract, document))
     return result

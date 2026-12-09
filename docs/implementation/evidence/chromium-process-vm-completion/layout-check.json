@@ -1,0 +1,231 @@
+{
+  "blockers": [
+    "NO_ALIGNED_PLACEMENT_IN_WINDOW",
+    "RESERVATION_EXCEEDS_ACTIVE_APERTURE",
+    "RESERVATION_EXCEEDS_CURRENT_VM_QUOTA",
+    "COMPLETE_BROWSER_LAYOUT_UNBOUND",
+    "ASLR_REQUIREMENTS_UNBOUND",
+    "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND",
+    "NATIVE_LINUX_VM_CONTRACT_UNBOUND",
+    "NATIVE_PROCESS_SANDBOX_UNBOUND",
+    "NATIVE_JIT_PUBLICATION_UNBOUND"
+  ],
+  "bounded_trial_layout": {
+    "aslr": "FIXED_LAYOUT_FOR_BOUNDED_TRIAL_ONLY",
+    "budget_dimensions": [
+      "virtual_pages",
+      "committed_pages",
+      "page_table_pages",
+      "metadata_bytes"
+    ],
+    "covered_user_va_bytes": 549755813888,
+    "guard_each_bytes": 68719476736,
+    "id": "CYX-BROWSER-VM-BOUNDED-TRIAL-V1",
+    "native_ready": false,
+    "pointer_cage_counted_separately": false,
+    "regions": [
+      {
+        "purpose": "reserved-low",
+        "range": [
+          0,
+          4294967296
+        ]
+      },
+      {
+        "purpose": "image-loader",
+        "range": [
+          4294967296,
+          34359738368
+        ]
+      },
+      {
+        "purpose": "jit-code",
+        "range": [
+          34359738368,
+          51539607552
+        ]
+      },
+      {
+        "purpose": "pointer-tables",
+        "range": [
+          51539607552,
+          60129542144
+        ]
+      },
+      {
+        "purpose": "reserved-alignment",
+        "range": [
+          60129542144,
+          68719476736
+        ]
+      },
+      {
+        "purpose": "v8-reservation",
+        "range": [
+          68719476736,
+          343597383680
+        ]
+      },
+      {
+        "purpose": "anonymous",
+        "range": [
+          343597383680,
+          360777252864
+        ]
+      },
+      {
+        "purpose": "file",
+        "range": [
+          360777252864,
+          377957122048
+        ]
+      },
+      {
+        "purpose": "shared-ipc",
+        "range": [
+          377957122048,
+          395136991232
+        ]
+      },
+      {
+        "purpose": "thread-stacks",
+        "range": [
+          395136991232,
+          412316860416
+        ]
+      },
+      {
+        "purpose": "main-stack",
+        "range": [
+          412316860416,
+          481036337152
+        ]
+      },
+      {
+        "purpose": "reserved-high",
+        "range": [
+          481036337152,
+          549755813888
+        ]
+      }
+    ],
+    "scope": "Complete trial geometry and bounded native admission; loader, mapped permissions, JIT, ASLR and full browser evidence remain separate gates.",
+    "status": "BOUNDED_TRIAL_LAYOUT_VALID",
+    "target_runtime": "NOT_RUN",
+    "v8": {
+      "cage": [
+        137438953472,
+        141733920768
+      ],
+      "front_guard": [
+        68719476736,
+        137438953472
+      ],
+      "reservation": [
+        68719476736,
+        343597383680
+      ],
+      "sandbox": [
+        137438953472,
+        274877906944
+      ],
+      "trailing_guard": [
+        274877906944,
+        343597383680
+      ]
+    },
+    "virtual_reservation_bytes": 274877906944
+  },
+  "bounded_vm_capacity": {
+    "actual_metadata_bytes": null,
+    "browser_workload_capacity": "UNBOUND",
+    "completion_receipts": 16,
+    "deployment": {
+      "backing_objects": 4,
+      "completion_receipts": 16,
+      "mapping_references": 32,
+      "receipt_slots": 64,
+      "region_slots": 16,
+      "required_reservation_bytes": 274877906944,
+      "revision": 1,
+      "sparse_pages": 8,
+      "transition_pages": 8,
+      "vm": {
+        "committed_pages": 16,
+        "metadata_bytes": 65536,
+        "page_table_pages": 123,
+        "virtual_pages": 67108864
+      }
+    },
+    "hardware_pool_pages": null,
+    "id": "CYX-PROCESS-VM-BOUNDED-CAPACITY-V1",
+    "kind": "BOUND_CAPACITY_CONFIGURATION_NOT_RUNTIME",
+    "native_ready": false,
+    "ordinary_receipts": 48,
+    "physical_supply_measured": false,
+    "status": "BLOCKED_RUNTIME_BINDING",
+    "target_runtime": "NOT_RUN",
+    "unbound": [
+      "hardware.pool_pages",
+      "actual_metadata_bytes"
+    ]
+  },
+  "chromium_commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+  "current_backend": {
+    "aperture_bytes": 2097152,
+    "max_anonymous_committed_pages": 8,
+    "max_owned_page_set_pages": 8,
+    "max_reserved_pages": 8,
+    "maximum_anonymous_committed_bytes": 32768,
+    "maximum_owned_page_set_bytes": 32768,
+    "maximum_reserved_bytes": 32768,
+    "physical_scope": "Separate structural maxima; excludes page tables, metadata, image and stack. Not measured allocation.",
+    "receipt_slots": 64,
+    "region_slots": 16
+  },
+  "dimensions": {
+    "access_masks": true,
+    "additional_trailing_guard_bytes": 0,
+    "alignment_bytes": 4294967296,
+    "full_reservation_bytes": 274877906944,
+    "guard_each_bytes": 68719476736,
+    "pointer_compression_cage_bytes": 4294967296,
+    "pointer_shift": 27,
+    "sandbox_size_bytes": 137438953472
+  },
+  "dimensions_compiled_in_this_run": false,
+  "dimensions_evidence": "PROFILE_VALUES_REQUIRE_MATCHING_COMPILED_HEADER_EVIDENCE",
+  "full_chromium_checkout": false,
+  "geometry": {
+    "aligned_candidate_count": 0,
+    "candidate_segments": [],
+    "example_regions": null,
+    "first_candidate_base": null,
+    "fits": false,
+    "full_reservation_bytes": 274877906944,
+    "placement_window_bytes": 206158430208,
+    "user_va_bytes": 549755813888
+  },
+  "gn_args": {
+    "v8_cyxiaos_small_va_sandbox": true
+  },
+  "guest_execution": false,
+  "kind": "BOUND_RANGE_ANALYSIS_NOT_RUNTIME",
+  "native_ready": false,
+  "native_sandbox_validated": false,
+  "native_sources_verified": true,
+  "network": false,
+  "physical_allocation_measured": false,
+  "port_kind": "SOURCE_PORT",
+  "profile_status": "EXPERIMENTAL_SOURCE_CONFIGURATION",
+  "profiles_sha256": "beafd510fd8f37da4b4fc6fc0f8c7c151c5ebacf0d49687eb389f9e77b3be199",
+  "reference_id": "REF-A53-QEMU-4-current-signed-task",
+  "sandbox_profile": "cyxiaos-arm64-small-va",
+  "schema_version": 1,
+  "source_inventory_sha256": "e7827d9598e96793b71ac8e93fb4c97f4a37979ca24911adab7df106f6dad6a3",
+  "source_lock_sha256": "a4fb74ef997d6810026108439f324a7ea1cc1037df3bb998d3ef416f4d6c644c",
+  "status": "BLOCKED_NATIVE_RUNTIME",
+  "target_built": false,
+  "target_runtime": "NOT_RUN",
+  "v8_commit": "87d7094b57ea42ac78cc43b88db46808eca9829f"
+}
