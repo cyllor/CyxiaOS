@@ -69,6 +69,10 @@ pub unsafe fn install(layout: KernelLayout<'_>) -> Result<u64, Error> {
                         .any(|&(a, b)| (a..b).contains(&address))
                 {
                     0
+                } else if address == crate::ap_boot::TRAMPOLINE_PHYSICAL {
+                    // The low AP startup mapping is RX after the boot copy.
+                    // Its high direct alias must never remain writable.
+                    address | P | NX
                 } else if (layout.text.0..layout.text.1).contains(&address) {
                     address | P
                 } else if (layout.rodata.0..layout.rodata.1).contains(&address) {
@@ -113,7 +117,11 @@ pub fn mappings(ram_bytes: u64) -> Result<KernelMappings, Error> {
 /// Caller owns the frame and prevents all user/reference reuse until its real
 /// cross-CPU invalidation completes. Only an existing normal RAM alias changes.
 pub unsafe fn set_direct_permissions(physical: u64, writable: bool) -> Result<(), Error> {
-    if physical == 0 || physical >= RUNTIME_RAM_BYTES || physical % 4096 != 0 {
+    if physical == 0
+        || physical == crate::ap_boot::TRAMPOLINE_PHYSICAL
+        || physical >= RUNTIME_RAM_BYTES
+        || physical % 4096 != 0
+    {
         return Err(Error::Address);
     }
     let entry = unsafe {
