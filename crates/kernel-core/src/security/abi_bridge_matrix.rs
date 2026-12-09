@@ -20,6 +20,15 @@
 use super::Error;
 use super::process_templates::Role;
 
+/// Candidate per-call Linux syscall dispatch bridge (LA-T01). It consumes the
+/// protected `AbiBinding` before interpreting any number and routes Linux
+/// numbers to the posix backend namespace, never into native reserved. Opt-in
+/// with the candidate matrix; the default closure is unchanged. The cfg gate
+/// also keeps the standalone WP-07 host harness (which compiles this file
+/// without the real `syscall_binding` module) able to build the matrix alone.
+#[cfg(feature = "v0302-candidate")]
+pub mod dispatch_bridge;
+
 /// The five §6.1 request classes, in table order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EntryClass {
@@ -237,6 +246,17 @@ pub fn linux_missing_result(entry: &BridgeEntry) -> Option<i64> {
     }
 }
 
+/// Whether any Linux-ABI entry has an enrolled backend. The per-call dispatch
+/// bridge consumes this as its enrollment authority in the current slice; a
+/// request field, register, ELF tag or role string cannot change it. Today no
+/// Linux backend is enrolled (no verified package loader), so this is false
+/// and the bridge keeps refusing with ENOSYS.
+pub fn linux_backend_enrolled() -> bool {
+    MATRIX
+        .iter()
+        .any(|entry| entry.caller_abi == AbiKind::LinuxAarch64 && entry.linux_backend_enrolled)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,6 +406,34 @@ mod tests {
         assert_eq!(
             entry(EntryClass::RevocationCompletion).unwrap().failure,
             FailureSemantics::PreserveOldObligations
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "v0302-candidate")]
+    fn no_linux_backend_is_enrolled_in_the_current_slice() {
+        assert!(!linux_backend_enrolled());
+        // The per-call dispatch bridge derives its enrollment from this state.
+        assert!(!dispatch_bridge::Enrollment::current_slice().is_enrolled());
+    }
+
+    #[test]
+    #[cfg(feature = "v0302-candidate")]
+    fn dispatch_bridge_refusal_equals_the_matrix_linux_missing_result() {
+        // Every Linux-ABI entry's recorded missing-result is the same ENOSYS
+        // the per-call bridge places in the result register when unenrolled.
+        for entry in MATRIX.iter() {
+            if let Some(missing) = linux_missing_result(entry) {
+                assert_eq!(missing, dispatch_bridge::LINUX_ENOSYS);
+            }
+        }
+        let refused = dispatch_bridge::Outcome::Refused {
+            installed_abi: AbiKind::LinuxAarch64,
+            reason: dispatch_bridge::RefusalReason::NotEnrolled,
+        };
+        assert_eq!(
+            refused.result_register(),
+            linux_missing_result(entry(EntryClass::SessionLaunch).unwrap()).unwrap()
         );
     }
 }
