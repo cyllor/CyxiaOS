@@ -1,3 +1,4 @@
+extern crate std;
 use super::linux_process_tests::with_catalog;
 use super::native_owner::{NATIVE_OWNER_RUNTIME_BYTES, NATIVE_OWNER_SIGNATURE_LABEL};
 use super::*;
@@ -239,7 +240,7 @@ fn native_owner_rejects_unbounded_or_ambiguous_signed_profiles() {
             (0, 0),
             (8, 2),
             (10, 0),
-            (12, 2),
+            (12, 3),
             (16, 0),
             (24, 5),
             (24, 0),
@@ -289,5 +290,54 @@ fn native_owner_rejects_unbounded_or_ambiguous_signed_profiles() {
             catalog.qualify_native_owner_runtime(policy, qualified, &elf, &trailing, &signed),
             Err(Error::Invalid)
         );
+    });
+}
+
+#[test]
+fn native_owner_tls_requires_the_separately_signed_execution_model() {
+    with_catalog(|catalog, policy, signer| {
+        let mut elf = std::vec![0u8; 0x3000];
+        elf[..64].copy_from_slice(&image()[..64]);
+        elf[24..32].copy_from_slice(&0x1000u64.to_le_bytes());
+        elf[56..58].copy_from_slice(&3u16.to_le_bytes());
+        for (index, kind, flags, offset, file, memory, alignment) in [
+            (0, 1u32, 5u32, 0x1000u64, 4096u64, 4096u64, 4096u64),
+            (1, 1, 6, 0x2000, 4096, 4096, 4096),
+            (2, 7, 4, 0x2000, 8, 24, 16),
+        ] {
+            let at = 64 + index * 56;
+            elf[at..at + 4].copy_from_slice(&kind.to_le_bytes());
+            elf[at + 4..at + 8].copy_from_slice(&flags.to_le_bytes());
+            for (position, value) in [
+                (8, offset),
+                (16, offset),
+                (32, file),
+                (40, memory),
+                (48, alignment),
+            ] {
+                elf[at + position..at + position + 8].copy_from_slice(&value.to_le_bytes());
+            }
+        }
+        let qualified = package(catalog, policy, signer, &elf);
+        let mut wire = manifest(&elf);
+        let legacy_signature = signature(policy, signer, qualified, &wire);
+        assert_eq!(
+            catalog.qualify_native_owner_runtime(policy, qualified, &elf, &wire, &legacy_signature),
+            Err(Error::Invalid)
+        );
+        wire[12..16].copy_from_slice(&native_owner::STATIC_TLS_RELATIVE.to_le_bytes());
+        assert_eq!(
+            catalog.qualify_native_owner_runtime(policy, qualified, &elf, &wire, &legacy_signature),
+            Err(Error::Unauthorized)
+        );
+        let signed = signature(policy, signer, qualified, &wire);
+        let admitted = catalog
+            .qualify_native_owner_runtime(policy, qualified, &elf, &wire, &signed)
+            .unwrap();
+        assert_eq!(
+            admitted.execution_model(),
+            native_owner::STATIC_TLS_RELATIVE
+        );
+        assert_eq!(admitted.package_digest(), qualified.digest());
     });
 }

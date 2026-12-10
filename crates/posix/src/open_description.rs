@@ -276,6 +276,18 @@ impl OpenDescriptions {
         table.entries[handle.slot].references = references;
         Ok(())
     }
+    /// A native blocked operation owns an in-flight reference independently
+    /// of the integer FD that selected this exact OFD generation.
+    #[cfg(feature = "native-owner-trial")]
+    pub(crate) fn retain_operation(&self, handle: Handle) -> Result<(), Errno> {
+        let mut table = self.inner.borrow_mut();
+        let entry = table.entry(handle)?;
+        let references = entry.references.checked_add(1).ok_or(Errno::Overflow)?;
+        let inflight = entry.inflight.checked_add(1).ok_or(Errno::Overflow)?;
+        table.entries[handle.slot].references = references;
+        table.entries[handle.slot].inflight = inflight;
+        Ok(())
+    }
     /// Acquire one ordinary FD reference per entry, including duplicate aliases.
     /// The serialized supervisor must not publish the new table before this
     /// succeeds. Validation and all increments share one borrow: a stale handle
@@ -326,6 +338,14 @@ impl OpenDescriptions {
         handle: Handle,
     ) -> Result<Option<Released>, Errno> {
         self.release_with_filesystem(None, handle, 0)
+    }
+
+    #[cfg(feature = "native-owner-trial")]
+    pub(crate) fn release_operation_without_filesystem(
+        &self,
+        handle: Handle,
+    ) -> Result<Option<Released>, Errno> {
+        self.release_with_filesystem(None, handle, 2)
     }
 
     fn release_with_filesystem(

@@ -14,7 +14,14 @@ on:
       - 'vendor/**'
       - 'ports/chromium/native/**'
       - 'ports/chromium/upstream.lock.json'
+      - 'ports/chromium/sdk_materialization.lock.json'
+      - 'ports/chromium/cxx_sources.lock.json'
+      - 'ports/chromium/cxx-upstream/**'
       - 'tools/native_owner_*.py'
+      - 'tools/chromium_sdk.py'
+      - 'tools/chromium_cxx.py'
+      - 'tools/chromium_debian_runtime.py'
+      - 'tools/chromium_runtime_closure.py'
       - 'tools/v0303_linux_process_fixture.py'
       - 'tools/linux_process_native_ci.py'
       - 'tools/v020_task_vm_fixture.py'
@@ -31,6 +38,8 @@ on:
       - 'tools/v020_production_qemu.py'
       - 'tools/qemu/*.patch'
       - 'tools/fixtures/v0303-native-*.S'
+      - 'tools/fixtures/v0303-native-*.cc'
+      - 'tools/fixtures/v0303-native-*.c'
       - 'tests/host/*native*owner*'
       - 'tests/host/test_process_vm_owner.py'
       - 'tests/host/process_vm_*harness.rs.in'
@@ -47,7 +56,14 @@ on:
       - 'vendor/**'
       - 'ports/chromium/native/**'
       - 'ports/chromium/upstream.lock.json'
+      - 'ports/chromium/sdk_materialization.lock.json'
+      - 'ports/chromium/cxx_sources.lock.json'
+      - 'ports/chromium/cxx-upstream/**'
       - 'tools/native_owner_*.py'
+      - 'tools/chromium_sdk.py'
+      - 'tools/chromium_cxx.py'
+      - 'tools/chromium_debian_runtime.py'
+      - 'tools/chromium_runtime_closure.py'
       - 'tools/v0303_linux_process_fixture.py'
       - 'tools/linux_process_native_ci.py'
       - 'tools/v020_task_vm_fixture.py'
@@ -64,6 +80,8 @@ on:
       - 'tools/v020_production_qemu.py'
       - 'tools/qemu/*.patch'
       - 'tools/fixtures/v0303-native-*.S'
+      - 'tools/fixtures/v0303-native-*.cc'
+      - 'tools/fixtures/v0303-native-*.c'
       - 'tests/host/*native*owner*'
       - 'tests/host/test_process_vm_owner.py'
       - 'tests/host/process_vm_*harness.rs.in'
@@ -125,7 +143,10 @@ jobs:
               tests.host.test_process_vm_owner tests.host.test_linux_process_owner \
               tests.host.test_native_owner_runtime_fixture tests.host.test_chromium_native_owner \
               tests.host.test_linux_process_fixture tests.host.test_linux_process_native_ci \
-              tests.host.test_native_owner_native_ci \
+              tests.host.test_native_owner_native_ci tests.host.test_native_owner_static_image \
+              tests.host.test_native_owner_stop tests.host.test_native_owner_recycle \
+              tests.host.test_native_owner_runtime_lifecycle tests.host.test_native_owner_pipe_continuation \
+              tests.host.test_native_owner_admission \
             2>&1 | tee artifacts/native-owner-host/native-methods.log
       - name: Preserve exact formatting changes after compilation
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
@@ -146,7 +167,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [jit, runtime-fork, runtime-thread]
+        case: [jit, runtime-fork, runtime-thread, runtime-continuation, provider]
     env:
       EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
     runs-on: ubuntu-24.04
@@ -165,6 +186,7 @@ jobs:
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tests.host.test_linux_process_native_ci tests.host.test_linux_process_fixture \
             tests.host.test_native_owner_native_ci tests.host.test_native_owner_runtime_fixture \
+            tests.host.test_native_owner_static_image \
             2>&1 | tee artifacts/native-owner-native/tools/host-tests.log
       - name: Install pinned Rust and verify the fixed Clang archive
         run: |
@@ -196,6 +218,31 @@ jobs:
           receipt = {'lock': tool, 'actual_archive_bytes': size, 'actual_archive_sha256': digest.hexdigest(),
                      'clang_sha256': hashlib.sha256((root / 'bin/clang').read_bytes()).hexdigest()}
           Path('artifacts/native-owner-native/tools/clang.json').write_text(json.dumps(receipt, indent=2) + '\n')
+          PY
+      - name: Materialize the provider's locked target SDK and C++ source closure
+        if: ${{ matrix.case == 'provider' }}
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import json, os, shutil
+          from pathlib import Path
+          from tools import chromium_sdk as sdk
+          from tools import chromium_cxx as cxx
+          root = Path(os.environ['RUNNER_TEMP']) / 'native-owner-provider'
+          cache = root / 'inputs'
+          cache.mkdir(parents=True)
+          clang = sdk.lock_inputs()['clang']
+          # Reuse only the already authenticated bytes; sdk.fetch rechecks
+          # the fixed archive identity before publishing either SDK tree.
+          shutil.copyfile(Path(os.environ['RUNNER_TEMP']) / 'native-owner-clang/clang.tar.xz',
+                          cache / (clang['archive_sha256'] + '.tar.xz'))
+          records = {'sdk': sdk.fetch(cache), 'cxx': cxx.fetch(cache)}
+          evidence = Path('artifacts/native-owner-native/tools')
+          (evidence / 'provider-fetch.json').write_text(json.dumps(records, indent=2) + '\n')
+          sdk.assemble(root / 'sdk', records['sdk']['archives']['clang'], records['sdk']['archives']['sysroot'])
+          cxx.prepare(cache, root / 'cxx-sources')
+          shutil.copyfile(root / 'sdk/sdk-receipt.json', evidence / 'provider-sdk.json')
+          shutil.copyfile(root / 'cxx-sources/cxx-source-receipt.json', evidence / 'provider-cxx-sources.json')
           PY
       - name: Build the fixed QEMU with the existing PMU and CNTPCT patches
         run: |
@@ -229,11 +276,18 @@ jobs:
       - name: Build, PUBLIC-sign and execute the actual native owner case
         run: |
           set -euo pipefail
+          native_clang="$RUNNER_TEMP/native-owner-clang/bin/clang"
+          provider_inputs=()
+          if [ "${{ matrix.case }}" = provider ]; then
+            native_clang="$RUNNER_TEMP/native-owner-provider/sdk/clang/bin/clang"
+            provider_inputs=(--target-sdk "$RUNNER_TEMP/native-owner-provider/sdk"
+                             --cxx-sources "$RUNNER_TEMP/native-owner-provider/cxx-sources")
+          fi
           python3 -B tools/native_owner_native_ci.py run --case "${{ matrix.case }}" \
             --output artifacts/native-owner-native/trial \
             --target-dir "$RUNNER_TEMP/native-owner-target" \
             --rustc "$(rustup which rustc)" --cargo "$(rustup which cargo)" \
-            --clang "$RUNNER_TEMP/native-owner-clang/bin/clang" \
+            --clang "$native_clang" "${provider_inputs[@]}" \
             --qemu-source "$RUNNER_TEMP/native-owner-qemu" \
             --qemu "$RUNNER_TEMP/native-owner-qemu/build/qemu-system-aarch64" \
             --expected-commit "$EXPECTED_SOURCE" \

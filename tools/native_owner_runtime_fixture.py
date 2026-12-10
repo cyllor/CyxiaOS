@@ -28,13 +28,14 @@ ROLES = ("browser", "zygote", "renderer", "network", "graphics")
 CHILD_MASKS = ((1 << 1) | (1 << 3) | (1 << 4), 1 << 2, 0, 0, 0)
 
 
-def check_static_elf(raw):
+def check_static_elf(raw, execution_model=1):
+    require(type(execution_model) is int and execution_model in (1, 2), "unknown static execution model")
     require(64 <= len(raw) <= MAX_IMAGE_BYTES, "static trial ELF extent is invalid")
     elf = decode(raw)
     require((elf["kind"], elf["machine"]) == (3, 183)
             and 0 < len(elf["segments"]) <= 16,
             "static owner trial requires AArch64 PIE")
-    require(all(row["type"] in (0, 1, 4, 6, 0x6474E551, 0x6474E552)
+    require(all(row["type"] in ((0, 1, 4, 6, 0x6474E551, 0x6474E552) + ((7,) if execution_model == 2 else ()))
                 for row in elf["segments"]),
             "dynamic, interpreter, TLS or unknown segment is not a static closure")
     loads = [row for row in elf["segments"] if row["type"] == 1]
@@ -54,14 +55,18 @@ def check_static_elf(raw):
             "static entry is not in executable file bytes")
     require(all(row["flags"] & 1 == 0 for row in elf["segments"]
                 if row["type"] == 0x6474E551), "executable stack is unsupported")
+    if execution_model == 2:
+        from native_owner_static_image import validate
+        validate(raw, elf)
     return elf
 
 
 def encode_manifest(elf_digest, *, generation=1, template_generation=1, role=1,
                     allowed_child_roles=1 << 2, max_processes=2,
                     max_threads_per_process=2, max_fds=16, max_ipc=8,
-                    max_contexts=2):
+                    max_contexts=2, execution_model=1):
     require(len(elf_digest) == 32 and elf_digest != bytes(32), "invalid ELF digest")
+    require(type(execution_model) is int and execution_model in (1, 2), "unknown static execution model")
     values = (generation, template_generation, role, allowed_child_roles, max_processes,
               max_threads_per_process, max_fds, max_ipc, max_contexts)
     require(all(type(value) is int for value in values), "profile values must be integers")
@@ -78,7 +83,7 @@ def encode_manifest(elf_digest, *, generation=1, template_generation=1, role=1,
             "runtime profile exceeds actual bounded owner capacities")
     raw = bytearray(MANIFEST_BYTES)
     raw[:8] = b"CYXOWNR1"
-    struct.pack_into("<HHIQIIHHHHQ", raw, 8, 1, MANIFEST_BYTES, 1, generation,
+    struct.pack_into("<HHIQIIHHHHQ", raw, 8, 1, MANIFEST_BYTES, execution_model, generation,
                      role, allowed_child_roles, max_processes, max_threads_per_process,
                      max_fds, max_ipc, template_generation)
     raw[48:80] = elf_digest
@@ -103,7 +108,7 @@ def prepare(catalog, **profile):
     config_digest = sha256(config).digest()
     verify_signature(PUBLIC_KEY, LINUX_LABEL + config_digest + elf_digest,
                      (catalog / "linux-process.sig").read_bytes())
-    check_static_elf(elf)
+    check_static_elf(elf, profile.get("execution_model", 1))
     manifest = encode_manifest(elf_digest, **profile)
     manifest_digest = sha256(manifest).digest()
     message = SIGNATURE_LABEL + config_digest + elf_digest + manifest_digest
@@ -119,7 +124,7 @@ def prepare(catalog, **profile):
         stream.write(signed)
     return {
         "schema_version": 1, "kind": "ISOLATED_NATIVE_OWNER_RUNTIME_INPUT",
-        "feature": "v0303-native-owner-trial", "execution_model": "STATIC_SELF_CONTAINED",
+        "feature": "v0303-native-owner-trial", "execution_model": ("STATIC_SELF_CONTAINED" if profile.get("execution_model", 1) == 1 else "STATIC_TLS_RELATIVE"),
         "guest_execution": False, "production_authority": False,
         "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
         "policy_sha256": config_digest.hex(), "elf_sha256": elf_digest.hex(),

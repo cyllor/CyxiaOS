@@ -20,6 +20,7 @@ import sys
 import tempfile
 
 import linux_process_native_ci as build_ci
+import native_owner_provider_fixture as provider_input
 import native_owner_runtime_fixture as runtime_input
 import v0303_linux_process_fixture as process_fixture
 from elf64 import decode, require, symbol
@@ -30,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DRIVER = Path(__file__).resolve()
 FEATURE = "v0303-native-owner-trial"
 TARGET = build_ci.TARGET
-CASES = ("jit", "runtime-fork", "runtime-thread")
+CASES = ("jit", "runtime-fork", "runtime-thread", "runtime-continuation", "provider")
 JIT_MAGIC = 0x4359584A49543131
 JIT_FIELDS = ("magic", "version", "begin_completed", "end_completed", "registered",
               "retire_complete", "cache_clean_pages", "pte_breaks", "execution_seen_mask",
@@ -44,11 +45,17 @@ JIT_SVCS = (29, 29, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 93)
 FORK_SVCS = (29, 29, 59, 59, 25, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
 THREAD_SVCS = (59, 25, 220, 98, 98, 98, 132, 134, 221, 25, 25, 25, 64, 134, 132,
                29, 94, 178, 172, 98, 124, 98, 98, 93)
+CONTINUATION_SVCS = (59, 220, 63, 63, 98, 130, 220, 130, 98, 130, 94, 178, 172,
+                     124, 57, 59, 64, 93, 93)
 RUNTIME_MAGIC = 0x43595852554E5431
 RUNTIME_FIELDS = ("magic", "version", "state", "launches", "clones", "execs",
                   "child_entries", "futex_waits", "futex_woken", "bytes_read",
                   "bytes_written", "retired_children", "live_ofd_refs", "pending_waits",
                   "clear_tid_stores", "identity_rejects")
+CONTINUATION_MAGIC = 0x4359585254434E31
+CONTINUATION_FIELDS = ("magic", "version", "pipe_wait_enqueues", "pipe_resume_turns",
+                       "pipe_cancellations", "thread_slot_reuses", "live_pipe_operations",
+                       "completed_pipe_operations")
 RUNTIME_LINKER = """ENTRY(_start)
 PHDRS { text PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); }
 SECTIONS {
@@ -85,7 +92,7 @@ def decode_jit_diagnostic(raw):
         1: "preconditions_or_receipt", 2: "reserve_receipt", 3: "validate_leaves",
         4: "metadata_gate", 5: "ledger_gate", 6: "admission_and_deadline",
         7: "transition_gate", 8: "freeze_execution_and_break_batch", 9: "accepted",
-        10: "advance", 20: "register", 21: "flush", 22: "retire",
+        10: "advance", 20: "register", 21: "flush", 22: "retire", 23: "stop_capture",
     }.get(row["stage"], "unknown")
     return result
 
@@ -99,9 +106,10 @@ class NativeWorkload:
     judge_file = DRIVER
     extra_sources = (DRIVER, ROOT / "tools/native_owner_runtime_fixture.py")
 
-    def __init__(self, case):
+    def __init__(self, case, *, target_sdk=None, cxx_sources=None):
         require(case in CASES, "unsupported native owner trial case")
         self.case = case
+        self.target_sdk, self.cxx_sources = target_sdk, cxx_sources
         self.source = ROOT / "tools/fixtures" / ("v0303-native-" + case + ".S")
         self.extra_reports = {"jit": ("V0303_NATIVE_JIT_REPORT", 128),
                               "jit-diagnostic": ("V0303_NATIVE_JIT_DIAGNOSTIC", 72)}
@@ -120,6 +128,24 @@ class NativeWorkload:
                 self.profile.update(role=1, allowed_child_roles=1 << 2, max_processes=2)
             else:
                 self.profile["max_threads_per_process"] = 2
+        if case == "runtime-continuation":
+            self.extra_reports["continuation"] = ("V0303_NATIVE_RUNTIME_CONTINUATION_REPORT", 64)
+            self.svcs, self.phases = CONTINUATION_SVCS, 15
+            self.base_request = 2
+        if case == "provider":
+            self.source = ROOT / "tools/fixtures/v0303-native-provider.cc"
+            self.extra_sources = tuple(dict.fromkeys((*self.extra_sources, *provider_input.INPUTS)))
+            self.extra_reports.update(jit=("V0303_NATIVE_JIT_REPORT", 128),
+                                      **{"jit-diagnostic": ("V0303_NATIVE_JIT_DIAGNOSTIC", 72)})
+            self.profile["execution_model"] = 2
+            self.base_syscalls, self.base_request, self.minimum_faults = 1, 2, 1
+
+    def preparation_arguments(self):
+        if self.case != "provider":
+            return []
+        require(self.target_sdk is not None and self.cxx_sources is not None,
+                "provider preparation requires explicit --target-sdk and --cxx-sources")
+        return ["--target-sdk", self.target_sdk.resolve(), "--cxx-sources", self.cxx_sources.resolve()]
 
     def instruction_contract(self, code):
         require(code and len(code) % 4 == 0, "invalid native instruction extent")
@@ -159,14 +185,32 @@ class NativeWorkload:
                               pipe_bytes_read=1, pipe_bytes_written=1,
                               checks=["protected child session", "Renderer sandbox before entry",
                                       "explicit FD whitelist", "shared OFD flags", "private writable child pages"])
-            else:
+            elif self.case == "runtime-thread":
                 result.update(expected_launches=0, expected_clones=1, expected_execs=1,
                               futex_waits_minimum=1, futex_woken_minimum=1, clear_tid_stores=1,
                               checks=["actual TPIDR_EL0", "shared thread pages", "real futex waiter/wake",
                                       "clear_child_tid", "CLOEXEC/OFD retention", "exec data/TLS/signal reset"])
+            else:
+                result.update(expected_launches=0, expected_clones=2, expected_execs=0,
+                              pipe_bytes_read=1, pipe_bytes_written=1, clear_tid_stores=2,
+                              pipe_wait_enqueues_minimum=1, pipe_resume_turns_minimum=1,
+                              thread_slot_reuses=1, completed_pipe_operations=3,
+                              checks=["actual blocked OFD read", "FD-number reuse cannot redirect continuation",
+                                      "two child lifetime identities", "old TID stays absent", "clear_child_tid"])
         return result
 
     def contract(self, raw, parsed):
+        if self.case == "provider":
+            return {**provider_input.contract(raw, parsed),
+                    "linux_process_syscalls": 1, "protected_request_id": 2,
+                    "necessary_mapping_faults": 1,
+                    "fault_counter_semantics": "handled traps including Busy retries; one required JIT first touch",
+                    "expected_launches": 0, "expected_clones": 1, "expected_execs": 1,
+                    "child_entries_minimum": 2, "clear_tid_stores": 1,
+                    "futex_wait_wake_pairs": [[0, 0], [1, 1]],
+                    "jit_last_completed_request": 10,
+                    "live_code_object_retirement": "NOT_TESTED_FAIL_CLOSED",
+                    "physical_release": "AFTER_FULL_PROCESS_RETIREMENT"}
         runtime_input.check_static_elf(raw)
         expected_loads = 1 if self.case == "jit" else 2
         require((parsed["kind"], parsed["machine"], parsed["entry"]) == (3, 183, 4096)
@@ -192,6 +236,14 @@ class NativeWorkload:
         return result
 
     def compile(self, clang, linker, output):
+        if self.case == "provider":
+            self.preparation_arguments()
+            parsed, commands, contract = provider_input.compile_provider(
+                clang, linker, output, sdk_root=self.target_sdk, cxx_sources=self.cxx_sources)
+            raw = output.read_bytes()
+            require(contract == provider_input.contract(raw, parsed),
+                    "provider compiler receipt differs from the current ELF/source/lock closure")
+            return parsed, commands, self.contract(raw, parsed)
         with tempfile.TemporaryDirectory(prefix="cyx-owner-elf-") as directory:
             temporary = Path(directory)
             obj, script = temporary / "owner.o", temporary / "owner.ld"
@@ -252,7 +304,8 @@ class NativeWorkload:
                 "kernel does not embed the exact runtime manifest and signature")
         expected = {
             "schema_version": 1, "kind": "ISOLATED_NATIVE_OWNER_RUNTIME_INPUT", "feature": FEATURE,
-            "execution_model": "STATIC_SELF_CONTAINED", "guest_execution": False,
+            "execution_model": "STATIC_TLS_RELATIVE" if self.case == "provider" else "STATIC_SELF_CONTAINED",
+            "guest_execution": False,
             "production_authority": False, "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
             "policy_sha256": config_digest.hex(), "elf_sha256": elf_digest.hex(),
             "manifest_sha256": sha256(manifest).hexdigest(), "manifest_bytes": 128,
@@ -280,7 +333,7 @@ class NativeWorkload:
                 "native process has not completed physical retirement with a protected identity")
         require(row["exit_code"] == 0, "native EL0 assertion or conservative close: " + str(row["exit_code"]))
         require(row["syscalls"] == self.base_syscalls and row["request_id"] == self.base_request
-                and (row["faults"] >= self.minimum_faults if self.case == "jit" else row["faults"] == 0),
+                and (row["faults"] >= self.minimum_faults if self.minimum_faults else row["faults"] == 0),
                 "native process progress differs from its fixed program")
         require(row["vm_live_pages"] == row["reservations"] == 0,
                 "native process retains VM obligations after exit")
@@ -290,9 +343,16 @@ class NativeWorkload:
         require(protected.get("status") == "PASS" and protected.get("state") == 4,
                 "native owner reports require the retired process snapshot")
         require(set(captures) == set(self.extra_reports), "native owner report set changed")
+        result = {}
         if self.case != "jit":
-            return self.verify_runtime(captures["runtime"])
-        raw = captures["jit"]
+            result.update(self.verify_runtime(captures["runtime"]))
+            if self.case == "runtime-continuation":
+                result.update(self.verify_continuation(captures["continuation"]))
+        if self.case in ("jit", "provider"):
+            result.update(self.verify_jit(captures["jit"]))
+        return result
+
+    def verify_jit(self, raw):
         require(len(raw) == 128, "incomplete native JIT report")
         row = dict(zip(JIT_FIELDS, struct.unpack("<16Q", raw), strict=True))
         expected = {"magic": JIT_MAGIC, "version": 1, "begin_completed": 2,
@@ -300,6 +360,8 @@ class NativeWorkload:
                     "cache_clean_pages": 2, "pte_breaks": 3, "content_generation": 2,
                     "pending_request": 0, "last_completed_request": 9,
                     "retained_retire_request": 0, "live_explicit_refs": 0, "vm_physically_retired": 1}
+        if self.case == "provider":
+            expected["last_completed_request"] = 10
         require(all(row[name] == value for name, value in expected.items()),
                 "native JIT publication/retirement counters differ from the signed case")
         require(0 < row["execution_seen_mask"] < 16
@@ -308,7 +370,7 @@ class NativeWorkload:
         return {"jit": {"status": "PASS", **row}}
 
     def observations(self, captures):
-        if self.case != "jit":
+        if self.case not in ("jit", "provider"):
             return {}
         try:
             observation = decode_jit_diagnostic(captures.get("jit-diagnostic", b""))
@@ -327,13 +389,36 @@ class NativeWorkload:
                     "bytes_read": int(not threaded), "bytes_written": int(not threaded),
                     "retired_children": 1, "live_ofd_refs": 0, "pending_waits": 0,
                     "clear_tid_stores": int(threaded), "identity_rejects": 0}
+        if self.case == "runtime-continuation":
+            expected.update(launches=0, clones=2, execs=0, bytes_read=1, bytes_written=1,
+                            retired_children=2, clear_tid_stores=2)
+        elif self.case == "provider":
+            expected.update(launches=0, clones=1, execs=1, bytes_read=0, bytes_written=0,
+                            retired_children=1, clear_tid_stores=1)
         require(all(row[name] == value for name, value in expected.items()),
                 "native runtime lifecycle/FD counters differ from the signed case")
-        require(row["child_entries"] >= 1, "native child never entered actual EL0 execution")
-        require((row["futex_waits"] >= 1 and row["futex_woken"] >= 1) if threaded else
-                (row["futex_waits"] == row["futex_woken"] == 0),
-                "native futex completion differs from the signed case")
+        require(row["child_entries"] >= (2 if self.case == "provider" else 1),
+                "native child never completed its actual EL0 entry graph")
+        if self.case == "provider":
+            require((row["futex_waits"], row["futex_woken"]) in ((0, 0), (1, 1)),
+                    "provider clear-child-tid wait differs from its bounded scheduling branches")
+        elif self.case != "runtime-continuation":
+            require((row["futex_waits"] >= 1 and row["futex_woken"] >= 1) if threaded else
+                    (row["futex_waits"] == row["futex_woken"] == 0),
+                    "native futex completion differs from the signed case")
         return {"runtime": {"status": "PASS", **row}}
+
+    def verify_continuation(self, raw):
+        require(len(raw) == 64, "incomplete native runtime continuation report")
+        row = dict(zip(CONTINUATION_FIELDS, struct.unpack("<8Q", raw), strict=True))
+        expected = {"magic": CONTINUATION_MAGIC, "version": 1, "pipe_cancellations": 0,
+                    "thread_slot_reuses": 1, "live_pipe_operations": 0,
+                    "completed_pipe_operations": 3}
+        require(all(row[name] == value for name, value in expected.items()),
+                "native continuation retirement counters differ from the signed case")
+        require(row["pipe_wait_enqueues"] >= 1 and row["pipe_resume_turns"] >= 1,
+                "native FD-number reuse did not exercise an actual blocked OFD continuation")
+        return {"continuation": {"status": "PASS", **row}}
 
 
 def source_inputs():
@@ -374,7 +459,7 @@ def check_run(result, protected, native, *, workload, kernel_sha, qemu_sha, judg
 
 
 def run(args):
-    workload = NativeWorkload(args.case)
+    workload = NativeWorkload(args.case, target_sdk=args.target_sdk, cxx_sources=args.cxx_sources)
     output, target = args.output.resolve(), args.target_dir.resolve()
     output.mkdir(parents=True, exist_ok=False)
     report = {"schema_version": 1, "status": "FAIL", "proof_class": "RUNTIME_QEMU",
@@ -436,7 +521,7 @@ def run(args):
         (output / "qemu-applied.patch").write_text(build_ci.git("diff", "--binary", "HEAD", cwd=args.qemu_source) + "\n")
         invoke("prepare", [sys.executable, "-B", DRIVER, "prepare", "--case", args.case,
                            "--output", fixture, "--clang", args.clang.resolve(),
-                           "--rustc", args.rustc.resolve()], env)
+                           "--rustc", args.rustc.resolve(), *workload.preparation_arguments()], env)
         prepared = json.loads((fixture / "prepare.json").read_text())
         require(prepared.get("kind") == workload.input_kind and prepared.get("feature") == FEATURE
                 and prepared.get("production_authority") is False
@@ -511,12 +596,16 @@ def main():
     native.add_argument("--expected-commit", required=True)
     for name in ("output", "clang", "rustc"):
         prepare.add_argument("--" + name, type=Path, required=True)
+    for subparser in (native, prepare):
+        subparser.add_argument("--target-sdk", type=Path)
+        subparser.add_argument("--cxx-sources", type=Path)
     for name in ("qemu", "kernel", "fixture", "output"):
         guest.add_argument("--" + name, type=Path, required=True)
     guest.add_argument("--timeout", type=int, default=60)
     verify.add_argument("--capture", type=Path, required=True)
     args = parser.parse_args()
-    workload = NativeWorkload(args.case)
+    workload = NativeWorkload(args.case, target_sdk=getattr(args, "target_sdk", None),
+                              cxx_sources=getattr(args, "cxx_sources", None))
     try:
         if args.command == "run":
             result = run(args)

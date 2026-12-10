@@ -11,6 +11,43 @@ import hashlib
 
 
 REFERENCE_SOURCES = frozenset((
+    # Include the concrete owner state and its embedded metadata types. A
+    # changed child module must invalidate the binding even when its parent's
+    # module declaration and size_of expression remain byte-identical.
+    "crates/arch-aarch64/src/user.S",
+    "crates/kernel-core/Cargo.toml",
+    "crates/posix/Cargo.toml",
+    "crates/kernel-core/src/control_plane/pie_image_v0199/native_static.rs",
+    "crates/kernel-core/src/security/startup_catalog_v0199/native_owner.rs",
+    "crates/kernel-core/src/security/startup_catalog_v0199/linux_process.rs",
+    "crates/kernel-core/src/security/linux_process.rs",
+    "crates/kernel-core/src/security/syscall_binding.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/stop_requests.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs",
+    "crates/driver-gicv2/src/lib.rs",
+    "crates/posix/src/lib.rs",
+    "crates/posix/src/limits.rs",
+    "crates/posix/src/native_process.rs",
+    "crates/posix/src/open_description.rs",
+    "crates/posix/src/pipe.rs",
+    "crates/posix/src/signal.rs",
+    "crates/posix/src/usermem.rs",
+    "crates/posix/src/epoll.rs",
+    "crates/posix/src/epoll/nesting.rs",
+    "crates/posix/src/ancillary.rs",
+    "crates/posix/src/timerfd.rs",
+    "crates/posix/src/timerfd/deadlines.rs",
+    "crates/posix/src/flock.rs",
+    "crates/posix/src/inotify.rs",
+    "crates/posix/src/inotify/queue.rs",
+    "crates/posix/src/fs_security.rs",
+    "crates/posix/src/credentials.rs",
+    "crates/posix/src/resource_limits.rs",
+    "crates/posix/src/seccomp.rs",
+    "crates/ai-fs/src/lib.rs",
     "crates/arch-aarch64/src/entry.S",
     "crates/arch-aarch64/src/vectors.S",
     "crates/arch-aarch64/src/user.rs",
@@ -516,12 +553,12 @@ def load_profiles(contract):
     reference = document.get("reference_backend")
     require(isinstance(reference, dict), "Reference backend is missing")
     evidence = reference.get("source_evidence")
-    require(isinstance(evidence, list) and 1 <= len(evidence) <= 64, "Reference source evidence is missing")
+    require(isinstance(evidence, list) and 1 <= len(evidence) <= 128, "Reference source evidence is missing")
     require(all(isinstance(item, dict) and isinstance(item.get("path"), str) for item in evidence),
             "Invalid reference source entry")
     require(len(evidence) == len(REFERENCE_SOURCES)
             and {item["path"] for item in evidence} == REFERENCE_SOURCES,
-            "Reference evidence must cover the exact native VA, placement, grants, budgets, trial feature, VM metadata, table owners and entry/window integration")
+            "Reference evidence must cover the exact native VA, placement, grants, budgets, trial feature, VM metadata, TLS qualification, runtime/stop/JIT owners, POSIX metadata and entry/window integration")
     for item in evidence:
         port.digest_value(item.get("sha256"))
         source = port.checked_file(port.ROOT, item.get("path"))

@@ -59,6 +59,8 @@ pub(super) fn vm_ledger_context() -> bool {
 }
 #[cfg(cyxia_business_task_services)]
 pub(in super::super) const VM_TLB_IRQ: u32 = task_services::tlb_requests::IRQ;
+#[cfg(all(cyxia_business_task_services, feature = "v0303-native-owner-trial"))]
+pub(in super::super) const VM_STOP_IRQ: u32 = task_services::stop_requests::IRQ;
 #[cfg(cyxia_business_task_services)]
 pub(in super::super) fn register_vm_tlb_cpu(gic: &cyxia_driver_gicv2::Gic, slot: usize) {
     // The bounded VM profile supports four execution targets. Other platform
@@ -67,6 +69,8 @@ pub(in super::super) fn register_vm_tlb_cpu(gic: &cyxia_driver_gicv2::Gic, slot:
         return;
     }
     task_services::tlb_requests::register_cpu(gic, slot).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    #[cfg(feature = "v0303-native-owner-trial")]
+    task_services::stop_requests::register_cpu(gic, slot).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
 }
 #[cfg(cyxia_business_task_services)]
 pub(in super::super) fn handle_vm_tlb_irq(slot: usize) {
@@ -74,6 +78,11 @@ pub(in super::super) fn handle_vm_tlb_irq(slot: usize) {
         fatal(BUSINESS_FAULT);
     }
     task_services::tlb_requests::service_current();
+}
+#[cfg(all(cyxia_business_task_services, feature = "v0303-native-owner-trial"))]
+pub(in super::super) fn handle_vm_stop_irq(slot: usize) {
+    if cpu::registered_slot() != Some(slot) { fatal(BUSINESS_FAULT); }
+    task_services::stop_requests::service_current();
 }
 #[cfg(cyxia_business_task_services)]
 fn vm_tlb_gic() -> &'static cyxia_driver_gicv2::Gic {
@@ -453,7 +462,11 @@ fn stage_isolated_pie(
     args: &[u8],
     binding: fixed_tables::Binding,
 ) -> Result<(user::Context, fixed_tables::Root), Error> {
-    stage_pie_with_stack(storage, package, digest, layout, args, binding, false)
+    stage_pie_with_stack(
+        storage, package, digest, layout, args, binding, false,
+        #[cfg(feature = "v0303-native-owner-trial")]
+        None,
+    )
 }
 
 fn stage_pie_with_stack(
@@ -464,6 +477,8 @@ fn stage_pie_with_stack(
     args: &[u8],
     binding: fixed_tables::Binding,
     linux_stack: bool,
+    #[cfg(feature = "v0303-native-owner-trial")]
+    owner_profile: Option<cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime>,
 ) -> Result<(user::Context, fixed_tables::Root), Error> {
     if linux_stack && !cfg!(feature = "v0303-linux-process-trial") {
         return Err(Error::Denied);
@@ -483,12 +498,30 @@ fn stage_pie_with_stack(
     let input = scratch.get_mut(..package.len()).ok_or(Error::Invalid)?;
     input.copy_from_slice(package);
     let result = (|| {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        let pie = if let Some(profile) = owner_profile {
+            if !linux_stack || profile.package_digest() != digest {
+                return Err(Error::Denied);
+            }
+            PieImage::parse_verified_native_owner(input, digest, profile.execution_model())?
+        } else {
+            PieImage::parse_verified(input, digest)?
+        };
+        #[cfg(not(feature = "v0303-native-owner-trial"))]
         let pie = PieImage::parse_verified(input, digest)?;
         // This profile only accepts statically self-relative packages. No
         // unbound relocations, dynamic symbols or loaders are consumed.
         let mut flags = [0u32; IMAGE_BYTES / PAGE];
         // SAFETY: CPU0 has the only access to this unpublished record.
         let image = unsafe { &mut *addr_of_mut!((*storage).image) };
+        #[cfg(feature = "v0303-native-owner-trial")]
+        pie.stage_native_owner_image(
+            image,
+            layout.image,
+            layout.image,
+            layout.image + IMAGE_BYTES as u64,
+        )?;
+        #[cfg(not(feature = "v0303-native-owner-trial"))]
         pie.stage_private_image(
             image,
             layout.image,
@@ -514,6 +547,13 @@ fn stage_pie_with_stack(
             // or vDSO. Linux argc/argv/envp/auxv are on the aligned EL0 stack;
             // native capability bootstrap bytes are never exposed to it.
             stack.fill(0);
+            #[cfg(feature = "v0303-native-owner-trial")]
+            {
+                context.tpidr_el0 = pie.initialize_native_tls(
+                    stack,
+                    layout.stack_top - ROLE_STACK_BYTES as u64,
+                )?;
+            }
             let words = [0u64, 0, 0, 6, PAGE as u64, 9, context.pc, 0, 0, 0];
             let start = stack
                 .len()
@@ -638,6 +678,8 @@ pub(super) fn prepare(
             &[],
             binding,
             true,
+            #[cfg(feature = "v0303-native-owner-trial")]
+            Some(package.grant.native_owner_profile()),
         )?
     } else {
         stage_package(storage, package, addresses, args, binding)?
@@ -1222,6 +1264,10 @@ fn enter_tracked(
     if let Some(group) = owner {
         group
             .observe_owner_stopped(context)
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        #[cfg(feature = "v0303-native-owner-trial")]
+        group
+            .acknowledge_stop_capture(context, root_asid)
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     }
     Some(Stopped {

@@ -22,6 +22,9 @@ pub(super) mod native_runtime;
 #[cfg(feature = "v0303-native-owner-trial")]
 #[path = "task_services/native_owner.rs"]
 mod native_owner;
+#[cfg(feature = "v0303-native-owner-trial")]
+#[path = "task_services/stop_requests.rs"]
+pub(super) mod stop_requests;
 #[path = "task_services/owner_context.rs"]
 pub(super) mod owner_context;
 #[path = "task_services/tlb_requests.rs"]
@@ -36,13 +39,19 @@ pub(in super::super) const OWNER_CONTEXT_METADATA_BYTES: usize = owner_context::
     + 2 * TRACKED_CPUS * core::mem::size_of::<AtomicU64>()
     + NATIVE_OWNER_METADATA_BYTES;
 #[cfg(feature = "v0303-native-owner-trial")]
-const NATIVE_OWNER_METADATA_BYTES: usize = native_runtime::METADATA_BYTES + native_owner::METADATA_BYTES + vm::jit::METADATA_BYTES;
+const NATIVE_OWNER_METADATA_BYTES: usize = native_runtime::METADATA_BYTES + native_owner::METADATA_BYTES + vm::jit::METADATA_BYTES + stop_requests::METADATA_BYTES + core::mem::size_of::<AtomicU64>();
 #[cfg(not(feature = "v0303-native-owner-trial"))]
 const NATIVE_OWNER_METADATA_BYTES: usize = 0;
 pub(in super::super) const GROUP_CPU: usize = 2;
 pub(super) const CHILD_ASID: u8 = 0xB4;
 const OWNER_ASID: u8 = 0xB0 + GROUP_CPU as u8;
 pub(super) const CHILD_ID: u64 = BUSINESS_THREAD_ID_BASE + 0x20;
+// Finite boot-local namespace for successive same-root thread lifetimes.
+// The physical context slot can be reused; no TID is reused within the boot.
+#[cfg(feature = "v0303-native-owner-trial")]
+pub(super) const CHILD_LIFETIMES: u64 = 32;
+#[cfg(feature = "v0303-native-owner-trial")]
+static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(CHILD_ID);
 // These protected slots name the signed owner's SPAWN_GROUP/bit 0 grant,
 // its child's TASK/QUERY+JOIN grant, and its own rights-zero page set.
 const SPAWN_SLOT: u32 = 0x400;
@@ -129,6 +138,11 @@ fn check_selector(cap: u64, epoch: u64, slot: u32) -> Result<(), Errno> {
 }
 
 impl Grant {
+    #[cfg(feature = "v0303-native-owner-trial")]
+    pub(super) fn native_owner_profile(self) -> cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime {
+        self.owner_runtime
+    }
+
     pub(super) fn group(self, epoch: u64) -> ObjectKey {
         ObjectKey {
             id: u64::from(self.group_id),
@@ -576,7 +590,7 @@ pub(super) fn prepare_child(
     #[cfg(feature = "v0303-native-owner-trial")]
     let (context, tables) = stage_pie_with_stack(
         group.child.backing, LINUX_PACKAGE, package.linux.digest(),
-        group.child.layout, &[], binding, true,
+        group.child.layout, &[], binding, true, Some(group.grant.native_owner_profile()),
     )?;
     group.child_context = context;
     group.child.tables = Some(tables);
@@ -591,7 +605,11 @@ pub(super) fn prepared(epoch: u64) -> bool {
 }
 
 pub(super) fn is_child(actor: Identity) -> bool {
-    actor.id == CHILD_ID && actor.valid() && prepared(actor.generation)
+    #[cfg(feature = "v0303-native-owner-trial")]
+    let child_id = NATIVE_CHILD_ID.load(Ordering::Acquire);
+    #[cfg(not(feature = "v0303-native-owner-trial"))]
+    let child_id = CHILD_ID;
+    actor.id == child_id && actor.valid() && prepared(actor.generation)
 }
 
 pub(super) fn take(slot: usize, epoch: u64) -> Option<&'static mut Group> {
@@ -1246,6 +1264,8 @@ impl Group {
         unsafe { &mut *addr_of_mut!(D02) }
             .exited(self.child.actor, now, || Ok(()))
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        #[cfg(feature = "v0303-native-owner-trial")]
+        self.runtime_child_retirement_complete();
     }
 
     pub(super) fn retire(&mut self) {

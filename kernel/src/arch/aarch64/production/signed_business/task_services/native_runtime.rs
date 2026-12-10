@@ -1,6 +1,9 @@
 //! Native finite process/thread execution for the signed owner trial.
 //!
-//! One D02 child reservation is shared by a process or a thread. Every actual
+//! One D02 child reservation is shared by a process or a thread. The physical
+//! thread slot may be reused only after exact native retirement; each lifetime
+//! receives a new boot-local TID and preserves D02's earlier create receipts.
+//! Every actual
 //! EL0 entry is driven by the existing D01 scheduler; this is not a second
 //! scheduler. Static fork copies private writable backing, never aliases it.
 //! Dynamic VM fork/exec and a dynamic RuntimeBundle remain explicitly refused.
@@ -8,18 +11,22 @@ use super::*;
 use cyxia_kernel_core::security::linux_process::Registration;
 use cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime;
 use cyxia_posix::{Errno as PosixError, OpenDescriptions};
-use cyxia_posix::native_process::{Descriptors, Mapping};
+use cyxia_posix::native_process::{Descriptors, Mapping, PipeLease};
 use cyxia_posix::pipe::Pipes;
 use cyxia_posix::signal::{self, Action, Actions, AltStack, Signals};
 
 #[used]
 #[unsafe(export_name = "V0303_NATIVE_RUNTIME_REPORT")]
 static REPORT: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
+#[used]
+#[unsafe(export_name = "V0303_NATIVE_RUNTIME_CONTINUATION_REPORT")]
+static CONTINUATION_REPORT: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 fn report(index: usize, value: u64) { REPORT[index].store(value, Ordering::Release); }
 fn count(index: usize, value: u64) {
     REPORT[index].fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(value))
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
 }
+fn continuation_count(index:usize){CONTINUATION_REPORT[index].fetch_add(1,Ordering::AcqRel);}
 
 pub(super) const MAX_DESCRIPTORS: usize = 16;
 pub(super) const MAX_ARGUMENTS: usize = 64;
@@ -111,7 +118,7 @@ impl StaticSandbox {
 #[derive(Clone, Copy)]
 enum Wait {
     Futex { address: u64, key: FutexKey, bitset: u32, deadline: Option<u64> },
-    Pipe { fd: i32, description: u64, write: bool },
+    Pipe,
     Child { status: u64 },
 }
 
@@ -128,6 +135,23 @@ struct Child {
 
 #[derive(Clone, Copy)]
 struct Admission { started: d02::Started, outcome: d02::Outcome, completed_ns: u64 }
+
+#[derive(Clone, Copy)]
+enum PipePhase { Waiting, Deliver(usize), Release(i64) }
+
+/// The blocked syscall owns the real OFD reference and a bounded input/output
+/// snapshot. A later FD close, integer reuse or user-buffer edit cannot change
+/// the admitted backend operation. Read effects await the original copy-out.
+struct PipeOperation {
+    actor: Identity,
+    lease: PipeLease<'static>,
+    address: u64,
+    requested: usize,
+    length: usize,
+    bytes: [u8;PAGE],
+    write: bool,
+    phase: PipePhase,
+}
 
 /// A private construction owns its FD references and saved Context before it
 /// has a D02/scheduler record. The immutable endpoint request remains the argv
@@ -165,6 +189,7 @@ struct ExecPreparation {
     used: usize,
     page: usize,
     sp: u64,
+    tls: u64,
     phase: ExecPhase,
 }
 
@@ -174,10 +199,12 @@ pub(super) struct State {
     descriptors: [Option<Descriptors<'static>>; 2],
     pipes: Pipes,
     child: Option<Child>,
+    child_retired: Option<Identity>,
     initial_child: user::Context,
     clear_tid: [u64; 2],
     robust_list: [u64; 2],
     waits: [Option<Wait>; 2],
+    pipe_operations: [Option<PipeOperation>; 2],
     wake_result: [Option<i64>; 2],
     current: usize,
     entering: usize,
@@ -208,10 +235,12 @@ impl State {
             descriptors: [None, None],
             pipes: Pipes::new(),
             child: None,
+            child_retired: None,
             initial_child: user::Context::empty(),
             clear_tid: [0; 2],
             robust_list: [0; 2],
             waits: [None; 2],
+            pipe_operations: [None, None],
             wake_result: [None; 2],
             current: 0,
             entering: 0,
@@ -241,7 +270,7 @@ impl State {
 // their only subsequent accessor. IRQ handlers never touch these resources.
 static mut STATE: State = State::empty();
 static mut OBJECTS: OpenDescriptions = OpenDescriptions::new();
-pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>() + core::mem::size_of::<OpenDescriptions>() + core::mem::size_of_val(&REPORT);
+pub(super) const METADATA_BYTES: usize = core::mem::size_of::<State>() + core::mem::size_of::<OpenDescriptions>() + core::mem::size_of_val(&REPORT) + core::mem::size_of_val(&CONTINUATION_REPORT);
 
 pub(super) fn prepare(profile: VerifiedNativeOwnerRuntime, owner: Space) -> Result<&'static mut State, Error> {
     if !owner_context::staging() || profile.max_processes() > 2
@@ -265,8 +294,11 @@ pub(super) fn prepare(profile: VerifiedNativeOwnerRuntime, owner: Space) -> Resu
     state.profile = Some(profile);
     state.parent_sandbox=Some(StaticSandbox::install(profile,owner.actor,owner.root()|u64::from(owner.asid)<<48,
         profile.role(),true,true).map_err(|_|Error::Denied)?);
-    state.image = Some(PieImage::parse_verified(LINUX_PACKAGE, profile.package_digest())?);
+    state.image = Some(PieImage::parse_verified_native_owner(
+        LINUX_PACKAGE, profile.package_digest(), profile.execution_model())?);
     report(0, 0x43595852554e5431); report(1, 1); report(2, 1);
+    CONTINUATION_REPORT[0].store(0x4359585254434e31,Ordering::Release);
+    CONTINUATION_REPORT[1].store(1,Ordering::Release);
     Ok(state)
 }
 
@@ -293,15 +325,12 @@ impl Group {
                 else {space.layout.stack_top-ROLE_STACK_BYTES as u64+(offset-IMAGE_BYTES) as u64};
             if offset<IMAGE_BYTES && space.fragment(None,address,PAGE,true).is_err(){preparation.page+=1;continue;}
             page.fill(0);
-            for segment in image.loads[..image.load_count].iter().flatten().filter(|_|offset<IMAGE_BYTES){
-                let first=(offset as u64).max(segment.virtual_address);
-                let end=((offset+PAGE) as u64).min(segment.virtual_address+segment.file_bytes);
-                if end>first {
-                    let source=(segment.file_offset+first-segment.virtual_address) as usize;
-                    let target=(first-offset as u64) as usize;
-                    let length=(end-first) as usize;
-                    page[target..target+length].copy_from_slice(&image.verified_bytes[source..source+length]);
-                }
+            if offset<IMAGE_BYTES {
+                image.restore_native_owner_page(offset,space.layout.image,&mut page)
+                    .map_err(|_|RuntimeError::Retained)?;
+            }else if offset==IMAGE_BYTES {
+                image.initialize_native_tls(&mut page,space.layout.stack_top-ROLE_STACK_BYTES as u64)
+                    .map_err(|_|RuntimeError::Retained)?;
             }
             self.runtime_user_write(space,address,&page).map_err(|_|RuntimeError::Retained)?;
             preparation.page+=1;copied+=1;
@@ -336,6 +365,9 @@ impl Group {
         }
         let session=self.runtime.next_session;
         let next=session.checked_add(1).ok_or(RuntimeError::Rejected(-12))?;
+        let tls=self.runtime.image.ok_or(RuntimeError::Rejected(-8))?
+            .native_tls_pointer(space.layout.stack_top-ROLE_STACK_BYTES as u64)
+            .map_err(|_|RuntimeError::Rejected(-8))?;
         let replacement=self.runtime.descriptors[table].as_ref().unwrap().prepare_exec()?;
         self.runtime.prepared_exec=Some(replacement);
         self.runtime.exec_in_progress=Some(table);
@@ -344,7 +376,7 @@ impl Group {
             old_session:self.runtime_session_id(),session,next_session:next,caller:index,table,
             argv:context.regs[1],argument:None,argument_start:0,
             strings:[0;MAX_ARGUMENT_BYTES],offsets:[(0,0);MAX_ARGUMENTS],
-            argc:0,used:0,page:0,sp:0,phase:ExecPhase::Snapshot,
+            argc:0,used:0,page:0,sp:0,tls,phase:ExecPhase::Snapshot,
         });
         // This turn only accepts the stopped caller and descriptor candidate.
         // Snapshot, memory, stack arguments and final commit use later credits.
@@ -435,7 +467,7 @@ impl Group {
         let space=self.runtime_current_space();
         let mut fresh=clone_context(&self.runtime.initial_child);
         fresh.pc=space.layout.image+self.runtime.image.unwrap().entry;
-        fresh.sp=preparation.sp;fresh.tpidr_el0=0;
+        fresh.sp=preparation.sp;fresh.tpidr_el0=preparation.tls;
         self.runtime.descriptors[table]=self.runtime.prepared_exec.take();
         self.runtime.clear_tid[index]=0;self.runtime.robust_list[index]=0;
         self.runtime.waits[index]=None;self.runtime.wake_result[index]=None;
@@ -526,16 +558,11 @@ impl Group {
             }else{
                 bytes.fill(0);
                 if offset<IMAGE_BYTES {
-                    for segment in image.loads[..image.load_count].iter().flatten(){
-                        let first=(offset as u64).max(segment.virtual_address);
-                        let end=((offset+PAGE) as u64).min(segment.virtual_address+segment.file_bytes);
-                        if end>first {
-                            let source=(segment.file_offset+first-segment.virtual_address) as usize;
-                            let target=(first-offset as u64) as usize;
-                            let length=(end-first) as usize;
-                            bytes[target..target+length].copy_from_slice(&image.verified_bytes[source..source+length]);
-                        }
-                    }
+                    image.restore_native_owner_page(offset,self.child.layout.image,&mut bytes)
+                        .map_err(|_|RuntimeError::Retained)?;
+                }else if offset==IMAGE_BYTES {
+                    image.initialize_native_tls(&mut bytes,self.child.layout.stack_top-ROLE_STACK_BYTES as u64)
+                        .map_err(|_|RuntimeError::Retained)?;
                 }
             }
             self.runtime_user_write(self.child,address,&bytes).map_err(|_|RuntimeError::Retained)?;
@@ -562,6 +589,8 @@ impl Group {
         if used != 0 { self.runtime_user_write(space, strings, &bytes[..used])?; }
         let words = 1 + arguments.len() + 1 + 1 + 6;
         let sp = (strings.checked_sub((words * 8) as u64).ok_or(RuntimeError::Rejected(-7))?) & !15;
+        let reserved=self.runtime.image.ok_or(RuntimeError::Rejected(-8))?.native_tls_reserved_bytes() as u64;
+        if sp<space.layout.stack_top-ROLE_STACK_BYTES as u64+reserved{return Err(RuntimeError::Rejected(-7));}
         bytes[..words*8].fill(0);
         bytes[..8].copy_from_slice(&(arguments.len() as u64).to_le_bytes());
         for (index, offset) in offsets[..arguments.len()].iter().enumerate() {
@@ -636,7 +665,7 @@ impl Group {
             self.runtime.descriptors[1]=Some(table);
             self.child_context=if fork{clone_context(parent_context)}else{clone_context(&self.runtime.initial_child)};
             self.child_context.regs[0]=0;
-            self.child_context.tpidr_el0=if fork{parent_context.tpidr_el0}else{0};
+            self.child_context.tpidr_el0=if fork{parent_context.tpidr_el0}else{self.runtime.initial_child.tpidr_el0};
             self.runtime.launch=Some(LaunchPreparation{request:request_id,digest,fork,page:0,memory_ready:false});
             self::count(3,1);
         }
@@ -712,7 +741,14 @@ impl Group {
             if admitted.outcome!=d02::Outcome::Created(self.child.actor){return Err(RuntimeError::Rejected(-11));}
             self.receipt = Some(ChildReceipt{request_id,digest,terminal:None});
             Ok(())
-        }).unwrap_or(Err(RuntimeError::Rejected(-11)));
+        }).unwrap_or_else(|| {
+            // No scheduler lock means this turn performed no new D02 work.
+            // Earlier accepted/unknown effects still belong to their exact
+            // request; only an entirely unaccepted construction is EAGAIN.
+            Err(if self.pending.is_some() || self.runtime.admission.is_some() || self.receipt.is_some(){
+                RuntimeError::Retained
+            }else{RuntimeError::Rejected(-11)})
+        });
         if matches!(result,Err(RuntimeError::Rejected(_))) && self.pending.is_none() && self.receipt.is_none() {
             if let Some(table)=self.runtime.descriptors[1].as_mut() {table.close_all(&mut self.runtime.pipes)?;}
             self.runtime.descriptors[1]=None;
@@ -752,6 +788,47 @@ struct FutexKey {
 }
 
 impl Group {
+    /// Called only after the old context/root have been disconnected, the
+    /// scheduler record removed, and the existing D02 owner recorded exit.
+    /// This is a native lifecycle receipt, never an EL0 supplied assertion.
+    pub(super) fn runtime_child_retirement_complete(&mut self) {
+        if self.receipt.is_none_or(|r| r.terminal.is_none())
+            || self.runtime.child.as_ref().is_none_or(|c| c.released)
+            || self.child.tables.is_some()
+        { fatal(BUSINESS_FAULT); }
+        self.runtime.child_retired=Some(self.child.actor);
+        NATIVE_CHILD_ID.store(0,Ordering::Release);
+    }
+
+    /// Reuse saved-context storage, not the old task identity or ASID. Only
+    /// same-root threads qualify: independent processes need new roots.
+    fn runtime_recycle_thread_slot(&mut self)->Result<(),RuntimeError>{
+        let Some(old)=self.runtime.child.as_ref() else{return Ok(());};
+        if old.mode!=Mode::Thread || old.released
+            || self.runtime.child_retired!=Some(self.child.actor)
+            || self.receipt.is_none_or(|r|r.terminal.is_none())
+            || self.pending.is_some() || self.runtime.admission.is_some()
+            || self.runtime.launch.is_some() || self.runtime.exec.is_some()
+            || self.runtime.descriptors[1].is_some() || self.runtime.waits[1].is_some()
+            || self.runtime.pipe_operations[1].is_some()
+            || self.runtime.wake_result[1].is_some() || self.runtime.clear_tid[1]!=0
+            || self.runtime.robust_list[1]!=0 || self.runtime.retained[1]
+            || self.runtime.exit_pending[1] || self.child.tables.is_some()
+        {return Err(RuntimeError::Rejected(-11));}
+        let next=self.child.actor.id.checked_add(1).filter(|id|*id<CHILD_ID+CHILD_LIFETIMES)
+            .ok_or(RuntimeError::Rejected(-11))?;
+        if next>=u64::from(self.grant.group_id)
+            || !self.native_owner_recycle_child(self.child.actor){return Err(RuntimeError::Rejected(-11));}
+        // D02 retains the old request/digest/Created identity. Its occupied bit
+        // was cleared only by actual retirement. No receipt slot is evicted.
+        self.runtime.child=None;self.runtime.child_retired=None;self.receipt=None;
+        self.child.actor.id=next;
+        self.runtime.signals[1]=Signals::new();self.runtime.altstack[1]=AltStack::DISABLED;
+        self.runtime.signal_stopped[1]=false;self.runtime.signal_resume[1]=false;
+        continuation_count(5);
+        Ok(())
+    }
+
     pub(super) fn runtime_manifest(&self) -> VerifiedNativeOwnerRuntime { self.runtime_profile() }
     pub(super) fn runtime_is_child(&self) -> bool { self.runtime.current == 1 }
     pub(super) fn runtime_process_identity(&self) -> Identity {
@@ -811,6 +888,7 @@ impl Group {
         if flags & (CLONE_CHILD_SETTID|CLONE_CHILD_CLEARTID)!=0 {self.runtime_validate_write(self.owner,child_tid,4)?;}
         let replay=self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&!c.released)
             && self.receipt.is_none_or(|r|r.terminal.is_none());
+        if !replay && self.runtime.child.is_some(){self.runtime_recycle_thread_slot()?;}
         if !replay && (self.runtime.launch.is_some()||self.runtime.child.is_some()||self.receipt.is_some()||self.pending.is_some()) {
             return Err(RuntimeError::Rejected(-11));
         }
@@ -832,6 +910,7 @@ impl Group {
                 self.owner.root()|u64::from(self.owner.asid)<<48,self.runtime_profile().role(),true,false)?;
             self.runtime.child=Some(Child {mode:Mode::Thread,role:self.runtime_profile().role(),registration,
                 request,digest,sandbox,released:false,reaped:false});
+            NATIVE_CHILD_ID.store(self.child.actor.id,Ordering::Release);
             self.runtime.signals[1]=self.runtime.signals[0].for_fork();
             self.runtime.altstack[1]=AltStack::DISABLED;
             count(4,1);
@@ -892,31 +971,99 @@ impl Group {
 
 impl Group {
     fn runtime_pipe_io(&mut self,regs:&[u64;31],write:bool)->Result<Option<i64>,RuntimeError> {
-        let space=self.runtime_current_space();let table=self.runtime_table();
-        let fd=i32::try_from(regs[0]).map_err(|_|RuntimeError::Rejected(-9))?;
-        let count=usize::try_from(regs[2]).unwrap_or(usize::MAX);
-        let length=count.min(PAGE);let mut bytes=[0u8;PAGE];
-        if length!=0 {
-            if write {self.runtime_user_read(space,regs[1],&mut bytes[..length])?;}
-            else {self.runtime_validate_write(space,regs[1],length)?;}
+        let index=self.runtime.current;
+        let space=self.runtime_current_space();
+        if self.runtime.pipe_operations[index].is_none(){
+            let fd=i32::try_from(regs[0]).map_err(|_|RuntimeError::Rejected(-9))?;
+            let requested=usize::try_from(regs[2]).unwrap_or(usize::MAX);
+            let length=requested.min(PAGE);let mut bytes=[0u8;PAGE];
+            if length!=0 {
+                if write{self.runtime_user_read(space,regs[1],&mut bytes[..length])?;}
+                else{self.runtime_validate_write(space,regs[1],length)?;}
+            }
+            let lease=self.runtime.descriptors[self.runtime_table()].as_ref().unwrap().lease_pipe(fd,write)?;
+            self.runtime.pipe_operations[index]=Some(PipeOperation{
+                actor:self.runtime_current_actor(),lease,address:regs[1],requested,length,bytes,write,phase:PipePhase::Waiting,
+            });
         }
-        let descriptions=self.runtime.descriptors[table].as_ref().unwrap();
-        let result=if write {descriptions.write(&mut self.runtime.pipes,fd,&bytes[..length],count)}
-            else {descriptions.read(&mut self.runtime.pipes,fd,&mut bytes[..length])};
-        match result {
-            Ok(n)=>{
-                self::count(if write{10}else{9},n as u64);
-                if !write && n!=0 {self.runtime_user_write(space,regs[1],&bytes[..n]).map_err(|_|RuntimeError::Retained)?;}
-                Ok(Some(n as i64))
-            },
-            Err(PosixError::Again)=>{
-                let descriptors=self.runtime.descriptors[table].as_ref().unwrap();
-                if descriptors.flags(fd)? & cyxia_posix::O_NONBLOCK!=0 {return Err(RuntimeError::Rejected(-11));}
-                self.runtime.waits[self.runtime.current]=Some(Wait::Pipe{fd,description:descriptors.identity(fd)?,write});
-                Ok(None)
-            },
-            Err(e)=>Err(e.into()),
+        let mut operation=self.runtime.pipe_operations[index].take().unwrap();
+        if operation.actor!=self.runtime_current_actor() || operation.write!=write {
+            self.runtime.pipe_operations[index]=Some(operation);return Err(RuntimeError::Retained);
         }
+        if matches!(operation.phase,PipePhase::Waiting){
+            // Revalidate output before consuming bytes. The actual page may
+            // have been unmapped while another same-root thread executed.
+            if !write && operation.length!=0 {
+                match self.runtime_validate_write(space,operation.address,operation.length){
+                    Ok(())=>{},
+                    Err(RuntimeError::Rejected(-11))|Err(RuntimeError::Retained)=>{
+                        self.runtime.pipe_operations[index]=Some(operation);
+                        self.runtime.retained[index]=true;return Err(RuntimeError::Retained);
+                    },
+                    Err(RuntimeError::Rejected(error))=>operation.phase=PipePhase::Release(error),
+                }
+            }
+        }
+        if matches!(operation.phase,PipePhase::Waiting){
+            let result=if write{
+                operation.lease.write(&mut self.runtime.pipes,&operation.bytes[..operation.length],operation.requested)
+            }else{
+                operation.lease.read(&mut self.runtime.pipes,&mut operation.bytes[..operation.length])
+            };
+            match result {
+                Ok(n)=>{
+                    self::count(if write{10}else{9},n as u64);
+                    operation.phase=if !write && n!=0{PipePhase::Deliver(n)}else{PipePhase::Release(n as i64)};
+                },
+                Err(PosixError::Again)=>{
+                    match operation.lease.flags(){
+                        Ok(flags) if flags & cyxia_posix::O_NONBLOCK==0=>{
+                            self.runtime.waits[index]=Some(Wait::Pipe);
+                            self.runtime.pipe_operations[index]=Some(operation);
+                            continuation_count(2);return Ok(None);
+                        },
+                        Ok(_)=>operation.phase=PipePhase::Release(-11),
+                        Err(error)=>operation.phase=PipePhase::Release(-(error as i32 as i64)),
+                    }
+                },
+                Err(error)=>operation.phase=PipePhase::Release(-(error as i32 as i64)),
+            }
+        }
+        if let PipePhase::Deliver(n)=operation.phase {
+            match self.runtime_user_write(space,operation.address,&operation.bytes[..n]){
+                Ok(())=>operation.phase=PipePhase::Release(n as i64),
+                Err(RuntimeError::Rejected(-11))|Err(RuntimeError::Retained)=>{
+                    self.runtime.pipe_operations[index]=Some(operation);
+                    self.runtime.retained[index]=true;return Err(RuntimeError::Retained);
+                },
+                // The backend read has already consumed these exact bytes.
+                // A revoked output buffer completes with EFAULT; it never
+                // restarts the read or turns a failed copy into a success.
+                // The result remains on this operation until lease release.
+                Err(RuntimeError::Rejected(error))=>operation.phase=PipePhase::Release(error),
+            }
+        }
+        let PipePhase::Release(result)=operation.phase else{unreachable!()};
+        if operation.lease.finish(&mut self.runtime.pipes).is_err(){
+            self.runtime.pipe_operations[index]=Some(operation);
+            self.runtime.retained[index]=true;return Err(RuntimeError::Retained);
+        }
+        self.runtime.retained[index]=false;self.runtime.waits[index]=None;
+        continuation_count(7);
+        Ok(Some(result))
+    }
+
+    fn runtime_cancel_wait(&mut self,index:usize,result:i64)->bool {
+        if let Some(operation)=self.runtime.pipe_operations[index].as_mut(){
+            // Only a not-yet-effective backend wait is interruptible. A read
+            // already consumed bytes and keeps its frozen copy-out obligation.
+            if !matches!(operation.phase,PipePhase::Waiting){return false;}
+            operation.phase=PipePhase::Release(result);
+            continuation_count(4);
+        }
+        self.runtime.waits[index]=None;
+        self.runtime.wake_result[index]=Some(result);
+        true
     }
 
     fn runtime_pipe2(&mut self, address:u64, flags:u64)->Result<i64,RuntimeError> {
@@ -973,7 +1120,7 @@ impl Group {
             self.runtime.signals[target].raise(&self.runtime.actions[table],signal,
                 signal::Info{code:if regs[8]==131{-6}else{0},sender_pid,address:0},false)?;
             if self.runtime.signals[target].ready() && self.runtime.waits[target].is_some(){
-                self.runtime.waits[target]=None;self.runtime.wake_result[target]=Some(-4);
+                self.runtime_cancel_wait(target,-4);
             }
         }
         Ok(0)
@@ -1184,6 +1331,11 @@ impl Group {
 
     fn runtime_thread_exit(&mut self,index:usize)->bool {
         let space=self.runtime_space_for(index);
+        if let Some(operation)=self.runtime.pipe_operations[index].as_mut(){
+            if operation.lease.finish(&mut self.runtime.pipes).is_err(){return false;}
+        }
+        self.runtime.pipe_operations[index]=None;
+        self.runtime.retained[index]=false;
         let head=self.runtime.robust_list[index];
         // Linux robust traversal is bounded and best effort on invalid user
         // pointers; an invalid node cannot authorize a write or loop forever.
@@ -1229,15 +1381,10 @@ impl Group {
                     if self.runtime_futex_key(space,address,key.root!=0).ok()!=Some(key){Some(-14)}
                     else if deadline.is_some_and(|deadline|now_ns()>=deadline){Some(-110)}else{None}
                 },
-                Wait::Pipe{fd,description,write}=>{
-                    let table=if index==1 && self.runtime.child.as_ref().is_some_and(|c|c.mode!=Mode::Thread){1}else{0};
-                    match self.runtime.descriptors[table].as_ref().unwrap().identity(fd) {
-                        Ok(current) if current==description=>{
-                            match self.runtime.descriptors[table].as_ref().unwrap().ready(&self.runtime.pipes,fd,write) {
-                                Ok(true)=>Some(i64::MIN),Ok(false)=>None,Err(error)=>Some(-(error as i32 as i64)),
-                            }
-                        },
-                        _=>Some(-9),
+                Wait::Pipe=>{
+                    match self.runtime.pipe_operations[index].as_ref().map(|p|p.lease.ready(&self.runtime.pipes)){
+                        Some(Ok(true))=>Some(i64::MIN),Some(Ok(false))=>None,
+                        Some(Err(error))=>Some(-(error as i32 as i64)),None=>Some(-9),
                     }
                 },
                 Wait::Child{status}=>self.receipt.and_then(|r|r.terminal).map(|(code,_)| {
@@ -1246,7 +1393,11 @@ impl Group {
                 }),
             };
             if let Some(result)=result {
-                self.runtime.waits[index]=None;self.runtime.wake_result[index]=Some(result);
+                if matches!(wait,Wait::Pipe) && result!=i64::MIN{
+                    self.runtime_cancel_wait(index,result);
+                }else{
+                    self.runtime.waits[index]=None;self.runtime.wake_result[index]=Some(result);
+                }
             }
         }
         for index in 0..2 {
@@ -1255,7 +1406,8 @@ impl Group {
                     && self.receipt.is_none_or(|r|r.terminal.is_none()));
             let signal=self.runtime.signal_resume[index] || self.runtime.signals[index].ready() && !self.runtime.signal_stopped[index];
             let exec=self.runtime.exec.as_ref().is_some_and(|p|p.caller==index);
-            if self.runtime.wake_result[index].is_none() && !continuation && !signal && !self.runtime.exit_pending[index] && !exec {continue;}
+            let pipe=self.runtime.pipe_operations[index].is_some() && self.runtime.waits[index].is_none();
+            if self.runtime.wake_result[index].is_none() && !continuation && !signal && !self.runtime.exit_pending[index] && !exec && !pipe {continue;}
             let key=if index==0{thread(GROUP_CPU,self.owner.actor.generation)}else{self.child_key()};
             if let Some(result)=try_scheduler(|scheduler|scheduler.set_runnable(key,true,now_ns())){
                 result.unwrap_or_else(|_|fatal(BUSINESS_FAULT));
@@ -1266,6 +1418,32 @@ impl Group {
     pub(super) fn runtime_resume_wait(&mut self,context:&mut user::Context,deadline:u64)->Option<RunState> {
         if self.runtime.exit_pending[self.runtime.current]{return Some(self.runtime_finish_exit(context,deadline));}
         if let Some(state)=self.runtime_resume_exec(context){return Some(state);}
+        let index=self.runtime.current;let table=self.runtime_table();
+        if self.runtime.pipe_operations[index].as_ref().is_some_and(|operation|
+                operation.actor==self.runtime_current_actor())
+            && self.runtime.exec_in_progress!=Some(table) && !self.runtime.signal_stopped[index]
+            && !(index==0 && self.runtime.parent_exited){
+            // Signals were queued through the authenticated runtime path.
+            // A selected fatal disposition needs no user copy-out. Hand it
+            // to actual exit custody before a busy pipe window can starve it;
+            // thread_exit retains the original lease if release must retry.
+            // Catchable handlers keep the committed pipe delivery obligation.
+            if let Some(signal::Delivery::Terminate(signal))=
+                self.runtime.signals[index].next(&self.runtime.actions[table]){
+                context.regs[0]=u64::from(128+signal);context.regs[8]=94;context.esr=0x5600_0000;
+                return Some(self.runtime_finish_exit(context,deadline));
+            }
+        }
+        if self.runtime.pipe_operations[self.runtime.current].is_some()
+            && self.runtime.waits[self.runtime.current].is_none(){
+            self.runtime.wake_result[self.runtime.current]=None;
+            continuation_count(3);
+            return Some(match self.runtime_pipe_io(&context.regs,context.regs[8]==64){
+                Ok(Some(result))=>{context.regs[0]=result as u64;RunState::Runnable},
+                Ok(None)|Err(RuntimeError::Retained)=>RunState::Blocked,
+                Err(RuntimeError::Rejected(error))=>{context.regs[0]=error as u64;RunState::Runnable},
+            });
+        }
         if self.runtime.retained[self.runtime.current] || self.runtime.exec_in_progress==Some(self.runtime_table()){return Some(RunState::Blocked);}
         if self.runtime.current==0 && self.runtime.parent_exited && self.has_child(){return Some(RunState::Blocked);}
         if self.runtime.current==0 && self.runtime.parent_exited && !self.has_child() {
@@ -1317,7 +1495,9 @@ impl Group {
         let objects=unsafe{&*addr_of!(OBJECTS)};
         report(12,objects.snapshot().references as u64);
         report(13,self.runtime.waits.iter().filter(|w|w.is_some()).count() as u64);
-        if objects.snapshot().references!=0 || self.runtime.waits.iter().any(|w|w.is_some()){fatal(BUSINESS_FAULT);}
+        CONTINUATION_REPORT[6].store(self.runtime.pipe_operations.iter().filter(|op|op.is_some()).count() as u64,Ordering::Release);
+        if objects.snapshot().references!=0 || self.runtime.waits.iter().any(|w|w.is_some())
+            || self.runtime.pipe_operations.iter().any(|op|op.is_some()){fatal(BUSINESS_FAULT);}
         report(2,4);
     }
 }

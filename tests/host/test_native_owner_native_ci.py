@@ -174,6 +174,145 @@ class NativeRuntimeVerdictTests(unittest.TestCase):
                 workload.verify_extra({"runtime": self.encode({**row, **changes})}, protected)
 
 
+class NativeContinuationVerdictTests(unittest.TestCase):
+    def data(self):
+        workload = ci.NativeWorkload("runtime-continuation")
+        protected = workload.verify_report(report_bytes(syscalls=1, request_id=2, faults=0))
+        runtime = dict(zip(ci.RUNTIME_FIELDS, (
+            ci.RUNTIME_MAGIC, 1, 4, 0, 2, 0, 2, 0, 0, 1, 1, 2, 0, 0, 2, 0), strict=True))
+        continuation = dict(zip(ci.CONTINUATION_FIELDS, (
+            ci.CONTINUATION_MAGIC, 1, 1, 1, 0, 1, 0, 3), strict=True))
+        return workload, protected, runtime, continuation
+
+    def captures(self, runtime, continuation):
+        return {"runtime": struct.pack("<16Q", *(runtime[name] for name in ci.RUNTIME_FIELDS)),
+                "continuation": struct.pack("<8Q", *(continuation[name] for name in ci.CONTINUATION_FIELDS))}
+
+    def test_success_requires_actual_block_and_exact_retirement(self):
+        workload, protected, runtime, continuation = self.data()
+        self.assertEqual(workload.verify_extra(self.captures(runtime, continuation), protected)
+                         ["continuation"]["status"], "PASS")
+        for field in ci.CONTINUATION_FIELDS:
+            changed = dict(continuation)
+            changed[field] = 0 if changed[field] else 1
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                workload.verify_extra(self.captures(runtime, changed), protected)
+        for changes in ({"clones": 1}, {"retired_children": 1}, {"clear_tid_stores": 1},
+                        {"execs": 1}, {"bytes_read": 0}, {"bytes_written": 0},
+                        {"live_ofd_refs": 1}, {"pending_waits": 1}, {"identity_rejects": 1}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                workload.verify_extra(self.captures({**runtime, **changes}, continuation), protected)
+        for changes in ({"syscalls": 2}, {"request_id": 1}, {"faults": 1}, {"exit_code": 15}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                workload.verify_report(report_bytes(**{**dict(syscalls=1, request_id=2, faults=0), **changes}))
+
+    def test_missing_extra_or_truncated_capture_cannot_pass(self):
+        workload, protected, runtime, continuation = self.data()
+        captures = self.captures(runtime, continuation)
+        for changed in ({"runtime": captures["runtime"]},
+                        {**captures, "continuation": captures["continuation"][:-8]},
+                        {**captures, "extra": b""}):
+            with self.subTest(keys=list(changed)), self.assertRaises(ValueError):
+                workload.verify_extra(changed, protected)
+
+    def test_success_graph_is_separate_from_prior_single_child_case(self):
+        workload = ci.NativeWorkload("runtime-continuation")
+        words = [0xD2800013 | phase << 5 for phase in range(1, 16)]
+        for call in ci.CONTINUATION_SVCS:
+            words.extend((0xD2800008 | call << 5, 0xD4000001))
+        code = struct.pack("<" + "I" * len(words), *words)
+        contract = workload.instruction_contract(code)
+        self.assertEqual(contract["expected_clones"], 2)
+        self.assertEqual(contract["expected_execs"], 0)
+        self.assertEqual(contract["thread_slot_reuses"], 1)
+        self.assertEqual(contract["completed_pipe_operations"], 3)
+        with self.assertRaisesRegex(ValueError, "syscall sequence"):
+            ci.NativeWorkload("runtime-thread").instruction_contract(code)
+
+
+class NativeProviderVerdictTests(unittest.TestCase):
+    def data(self):
+        workload = ci.NativeWorkload("provider")
+        protected = workload.verify_report(report_bytes(syscalls=1, request_id=2))
+        runtime = dict(zip(ci.RUNTIME_FIELDS, (
+            ci.RUNTIME_MAGIC, 1, 4, 0, 1, 1, 2, 0, 0, 0, 0, 1, 0, 0, 1, 0), strict=True))
+        return workload, protected, runtime
+
+    def captures(self, runtime, **jit):
+        return {"runtime": struct.pack("<16Q", *(runtime[name] for name in ci.RUNTIME_FIELDS)),
+                **jit_captures(**{"last_completed_request": 10, **jit})}
+
+    def test_provider_requires_combined_clone_exec_and_real_jit_retirement(self):
+        workload, protected, runtime = self.data()
+        self.assertEqual(workload.profile["execution_model"], 2)
+        self.assertEqual(workload.profile["max_processes"], 1)
+        self.assertEqual(workload.profile["max_threads_per_process"], 2)
+        for waits in (0, 1):
+            changed = {**runtime, "futex_waits": waits, "futex_woken": waits}
+            result = workload.verify_extra(self.captures(changed), protected)
+            self.assertEqual(set(result), {"runtime", "jit"})
+            self.assertEqual(result["jit"]["last_completed_request"], 10)
+        for changes in ({"launches": 1}, {"clones": 0}, {"execs": 0}, {"child_entries": 1},
+                        {"clear_tid_stores": 0}, {"retired_children": 0},
+                        {"bytes_read": 1}, {"bytes_written": 1}, {"identity_rejects": 1},
+                        {"live_ofd_refs": 1}, {"pending_waits": 1},
+                        {"futex_waits": 1}, {"futex_woken": 1},
+                        {"futex_waits": 2, "futex_woken": 2}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                workload.verify_extra(self.captures({**runtime, **changes}), protected)
+        for changes in ({"last_completed_request": 9}, {"begin_completed": 1},
+                        {"end_completed": 1}, {"registered": 0}, {"pte_breaks": 2},
+                        {"last_publication_ack_mask": 0}, {"vm_physically_retired": 0},
+                        {"pending_request": 10}, {"live_explicit_refs": 1}):
+            with self.subTest(jit_changes=changes), self.assertRaises(ValueError):
+                workload.verify_extra(self.captures(runtime, **changes), protected)
+        for changes in ({"syscalls": 2}, {"request_id": 1}, {"faults": 0}, {"exit_code": 17}):
+            with self.subTest(protected_changes=changes), self.assertRaises(ValueError):
+                workload.verify_report(report_bytes(**{**dict(syscalls=1, request_id=2), **changes}))
+
+    def test_jit_only_or_runtime_only_reports_do_not_qualify_provider(self):
+        workload, protected, runtime = self.data()
+        captures = self.captures(runtime)
+        for omitted in captures:
+            with self.subTest(omitted=omitted), self.assertRaises(ValueError):
+                workload.verify_extra({name: raw for name, raw in captures.items() if name != omitted}, protected)
+
+
+class NativeProviderPreparationTests(unittest.TestCase):
+    def test_dependencies_are_explicit_and_survive_sanitized_environment(self):
+        with patch.dict(ci.os.environ, {"CYXIA_NATIVE_TARGET_SDK": "ambient-sdk",
+                                       "CYXIA_NATIVE_CXX_SOURCES": "ambient-cxx"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "explicit"):
+                ci.NativeWorkload("provider").preparation_arguments()
+        sdk, sources = ROOT / "synthetic-sdk", ROOT / "synthetic-cxx"
+        workload = ci.NativeWorkload("provider", target_sdk=sdk, cxx_sources=sources)
+        with patch.dict(ci.os.environ, {}, clear=True):
+            self.assertEqual(workload.preparation_arguments(),
+                             ["--target-sdk", sdk, "--cxx-sources", sources])
+        self.assertTrue(set(ci.provider_input.INPUTS) <= set(workload.extra_sources))
+        self.assertTrue(set(ci.provider_input.HEADERS) <= set(workload.extra_sources))
+        self.assertEqual(ci.NativeWorkload("runtime-continuation").preparation_arguments(), [])
+
+    def test_compiler_receipt_is_rederived_from_bytes_and_current_source_closure(self):
+        sdk, sources = ROOT / "synthetic-sdk", ROOT / "synthetic-cxx"
+        workload = ci.NativeWorkload("provider", target_sdk=sdk, cxx_sources=sources)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "synthetic-provider.elf"
+            output.write_bytes(b"synthetic compiler wiring only; not an executable")
+            contract = {"case": "provider", "source_sha256": {"source": "current"}}
+            with patch.object(ci.provider_input, "compile_provider", return_value=({}, [], contract)) as compiler, \
+                    patch.object(ci.provider_input, "contract", return_value=contract):
+                _, _, accepted = workload.compile(Path("clang"), Path("ld.lld"), output)
+                compiler.assert_called_once_with(Path("clang"), Path("ld.lld"), output,
+                                                 sdk_root=sdk, cxx_sources=sources)
+                self.assertEqual(accepted["protected_request_id"], 2)
+                self.assertEqual(accepted["jit_last_completed_request"], 10)
+            with patch.object(ci.provider_input, "compile_provider", return_value=({}, [], {"case": "provider"})), \
+                    patch.object(ci.provider_input, "contract", return_value=contract), \
+                    self.assertRaisesRegex(ValueError, "compiler receipt"):
+                workload.compile(Path("clang"), Path("ld.lld"), output)
+
+
 class NativeJitDiagnosticTests(unittest.TestCase):
     def diagnostic(self, **changes):
         row = {"magic": 0x4359584A44473131, "request_id": 3, "session_id": 1,
@@ -194,6 +333,11 @@ class NativeJitDiagnosticTests(unittest.TestCase):
         self.assertEqual(result["stage"], 8)
         self.assertEqual(result["elapsed_ns"], 10)
         self.assertFalse(result["counter_regressed"])
+
+    def test_stop_stage_diagnostic_is_observation_only(self):
+        result = ci.decode_jit_diagnostic(self.diagnostic(stage=23))
+        self.assertEqual(result["stage_name"], "stop_capture")
+        self.assertFalse(result["authoritative"])
 
     def test_unrecorded_slot_and_counter_regression_are_not_success_claims(self):
         empty = ci.decode_jit_diagnostic(bytes(72))
@@ -222,10 +366,12 @@ class NativeJitDiagnosticTests(unittest.TestCase):
 
 
 class NativeInputBindingTests(unittest.TestCase):
+    case = "jit"
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.workload = ci.NativeWorkload("jit")
+        self.workload = ci.NativeWorkload(self.case)
         self.catalog = runtime_fixture_tests.NativeOwnerRuntimeFixtureTests().catalog(self.temporary.name)
         native = self.workload.prepare_catalog(self.catalog)
         sources = (ROOT / "tools/v0303_linux_process_fixture.py", self.workload.source,
@@ -279,6 +425,24 @@ class NativeInputBindingTests(unittest.TestCase):
         with patch.object(ci.build_ci, "checked_build", return_value={"features": sorted(old | {ci.FEATURE})}):
             self.assertIn(ci.FEATURE, ci.checked_build(Path("cargo.jsonl"), Path("target"), signed=True)["features"])
         self.assertEqual(set(ci.build_ci.REQUIRED_FEATURES), old)
+
+
+class NativeProviderInputBindingTests(NativeInputBindingTests):
+    case = "provider"
+
+    def test_model_and_header_closure_cannot_be_relabelled(self):
+        self.workload.validate_inputs(self.catalog, self.prepared, self.kernel)
+        self.assertEqual(self.prepared["native_inputs"]["execution_model"], "STATIC_TLS_RELATIVE")
+        for model in ("STATIC_SELF_CONTAINED", "DYNAMIC_RUNTIME_BUNDLE"):
+            changed = deepcopy(self.prepared)
+            changed["native_inputs"]["execution_model"] = model
+            with self.subTest(model=model), self.assertRaisesRegex(ValueError, "receipt"):
+                self.workload.validate_inputs(self.catalog, changed, self.kernel)
+        for source in ci.provider_input.HEADERS:
+            changed = deepcopy(self.prepared)
+            del changed["source_sha256"][str(source.relative_to(ROOT))]
+            with self.subTest(source=source.name), self.assertRaisesRegex(ValueError, "source manifest"):
+                self.workload.validate_inputs(self.catalog, changed, self.kernel)
 
 
 if __name__ == "__main__":

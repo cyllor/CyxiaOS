@@ -4,8 +4,9 @@
 //! never synthesized from the policy or executable digest. This candidate
 //! format has its own domain and does not reinterpret an existing syscall,
 //! package ABI, permission bit, reserved field, or production approval.
-//! Only a self-contained static AArch64 PIE is supported by this trial;
-//! dynamic loaders, libraries and TLS segments require another admission path.
+//! Only self-contained static AArch64 PIE models are supported. Model 2 adds
+//! bounded local-exec TLS and signed in-image RELATIVE relocations; dynamic
+//! loaders, libraries, symbol lookup and dynamic TLS remain unsupported.
 //!
 //! The exact 128-byte little-endian manifest layout is: magic [0,8), version
 //! u16 at 8, length u16 at 10, execution model u32 at 12, runtime generation
@@ -25,6 +26,8 @@ use sha2::{Digest, Sha256};
 pub const NATIVE_OWNER_RUNTIME_BYTES: usize = 128;
 pub const NATIVE_OWNER_SIGNATURE_LABEL: &[u8] = b"CYX/STARTUP-NATIVE-OWNER-TRIAL/v1";
 pub const STATIC_SELF_CONTAINED: u32 = 1;
+pub const STATIC_TLS_RELATIVE: u32 =
+    crate::control_plane::pie_image_v0199::native_static::EXECUTION_MODEL;
 pub const MAX_IMAGE_BYTES: usize = 128 * 1024;
 pub const MAX_PROCESSES: u16 = 2;
 pub const MAX_THREADS_PER_PROCESS: u16 = 2;
@@ -42,6 +45,7 @@ pub struct VerifiedNativeOwnerRuntime {
     package: [u8; 32],
     manifest: [u8; 32],
     generation: u64,
+    execution_model: u32,
     role: u8,
     child_roles: u32,
     template_generation: u64,
@@ -53,6 +57,10 @@ pub struct VerifiedNativeOwnerRuntime {
 }
 
 impl VerifiedNativeOwnerRuntime {
+    pub const fn execution_model(self) -> u32 {
+        self.execution_model
+    }
+
     pub const fn config_digest(self) -> [u8; 32] {
         self.config
     }
@@ -143,7 +151,10 @@ impl PinnedStartupCatalog<'_> {
             || manifest[..8] != *b"CYXOWNR1"
             || u16_at(manifest, 8) != 1
             || usize::from(u16_at(manifest, 10)) != NATIVE_OWNER_RUNTIME_BYTES
-            || u32_at(manifest, 12) != STATIC_SELF_CONTAINED
+            || !matches!(
+                u32_at(manifest, 12),
+                STATIC_SELF_CONTAINED | STATIC_TLS_RELATIVE
+            )
             || manifest[82..].iter().any(|byte| *byte != 0)
         {
             return Err(Error::Invalid);
@@ -193,15 +204,18 @@ impl PinnedStartupCatalog<'_> {
         body[32..64].copy_from_slice(&package.digest());
         body[64..].copy_from_slice(&manifest_digest);
         verify_startup_signature(self.boot_public_key, signature, &message)?;
-        // Consume the actual existing loader parser, which rejects PT_INTERP,
-        // PT_DYNAMIC, PT_TLS, W+X, malformed ranges and mismatching ELF bytes.
-        // This checks the supported closure shape without publishing mappings.
-        PieImage::parse_verified(elf, package.digest()).map_err(|_| Error::Invalid)?;
+        // Model 1 keeps its historical TLS refusal. The separately selected
+        // model 2 consumes actual signed TLS/RELA bytes with finite bounds.
+        // Both reject PT_INTERP/PT_DYNAMIC and cannot resolve external symbols.
+        let execution_model = u32_at(manifest, 12);
+        PieImage::parse_verified_native_owner(elf, package.digest(), execution_model)
+            .map_err(|_| Error::Invalid)?;
         Ok(VerifiedNativeOwnerRuntime {
             config: policy.digest(),
             package: package.digest(),
             manifest: manifest_digest,
             generation,
+            execution_model,
             role: role as u8,
             child_roles,
             template_generation,

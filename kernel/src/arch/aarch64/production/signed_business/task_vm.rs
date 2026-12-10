@@ -204,6 +204,8 @@ pub(super) struct Vm {
     owner_binding: OwnerBinding,
     execution: ExecutionSet<VM_EXECUTION_CPUS>,
     fence_sequence: u64,
+    #[cfg(feature = "v0303-native-owner-trial")]
+    execution_stop: Option<u64>,
     tables: tables::Tables,
     table_budget: TableBudget<2>,
     budget: VmBudget,
@@ -657,6 +659,8 @@ impl Vm {
             owner_binding,
             execution,
             fence_sequence: 0,
+            #[cfg(feature = "v0303-native-owner-trial")]
+            execution_stop: None,
             tables,
             table_budget,
             budget,
@@ -779,7 +783,15 @@ impl Vm {
         if binding != self.owner_binding || current != cpu || current_generation != generation {
             return Err(SvcError::Unauthorized);
         }
-        self.execution.enter(binding, cpu, generation)
+        self.execution.enter(binding, cpu, generation)?;
+        #[cfg(feature = "v0303-native-owner-trial")]
+        if let Err(error) = stop_requests::enter(binding, generation) {
+            // No root was installed; reverse only this unpublished entry.
+            self.execution.stopped(binding, cpu, generation)
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub(super) fn observe_stopped(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
@@ -824,6 +836,12 @@ impl Vm {
     }
 
     fn begin_execution_fence(&mut self) -> Result<(u64, [u64; VM_EXECUTION_CPUS]), SvcError> {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        if let Some(key) = self.execution_stop {
+            if self.execution.stopping_request() == Some(key) {
+                return self.begin_stopped_execution_fence(key);
+            }
+        }
         // User receipt ids may be u64::MAX. They cannot exhaust or choose the
         // internal TLB/retirement generation, nor authorize an old CPU ACK.
         let key = self
@@ -842,6 +860,92 @@ impl Vm {
         self.execution
             .finish(key)
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        #[cfg(feature = "v0303-native-owner-trial")]
+        if self.retirement_key == Some(key)
+            || (!self.retiring && !self.jit_requires_retirement())
+        {
+            // Native entry remains closed until every BBM/publication phase
+            // and descriptor settlement finished under the original stop.
+            // Refused JIT completion transfers it to the final VM retirement
+            // fence; ending an intermediate fence cannot reopen native entry.
+            if let Some(stop) = self.execution_stop.take() {
+                stop_requests::finish(self.owner_binding, stop)
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "v0303-native-owner-trial")]
+    fn execution_stop_key(&self) -> Option<u64> { self.execution_stop }
+
+    /// An accepted stop owns its original key even when notification fails.
+    /// Consumers inspect execution_stop_key on error and retain the request.
+    #[cfg(feature = "v0303-native-owner-trial")]
+    fn begin_execution_stop(&mut self) -> Result<(u64, bool), SvcError> {
+        let key = if let Some(key) = self.execution_stop { key } else {
+            let key = self.fence_sequence.checked_add(1).ok_or(SvcError::Capacity)?;
+            self.execution.request_stop(key)?;
+            self.fence_sequence = key;
+            self.execution_stop = Some(key);
+            key
+        };
+        Ok((key, self.poll_execution_stop(key)?))
+    }
+
+    #[cfg(feature = "v0303-native-owner-trial")]
+    fn poll_execution_stop(&mut self, key: u64) -> Result<bool, SvcError> {
+        if self.execution_stop != Some(key) || self.execution.stopping_request() != Some(key) {
+            return Err(SvcError::Stale);
+        }
+        let generations = self.execution.generations();
+        match stop_requests::start(self.owner_binding, key, generations) {
+            Ok(()) | Err(SvcError::Busy) => (), // failed SGI delivery retains the original request
+            Err(error) => return Err(error),
+        }
+        stop_requests::service_current();
+        let completed = stop_requests::completed(self.owner_binding, key, generations)?;
+        let pending = self.execution.stop_pending_mask();
+        for (cpu, generation) in generations.into_iter().enumerate() {
+            if completed & pending & (1u64 << cpu) != 0 {
+                self.execution.acknowledge_stop(key, cpu, generation)?;
+            }
+        }
+        Ok(self.execution.stop_pending_mask() == 0
+            && completed == self.execution.seen_mask())
+    }
+
+    /// Transfer stop custody to the architectural fence without opening the
+    /// native entry gate. The mailbox is released only at final fence finish.
+    #[cfg(feature = "v0303-native-owner-trial")]
+    fn begin_stopped_execution_fence(&mut self, stop: u64) -> Result<(u64, [u64; VM_EXECUTION_CPUS]), SvcError> {
+        if !self.poll_execution_stop(stop)? { return Err(SvcError::Busy); }
+        let fence = self.fence_sequence.checked_add(1).ok_or(SvcError::Capacity)?;
+        let generations = self.execution.freeze_after_stop(stop, fence)?;
+        self.fence_sequence = fence;
+        Ok((fence, generations))
+    }
+
+    #[cfg(feature = "v0303-native-owner-trial")]
+    fn cancel_execution_stop(&mut self, key: u64) -> Result<(), SvcError> {
+        if !self.poll_execution_stop(key)? { return Err(SvcError::Busy); }
+        self.execution.finish_stop(key)?;
+        stop_requests::finish(self.owner_binding, key)
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        self.execution_stop = None;
+        Ok(())
+    }
+
+    /// Capacity/preflight failure after stop-to-fence transfer, before any
+    /// invalid PTE became visible. Missing stop or architectural evidence never
+    /// takes this path; published BBM must continue to its original completion.
+    #[cfg(feature = "v0303-native-owner-trial")]
+    fn cancel_stopped_execution_fence(&mut self, fence: u64) -> Result<(), SvcError> {
+        let stop = self.execution_stop.ok_or(SvcError::Stale)?;
+        self.execution.cancel_unpublished(fence)?;
+        stop_requests::finish(self.owner_binding, stop)
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        self.execution_stop = None;
         Ok(())
     }
 

@@ -489,6 +489,13 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
             timer_irq,
         );
         match ack {
+            #[cfg(all(cyxia_business_task_services, feature = "v0303-native-owner-trial"))]
+            IrqAck::Active { id, .. } if id == production::signed_business::VM_STOP_IRQ => {
+                // A running lane gets no receipt until user.S saves the full
+                // Context and the tracked-entry wrapper checks its return.
+                production::signed_business::handle_vm_stop_irq(slot);
+                gic.end(ack);
+            }
             #[cfg(cyxia_business_task_services)]
             IrqAck::Active { id, .. } if id == production::signed_business::VM_TLB_IRQ => {
                 // The target executes its own maintenance before publishing

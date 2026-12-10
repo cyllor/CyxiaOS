@@ -101,3 +101,76 @@ fn exec_cloexec_and_explicit_remap_keep_correct_backend_lifetime() {
     replacement.close_all(&mut pipes).unwrap();
     assert_eq!(objects.snapshot().live, 0);
 }
+
+#[test]
+fn blocked_read_retains_original_ofd_across_close_and_fd_reuse() {
+    let objects = OpenDescriptions::new();
+    let mut pipes = Pipes::new();
+    let mut process = Descriptors::empty(&objects, 7);
+    let [read, write] = process.pipe2(&mut pipes, 0).unwrap();
+    let old = process.identity(read).unwrap();
+    let mut pending = process.lease_pipe(read, false).unwrap();
+    assert_eq!(objects.snapshot().inflight_references, 1);
+    assert_eq!(pending.read(&mut pipes, &mut [0]), Err(Errno::Again));
+    process.close(&mut pipes, read).unwrap();
+    let [new_read, new_write] = process.pipe2(&mut pipes, 0).unwrap();
+    assert_eq!(new_read, read);
+    assert_ne!(process.identity(new_read).unwrap(), old);
+    process.write(&mut pipes, new_write, b"n", 1).unwrap();
+    assert_eq!(pending.ready(&pipes), Ok(false));
+    process.write(&mut pipes, write, b"o", 1).unwrap();
+    assert_eq!(pending.ready(&pipes), Ok(true));
+    let mut out = [0];
+    assert_eq!(pending.read(&mut pipes, &mut out), Ok(1));
+    assert_eq!(out, *b"o");
+    assert_eq!(process.read(&mut pipes, new_read, &mut out), Ok(1));
+    assert_eq!(out, *b"n");
+    pending.finish(&mut pipes).unwrap();
+    assert_eq!(objects.snapshot().inflight_references, 0);
+    assert_eq!(process.write(&mut pipes, write, b"x", 1), Err(Errno::Pipe));
+    process.close_all(&mut pipes).unwrap();
+    assert_eq!(objects.snapshot().references, 0);
+    assert_eq!(pipes.free(), pipes.capacity());
+}
+
+#[test]
+fn last_fd_close_does_not_close_inflight_writer_and_completion_releases_once() {
+    let objects = OpenDescriptions::new();
+    let mut pipes = Pipes::new();
+    let mut process = Descriptors::empty(&objects, 8);
+    let [read, write] = process.pipe2(&mut pipes, 0).unwrap();
+    let mut pending = process.lease_pipe(write, true).unwrap();
+    process.close(&mut pipes, write).unwrap();
+    assert_eq!(process.read(&mut pipes, read, &mut [0]), Err(Errno::Again));
+    pending.write(&mut pipes, b"x", 1).unwrap();
+    let mut out = [0];
+    assert_eq!(process.read(&mut pipes, read, &mut out), Ok(1));
+    assert_eq!(out, *b"x");
+    pending.finish(&mut pipes).unwrap();
+    let after = objects.snapshot();
+    pending.finish(&mut pipes).unwrap();
+    assert_eq!(objects.snapshot(), after);
+    assert_eq!(pending.write(&mut pipes, b"x", 1), Err(Errno::Badf));
+    assert_eq!(process.read(&mut pipes, read, &mut out), Ok(0));
+    process.close_all(&mut pipes).unwrap();
+    assert_eq!(objects.snapshot().references, 0);
+}
+
+#[test]
+fn rejected_lease_is_side_effect_free_and_flags_remain_shared() {
+    let objects = OpenDescriptions::new();
+    let mut pipes = Pipes::new();
+    let mut process = Descriptors::empty(&objects, 9);
+    let [read, write] = process.pipe2(&mut pipes, 0).unwrap();
+    let before = objects.snapshot();
+    assert!(matches!(process.lease_pipe(read, true), Err(Errno::Badf)));
+    assert!(matches!(process.lease_pipe(write, false), Err(Errno::Badf)));
+    assert!(matches!(process.lease_pipe(99, true), Err(Errno::Badf)));
+    assert_eq!(objects.snapshot(), before);
+    let mut pending = process.lease_pipe(read, false).unwrap();
+    process.set_flags(read, O_NONBLOCK).unwrap();
+    assert_ne!(pending.flags().unwrap() & O_NONBLOCK, 0);
+    pending.finish(&mut pipes).unwrap();
+    process.close_all(&mut pipes).unwrap();
+    assert_eq!(objects.snapshot().references, 0);
+}

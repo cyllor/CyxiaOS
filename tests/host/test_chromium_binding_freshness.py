@@ -41,7 +41,7 @@ class BindingFreshnessTests(unittest.TestCase):
         contract = port.load_contract()
         document = layout.load_profiles(contract)
         evidence = document["reference_backend"]["source_evidence"]
-        self.assertEqual(len(evidence), 46)
+        self.assertEqual(len(evidence), 80)
         self.assertEqual({item["path"] for item in evidence}, set(layout.REFERENCE_SOURCES))
         for item in evidence:
             with self.subTest(path=item["path"]):
@@ -93,7 +93,11 @@ class BindingFreshnessTests(unittest.TestCase):
         original = port.load_contract()
         document = layout.load_profiles(original)
         targets = (DRIFTED_INTEGRATION_SOURCE,
-                   "crates/kernel-core/src/security/memory/vm_budget.rs")
+                   "crates/kernel-core/src/security/memory/vm_budget.rs",
+                   "crates/kernel-core/src/control_plane/pie_image_v0199/native_static.rs",
+                   "kernel/src/arch/aarch64/production/signed_business/task_services/stop_requests.rs",
+                   "crates/posix/src/native_process.rs",
+                   "crates/posix/src/limits.rs")
         for target in targets:
             with self.subTest(path=target), tempfile.TemporaryDirectory() as directory:
                 changed = deepcopy(document)
@@ -112,7 +116,7 @@ class BindingFreshnessTests(unittest.TestCase):
 
     def test_artificial_native_source_change_is_rejected(self):
         # The exact SG-1 failure mode: a real bound file changes while the
-        # recorded digest stays stale. Materialize a private copy of all 46
+        # recorded digest stays stale. Materialize a private copy of all 80
         # sources, mutate one, and require the analyzer to reject it.
         original = port.load_contract()
         document = layout.load_profiles(original)

@@ -4,6 +4,7 @@
 //! consumers. This module owns no scheduler, VM, capability or filesystem.
 //! The kernel keeps prepared descriptors private until its sandbox and native
 //! scheduler transaction commit. Linux FD integers are lookup inputs only.
+use crate::open_description::Handle;
 use crate::pipe::Pipes;
 use crate::{Errno, OPEN_MAX, Object, OpenDescriptions, Process, Released};
 
@@ -18,6 +19,75 @@ pub struct Mapping {
 
 pub struct Descriptors<'a> {
     process: Process<'a>,
+}
+
+/// One non-copyable native operation reference. A close/reuse of the original
+/// FD cannot change this binding or retire the underlying pipe endpoint.
+/// The continuation owner must call `finish` on completion, cancellation or
+/// actual task retirement; dropping this value is not a backend stop proof.
+#[must_use = "native operation references must be explicitly finished"]
+pub struct PipeLease<'a> {
+    objects: &'a OpenDescriptions,
+    handle: Option<Handle>,
+    release: Option<(u32, u64)>,
+    write: bool,
+}
+
+impl PipeLease<'_> {
+    fn endpoint(&self) -> Result<(u32, u64), Errno> {
+        let handle = self.handle.ok_or(Errno::Badf)?;
+        let description = self.objects.get(handle)?;
+        let Object::Pipe(pipe) = description.object else {
+            return Err(Errno::Badf);
+        };
+        Ok((self.objects.owner(handle)?, pipe))
+    }
+
+    pub fn flags(&self) -> Result<u32, Errno> {
+        Ok(self.objects.get(self.handle.ok_or(Errno::Badf)?)?.flags)
+    }
+
+    pub fn ready(&self, pipes: &Pipes) -> Result<bool, Errno> {
+        let (owner, pipe) = self.endpoint()?;
+        let flags = pipes.poll(owner, pipe)?;
+        Ok(flags & if self.write { 0x4 | 0x8 } else { 0x1 | 0x10 } != 0)
+    }
+
+    pub fn read(&self, pipes: &mut Pipes, bytes: &mut [u8]) -> Result<usize, Errno> {
+        if self.write {
+            return Err(Errno::Badf);
+        }
+        let (owner, pipe) = self.endpoint()?;
+        pipes.read(owner, pipe, bytes)
+    }
+
+    pub fn write(&self, pipes: &mut Pipes, bytes: &[u8], requested: usize) -> Result<usize, Errno> {
+        if !self.write {
+            return Err(Errno::Badf);
+        }
+        let (owner, pipe) = self.endpoint()?;
+        pipes.write_prefix(owner, pipe, bytes, requested)
+    }
+
+    /// OFD release and backend close are distinct obligations. If the latter
+    /// fails, retain its owner/handle rather than releasing the OFD twice.
+    /// Successful completion is idempotent for this lease.
+    pub fn finish(&mut self, pipes: &mut Pipes) -> Result<(), Errno> {
+        if let Some(handle) = self.handle {
+            let released = self.objects.release_operation_without_filesystem(handle)?;
+            self.handle = None;
+            self.release = match released {
+                Some(Released::Pipe { owner, handle }) => Some((owner, handle)),
+                None => None,
+                _ => return Err(Errno::Io),
+            };
+        }
+        if let Some((owner, handle)) = self.release {
+            pipes.close(owner, handle)?;
+            self.release = None;
+        }
+        Ok(())
+    }
 }
 
 impl<'a> Descriptors<'a> {
@@ -49,6 +119,24 @@ impl<'a> Descriptors<'a> {
 
     pub fn dup(&mut self, fd: i32, first: i32, close_on_exec: bool) -> Result<i32, Errno> {
         self.process.dup_from(fd, first, close_on_exec)
+    }
+
+    pub fn lease_pipe(&self, fd: i32, write: bool) -> Result<PipeLease<'a>, Errno> {
+        let handle = self.process.description(fd)?;
+        let description = self.process.objects.get(handle)?;
+        if !matches!(description.object, Object::Pipe(_))
+            || write && description.flags & 3 == crate::O_RDONLY
+            || !write && description.flags & 3 == crate::O_WRONLY
+        {
+            return Err(Errno::Badf);
+        }
+        self.process.objects.retain_operation(handle)?;
+        Ok(PipeLease {
+            objects: self.process.objects,
+            handle: Some(handle),
+            release: None,
+            write,
+        })
     }
 
     /// Pair allocation and FD publication are one serialized native operation.

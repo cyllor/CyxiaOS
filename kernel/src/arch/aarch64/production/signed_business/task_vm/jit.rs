@@ -106,6 +106,9 @@ struct Pending {
 }
 
 #[derive(Clone, Copy)]
+struct Stopping { request: Request, key: u64 }
+
+#[derive(Clone, Copy)]
 struct Receipt { request: Request, ticket: Ticket }
 
 pub(super) struct State {
@@ -116,6 +119,7 @@ pub(super) struct State {
     writer: Option<Identity>,
     writable: bool,
     closed: bool,
+    stopping: Option<Stopping>,
     pending: Option<Pending>,
     retirement: Option<Request>,
     reference_generation: u64,
@@ -128,7 +132,7 @@ impl State {
         Self {
             objects: [None; OBJECTS], object_generation: 0, content_generation: 0,
             ticket: Ticket { request_id: 0, content_generation: 0, session_id: 0 },
-            writer: None, writable: false, closed: false, pending: None,
+            writer: None, writable: false, closed: false, stopping: None, pending: None,
             retirement: None, reference_generation: 0, references: [None; OBJECTS],
             receipts: [None; JIT_RECEIPTS], used: 0,
         }
@@ -144,11 +148,16 @@ impl State {
 }
 
 impl Vm {
+    pub(super) fn jit_requires_retirement(&self) -> bool {
+        self.jit.retirement.is_some()
+    }
+
     /// The scheduler applies this gate to every real thread before root entry.
     /// While an RW/NX scope is open, only that protected writer can execute
     /// static code. All JIT pages remain NX even for that writer.
     pub(in super::super) fn jit_allows_entry(&self, thread: Identity) -> bool {
-        !self.jit.closed && self.jit.pending.is_none() && self.jit.retirement.is_none()
+        !self.jit.closed && self.jit.stopping.is_none()
+            && self.jit.pending.is_none() && self.jit.retirement.is_none()
             && (!self.jit.writable || self.jit.writer == Some(thread))
     }
 
@@ -157,13 +166,14 @@ impl Vm {
     /// neither a fresh user sequence nor replacing registers erases custody.
     pub(in super::super) fn jit_allows_exec(&self) -> bool {
         !self.jit.closed && !self.jit.writable && self.jit.writer.is_none()
-            && self.jit.pending.is_none() && self.jit.retirement.is_none()
+            && self.jit.stopping.is_none() && self.jit.pending.is_none() && self.jit.retirement.is_none()
             && self.jit.objects.iter().all(Option::is_none)
             && self.jit.references.iter().all(Option::is_none)
     }
 
     pub(in super::super) fn jit_request_retained(&self, request_id: u64) -> bool {
-        self.jit.pending.is_some_and(|p| p.request.request_id == request_id)
+        self.jit.stopping.is_some_and(|p| p.request.request_id == request_id)
+            || self.jit.pending.is_some_and(|p| p.request.request_id == request_id)
             || self.jit.retirement.is_some_and(|r| r.request_id == request_id)
     }
 
@@ -202,7 +212,6 @@ impl Vm {
     ) -> Result<Outcome, Errno> {
         if space.actor != self.subject()
             || request.request_id == 0 || request.session_id == 0 || !request.writer.valid()
-            || self.execution.running_mask() != 0
         { return Err(Errno::Auth); }
         if let Some(receipt) = self.jit.receipts[..self.jit.used].iter().flatten()
             .find(|r| r.request.session_id == request.session_id
@@ -215,6 +224,9 @@ impl Vm {
             if pending.request != request { return Err(Errno::Again); }
             *stage = 10;
             return self.jit_advance(false);
+        }
+        if self.jit.stopping.is_some_and(|stopping| stopping.request != request) {
+            return Err(Errno::Again);
         }
         if let Some(retirement) = self.jit.retirement {
             if retirement != request { return Err(Errno::Again); }
@@ -229,9 +241,13 @@ impl Vm {
             .find(|r| r.request.session_id == request.session_id)
             .is_some_and(|r| request.request_id <= r.request.request_id)
         { return Err(Errno::Stale); }
-        if self.pending_protect.is_some() || self.pending_unmap.is_some() || self.jit.closed {
+        if self.pending_protect.is_some() || self.pending_unmap.is_some()
+            || (self.jit.closed && self.jit.stopping.is_none()) {
             return Err(Errno::Again);
         }
+        if self.execution.running_mask() != 0
+            && !matches!(request.command, Command::BeginWrite | Command::EndWrite)
+        { return Err(Errno::Auth); }
         observe(0, 0x4359_584a_4954_3131);
         observe(1, 1);
         match request.command {
@@ -240,7 +256,10 @@ impl Vm {
                 let generation = self.jit.content_generation.checked_add(1).ok_or(Errno::Capacity)?;
                 let ticket = Ticket { request_id: request.request_id,
                     content_generation: generation, session_id: request.session_id };
-                self.jit_begin_transition(request, deadline_ns, true, stage)?;
+                if !self.jit_stop_before_transition(request, deadline_ns, stage)? {
+                    return Ok(Outcome::Pending);
+                }
+                self.jit_start_stopped_transition(request, deadline_ns, true, stage)?;
                 self.jit.ticket = ticket;
                 self.jit.content_generation = generation;
                 self.jit.writer = Some(request.writer);
@@ -249,7 +268,10 @@ impl Vm {
             }
             Command::EndWrite => {
                 if !self.jit.writer_matches(request) { return Err(Errno::Auth); }
-                self.jit_begin_transition(request, deadline_ns, false, stage)?;
+                if !self.jit_stop_before_transition(request, deadline_ns, stage)? {
+                    return Ok(Outcome::Pending);
+                }
+                self.jit_start_stopped_transition(request, deadline_ns, false, stage)?;
                 *stage = 10;
                 self.jit_advance(false)
             }
@@ -267,6 +289,59 @@ impl Vm {
                 let ticket = self.jit.ticket;
                 self.jit.record(request, ticket);
                 Ok(Outcome::Complete(ticket))
+            }
+        }
+    }
+
+    /// The running set is never cleared by the requesting CPU. Close entry
+    /// once, retain the exact request, and consume target-owned stop receipts
+    /// only after the complete native Context has returned. No PTE or code
+    /// bytes change in this phase. Existing serial callers already hold a
+    /// real stopped Context and continue through the ordinary fence path.
+    fn jit_stop_before_transition(&mut self, request: Request, deadline_ns: u64,
+        stage: &mut u64,
+    ) -> Result<bool, Errno> {
+        if let Some(stopping) = self.jit.stopping {
+            if stopping.request != request { return Err(Errno::Again); }
+            *stage = 23;
+            return managed(self.poll_execution_stop(stopping.key));
+        }
+        if self.execution.running_mask() == 0 { return Ok(true); }
+        *stage = 23;
+        // Stop, BBM and (for EndWrite) code publication each consume a distinct
+        // internal key. Preflight before accepting any stop obligation.
+        self.fence_sequence.checked_add(if request.command == Command::EndWrite { 3 } else { 2 })
+            .ok_or(Errno::Capacity)?;
+        self.reserve_completion(self.active_pages(), self.completion_runs())?;
+        let stopped = try_metadata(self.subject(), deadline_ns, || {
+            managed(admit_vm(self.subject(), Some(deadline_ns)))?;
+            managed(self.begin_execution_stop())
+        });
+        // Even a failed SGI/metadata observation after acceptance retains the
+        // original key. A later owner turn continues it rather than restarting
+        // the operation or letting this stopped writer re-enter user mode.
+        if let Some(key) = self.execution_stop_key() {
+            self.jit.stopping = Some(Stopping { request, key });
+            self.jit.closed = true;
+            observe(11, request.request_id);
+        }
+        stopped.map(|(_, complete)| complete)
+    }
+
+    fn jit_start_stopped_transition(&mut self, request: Request, deadline_ns: u64,
+        write: bool, stage: &mut u64,
+    ) -> Result<(), Errno> {
+        match self.jit_begin_transition(request, deadline_ns, write, stage) {
+            Ok(()) => { self.jit.stopping = None; Ok(()) }
+            Err(error) => {
+                // Only a confirmed pre-break cancellation may remove stop
+                // custody. Capacity/Busy before that point remains retained.
+                if self.jit.stopping.is_some() && self.execution_stop_key().is_none() {
+                    self.jit.stopping = None;
+                    self.jit.closed = false;
+                    observe(11, 0);
+                }
+                Err(error)
             }
         }
     }
@@ -364,7 +439,14 @@ impl Vm {
                     let mut sequence = V020_TASK_VM_TRANSITION_GENERATION.load(Ordering::Relaxed);
                     let tickets = match transitions.begin_for_targets(cpu, &mut sequence, &requests, targets) {
                         Ok(tickets) => tickets,
-                        Err(error) => { self.execution.cancel_unpublished(fence)?; return Err(error); }
+                        Err(error) => {
+                            if self.execution_stop_key().is_some() {
+                                self.cancel_stopped_execution_fence(fence)?;
+                            } else {
+                                self.execution.cancel_unpublished(fence)?;
+                            }
+                            return Err(error);
+                        }
                     };
                     V020_TASK_VM_TRANSITION_GENERATION.store(sequence, Ordering::Release);
                     for (page, ticket) in pages.iter_mut().zip(tickets) {
@@ -494,13 +576,17 @@ impl Vm {
             }
             Ok(())
         }))?;
+        if refused {
+            // Publish custody before finishing this architectural phase so
+            // its native stop gate survives until the final VM retirement.
+            self.jit.retirement = Some(pending.request);
+        }
         self.finish_execution_fence(pending.fence).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
         self.jit.pending = None;
         self.jit.closed = refused;
         if refused {
             // The process stays closed. Original accepted result remains in
             // custody; a failed authorization is never a no-effect rejection.
-            self.jit.retirement = Some(pending.request);
             return Ok(Outcome::Pending);
         }
         self.jit.writable = pending.request.command == Command::BeginWrite;
@@ -611,6 +697,15 @@ impl Vm {
     }
 
     pub(super) fn jit_drain_retirement(&mut self) -> Result<(), Errno> {
+        if let Some(stopping) = self.jit.stopping {
+            if !managed(self.poll_execution_stop(stopping.key))? { return Err(Errno::Again); }
+            // Preserve the already-closed native gate for the VM retirement
+            // fence. Clearing this JIT phase is a custody transfer, not a
+            // successful write/retirement receipt or permission to re-enter.
+            self.jit.retirement = Some(stopping.request);
+            self.jit.stopping = None;
+            observe(13, stopping.request.request_id);
+        }
         if self.execution.running_mask() != 0
             || self.jit.objects.iter().flatten().any(|object| object.references != 0)
         { return Err(Errno::Again); }

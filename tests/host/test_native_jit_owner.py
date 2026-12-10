@@ -9,7 +9,7 @@ from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_chromium_native_vm import ROOT, harness_source, execute
+from test_chromium_native_vm import ROOT, NATIVE, block, harness_source, execute
 
 JIT = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs"
 
@@ -22,7 +22,13 @@ def source():
     jit = jit.replace("pub(in super::super)", "pub(super)")
     jit += "\npub(super) fn diagnostic() -> [u64; 9] { core::array::from_fn(|i| DIAGNOSTIC[i].load(Ordering::Acquire)) }\n"
     actual = actual.replace("    mod protect {", "    mod jit {\n" + jit + "\n}\n    mod protect {", 1)
-    actual = actual.replace("                retiring: false,", "                jit: jit::State::new(),\n                retiring: false,", 1)
+    actual = actual.replace("                retiring: false,", "                jit: jit::State::new(),\n                execution_stop: None,\n                retiring: false,", 1)
+    stop_methods = ("fn execution_stop_key(", "fn begin_execution_stop(",
+                    "fn poll_execution_stop(", "fn begin_stopped_execution_fence(",
+                    "fn cancel_execution_stop(", "fn cancel_stopped_execution_fence(")
+    actual = actual.replace("    impl Vm {", "    impl Vm {\n" + "\n".join(
+        block(NATIVE.read_text(), signature) for signature in stop_methods), 1)
+    actual = actual.replace("    mod tlb_requests {", STOP_TRANSPORT + "\n    mod tlb_requests {", 1)
     actual = actual.replace("            assert!(!execute);", "            assert!(!(write && execute));")
     actual = actual.replace("Ok((index + 1) * 4 + u64::from(write) * 2 + 1)",
                             "Ok((index + 1) * 4 + u64::from(write) * 2 + 1 + (u64::from(execute) << 48))")
@@ -74,13 +80,88 @@ def source():
         static CLEAN_CALLS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
         static CLEAN_FAIL_AT: core::cell::Cell<Option<usize>> = const { core::cell::Cell::new(None) };
 """, 1)
-    actual = actual.replace("            tlb_requests::reset();", "            tlb_requests::reset();\n            JIT_CLAIMS.with(|c| c.borrow_mut().clear());\n            CLEAN_CALLS.with(|c| c.set(0));\n            CLEAN_FAIL_AT.with(|c| c.set(None));")
+    actual = actual.replace("            tlb_requests::reset();", "            tlb_requests::reset();\n            stop_requests::reset();\n            JIT_CLAIMS.with(|c| c.borrow_mut().clear());\n            CLEAN_CALLS.with(|c| c.set(0));\n            CLEAN_FAIL_AT.with(|c| c.set(None));")
     end = actual.rfind("    }\n}")
     actual = actual[:end] + TESTS + actual[end:]
     return actual
 
 
+STOP_TRANSPORT = r'''
+    // Explicit deterministic transport seam. The real native mailbox and IRQ
+    // path are separately source-executed by test_native_owner_stop.py.
+    // A selected simulated CPU must return before its own stop ACK is visible;
+    // this receipt is independent of the TLB/code-publication transport.
+    mod stop_requests {
+        use super::*;
+        #[derive(Clone, Copy)]
+        struct Request { binding: OwnerBinding, key: u64, generations: [u64; 4], ack: u64 }
+        thread_local! {
+            static REQUEST: RefCell<Option<Request>> = const { RefCell::new(None) };
+            static RUNNING: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+        }
+        pub(super) fn reset() {
+            REQUEST.with(|r| *r.borrow_mut() = None);
+            RUNNING.with(|r| r.set(0));
+        }
+        pub(super) fn enter(binding: OwnerBinding, generation: u64) -> Result<(), SvcError> {
+            let (current, cpu, incarnation) = owner_context::authorize(binding.subject())?;
+            if current != binding || incarnation != generation { return Err(SvcError::Stale); }
+            if REQUEST.with(|r| r.borrow().is_some()) { return Err(SvcError::Busy); }
+            RUNNING.with(|r| r.set(r.get() | (1 << cpu)));
+            Ok(())
+        }
+        pub(super) fn simulated_complete_user_return(binding: OwnerBinding, generation: u64) {
+            let (current, cpu, incarnation) = owner_context::authorize(binding.subject()).unwrap();
+            assert_eq!(current, binding);
+            assert_eq!(incarnation, generation);
+            RUNNING.with(|r| r.set(r.get() & !(1 << cpu)));
+            service_current();
+        }
+        pub(super) fn start(binding: OwnerBinding, key: u64, generations: [u64; 4]) -> Result<(), SvcError> {
+            REQUEST.with(|r| {
+                let mut request = r.borrow_mut();
+                if let Some(old) = *request {
+                    if old.binding != binding || old.key != key || old.generations != generations {
+                        return Err(SvcError::Busy);
+                    }
+                } else { *request = Some(Request { binding, key, generations, ack: 0 }); }
+                Ok(())
+            })
+        }
+        pub(super) fn service_current() {
+            let Some((binding, cpu, generation)) = OWNER_CONTEXT.with(|c| *c.borrow()) else { return; };
+            if RUNNING.with(|r| r.get()) & (1 << cpu) != 0 { return; }
+            REQUEST.with(|r| {
+                if let Some(request) = r.borrow_mut().as_mut() {
+                    if request.binding == binding && generation != 0 && request.generations[cpu] == generation {
+                        request.ack |= 1 << cpu;
+                    }
+                }
+            });
+        }
+        pub(super) fn completed(binding: OwnerBinding, key: u64, generations: [u64; 4]) -> Result<u64, SvcError> {
+            REQUEST.with(|r| r.borrow().filter(|q| q.binding == binding && q.key == key && q.generations == generations)
+                .map(|q| q.ack).ok_or(SvcError::Stale))
+        }
+        pub(super) fn finish(binding: OwnerBinding, key: u64) -> Result<(), SvcError> {
+            REQUEST.with(|r| {
+                let mut current = r.borrow_mut();
+                let request = current.as_ref().ok_or(SvcError::Stale)?;
+                if request.binding != binding || request.key != key { return Err(SvcError::Stale); }
+                let mask = request.generations.iter().enumerate().fold(0, |m, (i, g)| m | if *g == 0 { 0 } else { 1 << i });
+                if request.ack != mask { return Err(SvcError::Busy); }
+                *current = None; Ok(())
+            })
+        }
+    }
+'''
+
+
 TESTS = r'''
+        fn jit_stopped(v: &mut Vm, cpu: usize, generation: u64) {
+            stop_requests::simulated_complete_user_return(v.owner_binding, generation);
+            v.observe_stopped(cpu, generation).unwrap();
+        }
         fn jit_request(id: u64, command: jit::Command, ticket: jit::Ticket, address: u64, length: u64) -> jit::Request {
             jit::Request { request_id: id, session_id: 17, writer: SPACE.actor,
                 command, ticket, address, length }
@@ -145,7 +226,7 @@ TESTS = r'''
             for cpu in [0, 2] {
                 OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, cpu, 7)));
                 v.observe_enter(cpu, 7).unwrap();
-                v.observe_stopped(cpu, 7).unwrap();
+                jit_stopped(&mut v, cpu, 7);
             }
             OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
             let end = jit_request(3, jit::Command::EndWrite, ticket, 0, 0);
@@ -171,9 +252,89 @@ TESTS = r'''
             let mut v = vm();
             v.observe_enter(2, 7).unwrap();
             let begin = jit_request(1, jit::Command::BeginWrite, jit::Ticket::default(), 0, 0);
-            assert_eq!(v.jit(SPACE, 123, begin), Err(Errno::Auth));
-            v.observe_stopped(2, 7).unwrap();
+            assert_eq!(v.jit(SPACE, 123, begin), Ok(jit::Outcome::Pending));
+            assert!(v.jit_request_retained(begin.request_id));
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            assert_eq!(v.execution.running_mask(), 1 << 2);
+            jit_stopped(&mut v, 2, 7);
             jit_ticket(v.jit(SPACE, 123, begin));
+        }
+        #[test]
+        fn jit_native_two_running_targets_need_distinct_stop_tlb_and_publication_receipts() {
+            let (mut v, _, ticket) = jit_page();
+            let binding = v.owner_binding;
+            for cpu in [0, 2] {
+                OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, cpu, 7)));
+                v.observe_enter(cpu, 7).unwrap();
+            }
+            let end = jit_request(3, jit::Command::EndWrite, ticket, 0, 0);
+            let old_leaf = v.tables.read_leaf(0).unwrap();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            assert_eq!(v.execution.running_mask(), 5);
+            assert_eq!(v.tables.read_leaf(0), Ok(old_leaf));
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            assert_eq!(v.jit(SPACE, 123, jit::Request { length: 4, ..end }), Err(Errno::Again));
+            stop_requests::service_current();
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            assert_eq!(v.tables.read_leaf(0), Ok(old_leaf), "IRQ delivery alone cannot break a PTE");
+            jit_stopped(&mut v, 0, 7);
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            assert_eq!(v.execution.running_mask(), 4);
+            assert_eq!(v.tables.read_leaf(0), Ok(old_leaf), "one target cannot acknowledge the other");
+            assert_eq!(CLEAN_CALLS.with(|c| c.get()), 0);
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
+            jit_stopped(&mut v, 2, 7);
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            assert_eq!(v.tables.read_leaf(0), Ok(0));
+            assert_eq!(v.execution.pending_mask(), 4, "stop receipts are not TLB receipts");
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
+            tlb_requests::service_current();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            assert_eq!(v.execution.pending_mask(), 4, "BBM receipts are not code-publication receipts");
+            assert!(v.states.get(0, 0).unwrap().mapping.unwrap().execute);
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            assert!(v.execution_stop_key().is_some(), "native gate stays closed through code publication");
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
+            tlb_requests::service_current();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            jit_ticket(v.jit(SPACE, 123, end));
+            assert!(v.jit_allows_entry(SPACE.actor));
+            assert!(v.execution_stop_key().is_none());
+        }
+        #[test]
+        fn jit_native_exit_retains_stop_until_final_vm_retirement_receipt() {
+            let (mut v, _, ticket) = jit_page();
+            let binding = v.owner_binding;
+            for cpu in [0, 2] {
+                OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, cpu, 7)));
+                v.observe_enter(cpu, 7).unwrap();
+            }
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            let end = jit_request(3, jit::Command::EndWrite, ticket, 0, 0);
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            assert_eq!(v.try_retire(), Err(Errno::Again));
+            assert!(v.jit_request_retained(3));
+            assert!(!v.retired && !v.states.is_empty());
+            for cpu in [0, 2] {
+                OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, cpu, 7)));
+                jit_stopped(&mut v, cpu, 7);
+            }
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            assert_eq!(v.try_retire(), Err(Errno::Again));
+            assert!(v.execution_stop_key().is_some());
+            assert!(v.jit_request_retained(3));
+            assert!(!v.retired && !v.states.is_empty());
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
+            tlb_requests::service_current();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            v.try_retire().unwrap();
+            assert!(v.retired && v.states.is_empty());
+            assert!(v.execution_stop_key().is_none());
+            assert!(!v.jit_allows_entry(SPACE.actor));
         }
         #[test]
         fn jit_native_admission_again_retains_no_effect_and_retries_the_original_key() {
@@ -315,6 +476,40 @@ TESTS = r'''
             assert_eq!(v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle, frame);
             assert!(!JIT_CLAIMS.with(|c| c.borrow().contains(&frame)));
         }
+        #[test]
+        fn jit_native_retirement_after_bbm_keeps_original_native_stop_gate() {
+            let (mut v, _, ticket) = jit_page();
+            let binding = v.owner_binding;
+            for cpu in [0, 2] {
+                OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, cpu, 7)));
+                v.observe_enter(cpu, 7).unwrap();
+            }
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            let end = jit_request(3, jit::Command::EndWrite, ticket, 0, 0);
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            for cpu in [0, 2] {
+                OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, cpu, 7)));
+                jit_stopped(&mut v, cpu, 7);
+            }
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            assert_eq!(v.jit(SPACE, 123, end), Ok(jit::Outcome::Pending));
+            assert_eq!(v.tables.read_leaf(0), Ok(0));
+            assert!(v.execution_stop_key().is_some());
+            assert_eq!(v.try_retire(), Err(Errno::Again));
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
+            tlb_requests::service_current();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            assert_eq!(v.try_retire(), Err(Errno::Again));
+            assert!(!v.retired && !v.states.is_empty());
+            assert!(!v.jit_allows_entry(SPACE.actor));
+            assert!(v.execution_stop_key().is_some(), "JIT completion during exit must not drop the native gate before the final VM fence receipt");
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
+            tlb_requests::service_current();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            v.try_retire().unwrap();
+            assert!(v.retired && v.states.is_empty());
+            assert!(v.execution_stop_key().is_none());
+        }
 '''
 
 
@@ -323,7 +518,7 @@ class NativeJitOwnerTests(unittest.TestCase):
         result = execute(source(), "jit-owner", ("jit_native_",), ("v0303-native-owner-trial",),
                          (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("9 passed", result.stdout)
+        self.assertIn("12 passed", result.stdout)
 
 
 if __name__ == "__main__":

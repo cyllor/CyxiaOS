@@ -2,6 +2,8 @@
 
 日期：2026-12-10。基线：`91d2883bf7551dc92e82d233546441c47eed5c8e`（PR #297 合并）。设计包：同版 `browser-lac-candidate-integration-r2`。工作分支：`work/v0303-native-owner-executors-20261210`。
 
+本页保留 `7aec86a5` 及此前三个原生用例的历史实现和验证范围；下文的 TLS 拒绝、单次子槽与 provider 编译边界对应当时的执行模型 1。本轮后续增量见 [停止与续执行实施说明](v0303-native-owner-continuations.md)、[静态 TLS 与真实 provider](v0303-native-static-tls-provider.md) 和 [原生停止协议](v0303-native-stop-protocol.md)。新增模型 2 和新用例必须取得各自源码的原生结果；本页已有 PASS 不转移到后续实现，也不覆盖本轮保留的本地失败。
+
 状态：**候选已发布；代码提交 `7aec86a5` 的 core/POSIX、原生构建、fork、thread/exec、JIT 与 Foundation 回归均取得通过结果。** fork、thread/exec 与 host 来自第三轮 attempt 1，JIT 来自同一源码的 attempt 2；attempt 1 的 JIT 启动恢复超时仍作为真实失败保留。本候选将上游调用桥接到实际内核作用点，并提供独立的原生验证入口。受限静态进程模型、运行中 V8 代码退休和完整动态运行时闭包仍有明确边界，不能据此把 BrowserProfile、BP-T17 或 G0–G5 提升为通过。
 
 ## 入口与身份
