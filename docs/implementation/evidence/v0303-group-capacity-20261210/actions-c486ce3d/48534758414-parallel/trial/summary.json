@@ -1,0 +1,530 @@
+{
+  "schema_version": 1,
+  "status": "FAIL",
+  "proof_class": "RUNTIME_QEMU",
+  "case": "runtime-parallel",
+  "feature": "v0303-group-parallel-trial",
+  "guest_execution": true,
+  "production_acceptance": false,
+  "browser_execution": "NOT_RUN",
+  "native_ready": false,
+  "formal_gate_status_changed": false,
+  "commands": [
+    {
+      "label": "prepare",
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_owner_native_ci.py",
+        "prepare",
+        "--case",
+        "runtime-parallel",
+        "--output",
+        "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/fixture",
+        "--clang",
+        "/home/runner/work/_temp/native-owner-clang/bin/clang",
+        "--rustc",
+        "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "unsigned-build",
+      "argv": [
+        "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-group-parallel-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "sign-lifecycle",
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/runner/work/CyxiaOS/CyxiaOS/tools/v0303_linux_process_fixture.py",
+        "sign-lifecycle",
+        "--fixture",
+        "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/fixture",
+        "--message",
+        "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-c1acba76d08b1400/out/startup-catalog/lifecycle-packages-to-sign.bin"
+      ],
+      "timeout_seconds": 60,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "signed-build",
+      "argv": [
+        "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-group-parallel-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "guest",
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_owner_native_ci.py",
+        "guest",
+        "--case",
+        "runtime-parallel",
+        "--qemu",
+        "/home/runner/work/_temp/native-owner-qemu/build/qemu-system-aarch64",
+        "--kernel",
+        "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/kernel.elf",
+        "--fixture",
+        "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/fixture",
+        "--output",
+        "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/guest",
+        "--timeout",
+        "60"
+      ],
+      "timeout_seconds": 120,
+      "status": "COMPLETED",
+      "returncode": 1
+    }
+  ],
+  "source_commit": "c486ce3de453685d12f02146403ecee9e8440733",
+  "source_tree": "36ee48365fcf7e6f697c0ece37bc3978a11cd860",
+  "source_manifest_sha256": "d20a1675cdd66a654504242f60e09cb30f6350815e18c6834429d6443d16e3a1",
+  "tools": {
+    "rustc": {
+      "path": "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+      "sha256": "bff349e72704ff70bc08a234a3847338e797065bbedde5e556808bc87b7bf7c6",
+      "version": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.95.0\nLLVM version: 22.1.2\n"
+    },
+    "cargo": {
+      "path": "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+      "sha256": "841072d1d92f9e841d9ba5b0814182a0adf064acf4527cd120967b7bc49dcb66",
+      "version": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)\n"
+    },
+    "clang": {
+      "path": "/home/runner/work/_temp/native-owner-clang/bin/clang",
+      "sha256": "39b2e8892e0dccc9618a2d5fc21d912a86917111078fb30cd024098896f670d8",
+      "version": "clang version 24.0.0git (https://chromium.googlesource.com/a/external/github.com/llvm/llvm-project e063be79adf127cce301fe5948273102a33012b6)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /home/runner/work/_temp/native-owner-clang/bin\n"
+    },
+    "qemu": {
+      "path": "/home/runner/work/_temp/native-owner-qemu/build/qemu-system-aarch64",
+      "sha256": "a4dc988439b2e8d428b98ba771ca51a2a6461484defd4d3d059af20778857968",
+      "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+    }
+  },
+  "qemu_source": {
+    "upstream": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+    "patches": {
+      "cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+      "cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa"
+    },
+    "changed_source_sha256": {
+      "accel/tcg/cpu-exec.c": "d49ac54fba75a2ee3fe58792e8bbcd0e4ca8ada5775d5facbccdfcb9bc990b2b",
+      "cpu-common.c": "5a309695dd5c559b93ce7cf13171b3bdfc4b526092b42e49bbbcabeee22fdf13",
+      "include/hw/core/cpu.h": "4696335a01617de2504f2ab09dd10dc8c86ec854fecf244aa24e31469d60ced1",
+      "target/arm/cpregs-pmu.c": "f09a95b22f4b67e0d22bffa2523b3055cabe8d2bf943cfb313e5d4fc16364556",
+      "target/arm/cpregs.h": "a51086547c76fad3a8eb994a0c150fd5f94a9b2ac658d863961400e254bdbae8",
+      "target/arm/helper.c": "5a986c8c37aaa41eb11d66dce3f79dc2423264ac59bc58a1474fd0c6e238ffdb",
+      "target/arm/tcg/op_helper.c": "a10f03c10a05658244cee19ea305aafc3a0ef700d3b27ce26d0785d1967cd8db"
+    },
+    "binary_sha256": "a4dc988439b2e8d428b98ba771ca51a2a6461484defd4d3d059af20778857968"
+  },
+  "builds": {
+    "unsigned": {
+      "executable": "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+      "message": "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-c1acba76d08b1400/out/startup-catalog/lifecycle-packages-to-sign.bin",
+      "package_id": "path+file:///home/runner/work/CyxiaOS/CyxiaOS/kernel#cyxia-kernel@0.1.0",
+      "cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-vm-trial",
+        "v0303-group-parallel-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-vm-table-trial"
+      ],
+      "elf_sha256": "b9f935d62e3b23ba81806f7f434ed9efbe62b0a87cde8edeb3d876cd29e3e4bd",
+      "message_sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    },
+    "signed": {
+      "executable": "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+      "message": "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-c1acba76d08b1400/out/startup-catalog/lifecycle-packages-to-sign.bin",
+      "package_id": "path+file:///home/runner/work/CyxiaOS/CyxiaOS/kernel#cyxia-kernel@0.1.0",
+      "cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-vm-trial",
+        "v0303-group-parallel-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-vm-table-trial"
+      ],
+      "elf_sha256": "7fe3bf16784b4cf5605ada88d2ea1e2b833b48adcf3eb13a0809a6fb51628fb2",
+      "message_sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    }
+  },
+  "error": "guest failed; see retained command logs",
+  "guest_result_status": "FAIL",
+  "run_sha256": "92939a7093861d371c8de54a087e4a68add7ee22bad172e01dc705094ca78ed3",
+  "native_observations": {
+    "runtime_admission_last_error": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+    },
+    "jit_last_error": {
+      "recorded": true,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_VM_JIT_ERROR",
+      "errno_domain": "CYXIA_NATIVE_RPC",
+      "magic": 4853007149464760625,
+      "request_id": 6,
+      "session_id": 1,
+      "wire_command": 5,
+      "stage": 4,
+      "native_errno": -13,
+      "started_ns": 9307241856,
+      "finished_ns": 9308587088,
+      "deadline_ns": 9308508938,
+      "elapsed_ns": 1345232,
+      "counter_regressed": false,
+      "stage_name": "metadata_gate"
+    }
+  },
+  "native_observation_capture_errors": {},
+  "terminal_failure": {
+    "marker": "PANIC_STOP",
+    "phase": "before_linux_retirement",
+    "validated_uart_frame": true
+  },
+  "terminal_report_locations": {
+    "cpu_0": {
+      "va": 18446743799915520400,
+      "pa": 1083875728,
+      "size": 56,
+      "cpu": 0
+    },
+    "cpu_1": {
+      "va": 18446743799915524496,
+      "pa": 1083879824,
+      "size": 56,
+      "cpu": 1
+    },
+    "cpu_2": {
+      "va": 18446743799915528592,
+      "pa": 1083883920,
+      "size": 56,
+      "cpu": 2
+    },
+    "cpu_3": {
+      "va": 18446743799915532688,
+      "pa": 1083888016,
+      "size": 56,
+      "cpu": 3
+    },
+    "stop": {
+      "va": 18446743799913271296,
+      "pa": 1081626624,
+      "size": 4096
+    }
+  },
+  "terminal_observations": {
+    "cpu_0": {
+      "authoritative": false,
+      "recorded": true,
+      "cpu": 0,
+      "state": 2,
+      "kind": 133,
+      "sp": 18446743799915719312,
+      "elr": 18446743799910318144,
+      "esr": 1442840576,
+      "far": 0,
+      "reason": 0,
+      "state_name": "sealed",
+      "registers_hex": {
+        "sp": "0xffffffc0409daa90",
+        "elr": "0xffffffc0404b4040",
+        "esr": "0x56000000",
+        "far": "0x0"
+      }
+    },
+    "cpu_1": {
+      "authoritative": false,
+      "recorded": true,
+      "cpu": 1,
+      "state": 2,
+      "kind": 133,
+      "sp": 18446743799915026144,
+      "elr": 18446743799910272988,
+      "esr": 1442840576,
+      "far": 0,
+      "reason": 0,
+      "state_name": "sealed",
+      "registers_hex": {
+        "sp": "0xffffffc0409316e0",
+        "elr": "0xffffffc0404a8fdc",
+        "esr": "0x56000000",
+        "far": "0x0"
+      }
+    },
+    "cpu_2": {
+      "authoritative": false,
+      "recorded": true,
+      "cpu": 2,
+      "state": 2,
+      "kind": 133,
+      "sp": 18446743799915094544,
+      "elr": 18446743799910042472,
+      "esr": 1442840576,
+      "far": 137438953472,
+      "reason": 0,
+      "state_name": "sealed",
+      "registers_hex": {
+        "sp": "0xffffffc040942210",
+        "elr": "0xffffffc040470b68",
+        "esr": "0x56000000",
+        "far": "0x2000000000"
+      }
+    },
+    "cpu_3": {
+      "authoritative": false,
+      "recorded": true,
+      "cpu": 3,
+      "state": 2,
+      "kind": 16,
+      "sp": 18446743799915165184,
+      "elr": 18446743799909847192,
+      "esr": 1442840576,
+      "far": 0,
+      "reason": 1396834305,
+      "state_name": "sealed",
+      "registers_hex": {
+        "sp": "0xffffffc040953600",
+        "elr": "0xffffffc040441098",
+        "esr": "0x56000000",
+        "far": "0x0"
+      }
+    },
+    "stop": {
+      "authoritative": false,
+      "recorded": true,
+      "magic": 4853007188388433921,
+      "ready": 1,
+      "owner_token": 260,
+      "expected_mask": 15,
+      "confirmed_mask": 15,
+      "unknown_mask": 0,
+      "result": 1,
+      "began": 582466767,
+      "ended": 582495439,
+      "frequency": 62500000,
+      "sent_targets": 7,
+      "cpus": [
+        {
+          "cpu": 0,
+          "affinity": 0,
+          "target": 1,
+          "ack_token": 260,
+          "ack_affinity": 0,
+          "ack_ticks": 582487103,
+          "irq_token": 3087
+        },
+        {
+          "cpu": 1,
+          "affinity": 1,
+          "target": 2,
+          "ack_token": 260,
+          "ack_affinity": 1,
+          "ack_ticks": 582487634,
+          "irq_token": 3087
+        },
+        {
+          "cpu": 2,
+          "affinity": 2,
+          "target": 4,
+          "ack_token": 260,
+          "ack_affinity": 2,
+          "ack_ticks": 582487706,
+          "irq_token": 3087
+        },
+        {
+          "cpu": 3,
+          "affinity": 3,
+          "target": 8,
+          "ack_token": 260,
+          "ack_affinity": 3,
+          "ack_ticks": 582471914,
+          "irq_token": 1023
+        }
+      ],
+      "uart": {
+        "began": 582553835,
+        "ended": 582583664,
+        "sequence": 57,
+        "written": 55,
+        "status": 1
+      }
+    }
+  },
+  "terminal_observation_capture_errors": {},
+  "terminal_raw_evidence": {
+    "cpu_0": {
+      "file": "terminal-cpu-0.bin",
+      "bytes": 56,
+      "sha256": "7a1dadc3ef261639d388c850d544d29f37013395582eb6328e65aa03e244393d"
+    },
+    "cpu_1": {
+      "file": "terminal-cpu-1.bin",
+      "bytes": 56,
+      "sha256": "0d047b4f0f6905327158e59754d112ce454d78d2212c38ee70d758bbe445e996"
+    },
+    "cpu_2": {
+      "file": "terminal-cpu-2.bin",
+      "bytes": 56,
+      "sha256": "30492a00c8c11981e6e459d0a03dcd575d9ee84fac32ba0993a3ce44f3a6f307"
+    },
+    "cpu_3": {
+      "file": "terminal-cpu-3.bin",
+      "bytes": 56,
+      "sha256": "2571e41f5fc515678c9eca2a3940a405ac04f440b2a38f835da09bebf8565d07"
+    },
+    "stop": {
+      "file": "terminal-stop.bin",
+      "bytes": 4096,
+      "sha256": "92caf1989f4dd258b997c51dedeafc3de4716edd22c60ed50f1f7500c0c87cef"
+    }
+  },
+  "terminal_stack_bounds": {
+    "cpu_0": {
+      "va": 18446743799915540480,
+      "pa": 1083895808,
+      "size": 262144,
+      "cpu": 0,
+      "source_symbols": [
+        "__stack_base",
+        "__stack_top"
+      ]
+    },
+    "cpu_1": {
+      "va": 18446743799914962944,
+      "pa": 1083318272,
+      "size": 65536,
+      "cpu": 1,
+      "slot_stride_bytes": 69632,
+      "arena_slots": 8,
+      "source_symbols": [
+        "_ZN12cyxia_kernel3smp6STACKS17hb4732395c6c23bc2E",
+        "SMP_STACK_TOPS"
+      ]
+    },
+    "cpu_2": {
+      "va": 18446743799915032576,
+      "pa": 1083387904,
+      "size": 65536,
+      "cpu": 2,
+      "slot_stride_bytes": 69632,
+      "arena_slots": 8,
+      "source_symbols": [
+        "_ZN12cyxia_kernel3smp6STACKS17hb4732395c6c23bc2E",
+        "SMP_STACK_TOPS"
+      ]
+    },
+    "cpu_3": {
+      "va": 18446743799915102208,
+      "pa": 1083457536,
+      "size": 65536,
+      "cpu": 3,
+      "slot_stride_bytes": 69632,
+      "arena_slots": 8,
+      "source_symbols": [
+        "_ZN12cyxia_kernel3smp6STACKS17hb4732395c6c23bc2E",
+        "SMP_STACK_TOPS"
+      ]
+    }
+  },
+  "terminal_stack_samples": {
+    "cpu_3": {
+      "cpu": 3,
+      "authoritative": false,
+      "interpretation": "RAW_STACK_BYTES_NOT_A_BACKTRACE",
+      "stack_bounds": {
+        "va": 18446743799915102208,
+        "pa": 1083457536,
+        "size": 65536,
+        "cpu": 3,
+        "slot_stride_bytes": 69632,
+        "arena_slots": 8,
+        "source_symbols": [
+          "_ZN12cyxia_kernel3smp6STACKS17hb4732395c6c23bc2E",
+          "SMP_STACK_TOPS"
+        ]
+      },
+      "location": {
+        "va": 18446743799915165184,
+        "pa": 1083520512,
+        "size": 128
+      },
+      "file": "terminal-stack-cpu-3.bin",
+      "bytes": 128,
+      "sha256": "1c45001313bef8ddab0e564dd43687886cbeb44ccbd85667b7d275e6b20056b0",
+      "complete": true
+    }
+  },
+  "terminal_stack_capture_errors": {},
+  "guest_error": "guest reported PANIC_STOP during before_linux_retirement"
+}

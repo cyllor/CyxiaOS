@@ -1,0 +1,172 @@
+{
+  "kind": "completed Actions job snapshots",
+  "repo": "cyllor/CyxiaOS",
+  "commit": "c486ce3de453685d12f02146403ecee9e8440733",
+  "tree": "36ee48365fcf7e6f697c0ece37bc3978a11cd860",
+  "attempt": 1,
+  "qualification": "Actual historical c486ce3 outcomes, not qualification of subsequent source changes.",
+  "runs": [
+    {
+      "id": 48534758414,
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48534758414",
+      "jobs": [
+        {
+          "id": 149111062306,
+          "name": "host-contracts",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111062640,
+          "name": "native-executors (provider-dynamic)",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 149111062737,
+          "name": "native-executors (runtime-fork-vm)",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 149111062754,
+          "name": "native-executors (runtime-continuation)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111062792,
+          "name": "native-executors (provider)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111062811,
+          "name": "native-executors (runtime-parallel)",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 149111062916,
+          "name": "native-executors (runtime-fork)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111062927,
+          "name": "native-executors (jit-tombstone)",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 149111062991,
+          "name": "native-executors (jit)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111063025,
+          "name": "native-executors (runtime-thread)",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 48534765006,
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48534765006",
+      "jobs": [
+        {
+          "id": 149111084331,
+          "name": "host-contracts",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111084860,
+          "name": "native-executors (jit)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111084946,
+          "name": "native-executors (runtime-fork-vm)",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 149111084969,
+          "name": "native-executors (jit-tombstone)",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 149111085014,
+          "name": "native-executors (runtime-continuation)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111085079,
+          "name": "native-executors (runtime-thread)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111085243,
+          "name": "native-executors (runtime-parallel)",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 149111085282,
+          "name": "native-executors (provider-dynamic)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111085374,
+          "name": "native-executors (runtime-fork)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111085385,
+          "name": "native-executors (provider)",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 48534764794,
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48534764794",
+      "jobs": [
+        {
+          "id": 149111083101,
+          "name": "app-net-optin",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111083479,
+          "name": "native-builds",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149111083536,
+          "name": "host",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 149112561431,
+          "name": "reference-registers",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ]
+}

@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+          "sha256": "8996cd0d75a0e43ef4901e482dc4fbd32ed20806ffa0bbe66dd3f0190749a39f",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+          "sha256": "8996cd0d75a0e43ef4901e482dc4fbd32ed20806ffa0bbe66dd3f0190749a39f",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+          "sha256": "8996cd0d75a0e43ef4901e482dc4fbd32ed20806ffa0bbe66dd3f0190749a39f",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
+          "sha256": "62957cd0083078f00928e67ab125c5b9e1c1f14074aead57686a0983711c8929",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
+          "sha256": "62957cd0083078f00928e67ab125c5b9e1c1f14074aead57686a0983711c8929",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
+          "sha256": "62957cd0083078f00928e67ab125c5b9e1c1f14074aead57686a0983711c8929",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+          "sha256": "8996cd0d75a0e43ef4901e482dc4fbd32ed20806ffa0bbe66dd3f0190749a39f",
           "locator": "v8.small_va"
         },
         {
@@ -399,7 +399,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
+          "sha256": "62957cd0083078f00928e67ab125c5b9e1c1f14074aead57686a0983711c8929",
           "locator": "current_backend"
         },
         {
@@ -467,7 +467,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
+          "sha256": "62957cd0083078f00928e67ab125c5b9e1c1f14074aead57686a0983711c8929",
           "locator": "current_backend"
         },
         {
@@ -598,7 +598,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+          "sha256": "8996cd0d75a0e43ef4901e482dc4fbd32ed20806ffa0bbe66dd3f0190749a39f",
           "locator": "dependencies"
         },
         {
@@ -625,7 +625,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
+          "sha256": "62957cd0083078f00928e67ab125c5b9e1c1f14074aead57686a0983711c8929",
           "locator": "reference_backend"
         },
         {
@@ -657,12 +657,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
+          "sha256": "62957cd0083078f00928e67ab125c5b9e1c1f14074aead57686a0983711c8929",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+          "sha256": "8996cd0d75a0e43ef4901e482dc4fbd32ed20806ffa0bbe66dd3f0190749a39f",
           "locator": "v8.small_va"
         }
       ]
@@ -740,7 +740,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+          "sha256": "8996cd0d75a0e43ef4901e482dc4fbd32ed20806ffa0bbe66dd3f0190749a39f",
           "locator": "v8"
         },
         {
@@ -890,7 +890,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+          "sha256": "8996cd0d75a0e43ef4901e482dc4fbd32ed20806ffa0bbe66dd3f0190749a39f",
           "locator": "target.window_backend_candidate"
         },
         {
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
+          "sha256": "62957cd0083078f00928e67ab125c5b9e1c1f14074aead57686a0983711c8929",
           "locator": "reference_backend.notes"
         },
         {
@@ -1516,6 +1516,56 @@
         "ports/chromium/upstream.lock.json": {
           "previous_sha256": "11ad0e4140b98b567a7c3c67b2615faf4774f81c4c9e24a530b49e05387b40a4",
           "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "ca513c71326e7773820c66483eb68ac767901771",
+      "reason": "PR298 c486 native CI follow-up: bind bounded fork staging, parent-exit publication under existing metadata custody, and equivalent table-link validation with fewer sparse lookups. Exact requests, authority and budgets remain unchanged; metadata-gate Auth origin and native timing remain unverified. Preserve historical identities/evidence, nine CANDIDATE values, 29 UNBOUND entries, default revision-1 capacity, NOT_RUN and blocked runtime/gate states.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": {
+          "previous_sha256": "72a5773e47a61ea1e65f0ee1d771d7765f3fba7375db9ca0962294b652ff01b9",
+          "sha256": "be03e50bc0da5282bfe779b7952463b0936bd768119e99aabf1a1a24c43e243a"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "96e0a8580d63e2e62de7aa9b030c34550c56900b6a9ec59cffc27c5d5f8b3e3f",
+          "sha256": "4984b59196bc97dcd5d7184bfaf0538845702ad52b095a87bb4ec9893eb4a147"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": {
+          "previous_sha256": "c9e3c03c0cb49eab7f198136f3772d306a81286adafcaca420e644ea37bd2640",
+          "sha256": "1a5179fc4b54e3fd534e514996ce717c71de8f3bee76ee3af618dd1421a9f82d"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs": {
+          "previous_sha256": "6cdb8543968e338058956e1c9b96131cf639e0ea8f411382f5732f42c9316092",
+          "sha256": "5dd04ae3beac79161710d3fce8a443223ed45bf7c808d77989dffd8a217b4302"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
+          "sha256": "1da163e4a257f22621015cbaa0b26f55f1159f503cfb28f03f44f3d51bf7a20a"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+          "sha256": "45c876070d30398272a05b8fa11e46db1202dacff729b2e0ec7efe84fb4166ef"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "ca513c71326e7773820c66483eb68ac767901771",
+      "reason": "PR298 c486 native CI final source rebinding: after the separately recorded bounded fork staging, exit publication and table validation changes, preserve fork/exec image cursors when owner registration is temporarily unavailable; do not misclassify an unexecuted closure as a non-writable page. Exact requests, authority and budgets remain unchanged; metadata-gate Auth origin and native timing remain unverified. Preserve historical identities/evidence, nine CANDIDATE values, 29 UNBOUND entries, default revision-1 capacity, NOT_RUN and blocked runtime/gate states.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "4984b59196bc97dcd5d7184bfaf0538845702ad52b095a87bb4ec9893eb4a147",
+          "sha256": "f96286b91fb56b71968672b5b115eefa2668b0312a743c16253806460f07c0b4"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "1da163e4a257f22621015cbaa0b26f55f1159f503cfb28f03f44f3d51bf7a20a",
+          "sha256": "62957cd0083078f00928e67ab125c5b9e1c1f14074aead57686a0983711c8929"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "45c876070d30398272a05b8fa11e46db1202dacff729b2e0ec7efe84fb4166ef",
+          "sha256": "8996cd0d75a0e43ef4901e482dc4fbd32ed20806ffa0bbe66dd3f0190749a39f"
         }
       }
     }

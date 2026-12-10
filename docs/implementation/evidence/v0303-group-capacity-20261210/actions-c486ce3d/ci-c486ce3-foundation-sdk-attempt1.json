@@ -1,0 +1,658 @@
+{
+  "kind": "READ_ONLY_GITHUB_ACTIONS_MONITOR_RESULT",
+  "observed_at_utc": "2026-12-10T11:29:25.468Z",
+  "repo": "cyllor/CyxiaOS",
+  "commit": "c486ce3de453685d12f02146403ecee9e8440733",
+  "tree": "36ee48365fcf7e6f697c0ece37bc3978a11cd860",
+  "runs": [
+    {
+      "id": 48534757738,
+      "name": "Chromium port foundation",
+      "event": "push",
+      "head_sha": "c486ce3de453685d12f02146403ecee9e8440733",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48534757738",
+      "jobs": [
+        {
+          "id": 149111059106,
+          "name": "native-build",
+          "status": "completed",
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Prepare the fixed Rust and Clang tools",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Link the ordinary AArch64 candidate",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Build the diagnostic Echo compile input",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile the CPU0 diagnostic window check",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile the real catalog and deferred syscall consumer",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile the explicit 2 GiB multi-level table trial",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile fixed tables with relocated image aliases",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile the business family with the sparse static ledger",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Retain the KASLR maintenance leaf for static inspection",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile the real Linux VM candidate in ordinary and KASLR configurations",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile the Linux process feature with a separate unsigned-lifecycle fixture",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Check linked maintenance transitions and terminal vectors (WP-05 checker)",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 149111059497,
+          "name": "native-window",
+          "status": "completed",
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Bind source and install the fixed native Rust toolchain",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Build the pinned AArch64 QEMU source",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run all eight isolated window fixtures on one and four CPUs",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run canonical frame retirement on one, two and four CPUs",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 149111060009,
+          "name": "source-and-host",
+          "status": "completed",
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Bind source and test source preparation",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Fetch fixed source files and apply the real patch",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Verify the fixed GN tool and actual configuration fragments",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Keep the incompatible native VA backend blocked",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run native core host regression",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run Linux process feature security regressions",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Execute Linux process continuation and evidence-reader tests",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Execute production VM methods with bounded host seams",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Execute the production table owner with the canonical FrameMeta ledger (WP-05)",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Execute the maintenance protocol with bounded hardware seams (WP-05)",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Check bounded browser layout and Linux VM candidate semantics",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "LAC gap3 candidate host negative controls + evidence aggregator",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "WP-01 binding freshness regression",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "WP-02 B0 profile binding candidates",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "WP-03 JIT write inventory and source preparation",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "WP-08 publication/retirement protocol unit regression",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "WP-07 sandbox templates, inheritance and ABI bridge matrices",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "WP-10 B1 case judges and negative controls",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Reject invalid native-window evidence and exercise QMP pipe deadlines",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 48534765093,
+      "name": "Chromium port foundation",
+      "event": "pull_request",
+      "head_sha": "c486ce3de453685d12f02146403ecee9e8440733",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48534765093",
+      "jobs": [
+        {
+          "id": 149111084451,
+          "name": "source-and-host",
+          "status": "completed",
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Bind source and test source preparation",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Fetch fixed source files and apply the real patch",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Verify the fixed GN tool and actual configuration fragments",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Keep the incompatible native VA backend blocked",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run native core host regression",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run Linux process feature security regressions",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Execute Linux process continuation and evidence-reader tests",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Execute production VM methods with bounded host seams",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Execute the production table owner with the canonical FrameMeta ledger (WP-05)",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Execute the maintenance protocol with bounded hardware seams (WP-05)",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Check bounded browser layout and Linux VM candidate semantics",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "LAC gap3 candidate host negative controls + evidence aggregator",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "WP-01 binding freshness regression",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "WP-02 B0 profile binding candidates",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "WP-03 JIT write inventory and source preparation",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "WP-08 publication/retirement protocol unit regression",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "WP-07 sandbox templates, inheritance and ABI bridge matrices",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "WP-10 B1 case judges and negative controls",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Reject invalid native-window evidence and exercise QMP pipe deadlines",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 149111084508,
+          "name": "native-window",
+          "status": "completed",
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Bind source and install the fixed native Rust toolchain",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Build the pinned AArch64 QEMU source",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run all eight isolated window fixtures on one and four CPUs",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run canonical frame retirement on one, two and four CPUs",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 149111084560,
+          "name": "native-build",
+          "status": "completed",
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Prepare the fixed Rust and Clang tools",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Link the ordinary AArch64 candidate",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Build the diagnostic Echo compile input",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile the CPU0 diagnostic window check",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile the real catalog and deferred syscall consumer",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile the explicit 2 GiB multi-level table trial",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile fixed tables with relocated image aliases",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile the business family with the sparse static ledger",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Retain the KASLR maintenance leaf for static inspection",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile the real Linux VM candidate in ordinary and KASLR configurations",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compile the Linux process feature with a separate unsigned-lifecycle fixture",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Check linked maintenance transitions and terminal vectors (WP-05 checker)",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 48534764965,
+      "name": "Chromium target SDK and runtime closure",
+      "event": "pull_request",
+      "head_sha": "c486ce3de453685d12f02146403ecee9e8440733",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/48534764965",
+      "jobs": [
+        {
+          "id": 149111084410,
+          "name": "target-sdk",
+          "status": "completed",
+          "conclusion": "success",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Bind the exact source and record host tools",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Test source composition, ELF closure and native adapter rejection paths",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Acquire exact SDK archives and authenticate real runtime packages",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Cross-link actual AArch64 C and C++ runtime probes",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Compose pinned upstream patches and compile actual AArch64 adapters",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Record remaining full browser build prerequisites",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Retain source identities, signatures, actual ELF and dependency receipts",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "all_completed_success": true,
+  "modifications_or_reruns_performed": false
+}

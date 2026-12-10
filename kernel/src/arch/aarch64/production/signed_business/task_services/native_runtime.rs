@@ -410,17 +410,21 @@ impl Group {
     /// Reinstall private data from the exact immutable ELF qualified at boot.
     /// Existing RX/RELRO pages never get a writable alias. The actual old user
     /// root is stopped throughout this operation; a partial copy is retained.
+    /// Inspect at most two pages per turn, including immutable image slots.
     fn runtime_exec_memory_step(&self, space:Space, preparation:&mut ExecPreparation)->Result<(),RuntimeError>{
         let image=self.runtime.image.ok_or(RuntimeError::Rejected(-1))?;
         let total=(IMAGE_BYTES+ROLE_STACK_BYTES)/PAGE;
-        let mut copied=0;
+        let mut inspected=0;
         let mut page=[0u8;PAGE];
-        while preparation.page<total && copied<LAUNCH_COPY_PAGES_PER_TURN {
+        while preparation.page<total && inspected<LAUNCH_COPY_PAGES_PER_TURN {
+            inspected+=1;
             let offset=preparation.page*PAGE;
             let address=if offset<IMAGE_BYTES {space.layout.image+offset as u64}
                 else {space.layout.stack_top-ROLE_STACK_BYTES as u64+(offset-IMAGE_BYTES) as u64};
-            if offset<IMAGE_BYTES && self.runtime_space_call(space, ||
-                space.fragment(None,address,PAGE,true).map_err(RuntimeError::from)).is_err(){preparation.page+=1;continue;}
+            // An unavailable registration retains the original restoration
+            // cursor; only the authorized fragment result classifies a skip.
+            if offset<IMAGE_BYTES && !self.runtime_space_call(space, ||
+                Ok(space.fragment(None,address,PAGE,true).is_ok()))?{preparation.page+=1;continue;}
             page.fill(0);
             if offset<IMAGE_BYTES {
                 image.restore_native_owner_page(offset,space.layout.image,&mut page)
@@ -430,7 +434,7 @@ impl Group {
                     .map_err(|_|RuntimeError::Retained)?;
             }
             self.runtime_user_write(space,address,&page).map_err(|_|RuntimeError::Retained)?;
-            preparation.page+=1;copied+=1;
+            preparation.page+=1;
         }
         if preparation.page==total {preparation.phase=ExecPhase::Arguments;}
         Ok(())
@@ -652,23 +656,27 @@ impl Group {
             count as u64, true, |_,_,_| Ok(())).map_err(RuntimeError::from))
     }
 
-    /// At most two actual writable pages per existing D01 owner turn. Commit
-    /// the cursor only after both checked copy windows have closed. Even the
-    /// final batch yields, separating memory work from sandbox/D02 publication.
+    /// Inspect at most two fixed pages per existing D01 owner turn, including
+    /// immutable or unmapped slots. Commit copied-page progress only after
+    /// both checked windows close. Even the final batch yields, separating
+    /// memory work from sandbox/D02 publication.
     fn runtime_launch_memory_step(&mut self) -> Result<(), RuntimeError> {
         let mut preparation=self.runtime.launch.ok_or(RuntimeError::Retained)?;
         let image=self.runtime.image.ok_or(RuntimeError::Retained)?;
         let total=(IMAGE_BYTES+ROLE_STACK_BYTES)/PAGE;
-        let mut copied=0;
+        let mut inspected=0;
         let mut bytes=[0u8;PAGE];
-        while preparation.page<total && copied<LAUNCH_COPY_PAGES_PER_TURN {
+        while preparation.page<total && inspected<LAUNCH_COPY_PAGES_PER_TURN {
+            inspected+=1;
             let offset=preparation.page*PAGE;
             let address=if offset<IMAGE_BYTES {self.child.layout.image+offset as u64}
                 else{self.child.layout.stack_top-ROLE_STACK_BYTES as u64+(offset-IMAGE_BYTES) as u64};
             // Immutable RX/RELRO or unmapped image pages were independently
             // installed by CPU0 and are never made writable for fork/exec.
-            if offset<IMAGE_BYTES && self.runtime_space_call(self.child, ||
-                self.child.fragment(None,address,PAGE,true).map_err(RuntimeError::from)).is_err(){
+            // Only an authorized fragment classification may skip a page.
+            // A registration pause must retain this exact copy cursor.
+            if offset<IMAGE_BYTES && !self.runtime_space_call(self.child, ||
+                Ok(self.child.fragment(None,address,PAGE,true).is_ok()))?{
                 preparation.page+=1;self.runtime.launch=Some(preparation);continue;
             }
             self.runtime_validate_write(self.child,address,PAGE).map_err(|_|RuntimeError::Retained)?;
@@ -685,7 +693,7 @@ impl Group {
                 }
             }
             self.runtime_user_write(self.child,address,&bytes).map_err(|_|RuntimeError::Retained)?;
-            preparation.page+=1;copied+=1;self.runtime.launch=Some(preparation);
+            preparation.page+=1;self.runtime.launch=Some(preparation);
         }
         if preparation.page==total {preparation.memory_ready=true;self.runtime.launch=Some(preparation);}
         Ok(())
@@ -793,6 +801,13 @@ impl Group {
             self.child_context.tpidr_el0=if fork{parent_context.tpidr_el0}else{self.runtime.initial_child.tpidr_el0};
             self.runtime.launch=Some(LaunchPreparation{request:request_id,digest,fork,page:0,memory_ready:false});
             self::count(3,1);
+            #[cfg(feature = "v0303-native-fork-vm-trial")]
+            if fork {
+                // The copied endpoint request now owns this private context
+                // and its descriptors. Start snapshot validation on a fresh
+                // charged turn instead of using the original EL0 turn's tail.
+                return Err(RuntimeError::Retained);
+            }
         }
         #[cfg(feature = "v0303-native-fork-vm-trial")]
         if fork {

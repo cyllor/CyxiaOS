@@ -85,6 +85,15 @@ outside the child table as prescribed by the existing launch contract.
    sandbox, D02 admission, child reply installation, and release ordering then
    govern the first real child entry.
 
+The retained request now yields after constructing its private descriptors and
+Context, and again when `fork_start` first establishes `Copying`. The next turn
+recognizes that exact request and does not repeat construction or the completed
+stop. Fixed image/stack copying inspects at most two pages per turn, including
+read-only or unmapped slots. Registration errors retain the same cursor instead
+of being classified as skippable pages. The restricted same-image exec uses the
+same scan bound and registration-error separation. These are custody and work
+bounds; actual D01 timing remains subject to a fresh exact-source native run.
+
 Populated private writable pages are eagerly copied. The implementation does
 not install a read-only parent/child shared-frame COW arrangement and does not
 claim write-fault COW, deferred COW commitment, or shared physical accounting.

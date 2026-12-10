@@ -1,0 +1,550 @@
+{
+  "schema_version": 1,
+  "kind": "NATIVE_QEMU_PROTECTED_OWNER_EXECUTOR",
+  "status": "FAIL",
+  "guest_execution": true,
+  "production_acceptance": false,
+  "qemu_started": true,
+  "qmp_transport": "owned_stdio_pipes",
+  "control_plane": "UNVERIFIED",
+  "feature": "v0303-native-owner-trial",
+  "kernel": {
+    "path": "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/kernel.elf",
+    "bytes": 2620968,
+    "sha256": "2333cb23eb687e7ff6cfb66f5a625fc6b24a12c6c33e6a7a29dd07b39e5ef3c9"
+  },
+  "qemu": {
+    "path": "/home/runner/work/_temp/native-owner-qemu/build/qemu-system-aarch64",
+    "bytes": 116719336,
+    "sha256": "dc8fce6113d6748109aaf7be982c6c793525d41374b7530186d1521e30e4e4ee",
+    "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+  },
+  "linux_package": {
+    "bytes": 18720,
+    "sha256": "8273e4841c084cf29991192b82fce273b7cfdce2ecda80ea3e24286100d5b803"
+  },
+  "workload_contract": {
+    "case": "provider-dynamic",
+    "execution_model": "DYNAMIC_RELATIVE",
+    "file_bytes": 18720,
+    "elf_sha256": "8273e4841c084cf29991192b82fce273b7cfdce2ecda80ea3e24286100d5b803",
+    "tls": {
+      "file_offset": 12672,
+      "file_bytes": 8,
+      "memory_bytes": 56,
+      "data_offset": 16,
+      "alignment": 8,
+      "reserved_bytes": 4096
+    },
+    "relative_relocation_count": 17,
+    "generated_return_values": [
+      42,
+      7
+    ],
+    "source_kind": "REAL_STRONG_CPP_PROVIDER",
+    "guest_execution": false,
+    "normal_v8_execution": "NOT_RUN",
+    "dynamic_runtime_bundle": "NOT_IMPLEMENTED",
+    "source_sha256": {
+      "ports/chromium/native/native_owner.cc": "a70ae6b946955516e7d15e81918fff340542887f5805c8bd34bb1bf0bace0f59",
+      "ports/chromium/native/runtime_bridge.cc": "089edd9fccf19b6b1fbd5846a18d5e59eb66afd5f5a92a38eca3983594a871f1",
+      "tools/fixtures/v0303-native-provider.cc": "84972d7f3c9c44e575245ab301ba6d88c93bfb57907be7bf6553124b753b26e6",
+      "tools/fixtures/v0303-native-provider.S": "d8bfef9163828a66161bee33c2cf51b360e6389912478c0999499e77bc2787b2",
+      "tools/fixtures/v0303-native-provider-memory.c": "035c3739c7b8a08523eaa73bd7d004f1be078d1cf4f9d19f8539415e280ba10a",
+      "ports/chromium/native/runtime_owner.h": "b49c50fddeb77f5ed53ae2da17f915b6399c848c823ab80d6d6f9e4199e22446",
+      "ports/chromium/native/runtime_bridge.h": "7c10321779e077b8277875af7e5797239636d8fd9f2fd708a41cae96cbcfbe7f",
+      "ports/chromium/native/jit_owner.h": "b2ce84e0d5a7f34588a1a7b76b3738332b1aa2ba1b1a8c1d24b0c0f64dbe21e1",
+      "ports/chromium/native/native_owner_protocol.h": "3f3b657b5e66900e8c6ca9e571e156d6c034c5ecd71bf8a7a82051ccf289a271",
+      "tools/native_owner_provider_fixture.py": "ed665c82a2aa7768ff8facd6e5d642d09f125f2f8c0a018b81afee7e7052684d",
+      "tools/native_owner_runtime_fixture.py": "de05822d00b1b042a4d09bd353a626139cb89a7db6e2bed8b53fd498862664ae",
+      "tools/native_owner_static_image.py": "17e56eaf06c4ae9abab82dd1dab7d51a353ed81f42feae2a9438e3569f57baaf",
+      "tools/native_owner_dynamic_image.py": "571b5318767014edf42dbc189b4e264dc108fedeb7e8cc24bde87cc2f55a3201",
+      "tools/elf64.py": "3b88aae8100d8232950dee77dc6c96e8f1e7c22e4abfc9a2c982f81d34864e9e",
+      "tools/verify_ed25519.py": "501d70b3e85e56a748c8a37ec262f8efb8495d23ab5eec84f61e36250a32b2cb",
+      "tools/test_v020_signed_scratch_vector.py": "809a183ba6ef2d448d805e3a84864ee754826db9902e2cb36763eabc613852c1",
+      "tools/chromium_sdk.py": "cef8e4e41a1163b232a08e72d28b7081d1c13245d550037e85d34ffb145eb832",
+      "tools/chromium_cxx.py": "fed27db1a4596c2f7e23012d14bfd42b29856000c265c9b562baea2e51cf40ed",
+      "tools/chromium_debian_runtime.py": "9a487b73c71a7ac84aa65db9fff70df194b9ad5443812b3e892cfd6c8a732db2",
+      "tools/chromium_runtime_closure.py": "273435e001c5efd87817014433ecba77a08478c9a9b5d0ad2dad82e21c580907",
+      "ports/chromium/upstream.lock.json": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+      "ports/chromium/sdk_materialization.lock.json": "582edbf5205aff8088a145237825586993e4eb025ab81be3ba00b964f23017be",
+      "ports/chromium/cxx_sources.lock.json": "45660da53295b83d0beed5397c5c8bb804fee2e15d7191d4f0c6b9db9722798e",
+      "ports/chromium/cxx-upstream/buildtools/third_party/libc++/BUILD.gn": "1fd4eb0d6866de38b75d2f59a4d6ae74205d76b4e7781f7101f56262412d263d",
+      "ports/chromium/cxx-upstream/buildtools/third_party/libc++/__config_site": "fcac9dc8ea709997ab8b43af6c4e4e2a3674531c6f6303ca42eaf1e3fe189064",
+      "ports/chromium/cxx-upstream/buildtools/third_party/libc++/__assertion_handler.b64": "b6f85ad4fd72a18d8532416f08c489d798f51c33c130d36d62ee2c1cd1e44671",
+      "ports/chromium/cxx-upstream/buildtools/third_party/libc++abi/BUILD.gn": "560588f347ec4de8fc61024a6c036047ce6a6e5f1f9f2f28295816933497118f",
+      "ports/chromium/cxx-upstream/build/config/c++/BUILD.gn": "cb4a178040bb3066962cda1dbc390a4b0243c6a80d9545d3faf49b139dbf1a6e",
+      "ports/chromium/cxx-upstream/build/config/c++/c++.gni": "19fe86f58887317c952a29678d201789af43fd0994e5e8609e5b6ed3e82945dd",
+      "ports/chromium/cxx-upstream/build/config/unwind.gni": "6e71b1e0d00a576fec1407ae732e77c55a4da6349e7c246fc38b8d819433dbb8",
+      "ports/chromium/cxx-upstream/third_party/llvm-libc/BUILD.gn": "6ecfdc0af325abc66d4e713a5415c8dd493659a797ee263eb81ad434ced6dc77"
+    },
+    "sdk_lock_sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
+    "cxx_lock_sha256": "45660da53295b83d0beed5397c5c8bb804fee2e15d7191d4f0c6b9db9722798e",
+    "linux_process_syscalls": 1,
+    "protected_request_id": 2,
+    "necessary_mapping_faults": 1,
+    "fault_counter_semantics": "handled traps including Busy retries; one required JIT first touch",
+    "expected_launches": 0,
+    "expected_clones": 1,
+    "expected_execs": 1,
+    "child_entries_minimum": 2,
+    "clear_tid_stores": 1,
+    "futex_wait_wake_pairs": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "jit_last_completed_request": 10,
+    "live_code_object_retirement": "NOT_TESTED_FAIL_CLOSED",
+    "physical_release": "AFTER_FULL_PROCESS_RETIREMENT"
+  },
+  "offline_config": {
+    "bytes": 588,
+    "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+  },
+  "seed": {
+    "candidate": "g1-v1-independent-signed-genesis",
+    "legacy_continuity": "NOT_RUN",
+    "fs_uuid": "d15669e6dc8c470a9c047b10ebcbd37e",
+    "boot_epoch": 0,
+    "security_state_generation": 1,
+    "root_principal": {
+      "id": 2,
+      "generation": 1
+    },
+    "writes_open": false,
+    "signed_config_sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+    "file_volume_sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef",
+    "public_key_sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "image_bytes": 536870912,
+    "image_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+    "nonzero_blocks": 31
+  },
+  "report_location": {
+    "va": 18446743799914426440,
+    "pa": 1082781768,
+    "size": 96
+  },
+  "diagnostic_location": {
+    "va": 18446743799914426368,
+    "pa": 1082781696,
+    "size": 72
+  },
+  "unmap_diagnostic_location": {
+    "va": 18446743799914426536,
+    "pa": 1082781864,
+    "size": 320
+  },
+  "terminal_report_locations": {
+    "cpu_0": {
+      "va": 18446743799915508112,
+      "pa": 1083863440,
+      "size": 56,
+      "cpu": 0
+    },
+    "cpu_1": {
+      "va": 18446743799915512208,
+      "pa": 1083867536,
+      "size": 56,
+      "cpu": 1
+    },
+    "cpu_2": {
+      "va": 18446743799915516304,
+      "pa": 1083871632,
+      "size": 56,
+      "cpu": 2
+    },
+    "cpu_3": {
+      "va": 18446743799915520400,
+      "pa": 1083875728,
+      "size": 56,
+      "cpu": 3
+    },
+    "stop": {
+      "va": 18446743799913259008,
+      "pa": 1081614336,
+      "size": 4096
+    }
+  },
+  "terminal_observation_capture_errors": {},
+  "terminal_stack_bounds": {
+    "cpu_0": {
+      "va": 18446743799915528192,
+      "pa": 1083883520,
+      "size": 262144,
+      "cpu": 0,
+      "source_symbols": [
+        "__stack_base",
+        "__stack_top"
+      ]
+    },
+    "cpu_1": {
+      "va": 18446743799914950656,
+      "pa": 1083305984,
+      "size": 65536,
+      "cpu": 1,
+      "slot_stride_bytes": 69632,
+      "arena_slots": 8,
+      "source_symbols": [
+        "_ZN12cyxia_kernel3smp6STACKS17ha385a8698b62071aE",
+        "SMP_STACK_TOPS"
+      ]
+    },
+    "cpu_2": {
+      "va": 18446743799915020288,
+      "pa": 1083375616,
+      "size": 65536,
+      "cpu": 2,
+      "slot_stride_bytes": 69632,
+      "arena_slots": 8,
+      "source_symbols": [
+        "_ZN12cyxia_kernel3smp6STACKS17ha385a8698b62071aE",
+        "SMP_STACK_TOPS"
+      ]
+    },
+    "cpu_3": {
+      "va": 18446743799915089920,
+      "pa": 1083445248,
+      "size": 65536,
+      "cpu": 3,
+      "slot_stride_bytes": 69632,
+      "arena_slots": 8,
+      "source_symbols": [
+        "_ZN12cyxia_kernel3smp6STACKS17ha385a8698b62071aE",
+        "SMP_STACK_TOPS"
+      ]
+    }
+  },
+  "terminal_stack_capture_errors": {},
+  "timeout_seconds": 60,
+  "judge_sha256": "26573d8a3ab1467a76095be07267acd203ef7207ba126ca326396e585b7bd71b",
+  "native_inputs": {
+    "schema_version": 1,
+    "kind": "ISOLATED_NATIVE_OWNER_RUNTIME_INPUT",
+    "feature": "v0303-native-owner-trial",
+    "execution_model": "DYNAMIC_RELATIVE",
+    "guest_execution": false,
+    "production_authority": false,
+    "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
+    "policy_sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+    "elf_sha256": "8273e4841c084cf29991192b82fce273b7cfdce2ecda80ea3e24286100d5b803",
+    "manifest_sha256": "23cc5eca526adde3fd95214b27535e4a6cf70b801026227625e20e7d0a12fef1",
+    "manifest_bytes": 128,
+    "signature_sha256": "c9fea39b3180218d315be54192cb6d0d566a2c168ab34197fadf2bfca599b7d7",
+    "signed_message_sha256": "8efb73c9ffce56ef22f74e20d6192256ba523b90e2741d56cdeac424988374a5",
+    "generation": 1,
+    "initial_role": "browser",
+    "allowed_child_roles": 0,
+    "template_generation": 1,
+    "limits": {
+      "processes": 1,
+      "threads_per_process": 2,
+      "fds": 16,
+      "ipc_endpoints": 8,
+      "contexts": 2
+    },
+    "closure": [
+      {
+        "path": "linux-process.elf",
+        "sha256": "8273e4841c084cf29991192b82fce273b7cfdce2ecda80ea3e24286100d5b803",
+        "bytes": 18720,
+        "interpreter": null,
+        "dynamic_dependencies": []
+      }
+    ]
+  },
+  "extra_report_locations": {
+    "runtime": {
+      "va": 18446743799914427192,
+      "pa": 1082782520,
+      "size": 128
+    },
+    "jit": {
+      "va": 18446743799914426928,
+      "pa": 1082782256,
+      "size": 128
+    },
+    "jit-diagnostic": {
+      "va": 18446743799914426856,
+      "pa": 1082782184,
+      "size": 72
+    },
+    "runtime-admission-diagnostic": {
+      "va": 18446743799914427056,
+      "pa": 1082782384,
+      "size": 72
+    }
+  },
+  "command": [
+    "/home/runner/work/_temp/native-owner-qemu/build/qemu-system-aarch64",
+    "-machine",
+    "virt-10.2,gic-version=2,secure=off,virtualization=off",
+    "-cpu",
+    "cortex-a53",
+    "-smp",
+    "4",
+    "-m",
+    "1024M",
+    "-accel",
+    "tcg,thread=multi",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-nic",
+    "none",
+    "-global",
+    "virtio-mmio.force-legacy=false",
+    "-object",
+    "rng-random,id=rng0,filename=/dev/urandom",
+    "-device",
+    "virtio-rng-device,rng=rng0",
+    "-drive",
+    "file=/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/guest/disposable.raw,if=none,id=scratch,format=raw,cache=none",
+    "-device",
+    "virtio-blk-device,drive=scratch",
+    "-chardev",
+    "ringbuf,id=cyxlog,size=1048576",
+    "-serial",
+    "chardev:cyxlog",
+    "-qmp",
+    "stdio",
+    "-kernel",
+    "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/kernel.elf",
+    "-no-reboot",
+    "-L",
+    "/home/runner/work/_temp/native-owner-qemu/pc-bios"
+  ],
+  "terminal_failure": {
+    "marker": "SECURE_DEGRADED",
+    "phase": "before_linux_retirement",
+    "validated_uart_frame": true
+  },
+  "diagnostic": {
+    "vm_stage": 0,
+    "vm_result": 0,
+    "reserved_ns": 0,
+    "actual_ns": 0,
+    "finished_ns": 0,
+    "settled": 0,
+    "setup_ns": 0,
+    "before_settle_ns": 0,
+    "continued": 0
+  },
+  "last_report": {
+    "magic": 0,
+    "version": 0,
+    "state": 0,
+    "task_id": 0,
+    "generation": 0,
+    "syscalls": 0,
+    "faults": 0,
+    "pending_resumes": 0,
+    "exit_code": 0,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 0
+  },
+  "native_observations": {
+    "runtime_admission_last_error": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+    },
+    "jit_last_error": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_VM_JIT_ERROR",
+      "errno_domain": "CYXIA_NATIVE_RPC"
+    }
+  },
+  "native_observation_capture_errors": {},
+  "unmap_diagnostic": {
+    "recorded": false,
+    "authoritative": false,
+    "selection": "FIRST_LINUX_MUNMAP_MAX_CPU_RETURNED_TURN",
+    "static_bytes": 320
+  },
+  "terminal_observations": {
+    "cpu_0": {
+      "authoritative": false,
+      "recorded": false,
+      "cpu": 0,
+      "state": 0,
+      "kind": 0,
+      "sp": 0,
+      "elr": 0,
+      "esr": 0,
+      "far": 0,
+      "reason": 0,
+      "state_name": "unrecorded",
+      "registers_hex": {
+        "sp": "0x0",
+        "elr": "0x0",
+        "esr": "0x0",
+        "far": "0x0"
+      }
+    },
+    "cpu_1": {
+      "authoritative": false,
+      "recorded": false,
+      "cpu": 1,
+      "state": 0,
+      "kind": 0,
+      "sp": 0,
+      "elr": 0,
+      "esr": 0,
+      "far": 0,
+      "reason": 0,
+      "state_name": "unrecorded",
+      "registers_hex": {
+        "sp": "0x0",
+        "elr": "0x0",
+        "esr": "0x0",
+        "far": "0x0"
+      }
+    },
+    "cpu_2": {
+      "authoritative": false,
+      "recorded": false,
+      "cpu": 2,
+      "state": 0,
+      "kind": 0,
+      "sp": 0,
+      "elr": 0,
+      "esr": 0,
+      "far": 0,
+      "reason": 0,
+      "state_name": "unrecorded",
+      "registers_hex": {
+        "sp": "0x0",
+        "elr": "0x0",
+        "esr": "0x0",
+        "far": "0x0"
+      }
+    },
+    "cpu_3": {
+      "authoritative": false,
+      "recorded": false,
+      "cpu": 3,
+      "state": 0,
+      "kind": 0,
+      "sp": 0,
+      "elr": 0,
+      "esr": 0,
+      "far": 0,
+      "reason": 0,
+      "state_name": "unrecorded",
+      "registers_hex": {
+        "sp": "0x0",
+        "elr": "0x0",
+        "esr": "0x0",
+        "far": "0x0"
+      }
+    },
+    "stop": {
+      "authoritative": false,
+      "recorded": true,
+      "magic": 4853007188388433921,
+      "ready": 1,
+      "owner_token": 0,
+      "expected_mask": 15,
+      "confirmed_mask": 0,
+      "unknown_mask": 0,
+      "result": 0,
+      "began": 0,
+      "ended": 0,
+      "frequency": 0,
+      "sent_targets": 0,
+      "cpus": [
+        {
+          "cpu": 0,
+          "affinity": 0,
+          "target": 1,
+          "ack_token": 0,
+          "ack_affinity": 0,
+          "ack_ticks": 0,
+          "irq_token": 0
+        },
+        {
+          "cpu": 1,
+          "affinity": 1,
+          "target": 2,
+          "ack_token": 0,
+          "ack_affinity": 0,
+          "ack_ticks": 0,
+          "irq_token": 0
+        },
+        {
+          "cpu": 2,
+          "affinity": 2,
+          "target": 4,
+          "ack_token": 0,
+          "ack_affinity": 0,
+          "ack_ticks": 0,
+          "irq_token": 0
+        },
+        {
+          "cpu": 3,
+          "affinity": 3,
+          "target": 8,
+          "ack_token": 0,
+          "ack_affinity": 0,
+          "ack_ticks": 0,
+          "irq_token": 0
+        }
+      ],
+      "uart": {
+        "began": 0,
+        "ended": 0,
+        "sequence": 0,
+        "written": 0,
+        "status": 0
+      }
+    }
+  },
+  "terminal_raw_evidence": {
+    "cpu_0": {
+      "file": "terminal-cpu-0.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    "cpu_1": {
+      "file": "terminal-cpu-1.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    "cpu_2": {
+      "file": "terminal-cpu-2.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    "cpu_3": {
+      "file": "terminal-cpu-3.bin",
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    "stop": {
+      "file": "terminal-stop.bin",
+      "bytes": 4096,
+      "sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+    }
+  },
+  "terminal_stack_samples": {},
+  "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+  "qemu_exit": 0,
+  "transport": {
+    "frames": 22,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0
+  },
+  "serial_sha256": "ff025d9efc692c46b5d801fda3c12b5785b7911e8244b50dfe2c4c6794dbed09"
+}

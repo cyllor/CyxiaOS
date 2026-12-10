@@ -1,0 +1,124 @@
+{
+  "kind": "FINAL_V8_SOURCE_AND_LINKED_LAYOUT_EVIDENCE",
+  "source_base_commit": "ca513c71326e7773820c66483eb68ac767901771",
+  "production_source_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "f96286b91fb56b71968672b5b115eefa2668b0312a743c16253806460f07c0b4",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": "1a5179fc4b54e3fd534e514996ce717c71de8f3bee76ee3af618dd1421a9f82d",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs": "5dd04ae3beac79161710d3fce8a443223ed45bf7c808d77989dffd8a217b4302",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": "be03e50bc0da5282bfe779b7952463b0936bd768119e99aabf1a1a24c43e243a"
+  },
+  "guest_execution": false,
+  "native_timing_qualification": false,
+  "elf_sha256": "ba7a60a50446cbf693518e037ec7158d01e5063528f404d987bb890ad12b6392",
+  "measurements": {
+    "kernel_metadata_bytes": 522547,
+    "kernel_metadata_limit_bytes": 524288,
+    "kernel_metadata_headroom_bytes": 1741,
+    "kernel_metadata_fits": true,
+    "vm_metadata_bytes": 397001,
+    "vm_object_bytes": 76160,
+    "sparse_array_bytes": 245760,
+    "continuation_bytes": 1408,
+    "fork_bytes": 73673,
+    "sparse_slots": 2048,
+    "batch_pages": 8,
+    "region_slots": 64,
+    "receipt_slots": 128,
+    "completion_reserve": 32,
+    "dynamic_table_paths": 118
+  },
+  "tests": {
+    "binding_and_layout_python": {
+      "passed": 190,
+      "seconds": 2.484
+    },
+    "table_python": {
+      "passed": 3,
+      "seconds": 7.005
+    },
+    "table_rust_positive": {
+      "passed": 73,
+      "groups": [
+        69,
+        1,
+        3
+      ]
+    },
+    "legacy_lookup_control": {
+      "corrupt_state_test_passed": 1,
+      "expected_lookup_bound_failures": 2
+    }
+  },
+  "preserved_classification": {
+    "CANDIDATE": 9,
+    "UNBOUND": 29,
+    "runtime_and_gate_status": "NOT_RUN/blocked unchanged"
+  },
+  "artifacts": {
+    "final-layout-v8.json": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/final-layout-v8.json",
+      "bytes": 24914,
+      "sha256": "fc438fba2c2f0e46627db6e05bebb2d6d241da5cdd470884327d87528369d000"
+    },
+    "final-layout-v8-inputs.json": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/final-layout-v8-inputs.json",
+      "bytes": 8441,
+      "sha256": "355e567fa61ef3fedec8caee0b5fd6f6d81cf49c0501c7db21b7bd8289b27a4a"
+    },
+    "final-combined-build-v8.log": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/final-combined-build-v8.log",
+      "bytes": 11105,
+      "sha256": "cd86278ff78a5d1f6cae5aee04105c46c3050b2b4d5b662b54747d7587f4395e"
+    },
+    "final-startup-stack-v8.json": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/final-startup-stack-v8.json",
+      "bytes": 5949,
+      "sha256": "8cc5806702eb005d71a2f826a64996c2f70bcd45b3b4ec5c9833f387b937c301"
+    },
+    "final-frozen-v8.json": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/final-frozen-v8.json",
+      "bytes": 591,
+      "sha256": "44f12d40e2c53574b8711c741e5aeffd6932ca494c6d04082c6c9974904356fe"
+    },
+    "final-rebinding-v8.json": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/final-rebinding-v8.json",
+      "bytes": 2045,
+      "sha256": "0d9e631ec0913a1b54be86edd84d1774c90d811b5871a25fc22daa121b79682a"
+    },
+    "chromium-final-v8-tests.log": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/chromium-final-v8-tests.log",
+      "bytes": 769,
+      "sha256": "1e2322091ad1026dbcb40b4c35bd3f5b9f8f5e434656cf08404b33364a42f6b6"
+    },
+    "measure-final-v8.py": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/measure-final-v8.py",
+      "bytes": 13713,
+      "sha256": "fe98bcb2cc70e70b439961e66a331b2572d72686d61928c7436bd9553fbc9d4c"
+    },
+    "finish-rebinding-v8.py": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/finish-rebinding-v8.py",
+      "bytes": 5996,
+      "sha256": "5fce638705f71bafabcdf7c1198fcfc9991472a4fefa2abd62130931fa909e83"
+    },
+    "tree-validation-c486-final/tests.log": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/tree-validation-c486-final/tests.log",
+      "bytes": 669,
+      "sha256": "52d794fbcec6f31ea9a657502450e5316b3ca0eca883c2436effe5909819e7b7"
+    },
+    "tree-validation-c486-final/summary.json": {
+      "path": "/workspace/scratch/a1c55827eee0/capacity-validation/tree-validation-c486-final/summary.json",
+      "bytes": 1211,
+      "sha256": "839bb693b04c12cb6842deea86cf94ca21377771b8f0c2c96c92a7626baa7147"
+    }
+  },
+  "intermediate_evidence": [
+    "chromium-v8-before-runtime-copy-guard-tests.log",
+    "rebinding-v8-before-runtime-copy-guard.json"
+  ],
+  "limitations": [
+    "No guest execution in local v8 measurement.",
+    "Selected startup direct-call frame sum is not a complete interrupt/callback stack proof.",
+    "JIT metadata-gate Auth origin remains unproved; source optimization verifies fewer lookups and structural rejection, not native timing success.",
+    "Error precedence under simultaneous corruptions is not claimed unchanged."
+  ]
+}

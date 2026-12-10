@@ -61,6 +61,11 @@ pub(in super::super) fn wake(epoch: u64) {
         return;
     };
     let _ = access(|group| {
+        // A peer may have passed the outer check before the parent's final
+        // metadata turn. Closing and this recheck share the same guard.
+        if CUSTODY.closed() {
+            return;
+        }
         group.runtime_parent_turn();
         group.wake();
     });
@@ -73,6 +78,22 @@ pub(in super::super) struct Turn {
     pub continued: bool,
 }
 impl Turn {
+    /// Publish parent closure while the caller still owns Group metadata.
+    /// Scheduler settlement follows outside that guard; a peer must not wake
+    /// the now-terminal parent in that interval. Existing context loans and
+    /// stop receipts remain owned until their actual return and final drain.
+    fn complete(index: usize, state: RunState, code: i32, entered: bool, continued: bool) -> Self {
+        if index == 0 && state == RunState::Exited {
+            CUSTODY.close();
+        }
+        Self {
+            state,
+            code,
+            entered,
+            continued,
+        }
+    }
+
     fn pending() -> Self {
         Self {
             state: RunState::Runnable,
@@ -165,12 +186,13 @@ fn drive_context(
                 return Preparation::Complete(Turn::pending());
             }
             if let Some(state) = group.resume_parallel_fault(context) {
-                return Preparation::Complete(Turn {
+                return Preparation::Complete(Turn::complete(
+                    index,
                     state,
-                    code: context.regs[0] as i32,
-                    entered: false,
-                    continued: true,
-                });
+                    context.regs[0] as i32,
+                    false,
+                    true,
+                ));
             }
             let pending = if index == 0 {
                 group.finish_owner_work(context);
@@ -179,12 +201,13 @@ fn drive_context(
                 group.runtime_prepare_child(context, deadline_ns)
             };
             if let Some(state) = pending {
-                return Preparation::Complete(Turn {
+                return Preparation::Complete(Turn::complete(
+                    index,
                     state,
-                    code: context.regs[0] as i32,
-                    entered: false,
-                    continued: true,
-                });
+                    context.regs[0] as i32,
+                    false,
+                    true,
+                ));
             }
             let shared = index == 0 || group.runtime_child_shared();
             let tables = if shared {
@@ -328,12 +351,7 @@ fn drive_context(
             signed_exec_trap::Return::FailStop => fatal(BUSINESS_FAULT),
             _ => RunState::Runnable,
         };
-        Turn {
-            state,
-            code,
-            entered: true,
-            continued: false,
-        }
+        Turn::complete(index, state, code, true, false)
     })
 }
 

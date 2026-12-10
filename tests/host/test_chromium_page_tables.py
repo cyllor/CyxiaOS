@@ -74,6 +74,193 @@ fn observe_path(root: u64, middle: u64, leaf: u64) -> Path {
 }
 """
 
+# Frozen c486ce3 validator: differential checks below run this and the current
+# production validator over the same real Tables/Ledger state. The only added
+# instrumentation counts calls; no descriptor read or validation is replaced.
+LEGACY_TREE_VALIDATOR = r'''
+impl Tables {
+    fn review_legacy_validate_tree(&self) -> Result<(), SvcError> {
+        self.active()?;
+        if self.nodes.iter().flatten().any(|node| !self.key_valid(node.key)) {
+            return Err(SvcError::Conflict);
+        }
+        let mut reached = 0;
+        for root in self.root_slots() {
+            let Some(parent) = self.middle(root)? else { continue; };
+            reached += 1;
+            for middle in 0..ENTRIES as u16 {
+                let key = Key::Leaf { root, middle };
+                if !self.key_valid(key) {
+                    if read_table(parent.address, middle as usize)? != 0 || self.find(key)?.is_some() {
+                        return Err(SvcError::Conflict);
+                    }
+                } else if self.leaf_frame(root, middle, parent)?.is_some() {
+                    reached += 1;
+                }
+            }
+        }
+        if reached != self.nodes.iter().flatten().count() { return Err(SvcError::Conflict); }
+        Ok(())
+    }
+}
+static REVIEW_FIND_CALLS: AtomicUsize = AtomicUsize::new(0);
+static REVIEW_ROOT_READS: AtomicUsize = AtomicUsize::new(0);
+'''
+
+TREE_VALIDATION_CASES = r'''
+#[cfg(test)]
+mod tree_validation_regression {
+    use super::*;
+
+    fn measured(t: &Tables, legacy: bool) -> (usize, usize) {
+        REVIEW_FIND_CALLS.store(0, Ordering::Relaxed);
+        REVIEW_ROOT_READS.store(0, Ordering::Relaxed);
+        if legacy { t.review_legacy_validate_tree() } else { t.validate_tree() }.unwrap();
+        (REVIEW_FIND_CALLS.load(Ordering::Relaxed), REVIEW_ROOT_READS.load(Ordering::Relaxed))
+    }
+    fn rejected_by_both(t: &Tables, case: &str) {
+        let old = t.review_legacy_validate_tree();
+        let current = t.validate_tree();
+        assert!(old.is_err(), "legacy validator must actually reject {case}");
+        assert_eq!(current, old, "same exact refusal for {case}");
+    }
+    fn middle_slot(t: &Tables, root: u16) -> usize {
+        t.nodes.iter().position(|n| n.as_ref().is_some_and(|n| n.key == Key::Middle { root })).unwrap()
+    }
+    fn leaf_slot(t: &Tables, root: u16, middle: u16) -> usize {
+        t.nodes.iter().position(|n| n.as_ref().is_some_and(|n| n.key == Key::Leaf { root, middle })).unwrap()
+    }
+
+    #[test]
+    fn empty_browser_tree_bounds_node_lookups() {
+        fixture_at(BASE, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+            let inventory = ledger.inventory().unwrap();
+            let mut t = empty(space, ledger, budget, account);
+            let old = measured(&t, true);
+            let current = measured(&t, false);
+            assert_eq!(old, (256, 256));
+            assert_eq!(current, (0, 256), "empty roots must not each search sparse nodes");
+            assert_eq!(ledger.inventory().unwrap(), inventory);
+            t.retire(ledger, budget).unwrap();
+        });
+    }
+
+    #[test]
+    fn sparse_browser_tree_bounds_lookups_by_registered_nodes() {
+        fixture_at(BASE, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+            let inventory = ledger.inventory().unwrap();
+            let mut t = empty(space, ledger, budget, account);
+            let last = space.layout.anonymous.unwrap().pages() - 1;
+            for page in [0, 512, 1 << 18, last] { grow(&mut t, ledger, budget, page, 1).unwrap(); }
+            let old = measured(&t, true);
+            let current = measured(&t, false);
+            assert_eq!(old, (256 + 3 * 512, 256));
+            assert_eq!(current, (3 + 2 * 4, 256 + 3 + 4),
+                "lookup count depends on the three middles/four leaves, not empty slots");
+            assert_eq!(t.validate_leaves(|_| Ok(0)), Ok(()));
+            t.retire(ledger, budget).unwrap();
+            assert_eq!(ledger.inventory().unwrap(), inventory);
+        });
+    }
+
+    #[test]
+    fn old_and_new_reject_exact_invalid_tree_states() {
+        fixture_at(BASE, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+            let inventory = ledger.inventory().unwrap();
+            let mut t = empty(space, ledger, budget, account);
+            for page in [0, 512, 1 << 18] { grow(&mut t, ledger, budget, page, 1).unwrap(); }
+            let root = (BASE >> 30) as u16;
+            let m0 = middle_slot(&t, root); let m1 = middle_slot(&t, root + 1);
+            let l0 = leaf_slot(&t, root, 0); let l1 = leaf_slot(&t, root, 1);
+            let parent = t.nodes[m0].as_ref().unwrap().frame;
+            let other_parent = t.nodes[m1].as_ref().unwrap().frame;
+            let leaf = t.nodes[l0].as_ref().unwrap().frame;
+            assert_eq!(t.review_legacy_validate_tree(), Ok(()));
+            assert_eq!(t.validate_tree(), Ok(()));
+
+            set_word(t.root, root as usize + 2, 0x123003);
+            rejected_by_both(&t, "unregistered root link");
+            set_word(t.root, root as usize + 2, 0);
+            let root_word = word(t.root, root as usize);
+            for bad in [0, root_word ^ 1, root_word | (1 << 53)] {
+                set_word(t.root, root as usize, bad);
+                rejected_by_both(&t, "missing or malformed registered root descriptor");
+            }
+            set_word(t.root, root as usize, root_word);
+
+            set_word(parent.address, 2, leaf.address | 3);
+            rejected_by_both(&t, "unregistered nonzero middle link");
+            set_word(parent.address, 2, 0);
+            let leaf_word = word(parent.address, 0);
+            for bad in [0, leaf_word ^ 1, leaf_word | (1 << 53)] {
+                set_word(parent.address, 0, bad);
+                rejected_by_both(&t, "missing or malformed registered leaf descriptor");
+            }
+            set_word(parent.address, 0, leaf_word);
+
+            // Preserve the global number of links while moving one across
+            // parents. Per-parent coverage and exact link checks must reject.
+            set_word(parent.address, 0, 0);
+            set_word(other_parent.address, 2, leaf_word);
+            rejected_by_both(&t, "same total but wrong parent");
+            set_word(other_parent.address, 2, 0);
+            set_word(parent.address, 0, leaf_word);
+
+            let middle_key = t.nodes[m1].as_ref().unwrap().key;
+            t.nodes[m1].as_mut().unwrap().key = Key::Middle { root };
+            rejected_by_both(&t, "duplicate middle key");
+            t.nodes[m1].as_mut().unwrap().key = Key::Middle { root: 512 };
+            rejected_by_both(&t, "out-of-range middle key");
+            t.nodes[m1].as_mut().unwrap().key = middle_key;
+            let leaf_key = t.nodes[l1].as_ref().unwrap().key;
+            t.nodes[l1].as_mut().unwrap().key = Key::Leaf { root, middle: 0 };
+            rejected_by_both(&t, "duplicate leaf key");
+            t.nodes[l1].as_mut().unwrap().key = Key::Leaf { root, middle: 512 };
+            rejected_by_both(&t, "out-of-range leaf key");
+            t.nodes[l1].as_mut().unwrap().key = leaf_key;
+
+            let detached = t.nodes[m0].take();
+            rejected_by_both(&t, "orphan leaf without its registered middle");
+            t.nodes[m0] = detached;
+            let middle_parent = t.nodes[m0].as_ref().unwrap().parent;
+            t.nodes[m0].as_mut().unwrap().parent = Parent::Root { root: t.root + PAGE as u64, index: root };
+            rejected_by_both(&t, "wrong root parent");
+            t.nodes[m0].as_mut().unwrap().parent = middle_parent;
+            let leaf_parent = t.nodes[l0].as_ref().unwrap().parent;
+            t.nodes[l0].as_mut().unwrap().parent = Parent::Managed { frame: parent, index: 1 };
+            rejected_by_both(&t, "wrong parent index");
+            t.nodes[l0].as_mut().unwrap().parent = Parent::Root { root: t.root, index: root };
+            rejected_by_both(&t, "wrong parent level");
+            t.nodes[l0].as_mut().unwrap().parent = Parent::Managed {
+                frame: Frame { handle: other_parent.handle, address: parent.address }, index: 0 };
+            rejected_by_both(&t, "same parent address with a different canonical handle");
+            t.nodes[l0].as_mut().unwrap().parent = leaf_parent;
+
+            t.nodes[l0].as_mut().unwrap().frame = parent;
+            set_word(parent.address, 0, parent.address | 3);
+            rejected_by_both(&t, "leaf reuses its parent frame");
+            t.nodes[l0].as_mut().unwrap().frame = leaf;
+            set_word(parent.address, 0, leaf_word);
+            for frame in [parent, leaf] {
+                set_alias(frame.address, frame.address | DIRECT_FLAGS);
+                rejected_by_both(&t, "writable table alias");
+                set_alias(frame.address, frame.address | TABLE_RO_FLAGS);
+            }
+            t.state = State::Retired;
+            rejected_by_both(&t, "retired owner");
+            t.state = State::Published;
+            let binding = t.binding;
+            t.binding = OwnerBinding::new(space.actor, OWNER, space.root(), u16::from(space.asid), 56).unwrap();
+            rejected_by_both(&t, "owner ASID generation mismatch");
+            t.binding = binding;
+            assert_eq!(t.validate_leaves(|_| Ok(0)), Ok(()));
+            t.retire(ledger, budget).unwrap();
+            assert_eq!(ledger.inventory().unwrap(), inventory);
+        });
+    }
+}
+'''
+
 
 def digest(value):
     return hashlib.sha256(value).hexdigest()
@@ -275,6 +462,11 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     all_scopes = {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs",
                   "window_predicates", "window_path", "fixed_retry_enter", "aliases", "control"}
     scoped_tests = {
+        **{"production::tables::tree_validation_regression::" + name:
+           {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"}
+           for name in ("empty_browser_tree_bounds_node_lookups",
+                        "sparse_browser_tree_bounds_lookups_by_registered_nodes",
+                        "old_and_new_reject_exact_invalid_tree_states")},
         "production::expanded_tables_keep_real_group_limit_and_bounded_reclamation":
             {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
         "production::retire_records_parent_unlink_and_asid_before_each_physical_reclaim":
@@ -374,6 +566,37 @@ class ChromiumPageTableTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.temporary.cleanup()
+
+    def test_tree_validation_keeps_exact_rejections_and_bounds_sparse_lookups(self):
+        source = TABLES.read_text()
+        for signature, counter in (
+                ("fn find(&self, key: Key) -> Result<Option<&Node>, SvcError> {", "REVIEW_FIND_CALLS"),
+                ("fn root_entry(&self, index: u16) -> Result<*const u64, SvcError> {", "REVIEW_ROOT_READS")):
+            self.assertEqual(source.count(signature), 1)
+            source = source.replace(signature,
+                signature + f"\n        {counter}.fetch_add(1, Ordering::Relaxed);", 1)
+        source += LEGACY_TREE_VALIDATOR + TREE_VALIDATION_CASES
+        filters = tuple("production::tables::tree_validation_regression::" + name for name in (
+            "empty_browser_tree_bounds_node_lookups",
+            "sparse_browser_tree_bounds_lookups_by_registered_nodes",
+            "old_and_new_reject_exact_invalid_tree_states"))
+        result = execute(self.folder / "tree-validation", self.dependencies, source,
+                         filters=filters, variant="actual-validator-with-call-counters",
+                         features=("v0303-browser-capacity-trial",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("3 passed; 0 failed", result.stdout)
+        # The previous algorithm still rejects all the same corrupt states,
+        # but must fail both lookup bounds. This is a regression control,
+        # not a timing claim about native execution.
+        old = block(LEGACY_TREE_VALIDATOR, "fn review_legacy_validate_tree(")
+        legacy = source.replace(block(source, "fn validate_tree("),
+                                old.replace("review_legacy_validate_tree", "validate_tree"), 1)
+        result = execute(self.folder / "tree-validation-legacy-control", self.dependencies, legacy,
+                         filters=filters, variant="negative-control-previous-tree-walk",
+                         features=("v0303-browser-capacity-trial",))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed; 2 failed", result.stdout)
+        self.assertIn("old_and_new_reject_exact_invalid_tree_states ... ok", result.stdout)
 
     def test_actual_native_table_owner_and_real_ledger(self):
         result = execute(self.folder / "actual", self.dependencies, TABLES.read_text())

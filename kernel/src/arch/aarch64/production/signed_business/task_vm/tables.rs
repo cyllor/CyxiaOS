@@ -755,26 +755,47 @@ impl Tables {
         {
             return Err(SvcError::Conflict);
         }
-        let mut reached = 0;
-        for root in self.root_slots() {
-            let Some(parent) = self.middle(root)? else {
-                continue;
-            };
-            reached += 1;
-            for middle in 0..ENTRIES as u16 {
-                let key = Key::Leaf { root, middle };
-                if !self.key_valid(key) {
-                    if read_table(parent.address, middle as usize)? != 0
-                        || self.find(key)?.is_some()
-                    {
+        // Authenticate registered nodes before counting links. The existing
+        // lookups reject duplicate keys and check each exact parent, frame,
+        // descriptor and RO alias. Empty architectural slots need no lookup
+        // through the entire sparse node array.
+        let mut middle_count = 0;
+        for node in self.nodes.iter().flatten() {
+            match node.key {
+                Key::Middle { root } => {
+                    let parent = self.middle(root)?.ok_or(SvcError::Conflict)?;
+                    middle_count += 1;
+                    let expected = self.nodes.iter().flatten().filter(|child| {
+                        matches!(child.key, Key::Leaf { root: child_root, .. } if child_root == root)
+                    }).count();
+                    let table = readonly(parent.address)?;
+                    let mut linked = 0;
+                    for index in 0..ENTRIES {
+                        // SAFETY: middle authenticated this retained table;
+                        // readonly checked its full aligned RO/NX alias.
+                        linked += usize::from(unsafe { table.add(index).read_volatile() } != 0);
+                    }
+                    if linked != expected {
                         return Err(SvcError::Conflict);
                     }
-                } else if self.leaf_frame(root, middle, parent)?.is_some() {
-                    reached += 1;
+                }
+                Key::Leaf { root, middle } => {
+                    let parent = self.middle(root)?.ok_or(SvcError::Conflict)?;
+                    self.leaf_frame(root, middle, parent)?
+                        .ok_or(SvcError::Conflict)?;
                 }
             }
         }
-        if reached != self.nodes.iter().flatten().count() {
+        let mut linked = 0;
+        for root in self.root_slots() {
+            // SAFETY: root_entry bounds the retained authenticated root.
+            linked += usize::from(unsafe { self.root_entry(root)?.read_volatile() } != 0);
+        }
+        // Each unique registered key proved its exact nonzero slot above.
+        // Equality at the root and separately at each middle therefore also
+        // rejects every unregistered nonzero link, including out-of-range
+        // middle slots. A total across different parents would not suffice.
+        if linked != middle_count {
             return Err(SvcError::Conflict);
         }
         Ok(())

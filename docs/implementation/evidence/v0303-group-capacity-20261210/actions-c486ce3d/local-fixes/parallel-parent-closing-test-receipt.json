@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "qualification": "host only",
+  "command": "RUSTC=/workspace/scratch/9091a09814a8/toolchain/bin/rustc CARGO_INCREMENTAL=0 python3 -B -m unittest -v tests.host.test_native_owner_group_custody",
+  "working_directory": "/workspace/scratch/a1c55827eee0/CyxiaOS",
+  "exit_code": 0,
+  "python_tests_passed": 2,
+  "rust_tests_passed": 10,
+  "python_reported_duration_seconds": 0.774,
+  "case_counts": {
+    "actual_context_loans_and_metadata_exclusion": 2,
+    "actual_parallel_parent_terminal_publication": 8
+  },
+  "source_and_template_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": "1a5179fc4b54e3fd534e514996ce717c71de8f3bee76ee3af618dd1421a9f82d",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs": "e8a17186510fdd3e9ad2c705da52bdcfd2e933ef6b2dbfbda24babb94e1d6c79",
+    "tests/host/test_native_owner_group_custody.py": "8859271068338854033b46fe2e573bdd6689a8a20ddfa6fdd6cadcc570e4dfc3",
+    "tests/host/native_owner_closing_harness.rs.in": "d5d9742b209e938689fbcd4b5fc1b165547b87cb1ab9b2efd93bae9f79017aea",
+    "tests/host/test_native_owner_runtime_lifecycle.py": "4b1459c63151e0187c9866d13c1e6cc3171df2e24be88da07e8df7a9ae03b96d",
+    "tests/host/native_owner_wake_harness.rs.in": "aeac57b8b1a71e3153127eff35e685e451448275b411efd34caad781d54a7a10"
+  },
+  "raw_log_archived": true,
+  "raw_log_path": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-parent-closing-tests.log",
+  "raw_log_sha256": "a34898e992bf0d12e3ef124fc63997603c3b6f73830564bc4b2173ed924a9850",
+  "cargo_invoked": false,
+  "guest_invoked": false,
+  "scope": "Actual parallel drive/drive_context/wake/retire, actual one-way Custody and Scheduler. Actual retirement enters its outstanding-loan wait before the peer completion seam drops the real Context. Owner activation, VM outcomes, architectural entry and stop/ACK effects are explicit seams. No AArch64 guest or hardware ACK qualification."
+}

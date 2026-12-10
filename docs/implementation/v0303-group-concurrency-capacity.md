@@ -120,3 +120,95 @@ KernelMetadata 为 522,547 / 524,288 B，所选启动直接调用链为
 内至多 128 B 原始数据，不将上次异常 ELR 或栈字节自行解释为完整 backtrace。
 这些仍是新一轮 Actions 前的链接与宿主结果，后续以远端精确提交的实际
 Guest 结果继续判定。
+
+## 第二轮 Actions 与退出、复制和校验修复
+
+第二轮公开提交为 `c486ce3de453685d12f02146403ecee9e8440733`，tree 为
+`36ee48365fcf7e6f697c0ece37bc3978a11cd860`，与本地 `ca513c71` 内容相同。
+[push 运行](https://github.com/cyllor/CyxiaOS/actions/runs/48534758414) 与
+[PR 运行](https://github.com/cyllor/CyxiaOS/actions/runs/48534765006) 均已完成。
+development 四项、Linux process native、target SDK 以及 push/PR 两套
+Chromium foundation 均通过；这不能替代下表中失败的执行端测试。
+
+| 原生执行端 | push | PR |
+|---|---|---|
+| host-contracts | PASS | PASS |
+| JIT、线程、continuation、基础 fork、静态 provider | PASS | PASS |
+| runtime-parallel、runtime-fork-vm、jit-tombstone | FAIL | FAIL |
+| 动态 provider | 启动期 SECURE_DEGRADED，未发布 Linux | PASS |
+
+四个 push 失败的原始报告、串口、受保护报告、终止现场、精确 parallel ELF
+及完成的 job 状态均在[第二轮 Actions 证据](evidence/v0303-group-capacity-20261210/actions-c486ce3d/index.json)。
+相同提交的动态 provider 一次失败、一次通过仍保留为两个结果，没有归因为
+已证实的宿主问题，也没有提高启动门禁。
+
+### 终态父线程与晚到唤醒
+
+parallel 的 CPU3 软件终止现场由同一 artifact 的精确 ELF 解释：ELF SHA-256
+为 `7fe3bf16784b4cf5605ada88d2ea1e2b833b48adcf3eb13a0809a6fb51628fb2`，
+捕获的 SP 为 `0xffffffc040953600`。依据 `fatal` / `stop_failed` 各自保存
+16 字节的实际序言，样本 `SP+16` 的 LR 对应 `Group::wake` 中
+`0xffffffc04049eefc` 的 fatal 调用。该定位使用精确保存布局，不把软件 ELR
+或未经解释的整段栈字节当成完整 backtrace。
+
+父 Linux 此时已经报告终态，原 custody 却到 `parallel::retire` 才关闭。
+修复将父上下文三个终态返回位置统一为锁内 `Turn::complete`：在交出
+`Exited` 和结算调度 Dispatch 前关闭新借用。`wake` 取得同一元数据 guard
+后再次检查关闭状态，封住已经通过外层检查的晚到调用。child 自己退出不
+关闭整组；已在途的 child Context 仍须真实返回、捕获停止、写 ACK 和归还。
+父 retire 等待 outstanding 归零时不持元数据 guard，之后才清理资源。
+真实 production 方法与 Scheduler/Custody 的宿主交错测试覆盖这些边界。
+这处理退出期的二次 PANIC，不等于已经解释此前的状态 125。
+
+### fork / exec 的复制游标与预算边界
+
+fork-vm 的原始 D01 诊断为预留 `2,000,000 ns`、实际 `2,097,847 ns`，
+随后保守关闭；现场尚无 child EL0 进入。修复把同一原请求拆为三个明确阶段：
+建立私有 FD/Context 后让出；首次进入 `Copying`、保留真实停止义务后让出；
+后续每轮固定页面复制最多检查两页。只读或未映射页也消耗检查额度，失败页
+不提交游标，成功页只提交一次。预算、池大小和提前准入规则均未扩大。
+
+源码复核同时发现，原复制循环把注册作用域返回的 `Retained` 也当成只读页
+跳过。页分类现在在注册作用域内部产生布尔结果，作用域外层错误原样保留
+请求和当前位置。相同规则也用于受限的同映像 exec，防止授权暂不可用时
+漏掉应复制的页面。此变更没有扩展任意映像 exec 或动态运行时接纳范围。
+
+宿主测试只能证明请求、FD、Context 和游标的保管及工作量边界；没有将超出
+的 `97,847 ns` 精确归因于某一个函数，也不据此宣称新的 Guest 已满足 2 ms。
+
+### 页表校验工作量
+
+jit-tombstone 首次 BeginWrite 的 stage 4 报告 `Auth(-13)`；该操作记录的
+耗时为 `2,185,904 ns`，进入时剩余 deadline 为 `1,095,891 ns`。
+`with_metadata` 的 deadline 拒绝返回 `Again`，而 `Auth` 可来自 owner 授权、
+epoch 或当前激活 owner；因此不能直接把这条 Auth 当成 deadline 错误。
+`validate_leaves` 到页表只读路径未发现修改 owner Activation 的操作；其
+准确来源仍需后续 Guest 证据。
+
+一个独立、确定的低效路径已经移除：旧 `validate_tree` 对每个空 root/middle
+槽反复查找完整稀疏节点数组。新实现先逐个登记节点执行原来的精确 key、
+parent、Frame handle、描述符和 RO alias 检查，再比较 root 以及每个 middle
+各自的非零链接数量。已认证的登记键是实际链接的子集，逐父表基数相等才能
+通过，不能用不同父表之间的链接总数相互抵消。
+
+实际 Tables/Ledger 差分用例中，空树 find 调用为 `256 -> 0`，三 middle、
+四 leaf 树为 `1,792 -> 11`。旧实现的两个查找次数负对照如期失败，损坏树
+拒绝对照仍通过。优化保留接受/拒绝集合，不保证一棵树有多种损坏时首个
+错误类型的顺序相同，也没有新增全局 frame 唯一性或完整 frame 代际认证。
+这些是算法和宿主结果，最新源码的 Guest 判定须另行记录。
+
+### 第二轮修复的发布前检查
+
+最终源码重绑后，Chromium 绑定、容量与 SDK 检查 190 项通过。Group 退出保管
+为 2 Python / 10 Rust 通过；fork/exec 分段及原 caller custody 为
+2 Python / 17 Rust 通过，六个逐项撤回修复的对照都检测到预期错误；页表
+校验为 3 Python / 73 Rust 通过，旧算法另有两个查找次数对照按预期失败。
+每份回执分别保留源摘要、实际执行的方法和测试替身边界。
+
+最终组合 v8 AArch64 release 编译、链接成功，ELF SHA-256 为
+`ba7a60a50446cbf693518e037ec7158d01e5063528f404d987bb890ad12b6392`。
+KernelMetadata 实测仍为 `522,547 / 524,288 B`，VM 计量为 `397,001 B`；
+所选启动直接调用链仍为 `132,928 / 262,144 B`。这不是完整中断/回调栈证明。
+构建前后源码和 catalog 输入摘要相同；格式和 diff 空白检查通过。
+完整记录见第二轮证据索引的 `local-fixes` 部分。上述结果只覆盖组件宿主
+检查与构建，新提交的原生执行和正常 Chromium 状态仍须分别判定。

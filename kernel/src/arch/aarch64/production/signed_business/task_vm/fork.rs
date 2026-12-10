@@ -485,7 +485,10 @@ impl Vm {
         snapshot.planned_pages = pages;
         snapshot.virtual_pages = virtual_pages;
         snapshot.phase = Phase::Copying;
-        Ok(true)
+        // This turn completed snapshot validation and retained the execution
+        // stop. Yield before copying fixed image/stack pages; the same request
+        // observes Copying above on its next charged owner turn.
+        Ok(false)
     }
 
     pub(in super::super) fn fork_copy_step(&mut self, request: u64) -> Result<bool, Errno> {
