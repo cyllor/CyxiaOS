@@ -73,9 +73,11 @@ clear_child_tid/futex/FD/pipe/native request 等责任均结束后复用。每�
 boot-local TID；预留最多 32 个生命周期，耗尽后返回 EAGAIN，不回绕。旧 D02
 创建收据保留。独立进程不能借用此线程槽复用路径。
 
-调度器锁忙时，首次尚未受理的创建仍可返回 EAGAIN；已经存在 pending、admission
-或 receipt 的请求继续返回 Retained，保留原 request/digest/actor 和票据。
-一次重试没有新增效果，不代表此前已经受理的效果已经终结。
+调度器锁忙时，已经构造的 private child，以及已有 pending、admission 或 receipt
+的请求都返回 Retained，保留原 request/digest/actor、描述符与上下文。尚未取得
+D02 票据的 private child 不伪造票据，也不能运行；后续收费调度轮次取得锁后才
+继续实际准入。只有不存在这些保管责任时，锁忙才可作为无效果 EAGAIN 返回。
+真实 D02 拒绝、授权撤销和永久预算错误仍按原规则终结并清理资源。
 
 D02 已签发 Started 票据后，调度器 `prepare_admission` 的 Deferred 结果继续保留
 该票据并等待实际可用额度；只有明确永久拒绝才记录 NoEffect。旧线程本窗口已

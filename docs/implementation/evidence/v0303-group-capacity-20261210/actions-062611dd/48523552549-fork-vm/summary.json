@@ -1,0 +1,236 @@
+{
+  "schema_version": 1,
+  "status": "FAIL",
+  "proof_class": "RUNTIME_QEMU",
+  "case": "runtime-fork-vm",
+  "feature": "v0303-native-fork-vm-trial",
+  "guest_execution": true,
+  "production_acceptance": false,
+  "browser_execution": "NOT_RUN",
+  "native_ready": false,
+  "formal_gate_status_changed": false,
+  "commands": [
+    {
+      "label": "prepare",
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_owner_native_ci.py",
+        "prepare",
+        "--case",
+        "runtime-fork-vm",
+        "--output",
+        "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/fixture",
+        "--clang",
+        "/home/runner/work/_temp/native-owner-clang/bin/clang",
+        "--rustc",
+        "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "unsigned-build",
+      "argv": [
+        "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-native-fork-vm-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "sign-lifecycle",
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/runner/work/CyxiaOS/CyxiaOS/tools/v0303_linux_process_fixture.py",
+        "sign-lifecycle",
+        "--fixture",
+        "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/fixture",
+        "--message",
+        "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-f6e29d774b524329/out/startup-catalog/lifecycle-packages-to-sign.bin"
+      ],
+      "timeout_seconds": 60,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "signed-build",
+      "argv": [
+        "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-native-fork-vm-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0
+    },
+    {
+      "label": "guest",
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_owner_native_ci.py",
+        "guest",
+        "--case",
+        "runtime-fork-vm",
+        "--qemu",
+        "/home/runner/work/_temp/native-owner-qemu/build/qemu-system-aarch64",
+        "--kernel",
+        "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/kernel.elf",
+        "--fixture",
+        "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/fixture",
+        "--output",
+        "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/guest",
+        "--timeout",
+        "60"
+      ],
+      "timeout_seconds": 120,
+      "status": "COMPLETED",
+      "returncode": 1
+    }
+  ],
+  "source_commit": "062611dd383a933006eb44dd4257f306aba9d2dc",
+  "source_tree": "0c02f4e670d893cba9be2772bd2f91a9f7d72472",
+  "source_manifest_sha256": "44dcc63dddf8d333b743d1b4557000a418ee7ac05863d443f38416e5ef310b47",
+  "tools": {
+    "rustc": {
+      "path": "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+      "sha256": "bff349e72704ff70bc08a234a3847338e797065bbedde5e556808bc87b7bf7c6",
+      "version": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.95.0\nLLVM version: 22.1.2\n"
+    },
+    "cargo": {
+      "path": "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+      "sha256": "841072d1d92f9e841d9ba5b0814182a0adf064acf4527cd120967b7bc49dcb66",
+      "version": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)\n"
+    },
+    "clang": {
+      "path": "/home/runner/work/_temp/native-owner-clang/bin/clang",
+      "sha256": "39b2e8892e0dccc9618a2d5fc21d912a86917111078fb30cd024098896f670d8",
+      "version": "clang version 24.0.0git (https://chromium.googlesource.com/a/external/github.com/llvm/llvm-project e063be79adf127cce301fe5948273102a33012b6)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /home/runner/work/_temp/native-owner-clang/bin\n"
+    },
+    "qemu": {
+      "path": "/home/runner/work/_temp/native-owner-qemu/build/qemu-system-aarch64",
+      "sha256": "c4eb9b89bc85fc97cf6dce1317e222d6a6d070cd6ba6a02f1ab0498b0fb1e4c2",
+      "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+    }
+  },
+  "qemu_source": {
+    "upstream": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+    "patches": {
+      "cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+      "cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa"
+    },
+    "changed_source_sha256": {
+      "accel/tcg/cpu-exec.c": "d49ac54fba75a2ee3fe58792e8bbcd0e4ca8ada5775d5facbccdfcb9bc990b2b",
+      "cpu-common.c": "5a309695dd5c559b93ce7cf13171b3bdfc4b526092b42e49bbbcabeee22fdf13",
+      "include/hw/core/cpu.h": "4696335a01617de2504f2ab09dd10dc8c86ec854fecf244aa24e31469d60ced1",
+      "target/arm/cpregs-pmu.c": "f09a95b22f4b67e0d22bffa2523b3055cabe8d2bf943cfb313e5d4fc16364556",
+      "target/arm/cpregs.h": "a51086547c76fad3a8eb994a0c150fd5f94a9b2ac658d863961400e254bdbae8",
+      "target/arm/helper.c": "5a986c8c37aaa41eb11d66dce3f79dc2423264ac59bc58a1474fd0c6e238ffdb",
+      "target/arm/tcg/op_helper.c": "a10f03c10a05658244cee19ea305aafc3a0ef700d3b27ce26d0785d1967cd8db"
+    },
+    "binary_sha256": "c4eb9b89bc85fc97cf6dce1317e222d6a6d070cd6ba6a02f1ab0498b0fb1e4c2"
+  },
+  "builds": {
+    "unsigned": {
+      "executable": "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+      "message": "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-f6e29d774b524329/out/startup-catalog/lifecycle-packages-to-sign.bin",
+      "package_id": "path+file:///home/runner/work/CyxiaOS/CyxiaOS/kernel#cyxia-kernel@0.1.0",
+      "cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-vm-trial",
+        "v0303-group-parallel-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-fork-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-vm-table-trial"
+      ],
+      "elf_sha256": "3024d42b0a5eec5f2941715430084b9fbfa08930c387a53d6757514c5d1f7b08",
+      "message_sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    },
+    "signed": {
+      "executable": "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+      "message": "/home/runner/work/_temp/native-owner-target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-f6e29d774b524329/out/startup-catalog/lifecycle-packages-to-sign.bin",
+      "package_id": "path+file:///home/runner/work/CyxiaOS/CyxiaOS/kernel#cyxia-kernel@0.1.0",
+      "cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-vm-trial",
+        "v0303-group-parallel-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-fork-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-vm-table-trial"
+      ],
+      "elf_sha256": "99ea9b2232b2b118ec2341645c98180a3707604ed95d59233c430e55e0e56732",
+      "message_sha256": "5cba39696d1277b114298197c0d64ab142b4dfe11d40146dad310ae059de0dcc"
+    }
+  },
+  "error": "guest failed; see retained command logs",
+  "guest_result_status": "FAIL",
+  "run_sha256": "0c1a79c43ebd779ed4ee1d6cfa38e05733d6279e40478a70b98ab8b196a2a81c",
+  "native_observations": {
+    "runtime_admission_last_error": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+    }
+  },
+  "native_observation_capture_errors": {},
+  "guest_error": "protected Linux process did not retire before the capture deadline"
+}

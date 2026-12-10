@@ -3,6 +3,8 @@
 Scheduler removal, D02 exit, ABI registration and the endpoint reset are seams
 here; the native continuation fixture proves their real integrated ordering.
 No host result is a target execution or simultaneous-context capacity claim.
+Wake regressions use the actual current Scheduler and production wake methods;
+the lock, clock, VM completion and POSIX resource probes are explicit seams.
 """
 import os
 from pathlib import Path
@@ -12,7 +14,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_chromium_native_vm import block, ROOT
+from test_chromium_native_vm import block, declaration, ROOT
 
 RUNTIME = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs"
 SERVICES = RUNTIME.parent.parent / "task_services.rs"
@@ -27,6 +29,64 @@ def source():
     # Only visibility changes for this one-level standalone harness; method
     # bodies and their guard/order remain byte-for-byte production text.
     return HARNESS.replace("// ACTUAL_METHODS", methods.replace("pub(super)", "pub"))
+
+
+def clone_source():
+    runtime = RUNTIME.read_text()
+    context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
+    constants = ("CLONE_VM", "CLONE_FS", "CLONE_FILES", "CLONE_SIGHAND", "CLONE_THREAD",
+                 "CLONE_SYSVSEM", "CLONE_SETTLS", "CLONE_PARENT_SETTID",
+                 "CLONE_CHILD_CLEARTID", "CLONE_CHILD_SETTID", "THREAD_REQUIRED", "THREAD_OPTIONAL")
+    template = Path(__file__).with_name("native_owner_clone_harness.rs.in").read_text()
+    replacements = {
+        "// ACTUAL_CLONE_CONSTANTS": "\n".join(declaration(runtime, name) for name in constants),
+        "// ACTUAL_USER_CONTEXT": block(context, "pub struct Context {", True)
+            + "\n" + block(context, "impl Context {"),
+        "// ACTUAL_CLONE_CONTEXT": block(runtime, "fn clone_context("),
+        "// ACTUAL_CLONE_METHOD": block(runtime, "fn runtime_clone("),
+        "// ACTUAL_DISCONNECT": block(SERVICES.read_text(), "fn disconnect_child("),
+    }
+    for marker, actual in replacements.items():
+        template = template.replace(marker, actual)
+    return template
+
+
+def wake_source():
+    runtime, services = RUNTIME.read_text(), SERVICES.read_text()
+    native_owner = (RUNTIME.parent / "native_owner.rs").read_text()
+    tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
+    scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
+    business = (SERVICES.parent.parent / "signed_business.rs").read_text()
+    template = Path(__file__).with_name("native_owner_wake_harness.rs.in").read_text()
+    replacements = {
+        "// ACTUAL_WINDOW": declaration((ROOT / "crates/contracts/src/resource.rs").read_text(),
+                                        "CPU_ACCOUNTING_WINDOW_NS"),
+        "// ACTUAL_DOMAIN_TYPES": (ROOT / "crates/prototype/src/domains/types.rs").read_text(),
+        "// ACTUAL_SCHEDULER_SUPPORT": "\n".join(declaration(tasks, name) for name in
+            ("MAX_GROUPS", "MAX_THREADS", "UNSET", "EMPTY_KEY")) + "\n" + block(tasks, "fn valid_key("),
+        "// ACTUAL_SCHEDULER": scheduler.split("#[cfg(test)]\nmod tests {", 1)[0],
+        "// ACTUAL_THREAD": declaration((ROOT / "crates/kernel-core/src/control_plane/cpu0_v0199.rs").read_text(),
+                                       "BUSINESS_THREAD_ID_BASE")
+            + "\n" + block(business, "fn thread("),
+        "// ACTUAL_CONTEXT": block(context, "pub struct Context {", True)
+            + "\n" + block(context, "impl Context {"),
+        "// ACTUAL_NATIVE_PENDING": "\n".join(block(native_owner, item) for item in
+            ("struct Pending {", "pub(super) struct State {", "impl State {")),
+        "// ACTUAL_RECORDS": "\n".join((block(runtime, "enum Mode {", True),
+            block(runtime, "enum Wait {", True), block(services, "struct Join {", True),
+            block(services, "struct ChildReceipt {", True))),
+        "// ACTUAL_METHODS": "\n".join((block(services, "fn wake_retained("),
+            block(services, "pub(super) fn wake("), block(services, "pub(super) fn child_key("),
+            block(services, "pub(super) fn has_child("),
+            block(runtime, "pub(super) fn runtime_wake("),
+            block(native_owner, "pub(super) fn native_owner_pending("))).replace("pub(super)", "pub"),
+        "// ACTUAL_LINUX_PENDING": block((RUNTIME.parent / "linux_process.rs").read_text(),
+                                        "pub(super) fn pending(").replace("pub(super)", "pub"),
+    }
+    for marker, actual in replacements.items():
+        template = template.replace(marker, actual)
+    return template
 
 
 HARNESS = r'''
@@ -162,6 +222,44 @@ fn missing_scheduler_terminal_cannot_mint_a_retirement_ticket(){
 
 
 class NativeRuntimeLifecycleTests(unittest.TestCase):
+    def test_actual_wake_waits_for_exact_dispatch_settlement(self):
+        rustc = os.environ.get("RUSTC", "rustc")
+        with tempfile.TemporaryDirectory(prefix="cyx-native-wake-") as directory:
+            path, binary = Path(directory) / "wake.rs", Path(directory) / "wake"
+            path.write_text(wake_source())
+            compiled = subprocess.run([
+                rustc, "--edition=2024", "--test", str(path), "-o", str(binary),
+                "--cfg", 'feature="v0303-native-owner-trial"',
+                "--cfg", 'feature="v0303-linux-process-trial"',
+            ], text=True, capture_output=True, timeout=60)
+            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+            ran = subprocess.run([str(binary), "--test-threads=1"], text=True,
+                                 capture_output=True, timeout=30)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+            self.assertIn("8 passed", ran.stdout)
+
+    def test_actual_clone_discharges_only_an_admitted_unused_root(self):
+        rustc = os.environ.get("RUSTC", "rustc")
+        actual = clone_source()
+        profiles = (
+            ("parallel", ("v0303-group-parallel-trial",), 6),
+            ("legacy", (), 2),
+            ("fork-vm", ("v0303-group-parallel-trial", "v0303-native-fork-vm-trial"), 2),
+        )
+        for name, features, passed in profiles:
+            with self.subTest(profile=name), tempfile.TemporaryDirectory(prefix="cyx-native-clone-") as directory:
+                path, binary = Path(directory) / "clone.rs", Path(directory) / "clone"
+                path.write_text(actual)
+                command = [rustc, "--edition=2024", "--test", str(path), "-o", str(binary)]
+                for feature in features:
+                    command.extend(("--cfg", f'feature="{feature}"'))
+                compiled = subprocess.run(command, text=True, capture_output=True, timeout=60)
+                self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+                ran = subprocess.run([str(binary), "--test-threads=1"], text=True,
+                                     capture_output=True, timeout=30)
+                self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+                self.assertIn(f"{passed} passed", ran.stdout)
+
     def test_actual_lifecycle_methods(self):
         rustc = os.environ.get("RUSTC", "rustc")
         with tempfile.TemporaryDirectory(prefix="cyx-native-lifecycle-") as directory:

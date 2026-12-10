@@ -1,0 +1,144 @@
+{
+  "case": "combined_after",
+  "elf": "/workspace/scratch/a1c55827eee0/capacity-validation/in-place-combined.elf",
+  "elf_sha256": "4e8d70c915bccc6f6b89776844d4d0e871b9cc980341d26203d4ba9721897e20",
+  "elf_bytes": 2629376,
+  "stack_bytes": 262144,
+  "stack_symbols": {
+    "__stack_base": "0xffffffc040a03000",
+    "__stack_top": "0xffffffc040a43000"
+  },
+  "functions": {
+    "prepare_native_runtime": {
+      "address": "0xffffffc0404788d8",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::native_runtime::prepare::h8be94a0d1a187dca",
+      "frame_bytes": 1888,
+      "direct_calls": []
+    },
+    "prepare_vm_in_place": {
+      "address": "0xffffffc040489448",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::Vm::prepare_in_place::h3237c01f85741e36",
+      "frame_bytes": 64384,
+      "direct_calls": []
+    },
+    "prepare_tables": {
+      "address": "0xffffffc0404a428c",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::vm::tables::Tables::prepare::hc7393681fcb3cc67",
+      "frame_bytes": 416,
+      "direct_calls": []
+    },
+    "prepare_group": {
+      "address": "0xffffffc0404ab774",
+      "symbol": "cyxia_kernel::smp::production::signed_business::task_services::prepare::hf3ecd345fcc54d36",
+      "frame_bytes": 5664,
+      "direct_calls": [
+        {
+          "at": "0xffffffc0404abe50",
+          "target": "prepare_vm_in_place"
+        },
+        {
+          "at": "0xffffffc0404abed8",
+          "target": "prepare_native_runtime"
+        }
+      ]
+    },
+    "prepare_business": {
+      "address": "0xffffffc0404b976c",
+      "symbol": "cyxia_kernel::smp::production::signed_resident::prepare_business::h8b07375c63f6c7fc",
+      "frame_bytes": 2896,
+      "direct_calls": [
+        {
+          "at": "0xffffffc0404b9e10",
+          "target": "prepare_group"
+        }
+      ]
+    },
+    "resident_run": {
+      "address": "0xffffffc0404bc6fc",
+      "symbol": "cyxia_kernel::smp::production::signed_resident::run::h023368ce5d95a6e8",
+      "frame_bytes": 59984,
+      "direct_calls": [
+        {
+          "at": "0xffffffc0404bfc7c",
+          "target": "prepare_business"
+        }
+      ]
+    }
+  },
+  "paths": [
+    {
+      "path": [
+        "resident_run"
+      ],
+      "bytes": 59984
+    },
+    {
+      "path": [
+        "resident_run",
+        "prepare_business"
+      ],
+      "bytes": 62880
+    },
+    {
+      "path": [
+        "resident_run",
+        "prepare_business",
+        "prepare_group"
+      ],
+      "bytes": 68544
+    },
+    {
+      "path": [
+        "resident_run",
+        "prepare_business",
+        "prepare_group",
+        "prepare_vm_in_place"
+      ],
+      "bytes": 132928
+    },
+    {
+      "path": [
+        "resident_run",
+        "prepare_business",
+        "prepare_group",
+        "prepare_native_runtime"
+      ],
+      "bytes": 70432
+    }
+  ],
+  "largest_selected_path": {
+    "path": [
+      "resident_run",
+      "prepare_business",
+      "prepare_group",
+      "prepare_vm_in_place"
+    ],
+    "bytes": 132928
+  },
+  "observations": {
+    "V0303_KERNEL_METADATA_REPORT": [
+      4853007162367295793,
+      1,
+      522547,
+      524288
+    ],
+    "V0303_VM_CAPACITY_REPORT": [
+      4853007201155105104,
+      2,
+      8,
+      2048,
+      64,
+      128,
+      32,
+      76160,
+      245760,
+      1408,
+      458752,
+      118,
+      73673
+    ]
+  },
+  "scope": "selected actual linked direct call chain, not a complete interrupt/callback stack proof",
+  "objdump_sha256": "704eeba54610e956505b9b57275457c72b1700485616d27ef1ca4ab7df54c316",
+  "decoder_sha256": "ea8203f29ad272c8841743a787d898395e24aab349f8dbbc6fce420c422a9362"
+}

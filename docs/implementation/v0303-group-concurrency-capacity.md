@@ -37,7 +37,7 @@ owner_context 的注册槽不再存一个唯一执行 CPU，而是记录当前�
 
 `test_native_owner_parallel_ci.py` 只是判定器的负向校验：它拒绝单 CPU 回执、无真实重叠、残留借用、错误发布 ACK 和被截断的报告。`test_native_owner_group_custody.py` 使用真实宿主线程执行生产保管门，验证互斥元数据访问与独立 Context；它不证明真实 SGI、TLB 或 EL0 行为。
 
-## 最终本地验证（代码提交 `1bd64458`）
+## 首轮候选本地验证（代码提交 `1bd64458`）
 
 完整代码提交为 `1bd644581ad910f63970d27b392cfc2fcab2fa71`。以下测试和构建开始、结束时工作树均为干净状态；95 项宿主测试前后 3,286 个源输入的聚合 SHA-256 均为 `8cb5b04be652a21d7f074582eab70919955b04e6a92de0dfa38c23dad2ffeaf4`。
 
@@ -47,7 +47,7 @@ owner_context 的注册槽不再存一个唯一执行 CPU，而是记录当前�
 | Signed fork AArch64 release | 编译、链接 PASS；metadata 519,363 / 524,288 B | ELF `7054e01cfc6d5844ce40bdb0bf4904ca598abb8d93b134e2f815d23738e9991c` |
 | VM + parallel + fork + JIT retirement 组合 release | 编译、链接 PASS；metadata 523,155 / 524,288 B | ELF `24cc6d266b2cffc4325633a4d67bcb92284e1bb3a8fa960f0e776a36994c8003` |
 | Formatting / diff whitespace | PASS | 未更改测试判定或门禁预算 |
-| 最终代码提交的 Guest / Actions | NOT_RUN | 早期本地 Guest 启动失败仍保留，不能移作最终提交通过证据 |
+| 当时该代码提交的 Guest / Actions | NOT_RUN | 此表封存发布前的本地验证；发布后的实际结果见下文 |
 | 正常 Chromium / content_shell | NOT_RUN | 本轮有限候选不能关闭此项 |
 
 日志、构建身份、实测布局和旧失败均见[证据索引](evidence/v0303-group-capacity-20261210/index.json)。原始日志采用无损 gzip 保存。一次完整宿主复核曾因本地构建缓存耗尽磁盘而出错，保留为 `environment-no-space-failure`；清理本轮可重建缓存并复用既有目标目录后，在同一干净提交上完成上述 95 项全部通过的复核。该环境错误没有被标记为源码测试通过。
@@ -67,12 +67,56 @@ owner_context 的注册槽不再存一个唯一执行 CPU，而是记录当前�
 | `owner_context` / `fixed_tables` | 注册限启动 staging；固定 child backing / ASID | 运行期注册、停止、精确 ACK、注销与安全复用 |
 | `TableBudget<2>` | 固定父子账户；每个根的固定表成本必须计入 128 页总账 | 按真实 subject 登记、仍受组总额限制的页表账户 |
 | sparse 页面 | 父 2,048 页、fork child 256 页 | fork 准入必须以 child 实际存储为限；不能宣称可复制整个 8 MiB 父 VM |
-| `OpenDescriptions` | 存储 64；实际 `max_fds * 2` 准入目前最高 32 | 区分每进程 FD、全局 OFD、在途引用和 backend 关闭义务 |
+| `OpenDescriptions` | 存储与当前最大准入均为 32；全局 epoll 8、每 owner 2 | 区分每进程 FD、全局 OFD、在途引用和 backend 关闭义务 |
 
-已测组合内核的 KernelMetadata 为 523,155 / 524,288 字节，余 1,133 字节；仅一份 fork snapshot 已占 73,673 字节。下一阶段先将 sparse 元数据改为有预算、有代际、可回收的共享池，并以索引与续行游标控制扫描成本；随后拆开进程、线程、地址空间表以及运行期注册和复用。首个结构验收应包含三个同时存活的独立地址空间、child 再创建 child，以及退出后以新代际重复创建。通用 fork/COW 与 Chromium 进程树的容量验收依赖这些结构完成。
+首轮 Actions 后的组合链接实测 KernelMetadata 为 522,547 / 524,288 字节，余 1,741 字节；仅一份 fork snapshot 已占 73,673 字节。下一阶段先将 sparse 元数据改为有预算、有代际、可回收的共享池，并以索引与续行游标控制扫描成本；随后拆开进程、线程、地址空间表以及运行期注册和复用。首个结构验收应包含三个同时存活的独立地址空间、child 再创建 child，以及退出后以新代际重复创建。通用 fork/COW 与 Chromium 进程树的容量验收依赖这些结构完成。
 
 收尾另修复两项确定阻断：父根页表清理重新取得短 owner Activation；fault 已拥有停止门时，尚未获 VM 接受而排队的 Linux 请求不能阻止原 fault 继续。实际 owner 与 Group/VM 宿主回归均包含移除修复的负向变异，分别检测失去授权和两个请求互等。已经接受的 Linux VM 请求仍由 `pending_vm_stop` 排斥 fault，未放松停止门的归属规则。
 
 容量候选的父进程带 live child 退出也已接入按调度轮次续行：保留父退出 Context、状态码和原请求，由 child 在自己的真实返回或后续 prepare 中处理退出，父进程等待真实 child terminal receipt 后才继续自身 VM 退休及 LinuxExit。父线程单独 `exit(93)` 且仍有共享线程时保持原有等待语义。这保留了当前候选的受控父子共同生命周期，不构成通用孤儿进程收养规则。强制 epoch 关闭与恢复 finalizer 的完整收费/WCET 证明仍待补足。
 
 因此，这些候选不能关闭正常 Chromium/content_shell、完整 V8、完整 fork/COW 或正式 BrowserProfile 验收项。默认 profile、原生 syscall/wire schema、冻结资源行和正式 NOT_RUN 状态保持各自的原有依据；当前增量的可用范围必须以所选 feature、签名输入、实际构建和对应运行证据共同确定。
+
+## 首轮 Actions 与修复
+
+公开候选提交为 `062611dd383a933006eb44dd4257f306aba9d2dc`，tree 为
+`0c02f4e670d893cba9be2772bd2f91a9f7d72472`，与本地 `75119320` 内容相同。
+[Draft PR #298](https://github.com/cyllor/CyxiaOS/pull/298) 的首轮
+[push 运行](https://github.com/cyllor/CyxiaOS/actions/runs/48523552549) 和
+[PR 运行](https://github.com/cyllor/CyxiaOS/actions/runs/48523644907) 都保留原结果。
+JIT、线程和运行时延续在两次运行通过；基础 fork 一次通过、另一次失败，不能
+把单次成功表述为稳定通过。动态 provider 在 PR 运行真实执行通过；push 的两项
+provider 则在下载锁定源代码时遇到 HTTP 503，没有执行 Guest。
+
+实际失败与对应修复如下：
+
+| 观测 | 修复及验证范围 |
+|---|---|
+| 两套扩容 Guest 在 Linux 发布前由 CPU0 PANIC_STOP | 精确 CI ELF 证明 Group/VM 按值构造超过固定启动栈；改为原位初始化。链接后的选定调用链降至 132,928 B，仍需新源码 Guest 验证 |
+| 五个 epoll 跨 owner 图用例因全局槽仅 2 而 Mfile | OFD 存储与已存在的实际准入 32 对齐，将全局 epoll 恢复到 8；完整 POSIX 库测试 348 / 346 全部通过，联合 metadata 实测降低 608 B |
+| PR 运行的 parallel、fork、provider 都记录 scheduler_lock_unavailable / custody_mask 8 | 私有 child 已有资源时保留原 construction，锁竞争不销毁它；真实 D02/预算拒绝仍终结。实际 D02 与调度器回归覆盖重试、去重、不可提前运行及撤销授权 |
+| 跨核 wake 可发生在目标线程归还 Group 元数据之后、结算其 active Dispatch 之前 | 调度器此时合法返回 Busy，wake 保留原 pending、唤醒结果、睡眠或 join 义务，下轮再试；只有真正成功唤醒才清除睡眠或发布 join.ready，其余实际错误继续拒绝，不改变正在结算的 Dispatch |
+| 只启用 parallel 的线程仍带有绑定 CPU2 的未使用独立 child 根，CPU3 退出清理会违反其原权限 | 精确 Created 回执到达后、线程仍 BLOCKED 时，由父 CPU2 清理该根并保全新线程 Context；准入 Retained/Rejected 不清根，允许后续独立进程 fallback，重放不会再次清理。此项是单独源码确认的缺陷，不归因于尚未取得故障现场的 push PANIC |
+| push parallel 已有 CPU2/CPU3 真实重叠，随后 CPU3 PANIC_STOP | 不作成功判定。已有报告不能还原故障 PC；采集器追加既有异常 scratch 与终止记录，PANIC_STOP 立即判失败，等待下一次精确源码运行定位 |
+| Chromium 来源摘要漂移、默认容量常量解析失配 | 重绑真实来源并补纳四个新增子模块，默认 profile 仍为 revision 1；保留 9 CANDIDATE / 29 UNBOUND 及正式 NOT_RUN |
+| 旧 UART 日志末尾空行触发 diff 检查 | 原字节无损 gzip 保存，索引同时记录原始与压缩摘要；不删除失败证据 |
+
+原始失败报告、串口、受保护二进制和单独的本地修复验证见
+[首轮 Actions 证据](evidence/v0303-group-capacity-20261210/actions-062611dd/index.json)。
+这些记录明确区分历史 Guest 失败、源码修改后的宿主测试和链接检查，不构成
+最新源码的 Guest PASS，也不构成正常 Chromium 或完整动态运行时验收。
+
+本轮修复封存前，Chromium 绑定、容量与 SDK 相关 190 项检查通过；采集器及
+原生 CI 相关 101 项检查通过。实际 runtime 方法回归覆盖私有构造、准入拒绝、
+审计暂停、完整线程 Context 和退休顺序；新增 8 个实际 Scheduler 用例验证
+活动 Dispatch 的 Busy、精确结算、后续唤醒、sleep/join 义务及非 Busy 错误。
+上述宿主结果均保留各自输入身份和明确的硬件测试接口范围。
+
+最后组合链接的 ELF SHA-256 为
+`0e010dd04fc79da804273b69522040d3f12b42be85bcda54e79d654477b27d9c`；
+KernelMetadata 为 522,547 / 524,288 B，所选启动直接调用链为
+132,928 / 262,144 B，构建前后源码和签名 catalog 摘要一致。四个 CPU 的
+异常记录与正常 EL1 栈范围均依据此 ELF 验证。软件终止只采集同 CPU 正常栈
+内至多 128 B 原始数据，不将上次异常 ELR 或栈字节自行解释为完整 backtrace。
+这些仍是新一轮 Actions 前的链接与宿主结果，后续以远端精确提交的实际
+Guest 结果继续判定。

@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "kind": "AFFECTED_RUNTIME_HOST_REGRESSION",
+  "exit_code": 0,
+  "python_tests": 5,
+  "guest_execution": false,
+  "source_input_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "96e0a8580d63e2e62de7aa9b030c34550c56900b6a9ec59cffc27c5d5f8b3e3f",
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": "f93663bee9530eefb9f65c1dc74067aabfa93bac92382e1d46237ab031df6bbf",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": "2a3f9b693376657cc336475403dd9ddf26c8addce1a99ba059684e555f6a14cc",
+    "crates/arch-aarch64/src/user.rs": "2c06af2f3d2f36c45ca1b830e73be802dd54a48114e551772b74fc8e659ee2ef",
+    "tests/host/test_native_owner_admission.py": "77635f5633c0a3f37fce60af7c0ed0a988c4a2b0a09803b45cc09d888f1fa909",
+    "tests/host/test_native_owner_admission_state.py": "3ac0bd1ec0cf54861f25e363e236f723126ce39d1aa670dabf5edb54a5f01df7",
+    "tests/host/test_native_owner_runtime_lifecycle.py": "e14a263447cec7e98a80f3d978e469ac98eb05612fe95308151d3ac6536068d7",
+    "tests/host/native_owner_clone_harness.rs.in": "e928ce23c8c59be1bee341e040c4955cd1e4a4d599830f6ed73858d3cd886722",
+    "tests/host/test_native_owner_launch_custody.py": "ef69616f59d8921917f815f1c94e32cec17caf058e45a16adcf15aca3c2084d5"
+  },
+  "environment": {
+    "CARGO": "/workspace/scratch/9091a09814a8/toolchain/bin/cargo",
+    "RUSTC": "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+    "CARGO_TARGET_DIR": "/workspace/scratch/a1c55827eee0/runtime-target",
+    "CARGO_INCREMENTAL": "0"
+  },
+  "command": [
+    "python3",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.host.test_native_owner_admission",
+    "tests.host.test_native_owner_admission_state",
+    "tests.host.test_native_owner_runtime_lifecycle",
+    "tests.host.test_native_owner_launch_custody"
+  ],
+  "log_sha256": "3fc34df939068fcd74e9731623b1c533256f4ecf6cd0ed1fe70d0cc15a6fc9c5",
+  "qualification": "Host production-method and state-machine regression, with seams documented in each harness; not Guest execution. Earlier missing CARGO executable attempt is separately preserved as an environment error."
+}

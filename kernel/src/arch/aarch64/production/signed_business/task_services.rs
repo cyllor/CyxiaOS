@@ -491,10 +491,22 @@ pub(super) fn prepare(
         epoch,
     )
     .map_err(|_| Error::Denied)?;
-    let vm = vm::Vm::prepare(owner, grant, epoch).map_err(|_| Error::Denied)?;
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(not(feature = "v0303-browser-capacity-trial"))]
+    let mut vm = vm::Vm::prepare(owner, grant, epoch).map_err(|_| Error::Denied)?;
+    #[cfg(feature = "v0303-browser-capacity-trial")]
+    let group_storage = addr_of_mut!(GROUP).cast::<Group>();
+    #[cfg(feature = "v0303-browser-capacity-trial")]
     let vm = {
-        let mut vm = vm;
+        // SAFETY: CPU0 is the exclusive startup writer and GROUP is not
+        // published. Project only the uninitialized Vm field, without ever
+        // manufacturing a reference to the still uninitialized Group.
+        let storage = unsafe {
+            &mut *addr_of_mut!((*group_storage).vm).cast::<core::mem::MaybeUninit<vm::Vm>>()
+        };
+        vm::Vm::prepare_in_place(storage, owner, grant, epoch).map_err(|_| Error::Denied)?
+    };
+    #[cfg(feature = "v0303-linux-process-trial")]
+    {
         // Only this already-authenticated package is exposed as immutable
         // non-executable file bytes. Private writes allocate private copies.
         // These IDs and FD3/FD4 belong to this bounded fixture; they allocate
@@ -525,11 +537,19 @@ pub(super) fn prepare(
             vm.retire();
             return Err(Error::Denied);
         }
-        vm
-    };
+    }
     #[cfg(feature = "v0303-native-owner-trial")]
-    let runtime = native_runtime::prepare(grant.owner_runtime, owner)?;
+    let runtime = match native_runtime::prepare(grant.owner_runtime, owner) {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            // The VM already owns real frames, even though the Group has
+            // never been published. Discharge them before abandoning startup.
+            vm.retire();
+            return Err(error);
+        }
+    };
     // SAFETY: only CPU0 initializes GROUP before publishing the epoch.
+    #[cfg(not(feature = "v0303-browser-capacity-trial"))]
     unsafe {
         addr_of_mut!(GROUP).write(core::mem::MaybeUninit::new(Group {
             #[cfg(feature = "v0303-native-owner-trial")]
@@ -554,6 +574,32 @@ pub(super) fn prepare(
             #[cfg(feature = "v0303-native-owner-trial")]
             runtime,
         }));
+    }
+    #[cfg(feature = "v0303-browser-capacity-trial")]
+    // SAFETY: the Vm field is fully initialized above and no reference to the
+    // enclosing Group exists. Initialize every remaining field in the same
+    // charged static storage; publication follows the final write.
+    unsafe {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        addr_of_mut!((*group_storage).native_owner).write(native_owner::State::new());
+        addr_of_mut!((*group_storage).grant).write(grant);
+        addr_of_mut!((*group_storage).owner).write(owner);
+        addr_of_mut!((*group_storage).child).write(child);
+        addr_of_mut!((*group_storage).child_context).write(user::Context::empty());
+        addr_of_mut!((*group_storage).child_sleep).write(None);
+        addr_of_mut!((*group_storage).receipt).write(None);
+        addr_of_mut!((*group_storage).pending).write(None);
+        addr_of_mut!((*group_storage).last_spawn_id).write(0);
+        addr_of_mut!((*group_storage).join).write(None);
+        addr_of_mut!((*group_storage).registration).write(registration);
+        addr_of_mut!((*group_storage).owner_context).write(owner_context);
+        addr_of_mut!((*group_storage).foreground).write(None);
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        addr_of_mut!((*group_storage).parallel_faults).write([None; 2]);
+        #[cfg(feature = "v0303-linux-process-trial")]
+        addr_of_mut!((*group_storage).linux).write(linux);
+        #[cfg(feature = "v0303-native-owner-trial")]
+        addr_of_mut!((*group_storage).runtime).write(runtime);
     }
     GROUP_PREPARED.store(true, Ordering::Release);
     Ok(())
@@ -1088,34 +1134,38 @@ impl Group {
         }))
     }
 
+    /// Call only while a stored wait or continuation retains this wake intent.
+    /// A peer may still own an active dispatch that later settles Blocked. Busy
+    /// cannot change that dispatch or consume the retained wake; retry after
+    /// its real settlement. Missing/stale objects and other errors still fail.
+    fn wake_retained(&self, key: ObjectKey) -> bool {
+        match try_scheduler(|scheduler| scheduler.set_runnable(key, true, now_ns())) {
+            Some(Ok(())) => true,
+            None | Some(Err(cyxia_prototype::domains::Error::Busy)) => false,
+            Some(Err(_)) => fatal(BUSINESS_FAULT),
+        }
+    }
+
     pub(super) fn wake(&mut self) {
         #[cfg(feature = "v0303-native-owner-trial")]
         {
             self.runtime_wake();
             for (actor,key) in [(self.owner.actor,thread(GROUP_CPU,self.owner.actor.generation)),(self.child.actor,self.child_key())] {
                 if !self.native_owner_pending(actor) {continue;}
-                if let Some(result) = try_scheduler(|scheduler| scheduler.set_runnable(key, true, now_ns())) {
-                    result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                }
+                self.wake_retained(key);
             }
         }
         #[cfg(feature = "v0303-linux-process-trial")]
         if self.linux.pending() {
             let key = thread(GROUP_CPU, self.owner.actor.generation);
-            if let Some(result) =
-                try_scheduler(|scheduler| scheduler.set_runnable(key, true, now_ns()))
-            {
-                result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-            }
+            self.wake_retained(key);
             return;
         }
         let now = now_ns();
         let child = self.child_key();
         if self.child_sleep.is_some_and(|deadline| now >= deadline)
-            && let Some(result) =
-                try_scheduler(|scheduler| scheduler.set_runnable(child, true, now_ns()))
+            && self.wake_retained(child)
         {
-            result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             self.child_sleep = None;
         }
         let Some(wait) = self.join else { return };
@@ -1123,9 +1173,7 @@ impl Group {
             return;
         }
         let key = thread(GROUP_CPU, self.owner.actor.generation);
-        if let Some(result) = try_scheduler(|scheduler| scheduler.set_runnable(key, true, now_ns()))
-        {
-            result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        if self.wake_retained(key) {
             self.join = Some(Join {
                 ready: true,
                 ..wait

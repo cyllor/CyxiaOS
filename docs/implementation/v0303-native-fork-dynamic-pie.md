@@ -118,10 +118,12 @@ does not assume Rust `Option::None` has an all-zero representation and does
 not construct the aggregate snapshot on an EL1 stack.
 
 The selected `native-owner-metadata-v1` POSIX profile retains 16 descriptor
-slots per table and uses 64 shared OFD records, two epoll objects, and two
+slots per table and uses 32 shared OFD records, eight global epoll objects
+(two per owner), and two
 inotify objects. Other POSIX profiles retain their existing limits. Ordinary
 POSIX pipe buffers remain charged to kernel metadata; they are not moved into
-the frozen control/recovery IPC row. Actual AArch64 layout reports give:
+the frozen control/recovery IPC row. The initial implementation's historical
+AArch64 layout reports, before the OFD/epoll correction, gave:
 
 | Selected candidate | VM metadata | Global kernel metadata | Remaining global allowance |
 | --- | ---: | ---: | ---: |
@@ -131,6 +133,16 @@ the frozen control/recovery IPC row. Actual AArch64 layout reports give:
 Both include the entire 73,673-byte child snapshot and use the unchanged
 524,288-byte global limit. The narrow remaining margin is a measured admission
 bound, not an unqualified capacity target for Chromium.
+
+The first Actions run exposed five epoll graph failures and a startup stack
+overflow caused by by-value Group/VM construction. The OFD/epoll correction
+reduces actual OpenDescriptions storage by 608 bytes, and expanded startup
+now initializes the existing Group/VM storage in place. A new combined
+AArch64 linked snapshot measures 522,547 / 524,288 bytes (1,741 bytes remaining).
+The earlier table remains attached to its original configurations; it is not
+rewritten as a new fork-only measurement. Raw failures and separate local
+correction checks are retained in the
+[Actions triage index](evidence/v0303-group-capacity-20261210/actions-062611dd/index.json).
 
 ### Custody, execution, and retirement
 

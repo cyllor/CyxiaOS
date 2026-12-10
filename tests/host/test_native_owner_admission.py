@@ -100,8 +100,8 @@ fn setup()->(Group,d02::Request){
             child:Some(Child{actor:child,request:req.request_id,digest:req.digest,released:false}),pipes:Pipes{closed:0}}},req)
 }
 #[test]
-fn first_busy_turn_without_accepted_effect_is_eagain(){
-    let(mut g,req)=setup();
+fn busy_turn_without_private_or_d02_custody_is_eagain(){
+    let(mut g,req)=setup();g.runtime.child=None;
     assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Rejected(-11)));
     assert!(g.pending.is_none()&&g.runtime.admission.is_none()&&g.receipt.is_none());
     assert!(g.runtime.child.is_none()&&g.runtime.descriptors[1].is_none());
@@ -150,7 +150,8 @@ fn exact_completed_receipt_remains_idempotent_without_scheduler_access(){
 }
 #[test]
 fn unaccepted_cleanup_failure_keeps_private_resources_owned(){
-    let(mut g,req)=setup();g.runtime.descriptors[1].as_mut().unwrap().fail_close=true;
+    let(mut g,req)=setup();g.runtime.child=None;
+    g.runtime.descriptors[1].as_mut().unwrap().fail_close=true;
     let child=g.runtime.child;
     assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Retained));
     assert_eq!(g.runtime.child,child);assert!(g.runtime.descriptors[1].is_some());

@@ -5,10 +5,12 @@ The actual AArch64 executables and hardware-effect reports remain separate.
 """
 from copy import deepcopy
 from hashlib import sha256
+import json
 from pathlib import Path
 import struct
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -137,6 +139,61 @@ class NativeRunIdentityTests(unittest.TestCase):
             args[-1].update(changes)
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.check(*args)
+
+    def test_terminal_failure_cannot_be_reclassified_by_valid_reports_or_stop_acks(self):
+        args = list(self.data())
+        args[-1].update(terminal_failure={"marker": "PANIC_STOP", "phase": "final_capture"},
+                        terminal_observations={"stop": {"authoritative": False, "confirmed_mask": 15}})
+        with self.assertRaisesRegex(ValueError, "terminal failure cannot pass"):
+            self.check(*args)
+
+
+class NativeTerminalSummaryTests(unittest.TestCase):
+    def test_failure_receipt_preserves_terminal_observations_and_capture_errors(self):
+        # The early failure injects a synthetic receipt to exercise the real
+        # finally block without building or executing a kernel.
+        captured = {"status": "FAIL", "guest_execution": True, "error": "guest reported PANIC_STOP",
+            "terminal_failure": {"marker": "PANIC_STOP", "phase": "final_capture",
+                                 "validated_uart_frame": False},
+            "terminal_report_locations": {"cpu_2": {"pa": 0x40602190, "size": 56, "cpu": 2}},
+            "terminal_observations": {"cpu_2": {"authoritative": False, "state": 2,
+                                               "elr": 0x4020123C, "esr": 0x96000046}},
+            "terminal_observation_capture_errors": {"stop": "incomplete terminal stop evidence"},
+            "terminal_raw_evidence": {"cpu_2": {"file": "terminal-cpu-2.bin", "bytes": 56,
+                                                "sha256": "synthetic"}},
+            "terminal_failure_snapshot_error": "protected report capture unavailable",
+            "terminal_stack_bounds": {"cpu_2": {"cpu": 2, "va": 0xFFFF000040600000,
+                                                "pa": 0x40600000, "size": 65536}},
+            "terminal_stack_samples": {"cpu_2": {"authoritative": False, "bytes": 16,
+                "file": "terminal-stack-cpu-2.bin", "sha256": "synthetic",
+                "interpretation": "RAW_STACK_BYTES_NOT_A_BACKTRACE", "complete": True}},
+            "terminal_stack_capture_errors": {"cpu_3": "software stop SP outside normal stack"}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(case="jit", target_sdk=None, cxx_sources=None,
+                output=root / "output", target_dir=root / "target", expected_commit="a" * 40)
+
+            def fail_with_receipt():
+                guest = args.output / "guest"
+                guest.mkdir()
+                ci.build_ci.write_json(guest / "run.json", captured)
+                raise ValueError("synthetic guest failure")
+
+            with patch.object(ci.build_ci, "git", side_effect=lambda *argv:
+                    args.expected_commit if argv == ("rev-parse", "HEAD") else ""), \
+                    patch.object(ci, "source_inputs", side_effect=fail_with_receipt):
+                report = ci.run(args)
+            self.assertEqual(json.loads((args.output / "summary.json").read_text()), report)
+        for name, value in captured.items():
+            if name.startswith("terminal_"):
+                self.assertEqual(report[name], value)
+        self.assertEqual(report["guest_error"], captured["error"])
+        self.assertEqual(report["status"], "FAIL")
+        self.assertEqual(report["guest_result_status"], "FAIL")
+        self.assertTrue(report["guest_execution"])
+        self.assertEqual(report["browser_execution"], "NOT_RUN")
+        self.assertFalse(report["native_ready"])
+        self.assertFalse(report["formal_gate_status_changed"])
 
 
 class NativeRuntimeVerdictTests(unittest.TestCase):

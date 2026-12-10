@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "04097ba9c31fcea17108595439dc73baf5645f46ab34bb92f5d8cfaa32110c0d",
+          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "04097ba9c31fcea17108595439dc73baf5645f46ab34bb92f5d8cfaa32110c0d",
+          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "04097ba9c31fcea17108595439dc73baf5645f46ab34bb92f5d8cfaa32110c0d",
+          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "03c434366c628e8209fb0826739f922e89276c6d9d04ff4c10cd05da9da8a751",
+          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "03c434366c628e8209fb0826739f922e89276c6d9d04ff4c10cd05da9da8a751",
+          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "03c434366c628e8209fb0826739f922e89276c6d9d04ff4c10cd05da9da8a751",
+          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "04097ba9c31fcea17108595439dc73baf5645f46ab34bb92f5d8cfaa32110c0d",
+          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
           "locator": "v8.small_va"
         },
         {
@@ -390,21 +390,21 @@
         "accounting": "虚拟区间/稀疏行/收据分别有界；null 不表示无限；大预留不隐含立即物理提交",
         "native_runtime_status": "NOT_RUN"
       },
-      "derivation": "task_vm.rs REGION_SLOTS/RECEIPTS/MAX_PAGES 与 grant.vm_pages + sandbox_profiles current_backend + placement BrowserTrial256GiBV1（256 GiB/4096）。",
+      "derivation": "task_vm.rs REGION_SLOTS/RECEIPTS/MAX_PAGES 与 grant.vm_pages + sandbox_profiles current_backend + placement BrowserTrial256GiBV1（256 GiB/4096）。 PR298 后经 task_vm.rs CAPACITY_PROFILE 的默认分支追踪到 vm_capacity.rs bounded_trial_v1；本候选继续绑定 revision 1，独立 opt-in revision 2 不被继承。",
       "evidence_refs": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "3a874a20650030b9c1259c4f84af9446072ac05726c2231dfe283cde895ee2f9",
+          "sha256": "4177e3d03b31148283979f5be84bf5412506b4349767fe8bc54a7484e34babd5",
           "locator": "REGION_SLOTS/RECEIPTS/MAX_PAGES/VmLimits"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "03c434366c628e8209fb0826739f922e89276c6d9d04ff4c10cd05da9da8a751",
+          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
           "locator": "current_backend"
         },
         {
           "path": "crates/kernel-core/src/security/memory/virtual_ranges.rs",
-          "sha256": "28f3599128346e5aa35a4899bd6bd3a34d4997b4b7e59bd32c31c537c8848ad2"
+          "sha256": "ccb921c539fedde579477f08566df3fcd6969ae894c79e1ffea415df14835c98"
         },
         {
           "path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs",
@@ -414,10 +414,16 @@
           "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.virtual_ranges_and_mappings"
+        },
+        {
+          "path": "crates/kernel-core/src/security/memory/vm_capacity.rs",
+          "sha256": "db0ce010e11752f99a23dfdced7d44bb5fe5596d6671672efb804110ec651ea8",
+          "locator": "DeploymentProfile::bounded_trial_v1 (default revision 1)"
         }
       ],
       "caveats": [
-        "结构上限非实测占用；浏览器进程类完整 VMA/映射上限未定（WP-04/06）；trial 需 opt-in feature，默认闭包不变。"
+        "结构上限非实测占用；浏览器进程类完整 VMA/映射上限未定（WP-04/06）；trial 需 opt-in feature，默认闭包不变。",
+        "PR298 的扩容、并行 Group、eager fork 与 JIT tombstone 均为独立 opt-in；其构建或运行结果不扩展本候选的数值、分母或 NOT_RUN 状态。"
       ]
     },
     "budget.physical_commit_and_metadata": {
@@ -439,11 +445,11 @@
         "shared_page_rule": "共享物理页 FrameMeta 单次计账；引用与权限分账",
         "native_runtime_status": "NOT_RUN"
       },
-      "derivation": "task_vm.rs VmLimits/TableBudget 构造 + profile.rs PAGE_TABLE_PAGES_PER_GROUP=128（owner 123/child 5，fixed 5）+ PR285 已有 VM_METADATA_LIMIT_BYTES=64 KiB；本次集成仅同步候选记录，不扩大运行时上限。",
+      "derivation": "task_vm.rs VmLimits/TableBudget 构造 + profile.rs PAGE_TABLE_PAGES_PER_GROUP=128（owner 123/child 5，fixed 5）+ PR285 已有 VM_METADATA_LIMIT_BYTES=64 KiB；本次集成仅同步候选记录，不扩大运行时上限。 PR298 后经 task_vm.rs CAPACITY_PROFILE 的默认分支追踪到 vm_capacity.rs bounded_trial_v1；本候选继续绑定 revision 1，独立 opt-in revision 2 不被继承。",
       "evidence_refs": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "3a874a20650030b9c1259c4f84af9446072ac05726c2231dfe283cde895ee2f9",
+          "sha256": "4177e3d03b31148283979f5be84bf5412506b4349767fe8bc54a7484e34babd5",
           "locator": "VmLimits/TableBudget"
         },
         {
@@ -453,7 +459,7 @@
         },
         {
           "path": "crates/kernel-core/src/security/memory/table_budget.rs",
-          "sha256": "54c9ac45c7971887af478ef86d96a0356502eacbd8a14374c5a803bc9283f0b6"
+          "sha256": "23588da59b75e6bad041e7cca9cdfc32905da38b2f4a682014a803507973996f"
         },
         {
           "path": "crates/kernel-core/src/security/memory/vm_budget.rs",
@@ -461,17 +467,23 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "03c434366c628e8209fb0826739f922e89276c6d9d04ff4c10cd05da9da8a751",
+          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
           "locator": "current_backend"
         },
         {
           "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.physical_commit_and_metadata"
+        },
+        {
+          "path": "crates/kernel-core/src/security/memory/vm_capacity.rs",
+          "sha256": "db0ce010e11752f99a23dfdced7d44bb5fe5596d6671672efb804110ec651ea8",
+          "locator": "DeploymentProfile::bounded_trial_v1 (default revision 1)"
         }
       ],
       "caveats": [
-        "既有 signed-task owner（CPU2 固定）上限，非浏览器多进程预算；浏览器规模物理/页表/元数据实测待 WP-04/05/06。"
+        "既有 signed-task owner（CPU2 固定）上限，非浏览器多进程预算；浏览器规模物理/页表/元数据实测待 WP-04/05/06。",
+        "PR298 的扩容、并行 Group、eager fork 与 JIT tombstone 均为独立 opt-in；其构建或运行结果不扩展本候选的数值、分母或 NOT_RUN 状态。"
       ]
     },
     "verification.workflows_and_denominator": {
@@ -586,7 +598,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "04097ba9c31fcea17108595439dc73baf5645f46ab34bb92f5d8cfaa32110c0d",
+          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
           "locator": "dependencies"
         },
         {
@@ -613,7 +625,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "03c434366c628e8209fb0826739f922e89276c6d9d04ff4c10cd05da9da8a751",
+          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
           "locator": "reference_backend"
         },
         {
@@ -645,12 +657,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "03c434366c628e8209fb0826739f922e89276c6d9d04ff4c10cd05da9da8a751",
+          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "04097ba9c31fcea17108595439dc73baf5645f46ab34bb92f5d8cfaa32110c0d",
+          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
           "locator": "v8.small_va"
         }
       ]
@@ -728,7 +740,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "04097ba9c31fcea17108595439dc73baf5645f46ab34bb92f5d8cfaa32110c0d",
+          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
           "locator": "v8"
         },
         {
@@ -878,7 +890,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "04097ba9c31fcea17108595439dc73baf5645f46ab34bb92f5d8cfaa32110c0d",
+          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8",
           "locator": "target.window_backend_candidate"
         },
         {
@@ -1064,7 +1076,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "03c434366c628e8209fb0826739f922e89276c6d9d04ff4c10cd05da9da8a751",
+          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0",
           "locator": "reference_backend.notes"
         },
         {
@@ -1201,7 +1213,7 @@
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "3a874a20650030b9c1259c4f84af9446072ac05726c2231dfe283cde895ee2f9",
+          "sha256": "4177e3d03b31148283979f5be84bf5412506b4349767fe8bc54a7484e34babd5",
           "locator": "RECEIPTS"
         },
         {
@@ -1382,5 +1394,130 @@
     "total": 38,
     "candidate": 9,
     "still_unbound": 29
-  }
+  },
+  "source_rebindings": [
+    {
+      "date": "2026-12-10",
+      "source_commits": [
+        "89ca652af82ec68415cf8112ee94798c10013dfd",
+        "1bd644581ad910f63970d27b392cfc2fcab2fa71"
+      ],
+      "reason": "PR298 current-source rebinding after native Group/capacity integration. Preserve all previous source identities, nine candidate values, 29 UNBOUND entries, frozen design bytes and runtime/gate states. Read default capacity from the exact bounded_trial_v1 selector; expanded-trial and historical runtime evidence do not transfer to this candidate. The same repair includes the opt-in POSIX metadata source change: 32 stored open descriptions and eight global epoll instances, within existing native runtime admission; browser candidate values remain unchanged.",
+      "changed_sources": {
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "04097ba9c31fcea17108595439dc73baf5645f46ab34bb92f5d8cfaa32110c0d",
+          "sha256": "e41d1d70c74becef2b35b1e4b75b4c35ccef7c5245c974e1793df0a50b3db458"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "03c434366c628e8209fb0826739f922e89276c6d9d04ff4c10cd05da9da8a751",
+          "sha256": "c0adea3353188c160c8bcff227bae3cb816f6d308b1453e2eeb23ba47135a2c4"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+          "previous_sha256": "3a874a20650030b9c1259c4f84af9446072ac05726c2231dfe283cde895ee2f9",
+          "sha256": "30b8f9f0b6112010b480ad57708a0541ecbc16785afe4da8b0ef02b9646cddcb"
+        },
+        "crates/kernel-core/src/security/memory/virtual_ranges.rs": {
+          "previous_sha256": "28f3599128346e5aa35a4899bd6bd3a34d4997b4b7e59bd32c31c537c8848ad2",
+          "sha256": "ccb921c539fedde579477f08566df3fcd6969ae894c79e1ffea415df14835c98"
+        },
+        "crates/kernel-core/src/security/memory/table_budget.rs": {
+          "previous_sha256": "54c9ac45c7971887af478ef86d96a0356502eacbd8a14374c5a803bc9283f0b6",
+          "sha256": "23588da59b75e6bad041e7cca9cdfc32905da38b2f4a682014a803507973996f"
+        }
+      },
+      "added_source": {
+        "path": "crates/kernel-core/src/security/memory/vm_capacity.rs",
+        "sha256": "db0ce010e11752f99a23dfdced7d44bb5fe5596d6671672efb804110ec651ea8",
+        "locator": "DeploymentProfile::bounded_trial_v1 (default revision 1)"
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "7511932040d22558c906ca4cc7446cfe02ebabc2",
+      "reason": "PR298 final native CI follow-up source identities after in-place Group/VM preparation and first scheduler-lock custody retention. These are worktree bytes at the recorded base commit. Preserve earlier source identities and historical evidence, all nine CANDIDATE values, all 29 UNBOUND entries, default revision-1 capacity, NOT_RUN and blocked runtime/gate states.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+          "previous_sha256": "82643eff1d6821906b57167aec8a8a76ba6ec81d85e8ed729465b824dcc9aab3",
+          "sha256": "8ff9a321a7219244b0e57dee337d27bd7bba91172a2c43fb87ddc7eb95c09f6e"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+          "previous_sha256": "30b8f9f0b6112010b480ad57708a0541ecbc16785afe4da8b0ef02b9646cddcb",
+          "sha256": "4177e3d03b31148283979f5be84bf5412506b4349767fe8bc54a7484e34babd5"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "18180b0ed339dfb03e9ac33dfbb612327d5443308dc575176a2dc1ffd9ee5613",
+          "sha256": "01ca8a0d26121021aabc5440da6aa241716213587104c280eb1069c7e802c7bd"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "c0adea3353188c160c8bcff227bae3cb816f6d308b1453e2eeb23ba47135a2c4",
+          "sha256": "c7d874f3c3c1f764582afb4a50fa4eaae18b6325a669f886ff2163fd8e85d7fe"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "e41d1d70c74becef2b35b1e4b75b4c35ccef7c5245c974e1793df0a50b3db458",
+          "sha256": "9821fdf2674d5ba15be92d27b2eef5cdfe65217983df9277e92991bab9970603"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "7511932040d22558c906ca4cc7446cfe02ebabc2",
+      "reason": "PR298 final parallel shared-thread cleanup rebinding after exact Created admission, before release, preserving the saved thread context and existing fixed-root CPU authority. Source-only update: prior identities, nine CANDIDATE values, 29 UNBOUND entries, default revision-1 capacity, NOT_RUN and blocked runtime/gate states are preserved.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "01ca8a0d26121021aabc5440da6aa241716213587104c280eb1069c7e802c7bd",
+          "sha256": "42618b2b3bf7b7d639760b06df05fc65623c23dfec78690f1743c2a6b0f0a695"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "c7d874f3c3c1f764582afb4a50fa4eaae18b6325a669f886ff2163fd8e85d7fe",
+          "sha256": "3079d9c4d3613e8bc440c51e08d4b88979a7d6606ec8b566cb8339265d13d310"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "9821fdf2674d5ba15be92d27b2eef5cdfe65217983df9277e92991bab9970603",
+          "sha256": "807fd1fe77e40fe046606619de115c0f1079b8044281b4e01c1e18c33aa903a7"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "7511932040d22558c906ca4cc7446cfe02ebabc2",
+      "reason": "PR298 launch live/audit pause now retains existing private admission custody through the endpoint caller. This final worktree source identity also includes the earlier scheduler-lock and parallel shared-thread cleanup fixes. Prior source identities and measured evidence remain historical; nine CANDIDATE values, 29 UNBOUND entries, default revision-1 capacity and all NOT_RUN/blocked runtime and gate states remain unchanged.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "42618b2b3bf7b7d639760b06df05fc65623c23dfec78690f1743c2a6b0f0a695",
+          "sha256": "59e97c6c9b7598dda54134a4225fa24cac575067bb950b1995d169aba4f34164"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "3079d9c4d3613e8bc440c51e08d4b88979a7d6606ec8b566cb8339265d13d310",
+          "sha256": "37474d321c00a77c9abe197d02c82b028bd31f79e4c748eef76f4f5162a1ba48"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "807fd1fe77e40fe046606619de115c0f1079b8044281b4e01c1e18c33aa903a7",
+          "sha256": "11ad0e4140b98b567a7c3c67b2615faf4774f81c4c9e24a530b49e05387b40a4"
+        }
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "worktree_base_commit": "7511932040d22558c906ca4cc7446cfe02ebabc2",
+      "reason": "PR298 retained parallel wake source rebinding: existing intent survives scheduler Busy while the peer dispatch is active, and sleep/join state is consumed only after accepted wake. Other scheduler failures remain fatal. Preserve prior source identities and measured evidence, nine CANDIDATE values, 29 UNBOUND entries, default revision-1 capacity, NOT_RUN and blocked runtime/gate states.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_services.rs": {
+          "previous_sha256": "8ff9a321a7219244b0e57dee337d27bd7bba91172a2c43fb87ddc7eb95c09f6e",
+          "sha256": "f93663bee9530eefb9f65c1dc74067aabfa93bac92382e1d46237ab031df6bbf"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "59e97c6c9b7598dda54134a4225fa24cac575067bb950b1995d169aba4f34164",
+          "sha256": "96e0a8580d63e2e62de7aa9b030c34550c56900b6a9ec59cffc27c5d5f8b3e3f"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "37474d321c00a77c9abe197d02c82b028bd31f79e4c748eef76f4f5162a1ba48",
+          "sha256": "1f85ef45328945555b7cf79708b3c47ae5c21269e950ffc5272331a9dd379fe0"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "11ad0e4140b98b567a7c3c67b2615faf4774f81c4c9e24a530b49e05387b40a4",
+          "sha256": "597f72442d338e0a2a8ddb57443a040006c3802c48aca06cf8b888a42bd781b8"
+        }
+      }
+    }
+  ]
 }

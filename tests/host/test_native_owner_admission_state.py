@@ -159,14 +159,52 @@ fn revocation_drains_deferred_noeffect_without_admitting_a_child(){
     assert_eq!(scheduler().cpu_spent_ns(GROUP_CPU),Ok(1_000));
 }
 #[test]
-fn first_lock_miss_is_still_noeffect_eagain_and_records_precleanup_custody(){
+fn first_lock_miss_retains_the_private_construction_until_the_real_lock_is_available(){
     let(mut g,req)=setup();LOCK_AVAILABLE.store(false,Ordering::Relaxed);
+    let private=g.runtime.child;
+    for at in [7,8,2_000]{
+        NOW.store(at,Ordering::Relaxed);
+        assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Retained));
+        assert!(g.pending.is_none()&&g.runtime.admission.is_none()&&g.receipt.is_none());
+        assert_eq!(g.runtime.child,private);assert!(g.runtime.descriptors[1].is_some());
+        assert_eq!(g.runtime.pipes.closed,0);
+        assert_eq!(d02().query(req.caller,req.request_id),Err(Error::Stale));
+        assert_eq!(d02().counts(),(0,0,0));assert_eq!(scheduler().thread_count(),0);
+        assert_eq!(diagnostic(),[ADMISSION_DIAGNOSTIC_MAGIC,req.request_id,req.caller.id,7,1,0,0,8,at]);
+    }
+    let last=diagnostic();
+    LOCK_AVAILABLE.store(true,Ordering::Relaxed);
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Ok(()));
+    assert_eq!(g.runtime.child,private);assert_eq!(g.runtime.pipes.closed,0);
+    assert_eq!(d02().counts(),(0,1,0));assert_eq!(scheduler().thread_count(),1);
+    assert_eq!(d02().query(req.caller,req.request_id),Ok(d02::State::Created(g.child.actor)));
+    assert_eq!(scheduler().dispatch(GROUP_CPU,layout(7),now_ns(),2_000_000),Ok(None),
+        "private construction and Created receipt cannot run before explicit release");
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Ok(()));
+    assert_eq!(d02().counts(),(0,1,0));assert_eq!(scheduler().thread_count(),1);
+    assert_eq!(diagnostic(),last);
+    assert_eq!(std::mem::size_of_val(&ADMISSION_DIAGNOSTIC),72);
+}
+#[test]
+fn lock_miss_without_owned_construction_has_noeffect_eagain(){
+    let(mut g,req)=setup();g.runtime.child=None;g.runtime.descriptors[1]=None;
+    LOCK_AVAILABLE.store(false,Ordering::Relaxed);
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Rejected(-11)));
+    assert!(g.pending.is_none()&&g.runtime.admission.is_none()&&g.receipt.is_none());
+    assert!(g.runtime.child.is_none());assert_eq!(g.runtime.pipes.closed,0);
+    assert_eq!(d02().counts(),(0,0,0));assert_eq!(scheduler().thread_count(),0);
+    assert_eq!(diagnostic(),[ADMISSION_DIAGNOSTIC_MAGIC,req.request_id,req.caller.id,7,1,0,0,0,7]);
+}
+#[test]
+fn retained_private_construction_does_not_bypass_later_revocation(){
+    let(mut g,req)=setup();LOCK_AVAILABLE.store(false,Ordering::Relaxed);
+    assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Retained));
+    LOCK_AVAILABLE.store(true,Ordering::Relaxed);LIVE.store(false,Ordering::Relaxed);
     assert_eq!(g.runtime_admit(req.request_id,req.digest),Err(RuntimeError::Rejected(-11)));
     assert!(g.pending.is_none()&&g.runtime.admission.is_none()&&g.receipt.is_none());
     assert!(g.runtime.child.is_none());assert_eq!(g.runtime.pipes.closed,1);
     assert_eq!(d02().counts(),(0,0,0));assert_eq!(scheduler().thread_count(),0);
-    assert_eq!(diagnostic(),[ADMISSION_DIAGNOSTIC_MAGIC,req.request_id,req.caller.id,7,1,0,0,8,7]);
-    assert_eq!(std::mem::size_of_val(&ADMISSION_DIAGNOSTIC),72);
+    assert_eq!(diagnostic(),[ADMISSION_DIAGNOSTIC_MAGIC,req.request_id,req.caller.id,7,2,1,Error::Denied as u64,8,7]);
 }
 #[test]
 fn actual_d02_invalid_zero_discriminant_is_preserved(){
@@ -276,7 +314,7 @@ class NativeAdmissionStateTests(unittest.TestCase):
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             ran = subprocess.run([str(binary), "--test-threads=1"], text=True, capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("9 passed", ran.stdout)
+            self.assertIn("11 passed", ran.stdout)
 
 
 if __name__ == "__main__":

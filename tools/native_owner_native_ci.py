@@ -585,6 +585,7 @@ def check_run(result, protected, native, *, workload, kernel_sha, qemu_sha, judg
     transport = result.get("transport", {})
     require(all(transport.get(name) == 0 for name in ("lost", "corrupt", "pending_bytes")),
             "native owner UART evidence is incomplete")
+    require(not result.get("terminal_failure"), "native owner terminal failure cannot pass")
 
 
 def run(args):
@@ -702,7 +703,12 @@ def run(args):
                 report["guest_execution"] = captured.get("guest_execution") is True
                 report["guest_result_status"] = captured.get("status", "INVALID")
                 report["run_sha256"] = build_ci.digest(receipt)
-                for observation in ("native_observations", "native_observation_capture_errors"):
+                for observation in ("native_observations", "native_observation_capture_errors",
+                                    "terminal_failure", "terminal_report_locations",
+                                    "terminal_observations", "terminal_observation_capture_errors",
+                                    "terminal_raw_evidence", "terminal_failure_snapshot_error",
+                                    "terminal_stack_bounds", "terminal_stack_samples",
+                                    "terminal_stack_capture_errors"):
                     if observation in captured:
                         report[observation] = captured[observation]
                 if "error" in captured:

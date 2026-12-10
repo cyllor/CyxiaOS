@@ -612,11 +612,26 @@ pub(super) fn pinned<E>(
 }
 
 impl Vm {
+    #[cfg(not(feature = "v0303-browser-capacity-trial"))]
     pub(super) fn prepare(
         space: Space,
         grant: Grant,
         authority_generation: u64,
     ) -> Result<Self, Errno> {
+        let mut storage = core::mem::MaybeUninit::uninit();
+        Self::prepare_in_place(&mut storage, space, grant, authority_generation)?;
+        // SAFETY: prepare_in_place initialized every field before returning Ok.
+        Ok(unsafe { storage.assume_init() })
+    }
+
+    /// Prepare directly in the already charged owner storage. The expanded
+    /// representation cannot travel through value-returning stack temporaries.
+    pub(super) fn prepare_in_place(
+        storage: &mut core::mem::MaybeUninit<Self>,
+        space: Space,
+        grant: Grant,
+        authority_generation: u64,
+    ) -> Result<&mut Self, Errno> {
         if authority_generation == 0 {
             return Err(Errno::Stale);
         }
@@ -724,46 +739,62 @@ impl Vm {
             }
             Ok((frames, tables))
         }))?;
-        Ok(Self {
+        // No fallible operation follows allocation of the owned frames. Each
+        // field is written at its final address before a Vm reference exists.
+        // Write array elements separately: a whole-array temporary would put
+        // the expanded regions/permissions/receipts back on the EL1 stack.
+        unsafe fn empty_slots<T, const N: usize>(slots: *mut [Option<T>; N]) {
+            for index in 0..N {
+                // SAFETY: the caller supplies the exclusive, aligned field
+                // storage of N slots; no old value is read or dropped.
+                unsafe { slots.cast::<Option<T>>().add(index).write(None) };
+            }
+        }
+        let destination = storage.as_mut_ptr();
+        // SAFETY: storage is exclusively borrowed MaybeUninit<Vm>. Raw field
+        // projections do not form references to an uninitialized Vm. All
+        // fields, including feature-selected fields, are initialized below.
+        unsafe {
             #[cfg(feature = "v0303-native-fork-vm-trial")]
-            fork: None,
-            base,
-            region,
-            owner,
-            owner_binding,
-            execution,
-            fence_sequence: 0,
+            addr_of_mut!((*destination).fork).write(None);
+            addr_of_mut!((*destination).base).write(base);
+            addr_of_mut!((*destination).region).write(region);
+            addr_of_mut!((*destination).owner).write(owner);
+            addr_of_mut!((*destination).owner_binding).write(owner_binding);
+            addr_of_mut!((*destination).execution).write(execution);
+            addr_of_mut!((*destination).fence_sequence).write(0);
             #[cfg(feature = "v0303-native-owner-trial")]
-            execution_stop: None,
-            tables,
-            table_budget,
-            budget,
-            capacity,
-            quota: usize::from(grant.vm_pages),
-            page_count,
-            owned,
-            owned_mapped: false,
-            regions: [None; REGION_SLOTS],
-            permissions: [None; REGION_SLOTS],
-            backings: backing::NativeBackings::new(),
-            backing_leases: [None; REGION_SLOTS],
-            mapping_authority: authority_generation,
-            next_backing_object: 1,
-            states,
-            receipts: [None; RECEIPTS],
-            used: 0,
-            pending_unmap: None,
-            pending_protect: None,
+            addr_of_mut!((*destination).execution_stop).write(None);
+            addr_of_mut!((*destination).tables).write(tables);
+            addr_of_mut!((*destination).table_budget).write(table_budget);
+            addr_of_mut!((*destination).budget).write(budget);
+            addr_of_mut!((*destination).capacity).write(capacity);
+            addr_of_mut!((*destination).quota).write(usize::from(grant.vm_pages));
+            addr_of_mut!((*destination).page_count).write(page_count);
+            addr_of_mut!((*destination).owned).write(owned);
+            addr_of_mut!((*destination).owned_mapped).write(false);
+            empty_slots(addr_of_mut!((*destination).regions));
+            empty_slots(addr_of_mut!((*destination).permissions));
+            addr_of_mut!((*destination).backings).write(backing::NativeBackings::new());
+            empty_slots(addr_of_mut!((*destination).backing_leases));
+            addr_of_mut!((*destination).mapping_authority).write(authority_generation);
+            addr_of_mut!((*destination).next_backing_object).write(1);
+            addr_of_mut!((*destination).states).write(states);
+            empty_slots(addr_of_mut!((*destination).receipts));
+            addr_of_mut!((*destination).used).write(0);
+            addr_of_mut!((*destination).pending_unmap).write(None);
+            addr_of_mut!((*destination).pending_protect).write(None);
             #[cfg(feature = "v0303-group-parallel-trial")]
-            pending_vm_stop: None,
+            addr_of_mut!((*destination).pending_vm_stop).write(None);
             #[cfg(feature = "v0303-native-owner-trial")]
-            jit: jit::State::new(),
-            retiring: false,
-            retirement_key: None,
-            retirement_invalidated: false,
-            retirement_batch: [None; MAX_PAGES],
-            retired: false,
-        })
+            addr_of_mut!((*destination).jit).write(jit::State::new());
+            addr_of_mut!((*destination).retiring).write(false);
+            addr_of_mut!((*destination).retirement_key).write(None);
+            addr_of_mut!((*destination).retirement_invalidated).write(false);
+            empty_slots(addr_of_mut!((*destination).retirement_batch));
+            addr_of_mut!((*destination).retired).write(false);
+            Ok(storage.assume_init_mut())
+        }
     }
 
     pub(super) fn possesses(&self, slot: u32) -> bool {

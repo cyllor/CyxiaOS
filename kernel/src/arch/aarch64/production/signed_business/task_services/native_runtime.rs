@@ -738,7 +738,12 @@ impl Group {
         }
         let profile = self.runtime_profile();
         if !is_live_epoch(self.owner.actor.generation) || recovery::audit_degraded(){
-            return Err(if self.runtime.launch.is_some(){RuntimeError::Retained}else{RuntimeError::Rejected(-1)});
+            // A paused admission still owns its exact copied request and
+            // private child. Keep the endpoint continuation until its original
+            // construction resumes or owner retirement discharges that debt.
+            return Err(if self.runtime.launch.is_some() || self.runtime.child.is_some()
+                || self.pending.is_some() || self.runtime.admission.is_some() || self.receipt.is_some()
+            {RuntimeError::Retained}else{RuntimeError::Rejected(-1)});
         }
         if request_id == 0 || role > 4 || profile.allowed_child_roles() & (1<<role) == 0
             || profile.max_processes() < 2 || profile.max_contexts() < 2
@@ -927,10 +932,14 @@ impl Group {
             Ok(())
         }).unwrap_or_else(|| {
             self.runtime_admission_diagnostic(request_id,1,0,0);
-            // No scheduler lock means this turn performed no new D02 work.
-            // Earlier accepted/unknown effects still belong to their exact
-            // request; only an entirely unaccepted construction is EAGAIN.
-            Err(if self.pending.is_some() || self.runtime.admission.is_some() || self.receipt.is_some(){
+            // A private child already owns its saved context, copied memory
+            // and descriptors before the first D02 submission. Lock contention
+            // is not an admission rejection: retain that exact construction
+            // and request for the next charged owner turn, without inventing
+            // a D02 ticket or publishing the child. Actual D02/scheduler
+            // refusals above still complete NoEffect and release resources.
+            Err(if self.runtime.child.is_some() || self.pending.is_some()
+                || self.runtime.admission.is_some() || self.receipt.is_some(){
                 RuntimeError::Retained
             }else{RuntimeError::Rejected(-11)})
         });
@@ -1102,6 +1111,21 @@ impl Group {
             count(4,1);
         }
         self.runtime_admit(request,digest)?;
+        #[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-native-fork-vm-trial")))]
+        if self.child.tables.is_some()
+            && self.receipt.is_some_and(|receipt|receipt.request_id==request
+                && receipt.digest==digest && receipt.terminal.is_none())
+            && self.runtime.child.as_ref().is_some_and(|child|child.mode==Mode::Thread&&!child.released)
+        {
+            // Created still leaves this child BLOCKED. The parent discharges
+            // the unused independent root under its existing fixed-root
+            // authority before publishing a same-root thread on another CPU.
+            // Retained/Rejected admission preserves that root for a possible
+            // process fallback; replay after this clear owns no such debt.
+            let child_context=core::mem::replace(&mut self.child_context,user::Context::empty());
+            self.disconnect_child();
+            self.child_context=child_context;
+        }
         let tid=(self.child.actor.id as u32).to_le_bytes();
         if flags & CLONE_PARENT_SETTID!=0 {self.runtime_user_write(self.owner,parent_tid,&tid).map_err(|_|RuntimeError::Retained)?;}
         if flags & CLONE_CHILD_SETTID!=0 {self.runtime_user_write(self.owner,child_tid,&tid).map_err(|_|RuntimeError::Retained)?;}
@@ -1662,9 +1686,7 @@ impl Group {
             let pipe=self.runtime.pipe_operations[index].is_some() && self.runtime.waits[index].is_none();
             if self.runtime.wake_result[index].is_none() && !continuation && !signal && !self.runtime.exit_pending[index] && !exec && !pipe {continue;}
             let key=if index==0{thread(GROUP_CPU,self.owner.actor.generation)}else{self.child_key()};
-            if let Some(result)=try_scheduler(|scheduler|scheduler.set_runnable(key,true,now_ns())){
-                result.unwrap_or_else(|_|fatal(BUSINESS_FAULT));
-            }
+            self.wake_retained(key);
         }
     }
 

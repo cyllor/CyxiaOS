@@ -17,6 +17,7 @@ REFERENCE_SOURCES = frozenset((
     "crates/arch-aarch64/src/user.S",
     "crates/kernel-core/Cargo.toml",
     "crates/posix/Cargo.toml",
+    "crates/kernel-core/src/control_plane/pie_image_v0199/native_dynamic.rs",
     "crates/kernel-core/src/control_plane/pie_image_v0199/native_static.rs",
     "crates/kernel-core/src/security/startup_catalog_v0199/native_owner.rs",
     "crates/kernel-core/src/security/startup_catalog_v0199/linux_process.rs",
@@ -26,6 +27,9 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/stop_requests.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs",
     "crates/driver-gicv2/src/lib.rs",
     "crates/posix/src/lib.rs",
@@ -558,7 +562,7 @@ def load_profiles(contract):
             "Invalid reference source entry")
     require(len(evidence) == len(REFERENCE_SOURCES)
             and {item["path"] for item in evidence} == REFERENCE_SOURCES,
-            "Reference evidence must cover the exact native VA, placement, grants, budgets, trial feature, VM metadata, TLS qualification, runtime/stop/JIT owners, POSIX metadata and entry/window integration")
+            "Reference evidence must cover the exact native VA, placement, grants, budgets, trial feature, VM/fork metadata, TLS/dynamic qualification, Group custody, runtime/stop/JIT owners, POSIX metadata and entry/window integration")
     for item in evidence:
         port.digest_value(item.get("sha256"))
         source = port.checked_file(port.ROOT, item.get("path"))

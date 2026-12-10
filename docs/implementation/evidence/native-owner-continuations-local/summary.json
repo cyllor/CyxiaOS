@@ -31,8 +31,16 @@
         "report-latest.bin": "77d8f8a52a24d647c270d9318f81ebba77dae2e1da0b603108bd707ee4f04343",
         "report.bin": "77d8f8a52a24d647c270d9318f81ebba77dae2e1da0b603108bd707ee4f04343",
         "run.json": "d7060a5fcfbef7c3d96e62af6192ab54579cb4afa3ef54553e0079530e79e7db",
-        "serial.txt": "71c962c0d8fa83ebb2b773aafe4129f89efa7f2c3ccae98fd0d8b7e774de759a",
-        "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+        "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+        "serial.txt.gz": "792a6a1d440337cc081795bff87ae1de006fb452a5b387afd7a8a3e7479d3db4"
+      },
+      "compressed_evidence": {
+        "serial.txt.gz": {
+          "format": "gzip",
+          "uncompressed_name": "serial.txt",
+          "uncompressed_sha256": "71c962c0d8fa83ebb2b773aafe4129f89efa7f2c3ccae98fd0d8b7e774de759a",
+          "uncompressed_bytes": 2437
+        }
       }
     },
     {
@@ -52,8 +60,8 @@
         "report-latest.bin": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
         "report.bin": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
         "run.json": "ee4495de37e32e2af5d2b2da9a8a81ad8f3837ebca3301c745caf13e3b816e41",
-        "serial.txt": "240de40d991ec9c8deb4ed3ca4ad74da47b837aeab2b42053c92922f9549d95d",
-        "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+        "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+        "serial.txt.gz": "366500c5c504b2f4e9e753d2594f988cccbda1d319a630bee432e86d6e5af7db"
       },
       "coordination_observation": {
         "stage": "STARTUP_MEDIA_RECOVERY_BEFORE_LINUX",
@@ -68,6 +76,14 @@
         "budget_trace_captured": false,
         "host_jitter_cause_proven": false,
         "interpretation": "The continuation interval itself exceeds the kernel coordination budget. The provider interval requires prior endpoint-window expenditure to identify the exceeded cumulative bound. Recovery deadline expiry is a different fault."
+      },
+      "compressed_evidence": {
+        "serial.txt.gz": {
+          "format": "gzip",
+          "uncompressed_name": "serial.txt",
+          "uncompressed_sha256": "240de40d991ec9c8deb4ed3ca4ad74da47b837aeab2b42053c92922f9549d95d",
+          "uncompressed_bytes": 1170
+        }
       }
     },
     {
@@ -86,8 +102,8 @@
         "report-latest.bin": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
         "report.bin": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
         "run.json": "06e5e7de83fe7dfbfa7dac9c3edd00704fc494958799eebbdd1140a2ca184047",
-        "serial.txt": "f96582f2d24b6aa3b5537e7cc89e7ff14c7080a4d64f491757116b9be0e9023c",
-        "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+        "unmap-diagnostic.bin": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+        "serial.txt.gz": "cbc3958ea85caa8e5f662329b19733f802b3add97f328b2c6a45ec64a88a9744"
       },
       "coordination_observation": {
         "stage": "STARTUP_MEDIA_RECOVERY_BEFORE_LINUX",
@@ -102,7 +118,16 @@
         "budget_trace_captured": false,
         "host_jitter_cause_proven": false,
         "interpretation": "The continuation interval itself exceeds the kernel coordination budget. The provider interval requires prior endpoint-window expenditure to identify the exceeded cumulative bound. Recovery deadline expiry is a different fault."
+      },
+      "compressed_evidence": {
+        "serial.txt.gz": {
+          "format": "gzip",
+          "uncompressed_name": "serial.txt",
+          "uncompressed_sha256": "f96582f2d24b6aa3b5537e7cc89e7ff14c7080a4d64f491757116b9be0e9023c",
+          "uncompressed_bytes": 1167
+        }
       }
     }
-  ]
+  ],
+  "retention_note": "Original UART byte streams, including trailing blank lines, are retained losslessly as serial.txt.gz; compressed_evidence records their original names, sizes and SHA-256. Historical run.json and all verdicts are unchanged."
 }

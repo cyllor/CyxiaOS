@@ -1,0 +1,33 @@
+{
+  "kind": "BOUNDED_TERMINAL_STACK_DRIVER_HOST_TESTS",
+  "status": "PASS",
+  "exit_code": 0,
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "-B",
+    "-m",
+    "unittest",
+    "tests.host.test_linux_process_fixture",
+    "tests.host.test_native_owner_native_ci",
+    "tests.host.test_native_owner_parallel_ci",
+    "tests.host.test_native_jit_tombstone_ci",
+    "tests.host.test_linux_process_native_ci"
+  ],
+  "environment": {
+    "RUSTC": "/workspace/scratch/9091a09814a8/toolchain/bin/rustc"
+  },
+  "guest_execution": false,
+  "raw_log_archived": true,
+  "log": "/workspace/scratch/a1c55827eee0/capacity-validation/terminal-driver-stack-tests.log",
+  "log_sha256": "db6f901b11eeaf39b7e99dd8f3dbc0a040d3f24335f71ba04fce3fbab013daed",
+  "source_sha256": {
+    "tests/host/test_linux_process_fixture.py": "0793effa8bd04ebfc8d9a785a642354a585223190ba0663b23dfcaa26764c920",
+    "tests/host/test_native_owner_native_ci.py": "7794eecdd50611ee5db6acb13786ef1bb9fb025b4aa071aae69045b451ffddf3",
+    "tests/host/test_native_owner_parallel_ci.py": "98303526d2d67ebc129ee5225369c738118e25b0f159ad4e4018610ea985ed8e",
+    "tests/host/test_native_jit_tombstone_ci.py": "0209d9cda441813450c2c0a9170e239c5ce47dea4d0ffa54182c0fcb75d021f8",
+    "tests/host/test_linux_process_native_ci.py": "543eb9db1671331e822c31629c8953957a867b9f36b1ac4fd0c5106c802f1ae7",
+    "tools/v0303_linux_process_fixture.py": "f7ca0979312e4c609b1bbb9e0cb3699a9dc0cb0b409a9483003f376db7def261",
+    "tools/native_owner_native_ci.py": "26573d8a3ab1467a76095be07267acd203ef7207ba126ca326396e585b7bd71b"
+  },
+  "recorded_at_utc": "2026-12-10T11:14:31.859947+00:00"
+}

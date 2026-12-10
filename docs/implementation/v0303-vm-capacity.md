@@ -103,21 +103,26 @@ native endpoint context containers remain the owners of the saved context.
 
 `cyxia-posix/native-owner-metadata-v1` is a separate metadata profile selected
 by the expanded browser-capacity feature. Its limits are 16 FDs per process,
-64 open descriptions, two epoll instances and two inotify instances. The
-64-description storage bound leaves room beyond two fully occupied FD tables;
-actual boot grants may be lower. Default, full-OS and COSMIC selections retain
+32 open descriptions, eight global epoll instances (two per owner) and two
+inotify instances. The 32-description storage bound matches the native
+runtime's existing maximum boot grant; actual grants may be lower. Default,
+full-OS and COSMIC selections retain
 their previous profiles. Selecting `native-owner-trial` alone retains its
 previous metadata profile too.
 
 This reduction addresses real unused preallocation: the previous native build's
 `OpenDescriptions` object occupied 113,664 bytes despite the native runtime's
-32-description boot quota. The selected representation occupies 34,720 bytes,
-saving 78,944 bytes in the linked target. The native runtime does not presently
+32-description boot quota. The corrected representation occupies 34,112 bytes,
+saving 79,552 bytes in the linked target. The initial 64-OFD/two-epoll selection
+failed five cross-owner epoll graph tests. Reducing unused OFD storage funded
+the eight global epolls without changing the per-owner quota or memory ceiling.
+Both complete POSIX library suites now pass: 348 tests with the selected profile
+and 346 with the unchanged native-owner profile. The native runtime does not presently
 expose the general epoll and inotify syscall backend. Reducing the selected
 physical arrays preserves the unchanged aggregate memory ceiling; lowering a
 quota without lowering those arrays would save no metadata.
 
-## Exact linked metadata charge
+## Historical initial linked metadata charge
 
 The combined release build enables browser capacity, parallel Group custody,
 JIT tombstones and independent-root fork. Its parent has 2,048 sparse slots;
@@ -188,6 +193,31 @@ resources and is not a timing or guest verdict. A successful target build also
 does not prove that the signed startup completed, that a workload entered EL0,
 or that Chromium ran. Actual Group, fork and JIT guest results must be reported
 separately by their native acceptance runs.
+
+## Actions correction: allocation and startup stack
+
+The first published source `062611dd383a933006eb44dd4257f306aba9d2dc` reached
+real QEMU in Actions. Its expanded fork and JIT-retirement cases stopped during
+startup. The exact JIT artifact's linked call frames were 59,984 bytes for
+`signed_resident::run`, 2,896 for `prepare_business`, and 233,888 for
+`task_services::prepare`: already 296,768 bytes before calling `Vm::prepare`,
+against the unchanged 262,144-byte CPU0 startup stack. The large by-value
+Group/VM temporaries therefore exceeded the stack; a larger timeout cannot
+correct that bound.
+
+Expanded initialization now projects the existing, charged `GROUP.vm`
+uninitialized field and fills Vm fields and Option array elements in place.
+No reference to an incompletely initialized Group is created. The final
+release publication follows initialization of every Group field; import or
+runtime preparation failure retires the already initialized VM before return.
+The default profile retains its value-returning wrapper.
+
+The new combined linked snapshot measured `task_services::prepare` at 5,664
+bytes. The selected direct path including `Vm::prepare_in_place` totals
+132,928 bytes. This is a measurement of those call frames, not a complete
+interrupt/callback stack or WCET proof. The same ELF reports 522,547 bytes of
+KernelMetadata and 1,741 bytes remaining under the original 524,288-byte limit.
+See the [source-identified failure and correction records](evidence/v0303-group-capacity-20261210/actions-062611dd/index.json).
 
 ## Remaining structural limits
 

@@ -36,6 +36,7 @@ LOCK = "ports/chromium/upstream.lock.json"
 PROFILES = "ports/chromium/sandbox_profiles.json"
 BROWSER_LAYOUT = "crates/kernel-core/src/security/memory/browser_layout.rs"
 VM_BUDGET = "crates/kernel-core/src/security/memory/vm_budget.rs"
+VM_CAPACITY = "crates/kernel-core/src/security/memory/vm_capacity.rs"
 TABLE_BUDGET = "crates/kernel-core/src/security/memory/table_budget.rs"
 VIRTUAL_RANGES = "crates/kernel-core/src/security/memory/virtual_ranges.rs"
 CATALOG_PROFILE = "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs"
@@ -144,6 +145,27 @@ def rust_constants(root: Path):
     layout = (root / BROWSER_LAYOUT).read_text(encoding="utf-8")
     task_vm = (root / TASK_VM).read_text(encoding="utf-8")
     catalog = (root / CATALOG_PROFILE).read_text(encoding="utf-8")
+    capacity = (root / VM_CAPACITY).read_text(encoding="utf-8")
+    # The candidate describes the unchanged default slice. The expanded
+    # profile appears first in the Rust source and must not be inherited by
+    # a broad field search or by treating one transition batch as capacity.
+    selector = (r'const CAPACITY_PROFILE: DeploymentProfile = if cfg!\(feature = '
+                r'"v0303-browser-capacity-trial"\)\s*\{\s*'
+                r'DeploymentProfile::browser_capacity_trial_v2\(\)\s*\} else \{\s*'
+                r'DeploymentProfile::bounded_trial_v1\(\)\s*\};')
+    require(re.search(selector, task_vm) is not None,
+            "Stale evidence: CAPACITY_PROFILE default selector changed")
+    for declaration in (
+        "const VM_METADATA_LIMIT_BYTES: u64 = CAPACITY_PROFILE.vm.metadata_bytes;",
+        "const REGION_SLOTS: usize = CAPACITY_PROFILE.region_slots as usize;",
+        "const RECEIPTS: usize = CAPACITY_PROFILE.receipt_slots as usize;",
+        "pub(super) const SPARSE_PAGE_SLOTS: usize = CAPACITY_PROFILE.sparse_pages as usize;",
+    ):
+        require(declaration in task_vm, "Stale evidence: default capacity consumer changed: " + declaration)
+    default = re.search(r"pub const fn bounded_trial_v1\(\) -> Self \{(.*?)\n    \}",
+                        capacity, re.DOTALL)
+    require(default is not None, "Stale evidence: cannot extract bounded_trial_v1")
+    default = default.group(1)
     return {
         "user_va_bytes": _extract(r"pub const USER_VA_BYTES: u64 = (\d+) \* GIB;", layout, "USER_VA_BYTES") * GIB,
         "v8_reservation_bytes": _extract(r"pub const V8_RESERVATION_BYTES: u64 = (\d+) \* GIB;", layout, "V8_RESERVATION_BYTES") * GIB,
@@ -153,9 +175,10 @@ def rust_constants(root: Path):
         "region_count": _extract(r"pub const REGION_COUNT: usize = (\d+);", layout, "REGION_COUNT"),
         "group_table_pages": _extract(r"pub const PAGE_TABLE_PAGES_PER_GROUP: u16 = (\d+);", catalog, "PAGE_TABLE_PAGES_PER_GROUP"),
         "fixed_table_pages": _extract(r"const FIXED_TABLE_PAGES_PER_SUBJECT: u16 = (\d+);", task_vm, "FIXED_TABLE_PAGES_PER_SUBJECT"),
-        "metadata_bytes": _extract(r"const VM_METADATA_LIMIT_BYTES: u64 = (\d+) \* 1024;", task_vm, "VM_METADATA_LIMIT_BYTES") * 1024,
-        "region_slots": _extract(r"const REGION_SLOTS: usize = (\d+);", task_vm, "REGION_SLOTS"),
-        "receipts": _extract(r"const RECEIPTS: usize = (\d+);", task_vm, "RECEIPTS"),
+        "metadata_bytes": _extract(r"metadata_bytes: (\d+) \* 1024,", default, "bounded_trial_v1.metadata_bytes") * 1024,
+        "region_slots": _extract(r"region_slots: (\d+),", default, "bounded_trial_v1.region_slots"),
+        "receipts": _extract(r"receipt_slots: (\d+),", default, "bounded_trial_v1.receipt_slots"),
+        "sparse_pages": _extract(r"sparse_pages: (\d+),", default, "bounded_trial_v1.sparse_pages"),
         "max_pages": _extract(r"pub\(super\) const MAX_PAGES: usize = (\d+);", task_vm, "MAX_PAGES"),
     }
 
@@ -277,6 +300,9 @@ def check_ba05_hooks(candidates):
 def check_consistency(root, candidates, frozen, lock, profiles, plan):
     """Cross-check candidate numbers against the pinned source artifacts."""
     bindings = candidates["bindings"]
+    for key in ("budget.virtual_ranges_and_mappings", "budget.physical_commit_and_metadata"):
+        require(VM_CAPACITY in {ref["path"] for ref in bindings[key]["evidence_refs"]},
+                key + ": must bind the default capacity source " + VM_CAPACITY)
     consts = rust_constants(root)
     small_va = profiles["profiles"]["cyxiaos-arm64-small-va"]["dimensions"]
     backend = profiles["reference_backend"]["current_backend"]
@@ -339,7 +365,7 @@ def check_consistency(root, candidates, frozen, lock, profiles, plan):
                 "budget.virtual_ranges region_slots mismatch")
     require(virtual["receipt_slots"] == consts["receipts"] == backend["receipt_slots"],
                 "budget.virtual_ranges receipt_slots mismatch")
-    require(virtual["max_sparse_backing_rows"] == backend["max_reserved_pages"],
+    require(virtual["max_sparse_backing_rows"] == consts["sparse_pages"] == backend["max_reserved_pages"],
                 "budget.virtual_ranges sparse rows mismatch")
     require(virtual["default_geometry"]["virtual_pages"] == backend["max_anonymous_committed_pages"],
                 "budget.virtual_ranges default virtual_pages mismatch")

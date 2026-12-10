@@ -24,6 +24,12 @@ from tools import chromium_port as port
 
 PROFILES = ("upstream-linux-arm64", "cyxiaos-arm64-small-va")
 DRIFTED_INTEGRATION_SOURCE = "kernel/Cargo.toml"
+NATIVE_GROUP_CAPACITY_SOURCES = (
+    "crates/kernel-core/src/control_plane/pie_image_v0199/native_dynamic.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/fork.rs",
+)
 
 
 def sha256(raw):
@@ -41,7 +47,7 @@ class BindingFreshnessTests(unittest.TestCase):
         contract = port.load_contract()
         document = layout.load_profiles(contract)
         evidence = document["reference_backend"]["source_evidence"]
-        self.assertEqual(len(evidence), 80)
+        self.assertEqual(len(evidence), 84)
         self.assertEqual({item["path"] for item in evidence}, set(layout.REFERENCE_SOURCES))
         for item in evidence:
             with self.subTest(path=item["path"]):
@@ -76,6 +82,10 @@ class BindingFreshnessTests(unittest.TestCase):
                 self.assertFalse(report["geometry"]["fits"])
                 self.assertEqual(report["target_runtime"], "NOT_RUN")
                 self.assertTrue(report["native_sources_verified"])
+                self.assertEqual(report["current_backend"]["maximum_reserved_bytes"], 8 * 4096)
+                self.assertEqual(report["bounded_vm_capacity"]["status"], "BLOCKED_RUNTIME_BINDING")
+                self.assertEqual(report["bounded_vm_capacity"]["deployment"]["revision"], 1)
+                self.assertEqual(report["bounded_vm_capacity"]["deployment"]["sparse_pages"], 8)
 
     def test_build_plan_keeps_missing_prerequisites(self):
         contract = port.load_contract()
@@ -97,7 +107,7 @@ class BindingFreshnessTests(unittest.TestCase):
                    "crates/kernel-core/src/control_plane/pie_image_v0199/native_static.rs",
                    "kernel/src/arch/aarch64/production/signed_business/task_services/stop_requests.rs",
                    "crates/posix/src/native_process.rs",
-                   "crates/posix/src/limits.rs")
+                   "crates/posix/src/limits.rs", *NATIVE_GROUP_CAPACITY_SOURCES)
         for target in targets:
             with self.subTest(path=target), tempfile.TemporaryDirectory() as directory:
                 changed = deepcopy(document)
@@ -116,8 +126,9 @@ class BindingFreshnessTests(unittest.TestCase):
 
     def test_artificial_native_source_change_is_rejected(self):
         # The exact SG-1 failure mode: a real bound file changes while the
-        # recorded digest stays stale. Materialize a private copy of all 80
-        # sources, mutate one, and require the analyzer to reject it.
+        # recorded digest stays stale. Materialize a private copy of all 84
+        # sources and mutate each new child independently: an unchanged
+        # parent module cannot hide drift in its concrete implementation.
         original = port.load_contract()
         document = layout.load_profiles(original)
         with tempfile.TemporaryDirectory() as directory:
@@ -126,12 +137,16 @@ class BindingFreshnessTests(unittest.TestCase):
                 target = root / item["path"]
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes((port.ROOT / item["path"]).read_bytes())
-            changed = root / DRIFTED_INTEGRATION_SOURCE
-            changed.write_bytes(changed.read_bytes() + b"\n# artificial drift\n")
-            with patch.object(port, "ROOT", root):
-                with self.assertRaisesRegex(layout.LayoutError,
-                                            "Native reference changed: " + DRIFTED_INTEGRATION_SOURCE):
-                    layout.load_profiles(original)
+            for target in (DRIFTED_INTEGRATION_SOURCE, *NATIVE_GROUP_CAPACITY_SOURCES):
+                with self.subTest(path=target):
+                    changed = root / target
+                    raw = changed.read_bytes()
+                    changed.write_bytes(raw + b"\n# artificial drift\n")
+                    with patch.object(port, "ROOT", root):
+                        with self.assertRaisesRegex(layout.LayoutError,
+                                                    "Native reference changed: " + re.escape(target)):
+                            layout.load_profiles(original)
+                    changed.write_bytes(raw)
         # The real tree must remain fresh after the contained negative case.
         layout.load_profiles(original)
 
