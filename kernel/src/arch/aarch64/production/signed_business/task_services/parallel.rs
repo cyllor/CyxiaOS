@@ -3,6 +3,8 @@
 use super::group_custody::Custody;
 use super::*;
 
+mod child_failure;
+
 #[cfg(feature = "v0303-group-arena-trial")]
 #[path = "parallel/arena.rs"]
 mod arena;
@@ -21,6 +23,7 @@ static REPORT: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
 pub(in super::super) const METADATA_BYTES: usize = core::mem::size_of::<Custody>()
     + core::mem::size_of::<AtomicU64>()
     + core::mem::size_of_val(&REPORT)
+    + child_failure::METADATA_BYTES
     + core::mem::size_of::<[Option<u64>; CONTEXT_SLOTS]>();
 
 fn actor(epoch: u64) -> Identity {
@@ -447,6 +450,38 @@ pub(in super::super) fn observe(
             ok,
             [0, cost, u64::from(continued)],
         )
+    });
+}
+
+fn child_failure_context(context: &user::Context, root: u64) -> [u64; 8] {
+    [context.pc, context.esr, context.far, context.regs[8], context.regs[19],
+        context.kind, context.sp, root]
+}
+
+pub(super) fn observe_child_auth_failure(actor: Identity, cause: u64,
+    context: &user::Context, root: u64) {
+    child_failure::auth([cpu::registered_slot().map_or(u64::MAX, |slot| slot as u64),
+        actor.id, actor.generation], cause, now_ns(), child_failure_context(context, root));
+}
+
+#[cfg(not(feature = "v0303-group-arena-trial"))]
+pub(in super::super) fn observe_child_dispatch(key: ObjectKey, slot: usize,
+    reserved: u64, cost: u64, finished: u64, settled: Result<(), cyxia_prototype::domains::Error>,
+    continued: bool, entered: bool, started: u64, window: u64) {
+    if key == thread(GROUP_CPU, key.generation) { return; }
+    let owner = [slot as u64, key.id, key.generation];
+    if settled.is_ok() && !child_failure::needs_settlement(owner) { return; }
+    let token = owner_context::registration(actor(key.generation)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    finish(|group| {
+        // drive() has returned this child's unique context loan. Read only
+        // that retained identity, before retire_child can change its state.
+        // Never use the outer worker's unrelated parent Context or query VM.
+        let context = (!CUSTODY.closed() && group.has_child()
+            && group.child.actor.id == key.id && group.child.actor.generation == key.generation)
+            .then(|| child_failure_context(&group.child_context, 0));
+        child_failure::dispatch(owner, context, reserved, cost, finished, settled.is_ok(),
+            settled.err().map_or(0, |error| error as u64), continued, entered, started, window);
     });
 }
 

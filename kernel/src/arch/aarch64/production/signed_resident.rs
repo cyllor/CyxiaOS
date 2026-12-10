@@ -3327,8 +3327,10 @@ pub(super) fn run(info: &BootInfo) -> ! {
         (Contract::ExecutorBindings, executor_bytes),
         (Contract::ControlRpc, rpc_bytes),
     ];
+    // Keep the non-authoritative UART record on the existing bounded,
+    // prepaid Coordination console path. Capacity checks below stay here.
     #[cfg(any(feature = "v0303-group-parallel-trial", feature = "v0303-browser-capacity-trial"))]
-    report(
+    report_recovery(
         "V0303_KERNEL_METADATA_CHARGE",
         kernel_metadata_bytes as u64,
         Row::KernelMetadata.limit_bytes() as u64,

@@ -179,6 +179,7 @@ jobs:
               tests.host.test_native_vm_pool tests.host.test_native_runtime_registry \
               tests.host.test_native_managed_root_fence tests.host.test_native_arena_lifecycle \
               tests.host.test_native_arena_progress \
+              tests.host.test_native_arena_admission \
               tests.host.test_native_arena_dispatch tests.host.test_native_arena_exit \
               tests.host.test_native_arena_abort tests.host.test_native_arena_boot \
               tests.host.test_native_arena_retired tests.host.test_native_root_metadata \

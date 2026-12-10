@@ -650,6 +650,82 @@ class NativeAdmissionCaptureTests(unittest.TestCase):
                 workload.optional_observation_reports)
 
 
+class NativeChildFailureDiagnosticTests(unittest.TestCase):
+    def diagnostic(self, **changes):
+        row = dict.fromkeys(ci.CHILD_FAILURE_FIELDS, 0)
+        row.update(magic=ci.CHILD_FAILURE_MAGIC, version=1, sequence_begin=2, sequence_end=2,
+            cause=1, cpu=3, actor=288, generation=7, at_ns=90, exit_code=125,
+            pc=0x1234, esr=0x92000045, far=0x2000000000, x8=63, x19=14,
+            context_kind=2, sp=0x8000, context_present=1, reserved_ns=2_000_000,
+            actual_ns=2_500_000, finished_ns=90, settled=2, raw_d01_error=0,
+            continued=1, entered=1, started_ns=80, dispatch_window=0, context_source=2)
+        row.update(changes)
+        return struct.pack("<32Q", *(row[name] for name in ci.CHILD_FAILURE_FIELDS))
+
+    def test_rejected_dispatch_keeps_exact_child_identity_registers_and_zero_error(self):
+        result = ci.decode_child_failure_diagnostic(self.diagnostic())
+        self.assertFalse(result["authoritative"])
+        self.assertFalse(result["atomic_snapshot"])
+        self.assertEqual(result["identity"], dict(cpu=3, actor=288, generation=7))
+        self.assertEqual(result["cause"], "d01_settlement_rejected")
+        self.assertEqual(result["context"], dict(pc=0x1234, esr=0x92000045, far=0x2000000000,
+            x8=63, x19=14, context_kind=2, sp=0x8000, captured_root=0,
+            source="returned_child_before_retirement"))
+        self.assertEqual(result["d01"]["raw_error"], 0)
+        self.assertEqual(result["d01"]["error_domain"], "D01_SCHEDULER")
+
+    def test_auth_context_and_same_dispatch_success_are_distinct_from_budget_rejection(self):
+        pending = ci.decode_child_failure_diagnostic(self.diagnostic(cause=3, settled=0, context_source=1))
+        self.assertEqual(pending["cause"], "returned_root_auth_rejected")
+        self.assertNotIn("d01", pending)
+        attached = ci.decode_child_failure_diagnostic(self.diagnostic(cause=3, settled=1,
+            sequence_begin=4, sequence_end=4, actual_ns=1_000, context_source=1))
+        self.assertEqual(attached["cause"], "returned_root_auth_rejected")
+        self.assertEqual(attached["d01"]["settlement"], "success")
+        self.assertIsNone(attached["d01"]["raw_error"])
+        missing = ci.decode_child_failure_diagnostic(self.diagnostic(context_present=0, context_source=0))
+        self.assertFalse(missing["context_recorded"])
+        self.assertNotIn("context", missing)
+
+    def test_absent_or_torn_child_observation_never_becomes_a_verdict(self):
+        self.assertFalse(ci.decode_child_failure_diagnostic(bytes(256))["recorded"])
+        workload = ci.NativeWorkload("runtime-fork-vm")
+        self.assertIn("child-failure-diagnostic", workload.optional_observation_reports)
+        self.assertEqual(workload.extra_reports["child-failure-diagnostic"],
+                         ("V0303_NATIVE_CHILD_FAILURE_DIAGNOSTIC", 256))
+        for raw in (b"", bytes(255), bytes(257), self.diagnostic(magic=1), self.diagnostic(version=2),
+                    self.diagnostic(sequence_begin=1), self.diagnostic(sequence_end=4),
+                    self.diagnostic(settled=9), self.diagnostic(context_present=3)):
+            with self.subTest(raw=raw[:8]), self.assertRaises(ValueError):
+                ci.decode_child_failure_diagnostic(raw)
+            observation = workload.observations({"child-failure-diagnostic": raw})["child_failure"]
+            self.assertFalse(observation["authoritative"])
+            self.assertIn("decode_error", observation)
+
+    def test_child_snapshot_cannot_qualify_or_reject_the_protected_native_report(self):
+        fixture = NativeRuntimeVerdictTests()
+        workload, protected, row = fixture.data("runtime-fork-vm")
+        valid = fixture.captures(workload.case, row)
+        baseline = workload.verify_extra(valid, protected)
+        for raw in (None, bytes(256), self.diagnostic(), self.diagnostic(cause=3, settled=1), b"bad"):
+            captures = dict(valid)
+            if raw is not None:
+                captures["child-failure-diagnostic"] = raw
+            self.assertEqual(workload.verify_extra(captures, protected), baseline)
+            invalid = fixture.captures(workload.case, {**row, "retired_children": 0})
+            if raw is not None:
+                invalid["child-failure-diagnostic"] = raw
+            with self.assertRaises(ValueError):
+                workload.verify_extra(invalid, protected)
+        locations = {"runtime": {"size": 128}, "child-failure-diagnostic": {"size": 256}}
+        captured, errors = original.capture_extra_reports(locations,
+            lambda name, location: bytes(location["size"]) if name == "native-runtime.bin" else
+                (_ for _ in ()).throw(ValueError("optional child observation unavailable")),
+            workload.optional_observation_reports)
+        self.assertEqual(captured, {"runtime": bytes(128)})
+        self.assertIn("child-failure-diagnostic", errors)
+
+
 class NativeWaitDiagnosticTests(unittest.TestCase):
     def diagnostic(self, **changes):
         row = dict.fromkeys(ci.WAIT_DIAGNOSTIC_FIELDS, 0)

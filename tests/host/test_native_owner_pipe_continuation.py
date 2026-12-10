@@ -206,6 +206,7 @@ const PAGE:usize=4096;
 fn count(_:usize,_:u64){}
 fn continuation_count(_:usize){}
 fn now_ns()->u64{1}
+mod cpu{pub fn registered_slot()->Option<usize>{Some(3)}}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct Identity{id:u64,generation:u64}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -227,13 +228,14 @@ struct Exec{caller:usize}
 struct Receipt{terminal:Option<(i32,u64)>}
 mod user{
     pub struct Context{pub regs:[u64;31],pub sp:u64,pub pc:u64,pub status:u64,
-        pub far:u64,pub esr:u64,pub simd:[[u64;2];32],pub fpsr:u64,pub fpcr:u64}
+        pub far:u64,pub esr:u64,pub kind:u64,pub simd:[[u64;2];32],pub fpsr:u64,pub fpcr:u64}
 }
 mod signed_exec_trap{
     pub enum Return{Syscall,TerminateTask,FailStop,Preempt}
 }
 mod parallel{
     pub struct Turn{pub state:super::RunState,pub code:i32,pub entered:bool,pub continued:bool}
+    // CHILD_FAILURE_OBSERVATION
 }
 struct ProcessRuntime{descriptors:Option<Descriptors<'static>>,actions:Actions}
 struct ContextRuntime{
@@ -337,7 +339,7 @@ fn setup()->(Group,user::Context){
         child:Space{actor:Identity{id:0x120,generation:7},asid:2},
         vm:Vm{batches:0,calls:0,parent_calls:0,child_calls:0},linux:Linux{exit_calls:0},receipt:None,objects,authenticated:true,
     };
-    let mut context=user::Context{regs:[0;31],sp:2048,pc:4096,status:0,far:0,esr:0x5600_0000,simd:[[0;2];32],fpsr:0,fpcr:0};
+    let mut context=user::Context{regs:[0;31],sp:2048,pc:4096,status:0,far:0,esr:0x5600_0000,kind:0,simd:[[0;2];32],fpsr:0,fpcr:0};
     context.regs[0]=read as u64;context.regs[1]=32;context.regs[2]=1;context.regs[8]=63;
     (g,context)
 }
@@ -608,6 +610,12 @@ class NativePipeContinuationTests(unittest.TestCase):
                              "pub(super) fn runtime_complete_child("))
         harness = REAL_BACKEND_HARNESS.replace("// RECORDS", records).replace(
             "// METHODS", methods.replace("pub(super)", "pub"))
+        parallel = RUNTIME.with_name("parallel.rs").read_text()
+        failure = RUNTIME.parent.joinpath("parallel/child_failure.rs").read_text()
+        observation = "use super::{Identity,user,cpu,now_ns};\nmod child_failure{\n" + failure + "\n}\n"
+        observation += block(parallel, "fn child_failure_context(") + "\n" + block(
+            parallel, "pub(super) fn observe_child_auth_failure(")
+        harness = harness.replace("// CHILD_FAILURE_OBSERVATION", observation)
         with tempfile.TemporaryDirectory(prefix="cyx-native-pipe-posix-") as directory:
             path, binary = Path(directory) / "pipe.rs", Path(directory) / "pipe"
             path.write_text(harness)

@@ -68,6 +68,14 @@ WAIT_DIAGNOSTIC_FIELDS = (
     "delivered_actor", "delivered_generation", "delivered_status_pointer",
     "copies_completed", "copy_retry_errno", "copy_retained", "copy_permanent_errno", "sequence_end",
 )
+CHILD_FAILURE_MAGIC = 0x4359584346414931
+CHILD_FAILURE_FIELDS = (
+    "magic", "version", "sequence_begin", "cause", "cpu", "actor", "generation",
+    "at_ns", "exit_code", "pc", "esr", "far", "x8", "x19", "context_kind", "sp",
+    "captured_root", "context_present", "reserved_ns", "actual_ns", "finished_ns",
+    "settled", "raw_d01_error", "continued", "entered", "started_ns", "dispatch_window",
+    "context_source", "reserved_0", "reserved_1", "reserved_2", "sequence_end",
+)
 JIT_SVCS = (29, 29, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 93)
 JIT_TOMBSTONE_SVCS = (29, 29, 29, 222, 29, 29, 29, 29, 226, 222, 215, 29, 29, 93)
 PARALLEL_SVCS = (29, 29, 220, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 98, 93, 93)
@@ -100,6 +108,48 @@ SECTIONS {
   /DISCARD/ : { *(.dynamic .dynsym .dynstr .hash .gnu.hash .comment) }
 }
 """
+
+
+def decode_child_failure_diagnostic(raw):
+    """First child close cause, with optional same-dispatch D01 settlement.
+
+    The preserved x8 is a raw register: a fault or preemption can retain an
+    earlier syscall number. Only this sample's ESR/kind describes that stop.
+    Neither a later parent's debit nor an auth failure alone proves a child
+    budget rejection. Observation absence/malformation never changes verdicts.
+    """
+    require(len(raw) == 256, "unexpected child failure diagnostic extent")
+    values = struct.unpack("<32Q", raw)
+    result = {"recorded": any(values), "authoritative": False, "static_bytes": 256,
+              "selection": "FIRST_LEGACY_CHILD_FAILURE", "atomic_snapshot": False}
+    if not any(values):
+        return result
+    row = dict(zip(CHILD_FAILURE_FIELDS, values, strict=True))
+    require(row["magic"] == CHILD_FAILURE_MAGIC and row["version"] == 1,
+            "unrecognized child failure diagnostic header")
+    require(row["sequence_begin"] != 0 and row["sequence_begin"] % 2 == 0
+            and row["sequence_begin"] == row["sequence_end"],
+            "incomplete child failure diagnostic update")
+    require(row["settled"] in (0, 1, 2) and row["context_present"] in (0, 1),
+            "unknown child failure diagnostic validity")
+    result.update(raw_fields=row, sequence_markers_match=True,
+        cause={1: "d01_settlement_rejected", 2: "prepare_root_auth_rejected",
+               3: "returned_root_auth_rejected", 4: "syscall_root_auth_rejected"}.get(row["cause"], "unknown"),
+        identity={name: row[name] for name in ("cpu", "actor", "generation")},
+        at_ns=row["at_ns"], exit_code=row["exit_code"],
+        context_recorded=bool(row["context_present"]))
+    if row["context_present"]:
+        result["context"] = {name: row[name] for name in
+                             ("pc", "esr", "far", "x8", "x19", "context_kind", "sp", "captured_root")}
+        result["context"]["source"] = {1: "auth_branch_before_close",
+            2: "returned_child_before_retirement"}.get(row["context_source"], "unknown")
+    if row["settled"]:
+        result["d01"] = {name: row[name] for name in ("reserved_ns", "actual_ns", "finished_ns",
+            "continued", "entered", "started_ns", "dispatch_window")}
+        result["d01"].update(settlement="success" if row["settled"] == 1 else "rejected",
+            error_domain="NONE" if row["settled"] == 1 else "D01_SCHEDULER",
+            raw_error=None if row["settled"] == 1 else row["raw_d01_error"])
+    return result
 
 
 def decode_jit_diagnostic(raw):
@@ -278,6 +328,8 @@ class NativeWorkload:
             self.svcs = FORK_VM_SVCS
             self.base_syscalls, self.base_request, self.minimum_faults = 3, 2, 3
             self.extra_reports["parallel"] = ("V0303_NATIVE_PARALLEL_REPORT", 96)
+            self.extra_reports["child-failure-diagnostic"] = ("V0303_NATIVE_CHILD_FAILURE_DIAGNOSTIC", 256)
+            self.optional_observation_reports = self.optional_observation_reports | {"child-failure-diagnostic"}
         if case == "runtime-continuation":
             self.extra_reports["continuation"] = ("V0303_NATIVE_RUNTIME_CONTINUATION_REPORT", 64)
             self.svcs, self.phases = CONTINUATION_SVCS, 15
@@ -606,6 +658,12 @@ class NativeWorkload:
         except ValueError as error:
             wait = {"authoritative": False, "decode_error": str(error)}
         result["runtime_wait"] = wait
+        if "child-failure-diagnostic" in self.extra_reports:
+            try:
+                child_failure = decode_child_failure_diagnostic(captures.get("child-failure-diagnostic", b""))
+            except ValueError as error:
+                child_failure = {"authoritative": False, "decode_error": str(error)}
+            result["child_failure"] = child_failure
         if self.case in (*JIT_CASES, *PROVIDER_CASES, "runtime-parallel"):
             try:
                 observation = decode_jit_diagnostic(captures.get("jit-diagnostic", b""))

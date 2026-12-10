@@ -15,6 +15,16 @@ ROOT = Path(__file__).resolve().parents[2]
 RESIDENT = ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs"
 
 
+def function(source, signature):
+    start = source.index(signature)
+    body = source.index("{", start)
+    depth, end = 1, body + 1
+    while depth:
+        depth += (source[end] == "{") - (source[end] == "}")
+        end += 1
+    return source[start:end]
+
+
 def wait_source():
     source = RESIDENT.read_text()
     start = source.index("fn wait_until(")
@@ -185,6 +195,119 @@ mod production {
 
 
 class SignedStartupWait(unittest.TestCase):
+    def test_metadata_report_uses_actual_bounded_queue_and_preserves_the_frame(self):
+        resident = RESIDENT.read_text()
+        smp = (ROOT / "kernel/src/arch/aarch64/smp.rs").read_text()
+        console = (ROOT / "kernel/src/arch/aarch64/console.rs").read_text()
+        output = (ROOT / "crates/kernel-core/src/console.rs").read_text()
+        output = output[output.index("pub struct OutputQueue"):output.index("#[cfg(test)]")]
+        reports = resident[resident.index("type RecoveryReport ="):resident.index("enum TaskAction")]
+        marker = resident.index('        "V0303_KERNEL_METADATA_CHARGE",')
+        call_start = resident.rfind("\n    ", 0, marker) + 5
+        call = resident[call_start:resident.index("    );", marker) + 6].strip()
+        pool = (ROOT / "crates/kernel-core/src/control_plane/control_pool_v0199.rs").read_text()
+        pool = pool[:pool.index("#[cfg(test)]")]
+        transport = (ROOT / "crates/contracts/src/transport.rs").read_text()
+        transport = "\n".join(line for line in transport.splitlines() if not line.startswith("//!"))
+        harness = r'''
+#![allow(dead_code, unused_imports)]
+use std::sync::atomic::{AtomicU64, Ordering};
+#[derive(Debug, PartialEq, Eq)] enum ContractError { Invalid }
+#[derive(Debug, PartialEq, Eq)] enum PlatformError { Invalid, Again }
+#[derive(Debug, PartialEq, Eq)] enum Error { Denied, Exhausted }
+trait ConsoleOps { fn try_write(&mut self, bytes: &[u8]) -> Result<usize, PlatformError>; }
+mod security { pub mod file_media_unified_v1 { pub const SNAP_MGMT_CONTROL_KIB: u16 = 0; } }
+mod cyxia_contracts { pub mod transport { // TRANSPORT
+} }
+mod pool { // POOL
+}
+// OUTPUT
+mod cyxia_kernel_core { pub mod console { pub use crate::OutputQueue; } }
+mod native {
+    use super::*;
+    use pool::Row;
+    const LOAD_EVIDENCE: bool = false;
+    static DIRECT_WRITES: AtomicU64 = AtomicU64::new(0);
+    static LOG_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+    mod cpu { pub fn slot() -> usize { 0 } }
+    mod signed_business { pub const OWNER_CONTEXT_METADATA_BYTES: usize = super::Row::KernelMetadata.limit_bytes(); }
+    fn report(_: &str, _: u64, _: u64, _: u64) { DIRECT_WRITES.fetch_add(1, Ordering::Relaxed); }
+    // PAYLOAD
+    // ENQUEUE
+    // REPORTS
+    fn emit_metadata() {
+        let kernel_metadata_bytes = Row::KernelMetadata.limit_bytes();
+        // METADATA_CALL
+    }
+    fn reset() {
+        DIRECT_WRITES.store(0, Ordering::Relaxed); LOG_SEQUENCE.store(1, Ordering::Relaxed);
+        with_recovery_reports(|r| { r.rows = [None; 32]; r.head = 0; r.len = 0; r.dropped = 0; });
+    }
+    struct Sink { bytes: Vec<u8>, blocked: bool }
+    impl ConsoleOps for Sink {
+        fn try_write(&mut self, bytes: &[u8]) -> Result<usize, PlatformError> {
+            if self.blocked { self.blocked = false; return Err(PlatformError::Again); }
+            let n = bytes.len().min(17); self.bytes.extend_from_slice(&bytes[..n]); Ok(n)
+        }
+    }
+    #[test]
+    fn metadata_is_queued_without_uart_and_fits_one_retained_frame() {
+        reset(); emit_metadata();
+        assert_eq!(DIRECT_WRITES.load(Ordering::Relaxed), 0, "startup metadata synchronously wrote UART");
+        with_recovery_reports(|r| assert_eq!((r.len, r.dropped), (1, 0)));
+        let mut pending = OutputQueue::<128>::new();
+        assert_eq!(queue_recovery_report(&mut pending), Ok(true));
+        assert_eq!(pending.pending(), 84, "maximum admitted metadata must fit the 128-byte queue");
+        let mut sink = Sink { bytes: Vec::new(), blocked: true };
+        assert_eq!(pending.drain(&mut sink, 64), Ok(0));
+        assert_eq!(pending.pending(), 84, "Again must retain the whole unsent frame");
+        while pending.pending() != 0 { assert!(pending.drain(&mut sink, 64).unwrap() <= 64); }
+        assert_eq!(&sink.bytes[24..80], b"V0303_KERNEL_METADATA_CHARGE a=524288 b=524288 c=524288\n");
+        assert_eq!(u32::from_le_bytes(sink.bytes[80..84].try_into().unwrap()), cyxia_contracts::transport::crc32(&sink.bytes[..80]));
+        assert_eq!(pool::check_charges(&[(Row::KernelMetadata, 524288)]), Ok(()));
+        assert_eq!(pool::check_charges(&[(Row::KernelMetadata, 524289)]), Err(Error::Exhausted));
+    }
+    #[test]
+    fn full_report_queue_stays_bounded_and_keeps_visible_loss() {
+        reset();
+        for _ in 0..33 { emit_metadata(); }
+        assert_eq!(DIRECT_WRITES.load(Ordering::Relaxed), 0);
+        with_recovery_reports(|r| assert_eq!((r.len, r.dropped), (32, 1)));
+        let mut pending = OutputQueue::<128>::new();
+        let mut sink = Sink { bytes: Vec::new(), blocked: false };
+        for _ in 0..33 {
+            assert_eq!(queue_recovery_report(&mut pending), Ok(true));
+            while pending.pending() != 0 { pending.drain(&mut sink, 64).unwrap(); }
+        }
+        with_recovery_reports(|r| assert_eq!((r.len, r.dropped), (0, 0)));
+        assert_eq!(queue_recovery_report(&mut pending), Ok(false));
+        assert!(sink.bytes.windows(b"V020_SIGNED_RECOVERY_REPORT_LOSS a=1".len())
+            .any(|w| w == b"V020_SIGNED_RECOVERY_REPORT_LOSS a=1"));
+    }
+}
+'''
+        replacements = {
+            "// TRANSPORT": transport, "// POOL": pool, "// OUTPUT": output,
+            "// PAYLOAD": function(smp, "fn report_payload<'a>"),
+            "// ENQUEUE": function(console, "pub(crate) fn enqueue_resident_frame("),
+            "// REPORTS": reports, "// METADATA_CALL": call,
+        }
+        for marker, source in replacements.items():
+            harness = harness.replace(marker, source)
+        with tempfile.TemporaryDirectory(prefix="cyx-startup-metadata-") as temporary:
+            source, binary = Path(temporary) / "metadata.rs", Path(temporary) / "metadata"
+            source.write_text(harness)
+            compiled = subprocess.run(
+                [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--cfg", "cyxia_startup_catalog",
+                 "--test", str(source), "-o", str(binary)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+            ran = subprocess.run([str(binary), "--test-threads=1"], capture_output=True, text=True, timeout=30)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+            self.assertIn("2 passed; 0 failed", ran.stdout)
+            print(ran.stdout)
+
     def test_actual_wait_keeps_runtime_and_sgi_delivery_while_avoiding_boot_timer_irq(self):
         wait, call = wait_source()
         harness = HARNESS.replace("// ACTUAL_WAIT", wait).replace("// ACTUAL_CALL", call)

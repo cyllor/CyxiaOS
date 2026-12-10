@@ -739,11 +739,21 @@ pub(super) fn prepare(
     let budget_ns = if slot == GROUP_CPU
         || (cfg!(feature = "v0303-group-parallel-trial") && slot == GROUP_CPU + 1)
     {
-        // A parallel child is admitted on the peer's real D01 budget. The
-        // peer's ordinary worker must leave that credit available; subtracting
-        // it only from CPU2 would defer every CPU3 admission forever. Keep the
-        // original CPU2 reserve for the legacy independent-child fallback.
-        budget_ns.checked_sub(package.grant.child_budget_ns).ok_or(Error::Exhausted)?
+        // Every non-root arena context is admitted on CPU3. Leave room for
+        // the signed finite context inventory before promising this worker's
+        // share; one child reserve would strand the next live descendant.
+        // CPU2 retains its original reserve for the independent-child path.
+        let child_slots = 1u64;
+        #[cfg(feature = "v0303-group-arena-trial")]
+        let child_slots = if slot == GROUP_CPU + 1 {
+            u64::from(package.grant.native_owner_profile().max_contexts()
+                .checked_sub(1).ok_or(Error::Invalid)?)
+        } else {
+            child_slots
+        };
+        let child_reserve = package.grant.child_budget_ns.checked_mul(child_slots)
+            .ok_or(Error::Exhausted)?;
+        budget_ns.checked_sub(child_reserve).ok_or(Error::Exhausted)?
     } else {
         budget_ns
     };
@@ -1525,6 +1535,10 @@ pub(crate) fn worker(slot: usize) -> ! {
             };
             drop(permit);
             let parent = dispatch.thread == self::thread(GROUP_CPU, epoch);
+            #[cfg(not(feature = "v0303-group-arena-trial"))]
+            task_services::parallel::observe_child_dispatch(dispatch.thread, slot,
+                dispatch.reserved_ns, cost, finished, settled, turn.continued, turn.entered,
+                dispatch.started_ns, dispatch.window);
             task_services::parallel::observe(dispatch.thread, dispatch.reserved_ns, cost, finished, settled.is_ok(), turn.continued);
             if settled.is_err() {
                 #[cfg(feature = "v0303-group-arena-trial")]

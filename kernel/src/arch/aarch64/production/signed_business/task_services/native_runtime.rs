@@ -56,7 +56,11 @@ impl Group {
         if !self.runtime_authenticate(space.root() | u64::from(space.asid) << 48) {
             count(15, 1);
             #[cfg(feature = "v0303-native-fork-vm-trial")]
-            return Some(self.runtime_queue_child_exit(125));
+            {
+                parallel::observe_child_auth_failure(self.child.actor, 2, context,
+                    space.root() | u64::from(space.asid) << 48);
+                return Some(self.runtime_queue_child_exit(125));
+            }
             #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
             return Some(RunState::Exited);
         }
@@ -75,7 +79,10 @@ impl Group {
         let code = context.regs[0] as i32;
         if !self.runtime_authenticate(root) {
             #[cfg(feature = "v0303-native-fork-vm-trial")]
-            return parallel::Turn { state: self.runtime_queue_child_exit(125), code: 125, entered: true, continued: false };
+            {
+                parallel::observe_child_auth_failure(self.child.actor, 3, context, root);
+                return parallel::Turn { state: self.runtime_queue_child_exit(125), code: 125, entered: true, continued: false };
+            }
             #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
             return parallel::Turn { state: RunState::Exited, code: -1, entered: true, continued: false };
         }
@@ -1950,7 +1957,11 @@ impl Group {
         if !self.runtime_authenticate(captured_root) {
             count(15,1);
             #[cfg(feature = "v0303-native-fork-vm-trial")]
-            if self.runtime_is_ordinary_arena()||self.runtime.current==1{return Some(self.runtime_queue_child_exit(125));}
+            if self.runtime_is_ordinary_arena()||self.runtime.current==1{
+                #[cfg(not(feature = "v0303-group-arena-trial"))]
+                parallel::observe_child_auth_failure(self.child.actor, 4, context, captured_root);
+                return Some(self.runtime_queue_child_exit(125));
+            }
             return Some(RunState::Exited);
         }
         if context.esr!=0x5600_0000 {context.regs[0]=(-22i64) as u64;return Some(RunState::Runnable);}
