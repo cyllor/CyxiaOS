@@ -854,9 +854,17 @@ def main() -> int:
     code = 1
     try:
         root = args.root.resolve(strict=True)
+        # Keep the r1 functions and assertions tied to the r1 object. A later
+        # revision re-runs them on its pinned reconstruction, then checks its
+        # current sources independently; the CLI follows that explicit lineage.
+        check, controls = verify_integration, self_test
+        manifest = lac.load(lac.contained_file(root / DESIGN, "包清单.json"))
+        if manifest.get("delivery_revision") == "browser-lac-candidate-integration-r2":
+            import verify_v0303_candidate_integration as candidate
+            check, controls = candidate.verify_integration, candidate.self_test
         if args.self_test:
-            report["self_test"] = self_test(root)
-        report["integration"] = verify_integration(root)
+            report["self_test"] = controls(root)
+        report["integration"] = check(root)
         report["checks_passed"] = True
         code = 0
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:

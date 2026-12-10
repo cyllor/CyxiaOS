@@ -19,6 +19,8 @@ on:
       - 'tools/v0303_linux_process_fixture.py'
       - 'tools/fixtures/v0303-linux-process.S'
       - 'tests/host/test_chromium_*.py'
+      - 'tests/host/test_lac_gap3_*.py'
+      - 'tests/host/test_verify_lac_gap3_*.py'
       - 'tests/host/test_linux_process_*.py'
       - 'tests/host/test_process_vm_*.py'
       - 'tests/host/test_mapped_backing*.py'
@@ -126,6 +128,8 @@ on:
       - 'tools/v0303_linux_process_fixture.py'
       - 'tools/fixtures/v0303-linux-process.S'
       - 'tests/host/test_chromium_*.py'
+      - 'tests/host/test_lac_gap3_*.py'
+      - 'tests/host/test_verify_lac_gap3_*.py'
       - 'tests/host/test_linux_process_*.py'
       - 'tests/host/test_process_vm_*.py'
       - 'tests/host/test_mapped_backing*.py'
@@ -362,6 +366,14 @@ jobs:
             tests.host.test_mapped_backing tests.host.test_mapped_backing_native \
             tests.host.test_mapped_backing_linux \
             2>&1 | tee artifacts/chromium-ci/browser-linux-vm.log
+      - name: LAC gap3 candidate host negative controls + evidence aggregator
+        run: |
+          set -euo pipefail
+          RUSTC="$(rustup which rustc)" CYX_NATIVE_VM_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/lac-gap3-native-vm" \
+            python3 -B -m unittest -v tests.host.test_lac_gap3_linux_vm \
+            2>&1 | tee artifacts/chromium-ci/lac-gap3-linux-vm.log
+          python3 -B -m unittest -v tests.host.test_verify_lac_gap3_evidence \
+            2>&1 | tee artifacts/chromium-ci/lac-gap3-evidence.log
       # WP-09 is the sole CI aggregation point for the parallel gap-register
       # lanes (docs/implementation/v0303-chromium-gap-register.md §5). The
       # modules below are the register's declared paths; the lanes land in

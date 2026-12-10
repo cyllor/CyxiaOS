@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "74839cb2785855361f287225524bcc62745c383faef4aadb157de9deada87933",
+          "sha256": "9ffb4eeb5eeef2b7609586dcad449c403939ef316681dd9855dfff0faa063e1a",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "74839cb2785855361f287225524bcc62745c383faef4aadb157de9deada87933",
+          "sha256": "9ffb4eeb5eeef2b7609586dcad449c403939ef316681dd9855dfff0faa063e1a",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "74839cb2785855361f287225524bcc62745c383faef4aadb157de9deada87933",
+          "sha256": "9ffb4eeb5eeef2b7609586dcad449c403939ef316681dd9855dfff0faa063e1a",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "e00f4742a9e67377e252f24a30feb220e4418ad1881696b8ace9659ec96751cc",
+          "sha256": "6b901984ee00b2cf7af787c4887199d5ef8185c219cf35c9ad03da6b09112a4d",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "e00f4742a9e67377e252f24a30feb220e4418ad1881696b8ace9659ec96751cc",
+          "sha256": "6b901984ee00b2cf7af787c4887199d5ef8185c219cf35c9ad03da6b09112a4d",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "e00f4742a9e67377e252f24a30feb220e4418ad1881696b8ace9659ec96751cc",
+          "sha256": "6b901984ee00b2cf7af787c4887199d5ef8185c219cf35c9ad03da6b09112a4d",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "74839cb2785855361f287225524bcc62745c383faef4aadb157de9deada87933",
+          "sha256": "9ffb4eeb5eeef2b7609586dcad449c403939ef316681dd9855dfff0faa063e1a",
           "locator": "v8.small_va"
         },
         {
@@ -399,7 +399,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "e00f4742a9e67377e252f24a30feb220e4418ad1881696b8ace9659ec96751cc",
+          "sha256": "6b901984ee00b2cf7af787c4887199d5ef8185c219cf35c9ad03da6b09112a4d",
           "locator": "current_backend"
         },
         {
@@ -461,7 +461,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "e00f4742a9e67377e252f24a30feb220e4418ad1881696b8ace9659ec96751cc",
+          "sha256": "6b901984ee00b2cf7af787c4887199d5ef8185c219cf35c9ad03da6b09112a4d",
           "locator": "current_backend"
         },
         {
@@ -556,7 +556,7 @@
       "evidence_refs": [
         {
           "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§6.2"
         },
         {
@@ -586,7 +586,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "74839cb2785855361f287225524bcc62745c383faef4aadb157de9deada87933",
+          "sha256": "9ffb4eeb5eeef2b7609586dcad449c403939ef316681dd9855dfff0faa063e1a",
           "locator": "dependencies"
         },
         {
@@ -613,12 +613,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "e00f4742a9e67377e252f24a30feb220e4418ad1881696b8ace9659ec96751cc",
+          "sha256": "6b901984ee00b2cf7af787c4887199d5ef8185c219cf35c9ad03da6b09112a4d",
           "locator": "reference_backend"
         },
         {
           "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.3.1"
         },
         {
@@ -645,12 +645,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "e00f4742a9e67377e252f24a30feb220e4418ad1881696b8ace9659ec96751cc",
+          "sha256": "6b901984ee00b2cf7af787c4887199d5ef8185c219cf35c9ad03da6b09112a4d",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "74839cb2785855361f287225524bcc62745c383faef4aadb157de9deada87933",
+          "sha256": "9ffb4eeb5eeef2b7609586dcad449c403939ef316681dd9855dfff0faa063e1a",
           "locator": "v8.small_va"
         }
       ]
@@ -728,7 +728,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "74839cb2785855361f287225524bcc62745c383faef4aadb157de9deada87933",
+          "sha256": "9ffb4eeb5eeef2b7609586dcad449c403939ef316681dd9855dfff0faa063e1a",
           "locator": "v8"
         },
         {
@@ -851,7 +851,7 @@
         },
         {
           "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.2"
         },
         {
@@ -878,12 +878,12 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "74839cb2785855361f287225524bcc62745c383faef4aadb157de9deada87933",
+          "sha256": "9ffb4eeb5eeef2b7609586dcad449c403939ef316681dd9855dfff0faa063e1a",
           "locator": "target.window_backend_candidate"
         },
         {
           "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.4"
         }
       ]
@@ -905,7 +905,7 @@
         },
         {
           "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.4"
         }
       ]
@@ -971,7 +971,7 @@
         },
         {
           "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.5"
         }
       ]
@@ -993,7 +993,7 @@
         },
         {
           "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.6"
         }
       ]
@@ -1015,7 +1015,7 @@
         },
         {
           "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§6.2"
         },
         {
@@ -1042,7 +1042,7 @@
         },
         {
           "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.6"
         }
       ]
@@ -1064,7 +1064,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "e00f4742a9e67377e252f24a30feb220e4418ad1881696b8ace9659ec96751cc",
+          "sha256": "6b901984ee00b2cf7af787c4887199d5ef8185c219cf35c9ad03da6b09112a4d",
           "locator": "reference_backend.notes"
         },
         {
@@ -1255,7 +1255,7 @@
         },
         {
           "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
-          "sha256": "27fb11b0db1bd2712358e1b2053e73419c1c995b109dc60440ae00ec108d548d",
+          "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§8"
         }
       ]

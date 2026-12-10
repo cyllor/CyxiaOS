@@ -25,6 +25,7 @@ on:
       - 'tools/integrate_v0303_linux_design.py'
       - 'tools/integrate_v0303_browser_design.py'
       - 'tools/verify_v0303_browser_integration.py'
+      - 'tools/verify_v0303_candidate_integration.py'
       - '.github/workflows/v0303-preparation.yml'
   pull_request:
     paths:
@@ -50,6 +51,7 @@ on:
       - 'tools/integrate_v0303_linux_design.py'
       - 'tools/integrate_v0303_browser_design.py'
       - 'tools/verify_v0303_browser_integration.py'
+      - 'tools/verify_v0303_candidate_integration.py'
       - '.github/workflows/v0303-preparation.yml'
   workflow_dispatch:
 

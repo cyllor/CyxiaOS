@@ -62,3 +62,9 @@
 ## 5. 后续仍需的工程交付
 
 按当前切片冻结真实应用/运行时字节、ABI/golden vectors、权限/锁序/生命周期、有限资源和预登记阈值；补齐独立判定器与可复现命令，再生产对应阶段的原生和故障证据。相应 G0/G1/G2 等门与能力启用条件独立核对。当前所有 LA-ADR 保持 Proposed，G0 `REVIEW_PENDING`、G1 `NOT_READY`，正式模型和新增运行均为 `NOT_RUN`。
+
+## 6. 与 0.3 生产准入路径推进的关系（lac-admission-path-r1，2026-12-09）
+
+本说明 §1–§5 的历史对象与结论保持不变：LAC-AUD-001 仍为 `STATIC_CLOSURE_CANDIDATE` / `PENDING`，V01–V05 仍为待验证/建议（NOT_RUN），0.2 定点静态复核只对其绑定对象建议关闭文本问题。
+
+2026-12-09 的 `lac-admission-path-r1` 是 0.3 整合包络内的一次**设计内容推进**（专章 §6.3/§7.5 + [RuntimeBundle 冻结候选](runtime_bundle_candidate.json)），不是 0.2 审计关闭、不是独立静态复核结论，也不自动覆盖本说明的历史对象。它不关闭 LAC-AUD-001、不新增 LA-ADR 编号、不提升任何 LA-R/G 门；机器 `proposal_revision` 仍 0.3，`verification_plan.json` 语义不变。推进的完整记录、治理边界与集成串行点见 [INTEGRATION_NOTES.md](INTEGRATION_NOTES.md) 的“生产准入路径设计推进”节。

@@ -8,6 +8,8 @@
 //! hosted agents or CPU1 controllers.
 use super::{Error, Identity};
 use crate::security::syscall_binding::AbiBinding;
+#[cfg(feature = "v0302-candidate")]
+use crate::security::syscall_binding::VerifiedLinuxRuntime;
 
 pub const CONTROL_CPU: usize = 0;
 pub const CONTROL_MASK: u64 = 1u64 << CONTROL_CPU;
@@ -186,6 +188,42 @@ impl LifecycleBinding {
                 member.actor,
                 member.ttbr0_root | (u64::from(asid) << 48),
                 abi,
+            )
+            .map_err(|_| Error::Denied)?,
+        })
+    }
+
+    /// Gated candidate Linux lifecycle registration (LA-T01; opt-in, NOT_RUN).
+    /// The owner authenticated the frozen RuntimeBundle candidate and minted
+    /// `verified` before this call; the personality is fixed by the protected
+    /// constructor, never by an ABI version field. Same lifecycle/registration
+    /// invariants as `new`. Default production admission (`new`) stays native
+    /// ABI v3 only. A Linux binding still refuses every syscall with ENOSYS
+    /// until a verified loader exists; native-only consumers fail closed on it
+    /// (`authenticate` returns None because `native_version` is None).
+    #[cfg(feature = "v0302-candidate")]
+    pub fn linux_candidate(
+        member: NativeRole,
+        asid: u8,
+        verified: &VerifiedLinuxRuntime,
+    ) -> Result<Self, Error> {
+        if !member.lifecycle_only()
+            || !member.actor.valid()
+            || member.cpu_mask != CONTROL_MASK
+            || member.thread_count != 1
+            || member.ttbr0_root == 0
+            || member.ttbr0_root >= 1 << 48
+            || !member.ttbr0_root.is_multiple_of(PAGE_SIZE)
+            || asid == 0
+        {
+            return Err(Error::Denied);
+        }
+        Ok(Self {
+            member,
+            abi: AbiBinding::linux_candidate_from_registry(
+                member.actor,
+                member.ttbr0_root | (u64::from(asid) << 48),
+                verified,
             )
             .map_err(|_| Error::Denied)?,
         })
@@ -754,5 +792,127 @@ mod tests {
             m.check_snapshot_view(v.actor, v.endpoint_id, 0, SnapshotView::RedactedValidation),
             Err(Error::Denied)
         );
+    }
+
+    // LA-T01 candidate Linux lifecycle registration (owner side). CANDIDATE/
+    // NOT_RUN: the proof is minted only by authenticating the frozen candidate,
+    // native-only consumers fail closed, and default `new` stays native v3 only.
+    #[cfg(feature = "v0302-candidate")]
+    mod linux_candidate {
+        use super::*;
+        use crate::security::abi_bridge_matrix::AbiKind;
+        use crate::security::syscall_binding::{
+            LinuxPackageInput, RuntimeBundleCandidate, VerifiedLinuxRuntime,
+        };
+        use sha2::{Digest, Sha256};
+
+        const MANIFEST: &[u8] = b"L1-runtime-bundle-candidate";
+        const IMAGE: &[u8] = b"linux-image";
+        const LOADER: &[u8] = b"linux-loader";
+        const LIBC: &[u8] = b"linux-libc";
+
+        fn digest(bytes: &[u8]) -> [u8; 32] {
+            let mut h = Sha256::new();
+            h.update(bytes);
+            h.finalize().into()
+        }
+
+        fn proof() -> VerifiedLinuxRuntime {
+            let frozen = RuntimeBundleCandidate {
+                manifest_digest: digest(MANIFEST),
+                loader_digest: digest(LOADER),
+                libc_digest: digest(LIBC),
+                image_digest: digest(IMAGE),
+            };
+            let input = LinuxPackageInput {
+                manifest_bytes: MANIFEST,
+                image_bytes: IMAGE,
+                loader_bytes: LOADER,
+                libc_bytes: LIBC,
+            };
+            VerifiedLinuxRuntime::verify(&frozen, &input).unwrap()
+        }
+
+        fn lifecycle_member() -> NativeRole {
+            let mut member = manifest().members[0];
+            member.actor.id = u64::from(member.role.id());
+            member.actor.generation = 19;
+            member.caps = 0;
+            member.endpoint_id = 0;
+            member
+        }
+
+        #[test]
+        fn linux_candidate_binds_live_holder_and_native_consumers_fail_closed() {
+            let member = lifecycle_member();
+            let binding = LifecycleBinding::linux_candidate(member, 0xa0, &proof()).unwrap();
+            let captured = member.ttbr0_root | (0xa0u64 << 48);
+            let typed = binding.authenticate_binding(member, captured, 0).unwrap();
+            assert_eq!(typed.abi_kind(), AbiKind::LinuxAarch64);
+            assert_eq!(typed.native_version(), None);
+            // Native-only consumers fail closed: authenticate() returns None.
+            assert_eq!(binding.authenticate(member, captured, 0), None);
+            // CPU placement / stale generation / altered record cannot authenticate.
+            assert_eq!(binding.authenticate_binding(member, captured, 1), None);
+            assert_eq!(
+                binding.authenticate_binding(member, captured ^ (1 << 48), 0),
+                None
+            );
+            assert_eq!(
+                binding.authenticate_binding(member, captured ^ 4096, 0),
+                None
+            );
+            let mut stale = member;
+            stale.actor.generation -= 1;
+            assert_eq!(binding.authenticate_binding(stale, captured, 0), None);
+            let mut altered = member;
+            altered.caps = SNAPSHOT;
+            assert_eq!(binding.authenticate_binding(altered, captured, 0), None);
+        }
+
+        #[test]
+        fn linux_candidate_registration_invariants_fail_closed() {
+            let member = lifecycle_member();
+            let proof = proof();
+            assert!(LifecycleBinding::linux_candidate(member, 0, &proof).is_err());
+            let mut service = member;
+            service.caps = SNAPSHOT;
+            assert!(LifecycleBinding::linux_candidate(service, 0xa0, &proof).is_err());
+            let mut endpoint = member;
+            endpoint.endpoint_id = 7;
+            assert!(LifecycleBinding::linux_candidate(endpoint, 0xa0, &proof).is_err());
+            let mut bad_root = member;
+            bad_root.ttbr0_root = 0;
+            assert!(LifecycleBinding::linux_candidate(bad_root, 0xa0, &proof).is_err());
+            bad_root.ttbr0_root = member.ttbr0_root + 1;
+            assert!(LifecycleBinding::linux_candidate(bad_root, 0xa0, &proof).is_err());
+            let mut bad_cpu = member;
+            bad_cpu.cpu_mask = 0b10;
+            assert!(LifecycleBinding::linux_candidate(bad_cpu, 0xa0, &proof).is_err());
+            let mut multi = member;
+            multi.thread_count = 2;
+            assert!(LifecycleBinding::linux_candidate(multi, 0xa0, &proof).is_err());
+            // Default native admission still rejects a non-v3 ABI unchanged.
+            assert!(LifecycleBinding::new(member, 0xa0, 2).is_err());
+        }
+
+        #[test]
+        fn unbound_runtime_candidate_mints_no_proof_for_the_owner() {
+            // The owner cannot obtain a proof from an UNBOUND candidate, so it
+            // cannot reach the Linux constructor at all.
+            let frozen = RuntimeBundleCandidate {
+                manifest_digest: [0; 32],
+                loader_digest: digest(LOADER),
+                libc_digest: digest(LIBC),
+                image_digest: digest(IMAGE),
+            };
+            let input = LinuxPackageInput {
+                manifest_bytes: MANIFEST,
+                image_bytes: IMAGE,
+                loader_bytes: LOADER,
+                libc_bytes: LIBC,
+            };
+            assert!(VerifiedLinuxRuntime::verify(&frozen, &input).is_err());
+        }
     }
 }

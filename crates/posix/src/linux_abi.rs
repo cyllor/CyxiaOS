@@ -3,6 +3,13 @@
 //! Unsupported operations return Nosys; an x86 number is never interpreted as Arm.
 use crate::{Errno, FileInfo, ImageAbi};
 
+/// Per-call interface contract registration (LAC §6.2, LA-T01). Candidate
+/// data only: it assigns no new number and has no production caller.
+pub mod contracts;
+/// Linux dispatch return/errno semantics candidates (LA-T01). Pure semantics;
+/// the protected kernel-core bridge is the only intended caller.
+pub mod dispatch;
+
 pub const X86_64_CLOCK_GETTIME: u64 = 228;
 pub const CLOCK_MONOTONIC: u64 = 1;
 
@@ -165,12 +172,159 @@ pub enum Call {
     CheckpointStart,
     CheckpointPoll,
 }
+impl Call {
+    /// Every registered call in enum order. The contract registry is total
+    /// over this list. The trailing seven operations belong to the historical
+    /// desktop personality, not the Linux namespace: they carry no Linux ISA
+    /// number and `decode_linux` refuses their whole number block.
+    pub const ALL: [Self; 133] = [
+        Self::Readlinkat,
+        Self::Symlinkat,
+        Self::Accept,
+        Self::Accept4,
+        Self::ArchPrctl,
+        Self::Bind,
+        Self::Brk,
+        Self::Chdir,
+        Self::Chroot,
+        Self::Fchdir,
+        Self::Fchown,
+        Self::Fchownat,
+        Self::Faccessat2,
+        Self::Fchmodat2,
+        Self::Getgroups,
+        Self::Setgroups,
+        Self::Setuid,
+        Self::Setgid,
+        Self::Setreuid,
+        Self::Setregid,
+        Self::Setresuid,
+        Self::Setresgid,
+        Self::Setfsuid,
+        Self::Setfsgid,
+        Self::Setrlimit,
+        Self::ClockGetres,
+        Self::ClockGettime,
+        Self::ClockNanosleep,
+        Self::Clone,
+        Self::Close,
+        Self::Connect,
+        Self::Dup,
+        Self::Dup2,
+        Self::Dup3,
+        Self::EpollCreate1,
+        Self::EpollCtl,
+        Self::EpollPwait,
+        Self::Eventfd2,
+        Self::Execve,
+        Self::Exit,
+        Self::ExitGroup,
+        Self::Faccessat,
+        Self::Fchmod,
+        Self::Fchmodat,
+        Self::Fcntl,
+        Self::Fdatasync,
+        Self::Flock,
+        Self::Fork,
+        Self::Fstat,
+        Self::Fsync,
+        Self::Ftruncate,
+        Self::Futex,
+        Self::Getcwd,
+        Self::Getdents64,
+        Self::Getegid,
+        Self::Geteuid,
+        Self::Getgid,
+        Self::Getitimer,
+        Self::Getpeername,
+        Self::Getpgid,
+        Self::Getpid,
+        Self::Getppid,
+        Self::Getrandom,
+        Self::Getresgid,
+        Self::Getresuid,
+        Self::Getrlimit,
+        Self::Getsid,
+        Self::Getsockname,
+        Self::Getsockopt,
+        Self::Gettid,
+        Self::Gettimeofday,
+        Self::Getuid,
+        Self::InotifyInit1,
+        Self::InotifyAddWatch,
+        Self::InotifyRmWatch,
+        Self::Ioctl,
+        Self::Kill,
+        Self::Listen,
+        Self::Lseek,
+        Self::MemfdCreate,
+        Self::Mkdirat,
+        Self::Mmap,
+        Self::Mprotect,
+        Self::Munmap,
+        Self::Nanosleep,
+        Self::Newfstatat,
+        Self::Openat,
+        Self::Pipe2,
+        Self::Poll,
+        Self::Ppoll,
+        Self::Pread64,
+        Self::Prlimit64,
+        Self::Pwrite64,
+        Self::Read,
+        Self::Readv,
+        Self::Recvfrom,
+        Self::Recvmsg,
+        Self::Renameat,
+        Self::Renameat2,
+        Self::RtSigaction,
+        Self::RtSigpending,
+        Self::RtSigprocmask,
+        Self::RtSigreturn,
+        Self::SchedYield,
+        Self::Sendmsg,
+        Self::Sendto,
+        Self::SetTidAddress,
+        Self::Setpgid,
+        Self::Setsid,
+        Self::Setitimer,
+        Self::Setsockopt,
+        Self::Shutdown,
+        Self::Sigaltstack,
+        Self::Socket,
+        Self::Socketpair,
+        Self::Tgkill,
+        Self::TimerfdCreate,
+        Self::TimerfdGettime,
+        Self::TimerfdSettime,
+        Self::Tkill,
+        Self::Umask,
+        Self::Uname,
+        Self::Unlinkat,
+        Self::Wait4,
+        Self::Write,
+        Self::Writev,
+        Self::DisplayInfo,
+        Self::DisplayBlit,
+        Self::InputRead,
+        Self::InputState,
+        Self::Spawn,
+        Self::CheckpointStart,
+        Self::CheckpointPoll,
+    ];
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Invocation {
     pub call: Call,
     pub args: [u64; 6],
 }
-pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocation, Errno> {
+/// The historical desktop ("CYX") number block. These operations belong to
+/// the legacy desktop personality; the protected Linux bridge must never
+/// reach them (LAC §6.1: no fallback to the historical NativeOs table).
+const LEGACY_DESKTOP_BLOCK: core::ops::RangeInclusive<u64> = 0x4359_5800..=0x4359_58FF;
+/// Shared decode for the existing desktop runner: the legacy desktop prefix
+/// is admitted first, then the Linux table. Behavior is unchanged.
+pub fn decode(abi: ImageAbi, number: u64, args: [u64; 6]) -> Result<Invocation, Errno> {
     let call = match number {
         0x43595801 => Some(Call::DisplayInfo),
         0x43595802 => Some(Call::DisplayBlit),
@@ -184,6 +338,20 @@ pub fn decode(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocati
     if let Some(call) = call {
         return Ok(Invocation { call, args });
     }
+    decode_linux_table(abi, number, args)
+}
+/// Linux-namespace-only decode for the protected dispatch bridge (LA-T01).
+/// The whole legacy desktop block is refused with ENOSYS before any Linux
+/// interpretation, so a Linux task can never reach the historical desktop
+/// table through this path. For every other number this is exactly the Linux
+/// table the shared `decode` uses; no new number is admitted here.
+pub fn decode_linux(abi: ImageAbi, number: u64, args: [u64; 6]) -> Result<Invocation, Errno> {
+    if LEGACY_DESKTOP_BLOCK.contains(&number) {
+        return Err(Errno::Nosys);
+    }
+    decode_linux_table(abi, number, args)
+}
+fn decode_linux_table(abi: ImageAbi, number: u64, mut args: [u64; 6]) -> Result<Invocation, Errno> {
     if abi == ImageAbi::X86_64 {
         let at = (-100i64) as u64;
         let special = match number {
@@ -681,5 +849,101 @@ mod process_lifecycle_tests {
         }
         assert_eq!(decode(ImageAbi::X86_64, 322, args), Err(Errno::Nosys));
         assert_eq!(decode(ImageAbi::Aarch64, 281, args), Err(Errno::Nosys));
+    }
+}
+
+#[cfg(test)]
+mod namespace_tests {
+    use super::*;
+
+    #[test]
+    fn protected_linux_decode_refuses_the_whole_legacy_desktop_block() {
+        for abi in [ImageAbi::Aarch64, ImageAbi::X86_64] {
+            for number in [
+                0x4359_5800,
+                0x4359_5801,
+                0x4359_5802,
+                0x4359_5803,
+                0x4359_5804,
+                0x4359_5810,
+                0x4359_5820,
+                0x4359_5821,
+                0x4359_58FF,
+            ] {
+                assert_eq!(decode_linux(abi, number, [0; 6]), Err(Errno::Nosys));
+            }
+        }
+    }
+
+    #[test]
+    fn shared_desktop_decode_keeps_its_legacy_prefix() {
+        // The existing desktop runner still reaches its own operations; the
+        // protected Linux path is the one that refuses them.
+        assert_eq!(
+            decode(ImageAbi::Aarch64, 0x4359_5810, [0; 6]).unwrap().call,
+            Call::Spawn
+        );
+        assert_eq!(
+            decode(ImageAbi::X86_64, 0x4359_5801, [0; 6]).unwrap().call,
+            Call::DisplayInfo
+        );
+    }
+
+    #[test]
+    fn linux_decode_agrees_with_shared_decode_outside_the_legacy_block() {
+        for abi in [ImageAbi::Aarch64, ImageAbi::X86_64] {
+            for number in 0..=460u64 {
+                let args = [1, 0, 0, 0, 0, 0];
+                assert_eq!(decode_linux(abi, number, args), decode(abi, number, args));
+            }
+        }
+    }
+
+    #[test]
+    fn collision_numbers_keep_their_linux_meaning_under_linux_decode() {
+        // LAC §6.1 counterexamples: AArch64 Linux 64/0x40 is write and 80/0x50
+        // is fstat, while native F04 0x40/0x50 are read_snapshot/service_call.
+        // The number alone never selects a table; the protected binding does.
+        assert_eq!(
+            decode_linux(ImageAbi::Aarch64, 0x40, [0; 6]).unwrap().call,
+            Call::Write
+        );
+        assert_eq!(
+            decode_linux(ImageAbi::Aarch64, 0x50, [0; 6]).unwrap().call,
+            Call::Fstat
+        );
+        // x86-64 has different meanings for the same numbers; still no native
+        // interpretation happens here. 0x50 is chdir on x86-64, and 0x40 is
+        // not an admitted x86-64 number at all (ENOSYS, never native).
+        assert_eq!(
+            decode_linux(ImageAbi::X86_64, 0x50, [0; 6]).unwrap().call,
+            Call::Chdir
+        );
+        assert_eq!(
+            decode_linux(ImageAbi::X86_64, 0x40, [0; 6]),
+            Err(Errno::Nosys)
+        );
+    }
+
+    #[test]
+    fn unimplemented_linux_numbers_return_enosys_not_fake_success() {
+        for abi in [ImageAbi::Aarch64, ImageAbi::X86_64] {
+            // clone3 (435) stays genuinely missing on both ISAs; its
+            // frozen-build fallback is a registered NOT_RUN probe, not a
+            // silently admitted number. 999/MAX are unknown on both.
+            for number in [435, 999, u64::MAX] {
+                assert_eq!(decode_linux(abi, number, [0; 6]), Err(Errno::Nosys));
+            }
+        }
+        // rseq is ISA-specific: 293 on AArch64, 334 on x86-64. (293 on x86-64
+        // is pipe2, a different admitted call — numbers are per-ISA.)
+        assert_eq!(
+            decode_linux(ImageAbi::Aarch64, 293, [0; 6]),
+            Err(Errno::Nosys)
+        );
+        assert_eq!(
+            decode_linux(ImageAbi::X86_64, 334, [0; 6]),
+            Err(Errno::Nosys)
+        );
     }
 }

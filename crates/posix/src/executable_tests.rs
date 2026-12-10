@@ -629,6 +629,348 @@ fn hostile_header_field_mutations_return_errors_without_panics() {
     }
 }
 
+#[cfg(feature = "linux-elf")]
+mod dynamic {
+    use super::*;
+    use crate::executable::{
+        MAX_INTERP_PATH, build_stack_with_auxv, parse_dynamic_executable, parse_dynamic_pair,
+        parse_interpreter, plans_disjoint, region_disjoint_from_plan,
+    };
+
+    const AARCH64: crate::ImageAbi = crate::ImageAbi::Aarch64;
+    const LEGACY: ImageProfile = ImageProfile::Legacy;
+    const INTERP_BIAS: u64 = IMAGE_BASE + 0x10_0000;
+
+    // Static-shaped fixture extended with PT_INTERP + PT_DYNAMIC. ET_DYN uses
+    // relative vaddrs and requires the caller's page-aligned load bias.
+    fn dynamic_exec(image_type: u16) -> Vec<u8> {
+        let mut bytes = image();
+        put16(&mut bytes, 16, image_type);
+        if image_type == 3 {
+            put64(&mut bytes, 24, 1024);
+            header(&mut bytes, 0, 1, 5, 0, 0, 2048, 2048);
+            header(&mut bytes, 1, 1, 6, 4096, 4096, 64, 8192);
+        } else {
+            header(&mut bytes, 1, 1, 6, 4096, IMAGE_BASE + 4096, 64, 8192);
+        }
+        put16(&mut bytes, 56, 4);
+        header(&mut bytes, 2, 3, 0, 2048, 0, 27, 27);
+        put64(&mut bytes, 64 + 2 * 56 + 48, 1);
+        bytes[2048..2075].copy_from_slice(b"/lib/ld-linux-aarch64.so.1\0");
+        let dyn_va = if image_type == 3 {
+            4128
+        } else {
+            IMAGE_BASE + 4128
+        };
+        header(&mut bytes, 3, 2, 6, 4128, dyn_va, 32, 32);
+        bytes
+    }
+
+    fn interpreter() -> Vec<u8> {
+        let mut bytes = image();
+        put16(&mut bytes, 16, 3);
+        put64(&mut bytes, 24, 1024);
+        header(&mut bytes, 0, 1, 5, 0, 0, 2048, 2048);
+        header(&mut bytes, 1, 1, 6, 4096, 4096, 64, 8192);
+        put16(&mut bytes, 56, 3);
+        header(&mut bytes, 2, 2, 6, 4128, 4128, 32, 32);
+        bytes
+    }
+
+    fn with_interp(content: &[u8]) -> Vec<u8> {
+        let mut bytes = dynamic_exec(2);
+        bytes[2048..2112].fill(0);
+        bytes[2048..2048 + content.len()].copy_from_slice(content);
+        put64(&mut bytes, 64 + 2 * 56 + 32, content.len() as u64);
+        put64(&mut bytes, 64 + 2 * 56 + 40, content.len() as u64);
+        bytes
+    }
+
+    #[test]
+    fn static_closure_still_rejects_interpreter_and_dynamic_types() {
+        // Even with the candidate feature enabled, the proven static path is
+        // unchanged: PT_INTERP/PT_DYNAMIC stay unsupported and ET_DYN invalid.
+        assert!(matches!(parse(&dynamic_exec(2)), Err(Error::Unsupported)));
+        let mut dyn_only = image();
+        put16(&mut dyn_only, 16, 3);
+        assert!(matches!(parse(&dyn_only), Err(Error::Invalid)));
+    }
+
+    #[test]
+    fn dynamic_executable_accepts_exec_and_biased_pie_and_extracts_path() {
+        let exec = dynamic_exec(2);
+        let plan = parse_dynamic_executable(&exec, AARCH64, LEGACY, 0).unwrap();
+        assert_eq!(plan.interp_path, b"/lib/ld-linux-aarch64.so.1");
+        assert_eq!(plan.image.entry, IMAGE_BASE + 1024);
+        assert_eq!(plan.image.phdr_address, IMAGE_BASE + 64);
+        assert_eq!(plan.image.phnum, 4);
+        assert!(parse_dynamic_executable(&exec, AARCH64, LEGACY, IMAGE_BASE).is_err());
+        let pie = dynamic_exec(3);
+        let plan = parse_dynamic_executable(&pie, AARCH64, LEGACY, IMAGE_BASE).unwrap();
+        assert_eq!(plan.image.entry, IMAGE_BASE + 1024);
+        assert_eq!(plan.image.phdr_address, IMAGE_BASE + 64);
+        for bias in [0, IMAGE_BASE + 1, 4095] {
+            assert!(parse_dynamic_executable(&pie, AARCH64, LEGACY, bias).is_err());
+        }
+        let mut x86 = dynamic_exec(2);
+        put16(&mut x86, 18, 62);
+        assert!(parse_dynamic_executable(&x86, crate::ImageAbi::X86_64, LEGACY, 0).is_ok());
+        assert!(parse_dynamic_executable(&x86, AARCH64, LEGACY, 0).is_err());
+    }
+
+    #[test]
+    fn et_dyn_alone_is_not_a_dynamic_program() {
+        // A shared object (ET_DYN, PT_DYNAMIC, no PT_INTERP) is not an
+        // executable program; ET_REL and missing PT_DYNAMIC also fail closed.
+        let so = interpreter();
+        assert!(parse_dynamic_executable(&so, AARCH64, LEGACY, IMAGE_BASE).is_err());
+        let mut rel = dynamic_exec(2);
+        put16(&mut rel, 16, 1);
+        assert!(parse_dynamic_executable(&rel, AARCH64, LEGACY, 0).is_err());
+        let mut no_dyn = dynamic_exec(2);
+        put16(&mut no_dyn, 56, 3);
+        assert!(matches!(
+            parse_dynamic_executable(&no_dyn, AARCH64, LEGACY, 0),
+            Err(Error::Invalid)
+        ));
+    }
+
+    #[test]
+    fn interpreter_must_be_self_contained_et_dyn() {
+        let interp = interpreter();
+        let plan = parse_interpreter(&interp, AARCH64, LEGACY, INTERP_BIAS).unwrap();
+        assert_eq!(plan.entry, INTERP_BIAS + 1024);
+        assert_eq!(plan.phdr_address, INTERP_BIAS + 64);
+        assert!(parse_interpreter(&interp, AARCH64, LEGACY, 0).is_err());
+        let mut nested = interpreter();
+        put16(&mut nested, 56, 4);
+        header(&mut nested, 3, 3, 0, 2048, 0, 27, 27);
+        put64(&mut nested, 64 + 3 * 56 + 48, 1);
+        nested[2048..2075].copy_from_slice(b"/lib/ld-linux-aarch64.so.1\0");
+        assert!(parse_interpreter(&nested, AARCH64, LEGACY, INTERP_BIAS).is_err());
+        let mut exec_interp = interpreter();
+        put16(&mut exec_interp, 16, 2);
+        assert!(parse_interpreter(&exec_interp, AARCH64, LEGACY, 0).is_err());
+        let mut no_dyn = interpreter();
+        put16(&mut no_dyn, 56, 2);
+        assert!(parse_interpreter(&no_dyn, AARCH64, LEGACY, INTERP_BIAS).is_err());
+    }
+
+    #[test]
+    fn interp_path_controls_fail_closed() {
+        let long = {
+            let mut path = vec![b'a'; MAX_INTERP_PATH + 1];
+            path[0] = b'/';
+            path.push(0);
+            path
+        };
+        for content in [
+            &b"lib/ld.so\0"[..],
+            b"/lib/../host/ld.so\0",
+            b"/\0",
+            b"\0",
+            b"/lib/ld.so\0hidden",
+            b"/lib/ld.so",
+            b"/lib/ld\0so\0",
+            &long,
+        ] {
+            assert!(
+                parse_dynamic_executable(&with_interp(content), AARCH64, LEGACY, 0).is_err(),
+                "accepted {content:?}"
+            );
+        }
+        assert!(
+            parse_dynamic_executable(&with_interp(b"/lib/ld.so\0"), AARCH64, LEGACY, 0).is_ok()
+        );
+    }
+
+    #[test]
+    fn malicious_dynamic_segments_fail_closed() {
+        let mut bad = dynamic_exec(2);
+        put32(&mut bad, 64 + 4, 7);
+        assert!(matches!(
+            parse_dynamic_executable(&bad, AARCH64, LEGACY, 0),
+            Err(Error::Permissions)
+        ));
+        let mut bad = dynamic_exec(3);
+        header(&mut bad, 1, 1, 6, 4096, u64::MAX - 4095, 16, 8192);
+        assert!(parse_dynamic_executable(&bad, AARCH64, LEGACY, IMAGE_BASE).is_err());
+        let mut bad = dynamic_exec(3);
+        header(&mut bad, 1, 1, 6, 4096, 0x0200_0000 - 4096, 16, 8192);
+        assert!(parse_dynamic_executable(&bad, AARCH64, LEGACY, IMAGE_BASE).is_err());
+        let mut bad = dynamic_exec(2);
+        header(&mut bad, 1, 1, 6, 4096, IMAGE_BASE + 4096, 9000, 8192);
+        assert!(parse_dynamic_executable(&bad, AARCH64, LEGACY, 0).is_err());
+        let mut bad = dynamic_exec(2);
+        put16(&mut bad, 56, 5);
+        header(&mut bad, 4, 1, 4, 3072, IMAGE_BASE + 3072, 16, 16);
+        assert!(matches!(
+            parse_dynamic_executable(&bad, AARCH64, LEGACY, 0),
+            Err(Error::Overlap)
+        ));
+        let mut bad = dynamic_exec(2);
+        put64(&mut bad, 24, IMAGE_BASE + 4096);
+        assert!(matches!(
+            parse_dynamic_executable(&bad, AARCH64, LEGACY, 0),
+            Err(Error::Entry)
+        ));
+        // Forged PT_DYNAMIC outside any LOAD file bytes.
+        let mut bad = dynamic_exec(2);
+        header(&mut bad, 3, 2, 6, 5000, IMAGE_BASE + 5000, 32, 32);
+        assert!(parse_dynamic_executable(&bad, AARCH64, LEGACY, 0).is_err());
+    }
+
+    #[test]
+    fn large_alignment_congruence_is_rechecked_after_biasing() {
+        let mut bytes = dynamic_exec(3);
+        // Text LOAD with 2-MiB alignment at relative va 0 / offset 0.
+        put64(&mut bytes, 64 + 48, 0x20_0000);
+        assert!(parse_dynamic_executable(&bytes, AARCH64, LEGACY, IMAGE_BASE).is_ok());
+        // A page-aligned bias that breaks the 2-MiB congruence must fail closed.
+        assert!(matches!(
+            parse_dynamic_executable(&bytes, AARCH64, LEGACY, IMAGE_BASE + 4096),
+            Err(Error::Alignment)
+        ));
+    }
+
+    #[test]
+    fn pair_requires_disjoint_mappings() {
+        let main = dynamic_exec(2);
+        let interp = interpreter();
+        let pair = parse_dynamic_pair(&main, &interp, AARCH64, LEGACY, 0, INTERP_BIAS).unwrap();
+        assert_eq!(pair.interp_bias, INTERP_BIAS);
+        assert!(plans_disjoint(&pair.main.image, &pair.interp));
+        assert!(matches!(
+            parse_dynamic_pair(&main, &interp, AARCH64, LEGACY, 0, IMAGE_BASE),
+            Err(Error::Overlap)
+        ));
+        assert!(!region_disjoint_from_plan(
+            Region {
+                address: u64::MAX - 4095,
+                size: 8192
+            },
+            &pair.main.image
+        ));
+        assert!(region_disjoint_from_plan(
+            Region {
+                address: IMAGE_BASE + 0x20_0000,
+                size: 4096
+            },
+            &pair.main.image
+        ));
+    }
+
+    #[test]
+    fn empty_extension_reproduces_static_stack_bytes() {
+        let mut a = [0u8; 4096];
+        let mut b = [0u8; 4096];
+        let cfg = config();
+        let ra = build_stack(&mut a, 0x0300_0000, &[b"app", b"x"], &[b"A=B"], &cfg).unwrap();
+        let rb = build_stack_with_auxv(
+            &mut b,
+            0x0300_0000,
+            &[b"app", b"x"],
+            &[b"A=B"],
+            &cfg,
+            b"app",
+            AARCH64,
+            LEGACY,
+            &[],
+            None,
+        )
+        .unwrap();
+        assert_eq!(ra, rb);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn auxv_extension_allowlist_duplicates_and_atomicity() {
+        let mut memory = [0x5a; 8192];
+        let base = 0x0300_0000;
+        let cfg = config();
+        let before = memory;
+        for extra in [
+            vec![(0u64, 0u64)],
+            vec![(3, 5)],
+            vec![(99, 1)],
+            vec![(7, 1), (7, 2)],
+        ] {
+            assert!(
+                build_stack_with_auxv(
+                    &mut memory,
+                    base,
+                    &[b"app"],
+                    &[],
+                    &cfg,
+                    b"/bin/app",
+                    AARCH64,
+                    LEGACY,
+                    &extra,
+                    None,
+                )
+                .is_err()
+            );
+            assert_eq!(memory, before);
+        }
+        let long_platform = [b'a'; 65];
+        for platform in [Some(&b""[..]), Some(&b"a\0b"[..]), Some(&long_platform[..])] {
+            assert!(
+                build_stack_with_auxv(
+                    &mut memory,
+                    base,
+                    &[b"app"],
+                    &[],
+                    &cfg,
+                    b"/bin/app",
+                    AARCH64,
+                    LEGACY,
+                    &[],
+                    platform,
+                )
+                .is_err()
+            );
+            assert_eq!(memory, before);
+        }
+        let extra = [(7u64, INTERP_BIAS), (16, 0), (33, IMAGE_BASE + 0x20_0000)];
+        let result = build_stack_with_auxv(
+            &mut memory,
+            base,
+            &[b"app"],
+            &[],
+            &cfg,
+            b"/bin/app",
+            AARCH64,
+            LEGACY,
+            &extra,
+            Some(b"aarch64"),
+        )
+        .unwrap();
+        assert_eq!(result.sp % 16, 0);
+        let read = |address: u64| -> u64 {
+            let i = (address - base) as usize;
+            u64::from_le_bytes(memory[i..i + 8].try_into().unwrap())
+        };
+        let mut pairs = Vec::new();
+        let mut at = result.auxiliary;
+        loop {
+            let tag = read(at);
+            let value = read(at + 8);
+            pairs.push((tag, value));
+            at += 16;
+            if tag == 0 {
+                break;
+            }
+        }
+        assert_eq!(pairs.last(), Some(&(0, 0)));
+        for expected in extra {
+            assert!(pairs.contains(&expected));
+        }
+        let platform = pairs.iter().find(|&&(tag, _)| tag == 15).unwrap().1;
+        let at = (platform - base) as usize;
+        assert_eq!(&memory[at..at + 8], b"aarch64\0");
+    }
+}
+
 #[test]
 fn executable_identity_is_separate_from_caller_chosen_argv_zero() {
     let mut memory = [0x55; 4096];

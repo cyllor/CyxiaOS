@@ -379,6 +379,9 @@ def lac_self_test(root: Path) -> dict:
 def verify_integration(root: Path) -> dict:
     """Select a traced revision; each revision retains its own strict checks."""
     manifest = lac.load(lac.contained_file(root / DESIGN, "包清单.json"))
+    if manifest.get("delivery_revision") == "browser-lac-candidate-integration-r2":
+        import verify_v0303_candidate_integration as candidate
+        return candidate.verify_integration(root)
     if manifest.get("delivery_revision") == "browser-port-integration-r1":
         import verify_v0303_browser_integration as browser
         return browser.verify_integration(root)
@@ -387,6 +390,9 @@ def verify_integration(root: Path) -> dict:
 
 def self_test(root: Path) -> dict:
     manifest = lac.load(lac.contained_file(root / DESIGN, "包清单.json"))
+    if manifest.get("delivery_revision") == "browser-lac-candidate-integration-r2":
+        import verify_v0303_candidate_integration as candidate
+        return candidate.self_test(root)
     if manifest.get("delivery_revision") == "browser-port-integration-r1":
         import verify_v0303_browser_integration as browser
         return browser.self_test(root)

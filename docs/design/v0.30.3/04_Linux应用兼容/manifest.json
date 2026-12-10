@@ -19,7 +19,7 @@
   "proposal": {
     "path": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
     "revision": "0.3",
-    "sha256": "8f72b9140396295c3c46b85a87a319be33ddcbb0994e0360d3ed204c9d1617c2"
+    "sha256": "a2ae841c3aa5154f5e3d0b72a70d5ca8f253dedb9e0376a2689d86a680f430b1"
   },
   "audit": {
     "path": "CyxiaOS-V0.30.3-Linux-App-Compatibility-CyxAudit.md",
@@ -81,28 +81,28 @@
     },
     {
       "path": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.docx",
-      "bytes": 90402,
-      "sha256": "4807a69d753cc9e06f31dc553d84c7fcb7fbbef883876a188244da69477b813b"
+      "bytes": 97050,
+      "sha256": "c0d6cf66cbace3ff0b0ec7ee7324fc598c9baf6eee3ff634a74dbb3f8e712f66"
     },
     {
       "path": "CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
-      "bytes": 85961,
-      "sha256": "8f72b9140396295c3c46b85a87a319be33ddcbb0994e0360d3ed204c9d1617c2"
+      "bytes": 97155,
+      "sha256": "a2ae841c3aa5154f5e3d0b72a70d5ca8f253dedb9e0376a2689d86a680f430b1"
     },
     {
       "path": "INTEGRATION_NOTES.md",
-      "bytes": 2230,
-      "sha256": "311dcb144600b59254bb4cd017b397ac893f5af806626c441373efe29580d6f6"
+      "bytes": 6060,
+      "sha256": "dcc8e2de7b9e3e16e2236f590dd570371f959a8ca66942b959b50b94952f8455"
     },
     {
       "path": "README.md",
-      "bytes": 2252,
-      "sha256": "f1d06ff3ccaf1b8493482b93a59e28e47cd5479a86858f46d30be34a13a4eebb"
+      "bytes": 2674,
+      "sha256": "111c7a89d0e813aab0beabd5191087ccc37c4e58df3dc87fc440496d733bb6f4"
     },
     {
       "path": "REVISION_NOTES.md",
-      "bytes": 6972,
-      "sha256": "2e87dd2822ad3df34602a42f38c6a8f2899a5bfcfe028beb2b2ee5f486183883"
+      "bytes": 7895,
+      "sha256": "ecf28cb0657a8f1f9d2517747525f321a4574d10c91e33e52295025100633fcc"
     },
     {
       "path": "history/README.md",
@@ -140,6 +140,11 @@
       "sha256": "a2d743be426a6ab97a5205eb30aeccc16d58cfcc106ea24b658e55a4aebb81ec"
     },
     {
+      "path": "runtime_bundle_candidate.json",
+      "bytes": 6588,
+      "sha256": "f57ad5637069bb402b0a54773ff004eb2ca0d3551068c56e2c02a21cdf50a654"
+    },
+    {
       "path": "verification_plan.json",
       "bytes": 49394,
       "sha256": "f71d7c9a03282a20956241647469c50c759358017817efe9c2794e2fd7f38339"
@@ -156,5 +161,26 @@
     "history_verification_plan_0_2": "history/verification-plan-r0.2.json",
     "current_review": "../02_架构审核/Linux兼容合入复核.md",
     "review_status": "STATIC_INTEGRATION_REVIEW_COMPLETED"
+  },
+  "design_advancement": {
+    "id": "lac-admission-path-r1",
+    "date": "2026-12-09",
+    "lane": "L1",
+    "initiative": "lac-gap3",
+    "scope": "Proposal.md §6.3/§7.5 production admission path + runtime_bundle_candidate.json",
+    "proposal_revision_machine": "0.3",
+    "numeric_revision_bump": "RETAINED_0.3_WITH_SEPARATE_INTEGRATION_R2",
+    "status": "Proposed",
+    "runtime_validation": "NOT_RUN",
+    "runtime_bundle_candidate": "runtime_bundle_candidate.json",
+    "verification_plan_semantics_changed": false,
+    "linux_abi_branch_until_verified": "ENOSYS",
+    "no_gate_claim": true
+  },
+  "current_integration": {
+    "revision": "browser-lac-candidate-integration-r2",
+    "tracking_record": "../03_来源与追溯/浏览器与LAC候选合入记录.json",
+    "status": "Proposed",
+    "runtime_validation": "NOT_RUN"
   }
 }

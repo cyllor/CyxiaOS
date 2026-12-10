@@ -488,10 +488,21 @@ impl Process<'_> {
         }
         let mut table = self.objects.inner.borrow_mut();
         let instance = &table.epolls[index];
-        let existing = instance
-            .watches
-            .iter()
-            .position(|w| w.is_some_and(|w| w.fd == fd && w.description == description));
+        // Linux keys the interest list by open file description, not by the
+        // numeric FD: a dup alias names the same watch. The candidate matches on
+        // the generational OFD identity alone, so ADD via any alias is EEXIST and
+        // DEL/MOD via any alias targets the single watch. The default build keeps
+        // the historical (FD, OFD) pairing byte-for-byte. FD integer reuse still
+        // cannot revive an old watch: a reused number resolves to a new OFD.
+        let existing = instance.watches.iter().position(|w| {
+            w.is_some_and(|w| {
+                if cfg!(feature = "fd-ofd-candidate") {
+                    w.description == description
+                } else {
+                    w.fd == fd && w.description == description
+                }
+            })
+        });
         let slot = match (op, existing) {
             (1, Some(_)) => return Err(Errno::Exist),
             (1, None) => instance
@@ -1427,6 +1438,11 @@ mod tests {
         assert_eq!(objects.inner.borrow().backend_slots_visited.get(), 2);
     }
 
+    // Exercises the historical (FD, OFD) watch pairing: one OFD registered through
+    // two FD numbers yields two watches. The fd-ofd-candidate feature keys interest
+    // by OFD (a single watch), so the candidate-equivalent isolation test below
+    // replaces this one under that feature; the default build is unchanged.
+    #[cfg(not(feature = "fd-ofd-candidate"))]
     #[test]
     fn local_notification_visits_only_watches_of_the_committed_description() {
         let objects = crate::OpenDescriptions::new();
@@ -1498,6 +1514,97 @@ mod tests {
             }
         );
         assert_eq!(objects.inner.borrow().local_slots_visited.get(), 3);
+    }
+
+    /// Candidate (LA-T08): with OFD-keyed interest a local notification visits only
+    /// the single watch of the committed OFD (dup aliases share it), never an
+    /// unrelated OFD, and a retired generation is never revived by a reused slot.
+    #[cfg(feature = "fd-ofd-candidate")]
+    #[test]
+    fn local_notification_visits_only_the_committed_ofd_watch() {
+        let objects = crate::OpenDescriptions::new();
+        let mut p = Process::new(&objects, 1).unwrap();
+        let mut fs = FileSystem::new();
+        let event = p.eventfd(0, 0).unwrap();
+        let alias = p.dup(event).unwrap();
+        let other = p.eventfd(0, 0).unwrap();
+        let epfd = p.epoll_create(0).unwrap();
+        p.epoll_ctl(
+            epfd,
+            1,
+            event,
+            Event {
+                events: IN | EDGE,
+                data: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            p.epoll_ctl(
+                epfd,
+                1,
+                alias,
+                Event {
+                    events: IN | EDGE,
+                    data: 2
+                }
+            ),
+            Err(Errno::Exist)
+        );
+        p.epoll_ctl(
+            epfd,
+            1,
+            other,
+            Event {
+                events: IN | EDGE,
+                data: 3,
+            },
+        )
+        .unwrap();
+        p.close(&mut fs, event).unwrap();
+        p.write(&mut fs, &mut Sink, alias, &1u64.to_le_bytes())
+            .unwrap();
+        assert_eq!(objects.inner.borrow().local_slots_visited.get(), 1);
+        let events = ready(&mut p, epfd, 2);
+        assert_eq!(
+            events[0],
+            Event {
+                events: IN,
+                data: 1
+            }
+        );
+        assert_eq!(events[1], Event::default());
+        let retired = p.description(alias).unwrap();
+        p.close(&mut fs, alias).unwrap();
+        let replacement = p.eventfd(0, 0).unwrap();
+        let live = p.description(replacement).unwrap();
+        assert_eq!(live.slot, retired.slot);
+        assert_ne!(live.generation, retired.generation);
+        p.epoll_ctl(
+            epfd,
+            1,
+            replacement,
+            Event {
+                events: IN,
+                data: 4,
+            },
+        )
+        .unwrap();
+        objects.observe_local(retired, IN, IN);
+        assert_eq!(
+            p.epoll_collect(epfd, &[0; OPEN_MAX], &mut [Event::default(); 1]),
+            Ok(0)
+        );
+        p.write(&mut fs, &mut Sink, replacement, &1u64.to_le_bytes())
+            .unwrap();
+        assert_eq!(
+            ready(&mut p, epfd, 2)[0],
+            Event {
+                events: IN,
+                data: 4
+            }
+        );
+        p.close_all(&mut fs).unwrap();
     }
 
     #[test]
@@ -2100,5 +2207,318 @@ mod tests {
         assert_eq!(ready(&mut p, ep, 1)[0].data, 5);
         p.epoll_ctl(ep, 2, fd, Event::default()).unwrap();
         assert_eq!(ready(&mut p, ep, 1)[0].events, 0);
+    }
+
+    // Full wait sample for a socket watch, mirroring the kernel's
+    // source_readiness + epoll_collect path (not the Local-only `ready` helper).
+    fn socket_sample(
+        process: &Process,
+        epfd: i32,
+        sockets: &crate::unix::UnixSockets,
+    ) -> [u32; OPEN_MAX] {
+        process
+            .epoll_sample(epfd, |source| match source {
+                Source::Socket { owner, handle } => {
+                    let ready = sockets.poll(owner, crate::unix::Handle::from_raw(handle))?;
+                    Ok(u32::from(ready.readable) * IN
+                        | u32::from(ready.writable) * OUT
+                        | u32::from(ready.hangup) * HUP
+                        | u32::from(ready.read_hangup) * RDHUP)
+                }
+                Source::Local { read, write } => Ok(u32::from(read) | (u32::from(write) << 2)),
+                _ => panic!("unexpected backend source"),
+            })
+            .unwrap()
+    }
+    fn socket_collect(
+        process: &mut Process,
+        epfd: i32,
+        sockets: &crate::unix::UnixSockets,
+    ) -> (usize, Event) {
+        let readiness = socket_sample(process, epfd, sockets);
+        let mut out = [Event::default(); 1];
+        let n = process.epoll_collect(epfd, &readiness, &mut out).unwrap();
+        (n, out[0])
+    }
+    // The kernel runs observe_backend after every socket mutation; this reproduces
+    // that publication so a parked waiter is told to resample.
+    fn socket_publish(objects: &crate::OpenDescriptions, sockets: &mut crate::unix::UnixSockets) {
+        objects.observe_backend(Backend::Socket, |source| {
+            let Source::Socket { owner, handle } = source else {
+                return None;
+            };
+            let handle = crate::unix::Handle::from_raw(handle);
+            let ready = sockets.poll(owner, handle).ok()?;
+            let bits = u32::from(ready.readable) * IN
+                | u32::from(ready.writable) * OUT
+                | u32::from(ready.hangup) * HUP
+                | u32::from(ready.read_hangup) * RDHUP;
+            Some((bits, sockets.wake_mask(owner, handle).unwrap_or(0)))
+        });
+        sockets.clear_wakes();
+    }
+
+    /// Negative control — missing close notification: a peer close must wake an
+    /// epoll waiter with HUP/IN/RDHUP even though no further I/O touches the
+    /// watched socket, and the parked waiter must be told to resample.
+    #[test]
+    fn peer_close_notifies_epoll_waiter_without_any_read() {
+        let objects = crate::OpenDescriptions::new();
+        let mut p = Process::new(&objects, 1).unwrap();
+        let mut sockets = crate::unix::UnixSockets::new();
+        let [a, b] = sockets.socketpair(1).unwrap();
+        let fa = p.install_socket(a.raw(), 0).unwrap();
+        let ep = p.epoll_create(0).unwrap();
+        p.epoll_ctl(
+            ep,
+            1,
+            fa,
+            Event {
+                events: IN | HUP | RDHUP,
+                data: 5,
+            },
+        )
+        .unwrap();
+        // Quiet connected socket: nothing deliverable, waiter may park.
+        assert_eq!(socket_collect(&mut p, ep, &sockets).0, 0);
+        let identity = p.epoll_identity(ep).unwrap();
+        let epoch = p.epoll_invalidation_epoch();
+        assert_eq!(p.epoll_wait_needs_sample(ep, identity, epoch), Ok(false));
+        // Peer closes; no read/write happens on the watched endpoint.
+        sockets.close(1, b).unwrap();
+        socket_publish(&objects, &mut sockets);
+        // The close publication must invalidate the parked waiter's proof.
+        assert_eq!(p.epoll_wait_needs_sample(ep, identity, epoch), Ok(true));
+        let (n, event) = socket_collect(&mut p, ep, &sockets);
+        assert_eq!(n, 1);
+        assert_eq!(event.data, 5);
+        assert_ne!(event.events & HUP, 0);
+        assert_ne!(event.events & IN, 0);
+        assert_ne!(event.events & RDHUP, 0);
+        p.close_all(&mut FileSystem::new()).unwrap();
+        sockets.close(1, a).unwrap();
+    }
+
+    /// Negative control — exhaustion bounded rejection fail-closed: a full global
+    /// epoll pool rejects creation with EMFILE and mutates nothing.
+    #[test]
+    fn epoll_instance_exhaustion_rejects_without_mutation() {
+        let objects = crate::OpenDescriptions::new();
+        let mut fs = FileSystem::new();
+        let limits = objects.limits();
+        let per_owner = limits.epolls_per_owner;
+        let instances = limits.epoll_instances;
+        // The per-owner quota is smaller than the global pool, so fill the global
+        // instance pool across owners. empty() avoids stdio OFD pressure.
+        let owners = instances.div_ceil(per_owner);
+        let mut procs: [Process<'_>; 16] =
+            core::array::from_fn(|i| Process::empty(&objects, i as u32 + 1));
+        let mut created = 0usize;
+        for p in procs.iter_mut().take(owners) {
+            for _ in 0..per_owner {
+                if created == instances {
+                    break;
+                }
+                p.epoll_create(0).unwrap();
+                created += 1;
+            }
+        }
+        assert_eq!(created, instances);
+        let before = objects.snapshot();
+        assert_eq!(before.epolls, instances);
+        // Global pool full: a fresh owner cannot create an instance.
+        let mut extra = Process::empty(&objects, 999);
+        assert_eq!(extra.epoll_create(0), Err(Errno::Mfile));
+        // Per-owner quota full: an existing owner cannot exceed its share either.
+        assert_eq!(procs[0].epoll_create(0), Err(Errno::Mfile));
+        assert_eq!(objects.snapshot(), before);
+        for p in procs.iter_mut().take(owners) {
+            p.close_all(&mut fs).unwrap();
+        }
+        assert_eq!(objects.snapshot().epolls, 0);
+        // A freed instance is reusable; rejection was bounded, not permanent.
+        assert!(extra.epoll_create(0).is_ok());
+        extra.close_all(&mut fs).unwrap();
+        assert_eq!(objects.snapshot().references, 0);
+    }
+
+    /// Stable input boundary: a parked wait captures (identity, epoch); FD integer
+    /// reuse cancels with EBADF for eventfd, timerfd and epoll alike, while a dup
+    /// alias of the same OFD keeps the identity valid.
+    #[test]
+    fn stable_wait_input_boundary_rejects_fd_reuse_across_kinds() {
+        let objects = crate::OpenDescriptions::new();
+        let mut p = Process::new(&objects, 1).unwrap();
+        let mut fs = FileSystem::new();
+        let ep = p.epoll_create(0).unwrap();
+        let event = p.eventfd(0, 0).unwrap();
+        let timer = p.timerfd_create(1, 0).unwrap();
+        let ep_identity = p.epoll_identity(ep).unwrap();
+        let ep_epoch = p.epoll_invalidation_epoch();
+        let event_identity = p.description_identity(event).unwrap();
+        let timer_identity = p.description_identity(timer).unwrap();
+        // Aliases of the same OFD keep every parked identity valid.
+        let event_alias = p.dup(event).unwrap();
+        let timer_alias = p.dup(timer).unwrap();
+        assert_eq!(
+            p.validate_description_identity(event_alias, event_identity),
+            Ok(())
+        );
+        assert_eq!(
+            p.validate_description_identity(timer_alias, timer_identity),
+            Ok(())
+        );
+        assert_eq!(
+            p.epoll_wait_needs_sample(ep, ep_identity, ep_epoch),
+            Ok(false)
+        );
+        // Close and reuse each integer for a different object: the old identity
+        // must never be revived by the reused number.
+        p.close(&mut fs, event).unwrap();
+        p.close(&mut fs, timer).unwrap();
+        let reused_event = p.eventfd(0, 0).unwrap();
+        let reused_timer = p.timerfd_create(1, 0).unwrap();
+        assert_eq!(reused_event, event);
+        assert_eq!(reused_timer, timer);
+        assert_eq!(
+            p.validate_description_identity(reused_event, event_identity),
+            Err(Errno::Badf)
+        );
+        assert_eq!(
+            p.validate_description_identity(reused_timer, timer_identity),
+            Err(Errno::Badf)
+        );
+        // The aliases still name the original (now final-release-pending) OFDs.
+        assert_eq!(
+            p.validate_description_identity(event_alias, event_identity),
+            Ok(())
+        );
+        assert_eq!(
+            p.validate_description_identity(timer_alias, timer_identity),
+            Ok(())
+        );
+        // epoll identity is likewise generation-bound, not number-bound.
+        let ep_alias = p.dup(ep).unwrap();
+        p.close(&mut fs, ep).unwrap();
+        let reused_ep = p.epoll_create(0).unwrap();
+        assert_eq!(reused_ep, ep);
+        assert_eq!(
+            p.epoll_wait_needs_sample(reused_ep, ep_identity, ep_epoch),
+            Err(Errno::Badf)
+        );
+        assert_eq!(
+            p.validate_description_identity(ep_alias, ep_identity),
+            Ok(())
+        );
+        p.close_all(&mut fs).unwrap();
+        assert_eq!(objects.snapshot().references, 0);
+    }
+
+    /// Candidate (LA-T08): Linux keys epoll interest by open file description, so
+    /// dup aliases share one watch — ADD via an alias is EEXIST, DEL/MOD via any
+    /// alias targets the single watch.
+    #[cfg(feature = "fd-ofd-candidate")]
+    #[test]
+    fn ofd_keyed_interest_shares_one_watch_across_dup_aliases() {
+        let objects = crate::OpenDescriptions::new();
+        let mut p = Process::new(&objects, 1).unwrap();
+        let mut fs = FileSystem::new();
+        let ep = p.epoll_create(0).unwrap();
+        let fd = p.eventfd(1, 0).unwrap();
+        let alias = p.dup(fd).unwrap();
+        p.epoll_ctl(
+            ep,
+            1,
+            fd,
+            Event {
+                events: IN,
+                data: 7,
+            },
+        )
+        .unwrap();
+        assert_eq!(objects.snapshot().watches, 1);
+        assert_eq!(
+            p.epoll_ctl(
+                ep,
+                1,
+                alias,
+                Event {
+                    events: IN,
+                    data: 9
+                }
+            ),
+            Err(Errno::Exist)
+        );
+        assert_eq!(objects.snapshot().watches, 1);
+        // MOD via the alias retargets the single watch.
+        p.epoll_ctl(
+            ep,
+            3,
+            alias,
+            Event {
+                events: IN,
+                data: 42,
+            },
+        )
+        .unwrap();
+        assert_eq!(objects.snapshot().watches, 1);
+        assert_eq!(ready(&mut p, ep, 1)[0].data, 42);
+        // DEL via the alias removes it.
+        p.epoll_ctl(ep, 2, alias, Event::default()).unwrap();
+        assert_eq!(objects.snapshot().watches, 0);
+        assert_eq!(ready(&mut p, ep, 1)[0].events, 0);
+        p.close_all(&mut fs).unwrap();
+    }
+
+    /// Candidate (LA-T08): OFD keying still never revives a reused FD number — a
+    /// reused integer resolves to a new OFD, so DEL targets the new (unwatched)
+    /// object and the old weak watch follows only the surviving alias.
+    #[cfg(feature = "fd-ofd-candidate")]
+    #[test]
+    fn ofd_keyed_interest_never_revives_a_reused_fd_number() {
+        let objects = crate::OpenDescriptions::new();
+        let mut p = Process::new(&objects, 1).unwrap();
+        let mut fs = FileSystem::new();
+        let ep = p.epoll_create(0).unwrap();
+        let fd = p.eventfd(1, 0).unwrap();
+        let alias = p.dup(fd).unwrap();
+        p.epoll_ctl(
+            ep,
+            1,
+            fd,
+            Event {
+                events: IN,
+                data: 100,
+            },
+        )
+        .unwrap();
+        p.close(&mut fs, fd).unwrap();
+        let reused = p.eventfd(0, 0).unwrap();
+        assert_eq!(reused, fd);
+        // Old watch still follows the old OFD through the alias, not the number.
+        assert_eq!(ready(&mut p, ep, 1)[0].data, 100);
+        // DEL with the reused number targets the new, unwatched OFD: ENOENT.
+        assert_eq!(
+            p.epoll_ctl(ep, 2, reused, Event::default()),
+            Err(Errno::Noent)
+        );
+        assert_eq!(objects.snapshot().watches, 1);
+        // ADD the new OFD: a distinct watch; the old one is untouched.
+        p.epoll_ctl(
+            ep,
+            1,
+            reused,
+            Event {
+                events: IN,
+                data: 200,
+            },
+        )
+        .unwrap();
+        assert_eq!(objects.snapshot().watches, 2);
+        // Final release of the old OFD removes only its weak watch.
+        p.close(&mut fs, alias).unwrap();
+        assert_eq!(objects.snapshot().watches, 1);
+        p.close_all(&mut fs).unwrap();
+        assert_eq!(objects.snapshot().watches, 0);
     }
 }

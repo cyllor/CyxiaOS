@@ -29,6 +29,13 @@ pub(crate) struct Slot {
     pub(crate) state: State,
     handles: [Handle; MAX_RIGHTS],
     count: usize,
+    // Candidate source/permission lineage: the sending process and the access
+    // mode of each transferred OFD at staging. The received FD aliases the same
+    // OFD, so its access bits can never widen beyond this recorded lineage.
+    #[cfg(feature = "fd-ofd-candidate")]
+    sender: u32,
+    #[cfg(feature = "fd-ofd-candidate")]
+    access: [u8; MAX_RIGHTS],
 }
 impl Slot {
     pub(crate) const EMPTY: Self = Self {
@@ -36,6 +43,10 @@ impl Slot {
         state: State::Free,
         handles: [EMPTY_HANDLE; MAX_RIGHTS],
         count: 0,
+        #[cfg(feature = "fd-ofd-candidate")]
+        sender: 0,
+        #[cfg(feature = "fd-ofd-candidate")]
+        access: [0; MAX_RIGHTS],
     };
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +61,9 @@ pub struct Received {
     pub truncated: bool,
     pub released: [Option<Released>; MAX_RIGHTS],
     pub original_count: usize,
+    /// Candidate source lineage: the process that staged these rights.
+    #[cfg(feature = "fd-ofd-candidate")]
+    pub sender: u32,
 }
 impl OpenDescriptions {
     pub fn rights_capacity(&self) -> Capacity {
@@ -74,6 +88,24 @@ impl OpenDescriptions {
     }
     pub fn rights_count(&self, ticket: Ticket) -> Result<usize, Errno> {
         Ok(self.rights_slot(ticket)?.count)
+    }
+    /// Candidate source lineage: the authenticated process that staged the
+    /// rights. Observation only; it acquires no reference and never mutates.
+    #[cfg(feature = "fd-ofd-candidate")]
+    pub fn rights_sender(&self, ticket: Ticket) -> Result<u32, Errno> {
+        Ok(self.rights_slot(ticket)?.sender)
+    }
+    /// Candidate permission lineage: the access mode (low two flags bits) of
+    /// each transferred OFD captured at staging. A received FD aliases the same
+    /// OFD, so its access mode equals this record and can never be widened by
+    /// the transfer. Bounded by MAX_RIGHTS; observation acquires no reference.
+    #[cfg(feature = "fd-ofd-candidate")]
+    pub fn rights_access_lineage(
+        &self,
+        ticket: Ticket,
+    ) -> Result<([u8; MAX_RIGHTS], usize), Errno> {
+        let slot = self.rights_slot(ticket)?;
+        Ok((slot.access, slot.count))
     }
     /// Commit cannot allocate: the staged ticket already owns all references.
     pub fn commit_rights(&self, ticket: Ticket) -> Result<(), Errno> {
@@ -146,6 +178,14 @@ impl Process<'_> {
         for (h, fd) in handles.iter_mut().zip(descriptors) {
             *h = self.description(*fd)?;
         }
+        // Record permission lineage before any reference is reserved: the access
+        // mode of each transferred OFD as the sender holds it right now.
+        #[cfg(feature = "fd-ofd-candidate")]
+        let mut access = [0u8; MAX_RIGHTS];
+        #[cfg(feature = "fd-ofd-candidate")]
+        for (i, h) in handles[..descriptors.len()].iter().enumerate() {
+            access[i] = (self.objects.get(*h)?.flags & 3) as u8;
+        }
         let mut t = self.objects.inner.borrow_mut();
         for h in &handles[..descriptors.len()] {
             let e = t.entry(*h)?;
@@ -170,6 +210,10 @@ impl Process<'_> {
             state: State::Staged,
             handles,
             count: descriptors.len(),
+            #[cfg(feature = "fd-ofd-candidate")]
+            sender: self.owner,
+            #[cfg(feature = "fd-ofd-candidate")]
+            access,
         };
         Ok(Ticket {
             slot: index,
@@ -195,12 +239,23 @@ impl Process<'_> {
                 .filter(|f| f.is_none())
                 .count(),
         );
+        // Fail-closed permission lineage: validate the whole installed prefix
+        // against the staged access modes before any reference moves. A mismatch
+        // (a replaced/widened OFD) leaves every reference and FD slot unchanged.
+        #[cfg(feature = "fd-ofd-candidate")]
+        for (i, h) in slot.handles[..count].iter().enumerate() {
+            if self.objects.get(*h)?.flags & 3 != u32::from(slot.access[i]) {
+                return Err(Errno::Badf);
+            }
+        }
         let mut out = Received {
             fds: [-1; MAX_RIGHTS],
             count,
             truncated: count < slot.count,
             released: [None; MAX_RIGHTS],
             original_count: slot.count,
+            #[cfg(feature = "fd-ofd-candidate")]
+            sender: slot.sender,
         };
         for (i, h) in slot.handles[..slot.count].iter().enumerate() {
             if i < count {
@@ -669,6 +724,167 @@ mod tests {
         assert_eq!(objects.snapshot(), committed);
         discard(&objects, &mut fs, current);
         p.close_all(&mut fs).unwrap();
+        assert_eq!(objects.snapshot().live, 0);
+    }
+
+    /// Negative control — SCM in-flight revocation race (receive wins): the sender
+    /// closes its only FD while the right is in flight; the inflight reference
+    /// keeps the OFD alive, the receiver installs it, and a late discard of the
+    /// same ticket fails closed without a double release.
+    #[test]
+    fn inflight_receive_wins_race_and_late_discard_fails_closed() {
+        let objects = OpenDescriptions::new();
+        let mut fs = FileSystem::new();
+        let mut sender = Process::empty(&objects, 1);
+        let mut receiver = Process::empty(&objects, 2);
+        let e = sender.eventfd(3, 0).unwrap();
+        let mut sockets = UnixSockets::new();
+        let [a, b] = sockets.socketpair(1).unwrap();
+        let t = send(&objects, &sender, &mut sockets, a, b"m", &[e]);
+        sender.close(&mut fs, e).unwrap();
+        assert_eq!(objects.snapshot().inflight_references, 1);
+        assert_eq!(objects.snapshot().live, 1);
+        // The authenticated receiver reads the message, detaching the ticket.
+        let mut buf = [0; 8];
+        let (n, ticket) = sockets.read_message(1, b, &mut buf).unwrap();
+        assert_eq!((n, ticket), (1, Some(t)));
+        let got = receiver.receive_rights(&mut fs, t, 8, false).unwrap();
+        assert_eq!(got.count, 1);
+        assert_eq!(objects.discard_rights(&mut fs, t), Err(Errno::Badf));
+        assert_eq!(objects.snapshot().inflight_references, 0);
+        assert_eq!(objects.snapshot().fd_references, 1);
+        let mut bytes = [0; 8];
+        receiver.read(&mut fs, got.fds[0], &mut bytes).unwrap();
+        assert_eq!(u64::from_le_bytes(bytes), 3);
+        receiver.close_all(&mut fs).unwrap();
+        assert_eq!(objects.snapshot().live, 0);
+        sockets.close(1, a).unwrap();
+        sockets.close(1, b).unwrap();
+    }
+
+    /// Negative control — SCM in-flight revocation race (discard wins): the
+    /// receiver closes without receiving; the queue close reclaims the ticket
+    /// exactly once, and a late receive fails closed installing nothing.
+    #[test]
+    fn inflight_discard_wins_race_and_late_receive_fails_closed() {
+        let objects = OpenDescriptions::new();
+        let mut fs = FileSystem::new();
+        let mut sender = Process::empty(&objects, 1);
+        let mut receiver = Process::empty(&objects, 2);
+        let e = sender.eventfd(9, 0).unwrap();
+        let mut sockets = UnixSockets::new();
+        let [a, b] = sockets.socketpair(1).unwrap();
+        let t = send(&objects, &sender, &mut sockets, a, b"m", &[e]);
+        sender.close(&mut fs, e).unwrap();
+        let mut disposed = 0;
+        sockets
+            .close_with(1, b, &mut |ticket| {
+                disposed += 1;
+                let (released, n) = objects.discard_rights(&mut fs, ticket).unwrap();
+                assert_eq!(n, 1);
+                assert!(released.iter().all(Option::is_none));
+            })
+            .unwrap();
+        assert_eq!(disposed, 1);
+        assert_eq!(objects.snapshot().live, 0);
+        assert_eq!(objects.snapshot().inflight_references, 0);
+        assert!(matches!(
+            receiver.receive_rights(&mut fs, t, 8, false),
+            Err(Errno::Badf)
+        ));
+        assert_eq!(objects.snapshot().live, 0);
+        sockets.close(1, a).unwrap();
+        sender.close_all(&mut fs).unwrap();
+        receiver.close_all(&mut fs).unwrap();
+    }
+
+    /// Negative control — out-of-view object: a process that never received the
+    /// message cannot read another owner's receive queue and cannot forge a valid
+    /// ticket. The real ticket is obtainable only through the authenticated queue.
+    #[test]
+    fn out_of_view_process_cannot_read_queue_or_forge_a_ticket() {
+        let objects = OpenDescriptions::new();
+        let mut fs = FileSystem::new();
+        let mut sender = Process::empty(&objects, 1);
+        let mut stranger = Process::empty(&objects, 3);
+        let e = sender.eventfd(1, 0).unwrap();
+        let mut sockets = UnixSockets::new();
+        let [a, b] = sockets.socketpair(1).unwrap();
+        let t = send(&objects, &sender, &mut sockets, a, b"secret", &[e]);
+        let mut out = [0; 16];
+        assert_eq!(sockets.read_message(3, b, &mut out), Err(Errno::Badf));
+        assert_eq!(sockets.read_message(3, a, &mut out), Err(Errno::Badf));
+        // A guessed generation cannot commit, discard or receive.
+        let forged = Ticket {
+            slot: t.slot,
+            generation: t.generation.wrapping_add(1),
+        };
+        let before = objects.snapshot();
+        assert_eq!(objects.commit_rights(forged), Err(Errno::Badf));
+        assert_eq!(objects.discard_rights(&mut fs, forged), Err(Errno::Badf));
+        assert!(matches!(
+            stranger.receive_rights(&mut fs, forged, 8, false),
+            Err(Errno::Badf)
+        ));
+        assert_eq!(objects.snapshot(), before);
+        // The authenticated receiver reads the queue and gets the ticket once.
+        let mut receiver = Process::empty(&objects, 2);
+        let (n, ticket) = sockets.read_message(1, b, &mut out).unwrap();
+        assert_eq!((n, ticket), (6, Some(t)));
+        let got = receiver.receive_rights(&mut fs, t, 8, false).unwrap();
+        assert_eq!(got.count, 1);
+        receiver.close_all(&mut fs).unwrap();
+        sender.close_all(&mut fs).unwrap();
+        stranger.close_all(&mut fs).unwrap();
+        sockets.close(1, a).unwrap();
+        sockets.close(1, b).unwrap();
+        assert_eq!(objects.snapshot().live, 0);
+    }
+
+    /// Candidate (LA-T08): SCM_RIGHTS records source and permission lineage at
+    /// staging and exposes it at receive; the received FD aliases the same OFD, so
+    /// its access mode is preserved and never widened (read-only stays read-only).
+    #[cfg(feature = "fd-ofd-candidate")]
+    #[test]
+    fn rights_record_source_and_permission_lineage_without_widening_access() {
+        let objects = OpenDescriptions::new();
+        let mut fs = FileSystem::new();
+        let mut sender = Process::empty(&objects, 11);
+        let mut receiver = Process::empty(&objects, 22);
+        let rw = sender
+            .open(&mut fs, "/lineage", O_CREAT | O_RDWR, 0o600)
+            .unwrap();
+        let t = sender.stage_rights(&[rw]).unwrap();
+        assert_eq!(objects.rights_sender(t), Ok(11));
+        let (access, n) = objects.rights_access_lineage(t).unwrap();
+        assert_eq!((n, access[0]), (1, O_RDWR as u8));
+        objects.commit_rights(t).unwrap();
+        assert_eq!(objects.rights_sender(t), Ok(11));
+        let got = receiver.receive_rights(&mut fs, t, 8, false).unwrap();
+        assert_eq!(got.sender, 11);
+        assert_eq!(got.count, 1);
+        assert_eq!(receiver.flags(got.fds[0]).unwrap() & 3, O_RDWR);
+        // Capability owner stays the original creator, not the receiver.
+        assert_eq!(receiver.backend_owner(got.fds[0]), Ok(11));
+        // A read-only right is never widened to writable by the transfer.
+        let ro = sender
+            .open(&mut fs, "/lineage", crate::O_RDONLY, 0)
+            .unwrap();
+        let t2 = sender.stage_rights(&[ro]).unwrap();
+        assert_eq!(
+            objects.rights_access_lineage(t2).unwrap().0[0],
+            crate::O_RDONLY as u8
+        );
+        objects.commit_rights(t2).unwrap();
+        let got2 = receiver.receive_rights(&mut fs, t2, 8, false).unwrap();
+        assert_eq!(got2.sender, 11);
+        assert_eq!(receiver.flags(got2.fds[0]).unwrap() & 3, crate::O_RDONLY);
+        assert_eq!(
+            receiver.write(&mut fs, &mut Sink, got2.fds[0], b"x"),
+            Err(Errno::Badf)
+        );
+        receiver.close_all(&mut fs).unwrap();
+        sender.close_all(&mut fs).unwrap();
         assert_eq!(objects.snapshot().live, 0);
     }
 }

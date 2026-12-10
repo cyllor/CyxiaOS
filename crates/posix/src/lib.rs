@@ -19,9 +19,13 @@ pub mod open_description;
 pub mod shared_memory;
 use open_description::Handle;
 pub use open_description::{OpenDescriptions, Released};
+#[cfg(feature = "linux-elf")]
+pub mod auxv;
 pub mod epoll;
 pub mod executable;
 pub mod flock;
+#[cfg(feature = "futex-candidate")]
+pub mod futex;
 pub mod image;
 pub mod inotify;
 pub mod ipc;
