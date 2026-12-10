@@ -1,6 +1,8 @@
 # V0.30.3 原生 JIT 执行端候选
 
-第二轮实际结果：提交 `c6fb2ffca64306da158a9afeb2b3fad58aaa8fbc`、Actions `48460992808` 的 JIT Guest 已通过，并从下载的二进制报告独立复核。Begin/End 各 2、clean=2、PTE break=3、代码实际返回 42/7，最终 VM 物理退休=1、未决请求/引用/页/预留全部归零。实际 seen/ACK mask 都是 4，即 CPU2；四个 vCPU 的配置本身不是多目标 ACK 的证据。9 个实际方法测试也已由同轮 host job 执行通过。
+最新实际结果：代码提交 `7aec86a5794fa1e9c80a0307c3f6811c91ac48fb`、Actions `48464188053` 的 JIT Guest 在 attempt 2 通过，并从下载的二进制报告独立复核。Begin/End 各 2、clean=2、PTE break=3、代码实际返回 42/7，最终 VM 物理退休=1、未决请求/引用/页/预留全部归零。实际 seen/ACK mask 都是 4，即 CPU2；四个 vCPU 的配置本身不是多目标 ACK 的证据。9 个实际方法测试也已由该提交的 host job 执行通过。
+
+同一源码的 attempt 1 在启动恢复阶段超出截止 11,627,264 ns，尚未进入 Linux/JIT Owner，报告全零，结果保持 FAIL；其原始证据与复跑 PASS 分开保存于 `evidence/native-owner-executors-ci/7aec86a5-ci.json` 及对应报告包。复跑只重启失败 job，未更改代码、预算或成功判据，不能据此宣布启动稳定性通过。第二轮 `c6fb2ffc` 的 JIT PASS 作为历史结果单独保留。
 
 基线：`91d2883bf7551dc92e82d233546441c47eed5c8e`，当前同版设计包 `browser-lac-candidate-integration-r2`。新增代码保持 `v0303-native-owner-trial` 显式启用，不分配新的 native syscall，不改变原生 19 个调用号、旧 wire 或 reserved。该候选不提升正式 BrowserProfile、G0–G5 或全部 BP-T17。
 
@@ -41,4 +43,6 @@ fixture 已由固定 Clang/LLD 编译并链接为 5,520 字节的 ELF64/AArch64 
 
 `V0303_NATIVE_JIT_DIAGNOSTIC` 另占 72 字节并计入现有 native owner 元数据账。9 个 u64 依次保存 magic/version 标识 `0x4359584a44473131`、请求 key、session、wire command、错误阶段、原生 RPC Errno（有符号 i64）、本次进入与退出观测时间、本次传入 deadline。仅在实际 `Vm::jit` 返回错误时覆盖；之后成功也不会擦除最后错误。全零表示尚无返回错误。阶段 1 为前置/收据检查，2 为容量预留，3 为叶子/别名预检，4 为 metadata gate，5 为 ledger gate，6 为 admission/deadline，7 为 transition gate，8 为真实 CPU freeze/BBM batch，9 为受理后打断，10 为推进原转换，20/21/22 为 Register/Flush/Retire。这些时钟读数只用于诊断，不延长预算或影响控制逻辑。成功判据仍使用原始进程退休报告、执行返回值及 128 字节 JIT 作用点计数。
 
-首次公开 CI `48458999191`（源码 `44119c10e3806176fe90d891b7b4825b5d748a65`）已经实际通过原有 8 项 JIT 方法测试、FrameMeta/ExecutionSet 测试和 native kernel 构建。其 JIT guest 在第一次 BeginWrite、EL0 phase 3 失败，未执行发布。该轮只保留阶段与作用点计数，不能追认失败 errno 或把它认定为缓存/ACK 失败；新增错误诊断及第 9 项测试须由后续同源 CI 验证。各轮正式结果与源绑定见 `v0303-native-owner-executors.md`。
+首次公开 CI `48458999191`（源码 `44119c10e3806176fe90d891b7b4825b5d748a65`）已经实际通过原有 8 项 JIT 方法测试、FrameMeta/ExecutionSet 测试和 native kernel 构建。其 JIT guest 在第一次 BeginWrite、EL0 phase 3 失败，未执行发布。该轮只保留阶段与作用点计数，不能追认失败 errno 或把它认定为缓存/ACK 失败；新增错误诊断及第 9 项测试已由后续同源码 CI 分别验证。
+
+第三轮 attempt 2 的最后错误观测为 session 1、BeginWrite 请求 7、推进阶段 10、`Again=-13`；之后同一请求恢复并完成。报告中的 `retire_complete=0` 与 `vm_physically_retired=1` 必须分别解读：本用例证明完整进程的实际物理退休，没有证明运行中已发布 V8 对象的精确引用终结。各轮结果与源绑定见 `v0303-native-owner-executors.md`。

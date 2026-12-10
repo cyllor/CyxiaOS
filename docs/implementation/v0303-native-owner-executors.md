@@ -2,7 +2,7 @@
 
 日期：2026-12-10。基线：`91d2883bf7551dc92e82d233546441c47eed5c8e`（PR #297 合并）。设计包：同版 `browser-lac-candidate-integration-r2`。工作分支：`work/v0303-native-owner-executors-20261210`。
 
-状态：**候选已发布；第二轮 core/POSIX、原生构建、JIT、fork 与 Foundation 回归通过，thread/exec 的预算超限正在修复。** 本候选将上游调用桥接到实际内核作用点，并提供独立的原生验证入口。受限静态进程模型、运行中 V8 代码退休和完整动态运行时闭包仍有明确边界，不能据此把 BrowserProfile、BP-T17 或 G0–G5 提升为通过。
+状态：**候选已发布；代码提交 `7aec86a5` 的 core/POSIX、原生构建、fork、thread/exec、JIT 与 Foundation 回归均取得通过结果。** fork、thread/exec 与 host 来自第三轮 attempt 1，JIT 来自同一源码的 attempt 2；attempt 1 的 JIT 启动恢复超时仍作为真实失败保留。本候选将上游调用桥接到实际内核作用点，并提供独立的原生验证入口。受限静态进程模型、运行中 V8 代码退休和完整动态运行时闭包仍有明确边界，不能据此把 BrowserProfile、BP-T17 或 G0–G5 提升为通过。
 
 ## 入口与身份
 
@@ -70,7 +70,7 @@
 本地已执行的宿主测试、交叉编译命令、源码摘要和结果记录在 `evidence/native-owner-executors-local/validation.json`。它们属于宿主/编译证据。以下状态必须分别报告：
 
 - 新原生 Rust 内核构建：Actions 三个用例的 unsigned/signed 双构建全部通过，固定 Rust 1.95.0、AArch64 softfloat 目标，最终 ELF 摘要分别保留在对应 summary 中。
-- 实际 Rust JIT/FrameMeta/进程行为测试：Actions 提交 `44119c10e3806176fe90d891b7b4825b5d748a65` 的 core 1,253 项、POSIX 551 项以及实际方法/宿主验证组 57 项通过；core 另有 1 项 ignored，不计为通过。host job 因最后的格式补丁非空而失败，真实补丁已应用。
+- 实际 Rust JIT/FrameMeta/进程行为测试：最新被测代码提交 `7aec86a5794fa1e9c80a0307c3f6811c91ac48fb` 的 core 1,253 项、POSIX 551 项以及实际方法/宿主验证组 61 项通过；core 另有 1 项 ignored，不计为通过。61 项已包含执行 9 个实际 JIT 方法用例的 harness，不再次累加。rustfmt 补丁为零字节，host job 通过。
 - 新实现 QEMU Guest：分轮结果见下表；不能把不同提交各自通过的用例拼接成同一提交全部通过。
 - 正常 V8 JIT、动态 RuntimeBundle 与多进程 content_shell：NOT_RUN，且仍受上述实现边界约束。
 - 正式验收结论：未提升。
@@ -99,13 +99,31 @@
 | runtime-fork | PASS；子 EL0 进入=7、pipe 读/写各 1、子退休=1，所有 FD 引用/等待/VM 页/预留归零、exit=0。最后退出 turn 的 112,566 ns 不是全部 fork turn 的最大耗时 |
 | runtime-thread | FAIL；clone、futex 唤醒、clear_tid 与 exec 提交已有实际计数，最后捕获的 turn 耗时 4,070,605 ns 超过 2,000,000 ns 预算，保守关闭 exit=125。原通用诊断没有最后 syscall 字段，不能单凭 exec 计数将这段耗时精确归因到 exec；也不能沿用首轮线程通过结果 |
 
-JIT 新诊断记录了 EndWrite 请求 6 在 metadata gate 返回原生 `Again=-13`，随后同一请求完成；该观察没有改变成功判据。源码核对发现 self-exec 仍在单个 turn 内重置全部可写映像与栈，属于明确的剩余同步热点。线程修复将原 argv/actor/session/FD 与页游标保管到后续 owner turn，映像重置、参数安装和最后状态提交分阶段执行，并记录实际 native syscall/阶段以支持下一轮归因。此修复等待第三轮同提交原生矩阵验证。
+JIT 新诊断记录了 EndWrite 请求 6 在 metadata gate 返回原生 `Again=-13`，随后同一请求完成；该观察没有改变成功判据。源码核对发现 self-exec 仍在单个 turn 内重置全部可写映像与栈，属于明确的剩余同步热点。线程修复将原 argv/actor/session/FD 与页游标保管到后续 owner turn，映像重置、参数安装和最后状态提交分阶段执行，并记录实际 native syscall/阶段以支持后续归因。修复后的第三轮结果如下。
+
+### 第三轮同源码 Actions 实际证据
+
+实际测试源码为 `7aec86a5794fa1e9c80a0307c3f6811c91ac48fb`，源码树为 `1a8177981db246d79bfffde505d6690ead79464a`。Native run `48464188053` 最终为 success，attempt 2 只重跑 JIT；host、fork、thread 的成功证据仍来自 attempt 1。证据索引为 `evidence/native-owner-executors-ci/7aec86a5-ci.json`，每份 artifact 的官方 ZIP SHA-256 均与下载原件核对，三个成功用例的二进制报告均由独立 `verify-report` 再次校验通过。
+
+| 验证项 | 第三轮结果与证据边界 |
+|---|---|
+| host | attempt 1 PASS；core 1,253、POSIX 551、方法/工具组 61 项通过，core 另有 1 项 ignored，格式补丁为空 |
+| runtime-fork | attempt 1 PASS；launch=1、子 EL0 进入=7、pipe 读/写各 1、子退休=1；exit=0，OFD refs、等待、VM 页和预留全部归零 |
+| runtime-thread | attempt 1 PASS；clone=1、exec=1、子 EL0 进入=5、futex waits/woken=1/1、clear_tid=1、子退休=1；exit=0，OFD refs、等待、VM 页和预留全部归零 |
+| jit，attempt 1 | FAIL；启动恢复阶段出现 `V020_SEC_D_BOOT_RECONCILE_REFUSED` 和 `V020_SIGNED_RESIDENT_DEADLINE`，进入 `SECURE_DEGRADED`。Linux/JIT 报告全零，JIT 错误诊断 `recorded=false`，当次未进入 Owner 程序 |
+| jit，attempt 2 | 同源码 PASS；Begin/End 各 2、clean=2、PTE break=3、内容代际=2，执行返回 42 后改写并返回 7；执行集合/发布 ACK mask 均为 4。最后请求 9 完成、无未决请求或显式引用、VM 物理退休=1、exit=0 |
+| Foundation | run `48464188026` 的 source-and-host、native-build、native-window 三项全部 PASS |
+
+JIT attempt 1 的启动完成观测为 3,261,807,024 ns，截止为 3,250,179,760 ns，超出 11,627,264 ns。重跑没有修改源码、fixture、预算或成功判据；attempt 1 的原始失败报告单独保留，不能因复跑成功而抹除，也不能据此宣布启动稳定性已验证。该失败发生在 Owner 入口之前，尚不能归因于 JIT 发布/退休路径；源码布局、启动调度和运行环境对时限的影响仍需单独分析。
+
+成功 JIT attempt 2 保留的最后错误为 BeginWrite 请求 7 在推进阶段返回 `Again=-13`，其后继续原请求并最终完成第二次发布。诊断仅解释实际续执行，不参与成功判定。三项 Guest 通过证明当前有限静态路径可执行；没有覆盖全部 turn 的性能分布、多个同时执行 CPU 的停止/发布确认，或完整 Chromium 的运行时闭包。
 
 ## 发布状态
 
-用户已明确授权“允许推送并运行 Actions”。工作分支已发布为 `44119c10e3806176fe90d891b7b4825b5d748a65`，其源码树 `746e5a8527ae8aaada0719f507483495b81ba4be` 与原本地两个提交的最终树完全一致。命令行缺少 GitHub 登录凭据，因此使用已连接的 GitHub Git Data 接口发布同一源码树。
+用户已明确授权“允许推送并运行 Actions”。实现及两轮修复已发布到 `work/v0303-native-owner-executors-20261210`，实际测试的最后代码提交为 `7aec86a5794fa1e9c80a0307c3f6811c91ac48fb`。后续实施文档和证据归档提交只更新本目录，不改动上述被测内核、crate、provider、fixture、判定器或工作流。发布使用非强推和预期分支头校验，远端树与本地提交树逐次核对。
 
-- Native owner executors：<https://github.com/cyllor/CyxiaOS/actions/runs/48458999191>。
-- Chromium port foundation：<https://github.com/cyllor/CyxiaOS/actions/runs/48458999029>。
+- [已测试代码](https://github.com/cyllor/CyxiaOS/commit/7aec86a5794fa1e9c80a0307c3f6811c91ac48fb)。
+- [Native owner executors](https://github.com/cyllor/CyxiaOS/actions/runs/48464188053)。
+- [Chromium port foundation](https://github.com/cyllor/CyxiaOS/actions/runs/48464188026)。
 
-第一轮 host 的唯一失败为格式检查，core/POSIX/实际方法行为测试通过。原生矩阵按 jit、runtime-fork、runtime-thread 分别验证；它们的结果必须依据各自实际产物记录。原生验收通过以前，不能把本次代码实施计为用户要求的两条完整浏览器运行链已经关闭。
+当前结论保持 `IMPLEMENTED_CANDIDATE`、`native_ready=false`、`production_acceptance=false`、`browser_execution=NOT_RUN`。原生有限用例的通过结果、历次失败记录和完整浏览器缺口分别保留，正式设计与验收状态未提升。
