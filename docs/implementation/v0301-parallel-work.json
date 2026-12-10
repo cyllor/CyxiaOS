@@ -3803,6 +3803,66 @@
         "prior_red_tree": "49f53d83117c9abc40eb1863e724b3a758d56299",
         "no_pass_inheritance": true
       }
+    },
+    {
+      "package_id": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
+      "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+      "role": "IPC 通知机制",
+      "base_sha": "9feb227e84c753ea39db4c03a7281b69288837a9",
+      "base_tree": "758bbc700fe913e6c49f2cdd93e72592c895022b",
+      "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+      "design_refs": "V0.30.3 browser-lac-candidate-integration-r2 manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402; F04 §2.2.2/§8.5 (actual admission, authoritative APPLIED and original custody); F11 §6.1/§6.2 (effective interval and actual effect); F15 §11.9 exact evidence. Fixed queue sizes are reference component bounds, not architecture constants.",
+      "authority_objects": [
+        "existing D05 Owner policy transition effect attribution and original receipt; preserve sole queue/credit authority"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "new_files": [
+        "crates/kernel-core/tests/d05_transition_effect.rs"
+      ],
+      "file_whitelist": [
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs",
+        "crates/kernel-core/tests/d05_transition_effect.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/kernel-core/src/security/ipc_receive_v3.rs",
+        "crates/kernel-core/src/control_plane/mod.rs",
+        "crates/kernel-core/src/control_plane/control_rpc_v1.rs",
+        "crates/kernel-core/src/control_plane/action_schema_v2.rs",
+        "crates/kernel-core/src/control_plane/apply_report_v1.rs",
+        "crates/kernel-core/src/control_plane/apply_work_v1.rs",
+        "crates/kernel-core/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "shared_interface_version": "Existing internal D05 component and unchanged ApplyReport/ApplyWork/IPC contracts; no new ABI/schema or G1 freeze",
+      "dependencies": [
+        "R76-IPC-D05-ADMISSION-EFFECT-01"
+      ],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Narrow successor to parked R82/R157. Preserve original immutable history and #247 L2 candidate; do not recreate or claim recovery of missing historical manifest/logs. Reuse recovered R82 patch only after verifying the exact current preimages and independently reviewed predecessor interval correction; reproduce baseline and predecessor expiry counterexamples, and verify admission/rejection causality for all twelve distinct reference transitions among 8/32/64/128. APPLIED only for an actual authorized fresh admission or actual quota-only denial during both current and relevant predecessor effective intervals. Preserve existing FIFO, accepted and UNKNOWN obligations, original receipt, duplicate/replay/invalid/unauthorized/other-error refusal, old generations, expiry before/equal/after, receive/ACK and credit custody. Run all three applicable host suites including corrected Owner unit tests, adjacent regression and native/cross-ISA applicable verification. If original authority or error provenance cannot be proven from existing interface, HOLD; no shared queue/ABI/manifest/Cargo/workflow edits or capacity expansion. #247 remains main-owned L2, #294 independent terminal evidence candidate remains separate. #298 changes a read-only Cargo dependency; recheck before activation and before candidate consumption. New private handoff only; no product enablement or formal verdict.",
+      "activation": "PROPOSED until this exact ledger is merged through standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages/new-file absence and sole file/object authority independently checked. Preserve actual prior standard Reference-registers failure and all applicable unresolved safety/validation obligations; no diagnostic or later unrelated success erases it. candidate-v4 bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only verification and existing private evidence custody. No public writes, duplicate Actions, shared contract change, G1 freeze, capability enablement or formal verdict.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/control_plane/d05_owner_v0199.rs": "a429b658993be5e8ac6ae9d6d2498b8e875ef58c",
+          "crates/kernel-core/tests/v0301_ipc_notify.rs": "61de8b1863f10ff20fc4a66f2989d10a4e4a5bfa"
+        },
+        "read_only_blobs": {
+          "crates/kernel-core/src/security/ipc_receive_v3.rs": "c13148f64aa058bfd09b774c455fc73ddd2db509",
+          "crates/kernel-core/src/control_plane/mod.rs": "e45fcc4d84e9c08d2189c2e48bc6b4619a33eb6b",
+          "crates/kernel-core/src/control_plane/control_rpc_v1.rs": "3dce99f3e8b1e8992e27666413c17e14eca99c6e",
+          "crates/kernel-core/src/control_plane/action_schema_v2.rs": "9e62110c80926c0ed636a9069c2fde272581a05b",
+          "crates/kernel-core/src/control_plane/apply_report_v1.rs": "b5878cd26f26319a2c84ce71d9278946c2c8d9d8",
+          "crates/kernel-core/src/control_plane/apply_work_v1.rs": "1ad19da684b23f94adaa50efebfecc82448a8988",
+          "crates/kernel-core/Cargo.toml": "d74369f6bd8e22a817ec8fd482a107de7cd11053",
+          "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+        },
+        "private_ref": null
+      },
+      "historical_predecessor": "R157-IPC-V302-D05-EFFECT-PORT-01"
     }
   ],
   "dependency_dag": [
@@ -4165,6 +4225,11 @@
       "from": "R48-SINGLE-TCP-CHECKPOINT-PORT-01",
       "to": "R269-NET-V303-TCP-RETIREMENT-01",
       "condition": "Historical merge 330030ffa0fe0c11eea8ac5d7107adc3da063496 is ancestor of R2 base af39191ee6028e7fddd29835e881681ea7e6ca1f (ahead 450, behind 0); verify current source, applicable CI, exact preimages and candidate-v4. No historical PASS inheritance."
+    },
+    {
+      "from": "R76-IPC-D05-ADMISSION-EFFECT-01",
+      "to": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
+      "condition": "Historical L1 prerequisite 481ad30006c926a557f94e89245ddc01238ef89b is ancestor of exact V303 base; recheck scope, preimages, current dependencies and applicable CI. No historical PASS inheritance."
     }
   ],
   "previous_round": {
@@ -6296,5 +6361,23 @@
     ],
     "dependency_note": "No new package DAG edges: #293 is an already merged external prerequisite; both new isolated component fixes independent of current network, IPC and F12 grants. Preserve existing 72 DAG edges. Historical open #278/#250/#260/#246/#272 filename comparison showed no futex.rs/linux_vm.rs overlap. Recheck all active scopes and current PRs before activation.",
     "remaining": "IPC and F12 R2 rebind remain pending; F12 shared-contract HOLD retained; no activation merely by candidate creation."
+  },
+  "r281_d05_effect_rebind_checkpoint": {
+    "status": "PROPOSED_NOT_ACTIVE",
+    "base_sha": "9feb227e84c753ea39db4c03a7281b69288837a9",
+    "base_tree": "758bbc700fe913e6c49f2cdd93e72592c895022b",
+    "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+    "prior_packages": [
+      "R82-IPC-D05-TRANSITION-EFFECT-01",
+      "R157-IPC-V302-D05-EFFECT-PORT-01"
+    ],
+    "historical_pr": 247,
+    "package": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
+    "design_markdown_blobs": {
+      "F04": "5bf2564fe8b9006d492f9eeab6666105fb384eb1",
+      "F11": "022fb5b17258b99e9443a1ac1634eeee9c7435ef",
+      "F15": "74940fb4db2e8ee5279509385b202dd40b9efeeb"
+    },
+    "note": "Host diagnostics inform scope only. Existing historical packages and checkpoint bytes retained. No production implementation, L2 move, formal verdict or private evidence publication."
   }
 }
