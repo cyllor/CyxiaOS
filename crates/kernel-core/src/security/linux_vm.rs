@@ -424,6 +424,24 @@ impl<const N: usize> CowPromises<N> {
         self.objects.iter().flatten().find(|object| object.id == id)
     }
 
+    /// Check the combined occupancy without overflowing even at u64::MAX.
+    /// Successful admissions preserve the invariant that each public subtotal
+    /// is representable, since all recorded page counts are nonnegative.
+    fn check_admission(&self, added: u64) -> Result<(), Error> {
+        let total = self
+            .objects
+            .iter()
+            .flatten()
+            .map(|object| object.pages)
+            .chain(self.promises.iter().flatten().map(|promise| promise.pages))
+            .try_fold(added, u64::checked_add)
+            .ok_or(Error::NoMemory)?;
+        if total > self.limit {
+            return Err(Error::NoMemory);
+        }
+        Ok(())
+    }
+
     /// Register shared physical backing once. Re-registering the same object
     /// generation with the same size is idempotent; a different size conflicts
     /// and a reused id under a new generation must release the old first.
@@ -440,9 +458,7 @@ impl<const N: usize> CowPromises<N> {
                 Ok(())
             };
         }
-        if self.physical_pages() + pages + self.promise_pages() > self.limit {
-            return Err(Error::NoMemory);
-        }
+        self.check_admission(pages)?;
         let slot = self
             .objects
             .iter()
@@ -489,9 +505,7 @@ impl<const N: usize> CowPromises<N> {
                 Ok(())
             };
         }
-        if self.physical_pages() + self.promise_pages() + pages > self.limit {
-            return Err(Error::NoMemory);
-        }
+        self.check_admission(pages)?;
         let slot = self
             .promises
             .iter()
@@ -513,31 +527,48 @@ impl<const N: usize> CowPromises<N> {
         if parent == 0 || child == 0 || parent == child {
             return Err(Error::Invalid);
         }
-        let inherited: [(u64, u64, u64); N] = core::array::from_fn(|slot| {
-            self.promises[slot]
-                .filter(|promise| promise.subject == parent)
-                .map(|promise| (promise.object, promise.generation, promise.pages))
-                .unwrap_or((0, 0, 0))
-        });
-        let added: u64 = inherited.iter().map(|(_, _, pages)| pages).sum();
-        let count = inherited.iter().filter(|(_, _, pages)| *pages != 0).count();
-        if count == 0 {
-            return Ok(());
-        }
-        if self.physical_pages() + self.promise_pages() + added > self.limit {
-            return Err(Error::NoMemory);
-        }
-        if self.promises.iter().filter(|slot| slot.is_none()).count() < count {
-            return Err(Error::NoMemory);
-        }
-        for (object, generation, pages) in inherited {
-            if pages == 0 {
+        // Stage only the bounded promise table. No live record is changed
+        // while validating every parent commitment, child conflict, slot,
+        // and checked aggregate. An identical child commitment is idempotent.
+        let mut staged = self.promises;
+        let mut added = 0u64;
+        for inherited in self
+            .promises
+            .iter()
+            .flatten()
+            .filter(|p| p.subject == parent)
+        {
+            let object = self.object(inherited.object).ok_or(Error::Invalid)?;
+            if object.generation != inherited.generation {
+                return Err(Error::Stale);
+            }
+            if let Some(existing) = staged
+                .iter()
+                .flatten()
+                .find(|p| p.subject == child && p.object == inherited.object)
+            {
+                if existing.generation != inherited.generation {
+                    return Err(Error::Stale);
+                }
+                if existing.pages != inherited.pages {
+                    return Err(Error::Invalid);
+                }
                 continue;
             }
-            // Preflight proved quota and capacity; each child promise is new
-            // because the child id differs from every existing subject id.
-            self.promise(child, object, generation, pages)?;
+            let slot = staged
+                .iter_mut()
+                .find(|slot| slot.is_none())
+                .ok_or(Error::NoMemory)?;
+            added = added.checked_add(inherited.pages).ok_or(Error::NoMemory)?;
+            *slot = Some(WritePromise {
+                subject: child,
+                ..*inherited
+            });
         }
+        self.check_admission(added)?;
+        // All fallible operations are complete. The exclusive &mut owner
+        // publishes the entire promise table together.
+        self.promises = staged;
         Ok(())
     }
 
@@ -1143,6 +1174,80 @@ mod tests {
         let huge = partial.revalidate(u64::MAX);
         assert_eq!(huge.accessible_bytes(), 3 * PAGE_BYTES);
         assert_eq!(huge.bus_page(), None);
+    }
+
+    #[test]
+    fn cow_fork_duplicate_at_full_quota_and_slots_is_idempotent() {
+        let mut c = CowPromises::<2>::new(3).unwrap();
+        c.share(10, 1, 1).unwrap();
+        c.promise(1, 10, 1, 1).unwrap();
+        c.promise(2, 10, 1, 1).unwrap();
+        let before = c;
+        assert_eq!(c.fork(1, 2), Ok(()));
+        assert_eq!(c, before);
+        assert_eq!(c.share(10, 1, 1), Ok(()));
+        assert_eq!(c.promise(2, 10, 1, 1), Ok(()));
+        assert_eq!(c, before);
+    }
+
+    #[test]
+    fn cow_fork_existing_child_only_counts_missing_promises() {
+        let mut c = CowPromises::<4>::new(15).unwrap();
+        c.share(10, 1, 2).unwrap();
+        c.share(20, 1, 3).unwrap();
+        c.promise(1, 10, 1, 2).unwrap();
+        c.promise(1, 20, 1, 3).unwrap();
+        c.promise(2, 10, 1, 2).unwrap();
+        c.fork(1, 2).unwrap();
+        assert_eq!(c.physical_pages(), 5);
+        assert_eq!(c.promise_pages(), 10);
+        assert_eq!(c.subject_promise_pages(2), 5);
+        let before = c;
+        assert_eq!(c.fork(1, 2), Ok(()));
+        assert_eq!(c, before);
+        assert_eq!(c.fork(1, 3), Err(Error::NoMemory));
+        assert_eq!(c, before);
+    }
+
+    #[test]
+    fn cow_fork_late_conflict_preserves_every_record() {
+        let mut c = CowPromises::<8>::new(100).unwrap();
+        for id in [10, 20, 30] {
+            c.share(id, 1, 4).unwrap();
+            c.promise(1, id, 1, 2).unwrap();
+        }
+        c.promise(2, 30, 1, 1).unwrap();
+        let before = c;
+        assert_eq!(c.fork(1, 2), Err(Error::Invalid));
+        assert_eq!(c, before);
+    }
+
+    #[test]
+    fn cow_fork_late_slot_exhaustion_preserves_every_record() {
+        let mut c = CowPromises::<3>::new(100).unwrap();
+        c.share(10, 1, 4).unwrap();
+        c.share(20, 1, 4).unwrap();
+        c.promise(1, 10, 1, 2).unwrap();
+        c.promise(1, 20, 1, 2).unwrap();
+        let before = c;
+        assert_eq!(c.fork(1, 2), Err(Error::NoMemory));
+        assert_eq!(c, before);
+    }
+
+    #[test]
+    fn cow_exact_maximum_and_overflow_denials_preserve_every_record() {
+        let mut c = CowPromises::<8>::new(u64::MAX).unwrap();
+        c.share(10, 1, u64::MAX - 3).unwrap();
+        c.promise(1, 10, 1, 1).unwrap();
+        c.promise(1, 20, 1, 1).unwrap_err();
+        c.fork(1, 2).unwrap();
+        c.promise(3, 10, 1, 1).unwrap();
+        assert_eq!(c.physical_pages() + c.promise_pages(), u64::MAX);
+        let before = c;
+        assert_eq!(c.share(20, 1, 1), Err(Error::NoMemory));
+        assert_eq!(c.promise(4, 10, 1, 1), Err(Error::NoMemory));
+        assert_eq!(c.fork(1, 4), Err(Error::NoMemory));
+        assert_eq!(c, before);
     }
 
     #[test]
