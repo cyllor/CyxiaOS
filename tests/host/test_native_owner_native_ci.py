@@ -609,7 +609,7 @@ class NativeAdmissionCaptureTests(unittest.TestCase):
             with self.subTest(failure=str(failure)), patch.object(original, "symbol", side_effect=lookup):
                 locations, errors = original.extra_report_locations(b"", parsed, workload)
                 self.assertEqual(locations, {"runtime": {"size": 128, "pa": 2}})
-                self.assertEqual(set(errors), {"runtime-admission-diagnostic"})
+                self.assertEqual(set(errors), workload.optional_observation_reports)
         with patch.object(original, "symbol", side_effect=ValueError("required report absent")), \
                 self.assertRaisesRegex(ValueError, "required report"):
             original.extra_report_locations(b"", parsed, workload)
@@ -647,6 +647,139 @@ class NativeAdmissionCaptureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "diagnostic absent"):
             original.capture_extra_reports({"jit-diagnostic": {"size": 72}},
                 lambda name, location: (_ for _ in ()).throw(ValueError("diagnostic absent")),
+                workload.optional_observation_reports)
+
+
+class NativeWaitDiagnosticTests(unittest.TestCase):
+    def diagnostic(self, **changes):
+        row = dict.fromkeys(ci.WAIT_DIAGNOSTIC_FIELDS, 0)
+        row.update(magic=ci.WAIT_DIAGNOSTIC_MAGIC, version=1, sequence_begin=20, sequence_end=20,
+            valid_mask=63, stage=5, wait_serial=1, terminal_actor=288, terminal_generation=7,
+            terminal_code=0, terminal_at_ns=123, wait_actor=258, wait_generation=7,
+            expected_child=288, expected_child_generation=7, requested_pid=-1, status_pointer=0x4000,
+            immediate_kind=2, probe_stage=3, probe_kind=1, wake_value=288, delivered_value=288,
+            delivered_actor=258, delivered_generation=7, delivered_status_pointer=0x4000,
+            copies_completed=1, copy_retry_errno=1, copy_retained=1)
+        row.update(changes)
+        return struct.pack("<32Q", *(row[name] & ((1 << 64) - 1) for name in ci.WAIT_DIAGNOSTIC_FIELDS))
+
+    def test_exact_offsets_identities_and_previous_retries_do_not_define_the_result(self):
+        result = ci.decode_wait_diagnostic(self.diagnostic())
+        self.assertEqual(len(ci.WAIT_DIAGNOSTIC_FIELDS), 32)
+        self.assertFalse(result["authoritative"])
+        self.assertFalse(result["atomic_snapshot"])
+        self.assertTrue(result["sequence_markers_match"])
+        self.assertEqual(result["static_bytes"], 256)
+        self.assertEqual(result["wait_request"], dict(serial=1, actor=258, generation=7,
+            expected_child=288, expected_child_generation=7, pid=-1, status_pointer=0x4000, options=0))
+        self.assertEqual(result["child_terminal"], dict(actor=288, generation=7, code=0, at_ns=123))
+        self.assertEqual(result["copyout_counts"], dict(completed=1, retry_linux_errno=1, retained=1, permanent_linux_errno=0))
+        self.assertEqual(result["last_status_probe"]["kind"], "completed")
+        self.assertIsNone(result["last_status_probe"]["errno"])
+        self.assertEqual(result["wake_result"], 288)
+        self.assertEqual(result["delivery"]["value"], 288)
+        self.assertTrue(result["terminal_matches_wait_child"])
+        self.assertTrue(result["delivery_matches_wait_request"])
+
+    def test_retained_and_linux_errno_are_distinct_and_do_not_replace_terminal_code(self):
+        retained = ci.decode_wait_diagnostic(self.diagnostic(
+            valid_mask=15, stage=3, probe_kind=3, probe_errno=0, copies_completed=0))
+        self.assertEqual(retained["immediate"], dict(kind="pending", value=None, error_domain="NONE"))
+        self.assertEqual(retained["last_status_probe"], dict(stage="wake_copyout", kind="retained",
+            error_domain="RUNTIME_RETENTION", errno=None))
+        self.assertNotIn("wake_result", retained)
+        self.assertNotIn("delivery", retained)
+        error = ci.decode_wait_diagnostic(self.diagnostic(terminal_code=139, probe_kind=4,
+            probe_errno=-13, wake_value=-14, delivered_value=-14, copy_permanent_errno=1))
+        self.assertEqual(error["child_terminal"]["code"], 139)
+        self.assertEqual(error["last_status_probe"]["error_domain"], "LINUX")
+        self.assertEqual(error["last_status_probe"]["errno"], -13)
+        self.assertEqual(error["delivery"]["value"], -14)
+        immediate = ci.decode_wait_diagnostic(self.diagnostic(immediate_kind=3, immediate_value=-38))
+        self.assertEqual(immediate["immediate"], dict(kind="linux_errno", value=-38, error_domain="LINUX"))
+
+    def test_valid_bits_and_actor_generations_prevent_cross_lifetime_association(self):
+        mismatch = ci.decode_wait_diagnostic(self.diagnostic(
+            expected_child_generation=8, delivered_generation=8, delivered_status_pointer=0x5000))
+        self.assertFalse(mismatch["terminal_matches_wait_child"])
+        self.assertFalse(mismatch["delivery_matches_wait_request"])
+        independent = ci.decode_wait_diagnostic(self.diagnostic(valid_mask=65))
+        self.assertEqual(independent["unknown_valid_bits"], 64)
+        self.assertIsNone(independent["terminal_matches_wait_child"])
+        self.assertNotIn("wait_request", independent)
+        self.assertNotIn("immediate", independent)
+        self.assertNotIn("last_status_probe", independent)
+        self.assertNotIn("wake_result", independent)
+        self.assertNotIn("delivery", independent)
+
+    def test_empty_unknown_or_incomplete_samples_are_only_observation_failures(self):
+        empty = ci.decode_wait_diagnostic(bytes(256))
+        self.assertFalse(empty["recorded"])
+        self.assertFalse(empty["authoritative"])
+        workload = ci.NativeWorkload("runtime-fork-vm")
+        for raw in (b"", bytes(255), bytes(257), self.diagnostic(magic=1), self.diagnostic(version=2),
+                    self.diagnostic(sequence_begin=21, sequence_end=21), self.diagnostic(sequence_end=22)):
+            with self.subTest(length=len(raw)), self.assertRaises(ValueError):
+                ci.decode_wait_diagnostic(raw)
+            observation = workload.observations({"runtime-wait-diagnostic": raw})["runtime_wait"]
+            self.assertFalse(observation["authoritative"])
+            self.assertIn("decode_error", observation)
+
+    def test_all_cases_keep_wait_capture_optional(self):
+        for case in ci.CASES:
+            with self.subTest(case=case):
+                workload = ci.NativeWorkload(case)
+                self.assertEqual(workload.extra_reports["runtime-wait-diagnostic"],
+                                 ("V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC", 256))
+                self.assertIn("runtime-wait-diagnostic", workload.optional_observation_reports)
+                self.assertIn("decode_error", workload.observations({})["runtime_wait"])
+        workload = ci.NativeWorkload("jit")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            for name, raw in jit_captures().items():
+                (path / ("native-" + name + ".bin")).write_bytes(raw)
+            self.assertNotIn("runtime-wait-diagnostic", workload.read_extra_captures(path))
+            (path / "native-runtime-wait-diagnostic.bin").write_bytes(self.diagnostic())
+            self.assertEqual(workload.read_extra_captures(path)["runtime-wait-diagnostic"], self.diagnostic())
+
+    def test_optional_observation_cannot_change_protected_pass_or_failure(self):
+        provider = NativeProviderVerdictTests()
+        workload, protected, runtime = provider.data()
+        fixtures = ((ci.NativeWorkload("jit"), ci.NativeWorkload("jit").verify_report(report_bytes()),
+                     jit_captures()), (workload, protected, provider.captures(runtime)))
+        for workload, protected, valid in fixtures:
+            baseline = workload.verify_extra(valid, protected)
+            for raw in (None, bytes(256), self.diagnostic(), self.diagnostic(terminal_code=139),
+                        self.diagnostic(sequence_begin=21), b"bad"):
+                with self.subTest(case=workload.case, length=None if raw is None else len(raw)):
+                    captures = dict(valid)
+                    if raw is not None:
+                        captures["runtime-wait-diagnostic"] = raw
+                    self.assertEqual(workload.verify_extra(captures, protected), baseline)
+                    with self.assertRaises(ValueError):
+                        workload.verify_extra({**captures, "jit": jit_bytes(end_completed=0)}, protected)
+                    with self.assertRaises(ValueError):
+                        workload.verify_extra(captures, {**protected, "status": "FAIL"})
+                    with self.assertRaisesRegex(ValueError, "8"):
+                        workload.verify_report(report_bytes(exit_code=8))
+
+    def test_optional_capture_transport_errors_are_retained_without_hiding_required_errors(self):
+        workload = ci.NativeWorkload("runtime-thread")
+        locations = {"runtime": {"size": 128, "pa": 2},
+                     "runtime-wait-diagnostic": {"size": 256, "pa": 3}}
+        for error in (OSError("readback unavailable"), ValueError("partial read"),
+                      RuntimeError("QMP read failed"), TimeoutError("read timeout")):
+            def capture(name, location):
+                if name == "native-runtime.bin":
+                    return bytes(128)
+                raise error
+            with self.subTest(error=str(error)):
+                captured, errors = original.capture_extra_reports(locations, capture, workload.optional_observation_reports)
+                self.assertEqual(captured, {"runtime": bytes(128)})
+                self.assertEqual(errors, {"runtime-wait-diagnostic": str(error)})
+        with self.assertRaisesRegex(ValueError, "required read failure"):
+            original.capture_extra_reports(locations,
+                lambda name, location: (_ for _ in ()).throw(ValueError("required read failure")),
                 workload.optional_observation_reports)
 
 

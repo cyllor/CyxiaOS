@@ -74,6 +74,8 @@ def wake_source():
         "// ACTUAL_NATIVE_PENDING": "\n".join(block(native_owner, item) for item in
             ("struct Pending {", "pub(super) struct State {", "impl State {")),
         "// ACTUAL_RECORDS": "\n".join((block(runtime, "enum Mode {", True),
+            block(runtime, "pub(super) enum RuntimeError {", True).replace("pub(super)", "pub"),
+            block(runtime, "mod wait_diagnostic {"),
             block(runtime, "enum Wait {", True), block(services, "struct Join {", True),
             block(services, "struct ChildReceipt {", True))),
         "// ACTUAL_METHODS": "\n".join((block(services, "fn wake_retained("),

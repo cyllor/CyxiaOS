@@ -1,0 +1,137 @@
+{
+  "kind": "WAIT_CUSTODY_V10_LOCAL_VERIFICATION",
+  "base_published_commit": "8690ce65278720703730df5fcd8197e1c866c87e",
+  "restored_checkpoint_commit": "6af99ac4798a2a55e48800c0e9def44c710b5dcc",
+  "host": {
+    "unique_python_cases": 135,
+    "initial_run": {
+      "pass": 134,
+      "error": 1,
+      "cause": "cargo absent from process PATH"
+    },
+    "first_single_case_retry": {
+      "pass": 0,
+      "failure": 1,
+      "cause": "build cache filesystem full"
+    },
+    "final_single_case_retry": {
+      "pass": 1,
+      "failure": 0,
+      "environment_fix": "use installed toolchain PATH and relocate reproducible build cache to independent temporary filesystem"
+    },
+    "actual_methods_and_parser_assertions_unchanged": true
+  },
+  "aarch64": {
+    "exit_code": 0,
+    "seconds": 27.412,
+    "source_inputs_unchanged": true,
+    "catalog_inputs_unchanged": true,
+    "build_inputs_sha256": "1bb87dcdf6daded8277b6f03898e9d398d1ceb3c32a25f89461e49ff8c3c2c36",
+    "build_log_sha256": "356bd0e55a3be3921661c31e27568571098575ac1476c412b7d00eed524392fd",
+    "guest_execution": false,
+    "elf": "/tmp/cyxiaos-v10/target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+    "elf_bytes": 2629344,
+    "elf_sha256": "67b1179b0856f9dcb7fc8a2a1a8b22bb956292ab00b545abf8b7866ebae16e10",
+    "symbols": {
+      "V0303_KERNEL_METADATA_REPORT": {
+        "va": 18446743799911110096,
+        "pa": 1079465424,
+        "size": 32,
+        "values": [
+          4853007162367295793,
+          1,
+          522803,
+          524288
+        ]
+      },
+      "V0303_VM_CAPACITY_REPORT": {
+        "va": 18446743799911110128,
+        "pa": 1079465456,
+        "size": 104,
+        "values": [
+          4853007201155105104,
+          2,
+          8,
+          2048,
+          64,
+          128,
+          32,
+          76160,
+          245760,
+          1408,
+          458752,
+          118,
+          73673
+        ]
+      },
+      "V0303_NATIVE_RUNTIME_WAIT_DIAGNOSTIC": {
+        "va": 18446743799914738712,
+        "pa": 1083094040,
+        "size": 256
+      }
+    },
+    "metadata_bytes": 522803,
+    "metadata_limit": 524288,
+    "metadata_headroom": 1485,
+    "wait_diagnostic_bytes": 256
+  },
+  "guest": "NOT_RUN at publication",
+  "normal_chromium_content_shell": "NOT_RUN",
+  "arena": "Separate unfinished source preserved by checkpoint; not activated by this commit",
+  "files": {
+    "build-report.json": {
+      "bytes": 1337,
+      "sha256": "7d183ded0738bf160cc2cbcda23895dc6ccde6b33b2118b7db7462ae18a00e4b",
+      "original_bytes": 1337,
+      "original_sha256": "7d183ded0738bf160cc2cbcda23895dc6ccde6b33b2118b7db7462ae18a00e4b"
+    },
+    "build-inputs.json.gz": {
+      "bytes": 216830,
+      "sha256": "13368968f30c3a609ed2dda76ae4cfa74bcbade569d2cebea58a665e628640fc",
+      "original_bytes": 627106,
+      "original_sha256": "1bb87dcdf6daded8277b6f03898e9d398d1ceb3c32a25f89461e49ff8c3c2c36"
+    },
+    "build_and_measure.py": {
+      "bytes": 4829,
+      "sha256": "aedd8248dcfe8c65ccc8330ca3a2238dadbb8c77bda4f97cf770ac6712c04c99",
+      "original_bytes": 4829,
+      "original_sha256": "aedd8248dcfe8c65ccc8330ca3a2238dadbb8c77bda4f97cf770ac6712c04c99"
+    },
+    "build.log.gz": {
+      "bytes": 2562,
+      "sha256": "f7be93801523587c06ed378cc61adfdbc20b1a378d9a163c301f17333b822b37",
+      "original_bytes": 11105,
+      "original_sha256": "356bd0e55a3be3921661c31e27568571098575ac1476c412b7d00eed524392fd"
+    },
+    "final-rebinding-v10.json": {
+      "bytes": 2305,
+      "sha256": "ade10f99f47fe1722c6b2aa288833bdc48146835818dddec90d02584903cd11a",
+      "original_bytes": 2305,
+      "original_sha256": "ade10f99f47fe1722c6b2aa288833bdc48146835818dddec90d02584903cd11a"
+    },
+    "rebind-final-v10.py": {
+      "bytes": 5167,
+      "sha256": "906b8e8b8b1120b1122f983964ad299ca62c5bb73b61c0e7cf493d42faeedbe5",
+      "original_bytes": 5167,
+      "original_sha256": "906b8e8b8b1120b1122f983964ad299ca62c5bb73b61c0e7cf493d42faeedbe5"
+    },
+    "host-checks.log.gz": {
+      "bytes": 3896,
+      "sha256": "ffdd964be4714f51ea3c0744b7723de28ccb67493a99a51d8f247ab08e518bd5",
+      "original_bytes": 27082,
+      "original_sha256": "fc9a8fc438cb4950b13d1ac663f808884cc0b00c7ccdba443c23ce929f4b8537"
+    },
+    "host-cargo-path-fixed.log.gz": {
+      "bytes": 2935,
+      "sha256": "3cf88df650c8ca78b6a01f400633c4e7c897fc70472bd6e89533910dc4b44980",
+      "original_bytes": 29047,
+      "original_sha256": "09d3b1e04240758d3aa3485d607a5f7b4eb6c1188a83074fcfdee9106bc13273"
+    },
+    "host-path-and-space-fixed.log.gz": {
+      "bytes": 151,
+      "sha256": "101dfefb06951dbb191be08f38cf1d1aadb5a9833622ee16d4ccc11b94bb21a1",
+      "original_bytes": 273,
+      "original_sha256": "68286a89c347b7a1adf1ffa3a8197c0ab4afb4f582287c966d1266609485688e"
+    }
+  }
+}

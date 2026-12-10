@@ -1,0 +1,80 @@
+{
+  "kind": "FROZEN_UNFINISHED_ARENA_VM_POOL_CHECKPOINT",
+  "repo": "/workspace/scratch/a1c55827eee0/CyxiaOS-arena",
+  "base_commit": "2b39c6583ceab8e964fc971fc4b8b45f56bb2ccb",
+  "current_own_source": {
+    "crates/kernel-core/src/security/memory/table_budget.rs": {
+      "sha256": "258f8c2e4f35607f0c6510393716563342bf815596a00f2d91bdf5bb9b3bbad4",
+      "bytes": 14286
+    },
+    "crates/kernel-core/src/security/memory/table_budget/tests.rs": {
+      "sha256": "738be764330d24b7c3afabf01793f9c1d0ce0245015a97d033b76604b9b90df4",
+      "bytes": 12934
+    },
+    "crates/kernel-core/src/security/memory/virtual_ranges.rs": {
+      "sha256": "b724568ae3102a6550170b6356e7e7d219cde1ed1ffca3f8d6d52acca870e877",
+      "bytes": 23076
+    },
+    "crates/kernel-core/src/security/memory/virtual_ranges/tests.rs": {
+      "sha256": "0827f664b1d265a7af79152eca3999a026c6e68ebc66886d49f056cf6e3c1c2f",
+      "bytes": 15072
+    },
+    "crates/kernel-core/src/security/memory/vm_capacity.rs": {
+      "sha256": "8c88423844070b90c80cfc3f2eb01939987afbb2e102892b99c01255ae5c059e",
+      "bytes": 13920
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+      "sha256": "a36aae12ec210f9af72b8ccc1c87dfa706e13c3624f0b80816a522348eb3c330",
+      "bytes": 88971
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/backing.rs": {
+      "sha256": "2da16fa5f200806daa6abc5838537e758571b16c99fd8458fb5aa72836e97dd7",
+      "bytes": 26000
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs": {
+      "sha256": "26c07ad4ab7840f7e6e6d56517306993c327f9ecb98eb6d7978003834807d371",
+      "bytes": 62226
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs": {
+      "sha256": "0632945c83e148a77c0a1bf807fbd21942cef55d7ba727325411fe3dcb6479c6",
+      "bytes": 21914
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/protect.rs": {
+      "sha256": "5f1b705bba2235c0c566584ebfd3472121b7fd247d5e18a037954e211cc9b89a",
+      "bytes": 17899
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": {
+      "sha256": "1f62a41babdeb700b232ecdc4ffafbb8ef815149936ce311714261124680ca60",
+      "bytes": 39655
+    },
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": {
+      "sha256": "bddb84901381f4d2c1036d5872f49c86ebd89244fac4b7974c5dfd2819931d82",
+      "bytes": 26835
+    },
+    "tests/host/test_native_vm_pool.py": {
+      "sha256": "12ae372bb0e9896f018a42e48f1243cdc4de0a94237726da83faa553ef2872f6",
+      "bytes": 2884
+    }
+  },
+  "patch": {
+    "path": "/workspace/scratch/a1c55827eee0/shared-vm-pool-draft/arena-vm-pool-wip.patch",
+    "bytes": 233459,
+    "sha256": "9a5287fafa7fdfad212dc2eea82bead82d65fac865a332c996dd97fc5a276270"
+  },
+  "validation": {
+    "test_command": "RUSTC=/workspace/scratch/9091a09814a8/toolchain/bin/rustc python -m unittest tests.host.test_native_vm_pool -v",
+    "historical_result": "1 Python / 38 actual Rust core tests PASS; zero ignored/filtered",
+    "after_pass_unverified_core_edits": [
+      "scoped_reserving/reserved_elsewhere",
+      "cap_group_limit",
+      "browser_group_capacity_trial_v3/bind_for_spaces"
+    ],
+    "native_pool_compiled": false,
+    "native_pool_tests": false,
+    "cargo": false,
+    "guest": false,
+    "original_test_log_archived": false
+  },
+  "P0": "Managed root unlink needs a new ExecutionSet.next_phase key and fresh target-owned ACK; never reuse completed dynamic key/mask. Root reclaim is unimplemented.",
+  "actions_after_freeze": "Read-only hashes/diffs and checkpoint files only."
+}

@@ -589,6 +589,7 @@ class NativePipeContinuationTests(unittest.TestCase):
         text = RUNTIME.read_text()
         records = "\n".join(block(text, item, True) for item in
                             ("enum PipePhase {", "struct PipeOperation {"))
+        records += "\n" + block(text, "mod wait_diagnostic {")
         methods = "\n".join(block(text, item) for item in
                             ("fn runtime_pipe_io(", "fn runtime_cancel_wait(",
                              "pub(super) fn runtime_resume_wait(", "pub(super) fn runtime_deliver_signal(",

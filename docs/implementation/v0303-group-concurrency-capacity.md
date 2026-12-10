@@ -178,7 +178,9 @@ fork-vm 的原始 D01 诊断为预留 `2,000,000 ns`、实际 `2,097,847 ns`，
 
 ### 页表校验工作量
 
-jit-tombstone 的历史 `LAST_VM_JIT_ERROR` 曾记录 stage 4 `Auth(-13)`，
+jit-tombstone 的历史 `LAST_VM_JIT_ERROR` 曾记录 stage 4 原生 RPC `Again(-13)`，
+先前分析把该数值误标为 Auth；实际 `control_rpc_v1::Error::Auth` 是 `-1`，
+不能将这份原生 RPC 诊断按 Linux errno 解释。
 记录耗时为 `2,185,904 ns`，进入时剩余 deadline 为 `1,095,891 ns`。
 第三轮复核纠正了先前将此记录当作终止点的推断：第二、三轮的完整报告均有
 `begin_completed=1`、`last_completed_request=3`，说明 BeginWrite 随后完成，
@@ -309,3 +311,12 @@ runtime-thread 的 1/4 catalog，仅用于源码编译和链接布局测量；�
 的 `local-fixes` 内。新提交的原生运行结果须继续独立记录。三个同时存活
 的普通地址空间、运行期注册与代际复用、通用 COW、外部 loader/libc 闭包和
 完整 V8 引用终结仍是后续结构工作，不能由上述有限用例的通过替代。
+
+
+## 续接后的 wait4 责任修复与 v10 验证
+
+本轮恢复 `6af99ac4` 检查点，在原 `8690ce65` 候选上完成 wait4/futex 暂时失败保管及非权威诊断的源码绑定。临时 Retained/EAGAIN 保持原等待、status 地址、futex key/bitset/deadline；真实状态写回成功前不 reap。永久错误和非终态 WNOHANG 语义保持。256 B 可选观测记录实际 child terminal、validation/copyout、wake 与用户寄存器交付，不能替代成功判定器。
+
+135 个相关 Python 用例最终均已执行通过：首轮 134 PASS、1 项因 PATH 缺 cargo 未执行；该项补跑曾因构建缓存磁盘耗尽失败，迁移可再生缓存并使用已安装工具链后单独 PASS。原始环境失败与成功均保留。AArch64 组合 release 编译链接成功，ELF SHA-256 `67b1179b0856f9dcb7fc8a2a1a8b22bb956292ab00b545abf8b7866ebae16e10`，2,629,344 字节；KernelMetadata 实测 522,803 / 524,288 B，余 1,485 B；wait 诊断 ELF 符号实际 256 B。构建前后源码和签名 catalog 字节一致。
+
+编译使用原 runtime-thread owned1/vm4 已验签 catalog，仅证明编译与布局。发布时新 Guest 尚未运行，不能据此解释旧 fork-vm exit8，亦不能关闭启动期 deadline 失败。九个 CANDIDATE、29 个 UNBOUND、default revision 1、原生成功判据及既有时间/容量硬上限保持。三进程 arena 仍为独立 WIP。完整记录见 [v10 证据](evidence/v0303-group-capacity-20261210/wait-custody-v10/index.json)。
