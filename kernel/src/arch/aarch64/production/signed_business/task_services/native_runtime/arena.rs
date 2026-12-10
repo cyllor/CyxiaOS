@@ -483,7 +483,9 @@ impl Group {
                         Err((charge,_))=>{txn.charge=Some(charge);txn.phase=ConstructionPhase::Abort;return Err(RuntimeError::Retained);}
                     }
                 }
-                match with_business_ledger(|ledger|txn.lease.as_mut().unwrap().prepare_step(ledger,&image)){
+                let prepared=with_business_ledger(|ledger|txn.lease.as_mut().unwrap().prepare_step(ledger,&image));
+                if let Err(error)=prepared{self.runtime_admission_diagnostic(txn.request,0x200,4,error as u64);}
+                match prepared{
                     Ok(true)=>txn.phase=ConstructionPhase::Install,
                     Ok(false)=>(),
                     Err(SvcError::Busy)=>(),
@@ -527,6 +529,7 @@ impl Group {
                     // Destination metadata is authorized only by its Prepared
                     // token; source accesses independently activate its key.
                     let ready=self.vm.fork_start(txn.source,txn.destination,txn.request,txn.digest);
+                    if let Err(error)=ready{self.runtime_admission_diagnostic(txn.request,0x220,3,error as i32 as i64 as u64);}
                     match ready{
                         Ok(true)=>(),Ok(false)=>return Err(RuntimeError::Retained),
                         Err(_) if self.vm.fork_pending(txn.source,txn.destination,txn.request,txn.digest)=>return Err(RuntimeError::Retained),
@@ -534,7 +537,8 @@ impl Group {
                     }
                     self.runtime_construction_copy(txn)?;
                     if txn.page<(IMAGE_BYTES+ROLE_STACK_BYTES)/PAGE{return Err(RuntimeError::Retained);}
-                    if !self.vm.fork_copy_step_prepared(txn.source,txn.destination,txn.request,txn.digest,txn.prepared.as_ref().unwrap()).map_err(|_|RuntimeError::Retained)?{
+                    let copied=self.vm.fork_copy_step_prepared(txn.source,txn.destination,txn.request,txn.digest,txn.prepared.as_ref().unwrap());
+                    if !self.runtime_retain_vm_result(txn.request,0x222,copied)?{
                         return Err(RuntimeError::Retained);
                     }
                 }else{

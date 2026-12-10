@@ -1889,9 +1889,13 @@ impl Vm<'_> {
                 return Err(SvcError::Conflict);
             }
         }
-        // Enumerate allocated table pages, including unexpected nonzero PTEs.
-        // A huge virtual hole does not turn this into a per-virtual-page walk.
-        self.tables.validate_leaves(|page| {
+        // The forward check above detects missing PTEs and subtrees for every
+        // sparse responsibility, including a zero-descriptor PROT_NONE page.
+        // The reverse check authenticates all parent links and reads every
+        // allocated leaf word, resolving sparse owners only for nonzero PTEs.
+        // Together they also reject unexpected physical mappings without
+        // repeating a sparse-owner search for each empty hardware PTE slot.
+        self.tables.validate_present_leaves(|page| {
             self.mapping(page)
                 .map_or(Ok(0), |mapping| mapping.descriptor())
         })

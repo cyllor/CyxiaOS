@@ -1152,8 +1152,11 @@ impl Group {
         #[cfg(feature = "v0303-native-fork-vm-trial")]
         if fork {self.linux.observe_native_runtime(0x122,29);}
         #[cfg(feature = "v0303-native-fork-vm-trial")]
-        if fork && !self.vm.fork_copy_step(self.vm.root_key(),self.vm.legacy_child_key().ok_or(RuntimeError::Retained)?,request_id,digest).map_err(|_|RuntimeError::Retained)? {
-            return Err(RuntimeError::Retained);
+        if fork {
+            let copied=self.vm.fork_copy_step(self.vm.root_key(),self.vm.legacy_child_key().ok_or(RuntimeError::Retained)?,request_id,digest);
+            if !self.runtime_retain_vm_result(request_id,0x122,copied)? {
+                return Err(RuntimeError::Retained);
+            }
         }
         self.linux.observe_native_runtime(0x123,29);
         if !fork {self.runtime_stage_arguments(arguments).map_err(|_|RuntimeError::Retained)?;}
@@ -1172,13 +1175,33 @@ impl Group {
         Ok(self.child.actor.id)
     }
 
+    /// Keep the accepted request and its copy cursor on the original error
+    /// path. The optional observation preserves the native RPC value before
+    /// RuntimeError::Retained erases it; it is not a retry or completion claim.
+    fn runtime_retain_vm_result<T>(&self,request_id:u64,stage:u64,result:Result<T,Errno>)->Result<T,RuntimeError>{
+        result.map_err(|error|{
+            self.runtime_admission_diagnostic(request_id,stage,3,error as i32 as i64 as u64);
+            RuntimeError::Retained
+        })
+    }
+
     fn runtime_admission_diagnostic(&self,request_id:u64,stage:u64,domain:u64,raw_error:u64){
         let custody=u64::from(self.pending.is_some())
             | (u64::from(self.runtime.admission.is_some())<<1)
             | (u64::from(self.receipt.is_some())<<2)
             | (u64::from(self.runtime.child.is_some())<<3)
             | (u64::from(self.runtime.child.as_ref().is_some_and(|c|c.released))<<4);
-        let values=[request_id,self.owner.actor.id,self.owner.actor.generation,
+        let actor=self.owner.actor;
+        #[cfg(feature="v0303-group-arena-trial")]
+        let actor=if self.runtime_arena(){
+            // Observation needs only the retained caller incarnation. Do not
+            // reopen a VM/root lookup or add a fatal path during cancellation.
+            let Some(key)=self.runtime.current_key else{return;};
+            let Some(context)=self.runtime.contexts.get(key.slot()) else{return;};
+            if !context.record.matches(key){return;}
+            context.record.actor()
+        }else{actor};
+        let values=[request_id,actor.id,actor.generation,
             stage,domain,raw_error,custody,now_ns()];
         // The serialized Group owner is the only writer. A debugger snapshot
         // taken during publication has no valid magic, never a success claim.

@@ -1568,12 +1568,43 @@ mod production {
         });
     }
     #[test]
+    fn reverse_leaf_validation_resolves_only_materialized_entries_and_rejects_untracked_words() {
+        fixture_at(64 << 30, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+            let before = ledger.inventory().unwrap();
+            let mut t = empty(space, ledger, budget, account);
+            let last = space.layout.anonymous.unwrap().pages() - 1;
+            grow(&mut t, ledger, budget, 0, 1).unwrap();
+            grow(&mut t, ledger, budget, last, 1).unwrap();
+            t.with_leaf(ledger, last, |_, entry| entry.compare_replace(0, 0x123003)).unwrap();
+            let mut visits = 0;
+            t.validate_present_leaves(|page| {
+                visits += 1;
+                Ok(if page == last { 0x123003 } else { 0 })
+            }).unwrap();
+            assert_eq!(visits, 1, "empty PTE slots must not repeat sparse-owner searches");
+            assert_eq!(t.validate_present_leaves(|_| Ok(0)), Err(SvcError::Conflict));
+            assert_eq!(t.validate_present_leaves(|_| Ok(0x456003)), Err(SvcError::Conflict));
+            // Scan every physical PTE, including the last empty slot of an
+            // otherwise empty table; only its sparse lookup may be omitted.
+            t.with_leaf(ledger, 511, |_, entry| entry.compare_replace(0, 1)).unwrap();
+            assert_eq!(t.validate_present_leaves(|page| {
+                Ok(if page == last { 0x123003 } else { 0 })
+            }), Err(SvcError::Conflict));
+            t.with_leaf(ledger, 511, |_, entry| entry.compare_replace(1, 0)).unwrap();
+            t.with_leaf(ledger, last, |_, entry| entry.compare_replace(0x123003, 0)).unwrap();
+            t.retire(ledger, budget).unwrap();
+            assert_eq!(ledger.inventory().unwrap(), before);
+        });
+    }
+    #[test]
     fn complete_leaf_validation_rejects_unregistered_root_links_before_visiting_data() { fixture(|space, ledger, budget, account| {
         let mut t = empty(space, ledger, budget, account);
         let root_index = (BASE >> 30) as usize;
         unsafe { (*space.backing).root.0[root_index] = 0x123003; }
         let mut called = false;
         assert_eq!(t.validate_leaves(|_| { called = true; Ok(0) }), Err(SvcError::Conflict));
+        assert!(!called);
+        assert_eq!(t.validate_present_leaves(|_| { called = true; Ok(0) }), Err(SvcError::Conflict));
         assert!(!called);
         unsafe { (*space.backing).root.0[root_index] = 0; }
         t.retire(ledger, budget).unwrap();

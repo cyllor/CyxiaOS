@@ -11,24 +11,24 @@
             bytes
         };
 
-        fn backing_vm(snapshot_write: Option<bool>, shared: bool) -> Vm {
+        fn backing_vm(snapshot_write: Option<bool>, shared: bool) -> Vm<'static> {
             let mut v = vm();
-            v.execution = ExecutionSet::new(v.owner_binding).unwrap();
+            v.header.execution = ExecutionSet::new(v.header.owner_binding).unwrap();
             if let Some(writable) = snapshot_write {
                 v.import_trial_snapshot(3, BACKING_FILE, BACKING_SOURCE_OWNER,
                     &BACKING_BYTES, writable).unwrap();
             }
             if shared { v.import_trial_shared(4, BACKING_SHARED, 2, true).unwrap(); }
-            v.execution.enter(v.owner_binding, 2, 7).unwrap();
-            v.execution.stopped(v.owner_binding, 2, 7).unwrap();
+            v.header.execution.enter(v.header.owner_binding, 2, 7).unwrap();
+            v.header.execution.stopped(v.header.owner_binding, 2, 7).unwrap();
             v
         }
         fn backing_map(fd: u32, offset: u64, pages: u64, protection: Protection, shared: bool) -> linux_vm::Call {
             linux_vm::Call::Mmap { hint: 0, length: pages * PAGE as u64, protection,
                 fixed_noreplace: false, backing: linux_vm::Backing::File { fd, offset, shared } }
         }
-        fn backing_frame(v: &Vm, address: u64) -> Frame {
-            v.mapping((address - v.base) / PAGE as u64).unwrap().frame
+        fn backing_frame(v: &Vm<'_>, address: u64) -> Frame {
+            v.mapping((address - v.header.base) / PAGE as u64).unwrap().frame
         }
         fn backing_read(frame: Frame, offset: usize) -> u8 {
             FRAME_BYTES.with(|bytes| bytes.borrow()[frame.handle.index as usize][offset])
@@ -36,11 +36,11 @@
         fn backing_write(frame: Frame, offset: usize, value: u8) {
             FRAME_BYTES.with(|bytes| bytes.borrow_mut()[frame.handle.index as usize][offset] = value);
         }
-        fn backing_assert_empty(v: &Vm) {
+        fn backing_assert_empty(v: &Vm<'_>) {
             assert_eq!(v.active_pages(), 0);
             assert!(v.states.is_empty());
-            assert_eq!(v.backings.custody_count(), 0);
-            assert!(v.backing_leases.iter().all(Option::is_none));
+            assert_eq!(v.header.backings.custody_count(), 0);
+            assert!(v.regions.backings().all(Option::is_none));
             assert_eq!(v.usage().unwrap().committed_pages, 0);
             assert!(v.tables.paths.is_empty());
             LEDGER.with(|l| {
@@ -81,7 +81,7 @@
             let rows = v.states.len();
             assert!(!v.fault(SPACE, &current_fault(&v, tail + PAGE as u64, false)));
             assert_eq!(v.states.len(), rows);
-            assert_eq!(v.tables.read_leaf((tail - v.base) / PAGE as u64 + 1).unwrap(), 0);
+            assert_eq!(v.tables.read_leaf((tail - v.header.base) / PAGE as u64 + 1).unwrap(), 0);
             EFFECTS.with(|e| {
                 let e = e.borrow(); assert_eq!(e.commits.len(), commits);
                 assert_eq!(e.publications, publications);
@@ -106,14 +106,14 @@
                 backing_write(a, 19, (offset / PAGE as u64) as u8 + 0x70);
                 assert_eq!(backing_read(b, 19), (offset / PAGE as u64) as u8 + 0x70);
             }
-            assert_eq!(v.backings.committed_pages(), 2);
+            assert_eq!(v.header.backings.committed_pages(), 2);
             assert_eq!(v.usage().unwrap().committed_pages, 4); // owned 2 + shared 2
             EFFECTS.with(|e| assert_eq!(e.borrow().commits.len(), 2));
             LEDGER.with(|l| {
                 let l = l.borrow(); assert_eq!(l.retained.len(), 4);
                 assert_eq!(l.shares.len(), 2); assert!(l.pins.is_empty());
             });
-            assert_eq!(v.backings.close(SPACE.actor, 4).unwrap(), BACKING_SHARED);
+            assert_eq!(v.header.backings.close(SPACE.actor, 4).unwrap(), BACKING_SHARED);
             assert_eq!(v.linux_vm(SPACE, 123, 3,
                 backing_map(4, 0, 1, Protection::Read, true)), Err(linux_vm::Error::Access));
             finish_unmap(&mut v, 3, linux_vm::Call::Munmap {
@@ -123,13 +123,13 @@
                 assert_eq!(backing_read(backing_frame(&v, second + offset), 19),
                            (offset / PAGE as u64) as u8 + 0x70);
             }
-            assert_eq!(v.backings.committed_pages(), 2);
+            assert_eq!(v.header.backings.committed_pages(), 2);
             LEDGER.with(|l| { let l = l.borrow(); assert_eq!(l.retained.len(), 2); assert_eq!(l.shares.len(), 2); });
             assert!(EFFECTS.with(|e| e.borrow().reclaimed.is_empty()));
             finish_unmap(&mut v, 4, linux_vm::Call::Munmap {
                 address: second, length: 2 * PAGE as u64,
             });
-            assert_eq!(v.backings.custody_count(), 0);
+            assert_eq!(v.header.backings.custody_count(), 0);
             assert_eq!(v.usage().unwrap().committed_pages, 2);
             EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 2));
             v.retire(); backing_assert_empty(&v);
@@ -148,28 +148,28 @@
             for call in [file, anonymous] {
                 for _ in 0..=backing::MAX_BACKING_MAPPINGS {
                     assert_eq!(v.linux_vm(SPACE, 123, 1, call), Err(linux_vm::Error::Again));
-                    assert_eq!(v.backings.custody_count(), 2);
-                    assert!(v.backing_leases.iter().all(Option::is_none));
-                    assert_eq!(v.used, 0); assert_eq!(v.active_pages(), 0);
+                    assert_eq!(v.header.backings.custody_count(), 2);
+                    assert!(v.regions.backings().all(Option::is_none));
+                    assert_eq!(v.receipts.completed().count(), 0); assert_eq!(v.active_pages(), 0);
                 }
             }
             no_reservation(&v);
             EFFECTS.with(|e| e.borrow_mut().admission_error = None);
             let address = complete(v.linux_vm(SPACE, 123, 1, anonymous));
-            let original = v.backing_leases[0].unwrap();
-            let next_object = v.next_backing_object;
-            assert_eq!(v.backings.custody_count(), 3);
+            let original = v.regions.backing(0).unwrap();
+            let next_object = v.header.next_backing_object;
+            assert_eq!(v.header.backings.custody_count(), 3);
             assert_eq!(complete(v.linux_vm(SPACE, 123, 1, anonymous)), address);
-            assert_eq!(v.backing_leases[0], Some(original));
-            assert_eq!(v.next_backing_object, next_object);
-            assert_eq!(v.used, 1); assert_eq!(v.backings.custody_count(), 3);
+            assert_eq!(*v.regions.backing(0), Some(original));
+            assert_eq!(v.header.next_backing_object, next_object);
+            assert_eq!(v.receipts.completed().count(), 1); assert_eq!(v.header.backings.custody_count(), 3);
             assert_eq!(v.linux_vm(SPACE, 123, 1, file), Err(linux_vm::Error::Exists));
             assert!(v.fault(SPACE, &current_fault(&v, address, true)));
-            assert_eq!(v.backings.committed_pages(), 1);
+            assert_eq!(v.header.backings.committed_pages(), 1);
             LEDGER.with(|l| { let l = l.borrow(); assert_eq!(l.retained.len(), 1); assert_eq!(l.shares.len(), 1); });
             finish_unmap(&mut v, 2, linux_vm::Call::Munmap { address, length: PAGE as u64 });
-            assert_eq!(v.backings.custody_count(), 2);
-            assert_eq!(v.backings.committed_pages(), 0);
+            assert_eq!(v.header.backings.custody_count(), 2);
+            assert_eq!(v.header.backings.committed_pages(), 0);
             v.retire(); backing_assert_empty(&v);
         }
 
@@ -185,7 +185,7 @@
             no_reservation(&v);
             let address = complete(v.linux_vm(SPACE, 123, 1,
                 backing_map(3, 0, 1, Protection::None, false)));
-            assert_eq!(v.backings.close(SPACE.actor, 3).unwrap(), BACKING_FILE);
+            assert_eq!(v.header.backings.close(SPACE.actor, 3).unwrap(), BACKING_FILE);
             assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
                 address, length: PAGE as u64, protection: Protection::ReadWrite,
             }), Err(linux_vm::Error::Access));
@@ -197,7 +197,7 @@
             assert_eq!(v.linux_vm(SPACE, 123, 3,
                 backing_map(3, 0, 1, Protection::Read, false)), Err(linux_vm::Error::Access));
             finish_unmap(&mut v, 3, linux_vm::Call::Munmap { address, length: PAGE as u64 });
-            assert_eq!(v.backings.custody_count(), 0);
+            assert_eq!(v.header.backings.custody_count(), 0);
             v.retire(); backing_assert_empty(&v);
         }
 
@@ -209,13 +209,13 @@
             assert!(v.fault(SPACE, &current_fault(&v, address, false)));
             let original = backing_frame(&v, address).handle;
             let publications = EFFECTS.with(|e| e.borrow().publications);
-            v.backings.seal_write(BACKING_SHARED).unwrap();
+            v.header.backings.seal_write(BACKING_SHARED).unwrap();
             assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
                 address, length: PAGE as u64, protection: Protection::ReadWrite,
             }), Err(linux_vm::Error::Access));
-            assert!(v.pending_protect.is_none());
+            assert!(v.header.pending_protect.is_none());
             assert_ne!(v.tables.read_leaf(0).unwrap(), 0);
-            v.backings.revoke(BACKING_SHARED).unwrap();
+            v.header.backings.revoke(BACKING_SHARED).unwrap();
             complete(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
                 address, length: PAGE as u64, protection: Protection::None,
             }));
@@ -241,10 +241,10 @@
                 assert_eq!(v.linux_vm(SPACE, 123, 2, upgrade), Ok(linux::Outcome::Pending));
                 assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
                 LEDGER.with(|l| assert_eq!(l.borrow().pins.len(), 1));
-                if revoke { v.backings.revoke(BACKING_SHARED).unwrap(); }
-                else { v.backings.seal_write(BACKING_SHARED).unwrap(); }
+                if revoke { v.header.backings.revoke(BACKING_SHARED).unwrap(); }
+                else { v.header.backings.seal_write(BACKING_SHARED).unwrap(); }
                 assert_eq!(v.linux_vm(SPACE, 123, 2, upgrade), Err(linux_vm::Error::Access));
-                assert!(v.pending_protect.is_none());
+                assert!(v.header.pending_protect.is_none());
                 assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
                 let mapping = v.states.get(0, 0).unwrap().mapping.unwrap();
                 assert_eq!(mapping.frame.handle, frame); assert!(!mapping.present); assert!(!mapping.write);
@@ -253,9 +253,9 @@
                 // Refusal has a completed exact-key receipt, not a retry that
                 // could make the stale proposed writable descriptor later.
                 assert_eq!(v.linux_vm(SPACE, 123, 2, upgrade), Err(linux_vm::Error::Access));
-                v.backings.close(SPACE.actor, 4).unwrap();
+                v.header.backings.close(SPACE.actor, 4).unwrap();
                 finish_unmap(&mut v, 3, linux_vm::Call::Munmap { address, length: PAGE as u64 });
-                assert_eq!(v.backings.custody_count(), 0);
+                assert_eq!(v.header.backings.custody_count(), 0);
                 v.retire(); backing_assert_empty(&v);
             }
         }
@@ -274,9 +274,9 @@
             assert_eq!(v.linux_vm(SPACE, 123, 2, remove), Ok(linux::Outcome::Pending));
             assert_eq!(v.states.len(), 1);
             assert!(v.states.get(0, 0).is_none());
-            assert!(v.backing_leases[0].is_some());
+            assert!(v.regions.backing(0).is_some());
             assert_eq!(v.active_pages(), 2);
-            assert_eq!(v.used, 1);
+            assert_eq!(v.receipts.completed().count(), 1);
             // The bounded first turn has not started the second row.
             LEDGER.with(|l| { let l = l.borrow(); assert_eq!(l.retained, [held]); assert_eq!(l.pins, [held, held]); });
             EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 1));
@@ -300,21 +300,21 @@
                 assert!(v.fault(SPACE, &current_fault(&v, address + offset, true)));
             }
             let data = backing_frame(&v, address + PAGE as u64).handle;
-            let owned = v.owned[0].unwrap().handle;
+            let owned = v.header.owned[0].unwrap().handle;
             with_business_ledger(|l| {
                 l.retain(data, Reference::Pin, |_|Ok(()))?;
                 l.retain(owned, Reference::Pin, |_|Ok(()))
             }).unwrap();
             assert_eq!(v.try_retire(), Err(Errno::Again));
             assert_eq!(v.states.len(), 1); assert!(v.states.get(0, 0).is_none());
-            let retirement = v.retirement_key;
-            assert!(retirement.is_some()); assert!(v.retirement_invalidated);
+            let retirement = v.header.retirement_key;
+            assert!(retirement.is_some()); assert!(v.header.retirement_invalidated);
             assert_eq!(v.try_retire(), Err(Errno::Again));
-            assert_eq!(v.retirement_key, retirement);
+            assert_eq!(v.header.retirement_key, retirement);
             with_business_ledger(|l|l.release_ref(data, Reference::Pin, |_|Ok(()))).unwrap();
             assert_eq!(v.try_retire(), Err(Errno::Again));
-            assert!(v.states.is_empty()); assert_eq!(v.backings.custody_count(), 0);
-            assert_eq!(v.owned[0].unwrap().handle, owned);
+            assert!(v.states.is_empty()); assert_eq!(v.header.backings.custody_count(), 0);
+            assert_eq!(v.header.owned[0].unwrap().handle, owned);
             with_business_ledger(|l|l.release_ref(owned, Reference::Pin, |_|Ok(()))).unwrap();
             v.try_retire().unwrap(); v.try_retire().unwrap();
             backing_assert_empty(&v);
@@ -324,7 +324,7 @@
         #[test]
         fn backing_linux_generic_import_keeps_foreign_frame_owner_and_charge() {
             let mut v = vm();
-            v.execution = ExecutionSet::new(v.owner_binding).unwrap();
+            v.header.execution = ExecutionSet::new(v.header.owner_binding).unwrap();
             let source = OwnerBinding::new(BACKING_SOURCE_OWNER,
                 Owner { slot: 47, generation: 91 }, 0x5800_0000, 51, 62).unwrap();
             let handle = with_business_ledger(|l| {
@@ -333,19 +333,19 @@
                 Ok(handle)
             }).unwrap();
             let binding = crate::security::memory::mapped_backing::ObjectBinding::shared_memory(
-                BACKING_SHARED, source.subject(), SPACE.actor, v.mapping_authority, PAGE as u64, true).unwrap();
+                BACKING_SHARED, source.subject(), SPACE.actor, v.header.mapping_authority, PAGE as u64, true).unwrap();
             v.import_existing_shared(8, binding, source, &[handle]).unwrap();
-            v.execution.enter(v.owner_binding, 2, 7).unwrap();
-            v.execution.stopped(v.owner_binding, 2, 7).unwrap();
+            v.header.execution.enter(v.header.owner_binding, 2, 7).unwrap();
+            v.header.execution.stopped(v.header.owner_binding, 2, 7).unwrap();
             let address = complete(v.linux_vm(SPACE, 123, 1,
                 backing_map(8, 0, 1, Protection::ReadWrite, true)));
             assert!(v.fault(SPACE, &current_fault(&v, address, true)));
             assert_eq!(backing_frame(&v, address).handle, handle);
             assert_eq!(handle.owner(), source.frames());
-            assert_eq!(v.backings.committed_pages(), 0);
+            assert_eq!(v.header.backings.committed_pages(), 0);
             assert_eq!(v.usage().unwrap().committed_pages, 2); // imported bytes charged at source
             v.retire();
-            assert_eq!(v.backings.custody_count(), 0); assert_eq!(v.usage().unwrap().committed_pages, 0);
+            assert_eq!(v.header.backings.custody_count(), 0); assert_eq!(v.usage().unwrap().committed_pages, 0);
             LEDGER.with(|l| {
                 let l = l.borrow(); assert_eq!(l.reserved, [handle]);
                 assert!(l.retained.is_empty()); assert!(l.shares.is_empty()); assert!(l.pins.is_empty());
@@ -371,19 +371,19 @@
             };
             EFFECTS.with(|e| e.borrow_mut().busy_after_tlbi = true);
             assert_eq!(v.linux_vm(SPACE, 123, 3, upgrade), Ok(linux::Outcome::Pending));
-            v.backings.revoke(BACKING_SHARED).unwrap();
+            v.header.backings.revoke(BACKING_SHARED).unwrap();
             assert_eq!(v.linux_vm(SPACE, 123, 3, upgrade), Err(linux_vm::Error::Access));
             // The first page already had the requested permission and never
             // entered this BBM batch. Its still-writable PTE must remain in
             // the aggregate until a real permission retirement removes it.
             assert_ne!(v.tables.read_leaf(0).unwrap() & 2, 0);
-            assert_eq!(v.permissions[0].unwrap().at(0), Some(Protection::ReadWrite));
-            assert_eq!(v.permissions[0].unwrap().at(1), Some(Protection::None));
-            assert_eq!(v.backings.seal_write(BACKING_SHARED), Err(linux_vm::Error::Again));
+            assert_eq!(v.regions.permissions(0).unwrap().at(0), Some(Protection::ReadWrite));
+            assert_eq!(v.regions.permissions(0).unwrap().at(1), Some(Protection::None));
+            assert_eq!(v.header.backings.seal_write(BACKING_SHARED), Err(linux_vm::Error::Again));
             complete(v.linux_vm(SPACE, 123, 4, linux_vm::Call::Mprotect {
                 address, length: 2 * PAGE as u64, protection: Protection::None,
             }));
-            v.backings.seal_write(BACKING_SHARED).unwrap();
+            v.header.backings.seal_write(BACKING_SHARED).unwrap();
             v.retire(); backing_assert_empty(&v);
         }
 
@@ -405,8 +405,8 @@
                 assert!(state.reserved.is_some()); assert!(state.mapping.is_none());
                 let held = state.reserved.unwrap().handle;
                 assert_eq!(state.reserved_committed, stage != 0);
-                assert!(v.backing_leases[0].is_some());
-                assert_eq!(v.backings.custody_count(), 1);
+                assert!(v.regions.backing(0).is_some());
+                assert_eq!(v.header.backings.custody_count(), 1);
                 assert_eq!(v.usage().unwrap().committed_pages, 3);
                 LEDGER.with(|l| {
                     let l = l.borrow(); assert_eq!(l.reserved.len(), 1);

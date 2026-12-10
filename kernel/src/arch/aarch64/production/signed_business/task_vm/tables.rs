@@ -935,10 +935,16 @@ impl Tables<'_> {
         for index in 0..plan.count {
             let slot = self
                 .nodes
-                .iter()
-                .position(|node| node.is_none())
+                .free_slot()
                 .unwrap_or_else(|| fatal(BUSINESS_FAULT));
-            self.nodes.insert(slot, staged[index].take().unwrap())?;
+            // A scoped iterator masks foreign rows as None; only the raw
+            // shared store can identify a free destination. Capacity was
+            // preflighted under this exclusive view before any allocation.
+            // A broken invariant after staging must not return a retry that
+            // drops already committed frames or their logical charges.
+            self.nodes
+                .insert(slot, staged[index].take().unwrap())
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             slots[index] = Some(slot);
         }
         for index in 0..plan.count {
@@ -1037,6 +1043,41 @@ impl Tables<'_> {
                     0
                 };
                 if actual != wanted {
+                    return Err(SvcError::Conflict);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Reverse half of the sparse/PTE correspondence check. The caller first
+    /// checks every sparse responsibility with read_leaf; this walk then
+    /// rejects physical mappings that have no matching sparse responsibility.
+    /// Every physical word and parent link is still checked. Only zero PTEs
+    /// omit the sparse lookup: the forward check detects missing mappings.
+    pub(super) fn validate_present_leaves(
+        &self,
+        mut expected: impl FnMut(u64) -> Result<u64, SvcError>,
+    ) -> Result<(), SvcError> {
+        self.validate_tree()?;
+        for node in self.nodes.iter().flatten() {
+            let Key::Leaf { root, middle } = node.key else {
+                continue;
+            };
+            let base = (u64::from(root) << 30) | (u64::from(middle) << 21);
+            let table = readonly(node.frame.address)?;
+            for index in 0..ENTRIES {
+                // SAFETY: validate_tree authenticated the exact retained L3
+                // and readonly verified the full aligned RO/NX alias.
+                let actual = unsafe { table.add(index).read_volatile() };
+                if actual == 0 {
+                    continue;
+                }
+                let address = base + index as u64 * PAGE as u64;
+                if !self.header.region.contains(address)
+                    || actual
+                        != expected((address - self.header.region.base()) / PAGE as u64)?
+                {
                     return Err(SvcError::Conflict);
                 }
             }

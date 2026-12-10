@@ -134,7 +134,7 @@ def decode_jit_diagnostic(raw):
 def decode_admission_diagnostic(raw):
     """Read the last runtime admission observation without deriving a verdict.
 
-    Error values are the enum discriminants of this exact source revision,
+    Error values belong to the named native domain of this exact revision,
     not Linux errno. Zero is a valid ControlPlane::Error::Invalid value. The
     no-native-error domain also covers an admission attempt that obtained no
     reservation, without inventing the scheduler's internal deferral reason.
@@ -154,10 +154,15 @@ def decode_admission_diagnostic(raw):
     result["stage_name"] = {
         1: "scheduler_lock_unavailable", 2: "d02_submit", 3: "d02_rejected",
         4: "d02_start", 5: "scheduler_admit", 6: "d02_complete",
+        0x122: "fork_copy", 0x200: "arena_root_prepare",
+        0x220: "arena_fork_start", 0x222: "arena_fork_copy",
     }.get(row["stage"], "unknown")
     result["error_domain_name"] = {
         0: "NO_NATIVE_ERROR", 1: "CYXIA_CONTROL_PLANE_ERROR", 2: "CYXIA_SCHEDULER_ERROR",
+        3: "CYXIA_NATIVE_RPC", 4: "CYXIA_SECURITY_MEMORY_ERROR",
     }.get(row["error_domain"], "unknown")
+    if row["error_domain"] == 3:
+        result["native_errno"] = row["raw_error"] - (1 << 64) if row["raw_error"] >= 1 << 63 else row["raw_error"]
     result["custody"] = {name: bool(row["custody_mask"] & bit) for name, bit in (
         ("pending", 1), ("admission", 2), ("receipt", 4), ("private_child", 8), ("released", 16))}
     result["unknown_custody_bits"] = row["custody_mask"] & ~31

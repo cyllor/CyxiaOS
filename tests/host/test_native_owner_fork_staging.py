@@ -29,6 +29,7 @@ def source(runtime=None, fork=None):
     replacements = {
         "// ACTUAL_GROUP_METHODS": "\n".join(block(runtime, signature) for signature in (
             "pub(super) fn runtime_launch(", "fn runtime_launch_memory_step(", "fn runtime_space_call<",
+            "fn runtime_retain_vm_result<",
             "fn runtime_exec_memory_step(", "fn runtime_fixed_writable(",
         )),
         "// ACTUAL_RECORDS": "\n".join(block(runtime, signature, True) for signature in (

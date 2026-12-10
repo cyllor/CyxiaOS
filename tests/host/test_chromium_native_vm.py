@@ -283,6 +283,7 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "linux_fixed_zero_and_unaligned_internal_calls_have_no_effect",
             "browser_guard_checks_cover_native_owned_map_and_linux_activation",
             "browser_virtual_and_real_commitment_limits_remain_independent",
+            "native_leaf_correspondence_rejects_missing_mismatched_and_untracked_ptes",
             "native_sparse_retirement_preserves_unexpected_leaf_fail_stop_and_bounded_work",
             "browser_completion_reserve_tracks_extents_and_keeps_final_unmap_capacity",
             "native_owner_budget_denials_precede_admission_and_frame_allocation",
@@ -304,6 +305,23 @@ class ChromiumNativeVmTests(unittest.TestCase):
             "--exact", "production::tests::eager_reserve_and_owned_map_retain_both_obligations"))
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("owned mapping discarded the eager reserved frame", result.stdout + result.stderr)
+
+    def test_negative_control_leaf_correspondence_requires_both_directions(self):
+        source = harness_source()
+        original = block(source, "fn validate_leaves(&self)")
+        forward = block(original, "for (slot, offset, state) in self.states.iter()")
+        reverse = block(original, "self.tables.validate_present_leaves(") + ")"
+        for direction, omitted, replacement, message in (
+            ("forward", forward, "", "forward correspondence must detect a missing PTE"),
+            ("reverse", reverse, "Ok(())", "reverse correspondence must detect an untracked PTE"),
+        ):
+            with self.subTest(direction=direction):
+                self.assertEqual(original.count(omitted), 1)
+                changed = original.replace(omitted, replacement)
+                result = execute(source.replace(original, changed), "negative-leaf-" + direction,
+                    ("--exact", "production::tests::native_leaf_correspondence_rejects_missing_mismatched_and_untracked_ptes"))
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout + result.stderr)
 
     def test_negative_control_abandoned_fault_row_is_detected(self):
         source = harness_source()

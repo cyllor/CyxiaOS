@@ -200,6 +200,14 @@ mod production {
                     Ok(())
                 })
             }
+            pub(super) fn validate_present_leaves(&self, mut expected: impl FnMut(u64) -> Result<u64, SvcError>) -> Result<(), SvcError> {
+                LEAVES.with(|leaves| {
+                    for (&page, value) in leaves.borrow().iter() {
+                        if **value != 0 && **value != expected(page)? { return Err(SvcError::Conflict); }
+                    }
+                    Ok(())
+                })
+            }
             pub(super) fn prune_empty(&mut self, _ledger: &mut Ledger<'_>, _budget: &mut TableBudget<2>, retained: &[u64]) -> Result<(), SvcError> {
                 EFFECTS.with(|effects| effects.borrow_mut().prunes += 1);
                 self.paths.retain(|path| retained.iter().any(|page| (self.region.page_address(*page).unwrap() >> 21) == *path)
@@ -1856,6 +1864,35 @@ mod production {
             assert_eq!(v.states.iter().count(), MAX_PAGES);
             assert_eq!(v.linux_vm(SPACE, 123, 2, linux_mmap(0, v.region.pages(), Protection::None, false)), Err(linux_vm::Error::NoMemory));
             assert_eq!(v.used, 1);
+        }
+
+        #[test]
+        fn native_leaf_correspondence_rejects_missing_mismatched_and_untracked_ptes() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            let page = (address - v.base) / PAGE as u64;
+            let original = v.tables.read_leaf(page).unwrap();
+            assert_ne!(original, 0);
+            v.validate_leaves().unwrap();
+            // The forward check must reject a missing physical PTE even
+            // though the reverse scan deliberately skips zero words.
+            unsafe { page_entry(page).write(0); }
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict),
+                "forward correspondence must detect a missing PTE");
+            unsafe { page_entry(page).write(original ^ 2); }
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict));
+            unsafe { page_entry(page).write(original); }
+            // The reverse check must reject every untracked nonzero word,
+            // even when all recorded sparse responsibilities still match.
+            unsafe { page_entry(511).write(1); }
+            assert_eq!(v.validate_leaves(), Err(SvcError::Conflict),
+                "reverse correspondence must detect an untracked PTE");
+            unsafe { page_entry(511).write(0); }
+            v.validate_leaves().unwrap();
+            assert_eq!(v.states.iter().count(), 1);
+            EFFECTS.with(|e| assert!(e.borrow().reclaimed.is_empty()));
         }
 
         #[test]

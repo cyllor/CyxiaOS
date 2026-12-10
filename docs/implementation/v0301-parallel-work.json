@@ -4,10 +4,10 @@
   "repository": "cyllor/CyxiaOS",
   "branch": "work/v0303-unified-integration",
   "baseline": "e4f85f053354b06838bd9c147e468b0ca30d17b3",
-  "base_sha": "8baf0ff42aee59aa2594652dda023546937c295a",
-  "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+  "base_sha": "540b5d4304ad23741e660174193814eb8b946522",
+  "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
   "main_task_id": "6b0b307e819c8191af851dec7a234717",
-  "head_binding": "R258 proposed rebind to exact V303 main HEAD 8baf0ff42aee59aa2594652dda023546937c295a tree c66315afebe84436323cea5242f4bef5cd59d23f after #291/#292; historical package bindings unchanged; new F12 scope preserves #291 page request/completion custody.",
+  "head_binding": "R288 exact V303 main HEAD 540b5d4304ad23741e660174193814eb8b946522 tree 2fdba015859f19a833bed0254514d188abf1f75f after PR #300; current R2 source manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402. Historical top binding retained in r288_cow_l1_closure_checkpoint. Package-specific bindings unchanged except COW delivery closure.",
   "global_prohibitions": [
     "No public repository write or duplicate CI by workers; existing private candidate handoff exception is unchanged",
     "All unlisted paths denied, including Cargo manifests/lockfiles, workflows, ABI/schema, formal proof inventory, official acceptance and shared interfaces",
@@ -3780,11 +3780,11 @@
       ],
       "shared_interface_version": "Existing candidate-internal implementation only; no shared signature or frozen ABI changes",
       "dependencies": [],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Modify only CowPromises share/promise/fork and directly associated internal helpers/tests within listed file; no changes to unrelated VM trial functions. Reproduce four failure behaviors with exact R270 original fixture in overflow-checks on/off before change. Use checked arithmetic for all relevant additions and bounded complete preflight then atomic commit; failure leaves every record and aggregate unchanged, physical pages counted once, future promises separate. Preserve legal exact boundary, generations, release, capacity, duplicates; add multi-entry partial-failure and overflow edge controls in both profiles. No public signatures, shared ABI, second native ledger, changes to live VM mapping, features or enablement. If shared interface required HOLD with concrete evidence.",
       "activation": "PROPOSED until exact ledger merged via standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages and sole file/object ownership independently checked; candidate-v4 private schema bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only and existing private evidence custody. No public write, duplicate Actions, shared contract change, G1 freeze, production capability enablement or formal verdict.",
       "delivery": {
-        "state": "NOT_RUN",
+        "state": "L1_MERGED_NATIVE_DEBT",
         "observed_base_blobs": {
           "crates/kernel-core/src/security/linux_vm.rs": "7a3eac3bc9eb219964ac12225321ef644d80dce7"
         },
@@ -3794,7 +3794,19 @@
           "crates/kernel-core/Cargo.toml": "d74369f6bd8e22a817ec8fd482a107de7cd11053",
           "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
         },
-        "private_ref": null
+        "private_ref": null,
+        "pr": 300,
+        "code_commit": "3d8ed4414c1970878a8327c9434182695ab390b9",
+        "merge_commit": "540b5d4304ad23741e660174193814eb8b946522",
+        "verified_tree": "2fdba015859f19a833bed0254514d188abf1f75f",
+        "merged_blobs": {
+          "crates/kernel-core/src/security/linux_vm.rs": "3fd6d089fa512b283e1e270cf78a973b774075b9"
+        },
+        "ci_run": 48588137606,
+        "post_merge_ci_run": 48598675587,
+        "main_checks": "Exact PR merge and current source tree match; all four post-merge standard jobs success; workspace 3362 passed, 0 failed, 1 ignored. Other applicable post-merge workflow runs 48598675546, 48598675354, 48598675910 success. SDK attempt 1 upstream HTTP 503, attempt 2 success; no guard relaxation. R285 isolated dual-profile host component tests 42 each, Rustfmt pass. Preserve historical RED and exact candidate records.",
+        "debt": "Feature-gated component only; full native COW production mapping and physical retirement, full LA-T03/LA-T06 and formal proof remain NOT_RUN where not separately established. No new feature or shared ABI, no G1 freeze, no L2/L3 or formal acceptance.",
+        "formal_closed": 0
       },
       "source_prerequisite": {
         "merged_pr": 293,
@@ -3803,6 +3815,66 @@
         "prior_red_tree": "49f53d83117c9abc40eb1863e724b3a758d56299",
         "no_pass_inheritance": true
       }
+    },
+    {
+      "package_id": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
+      "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+      "role": "IPC 通知机制",
+      "base_sha": "9feb227e84c753ea39db4c03a7281b69288837a9",
+      "base_tree": "758bbc700fe913e6c49f2cdd93e72592c895022b",
+      "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+      "design_refs": "V0.30.3 browser-lac-candidate-integration-r2 manifest blob 4af343225e6174daeebd22ea4327a6ec8458a402; F04 §2.2.2/§8.5 (actual admission, authoritative APPLIED and original custody); F11 §6.1/§6.2 (effective interval and actual effect); F15 §11.9 exact evidence. Fixed queue sizes are reference component bounds, not architecture constants.",
+      "authority_objects": [
+        "existing D05 Owner policy transition effect attribution and original receipt; preserve sole queue/credit authority"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "new_files": [
+        "crates/kernel-core/tests/d05_transition_effect.rs"
+      ],
+      "file_whitelist": [
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs",
+        "crates/kernel-core/tests/d05_transition_effect.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/kernel-core/src/security/ipc_receive_v3.rs",
+        "crates/kernel-core/src/control_plane/mod.rs",
+        "crates/kernel-core/src/control_plane/control_rpc_v1.rs",
+        "crates/kernel-core/src/control_plane/action_schema_v2.rs",
+        "crates/kernel-core/src/control_plane/apply_report_v1.rs",
+        "crates/kernel-core/src/control_plane/apply_work_v1.rs",
+        "crates/kernel-core/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "shared_interface_version": "Existing internal D05 component and unchanged ApplyReport/ApplyWork/IPC contracts; no new ABI/schema or G1 freeze",
+      "dependencies": [
+        "R76-IPC-D05-ADMISSION-EFFECT-01"
+      ],
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "scope": "Narrow successor to parked R82/R157. Preserve original immutable history and #247 L2 candidate; do not recreate or claim recovery of missing historical manifest/logs. Reuse recovered R82 patch only after verifying the exact current preimages and independently reviewed predecessor interval correction; reproduce baseline and predecessor expiry counterexamples, and verify admission/rejection causality for all twelve distinct reference transitions among 8/32/64/128. APPLIED only for an actual authorized fresh admission or actual quota-only denial during both current and relevant predecessor effective intervals. Preserve existing FIFO, accepted and UNKNOWN obligations, original receipt, duplicate/replay/invalid/unauthorized/other-error refusal, old generations, expiry before/equal/after, receive/ACK and credit custody. Run all three applicable host suites including corrected Owner unit tests, adjacent regression and native/cross-ISA applicable verification. If original authority or error provenance cannot be proven from existing interface, HOLD; no shared queue/ABI/manifest/Cargo/workflow edits or capacity expansion. #247 remains main-owned L2, #294 independent terminal evidence candidate remains separate. #298 changes a read-only Cargo dependency; recheck before activation and before candidate consumption. New private handoff only; no product enablement or formal verdict.",
+      "activation": "PROPOSED until this exact ledger is merged through standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages/new-file absence and sole file/object authority independently checked. Preserve actual prior standard Reference-registers failure and all applicable unresolved safety/validation obligations; no diagnostic or later unrelated success erases it. candidate-v4 bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only verification and existing private evidence custody. No public writes, duplicate Actions, shared contract change, G1 freeze, capability enablement or formal verdict.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/control_plane/d05_owner_v0199.rs": "a429b658993be5e8ac6ae9d6d2498b8e875ef58c",
+          "crates/kernel-core/tests/v0301_ipc_notify.rs": "61de8b1863f10ff20fc4a66f2989d10a4e4a5bfa"
+        },
+        "read_only_blobs": {
+          "crates/kernel-core/src/security/ipc_receive_v3.rs": "c13148f64aa058bfd09b774c455fc73ddd2db509",
+          "crates/kernel-core/src/control_plane/mod.rs": "e45fcc4d84e9c08d2189c2e48bc6b4619a33eb6b",
+          "crates/kernel-core/src/control_plane/control_rpc_v1.rs": "3dce99f3e8b1e8992e27666413c17e14eca99c6e",
+          "crates/kernel-core/src/control_plane/action_schema_v2.rs": "9e62110c80926c0ed636a9069c2fde272581a05b",
+          "crates/kernel-core/src/control_plane/apply_report_v1.rs": "b5878cd26f26319a2c84ce71d9278946c2c8d9d8",
+          "crates/kernel-core/src/control_plane/apply_work_v1.rs": "1ad19da684b23f94adaa50efebfecc82448a8988",
+          "crates/kernel-core/Cargo.toml": "d74369f6bd8e22a817ec8fd482a107de7cd11053",
+          "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+        },
+        "private_ref": null
+      },
+      "historical_predecessor": "R157-IPC-V302-D05-EFFECT-PORT-01"
     }
   ],
   "dependency_dag": [
@@ -4165,6 +4237,11 @@
       "from": "R48-SINGLE-TCP-CHECKPOINT-PORT-01",
       "to": "R269-NET-V303-TCP-RETIREMENT-01",
       "condition": "Historical merge 330030ffa0fe0c11eea8ac5d7107adc3da063496 is ancestor of R2 base af39191ee6028e7fddd29835e881681ea7e6ca1f (ahead 450, behind 0); verify current source, applicable CI, exact preimages and candidate-v4. No historical PASS inheritance."
+    },
+    {
+      "from": "R76-IPC-D05-ADMISSION-EFFECT-01",
+      "to": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
+      "condition": "Historical L1 prerequisite 481ad30006c926a557f94e89245ddc01238ef89b is ancestor of exact V303 base; recheck scope, preimages, current dependencies and applicable CI. No historical PASS inheritance."
     }
   ],
   "previous_round": {
@@ -6296,5 +6373,61 @@
     ],
     "dependency_note": "No new package DAG edges: #293 is an already merged external prerequisite; both new isolated component fixes independent of current network, IPC and F12 grants. Preserve existing 72 DAG edges. Historical open #278/#250/#260/#246/#272 filename comparison showed no futex.rs/linux_vm.rs overlap. Recheck all active scopes and current PRs before activation.",
     "remaining": "IPC and F12 R2 rebind remain pending; F12 shared-contract HOLD retained; no activation merely by candidate creation."
+  },
+  "r281_d05_effect_rebind_checkpoint": {
+    "status": "PROPOSED_NOT_ACTIVE",
+    "base_sha": "9feb227e84c753ea39db4c03a7281b69288837a9",
+    "base_tree": "758bbc700fe913e6c49f2cdd93e72592c895022b",
+    "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+    "prior_packages": [
+      "R82-IPC-D05-TRANSITION-EFFECT-01",
+      "R157-IPC-V302-D05-EFFECT-PORT-01"
+    ],
+    "historical_pr": 247,
+    "package": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
+    "design_markdown_blobs": {
+      "F04": "5bf2564fe8b9006d492f9eeab6666105fb384eb1",
+      "F11": "022fb5b17258b99e9443a1ac1634eeee9c7435ef",
+      "F15": "74940fb4db2e8ee5279509385b202dd40b9efeeb"
+    },
+    "note": "Host diagnostics inform scope only. Existing historical packages and checkpoint bytes retained. No production implementation, L2 move, formal verdict or private evidence publication."
+  },
+  "r288_cow_l1_closure_checkpoint": {
+    "status": "PROPOSED_UNTIL_LEDGER_PR_MERGED_AND_APPLICABLE_CI_SUCCESS",
+    "source": {
+      "branch": "work/v0303-unified-integration",
+      "base_sha": "540b5d4304ad23741e660174193814eb8b946522",
+      "base_tree": "2fdba015859f19a833bed0254514d188abf1f75f",
+      "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
+      "manifest_blob": "4af343225e6174daeebd22ea4327a6ec8458a402"
+    },
+    "previous_top_binding": {
+      "base_sha": "8baf0ff42aee59aa2594652dda023546937c295a",
+      "design_commit": "a4912279823f4cdd7adffb6f390ebd62eb13ee20",
+      "head_binding": "R258 proposed rebind to exact V303 main HEAD 8baf0ff42aee59aa2594652dda023546937c295a tree c66315afebe84436323cea5242f4bef5cd59d23f after #291/#292; historical package bindings unchanged; new F12 scope preserves #291 page request/completion custody."
+    },
+    "previous_package_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+    "previous_delivery": {
+      "state": "NOT_RUN",
+      "observed_base_blobs": {
+        "crates/kernel-core/src/security/linux_vm.rs": "7a3eac3bc9eb219964ac12225321ef644d80dce7"
+      },
+      "read_only_blobs": {
+        "crates/kernel-core/src/security/mod.rs": "7c4f725eda685733cf51cb700b545678f0fe7d63",
+        "crates/kernel-core/src/lib.rs": "c5a429d4d4a1e2d6ee196b66900fb6792798b8c1",
+        "crates/kernel-core/Cargo.toml": "d74369f6bd8e22a817ec8fd482a107de7cd11053",
+        "Cargo.lock": "446b501726f62d157e4c790ec96c7c3908adb448"
+      },
+      "private_ref": null
+    },
+    "package": "R271-PHYS-V303-COW-ATOMIC-PROMISE-01",
+    "merged_pr": 300,
+    "post_merge_standard_ci": 48598675587,
+    "post_merge_other_ci": [
+      48598675546,
+      48598675354,
+      48598675910
+    ],
+    "note": "COW component only; all other package identities, authorization preimages, dependencies and historical checkpoints remain unchanged. SDK attempt 1 HTTP 503 retained; attempt 2 succeeded. No G0/G1/G2/G3/G4/G5, L2/L3 or capability elevation. Historical storage FLUSH failure remains unresolved. #298 overlaps three Chromium source binding files and must reconcile current mainline; no concurrent write grant."
   }
 }

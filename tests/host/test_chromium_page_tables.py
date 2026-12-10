@@ -362,6 +362,8 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
             declaration((TABLES.parent / "pool.rs").read_text(), "TABLE_ACCOUNTS"),
             block((TABLES.parent / "pool.rs").read_text(), "pub(in super::super) struct AddressSpaceKey", True),
             block((TABLES.parent / "pool.rs").read_text(), "impl AddressSpaceKey"),
+            # Slot minting is a host fixture seam; the key type stays exact.
+            "pub(super) fn fixture_key_at(slot: u16) -> AddressSpaceKey { AddressSpaceKey { slot, generation: 1 } }",
         ]).replace("pub(in super::super)", "pub(super)"),
         "// ACTUAL_ROOT_PROVENANCE": '#[path = ' + json.dumps(str(NATIVE.parent / "task_services/root_provenance.rs")) + ']\nmod root_provenance;\nuse root_provenance::RootProvenance;',
         "// ACTUAL_VM_SERVICE_ERROR": block(services, "fn vm_service_error("),
@@ -476,6 +478,8 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
                   "window_predicates", "window_path", "fixed_retry_enter", "aliases", "control"}
     scoped_tests = {
         "production::header_zero_owned_uses_no_allocator_capacity_and_nonzero_still_reserves": {"ledger"},
+        "production::tables::shared_node_regression::":
+            {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
         **{"production::tables::tree_validation_regression::" + name:
            {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"}
            for name in ("empty_browser_tree_bounds_node_lookups",
@@ -580,6 +584,128 @@ class ChromiumPageTableTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.temporary.cleanup()
+
+    def test_shared_owner_nodes_preserve_foreign_rows_and_staged_custody(self):
+        cases = r'''
+#[cfg(test)]
+mod shared_node_regression {
+    use super::*;
+    #[derive(Clone, Copy)] enum Failure { None, Capacity, Zero(usize), Window }
+    fn rows(nodes: &Nodes, owner: pool::AddressSpaceKey) -> Vec<(usize, Handle)> {
+        nodes.rows.iter().enumerate().filter_map(|(slot, row)| {
+            (row.owner == Some(owner)).then(|| (slot, row.node.as_ref().unwrap().frame.handle))
+        }).collect()
+    }
+    fn exercise(failure: Failure) { fixture(|space, ledger, _, _| {
+        let initial = ledger.inventory().unwrap(); let region = space.layout.anonymous.unwrap();
+        let child_actor = Identity { id: BUSINESS_THREAD_ID_BASE + 3, generation: 7 };
+        let mut shared_budget = TableBudget::new(GROUP, 128, [
+            SubjectLimit { subject: SUBJECT, limit: 123, fixed: 5 },
+            SubjectLimit { subject: child_actor, limit: 5, fixed: 5 },
+        ]).unwrap();
+        let budget = &mut shared_budget; let account = budget.account(SUBJECT).unwrap();
+        let parent_binding = vm_binding(space, OWNER); let parent_key = pool::fixture_key(space);
+        let mut parent_header = Header::prepare(space, parent_binding, region, budget, account, ledger).unwrap();
+        // Both fixed roots use the real HIGH+PA backing seam so production
+        // RootProvenance reads exactly the bytes written through the window.
+        let mut child_space = Space { actor: child_actor, backing: backing(2), asid: 0xB3, tables: None, ..space };
+        let child_fixed = fixed_tables::Binding { actor: child_actor, epoch: 7, slot: 3, asid: 0xB3 };
+        child_space.tables = Some(stage_provenance(child_space.backing, child_fixed, ledger));
+        let child_owner = Owner { slot: child_actor.id as u32, generation: child_actor.generation };
+        let child_binding = vm_binding(child_space, child_owner);
+        owner_context::install(child_binding, GROUP_CPU);
+        let child_account = budget.account(child_actor).unwrap(); let child_key = pool::fixture_key_at(1);
+        let mut child_header = Header::prepare(child_space, child_binding, region, budget, child_account, ledger).unwrap();
+        // Move the existing unused allowance exactly as fork_start does.
+        budget.ensure_available(child_account, 2, [0; 2]).unwrap();
+        let mut storage = Box::<Nodes>::new_uninit();
+        unsafe { Nodes::initialize(storage.as_mut_ptr()); }
+        let mut nodes = unsafe { storage.assume_init() };
+        EPOCH.store(7, Ordering::Relaxed); PUBLISHED.store(7, Ordering::Relaxed);
+        SLOT.store(GROUP_CPU, Ordering::Relaxed); owner_context::activate(parent_binding, GROUP_CPU);
+        {
+            let mut parent = Tables::view(&mut parent_header, &mut nodes, parent_key, [0; 2]);
+            let leaves = if matches!(failure, Failure::Capacity) { NODES - 1 } else { 1 };
+            for leaf in 0..leaves { grow(&mut parent, ledger, budget, leaf as u64 * 512, 1).unwrap(); }
+        }
+        let parent_rows = rows(&nodes, parent_key); assert_eq!(parent_rows[0].0, 0);
+        let parent_root = root(space, BASE); let before = ledger.inventory().unwrap();
+        let parent_usage = budget.snapshot(account).unwrap(); let child_usage = budget.snapshot(child_account).unwrap();
+        owner_context::activate(child_binding, GROUP_CPU);
+        effects(|e| { e.events.clear(); match failure {
+            Failure::Zero(offset) => e.fail_zero = Some(e.zero_calls + offset),
+            Failure::Window => e.fail_window = Some(e.window_calls + 1), _ => (),
+        }});
+        let data = {
+            let mut child = Tables::view(&mut child_header, &mut nodes, child_key, [0; 2]);
+            let mut admitted = false;
+            let first = child.prepare_range(ledger, budget, 0, 1, 1, || { admitted = true; Ok(()) });
+            let expected = match failure { Failure::Capacity => Some(SvcError::Capacity),
+                Failure::Zero(_) => Some(SvcError::Invalid), Failure::Window => Some(SvcError::Unauthorized),
+                Failure::None => None };
+            if let Some(error) = expected {
+                assert!(matches!(first, Err(actual) if actual == error));
+                assert_eq!(ledger.inventory().unwrap(), before, "failed staging must return every data/table frame");
+                assert_eq!(budget.snapshot(account).unwrap(), parent_usage);
+                assert_eq!(budget.snapshot(child_account).unwrap(), child_usage, "all staged charges must return");
+                assert!(child.nodes.iter().all(Option::is_none)); assert_eq!(root(child_space, BASE), 0);
+                if matches!(failure, Failure::Capacity) {
+                    assert!(!admitted); assert!(events().is_empty()); None
+                } else {
+                    effects(|e| { e.fail_zero = None; e.fail_window = None; });
+                    let retry = child.prepare_range(ledger, budget, 0, 1, 1, || Ok(()));
+                    assert!(retry.is_ok(), "shared child retry error={:?}, inventory={:?}, charge={:?}",
+                        retry.as_ref().err(), ledger.inventory().unwrap(), budget.snapshot(child_account).unwrap());
+                    Some(retry.unwrap()[0].unwrap())
+                }
+            } else {
+                assert!(first.is_ok(), "masked foreign row selected: error={:?}, inventory={:?}, charge={:?}",
+                    first.as_ref().err(), ledger.inventory().unwrap(), budget.snapshot(child_account).unwrap());
+                Some(first.unwrap()[0].unwrap())
+            }
+        };
+        assert_eq!(rows(&nodes, parent_key), parent_rows); assert_eq!(root(space, BASE), parent_root);
+        if let Some(data) = data {
+            let child_rows = rows(&nodes, child_key);
+            assert_eq!(child_rows.iter().map(|row| row.0).collect::<Vec<_>>(), [2, 3]);
+            assert!(child_rows.iter().all(|row| row.1.owner() == child_owner));
+            assert_eq!(budget.snapshot(account).unwrap().dynamic, 2);
+            assert_eq!(budget.snapshot(child_account).unwrap().dynamic, 2);
+            assert_eq!(budget.snapshot(child_account).unwrap().group_dynamic, 4);
+            free_data(ledger, data);
+        }
+        assert_eq!(budget.snapshot(child_account).unwrap().group_limit, 128);
+        assert_eq!(budget.snapshot(child_account).unwrap().delegated, 128);
+        {
+            let mut child = Tables::view(&mut child_header, &mut nodes, child_key, [0; 2]);
+            child.retire(ledger, budget).unwrap();
+        }
+        assert_eq!(rows(&nodes, parent_key), parent_rows, "child retirement must preserve the parent");
+        owner_context::activate(parent_binding, GROUP_CPU);
+        {
+            let mut parent = Tables::view(&mut parent_header, &mut nodes, parent_key, [0; 2]);
+            let mut retired = false;
+            for _ in 0..=NODES / MAX_PAGES { match parent.retire(ledger, budget) {
+                Ok(()) => { retired = true; break; }, Err(SvcError::Busy) => (),
+                Err(error) => panic!("unexpected retirement error: {error:?}"),
+            }}
+            assert!(retired);
+        }
+        assert!(nodes.rows.iter().all(|row| row.owner.is_none() && row.node.is_none()));
+        assert_eq!(ledger.inventory().unwrap(), initial);
+        assert_eq!(budget.snapshot(account).unwrap().group_dynamic, 0);
+    }); }
+    #[test] fn child_preserves_foreign_row_zero_and_uses_global_free_slots() { exercise(Failure::None); }
+    #[test] fn full_shared_nodes_refuse_without_allocating_or_charging() { exercise(Failure::Capacity); }
+    #[test] fn shared_child_staging_failure_returns_all_frames_and_charges_before_retry() {
+        for failure in [Failure::Zero(1), Failure::Zero(2), Failure::Window] { exercise(failure); }
+    }
+}
+'''
+        result = execute(self.folder / "shared-nodes", self.dependencies, TABLES.read_text() + cases,
+                         filters=("production::tables::shared_node_regression::",), variant="actual-shared-owner-nodes")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("3 passed; 0 failed", result.stdout)
 
     def test_header_zero_owned_pages_preserves_real_allocator_and_nonzero_reservations(self):
         pool = (TABLES.parent / "pool.rs").read_text()

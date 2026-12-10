@@ -61,7 +61,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3",
+          "sha256": "22652be541bcbcaa2bfa7b848361d5c724af6a9476b0bbc14091287eb161c244",
           "locator": "chromium"
         },
         {
@@ -106,7 +106,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3",
+          "sha256": "22652be541bcbcaa2bfa7b848361d5c724af6a9476b0bbc14091287eb161c244",
           "locator": "v8"
         },
         {
@@ -172,12 +172,12 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3",
+          "sha256": "22652be541bcbcaa2bfa7b848361d5c724af6a9476b0bbc14091287eb161c244",
           "locator": "tools/sysroots/build_host"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2844fc35a737a91028f2685c7d6a1118838f6770ee1862520034cf286acc2259",
+          "sha256": "41b21435cf8554bd63f17d04ff931fecf5598ea9ef98b32c831e95bc34db3f7b",
           "locator": "profiles gn_args"
         },
         {
@@ -282,7 +282,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2844fc35a737a91028f2685c7d6a1118838f6770ee1862520034cf286acc2259",
+          "sha256": "41b21435cf8554bd63f17d04ff931fecf5598ea9ef98b32c831e95bc34db3f7b",
           "locator": "reference_backend"
         },
         {
@@ -345,12 +345,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2844fc35a737a91028f2685c7d6a1118838f6770ee1862520034cf286acc2259",
+          "sha256": "41b21435cf8554bd63f17d04ff931fecf5598ea9ef98b32c831e95bc34db3f7b",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3",
+          "sha256": "22652be541bcbcaa2bfa7b848361d5c724af6a9476b0bbc14091287eb161c244",
           "locator": "v8.small_va"
         },
         {
@@ -394,12 +394,12 @@
       "evidence_refs": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "74d9b05a4f2c9b9a00296b4ce94d931cdce1bfb671edad42a6d3b95bae2be51b",
+          "sha256": "13e74cc3024ff4e43a404a7dbacb3bfd4ae1848b38f1987ec6f764707a02a1c0",
           "locator": "REGION_SLOTS/RECEIPTS/MAX_PAGES/VmLimits"
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2844fc35a737a91028f2685c7d6a1118838f6770ee1862520034cf286acc2259",
+          "sha256": "41b21435cf8554bd63f17d04ff931fecf5598ea9ef98b32c831e95bc34db3f7b",
           "locator": "current_backend"
         },
         {
@@ -449,7 +449,7 @@
       "evidence_refs": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "74d9b05a4f2c9b9a00296b4ce94d931cdce1bfb671edad42a6d3b95bae2be51b",
+          "sha256": "13e74cc3024ff4e43a404a7dbacb3bfd4ae1848b38f1987ec6f764707a02a1c0",
           "locator": "VmLimits/TableBudget"
         },
         {
@@ -467,7 +467,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2844fc35a737a91028f2685c7d6a1118838f6770ee1862520034cf286acc2259",
+          "sha256": "41b21435cf8554bd63f17d04ff931fecf5598ea9ef98b32c831e95bc34db3f7b",
           "locator": "current_backend"
         },
         {
@@ -598,7 +598,7 @@
       "evidence_refs": [
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3",
+          "sha256": "22652be541bcbcaa2bfa7b848361d5c724af6a9476b0bbc14091287eb161c244",
           "locator": "dependencies"
         },
         {
@@ -625,7 +625,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2844fc35a737a91028f2685c7d6a1118838f6770ee1862520034cf286acc2259",
+          "sha256": "41b21435cf8554bd63f17d04ff931fecf5598ea9ef98b32c831e95bc34db3f7b",
           "locator": "reference_backend"
         },
         {
@@ -657,12 +657,12 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2844fc35a737a91028f2685c7d6a1118838f6770ee1862520034cf286acc2259",
+          "sha256": "41b21435cf8554bd63f17d04ff931fecf5598ea9ef98b32c831e95bc34db3f7b",
           "locator": "cyxiaos-arm64-small-va"
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3",
+          "sha256": "22652be541bcbcaa2bfa7b848361d5c724af6a9476b0bbc14091287eb161c244",
           "locator": "v8.small_va"
         }
       ]
@@ -740,7 +740,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3",
+          "sha256": "22652be541bcbcaa2bfa7b848361d5c724af6a9476b0bbc14091287eb161c244",
           "locator": "v8"
         },
         {
@@ -890,7 +890,7 @@
         },
         {
           "path": "ports/chromium/upstream.lock.json",
-          "sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3",
+          "sha256": "22652be541bcbcaa2bfa7b848361d5c724af6a9476b0bbc14091287eb161c244",
           "locator": "target.window_backend_candidate"
         },
         {
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "ports/chromium/sandbox_profiles.json",
-          "sha256": "2844fc35a737a91028f2685c7d6a1118838f6770ee1862520034cf286acc2259",
+          "sha256": "41b21435cf8554bd63f17d04ff931fecf5598ea9ef98b32c831e95bc34db3f7b",
           "locator": "reference_backend.notes"
         },
         {
@@ -1213,7 +1213,7 @@
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
-          "sha256": "74d9b05a4f2c9b9a00296b4ce94d931cdce1bfb671edad42a6d3b95bae2be51b",
+          "sha256": "13e74cc3024ff4e43a404a7dbacb3bfd4ae1848b38f1987ec6f764707a02a1c0",
           "locator": "RECEIPTS"
         },
         {
@@ -1901,6 +1901,63 @@
         "ports/chromium/upstream.lock.json": {
           "previous_sha256": "7dd74ce83d11db8827455b23ed638a755f4fd9ed5db7e1ecc63aec87d99a822a",
           "sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "72dbd17ada67c7ed289f6a6ef91527ecae1033b3",
+      "integrated_parent_commit": "474e9f83568b3282eb35ba51d0e1ec1b75082cdc",
+      "reason": "2026-12-11 CyxDiag: bind the reviewed sparse/PTE validation and retained-fork diagnostic changes together with the current integrated CowPromises source. Preserve default revision-1 capacity, candidate values, UNBOUND entries, runtime qualification and original budgets. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "crates/kernel-core/src/security/linux_vm.rs": {
+          "previous_sha256": "b7675730194f54384eb8e8483552b94a344bf06ecb2d9f68b05c3254faff0e1e",
+          "sha256": "dc3b428367c92862f7dcc528411e9ba2a1af106bc4932852efbf4e3096bf4646"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": {
+          "previous_sha256": "932b6cf412f7d8b1aacc410e0aa85da06745037a00908f8e5e51c288c036ffc8",
+          "sha256": "cc5d3ef849335c70886f05af857c38435e6612912aa89acd073fbb83d17fbb57"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": {
+          "previous_sha256": "f987a3e6ab950766f4e020536cebb051b818921486759f148351f7fba49bfdb9",
+          "sha256": "16f76e553747fa15ee53d57a1b0db21f877543e30646b2fbce8fa6905a769b26"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": {
+          "previous_sha256": "74d9b05a4f2c9b9a00296b4ce94d931cdce1bfb671edad42a6d3b95bae2be51b",
+          "sha256": "13e74cc3024ff4e43a404a7dbacb3bfd4ae1848b38f1987ec6f764707a02a1c0"
+        },
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": {
+          "previous_sha256": "e376ee6332d18104f1207d140d1aa0f48ac96f87caa34d30f61855affef3882b",
+          "sha256": "9694634d60204730a6595067d7543bc2a54ae6feccf32756a89e25fd763a59fd"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "2844fc35a737a91028f2685c7d6a1118838f6770ee1862520034cf286acc2259",
+          "sha256": "7a372d3715775690f8d46f5a0aeb8ab8af8b05d00ed7424ba0027a6351312af8"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "aabd2812ac057a79189c8e742e43354b6db41e3c01cb3865f0cb071515f3c9c3",
+          "sha256": "5ddda6282d42e977b7bdcb66e604799ef264660825d20b8c6fd0fca330aa1364"
+        }
+      },
+      "added_source_paths": []
+    },
+    {
+      "date": "2026-12-11",
+      "worktree_base_commit": "ebe2a14358200bbecba546052234f48f2d2a0600",
+      "reason": "2026-12-11 CyxDiag: bind the shared table-node free-slot correction and fail-closed custody transfer after preflight. Foreign owner rows remain occupied; capacity, budgets, profile candidates and native success oracles are unchanged. New native execution results are recorded independently; none inherited.",
+      "changed_sources": {
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs": {
+          "previous_sha256": "9694634d60204730a6595067d7543bc2a54ae6feccf32756a89e25fd763a59fd",
+          "sha256": "715f7be51a77a1945494608cdfdad028b86e429121d0a76600714249a890f4ac"
+        },
+        "ports/chromium/sandbox_profiles.json": {
+          "previous_sha256": "7a372d3715775690f8d46f5a0aeb8ab8af8b05d00ed7424ba0027a6351312af8",
+          "sha256": "41b21435cf8554bd63f17d04ff931fecf5598ea9ef98b32c831e95bc34db3f7b"
+        },
+        "ports/chromium/upstream.lock.json": {
+          "previous_sha256": "5ddda6282d42e977b7bdcb66e604799ef264660825d20b8c6fd0fca330aa1364",
+          "sha256": "22652be541bcbcaa2bfa7b848361d5c724af6a9476b0bbc14091287eb161c244"
         }
       },
       "added_source_paths": []

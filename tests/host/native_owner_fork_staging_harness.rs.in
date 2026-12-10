@@ -192,6 +192,11 @@ struct Group { runtime: Runtime, linux: Linux, owner: Space, child: Space, child
     writes: RefCell<Vec<u64>>, fail_write: Option<u64>, exec_mode: bool }
 impl Group {
     fn runtime_profile(&self) -> Profile { Profile }
+    // The independent observation test executes the exact RPC-domain adapter.
+    // This work-bound harness must not treat an observation as admission.
+    fn runtime_admission_diagnostic(&self, request:u64, stage:u64, domain:u64, _error:u64) {
+        assert_ne!(request,0); assert_eq!((stage,domain),(0x122,3));
+    }
     // Fixed-page provenance is a counted seam in this work-bound harness.
     // The separate memory_scope suite runs the real full-identity gate.
     #[cfg(not(feature="v0303-native-fork-vm-trial"))]

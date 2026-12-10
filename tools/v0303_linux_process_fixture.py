@@ -70,6 +70,9 @@ TERMINAL_STOP_FIELDS = ("magic", "ready", "owner_token", "expected_mask", "confi
                         "unknown_mask", "result", "began", "ended", "frequency", "sent_targets")
 TERMINAL_STOP_CPU_FIELDS = ("affinity", "target", "ack_token", "ack_affinity", "ack_ticks", "irq_token")
 TERMINAL_STOP_UART_FIELDS = ("began", "ended", "sequence", "written", "status")
+FAILURE_BUDGET_TRACE_SYMBOL = "V020_SIGNED_CPU_BUDGET_TRACE"
+FAILURE_BUDGET_TRACE_FILE = "failure-cpu0-budget-trace.bin"
+FAILURE_BUDGET_TRACE_MAX_BYTES = 1 << 20
 ASSERTION_PHASES = 38
 # Independent expectation for the signed success path, excluding the failure
 # handler's exit. Parser refusals are mmap phases 5/6 and mprotect phase 13.
@@ -133,6 +136,35 @@ def terminal_mapped_range(loads, location, extent, name, flags=4):
                and load["pa"] <= pa and pa + extent <= load["pa"] + load["mem"]]
     require(len(matches) == 1, "terminal observation escapes one PT_LOAD: " + name)
     return {"va": va, "pa": pa, "size": extent}
+
+
+def capture_failure_budget_trace(elf, parsed, capture):
+    """Retain an optional stopped-failure trace, including an unsealed prefix.
+
+    Resolve the exact linked extent; do not decode, require a seal, or pass
+    these diagnostic bytes to any workload or budget success verifier.
+    """
+    evidence = {}
+    try:
+        loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+        location = symbol(elf, FAILURE_BUDGET_TRACE_SYMBOL, loads)
+        extent = location["size"]
+        require(type(extent) is int and 0 < extent <= FAILURE_BUDGET_TRACE_MAX_BYTES
+                and extent % TERMINAL_PAGE_BYTES == 0
+                and location["va"] % TERMINAL_PAGE_BYTES == 0
+                and location["pa"] % TERMINAL_PAGE_BYTES == 0,
+                "unexpected optional CPU0 budget trace extent")
+        location = terminal_mapped_range(loads, location, extent, FAILURE_BUDGET_TRACE_SYMBOL)
+        evidence = {"authoritative": False, "symbol": FAILURE_BUDGET_TRACE_SYMBOL,
+                    "location": location,
+                    "interpretation": "RAW_CPU0_BUDGET_TRACE_MAY_BE_UNSEALED"}
+        raw = capture(FAILURE_BUDGET_TRACE_FILE, location)
+        evidence.update(file=FAILURE_BUDGET_TRACE_FILE, bytes=len(raw),
+                        sha256=sha256(raw).hexdigest(), complete=len(raw) == extent)
+        require(evidence["complete"], "partial optional CPU0 budget trace readback")
+    except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
+        return evidence, {"cpu0-budget-trace": str(error)}
+    return evidence, {}
 
 
 def terminal_report_locations(elf, parsed):
@@ -788,8 +820,8 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
                 "continued"), values, strict=True))
 
         def capture_stack(name, location):
-            # The stack sampler retains short raw reads and their hashes as
-            # diagnostics. Mandatory protected readback remains exact above.
+            # Optional stopped diagnostics retain short raw reads and hashes.
+            # Mandatory protected readback remains exact above.
             path = output / name
             qmp.execute("pmemsave", {"val": location["pa"], "size": location["size"],
                                     "filename": str(path)})
@@ -841,6 +873,7 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
                 try:
                     observations, errors, evidence = capture_terminal_reports(terminal_locations, capture)
                     samples, stack_errors = capture_terminal_stacks(observations, stack_bounds, capture_stack)
+                    budget_trace, budget_errors = capture_failure_budget_trace(elf, parsed, capture_stack)
                 finally:
                     qmp.deadline = previous
                 result["terminal_observations"] = observations
@@ -848,6 +881,8 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
                 result["terminal_raw_evidence"] = evidence
                 result["terminal_stack_samples"] = samples
                 result["terminal_stack_capture_errors"] = {**stack_bound_errors, **stack_errors}
+                result["failure_budget_trace"] = budget_trace
+                result["failure_budget_trace_capture_errors"] = budget_errors
 
         def failure_snapshot(marker, phase):
             result.setdefault("terminal_failure", {"marker": marker, "phase": phase,

@@ -549,13 +549,19 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
     """Exercise the actual runner with synthetic UART and bounded QMP reads."""
 
     def run_fixture(self, chunks, *, fail_terminal=False, missing_terminal=False,
-                    fail_report=False, exit_code=0, software_fault=False, fail_stack=False):
+                    fail_report=False, exit_code=0, software_fault=False, fail_stack=False,
+                    budget_trace=None, fail_budget_trace=False, short_budget_trace=False):
         if software_fault:
             parsed, symbols, stack_name = TerminalStackTests.layout()
         else:
             parsed, symbols = TerminalDiagnosticTests.layout()
             stack_name = b""
         base = parsed["segments"][0]
+        if budget_trace is not None:
+            extent = len(budget_trace)
+            symbols[fixture.FAILURE_BUDGET_TRACE_SYMBOL] = {
+                "va": base["va"] + 0x9000, "pa": base["pa"] + 0x9000, "size": extent}
+            base["mem"] = max(base["mem"], 0x9000 + extent)
         for name, offset, size in ((fixture.REPORT_SYMBOL, 0x100, 96),
                 ("V0303_LINUX_PROCESS_DIAGNOSTIC", 0x200, 72),
                 (fixture.UNMAP_DIAGNOSTIC_SYMBOL, 0x300, 320)):
@@ -568,16 +574,24 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
         class Qmp:
             deadline = None
             transcript = []
+            running = True
 
             def receive(self, deadline):
                 return {"QMP": {}}
 
             def execute(self, command, arguments=None):
                 commands.append((command, arguments))
+                if command in ("stop", "cont"):
+                    self.running = command == "cont"
                 if command == "ringbuf-read":
                     return base64.b64encode(next(chunks, b"")).decode("ascii")
                 if command == "pmemsave":
                     name = Path(arguments["filename"]).name
+                    if name == fixture.FAILURE_BUDGET_TRACE_FILE:
+                        self_test.assertFalse(self.running,
+                            "optional failure trace must only be read after QMP stop")
+                        if fail_budget_trace:
+                            raise OSError("optional budget trace unavailable")
                     if fail_terminal and name.startswith("terminal-"):
                         raise OSError("terminal readback unavailable")
                     if fail_stack and name.startswith("terminal-stack-"):
@@ -586,6 +600,8 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                         raise ValueError("protected report capture unavailable")
                     if arguments["val"] == symbols[fixture.REPORT_SYMBOL]["pa"]:
                         raw = report
+                    elif name == fixture.FAILURE_BUDGET_TRACE_FILE:
+                        raw = budget_trace[:-8] if short_budget_trace else budget_trace
                     elif name.startswith("terminal-cpu-"):
                         cpu = int(name.removeprefix("terminal-cpu-").removesuffix(".bin"))
                         self_test.assertEqual(arguments["val"],
@@ -609,6 +625,8 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
         def lookup(raw, name, loads):
             if missing_terminal and name in ("__exception_scratch", "__exception_scratch_end", "CYXIA_STOP_EVIDENCE"):
                 raise ValueError("missing optional terminal symbol")
+            if name not in symbols:
+                raise ValueError("missing symbol " + name)
             return symbols[name]
 
         def shutdown(proc, connection):
@@ -734,6 +752,93 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
         self.assertEqual(result["terminal_stack_samples"], {})
         self.assertEqual(result["terminal_stack_capture_errors"],
                          {"cpu_2": "normal stack readback unavailable"})
+
+    def test_failure_retains_unsealed_budget_trace_at_exact_linked_extent(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")
+        for extent in (4096, 266240):
+            # No valid seal/header: these raw bytes are diagnostic only.
+            raw = bytes(extent - 8) + struct.pack("<Q", 10289203840)
+            with self.subTest(extent=extent):
+                result, commands, elapsed = self.run_fixture([panic], budget_trace=raw)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn("PANIC_STOP", result["error"])
+                observation = result["failure_budget_trace"]
+                self.assertEqual(observation["bytes"], extent)
+                self.assertEqual(observation["sha256"], sha256(raw).hexdigest())
+                self.assertTrue(observation["complete"])
+                self.assertFalse(observation["authoritative"])
+                self.assertNotIn("status", observation)
+                self.assertEqual(result["failure_budget_trace_capture_errors"], {})
+                reads = [args for command, args in commands if command == "pmemsave"
+                         and Path(args["filename"]).name == fixture.FAILURE_BUDGET_TRACE_FILE]
+                self.assertEqual(len(reads), 1)
+                self.assertEqual(reads[0]["val"], observation["location"]["pa"])
+                self.assertEqual(reads[0]["size"], extent)
+                self.assertEqual(elapsed, 0)
+                self.assertNotIn("cont", [command for command, _ in commands])
+
+    def test_failure_budget_trace_absence_read_failure_and_short_read_preserve_failure(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP\n")
+        for options, message in (({}, "missing symbol"),
+                ({"budget_trace": bytes(4096), "fail_budget_trace": True}, "unavailable"),
+                ({"budget_trace": bytes(4096), "short_budget_trace": True}, "partial")):
+            with self.subTest(options=tuple(options)):
+                result, _, _ = self.run_fixture([panic], **options)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn("PANIC_STOP", result["error"])
+                self.assertIn(message, result["failure_budget_trace_capture_errors"]["cpu0-budget-trace"])
+                self.assertEqual(set(result["terminal_observations"]),
+                                 {"cpu_0", "cpu_1", "cpu_2", "cpu_3", "stop"})
+                if options.get("short_budget_trace"):
+                    observation = result["failure_budget_trace"]
+                    self.assertFalse(observation["complete"])
+                    self.assertEqual(observation["bytes"], 4088)
+                    self.assertEqual(observation["sha256"], sha256(bytes(4088)).hexdigest())
+
+    def test_success_does_not_resolve_or_capture_optional_failure_budget_trace(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        with patch.object(fixture, "capture_failure_budget_trace",
+                          side_effect=AssertionError("success must not capture failure evidence")):
+            result, commands, _ = self.run_fixture([control], budget_trace=bytes(4096))
+        self.assertEqual(result["status"], "PASS")
+        self.assertNotIn("failure_budget_trace", result)
+        self.assertFalse(any(command == "pmemsave"
+            and Path(args["filename"]).name == fixture.FAILURE_BUDGET_TRACE_FILE
+            for command, args in commands))
+
+
+class FailureBudgetTraceBoundsTests(unittest.TestCase):
+    def test_invalid_linked_extent_or_mapping_never_reaches_qmp(self):
+        for change in ("zero", "over_limit", "partial_page", "unaligned_va",
+                       "unaligned_pa", "outside_load", "wrong_pa", "unreadable", "ambiguous"):
+            with self.subTest(change=change):
+                parsed, _ = TerminalDiagnosticTests.layout()
+                load = parsed["segments"][0]
+                location = {"va": load["va"] + 0x9000,
+                            "pa": load["pa"] + 0x9000, "size": 4096}
+                if change == "zero":
+                    location["size"] = 0
+                elif change == "over_limit":
+                    location["size"] = fixture.FAILURE_BUDGET_TRACE_MAX_BYTES + 4096
+                elif change == "partial_page":
+                    location["size"] = 4097
+                elif change == "unaligned_va":
+                    location["va"] += 1
+                elif change == "unaligned_pa":
+                    location["pa"] += 1
+                elif change == "outside_load":
+                    location["va"] = load["va"] + load["mem"]
+                elif change == "wrong_pa":
+                    location["pa"] += 4096
+                elif change == "unreadable":
+                    load["flags"] = 2
+                else:
+                    parsed["segments"].append(dict(load))
+                with patch.object(fixture, "symbol", return_value=location):
+                    evidence, errors = fixture.capture_failure_budget_trace(b"exact-kernel", parsed,
+                        lambda *args: self.fail("invalid optional extent must not read guest memory"))
+                self.assertEqual(evidence, {})
+                self.assertIn("cpu0-budget-trace", errors)
 
 
 if __name__ == "__main__":
