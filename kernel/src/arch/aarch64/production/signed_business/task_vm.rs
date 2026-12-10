@@ -54,7 +54,8 @@ const VM_EXECUTION_CPUS: usize = 4;
 // Internal bounded owner-storage profile, including all preallocated slots.
 const VM_METADATA_LIMIT_BYTES: u64 = 64 * 1024;
 #[cfg(feature = "v0303-linux-process-trial")]
-const CONTINUATION_BYTES: u64 = core::mem::size_of::<super::linux_process::Process>() as u64;
+const CONTINUATION_BYTES: u64 =
+    core::mem::size_of::<super::linux_process::Process>() as u64 + unmap_diagnostic::BYTES as u64;
 #[cfg(not(feature = "v0303-linux-process-trial"))]
 const CONTINUATION_BYTES: u64 = 0;
 // Each admitted owner/child Backing contains root, two middles and two leaves.
@@ -227,6 +228,187 @@ pub(super) struct Vm {
 }
 const _: () =
     assert!(core::mem::size_of::<Vm>() as u64 + CONTINUATION_BYTES <= VM_METADATA_LIMIT_BYTES);
+
+// One fixed observation for the first Linux munmap in the signed process trial.
+// Retain its most expensive returned turn, even if later syscalls pass. It is
+// included in the existing metadata charge, never used for admission, ACKs,
+// progress, settlement or a guest verdict. The ordinary build has no trace.
+#[cfg(feature = "v0303-linux-process-trial")]
+mod unmap_diagnostic {
+    use super::*;
+    use core::sync::atomic::compiler_fence;
+
+    const WORDS: usize = 40;
+    pub(super) const BYTES: usize = WORDS * core::mem::size_of::<AtomicU64>();
+    const _: () = assert!(BYTES == 320 && VM_EXECUTION_CPUS == 4);
+    #[used]
+    #[unsafe(export_name = "V0303_LINUX_UNMAP_DIAGNOSTIC")]
+    static TRACE: [AtomicU64; WORDS] = [const { AtomicU64::new(0) }; WORDS];
+
+    // Indices are the version-1 wire documented by the stopped fixture reader.
+    // Phase clocks are cumulative from this turn's PMU start, not new credits.
+    const ACK: usize = 29;
+    const VERIFY: usize = 30;
+    const DATA: usize = 31;
+    const PRUNE: usize = 32;
+    const BACKING: usize = 33;
+    const FINALIZE: usize = 34;
+
+    pub(super) struct Turn {
+        words: [u64; WORDS],
+        active: bool,
+    }
+    // Fixed local observation object; no heap or additional history slots.
+    const _: () = assert!(core::mem::size_of::<Turn>() == 328);
+
+    impl Turn {
+        pub(super) fn begin(vm: &Vm, pending: PendingUnmap) -> Self {
+            let mut turn = Self {
+                words: [0; WORDS],
+                active: false,
+            };
+            if vm.retiring
+                || !matches!(
+                    pending.receipt.operation,
+                    Operation::Linux(linux_vm::Call::Munmap { .. })
+                )
+            {
+                return turn;
+            }
+            compiler_fence(Ordering::SeqCst);
+            turn.words[28] = timer::cpu_ticks();
+            compiler_fence(Ordering::SeqCst);
+            let binding = vm.owner_binding;
+            let subject = binding.subject();
+            let (executing_cpu, generation, context_matches) = owner_context::current()
+                .map(|(current, cpu, generation)| {
+                    (cpu as u64, generation, u64::from(current == binding))
+                })
+                .unwrap_or((u64::MAX, 0, 0));
+            let header = [
+                0x4359_5855_4e4d_5031,
+                1,
+                pending.receipt.id,
+                pending.fence,
+                subject.id,
+                subject.generation,
+                u64::from(binding.frames().slot),
+                binding.frames().generation,
+                binding.root_pa(),
+                u64::from(binding.asid()),
+                binding.asid_generation(),
+                executing_cpu,
+                generation,
+                context_matches,
+                vm.execution.seen_mask(),
+                vm.execution.pending_mask(),
+            ];
+            turn.words[..16].copy_from_slice(&header);
+            turn.words[16..20].copy_from_slice(&vm.execution.generations());
+            let first = TRACE[2].load(Ordering::Relaxed) == 0;
+            if !first
+                && (!(2..11).all(|i| TRACE[i].load(Ordering::Relaxed) == turn.words[i])
+                    || TRACE[14].load(Ordering::Relaxed) != turn.words[14]
+                    || !(16..20).all(|i| TRACE[i].load(Ordering::Relaxed) == turn.words[i]))
+            {
+                // Never replace the initial request with a later munmap, a
+                // different owner/root, or a changed original CPU target set.
+                return turn;
+            }
+            let sequence = TRACE[23].load(Ordering::Relaxed).saturating_add(1);
+            turn.words[20] = pending.first;
+            turn.words[21] = pending.end;
+            turn.words[22] = u64::from(pending.data_retired);
+            turn.words[23] = sequence;
+            turn.words[26] = vm.execution.pending_mask();
+            turn.words[27] = u64::from(pending.data_retired);
+            turn.words[38] = sequence;
+            turn.words[39] = pending.remaining.active_pages();
+            turn.active = true;
+            if first {
+                for (word, value) in TRACE.iter().zip(turn.words) {
+                    word.store(value, Ordering::Relaxed);
+                }
+            }
+            TRACE[23].store(sequence, Ordering::Release);
+            turn
+        }
+
+        fn elapsed(&mut self) -> u64 {
+            compiler_fence(Ordering::SeqCst);
+            let elapsed = timer::cpu_ticks().checked_sub(self.words[28]);
+            compiler_fence(Ordering::SeqCst);
+            if elapsed.is_none() {
+                // Observation cannot introduce an authority/fatal path. D01's
+                // original accounting still rejects a regressed CPU clock.
+                self.words[37] = 1;
+            }
+            elapsed.map(timer::cpu_ns).unwrap_or(u64::MAX)
+        }
+
+        fn phase(&mut self, cell: usize) {
+            if self.active {
+                self.words[cell] = self.elapsed();
+                self.words[24] = (cell - ACK + 1) as u64;
+            }
+        }
+
+        pub(super) fn acknowledged(&mut self, pending_mask: u64) {
+            if self.active {
+                self.words[26] = pending_mask;
+                self.phase(ACK);
+            }
+        }
+        pub(super) fn verified(&mut self) {
+            self.phase(VERIFY);
+        }
+        pub(super) fn removed_page(&mut self) {
+            if self.active {
+                self.words[25] = self.words[25].saturating_add(1);
+            }
+        }
+        pub(super) fn data(&mut self) {
+            self.phase(DATA);
+        }
+        pub(super) fn pruned(&mut self) {
+            if self.active {
+                self.words[27] = 1;
+                self.phase(PRUNE);
+            }
+        }
+        pub(super) fn backing(&mut self) {
+            self.phase(BACKING);
+        }
+        pub(super) fn finalized(&mut self) {
+            self.phase(FINALIZE);
+            self.words[36] = 2;
+        }
+    }
+
+    impl Drop for Turn {
+        fn drop(&mut self) {
+            if self.active {
+                self.words[35] = self.elapsed();
+                // 0 is an interrupted observation; 1 returned before final
+                // receipt publication; 2 completed. This is not an errno.
+                if self.words[36] == 0 {
+                    self.words[36] = 1;
+                }
+                if TRACE[36].load(Ordering::Relaxed) == 0
+                    || self.words[35] > TRACE[35].load(Ordering::Relaxed)
+                {
+                    TRACE[36].store(0, Ordering::Release);
+                    for (i, (word, value)) in TRACE.iter().zip(self.words).enumerate() {
+                        if i != 36 {
+                            word.store(value, Ordering::Relaxed);
+                        }
+                    }
+                    TRACE[36].store(self.words[36], Ordering::Release);
+                }
+            }
+        }
+    }
+}
 
 fn managed<E>(result: Result<E, SvcError>) -> Result<E, Errno> {
     result.map_err(|error| match error {
@@ -1021,7 +1203,7 @@ impl Vm {
             } else if pending.receipt.operation != operation {
                 Err(Errno::Conflict)
             } else {
-                self.advance_unmap()
+                self.advance_unmap(Some(deadline_ns))
             };
         }
         let pages = len / PAGE as u64;
@@ -1132,7 +1314,7 @@ impl Vm {
             }))
         })?;
         self.acknowledge_targets(self.pending_unmap.unwrap().fence, &tickets)?;
-        self.advance_unmap()
+        self.advance_unmap(Some(deadline_ns))
     }
 
     fn unmap_request(
@@ -1157,19 +1339,38 @@ impl Vm {
         }))
     }
 
-    pub(super) fn advance_unmap(&mut self) -> Result<(), Errno> {
+    pub(super) fn advance_unmap(&mut self, deadline_ns: Option<u64>) -> Result<(), Errno> {
         let Some(pending) = self.pending_unmap else {
             return Ok(());
         };
+        // A live Linux continuation consumes its caller's current dispatch;
+        // its old request/fence remains in custody across bounded turns.
+        // Native RPC and prepaid retirement retain their existing drain path.
+        let bounded = !self.retiring
+            && matches!(
+                pending.receipt.operation,
+                Operation::Linux(linux_vm::Call::Munmap { .. })
+            );
+        let expired = || bounded && deadline_ns.is_none_or(|deadline| now_ns() >= deadline);
+        if expired() {
+            return Err(Errno::Again);
+        }
+        #[cfg(feature = "v0303-linux-process-trial")]
+        let mut diagnostic = unmap_diagnostic::Turn::begin(self, pending);
         self.acknowledge_targets(pending.fence, &pending.tickets)?;
-        if self.execution.pending_mask() != 0 {
+        #[cfg(feature = "v0303-linux-process-trial")]
+        diagnostic.acknowledged(self.execution.pending_mask());
+        if self.execution.pending_mask() != 0 || expired() {
             return Err(Errno::Again);
         }
         let index = pending.receipt.region;
         let region = self.regions[index].unwrap();
         managed(with_business_ledger(|ledger| {
+            if expired() {
+                return Err(SvcError::Busy);
+            }
             if !pending.data_retired {
-                with_transitions(|transitions| {
+                let removed_data = with_transitions(|transitions| {
                     // Check the whole batch before releasing any physical reference.
                     for (n, offset) in pending
                         .offsets
@@ -1190,6 +1391,12 @@ impl Vm {
                             )?;
                         }
                     }
+                    #[cfg(feature = "v0303-linux-process-trial")]
+                    diagnostic.verified();
+                    if expired() {
+                        return Err(SvcError::Busy);
+                    }
+                    let mut removed = false;
                     for (n, i) in pending
                         .offsets
                         .iter()
@@ -1225,9 +1432,25 @@ impl Vm {
                             )?;
                         }
                         self.states.remove(index, i);
+                        removed = true;
+                        #[cfg(feature = "v0303-linux-process-trial")]
+                        diagnostic.removed_page();
+                        if bounded {
+                            break;
+                        }
                     }
-                    Ok(())
+                    #[cfg(feature = "v0303-linux-process-trial")]
+                    diagnostic.data();
+                    Ok(removed)
                 })?;
+                if bounded && removed_data {
+                    // This page's references, transition and sparse row are
+                    // all settled. Returning releases both owner gates before
+                    // Pending reaches the process. The original region/fence
+                    // stays closed; no completion receipt or free hole exists.
+                    // A later turn sees the removed row and cannot drop it twice.
+                    return Err(SvcError::Busy);
+                }
                 // Every affected data mapping, pin, ACK and transition is now
                 // retired. Outstanding eager commitments elsewhere retain their
                 // actual page paths even when no data PTE is present yet.
@@ -1236,6 +1459,8 @@ impl Vm {
                     .prune_empty(ledger, &mut self.table_budget, &retained[..count])
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                 self.pending_unmap.as_mut().unwrap().data_retired = true;
+                #[cfg(feature = "v0303-linux-process-trial")]
+                diagnostic.pruned();
             }
             if pending.remaining.active_pages() == 0 {
                 if let Some(lease) = self.backing_leases[index] {
@@ -1263,6 +1488,8 @@ impl Vm {
                     .publish_protection(lease, self.subject(), self.mapping_authority, aggregate)
                     .map_err(backing::native)?;
             }
+            #[cfg(feature = "v0303-linux-process-trial")]
+            diagnostic.backing();
             Ok(())
         }))?;
         // The stable descriptor remains, even when it now owns no live pages.
@@ -1276,6 +1503,8 @@ impl Vm {
             .iter()
             .any(|(_, _, state)| state.mapping.is_some_and(|m| m.owned));
         self.record(pending.receipt.id, pending.receipt.operation, index);
+        #[cfg(feature = "v0303-linux-process-trial")]
+        diagnostic.finalized();
         Ok(())
     }
 
@@ -1617,7 +1846,9 @@ impl Vm {
                 return Err(error);
             }
         }
-        self.advance_unmap()?;
+        // Recovery drains existing obligations under its own prepaid budget;
+        // an expired user-dispatch deadline must never starve retirement.
+        self.advance_unmap(None)?;
         let key = if let Some(key) = self.retirement_key {
             key
         } else {

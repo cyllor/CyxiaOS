@@ -1030,7 +1030,7 @@ impl Group {
             // restore its saved user context. The native path cannot bypass it.
             return;
         }
-        match self.vm.advance_unmap() {
+        match self.vm.advance_unmap(None) {
             Ok(()) | Err(Errno::Again) => (),
             Err(_) => fatal(BUSINESS_FAULT),
         }

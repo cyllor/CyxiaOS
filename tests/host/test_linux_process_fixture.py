@@ -108,6 +108,70 @@ class LinuxProcessEvidenceTests(unittest.TestCase):
                 fixture.verify_report(wire)
 
 
+class LinuxUnmapDiagnosticTests(unittest.TestCase):
+    """Independent stopped-wire checks; none grants a VM/guest verdict."""
+
+    def wire(self, **changes):
+        row = dict.fromkeys(fixture.UNMAP_DIAGNOSTIC_FIELDS, 0)
+        row.update(magic=fixture.UNMAP_DIAGNOSTIC_MAGIC, version=1, request_id=6,
+                   fence=5, owner_id=0x102, owner_generation=1, frame_owner_slot=2,
+                   frame_owner_generation=7, root_pa=0x50000000, asid=0xB2,
+                   asid_generation=9, executing_cpu=2, executing_cpu_generation=1,
+                   context_matches_owner=1, seen_mask=4, pending_mask_before=4,
+                   target_generation_2=1, first_page=0, end_page=1,
+                   observed_turns=3, selected_turn=2, last_phase=6,
+                   completed_data_pages=1, data_retired_at_exit=1,
+                   start_cpu_ticks=9000000, ack_ns=100, verify_ns=200,
+                   data_ns=1100, prune_ns=2200, backing_ns=2300,
+                   finalize_ns=2400, exit_ns=2500, return_state=2)
+        row.update(changes)
+        return struct.pack("<40Q", *row.values())
+
+    def test_unvisited_first_munmap_is_unrecorded_not_success(self):
+        row = fixture.decode_unmap_diagnostic(bytes(320))
+        self.assertFalse(row["recorded"])
+        self.assertFalse(row["authoritative"])
+        self.assertNotIn("status", row)
+
+    def test_selected_turn_retains_exact_owner_cpu_and_cumulative_phases(self):
+        row = fixture.decode_unmap_diagnostic(self.wire())
+        self.assertEqual(row["selection"], "FIRST_LINUX_MUNMAP_MAX_CPU_RETURNED_TURN")
+        self.assertEqual(row["static_bytes"], 320)
+        self.assertEqual((row["request_id"], row["fence"], row["owner_id"]), (6, 5, 0x102))
+        self.assertEqual((row["frame_owner_generation"], row["asid_generation"]), (7, 9))
+        self.assertEqual((row["executing_cpu"], row["target_generation_2"]), (2, 1))
+        self.assertEqual((row["observed_turns"], row["selected_turn"]), (3, 2))
+        self.assertEqual((row["data_ns"], row["prune_ns"], row["exit_ns"]), (1100, 2200, 2500))
+        self.assertEqual(row["last_phase_name"], "finalize")
+        self.assertEqual(row["return_state_name"], "completed")
+        self.assertFalse(row["authoritative"])
+        self.assertNotIn("status", row)
+
+    def test_pending_and_skipped_phases_remain_distinguishable(self):
+        pending = fixture.decode_unmap_diagnostic(self.wire(
+            last_phase=1, return_state=1, pending_mask_after=4, completed_data_pages=0,
+            data_retired_at_exit=0, verify_ns=0, data_ns=0, prune_ns=0,
+            backing_ns=0, finalize_ns=0))
+        self.assertEqual(pending["last_phase_name"], "ack")
+        self.assertEqual(pending["return_state_name"], "returned_before_completion")
+        skipped = fixture.decode_unmap_diagnostic(self.wire(
+            data_retired_at_entry=1, completed_data_pages=0, verify_ns=0, data_ns=0, prune_ns=0))
+        self.assertEqual(skipped["data_retired_at_entry"], 1)
+        self.assertEqual(skipped["data_ns"], 0)
+        self.assertEqual(skipped["completed_data_pages"], 0)
+
+    def test_cpu_counter_regression_is_preserved_without_clamping(self):
+        row = fixture.decode_unmap_diagnostic(self.wire(counter_regressed=1, exit_ns=(1 << 64) - 1))
+        self.assertEqual(row["counter_regressed"], 1)
+        self.assertEqual(row["exit_ns"], (1 << 64) - 1)
+
+    def test_wrong_extent_header_or_progress_is_rejected(self):
+        for raw in (self.wire()[:-1], self.wire() + b"\0", self.wire(magic=1),
+                    self.wire(version=2), self.wire(last_phase=7), self.wire(return_state=3)):
+            with self.subTest(raw=raw[:16]), self.assertRaises(ValueError):
+                fixture.decode_unmap_diagnostic(raw)
+
+
 class LinuxProcessCaptureTests(unittest.TestCase):
     """Exercise capture ordering with real UART framing, not guest verdicts."""
 

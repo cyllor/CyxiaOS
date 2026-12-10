@@ -169,6 +169,7 @@ mod production {
                 })
             }
             pub(super) fn prune_empty(&mut self, _ledger: &mut Ledger<'_>, _budget: &mut TableBudget<2>, retained: &[u64]) -> Result<(), SvcError> {
+                EFFECTS.with(|effects| effects.borrow_mut().prunes += 1);
                 self.paths.retain(|path| retained.iter().any(|page| (self.region.page_address(*page).unwrap() >> 21) == *path)
                     || LEAVES.with(|leaves| leaves.borrow().iter().any(|(page, value)| **value != 0 && (self.region.page_address(*page).unwrap() >> 21) == *path)));
                 Ok(())
@@ -210,6 +211,9 @@ mod production {
         backing_copy_error_once: Option<SvcError>,
         metadata_error: Option<Errno>,
         busy_after_tlbi: bool,
+        now_ns: u64,
+        clock_after_tlbi: Option<u64>,
+        prunes: usize,
         reclaimed: Vec<Handle>,
         paths: Vec<(u64, u64, usize, usize)>,
         timeline: Vec<&'static str>,
@@ -375,15 +379,18 @@ mod production {
     fn with_transitions<T>(f: impl FnOnce(&mut TransitionPage) -> Result<T, SvcError>) -> Result<T, SvcError> {
         TRANSITIONS.with(|transitions| f(&mut transitions.borrow_mut()))
     }
-    fn try_metadata<T>(holder: Identity, _deadline_ns: u64, f: impl FnOnce() -> Result<T, Errno>) -> Result<T, Errno> {
+    fn now_ns() -> u64 { EFFECTS.with(|effects| effects.borrow().now_ns) }
+    fn try_metadata<T>(holder: Identity, deadline_ns: u64, f: impl FnOnce() -> Result<T, Errno>) -> Result<T, Errno> {
         if holder != SPACE.actor { return Err(Errno::Auth); }
         if let Some(error) = EFFECTS.with(|effects| effects.borrow().metadata_error) { return Err(error); }
+        if now_ns() >= deadline_ns { return Err(Errno::Again); }
         f()
     }
     fn publish_breaks() { EFFECTS.with(|e| e.borrow_mut().timeline.push("break-barrier")); }
     fn invalidate_user_asid(_asid: u8) {
         EFFECTS.with(|e| { let mut e = e.borrow_mut(); e.timeline.push("tlbi");
             if e.busy_after_tlbi { e.ledger_error_once = Some(SvcError::Busy); e.busy_after_tlbi = false; }
+            if let Some(now) = e.clock_after_tlbi.take() { e.now_ns = now; }
         });
     }
     fn poll_later() { panic!("unexpected retirement retry in deterministic host seam"); }
@@ -1293,7 +1300,7 @@ mod production {
                 assert!(e.reclaimed.is_empty());
                 assert!(e.timeline.windows(2).any(|w| w == ["break-barrier", "tlbi"]));
             });
-            complete(v.linux_vm(SPACE, 123, 5, linux_vm::Call::Munmap { address, length: PAGE as u64 }));
+            finish_unmap(&mut v, 5, linux_vm::Call::Munmap { address, length: PAGE as u64 });
             assert_eq!(EFFECTS.with(|e| e.borrow().reclaimed.len()), 1);
         }
 
@@ -1404,6 +1411,225 @@ mod production {
             value
         }
 
+        // Only drain the new data-progress boundary, never arbitrary Busy.
+        // Each Pending must remove exactly one row, retain the same owner/key,
+        // and leave the original VA reservation and fence unpublished.
+        fn finish_unmap(v: &mut Vm, id: u64, call: linux_vm::Call) -> u64 {
+            assert!(matches!(call, linux_vm::Call::Munmap { .. }));
+            let owner = v.owner_binding;
+            let targets = v.execution.generations();
+            let mut fence = None;
+            for _ in 0..=MAX_PAGES {
+                let before = v.states.len();
+                let active = v.active_pages();
+                let receipts = v.used;
+                match v.linux_vm(SPACE, 123, id, call).unwrap() {
+                    linux::Outcome::Complete(value) => return value,
+                    linux::Outcome::Pending => {
+                        assert_eq!(before - v.states.len(), 1,
+                            "unmap Pending must finish one data row, not spin or drain a batch");
+                        let pending = v.pending_unmap.unwrap();
+                        assert_eq!(pending.receipt.id, id);
+                        assert!(pending.receipt.operation == Operation::Linux(call));
+                        assert_eq!(*fence.get_or_insert(pending.fence), pending.fence);
+                        assert_eq!(v.execution.frozen_request(), Some(pending.fence));
+                        assert_eq!(v.execution.generations(), targets);
+                        assert_eq!(v.owner_binding, owner);
+                        assert!(!pending.data_retired);
+                        assert_eq!(v.active_pages(), active, "Pending published the VA hole");
+                        assert_eq!(v.used, receipts, "Pending published a completion receipt");
+                        LEDGER.with(|ledger| assert!(ledger.try_borrow_mut().is_ok()));
+                        TRANSITIONS.with(|transitions| assert!(transitions.try_borrow_mut().is_ok()));
+                    }
+                }
+            }
+            panic!("unmap exceeded its finite sparse-row continuation bound");
+        }
+
+        #[test]
+        fn linux_unmap_one_data_page_per_turn_keeps_fence_hole_and_exact_replay() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 2, Protection::ReadWrite, false)));
+            for offset in [0, PAGE as u64] {
+                assert!(v.fault(SPACE, &current_fault(&v, address + offset, true)));
+            }
+            let binding = v.owner_binding;
+            let targets = v.execution.generations();
+            let first_request = v.unmap_request(0, &v.regions[0].unwrap(), 0).unwrap().unwrap();
+            let call = linux_vm::Call::Munmap { address, length: 2 * PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending),
+                "first data cleanup must yield before pruning or completion");
+            assert_eq!(v.states.len(), 1, "one dispatch must not clean a second data page");
+            let pending = v.pending_unmap.unwrap();
+            assert!(v.states.get(0, 0).is_none());
+            assert_eq!(pending.receipt.id, 2);
+            assert!(!pending.data_retired);
+            assert_eq!((v.active_pages(), v.used), (2, 1));
+            assert_eq!(v.execution.frozen_request(), Some(pending.fence));
+            assert_eq!(v.execution.generations(), targets);
+            EFFECTS.with(|e| { let e = e.borrow(); assert_eq!(e.reclaimed.len(), 1); assert_eq!(e.prunes, 0); });
+            LEDGER.with(|l| { let l = l.borrow(); assert_eq!(l.retained.len(), 1); assert_eq!(l.pins.len(), 1); });
+            TRANSITIONS.with(|t| assert_eq!(t.borrow_mut().verify_invalid(
+                pending.tickets[0].unwrap(), first_request, 0), Err(SvcError::Stale),
+                "removed data row must have finished its exact transition"));
+            LEDGER.with(|l| assert!(l.try_borrow_mut().is_ok()));
+            TRANSITIONS.with(|t| assert!(t.try_borrow_mut().is_ok()));
+            assert_eq!(v.linux_vm(SPACE, 123, 3, linux_mmap(0, 1, Protection::None, false)),
+                       Err(linux_vm::Error::Again));
+            assert_eq!(v.linux_vm(SPACE, 123, 2,
+                linux_vm::Call::Munmap { address, length: PAGE as u64 }), Err(linux_vm::Error::Invalid));
+            assert_eq!(v.states.len(), 1);
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            assert_eq!(v.observe_enter(0, 7), Err(SvcError::Busy));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending),
+                "last data page must yield before prune and finalize");
+            assert!(v.states.is_empty());
+            assert_eq!(v.pending_unmap.unwrap().fence, pending.fence);
+            assert_eq!(v.owner_binding, binding);
+            assert_eq!(v.execution.generations(), targets);
+            assert_eq!(v.execution.frozen_request(), Some(pending.fence));
+            assert_eq!((v.active_pages(), v.used), (2, 1));
+            EFFECTS.with(|e| { let e = e.borrow(); assert_eq!(e.reclaimed.len(), 2); assert_eq!(e.prunes, 0); });
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            assert!(v.pending_unmap.is_none());
+            assert_eq!(v.execution.frozen_request(), None);
+            assert_eq!((v.active_pages(), v.used), (0, 2));
+            EFFECTS.with(|e| { let e = e.borrow(); assert_eq!(e.reclaimed.len(), 2); assert_eq!(e.prunes, 1); });
+            let effects = EFFECTS.with(|e| e.borrow().timeline.clone());
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            assert_eq!(EFFECTS.with(|e| e.borrow().timeline.clone()), effects);
+            complete(v.linux_vm(SPACE, 123, 3, linux_mmap(address, 1, Protection::ReadWrite, true)));
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            assert_eq!(v.active_pages(), 1, "old completion removed a later VA reuse");
+        }
+
+        #[test]
+        fn linux_unmap_expired_deadline_has_no_new_effects_and_fresh_resume_progresses() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 2, Protection::ReadWrite, false)));
+            for offset in [0, PAGE as u64] {
+                assert!(v.fault(SPACE, &current_fault(&v, address + offset, true)));
+            }
+            let call = linux_vm::Call::Munmap { address, length: 2 * PAGE as u64 };
+            EFFECTS.with(|e| e.borrow_mut().now_ns = 123);
+            let effects = EFFECTS.with(|e| e.borrow().timeline.clone());
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Err(linux_vm::Error::Again));
+            assert!(v.pending_unmap.is_none());
+            assert_eq!((v.states.len(), v.used, v.fence_sequence), (2, 1, 0));
+            assert_eq!(EFFECTS.with(|e| e.borrow().timeline.clone()), effects);
+            EFFECTS.with(|e| e.borrow_mut().now_ns = 0);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            let pending = v.pending_unmap.unwrap();
+            let effects = EFFECTS.with(|e| e.borrow().timeline.clone());
+            EFFECTS.with(|e| e.borrow_mut().now_ns = 123);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.states.len(), 1, "expired continuation performed another data effect");
+            assert_eq!(v.advance_unmap(None), Err(Errno::Again));
+            assert_eq!(v.pending_unmap.unwrap().fence, pending.fence);
+            assert_eq!(v.execution.frozen_request(), Some(pending.fence));
+            assert_eq!((v.active_pages(), v.used), (2, 1));
+            assert_eq!(EFFECTS.with(|e| e.borrow().timeline.clone()), effects);
+            assert_eq!(v.linux_vm(SPACE, 200, 2, call), Ok(linux::Outcome::Pending));
+            assert!(v.states.is_empty());
+            assert_eq!(complete(v.linux_vm(SPACE, 200, 2, call)), 0);
+            assert!(v.pending_unmap.is_none());
+            assert_eq!(v.active_pages(), 0);
+        }
+
+        #[test]
+        fn linux_unmap_deadline_expiring_during_ack_keeps_data_custody() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            EFFECTS.with(|e| e.borrow_mut().clock_after_tlbi = Some(123));
+            let call = linux_vm::Call::Munmap { address, length: PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.states.get(0, 0).unwrap().cleanup_stage, 0);
+            LEDGER.with(|l| { let l = l.borrow(); assert_eq!(l.retained.len(), 1); assert_eq!(l.pins.len(), 1); });
+            EFFECTS.with(|e| { let e = e.borrow(); assert!(e.reclaimed.is_empty()); assert_eq!(e.prunes, 0); });
+            assert_eq!(v.linux_vm(SPACE, 200, 2, call), Ok(linux::Outcome::Pending));
+            assert!(v.states.is_empty());
+            assert_eq!(complete(v.linux_vm(SPACE, 200, 2, call)), 0);
+        }
+
+        #[test]
+        fn linux_unmap_partial_release_busy_retries_without_double_release() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            let frame = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+            with_business_ledger(|l| l.retain(frame, Reference::Share, |_| Ok(()))).unwrap();
+            let call = linux_vm::Call::Munmap { address, length: PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.states.get(0, 0).unwrap().cleanup_stage, 2);
+            LEDGER.with(|l| { let l = l.borrow(); assert!(l.retained.is_empty()); assert!(l.pins.is_empty()); assert_eq!(l.shares, [frame]); });
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending),
+                "partial data cleanup must not release Mapping/Pin twice");
+            assert_eq!(v.states.get(0, 0).unwrap().cleanup_stage, 2);
+            EFFECTS.with(|e| assert!(e.borrow().reclaimed.is_empty()));
+            with_business_ledger(|l| l.release_ref(frame, Reference::Share, |_| Ok(()))).unwrap();
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert!(v.states.is_empty());
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed, [frame]));
+        }
+
+        #[test]
+        fn linux_unmap_without_data_does_not_create_synthetic_pending() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 2, Protection::None, false)));
+            let call = linux_vm::Call::Munmap { address, length: 2 * PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Complete(0)),
+                "no-data unmap must not create a synthetic Pending");
+            assert!(v.pending_unmap.is_none());
+            assert_eq!((v.active_pages(), v.used), (0, 2));
+        }
+
+        #[test]
+        fn native_unmap_continuation_keeps_legacy_drain_without_linux_deadline() {
+            let mut v = vm();
+            v.reserve(SPACE, 123, request(1, 2, 0)).unwrap();
+            let address = v.base;
+            for offset in [0, PAGE as u64] {
+                assert!(v.fault(SPACE, &current_fault(&v, address + offset, true)));
+            }
+            let args = [selector(v.owner.generation, REGION_CAP), 0, 2 * PAGE as u64, 2, 0, 0];
+            EFFECTS.with(|e| e.borrow_mut().busy_after_tlbi = true);
+            assert_eq!(v.unmap(SPACE.actor, 123, args), Err(Errno::Again));
+            assert_eq!(v.states.len(), 2);
+            EFFECTS.with(|e| e.borrow_mut().now_ns = u64::MAX);
+            assert_eq!(v.unmap(SPACE.actor, 0, args), Ok(()));
+            assert!(v.pending_unmap.is_none());
+            assert!(v.states.is_empty());
+            assert_eq!(v.active_pages(), 0);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 2));
+        }
+
+        #[test]
+        fn retirement_drains_linux_pending_without_an_expired_user_deadline() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 2, Protection::ReadWrite, false)));
+            for offset in [0, PAGE as u64] {
+                assert!(v.fault(SPACE, &current_fault(&v, address + offset, true)));
+            }
+            let call = linux_vm::Call::Munmap { address, length: 2 * PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.states.len(), 1);
+            EFFECTS.with(|e| e.borrow_mut().now_ns = u64::MAX);
+            v.try_retire().unwrap();
+            assert!(v.retired);
+            assert!(v.pending_unmap.is_none());
+            assert!(v.states.is_empty());
+            assert_eq!(v.active_pages(), 0);
+            LEDGER.with(|l| { let l = l.borrow(); assert!(l.retained.is_empty()); assert!(l.pins.is_empty()); });
+        }
+
         #[test]
         fn linux_large_none_activate_read_fault_and_sparse_unmap_use_native_owner() {
             let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
@@ -1433,7 +1659,7 @@ mod production {
             })), 0);
             assert_eq!(v.used, 3);
             let unmap = linux_vm::Call::Munmap { address: v.base, length: pages * PAGE as u64 };
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, unmap)), 0);
+            assert_eq!(finish_unmap(&mut v, 4, unmap), 0);
             assert_eq!(v.active_pages(), 0);
             assert_eq!(v.states.iter().count(), 0);
             assert!(v.tables.paths.is_empty());
@@ -1447,7 +1673,7 @@ mod production {
             let new = linux_mmap(sandbox, 1, Protection::ReadWrite, true);
             assert_eq!(complete(v.linux_vm(SPACE, 123, 5, new)), sandbox);
             assert_eq!(complete(v.linux_vm(SPACE, 123, 1, call)), v.base);
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, unmap)), 0);
+            assert_eq!(finish_unmap(&mut v, 4, unmap), 0);
             assert_eq!(v.active_pages(), 1, "old unmap replay must not remove reused VA");
         }
 
@@ -1468,7 +1694,7 @@ mod production {
             assert_eq!(v.linux_vm(SPACE, 123, 2, map), Err(linux_vm::Error::Invalid));
             let waiting_fault = current_fault(&v, address, true);
             assert!(v.fault(SPACE, &waiting_fault));
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, unmap)), 0);
+            assert_eq!(finish_unmap(&mut v, 2, unmap), 0);
             assert!(v.pending_unmap.is_none());
             assert_eq!(v.active_pages(), 0);
             assert_eq!(v.used, 2);
@@ -1633,9 +1859,8 @@ mod production {
             assert_eq!(v.linux_vm(SPACE, 123, 49, linux_vm::Call::Mprotect {
                 address: v.base, length: PAGE as u64, protection: Protection::None,
             }), Err(linux_vm::Error::NoMemory));
-            complete(v.linux_vm(SPACE, 123, 49, linux_vm::Call::Munmap {
-                address: v.base, length: pages * PAGE as u64,
-            }));
+            let unmap = linux_vm::Call::Munmap { address: v.base, length: pages * PAGE as u64 };
+            finish_unmap(&mut v, 49, unmap);
             assert_eq!(v.used, 49);
             assert_eq!(v.active_pages(), 0);
         }
@@ -1770,12 +1995,12 @@ mod production {
             assert_eq!(v.linux_vm(SPACE, 123, 2, unmap), Ok(linux::Outcome::Pending));
             assert_eq!(v.pending_unmap.unwrap().receipt.id, 2);
             assert_eq!(v.used, 1);
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, unmap)), 0);
+            assert_eq!(finish_unmap(&mut v, 2, unmap), 0);
             assert!(v.pending_unmap.is_none());
             assert_eq!(v.used, 2);
             // Replaying the completed request keeps the original key and adds
             // no new reservation, receipt or physical effect.
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, unmap)), 0);
+            assert_eq!(finish_unmap(&mut v, 2, unmap), 0);
             assert_eq!(v.used, 2);
             assert_eq!(v.active_pages(), 0);
             LEDGER.with(|l| assert!(l.borrow().reserved.is_empty()));

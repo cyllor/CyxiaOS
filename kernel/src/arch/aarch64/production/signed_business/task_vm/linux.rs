@@ -74,7 +74,7 @@ impl Vm {
             if pending.receipt.operation != operation {
                 return Err(LinuxError::Invalid);
             }
-            return match self.advance_unmap() {
+            return match self.advance_unmap(Some(deadline_ns)) {
                 Ok(()) => Ok(Outcome::Complete(0)),
                 Err(Errno::Again) => Ok(Outcome::Pending),
                 Err(error) => Err(errno(error)),
