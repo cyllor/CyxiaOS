@@ -1,0 +1,690 @@
+From: CyxiaOS source port
+Subject: [PATCH] wire native JIT ownership through V8 and Chromium gin
+
+Applies after the two foundation patches at V8 87d7094b57ea42ac78cc43b88db46808eca9829f
+and Chromium 03768130ff041b65ae5b9ec12e4f1902756ffb44. Default OFF, target only.
+Strong owner symbols deliberately remain unresolved without the native provider.
+This patch is source wiring, not a claim of native JIT execution or HAL evidence.
+
+diff --git a/gin/BUILD.gn b/gin/BUILD.gn
+index ac87f68..ac1e46d 100644
+--- a/gin/BUILD.gn
++++ b/gin/BUILD.gn
+@@ -7,6 +7,7 @@ if (is_android) {
+ }
+ import("//base/allocator/partition_allocator/partition_alloc.gni")
+ import("//testing/test.gni")
++import("//cyxia/config.gni")
+ import("//tools/v8_context_snapshot/v8_context_snapshot.gni")
+ import("//v8/gni/v8.gni")
+
+@@ -111,6 +112,12 @@ component("gin") {
+     "//tools/v8_context_snapshot:buildflags",
+   ]
+
++  if (cyxia_native_runtime && current_os == target_os &&
++      current_cpu == target_cpu) {
++    deps += [ "//cyxia:jit_bridge" ]
++    configs += [ "//cyxia:runtime_build_config" ]
++  }
++
+   if (is_mac) {
+     frameworks = [ "CoreFoundation.framework" ]
+   }
+diff --git a/gin/v8_platform_page_allocator.cc b/gin/v8_platform_page_allocator.cc
+index 46a517b..9801df1 100644
+--- a/gin/v8_platform_page_allocator.cc
++++ b/gin/v8_platform_page_allocator.cc
+@@ -13,6 +13,10 @@
+ #include "partition_alloc/page_allocator_constants.h"
+ #include "partition_alloc/random.h"
+
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/jit_bridge.h"
++#endif
++
+ namespace {
+
+ template <typename T>
+@@ -64,6 +68,29 @@ GetPagePermissions(v8::PageAllocator::Permission permission) {
+ }  // namespace
+
+ namespace gin {
++
++#if defined(CYXIAOS_BROWSER_NATIVE)
++namespace {
++cyxia::JitPermission CyxiaPermission(v8::PageAllocator::Permission value) {
++  switch (value) {
++    case v8::PageAllocator::Permission::kNoAccess:
++      return cyxia::JitPermission::kNoAccess;
++    case v8::PageAllocator::Permission::kRead:
++      return cyxia::JitPermission::kRead;
++    case v8::PageAllocator::Permission::kReadWrite:
++      return cyxia::JitPermission::kReadWrite;
++    case v8::PageAllocator::Permission::kReadExecute:
++      return cyxia::JitPermission::kReadExecute;
++    case v8::PageAllocator::Permission::kReadWriteExecute:
++      return cyxia::JitPermission::kManagedJit;
++    case v8::PageAllocator::Permission::kNoAccessWillJitLater:
++      return cyxia::JitPermission::kNoAccessWillJitLater;
++  }
++  CHECK(false);
++}
++}  // namespace
++#endif
++
+ PageAllocator::~PageAllocator() = default;
+
+ size_t PageAllocator::AllocatePageSize() {
+@@ -86,6 +113,11 @@ void* PageAllocator::AllocatePages(void* address,
+                                    size_t length,
+                                    size_t alignment,
+                                    v8::PageAllocator::Permission permissions) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::AllocateJitMemory(address, length, alignment,
++                                  CyxiaPermission(permissions));
++#endif
++
+   partition_alloc::PageAccessibilityConfiguration config =
+       GetPageConfig(permissions);
+   return partition_alloc::AllocPages(address, length, alignment, config,
+@@ -93,6 +125,11 @@ void* PageAllocator::AllocatePages(void* address,
+ }
+
+ bool PageAllocator::FreePages(void* address, size_t length) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kFree,
++                                 address, length);
++#endif
++
+   partition_alloc::FreePages(address, length);
+   return true;
+ }
+@@ -100,6 +137,14 @@ bool PageAllocator::FreePages(void* address, size_t length) {
+ bool PageAllocator::ReleasePages(void* address,
+                                  size_t length,
+                                  size_t new_length) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK_LT(new_length, length);
++  uintptr_t start = reinterpret_cast<uintptr_t>(address);
++  CHECK_LE(new_length, UINTPTR_MAX - start);
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kFree,
++      reinterpret_cast<void*>(start + new_length), length - new_length);
++#endif
++
+   DCHECK_LT(new_length, length);
+   uint8_t* release_base =
+       UNSAFE_TODO(reinterpret_cast<uint8_t*>(address) + new_length);
+@@ -123,6 +168,11 @@ bool PageAllocator::ReleasePages(void* address,
+ bool PageAllocator::SetPermissions(void* address,
+                                    size_t length,
+                                    Permission permissions) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kProtect,
++                                 address, length, CyxiaPermission(permissions));
++#endif
++
+   // If V8 sets permissions to none, we can discard the memory.
+   if (permissions == v8::PageAllocator::Permission::kNoAccess) {
+     // Use PageAccessibilityDisposition::kAllowKeepForPerf as an
+@@ -142,6 +192,11 @@ bool PageAllocator::SetPermissions(void* address,
+ bool PageAllocator::RecommitPages(void* address,
+                                   size_t length,
+                                   Permission permissions) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kRecommit,
++                                 address, length, CyxiaPermission(permissions));
++#endif
++
+   partition_alloc::RecommitSystemPages(
+       reinterpret_cast<uintptr_t>(address), length, GetPageConfig(permissions),
+       partition_alloc::PageAccessibilityDisposition::kAllowKeepForPerf);
+@@ -149,11 +204,21 @@ bool PageAllocator::RecommitPages(void* address,
+ }
+
+ bool PageAllocator::DiscardSystemPages(void* address, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kDiscard,
++                                 address, size);
++#endif
++
+   partition_alloc::DiscardSystemPages(address, size);
+   return true;
+ }
+
+ bool PageAllocator::DecommitPages(void* address, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kDecommit,
++                                 address, size);
++#endif
++
+   // V8 expects the pages to be inaccessible and zero-initialized upon next
+   // access.
+   return partition_alloc::DecommitAndZeroSystemPages(
+@@ -161,6 +226,11 @@ bool PageAllocator::DecommitPages(void* address, size_t size) {
+ }
+
+ bool PageAllocator::SealPages(void* address, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kSeal,
++                                 address, size);
++#endif
++
+   return partition_alloc::SealSystemPages(address, size);
+ }
+
+diff --git a/v8/BUILD.gn b/v8/BUILD.gn
+index 14157a0..54c6e8b 100644
+--- a/v8/BUILD.gn
++++ b/v8/BUILD.gn
+@@ -16,6 +16,7 @@ import("//build/config/riscv.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+ import("//build/toolchain/kythe.gni")
+ import("//build_overrides/build.gni")
++import("//cyxia/config.gni")
+ import("//third_party/icu/config.gni")
+
+ import("gni/cluster_build.gni")
+@@ -7558,6 +7559,12 @@ v8_cluster_source_set("v8_base_without_compiler") {
+     sources += [ "src/extensions/vtunedomain-support-extension.cc" ]
+     deps += [ "third_party/vtune:v8_vtune_trace_mark" ]
+   }
++  if (cyxia_native_runtime && current_os == target_os &&
++      current_cpu == target_cpu) {
++    public_deps += [ "//cyxia:jit_bridge" ]
++    configs += [ "//cyxia:runtime_build_config" ]
++  }
++
+ }
+
+ group("v8_base") {
+@@ -7885,6 +7892,12 @@ v8_component("v8_libbase") {
+
+   deps = [ ":v8_config_headers" ]
+
++  if (cyxia_native_runtime && current_os == target_os &&
++      current_cpu == target_cpu) {
++    deps += [ "//cyxia:jit_bridge" ]
++    public_configs += [ "//cyxia:runtime_build_config" ]
++  }
++
+   public_deps = [
+     ":v8_abseil",
+     "//build:buildflag_header_h",
+diff --git a/v8/src/base/platform/platform-linux.cc b/v8/src/base/platform/platform-linux.cc
+index e299b03..fa0d8c7 100644
+--- a/v8/src/base/platform/platform-linux.cc
++++ b/v8/src/base/platform/platform-linux.cc
+@@ -50,6 +50,10 @@
+ #include "src/base/platform/platform-posix.h"
+ #include "src/base/platform/platform.h"
+
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/jit_bridge.h"
++#endif
++
+ #if !defined(MREMAP_DONTUNMAP)
+ // We define this to support building against versions that do not yet expose
+ // it. Instead, we check at runtime in KernelSupportsRemapDontUnmap.
+@@ -63,11 +67,38 @@
+ namespace v8 {
+ namespace base {
+
++#if defined(CYXIAOS_BROWSER_NATIVE)
++namespace {
++cyxia::JitPermission CyxiaPermission(OS::MemoryPermission value) {
++  switch (value) {
++    case OS::MemoryPermission::kNoAccess:
++      return cyxia::JitPermission::kNoAccess;
++    case OS::MemoryPermission::kRead:
++      return cyxia::JitPermission::kRead;
++    case OS::MemoryPermission::kReadWrite:
++      return cyxia::JitPermission::kReadWrite;
++    case OS::MemoryPermission::kReadExecute:
++      return cyxia::JitPermission::kReadExecute;
++    case OS::MemoryPermission::kReadWriteExecute:
++      return cyxia::JitPermission::kManagedJit;
++    case OS::MemoryPermission::kNoAccessWillJitLater:
++      return cyxia::JitPermission::kNoAccessWillJitLater;
++  }
++  UNREACHABLE();
++}
++}  // namespace
++#endif
++
++
+ TimezoneCache* OS::CreateTimezoneCache() {
+   return new PosixDefaultTimezoneCache();
+ }
+
+ void OS::SignalCodeMovingGC() {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return;  // No executable fake mmap for an optional profiler marker.
++#endif
++
+   // Support for ll_prof.py.
+   //
+   // The Linux profiler built into the kernel logs all mmap's with
+@@ -91,6 +122,13 @@ void OS::SignalCodeMovingGC() {
+ void OS::AdjustSchedulingParams() {}
+
+ void* OS::RemapShared(void* old_address, void* new_address, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  // The protected owner resolves the actual object and alias permissions.
++  return cyxia::RemapJitMemory(old_address, new_address, size,
++                               cyxia::JitPermission::kPreserveExisting)
++             ? new_address : nullptr;
++#endif
++
+   void* result =
+       mremap(old_address, 0, size, MREMAP_FIXED | MREMAP_MAYMOVE, new_address);
+
+@@ -236,6 +274,11 @@ std::vector<OS::SharedLibraryAddress> OS::GetSharedLibraryAddresses() {
+ // static
+ bool OS::RemapPages(const void* address, size_t size, void* new_address,
+                     MemoryPermission access) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::RemapJitMemory(address, new_address, size,
++                               CyxiaPermission(access));
++#endif
++
+   uintptr_t address_addr = reinterpret_cast<uintptr_t>(address);
+
+   DCHECK(IsAligned(address_addr, AllocatePageSize()));
+diff --git a/v8/src/base/platform/platform-posix.cc b/v8/src/base/platform/platform-posix.cc
+index f8c5b3e..2efb37e 100644
+--- a/v8/src/base/platform/platform-posix.cc
++++ b/v8/src/base/platform/platform-posix.cc
+@@ -43,6 +43,10 @@
+ #include "src/base/platform/mutex.h"
+ #include "src/base/platform/platform-posix.h"
+ #include "src/base/platform/platform.h"
++
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/jit_bridge.h"
++#endif
+ #include "src/base/platform/time.h"
+ #include "src/base/utils/random-number-generator.h"
+
+@@ -112,6 +116,29 @@ extern "C" void* __libc_stack_end;
+ namespace v8 {
+ namespace base {
+
++#if defined(CYXIAOS_BROWSER_NATIVE)
++namespace {
++cyxia::JitPermission CyxiaPermission(OS::MemoryPermission value) {
++  switch (value) {
++    case OS::MemoryPermission::kNoAccess:
++      return cyxia::JitPermission::kNoAccess;
++    case OS::MemoryPermission::kRead:
++      return cyxia::JitPermission::kRead;
++    case OS::MemoryPermission::kReadWrite:
++      return cyxia::JitPermission::kReadWrite;
++    case OS::MemoryPermission::kReadExecute:
++      return cyxia::JitPermission::kReadExecute;
++    case OS::MemoryPermission::kReadWriteExecute:
++      return cyxia::JitPermission::kManagedJit;
++    case OS::MemoryPermission::kNoAccessWillJitLater:
++      return cyxia::JitPermission::kNoAccessWillJitLater;
++  }
++  UNREACHABLE();
++}
++}  // namespace
++#endif
++
++
+ namespace {
+
+ // 0 is never a valid thread id.
+@@ -476,6 +503,12 @@ void* OS::GetRandomMmapAddr() {
+ void* OS::Allocate(void* hint, size_t size, size_t alignment,
+                    MemoryPermission access,
+                    std::optional<SharedMemoryHandle> handle) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::AllocateJitMemory(
++      hint, size, alignment, CyxiaPermission(access), false,
++      handle.has_value() ? handle->GetPlatformHandle() : -1);
++#endif
++
+   size_t page_size = AllocatePageSize();
+   DCHECK_EQ(0, size % page_size);
+   DCHECK_EQ(0, alignment % page_size);
+@@ -522,12 +555,22 @@ void* OS::Allocate(void* hint, size_t size, size_t alignment,
+
+ // static
+ void* OS::AllocateShared(size_t size, MemoryPermission access) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::AllocateJitMemory(nullptr, size, AllocatePageSize(),
++                                  CyxiaPermission(access), true);
++#endif
++
+   DCHECK_EQ(0, size % AllocatePageSize());
+   return base::Allocate(nullptr, size, access, PageType::kShared);
+ }
+
+ // static
+ void OS::Free(void* address, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kFree, address, size));
++  return;
++#endif
++
+   DCHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % AllocatePageSize());
+   DCHECK_EQ(0, size % AllocatePageSize());
+   CHECK_EQ(0, munmap(address, size));
+@@ -538,6 +581,12 @@ void OS::Free(void* address, size_t size) {
+ // static
+ void* OS::AllocateShared(void* hint, size_t size, MemoryPermission access,
+                          SharedMemoryHandle handle, uint64_t offset) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::AllocateJitMemory(hint, size, AllocatePageSize(),
++                                  CyxiaPermission(access), true,
++                                  handle.GetPlatformHandle(), offset);
++#endif
++
+   DCHECK_EQ(0, size % AllocatePageSize());
+   int prot = GetProtectionFromMemoryPermission(access);
+   int fd = handle.GetPlatformHandle();
+@@ -549,12 +598,22 @@ void* OS::AllocateShared(void* hint, size_t size, MemoryPermission access,
+
+ // static
+ void OS::FreeShared(void* address, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kFree, address, size));
++  return;
++#endif
++
+   DCHECK_EQ(0, size % AllocatePageSize());
+   CHECK_EQ(0, munmap(address, size));
+ }
+
+ // static
+ void OS::Release(void* address, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kFree, address, size));
++  return;
++#endif
++
+   DCHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % CommitPageSize());
+   DCHECK_EQ(0, size % CommitPageSize());
+   CHECK_EQ(0, munmap(address, size));
+@@ -562,6 +621,11 @@ void OS::Release(void* address, size_t size) {
+
+ // static
+ bool OS::SetPermissions(void* address, size_t size, MemoryPermission access) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kProtect,
++                                 address, size, CyxiaPermission(access));
++#endif
++
+   DCHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % CommitPageSize());
+   DCHECK_EQ(0, size % CommitPageSize());
+
+@@ -605,6 +669,12 @@ bool OS::SetPermissions(void* address, size_t size, MemoryPermission access) {
+
+ // static
+ void OS::SetDataReadOnly(void* address, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kProtect,
++                              address, size, cyxia::JitPermission::kRead));
++  return;
++#endif
++
+   CHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % CommitPageSize());
+   CHECK_EQ(0, size % CommitPageSize());
+
+@@ -630,6 +700,11 @@ bool OS::SetMemoryRegionName(const void* address, size_t size,
+
+ // static
+ bool OS::RecommitPages(void* address, size_t size, MemoryPermission access) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kRecommit,
++                                 address, size, CyxiaPermission(access));
++#endif
++
+   DCHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % CommitPageSize());
+   DCHECK_EQ(0, size % CommitPageSize());
+
+@@ -642,6 +717,11 @@ bool OS::RecommitPages(void* address, size_t size, MemoryPermission access) {
+
+ // static
+ bool OS::DiscardSystemPages(void* address, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kDiscard,
++                                 address, size);
++#endif
++
+   // Roughly based on PartitionAlloc's DiscardSystemPagesInternal
+   // (base/allocator/partition_allocator/page_allocator_internals_posix.h)
+   DCHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % CommitPageSize());
+@@ -679,6 +759,11 @@ bool OS::DiscardSystemPages(void* address, size_t size) {
+ // See AIX version for details.
+ // static
+ bool OS::DecommitPages(void* address, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kDecommit,
++                                 address, size);
++#endif
++
+   DCHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % CommitPageSize());
+   DCHECK_EQ(0, size % CommitPageSize());
+   // From https://pubs.opengroup.org/onlinepubs/9699919799/functions/mmap.html:
+@@ -702,6 +787,11 @@ bool OS::DecommitPages(void* address, size_t size) {
+
+ // static
+ bool OS::SealPages(void* address, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kSeal,
++                                 address, size);
++#endif
++
+ #ifdef V8_ENABLE_MEMORY_SEALING
+ #if V8_OS_LINUX && defined(__NR_mseal)
+   long ret = syscall(__NR_mseal, address, size, 0);
+@@ -1178,6 +1268,13 @@ bool AddressSpaceReservation::AllocateShared(void* address, size_t size,
+                                              OS::MemoryPermission access,
+                                              SharedMemoryHandle handle,
+                                              uint64_t offset) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(Contains(address, size));
++  return cyxia::AllocateJitMemory(
++             address, size, OS::AllocatePageSize(), CyxiaPermission(access),
++             true, handle.GetPlatformHandle(), offset, true) == address;
++#endif
++
+   DCHECK(Contains(address, size));
+   int prot = GetProtectionFromMemoryPermission(access);
+   int fd = handle.GetPlatformHandle();
+@@ -1187,6 +1284,12 @@ bool AddressSpaceReservation::AllocateShared(void* address, size_t size,
+ #endif  // !defined(V8_OS_DARWIN)
+
+ bool AddressSpaceReservation::FreeShared(void* address, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(Contains(address, size));
++  return cyxia::ChangeJitMemory(cyxia::JitMemoryOperation::kDecommit,
++                                 address, size);
++#endif
++
+   DCHECK(Contains(address, size));
+   return mmap(address, size, PROT_NONE, MAP_FIXED | MAP_ANONYMOUS | MAP_PRIVATE,
+               -1, 0) == address;
+diff --git a/v8/src/codegen/arm64/cpu-arm64.cc b/v8/src/codegen/arm64/cpu-arm64.cc
+index 50715eb..4568920 100644
+--- a/v8/src/codegen/arm64/cpu-arm64.cc
++++ b/v8/src/codegen/arm64/cpu-arm64.cc
+@@ -10,6 +10,10 @@
+ #include "src/codegen/cpu-features.h"
+ #include "src/codegen/flush-instruction-cache.h"
+
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/jit_bridge.h"
++#endif
++
+ #if V8_OS_DARWIN
+ #include <libkern/OSCacheControl.h>
+ #endif
+@@ -47,6 +51,11 @@ class CacheLineSizes {
+ };
+
+ void CpuFeatures::FlushICache(void* address, size_t length) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  cyxia::FlushJit(address, length);
++  return;
++#endif
++
+ #if defined(V8_HOST_ARCH_ARM64)
+ #if defined(V8_OS_WIN)
+   ::FlushInstructionCache(GetCurrentProcess(), address, length);
+diff --git a/v8/src/codegen/flush-instruction-cache.cc b/v8/src/codegen/flush-instruction-cache.cc
+index 414bc2b..db3856a 100644
+--- a/v8/src/codegen/flush-instruction-cache.cc
++++ b/v8/src/codegen/flush-instruction-cache.cc
+@@ -8,10 +8,19 @@
+ #include "src/codegen/cpu-features.h"
+ #include "src/execution/simulator.h"
+
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/jit_bridge.h"
++#endif
++
+ namespace v8 {
+ namespace internal {
+
+ void FlushInstructionCache(void* start, size_t size) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  cyxia::FlushJit(start, size);
++  return;
++#endif
++
+   if (size == 0) return;
+   if (v8_flags.jitless) return;
+
+diff --git a/v8/src/common/code-memory-access-inl.h b/v8/src/common/code-memory-access-inl.h
+index 9592277..e12f059 100644
+--- a/v8/src/common/code-memory-access-inl.h
++++ b/v8/src/common/code-memory-access-inl.h
+@@ -13,6 +13,10 @@
+ #include "src/objects/tagged.h"
+ #include "src/utils/memcopy.h"
+
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/jit_bridge.h"
++#endif
++
+ #if V8_HAS_PKU_JIT_WRITE_PROTECT
+ #include "src/base/platform/memory-protection-key.h"
+ #endif
+@@ -27,6 +31,10 @@ namespace v8 {
+ namespace internal {
+
+ RwxMemoryWriteScope::RwxMemoryWriteScope(const char* comment) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(!v8_flags.jitless);
++#endif
++
+   if (!v8_flags.jitless || v8_flags.force_memory_protection_keys) {
+     SetWritable();
+   }
+@@ -320,7 +328,15 @@ void WritableFreeSpace::WriteHeaderSlot(Tagged<T> value,
+   }
+ }
+
+-#if V8_HAS_PTHREAD_JIT_WRITE_PROTECT
++#if defined(CYXIAOS_BROWSER_NATIVE)
++
++// Native authority performs process-wide quiescence and physical-alias W^X.
++// This is not Apple thread-local permission toggling and grants no authority.
++bool RwxMemoryWriteScope::IsSupported() { return true; }
++void RwxMemoryWriteScope::SetWritable() { cyxia::EnterJitWrite(); }
++void RwxMemoryWriteScope::SetExecutable() { cyxia::LeaveJitWrite(); }
++
++#elif V8_HAS_PTHREAD_JIT_WRITE_PROTECT
+
+ // static
+ bool RwxMemoryWriteScope::IsSupported() { return true; }
+diff --git a/v8/src/common/code-memory-access.cc b/v8/src/common/code-memory-access.cc
+index 135d389..9b6228a 100644
+--- a/v8/src/common/code-memory-access.cc
++++ b/v8/src/common/code-memory-access.cc
+@@ -9,6 +9,10 @@
+ #include "src/common/code-memory-access-inl.h"
+ #include "src/objects/instruction-stream-inl.h"
+ #include "src/utils/allocation.h"
++
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/jit_bridge.h"
++#endif
+ #ifdef V8_ENABLE_WEBASSEMBLY
+ #include "src/wasm/wasm-code-pointer-table-inl.h"
+ #endif
+@@ -73,6 +77,10 @@ void ThreadIsolation::Delete(T* ptr) {
+ // static
+ void ThreadIsolation::Initialize(
+     ThreadIsolatedAllocator* thread_isolated_allocator) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(!v8_flags.jitless);
++#endif
++
+   trusted_data_.initialized_ = true;
+
+   bool enable = thread_isolated_allocator != nullptr;
+@@ -396,6 +404,9 @@ ThreadIsolation::JitPageReference::RegisterAllocation(base::Address addr,
+   CHECK_GE(jit_page_->size_, end_offset);
+
+   CheckForRegionOverlap(jit_page_->allocations_, addr, size);
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  cyxia::RegisterJitObject(addr, size);
++#endif
+   return jit_page_->allocations_.emplace(addr, JitAllocation(size, type))
+       .first->second;
+ }
+@@ -422,6 +433,11 @@ bool ThreadIsolation::JitPageReference::Contains(base::Address addr,
+ void ThreadIsolation::JitPageReference::UnregisterAllocation(
+     base::Address addr) {
+   // TODO(sroettger): check that the memory is not in use (scan shadow stacks).
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  auto retiring = jit_page_->allocations_.find(addr);
++  CHECK_NE(retiring, jit_page_->allocations_.end());
++  cyxia::RetireJitObject(addr, retiring->second.Size());
++#endif
+   CHECK_EQ(jit_page_->allocations_.erase(addr), 1);
+ }
+
+@@ -435,6 +451,11 @@ void ThreadIsolation::JitPageReference::UnregisterRange(base::Address start,
+   }
+
+   // TODO(sroettger): check that the memory is not in use (scan shadow stacks).
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  for (auto retiring = begin; retiring != end; ++retiring) {
++    cyxia::RetireJitObject(retiring->first, retiring->second.Size());
++  }
++#endif
+   jit_page_->allocations_.erase(begin, end);
+ }
+
+@@ -467,6 +488,13 @@ void ThreadIsolation::JitPageReference::UnregisterAllocationsExcept(
+   // keep all allocations after the region
+   keep_allocations.insert(keep_after, jit_page_->allocations_.end());
+
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  for (const auto& entry : jit_page_->allocations_) {
++    if (keep_allocations.find(entry.first) == keep_allocations.end()) {
++      cyxia::RetireJitObject(entry.first, entry.second.Size());
++    }
++  }
++#endif
+   jit_page_->allocations_.swap(keep_allocations);
+ }
+
+@@ -518,6 +546,11 @@ void ThreadIsolation::RegisterJitPage(Address address, size_t size) {
+ void ThreadIsolation::UnregisterJitPage(Address address, size_t size) {
+   // TODO(sroettger): merge the write scopes higher up.
+   CFIMetadataWriteScope write_scope("Removing executable memory.");
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  // Whole-page GC and Wasm module teardown bypass individual unregisters.
++  // Obtain native retirement before splitting/erasing any V8 metadata.
++  cyxia::RetireJitRange(address, size);
++#endif
+
+   JitPage* to_delete;
+   {

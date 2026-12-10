@@ -1,0 +1,17 @@
+{
+  "inputs_sha256": "341955c7465d48d937f6b4a94ab0a59ffd2ff11d5548de7abe1909df7e401edc",
+  "kind": "chromium.sdk_materialization",
+  "schema_version": 1,
+  "trees": {
+    "clang": {
+      "bytes": 343364866,
+      "file_count": 433,
+      "sha256": "9dc7b12b739a7273c641540b1e1b9528918f6e6c70fa198e7b2714c47c96bc08"
+    },
+    "sysroot": {
+      "bytes": 192591824,
+      "file_count": 17701,
+      "sha256": "b1c809ce3a7eca1914d6b7e351a880f07009397224c79b69d87b5e7280f2ec11"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+import("//cyxia/config.gni")
+
+config("runtime_build_config") {
+  if (cyxia_native_target) {
+    defines = [ "CYXIAOS_BROWSER_NATIVE=1" ]
+  }
+}
+
+source_set("runtime_contract") {
+  sources = [ "runtime_owner.h" ]
+  public_configs = [ ":runtime_build_config" ]
+}
+
+source_set("runtime_bridge") {
+  sources = [
+    "runtime_bridge.cc",
+    "runtime_bridge.h",
+  ]
+  public_deps = [ ":runtime_contract" ]
+  if (cyxia_native_target && cyxia_native_provider != "") {
+    deps = [ cyxia_native_provider ]
+  }
+}
+
+source_set("jit_bridge") {
+  sources = [
+    "jit_bridge.cc",
+    "jit_bridge.h",
+    "jit_owner.h",
+  ]
+  public_deps = [ ":runtime_contract" ]
+  if (cyxia_native_target && cyxia_native_provider != "") {
+    deps = [ cyxia_native_provider ]
+  }
+}

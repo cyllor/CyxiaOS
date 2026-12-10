@@ -1,0 +1,470 @@
+diff --git a/content/browser/BUILD.gn b/content/browser/BUILD.gn
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+
++import("//cyxia/config.gni")
+ import("//base/allocator/partition_allocator/partition_alloc.gni")
+ import("//build/buildflag_header.gni")
+ import("//build/config/compiler/pgo/pgo.gni")
+@@ -3660,6 +3661,10 @@
+     deps += [ "//components/vrp_flags" ]
+     public_deps += [ "//components/vrp_flags:mojom" ]
+   }
++
++  if (cyxia_native_target) {
++    deps += [ "//cyxia:runtime_bridge" ]
++  }
+ }
+
+ if (is_android) {
+diff --git a/content/browser/child_process_launcher_helper_linux.cc b/content/browser/child_process_launcher_helper_linux.cc
+--- a/content/browser/child_process_launcher_helper_linux.cc
++++ b/content/browser/child_process_launcher_helper_linux.cc
+@@ -3,6 +3,10 @@
+ // found in the LICENSE file.
+
+ #include "content/browser/child_process_launcher_helper.h"
++
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/runtime_bridge.h"
++#endif
+
+ #include "base/command_line.h"
+ #include "base/path_service.h"
+@@ -93,9 +97,16 @@
+     base::ProcessHandle handle = zygote_handle->ForkRequest(
+         command_line()->argv(), files_to_register->GetMapping(),
+         GetProcessType());
++#if defined(CYXIAOS_BROWSER_NATIVE)
++    // A failed native fork is never reported as a successful child launch.
++    if (handle <= 0)
++      handle = base::kNullProcessHandle;
++    *launch_result = handle > 0 ? LAUNCH_RESULT_SUCCESS : LAUNCH_RESULT_FAILURE;
++#else
+     *launch_result = LAUNCH_RESULT_SUCCESS;
+-
+-#if !BUILDFLAG(IS_OPENBSD)
++#endif
++
++#if !BUILDFLAG(IS_OPENBSD) && !defined(CYXIAOS_BROWSER_NATIVE)
+     if (handle) {
+       // It could be a renderer process or an utility process.
+       int oom_score = content::kMiscOomScore;
+@@ -109,7 +120,28 @@
+     process.process = base::Process(handle);
+     process.zygote = zygote_handle;
+   } else {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++    *launch_result = LAUNCH_RESULT_FAILURE;
++    if (!options || !options->environment.empty() ||
++        options->fds_to_remap.size() > cyxia::kMaxDescriptors) {
++      return process;
++    }
++    std::vector<cyxia::DescriptorMapping> native_descriptors;
++    for (const auto& mapping : options->fds_to_remap) {
++      if (mapping.second < 0)
++        return process;
++      native_descriptors.push_back(
++          {mapping.first, static_cast<uint32_t>(mapping.second)});
++    }
++    const auto native_launch = cyxia::LaunchContentProcess(
++        command_line()->argv(), native_descriptors, cyxia::LaunchKind::kExec);
++    if (native_launch.status != cyxia::Status::kOk)
++      return process;
++    process.process =
++        base::Process(static_cast<base::ProcessHandle>(native_launch.process_id));
++#else
+     process.process = base::LaunchProcess(*command_line(), *options);
++#endif
+     *launch_result = process.process.IsValid() ? LAUNCH_RESULT_SUCCESS
+                                                : LAUNCH_RESULT_FAILURE;
+   }
+@@ -185,9 +217,16 @@
+ }
+
+ ZygoteCommunication* ChildProcessLauncherHelper::GetZygoteForLaunch() {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  // Match the native derivation graph explicitly; upstream delegates normally
++  // select a zygote for utility processes too. Network/graphics use native exec.
++  return GetProcessType() == switches::kRendererProcess ? GetGenericZygote()
++                                                       : nullptr;
++#else
+   return base::CommandLine::ForCurrentProcess()->HasSwitch(switches::kNoZygote)
+              ? nullptr
+              : delegate_->GetZygote();
++#endif
+ }
+
+ base::File OpenFileToShare(const base::FilePath& path,
+diff --git a/content/browser/zygote_host/zygote_host_impl_linux.cc b/content/browser/zygote_host/zygote_host_impl_linux.cc
+--- a/content/browser/zygote_host/zygote_host_impl_linux.cc
++++ b/content/browser/zygote_host/zygote_host_impl_linux.cc
+@@ -3,6 +3,10 @@
+ // found in the LICENSE file.
+
+ #include "content/browser/zygote_host/zygote_host_impl_linux.h"
++
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/runtime_bridge.h"
++#endif
+
+ #include <stdlib.h>
+ #include <sys/socket.h>
+@@ -100,6 +104,13 @@
+ }
+
+ void ZygoteHostImpl::Init(const base::CommandLine& command_line) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  // Native registration is the sandbox authority; no SUID/namespace status
++  // bits are fabricated. The provider must already have installed the template.
++  CHECK(cyxia::EnterContentProcess(command_line.argv(), cyxia::EntryKind::kInitial) ==
++        cyxia::Status::kOk);
++  return;
++#endif
+   if (command_line.HasSwitch(sandbox::policy::switches::kNoSandbox)) {
+     return;
+   }
+@@ -201,10 +212,25 @@
+     sandbox_host->SetupLaunchEnvironment();
+   }
+
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(options.environment.empty());
++  CHECK_LE(options.fds_to_remap.size(), cyxia::kMaxDescriptors);
++  std::vector<cyxia::DescriptorMapping> native_descriptors;
++  for (const auto& mapping : options.fds_to_remap) {
++    CHECK_GE(mapping.second, 0);
++    native_descriptors.push_back(
++        {mapping.first, static_cast<uint32_t>(mapping.second)});
++  }
++  const auto native_launch = cyxia::LaunchContentProcess(
++      cmd_line->argv(), native_descriptors, cyxia::LaunchKind::kExec);
++  CHECK(native_launch.status == cyxia::Status::kOk);
++  base::Process process(static_cast<base::ProcessHandle>(native_launch.process_id));
++#else
+   base::Process process =
+       (is_sandboxed_zygote && use_namespace_sandbox_)
+           ? sandbox::NamespaceSandbox::LaunchProcess(*cmd_line, options)
+           : base::LaunchProcess(*cmd_line, options);
++#endif
+   CHECK(process.IsValid()) << "Failed to launch zygote process";
+
+   dummy_fd.reset();
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+
++import("//cyxia/config.gni")
+ import("//build/config/cast.gni")
+ import("//build/config/ozone.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+@@ -146,6 +147,10 @@
+     "CONTENT_SHELL_VERSION=\"$content_shell_version\"",
+     "CONTENT_SHELL_MAJOR_VERSION=\"$content_shell_major_version\"",
+   ]
++
++  if (cyxia_native_target) {
++    deps += [ "//cyxia:runtime_bridge" ]
++  }
+ }
+
+ inspector_protocol_generate("protocol_sources") {
+diff --git a/content/shell/app/shell_main_delegate.cc b/content/shell/app/shell_main_delegate.cc
+--- a/content/shell/app/shell_main_delegate.cc
++++ b/content/shell/app/shell_main_delegate.cc
+@@ -3,6 +3,10 @@
+ // found in the LICENSE file.
+
+ #include "content/shell/app/shell_main_delegate.h"
++
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/runtime_bridge.h"
++#endif
+
+ #include <iostream>
+ #include <memory>
+@@ -215,6 +219,12 @@
+
+ std::optional<int> ShellMainDelegate::BasicStartupComplete() {
+   base::CommandLine& command_line = *base::CommandLine::ForCurrentProcess();
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  if (cyxia::EnterContentProcess(command_line.argv(), cyxia::EntryKind::kInitial) !=
++      cyxia::Status::kOk) {
++    return 125;
++  }
++#endif
+   if (command_line.HasSwitch("run-layout-test")) {
+     std::cerr << std::string(79, '*') << "\n"
+               << "* The flag --run-layout-test is obsolete. Please use --"
+@@ -367,6 +377,11 @@
+
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+ void ShellMainDelegate::ZygoteForked() {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(cyxia::EnterContentProcess(
++            base::CommandLine::ForCurrentProcess()->argv(),
++            cyxia::EntryKind::kZygoteChild) == cyxia::Status::kOk);
++#endif
+   if (base::CommandLine::ForCurrentProcess()->HasSwitch(
+           switches::kEnableCrashReporter)) {
+     std::string process_type =
+diff --git a/content/zygote/BUILD.gn b/content/zygote/BUILD.gn
+--- a/content/zygote/BUILD.gn
++++ b/content/zygote/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+
++import("//cyxia/config.gni")
+ import("//content/public/common/zygote/features.gni")
+
+ if (is_linux || is_chromeos) {
+@@ -25,6 +26,10 @@
+     ]
+
+     configs += [ "//content:content_implementation" ]
++
++    if (cyxia_native_target) {
++      deps += [ "//cyxia:runtime_bridge" ]
++    }
+   }
+ } else {
+   group("zygote") {
+diff --git a/content/zygote/zygote_linux.cc b/content/zygote/zygote_linux.cc
+--- a/content/zygote/zygote_linux.cc
++++ b/content/zygote/zygote_linux.cc
+@@ -3,6 +3,10 @@
+ // found in the LICENSE file.
+
+ #include "content/zygote/zygote_linux.h"
++
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/runtime_bridge.h"
++#endif
+
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -390,6 +394,10 @@
+                             std::string* uma_name,
+                             int* uma_sample,
+                             int* uma_boundary_value) {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  // No helper may bypass the protected native derivation transaction.
++  CHECK(helpers_.empty());
++#endif
+   ZygoteForkDelegate* helper = nullptr;
+   for (auto i = helpers_.begin(); i != helpers_.end(); ++i) {
+     if ((*i)->CanHelp(process_type, uma_name, uma_sample, uma_boundary_value)) {
+@@ -424,6 +432,29 @@
+     CHECK_NE(pid, 0);
+   } else {
+     PCHECK(base::CreatePipe(&read_pipe, &write_pipe));
++#if defined(CYXIAOS_BROWSER_NATIVE)
++    if (fd_mapping.size() > cyxia::kMaxDescriptors - 3)
++      return -1;
++    std::vector<cyxia::DescriptorMapping> native_descriptors;
++    for (const auto& mapping : fd_mapping) {
++      const bool whole = mapping.region == base::MemoryMappedFile::Region::kWholeFile;
++      native_descriptors.push_back(
++          {mapping.fd, mapping.key, cyxia::DescriptorKind::kGlobal,
++           whole ? 0 : mapping.region.offset,
++           whole ? 0 : static_cast<uint64_t>(mapping.region.size), whole});
++    }
++    native_descriptors.push_back(
++        {pid_oracle.get(), 0, cyxia::DescriptorKind::kPidOracle});
++    native_descriptors.push_back(
++        {read_pipe.get(), 0, cyxia::DescriptorKind::kForkControlRead});
++    native_descriptors.push_back(
++        {write_pipe.get(), 0, cyxia::DescriptorKind::kForkParentWrite});
++    const auto native_launch = cyxia::LaunchContentProcess(
++        args, native_descriptors, cyxia::LaunchKind::kZygoteFork);
++    if (native_launch.status != cyxia::Status::kOk)
++      return -1;
++    pid = static_cast<base::ProcessId>(native_launch.process_id);
++#else
+     if (sandbox_flags_ & sandbox::policy::SandboxLinux::kPIDNS &&
+         sandbox_flags_ & sandbox::policy::SandboxLinux::kUserNS) {
+       pid = sandbox::NamespaceSandbox::ForkInNewPidNamespace(
+@@ -431,6 +462,7 @@
+     } else {
+       pid = sandbox::Credentials::ForkAndDropCapabilitiesInChild();
+     }
++#endif
+   }
+
+   if (pid == 0) {
+@@ -447,7 +479,13 @@
+       }
+     }
+
++#if defined(CYXIAOS_BROWSER_NATIVE)
++    // Purification already closed the excluded write end in this child. Do not
++    // close that integer a second time after the descriptor table was rebuilt.
++    std::ignore = write_pipe.release();
++#else
+     write_pipe.reset();
++#endif
+
+     // Ping the PID oracle socket so the browser can find our PID.
+     CHECK(SendZygoteChildPing(pid_oracle.get()));
+diff --git a/content/zygote/zygote_main_linux.cc b/content/zygote/zygote_main_linux.cc
+--- a/content/zygote/zygote_main_linux.cc
++++ b/content/zygote/zygote_main_linux.cc
+@@ -3,6 +3,10 @@
+ // found in the LICENSE file.
+
+ #include "content/zygote/zygote_main.h"
++
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/runtime_bridge.h"
++#endif
+
+ #include <dlfcn.h>
+ #include <fcntl.h>
+@@ -49,6 +53,7 @@
+
+ namespace content {
+
++#if !defined(CYXIAOS_BROWSER_NATIVE)
+ namespace {
+
+ void CloseFds(const std::vector<int>& fds) {
+@@ -159,10 +164,25 @@
+   }
+ }
+
++#endif  // !defined(CYXIAOS_BROWSER_NATIVE)
++
+ bool ZygoteMain(
+     std::vector<std::unique_ptr<ZygoteForkDelegate>> fork_delegates) {
+   sandbox::SetAmZygoteOrRenderer(true, GetSandboxFD());
+
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(fork_delegates.empty());
++  CHECK(cyxia::EnterContentProcess(
++            base::CommandLine::ForCurrentProcess()->argv(),
++            cyxia::EntryKind::kInitial) == cyxia::Status::kOk);
++  // Zero reports no Linux SUID/namespace/seccomp mechanism. Native admission
++  // above and the owner at each fork provide the separate native enforcement.
++  Zygote native_zygote(
++      0, std::move(fork_delegates),
++      base::GlobalDescriptors::Descriptor(
++          static_cast<uint32_t>(kSandboxIPCChannel), GetSandboxFD()));
++  return native_zygote.ProcessRequests();
++#else
+   auto* linux_sandbox = sandbox::policy::SandboxLinux::GetInstance();
+
+   // Skip pre-initializing sandbox when sandbox is disabled for
+@@ -225,6 +245,7 @@
+
+   // This function call can return multiple times, once per fork().
+   return zygote.ProcessRequests();
++#endif
+ }
+
+ }  // namespace content
+diff --git a/sandbox/policy/BUILD.gn b/sandbox/policy/BUILD.gn
+--- a/sandbox/policy/BUILD.gn
++++ b/sandbox/policy/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+
++import("//cyxia/config.gni")
+ import("//build/buildflag_header.gni")
+ import("//build/config/cast.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+@@ -202,6 +203,10 @@
+       "//third_party/fuchsia-sdk/sdk/fidl/fuchsia.ui.composition:fuchsia.ui.composition_hlcpp",
+     ]
+   }
++
++  if (cyxia_native_target) {
++    deps += [ "//cyxia:runtime_bridge" ]
++  }
+ }
+
+ buildflag_header("chromecast_sandbox_allowlist_buildflags") {
+diff --git a/sandbox/policy/linux/sandbox_linux.cc b/sandbox/policy/linux/sandbox_linux.cc
+--- a/sandbox/policy/linux/sandbox_linux.cc
++++ b/sandbox/policy/linux/sandbox_linux.cc
+@@ -3,6 +3,10 @@
+ // found in the LICENSE file.
+
+ #include "sandbox/policy/linux/sandbox_linux.h"
++
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/runtime_bridge.h"
++#endif
+
+ #include <dirent.h>
+ #include <fcntl.h>
+@@ -78,6 +82,7 @@
+   VLOG(1) << activated_sandbox;
+ }
+
++#if !defined(CYXIAOS_BROWSER_NATIVE)
+ bool IsRunningTSAN() {
+ #if defined(THREAD_SANITIZER)
+   return true;
+@@ -101,6 +106,8 @@
+
+   return false;
+ }
++
++#endif  // !defined(CYXIAOS_BROWSER_NATIVE)
+
+ // Get a file descriptor to /proc. Either duplicate |proc_fd| or try to open
+ // it by using the filesystem directly.
+@@ -189,6 +196,15 @@
+
+ void SandboxLinux::PreinitializeSandbox() {
+   CHECK(!pre_initialized_);
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(cyxia::EnterContentProcess(
++            base::CommandLine::ForCurrentProcess()->argv(),
++            cyxia::EntryKind::kInitial) == cyxia::Status::kOk);
++  // Do not report Linux mechanisms that the native provider did not install.
++  sandbox_status_flags_ = 0;
++  pre_initialized_ = true;
++  return;
++#endif
+   seccomp_bpf_supported_ = false;
+ #if BUILDFLAG(USING_SANITIZER)
+   // Sanitizers need to open some resources before the sandbox is enabled.
+@@ -348,6 +364,21 @@
+   DCHECK(!initialize_sandbox_ran_);
+   initialize_sandbox_ran_ = true;
+
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  static_cast<void>(sandbox_type);
++  const auto& native_arguments = base::CommandLine::ForCurrentProcess()->argv();
++  if (cyxia::EnterContentProcess(native_arguments, cyxia::EntryKind::kInitial) !=
++      cyxia::Status::kOk) {
++    return false;
++  }
++  // Preserve the upstream pre-sandbox resource hook and its failure. The
++  // provider's installed template already constrains every resource operation.
++  if (hook && !std::move(hook).Run(options))
++    return false;
++  // Revalidate current authority after the callback before untrusted execution.
++  return cyxia::EnterContentProcess(native_arguments, cyxia::EntryKind::kInitial) ==
++         cyxia::Status::kOk;
++#else
+   base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
+   const std::string process_type =
+       command_line->GetSwitchValueASCII(switches::kProcessType);
+@@ -456,6 +487,7 @@
+   }
+
+   return StartSeccompBPF(sandbox_type, std::move(hook), options);
++#endif
+ }
+
+ void SandboxLinux::StopThread(base::Thread* thread) {
