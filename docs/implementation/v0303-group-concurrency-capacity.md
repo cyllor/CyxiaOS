@@ -178,12 +178,12 @@ fork-vm 的原始 D01 诊断为预留 `2,000,000 ns`、实际 `2,097,847 ns`，
 
 ### 页表校验工作量
 
-jit-tombstone 首次 BeginWrite 的 stage 4 报告 `Auth(-13)`；该操作记录的
-耗时为 `2,185,904 ns`，进入时剩余 deadline 为 `1,095,891 ns`。
-`with_metadata` 的 deadline 拒绝返回 `Again`，而 `Auth` 可来自 owner 授权、
-epoch 或当前激活 owner；因此不能直接把这条 Auth 当成 deadline 错误。
-`validate_leaves` 到页表只读路径未发现修改 owner Activation 的操作；其
-准确来源仍需后续 Guest 证据。
+jit-tombstone 的历史 `LAST_VM_JIT_ERROR` 曾记录 stage 4 `Auth(-13)`，
+记录耗时为 `2,185,904 ns`，进入时剩余 deadline 为 `1,095,891 ns`。
+第三轮复核纠正了先前将此记录当作终止点的推断：第二、三轮的完整报告均有
+`begin_completed=1`、`last_completed_request=3`，说明 BeginWrite 随后完成，
+实际失败发生在 mmap 之后的填页路径。该诊断不是清零的当前操作状态，不能
+用它独立证明终止原因。原始记录保留；具体供给缺口及更正见下文第三轮章节。
 
 一个独立、确定的低效路径已经移除：旧 `validate_tree` 对每个空 root/middle
 槽反复查找完整稀疏节点数组。新实现先逐个登记节点执行原来的精确 key、
@@ -212,3 +212,100 @@ KernelMetadata 实测仍为 `522,547 / 524,288 B`，VM 计量为 `397,001 B`；
 构建前后源码和 catalog 输入摘要相同；格式和 diff 空白检查通过。
 完整记录见第二轮证据索引的 `local-fixes` 部分。上述结果只覆盖组件宿主
 检查与构建，新提交的原生执行和正常 Chromium 状态仍须分别判定。
+
+## 第三轮 Actions 与无效果拒绝、签名供给修复
+
+第三轮公开提交为 `d6f050d9fe6673b893daa13d5f2d0d2976c0ef24`，tree 为
+`c3c5d95a7df3e8c757b595d85128260b53d3ec10`，与本地 `caca78a7` 内容相同。
+[push 运行](https://github.com/cyllor/CyxiaOS/actions/runs/48541468735) 和
+[PR 运行](https://github.com/cyllor/CyxiaOS/actions/runs/48541483737) 的实际结果如下。
+
+| 原生执行端 | push | PR |
+|---|---|---|
+| host-contracts | PASS | PASS |
+| JIT、线程、continuation、基础 fork、动态 provider | PASS | PASS |
+| runtime-parallel | FAIL，进程状态 125 | FAIL，进程状态 125 |
+| runtime-fork-vm | FAIL，父程序 phase 8 / exit 8 | FAIL，父程序 phase 8 / exit 8 |
+| jit-tombstone | FAIL，进程状态 125 | FAIL，进程状态 125 |
+| 静态 provider | PASS | 锁定源下载 HTTP 503，未执行 Guest |
+
+development、Linux process native、push/PR Chromium foundation 均通过。
+target SDK 首次在 libunwind 锁定源下载处 HTTP 503 失败；同一源提交仅重试
+该失败 job 后通过，包含实际 AArch64 adapter 编译和链接。首次失败 job
+`149134455402` 与第二次成功 job `149136471868` 分别归档，不把前者改写为成功。
+完整结果与原始现场见[第三轮 Actions 证据](evidence/v0303-group-capacity-20261210/actions-d6f050d9/index.json)。
+
+### 已结束停止责任的拒绝结果
+
+parallel 已不再重现此前退出期的 CPU3 PANIC。当前故障点是 fixture phase 10
+预期得到 `EACCES` 的 mprotect：实际 JIT 首轮 BeginWrite、EndWrite 已完成，
+`last_completed_request=6`、`pending_request=0`，发布 ACK 为 `0xC`。
+Linux VM request 3 先等待实际另一执行 CPU 停止，因而被 Process 标记为
+accepted；随后 JIT overlap 检查正确拒绝权限变化，原停止责任也已释放，
+但旧包装层仍交付普通 `Err(Access)`，使 accepted-error 分支关闭进程。
+
+修复为这一个新请求、尚无映射修改的拒绝增加内部 `Outcome::Refused`。
+包装层只有在原请求的 mutation_resume 成功、pending unmap/protect 为空、
+execution stop/stopping/frozen 责任均结束后才交付它；延迟仍使用原 key、
+参数和完整 Context。Process 将明确的 Refused 恢复成用户 errno。
+普通 accepted `Err` 继续关闭并保管资源，尤其不能把多批 protect 已修改
+前批 PTE、后批失败的情况当作无效果拒绝。JIT 权限、重叠规则和 CPU 路由未变。
+
+联合实际 wrapper、Process 和停止方法的宿主回归最终为 12 个 Python 测试、
+56 个 Rust 正例通过，6 个撤回修复的负向对照命中。包括真实分批 protect
+前批已提交、后批失败的 receipt 保留。一项旧 tombstone 内部断言从
+`Err(Access)` 适配为 `Refused(Access)`，errno 和 guard 检查仍保留；首次
+断言失败与定向复验均存档。这些结果不替代新提交的多核 Guest。
+
+### 动态页状态容量与签名物理供给分别核对
+
+从第三轮精确 artifact 取得并验签的 32 字节 task-services grant，实际为
+`owned_pages=1`、`vm_pages=4`，SHA-256 为
+`ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8`。
+已有 sparse 元数据扩容没有改变该签名物理供给。
+
+| 用例 | 实际需要 | 修复后的明确供给 |
+|---|---|---|
+| runtime-fork-vm | owned 1 + parent 2 + child 3，共 6 页 commitment | owned 1 / vm 5 |
+| jit-tombstone | owned 1 + 同时触达的 10 个动态页，共 11 页 commitment | owned 1 / vm 10 |
+| 其余原生用例与原 Linux fixture | 保持其原有用量和原有范围 | owned 1 / vm 4 |
+
+fork-vm 本轮已完成私有复制，child 确实进入 EL0 并进行 pipe 读写；父程序在
+wait4 结果断言失败。旧供给在 parent 2 + child 2 + owned 1 时已耗满，child
+新增一页必被真实 preflight 拒绝。这是已证明的必要修复，但原报告没有保存
+child 的具体退出码或 wait4 返回寄存器，因此不把推导的 fault 退出码写成
+已观察事实，也不排除新 Guest 继续揭示别的问题。push 最后退出调度轮曾
+超出 2 ms，而 PR 同一程序断言失败时仅用 1,094,161 ns，故不能再把该
+最后一轮的超限作为两次共同根因。
+
+供给只从工具内固定的 case 表选择，仍绑定确切配置和 ELF 并签名。独立
+判定器重新验证 grant 的精确字节、Ed25519 签名、准备记录、run 记录及
+内核嵌入内容；少供给、多供给、修改其他字段或错误签名均拒绝。
+内核预算与准入规则没有扩大，这也不是正式 BrowserProfile 的容量授权。
+实际 VmBudget/TableBudget/SparsePages 与原 usage/fork_usage/preflight
+的边界回归在两种配置共 6 个 Rust 用例通过：旧供给拒绝第六页，新供给
+允许第六页但仍拒绝第七页；尚未落页的 planned copy debt 继续收费。
+三个移除收费或恢复旧供给的负向对照均检测到错误。
+
+### 下载边界与发布前实测
+
+锁定 C++ 源下载增加有限重试：只对接收任何 archive 内容前的 HTTP
+502/503/504，最多三次、间隔 1/2 秒，使用同一 URL、同一 origin 规则。
+部分响应、其他 HTTP/网络错误、归档大小及身份不匹配均不重试；固定 Git tree
+和 materialized SHA-256 均通过后才发布缓存。已有缓存仍重新验证。
+这处理实际观测到的临时源不可用，不降低来源身份检查。
+
+本轮签名供给、fixture 与采集器 130 项检查通过；最终 Chromium 绑定、SDK
+和容量检查 195 项通过。正式状态仍是 9 CANDIDATE / 29 UNBOUND，默认
+profile revision 1 与正常 Chromium 的 NOT_RUN 均未变。
+v9 单次 AArch64 组合 release 编译、链接成功，ELF SHA-256 为
+`8c2be567a3e047e2b0f29cd1ac2bee067475dbace2b3e373f30759f6ee06c6ba`。
+KernelMetadata 为 `522,547 / 524,288 B`，VM 为 `397,001 B`；选定启动直接
+调用链为 `132,928 / 262,144 B`，仍不是完整中断栈证明。构建使用原有
+runtime-thread 的 1/4 catalog，仅用于源码编译和链接布局测量；没有用它
+声称新 fork 1/5 或 tombstone 1/10 供给已真实执行。
+
+本轮源码、测试、签名工具和绑定文件各自的精确摘要及本地日志在第三轮证据
+的 `local-fixes` 内。新提交的原生运行结果须继续独立记录。三个同时存活
+的普通地址空间、运行期注册与代际复用、通用 COW、外部 loader/libc 闭包和
+完整 V8 引用终结仍是后续结构工作，不能由上述有限用例的通过替代。

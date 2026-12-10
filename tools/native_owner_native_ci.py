@@ -35,6 +35,15 @@ CASES = ("jit", "jit-tombstone", "runtime-fork", "runtime-fork-vm", "runtime-thr
 JIT_CASES = ("jit", "jit-tombstone")
 FORK_CASES = ("runtime-fork", "runtime-fork-vm")
 PROVIDER_CASES = ("provider", "provider-dynamic")
+# These are signed physical VM supplies, separate from sparse metadata
+# capacity. Tombstone populates ten pages at once; fork-vm peaks at two parent
+# pages plus three private child pages. The separately owned page stays one.
+TASK_VM_PAGES = {
+    "jit": 4, "jit-tombstone": 10,
+    "runtime-fork": 4, "runtime-fork-vm": 5,
+    "runtime-thread": 4, "runtime-continuation": 4, "runtime-parallel": 4,
+    "provider": 4, "provider-dynamic": 4,
+}
 JIT_MAGIC = 0x4359584A49543131
 JIT_FIELDS = ("magic", "version", "begin_completed", "end_completed", "registered",
               "retire_complete", "cache_clean_pages", "pte_breaks", "execution_seen_mask",
@@ -347,6 +356,12 @@ class NativeWorkload:
         parsed = decode(raw)
         return parsed, commands, self.contract(raw, parsed)
 
+    def task_grant(self):
+        require(self.case in TASK_VM_PAGES, "native case has no declared task-service supply")
+        grant = bytearray(process_fixture.native_fixture.TASK_GRANT)
+        struct.pack_into("<I", grant, 28, TASK_VM_PAGES[self.case])
+        return bytes(grant)
+
     def prepare_catalog(self, catalog):
         return runtime_input.prepare(catalog, **self.profile)
 
@@ -383,6 +398,19 @@ class NativeWorkload:
         verify_signature(runtime_input.PUBLIC_KEY, runtime_input.LABEL + config[:-64], config[-64:])
         verify_signature(runtime_input.PUBLIC_KEY, runtime_input.LINUX_LABEL + config_digest + elf_digest,
                          (catalog / "linux-process.sig").read_bytes())
+        grant = (catalog / "business-task-services.bin").read_bytes()
+        grant_signature = (catalog / "business-task-services.sig").read_bytes()
+        require(grant == self.task_grant(),
+                "signed task-service grant is not this case's exact finite supply")
+        grant_binding = config_digest + elf_digest
+        verify_signature(runtime_input.PUBLIC_KEY,
+                         process_fixture.TASK_SERVICES_LABEL + grant_binding + grant,
+                         grant_signature)
+        require(prepared.get("task_service_supply") == process_fixture.task_service_supply(
+                    self.case, grant, grant_binding, grant_signature),
+                "task-service supply receipt differs from the signed grant")
+        require(grant in kernel and grant_signature in kernel,
+                "kernel does not embed the exact task-service grant and signature")
         require(manifest == runtime_input.encode_manifest(elf_digest, **self.profile),
                 "signed runtime manifest is not this case's exact finite profile")
         message = runtime_input.SIGNATURE_LABEL + config_digest + elf_digest + sha256(manifest).digest()
@@ -580,6 +608,7 @@ def check_run(result, protected, native, *, workload, kernel_sha, qemu_sha, judg
     require(result.get("linux_package") == prepared["outputs"]["catalog/linux-process.elf"]
             and result.get("offline_config") == prepared["outputs"]["catalog/offline-config.bin"]
             and result.get("native_inputs") == prepared["native_inputs"]
+            and result.get("task_service_supply") == prepared["task_service_supply"]
             and result.get("workload_contract") == prepared["workload_contract"],
             "native owner run inputs or workload differ from preparation")
     transport = result.get("transport", {})
@@ -673,6 +702,7 @@ def run(args):
         build_ci.check_rebuild(unsigned, signed,
                                (fixture / "catalog/lifecycle-packages.sig").read_bytes(), kernel_bytes)
         workload.validate_inputs(fixture / "catalog", prepared, kernel_bytes)
+        report["task_service_supply"] = prepared["task_service_supply"]
         report["builds"] = {"unsigned": unsigned, "signed": signed}
         shutil.copy2(kernel, output / "kernel.elf")
         require(source_inputs() == before, "native source inputs changed during the signed builds")

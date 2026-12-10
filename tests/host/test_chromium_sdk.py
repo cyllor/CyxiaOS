@@ -9,6 +9,7 @@ import tarfile
 import tempfile
 import unittest
 from unittest import mock
+from urllib.error import HTTPError, URLError
 
 from tools import chromium_runtime_closure as elf
 from tools import chromium_sdk as sdk
@@ -443,6 +444,100 @@ class CxxTransportTests(unittest.TestCase):
         (cache / "libcxx.tar.gz").write_bytes(self.archive("changed.tar.gz", content=b"changed").read_bytes())
         with self.assertRaisesRegex(sdk.SdkError, "Git tree"):
             self.download(cache, archive)
+
+    def fetch_from_opener(self, cache, opener):
+        with mock.patch.object(cxx, "load_lock", return_value={"sources": [self.row]}), \
+                mock.patch.object(cxx, "build_opener", return_value=opener):
+            return cxx.fetch(cache, self.lock_path)
+
+    def http_error(self, code):
+        return HTTPError(self.row["url"], code, "source unavailable", {}, io.BytesIO(b"unavailable"))
+
+    def test_transient_origin_errors_retry_same_url_then_authenticate_source(self):
+        archive = self.archive("transport.tar.gz")
+        response = io.BytesIO(archive.read_bytes())
+        response.status = 200
+        errors = [self.http_error(503), self.http_error(502)]
+        opener = mock.Mock()
+        opener.open.side_effect = [*errors, response]
+        cache = self.root / "cache"
+        with mock.patch.object(cxx, "sleep") as sleep:
+            receipt = self.fetch_from_opener(cache, opener)
+        self.assertEqual([mock.call(self.row["url"], timeout=60)] * 3, opener.open.call_args_list)
+        self.assertEqual([mock.call(1), mock.call(2)], sleep.call_args_list)
+        self.assertTrue(all(error.fp.closed for error in errors))
+        self.assertEqual(3, receipt["archives"]["libcxx"]["transport_attempts"])
+        self.assertEqual(archive.read_bytes(), (cache / "libcxx.tar.gz").read_bytes())
+        self.assertEqual(self.row["git_tree"], receipt["archives"]["libcxx"]["git_tree"])
+        self.assertEqual(self.row["materialized"], receipt["archives"]["libcxx"]["materialized"])
+        cached = self.fetch_from_opener(cache, opener)
+        self.assertEqual(0, cached["archives"]["libcxx"]["transport_attempts"])
+        self.assertEqual(3, opener.open.call_count)
+
+    def test_transient_origin_retry_exhaustion_keeps_cache_empty(self):
+        errors = [self.http_error(code) for code in (503, 504, 503)]
+        opener = mock.Mock()
+        opener.open.side_effect = errors
+        cache = self.root / "cache"
+        with mock.patch.object(cxx, "sleep") as sleep:
+            with self.assertRaises(HTTPError) as raised:
+                self.fetch_from_opener(cache, opener)
+        self.assertIs(errors[-1], raised.exception)
+        self.assertEqual(3, opener.open.call_count)
+        self.assertEqual([mock.call(1), mock.call(2)], sleep.call_args_list)
+        self.assertTrue(all(error.fp.closed for error in errors))
+        self.assertEqual([], list(cache.iterdir()))
+
+    def test_nontransient_http_origin_and_transport_errors_are_not_retried(self):
+        errors = [self.http_error(code) for code in (403, 404, 429)]
+        errors.extend((URLError("transport refused"), sdk.SdkError("origin rejected")))
+        for index, error in enumerate(errors):
+            with self.subTest(error=type(error).__name__, index=index):
+                opener = mock.Mock()
+                opener.open.side_effect = error
+                cache = self.root / ("cache-" + str(index))
+                with mock.patch.object(cxx, "sleep") as sleep:
+                    with self.assertRaises(type(error)) as raised:
+                        self.fetch_from_opener(cache, opener)
+                self.assertIs(error, raised.exception)
+                self.assertEqual(1, opener.open.call_count)
+                sleep.assert_not_called()
+                self.assertEqual([], list(cache.iterdir()))
+
+    def test_changed_source_after_transient_retry_is_not_published_or_retried(self):
+        archive = self.archive("changed.tar.gz", content=b"changed source")
+        response = io.BytesIO(archive.read_bytes())
+        response.status = 200
+        opener = mock.Mock()
+        opener.open.side_effect = [self.http_error(503), response]
+        cache = self.root / "cache"
+        with mock.patch.object(cxx, "sleep") as sleep:
+            with self.assertRaisesRegex(sdk.SdkError, "Git tree"):
+                self.fetch_from_opener(cache, opener)
+        self.assertEqual(2, opener.open.call_count)
+        sleep.assert_called_once_with(1)
+        self.assertEqual([], list(cache.iterdir()))
+
+    def test_response_read_failure_is_not_retried_and_partial_bytes_are_removed(self):
+        class InterruptedResponse(io.BytesIO):
+            status = 200
+
+            def read(self, size=-1):
+                if self.tell():
+                    raise OSError("response interrupted")
+                return super().read(size)
+
+        response = InterruptedResponse(b"partial archive")
+        opener = mock.Mock()
+        opener.open.return_value = response
+        cache = self.root / "cache"
+        with mock.patch.object(cxx, "sleep") as sleep:
+            with self.assertRaisesRegex(OSError, "response interrupted"):
+                self.fetch_from_opener(cache, opener)
+        self.assertTrue(response.closed)
+        self.assertEqual(1, opener.open.call_count)
+        sleep.assert_not_called()
+        self.assertEqual([], list(cache.iterdir()))
 
     def test_changed_source_download_cannot_be_cached_even_with_forged_observation(self):
         archive = self.archive("changed.tar.gz", content=b"changed")

@@ -1426,6 +1426,7 @@ mod production {
                 let receipts = v.used;
                 match v.linux_vm(SPACE, 123, id, call).unwrap() {
                     linux::Outcome::Complete(value) => return value,
+                    linux::Outcome::Refused(error) => panic!("unmap refused: {error:?}"),
                     linux::Outcome::Pending => {
                         assert_eq!(before - v.states.len(), 1,
                             "unmap Pending must finish one data row, not spin or drain a batch");

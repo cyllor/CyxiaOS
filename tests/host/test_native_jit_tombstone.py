@@ -203,7 +203,8 @@ TESTS = r'''
             assert_eq!(v.linux_vm(SPACE, 123, 2, linux_mmap(address, 1, Protection::ReadWrite, true)),
                 Err(linux_vm::Error::Exists));
             assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Mprotect {
-                address, length: PAGE as u64, protection: Protection::ReadWrite }), Err(linux_vm::Error::Access));
+                address, length: PAGE as u64, protection: Protection::ReadWrite }),
+                Ok(linux::Outcome::Refused(linux_vm::Error::Access)));
             assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Munmap { address, length: PAGE as u64 }),
                 Ok(linux::Outcome::Complete(0)));
             assert!(v.jit_overlaps(address, PAGE as u64), "munmap must retain the VA guard");

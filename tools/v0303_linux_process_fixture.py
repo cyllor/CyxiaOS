@@ -34,6 +34,7 @@ FEATURE = "v0303-linux-process-trial"
 PUBLIC_KEY = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
 UUID = bytes.fromhex("d15669e6dc8c470a9c047b10ebcbd37e")
 LINUX_LABEL = b"CYX/STARTUP-LINUX-PROCESS-TRIAL/v1"
+TASK_SERVICES_LABEL = b"CYX/STARTUP-BUSINESS-TASK-SERVICES/v1"
 REPORT_MAGIC = 0x4359584C50524331
 REPORT_SYMBOL = "V0303_LINUX_PROCESS_REPORT"
 REPORT_FIELDS = ("magic", "version", "state", "task_id", "generation", "syscalls",
@@ -420,6 +421,35 @@ def compile_linux(clang, linker, output):
     return parsed, commands, workload_contract(raw, parsed)
 
 
+def task_service_supply(case, grant, binding, signature):
+    """Describe signed limits, not allocated frames or successful execution."""
+    require(len(grant) == 32 and len(binding) == 64 and len(signature) == 64,
+            "invalid signed task-service supply extent")
+    owned_pages, vm_pages = struct.unpack_from("<HI", grant, 26)
+    return {
+        "schema_version": 1, "case": case,
+        "owned_pages": owned_pages, "vm_pages": vm_pages,
+        "committed_page_limit": owned_pages + vm_pages,
+        "grant_bytes": len(grant), "grant_sha256": sha256(grant).hexdigest(),
+        "signature_sha256": sha256(signature).hexdigest(),
+        "signed_message_sha256": sha256(TASK_SERVICES_LABEL + binding + grant).hexdigest(),
+    }
+
+
+def prepare_task_services(catalog, binding, sign, *, workload=None):
+    # The alternate selector is trusted in-process code with a finite case
+    # table. Neither command-line quantities nor receipts select the grant.
+    grant = native_fixture.TASK_GRANT if workload is None else workload.task_grant()
+    message = TASK_SERVICES_LABEL + binding + grant
+    signature = sign("linux-task-services", message)
+    verify_signature(PUBLIC_KEY, message, signature)
+    supply = task_service_supply("linux-process" if workload is None else workload.case,
+                                 grant, binding, signature)
+    (catalog / "business-task-services.bin").write_bytes(grant)
+    (catalog / "business-task-services.sig").write_bytes(signature)
+    return supply
+
+
 def prepare(output, clang, rustc, *, workload=None):
     """Prepare this fixture, or an explicitly supplied native trial workload.
 
@@ -480,10 +510,7 @@ def prepare(output, clang, rustc, *, workload=None):
             binding = sha256(config).digest() + sha256(linux_bytes).digest()
             (catalog / "linux-process-to-sign.bin").write_bytes(LINUX_LABEL + binding)
             (catalog / "linux-process.sig").write_bytes(sign("linux-process", LINUX_LABEL + binding))
-            grant = native_fixture.TASK_GRANT
-            (catalog / "business-task-services.bin").write_bytes(grant)
-            message = b"CYX/STARTUP-BUSINESS-TASK-SERVICES/v1" + binding + grant
-            (catalog / "business-task-services.sig").write_bytes(sign("linux-task-services", message))
+            task_supply = prepare_task_services(catalog, binding, sign, workload=workload)
             extra_inputs = {} if workload is None else workload.prepare_catalog(catalog)
         genesis_report = genesis.generate_image(output / "seed.raw", catalog=catalog,
                                                 public_key=output / "bootstrap-public.bin")
@@ -502,6 +529,7 @@ def prepare(output, clang, rustc, *, workload=None):
         "public_key_hex": PUBLIC_KEY.hex(), "lifecycle_signature": "NOT_CREATED",
         "catalog": str(catalog), "linux_elf": linux_elf, "elf_commands": commands,
         "workload_contract": workload_contract_value,
+        "task_service_supply": task_supply,
         "signature_checks": proofs, "genesis": genesis_report,
         "tools": {"clang": {"path": str(clang), **identity(clang)},
                   "rustc": {"path": str(rustc), **identity(rustc)},
@@ -719,6 +747,7 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
     }
     if workload is not None:
         result["native_inputs"] = prepared["native_inputs"]
+        result["task_service_supply"] = prepared["task_service_supply"]
         result["extra_report_locations"] = extra_locations
     extra_captures = {}
     raw_serial, serial = bytearray(), bytearray()

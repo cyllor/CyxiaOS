@@ -1,0 +1,416 @@
+{
+  "kind": "HOST_PARALLEL_VM_TERMINAL_REFUSAL_REGRESSION",
+  "qualification": "host only; no Guest, Cargo, hardware SGI/cache/TLB or Chromium qualification",
+  "source_freeze_utc": "2026-12-10T12:30:33.023164+00:00",
+  "source_and_test_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs": "9b9a6448604f6e1dfcb8cb3039b77cb6662d6ad8d31ebf19e33a261c3ccbdf90",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": "80dfc5b6df2d328b9d8daa4bf3abf3b969cf5b4331903700edd79ec4ae5730a2",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": "a9fe7af5ff6317a521b1043c73a8923d6d38a6dc4133d634e6df7972bf2abef0",
+    "tests/host/chromium_native_vm_harness.rs.in": "0e6dc160f34bb0083651e42e2b21654ebd19766ca5bb1f8a834fd449c4780a9d",
+    "tests/host/linux_process_owner_harness.rs.in": "4382ff7a0798ab10418577fb5bf44fa6c7365e7ab6396d62060013169734280b",
+    "tests/host/parallel_vm_refusal_harness.rs.in": "a3a414ed937f69e7673c7f7b1856aef88dddcb295f99f9e169f6c086b53a98d2",
+    "tests/host/test_linux_process_owner.py": "26364966e21f3f2ccfad90f6ea4a73d0df54ca92bfdb049d84391431e43f2807",
+    "tests/host/test_native_jit_owner.py": "1e76aaf1c153ebb4fae3a7c7aa0f9af69d5a45950cb414cfb857c8e9bca2b085",
+    "tests/host/test_native_jit_tombstone.py": "99dc77c0dfac6126a161173fedb25772a4a519673dd7ada382572193bc48acc4",
+    "tests/host/test_parallel_vm_stop.py": "45a1668dea002af65950a3f962470e0fc06d78ce820aa315a6a23484b61ad13c",
+    "tests/host/test_parallel_vm_refusal.py": "aaf4ced72a4996836298910a5793658f3a3ad1de4a813006970362c74da9d651"
+  },
+  "python_tests_final_state": 12,
+  "rust_positive_cases_passed": 56,
+  "negative_controls_detected": 6,
+  "source_replay": "production VM wrapper, mutation_resume, Process, Registration, ABI decoder and Context; actual JIT/VM producer tested independently with counted native seams",
+  "raw_log_archived": true,
+  "binaries_archived": false,
+  "runs": [
+    {
+      "name": "actual",
+      "receipt": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/actual/receipt.json",
+      "receipt_sha256": "120d0121df44d68f83649d57af5c2c053acdd08edbd348eb03878907c5cc97fa",
+      "compile_command": [
+        "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+        "--edition=2024",
+        "--cfg",
+        "feature=\"v0303-linux-process-trial\"",
+        "--test",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/actual/harness.rs",
+        "-o",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/actual/harness"
+      ],
+      "compile_exit": 0,
+      "run_command": [
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/actual/harness",
+        "--test-threads=1"
+      ],
+      "run_exit": 0,
+      "positive_passes": 13,
+      "expected_negative_control_failure": false,
+      "failed_cases": 0,
+      "raw_log": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/actual/run.log",
+      "raw_log_sha256": "8b7e7592e290c004d909ee3f53cc0e659d9cd6cd420c1a96b552f7f5073d34df"
+    },
+    {
+      "name": "jit-owner",
+      "receipt": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/jit-owner/receipt.json",
+      "receipt_sha256": "ff917dfffe5841522cf5d782301a0c48df12929dadbfc33a2020019b061de03c",
+      "compile_command": [
+        "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+        "--edition=2024",
+        "--test",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/jit-owner/harness.rs",
+        "-o",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/jit-owner/harness",
+        "--cfg",
+        "feature=\"v0303-native-owner-trial\""
+      ],
+      "compile_exit": 0,
+      "run_command": [
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/jit-owner/harness",
+        "--test-threads=1",
+        "jit_native_"
+      ],
+      "run_exit": 0,
+      "positive_passes": 17,
+      "expected_negative_control_failure": false,
+      "failed_cases": 0,
+      "raw_log": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/jit-owner/run.log",
+      "raw_log_sha256": "6de712b38ccbe25835b952a7fba50a89d96e106f19fed0fd33d91f7da25a91f4"
+    },
+    {
+      "name": "jit-tombstone",
+      "receipt": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/jit-tombstone/receipt.json",
+      "receipt_sha256": "2ff63ce33cf107d4bc0a00529dc363d4d9e7b2a68b12ab5f2c42a61178369371",
+      "compile_command": [
+        "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+        "--edition=2024",
+        "--test",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/jit-tombstone/harness.rs",
+        "-o",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/jit-tombstone/harness",
+        "--cfg",
+        "feature=\"v0303-native-owner-trial\"",
+        "--cfg",
+        "feature=\"v0303-jit-tombstone-trial\"",
+        "--cfg",
+        "feature=\"v0303-browser-capacity-trial\""
+      ],
+      "compile_exit": 0,
+      "run_command": [
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/jit-tombstone/harness",
+        "--test-threads=1",
+        "jit_tombstone_"
+      ],
+      "run_exit": 0,
+      "positive_passes": 10,
+      "expected_negative_control_failure": false,
+      "failed_cases": 0,
+      "raw_log": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/jit-tombstone/run.log",
+      "raw_log_sha256": "6dc8df390ab101a6d9f89aaf6b43d09c6791045ba1872647faf6f7a196a903dc"
+    },
+    {
+      "name": "negative-accepted-errno",
+      "receipt": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-accepted-errno/receipt.json",
+      "receipt_sha256": "9e4f2bf13558d6aa37d000c6517610fe0d550638efa814bea69de8fcd395142b",
+      "compile_command": [
+        "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+        "--edition=2024",
+        "--cfg",
+        "feature=\"v0303-linux-process-trial\"",
+        "--test",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-accepted-errno/harness.rs",
+        "-o",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-accepted-errno/harness"
+      ],
+      "compile_exit": 0,
+      "run_command": [
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-accepted-errno/harness",
+        "--test-threads=1",
+        "--exact",
+        "owner::linux_process::tests::accepted_pending_error_keeps_context_and_native_obligations"
+      ],
+      "run_exit": 101,
+      "positive_passes": 0,
+      "expected_negative_control_failure": true,
+      "failed_cases": 1,
+      "raw_log": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-accepted-errno/run.log",
+      "raw_log_sha256": "41b6a3cfd0565f621b1393046219f036bb70b52944cdf91bb0360242b4d7c888"
+    },
+    {
+      "name": "negative-lost-context",
+      "receipt": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-lost-context/receipt.json",
+      "receipt_sha256": "87594c5cae33cdd9ed138057d141d17396728a5520e950bd59d5fe10ad2bde8d",
+      "compile_command": [
+        "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+        "--edition=2024",
+        "--cfg",
+        "feature=\"v0303-linux-process-trial\"",
+        "--test",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-lost-context/harness.rs",
+        "-o",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-lost-context/harness"
+      ],
+      "compile_exit": 0,
+      "run_command": [
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-lost-context/harness",
+        "--test-threads=1",
+        "--exact",
+        "owner::linux_process::tests::pending_moves_full_context_and_refuses_a_later_syscall"
+      ],
+      "run_exit": 101,
+      "positive_passes": 0,
+      "expected_negative_control_failure": true,
+      "failed_cases": 1,
+      "raw_log": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-lost-context/run.log",
+      "raw_log_sha256": "9748c5b0903cb8a8a11818758ee8bfa357c56a5a6bce4286ec5b61705481f7a6"
+    },
+    {
+      "name": "negative-new-key",
+      "receipt": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-new-key/receipt.json",
+      "receipt_sha256": "eaac14681464df41679497738a2fcbaa9aa84ad2b76d400ca3524764722c7122",
+      "compile_command": [
+        "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+        "--edition=2024",
+        "--cfg",
+        "feature=\"v0303-linux-process-trial\"",
+        "--test",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-new-key/harness.rs",
+        "-o",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-new-key/harness"
+      ],
+      "compile_exit": 0,
+      "run_command": [
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-new-key/harness",
+        "--test-threads=1",
+        "--exact",
+        "owner::linux_process::tests::resume_reuses_original_key_call_root_and_restores_full_context"
+      ],
+      "run_exit": 101,
+      "positive_passes": 0,
+      "expected_negative_control_failure": true,
+      "failed_cases": 1,
+      "raw_log": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-new-key/run.log",
+      "raw_log_sha256": "21d5ce888d0d8746f46e7b9951ef43c0e302f4dc9f3592c1b5b2c8b8020f0033"
+    },
+    {
+      "name": "parallel-refusal",
+      "receipt": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal/receipt.json",
+      "receipt_sha256": "499c0cd49281a678d536f6cc98e1b0e1785bb9436281bbafb43499154fec7325",
+      "compile_command": [
+        "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+        "--edition=2024",
+        "--cfg",
+        "feature=\"v0303-linux-process-trial\"",
+        "--test",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal/harness.rs",
+        "-o",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal/harness",
+        "--cfg",
+        "feature=\"v0303-group-parallel-trial\""
+      ],
+      "compile_exit": 0,
+      "run_command": [
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal/harness",
+        "--test-threads=1"
+      ],
+      "run_exit": 0,
+      "positive_passes": 7,
+      "expected_negative_control_failure": false,
+      "failed_cases": 0,
+      "raw_log": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal/run.log",
+      "raw_log_sha256": "f67b56bf5d5b4afb70aa3721e8ce20116ebe2a3fbf4276599ea0ced61ef4508a"
+    },
+    {
+      "name": "parallel-refusal-negative-accepted-error",
+      "receipt": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/receipt.json",
+      "receipt_sha256": "fe69d14e940466c590d76185a757fdbb9b73793b95bf01d6ea2a5fafb1816819",
+      "compile_command": [
+        "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+        "--edition=2024",
+        "--cfg",
+        "feature=\"v0303-linux-process-trial\"",
+        "--test",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/harness.rs",
+        "-o",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/harness",
+        "--cfg",
+        "feature=\"v0303-group-parallel-trial\""
+      ],
+      "compile_exit": 0,
+      "run_command": [
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/harness",
+        "--test-threads=1",
+        "--exact",
+        "owner::linux_process::tests::parallel_refusal_partial_protect_error_is_never_reclassified_as_no_effects"
+      ],
+      "run_exit": 101,
+      "positive_passes": 0,
+      "expected_negative_control_failure": true,
+      "failed_cases": 1,
+      "raw_log": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/run.log",
+      "raw_log_sha256": "03536b33c1f23b1b12e81c796b2358092ce2654a88d514b76f8af979d952326e"
+    },
+    {
+      "name": "parallel-refusal-negative-old-error",
+      "receipt": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/receipt.json",
+      "receipt_sha256": "3b4ba15b16d56b8b9152088d0fb8b957a44d2123a0b46ef64cc2d18d5f29c312",
+      "compile_command": [
+        "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+        "--edition=2024",
+        "--cfg",
+        "feature=\"v0303-linux-process-trial\"",
+        "--test",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/harness.rs",
+        "-o",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/harness",
+        "--cfg",
+        "feature=\"v0303-group-parallel-trial\""
+      ],
+      "compile_exit": 0,
+      "run_command": [
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/harness",
+        "--test-threads=1",
+        "--exact",
+        "owner::linux_process::tests::parallel_refusal_eacces_restores_full_context_after_exact_stop_return"
+      ],
+      "run_exit": 101,
+      "positive_passes": 0,
+      "expected_negative_control_failure": true,
+      "failed_cases": 1,
+      "raw_log": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/run.log",
+      "raw_log_sha256": "92b921c143ff62cf599d3b9a0c124a3f27aff183dd72f4870a476db0fc33843a"
+    },
+    {
+      "name": "parallel-refusal-negative-skipped-cleanup",
+      "receipt": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/receipt.json",
+      "receipt_sha256": "8042aef82eadd006b1bcf537bff65f88bdacec04e3d81a5f6554553f84de92ce",
+      "compile_command": [
+        "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+        "--edition=2024",
+        "--cfg",
+        "feature=\"v0303-linux-process-trial\"",
+        "--test",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/harness.rs",
+        "-o",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/harness",
+        "--cfg",
+        "feature=\"v0303-group-parallel-trial\""
+      ],
+      "compile_exit": 0,
+      "run_command": [
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/harness",
+        "--test-threads=1",
+        "--exact",
+        "owner::linux_process::tests::parallel_refusal_cleanup_delay_keeps_context_and_exact_pending_key"
+      ],
+      "run_exit": 101,
+      "positive_passes": 0,
+      "expected_negative_control_failure": true,
+      "failed_cases": 1,
+      "raw_log": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/run.log",
+      "raw_log_sha256": "090cc227cf5e777e00ff34355e139d53b6664eedc63a59b0044653fefb2e17c0"
+    },
+    {
+      "name": "parallel-vm-partial-protect",
+      "receipt": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-vm-partial-protect/receipt.json",
+      "receipt_sha256": "5ec8d13d27e805b3908005a9a6d246f77bdcb0df0a7595032ed2dfcee69f9e56",
+      "compile_command": [
+        "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+        "--edition=2024",
+        "--test",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-vm-partial-protect/harness.rs",
+        "-o",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-vm-partial-protect/harness",
+        "--cfg",
+        "feature=\"v0303-browser-vm-trial\"",
+        "--cfg",
+        "feature=\"v0303-browser-capacity-trial\"",
+        "--cfg",
+        "feature=\"v0303-native-owner-trial\"",
+        "--cfg",
+        "feature=\"v0303-group-parallel-trial\""
+      ],
+      "compile_exit": 0,
+      "run_command": [
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-vm-partial-protect/harness",
+        "--test-threads=1",
+        "parallel_vm_partial_"
+      ],
+      "run_exit": 0,
+      "positive_passes": 1,
+      "expected_negative_control_failure": false,
+      "failed_cases": 0,
+      "raw_log": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-vm-partial-protect/run.log",
+      "raw_log_sha256": "061f5a7e4c899050f95825946c9b6c5b9de2c1dbaf6f2fc5c08dbb2c70a0d4bc"
+    },
+    {
+      "name": "parallel-vm-stop",
+      "receipt": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-vm-stop/receipt.json",
+      "receipt_sha256": "a4ca9b3918f5ebba4beb7841720caf46e04fc4febca2af60e144732bc78cfbce",
+      "compile_command": [
+        "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+        "--edition=2024",
+        "--test",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-vm-stop/harness.rs",
+        "-o",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-vm-stop/harness",
+        "--cfg",
+        "feature=\"v0303-browser-vm-trial\"",
+        "--cfg",
+        "feature=\"v0303-native-owner-trial\"",
+        "--cfg",
+        "feature=\"v0303-group-parallel-trial\""
+      ],
+      "compile_exit": 0,
+      "run_command": [
+        "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-vm-stop/harness",
+        "--test-threads=1",
+        "parallel_vm_stop_"
+      ],
+      "run_exit": 0,
+      "positive_passes": 8,
+      "expected_negative_control_failure": false,
+      "failed_cases": 0,
+      "raw_log": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/parallel-vm-stop/run.log",
+      "raw_log_sha256": "d802358912d0034ed55bea8e20db9bff3be29aa24ecc93e3b7813f7d9c39a290"
+    }
+  ],
+  "commands": [
+    {
+      "command": [
+        "python3",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/run-parallel-vm-refusal-evidence.py"
+      ],
+      "exit": 1,
+      "result": "11 Python tests passed; one old tombstone host assertion expected Err(Access). Updated only its expected internal typed Refused(Access), retaining errno and guard assertions."
+    },
+    {
+      "command": [
+        "python3",
+        "/workspace/scratch/a1c55827eee0/capacity-validation/run-parallel-vm-refusal-evidence.py",
+        "tests.host.test_native_jit_tombstone"
+      ],
+      "exit": 0,
+      "result": "targeted corrected assertion suite: 1 Python / 10 Rust passed; production source unchanged from prior 11 tests"
+    }
+  ],
+  "outer_logs": {
+    "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-tests.log": "f34772147388de598f478a946458f241e742a82a30921265d8023515a533f49d",
+    "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-tombstone-tests.log": "90e473ff3c698b8234c1b79756bf1fe51c36dff2d80ee5b76e929e0698105421"
+  },
+  "preserved_before_expectation_update": "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/jit-tombstone-before-typed-expectation",
+  "all_final_compile_exits_zero": true,
+  "all_final_positive_run_exits_zero": true,
+  "git_diff_check_exit": 0,
+  "source_changes_only": [
+    "typed no-effects refusal at the unchanged new-request JIT overlap gate",
+    "return only after exact stop cleanup and empty stop/fence/unmap/protect obligations",
+    "restore saved full Context and EACCES through Process; preserve accepted error failure policy",
+    "native owner adapter returns terminal no-effects errno"
+  ],
+  "unchanged": [
+    "JIT permission checks",
+    "jit_overlaps semantics",
+    "budgets",
+    "native fixtures",
+    "execution CPU routing"
+  ]
+}

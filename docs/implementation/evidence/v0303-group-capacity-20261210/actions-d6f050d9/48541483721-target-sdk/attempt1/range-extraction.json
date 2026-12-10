@@ -1,0 +1,34 @@
+{
+  "archive_bytes": 98615849,
+  "root": "/workspace/scratch/a1c55827eee0/ci-triage-d6f050d-target-sdk",
+  "full_archive_downloaded": false,
+  "files": [
+    {
+      "path": "artifacts/chromium-sdk/source.txt",
+      "compressed_bytes": 63,
+      "bytes": 82,
+      "offset": 0,
+      "method": 8,
+      "crc32": 2291281644,
+      "sha256": "22d22d9ae6ecc0e72a444b2470ac2f51f9d2f5c4bc5ff1f09fef2102d06fae71"
+    },
+    {
+      "path": "artifacts/chromium-sdk/unit-tests.log",
+      "compressed_bytes": 3017,
+      "bytes": 18008,
+      "offset": 237,
+      "method": 8,
+      "crc32": 3828395474,
+      "sha256": "a60c0e412d502632f0fd335d727f965954ce277edbd5baad2ec65f6983285197"
+    },
+    {
+      "path": "ports/chromium/cxx_sources.lock.json",
+      "compressed_bytes": 1882,
+      "bytes": 4906,
+      "offset": 98546342,
+      "method": 8,
+      "crc32": 3186304054,
+      "sha256": "45660da53295b83d0beed5397c5c8bb804fee2e15d7191d4f0c6b9db9722798e"
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "archive_bytes": 42759180,
+  "root": "/workspace/scratch/a1c55827eee0/ci-triage-d6f050d-jit-tombstone-grant",
+  "full_archive_downloaded": false,
+  "files": [
+    {
+      "path": "trial/fixture/bootstrap-public.bin",
+      "compressed_bytes": 35,
+      "bytes": 32,
+      "offset": 41760000,
+      "method": 8,
+      "crc32": 1067583154,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    {
+      "path": "trial/fixture/catalog/business-task-services.bin",
+      "compressed_bytes": 21,
+      "bytes": 32,
+      "offset": 41761524,
+      "method": 8,
+      "crc32": 3053522401,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    {
+      "path": "trial/fixture/catalog/business-task-services.sig",
+      "compressed_bytes": 69,
+      "bytes": 64,
+      "offset": 41761639,
+      "method": 8,
+      "crc32": 397698781,
+      "sha256": "7f27e085bd7546df74946645410de0ea5540a7bf40769b2eadbadfc081c1b59f"
+    },
+    {
+      "path": "trial/fixture/catalog/linux-process-to-sign.bin",
+      "compressed_bytes": 103,
+      "bytes": 98,
+      "offset": 41762332,
+      "method": 8,
+      "crc32": 6093493,
+      "sha256": "881f7d6871b3737ffd5128e284dcbfa0025e3ac96fad9326e4c9b0b6229c98f3"
+    }
+  ]
+}

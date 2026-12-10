@@ -1,0 +1,70 @@
+{
+  "archive_bytes": 42785818,
+  "root": "/workspace/scratch/a1c55827eee0/ci-triage-d6f050d9-fork-vm-pr",
+  "full_archive_downloaded": false,
+  "files": [
+    {
+      "path": "trial/guest/diagnostic.bin",
+      "compressed_bytes": 34,
+      "bytes": 72,
+      "offset": 41782813,
+      "method": 8,
+      "crc32": 1390743313,
+      "sha256": "e5825ec0ab7b9955db00aeae1c211edc11f9479ed7a877e7d4cba4d66b7e1453"
+    },
+    {
+      "path": "trial/guest/native-parallel.bin",
+      "compressed_bytes": 24,
+      "bytes": 96,
+      "offset": 41794222,
+      "method": 8,
+      "crc32": 1266837771,
+      "sha256": "773267de1092627266a0aaeea9ab1aa2fcaf93d52df3db8dff99286ea8422ca3"
+    },
+    {
+      "path": "trial/guest/native-runtime-admission-diagnostic.bin",
+      "compressed_bytes": 6,
+      "bytes": 72,
+      "offset": 41794323,
+      "method": 8,
+      "crc32": 264420178,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "trial/guest/native-runtime.bin",
+      "compressed_bytes": 27,
+      "bytes": 128,
+      "offset": 41794426,
+      "method": 8,
+      "crc32": 3452102296,
+      "sha256": "d1d6e7c2a8061f91b886b931ff7596ac92315be69a28172e9077845c515005d4"
+    },
+    {
+      "path": "trial/guest/report.bin",
+      "compressed_bytes": 31,
+      "bytes": 96,
+      "offset": 41800264,
+      "method": 8,
+      "crc32": 3895704463,
+      "sha256": "d2f48ac30f8a31321e710d674bfd6efb353de9f5947b9215c65d3f2e1c8e05c5"
+    },
+    {
+      "path": "trial/guest/run.json",
+      "compressed_bytes": 4025,
+      "bytes": 13313,
+      "offset": 41800469,
+      "method": 8,
+      "crc32": 2649361858,
+      "sha256": "cfe48ea982b6b137f486ea02c5a1872402552858c0410b14720d7259a89f3e99"
+    },
+    {
+      "path": "trial/guest/serial.txt",
+      "compressed_bytes": 766,
+      "bytes": 2486,
+      "offset": 41806030,
+      "method": 8,
+      "crc32": 1112124392,
+      "sha256": "dffb0b61b042a97548b82fea6cb5c8165d67dd6ce89b983f7638c9a4e0f4a386"
+    }
+  ]
+}

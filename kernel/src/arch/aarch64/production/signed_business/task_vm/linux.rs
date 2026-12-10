@@ -13,6 +13,9 @@ type LinuxError = linux_vm::Error;
 pub(in super::super) enum Outcome {
     Complete(u64),
     Pending,
+    // An explicit pre-mutation refusal. The parallel wrapper delivers this
+    // only after the original execution-stop responsibility has ended.
+    Refused(LinuxError),
 }
 
 fn errno(error: Errno) -> LinuxError {
@@ -108,11 +111,23 @@ impl Vm {
                 return Ok(Outcome::Pending);
             }
             if self.pending_unmap.is_some() || self.pending_protect.is_some() {
-                return result;
+                return if matches!(result, Ok(Outcome::Refused(_))) {
+                    Ok(Outcome::Pending)
+                } else {
+                    result
+                };
             }
-            // Complete or definite no-effects refusal. If releasing the exact
-            // stop is deferred, replay still uses the same saved call/receipt.
+            // Release the exact stop before delivering a no-effects refusal.
+            // Other errors keep their original accepted/partial-failure meaning.
+            // Deferred release still uses the same saved call and request key.
             self.mutation_resume().map_err(errno)?;
+            if matches!(result, Ok(Outcome::Refused(_)))
+                && (self.execution_stop.is_some()
+                    || self.execution.stopping_request().is_some()
+                    || self.execution.frozen_request().is_some())
+            {
+                return Ok(Outcome::Pending);
+            }
             self.pending_vm_stop = None;
             result
         }
@@ -179,7 +194,9 @@ impl Vm {
         match call {
             linux_vm::Call::Munmap { address, length }
             | linux_vm::Call::Mprotect { address, length, .. }
-                if self.jit_overlaps(address, length) => return Err(LinuxError::Access),
+                if self.jit_overlaps(address, length) => {
+                    return Ok(Outcome::Refused(LinuxError::Access));
+                }
             _ => {}
         }
         match call {

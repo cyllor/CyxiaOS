@@ -1,0 +1,49 @@
+{
+  "kind": "EXACT_ACTIONS_SDK_FAILURE_TRIAGE",
+  "run_id": 48541483721,
+  "attempt": 1,
+  "job_id": 149134455402,
+  "conclusion": "failure",
+  "source_identity_lines": [
+    "d6f050d9fe6673b893daa13d5f2d0d2976c0ef24",
+    "c3c5d95a7df3e8c757b595d85128260b53d3ec10"
+  ],
+  "failed_step": {
+    "number": 5,
+    "name": "Acquire exact SDK archives and authenticate real runtime packages"
+  },
+  "exception": "urllib.error.HTTPError: HTTP Error 503: Service Unavailable",
+  "exception_time_utc": "2026-12-10T12:03:18.5574810Z",
+  "location": "tools/chromium_cxx.py:168 SourceOrigin.open(row[\"url\"], timeout=60)",
+  "source_archive": {
+    "first_observed_archive": {
+      "bytes": 193304,
+      "sha256": "115c7ec9708418063aac53c7c2fd6f67e229238e017844fa0c4b6e5bd195edd6"
+    },
+    "git_tree": "e12e2411804d48d8d001eb5fe6fc0f08438813c3",
+    "materialized": {
+      "bytes": 910955,
+      "file_count": 85,
+      "sha256": "1412b98d90096f5323cd4efabf45dd6073111c34aa1980bbf89a012835bb98fb"
+    },
+    "name": "libunwind",
+    "revision": "9e44ea2ff4f53a60c2a3d2b6f511d7bab9ab12f0",
+    "url": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libunwind.git/+archive/9e44ea2ff4f53a60c2a3d2b6f511d7bab9ab12f0.tar.gz"
+  },
+  "identification_basis": "The archived cache contains successfully verified libcxx/libcxxabi outputs; the lock orders libunwind next, and libunwind/llvm-libc outputs are absent. The exception occurs in the sequential fetch HTTP open, before verification/cache publication.",
+  "previous_steps": "Source identity and all source composition/closure/rejection tests passed.",
+  "unexecuted_steps": [
+    "AArch64 C/C++ cross-link",
+    "actual adapter compile",
+    "remaining browser prerequisites"
+  ],
+  "artifact": {
+    "id": 16402224569,
+    "archive_bytes": 98615849,
+    "full_zip_downloaded": false,
+    "selected_small_files_only": true
+  },
+  "allowed_next_action": "One rerun of failed job 149134455402 at the same commit, with URL/hash/validators unchanged.",
+  "original_failure_preserved": true,
+  "raw_job_log_sha256": "9e07c9f188071bec9b53dbcdf6b7901d34d3d03a78544db712cbb982e4a9387a"
+}

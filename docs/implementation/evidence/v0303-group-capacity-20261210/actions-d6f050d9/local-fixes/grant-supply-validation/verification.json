@@ -1,0 +1,21 @@
+{
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "-B",
+    "-m",
+    "unittest",
+    "tests.host.test_native_owner_native_ci",
+    "tests.host.test_linux_process_fixture",
+    "tests.host.test_linux_process_native_ci",
+    "tests.host.test_native_owner_runtime_fixture"
+  ],
+  "exit_code": 0,
+  "seconds": 4.71890310299932,
+  "guest_execution": false,
+  "production_authority": false,
+  "sources": {
+    "tools/v0303_linux_process_fixture.py": "123457a805e3acb83e6d14ee7370507d4a0b25c1ac58b6b6a6d7fc07465a41ae",
+    "tools/native_owner_native_ci.py": "4e5948c9c84fb0c8f41f91a71c39d1c13c2382a3c65546579b80d3e24c760701",
+    "tests/host/test_native_owner_native_ci.py": "61bd5193d04922949fa82cf33db26e5c7d23cb7f49f1b0ba329cfce0b4a491d9"
+  }
+}

@@ -27,6 +27,7 @@ fn observe_vm(stage: u64, result: &Result<vm::linux::Outcome, LinuxError>) {
     let value = match result {
         Ok(vm::linux::Outcome::Complete(_)) => 1,
         Ok(vm::linux::Outcome::Pending) => 2,
+        Ok(vm::linux::Outcome::Refused(error)) => *error as i64 as u64,
         Err(error) => *error as i64 as u64,
     };
     DIAGNOSTIC[0].store(stage, Ordering::Relaxed);
@@ -179,6 +180,10 @@ impl Process {
                         context.regs[0] = value;
                         RunState::Runnable
                     }
+                    Ok(vm::linux::Outcome::Refused(error)) => {
+                        context.regs[0] = error as i64 as u64;
+                        RunState::Runnable
+                    }
                     result @ (Ok(vm::linux::Outcome::Pending) | Err(LinuxError::Again)) => {
                         self.pending = Some(PendingCall {
                             binding: current,
@@ -228,6 +233,7 @@ impl Process {
             }
             Err(LinuxError::Again) => return Some(RunState::Blocked),
             Ok(vm::linux::Outcome::Complete(value)) => value,
+            Ok(vm::linux::Outcome::Refused(error)) => error as i64 as u64,
             Err(error) if !pending.accepted => error as i64 as u64,
             Err(_) => {
                 // Keep accepted obligations and the saved context in custody.

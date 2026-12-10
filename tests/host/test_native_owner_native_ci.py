@@ -108,7 +108,9 @@ class NativeRunIdentityTests(unittest.TestCase):
         prepared = {"outputs": {
             "catalog/linux-process.elf": {"sha256": "linux", "bytes": 1},
             "catalog/offline-config.bin": {"sha256": "config", "bytes": 2}},
-            "workload_contract": {"case": "jit"}, "native_inputs": {"manifest_sha256": "manifest"}}
+            "workload_contract": {"case": "jit"}, "native_inputs": {"manifest_sha256": "manifest"},
+            "task_service_supply": {"case": "jit", "owned_pages": 1, "vm_pages": 4,
+                                    "grant_sha256": "grant", "signature_sha256": "signature"}}
         result = {"kind": workload.run_kind, "status": "PASS", "guest_execution": True,
                   "qemu_started": True, "production_acceptance": False, "control_plane": "off",
                   "feature": ci.FEATURE, "qemu_exit": 0, "kernel": {"sha256": "kernel"},
@@ -118,6 +120,7 @@ class NativeRunIdentityTests(unittest.TestCase):
                   "offline_config": prepared["outputs"]["catalog/offline-config.bin"],
                   "workload_contract": deepcopy(prepared["workload_contract"]),
                   "native_inputs": deepcopy(prepared["native_inputs"]),
+                  "task_service_supply": deepcopy(prepared["task_service_supply"]),
                   "transport": {"lost": 0, "corrupt": 0, "pending_bytes": 0}}
         return workload, prepared, protected, native, result
 
@@ -133,6 +136,8 @@ class NativeRunIdentityTests(unittest.TestCase):
                         {"qemu_exit": -15}, {"native_reports": {}},
                         {"kernel": {"sha256": "old"}}, {"judge_sha256": "other"},
                         {"native_inputs": {"manifest_sha256": "other"}},
+                        {"task_service_supply": {"case": "jit", "vm_pages": 10}},
+                        {"task_service_supply": None},
                         {"workload_contract": {"case": "runtime-fork"}},
                         {"transport": {"lost": 0, "corrupt": 0, "pending_bytes": 1}}):
             args = list(self.data())
@@ -650,6 +655,52 @@ class NativeProviderDynamicVerdictTests(NativeProviderVerdictTests):
     execution_model = 3
 
 
+class NativeTaskSupplySelectionTests(unittest.TestCase):
+    def test_only_two_declared_cases_change_the_default_signed_supply(self):
+        expected = {"jit": 4, "jit-tombstone": 10, "runtime-fork": 4,
+                    "runtime-fork-vm": 5, "runtime-thread": 4,
+                    "runtime-continuation": 4, "runtime-parallel": 4,
+                    "provider": 4, "provider-dynamic": 4}
+        self.assertEqual(set(expected), set(ci.CASES))
+        default = original.native_fixture.TASK_GRANT
+        self.assertEqual(struct.unpack("<IIQQHHI", default),
+                         (0x2000, 0, 7, 20_000_000, 2, 1, 4))
+        for case, pages in ((None, 4), *expected.items()):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                catalog = root / "catalog"
+                catalog.mkdir()
+                binding = sha256(b"test policy").digest() + sha256(b"test ELF").digest()
+                workload = None if case is None else ci.NativeWorkload(case)
+                supply = original.prepare_task_services(catalog, binding,
+                    lambda name, message: runtime_fixture_tests.sign_scratch_fixture(root, message),
+                    workload=workload)
+                grant = (catalog / "business-task-services.bin").read_bytes()
+                signature = (catalog / "business-task-services.sig").read_bytes()
+                self.assertEqual(grant[:28], default[:28])
+                self.assertEqual(struct.unpack_from("<HI", grant, 26), (1, pages))
+                if pages == 4:
+                    self.assertEqual(grant, default)
+                original.verify_signature(original.PUBLIC_KEY,
+                    original.TASK_SERVICES_LABEL + binding + grant, signature)
+                self.assertEqual((supply["case"], supply["owned_pages"], supply["vm_pages"],
+                                  supply["committed_page_limit"]),
+                                 ("linux-process" if case is None else case, 1, pages, pages + 1))
+                self.assertEqual(supply["grant_sha256"], sha256(grant).hexdigest())
+
+    def test_undeclared_selector_cannot_obtain_a_signed_supply(self):
+        with self.assertRaisesRegex(ValueError, "unsupported native owner trial case"):
+            ci.NativeWorkload("undeclared-case")
+        workload = ci.NativeWorkload("jit")
+        workload.case = "undeclared-case"
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+                runtime_fixture_tests, "sign_scratch_fixture") as signer:
+            with self.assertRaisesRegex(ValueError, "no declared task-service supply"):
+                original.prepare_task_services(Path(directory), bytes(64), signer, workload=workload)
+            signer.assert_not_called()
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+
 class NativeInputBindingTests(unittest.TestCase):
     case = "jit"
 
@@ -661,14 +712,21 @@ class NativeInputBindingTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.workload = ci.NativeWorkload(self.case)
         self.catalog = runtime_fixture_tests.NativeOwnerRuntimeFixtureTests().catalog(self.temporary.name, self.elf())
+        self.grant_binding = (sha256((self.catalog / "offline-config.bin").read_bytes()).digest()
+                              + sha256((self.catalog / "linux-process.elf").read_bytes()).digest())
+        task_supply = original.prepare_task_services(
+            self.catalog, self.grant_binding,
+            lambda name, message: runtime_fixture_tests.sign_scratch_fixture(
+                Path(self.temporary.name), message), workload=self.workload)
         native = self.workload.prepare_catalog(self.catalog)
         sources = (ROOT / "tools/v0303_linux_process_fixture.py", self.workload.source,
                    ROOT / "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
                    ROOT / "crates/kernel-core/src/security/network/tls_deadline.rs",
                    ROOT / "tools/v020_task_vm_fixture.py", ROOT / "tools/fixtures/v020-task-vm.S",
                    *self.workload.extra_sources)
-        self.prepared = {"feature": ci.FEATURE, "production_authority": False,
+        self.prepared = {"feature": self.workload.feature, "production_authority": False,
                          "guest_execution": False, "native_inputs": native,
+                         "task_service_supply": task_supply,
                          "source_sha256": {str(path.relative_to(ROOT)): ci.build_ci.digest(path)
                                            for path in sources},
                          "outputs": {"catalog/" + path.name: original.identity(path)
@@ -676,10 +734,25 @@ class NativeInputBindingTests(unittest.TestCase):
         self.kernel = b"synthetic container for byte linkage only" + b"".join(
             path.read_bytes() for path in sorted(self.catalog.iterdir()))
 
+    def replace_task_grant(self, grant, signature=None):
+        if signature is None:
+            signature = runtime_fixture_tests.sign_scratch_fixture(
+                Path(self.temporary.name), original.TASK_SERVICES_LABEL + self.grant_binding + grant)
+        (self.catalog / "business-task-services.bin").write_bytes(grant)
+        (self.catalog / "business-task-services.sig").write_bytes(signature)
+        changed = deepcopy(self.prepared)
+        for name in ("business-task-services.bin", "business-task-services.sig"):
+            changed["outputs"]["catalog/" + name] = original.identity(self.catalog / name)
+        changed["task_service_supply"] = original.task_service_supply(
+            self.case, grant, self.grant_binding, signature)
+        kernel = b"synthetic container for byte linkage only" + b"".join(
+            path.read_bytes() for path in sorted(self.catalog.iterdir()))
+        return changed, kernel
+
     def test_current_profile_source_and_manifest_signature_are_all_bound(self):
         self.workload.validate_inputs(self.catalog, self.prepared, self.kernel)
         for key, value in (("manifest_sha256", "other"), ("generation", 2),
-                           ("initial_role", "zygote"), ("production_authority", True)):
+                           ("initial_role", "undeclared-role"), ("production_authority", True)):
             changed = deepcopy(self.prepared)
             changed["native_inputs"][key] = value
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "receipt"):
@@ -713,6 +786,59 @@ class NativeInputBindingTests(unittest.TestCase):
         with patch.object(ci.build_ci, "checked_build", return_value={"features": sorted(old | {ci.FEATURE})}):
             self.assertIn(ci.FEATURE, ci.checked_build(Path("cargo.jsonl"), Path("target"), signed=True)["features"])
         self.assertEqual(set(ci.build_ci.REQUIRED_FEATURES), old)
+
+    def test_valid_signature_cannot_authorize_different_case_supply(self):
+        expected = self.workload.task_grant()
+        pages = struct.unpack_from("<I", expected, 28)[0]
+        mutations = [(28, "<I", value) for value in sorted({4, pages - 1, pages + 1} - {pages})]
+        mutations.extend(((26, "<H", 2), (24, "<H", 3)))
+        for offset, form, value in mutations:
+            grant = bytearray(expected)
+            struct.pack_into(form, grant, offset, value)
+            changed, kernel = self.replace_task_grant(bytes(grant))
+            with self.subTest(offset=offset, value=value), self.assertRaisesRegex(
+                    ValueError, "exact finite supply"):
+                self.workload.validate_inputs(self.catalog, changed, kernel)
+
+    def test_grant_signature_must_authenticate_the_actual_policy_and_elf(self):
+        grant = self.workload.task_grant()
+        wrong_binding_signature = runtime_fixture_tests.sign_scratch_fixture(
+            Path(self.temporary.name), original.TASK_SERVICES_LABEL + bytes(64) + grant)
+        original_signature = (self.catalog / "business-task-services.sig").read_bytes()
+        corrupted = original_signature[:-1] + bytes([original_signature[-1] ^ 1])
+        for signature in (wrong_binding_signature, corrupted):
+            changed, kernel = self.replace_task_grant(grant, signature)
+            with self.subTest(signature=sha256(signature).hexdigest()), self.assertRaises(ValueError):
+                self.workload.validate_inputs(self.catalog, changed, kernel)
+
+    def test_task_supply_declaration_cannot_replace_signed_bytes(self):
+        for key, value in (("case", "undeclared-case"), ("owned_pages", 2),
+                           ("vm_pages", 2048), ("committed_page_limit", 2049),
+                           ("grant_sha256", "other"), ("signature_sha256", "other"),
+                           ("signed_message_sha256", "other")):
+            changed = deepcopy(self.prepared)
+            changed["task_service_supply"][key] = value
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "supply receipt"):
+                self.workload.validate_inputs(self.catalog, changed, self.kernel)
+        changed = deepcopy(self.prepared)
+        del changed["task_service_supply"]
+        with self.assertRaisesRegex(ValueError, "supply receipt"):
+            self.workload.validate_inputs(self.catalog, changed, self.kernel)
+
+    def test_kernel_cannot_omit_the_selected_grant_signature(self):
+        kernel = b"synthetic container for byte linkage only" + b"".join(
+            path.read_bytes() for path in sorted(self.catalog.iterdir())
+            if path.name != "business-task-services.sig")
+        with self.assertRaisesRegex(ValueError, "exact task-service grant and signature"):
+            self.workload.validate_inputs(self.catalog, self.prepared, kernel)
+
+
+class NativeTombstoneInputBindingTests(NativeInputBindingTests):
+    case = "jit-tombstone"
+
+
+class NativeForkVmInputBindingTests(NativeInputBindingTests):
+    case = "runtime-fork-vm"
 
 
 class NativeProviderInputBindingTests(NativeInputBindingTests):

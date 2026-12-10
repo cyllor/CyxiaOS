@@ -231,6 +231,7 @@ impl Group {
         };
         match self.vm.linux_vm(self.owner,deadline_ns,key,call) {
             Ok(vm::linux::Outcome::Pending)=>Ok(true),
+            Ok(vm::linux::Outcome::Refused(error))=>Err((false,error as i64)),
             Ok(vm::linux::Outcome::Complete(address))=>{
                 // Linux unmap/protect return 0; the source-port Memory receipt
                 // binds the exact completed range address, not Linux's scalar.

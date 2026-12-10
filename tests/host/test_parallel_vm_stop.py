@@ -51,6 +51,79 @@ CASES = r'''
         }
 
         #[test]
+        fn parallel_vm_stop_jit_refusal_waits_for_return_and_preserves_rx_mapping() {
+            for unmap in [false, true] {
+                let (mut v, address, ticket) = jit_page();
+                jit_ticket(&mut v, 123, jit_request(3, jit::Command::EndWrite, ticket, 0, 0));
+                let leaf = v.tables.read_leaf(0).unwrap();
+                let used = v.used;
+                let frame = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+                parallel_peer_enter(&mut v);
+                let call = if unmap { linux_vm::Call::Munmap { address, length: PAGE as u64 } }
+                    else { linux_vm::Call::Mprotect { address, length: PAGE as u64,
+                        protection: Protection::ReadWrite } };
+                assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+                let stop = v.execution_stop.unwrap();
+                assert_eq!(v.linux_vm(SPACE, 123, 3, call), Err(linux_vm::Error::Again));
+                assert_eq!(v.execution_stop, Some(stop));
+                assert_eq!(v.pending_vm_stop, Some((2, call)));
+                assert_eq!(v.tables.read_leaf(0).unwrap(), leaf);
+                parallel_peer_return(&mut v);
+                assert_eq!(v.linux_vm(SPACE, 123, 2, call),
+                    Ok(linux::Outcome::Refused(linux_vm::Error::Access)));
+                assert!(!v.linux_request_retained(2));
+                assert!(v.execution_stop.is_none());
+                assert!(v.execution.stopping_request().is_none());
+                assert!(v.execution.frozen_request().is_none());
+                assert_eq!(v.used, used);
+                assert_eq!(v.tables.read_leaf(0).unwrap(), leaf);
+                let mapping = v.states.get(0, 0).unwrap().mapping.unwrap();
+                assert!(mapping.execute && !mapping.write);
+                assert_eq!(mapping.frame.handle, frame);
+                v.observe_enter(2, 7).unwrap();
+                v.observe_stopped(2, 7).unwrap();
+                stop_requests::simulated_complete_user_return(v.owner_binding, 7);
+            }
+        }
+
+        #[test]
+        fn parallel_vm_partial_protect_error_keeps_receipt_and_true_permissions() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            v.budget = VmBudget::new(SPACE.actor, VmLimits {
+                virtual_pages: v.region.pages(), committed_pages: SPARSE_PAGE_SLOTS as u64 + MAX_PAGES as u64,
+                page_table_pages: 123, metadata_bytes: VM_METADATA_LIMIT_BYTES,
+            }).unwrap();
+            v.quota = SPARSE_PAGE_SLOTS;
+            let pages = MAX_PAGES * 2;
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, pages as u64, Protection::ReadWrite, false)));
+            for page in 0..pages {
+                assert!(v.fault(SPACE, &current_fault(&v, address + page as u64 * PAGE as u64, true)),
+                    "failed sparse page {page}");
+            }
+            let call = linux_vm::Call::Mprotect { address, length: pages as u64 * PAGE as u64,
+                protection: Protection::Read };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert!(v.pending_protect.unwrap().batch_complete);
+            EFFECTS.with(|e| e.borrow_mut().metadata_error = Some(Errno::NoMemory));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Err(linux_vm::Error::NoMemory));
+            assert!(v.pending_protect.is_none());
+            assert!(v.execution_stop.is_none());
+            assert!(v.execution.frozen_request().is_none());
+            assert!(!v.linux_request_retained(2));
+            assert_eq!(v.receipts[v.used - 1].unwrap().error, Some(Errno::NoMemory));
+            for page in 0..pages {
+                let expected = if page < MAX_PAGES { Protection::Read } else { Protection::ReadWrite };
+                assert_eq!(v.permissions[0].unwrap().at(page as u64), Some(expected));
+                let mapping = v.states.get(0, page as u64).unwrap().mapping.unwrap();
+                assert_eq!((mapping.present, mapping.write), (expected.readable(), expected.writable()));
+            }
+            EFFECTS.with(|e| e.borrow_mut().metadata_error = None);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Err(linux_vm::Error::NoMemory));
+            LEDGER.with(|l| assert!(l.borrow().pins.is_empty()));
+        }
+
+        #[test]
         fn parallel_vm_stop_definite_refusal_releases_only_its_completed_stop() {
             let mut v = vm();
             parallel_peer_enter(&mut v);
@@ -176,6 +249,13 @@ class ParallelVmStopTests(unittest.TestCase):
     def test_actual_vm_dispatch_retains_stop_and_original_request(self):
         result = execute(source(), "parallel-vm-stop", filters=("parallel_vm_stop_",),
             features=("v0303-browser-vm-trial", "v0303-native-owner-trial", "v0303-group-parallel-trial"),
+            extra_inputs=(Path(__file__), Path(__file__).with_name("test_native_jit_owner.py")))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_actual_partial_protect_receipt_is_not_a_no_effects_refusal(self):
+        result = execute(source(), "parallel-vm-partial-protect", filters=("parallel_vm_partial_",),
+            features=("v0303-browser-vm-trial", "v0303-browser-capacity-trial",
+                      "v0303-native-owner-trial", "v0303-group-parallel-trial"),
             extra_inputs=(Path(__file__), Path(__file__).with_name("test_native_jit_owner.py")))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

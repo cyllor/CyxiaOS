@@ -19,6 +19,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from time import sleep
+from urllib.error import HTTPError
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, build_opener
 
@@ -34,6 +36,7 @@ else:
 DEFAULT_LOCK = sdk.ROOT / "ports/chromium/cxx_sources.lock.json"
 MAX_SOURCE_ARCHIVE_BYTES = 64 * 1024 * 1024
 SOURCE_IDENTITY = "FIXED_GIT_TREE_AND_MATERIALIZED_SHA256"
+SOURCE_OPEN_ATTEMPTS = 3
 
 
 def git_object(kind, raw):
@@ -125,6 +128,21 @@ class SourceOrigin(HTTPRedirectHandler):
         return super().redirect_request(request, fp, code, message, headers, url)
 
 
+def open_source(url):
+    """Retry only an unavailable HTTP origin, before accepting response bytes."""
+    opener = build_opener(SourceOrigin())
+    for attempt in range(1, SOURCE_OPEN_ATTEMPTS + 1):
+        try:
+            return opener.open(url, timeout=60), attempt
+        except HTTPError as error:
+            retry = error.code in (502, 503, 504) and attempt < SOURCE_OPEN_ATTEMPTS
+            error.close()
+            if not retry:
+                raise
+            sleep(1 << (attempt - 1))
+    raise sdk.SdkError("C++ source origin retry bound exhausted")
+
+
 def verify_source_tree(root, row, tree=None):
     """Source identity is independent of Gitiles' generated tar metadata."""
     root = sdk.plain(root)
@@ -162,19 +180,23 @@ def fetch(cache, lock_path=DEFAULT_LOCK):
         output = cache / (row["name"] + ".tar.gz")
         if output.exists():
             archives[row["name"]] = verify_source_archive(output, row)
+            archives[row["name"]]["transport_attempts"] = 0
             continue
         fd, tmp = tempfile.mkstemp(prefix="cxx-source-", dir=cache)
         try:
-            with os.fdopen(fd, "wb") as destination, build_opener(SourceOrigin()).open(row["url"], timeout=60) as response:
-                sdk.require(response.status == 200, "C++ source download failed")
-                size = 0
-                while chunk := response.read(1024 * 1024):
-                    size += len(chunk)
-                    sdk.require(size <= MAX_SOURCE_ARCHIVE_BYTES, "C++ archive exceeds fixed transport bound")
-                    destination.write(chunk)
+            with os.fdopen(fd, "wb") as destination:
+                response, attempts = open_source(row["url"])
+                with response:
+                    sdk.require(response.status == 200, "C++ source download failed")
+                    size = 0
+                    while chunk := response.read(1024 * 1024):
+                        size += len(chunk)
+                        sdk.require(size <= MAX_SOURCE_ARCHIVE_BYTES, "C++ archive exceeds fixed transport bound")
+                        destination.write(chunk)
             # Publish no cache entry until both independent fixed source
             # identities pass, even when the HTTP origin/revision is correct.
             archives[row["name"]] = verify_source_archive(tmp, row)
+            archives[row["name"]]["transport_attempts"] = attempts
             os.replace(tmp, output)
         finally:
             Path(tmp).unlink(missing_ok=True)

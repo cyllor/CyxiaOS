@@ -1,0 +1,57 @@
+{
+  "kind": "HOST_ACTUAL_LINUX_PROCESS_OWNER_WITH_SCRIPTED_VM",
+  "production_process_methods": true,
+  "production_registration_and_abi_decoder": true,
+  "production_context_layout": true,
+  "qualified_package_token_is_fixture": true,
+  "signature_verification_executed": false,
+  "actual_vm_reclamation_executed": false,
+  "actual_scheduler_executed": false,
+  "actual_stop_root_capture_executed": false,
+  "guest_execution": false,
+  "formal_model_check": false,
+  "negative_control": true,
+  "input_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": "80dfc5b6df2d328b9d8daa4bf3abf3b969cf5b4331903700edd79ec4ae5730a2",
+    "crates/kernel-core/src/security/linux_process.rs": "d98cff3e12c6676590f16b12f25e0b28c211e061e2b196b0209b2560f61fab90",
+    "crates/kernel-core/src/security/syscall_binding.rs": "4a2c4003e6f51e610f671d56cc2b69313184bd2c2bf2e33406c8eb1650208a0e",
+    "crates/kernel-core/src/security/linux_vm.rs": "b7675730194f54384eb8e8483552b94a344bf06ecb2d9f68b05c3254faff0e1e",
+    "crates/kernel-core/src/security/startup_catalog_v0199/linux_process.rs": "2c48101e0595b2ba67250318bbf708545c803b4f280efe84f65d26bb79ce24b1",
+    "crates/arch-aarch64/src/user.rs": "2c06af2f3d2f36c45ca1b830e73be802dd54a48114e551772b74fc8e659ee2ef",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/linux.rs": "9b9a6448604f6e1dfcb8cb3039b77cb6662d6ad8d31ebf19e33a261c3ccbdf90",
+    "crates/kernel-core/src/security/mod.rs": "4e178a217e503a3573ed3663921b0c30932b9615744be4d9a31d9b392850ba82",
+    "crates/kernel-core/src/control_plane/mod.rs": "4c67246f94a019fe63a1fc26409568adb4add82c3497d21f6ce04f59d87bbcee",
+    "tests/host/linux_process_owner_harness.rs.in": "4382ff7a0798ab10418577fb5bf44fa6c7365e7ab6396d62060013169734280b",
+    "tests/host/test_linux_process_owner.py": "26364966e21f3f2ccfad90f6ea4a73d0df54ca92bfdb049d84391431e43f2807",
+    "tools/doctor.py": "b5fd4d96dda1fa96a1eaeee506748165f12b1a775a510c181c353f1688bc55fe"
+  },
+  "harness_sha256": "4efb2f054101b3d14233335423ea26b0618fa2bddcfbe8f0dd54810cb73b7ef9",
+  "rustc_vV": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.95.0\nLLVM version: 22.1.2\n",
+  "rustc_vV_exit": 0,
+  "compile_command": [
+    "/workspace/scratch/9091a09814a8/toolchain/bin/rustc",
+    "--edition=2024",
+    "--cfg",
+    "feature=\"v0303-linux-process-trial\"",
+    "--test",
+    "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-lost-context/harness.rs",
+    "-o",
+    "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-lost-context/harness"
+  ],
+  "compile_exit": 0,
+  "run_command": [
+    "/workspace/scratch/a1c55827eee0/capacity-validation/parallel-vm-refusal-evidence/negative-lost-context/harness",
+    "--test-threads=1",
+    "--exact",
+    "owner::linux_process::tests::pending_moves_full_context_and_refuses_a_later_syscall"
+  ],
+  "run_exit": 101,
+  "binary_sha256": "d3cb974401be9c1369cfd6806668c70f61af9639bdc735621c7d1edbbe18b1e8",
+  "binary_size_bytes": 7105520,
+  "binary_archived": false,
+  "raw_log_archived": true,
+  "log_sha256": {
+    "compile.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "run.log": "9748c5b0903cb8a8a11818758ee8bfa357c56a5a6bce4286ec5b61705481f7a6"
+  }
+}

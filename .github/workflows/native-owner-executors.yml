@@ -146,7 +146,7 @@ jobs:
             python3 -B -m unittest -v tests.host.test_native_jit_owner \
               tests.host.test_native_jit_tombstone tests.host.test_native_jit_tombstone_ci \
               tests.host.test_native_jit_stop_custody tests.host.test_parallel_vm_stop \
-              tests.host.test_parallel_fault_linux_custody \
+              tests.host.test_parallel_fault_linux_custody tests.host.test_parallel_vm_refusal \
               tests.host.test_process_vm_owner tests.host.test_linux_process_owner \
               tests.host.test_native_owner_runtime_fixture tests.host.test_chromium_native_owner \
               tests.host.test_linux_process_fixture tests.host.test_linux_process_native_ci \
@@ -157,6 +157,7 @@ jobs:
               tests.host.test_native_owner_runtime_lifecycle tests.host.test_native_owner_pipe_continuation \
               tests.host.test_native_owner_admission tests.host.test_native_owner_admission_state \
               tests.host.test_native_owner_launch_custody tests.host.test_native_owner_fork_staging \
+              tests.host.test_native_owner_fork_budget \
             2>&1 | tee artifacts/native-owner-host/native-methods.log
       - name: Preserve exact formatting changes after compilation
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}

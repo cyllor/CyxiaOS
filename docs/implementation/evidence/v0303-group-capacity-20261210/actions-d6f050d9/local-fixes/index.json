@@ -1,0 +1,640 @@
+{
+  "schema_version": 1,
+  "kind": "LOCAL_FIXES_AFTER_D6F050D9",
+  "historical_source_commit": "d6f050d9fe6673b893daa13d5f2d0d2976c0ef24",
+  "local_parent": "caca78a745f4001e3400cab3665127333062ce84",
+  "source_freeze_manifest": "final-frozen-v9.json",
+  "qualification": "Separate host component checks and one AArch64 compile/link measurement. The measurement reused the original runtime-thread 1/4 catalog and did not execute the new fork 1/5 or tombstone 1/10 supplies. Native Actions and normal Chromium are not qualified by these files.",
+  "files": [
+    {
+      "path": "parallel-vm-refusal-files.json",
+      "original_path": "parallel-vm-refusal-files.json",
+      "original_bytes": 1361,
+      "original_sha256": "df72acab46de5f766c83a8c25de409c848bf04fd13f59bf3ab140bce1d48e164",
+      "stored_bytes": 1361,
+      "stored_sha256": "df72acab46de5f766c83a8c25de409c848bf04fd13f59bf3ab140bce1d48e164",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-test-receipt.json",
+      "original_path": "parallel-vm-refusal-test-receipt.json",
+      "original_bytes": 21134,
+      "original_sha256": "c89dfe1278372b1d0e98b9af1b1f43b3b43077de64976218200073ba6c60c39a",
+      "stored_bytes": 21134,
+      "stored_sha256": "c89dfe1278372b1d0e98b9af1b1f43b3b43077de64976218200073ba6c60c39a",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-tests.log.gz",
+      "original_path": "parallel-vm-refusal-tests.log",
+      "original_bytes": 4511,
+      "original_sha256": "f34772147388de598f478a946458f241e742a82a30921265d8023515a533f49d",
+      "stored_bytes": 1205,
+      "stored_sha256": "6a9b2b7ebf3e36e15679a36ef029c749d5decbe5ae5d90fa2ad8c5495114a74f",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-tombstone-tests.log.gz",
+      "original_path": "parallel-vm-refusal-tombstone-tests.log",
+      "original_bytes": 265,
+      "original_sha256": "90e473ff3c698b8234c1b79756bf1fe51c36dff2d80ee5b76e929e0698105421",
+      "stored_bytes": 141,
+      "stored_sha256": "73cfec968c629e5812b67eaa55d2c5bfe41b7873c4cd232f459a6790dbf45bcb",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "fork-budget-host.log.gz",
+      "original_path": "fork-budget-host.log",
+      "original_bytes": 479,
+      "original_sha256": "04ce60e607635501040811ac53018f2cb95ded92adc468be124cc3f3cf7f7c2b",
+      "stored_bytes": 258,
+      "stored_sha256": "a7612768f4b93f94b38b7794bdfd929420267f2f66855ebc8e1359d235efd4d9",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "fork-budget-rust.log.gz",
+      "original_path": "fork-budget-rust.log",
+      "original_bytes": 3324,
+      "original_sha256": "3437dbfa8fe03e8bff31dd085c83136c122e8857646838adfc239295dd60ab74",
+      "stored_bytes": 721,
+      "stored_sha256": "441fbf6a6dd93dbf9cc4fb2074308f571199b37d4f1031cc00494067c67d42fd",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "fork-budget-verification.json",
+      "original_path": "fork-budget-verification.json",
+      "original_bytes": 4508,
+      "original_sha256": "801ce1d77e12a4c1b0393da69d3f96708ddab0040d97856246c34ad6d546ea3f",
+      "stored_bytes": 4508,
+      "stored_sha256": "801ce1d77e12a4c1b0393da69d3f96708ddab0040d97856246c34ad6d546ea3f",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "final-fix3-format-check.json",
+      "original_path": "final-fix3-format-check.json",
+      "original_bytes": 543,
+      "original_sha256": "2abdb72f8e5a5453f9bd1bb64e0da8cdde6b31b69e188bee81bae88f0f41445f",
+      "stored_bytes": 543,
+      "stored_sha256": "2abdb72f8e5a5453f9bd1bb64e0da8cdde6b31b69e188bee81bae88f0f41445f",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "final-rebinding-v9.json",
+      "original_path": "final-rebinding-v9.json",
+      "original_bytes": 2577,
+      "original_sha256": "e01a011c7ae95ccff123e6a75babcd6ac52f747c12cedfb66fdd6b7113121fc1",
+      "stored_bytes": 2577,
+      "stored_sha256": "e01a011c7ae95ccff123e6a75babcd6ac52f747c12cedfb66fdd6b7113121fc1",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "final-frozen-v9.json",
+      "original_path": "final-frozen-v9.json",
+      "original_bytes": 3131,
+      "original_sha256": "5651947cdfa06e02b680ba173bd807981c858085cd98c94e9da8a32e231dffe4",
+      "stored_bytes": 3131,
+      "stored_sha256": "5651947cdfa06e02b680ba173bd807981c858085cd98c94e9da8a32e231dffe4",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "chromium-final-v9-tests.log.gz",
+      "original_path": "chromium-final-v9-tests.log",
+      "original_bytes": 774,
+      "original_sha256": "2face3bc78072e1fbe3840442b8d072d255ecec1803e10b972dc3f8caab8b4c8",
+      "stored_bytes": 271,
+      "stored_sha256": "dd916e3deb6b45b61b60ac8df3429871b96373f4d950bde1c550e77d38f18ecc",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "final-layout-v9-inputs.json",
+      "original_path": "final-layout-v9-inputs.json",
+      "original_bytes": 14570,
+      "original_sha256": "97631729d3ffc0565021a53742030080a654393d469a183d1833f85ac412bf36",
+      "stored_bytes": 14570,
+      "stored_sha256": "97631729d3ffc0565021a53742030080a654393d469a183d1833f85ac412bf36",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "final-layout-v9.json",
+      "original_path": "final-layout-v9.json",
+      "original_bytes": 34244,
+      "original_sha256": "35cbe2453262fb86cbf0adb8ae8e5279df5e805cedbd3147d924830b2e30df93",
+      "stored_bytes": 34244,
+      "stored_sha256": "35cbe2453262fb86cbf0adb8ae8e5279df5e805cedbd3147d924830b2e30df93",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "final-startup-stack-v9.json",
+      "original_path": "final-startup-stack-v9.json",
+      "original_bytes": 5949,
+      "original_sha256": "a4d055a850e97aea738556453f09c8533eac6cdcef037896af5b1f251ba79a02",
+      "stored_bytes": 5949,
+      "stored_sha256": "a4d055a850e97aea738556453f09c8533eac6cdcef037896af5b1f251ba79a02",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "final-combined-build-v9.log.gz",
+      "original_path": "final-combined-build-v9.log",
+      "original_bytes": 11105,
+      "original_sha256": "ed612036a8e4253adeb9d1b5570bc31406b9cba9785d84532562f7c068702e24",
+      "stored_bytes": 2564,
+      "stored_sha256": "138674e48e81dbd049d6683786d326c36aeee95845129bfa32e6290b6ac07fbd",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "final-v9-artifact-index.json",
+      "original_path": "final-v9-artifact-index.json",
+      "original_bytes": 11784,
+      "original_sha256": "b59c2040d1d17b4cb8b1c55c60218639630e0f759d9e3362e60b4f9742491e83",
+      "stored_bytes": 11784,
+      "stored_sha256": "b59c2040d1d17b4cb8b1c55c60218639630e0f759d9e3362e60b4f9742491e83",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/actual/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/actual/compile.log",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/actual/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/actual/harness.rs",
+      "original_bytes": 76905,
+      "original_sha256": "9b1454f041d884389200be8181ec2933154c5f158f22ef759ab7bc371046d422",
+      "stored_bytes": 18034,
+      "stored_sha256": "190369a8d77cf1d887b9b23061b801342ef5971cd5e5afa27589f0597734f82c",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/actual/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/actual/receipt.json",
+      "original_bytes": 3285,
+      "original_sha256": "120d0121df44d68f83649d57af5c2c053acdd08edbd348eb03878907c5cc97fa",
+      "stored_bytes": 3285,
+      "stored_sha256": "120d0121df44d68f83649d57af5c2c053acdd08edbd348eb03878907c5cc97fa",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/actual/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/actual/run.log",
+      "original_bytes": 1379,
+      "original_sha256": "8b7e7592e290c004d909ee3f53cc0e659d9cd6cd420c1a96b552f7f5073d34df",
+      "stored_bytes": 513,
+      "stored_sha256": "62a7d4431416ddda10e7562d226c2b0a9d0f2dac59c885102462183f20583e42",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/jit-owner/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/jit-owner/compile.log",
+      "original_bytes": 4202,
+      "original_sha256": "7ecb410cbec2010f65dee9656d5404bbdaf03a9d42788bc811a9dbb8691bb72d",
+      "stored_bytes": 911,
+      "stored_sha256": "9179185e604e868998361bd401a7195b6b9abd308a556ed1d465a8f3a286b9fe",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/jit-owner/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/jit-owner/harness.rs",
+      "original_bytes": 330027,
+      "original_sha256": "4b66178a8898b716df218dbb20632860e3a05a8729c9d4be5e18198d4460ece6",
+      "stored_bytes": 60777,
+      "stored_sha256": "77a6fd1d9bc742a93c28194e3a322bbb599b0e4e198f21dc57cbb0e16623a90b",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/jit-owner/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/jit-owner/receipt.json",
+      "original_bytes": 5309,
+      "original_sha256": "ff917dfffe5841522cf5d782301a0c48df12929dadbfc33a2020019b061de03c",
+      "stored_bytes": 5309,
+      "stored_sha256": "ff917dfffe5841522cf5d782301a0c48df12929dadbfc33a2020019b061de03c",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/jit-owner/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/jit-owner/run.log",
+      "original_bytes": 1603,
+      "original_sha256": "6de712b38ccbe25835b952a7fba50a89d96e106f19fed0fd33d91f7da25a91f4",
+      "stored_bytes": 518,
+      "stored_sha256": "6cf2fd58d118fa86383141e1c28420ba2d12304cc8e79dff64ef92c23de4c633",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/jit-tombstone/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/jit-tombstone/compile.log",
+      "original_bytes": 4242,
+      "original_sha256": "b407f54ac7b3fca01142afade999e2f2caa54565d24bdf12196d0c2f90114b26",
+      "stored_bytes": 914,
+      "stored_sha256": "7480681cfb86ddc7c353723afdba588e131d6108e507c546662af11662c937f7",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/jit-tombstone/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/jit-tombstone/harness.rs",
+      "original_bytes": 347281,
+      "original_sha256": "bf227e27815046347b6acdf46ed0e3524639e3bd918e6bef0757ad69c2309f41",
+      "stored_bytes": 62823,
+      "stored_sha256": "667b875dc6b501417f46d548a776621671b3d1c1cef786693cab02acbb540834",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/jit-tombstone/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/jit-tombstone/receipt.json",
+      "original_bytes": 5516,
+      "original_sha256": "2ff63ce33cf107d4bc0a00529dc363d4d9e7b2a68b12ab5f2c42a61178369371",
+      "stored_bytes": 5516,
+      "stored_sha256": "2ff63ce33cf107d4bc0a00529dc363d4d9e7b2a68b12ab5f2c42a61178369371",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/jit-tombstone/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/jit-tombstone/run.log",
+      "original_bytes": 1065,
+      "original_sha256": "6dc8df390ab101a6d9f89aaf6b43d09c6791045ba1872647faf6f7a196a903dc",
+      "stored_bytes": 416,
+      "stored_sha256": "c1f69cbdc8eeb0519954826e147d9773ee1f6831c24f2a19eca0f7a9c2b816dd",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/jit-tombstone-before-typed-expectation/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/jit-tombstone-before-typed-expectation/compile.log",
+      "original_bytes": 4242,
+      "original_sha256": "b407f54ac7b3fca01142afade999e2f2caa54565d24bdf12196d0c2f90114b26",
+      "stored_bytes": 914,
+      "stored_sha256": "7480681cfb86ddc7c353723afdba588e131d6108e507c546662af11662c937f7",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/jit-tombstone-before-typed-expectation/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/jit-tombstone-before-typed-expectation/harness.rs",
+      "original_bytes": 347241,
+      "original_sha256": "08fc0c16fc0a704721be1a6c7bc0c3c29986a813fc295b464f4330e5577e2b1c",
+      "stored_bytes": 62824,
+      "stored_sha256": "ea6a3efd8719000c45488bfd15285bb02e5247d0695228eb86210763c0b61dc2",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/jit-tombstone-before-typed-expectation/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/jit-tombstone-before-typed-expectation/receipt.json",
+      "original_bytes": 5518,
+      "original_sha256": "573574a5139c719eeeaa3761c85313751e6ce88c4352e1304436a760791a612e",
+      "stored_bytes": 5518,
+      "stored_sha256": "573574a5139c719eeeaa3761c85313751e6ce88c4352e1304436a760791a612e",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/jit-tombstone-before-typed-expectation/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/jit-tombstone-before-typed-expectation/run.log",
+      "original_bytes": 1689,
+      "original_sha256": "5f38044ded3a1cab1405a0a434790180707cdacafe3a11e55e689b1ede43ab68",
+      "stored_bytes": 673,
+      "stored_sha256": "2b865e9379f462b03710d36aa703e7412c9cfae4948595cc5c1a38b3a744d344",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/negative-accepted-errno/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/negative-accepted-errno/compile.log",
+      "original_bytes": 938,
+      "original_sha256": "e7f3fcc60637e2352a76262fd0a760c94afd663b07bb5f07ca93e6f8a18a500f",
+      "stored_bytes": 402,
+      "stored_sha256": "9a4bb6ad7ffdd4958b09f35556acbdcf7ed967aa9014a38b43f364b250c1b032",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/negative-accepted-errno/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/negative-accepted-errno/harness.rs",
+      "original_bytes": 76884,
+      "original_sha256": "01e1f51a62bc99cb14705af1756a5d06eef00b5d778163dac3418b64cbbc7bb8",
+      "stored_bytes": 18029,
+      "stored_sha256": "4c16adaf57d69b3dfd9956056ecc022d3e367514fbce8c65d759dd8084eda0b5",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/negative-accepted-errno/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/negative-accepted-errno/receipt.json",
+      "original_bytes": 3448,
+      "original_sha256": "9e4f2bf13558d6aa37d000c6517610fe0d550638efa814bea69de8fcd395142b",
+      "stored_bytes": 3448,
+      "stored_sha256": "9e4f2bf13558d6aa37d000c6517610fe0d550638efa814bea69de8fcd395142b",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/negative-accepted-errno/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/negative-accepted-errno/run.log",
+      "original_bytes": 904,
+      "original_sha256": "41b6a3cfd0565f621b1393046219f036bb70b52944cdf91bb0360242b4d7c888",
+      "stored_bytes": 455,
+      "stored_sha256": "de5dfead0c6cdcc292babfafc54da136326699ec3b52f1afe9ac148379d45f0c",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/negative-lost-context/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/negative-lost-context/compile.log",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/negative-lost-context/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/negative-lost-context/harness.rs",
+      "original_bytes": 76876,
+      "original_sha256": "4efb2f054101b3d14233335423ea26b0618fa2bddcfbe8f0dd54810cb73b7ef9",
+      "stored_bytes": 18021,
+      "stored_sha256": "d5ab51f893a2f742dd95405b0e225cd2ad4ca4027190d29be5c24b8a216e2ddc",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/negative-lost-context/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/negative-lost-context/receipt.json",
+      "original_bytes": 3437,
+      "original_sha256": "87594c5cae33cdd9ed138057d141d17396728a5520e950bd59d5fe10ad2bde8d",
+      "stored_bytes": 3437,
+      "stored_sha256": "87594c5cae33cdd9ed138057d141d17396728a5520e950bd59d5fe10ad2bde8d",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/negative-lost-context/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/negative-lost-context/run.log",
+      "original_bytes": 3209,
+      "original_sha256": "9748c5b0903cb8a8a11818758ee8bfa357c56a5a6bce4286ec5b61705481f7a6",
+      "stored_bytes": 796,
+      "stored_sha256": "2a0851290a1991223540d8eda7d9f5cd65f8406742cd4ff29442afd183b876d5",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/negative-new-key/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/negative-new-key/compile.log",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 20,
+      "stored_sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/negative-new-key/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/negative-new-key/harness.rs",
+      "original_bytes": 76921,
+      "original_sha256": "357d3aff35d78ca4de3533a55868943fb7fa77b06d0f74e8257f216fb085cf3a",
+      "stored_bytes": 18040,
+      "stored_sha256": "eca65c7aa1be85eb73a655fe8b6298a4bff2a7433541497467a885cd02337c74",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/negative-new-key/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/negative-new-key/receipt.json",
+      "original_bytes": 3430,
+      "original_sha256": "eaac14681464df41679497738a2fcbaa9aa84ad2b76d400ca3524764722c7122",
+      "stored_bytes": 3430,
+      "stored_sha256": "eaac14681464df41679497738a2fcbaa9aa84ad2b76d400ca3524764722c7122",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/negative-new-key/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/negative-new-key/run.log",
+      "original_bytes": 870,
+      "original_sha256": "21d5ce888d0d8746f46e7b9951ef43c0e302f4dc9f3592c1b5b2c8b8020f0033",
+      "stored_bytes": 436,
+      "stored_sha256": "0fad83c464ba0e51f2188cf4ae0b10fdc4df47ca0af43165c93ea42db36aa1c8",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal/compile.log",
+      "original_bytes": 758,
+      "original_sha256": "d3133384c44c4e7e96303324795a133c0f8532de189803a539f9872dca514b22",
+      "stored_bytes": 330,
+      "stored_sha256": "181c2778090d24498cd1ac489614b476c5f414302eea95e710223ca4c9a58641",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal/harness.rs",
+      "original_bytes": 79952,
+      "original_sha256": "97d4bee6ee28ff5bacd367bc36f14263ecfbd93d55b13b86a38847740ac2f0b2",
+      "stored_bytes": 18963,
+      "stored_sha256": "ceb0e8d70c68692509e6ebfc352e063f7c36d382f964745f598ec4274ccb424e",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal/receipt.json",
+      "original_bytes": 4005,
+      "original_sha256": "499c0cd49281a678d536f6cc98e1b0e1785bb9436281bbafb43499154fec7325",
+      "stored_bytes": 4005,
+      "stored_sha256": "499c0cd49281a678d536f6cc98e1b0e1785bb9436281bbafb43499154fec7325",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal/run.log",
+      "original_bytes": 896,
+      "original_sha256": "f67b56bf5d5b4afb70aa3721e8ce20116ebe2a3fbf4276599ea0ced61ef4508a",
+      "stored_bytes": 342,
+      "stored_sha256": "4faf14f112acfb9034c79efbb624d87c5699188d8aed49f30a05a78523e4f675",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/compile.log",
+      "original_bytes": 1750,
+      "original_sha256": "2a7693fd20badce4fda98429c2e658f31d06ea4772ceb9121e8cca0c3bd3500d",
+      "stored_bytes": 549,
+      "stored_sha256": "10d6e2f5a27456ebd801e74107b053323fc26a77181e842dd691f2c1d67c2cfb",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/harness.rs",
+      "original_bytes": 79931,
+      "original_sha256": "75d0b64d14055ae55eb28ddf4f13df2173a9c52343f3947b76d506c5bfc79366",
+      "stored_bytes": 18958,
+      "stored_sha256": "d2eeae9e060acbecba1d8674fd85fcc5eb0effd7ebec2631a05fea1e10cb6b81",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/receipt.json",
+      "original_bytes": 4204,
+      "original_sha256": "fe69d14e940466c590d76185a757fdbb9b73793b95bf01d6ea2a5fafb1816819",
+      "stored_bytes": 4204,
+      "stored_sha256": "fe69d14e940466c590d76185a757fdbb9b73793b95bf01d6ea2a5fafb1816819",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal-negative-accepted-error/run.log",
+      "original_bytes": 973,
+      "original_sha256": "03536b33c1f23b1b12e81c796b2358092ce2654a88d514b76f8af979d952326e",
+      "stored_bytes": 458,
+      "stored_sha256": "8dc113a391f3cdf113ad7471e1d503f40bfd811ac664f8d30b93399d55deb34e",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/compile.log",
+      "original_bytes": 796,
+      "original_sha256": "d479fb6776ac385a0167c400715bd20b63f65db83595fc21d5ebb1f51756fbd1",
+      "stored_bytes": 341,
+      "stored_sha256": "deae1bfaf0072980519f21239f4c43702c08c1c8770377794167d14768195859",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/harness.rs",
+      "original_bytes": 79977,
+      "original_sha256": "e1185e0ee92b76a81febc14610d87cbe53498fbbf505927ae186b0f6da383460",
+      "stored_bytes": 18975,
+      "stored_sha256": "9bfa95f0d1624d550f6873f7408cc216fa2e13a4c55a8e0985be0c89d5d0c0dc",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/receipt.json",
+      "original_bytes": 4184,
+      "original_sha256": "3b4ba15b16d56b8b9152088d0fb8b957a44d2123a0b46ef64cc2d18d5f29c312",
+      "stored_bytes": 4184,
+      "stored_sha256": "3b4ba15b16d56b8b9152088d0fb8b957a44d2123a0b46ef64cc2d18d5f29c312",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal-negative-old-error/run.log",
+      "original_bytes": 964,
+      "original_sha256": "92b921c143ff62cf599d3b9a0c124a3f27aff183dd72f4870a476db0fc33843a",
+      "stored_bytes": 471,
+      "stored_sha256": "a2bab04872a2de3047948f4993086667e9e48f7d6dbfd059c3c34260ad6b6cec",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/compile.log",
+      "original_bytes": 808,
+      "original_sha256": "b0dd2624ffc0daafe53a901f75d2db95c33f469d0524f2f609ef120594ba3ffb",
+      "stored_bytes": 345,
+      "stored_sha256": "b34d9439a9a9c5b18d6b2e9c3a06016a414e416a2962ae41c4f0d0819ef38c80",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/harness.rs",
+      "original_bytes": 79972,
+      "original_sha256": "c5cb1a2f864c88e38c7272bc42d4912fb568007d02422efe45782c14cb8f68db",
+      "stored_bytes": 18963,
+      "stored_sha256": "39d651b67d6b76d3e016bf820617d6152b07ae61518078c41910e5017d8b1bc4",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/receipt.json",
+      "original_bytes": 4199,
+      "original_sha256": "8042aef82eadd006b1bcf537bff65f88bdacec04e3d81a5f6554553f84de92ce",
+      "stored_bytes": 4199,
+      "stored_sha256": "8042aef82eadd006b1bcf537bff65f88bdacec04e3d81a5f6554553f84de92ce",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-refusal-negative-skipped-cleanup/run.log",
+      "original_bytes": 930,
+      "original_sha256": "090cc227cf5e777e00ff34355e139d53b6664eedc63a59b0044653fefb2e17c0",
+      "stored_bytes": 453,
+      "stored_sha256": "3c02b1f741796fcf191c98a3ba9d0fb59e582c5f320c1d8b473bd2893697ebc2",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-vm-partial-protect/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-vm-partial-protect/compile.log",
+      "original_bytes": 4382,
+      "original_sha256": "2d9783b4546ec0e0aa65624ccfabe8a6355e64c7032c6d9102cd6f344564b0f1",
+      "stored_bytes": 912,
+      "stored_sha256": "0c3e675df625a9c2cc9d764b80c93ef250b5f6ce58c64a5da7a02b7c4c4c0a88",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-vm-partial-protect/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-vm-partial-protect/harness.rs",
+      "original_bytes": 343644,
+      "original_sha256": "5c79bb4c2385513ff73b9034a1d4378b728267ecb07bd3c5b1a0af868178f56f",
+      "stored_bytes": 62477,
+      "stored_sha256": "8f16144fe6339815294290f4646e2fb83c4b506981d38e8e59d9166cc6009c48",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-vm-partial-protect/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/parallel-vm-partial-protect/receipt.json",
+      "original_bytes": 5617,
+      "original_sha256": "5ec8d13d27e805b3908005a9a6d246f77bdcb0df0a7595032ed2dfcee69f9e56",
+      "stored_bytes": 5617,
+      "stored_sha256": "5ec8d13d27e805b3908005a9a6d246f77bdcb0df0a7595032ed2dfcee69f9e56",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-vm-partial-protect/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-vm-partial-protect/run.log",
+      "original_bytes": 214,
+      "original_sha256": "061f5a7e4c899050f95825946c9b6c5b9de2c1dbaf6f2fc5c08dbb2c70a0d4bc",
+      "stored_bytes": 165,
+      "stored_sha256": "e9b5fcc97d1fe3d865e400277752cbfa73ad3a06023c23e3b61ad7b89e85ff75",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-vm-stop/compile.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-vm-stop/compile.log",
+      "original_bytes": 4272,
+      "original_sha256": "2a269d7bd011f17c2cf05914e47513f2bb6b8628656b95985996fce1c217ba32",
+      "stored_bytes": 906,
+      "stored_sha256": "314389419a4d3bd7c6eeaa0c9cfa3dfef15d7ce0f564493bc244e3e079963cb3",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-vm-stop/harness.rs.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-vm-stop/harness.rs",
+      "original_bytes": 343644,
+      "original_sha256": "5c79bb4c2385513ff73b9034a1d4378b728267ecb07bd3c5b1a0af868178f56f",
+      "stored_bytes": 62477,
+      "stored_sha256": "8f16144fe6339815294290f4646e2fb83c4b506981d38e8e59d9166cc6009c48",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-vm-stop/receipt.json",
+      "original_path": "parallel-vm-refusal-evidence/parallel-vm-stop/receipt.json",
+      "original_bytes": 5484,
+      "original_sha256": "a4ca9b3918f5ebba4beb7841720caf46e04fc4febca2af60e144732bc78cfbce",
+      "stored_bytes": 5484,
+      "stored_sha256": "a4ca9b3918f5ebba4beb7841720caf46e04fc4febca2af60e144732bc78cfbce",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "parallel-vm-refusal-evidence/parallel-vm-stop/run.log.gz",
+      "original_path": "parallel-vm-refusal-evidence/parallel-vm-stop/run.log",
+      "original_bytes": 874,
+      "original_sha256": "d802358912d0034ed55bea8e20db9bff3be29aa24ecc93e3b7813f7d9c39a290",
+      "stored_bytes": 354,
+      "stored_sha256": "94eeb3bdb2a63b8b3928636fea5ad94996514c227b11fddada62321b07504c4a",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "grant-supply-validation/tests.log.gz",
+      "original_path": "grant-supply-validation/tests.log",
+      "original_bytes": 230,
+      "original_sha256": "33668372ef277933699a69c2a90fd66993b08173852b437ab895fbde5abbaadb",
+      "stored_bytes": 57,
+      "stored_sha256": "cbb03d0a9062551810cef22b595545c696ec9b0057de3071eb448816b85323d7",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    },
+    {
+      "path": "grant-supply-validation/verification.json",
+      "original_path": "grant-supply-validation/verification.json",
+      "original_bytes": 794,
+      "original_sha256": "fae946898480984aff65971d3d1c975bdaf95e431ee39de5ad03fea88a90b7f9",
+      "stored_bytes": 794,
+      "stored_sha256": "fae946898480984aff65971d3d1c975bdaf95e431ee39de5ad03fea88a90b7f9",
+      "qualification": "Local component check or build only; exact inputs and test seams are recorded in its receipt. No Guest qualification."
+    }
+  ]
+}

@@ -235,7 +235,7 @@ TESTS = r'''
             assert_eq!(writing.frame.handle, published.frame.handle);
             assert!(rewrite.content_generation > ticket.content_generation);
             assert_eq!(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Mprotect { address, length: PAGE as u64,
-                protection: Protection::ReadWrite }), Err(linux_vm::Error::Access));
+                protection: Protection::ReadWrite }), Ok(linux::Outcome::Refused(linux_vm::Error::Access)));
             jit_ticket(&mut v, 123, jit_request(5, jit::Command::EndWrite, rewrite, 0, 0));
         }
         #[test]
@@ -480,7 +480,7 @@ TESTS = r'''
             assert_eq!(v.jit(SPACE, 123, retire), Ok(jit::Outcome::Pending));
             assert!(!v.jit_allows_entry(SPACE.actor));
             assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Munmap { address, length: PAGE as u64 }),
-                Err(linux_vm::Error::Access));
+                Ok(linux::Outcome::Refused(linux_vm::Error::Access)));
             assert!(v.states.get(0, 0).unwrap().mapping.is_some());
             let native_reference = v.jit_hold_reference(address).unwrap();
             assert_eq!(v.try_retire(), Err(Errno::Again));
