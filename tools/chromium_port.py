@@ -637,11 +637,30 @@ def jit_inventory_report(contract, source_root=None):
 
 
 def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="ninja",
-               out_dir="out/CyxiaOSArm64", sandbox_profile=None):
+               out_dir="out/CyxiaOSArm64", sandbox_profile=None, target_sdk=None, native_runtime=False):
     """Emit real commands and explicit unmet prerequisites, without a build claim."""
     missing = []
     source = Path(chromium_src).absolute() if chromium_src else None
     sdk = Path(sysroot).absolute() if sysroot else None
+    sdk_receipt = None
+    sdk_issue = None
+    if target_sdk is not None:
+        # A directory name or headers alone never establish compiler/sysroot
+        # identity. Recheck the complete materialized trees and locked inputs.
+        if __package__:
+            from . import chromium_sdk
+        else:
+            import chromium_sdk
+        try:
+            sdk_root = Path(target_sdk).absolute()
+            sdk_receipt = chromium_sdk.verify_sdk(sdk_root, contract.path)
+            verified_root = sdk_root / "sysroot"
+            require(sdk is None or sdk == verified_root,
+                    "--sysroot differs from the verified target SDK")
+            sdk = verified_root
+        except (chromium_sdk.SdkError, OSError, ValueError, KeyError) as error:
+            sdk_issue = str(error)
+            sdk_receipt = None
     if source is None or not (source / ".git").exists():
         missing.append("A complete Chromium checkout at the fixed commit; the prepared slice cannot be built")
     else:
@@ -653,8 +672,9 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
                 missing.append("Full Chromium checkout HEAD must match upstream.lock.json")
         else:
             missing.append("git is required to verify the complete checkout")
-    if sdk is None or not all((sdk / file).is_file() for file in ("usr/include/stdio.h", "usr/lib/libc.a")):
-        missing.append("Verified AArch64 CyxiaOS target sysroot and its build receipt")
+    if sdk_receipt is None:
+        missing.append("Verified AArch64 CyxiaOS target SDK and its build receipt"
+                       + (": " + sdk_issue if sdk_issue else ""))
     for name, command in (("GN", gn), ("Ninja", ninja)):
         if shutil.which(command) is None:
             missing.append(name + " matching the pinned tool identity")
@@ -683,6 +703,36 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
         "v8_enable_sandbox": True, "v8_cyxiaos_require_secure_sandbox": True,
         **profile_args,
     }
+    if sdk_receipt is not None:
+        args["clang_base_path"] = str(Path(target_sdk).absolute() / "clang")
+        args["use_remoteexec"] = False
+    runtime_adapters = None
+    if native_runtime:
+        if __package__:
+            from . import chromium_runtime
+        else:
+            import chromium_runtime
+        adapter_paths = [contract.path.parent / "jit_adapter.json",
+                         contract.path.parent / "content_shell_adapter.json"]
+        adapters = [chromium_runtime.load_adapter(p, contract) for p in adapter_paths]
+        runtime_adapters = chromium_runtime.identities(adapters)
+        args["cyxia_native_runtime"] = True
+        # No default provider or host fallback. The eventual provider is a
+        # separate reviewed build input, not a self-authorizing flag.
+        missing.append("Reviewed target RuntimeOwner/JitOwner provider and complete native transport remain UNBOUND")
+        if source is not None and source.is_dir():
+            try:
+                for adapter in adapters:
+                    rows = {**adapter["_postimages"],
+                            **{o["destination"]: o for o in adapter["_overlays"]}}
+                    for path, row in rows.items():
+                        raw = checked_file(source, path)
+                        require(len(raw) == row["bytes"] and sha256(raw) == row["sha256"],
+                                "Runtime adapter not installed at its exact postimage: " + path)
+            except (PortError, OSError) as error:
+                missing.append(str(error))
+        else:
+            missing.append("Runtime adapters must be installed in the full fixed Chromium checkout")
     gn_args = "\n".join(name + " = " + json.dumps(value) for name, value in args.items()) + "\n"
     return {**base_report(contract, "BUILD_PLAN_NOT_EXECUTED"),
             "cwd": str(source) if source else "/REQUIRED/FULL_CHROMIUM_CHECKOUT",
@@ -690,6 +740,12 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
                                                [ninja, "-C", out_dir, "content_shell"]],
             "commands_executed": False, "ready_to_build": not missing,
             "sandbox_profile": selected, "layout_check": layout,
+            "target_sdk": ({"status": sdk_receipt["status"],
+                            "inputs_sha256": sdk_receipt["inputs_sha256"],
+                            "path": str(Path(target_sdk).absolute()),
+                            "sysroot_runtime_use": sdk_receipt["sysroot_runtime_use"],
+                            "runtime_authorized": False} if sdk_receipt else None),
+            "runtime_adapters": runtime_adapters,
             "missing_prerequisites": missing,
             "execution_note": "This plan does not grant native execution or sandbox acceptance."}
 
@@ -705,6 +761,8 @@ def main(argv=None):
                         help="Explicit origin for fetch-slice; no automatic mirror fallback")
     parser.add_argument("--chromium-src", type=Path, help="Complete checkout for build-plan, not a source slice")
     parser.add_argument("--sysroot", type=Path, help="Target sysroot root containing usr/include and usr/lib")
+    parser.add_argument("--target-sdk", type=Path, help="Materialized, byte-verified SDK; does not authorize native runtime")
+    parser.add_argument("--native-runtime", action="store_true", help="Select the explicit native JIT/launcher source adapters")
     parser.add_argument("--gn", default="gn")
     parser.add_argument("--ninja", default="ninja")
     parser.add_argument("--out-dir", default="out/CyxiaOSArm64")
@@ -734,7 +792,8 @@ def main(argv=None):
         else:
             report = build_plan(contract, chromium_src=args.chromium_src, sysroot=args.sysroot,
                                 gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,
-                                sandbox_profile=args.sandbox_profile)
+                                sandbox_profile=args.sandbox_profile, target_sdk=args.target_sdk,
+                                native_runtime=args.native_runtime)
         print(json.dumps(report, indent=2, sort_keys=True))
         if args.command == "layout-check" and not report["native_ready"]:
             return 2

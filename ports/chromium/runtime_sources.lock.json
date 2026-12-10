@@ -1,0 +1,95 @@
+{
+  "architecture": "arm64",
+  "classification": "SOURCE_PORT_RUNTIME_CANDIDATE",
+  "codename": "trixie",
+  "debian_version": "13.8",
+  "fingerprint_source": "https://ftp-master.debian.org/keys.html",
+  "inrelease": {
+    "bytes": 140420,
+    "path": "InRelease",
+    "sha256": "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870",
+    "source_url": "https://deb.debian.org/debian/dists/trixie/InRelease"
+  },
+  "keyrings": [
+    {
+      "bytes": 11861,
+      "fingerprint": "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+      "path": "archive-key-12.asc",
+      "sha256": "c2a9a16fde95e037bafd0fa6b7e31f41b4ff1e85851de5558f19a2a2f0e955e2",
+      "url": "https://ftp-master.debian.org/keys/archive-key-12.asc"
+    },
+    {
+      "bytes": 11861,
+      "fingerprint": "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+      "path": "archive-key-13.asc",
+      "sha256": "6f1d277429dd7ffedcc6f8688a7ad9a458859b1139ffa026d1eeaadcbffb0da7",
+      "url": "https://ftp-master.debian.org/keys/archive-key-13.asc"
+    },
+    {
+      "bytes": 1384,
+      "fingerprint": "41587F7DB8C774BCCF131416762F67A0B2C39DE4",
+      "path": "release-13.asc",
+      "sha256": "4d097bb93f83d731f475c5b92a0c2fcf108cfce1d4932792fca72d00b48d198b",
+      "url": "https://ftp-master.debian.org/keys/release-13.asc"
+    }
+  ],
+  "kind": "chromium.debian_runtime_inputs",
+  "materialized_tree": {
+    "bytes": 24229580,
+    "file_count": 299,
+    "sha256": "55237442caa00a3f1b055a787420be6904abcded8b446c2699531afb7bceeb62"
+  },
+  "native_execution": "NOT_RUN",
+  "origin": "https://deb.debian.org/debian/",
+  "package_index": {
+    "bytes": 9614816,
+    "relative_path": "main/binary-arm64/Packages.xz",
+    "sha256": "5b9a010e6730e4019e90fcb81c92ad59f061955890d691b7d111637d3f8d3dab",
+    "url": "https://deb.debian.org/debian/dists/trixie/main/binary-arm64/by-hash/SHA256/5b9a010e6730e4019e90fcb81c92ad59f061955890d691b7d111637d3f8d3dab"
+  },
+  "packages": [
+    {
+      "Architecture": "arm64",
+      "Depends": "",
+      "Filename": "pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb",
+      "Package": "gcc-14-base",
+      "SHA256": "34ee90679b018c0e64234747a4c4c0ae6b7f63541115037465a8627c2dfbc594",
+      "Size": "49444",
+      "Version": "14.2.0-19"
+    },
+    {
+      "Architecture": "arm64",
+      "Depends": "libgcc-s1",
+      "Filename": "pool/main/g/glibc/libc6_2.41-12+deb13u5_arm64.deb",
+      "Package": "libc6",
+      "SHA256": "0966fc3da1a26cc57647c68b5736f791b6e7eb498173a7993f63b6c89b4ed4f5",
+      "Size": "2488872",
+      "Version": "2.41-12+deb13u5"
+    },
+    {
+      "Architecture": "arm64",
+      "Depends": "libc6 (>= 2.38)",
+      "Filename": "pool/main/libx/libxcrypt/libcrypt1_4.4.38-1_arm64.deb",
+      "Package": "libcrypt1",
+      "SHA256": "b9aaa808aa3812b3de3e54eb5dfb16762c1779db032604abef2354c02fdc29b8",
+      "Size": "91760",
+      "Version": "1:4.4.38-1"
+    },
+    {
+      "Architecture": "arm64",
+      "Depends": "gcc-14-base (= 14.2.0-19), libc6 (>= 2.35)",
+      "Filename": "pool/main/g/gcc-14/libgcc-s1_14.2.0-19_arm64.deb",
+      "Package": "libgcc-s1",
+      "SHA256": "1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851",
+      "Size": "54104",
+      "Version": "14.2.0-19"
+    }
+  ],
+  "release_date": "Sat, 21 Nov 2026 09:15:44 UTC",
+  "runtime_approval": "UNBOUND",
+  "schema_version": 1,
+  "scope": "Frozen real glibc/libgcc/libcrypt base; additional content_shell DT_NEEDED, dlopen and data inputs must be resolved separately",
+  "usrmerge": {
+    "/lib": "usr/lib"
+  }
+}

@@ -1,0 +1,263 @@
+{
+  "schema_version": 1,
+  "kind": "cyxiaos.chromium_runtime_adapter",
+  "adapter": "v8_jit",
+  "chromium_commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+  "v8_commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+  "status": "SOURCE_WIRING_NATIVE_PROVIDER_UNBOUND",
+  "patch": {
+    "path": "patches/chromium/0003-cyxiaos-native-jit.patch",
+    "sha256": "e481b7cf710a2090e8a12f2bf3e2ba98bab364877f7c805858b1793291c367cd"
+  },
+  "inputs": [
+    {
+      "repository": "chromium",
+      "path": "gin/BUILD.gn",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "sha256": "1e5f2f72d12d4ab153d39874786ae778fe3d0f4f4acd00588a6a6f9cb2d820d3",
+      "bytes": 7101,
+      "git_blob_sha": "ac87f68f7ed7cb3eb20d505a59b5edb9f74b4280"
+    },
+    {
+      "repository": "chromium",
+      "path": "gin/v8_platform_page_allocator.cc",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "sha256": "01f41de8d876c72ce05da4c3e12e5b7eabeee9f289f35b2d242ee0cf57aa5358",
+      "bytes": 6610,
+      "git_blob_sha": "46a517bc009fe9527d78ae720263def21e9b2d23"
+    },
+    {
+      "repository": "v8",
+      "path": "BUILD.gn",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "sha256": "5af036de65dae2f993abf6d472b5d0097a0626337124b672a173c7061eb871f6",
+      "bytes": 326902,
+      "git_blob_sha": "d0531ca88958cabd830c45dd8ee4248c7d3ffbac"
+    },
+    {
+      "repository": "v8",
+      "path": "src/base/platform/platform-linux.cc",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "sha256": "97a5334a993f3af4adc7c9fc86e5eb75f1bee7dea8f83a39da1b3683af91021f",
+      "bytes": 14461,
+      "git_blob_sha": "e299b03dc7335926ba9f785ae6cf3e0bbe16a91a"
+    },
+    {
+      "repository": "v8",
+      "path": "src/base/platform/platform-posix.cc",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "sha256": "aeb86fdbe0f1f8366e01ad35febb75f747277174f2a33e15ad6ae34742dcfedd",
+      "bytes": 48904,
+      "git_blob_sha": "f8c5b3e5a5cdbe2cf23feb339531354b0d7c4bb3"
+    },
+    {
+      "repository": "v8",
+      "path": "src/codegen/arm64/cpu-arm64.cc",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "sha256": "578dfb0b43604cdceca77d24d704019041c6c5312d66f3bfa3a095f5bc7054c9",
+      "bytes": 4943,
+      "git_blob_sha": "50715ebcb8b210b2ce6f8276932e6490d0258e3a"
+    },
+    {
+      "repository": "v8",
+      "path": "src/codegen/flush-instruction-cache.cc",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "sha256": "d7cbbc405b2b4a6ee599a44356633b9231b44da0a9aee764cbee96ade510e293",
+      "bytes": 873,
+      "git_blob_sha": "414bc2bd2e5d1dd7015b4fddd3df3a4e3e076ef8"
+    },
+    {
+      "repository": "v8",
+      "path": "src/common/code-memory-access-inl.h",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "sha256": "0d9c74d392f41f64d155eadf8e4e2cbae2e9ddab2b7396eaa741e98aab9ec85a",
+      "bytes": 14134,
+      "git_blob_sha": "959227786f0dcd6d59014f6f697b79e9fb515aef"
+    },
+    {
+      "repository": "v8",
+      "path": "src/common/code-memory-access.cc",
+      "commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+      "sha256": "897ac00af477587578813a03ff6426fc1433139ea77d22304e944daa61465267",
+      "bytes": 26519,
+      "git_blob_sha": "135d38927be243e7c197210a603912c72781e4c3"
+    }
+  ],
+  "preimages": [
+    {
+      "repository": "chromium",
+      "path": "gin/BUILD.gn",
+      "sha256": "1e5f2f72d12d4ab153d39874786ae778fe3d0f4f4acd00588a6a6f9cb2d820d3",
+      "bytes": 7101
+    },
+    {
+      "repository": "chromium",
+      "path": "gin/v8_platform_page_allocator.cc",
+      "sha256": "01f41de8d876c72ce05da4c3e12e5b7eabeee9f289f35b2d242ee0cf57aa5358",
+      "bytes": 6610
+    },
+    {
+      "repository": "v8",
+      "path": "BUILD.gn",
+      "sha256": "13a6a8e16eacd11203c7f75af91d615ead18c1867a755ebbcdb202024b1cf1a9",
+      "bytes": 328808
+    },
+    {
+      "repository": "v8",
+      "path": "src/base/platform/platform-linux.cc",
+      "sha256": "97a5334a993f3af4adc7c9fc86e5eb75f1bee7dea8f83a39da1b3683af91021f",
+      "bytes": 14461
+    },
+    {
+      "repository": "v8",
+      "path": "src/base/platform/platform-posix.cc",
+      "sha256": "aeb86fdbe0f1f8366e01ad35febb75f747277174f2a33e15ad6ae34742dcfedd",
+      "bytes": 48904
+    },
+    {
+      "repository": "v8",
+      "path": "src/codegen/arm64/cpu-arm64.cc",
+      "sha256": "578dfb0b43604cdceca77d24d704019041c6c5312d66f3bfa3a095f5bc7054c9",
+      "bytes": 4943
+    },
+    {
+      "repository": "v8",
+      "path": "src/codegen/flush-instruction-cache.cc",
+      "sha256": "d7cbbc405b2b4a6ee599a44356633b9231b44da0a9aee764cbee96ade510e293",
+      "bytes": 873
+    },
+    {
+      "repository": "v8",
+      "path": "src/common/code-memory-access-inl.h",
+      "sha256": "0d9c74d392f41f64d155eadf8e4e2cbae2e9ddab2b7396eaa741e98aab9ec85a",
+      "bytes": 14134
+    },
+    {
+      "repository": "v8",
+      "path": "src/common/code-memory-access.cc",
+      "sha256": "897ac00af477587578813a03ff6426fc1433139ea77d22304e944daa61465267",
+      "bytes": 26519
+    }
+  ],
+  "postimages": [
+    {
+      "repository": "chromium",
+      "path": "gin/BUILD.gn",
+      "sha256": "c0061d7292d6cce1055d20bd211bb5263e1140148eca350488147edbfc2fb008",
+      "bytes": 7314
+    },
+    {
+      "repository": "chromium",
+      "path": "gin/v8_platform_page_allocator.cc",
+      "sha256": "ed79f31cfd2f9a955caebc8ef34ac0e9c60eed5f0aafa94ffe89c254565212f5",
+      "bytes": 9013
+    },
+    {
+      "repository": "v8",
+      "path": "BUILD.gn",
+      "sha256": "4b7c892fd8f599321ebeb50342d752937b4153019fe35e4ac1dc46af4a14843e",
+      "bytes": 329219
+    },
+    {
+      "repository": "v8",
+      "path": "src/base/platform/platform-linux.cc",
+      "sha256": "7bc1fc9c2b3974f819361435772c978fafbf8bf46bd352e4aacbdb44138d44a3",
+      "bytes": 15846
+    },
+    {
+      "repository": "v8",
+      "path": "src/base/platform/platform-posix.cc",
+      "sha256": "b1366af26c9036713eb535239a234cd8a1a7aef2a2d4e508390f6d56d4189115",
+      "bytes": 52274
+    },
+    {
+      "repository": "v8",
+      "path": "src/codegen/arm64/cpu-arm64.cc",
+      "sha256": "916b6cf3ec391266858eed1801cfd52f95163da665a4076781db14ed804e7636",
+      "bytes": 5107
+    },
+    {
+      "repository": "v8",
+      "path": "src/codegen/flush-instruction-cache.cc",
+      "sha256": "efa42f44581bc9ebcd24b9709e71ee3de5e1b8e41f3b0a99e74e58014e31939a",
+      "bytes": 1033
+    },
+    {
+      "repository": "v8",
+      "path": "src/common/code-memory-access-inl.h",
+      "sha256": "afa5257c06cd772c60bd823a8203f813cdde1dfcf9f6887cbb37393677e8bfc5",
+      "bytes": 14671
+    },
+    {
+      "repository": "v8",
+      "path": "src/common/code-memory-access.cc",
+      "sha256": "2a1b2158260b01a807cb4aa65ce759615c73409b587603ff99424f2a3e32f689",
+      "bytes": 27606
+    }
+  ],
+  "overlays": [
+    {
+      "source": "native/jit_owner.h",
+      "destination": "cyxia/jit_owner.h",
+      "sha256": "b2ce84e0d5a7f34588a1a7b76b3738332b1aa2ba1b1a8c1d24b0c0f64dbe21e1",
+      "bytes": 6134
+    },
+    {
+      "source": "native/jit_bridge.h",
+      "destination": "cyxia/jit_bridge.h",
+      "sha256": "f6237973602079afce44c67985ef9be4db8bf4a06178ccf05aebdfa16e81affa",
+      "bytes": 1425
+    },
+    {
+      "source": "native/jit_bridge.cc",
+      "destination": "cyxia/jit_bridge.cc",
+      "sha256": "9f8c08ebee3b2fe06aad780ae4b774006cb2499220b9d2887cc6fa72b4a4da8a",
+      "bytes": 8857
+    }
+  ],
+  "gn_argument": "cyxia_native_runtime",
+  "default_enabled": false,
+  "native_jit_execution": "NOT_RUN",
+  "wasm_enabled": true,
+  "jitless_allowed": false,
+  "case_bindings": [
+    {
+      "case_id": "BP-T17-01",
+      "status": "NOT_RUN",
+      "producer_stage": "B1"
+    },
+    {
+      "case_id": "BP-T17-02",
+      "status": "NOT_RUN",
+      "producer_stage": "B1"
+    },
+    {
+      "case_id": "BP-T17-03",
+      "status": "NOT_RUN",
+      "producer_stage": "B1"
+    },
+    {
+      "case_id": "BP-T17-04",
+      "status": "NOT_RUN",
+      "producer_stage": "B4"
+    },
+    {
+      "case_id": "BP-T17-05",
+      "status": "NOT_RUN",
+      "producer_stage": "B4"
+    },
+    {
+      "case_id": "BP-T17-06",
+      "status": "NOT_RUN",
+      "producer_stage": "B2"
+    }
+  ],
+  "native_provider_obligations": [
+    "Existing native VM/FrameMeta/authority/scheduler owners remain unique",
+    "Whole affected physical-alias executor quiescence before writable NX admission",
+    "Current authority recheck, write-alias revocation and HAL cache/PTE/TLB publication",
+    "Exact actual executing CPU generation ACKs before execution",
+    "Old stack/return/callback/entry/shared refs before object retirement",
+    "Finite normal/completion/recovery budgets and original-key retention"
+  ]
+}

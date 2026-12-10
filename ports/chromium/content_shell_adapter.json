@@ -1,0 +1,219 @@
+{
+  "schema_version": 1,
+  "kind": "cyxiaos.chromium_runtime_adapter",
+  "adapter": "content_shell",
+  "chromium_commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+  "v8_commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+  "patch": {
+    "path": "patches/chromium/0001-cyxiaos-content-shell-native-runtime.patch",
+    "sha256": "83f4de85d0eddf7107e46f91a77d39f9d5afc16757c4697fafe93f491ecc4ac6"
+  },
+  "inputs": [
+    {
+      "repository": "chromium",
+      "path": "content/browser/BUILD.gn",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "5beda3489b369b52fd9f711eecf3505a41732bc4",
+      "sha256": "963676039b0adb111e00457b0ded74db3912d2bcb731d3f03039a750d89cfc5d",
+      "bytes": 161976
+    },
+    {
+      "repository": "chromium",
+      "path": "content/browser/child_process_launcher_helper_linux.cc",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "230b4d7c7b5c74fe374e7e26bd4df4be2faaf7fa",
+      "sha256": "dacedb218002336a3709005ace392df4bce53b691501a33125414244da9cf627",
+      "bytes": 7885
+    },
+    {
+      "repository": "chromium",
+      "path": "content/browser/zygote_host/zygote_host_impl_linux.cc",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "32e6d8b560fe7b27c8528956a5c00b6f8b72480c",
+      "sha256": "2f4c44b571dd15a09beb07ea5c8fcb4ae61e98f28ed892fc8603c1f518aa4c05",
+      "bytes": 13919
+    },
+    {
+      "repository": "chromium",
+      "path": "content/shell/BUILD.gn",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "8b637148169c240b17fe3e2091645d752074bb51",
+      "sha256": "cc8607b11c8895a384aaa3f4ededb08f82794fd71a09474ab86ae2eada772e65",
+      "bytes": 38602
+    },
+    {
+      "repository": "chromium",
+      "path": "content/shell/app/shell_main_delegate.cc",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "b7c740fa457eaa06cf6838ef3ca5185b3a41d6b3",
+      "sha256": "c22470ba2711a4c3c5a672da9d23519234aee785fb9d82a1ab03b97478a6b260",
+      "bytes": 18561
+    },
+    {
+      "repository": "chromium",
+      "path": "content/zygote/BUILD.gn",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "6dea9054dea381719f54af10e9287b8fd7d28e65",
+      "sha256": "571c56fbb299f1776a9e7a82ee387531dfba180f2ce601db90779c855fac1b8c",
+      "bytes": 710
+    },
+    {
+      "repository": "chromium",
+      "path": "content/zygote/zygote_linux.cc",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "da555a1907755d4a85810747d693a49a4a5d4ca5",
+      "sha256": "9e9b398cbe6d77f7c33d6b90260348eebc74f6e0298878a7fe8c8e4e79786212",
+      "bytes": 24015
+    },
+    {
+      "repository": "chromium",
+      "path": "content/zygote/zygote_main_linux.cc",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "7565fb0641dc44c78f583c5e759af67ba15c2eff",
+      "sha256": "fd674e4477fe0b686b942a5fbf50eb9c890c8306dd758a4cd4518ec5c4322c91",
+      "bytes": 8373
+    },
+    {
+      "repository": "chromium",
+      "path": "sandbox/policy/BUILD.gn",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "d839db3d17f056a86a1033b9b41da4475a3240b1",
+      "sha256": "98fa83504073f05d3a417fc955f630b78ef3dbabd9586fe37939c19cad13fd0c",
+      "bytes": 9337
+    },
+    {
+      "repository": "chromium",
+      "path": "sandbox/policy/linux/sandbox_linux.cc",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "7e1dfcd1732a7fa15450f9a17de17ebcbc256e3e",
+      "sha256": "35c62d065e2f2f8eab5cfe9d75c83c6285581ffac9d3f23be710652eb7736567",
+      "bytes": 23580
+    },
+    {
+      "repository": "chromium",
+      "path": "base/posix/global_descriptors.h",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "dfe2479640782695335c630d56bc08d5262cb626",
+      "sha256": "352d29d1470758ce8f6360a0db4dee5366dcf7a7c2300c9e35541806794d9c1c",
+      "bytes": 3348
+    },
+    {
+      "repository": "chromium",
+      "path": "base/files/memory_mapped_file.h",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "a6c87c2d58338c09fd7b333bb1193a52e83c111f",
+      "sha256": "b60a0a1cdb0525af1372bb066ec836568cc5ca01d5e1c0f182a2043a17722808",
+      "bytes": 6269
+    },
+    {
+      "repository": "chromium",
+      "path": "content/public/common/zygote/zygote_handle.h",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "cc56da1ac2a42b71c7429a8803a7368191361a05",
+      "sha256": "6f715a9300cc3458116adf253b3580e1166b219a05cf82becb64de6369a3638d",
+      "bytes": 954
+    },
+    {
+      "repository": "chromium",
+      "path": "content/browser/sandboxed_process_launcher_delegate.cc",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "1d7706bf0525c24bd5fc87021e980370d43320a7",
+      "sha256": "c06e0f6c1ff0f862fc2349146eecb563feb8486ed1aa35d91d841de34d3fd450",
+      "bytes": 2853
+    }
+  ],
+  "postimages": [
+    {
+      "repository": "chromium",
+      "path": "content/browser/BUILD.gn",
+      "sha256": "90ac563bf2ae52006e4b93fcb27d767c1597ce2654c7326154f6421c79c3cdc0",
+      "bytes": 162080
+    },
+    {
+      "repository": "chromium",
+      "path": "content/browser/child_process_launcher_helper_linux.cc",
+      "sha256": "583a062e712afc0b5ff159087e46c4a2ad21464e862d76f0aca0d05c5fa41d8a",
+      "bytes": 9458
+    },
+    {
+      "repository": "chromium",
+      "path": "content/browser/zygote_host/zygote_host_impl_linux.cc",
+      "sha256": "ad5868cc7f9656b52a72a73784563d85e38f8f65433ab25d28eb6d235ec7b3c9",
+      "bytes": 14991
+    },
+    {
+      "repository": "chromium",
+      "path": "content/shell/BUILD.gn",
+      "sha256": "343b8e5d2fb3ffd75c96f4f4d42e14aa7ba7c881f8819f3da3cbe79b23c3816f",
+      "bytes": 38706
+    },
+    {
+      "repository": "chromium",
+      "path": "content/shell/app/shell_main_delegate.cc",
+      "sha256": "894bf235d74e1ffeeb53fbeffe291ce2bb54c39939dec1f32aee69e70a3e7656",
+      "bytes": 19022
+    },
+    {
+      "repository": "chromium",
+      "path": "content/zygote/BUILD.gn",
+      "sha256": "253b26f5e25ca8852507b47dca6fce93787e60f009bc3017a4e58885d77fd092",
+      "bytes": 820
+    },
+    {
+      "repository": "chromium",
+      "path": "content/zygote/zygote_linux.cc",
+      "sha256": "5da017a2e98ad619559b0470288eba13f398e2a3ce582238c900778bf9c7a4f9",
+      "bytes": 25607
+    },
+    {
+      "repository": "chromium",
+      "path": "content/zygote/zygote_main_linux.cc",
+      "sha256": "b2eb1d3103af71b563f8da0417ea8be38c20f36f538de881d07562b90ef3b1bc",
+      "bytes": 9148
+    },
+    {
+      "repository": "chromium",
+      "path": "sandbox/policy/BUILD.gn",
+      "sha256": "598ec4e9e52991f7589305d8c0a9c389e5329bdb530520b80448b0c8834eaa5e",
+      "bytes": 9441
+    },
+    {
+      "repository": "chromium",
+      "path": "sandbox/policy/linux/sandbox_linux.cc",
+      "sha256": "6ad33b5ea72c3ff71c02b3f8c638a7c22d35ade967b707849778c3f1eec6760a",
+      "bytes": 24796
+    }
+  ],
+  "overlays": [
+    {
+      "source": "native/runtime_owner.h",
+      "destination": "cyxia/runtime_owner.h",
+      "sha256": "b49c50fddeb77f5ed53ae2da17f915b6399c848c823ab80d6d6f9e4199e22446",
+      "bytes": 5633
+    },
+    {
+      "source": "native/runtime_bridge.h",
+      "destination": "cyxia/runtime_bridge.h",
+      "sha256": "7c10321779e077b8277875af7e5797239636d8fd9f2fd708a41cae96cbcfbe7f",
+      "bytes": 1025
+    },
+    {
+      "source": "native/runtime_bridge.cc",
+      "destination": "cyxia/runtime_bridge.cc",
+      "sha256": "089edd9fccf19b6b1fbd5846a18d5e59eb66afd5f5a92a38eca3983594a871f1",
+      "bytes": 11090
+    },
+    {
+      "source": "native/config.gni",
+      "destination": "cyxia/config.gni",
+      "sha256": "03de7d40e9dc92d3b6316f72543b28cfa982bc82add9683c3b3bb23e2ffe33e6",
+      "bytes": 1050
+    },
+    {
+      "source": "native/BUILD.gn",
+      "destination": "cyxia/BUILD.gn",
+      "sha256": "79e936296a3f5437eaeffbc6a2697ea98eaae230d80ad124dbb4a9bcc85b35f8",
+      "bytes": 751
+    }
+  ]
+}
