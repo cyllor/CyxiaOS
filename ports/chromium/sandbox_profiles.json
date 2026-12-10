@@ -107,8 +107,8 @@
       },
       {
         "path": "crates/kernel-core/src/security/linux_vm.rs",
-        "sha256": "b7675730194f54384eb8e8483552b94a344bf06ecb2d9f68b05c3254faff0e1e",
-        "drift_reason": "2026-12-10 PR293 integration with PR283/PR285 and native Linux CI: preserve the signed process trial Backing decoder, current native backing/owner and actual CPU acknowledgement set; keep RuntimeBundle candidates on a separate ENOSYS-only personality. Rebind the merged source bytes, not a BrowserProfile activation, runtime acceptance or budget grant."
+        "sha256": "dc3b428367c92862f7dcc528411e9ba2a1af106bc4932852efbf4e3096bf4646",
+        "drift_reason": "R286 COW atomic admission and checked totals; isolated reference-closure candidate. Existing capacity limits, source configuration status and all runtime/formal gates unchanged."
       },
       {
         "path": "crates/kernel-core/src/security/memory.rs",
