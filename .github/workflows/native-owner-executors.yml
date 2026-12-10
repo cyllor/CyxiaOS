@@ -163,6 +163,8 @@ jobs:
               tests.host.test_native_owner_parallel_ci tests.host.test_chromium_vm_expansion \
               tests.host.test_native_owner_stop tests.host.test_native_owner_recycle \
               tests.host.test_native_owner_runtime_lifecycle tests.host.test_native_owner_pipe_continuation \
+              tests.host.test_native_owner_memory_scope \
+              tests.host.test_native_owner_endpoint_identity \
               tests.host.test_native_owner_admission tests.host.test_native_owner_admission_state \
               tests.host.test_native_owner_launch_custody tests.host.test_native_owner_fork_staging \
               tests.host.test_native_owner_fork_budget tests.host.test_native_owner_wait_custody \

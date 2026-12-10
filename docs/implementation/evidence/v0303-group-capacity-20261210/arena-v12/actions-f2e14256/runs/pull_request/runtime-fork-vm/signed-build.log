@@ -1,0 +1,503 @@
+   Compiling cyxia-kernel v0.1.0 (/home/runner/work/CyxiaOS/CyxiaOS/kernel)
+warning: unused import: `syscall_v3::decode_aarch64_authorized_svc_v3`
+  --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:12:9
+   |
+12 |         syscall_v3::decode_aarch64_authorized_svc_v3,
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `RootDataCharge`
+  --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm.rs:31:40
+   |
+31 | pub(super) use pool::{AddressSpaceKey, RootDataCharge, VmPool};
+   |                                        ^^^^^^^^^^^^^^
+
+warning: unnecessary parentheses around `let` scrutinee expression
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/linux.rs:405:42
+    |
+405 |                     if let Some(lease) = (*self.regions.backing(slot)) {
+    |                                          ^                           ^
+    |
+    = note: `#[warn(unused_parens)]` (part of `#[warn(unused)]`) on by default
+help: remove these parentheses
+    |
+405 -                     if let Some(lease) = (*self.regions.backing(slot)) {
+405 +                     if let Some(lease) = *self.regions.backing(slot) {
+    |
+
+warning: unnecessary parentheses around `let` scrutinee expression
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/protect.rs:147:42
+    |
+147 |                     if let Some(lease) = (*self.regions.backing(slot)) {
+    |                                          ^                           ^
+    |
+help: remove these parentheses
+    |
+147 -                     if let Some(lease) = (*self.regions.backing(slot)) {
+147 +                     if let Some(lease) = *self.regions.backing(slot) {
+    |
+
+warning: unnecessary parentheses around `let` scrutinee expression
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/protect.rs:421:38
+    |
+421 |                 if let Some(lease) = (*self.regions.backing(slot)) {
+    |                                      ^                           ^
+    |
+help: remove these parentheses
+    |
+421 -                 if let Some(lease) = (*self.regions.backing(slot)) {
+421 +                 if let Some(lease) = *self.regions.backing(slot) {
+    |
+
+warning: unnecessary parentheses around `let` scrutinee expression
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm.rs:1724:38
+     |
+1724 |                 if let Some(lease) = (*self.regions.backing(index)) {
+     |                                      ^                            ^
+     |
+help: remove these parentheses
+     |
+1724 -                 if let Some(lease) = (*self.regions.backing(index)) {
+1724 +                 if let Some(lease) = *self.regions.backing(index) {
+     |
+
+warning: unnecessary parentheses around `let` scrutinee expression
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm.rs:1987:43
+     |
+1987 |         let source = if let Some(lease) = (*self.regions.backing(slot)) {
+     |                                           ^                           ^
+     |
+help: remove these parentheses
+     |
+1987 -         let source = if let Some(lease) = (*self.regions.backing(slot)) {
+1987 +         let source = if let Some(lease) = *self.regions.backing(slot) {
+     |
+
+warning: unnecessary parentheses around `let` scrutinee expression
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm.rs:2254:38
+     |
+2254 |                 if let Some(lease) = (*self.regions.backing(slot)) {
+     |                                      ^                           ^
+     |
+help: remove these parentheses
+     |
+2254 -                 if let Some(lease) = (*self.regions.backing(slot)) {
+2254 +                 if let Some(lease) = *self.regions.backing(slot) {
+     |
+
+warning: unreachable statement
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:1307:9
+     |
+1306 |           { return self.runtime_drive_child(exec, deadline); }
+     |             ----------------------------------------------- any code following this expression is unreachable
+1307 | /         if !self.has_child() || self.child_sleep.is_some() {
+1308 | |             fatal(BUSINESS_FAULT);
+1309 | |         }
+     | |_________^ unreachable statement
+     |
+     = note: `#[warn(unreachable_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `shared`
+  --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services/native_runtime.rs:90:13
+   |
+90 |         let shared = self.runtime_child_shared();
+   |             ^^^^^^ help: if this is intentional, prefix it with an underscore: `_shared`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `child_cpu`
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services/native_runtime.rs:1138:13
+     |
+1138 |         let child_cpu = GROUP_CPU;
+     |             ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_child_cpu`
+
+warning: unused variable: `child_cpu`
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services/native_runtime.rs:2216:13
+     |
+2216 |         let child_cpu = GROUP_CPU;
+     |             ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_child_cpu`
+
+warning: unused variable: `table`
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services/native_runtime.rs:2286:13
+     |
+2286 |         let table=self.runtime_table();
+     |             ^^^^^ help: if this is intentional, prefix it with an underscore: `_table`
+
+warning: unused variable: `table`
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services/native_runtime.rs:2298:13
+     |
+2298 |         let table=self.runtime_table();
+     |             ^^^^^ help: if this is intentional, prefix it with an underscore: `_table`
+
+warning: unused variable: `key`
+  --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services/root_provenance.rs:40:56
+   |
+40 |     pub(super) fn matches_metadata(self, space: Space, key: vm::AddressSpaceKey,
+   |                                                        ^^^ help: if this is intentional, prefix it with an underscore: `_key`
+
+warning: unused variable: `binding`
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/pool.rs:550:13
+    |
+550 |         let binding = managed(owner_context::binding(space))?;
+    |             ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_binding`
+
+warning: variable does not need to be mutable
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/pool.rs:840:13
+    |
+840 |         let mut invoke = || {
+    |             ----^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `*state.reserved` is never read
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm.rs:2100:25
+     |
+2100 |                         state.reserved = None;
+     |                         ^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `image`
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:486:10
+    |
+486 |     let (image, stack_top) = root_layout.child.ok_or(Error::Denied)?;
+    |          ^^^^^ help: if this is intentional, prefix it with an underscore: `_image`
+
+warning: unused variable: `stack_top`
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:486:17
+    |
+486 |     let (image, stack_top) = root_layout.child.ok_or(Error::Denied)?;
+    |                 ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_stack_top`
+
+warning: type `signed_business::task_services::Space` is more private than the item `staged_binding`
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services/owner_context.rs:134:1
+    |
+134 | / pub(in super::super) fn staged_binding(
+135 | |     token: Registration,
+136 | |     space: Space,
+137 | | ) -> Result<OwnerBinding, SvcError> {
+    | |___________________________________^ function `staged_binding` is reachable at visibility `pub(in crate::smp::production::signed_business)`
+    |
+note: but type `signed_business::task_services::Space` is only usable at visibility `pub(self)`
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:190:1
+    |
+190 | struct Space {
+    | ^^^^^^^^^^^^
+    = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `signed_business::task_services::Space` is more private than the item `register_child`
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services/owner_context.rs:212:1
+    |
+212 | / pub(in super::super) fn register_child(
+213 | |     parent: Registration,
+214 | |     space: Space,
+215 | | ) -> Result<Registration, SvcError> {
+    | |___________________________________^ function `register_child` is reachable at visibility `pub(in crate::smp::production::signed_business)`
+    |
+note: but type `signed_business::task_services::Space` is only usable at visibility `pub(self)`
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:190:1
+    |
+190 | struct Space {
+    | ^^^^^^^^^^^^
+
+warning: type `signed_business::task_services::Space` is more private than the item `signed_business::task_services::owner_context::binding`
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services/owner_context.rs:455:1
+    |
+455 | pub(in super::super) fn binding(space: Space) -> Result<OwnerBinding, SvcError> {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `signed_business::task_services::owner_context::binding` is reachable at visibility `pub(in crate::smp::production::signed_business)`
+    |
+note: but type `signed_business::task_services::Space` is only usable at visibility `pub(self)`
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:190:1
+    |
+190 | struct Space {
+    | ^^^^^^^^^^^^
+
+warning: constant `SPAWN_HEADER_BYTES` is never used
+  --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:82:7
+   |
+82 | const SPAWN_HEADER_BYTES: usize = 32;
+   |       ^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `MAX_ARGS_BYTES` is never used
+  --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:83:7
+   |
+83 | const MAX_ARGS_BYTES: usize = 256;
+   |       ^^^^^^^^^^^^^^
+
+warning: function `copy_in` is never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:307:4
+    |
+307 | fn copy_in(space: Space, vm: &vm::Vm, address: u64, out: &mut [u8]) -> Result<(), Errno> {
+    |    ^^^^^^^
+
+warning: function `copy_in_pool` is never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:371:4
+    |
+371 | fn copy_in_pool(space: Space, pool: &vm::VmPool, key: vm::AddressSpaceKey,
+    |    ^^^^^^^^^^^^
+
+warning: static `GROUP_TAKEN` is never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:439:8
+    |
+439 | static GROUP_TAKEN: AtomicBool = AtomicBool::new(false);
+    |        ^^^^^^^^^^^
+
+warning: function `control_errno` is never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:773:4
+    |
+773 | fn control_errno(error: Error) -> Errno {
+    |    ^^^^^^^^^^^^^
+
+warning: methods `allowed`, `spawn`, `write_child_args`, and `join` are never used
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services.rs:848:8
+     |
+ 793 | impl Group {
+     | ---------- methods in this implementation
+...
+ 848 |     fn allowed(&self, operation: Syscall, cap: u64) -> bool {
+     |        ^^^^^^^
+...
+ 950 |     fn spawn(&mut self, args: [u64; 6]) -> Result<(), Errno> {
+     |        ^^^^^
+...
+1131 |     fn write_child_args(
+     |        ^^^^^^^^^^^^^^^^
+...
+1194 |     fn join(
+     |        ^^^^
+
+warning: method `exit_native` is never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services/linux_process.rs:283:19
+    |
+ 69 | impl Process {
+    | ------------ method in this implementation
+...
+283 |     pub(super) fn exit_native(&mut self, code: u8) -> u8 {
+    |                   ^^^^^^^^^^^
+
+warning: method `runtime_manifest` is never used
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services/native_runtime.rs:1314:19
+     |
+1272 | impl Group {
+     | ---------- method in this implementation
+...
+1314 |     pub(super) fn runtime_manifest(&self) -> VerifiedNativeOwnerRuntime { self.runtime_profile() }
+     |                   ^^^^^^^^^^^^^^^^
+
+warning: method `runtime_linux_resume` is never used
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_services/native_runtime.rs:2282:19
+     |
+2265 | impl Group {
+     | ---------- method in this implementation
+...
+2282 |     pub(super) fn runtime_linux_resume(&mut self, context:&mut user::Context, deadline:u64)->Option<RunState> {
+     |                   ^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `REPLY_BYTES` is never used
+  --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm.rs:79:7
+   |
+79 | const REPLY_BYTES: usize = 32;
+   |       ^^^^^^^^^^^
+
+warning: variants `Reserve`, `Map`, and `Unmap` are never constructed
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm.rs:193:5
+    |
+192 | enum Operation {
+    |      --------- variants in this enum
+193 |     Reserve {
+    |     ^^^^^^^
+...
+198 |     Map {
+    |     ^^^
+...
+204 |     Unmap {
+    |     ^^^^^
+    |
+    = note: `Operation` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: field `first` is never read
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm.rs:238:5
+    |
+235 | struct PendingProtect {
+    |        -------------- field in this struct
+...
+238 |     first: u64,
+    |     ^^^^^
+    |
+    = note: `PendingProtect` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: methods `possesses`, `reserve`, `map`, and `unmap` are never used
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm.rs:642:19
+     |
+ 641 | impl Vm<'_> {
+     | ----------- methods in this implementation
+ 642 |     pub(super) fn possesses(&self, slot: u32) -> bool {
+     |                   ^^^^^^^^^
+...
+1119 |     pub(super) fn reserve(
+     |                   ^^^^^^^
+...
+1245 |     pub(super) fn map(
+     |                   ^^^
+...
+1347 |     pub(super) fn unmap(
+     |                   ^^^^^
+
+warning: method `generation` is never used
+  --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/pool.rs:29:35
+   |
+25 | impl AddressSpaceKey {
+   | -------------------- method in this implementation
+...
+29 |     pub(in super::super) const fn generation(self) -> u64 {
+   |                                   ^^^^^^^^^^
+
+warning: struct `RootDataCharge` is never constructed
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/pool.rs:388:29
+    |
+388 | pub(in super::super) struct RootDataCharge {
+    |                             ^^^^^^^^^^^^^^
+
+warning: method `matches` is never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/pool.rs:394:29
+    |
+393 | impl RootDataCharge {
+    | ------------------- method in this implementation
+394 |     pub(in super::super) fn matches(&self, key: AddressSpaceKey, pages: u64) -> bool {
+    |                             ^^^^^^^
+
+warning: methods `reserve_root_data`, `release_root_data`, and `cancel_key` are never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/pool.rs:604:29
+    |
+399 | impl VmPool {
+    | ----------- methods in this implementation
+...
+604 |     pub(in super::super) fn reserve_root_data(
+    |                             ^^^^^^^^^^^^^^^^^
+...
+628 |     pub(in super::super) fn release_root_data(
+    |                             ^^^^^^^^^^^^^^^^^
+...
+674 |     pub(in super::super) fn cancel_key(&mut self, key: AddressSpaceKey) -> Result<(), Errno> {
+    |                             ^^^^^^^^^^
+
+warning: methods `contains`, `possesses`, and `linux_retirement_usage` are never used
+    --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/pool.rs:1513:29
+     |
+1512 | impl VmPool {
+     | ----------- methods in this implementation
+1513 |     pub(in super::super) fn contains(
+     |                             ^^^^^^^^
+...
+1520 |     pub(in super::super) fn possesses(&self, key: AddressSpaceKey, selector: u32) -> bool {
+     |                             ^^^^^^^^^
+...
+1587 |     pub(in super::super) fn linux_retirement_usage(
+     |                             ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `import_shared_frames`, `revoke`, and `seal_write` are never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/backing.rs:148:19
+    |
+ 65 | impl NativeBackings {
+    | ------------------- methods in this implementation
+...
+148 |     pub(super) fn import_shared_frames(
+    |                   ^^^^^^^^^^^^^^^^^^^^
+...
+469 |     pub(super) fn revoke(&mut self, object: Identity) -> Result<(), BackingError> {
+    |                   ^^^^^^
+...
+473 |     pub(super) fn seal_write(&mut self, object: Identity) -> Result<(), BackingError> {
+    |                   ^^^^^^^^^^
+
+warning: method `import_existing_shared` is never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/backing.rs:618:29
+    |
+596 | impl Vm<'_> {
+    | ----------- method in this implementation
+...
+618 |     pub(in super::super) fn import_existing_shared(
+    |                             ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `generation` is never read
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/jit.rs:100:5
+    |
+ 97 | struct Object {
+    |        ------ field in this struct
+...
+100 |     generation: u64,
+    |     ^^^^^^^^^^
+    |
+    = note: `Object` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: field `reference_generation` is never read
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/jit.rs:154:5
+    |
+143 | pub(super) struct State {
+    |                   ----- field in this struct
+...
+154 |     reference_generation: u64,
+    |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `jit_hold_reference` and `jit_release_reference` are never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/jit.rs:814:29
+    |
+183 | impl Vm<'_> {
+    | ----------- methods in this implementation
+...
+814 |     pub(in super::super) fn jit_hold_reference(&mut self, address: u64) -> Result<ReferenceToken, Errno> {
+    |                             ^^^^^^^^^^^^^^^^^^
+...
+831 |     pub(in super::super) fn jit_release_reference(&mut self, token: ReferenceToken) -> Result<(), Errno> {
+    |                             ^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `free_slot` is never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/tables.rs:138:8
+    |
+127 | impl NodeView<'_> {
+    | ----------------- method in this implementation
+...
+138 |     fn free_slot(&self) -> Option<usize> {
+    |        ^^^^^^^^^
+
+warning: field `promised` is never read
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/tables.rs:178:5
+    |
+175 | pub(super) struct Tables<'a> {
+    |                   ------ field in this struct
+...
+178 |     promised: [u16; pool::TABLE_ACCOUNTS],
+    |     ^^^^^^^^
+
+warning: method `space` is never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/tables.rs:197:19
+    |
+180 | impl<'a> Tables<'a> {
+    | ------------------- method in this implementation
+...
+197 |     pub(super) fn space(&self) -> Space {
+    |                   ^^^^^
+
+warning: method `required_tables` is never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/task_vm/tables.rs:747:19
+    |
+514 | impl Tables<'_> {
+    | --------------- method in this implementation
+...
+747 |     pub(super) fn required_tables(&self, first: u64, pages: u64) -> Result<usize, SvcError> {
+    |                   ^^^^^^^^^^^^^^^
+
+warning: function `mmio_devices` is never used
+   --> kernel/src/composition/../platform/virt/virtio_platform.rs:320:15
+    |
+320 | pub(crate) fn mmio_devices(
+    |               ^^^^^^^^^^^^
+
+warning: `cyxia-kernel` (bin "cyxia-kernel") generated 52 warnings (run `cargo fix --bin "cyxia-kernel" -p cyxia-kernel` to apply 18 suggestions)
+    Finished `release` profile [optimized] target(s) in 28.17s

@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "phase": "ARENA_FIRST_ACTIONS_FAILURE_AND_V12_REPAIRS",
+  "baseline_remote_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c",
+  "baseline_tree": "b1e824356a22c1c0609a1f2d76280640e5cfe69f",
+  "baseline_local_commit": "49521518d1da8d052a5e5d7f70f06ea6f7bb143d",
+  "pr": "https://github.com/cyllor/CyxiaOS/pull/298",
+  "first_actions_result": "FAIL_PRESERVED",
+  "first_actions_runs": 7,
+  "first_actions_jobs": 34,
+  "first_actions_independent_guest_captures": 4,
+  "final_local_suites": [
+    {
+      "log": "cyx-arena-v12-host-final.log",
+      "status": "PASS",
+      "python_tests": 220,
+      "modules": 43,
+      "sha256": "4b8da6741bfe921c8dadb8b912783339571079cddf5f7e9c03edba60ae232cdd"
+    },
+    {
+      "log": "cyx-arena-v12-bindings-final.log",
+      "status": "PASS",
+      "python_tests": 127,
+      "modules": 5,
+      "sha256": "7f123d0b6af7196ea2fcc0914675549080a3c016b1113468918075e58fe96d64"
+    },
+    {
+      "log": "cyx-wp05-ci-fix.log",
+      "status": "PASS",
+      "python_tests": 19,
+      "modules": 1,
+      "sha256": "6a4ea50790ed721e39ce921e22bb026d35bbf252517dcf68a66adc6d9485afb0"
+    }
+  ],
+  "final_signed_builds": [
+    {
+      "case": "runtime-fork",
+      "status": "PASS",
+      "elf_sha256": "76bc0b9202c87b52b3bb6973900255e4ab1d7afd913125945304718a30908f57",
+      "runtime_manifest_bytes": 128,
+      "metadata": {
+        "kernel_metadata_observation": "NOT_DECLARED_FOR_THIS_PROFILE",
+        "vm_limit_bytes": 65536,
+        "vm_metadata_bytes": 38720,
+        "vm_profile_revision": 1
+      }
+    },
+    {
+      "case": "runtime-parallel",
+      "status": "PASS",
+      "elf_sha256": "93e2a253f71a057f5348596b443d1346b65409c075b564ccbb5f4d69e4cae9b5",
+      "runtime_manifest_bytes": 128,
+      "metadata": {
+        "kernel_headroom_bytes": 280086,
+        "kernel_limit_bytes": 524288,
+        "kernel_metadata_bytes": 244202,
+        "vm_limit_bytes": 65536,
+        "vm_metadata_bytes": 38768,
+        "vm_profile_revision": 1
+      }
+    },
+    {
+      "case": "runtime-fork-vm",
+      "status": "PASS",
+      "elf_sha256": "8c3a9bdea6955d64e88ce7928406d0531db0f50164c1234dcb671540225ddbad",
+      "runtime_manifest_bytes": 128,
+      "metadata": {
+        "kernel_headroom_bytes": 55438,
+        "kernel_limit_bytes": 524288,
+        "kernel_metadata_bytes": 468850,
+        "vm_limit_bytes": 458752,
+        "vm_metadata_bytes": 342952,
+        "vm_profile_revision": 2
+      }
+    },
+    {
+      "case": "runtime-arena",
+      "status": "PASS",
+      "elf_sha256": "371e13e3f59bd607a3331e668f99b00f3818af4757d9f49c443b97b77652d2f6",
+      "runtime_manifest_bytes": 256,
+      "metadata": {
+        "kernel_headroom_bytes": 12117,
+        "kernel_limit_bytes": 524288,
+        "kernel_metadata_bytes": 512171,
+        "vm_limit_bytes": 458752,
+        "vm_metadata_bytes": 362424,
+        "vm_profile_revision": 3
+      }
+    }
+  ],
+  "proof_boundary": "HOST_AND_LOCAL_COMPILE_SIGN_INPUTS; new exact-head Actions required after publication",
+  "new_guest_execution_at_publication": false,
+  "normal_chromium": "NOT_RUN",
+  "limits": {
+    "kernel_metadata_bytes": 524288,
+    "default_profile_revision": 1,
+    "candidate": 9,
+    "unbound": 29,
+    "prior_nine_native_oracles_unchanged": true
+  },
+  "references_sha256": {
+    "actions-f2e14256/manifest.json": "ded1f5abc26e35b557bd8d72338e6c4040bcd05ccefb6693e49bedd38cfa9e70",
+    "actions-f2e14256/ci-results.json": "23bb9a1b0f529cca7261d7ef827e1d25a09abae5f82775b730d182a4d19b463b",
+    "actions-f2e14256/comparison.json": "9ef52127320b453cadcd4dfd9f48b3007c63bba1a57b765daa55773a670dbcac",
+    "host/index.json": "1ffa052ec0da9726434ff46f803d0c5b2fc2661d7681a4cd0e437eb0c3a0f57a",
+    "local-builds/index.json": "ba6a93efbfbeb3b39796e3c0f9d3ec3126327f5d00d0defbd9c991a242219a0d",
+    "source-rebinding.json": "8c2a38f8887dd9aa59a3f86efad3cb2349b232fb2a766dc755ef481b1f2519a6",
+    "custody-review.json": "a02922ecb99166854795343a26e7432dd34bf17227578a08059840f10e59b88f",
+    "evidence-format-receipt.json": "72c6ae0596963809fab10daba71c929dad8d28a7a41a852e9394bc87360d9e06"
+  },
+  "remaining": [
+    "Three live processes and complete retirement need a successful new arena Guest",
+    "Legacy fork-vm stall awaits phase diagnostics; budget failure is preserved separately",
+    "Normal Chromium/content_shell",
+    "General dynamic runtime closure",
+    "General fork/COW and FD/IPC inheritance",
+    "V8 opaque-reference termination"
+  ],
+  "current_sources_verified": {
+    "host_changed_inputs": 19,
+    "each_final_build_current_kernel_crates_user_vendor_tools_subset": 2471,
+    "binding_outputs": 3
+  }
+}

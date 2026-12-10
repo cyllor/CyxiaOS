@@ -17,7 +17,7 @@ const LANES:usize=2;
 type Message = [u64; WORDS];
 struct Pending {
     message: Message, context: user::Context, actor: Identity,
-    root: u64, vm_key: u64, space: vm::AddressSpaceKey, session: u64,
+    root: u64, vm_key: u64, space: Option<vm::AddressSpaceKey>, session: u64,
     #[cfg(feature="v0303-group-arena-trial")]
     caller: Option<native_runtime::ContextKey>,
     completed: bool,
@@ -115,9 +115,19 @@ impl Group {
     ) -> Option<RunState> {
         if !self.native_owner.pending_for(self.runtime_current_actor()) { return None; }
         let mut pending = self.native_owner.pending.take().unwrap();
+        // A legacy fixed child has no pool slot. Its exact sealed identity is
+        // checked again; a transient validation never consumes its request.
+        let space_exact = match self.runtime_endpoint_space(self.runtime_current_space()) {
+            Ok(space) => space == pending.space,
+            Err(RuntimeError::Retained | RuntimeError::Rejected(-11)) => {
+                self.native_owner.pending = Some(pending);
+                return Some(RunState::Blocked);
+            }
+            Err(_) => false,
+        };
         let exact = self.runtime_current_actor()==pending.actor
             && self.runtime_session_id()==pending.session
-            && self.vm.key_for_space(self.runtime_current_space()).ok()==Some(pending.space);
+            && space_exact;
         #[cfg(feature="v0303-group-arena-trial")]
         let exact=exact && pending.caller==self.runtime_current_context_key();
         if !exact || !self.runtime_authenticate(pending.root) || !is_live_epoch(pending.actor.generation) {
@@ -307,6 +317,16 @@ impl Group {
             context.regs[0] = self.owner_copy_out(context.regs[2], &message).map_or(-14i64, |_|0) as u64;
             return Some(RunState::Runnable);
         }
+        // Validate the original space before accepting its replay frontier or
+        // allocating a VM request. None is minted only for the exact legacy
+        // fixed child; registered fork/arena processes always retain Some(key).
+        let space_key=match self.runtime_endpoint_space(space) {
+            Ok(key)=>key,
+            Err(error)=>{
+                context.regs[0]=match error {RuntimeError::Retained=>-11,RuntimeError::Rejected(code)=>code} as u64;
+                return Some(RunState::Runnable);
+            }
+        };
         self.native_owner.last_request[slot] = message[3];
         let vm_key = if message[2] == 10 {
             match self.runtime_linux_mut().allocate_vm_request_id() {
@@ -318,7 +338,6 @@ impl Group {
                 }
             }
         } else { 0 };
-        let space_key=self.vm.key_for_space(space).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
         #[cfg(feature="v0303-group-arena-trial")]
         let caller=self.runtime_current_context_key();
         match self.owner_execute(&mut message, context, vm_key, deadline_ns) {

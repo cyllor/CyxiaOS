@@ -138,6 +138,8 @@ mod production {
             AddressSpaceKey { slot: u16::from(space.actor == CHILD), generation: 1 }
         }
     }
+    // Preserve the production namespace for the exact ASKey extracted above.
+    use self::pool as vm;
     // ACTUAL_TABLES_PATH
     mod tables;
     // ACTUAL_FIXED_PATH

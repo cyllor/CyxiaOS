@@ -51,6 +51,33 @@ def clone_source():
     return template
 
 
+def child_cpu_source(runtime=None):
+    """Keep the real feature gates and key lookup; registration is a value seam.
+
+    In particular, the one-space profiles must not expose legacy_child_key.
+    This slice proves availability and CPU selection, not registry authority.
+    """
+    runtime = RUNTIME.read_text() if runtime is None else runtime
+    pool = (SERVICES.parent / "task_vm/pool.rs").read_text()
+    group_header = block(runtime, "impl Group {", True).split("{", 1)[0] + "{"
+    fork_header = block(pool, '#[cfg(feature = "v0303-native-fork-vm-trial")]\nimpl VmPool {')
+    fork_header = fork_header.split("{", 1)[0] + "{"
+    actual = "\n".join((
+        declaration(pool, "ADDRESS_SPACES"),
+        block(pool, "pub(in super::super) struct AddressSpaceKey {", True),
+        "impl AddressSpaceKey {", block(pool, "pub(in super::super) const fn slot("), "}",
+        "impl VmPool {",
+        *(block(pool, signature) for signature in (
+            "fn index(&self, key: AddressSpaceKey,", "fn header(",
+            "pub(in super::super) fn registration(")), "}",
+        fork_header, block(pool, "pub(in super::super) fn legacy_child_key("), "}",
+        "impl Group {", block(runtime, "fn runtime_legacy_fork_registration(", True), "}",
+        group_header, block(runtime, "pub(super) fn runtime_child_shared("),
+        block(runtime, "fn runtime_child_cpu("), "}",
+    )).replace("pub(in super::super)", "pub").replace("pub(super)", "pub")
+    return CHILD_CPU_HARNESS.replace("// ACTUAL_METHODS", actual)
+
+
 def wake_source():
     runtime, services = RUNTIME.read_text(), SERVICES.read_text()
     native_owner = (RUNTIME.parent / "native_owner.rs").read_text()
@@ -98,6 +125,76 @@ def wake_source():
     for marker, actual in replacements.items():
         template = template.replace(marker, actual)
     return template
+
+
+CHILD_CPU_HARNESS = r'''
+#![allow(dead_code)]
+use std::mem::MaybeUninit;
+const GROUP_CPU:usize=2;
+#[derive(Debug,Eq,PartialEq)] enum Errno{Auth,Stale}
+mod owner_context {
+    #[derive(Clone,Copy,Debug,Eq,PartialEq)] pub struct Registration(pub u64);
+}
+struct VmState{registration:Option<owner_context::Registration>}
+struct VmHeader{state:VmState}
+struct VmPool{
+    headers:[MaybeUninit<VmHeader>;ADDRESS_SPACES],
+    keys:[Option<AddressSpaceKey>;ADDRESS_SPACES],initialized:[bool;ADDRESS_SPACES],
+}
+#[derive(Clone,Copy,Eq,PartialEq)] enum Mode{Fork,Thread}
+struct Child{mode:Mode}
+struct Runtime{child:Option<Child>}
+struct Group{vm:VmPool,runtime:Runtime}
+// ACTUAL_METHODS
+fn group()->Group{
+    Group{vm:VmPool{
+        headers:std::array::from_fn(|_|MaybeUninit::uninit()),
+        keys:[None;ADDRESS_SPACES],initialized:[false;ADDRESS_SPACES],
+    },runtime:Runtime{child:Some(Child{mode:Mode::Fork})}}
+}
+fn install(g:&mut Group,key:AddressSpaceKey,registration:Option<owner_context::Registration>){
+    g.vm.keys[key.slot()]=Some(key);
+    g.vm.headers[key.slot()].write(VmHeader{state:VmState{registration}});
+    g.vm.initialized[key.slot()]=true;
+}
+#[test]
+fn exact_key_lookup_preserves_profile_capacity(){
+    let mut g=group();
+    let root=AddressSpaceKey{slot:0,generation:31};
+    install(&mut g,root,Some(owner_context::Registration(99)));
+    assert_eq!(g.vm.registration(root),Ok(owner_context::Registration(99)));
+    assert_eq!(g.vm.registration(AddressSpaceKey{slot:0,generation:30}),Err(Errno::Stale));
+    assert_eq!(ADDRESS_SPACES,if cfg!(feature="v0303-group-arena-trial"){3}
+        else if cfg!(feature="v0303-native-fork-vm-trial"){2}else{1});
+}
+#[cfg(feature="v0303-group-parallel-trial")]
+#[test]
+fn fixed_process_and_shared_thread_keep_their_original_cpu(){
+    let mut g=group();
+    assert_eq!(g.runtime_child_cpu(),GROUP_CPU);
+    g.runtime.child=Some(Child{mode:Mode::Thread});
+    assert_eq!(g.runtime_child_cpu(),GROUP_CPU+1);
+    g.runtime.child=None;
+    assert_eq!(g.runtime_child_cpu(),GROUP_CPU);
+}
+#[cfg(feature="v0303-native-fork-vm-trial")]
+#[test]
+fn only_an_initialized_registered_fork_root_selects_the_other_cpu(){
+    let mut g=group();
+    let child=AddressSpaceKey{slot:1,generation:48};
+    g.vm.keys[1]=Some(child);
+    assert_eq!(g.runtime_legacy_fork_registration(),None);
+    assert_eq!(g.runtime_child_cpu(),GROUP_CPU);
+    install(&mut g,child,None);
+    assert_eq!(g.runtime_legacy_fork_registration(),None);
+    assert_eq!(g.runtime_child_cpu(),GROUP_CPU);
+    install(&mut g,child,Some(owner_context::Registration(101)));
+    assert_eq!(g.runtime_legacy_fork_registration(),Some(owner_context::Registration(101)));
+    assert_eq!(g.runtime_child_cpu(),GROUP_CPU+1);
+    g.vm.initialized[1]=false;
+    assert_eq!(g.runtime_legacy_fork_registration(),None);
+}
+'''
 
 
 HARNESS = r'''
@@ -234,6 +331,49 @@ fn missing_scheduler_terminal_cannot_mint_a_retirement_ticket(){
 
 
 class NativeRuntimeLifecycleTests(unittest.TestCase):
+    def test_actual_child_registration_feature_profiles(self):
+        rustc = os.environ.get("RUSTC", "rustc")
+        profiles = (
+            ("native-owner", ("v0303-native-owner-trial",), 1),
+            ("parallel", ("v0303-native-owner-trial", "v0303-group-parallel-trial"), 2),
+            ("fork-vm", ("v0303-native-owner-trial", "v0303-group-parallel-trial",
+                         "v0303-native-fork-vm-trial"), 3),
+            ("arena", ("v0303-native-owner-trial", "v0303-group-parallel-trial",
+                       "v0303-native-fork-vm-trial", "v0303-group-arena-trial"), 3),
+        )
+        actual = child_cpu_source()
+        for name, features, cases in profiles:
+            with self.subTest(profile=name), tempfile.TemporaryDirectory(prefix="cyx-child-cpu-") as directory:
+                path, binary = Path(directory) / "profile.rs", Path(directory) / "profile"
+                path.write_text(actual)
+                command = [rustc, "--edition=2024", "--test", str(path), "-o", str(binary)]
+                for feature in features:
+                    command.extend(("--cfg", f'feature="{feature}"'))
+                compiled = subprocess.run(command, text=True, capture_output=True, timeout=60)
+                self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+                ran = subprocess.run([str(binary), "--test-threads=1"], text=True,
+                                     capture_output=True, timeout=30)
+                self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+                self.assertIn(f"{cases} passed", ran.stdout)
+
+    def test_ungated_child_registration_is_rejected_in_old_profiles(self):
+        runtime = RUNTIME.read_text()
+        gated = '#[cfg(feature = "v0303-native-fork-vm-trial")]\n    fn runtime_legacy_fork_registration('
+        self.assertEqual(runtime.count(gated), 1)
+        actual = child_cpu_source(runtime.replace(gated, "fn runtime_legacy_fork_registration("))
+        for name, features in (("native-owner", ()), ("parallel", ("v0303-group-parallel-trial",))):
+            with self.subTest(profile=name), tempfile.TemporaryDirectory(prefix="cyx-child-cpu-negative-") as directory:
+                path, binary = Path(directory) / "profile.rs", Path(directory) / "profile"
+                path.write_text(actual)
+                command = [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                           str(path), "-o", str(binary), "--cfg", 'feature="v0303-native-owner-trial"']
+                for feature in features:
+                    command.extend(("--cfg", f'feature="{feature}"'))
+                compiled = subprocess.run(command, text=True, capture_output=True, timeout=60)
+                self.assertNotEqual(compiled.returncode, 0)
+                self.assertIn("error[E0599]", compiled.stderr)
+                self.assertIn("no method named `legacy_child_key`", compiled.stderr)
+
     def test_actual_wake_waits_for_exact_dispatch_settlement(self):
         rustc = os.environ.get("RUSTC", "rustc")
         with tempfile.TemporaryDirectory(prefix="cyx-native-wake-") as directory:

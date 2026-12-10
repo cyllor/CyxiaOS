@@ -1,0 +1,31 @@
+{
+  "V0303_VM_CAPACITY_REPORT": {
+    "file_offset": 1410544,
+    "location": {
+      "pa": 1079477744,
+      "size": 104,
+      "va": 18446743799911122416
+    },
+    "words": [
+      4853007201155105104,
+      1,
+      8,
+      8,
+      16,
+      64,
+      16,
+      36352,
+      960,
+      1408,
+      65536,
+      16,
+      0
+    ]
+  },
+  "derived": {
+    "kernel_metadata_observation": "NOT_DECLARED_FOR_THIS_PROFILE",
+    "vm_limit_bytes": 65536,
+    "vm_metadata_bytes": 38720,
+    "vm_profile_revision": 1
+  }
+}

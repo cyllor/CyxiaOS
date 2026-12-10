@@ -1,0 +1,141 @@
+#![allow(dead_code)]
+mod endpoint {
+    use std::cell::RefCell;
+    #[derive(Clone,Copy,Debug,Eq,PartialEq)] struct Identity{id:u64,generation:u64}
+    #[derive(Clone,Copy)] struct Space{actor:Identity,root:u64}
+    #[derive(Clone,Copy,Debug,Eq,PartialEq)] enum RunState{Runnable,Blocked,Exited}
+    const BUSINESS_FAULT:u64=9;
+    fn fatal(_:u64)->!{panic!("unexpected endpoint invariant failure")}
+    fn is_live_epoch(epoch:u64)->bool{epoch==7}
+    const LANES:usize=2;
+    // ACTUAL_ERROR
+    mod vm {
+        // ACTUAL_KEY
+        pub fn key(generation:u64)->AddressSpaceKey{AddressSpaceKey{slot:1,generation}}
+    }
+    mod user {
+        // ACTUAL_CONTEXT
+    }
+    struct Linux{requests:u64}
+    impl Linux{fn allocate_vm_request_id(&mut self)->Result<u64,i64>{self.requests+=1;Ok(self.requests)}}
+    struct Group {
+        space:Space,session:u64,native_owner:State,linux:Linux,
+        identity:Result<Option<vm::AddressSpaceKey>,RuntimeError>,
+        identity_calls:std::cell::Cell<usize>,input:Message,output:RefCell<Option<Message>>,
+        execute:Result<bool,(bool,i64)>,executions:usize,copy_busy:bool,
+    }
+    impl Group {
+        fn runtime_current_actor(&self)->Identity{self.space.actor}
+        fn runtime_current_space(&self)->Space{self.space}
+        fn runtime_session_id(&self)->u64{self.session}
+        fn runtime_authenticate(&self,root:u64)->bool{root==self.space.root}
+        fn runtime_endpoint_space(&self,_space:Space)->Result<Option<vm::AddressSpaceKey>,RuntimeError>{
+            self.identity_calls.set(self.identity_calls.get()+1);self.identity
+        }
+        fn runtime_copy_in(&self,address:u64,out:&mut [u8])->Result<(),RuntimeError>{
+            assert_eq!(address,0x8000);out.copy_from_slice(bytes(&self.input));Ok(())
+        }
+        fn runtime_validate_write(&self,_space:Space,address:u64,count:usize)->Result<(),RuntimeError>{
+            assert_eq!((address,count),(0x8000,BYTES));Ok(())
+        }
+        fn runtime_replay_slot(&self,actor:Identity)->Option<usize>{(actor==self.space.actor).then_some(1)}
+        fn runtime_linux_mut(&mut self)->&mut Linux{&mut self.linux}
+        fn owner_message_authenticated(&self,_message:&Message)->bool{true}
+        fn owner_message_session(&self,message:&mut Message){message[4]=self.space.actor.id;message[6]=self.session;}
+        fn owner_execute(&mut self,_message:&mut Message,_context:&user::Context,_vm_key:u64,_deadline:u64)
+            ->Result<bool,(bool,i64)>{self.executions+=1;self.execute}
+        fn owner_copy_out(&self,address:u64,message:&Message)->Result<(),RuntimeError>{
+            assert_eq!(address,0x8000);
+            if self.copy_busy{return Err(RuntimeError::Retained);}
+            *self.output.borrow_mut()=Some(*message);Ok(())
+        }
+        fn owner_jit_reply_delivered(&self,_message:&Message,_copied:&Result<(),RuntimeError>){}
+        fn runtime_release_child(&self,_request:u64)->Result<(),RuntimeError>{Ok(())}
+    }
+    // ACTUAL_ENDPOINT
+    #[cfg(test)] mod tests {
+        use super::*;
+        fn fixture(identity:Option<vm::AddressSpaceKey>)->(Group,user::Context){
+            let mut input=[0;WORDS];input[0]=MAGIC;input[1]=1;input[2]=1;input[3]=17;
+            let mut context=user::Context::empty();context.pc=0x4444;context.sp=0x5555;
+            context.tpidr_el0=0x6666;context.simd[5]=[0x1234,0x5678];context.esr=0x5600_0000;
+            context.regs[0]=ENDPOINT;context.regs[1]=IOCTL;context.regs[2]=0x8000;context.regs[8]=29;
+            (Group{space:Space{actor:Identity{id:288,generation:7},root:0xb400_1000},session:29,
+                native_owner:State::new(),linux:Linux{requests:0},identity:Ok(identity),
+                identity_calls:std::cell::Cell::new(0),input,output:RefCell::new(None),
+                execute:Ok(false),executions:0,copy_busy:false},context)
+        }
+        fn accepted(identity:Option<vm::AddressSpaceKey>)->(Group,user::Context){
+            let (mut group,mut context)=fixture(identity);group.execute=Ok(true);
+            assert_eq!(group.native_owner_call(&mut context,group.space.root,100),Some(RunState::Blocked));
+            assert_eq!(context.pc,0);assert_eq!(context.sp,0);
+            (group,context)
+        }
+        fn original(group:&Group){
+            let pending=group.native_owner.pending.as_ref().expect("original Pending must remain owned");
+            assert_eq!(pending.message[3],17);assert_eq!(pending.context.pc,0x4444);
+            assert_eq!(pending.context.sp,0x5555);assert_eq!(pending.context.simd[5],[0x1234,0x5678]);
+            assert_eq!(pending.context.tpidr_el0,0x6666);assert_eq!(pending.root,0xb400_1000);
+            assert_eq!(pending.actor,group.space.actor);assert_eq!(pending.session,29);
+        }
+        #[test] fn fixed_child_handshake_needs_no_invented_pool_key(){
+            let (mut group,mut context)=fixture(None);
+            assert_eq!(group.native_owner_call(&mut context,group.space.root,100),Some(RunState::Runnable));
+            assert_eq!(context.regs[0],0);assert_eq!(context.pc,0x4444);
+            assert_eq!(group.native_owner.last_request[1],17);assert_eq!(group.executions,1);
+            assert!(group.native_owner.pending.is_none());assert!(group.output.borrow().is_some());
+        }
+        #[test] fn failed_identity_does_not_accept_replay_or_allocate_vm_request(){
+            for error in [RuntimeError::Retained,RuntimeError::Rejected(-11),RuntimeError::Rejected(-116)]{
+                let (mut group,mut context)=fixture(None);group.identity=Err(error);group.input[2]=10;
+                assert_eq!(group.native_owner_call(&mut context,group.space.root,100),Some(RunState::Runnable));
+                let expected=match error{RuntimeError::Retained=>-11,RuntimeError::Rejected(code)=>code};
+                assert_eq!(context.regs[0] as i64,expected);
+                assert_eq!(group.native_owner.last_request[1],0);assert_eq!(group.linux.requests,0);
+                assert_eq!(group.executions,0);assert!(group.native_owner.pending.is_none());
+            }
+        }
+        #[test] fn matching_fixed_and_pooled_continuations_restore_the_complete_context(){
+            for identity in [None,Some(vm::key(9))]{
+                let (mut group,mut context)=accepted(identity);original(&group);group.execute=Ok(false);
+                assert_eq!(group.resume_native_owner(&mut context,200),Some(RunState::Runnable));
+                assert_eq!(context.pc,0x4444);assert_eq!(context.sp,0x5555);
+                assert_eq!(context.simd[5],[0x1234,0x5678]);assert_eq!(context.tpidr_el0,0x6666);
+                assert_eq!(context.regs[0],0);assert!(group.native_owner.pending.is_none());
+            }
+        }
+        #[test] fn changed_space_kind_or_generation_cannot_resume(){
+            for (old,new) in [(None,Some(vm::key(9))),(Some(vm::key(9)),None),
+                (Some(vm::key(9)),Some(vm::key(10)))]{
+                let (mut group,mut context)=accepted(old);group.identity=Ok(new);group.execute=Ok(false);
+                assert_eq!(group.resume_native_owner(&mut context,200),Some(RunState::Exited));
+                original(&group);assert_eq!(group.executions,1);assert_eq!(context.pc,0);
+                assert_eq!(group.native_owner.pending.as_ref().unwrap().space,old);
+            }
+        }
+        #[test] fn busy_identity_validation_retains_the_original_request(){
+            let (mut group,mut context)=accepted(None);group.execute=Ok(false);
+            for error in [RuntimeError::Retained,RuntimeError::Rejected(-11)]{
+                group.identity=Err(error);
+                assert_eq!(group.resume_native_owner(&mut context,200),Some(RunState::Blocked));
+                original(&group);assert_eq!(group.executions,1);assert_eq!(context.pc,0);
+            }
+            group.identity=Ok(None);
+            assert_eq!(group.resume_native_owner(&mut context,300),Some(RunState::Runnable));
+            assert_eq!(group.executions,2);assert_eq!(context.pc,0x4444);
+        }
+        #[test] fn completed_copy_retry_keeps_identity_and_does_not_execute_twice(){
+            let (mut group,mut context)=fixture(None);group.copy_busy=true;
+            assert_eq!(group.native_owner_call(&mut context,group.space.root,100),Some(RunState::Blocked));
+            original(&group);assert!(group.native_owner.pending.as_ref().unwrap().completed);
+            group.copy_busy=false;
+            assert_eq!(group.resume_native_owner(&mut context,200),Some(RunState::Runnable));
+            assert_eq!(group.executions,1);assert!(group.native_owner.pending.is_none());
+        }
+        #[test] fn authentication_failure_precedes_identity_or_execution(){
+            let (mut group,mut context)=fixture(None);
+            assert_eq!(group.native_owner_call(&mut context,1,100),Some(RunState::Exited));
+            assert_eq!(group.identity_calls.get(),0);assert_eq!(group.executions,0);
+        }
+    }
+}

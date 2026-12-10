@@ -1007,7 +1007,11 @@ impl Group {
                 }
             }
             let row=&self.runtime.contexts[index];
+            // A Linux VM continuation owns its saved Context after Blocked.
+            // Wake the selected process under a new D01 credit; only resume
+            // may consume that request, including after a Busy scheduler wake.
             let ready=row.wake_result.is_some()||row.exit_pending||row.signal_resume
+                ||self.runtime_linux().pending()
                 ||row.signals.ready()&&!row.signal_stopped||row.pipe_operation.is_some()&&row.wait.is_none()
                 ||self.runtime.exec.as_ref().is_some_and(|exec|exec.caller==index)
                 ||self.native_owner_pending(row.record.actor());

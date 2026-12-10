@@ -139,6 +139,7 @@ struct Receipt { request: u64, digest: [u8; 32] }
 struct Linux;
 impl Linux {
     fn authenticate_stop(&self, space: Space, root: u64) -> bool { root == space.root() | u64::from(space.asid) << 48 }
+    fn observe_native_runtime(&self,stage:u64,syscall:u64){assert!((0x120..=0x124).contains(&stage));assert_eq!(syscall,29);}
 }
 #[derive(Clone, Copy)]
 enum Admission { Retain, Accept, Reject }
@@ -152,6 +153,9 @@ impl Group {
     fn runtime_profile(&self) -> Profile { Profile }
     fn runtime_current_actor(&self) -> Identity { self.owner.actor }
     fn runtime_current_space(&self) -> Space { self.owner }
+    fn runtime_endpoint_space(&self,space:Space)->Result<Option<vm::AddressSpaceKey>,RuntimeError>{
+        self.vm.key_for_space(space).map(Some).map_err(|_|RuntimeError::Rejected(-116))
+    }
     fn runtime_session_id(&self) -> u64 { 17 }
     fn runtime_child_session_id(&self) -> u64 { 18 }
     fn runtime_child_session(&self) -> Option<(Identity,u64,u8)> {
@@ -227,7 +231,7 @@ fn start_private(group: &mut Group) -> user::Context {
     assert_eq!(group.owner_launch(&mut message, &saved), Ok(true));
     let root = group.owner.root() | u64::from(group.owner.asid) << 48;
     group.native_owner.pending = Some(Pending { message, context: saved, actor: group.owner.actor,
-        root, vm_key: 0, space: vm::enrolled_key(), session: group.runtime_session_id(), completed: false });
+        root, vm_key: 0, space: Some(vm::enrolled_key()), session: group.runtime_session_id(), completed: false });
     assert_eq!(group.admissions, [9]); assert!(group.receipt.is_none()); user::Context::empty()
 }
 #[test]

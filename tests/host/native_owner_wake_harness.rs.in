@@ -59,13 +59,15 @@ mod native_owner {
             context.simd=std::array::from_fn(|i|[i as u64,!(i as u64)]);
             context.pc=0x4000;context.sp=0x8000;context.tpidr_el0=0x9000;
             self.pending=Some(Pending{message:std::array::from_fn(|i|i as u64^0xa5a5),
-                context,actor,root:0x10_0000,vm_key:0x77,space:vm::enrolled_key(),session:19,completed:false});
+                context,actor,root:0x10_0000,vm_key:0x77,space:Some(vm::enrolled_key()),session:19,completed:false});
         }
         fn snapshot(&self)->Vec<u64>{
             let Some(p)=&self.pending else{return Vec::new()};
             let mut words=p.message.to_vec();
             words.extend([p.actor.id,p.actor.generation,p.root,p.vm_key]);
-            words.extend([p.space.slot() as u64,p.space.generation(),p.session,u64::from(p.completed)]);
+            words.push(u64::from(p.space.is_some()));
+            words.extend(p.space.map_or([0,0],|key|[key.slot() as u64,key.generation()]));
+            words.extend([p.session,u64::from(p.completed)]);
             words.extend(p.context.regs);
             words.extend([p.context.pc,p.context.status,p.context.sp,p.context.esr,p.context.far,
                 p.context.kind,p.context.tpidr_el0,p.context.fpcr,p.context.fpsr]);

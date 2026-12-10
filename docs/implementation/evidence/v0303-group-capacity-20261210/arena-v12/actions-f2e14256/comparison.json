@@ -1,0 +1,162 @@
+{
+  "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c",
+  "source_tree": "b1e824356a22c1c0609a1f2d76280640e5cfe69f",
+  "arena_report_binary_equal": true,
+  "arena_report": {
+    "raw_sha256": "18dc7cc6c14746c36a58e2fe9f2a60c1870b00268a896b266084199a074fb673",
+    "fields": {
+      "magic": 4853007111044812337,
+      "version": 1,
+      "published_processes": 2,
+      "peak_live_at_actual_role_entry": 2,
+      "entered_roles": 3,
+      "retired_roles": 0,
+      "browser_pid": 258,
+      "zygote_pid": 288,
+      "renderer_pid": 0,
+      "browser_root": 1081552896,
+      "zygote_root": 1168117760,
+      "renderer_root": 0,
+      "successful_waits": 0,
+      "exit_error_or": 0,
+      "retired_processes": 0,
+      "epoch": 1
+    }
+  },
+  "arena_cases": [
+    {
+      "event": "push",
+      "error": "protected Linux process did not retire before the capture deadline",
+      "diagnostic": {
+        "vm_stage": 1,
+        "vm_result": 2,
+        "reserved_ns": 2000000,
+        "actual_ns": 868317,
+        "finished_ns": 13450966144,
+        "settled": 1,
+        "setup_ns": 0,
+        "before_settle_ns": 868317,
+        "continued": 0
+      }
+    },
+    {
+      "event": "pull_request",
+      "error": "protected Linux process did not retire before the capture deadline",
+      "diagnostic": {
+        "vm_stage": 1,
+        "vm_result": 2,
+        "reserved_ns": 2000000,
+        "actual_ns": 630692,
+        "finished_ns": 9438800272,
+        "settled": 1,
+        "setup_ns": 0,
+        "before_settle_ns": 630692,
+        "continued": 0
+      }
+    }
+  ],
+  "fork_vm_cases": [
+    {
+      "event": "push",
+      "error": "protected Linux process did not retire before the capture deadline",
+      "diagnostic": {
+        "vm_stage": 2,
+        "vm_result": 1,
+        "reserved_ns": 2000000,
+        "actual_ns": 240449,
+        "finished_ns": 59945331888,
+        "settled": 1,
+        "setup_ns": 0,
+        "before_settle_ns": 240449,
+        "continued": 1
+      },
+      "last_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 2,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 2,
+        "faults": 2,
+        "pending_resumes": 3,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 2
+      },
+      "runtime": {
+        "magic": 4853007184110179377,
+        "version": 1,
+        "state": 1,
+        "launches": 1,
+        "clones": 0,
+        "execs": 0,
+        "child_entries": 0,
+        "futex_waits": 0,
+        "futex_woken": 0,
+        "bytes_read": 0,
+        "bytes_written": 0,
+        "retired_children": 0,
+        "live_ofd_refs": 0,
+        "pending_waits": 0,
+        "clear_tid_stores": 0,
+        "identity_rejects": 0
+      }
+    },
+    {
+      "event": "pull_request",
+      "error": "native EL0 assertion or conservative close: 125",
+      "diagnostic": {
+        "vm_stage": 2,
+        "vm_result": 1,
+        "reserved_ns": 511615,
+        "actual_ns": 668056,
+        "finished_ns": 18295343120,
+        "settled": 2,
+        "setup_ns": 0,
+        "before_settle_ns": 668056,
+        "continued": 1
+      },
+      "last_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 2,
+        "faults": 2,
+        "pending_resumes": 3,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 2
+      },
+      "runtime": {
+        "magic": 4853007184110179377,
+        "version": 1,
+        "state": 4,
+        "launches": 1,
+        "clones": 0,
+        "execs": 0,
+        "child_entries": 0,
+        "futex_waits": 0,
+        "futex_woken": 0,
+        "bytes_read": 0,
+        "bytes_written": 0,
+        "retired_children": 0,
+        "live_ofd_refs": 0,
+        "pending_waits": 0,
+        "clear_tid_stores": 0,
+        "identity_rejects": 0
+      }
+    }
+  ],
+  "qualification": false,
+  "limits": [
+    "Both arena runs timed out after two authenticated role entries; Renderer is unobserved.",
+    "Fork-VM push timed out with pending construction; PR conservatively closed after returned CPU exceeded reservation.",
+    "No wait4 or admission diagnostic was recorded for these cases; no wait4 regression is established.",
+    "Native matrix has eight unsigned-build failures per event; no Guest was executed in those eight cases.",
+    "All failures are retained; this head does not qualify the arena or ordinary Chromium."
+  ]
+}

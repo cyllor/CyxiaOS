@@ -149,7 +149,12 @@ impl Vm {
     // Counted pool/registration seams. No host frame retirement is claimed.
     fn root_key(&self)->u8{1}
     fn legacy_child_key(&self)->Option<u8>{Some(2)}
-    fn key_for_space(&self,space:Space)->Result<u8,Errno>{Ok(if space.actor.id==0x102{1}else{2})}
+    fn key_for_space(&self,space:Space)->Result<u8,Errno>{
+        if space.actor.id==0x102{return Ok(1);}
+        #[cfg(feature="v0303-native-fork-vm-trial")]
+        if space.actor.id==0x120{return Ok(2);}
+        Err(Errno::Conflict)
+    }
     fn with_space<T>(&mut self,key:u8,op:impl FnOnce(&mut Vm)->Result<T,Errno>)->Result<T,Errno>{
         if key==2&&!REGISTRATION_ALLOWED.load(Ordering::Relaxed){return Err(Errno::Again);}
         op(self)
@@ -177,12 +182,24 @@ struct Runtime { current: usize, child: Option<Child>, launch: Option<LaunchPrep
     admission: Option<u8>, processes: [ProcessRuntime; 2], pipes: Pipes, initial_child: user::Context,
     contexts: [ContextRuntime; 2], image: Option<Image> }
 struct Linux;
-impl Linux { fn authenticate_stop(&self, _: Space, _: u64) -> bool { true } fn qualified_package(&self) -> u8 { 1 } }
+impl Linux {
+    fn authenticate_stop(&self, _: Space, _: u64) -> bool { true }
+    fn qualified_package(&self) -> u8 { 1 }
+    fn observe_native_runtime(&self,stage:u64,syscall:u64){assert!((0x120..=0x124).contains(&stage));assert_eq!(syscall,29);}
+}
 struct Group { runtime: Runtime, linux: Linux, owner: Space, child: Space, child_context: user::Context,
     vm: Vm, pending: Option<u8>, receipt: Option<u8>, admit: bool, admissions: usize,
     writes: RefCell<Vec<u64>>, fail_write: Option<u64>, exec_mode: bool }
 impl Group {
     fn runtime_profile(&self) -> Profile { Profile }
+    // Fixed-page provenance is a counted seam in this work-bound harness.
+    // The separate memory_scope suite runs the real full-identity gate.
+    #[cfg(not(feature="v0303-native-fork-vm-trial"))]
+    fn runtime_legacy_fixed_child(&self,space:Space)->Result<bool,RuntimeError>{
+        if space.actor!=self.child.actor{return Ok(false);}
+        if !REGISTRATION_ALLOWED.load(Ordering::Relaxed){return Err(RuntimeError::Retained);}
+        Ok(space.root==self.child.root&&space.asid==self.child.asid)
+    }
     fn runtime_vm_call<T>(&mut self,_space:Space,op:impl FnOnce(&mut Vm)->Result<T,Errno>)->Result<T,Errno>{op(&mut self.vm)}
     fn runtime_validate_write(&self, _: Space, _: u64, count: usize) -> Result<(), RuntimeError> { assert_eq!(count, PAGE); Ok(()) }
     fn runtime_user_read(&self, _: Space, address: u64, bytes: &mut [u8]) -> Result<(), RuntimeError> { bytes.fill((address / PAGE as u64) as u8); Ok(()) }

@@ -1,0 +1,400 @@
+#![allow(dead_code, private_interfaces, unused_imports)]
+use std::cell::RefCell;
+use std::ptr::addr_of_mut;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const PAGE: usize = 4096;
+const GROUP_CPU: usize = 2;
+const CHILD_ASID: u8 = 0xd1;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Identity { id: u64, generation: u64 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Errno { Fault, Again, Busy, Budget, Auth, Stale }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SvcError { Busy, Unauthorized }
+#[repr(align(4096))]
+struct Backing([u8; PAGE]);
+static mut OWNER_BACKING: Backing = Backing([0; PAGE]);
+static mut CHILD_BACKING: Backing = Backing([0; PAGE]);
+static mut FOREIGN_BACKING: Backing = Backing([0; PAGE]);
+static FIXED_CHECKS: AtomicUsize = AtomicUsize::new(0);
+static LEDGER_ACCESSES: AtomicUsize = AtomicUsize::new(0);
+static FIXED_ERROR: AtomicUsize = AtomicUsize::new(0);
+static CURRENT_CPU: AtomicUsize = AtomicUsize::new(GROUP_CPU);
+static STAGING: AtomicUsize = AtomicUsize::new(0);
+static POOL_LOOKUPS: AtomicUsize = AtomicUsize::new(0);
+static POOL_SCOPES: AtomicUsize = AtomicUsize::new(0);
+static COPIES: AtomicUsize = AtomicUsize::new(0);
+static NO_VM_SPANS: AtomicUsize = AtomicUsize::new(0);
+static VM_SPANS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    static MEMORY: RefCell<std::collections::BTreeMap<u64, Vec<u8>>> = RefCell::new(Default::default());
+}
+struct Ledger;
+mod cpu {
+    pub fn registered_slot() -> Option<usize> { Some(super::CURRENT_CPU.load(super::Ordering::Relaxed)) }
+}
+mod owner_context {
+    pub fn staging() -> bool { super::STAGING.load(super::Ordering::Relaxed) != 0 }
+}
+fn with_static_table_ledger<T>(f: impl FnOnce(&Ledger) -> Result<T, SvcError>) -> Result<T, SvcError> {
+    LEDGER_ACCESSES.fetch_add(1, Ordering::Relaxed);
+    if FIXED_ERROR.load(Ordering::Relaxed) == 1 { return Err(SvcError::Busy); }
+    f(&Ledger)
+}
+mod fixed_tables {
+    use super::*;
+    const TABLES: usize = 5;
+    const ROOT: usize = 0;
+    type StaticPage = u64;
+    // Static addresses/proofs are a host seam, not claimed FrameMeta pages.
+    fn addresses(storage: *mut Backing) -> [u64; TABLES] {
+        std::array::from_fn(|i| storage as usize as u64 + (i * PAGE) as u64)
+    }
+    // ACTUAL_FIXED_IDENTITY
+    impl Root {
+        pub fn fixture(storage: *mut Backing, actor: Identity, epoch: u64, slot: usize, asid: u8) -> Self {
+            Self { storage, binding: Binding { actor, epoch, slot, asid }, pages: [0; TABLES], image_index: 1, stack_index: 2 }
+        }
+        // Architectural CPU/alias/ledger proof checks are explicit fail seams.
+        pub fn validate_ready(self, _: &Ledger) -> Result<(), SvcError> {
+            FIXED_CHECKS.fetch_add(1, Ordering::Relaxed);
+            if FIXED_ERROR.load(Ordering::Relaxed) == 2 { return Err(SvcError::Unauthorized); }
+            Ok(())
+        }
+    }
+}
+#[derive(Clone, Copy)]
+enum RootProvenance { Fixed(fixed_tables::Root), Managed(u64) }
+impl RootProvenance {
+    fn address(self) -> u64 { match self { Self::Fixed(root) => root.address(), Self::Managed(root) => root } }
+    fn fixed(self) -> Option<fixed_tables::Root> { match self { Self::Fixed(root) => Some(root), Self::Managed(_) => None } }
+}
+#[derive(Clone, Copy)]
+struct Layout { image: u64, stack_top: u64, child: Option<(u64, u64)>, anonymous: Option<(u64, u64)>, file_owner: Option<(u64, u64)> }
+#[derive(Clone, Copy)]
+struct Space { actor: Identity, backing: *mut Backing, layout: Layout, asid: u8, tables: Option<RootProvenance> }
+mod cyxia_kernel_core { pub mod frame_meta_v0199 { pub type Handle = u64; } }
+#[derive(Clone, Copy)]
+struct Fragment { physical: u64, managed: Option<u64> }
+impl Space {
+    fn root(self) -> u64 { self.tables.map_or(0, RootProvenance::address) }
+    // Span/permission seam: only the checked fixed image/stack is reachable
+    // without a Vm. There is no anonymous-memory fallback in this model.
+    fn fragment(self, view: Option<&vm::Vm<'_>>, address: u64, count: usize, write: bool) -> Result<Fragment, Errno> {
+        if let Some(view) = view {
+            if view.actor != self.actor { return Err(Errno::Auth); }
+        }
+        let in_image = address >= self.layout.image && address.checked_add(count as u64).is_some_and(|end| end <= self.layout.image + PAGE as u64);
+        let in_stack = address >= self.layout.stack_top - PAGE as u64 && address.checked_add(count as u64).is_some_and(|end| end <= self.layout.stack_top);
+        if count == 0 || !(in_image || in_stack) || write && in_image { return Err(Errno::Fault); }
+        Ok(Fragment { physical: self.actor.id * PAGE as u64 + address % PAGE as u64, managed: None })
+    }
+}
+mod vm {
+    use super::*;
+    pub type AddressSpaceKey = usize;
+    pub struct Vm<'a> { pub actor: Identity, pub virtual_pages: u64, pub jit_allowed: bool, pub marker: std::marker::PhantomData<&'a ()> }
+    impl Vm<'_> {
+        pub fn linux_retirement_usage(&self) -> (u64, u64) { (0, self.virtual_pages) }
+        pub fn jit_allows_exec(&self) -> bool { self.jit_allowed }
+    }
+    pub fn pinned<T>(fragment: Fragment, f: impl FnOnce(u64) -> Result<T, SvcError>) -> Result<T, Errno> {
+        f(fragment.physical).map_err(|_| Errno::Fault)
+    }
+}
+fn visit_span(space: Space, view: Option<&vm::Vm<'_>>, address: u64, count: u64, write: bool,
+    mut f: impl FnMut(Fragment, usize, usize) -> Result<(), Errno>) -> Result<(), Errno> {
+    let fragment = space.fragment(view, address, count as usize, write)?;
+    if view.is_some() { VM_SPANS.fetch_add(1, Ordering::Relaxed); }
+    else { NO_VM_SPANS.fetch_add(1, Ordering::Relaxed); }
+    f(fragment, 0, count as usize)
+}
+fn copy_out(space: Space, view: Option<&vm::Vm<'_>>, address: u64, bytes: &[u8]) -> Result<(), Errno> {
+    visit_span(space, view, address, bytes.len() as u64, true, |fragment, _, _| {
+        copy_window::write(fragment.physical, space.actor, bytes);
+        Ok(())
+    })
+}
+mod copy_window {
+    use super::*;
+    pub unsafe fn copy_in(physical: u64, actor: Identity, _: u8, bytes: &mut [u8]) -> Result<(), SvcError> {
+        COPIES.fetch_add(1, Ordering::Relaxed);
+        let offset = physical as usize % PAGE;
+        MEMORY.with(|m| bytes.copy_from_slice(&m.borrow()[&actor.id][offset..offset + bytes.len()]));
+        Ok(())
+    }
+    pub fn write(physical: u64, actor: Identity, bytes: &[u8]) {
+        COPIES.fetch_add(1, Ordering::Relaxed);
+        let offset = physical as usize % PAGE;
+        MEMORY.with(|m| m.borrow_mut().get_mut(&actor.id).unwrap()[offset..offset + bytes.len()].copy_from_slice(bytes));
+    }
+}
+struct Pool { root: Space, child: Space, child_enrolled: bool, busy: bool,
+    root_virtual_pages: u64, child_virtual_pages: u64, root_jit: bool, child_jit: bool }
+impl Pool {
+    fn same(a: Space, b: Space) -> bool {
+        a.actor == b.actor && a.backing == b.backing && a.root() == b.root() && a.asid == b.asid
+            && a.layout.image == b.layout.image && a.layout.stack_top == b.layout.stack_top
+            && a.layout.child == b.layout.child && a.layout.anonymous == b.layout.anonymous
+            && a.layout.file_owner == b.layout.file_owner
+    }
+    fn key_for_space(&self, space: Space) -> Result<usize, Errno> {
+        POOL_LOOKUPS.fetch_add(1, Ordering::Relaxed);
+        if Self::same(space, self.root) { Ok(0) }
+        else if self.child_enrolled && Self::same(space, self.child) { Ok(1) }
+        else { Err(Errno::Stale) }
+    }
+    fn with_space<T>(&mut self, key: usize, f: impl FnOnce(&mut vm::Vm<'_>) -> Result<T, Errno>) -> Result<T, Errno> {
+        if self.busy { return Err(Errno::Again); }
+        POOL_SCOPES.fetch_add(1, Ordering::Relaxed);
+        let actor = if key == 0 { self.root.actor } else { assert!(self.child_enrolled); self.child.actor };
+        let (virtual_pages, jit_allowed) = if key == 0 { (self.root_virtual_pages, self.root_jit) } else { (self.child_virtual_pages, self.child_jit) };
+        f(&mut vm::Vm { actor, virtual_pages, jit_allowed, marker: std::marker::PhantomData })
+    }
+}
+mod native {
+    use super::*;
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum RuntimeError { Rejected(i64), Retained }
+    impl From<Errno> for RuntimeError {
+        fn from(error: Errno) -> Self { Self::Rejected(match error { Errno::Fault => -14, Errno::Auth => -13, Errno::Stale => -116, _ => -11 }) }
+    }
+    // ACTUAL_FUTEX_KEY
+    struct Group { owner: Space, child: Space, vm: Pool }
+    impl Group {
+        // ACTUAL_MEMORY_METHODS
+    }
+    fn fixture() -> Group {
+        for cell in [&FIXED_CHECKS, &LEDGER_ACCESSES, &FIXED_ERROR, &POOL_LOOKUPS, &POOL_SCOPES, &COPIES, &NO_VM_SPANS, &VM_SPANS, &STAGING] { cell.store(0, Ordering::Relaxed); }
+        CURRENT_CPU.store(GROUP_CPU, Ordering::Relaxed);
+        let actor = Identity { id: 258, generation: 7 };
+        let child_actor = Identity { id: 0x1200, generation: 7 };
+        let layout = Layout { image: 0x10000, stack_top: 0x80000, child: Some((0x10000, 0x80000)), anonymous: Some((0x100000, 0x200000)), file_owner: Some((0x300000, 0x400000)) };
+        let owner = Space { actor, backing: addr_of_mut!(OWNER_BACKING), layout, asid: 0xb2,
+            tables: Some(RootProvenance::Fixed(fixed_tables::Root::fixture(addr_of_mut!(OWNER_BACKING), actor, 7, GROUP_CPU, 0xb2))) };
+        let child = Space { actor: child_actor, backing: addr_of_mut!(CHILD_BACKING), layout, asid: CHILD_ASID,
+            tables: Some(RootProvenance::Fixed(fixed_tables::Root::fixture(addr_of_mut!(CHILD_BACKING), child_actor, 7, GROUP_CPU, CHILD_ASID))) };
+        #[cfg(feature = "v0303-group-arena-trial")]
+        let child = Space { backing: std::ptr::null_mut(), tables: Some(RootProvenance::Managed(0xa000)), ..child };
+        MEMORY.with(|m| { let mut m = m.borrow_mut(); m.clear(); m.insert(actor.id, vec![1; PAGE]); m.insert(child_actor.id, vec![2; PAGE]); });
+        Group { owner, child, vm: Pool { root: owner, child, child_enrolled: cfg!(feature = "v0303-native-fork-vm-trial"), busy: false,
+            root_virtual_pages: 0, child_virtual_pages: 0, root_jit: true, child_jit: true } }
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        const STACK: u64 = 0x80000 - PAGE as u64;
+        #[test]
+        fn registered_parent_access_retains_its_pool_scope() {
+            let mut group = fixture(); let owner = group.owner;
+            group.runtime_user_write(owner, STACK, &[7, 8]).unwrap();
+            let mut bytes = [0; 2]; group.runtime_user_read(owner, STACK, &mut bytes).unwrap();
+            assert_eq!(bytes, [7, 8]); assert_eq!(POOL_SCOPES.load(Ordering::Relaxed), 2);
+            assert_eq!(FIXED_CHECKS.load(Ordering::Relaxed), 0); assert_eq!(NO_VM_SPANS.load(Ordering::Relaxed), 0);
+        }
+        #[test]
+        fn failed_pool_lookup_never_authorizes_an_unrelated_static_space() {
+            let mut group = fixture(); let mut foreign = group.child; foreign.actor.id += 1;
+            assert!(group.runtime_user_write(foreign, STACK, &[1]).is_err());
+            assert!(group.runtime_space_call::<()>(foreign, || panic!("foreign metadata operation")).is_err());
+            assert_eq!(COPIES.load(Ordering::Relaxed), 0); assert_eq!(FIXED_CHECKS.load(Ordering::Relaxed), 0);
+        }
+        #[test]
+        fn endpoint_parent_keeps_real_pool_key_and_foreign_identity_is_rejected() {
+            let group = fixture();
+            assert_eq!(group.runtime_endpoint_space(group.owner), Ok(Some(0)));
+            let mut foreign = group.child; foreign.actor.id += 1;
+            assert_eq!(group.runtime_endpoint_space(foreign), Err(RuntimeError::Rejected(-116)));
+            assert_eq!(FIXED_CHECKS.load(Ordering::Relaxed), 0);
+        }
+        #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+        #[test]
+        fn legacy_endpoint_none_requires_exact_valid_fixed_identity() {
+            let group = fixture(); let child = group.child;
+            assert_eq!(group.runtime_endpoint_space(child), Ok(None));
+            assert_eq!(POOL_LOOKUPS.load(Ordering::Relaxed), 0);
+            let mut forged = child; forged.layout.image += PAGE as u64;
+            assert_eq!(group.runtime_endpoint_space(forged), Err(RuntimeError::Rejected(-13)));
+            forged = child; forged.tables = None;
+            assert_eq!(group.runtime_endpoint_space(forged), Err(RuntimeError::Rejected(-13)));
+            FIXED_ERROR.store(1, Ordering::Relaxed);
+            assert_eq!(group.runtime_endpoint_space(child), Err(RuntimeError::Retained));
+            FIXED_ERROR.store(0, Ordering::Relaxed); CURRENT_CPU.store(3, Ordering::Relaxed);
+            assert_eq!(group.runtime_endpoint_space(child), Err(RuntimeError::Retained));
+        }
+        #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+        #[test]
+        fn legacy_child_uses_sealed_fixed_memory_without_pool_key() {
+            let mut group = fixture(); let child = group.child;
+            assert_eq!(group.runtime_fixed_writable(child, child.layout.image), Ok(false));
+            assert_eq!(group.runtime_fixed_writable(child, STACK), Ok(true));
+            group.runtime_validate_write(child, STACK, 2).unwrap();
+            group.runtime_user_write(child, STACK, &[9, 10]).unwrap();
+            let mut bytes = [0; 2]; group.runtime_user_read(child, STACK, &mut bytes).unwrap();
+            assert_eq!(bytes, [9, 10]); assert_eq!(POOL_LOOKUPS.load(Ordering::Relaxed), 0);
+            assert_eq!(FIXED_CHECKS.load(Ordering::Relaxed), 5); assert_eq!(NO_VM_SPANS.load(Ordering::Relaxed), 3);
+            assert!(group.runtime_vm_call::<()>(child, |_| panic!("static child is not a Vm")).is_err());
+        }
+        #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+        #[test]
+        fn legacy_child_full_metadata_is_checked_before_any_operation() {
+            let mut group = fixture();
+            let mut variants = Vec::new();
+            for change in 0..13 { let mut forged = group.child;
+                match change {
+                    0 => forged.actor.generation += 1,
+                    1 => forged.backing = addr_of_mut!(FOREIGN_BACKING),
+                    2 => forged.asid += 1,
+                    3 => forged.tables = None,
+                    4 => forged.tables = Some(RootProvenance::Managed(0x9000)),
+                    5 => forged.layout.image += PAGE as u64,
+                    6 => forged.layout.stack_top += PAGE as u64,
+                    7 => forged.layout.child = None,
+                    8 => forged.layout.anonymous = None,
+                    9 => forged.layout.file_owner = None,
+                    10 => forged.tables = Some(RootProvenance::Fixed(fixed_tables::Root::fixture(forged.backing, forged.actor, 8, GROUP_CPU, CHILD_ASID))),
+                    11 => forged.tables = Some(RootProvenance::Fixed(fixed_tables::Root::fixture(forged.backing, forged.actor, 7, 3, CHILD_ASID))),
+                    _ => forged.tables = Some(RootProvenance::Fixed(fixed_tables::Root::fixture(forged.backing, group.owner.actor, 7, GROUP_CPU, CHILD_ASID))),
+                }; variants.push(forged);
+            }
+            for (index, forged) in variants.into_iter().enumerate() {
+                let mut reached = false;
+                assert!(group.runtime_space_call(forged, || { reached = true; Ok(()) }).is_err(), "forgery {index}");
+                assert!(!reached, "forgery {index} reached metadata operation");
+            }
+            let canonical = group.child; group.child.backing = addr_of_mut!(FOREIGN_BACKING);
+            let mut forged = canonical; forged.backing = group.child.backing;
+            assert!(group.runtime_space_call(forged, || Ok(())).is_err());
+            assert_eq!(FIXED_CHECKS.load(Ordering::Relaxed), 0); assert_eq!(COPIES.load(Ordering::Relaxed), 0);
+        }
+        #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+        #[test]
+        fn fixed_validation_busy_retains_copy_and_bad_seal_refuses_it() {
+            let mut group = fixture(); let child = group.child;
+            FIXED_ERROR.store(1, Ordering::Relaxed);
+            assert_eq!(group.runtime_user_write(child, STACK, &[4]), Err(RuntimeError::Retained));
+            assert_eq!(COPIES.load(Ordering::Relaxed), 0);
+            FIXED_ERROR.store(2, Ordering::Relaxed);
+            assert_eq!(group.runtime_user_write(child, STACK, &[4]), Err(RuntimeError::Rejected(-13)));
+            assert_eq!(COPIES.load(Ordering::Relaxed), 0);
+            FIXED_ERROR.store(0, Ordering::Relaxed);
+            group.runtime_user_write(child, STACK, &[4]).unwrap();
+            assert_eq!(COPIES.load(Ordering::Relaxed), 1);
+        }
+        #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+        #[test]
+        fn peer_wake_retains_fixed_memory_until_owner_cpu_without_ledger_access() {
+            let mut group = fixture(); let child = group.child;
+            for peer in [1, 3] {
+                CURRENT_CPU.store(peer, Ordering::Relaxed);
+                assert_eq!(group.runtime_user_write(child, STACK, &[4]), Err(RuntimeError::Retained));
+                assert_eq!(group.runtime_futex_key(child, STACK, true), Err(RuntimeError::Retained));
+                assert_eq!(group.runtime_fixed_writable(child, STACK), Err(RuntimeError::Retained));
+                assert_eq!(LEDGER_ACCESSES.load(Ordering::Relaxed), 0);
+                assert_eq!(FIXED_CHECKS.load(Ordering::Relaxed), 0);
+                assert_eq!(COPIES.load(Ordering::Relaxed), 0);
+                assert_eq!(POOL_LOOKUPS.load(Ordering::Relaxed), 0);
+                let mut forged = child; forged.layout.stack_top += PAGE as u64;
+                assert_eq!(group.runtime_space_call(forged, || Ok(())), Err(RuntimeError::Rejected(-13)));
+            }
+            CURRENT_CPU.store(GROUP_CPU, Ordering::Relaxed);
+            group.runtime_user_write(child, STACK, &[4]).unwrap();
+            let key = group.runtime_futex_key(child, STACK, true).unwrap();
+            assert_eq!(key.root, child.root());
+            assert_eq!(LEDGER_ACCESSES.load(Ordering::Relaxed), 2);
+            assert_eq!(COPIES.load(Ordering::Relaxed), 1);
+            // CPU0 staging still reaches the original fixed-root validator.
+            CURRENT_CPU.store(0, Ordering::Relaxed); STAGING.store(1, Ordering::Relaxed);
+            FIXED_ERROR.store(2, Ordering::Relaxed);
+            assert_eq!(group.runtime_user_write(child, STACK, &[5]), Err(RuntimeError::Rejected(-13)));
+            assert_eq!(LEDGER_ACCESSES.load(Ordering::Relaxed), 3);
+            assert_eq!(COPIES.load(Ordering::Relaxed), 1);
+        }
+        #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+        #[test]
+        fn legacy_child_cannot_use_parent_anonymous_or_readonly_memory() {
+            let mut group = fixture(); let child = group.child;
+            assert_eq!(group.runtime_user_write(child, child.layout.image, &[4]), Err(RuntimeError::Rejected(-14)));
+            assert_eq!(group.runtime_user_write(child, child.layout.anonymous.unwrap().0, &[4]), Err(RuntimeError::Rejected(-14)));
+            assert_eq!(COPIES.load(Ordering::Relaxed), 0); assert_eq!(POOL_SCOPES.load(Ordering::Relaxed), 0);
+        }
+        #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+        #[test]
+        fn legacy_futex_keeps_fixed_physical_identity_without_pool_key() {
+            let mut group = fixture(); let child = group.child;
+            let private = group.runtime_futex_key(child, STACK, true).unwrap();
+            assert_eq!((private.root, private.address, private.physical, private.frame), (child.root(), STACK, child.actor.id * PAGE as u64, None));
+            let shared = group.runtime_futex_key(child, STACK, false).unwrap();
+            assert_eq!((shared.root, shared.address, shared.physical), (0, 0, private.physical));
+            assert_eq!(group.runtime_futex_key(child, STACK + 1, true), Err(RuntimeError::Rejected(-22)));
+            assert!(group.runtime_futex_key(child, child.layout.anonymous.unwrap().0, true).is_err());
+            assert_eq!(POOL_LOOKUPS.load(Ordering::Relaxed), 0); assert_eq!(COPIES.load(Ordering::Relaxed), 0);
+        }
+        #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+        #[test]
+        fn legacy_child_exec_keeps_parent_vm_guard() {
+            let mut group = fixture(); let child = group.child;
+            assert!(group.runtime_exec_allowed(child));
+            group.vm.root_virtual_pages = 1; assert!(!group.runtime_exec_allowed(child));
+            group.vm.root_virtual_pages = 0; group.vm.root_jit = false; assert!(!group.runtime_exec_allowed(child));
+            group.vm.root_jit = true; group.vm.busy = true; assert!(!group.runtime_exec_allowed(child));
+            group.vm.busy = false; let mut forged = child; forged.layout.stack_top += PAGE as u64;
+            assert!(!group.runtime_exec_allowed(forged));
+        }
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        #[test]
+        fn registered_profile_child_access_uses_exact_pool_scope() {
+            let mut group = fixture(); let child = group.child;
+            group.runtime_validate_write(child, STACK, 2).unwrap();
+            group.runtime_user_write(child, STACK, &[11, 12]).unwrap();
+            let mut bytes = [0; 2]; group.runtime_user_read(child, STACK, &mut bytes).unwrap();
+            assert_eq!(bytes, [11, 12]); assert_eq!(POOL_SCOPES.load(Ordering::Relaxed), 3);
+            assert_eq!(VM_SPANS.load(Ordering::Relaxed), 3); assert_eq!(FIXED_CHECKS.load(Ordering::Relaxed), 0);
+        }
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        #[test]
+        fn registered_profile_never_falls_back_when_child_key_is_missing() {
+            let mut group = fixture(); let child = group.child; group.vm.child_enrolled = false;
+            assert!(group.runtime_user_write(child, STACK, &[1]).is_err());
+            assert!(group.runtime_fixed_writable(child, STACK).is_err());
+            assert!(group.runtime_futex_key(child, STACK, true).is_err());
+            assert!(!group.runtime_exec_allowed(child));
+            assert_eq!(COPIES.load(Ordering::Relaxed), 0); assert_eq!(FIXED_CHECKS.load(Ordering::Relaxed), 0);
+        }
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        #[test]
+        fn registered_endpoint_requires_child_key_and_rejects_stale_identity() {
+            let mut group = fixture(); let child = group.child;
+            assert_eq!(group.runtime_endpoint_space(child), Ok(Some(1)));
+            let mut stale = child; stale.actor.generation += 1;
+            assert_eq!(group.runtime_endpoint_space(stale), Err(RuntimeError::Rejected(-116)));
+            stale = child; stale.tables = None;
+            assert_eq!(group.runtime_endpoint_space(stale), Err(RuntimeError::Rejected(-116)));
+            group.vm.child_enrolled = false;
+            assert_eq!(group.runtime_endpoint_space(child), Err(RuntimeError::Rejected(-116)));
+            assert_eq!(FIXED_CHECKS.load(Ordering::Relaxed), 0);
+        }
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        #[test]
+        fn busy_registered_scope_cannot_switch_to_fixed_memory() {
+            let mut group = fixture(); let child = group.child; group.vm.busy = true;
+            assert_eq!(group.runtime_user_write(child, STACK, &[1]), Err(RuntimeError::Rejected(-11)));
+            assert_eq!(group.runtime_fixed_writable(child, STACK), Err(RuntimeError::Retained));
+            assert_eq!(COPIES.load(Ordering::Relaxed), 0); assert_eq!(FIXED_CHECKS.load(Ordering::Relaxed), 0);
+            group.vm.busy = false; group.runtime_user_write(child, STACK, &[1]).unwrap();
+        }
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        #[test]
+        fn registered_exec_and_futex_use_the_child_pool_incarnation() {
+            let mut group = fixture(); let child = group.child;
+            group.vm.root_virtual_pages = 3; group.vm.root_jit = false;
+            assert!(group.runtime_exec_allowed(child));
+            group.vm.child_virtual_pages = 1; assert!(!group.runtime_exec_allowed(child));
+            group.vm.child_virtual_pages = 0; group.vm.child_jit = false; assert!(!group.runtime_exec_allowed(child));
+            group.vm.child_jit = true;
+            let key = group.runtime_futex_key(child, STACK, true).unwrap();
+            assert_eq!(key.root, child.root()); assert_eq!(FIXED_CHECKS.load(Ordering::Relaxed), 0);
+        }
+    }
+}

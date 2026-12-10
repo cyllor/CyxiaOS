@@ -1,0 +1,18 @@
+{
+  "scope": [
+    "native_owner.rs",
+    "native_runtime.rs"
+  ],
+  "source_identity": "host/index.json#source_files",
+  "result": "NO_ADDITIONAL_BLOCKER_IN_READ_ONLY_CUSTODY_REVIEW",
+  "checks": [
+    "fresh identity before replay frontier and VM request allocation",
+    "identity Busy restores complete Pending",
+    "kind or generation mismatch refuses continuation",
+    "completed reply retries do not rerun operation",
+    "None only for exact sealed legacy fixed child",
+    "registered fork and arena require real full key",
+    "peer CPU retains before fixed ledger access"
+  ],
+  "new_test_execution": false
+}

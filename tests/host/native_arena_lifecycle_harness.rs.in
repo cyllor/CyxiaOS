@@ -5,8 +5,8 @@ mod native {
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         struct Identity { id: u64, generation: u64 }
         impl Identity { const fn valid(self) -> bool { self.id != 0 && self.generation != 0 } }
-        #[derive(Clone, Copy)] struct ObjectKey { id: u64, generation: u64 }
-        type FutexKey = u64;
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)] struct ObjectKey { id: u64, generation: u64 }
+        #[derive(Clone, Copy, Eq, PartialEq)] struct FutexKey { root: u64 }
         #[derive(Clone, Copy)] struct Space { actor: Identity, root: u64 }
         const BUSINESS_FAULT: u64 = 9;
         fn fatal(code: u64) -> ! { panic!("invariant {code}") }
@@ -14,6 +14,41 @@ mod native {
             #[derive(Debug, Eq, PartialEq)] pub struct Context { pub regs: [u64; 31] }
             impl Context { pub fn empty() -> Self { Self { regs: [0; 31] } } }
         }
+        // The pending payload is a host seam. The actual Process::pending and
+        // process-selection method execute below; wake cannot consume either
+        // the accepted request or its saved Context.
+        mod linux_process {
+            use super::*;
+            pub struct Process { pub pending: Option<(u64,user::Context)> }
+            impl Process { // ACTUAL_LINUX_PENDING
+            }
+        }
+        mod cyxia_prototype { pub mod domains {
+            #[derive(Clone, Copy)] pub enum Error { Busy, Stale }
+        }}
+        #[derive(Default)] struct Scheduler {
+            busy: bool, attempts: Vec<ObjectKey>, runnable: Vec<ObjectKey>,
+        }
+        impl Scheduler {
+            fn set_runnable(&mut self,key:ObjectKey,ready:bool,_now:u64)
+                ->Result<(),cyxia_prototype::domains::Error>{
+                assert!(ready);self.attempts.push(key);
+                if self.busy { return Err(cyxia_prototype::domains::Error::Busy); }
+                self.runnable.push(key);Ok(())
+            }
+        }
+        thread_local! { static SCHEDULER:std::cell::RefCell<Scheduler>=Default::default(); }
+        fn try_scheduler<T>(run:impl FnOnce(&mut Scheduler)->T)->Option<T>{
+            Some(SCHEDULER.with(|scheduler|run(&mut scheduler.borrow_mut())))
+        }
+        fn now_ns()->u64{100}
+        struct Signals;
+        impl Signals { fn ready(&self)->bool{false} }
+        enum PipeError { Invalid=9 }
+        struct Lease;
+        impl Lease { fn ready(&self,_pipes:&())->Result<bool,PipeError>{Ok(false)} }
+        struct PipeOperation { lease:Lease }
+        struct Exec { caller:usize }
         struct Pool { spaces: [Option<(AddressSpaceKey, Space)>; 3], stale_lookup: bool }
         impl Pool {
             fn space(&self, key: AddressSpaceKey) -> Result<Space, RuntimeError> {
@@ -28,14 +63,15 @@ mod native {
                 Ok(key)
             }
         }
-        struct ProcessRuntime { record: ProcessRecord, sandbox: Option<()>, linux: Option<()>,
+        struct ProcessRuntime { record: ProcessRecord, sandbox: Option<()>, linux: Option<linux_process::Process>,
             scheduler_removed: bool, d02_exited: bool }
         struct ContextRuntime { record: ContextRecord, saved: Option<user::Context>, birth: Option<()>,
-            forced_exit: Option<i32>, wait: Option<Wait> }
+            forced_exit: Option<i32>, wait: Option<Wait>, exit_pending:bool, wake_result:Option<i64>,
+            signal_resume:bool, signal_stopped:bool, signals:Signals, pipe_operation:Option<PipeOperation> }
         struct Runtime { processes: [ProcessRuntime; 3], contexts: [ContextRuntime; 3],
-            current: usize, current_key: Option<ContextKey>, entering: usize }
+            current: usize, current_key: Option<ContextKey>, entering: usize, pipes:(), exec:Option<Exec> }
         struct Group { runtime: Runtime, vm: Pool, owner: Space, copy: Result<(),RuntimeError>,
-            validate: Result<(),RuntimeError>, writes: Vec<(Identity,u64,Vec<u8>)> }
+            validate: Result<(),RuntimeError>, writes: Vec<(Identity,u64,Vec<u8>)>,linux:linux_process::Process }
         impl Group {
             fn runtime_arena(&self) -> bool { true }
             fn runtime_current_actor(&self) -> Identity { self.runtime_selected_context().record.actor() }
@@ -48,12 +84,22 @@ mod native {
             fn runtime_validate_write(&mut self, _: Space, _: u64, count: usize) -> Result<(),RuntimeError> {
                 assert_eq!(count,4); self.validate
             }
+            fn runtime_table(&self)->usize{self.runtime_selected_context().record.process().unwrap().slot()}
+            fn native_owner_pending(&self,_actor:Identity)->bool{false}
+            fn runtime_futex_key(&mut self,_space:Space,_address:u64,_shared:bool)->Result<FutexKey,RuntimeError>{
+                Err(RuntimeError::Retained)
+            }
+            fn runtime_cancel_wait(&mut self,_index:usize,_result:i64){panic!("unexpected cancellation seam")}
+            fn runtime_retire_context(&mut self,_key:ContextKey,_code:i32)->Result<bool,RuntimeError>{
+                Err(RuntimeError::Retained)
+            }
         }
         mod wait_diagnostic {
             use super::*;
             pub fn probe(_: u64, _: Result<(),RuntimeError>) {}
             pub fn begin(_: Identity, _: Identity, _: &[u64;31]) {}
             pub fn immediate(_: &Result<Option<i64>,RuntimeError>) {}
+            pub fn wake_result(_:i64){}
         }
         #[derive(Clone, Copy, Eq, PartialEq)] enum RunState { Runnable, Blocked, Exited }
         struct Custody(AtomicBool);
@@ -64,17 +110,20 @@ mod native {
             use super::*;
             fn identity(slot: usize) -> Identity { Identity { id: 100 + slot as u64, generation: 7 } }
             fn group() -> Group {
+                SCHEDULER.with(|scheduler|*scheduler.borrow_mut()=Scheduler::default());
                 let mut value = Group {
                     runtime: Runtime {
                         processes: std::array::from_fn(|_| ProcessRuntime { record: ProcessRecord::empty(),
                             sandbox: None, linux: None, scheduler_removed: false, d02_exited: false }),
                         contexts: std::array::from_fn(|_| ContextRuntime { record: ContextRecord::empty(),
-                            saved: None, birth: None, forced_exit: None, wait: None }),
-                        current: 0, current_key: None, entering: 0,
+                            saved: None, birth: None, forced_exit: None, wait: None,
+                            exit_pending:false,wake_result:None,signal_resume:false,signal_stopped:false,
+                            signals:Signals,pipe_operation:None }),
+                        current: 0, current_key: None, entering: 0,pipes:(),exec:None,
                     },
                     vm: Pool { spaces: [None;3], stale_lookup: false },
                     owner: Space { actor: identity(0), root: 4096 },
-                    copy: Ok(()), validate: Ok(()), writes: Vec::new(),
+                    copy: Ok(()), validate: Ok(()), writes: Vec::new(),linux:linux_process::Process{pending:None},
                 };
                 for slot in 0..3 {
                     let parent = if slot == 0 { None } else { value.runtime.processes[0].record.key() };
@@ -92,6 +141,7 @@ mod native {
                 group.runtime.contexts[slot].record.publish(key).unwrap();
                 let mut context = user::Context::empty(); context.regs[0] = 1000 + slot as u64;
                 group.runtime.contexts[slot].saved = Some(context);
+                if slot!=0{group.runtime.processes[slot].linux=Some(linux_process::Process{pending:None});}
             }
             fn terminal(group: &mut Group, slot: usize, code: i32) -> ProcessKey {
                 let record = &mut group.runtime.processes[slot].record;
@@ -204,6 +254,60 @@ mod native {
                 CUSTODY.0.store(false,Ordering::Release);
                 let turn=Turn::complete(0,RunState::Exited,0,true,false);
                 assert!(turn.state==RunState::Exited); assert!(!CUSTODY.0.load(Ordering::Acquire));
+            }
+            fn retain_linux(group:&mut Group,slot:usize,request:u64){
+                let key=group.runtime.contexts[slot].record.key().unwrap();
+                let context=group.runtime_take_context(key).unwrap();
+                group.runtime_return_context(key,user::Context::empty()).unwrap();
+                let process=if slot==0{&mut group.linux}else{group.runtime.processes[slot].linux.as_mut().unwrap()};
+                process.pending=Some((request,context));
+            }
+            #[test] fn pending_linux_child_is_woken_without_consuming_request_or_context(){
+                let mut group=group();let selected=group.runtime.current_key;
+                group.runtime.entering=0x8000;retain_linux(&mut group,1,77);
+                group.runtime_arena_wake();
+                SCHEDULER.with(|scheduler|{
+                    let scheduler=scheduler.borrow();
+                    assert_eq!(scheduler.attempts,vec![ObjectKey{id:101,generation:7}]);
+                    assert_eq!(scheduler.runnable,scheduler.attempts);
+                });
+                assert_eq!(group.runtime.current_key,selected);assert_eq!(group.runtime.entering,0x8000);
+                let pending=group.runtime.processes[1].linux.as_ref().unwrap().pending.as_ref().unwrap();
+                assert_eq!(pending.0,77);assert_eq!(pending.1.regs[0],1001);
+                assert_eq!(group.runtime.contexts[1].saved.as_ref().unwrap().regs[0],0);
+                assert!(!group.linux.pending());
+            }
+            #[test] fn busy_scheduler_keeps_the_original_linux_continuation_for_retry(){
+                let mut group=group();retain_linux(&mut group,1,78);
+                SCHEDULER.with(|scheduler|scheduler.borrow_mut().busy=true);
+                group.runtime_arena_wake();
+                SCHEDULER.with(|scheduler|{
+                    let mut scheduler=scheduler.borrow_mut();
+                    assert_eq!(scheduler.attempts,vec![ObjectKey{id:101,generation:7}]);
+                    assert!(scheduler.runnable.is_empty());scheduler.busy=false;
+                });
+                group.runtime_arena_wake();
+                SCHEDULER.with(|scheduler|{
+                    let scheduler=scheduler.borrow();assert_eq!(scheduler.attempts.len(),2);
+                    assert_eq!(scheduler.runnable,vec![ObjectKey{id:101,generation:7}]);
+                });
+                let pending=group.runtime.processes[1].linux.as_ref().unwrap().pending.as_ref().unwrap();
+                assert_eq!(pending.0,78);assert_eq!(pending.1.regs[0],1001);
+            }
+            #[test] fn root_and_child_pending_requests_wake_their_own_exact_objects(){
+                let mut group=group();retain_linux(&mut group,0,90);retain_linux(&mut group,2,91);
+                group.runtime_arena_wake();
+                SCHEDULER.with(|scheduler|assert_eq!(scheduler.borrow().runnable,
+                    vec![ObjectKey{id:100,generation:7},ObjectKey{id:102,generation:7}]));
+                assert_eq!(group.linux.pending.as_ref().unwrap().0,90);
+                assert_eq!(group.runtime.processes[2].linux.as_ref().unwrap().pending.as_ref().unwrap().0,91);
+            }
+            #[test] fn stale_process_link_cannot_authorize_a_pending_child_wake(){
+                let mut group=group();retain_linux(&mut group,1,92);
+                group.runtime.contexts[1].record.process.as_mut().unwrap().generation+=1;
+                group.runtime_arena_wake();
+                SCHEDULER.with(|scheduler|assert!(scheduler.borrow().attempts.is_empty()));
+                assert!(group.runtime.processes[1].linux.as_ref().unwrap().pending());
             }
         }
     }

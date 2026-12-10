@@ -135,6 +135,8 @@ impl Process {
 
     /// Native runtime work shares this bounded diagnostic header; values
     /// 0x100 and above denote native stages and slot 1 is the Linux syscall.
+    /// Legacy launch 0x120..0x124 denotes snapshot start, fixed memory,
+    /// anonymous copy, child installation and scheduler admission respectively.
     /// The existing dispatch cost/settlement words and success report stay
     /// unchanged. This observation confers no completion or authority.
     #[cfg(feature = "v0303-native-owner-trial")]

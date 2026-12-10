@@ -1,0 +1,2837 @@
+{
+  "schema_version": 1,
+  "kind": "FAILED_FIRST_ACTIONS_EVIDENCE",
+  "qualification": false,
+  "head_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c",
+  "source_tree": "b1e824356a22c1c0609a1f2d76280640e5cfe69f",
+  "local_same_tree_commit": "49521518",
+  "pr_number": 298,
+  "pr_merge_commit": "6b192564ed9171493263674bb8735a8a837ec501",
+  "all_runs_completed": true,
+  "recorded_utc": "2026-12-10T15:34:52.428838+00:00",
+  "summary": {
+    "runs": 7,
+    "jobs": 34,
+    "failed_jobs": 22,
+    "artifacts_listed": 34,
+    "downloaded_archives_verified": 5,
+    "guest_cases_preserved": 4,
+    "native_case_passes": 0,
+    "native_host_passes": 2,
+    "arena_full_three_process_passes": 0
+  },
+  "compression": {
+    "method": "gzip",
+    "level": 9,
+    "mtime": 0,
+    "large_text_threshold_bytes": 65536,
+    "lossless_roundtrip_checked": true,
+    "small_serial_logs_also_compressed": "Preserve original trailing blank lines without introducing Git whitespace failures; raw bytes and hashes unchanged."
+  },
+  "prohibited_signed_download_urls_found": 0,
+  "source_URL_instances_checked": 1732,
+  "entries": [
+    {
+      "path": "ci-results.json",
+      "encoding": "identity",
+      "original_bytes": 129443,
+      "original_sha256": "23bb9a1b0f529cca7261d7ef827e1d25a09abae5f82775b730d182a4d19b463b",
+      "stored_bytes": 129443,
+      "stored_sha256": "23bb9a1b0f529cca7261d7ef827e1d25a09abae5f82775b730d182a4d19b463b",
+      "provenance": {
+        "kind": "GitHub Actions REST read-only API",
+        "captured_utc": "2026-12-10 15:30:31 UTC"
+      }
+    },
+    {
+      "path": "job-logs/job-149264786431.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 363622,
+      "original_sha256": "45a47983ac650871692fe0c4a8f3a5235a1894f175b13ff6ef98888507122bb1",
+      "stored_bytes": 62430,
+      "stored_sha256": "c34f903a1835cc3ebf676e67b7e784a3840e4251c61e40943abb9f256f1d389e",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578325016,
+        "job_id": 149264786431,
+        "event": "push",
+        "job_name": "native-executors (jit-tombstone)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264786431.json",
+      "encoding": "identity",
+      "original_bytes": 1942,
+      "original_sha256": "991552ee37f683243ca4b238c443353cfb240fd184e6c38d4094195df2f1c8a9",
+      "stored_bytes": 1942,
+      "stored_sha256": "991552ee37f683243ca4b238c443353cfb240fd184e6c38d4094195df2f1c8a9",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578325016,
+        "job_id": 149264786431
+      }
+    },
+    {
+      "path": "job-logs/job-149264786449.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 378593,
+      "original_sha256": "08eef49b2e29b1b782b1b511f2ded96bedb2910da938597c02d1aaf9078e6bba",
+      "stored_bytes": 64999,
+      "stored_sha256": "ee22513ee82cf8ae1ad3081cbc8ab9da0fe8c50ad67fd287879e78253657cf92",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578325016,
+        "job_id": 149264786449,
+        "event": "push",
+        "job_name": "native-executors (runtime-fork-vm)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264786449.json",
+      "encoding": "identity",
+      "original_bytes": 1944,
+      "original_sha256": "2249926fe740d74e5a22e33574f4b09ded0cfbb79804ecbad6299439708fc1f4",
+      "stored_bytes": 1944,
+      "stored_sha256": "2249926fe740d74e5a22e33574f4b09ded0cfbb79804ecbad6299439708fc1f4",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578325016,
+        "job_id": 149264786449
+      }
+    },
+    {
+      "path": "job-logs/job-149264786547.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 363534,
+      "original_sha256": "30d607c236f76c299991b9fd2cbcb2cd736ae929a9a58360ca8b14a5ce133573",
+      "stored_bytes": 62110,
+      "stored_sha256": "7eb3ca145826f015bfc7092bb77a0f90c5b59fbaa71021ce451f801b14153b79",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578325016,
+        "job_id": 149264786547,
+        "event": "push",
+        "job_name": "native-executors (jit)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264786547.json",
+      "encoding": "identity",
+      "original_bytes": 1932,
+      "original_sha256": "88e85d66ba1b50bda94a168e610866a5187a4664f0727dc36088e5b256f8db71",
+      "stored_bytes": 1932,
+      "stored_sha256": "88e85d66ba1b50bda94a168e610866a5187a4664f0727dc36088e5b256f8db71",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578325016,
+        "job_id": 149264786547
+      }
+    },
+    {
+      "path": "job-logs/job-149264786560.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 366504,
+      "original_sha256": "1d40f63a6220529e3c6527efd09d8b3219a897782a89dacb4a31d2e33be28173",
+      "stored_bytes": 62743,
+      "stored_sha256": "3cd2f4e2f89124646d75410ec7e9c9478fb5079d3d40382509e08233425e3611",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578325016,
+        "job_id": 149264786560,
+        "event": "push",
+        "job_name": "native-executors (provider)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264786560.json",
+      "encoding": "identity",
+      "original_bytes": 1937,
+      "original_sha256": "fc779ba928ec455455acbb34e162fe3cfa7f3936fc08790b475617acbd4bf398",
+      "stored_bytes": 1937,
+      "stored_sha256": "fc779ba928ec455455acbb34e162fe3cfa7f3936fc08790b475617acbd4bf398",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578325016,
+        "job_id": 149264786560
+      }
+    },
+    {
+      "path": "job-logs/job-149264786561.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 363622,
+      "original_sha256": "0a76f0cfaab9d4203cc6c4d07dd048fc2bcf64ccb05077638a46933ac6890bbd",
+      "stored_bytes": 62162,
+      "stored_sha256": "46991336c7ca2e90d81735442f68aaf070c83e2fb05ce319a77ddee1e7d99fe0",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578325016,
+        "job_id": 149264786561,
+        "event": "push",
+        "job_name": "native-executors (runtime-thread)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264786561.json",
+      "encoding": "identity",
+      "original_bytes": 1943,
+      "original_sha256": "bc6f503b7e25156f72f04df9579108b1d3a2921d62995ef4f7e6ee9f0f24c76e",
+      "stored_bytes": 1943,
+      "stored_sha256": "bc6f503b7e25156f72f04df9579108b1d3a2921d62995ef4f7e6ee9f0f24c76e",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578325016,
+        "job_id": 149264786561
+      }
+    },
+    {
+      "path": "job-logs/job-149264786599.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 363789,
+      "original_sha256": "36d8749c879b9c265e5ee7ec555fe7f93185ca7fd89a7bfabf24e7160504e56b",
+      "stored_bytes": 62162,
+      "stored_sha256": "6099888d2e243cd30b2ec8f1c6fb727281085923a12a0c98abdd901c974f7157",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578325016,
+        "job_id": 149264786599,
+        "event": "push",
+        "job_name": "native-executors (runtime-parallel)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264786599.json",
+      "encoding": "identity",
+      "original_bytes": 1945,
+      "original_sha256": "42630bf3aa65691ecf10d8e7c03fca9bf41cde061b3367e934d5da46f7002b00",
+      "stored_bytes": 1945,
+      "stored_sha256": "42630bf3aa65691ecf10d8e7c03fca9bf41cde061b3367e934d5da46f7002b00",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578325016,
+        "job_id": 149264786599
+      }
+    },
+    {
+      "path": "job-logs/job-149264786664.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 363671,
+      "original_sha256": "b04bf3bd8c8a49b99c76b1a3ce7386792c43eda93fc4d73e196fd18b8415a604",
+      "stored_bytes": 62047,
+      "stored_sha256": "26060dec2ce1c27d958b6ab6f73a6786a541f16ae8c8808582d5e11b39a40c11",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578325016,
+        "job_id": 149264786664,
+        "event": "push",
+        "job_name": "native-executors (runtime-continuation)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264786664.json",
+      "encoding": "identity",
+      "original_bytes": 1949,
+      "original_sha256": "2d334b5afc7ce07b979ae64c80b5bee9a7ea95d3af4b377bf595217cf4c4ccfb",
+      "stored_bytes": 1949,
+      "stored_sha256": "2d334b5afc7ce07b979ae64c80b5bee9a7ea95d3af4b377bf595217cf4c4ccfb",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578325016,
+        "job_id": 149264786664
+      }
+    },
+    {
+      "path": "job-logs/job-149264786669.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 378700,
+      "original_sha256": "6e4a89240d2a04a96306811136257f655565281bc23d8dbca48f7c7c5a94dd24",
+      "stored_bytes": 64946,
+      "stored_sha256": "981a1c28162c67659c7fa98fdae99df3390003d1891be6ef143286b631d52a7a",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578325016,
+        "job_id": 149264786669,
+        "event": "push",
+        "job_name": "native-executors (runtime-arena)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264786669.json",
+      "encoding": "identity",
+      "original_bytes": 1942,
+      "original_sha256": "30db25d3c26ee4e76fcaedab2fd219428b9446c102aed4be6476024bbdb217ec",
+      "stored_bytes": 1942,
+      "stored_sha256": "30db25d3c26ee4e76fcaedab2fd219428b9446c102aed4be6476024bbdb217ec",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578325016,
+        "job_id": 149264786669
+      }
+    },
+    {
+      "path": "job-logs/job-149264786742.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 363605,
+      "original_sha256": "c8cf148419e924aa51548d68d66bafb4857dca146d41bd8db4d5d8d33c1ff8bc",
+      "stored_bytes": 62566,
+      "stored_sha256": "0928e45574623fd14dfd4fdbc2b44a9e840c9fe2a216ebc340099c82134ed8c5",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578325016,
+        "job_id": 149264786742,
+        "event": "push",
+        "job_name": "native-executors (runtime-fork)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264786742.json",
+      "encoding": "identity",
+      "original_bytes": 1941,
+      "original_sha256": "b9a3de5e2f5df9d6b457a9959965b1f70a76ce3f2ac1eae2f855233773d1e631",
+      "stored_bytes": 1941,
+      "stored_sha256": "b9a3de5e2f5df9d6b457a9959965b1f70a76ce3f2ac1eae2f855233773d1e631",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578325016,
+        "job_id": 149264786742
+      }
+    },
+    {
+      "path": "job-logs/job-149264786778.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 366422,
+      "original_sha256": "416cacd8ba6478e6945f819f5144c47b3cc0e214b80310c9d666290ebdb89f60",
+      "stored_bytes": 62691,
+      "stored_sha256": "0944014c6211d688347d6963706243f81102cd3e622c2543620f83201a123736",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578325016,
+        "job_id": 149264786778,
+        "event": "push",
+        "job_name": "native-executors (provider-dynamic)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264786778.json",
+      "encoding": "identity",
+      "original_bytes": 1945,
+      "original_sha256": "0fa026bbb917e680fea1a18d4e20929959b55c326331b61781ee113a761dabfd",
+      "stored_bytes": 1945,
+      "stored_sha256": "0fa026bbb917e680fea1a18d4e20929959b55c326331b61781ee113a761dabfd",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578325016,
+        "job_id": 149264786778
+      }
+    },
+    {
+      "path": "job-logs/job-149264785011.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 691666,
+      "original_sha256": "9482bf4dcb9fadd3a79e3d4c9b53e6e76e86c90305493c86431ba98ee9013a55",
+      "stored_bytes": 103066,
+      "stored_sha256": "831e2d00b0157a286a38812a9aa7bc81df82c3ea72992e69fa9f6489cc56f41f",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578324993,
+        "job_id": 149264785011,
+        "event": "push",
+        "job_name": "source-and-host",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264785011.json",
+      "encoding": "identity",
+      "original_bytes": 3999,
+      "original_sha256": "9835002d5a5f44bd1b8403bf04755f4af924e41e7b98303ce62a6905fba3fdca",
+      "stored_bytes": 3999,
+      "stored_sha256": "9835002d5a5f44bd1b8403bf04755f4af924e41e7b98303ce62a6905fba3fdca",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578324993,
+        "job_id": 149264785011
+      }
+    },
+    {
+      "path": "job-logs/job-149264854452.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 363616,
+      "original_sha256": "b2ceb9dfe9c25f9160639dc70bfd954bf1e24eb1911e1d8af0acfcc01239efdc",
+      "stored_bytes": 62174,
+      "stored_sha256": "1f4a6c6c71f6f95d6da071c7a4bc56176428b1fd1a227bf10b03a345196edbc7",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578343969,
+        "job_id": 149264854452,
+        "event": "pull_request",
+        "job_name": "native-executors (jit-tombstone)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264854452.json",
+      "encoding": "identity",
+      "original_bytes": 1942,
+      "original_sha256": "15ae62cadd49a62559a864dc1a73076777d4d7868a284b61fbf7ec06665f3fe0",
+      "stored_bytes": 1942,
+      "stored_sha256": "15ae62cadd49a62559a864dc1a73076777d4d7868a284b61fbf7ec06665f3fe0",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578343969,
+        "job_id": 149264854452
+      }
+    },
+    {
+      "path": "job-logs/job-149264854488.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 366420,
+      "original_sha256": "00586800236bad0fd4d6229a461913db3206b41ea4eb577388ca974f88a05b0e",
+      "stored_bytes": 62772,
+      "stored_sha256": "6cf8b66011e5071085126aa05d204afdfba6d1a2e677e85cb10b315641aa3031",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578343969,
+        "job_id": 149264854488,
+        "event": "pull_request",
+        "job_name": "native-executors (provider-dynamic)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264854488.json",
+      "encoding": "identity",
+      "original_bytes": 1945,
+      "original_sha256": "f6eb49338a70ae86be10e3088ac3104e65791a9adde7864200188f70f241fc69",
+      "stored_bytes": 1945,
+      "stored_sha256": "f6eb49338a70ae86be10e3088ac3104e65791a9adde7864200188f70f241fc69",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578343969,
+        "job_id": 149264854488
+      }
+    },
+    {
+      "path": "job-logs/job-149264854495.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 363769,
+      "original_sha256": "a442b02c8defa10113cdb2fc2c766619bec3fe6a5160cbf69750d283bcffd94e",
+      "stored_bytes": 62126,
+      "stored_sha256": "266dd52645a5eee2690bb98b4af7386458aa6100ebe3ab43145aa1c0a404255f",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578343969,
+        "job_id": 149264854495,
+        "event": "pull_request",
+        "job_name": "native-executors (runtime-thread)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264854495.json",
+      "encoding": "identity",
+      "original_bytes": 1943,
+      "original_sha256": "b62afe500d4c7a6ff871417f7d887abb09a84ba394d6c0dc8cbf25e6df356830",
+      "stored_bytes": 1943,
+      "stored_sha256": "b62afe500d4c7a6ff871417f7d887abb09a84ba394d6c0dc8cbf25e6df356830",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578343969,
+        "job_id": 149264854495
+      }
+    },
+    {
+      "path": "job-logs/job-149264854647.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 386466,
+      "original_sha256": "6a6b4ac03b6993e7cbf64df4bf77a02721e55829575c73226a0d97488d16a34c",
+      "stored_bytes": 66548,
+      "stored_sha256": "b5cc9d79afe9d640f2b206dcc2c71967dfa230cb1abfa3e136cbbbecf50cdfe7",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578343969,
+        "job_id": 149264854647,
+        "event": "pull_request",
+        "job_name": "native-executors (runtime-fork-vm)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264854647.json",
+      "encoding": "identity",
+      "original_bytes": 1944,
+      "original_sha256": "1048758220e7c9aee908dce9858ca2ae4bf6420cf56b7a7908f6953fd7e980e5",
+      "stored_bytes": 1944,
+      "stored_sha256": "1048758220e7c9aee908dce9858ca2ae4bf6420cf56b7a7908f6953fd7e980e5",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578343969,
+        "job_id": 149264854647
+      }
+    },
+    {
+      "path": "job-logs/job-149264854649.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 363789,
+      "original_sha256": "7052fd592fd539e90d64c9b747f9947e4cb9f53f2929f88a34a9e6e62f3253d0",
+      "stored_bytes": 62195,
+      "stored_sha256": "32338da2d42a3bdf90c41def88ce7dab6c53b32638c8e53a999d3e8d00b73285",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578343969,
+        "job_id": 149264854649,
+        "event": "pull_request",
+        "job_name": "native-executors (runtime-parallel)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264854649.json",
+      "encoding": "identity",
+      "original_bytes": 1945,
+      "original_sha256": "18c420f798f54c0d213eb9b31ac96aa79cb71e7bca9fa8aa8971f71ec39b01a3",
+      "stored_bytes": 1945,
+      "stored_sha256": "18c420f798f54c0d213eb9b31ac96aa79cb71e7bca9fa8aa8971f71ec39b01a3",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578343969,
+        "job_id": 149264854649
+      }
+    },
+    {
+      "path": "job-logs/job-149264854669.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 363817,
+      "original_sha256": "2e9710f7b0680da05458d8eca0a28cc920411666b4f5a4dcc0767c2f3be790fd",
+      "stored_bytes": 62208,
+      "stored_sha256": "d49f0a611e2eca4ff7f92f78899e94cc295c145c3631a9e034ac3bfb0113b8ac",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578343969,
+        "job_id": 149264854669,
+        "event": "pull_request",
+        "job_name": "native-executors (runtime-continuation)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264854669.json",
+      "encoding": "identity",
+      "original_bytes": 1949,
+      "original_sha256": "274bd201df838f8f72aaca6a0df64db37f95b223a229334052fc4a47c0b5c3bf",
+      "stored_bytes": 1949,
+      "stored_sha256": "274bd201df838f8f72aaca6a0df64db37f95b223a229334052fc4a47c0b5c3bf",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578343969,
+        "job_id": 149264854669
+      }
+    },
+    {
+      "path": "job-logs/job-149264854700.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 378841,
+      "original_sha256": "5e9c45c7d84ce7c3e40e87a7226b1adf3b59d109c93be5907631c7f0fa3f478c",
+      "stored_bytes": 64996,
+      "stored_sha256": "5daf5ef7c844616563ebcfa1047e24f1b6f044c43b6010292126d55ff45cd10c",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578343969,
+        "job_id": 149264854700,
+        "event": "pull_request",
+        "job_name": "native-executors (runtime-arena)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264854700.json",
+      "encoding": "identity",
+      "original_bytes": 1942,
+      "original_sha256": "8f1e74b7e24b37d467cb36607c79facacd9e7dfd6dc7b218f454f7b4932d11d3",
+      "stored_bytes": 1942,
+      "stored_sha256": "8f1e74b7e24b37d467cb36607c79facacd9e7dfd6dc7b218f454f7b4932d11d3",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578343969,
+        "job_id": 149264854700
+      }
+    },
+    {
+      "path": "job-logs/job-149264854717.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 366356,
+      "original_sha256": "3379bfef883c05552ee59658014d011bc4d9dcb5f038b8e85724539702839d62",
+      "stored_bytes": 62751,
+      "stored_sha256": "ed90c17349cd3846c3e8229cbaa4f10295fe927d5487a576734222831db31c3f",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578343969,
+        "job_id": 149264854717,
+        "event": "pull_request",
+        "job_name": "native-executors (provider)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264854717.json",
+      "encoding": "identity",
+      "original_bytes": 1937,
+      "original_sha256": "51738920a1e24f11891511112c37f4b7ff0ff723882f197fce6b944226fb80ae",
+      "stored_bytes": 1937,
+      "stored_sha256": "51738920a1e24f11891511112c37f4b7ff0ff723882f197fce6b944226fb80ae",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578343969,
+        "job_id": 149264854717
+      }
+    },
+    {
+      "path": "job-logs/job-149264854821.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 363681,
+      "original_sha256": "14efc1d044f29c1c2525b851ea4039a1dae489efb90f878f786d2e4750801070",
+      "stored_bytes": 62067,
+      "stored_sha256": "1206f71fbcc928e5eb9fe64d4cbcb3d609922bec00d3185474f32bf503709492",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578343969,
+        "job_id": 149264854821,
+        "event": "pull_request",
+        "job_name": "native-executors (jit)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264854821.json",
+      "encoding": "identity",
+      "original_bytes": 1932,
+      "original_sha256": "34c90219c374979209268b05297a7633031d49fd55a5c2a979cbe647307ecac8",
+      "stored_bytes": 1932,
+      "stored_sha256": "34c90219c374979209268b05297a7633031d49fd55a5c2a979cbe647307ecac8",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578343969,
+        "job_id": 149264854821
+      }
+    },
+    {
+      "path": "job-logs/job-149264854873.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 363605,
+      "original_sha256": "b76b21814a9e2d0fbd5976ebb95d1c640d5b028afd62b7af4d2761d99e0a69c6",
+      "stored_bytes": 62669,
+      "stored_sha256": "70ab88604563119230c1937cef849d7eca690f108cdc077d7f8a8c05b195fcec",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578343969,
+        "job_id": 149264854873,
+        "event": "pull_request",
+        "job_name": "native-executors (runtime-fork)",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264854873.json",
+      "encoding": "identity",
+      "original_bytes": 1941,
+      "original_sha256": "ff25c5dc12e998a2241531986804bf9a0f79f1b7d7b692f06a486ea7d281fa46",
+      "stored_bytes": 1941,
+      "stored_sha256": "ff25c5dc12e998a2241531986804bf9a0f79f1b7d7b692f06a486ea7d281fa46",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578343969,
+        "job_id": 149264854873
+      }
+    },
+    {
+      "path": "job-logs/job-149264860511.log.gz",
+      "encoding": "gzip",
+      "original_bytes": 692443,
+      "original_sha256": "cb73646970b9f50cd7cfb3cb7e48b9394cd7140ebd5ab15713fea3058315f40d",
+      "stored_bytes": 103401,
+      "stored_sha256": "373efdac5a78827c29ba64a6ae265d5c0da708b4bf1c335b1bc41636a4e7cdb4",
+      "provenance": {
+        "kind": "GitHub workflow job log",
+        "run_id": 48578343975,
+        "job_id": 149264860511,
+        "event": "pull_request",
+        "job_name": "source-and-host",
+        "source_commit": "f2e14256dc26d1779502cd2ebaa0d770ace7816c"
+      }
+    },
+    {
+      "path": "job-steps/job-149264860511.json",
+      "encoding": "identity",
+      "original_bytes": 3999,
+      "original_sha256": "6a8173c216a9b2e3588bf70c779b04bdb9215ce3f5c060727b847dbbe23d8edc",
+      "stored_bytes": 3999,
+      "stored_sha256": "6a8173c216a9b2e3588bf70c779b04bdb9215ce3f5c060727b847dbbe23d8edc",
+      "provenance": {
+        "kind": "GitHub workflow job steps",
+        "run_id": 48578343975,
+        "job_id": 149264860511
+      }
+    },
+    {
+      "path": "field-mappings.json",
+      "encoding": "identity",
+      "original_bytes": 4747,
+      "original_sha256": "09862e37ccdb39ee322b274d33e62ca062f6c3e380cef9d3acf77ccbc000000d",
+      "stored_bytes": 4747,
+      "stored_sha256": "09862e37ccdb39ee322b274d33e62ca062f6c3e380cef9d3acf77ccbc000000d",
+      "provenance": {
+        "kind": "literal fields from exact source tree; diagnostic inline tuple verified"
+      }
+    },
+    {
+      "path": "runs/push/runtime-continuation/fixture/prepare.json",
+      "encoding": "identity",
+      "original_bytes": 11339,
+      "original_sha256": "bb36637862bc931f8f5a947d0a524c519103d47eef35f8e93c1687df609b4d67",
+      "stored_bytes": 11339,
+      "stored_sha256": "bb36637862bc931f8f5a947d0a524c519103d47eef35f8e93c1687df609b4d67",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419409266,
+        "archive_sha256": "4bf7ded39734dbc8faa7c20ec73d472fe1d04ec0849ed4bc9de9ad9884559818",
+        "member": "trial/fixture/prepare.json",
+        "event": "push",
+        "case": "runtime-continuation"
+      }
+    },
+    {
+      "path": "runs/push/runtime-continuation/prepare.jsonl",
+      "encoding": "identity",
+      "original_bytes": 11339,
+      "original_sha256": "bb36637862bc931f8f5a947d0a524c519103d47eef35f8e93c1687df609b4d67",
+      "stored_bytes": 11339,
+      "stored_sha256": "bb36637862bc931f8f5a947d0a524c519103d47eef35f8e93c1687df609b4d67",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419409266,
+        "archive_sha256": "4bf7ded39734dbc8faa7c20ec73d472fe1d04ec0849ed4bc9de9ad9884559818",
+        "member": "trial/prepare.jsonl",
+        "event": "push",
+        "case": "runtime-continuation"
+      }
+    },
+    {
+      "path": "runs/push/runtime-continuation/prepare.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419409266,
+        "archive_sha256": "4bf7ded39734dbc8faa7c20ec73d472fe1d04ec0849ed4bc9de9ad9884559818",
+        "member": "trial/prepare.log",
+        "event": "push",
+        "case": "runtime-continuation"
+      }
+    },
+    {
+      "path": "runs/push/runtime-continuation/qemu-source.json",
+      "encoding": "identity",
+      "original_bytes": 1072,
+      "original_sha256": "042c712e9d517bf66b007a53051d17741db90ece43824a525ea87d4fea1d11ee",
+      "stored_bytes": 1072,
+      "stored_sha256": "042c712e9d517bf66b007a53051d17741db90ece43824a525ea87d4fea1d11ee",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419409266,
+        "archive_sha256": "4bf7ded39734dbc8faa7c20ec73d472fe1d04ec0849ed4bc9de9ad9884559818",
+        "member": "trial/qemu-source.json",
+        "event": "push",
+        "case": "runtime-continuation"
+      }
+    },
+    {
+      "path": "runs/push/runtime-continuation/source-inputs.json.gz",
+      "encoding": "gzip",
+      "original_bytes": 384051,
+      "original_sha256": "dc45bc45f72f1dd62c1a1df7705e8fce515a54b81c8f81d78d8290698d7b8690",
+      "stored_bytes": 155891,
+      "stored_sha256": "17873852bc61de8437f6a351047e66e7eb5549a46965425a6efccf3f07f91274",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419409266,
+        "archive_sha256": "4bf7ded39734dbc8faa7c20ec73d472fe1d04ec0849ed4bc9de9ad9884559818",
+        "member": "trial/source-inputs.json",
+        "event": "push",
+        "case": "runtime-continuation"
+      }
+    },
+    {
+      "path": "runs/push/runtime-continuation/unsigned-build.jsonl",
+      "encoding": "identity",
+      "original_bytes": 30461,
+      "original_sha256": "c3d286aea8491d12e2841893a7730406cce1354aeddb4f0e512aa0290fbbbb7e",
+      "stored_bytes": 30461,
+      "stored_sha256": "c3d286aea8491d12e2841893a7730406cce1354aeddb4f0e512aa0290fbbbb7e",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419409266,
+        "archive_sha256": "4bf7ded39734dbc8faa7c20ec73d472fe1d04ec0849ed4bc9de9ad9884559818",
+        "member": "trial/unsigned-build.jsonl",
+        "event": "push",
+        "case": "runtime-continuation"
+      }
+    },
+    {
+      "path": "runs/push/runtime-continuation/summary.json",
+      "encoding": "identity",
+      "original_bytes": 4371,
+      "original_sha256": "e6accf848d865073da5138cf949da7eea5c65c610671dd3ed0fa0376883e32cb",
+      "stored_bytes": 4371,
+      "stored_sha256": "e6accf848d865073da5138cf949da7eea5c65c610671dd3ed0fa0376883e32cb",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419409266,
+        "archive_sha256": "4bf7ded39734dbc8faa7c20ec73d472fe1d04ec0849ed4bc9de9ad9884559818",
+        "member": "trial/summary.json",
+        "event": "push",
+        "case": "runtime-continuation"
+      }
+    },
+    {
+      "path": "runs/push/runtime-continuation/unsigned-build.log",
+      "encoding": "identity",
+      "original_bytes": 10952,
+      "original_sha256": "697ddc05bad7ca010a63c13d4dee95613a712e4ef87721840c4172debec73eb4",
+      "stored_bytes": 10952,
+      "stored_sha256": "697ddc05bad7ca010a63c13d4dee95613a712e4ef87721840c4172debec73eb4",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419409266,
+        "archive_sha256": "4bf7ded39734dbc8faa7c20ec73d472fe1d04ec0849ed4bc9de9ad9884559818",
+        "member": "trial/unsigned-build.log",
+        "event": "push",
+        "case": "runtime-continuation"
+      }
+    },
+    {
+      "path": "runs/push/runtime-continuation/build-identity.json",
+      "encoding": "identity",
+      "original_bytes": 4473,
+      "original_sha256": "fbda3f71be1015d72e35f241f2f9b1694f262ce2fa80cb5738740a2ac18642ef",
+      "stored_bytes": 4473,
+      "stored_sha256": "fbda3f71be1015d72e35f241f2f9b1694f262ce2fa80cb5738740a2ac18642ef",
+      "provenance": {
+        "kind": "selected fields from raw summary.json",
+        "artifact_id": 16419409266
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 468,
+      "original_sha256": "3e074fd360b7bf3cf72bf7fccb08dbab2a93d30691faf5d6aa414cc9254c632f",
+      "stored_bytes": 468,
+      "stored_sha256": "3e074fd360b7bf3cf72bf7fccb08dbab2a93d30691faf5d6aa414cc9254c632f",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/fixture/lifecycle.json",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/fixture/prepare.json",
+      "encoding": "identity",
+      "original_bytes": 11228,
+      "original_sha256": "8338d4fb3a5894dc0272fea65add577996b8379a712eecabbcea7108bb85a4f2",
+      "stored_bytes": 11228,
+      "stored_sha256": "8338d4fb3a5894dc0272fea65add577996b8379a712eecabbcea7108bb85a4f2",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/fixture/prepare.json",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 72,
+      "original_sha256": "b874980686ae9d13338a6cc9e89a6637b91c9fc19432f45489a8c3abe4311f01",
+      "stored_bytes": 72,
+      "stored_sha256": "b874980686ae9d13338a6cc9e89a6637b91c9fc19432f45489a8c3abe4311f01",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/diagnostic.bin",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/native-arena.bin",
+      "encoding": "identity",
+      "original_bytes": 128,
+      "original_sha256": "18dc7cc6c14746c36a58e2fe9f2a60c1870b00268a896b266084199a074fb673",
+      "stored_bytes": 128,
+      "stored_sha256": "18dc7cc6c14746c36a58e2fe9f2a60c1870b00268a896b266084199a074fb673",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/native-arena.bin",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/native-runtime-admission-diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 72,
+      "original_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "stored_bytes": 72,
+      "stored_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/native-runtime-admission-diagnostic.bin",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/native-runtime-wait-diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 256,
+      "original_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "stored_bytes": 256,
+      "stored_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/native-runtime-wait-diagnostic.bin",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/qemu-stderr.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/qemu-stderr.log",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/qmp.jsonl.gz",
+      "encoding": "gzip",
+      "original_bytes": 621775,
+      "original_sha256": "cdd8283f72628c8489a7e9d7e23f24e1ceaa8b6dc2c93563eb9b054ec0e77d6d",
+      "stored_bytes": 27597,
+      "stored_sha256": "d71de3e4895df089b875c219e820323a2e90b6199a6b37df99933dc51c22f4a9",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/qmp.jsonl",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/native-runtime.bin",
+      "encoding": "identity",
+      "original_bytes": 128,
+      "original_sha256": "d7f1b496e134e58aaad31350a8ee85df649cc710a4e03704f2abb003233452c2",
+      "stored_bytes": 128,
+      "stored_sha256": "d7f1b496e134e58aaad31350a8ee85df649cc710a4e03704f2abb003233452c2",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/native-runtime.bin",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/report-latest.bin",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd",
+      "stored_bytes": 96,
+      "stored_sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/report-latest.bin",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/report.bin",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd",
+      "stored_bytes": 96,
+      "stored_sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/report.bin",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/run.json",
+      "encoding": "identity",
+      "original_bytes": 10300,
+      "original_sha256": "7602b16ce3866e6ffe6d4e6ec01210cc9c47bb8f581155672b15d34c92e7d171",
+      "stored_bytes": 10300,
+      "stored_sha256": "7602b16ce3866e6ffe6d4e6ec01210cc9c47bb8f581155672b15d34c92e7d171",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/run.json",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/serial.bin",
+      "encoding": "identity",
+      "original_bytes": 32408,
+      "original_sha256": "47a4595481aa9a3fad342a1ef83b1b21dc3664e4bb854c928c0b4153df1e6f50",
+      "stored_bytes": 32408,
+      "stored_sha256": "47a4595481aa9a3fad342a1ef83b1b21dc3664e4bb854c928c0b4153df1e6f50",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/serial.bin",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/serial.txt.gz",
+      "encoding": "gzip",
+      "original_bytes": 21581,
+      "original_sha256": "d532928a7f86099680c3ba634d93d7209c8c418a89d741d9a6ffe317d65a71de",
+      "stored_bytes": 4004,
+      "stored_sha256": "2b9833fefaa36318fbb4332ceb92b7f89b5b7bb9b899177e0a16f1c47be4aa06",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/serial.txt",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest/unmap-diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 320,
+      "original_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "stored_bytes": 320,
+      "stored_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest/unmap-diagnostic.bin",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest.jsonl",
+      "encoding": "identity",
+      "original_bytes": 10300,
+      "original_sha256": "7602b16ce3866e6ffe6d4e6ec01210cc9c47bb8f581155672b15d34c92e7d171",
+      "stored_bytes": 10300,
+      "stored_sha256": "7602b16ce3866e6ffe6d4e6ec01210cc9c47bb8f581155672b15d34c92e7d171",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest.jsonl",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/guest.log",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61",
+      "stored_bytes": 96,
+      "stored_sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/guest.log",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/prepare.jsonl",
+      "encoding": "identity",
+      "original_bytes": 11228,
+      "original_sha256": "8338d4fb3a5894dc0272fea65add577996b8379a712eecabbcea7108bb85a4f2",
+      "stored_bytes": 11228,
+      "stored_sha256": "8338d4fb3a5894dc0272fea65add577996b8379a712eecabbcea7108bb85a4f2",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/prepare.jsonl",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/prepare.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/prepare.log",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/qemu-source.json",
+      "encoding": "identity",
+      "original_bytes": 1072,
+      "original_sha256": "5e38d63595f54c6b9e9239f7f16783b12fc83dbd936a3e8b2df28c982cd49c61",
+      "stored_bytes": 1072,
+      "stored_sha256": "5e38d63595f54c6b9e9239f7f16783b12fc83dbd936a3e8b2df28c982cd49c61",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/qemu-source.json",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/sign-lifecycle.jsonl",
+      "encoding": "identity",
+      "original_bytes": 468,
+      "original_sha256": "3e074fd360b7bf3cf72bf7fccb08dbab2a93d30691faf5d6aa414cc9254c632f",
+      "stored_bytes": 468,
+      "stored_sha256": "3e074fd360b7bf3cf72bf7fccb08dbab2a93d30691faf5d6aa414cc9254c632f",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/sign-lifecycle.jsonl",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/sign-lifecycle.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/sign-lifecycle.log",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/signed-build.jsonl",
+      "encoding": "identity",
+      "original_bytes": 31735,
+      "original_sha256": "301a869208b7fad646d341b232fb843d43695c87a344e49743abf16d212def0b",
+      "stored_bytes": 31735,
+      "stored_sha256": "301a869208b7fad646d341b232fb843d43695c87a344e49743abf16d212def0b",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/signed-build.jsonl",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/signed-build.log",
+      "encoding": "identity",
+      "original_bytes": 20458,
+      "original_sha256": "7d5b991fb3e6636df85072e3dc07ef31cc2109a897ad317eb9e09c76555950aa",
+      "stored_bytes": 20458,
+      "stored_sha256": "7d5b991fb3e6636df85072e3dc07ef31cc2109a897ad317eb9e09c76555950aa",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/signed-build.log",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/source-inputs.json.gz",
+      "encoding": "gzip",
+      "original_bytes": 384051,
+      "original_sha256": "dc45bc45f72f1dd62c1a1df7705e8fce515a54b81c8f81d78d8290698d7b8690",
+      "stored_bytes": 155891,
+      "stored_sha256": "17873852bc61de8437f6a351047e66e7eb5549a46965425a6efccf3f07f91274",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/source-inputs.json",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/summary.json",
+      "encoding": "identity",
+      "original_bytes": 12216,
+      "original_sha256": "c8ff1a3ea1c4a8d0c19b7faeaebb395d17a6fbca5007afc6d804829d0e98e961",
+      "stored_bytes": 12216,
+      "stored_sha256": "c8ff1a3ea1c4a8d0c19b7faeaebb395d17a6fbca5007afc6d804829d0e98e961",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/summary.json",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/unsigned-build.jsonl",
+      "encoding": "identity",
+      "original_bytes": 31733,
+      "original_sha256": "e3bfbeed701c9de5816a31395ad8a842aabc4d6f983b0b09742cf78815770f8c",
+      "stored_bytes": 31733,
+      "stored_sha256": "e3bfbeed701c9de5816a31395ad8a842aabc4d6f983b0b09742cf78815770f8c",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/unsigned-build.jsonl",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/unsigned-build.log",
+      "encoding": "identity",
+      "original_bytes": 22244,
+      "original_sha256": "603da48ad7f1af1e79fc98db951cba75ced71c21271497260b5fdf470e6f7d20",
+      "stored_bytes": 22244,
+      "stored_sha256": "603da48ad7f1af1e79fc98db951cba75ced71c21271497260b5fdf470e6f7d20",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421946548,
+        "archive_sha256": "bee15cc2d6d8592b5876bff95ab07adf5a924ceabe224d62ee5edd0ab5cdcd6a",
+        "member": "trial/unsigned-build.log",
+        "event": "push",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/build-identity.json",
+      "encoding": "identity",
+      "original_bytes": 9623,
+      "original_sha256": "c7c2e5b450307582ff8307996dacebe96cb2523db4c72f162d06bcd1e98faa89",
+      "stored_bytes": 9623,
+      "stored_sha256": "c7c2e5b450307582ff8307996dacebe96cb2523db4c72f162d06bcd1e98faa89",
+      "provenance": {
+        "kind": "selected fields from raw summary.json",
+        "artifact_id": 16421946548
+      }
+    },
+    {
+      "path": "runs/push/runtime-arena/decoded-evidence.json",
+      "encoding": "identity",
+      "original_bytes": 6644,
+      "original_sha256": "d8c3525ecc5f25ef36aa676fcb472eb1023ce1869d74b1109d4d70ad2bea508d",
+      "stored_bytes": 6644,
+      "stored_sha256": "d8c3525ecc5f25ef36aa676fcb472eb1023ce1869d74b1109d4d70ad2bea508d",
+      "provenance": {
+        "kind": "decoded exact retained binary with field-mappings.json",
+        "artifact_id": 16421946548
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 468,
+      "original_sha256": "3e074fd360b7bf3cf72bf7fccb08dbab2a93d30691faf5d6aa414cc9254c632f",
+      "stored_bytes": 468,
+      "stored_sha256": "3e074fd360b7bf3cf72bf7fccb08dbab2a93d30691faf5d6aa414cc9254c632f",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/fixture/lifecycle.json",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/fixture/prepare.json",
+      "encoding": "identity",
+      "original_bytes": 11228,
+      "original_sha256": "681202411b9895cf25236463d944e13596123d9c517bf040fe78a7e91c462769",
+      "stored_bytes": 11228,
+      "stored_sha256": "681202411b9895cf25236463d944e13596123d9c517bf040fe78a7e91c462769",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/fixture/prepare.json",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 72,
+      "original_sha256": "d0c49328f6c83260629acc6ef9f7366c3526e92697fda1cc86fac9bcf5e33ecc",
+      "stored_bytes": 72,
+      "stored_sha256": "d0c49328f6c83260629acc6ef9f7366c3526e92697fda1cc86fac9bcf5e33ecc",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/diagnostic.bin",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/native-arena.bin",
+      "encoding": "identity",
+      "original_bytes": 128,
+      "original_sha256": "18dc7cc6c14746c36a58e2fe9f2a60c1870b00268a896b266084199a074fb673",
+      "stored_bytes": 128,
+      "stored_sha256": "18dc7cc6c14746c36a58e2fe9f2a60c1870b00268a896b266084199a074fb673",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/native-arena.bin",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/native-runtime-admission-diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 72,
+      "original_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "stored_bytes": 72,
+      "stored_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/native-runtime-admission-diagnostic.bin",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/native-runtime-wait-diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 256,
+      "original_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "stored_bytes": 256,
+      "stored_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/native-runtime-wait-diagnostic.bin",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/native-runtime.bin",
+      "encoding": "identity",
+      "original_bytes": 128,
+      "original_sha256": "d7f1b496e134e58aaad31350a8ee85df649cc710a4e03704f2abb003233452c2",
+      "stored_bytes": 128,
+      "stored_sha256": "d7f1b496e134e58aaad31350a8ee85df649cc710a4e03704f2abb003233452c2",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/native-runtime.bin",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/qemu-stderr.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/qemu-stderr.log",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/qmp.jsonl.gz",
+      "encoding": "gzip",
+      "original_bytes": 631315,
+      "original_sha256": "4d4607134adf87a38664d6d70071ac7d95f2a5e5b229092090ef5171cf1d5dc6",
+      "stored_bytes": 28441,
+      "stored_sha256": "c4204f162b6cf527f0d92ef84a777b5326858e65ea6ad83771a0c4b1f53fade2",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/qmp.jsonl",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/report-latest.bin",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd",
+      "stored_bytes": 96,
+      "stored_sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/report-latest.bin",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/run.json",
+      "encoding": "identity",
+      "original_bytes": 10299,
+      "original_sha256": "35e14a692e50f7732c381f646ffdb0c71d9cebab9ea1ccdf0beb52d9a803325d",
+      "stored_bytes": 10299,
+      "stored_sha256": "35e14a692e50f7732c381f646ffdb0c71d9cebab9ea1ccdf0beb52d9a803325d",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/run.json",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/report.bin",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd",
+      "stored_bytes": 96,
+      "stored_sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/report.bin",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/serial.bin",
+      "encoding": "identity",
+      "original_bytes": 35158,
+      "original_sha256": "9d22ad87e036115d9a1fc47e6386edb2c42d790ce8f1d0a883d6b860d096950d",
+      "stored_bytes": 35158,
+      "stored_sha256": "9d22ad87e036115d9a1fc47e6386edb2c42d790ce8f1d0a883d6b860d096950d",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/serial.bin",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/serial.txt.gz",
+      "encoding": "gzip",
+      "original_bytes": 23440,
+      "original_sha256": "d0f6cd8b7c35ed4a48d1a9a129d92199065beebdf5592b29c21f095f420697d0",
+      "stored_bytes": 4285,
+      "stored_sha256": "146374b753add48cd59b6a97b4e46ea7c783b5d67dec1b03b749b0ed895f2cfb",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/serial.txt",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest/unmap-diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 320,
+      "original_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "stored_bytes": 320,
+      "stored_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest/unmap-diagnostic.bin",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest.jsonl",
+      "encoding": "identity",
+      "original_bytes": 10299,
+      "original_sha256": "35e14a692e50f7732c381f646ffdb0c71d9cebab9ea1ccdf0beb52d9a803325d",
+      "stored_bytes": 10299,
+      "stored_sha256": "35e14a692e50f7732c381f646ffdb0c71d9cebab9ea1ccdf0beb52d9a803325d",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest.jsonl",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/guest.log",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61",
+      "stored_bytes": 96,
+      "stored_sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/guest.log",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/prepare.jsonl",
+      "encoding": "identity",
+      "original_bytes": 11228,
+      "original_sha256": "681202411b9895cf25236463d944e13596123d9c517bf040fe78a7e91c462769",
+      "stored_bytes": 11228,
+      "stored_sha256": "681202411b9895cf25236463d944e13596123d9c517bf040fe78a7e91c462769",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/prepare.jsonl",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/prepare.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/prepare.log",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/qemu-source.json",
+      "encoding": "identity",
+      "original_bytes": 1072,
+      "original_sha256": "c95b12d04d673a9579fa08bb3a59682eb8813e97d01590fbec3cd56e234c2dc0",
+      "stored_bytes": 1072,
+      "stored_sha256": "c95b12d04d673a9579fa08bb3a59682eb8813e97d01590fbec3cd56e234c2dc0",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/qemu-source.json",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/sign-lifecycle.jsonl",
+      "encoding": "identity",
+      "original_bytes": 468,
+      "original_sha256": "3e074fd360b7bf3cf72bf7fccb08dbab2a93d30691faf5d6aa414cc9254c632f",
+      "stored_bytes": 468,
+      "stored_sha256": "3e074fd360b7bf3cf72bf7fccb08dbab2a93d30691faf5d6aa414cc9254c632f",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/sign-lifecycle.jsonl",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/sign-lifecycle.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/sign-lifecycle.log",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/signed-build.jsonl",
+      "encoding": "identity",
+      "original_bytes": 31735,
+      "original_sha256": "f817dea8774f6e2d8a586406353108f90c9c29af9d59f1c5bfd97ef13109d906",
+      "stored_bytes": 31735,
+      "stored_sha256": "f817dea8774f6e2d8a586406353108f90c9c29af9d59f1c5bfd97ef13109d906",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/signed-build.jsonl",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/signed-build.log",
+      "encoding": "identity",
+      "original_bytes": 20458,
+      "original_sha256": "872572fd5dd564aa95400900149106f3d781d7e20ff8fbc6fa583c8daa44db2a",
+      "stored_bytes": 20458,
+      "stored_sha256": "872572fd5dd564aa95400900149106f3d781d7e20ff8fbc6fa583c8daa44db2a",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/signed-build.log",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/source-inputs.json.gz",
+      "encoding": "gzip",
+      "original_bytes": 384051,
+      "original_sha256": "dc45bc45f72f1dd62c1a1df7705e8fce515a54b81c8f81d78d8290698d7b8690",
+      "stored_bytes": 155891,
+      "stored_sha256": "17873852bc61de8437f6a351047e66e7eb5549a46965425a6efccf3f07f91274",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/source-inputs.json",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/summary.json",
+      "encoding": "identity",
+      "original_bytes": 12216,
+      "original_sha256": "312869e71bc96a520a0118bf6d70296e5d02dee690be8e13fb73c9ade70d885f",
+      "stored_bytes": 12216,
+      "stored_sha256": "312869e71bc96a520a0118bf6d70296e5d02dee690be8e13fb73c9ade70d885f",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/summary.json",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/unsigned-build.jsonl",
+      "encoding": "identity",
+      "original_bytes": 31733,
+      "original_sha256": "699881d98ccc73742b19e586103de8e541958ea409c2bb5b0791a72ec203f3b9",
+      "stored_bytes": 31733,
+      "stored_sha256": "699881d98ccc73742b19e586103de8e541958ea409c2bb5b0791a72ec203f3b9",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/unsigned-build.jsonl",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/unsigned-build.log",
+      "encoding": "identity",
+      "original_bytes": 22244,
+      "original_sha256": "7750515b085554dd80888502e975fbc648ee18d9bdd4661d313c6c4c1a200726",
+      "stored_bytes": 22244,
+      "stored_sha256": "7750515b085554dd80888502e975fbc648ee18d9bdd4661d313c6c4c1a200726",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16422137018,
+        "archive_sha256": "7bb67e283cf68520b77b22e1c6d4aca0c6877ce182e01002c4e83e473f2d7977",
+        "member": "trial/unsigned-build.log",
+        "event": "pull_request",
+        "case": "runtime-arena"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/build-identity.json",
+      "encoding": "identity",
+      "original_bytes": 9623,
+      "original_sha256": "611c3c78181b63c6638a30c712c902838294d548633ea7638b977a0374f0dc89",
+      "stored_bytes": 9623,
+      "stored_sha256": "611c3c78181b63c6638a30c712c902838294d548633ea7638b977a0374f0dc89",
+      "provenance": {
+        "kind": "selected fields from raw summary.json",
+        "artifact_id": 16422137018
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-arena/decoded-evidence.json",
+      "encoding": "identity",
+      "original_bytes": 6650,
+      "original_sha256": "bc43f1a40fecf81002d168a8357f5919be0ae529e49efb8293015173c234ef03",
+      "stored_bytes": 6650,
+      "stored_sha256": "bc43f1a40fecf81002d168a8357f5919be0ae529e49efb8293015173c234ef03",
+      "provenance": {
+        "kind": "decoded exact retained binary with field-mappings.json",
+        "artifact_id": 16422137018
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 468,
+      "original_sha256": "d7f4204a96815434df3f769917e76115060ad71d82a86abb967c4d3f5b03cf05",
+      "stored_bytes": 468,
+      "stored_sha256": "d7f4204a96815434df3f769917e76115060ad71d82a86abb967c4d3f5b03cf05",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/fixture/lifecycle.json",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/fixture/prepare.json",
+      "encoding": "identity",
+      "original_bytes": 11457,
+      "original_sha256": "de6e9b84082d138971c6233d11d898ce91c274adad6b24120b88c6d2b3508a9c",
+      "stored_bytes": 11457,
+      "stored_sha256": "de6e9b84082d138971c6233d11d898ce91c274adad6b24120b88c6d2b3508a9c",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/fixture/prepare.json",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 72,
+      "original_sha256": "a72e2aa9c4c174ba65d77b58f957425ac7b8582dcfc806f03f8bde8aecb7e268",
+      "stored_bytes": 72,
+      "stored_sha256": "a72e2aa9c4c174ba65d77b58f957425ac7b8582dcfc806f03f8bde8aecb7e268",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/diagnostic.bin",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/native-parallel.bin",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "00da602f1301d0ac473f9631e1a0df2dd8e2d531248329588a0cd6795a9e1ef1",
+      "stored_bytes": 96,
+      "stored_sha256": "00da602f1301d0ac473f9631e1a0df2dd8e2d531248329588a0cd6795a9e1ef1",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/native-parallel.bin",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/native-runtime-wait-diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 256,
+      "original_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "stored_bytes": 256,
+      "stored_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/native-runtime-wait-diagnostic.bin",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/native-runtime-admission-diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 72,
+      "original_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "stored_bytes": 72,
+      "stored_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/native-runtime-admission-diagnostic.bin",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/native-runtime.bin",
+      "encoding": "identity",
+      "original_bytes": 128,
+      "original_sha256": "d7f1b496e134e58aaad31350a8ee85df649cc710a4e03704f2abb003233452c2",
+      "stored_bytes": 128,
+      "stored_sha256": "d7f1b496e134e58aaad31350a8ee85df649cc710a4e03704f2abb003233452c2",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/native-runtime.bin",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/qemu-stderr.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/qemu-stderr.log",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/qmp.jsonl.gz",
+      "encoding": "gzip",
+      "original_bytes": 610963,
+      "original_sha256": "8746adf452e02e7eadabf79169ea387de99975042edaae59a06d42a85ebb024f",
+      "stored_bytes": 27293,
+      "stored_sha256": "2039d77b013a59a8e779091cf8f4e1e2893bcf44a4354d0538722ea1123067f2",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/qmp.jsonl",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/report-latest.bin",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "d20ac7f2f382451c385c9003047e7d3e42aed2944cabb37b88772e38c4a78c76",
+      "stored_bytes": 96,
+      "stored_sha256": "d20ac7f2f382451c385c9003047e7d3e42aed2944cabb37b88772e38c4a78c76",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/report-latest.bin",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/report.bin",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "d20ac7f2f382451c385c9003047e7d3e42aed2944cabb37b88772e38c4a78c76",
+      "stored_bytes": 96,
+      "stored_sha256": "d20ac7f2f382451c385c9003047e7d3e42aed2944cabb37b88772e38c4a78c76",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/report.bin",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/run.json",
+      "encoding": "identity",
+      "original_bytes": 10780,
+      "original_sha256": "9da811f02e0002efbac1ced323677e8ffe2a0e2de1bd7a1d33e4e702d568e665",
+      "stored_bytes": 10780,
+      "stored_sha256": "9da811f02e0002efbac1ced323677e8ffe2a0e2de1bd7a1d33e4e702d568e665",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/run.json",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/serial.bin",
+      "encoding": "identity",
+      "original_bytes": 32494,
+      "original_sha256": "c3be96634f34c8f1814627e9bffe3ca30685454bd23c6c786219c28769781fb8",
+      "stored_bytes": 32494,
+      "stored_sha256": "c3be96634f34c8f1814627e9bffe3ca30685454bd23c6c786219c28769781fb8",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/serial.bin",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/serial.txt.gz",
+      "encoding": "gzip",
+      "original_bytes": 21667,
+      "original_sha256": "9b54c9da298ad448b082b5404ddc31e2cc87099eb916d5bfb2310bc402fe5455",
+      "stored_bytes": 3991,
+      "stored_sha256": "a312df9198df74a6bdef3ba942464bea022550d7d6ae2538a18d2686a993ef73",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/serial.txt",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest/unmap-diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 320,
+      "original_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "stored_bytes": 320,
+      "stored_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest/unmap-diagnostic.bin",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest.jsonl",
+      "encoding": "identity",
+      "original_bytes": 10780,
+      "original_sha256": "9da811f02e0002efbac1ced323677e8ffe2a0e2de1bd7a1d33e4e702d568e665",
+      "stored_bytes": 10780,
+      "stored_sha256": "9da811f02e0002efbac1ced323677e8ffe2a0e2de1bd7a1d33e4e702d568e665",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest.jsonl",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/guest.log",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61",
+      "stored_bytes": 96,
+      "stored_sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/guest.log",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/prepare.jsonl",
+      "encoding": "identity",
+      "original_bytes": 11457,
+      "original_sha256": "de6e9b84082d138971c6233d11d898ce91c274adad6b24120b88c6d2b3508a9c",
+      "stored_bytes": 11457,
+      "stored_sha256": "de6e9b84082d138971c6233d11d898ce91c274adad6b24120b88c6d2b3508a9c",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/prepare.jsonl",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/prepare.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/prepare.log",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/qemu-source.json",
+      "encoding": "identity",
+      "original_bytes": 1072,
+      "original_sha256": "2cf5ddee6217e5dc11c7574beef14245587ca0b6c77d80f11b011dde2cf92737",
+      "stored_bytes": 1072,
+      "stored_sha256": "2cf5ddee6217e5dc11c7574beef14245587ca0b6c77d80f11b011dde2cf92737",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/qemu-source.json",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/sign-lifecycle.jsonl",
+      "encoding": "identity",
+      "original_bytes": 468,
+      "original_sha256": "d7f4204a96815434df3f769917e76115060ad71d82a86abb967c4d3f5b03cf05",
+      "stored_bytes": 468,
+      "stored_sha256": "d7f4204a96815434df3f769917e76115060ad71d82a86abb967c4d3f5b03cf05",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/sign-lifecycle.jsonl",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/sign-lifecycle.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/sign-lifecycle.log",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/signed-build.jsonl",
+      "encoding": "identity",
+      "original_bytes": 31657,
+      "original_sha256": "62366b4c14ca80acaa482fc04740456e6d84707087f6abe1a394f0aeff93c8ca",
+      "stored_bytes": 31657,
+      "stored_sha256": "62366b4c14ca80acaa482fc04740456e6d84707087f6abe1a394f0aeff93c8ca",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/signed-build.jsonl",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/signed-build.log",
+      "encoding": "identity",
+      "original_bytes": 21576,
+      "original_sha256": "1dd06215abcf2e7e2b2bdd056e4abb0ffd04379ef96c0128215fc2da4f0e8ee5",
+      "stored_bytes": 21576,
+      "stored_sha256": "1dd06215abcf2e7e2b2bdd056e4abb0ffd04379ef96c0128215fc2da4f0e8ee5",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/signed-build.log",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/source-inputs.json.gz",
+      "encoding": "gzip",
+      "original_bytes": 384051,
+      "original_sha256": "dc45bc45f72f1dd62c1a1df7705e8fce515a54b81c8f81d78d8290698d7b8690",
+      "stored_bytes": 155891,
+      "stored_sha256": "17873852bc61de8437f6a351047e66e7eb5549a46965425a6efccf3f07f91274",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/source-inputs.json",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/summary.json",
+      "encoding": "identity",
+      "original_bytes": 12161,
+      "original_sha256": "5990439804d902cb8c86d0a7f5559c94a3e63537cfa06494e3d5f9e409216125",
+      "stored_bytes": 12161,
+      "stored_sha256": "5990439804d902cb8c86d0a7f5559c94a3e63537cfa06494e3d5f9e409216125",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/summary.json",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/unsigned-build.jsonl",
+      "encoding": "identity",
+      "original_bytes": 31655,
+      "original_sha256": "fea048a10b145bae591da1602a992627257f19a24daf58676917c994658e5a0c",
+      "stored_bytes": 31655,
+      "stored_sha256": "fea048a10b145bae591da1602a992627257f19a24daf58676917c994658e5a0c",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/unsigned-build.jsonl",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/unsigned-build.log",
+      "encoding": "identity",
+      "original_bytes": 23362,
+      "original_sha256": "cfbdc8cbffe3ec83ed9f26123315f3d07de8ef48f4a7fb3038686c05992c36c2",
+      "stored_bytes": 23362,
+      "stored_sha256": "cfbdc8cbffe3ec83ed9f26123315f3d07de8ef48f4a7fb3038686c05992c36c2",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16419958960,
+        "archive_sha256": "bc657133bf35fdc2dbf43b2d5187a181fb207dd55a8cf0620f09dd8631bef4a8",
+        "member": "trial/unsigned-build.log",
+        "event": "push",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/build-identity.json",
+      "encoding": "identity",
+      "original_bytes": 9568,
+      "original_sha256": "b5d8aa796b4ce63bf79ca327bcab1fe7982b7fa4fcd64d5eabf9efa8e37e0ad0",
+      "stored_bytes": 9568,
+      "stored_sha256": "b5d8aa796b4ce63bf79ca327bcab1fe7982b7fa4fcd64d5eabf9efa8e37e0ad0",
+      "provenance": {
+        "kind": "selected fields from raw summary.json",
+        "artifact_id": 16419958960
+      }
+    },
+    {
+      "path": "runs/push/runtime-fork-vm/decoded-evidence.json",
+      "encoding": "identity",
+      "original_bytes": 6513,
+      "original_sha256": "b2424376e32c1ac7464c10d840751aba01c702a86cd12f60519e0f08bb741200",
+      "stored_bytes": 6513,
+      "stored_sha256": "b2424376e32c1ac7464c10d840751aba01c702a86cd12f60519e0f08bb741200",
+      "provenance": {
+        "kind": "decoded exact retained binary with field-mappings.json",
+        "artifact_id": 16419958960
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/fixture/lifecycle.json",
+      "encoding": "identity",
+      "original_bytes": 468,
+      "original_sha256": "d7f4204a96815434df3f769917e76115060ad71d82a86abb967c4d3f5b03cf05",
+      "stored_bytes": 468,
+      "stored_sha256": "d7f4204a96815434df3f769917e76115060ad71d82a86abb967c4d3f5b03cf05",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/fixture/lifecycle.json",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/fixture/prepare.json",
+      "encoding": "identity",
+      "original_bytes": 11457,
+      "original_sha256": "a6a83dc6c9dc1ca445d084a36154dcd90006598e815e90176448b26a11f48363",
+      "stored_bytes": 11457,
+      "stored_sha256": "a6a83dc6c9dc1ca445d084a36154dcd90006598e815e90176448b26a11f48363",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/fixture/prepare.json",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 72,
+      "original_sha256": "a6d59b4c16a27c7561539782dd138b8385d1ec4923971e643a95301e9f1cbdc6",
+      "stored_bytes": 72,
+      "stored_sha256": "a6d59b4c16a27c7561539782dd138b8385d1ec4923971e643a95301e9f1cbdc6",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/diagnostic.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/native-parallel.bin",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "beb68527ca7b1b9a943797b9d6a8ccb5e92a07f8db273162ba4599ba614027af",
+      "stored_bytes": 96,
+      "stored_sha256": "beb68527ca7b1b9a943797b9d6a8ccb5e92a07f8db273162ba4599ba614027af",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/native-parallel.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/native-runtime-admission-diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 72,
+      "original_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "stored_bytes": 72,
+      "stored_sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/native-runtime-admission-diagnostic.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/native-runtime-wait-diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 256,
+      "original_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "stored_bytes": 256,
+      "stored_sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/native-runtime-wait-diagnostic.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/native-runtime.bin",
+      "encoding": "identity",
+      "original_bytes": 128,
+      "original_sha256": "752596e7ab672fbe3a7740e9e935544b65be6963d3e0bab5d0f32433cd095ae8",
+      "stored_bytes": 128,
+      "stored_sha256": "752596e7ab672fbe3a7740e9e935544b65be6963d3e0bab5d0f32433cd095ae8",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/native-runtime.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/qemu-stderr.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/qemu-stderr.log",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/qmp.jsonl.gz",
+      "encoding": "gzip",
+      "original_bytes": 191306,
+      "original_sha256": "602e575f8c8aed47ebae51f5e1d8a58d77cccd1a7f68840d88f8c4d61437de22",
+      "stored_bytes": 8698,
+      "stored_sha256": "a23ab73df55b4e22cb41d5af2cef9aa55f00c28b591e8e4fc1852de1cd46993a",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/qmp.jsonl",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/report-latest.bin",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "ccb339e41b38bc274c7fe00773063ffa32f4c0ff6f21c417eadb9265c1ed1fa7",
+      "stored_bytes": 96,
+      "stored_sha256": "ccb339e41b38bc274c7fe00773063ffa32f4c0ff6f21c417eadb9265c1ed1fa7",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/report-latest.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/report.bin",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "ccb339e41b38bc274c7fe00773063ffa32f4c0ff6f21c417eadb9265c1ed1fa7",
+      "stored_bytes": 96,
+      "stored_sha256": "ccb339e41b38bc274c7fe00773063ffa32f4c0ff6f21c417eadb9265c1ed1fa7",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/report.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/run.json",
+      "encoding": "identity",
+      "original_bytes": 14079,
+      "original_sha256": "0986a40001db07d467ba14eae865a2f2dd1cfcda6a168ad8fe4a2d812d0ee463",
+      "stored_bytes": 14079,
+      "stored_sha256": "0986a40001db07d467ba14eae865a2f2dd1cfcda6a168ad8fe4a2d812d0ee463",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/run.json",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/serial.bin",
+      "encoding": "identity",
+      "original_bytes": 6229,
+      "original_sha256": "cb10d9494b4f6bdd2451461fbd7474cd404ee998aaa0bbde66a1353708773f06",
+      "stored_bytes": 6229,
+      "stored_sha256": "cb10d9494b4f6bdd2451461fbd7474cd404ee998aaa0bbde66a1353708773f06",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/serial.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/serial.txt.gz",
+      "encoding": "gzip",
+      "original_bytes": 3988,
+      "original_sha256": "c2b5fc353059d72981afec480575b272305ecd58d8fec2c62d4a315f005a5256",
+      "stored_bytes": 1066,
+      "stored_sha256": "7b51281adda8d29b169fe027458f4f8e3c13c4b8a905e0fcc9608a848e0e1f91",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/serial.txt",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/terminal-cpu-0.bin",
+      "encoding": "identity",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 56,
+      "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/terminal-cpu-0.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/terminal-cpu-1.bin",
+      "encoding": "identity",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 56,
+      "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/terminal-cpu-1.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/terminal-cpu-2.bin",
+      "encoding": "identity",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 56,
+      "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/terminal-cpu-2.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/terminal-cpu-3.bin",
+      "encoding": "identity",
+      "original_bytes": 56,
+      "original_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "stored_bytes": 56,
+      "stored_sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/terminal-cpu-3.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/terminal-stop.bin",
+      "encoding": "identity",
+      "original_bytes": 4096,
+      "original_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9",
+      "stored_bytes": 4096,
+      "stored_sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/terminal-stop.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest/unmap-diagnostic.bin",
+      "encoding": "identity",
+      "original_bytes": 320,
+      "original_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "stored_bytes": 320,
+      "stored_sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest/unmap-diagnostic.bin",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest.jsonl",
+      "encoding": "identity",
+      "original_bytes": 14079,
+      "original_sha256": "0986a40001db07d467ba14eae865a2f2dd1cfcda6a168ad8fe4a2d812d0ee463",
+      "stored_bytes": 14079,
+      "stored_sha256": "0986a40001db07d467ba14eae865a2f2dd1cfcda6a168ad8fe4a2d812d0ee463",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest.jsonl",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/guest.log",
+      "encoding": "identity",
+      "original_bytes": 96,
+      "original_sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61",
+      "stored_bytes": 96,
+      "stored_sha256": "2543ae08c6df91ed8d308c34f6159ab022d3a965e00edb29a58ecdef8e0a5c61",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/guest.log",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/prepare.jsonl",
+      "encoding": "identity",
+      "original_bytes": 11457,
+      "original_sha256": "a6a83dc6c9dc1ca445d084a36154dcd90006598e815e90176448b26a11f48363",
+      "stored_bytes": 11457,
+      "stored_sha256": "a6a83dc6c9dc1ca445d084a36154dcd90006598e815e90176448b26a11f48363",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/prepare.jsonl",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/prepare.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/prepare.log",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/qemu-source.json",
+      "encoding": "identity",
+      "original_bytes": 1072,
+      "original_sha256": "8c7d7f6400a7783b576f32b3586ba4eccdfe52b7352938665d7e6519f38fa4d5",
+      "stored_bytes": 1072,
+      "stored_sha256": "8c7d7f6400a7783b576f32b3586ba4eccdfe52b7352938665d7e6519f38fa4d5",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/qemu-source.json",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/sign-lifecycle.jsonl",
+      "encoding": "identity",
+      "original_bytes": 468,
+      "original_sha256": "d7f4204a96815434df3f769917e76115060ad71d82a86abb967c4d3f5b03cf05",
+      "stored_bytes": 468,
+      "stored_sha256": "d7f4204a96815434df3f769917e76115060ad71d82a86abb967c4d3f5b03cf05",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/sign-lifecycle.jsonl",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/sign-lifecycle.log",
+      "encoding": "identity",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_bytes": 0,
+      "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/sign-lifecycle.log",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/signed-build.jsonl",
+      "encoding": "identity",
+      "original_bytes": 31657,
+      "original_sha256": "09079134ac6b060c3edceead693c981ac24deb2e2cc5f1228e87244c3496cd14",
+      "stored_bytes": 31657,
+      "stored_sha256": "09079134ac6b060c3edceead693c981ac24deb2e2cc5f1228e87244c3496cd14",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/signed-build.jsonl",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/signed-build.log",
+      "encoding": "identity",
+      "original_bytes": 21576,
+      "original_sha256": "7f78bbe9b319332ee8833348861c4a53f60e96379eae5eef0b2d71424e215811",
+      "stored_bytes": 21576,
+      "stored_sha256": "7f78bbe9b319332ee8833348861c4a53f60e96379eae5eef0b2d71424e215811",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/signed-build.log",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/source-inputs.json.gz",
+      "encoding": "gzip",
+      "original_bytes": 384051,
+      "original_sha256": "dc45bc45f72f1dd62c1a1df7705e8fce515a54b81c8f81d78d8290698d7b8690",
+      "stored_bytes": 155891,
+      "stored_sha256": "17873852bc61de8437f6a351047e66e7eb5549a46965425a6efccf3f07f91274",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/source-inputs.json",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/summary.json",
+      "encoding": "identity",
+      "original_bytes": 15479,
+      "original_sha256": "85774ffc2cb8e21c56116df308a4850b1b6ba4096e30b12832d98942d8588fdd",
+      "stored_bytes": 15479,
+      "stored_sha256": "85774ffc2cb8e21c56116df308a4850b1b6ba4096e30b12832d98942d8588fdd",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/summary.json",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/unsigned-build.jsonl",
+      "encoding": "identity",
+      "original_bytes": 31655,
+      "original_sha256": "a2e066386d533e998f803b18bdcb13eeace4f017723c65ae8e366b7bf2ca8456",
+      "stored_bytes": 31655,
+      "stored_sha256": "a2e066386d533e998f803b18bdcb13eeace4f017723c65ae8e366b7bf2ca8456",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/unsigned-build.jsonl",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/unsigned-build.log",
+      "encoding": "identity",
+      "original_bytes": 23362,
+      "original_sha256": "2c6d63c997421a88b26710931e1883dcf6d2f28bb9766bf2a3b47f3fb95137af",
+      "stored_bytes": 23362,
+      "stored_sha256": "2c6d63c997421a88b26710931e1883dcf6d2f28bb9766bf2a3b47f3fb95137af",
+      "provenance": {
+        "kind": "verified GitHub artifact member",
+        "artifact_id": 16421431688,
+        "archive_sha256": "9821220328f3866fb56925ec43cdec72b9134a3a90f82c7113e698ac00794c12",
+        "member": "trial/unsigned-build.log",
+        "event": "pull_request",
+        "case": "runtime-fork-vm"
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/build-identity.json",
+      "encoding": "identity",
+      "original_bytes": 9568,
+      "original_sha256": "3e10c65904d9c6cb3574bb4f2fa2528cadd6f074079e90830e608d0ffadbd59e",
+      "stored_bytes": 9568,
+      "stored_sha256": "3e10c65904d9c6cb3574bb4f2fa2528cadd6f074079e90830e608d0ffadbd59e",
+      "provenance": {
+        "kind": "selected fields from raw summary.json",
+        "artifact_id": 16421431688
+      }
+    },
+    {
+      "path": "runs/pull_request/runtime-fork-vm/decoded-evidence.json",
+      "encoding": "identity",
+      "original_bytes": 6263,
+      "original_sha256": "e65cc2f99d1bf90236e054d3dc7017e6954d09498e8271f91156182e8422e60a",
+      "stored_bytes": 6263,
+      "stored_sha256": "e65cc2f99d1bf90236e054d3dc7017e6954d09498e8271f91156182e8422e60a",
+      "provenance": {
+        "kind": "decoded exact retained binary with field-mappings.json",
+        "artifact_id": 16421431688
+      }
+    },
+    {
+      "path": "archive-receipts.json",
+      "encoding": "identity",
+      "original_bytes": 4835,
+      "original_sha256": "f00b18bfe1d58ace8721a38053426654cf7a3991f3cfd043b28345187115e7e2",
+      "stored_bytes": 4835,
+      "stored_sha256": "f00b18bfe1d58ace8721a38053426654cf7a3991f3cfd043b28345187115e7e2",
+      "provenance": {
+        "kind": "downloaded archives verified against GitHub artifact digest"
+      }
+    },
+    {
+      "path": "comparison.json",
+      "encoding": "identity",
+      "original_bytes": 4564,
+      "original_sha256": "9ef52127320b453cadcd4dfd9f48b3007c63bba1a57b765daa55773a670dbcac",
+      "stored_bytes": 4564,
+      "stored_sha256": "9ef52127320b453cadcd4dfd9f48b3007c63bba1a57b765daa55773a670dbcac",
+      "provenance": {
+        "kind": "comparison of separately preserved push and PR evidence"
+      }
+    },
+    {
+      "path": "README.md",
+      "encoding": "identity",
+      "original_bytes": 4566,
+      "original_sha256": "94f723dac6bdd982021731669a4880c0d55ca61242291188b8c859042addac86",
+      "stored_bytes": 4566,
+      "stored_sha256": "94f723dac6bdd982021731669a4880c0d55ca61242291188b8c859042addac86",
+      "provenance": {
+        "kind": "evidence index and observed facts"
+      }
+    }
+  ]
+}

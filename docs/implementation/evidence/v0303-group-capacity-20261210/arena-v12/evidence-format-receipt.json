@@ -1,0 +1,31 @@
+{
+  "reason": "Initial staged diff whitespace check found four original serial logs ending in blank lines. Preserve every original byte in deterministic gzip; no log trimming or result change.",
+  "source_code_changed": false,
+  "original_check_exit": 2,
+  "converted": [
+    {
+      "original_path": "runs/push/runtime-arena/guest/serial.txt",
+      "original_sha256": "d532928a7f86099680c3ba634d93d7209c8c418a89d741d9a6ffe317d65a71de",
+      "stored_path": "runs/push/runtime-arena/guest/serial.txt.gz",
+      "stored_sha256": "2b9833fefaa36318fbb4332ceb92b7f89b5b7bb9b899177e0a16f1c47be4aa06"
+    },
+    {
+      "original_path": "runs/pull_request/runtime-arena/guest/serial.txt",
+      "original_sha256": "d0f6cd8b7c35ed4a48d1a9a129d92199065beebdf5592b29c21f095f420697d0",
+      "stored_path": "runs/pull_request/runtime-arena/guest/serial.txt.gz",
+      "stored_sha256": "146374b753add48cd59b6a97b4e46ea7c783b5d67dec1b03b749b0ed895f2cfb"
+    },
+    {
+      "original_path": "runs/push/runtime-fork-vm/guest/serial.txt",
+      "original_sha256": "9b54c9da298ad448b082b5404ddc31e2cc87099eb916d5bfb2310bc402fe5455",
+      "stored_path": "runs/push/runtime-fork-vm/guest/serial.txt.gz",
+      "stored_sha256": "a312df9198df74a6bdef3ba942464bea022550d7d6ae2538a18d2686a993ef73"
+    },
+    {
+      "original_path": "runs/pull_request/runtime-fork-vm/guest/serial.txt",
+      "original_sha256": "c2b5fc353059d72981afec480575b272305ecd58d8fec2c62d4a315f005a5256",
+      "stored_path": "runs/pull_request/runtime-fork-vm/guest/serial.txt.gz",
+      "stored_sha256": "7b51281adda8d29b169fe027458f4f8e3c13c4b8a905e0fcc9608a848e0e1f91"
+    }
+  ]
+}

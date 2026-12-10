@@ -891,8 +891,51 @@ impl Group {
         self.vm.with_space(key, operation)
     }
 
+    /// Bind endpoint custody to a real VM incarnation, or to the exact old
+    /// fixed-only child whose sealed identity the endpoint already retains.
+    pub(super) fn runtime_endpoint_space(&self, space: Space) -> Result<Option<vm::AddressSpaceKey>, RuntimeError> {
+        #[cfg(not(any(feature = "v0303-native-fork-vm-trial", feature = "v0303-group-arena-trial")))]
+        if self.runtime_legacy_fixed_child(space)? { return Ok(None); }
+        self.vm.key_for_space(space).map(Some).map_err(RuntimeError::from)
+    }
+
+    /// The legacy static child has no generic VM registration. Only this
+    /// exact sealed image/stack may use the fixed-memory path; registered
+    /// fork and arena spaces always use their canonical pool incarnation.
+    #[cfg(not(any(feature = "v0303-native-fork-vm-trial", feature = "v0303-group-arena-trial")))]
+    fn runtime_legacy_fixed_child(&self, space: Space) -> Result<bool, RuntimeError> {
+        let child = self.child;
+        if space.actor != child.actor { return Ok(false); }
+        let canonical = child.tables.and_then(RootProvenance::fixed).ok_or(RuntimeError::Rejected(-13))?;
+        let observed = space.tables.and_then(RootProvenance::fixed).ok_or(RuntimeError::Rejected(-13))?;
+        if child.actor == self.owner.actor || child.actor.generation != self.owner.actor.generation
+            || child.backing != addr_of_mut!(CHILD_BACKING) || space.backing != child.backing
+            || space.root() != child.root() || space.asid != CHILD_ASID || child.asid != CHILD_ASID
+            || canonical.epoch() != child.actor.generation || observed.epoch() != canonical.epoch()
+            || !canonical.bound_to(child.backing, child.actor, GROUP_CPU, CHILD_ASID)
+            || !observed.bound_to(space.backing, space.actor, GROUP_CPU, CHILD_ASID)
+            || space.layout.image != child.layout.image || space.layout.stack_top != child.layout.stack_top
+            || space.layout.child != child.layout.child || space.layout.anonymous != child.layout.anonymous {
+            return Err(RuntimeError::Rejected(-13));
+        }
+        #[cfg(cyxia_file_owner_package)]
+        if space.layout.file_owner != child.layout.file_owner { return Err(RuntimeError::Rejected(-13)); }
+        // A peer wake retains the original wait until the fixed owner CPU
+        // can inspect it; CPU mismatch is not a bad user address.
+        if !owner_context::staging() && cpu::registered_slot() != Some(GROUP_CPU) {
+            return Err(RuntimeError::Retained);
+        }
+        // The existing fixed-root check retains its original CPU/epoch,
+        // canonical page proofs, readonly aliases and live root-link gates.
+        with_static_table_ledger(|ledger| observed.validate_ready(ledger))
+            .map_err(|error| match error { SvcError::Busy => RuntimeError::Retained, _ => RuntimeError::Rejected(-13) })?;
+        Ok(true)
+    }
+
     fn runtime_space_call<T>(&mut self, space: Space,
         operation: impl FnOnce() -> Result<T, RuntimeError>) -> Result<T, RuntimeError> {
+        #[cfg(not(any(feature = "v0303-native-fork-vm-trial", feature = "v0303-group-arena-trial")))]
+        if self.runtime_legacy_fixed_child(space)? { return operation(); }
         let key = self.vm.key_for_space(space).map_err(RuntimeError::from)?;
         // The pool validates the complete AS incarnation and installs its
         // exact native registration for the duration of this metadata call.
@@ -906,21 +949,27 @@ impl Group {
             Err(error)=>Err(RuntimeError::from(error)),
         })
     }
+    fn runtime_memory_call<T>(&mut self, space: Space,
+        operation: impl FnOnce(Option<&vm::Vm<'_>>) -> Result<T, Errno>) -> Result<T, RuntimeError> {
+        #[cfg(not(any(feature = "v0303-native-fork-vm-trial", feature = "v0303-group-arena-trial")))]
+        if self.runtime_legacy_fixed_child(space)? { return operation(None).map_err(RuntimeError::from); }
+        self.runtime_vm_call(space, |view| operation(Some(view))).map_err(RuntimeError::from)
+    }
     fn runtime_user_read(&mut self, space: Space, address: u64, bytes: &mut [u8]) -> Result<(), RuntimeError> {
-        self.runtime_vm_call(space, |view| {
-            visit_span(space, Some(view), address, bytes.len() as u64, false, |fragment, start, len| {
+        self.runtime_memory_call(space, |view| {
+            visit_span(space, view, address, bytes.len() as u64, false, |fragment, start, len| {
                 vm::pinned(fragment, |physical| unsafe {
                     copy_window::copy_in(physical, space.actor, space.asid, &mut bytes[start..start+len])
                 })
             })
-        }).map_err(RuntimeError::from)
+        })
     }
     fn runtime_user_write(&mut self, space: Space, address: u64, bytes: &[u8]) -> Result<(), RuntimeError> {
-        self.runtime_vm_call(space, |view| copy_out(space, Some(view), address, bytes)).map_err(RuntimeError::from)
+        self.runtime_memory_call(space, |view| copy_out(space, view, address, bytes))
     }
     pub(super) fn runtime_validate_write(&mut self, space: Space, address: u64, count: usize) -> Result<(), RuntimeError> {
-        self.runtime_vm_call(space, |view| visit_span(space, Some(view), address,
-            count as u64, true, |_,_,_| Ok(()))).map_err(RuntimeError::from)
+        self.runtime_memory_call(space, |view| visit_span(space, view, address,
+            count as u64, true, |_,_,_| Ok(())))
     }
 
     /// Inspect at most two fixed pages per existing D01 owner turn, including
@@ -1049,6 +1098,7 @@ impl Group {
         let digest: [u8;32] = hash.finalize().into();
         if let Some(child) = self.runtime.child.as_ref() {
             if child.request != request_id || child.digest != digest { return Err(RuntimeError::Rejected(-11)); }
+            self.linux.observe_native_runtime(0x124,29);
             self.runtime_admit(request_id, digest)?;
             return Ok(self.child.actor.id);
         }
@@ -1080,6 +1130,7 @@ impl Group {
         }
         #[cfg(feature = "v0303-native-fork-vm-trial")]
         if fork {
+            self.linux.observe_native_runtime(0x120,29);
             match self.vm.fork_start(self.vm.root_key(),self.vm.legacy_child_key().ok_or(RuntimeError::Retained)?,request_id,digest) {
                 Ok(true) => (),
                 Ok(false) => return Err(RuntimeError::Retained),
@@ -1094,13 +1145,17 @@ impl Group {
             }
         }
         if !self.runtime.launch.unwrap().memory_ready{
+            self.linux.observe_native_runtime(0x121,29);
             self.runtime_launch_memory_step()?;
             return Err(RuntimeError::Retained);
         }
         #[cfg(feature = "v0303-native-fork-vm-trial")]
+        if fork {self.linux.observe_native_runtime(0x122,29);}
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
         if fork && !self.vm.fork_copy_step(self.vm.root_key(),self.vm.legacy_child_key().ok_or(RuntimeError::Retained)?,request_id,digest).map_err(|_|RuntimeError::Retained)? {
             return Err(RuntimeError::Retained);
         }
+        self.linux.observe_native_runtime(0x123,29);
         if !fork {self.runtime_stage_arguments(arguments).map_err(|_|RuntimeError::Retained)?;}
         let registration = Registration::new(self.linux.qualified_package(), self.child.actor,
             self.child.root() | u64::from(self.child.asid)<<48).map_err(|_| RuntimeError::Retained)?;
@@ -1112,6 +1167,7 @@ impl Group {
         self.runtime.contexts[1].signals=if fork{self.runtime.contexts[0].signals.for_fork()}else{Signals::new()};
         self.runtime.contexts[1].altstack=if fork{self.runtime.contexts[0].altstack}else{AltStack::DISABLED};
         self.runtime.launch=None;
+        self.linux.observe_native_runtime(0x124,29);
         self.runtime_admit(request_id, digest)?;
         Ok(self.child.actor.id)
     }
@@ -1360,8 +1416,8 @@ impl Group {
     }
     fn runtime_futex_key(&mut self, space:Space, address:u64, private:bool)->Result<FutexKey,RuntimeError> {
         if address & 3 != 0 {return Err(RuntimeError::Rejected(-22));}
-        let fragment=self.runtime_vm_call(space, |view|
-            space.fragment(Some(view),address,4,true)).map_err(RuntimeError::from)?;
+        let fragment=self.runtime_memory_call(space, |view|
+            space.fragment(view,address,4,true))?;
         Ok(FutexKey {root:if private{space.root()}else{0}, address:if private{address}else{0},
             physical:fragment.physical,frame:fragment.managed})
     }
@@ -2311,8 +2367,15 @@ impl Group {
         self.runtime_vm_call(space,|view|Ok(view.jit_allows_entry(actor))).unwrap_or(false)
     }
     fn runtime_exec_allowed(&mut self,space:Space)->bool{
+        #[cfg(not(any(feature = "v0303-native-fork-vm-trial", feature = "v0303-group-arena-trial")))]
+        let space=match self.runtime_legacy_fixed_child(space){
+            // The old fixed-only child shares its parent's conservative VM
+            // admission guard; it does not acquire an unregistered Vm view.
+            Ok(true)=>self.owner,Ok(false)=>space,Err(_)=>return false,
+        };
         self.runtime_vm_call(space,|view|Ok(view.linux_retirement_usage().1==0&&view.jit_allows_exec())).unwrap_or(false)
     }
+    #[cfg(feature = "v0303-native-fork-vm-trial")]
     fn runtime_legacy_fork_registration(&self)->Option<owner_context::Registration>{
         self.vm.legacy_child_key().and_then(|key|self.vm.registration(key).ok())
     }

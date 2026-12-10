@@ -389,3 +389,45 @@ Group 元数据引用不跨越 EL0。实际 Context 以完整 key 借出并归�
 最新 v5 已完成 prepare、unsigned build、sign、signed build 和独立输入校验，内核 SHA-256 为 `814424e9433bcdb37feda97237250eb5a32b03ff8d488747e2a94586fec6a39e`。Guest 在业务进入前记录协调 gap `6,217,375 ns`、crossed-window 标记为 1，root/runtime/arena 报告均未初始化。它仍为 **FAIL_BEFORE_EL0**，没有再次本地重试、提高时限或改写成功判据。当前本地使用既有 QEMU artifact，未主张通过 source-built QEMU 来源门；正式验证由 Actions 从锁定来源重建执行。
 
 新增 `runtime-arena` 的独立 oracle 必须同时看到三个不同 PID、三个实际独立根、角色真实入场时 live peak3、两次成功父子 wait、三次真实退休和零剩余责任。缺失任何一项均不能把该 case 标为 PASS。三个同时存活的进程也不等于三个 CPU 同时执行或普通浏览器规模的容量验证。动态 loader/libc/libc++ 闭包、通用 fork/COW 与 FD/IPC 继承、运行中 V8 不透明引用终结，以及正常 Chromium/content_shell 仍单独保留为未完成项。
+
+## arena 首轮 Actions 与 v12 唤醒、固定子进程身份修复
+
+首个公开 arena 提交为 [`f2e14256`](https://github.com/cyllor/CyxiaOS/commit/f2e14256dc26d1779502cd2ebaa0d770ace7816c)，完整 tree 为 `b1e824356a22c1c0609a1f2d76280640e5cfe69f`。七套运行、34 个 job 及四份独立 Guest 原始观测均保存在 [arena-v12 证据索引](evidence/v0303-group-capacity-20261210/arena-v12/index.json)；失败没有被后续宿主通过覆盖。
+
+| 首轮结果 | 实际观测和修复边界 |
+|---|---|
+| [Native push](https://github.com/cyllor/CyxiaOS/actions/runs/48578325016) / [Native PR](https://github.com/cyllor/CyxiaOS/actions/runs/48578343969) | host-contracts 通过，十个 native case 均失败；其中八个在 unsigned 编译失败，arena 与 fork-vm 实际进入 Guest |
+| 八个原有 case 的编译失败 | `runtime_legacy_fork_registration` 缺少与唯一调用者、底层方法一致的 fork-VM feature gate；本轮补齐该 gate，并验证四种配置及移除 gate 的负向变异 |
+| arena 的两个独立运行 | 两份 arena 二进制报告相同：PID258 / PID288、两个独立根、live peak2、角色进入 `0b011`；Browser 和 Zygote 均真实返回 EL0，Renderer 未发布，wait 和 retire 均为零 |
+| arena 在子进程 VM 请求后不再推进 | 已确认 `runtime_arena_wake` 漏看当前选中 Process 的 Linux pending；补齐该唤醒条件，仍由原 resume 路径保管 Context、原请求和调度责任 |
+| fork-vm push | launch1、child entries0，最后结算为 240,449 / 2,000,000 ns，最终超时；尚不能由旧报告确定保留在哪个复制阶段 |
+| fork-vm PR | 同一源码、不同运行在 668,056 ns 超过当轮剩余预留 511,615 ns 后 exit125；两份报告均未到 wait4，不能归因为 wait4 回归 |
+| Foundation host WP-05 | 提取真实 AddressSpaceKey 的 harness 缺少生产路径的 `vm` 别名；补 `use self::pool as vm`，类型、生产实现和原判据保持 |
+| 其他门禁 | development、target SDK、Linux native 均成功；精确 head 与 PR merge commit 的证据身份分别记录 |
+
+### 保留原固定子进程的身份和内存路径
+
+复核发现，非 fork-VM 的旧固定 child 没有普通池键；直接要求它返回 `AddressSpaceKey` 会阻断内存访问，并使控制端握手在 `unwrap` 处终止。本轮为这类 child 恢复严格的固定路径：先匹配 canonical backing、actor、epoch、root、ASID、完整 layout，再由原 sealed-root 验证器检查页表。CPU1/3 的晚到 wake 在访问固定 ledger 前保留请求，等待所属 CPU2；不能将暂时无法检查误作用户地址错误。
+
+endpoint 的 Pending 现在明确区分准确固定身份 `None` 与已注册地址空间 `Some(full_key)`。新请求先验证身份，再接受 replay frontier 和分配 VM request；续行重复核对身份及原 actor/session/root/Context。Busy 原样放回完整 Pending，身份类型或代际改变则拒绝继续。完成后的回复重试保留 `completed`，不重复执行已经发生的操作。fork-VM 和 arena 仍必须使用真实池键，查找失败没有固定路径回退。
+
+新增用例执行实际 memory wrapper、身份 helper、完整 `native_owner_call` / `resume_native_owner` 和真实 Context；ledger、pool、调度硬件及策略接口的替身边界在 harness 中声明。去除身份检查、Busy 时丢弃 Pending、绕过固定 CPU gate、允许注册空间回退等负向变异均被拒绝。上述宿主检查不替代 EL0、TLB 或真实释放证据。
+
+### 最终本地验证与下一轮原生判定
+
+| 检查 | 结果 |
+|---|---|
+| Native workflow 43 个宿主模块 | 一次完整执行 220 个 Python tests，全部 PASS |
+| 来源绑定、profile、VA/VM、SDK 五模块 | 127 个 Python tests，全部 PASS |
+| WP-05 原生产表/FrameMeta harness | 19 个 Python tests 及原有负控 PASS；原始来源、回执和日志单独保存 |
+| runtime-fork、runtime-parallel、runtime-fork-vm、runtime-arena | 四配置 unsigned → 签名 → signed rebuild → 严格输入校验全部 PASS，生产构建来源前后不变 |
+| runtime-parallel KernelMetadata | 244,202 / 524,288 B |
+| runtime-fork-vm KernelMetadata | 468,850 / 524,288 B |
+| runtime-arena KernelMetadata | 512,171 / 524,288 B，余 12,117 B；VM 362,424 / 458,752 B |
+| 本轮新的 Guest / 正常 Chromium | 尚未执行 / NOT_RUN；等待修复提交的独立 Actions 结果 |
+
+runtime-fork 配置未导出 KernelMetadata 观测符号，仅记录其实际存在的 VM 报告，未填造统一数值。arena 的测量对应独立 arena 配置，不能与上一节 arena + tombstone 组合直接混用。四份 ELF、真实 PUBLIC 测试签名、128/256 B 输入、源冻结清单以及此前中断或失败的构建分别保存在本轮证据中。
+
+fork-vm 增加了已有诊断记录的阶段标识：`0x120` 开始 snapshot、`0x121` 固定页面复制、`0x122` 匿名 VM 复制、`0x123` 安装 child、`0x124` admission。第二个诊断字为 syscall29；它在这些阶段不能解释为 errno 或完成标志。该变化只为下一次真实失败定位，未添加静态报告、提高时间或容量限制，也没有凭猜测修改池预算。
+
+93 文件来源绑定已重建，默认 revision1、9 CANDIDATE / 29 UNBOUND 和所有既有 native 成功判据保持。三进程结构用例仍需同时满足三个真实 PID/根、三角色进入、live peak3、两次 wait、三次退役及零剩余责任。完整动态运行时、通用 fork/COW、FD/IPC 继承与 V8 不透明引用终结仍独立列为未完成。
