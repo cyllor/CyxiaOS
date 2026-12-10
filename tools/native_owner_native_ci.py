@@ -37,6 +37,9 @@ JIT_FIELDS = ("magic", "version", "begin_completed", "end_completed", "registere
               "last_publication_ack_mask", "content_generation", "pending_request",
               "last_completed_request", "retained_retire_request", "live_explicit_refs",
               "vm_physically_retired")
+JIT_DIAGNOSTIC_MAGIC = 0x4359584A44473131
+JIT_DIAGNOSTIC_FIELDS = ("magic", "request_id", "session_id", "wire_command", "stage",
+                         "native_errno", "started_ns", "finished_ns", "deadline_ns")
 JIT_SVCS = (29, 29, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 93)
 FORK_SVCS = (29, 29, 59, 59, 25, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
 THREAD_SVCS = (59, 25, 220, 98, 98, 98, 132, 134, 221, 25, 25, 25, 64, 134, 132,
@@ -58,6 +61,35 @@ SECTIONS {
 """
 
 
+def decode_jit_diagnostic(raw):
+    """Read the last Vm::jit error without making an execution verdict.
+
+    A later successful retry intentionally leaves this slot unchanged. Its
+    errno belongs to the native RPC domain; -13 is Again. Clock regression is
+    retained as an observation, never clamped into an elapsed-time success.
+    """
+    require(len(raw) == 72, "unexpected native JIT diagnostic extent")
+    values = struct.unpack("<9Q", raw)
+    result = {"recorded": any(values), "authoritative": False, "static_bytes": 72,
+              "selection": "LAST_VM_JIT_ERROR", "errno_domain": "CYXIA_NATIVE_RPC"}
+    if not any(values):
+        return result
+    row = dict(zip(JIT_DIAGNOSTIC_FIELDS, values, strict=True))
+    require(row["magic"] == JIT_DIAGNOSTIC_MAGIC, "unrecognized native JIT diagnostic header")
+    if row["native_errno"] >= 1 << 63:
+        row["native_errno"] -= 1 << 64
+    result.update(row)
+    result["elapsed_ns"] = row["finished_ns"] - row["started_ns"]
+    result["counter_regressed"] = row["finished_ns"] < row["started_ns"]
+    result["stage_name"] = {
+        1: "preconditions_or_receipt", 2: "reserve_receipt", 3: "validate_leaves",
+        4: "metadata_gate", 5: "ledger_gate", 6: "admission_and_deadline",
+        7: "transition_gate", 8: "freeze_execution_and_break_batch", 9: "accepted",
+        10: "advance", 20: "register", 21: "flush", 22: "retire",
+    }.get(row["stage"], "unknown")
+    return result
+
+
 class NativeWorkload:
     """An explicit, finite in-process workload; receipts cannot select code."""
 
@@ -71,7 +103,8 @@ class NativeWorkload:
         require(case in CASES, "unsupported native owner trial case")
         self.case = case
         self.source = ROOT / "tools/fixtures" / ("v0303-native-" + case + ".S")
-        self.extra_reports = {"jit": ("V0303_NATIVE_JIT_REPORT", 128)}
+        self.extra_reports = {"jit": ("V0303_NATIVE_JIT_REPORT", 128),
+                              "jit-diagnostic": ("V0303_NATIVE_JIT_DIAGNOSTIC", 72)}
         self.profile = {"generation": 1, "template_generation": 1, "role": 0,
                         "allowed_child_roles": 0, "max_processes": 1,
                         "max_threads_per_process": 1, "max_contexts": 1,
@@ -274,6 +307,17 @@ class NativeWorkload:
                 "native JIT publication did not acknowledge its actual execution CPU set")
         return {"jit": {"status": "PASS", **row}}
 
+    def observations(self, captures):
+        if self.case != "jit":
+            return {}
+        try:
+            observation = decode_jit_diagnostic(captures.get("jit-diagnostic", b""))
+        except ValueError as error:
+            # Preserve diagnostic failures without letting optional observation
+            # bytes override either the protected success or failure oracle.
+            observation = {"authoritative": False, "decode_error": str(error)}
+        return {"jit_last_error": observation}
+
     def verify_runtime(self, raw):
         require(len(raw) == 128, "incomplete native runtime report")
         row = dict(zip(RUNTIME_FIELDS, struct.unpack("<16Q", raw), strict=True))
@@ -443,6 +487,10 @@ def run(args):
                 report["guest_execution"] = captured.get("guest_execution") is True
                 report["guest_result_status"] = captured.get("status", "INVALID")
                 report["run_sha256"] = build_ci.digest(receipt)
+                if "native_observations" in captured:
+                    report["native_observations"] = captured["native_observations"]
+                if "error" in captured:
+                    report["guest_error"] = captured["error"]
             except (OSError, ValueError, TypeError):
                 report.update(status="FAIL", error="invalid native guest receipt")
         build_ci.write_json(output / "summary.json", report)
@@ -482,7 +530,8 @@ def main():
             extra = {name: (args.capture / ("native-" + name + ".bin")).read_bytes()
                      for name in workload.extra_reports}
             result = {"status": "PASS", "report": report,
-                      "native_reports": workload.verify_extra(extra, report)}
+                      "native_reports": workload.verify_extra(extra, report),
+                      "native_observations": workload.observations(extra)}
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         parser.exit(1, str(error) + "\n")
     print(json.dumps(result, indent=2))

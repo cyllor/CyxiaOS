@@ -4,8 +4,8 @@
 //! consumers. This module owns no scheduler, VM, capability or filesystem.
 //! The kernel keeps prepared descriptors private until its sandbox and native
 //! scheduler transaction commit. Linux FD integers are lookup inputs only.
-use crate::{Errno, Object, OpenDescriptions, Process, Released, OPEN_MAX};
 use crate::pipe::Pipes;
+use crate::{Errno, OPEN_MAX, Object, OpenDescriptions, Process, Released};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Mapping {
@@ -22,7 +22,9 @@ pub struct Descriptors<'a> {
 
 impl<'a> Descriptors<'a> {
     pub const fn empty(objects: &'a OpenDescriptions, owner: u32) -> Self {
-        Self { process: Process::empty(objects, owner) }
+        Self {
+            process: Process::empty(objects, owner),
+        }
     }
 
     pub fn identity(&self, fd: i32) -> Result<u64, Errno> {
@@ -76,7 +78,13 @@ impl<'a> Descriptors<'a> {
         pipes.read(self.process.backend_owner(fd)?, handle, bytes)
     }
 
-    pub fn write(&self, pipes: &mut Pipes, fd: i32, bytes: &[u8], requested: usize) -> Result<usize, Errno> {
+    pub fn write(
+        &self,
+        pipes: &mut Pipes,
+        fd: i32,
+        bytes: &[u8],
+        requested: usize,
+    ) -> Result<usize, Errno> {
         if self.process.flags(fd)? & 3 == crate::O_RDONLY {
             return Err(Errno::Badf);
         }
@@ -120,19 +128,27 @@ impl<'a> Descriptors<'a> {
     /// validated before one reference is acquired; remap cycles cannot overwrite
     /// their sources. Fork preserves FD numbers/CLOEXEC; explicit exec mappings
     /// use their destinations and clear CLOEXEC on the newly assigned entry.
-    pub fn prepare_child(&self, child_owner: u32, maps: &[Mapping], fork: bool) -> Result<Self, Errno> {
+    pub fn prepare_child(
+        &self,
+        child_owner: u32,
+        maps: &[Mapping],
+        fork: bool,
+    ) -> Result<Self, Errno> {
         if child_owner == 0 || child_owner == self.process.owner || maps.len() > OPEN_MAX {
             return Err(Errno::Inval);
         }
         let mut fds = [None; OPEN_MAX];
         let mut flags = [false; OPEN_MAX];
         for map in maps {
-            let target = usize::try_from(map.destination).ok()
-                .filter(|&fd| fd < self.process.fd_limit()).ok_or(Errno::Badf)?;
+            let target = usize::try_from(map.destination)
+                .ok()
+                .filter(|&fd| fd < self.process.fd_limit())
+                .ok_or(Errno::Badf)?;
             if fds[target].is_some() || (fork && map.source != map.destination) {
                 return Err(Errno::Inval);
             }
-            self.process.validate_description_identity(map.source, map.description)?;
+            self.process
+                .validate_description_identity(map.source, map.description)?;
             let handle = self.process.description(map.source)?;
             if !matches!(self.process.objects.get(handle)?.object, Object::Pipe(_)) {
                 return Err(Errno::Access);
@@ -157,7 +173,9 @@ impl<'a> Descriptors<'a> {
     /// The returned table is private; the old table remains intact until the
     /// kernel commits the new image, then calls close_all on the old table.
     pub fn prepare_exec(&self) -> Result<Self, Errno> {
-        Ok(Self { process: self.process.prepare_exec_descriptors()? })
+        Ok(Self {
+            process: self.process.prepare_exec_descriptors()?,
+        })
     }
 
     pub fn snapshot(&self, maps: &[(i32, i32)], out: &mut [Mapping]) -> Result<(), Errno> {
@@ -165,7 +183,11 @@ impl<'a> Descriptors<'a> {
             return Err(Errno::Inval);
         }
         for (&(source, destination), output) in maps.iter().zip(out) {
-            *output = Mapping { source, destination, description: self.identity(source)? };
+            *output = Mapping {
+                source,
+                destination,
+                description: self.identity(source)?,
+            };
         }
         Ok(())
     }

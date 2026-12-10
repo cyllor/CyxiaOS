@@ -20,6 +20,7 @@ def source():
     # every method body, request, object and transition record remains actual.
     jit = JIT.read_text().replace("pub(in super::super::super)", "pub(super)")
     jit = jit.replace("pub(in super::super)", "pub(super)")
+    jit += "\npub(super) fn diagnostic() -> [u64; 9] { core::array::from_fn(|i| DIAGNOSTIC[i].load(Ordering::Acquire)) }\n"
     actual = actual.replace("    mod protect {", "    mod jit {\n" + jit + "\n}\n    mod protect {", 1)
     actual = actual.replace("                retiring: false,", "                jit: jit::State::new(),\n                retiring: false,", 1)
     actual = actual.replace("            assert!(!execute);", "            assert!(!(write && execute));")
@@ -175,6 +176,37 @@ TESTS = r'''
             jit_ticket(v.jit(SPACE, 123, begin));
         }
         #[test]
+        fn jit_native_admission_again_retains_no_effect_and_retries_the_original_key() {
+            let mut v = vm();
+            let begin = jit_request(1, jit::Command::BeginWrite, jit::Ticket::default(), 0, 0);
+            EFFECTS.with(|e| {
+                let mut e = e.borrow_mut();
+                e.now_ns = 10;
+                e.metadata_error = Some(Errno::Again);
+            });
+            assert_eq!(v.jit(SPACE, 123, begin), Err(Errno::Again));
+            assert!(!v.jit_request_retained(1));
+            assert!(v.jit_allows_exec());
+            assert_eq!(v.fence_sequence, 0);
+            let diagnostic = jit::diagnostic();
+            assert_eq!(diagnostic, [0x4359_584a_4447_3131, 1, 17, 4, 4,
+                Errno::Again as i64 as u64, 10, 10, 123]);
+            EFFECTS.with(|e| {
+                let mut e = e.borrow_mut();
+                e.now_ns = 123;
+                e.metadata_error = None;
+            });
+            assert_eq!(v.jit(SPACE, 123, begin), Err(Errno::Again));
+            assert!(!v.jit_request_retained(1));
+            assert!(v.jit_allows_exec());
+            assert_eq!(v.fence_sequence, 0);
+            let ticket = jit_ticket(v.jit(SPACE, 300, begin));
+            assert_eq!((ticket.request_id, ticket.content_generation, ticket.session_id), (1, 1, 17));
+            assert_eq!(v.fence_sequence, 1);
+            assert_eq!(jit::diagnostic()[4], 4);
+            assert_eq!(jit::diagnostic()[6..], [123, 123, 123]);
+        }
+        #[test]
         fn jit_native_exec_session_preserves_old_receipts_without_key_collision() {
             let mut v = vm();
             assert!(v.jit_allows_exec());
@@ -291,7 +323,7 @@ class NativeJitOwnerTests(unittest.TestCase):
         result = execute(source(), "jit-owner", ("jit_native_",), ("v0303-native-owner-trial",),
                          (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("8 passed", result.stdout)
+        self.assertIn("9 passed", result.stdout)
 
 
 if __name__ == "__main__":

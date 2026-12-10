@@ -537,6 +537,11 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None):
                                              struct.unpack("<12Q", raw), strict=True))
             for name, location in extra_locations.items():
                 extra_captures[name] = capture("native-" + name + ".bin", location)
+            if workload is not None:
+                # Read observations at the stopped snapshot itself: an EL0
+                # assertion may reject the protected report before the
+                # workload's success oracle is called.
+                result["native_observations"] = workload.observations(extra_captures)
             # snapshot is called only after QMP stop. This independent bounded
             # observation never replaces the report/72-byte D01 diagnostic or
             # changes any success counter, budget or conservative-close test.

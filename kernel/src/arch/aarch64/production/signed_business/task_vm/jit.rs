@@ -11,7 +11,14 @@ use super::*;
 #[used]
 #[unsafe(export_name = "V0303_NATIVE_JIT_REPORT")]
 static REPORT: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
-pub(in super::super::super) const METADATA_BYTES: usize = core::mem::size_of::<[AtomicU64; 16]>();
+// Last returned error only: magic/version, request, session, wire command,
+// stage, native RPC errno, observed start/end, supplied turn deadline. These
+// timestamps never extend admission or manufacture a successful completion.
+#[used]
+#[unsafe(export_name = "V0303_NATIVE_JIT_DIAGNOSTIC")]
+static DIAGNOSTIC: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
+pub(in super::super::super) const METADATA_BYTES: usize =
+    core::mem::size_of::<[AtomicU64; 16]>() + core::mem::size_of::<[AtomicU64; 9]>();
 fn observe(index: usize, value: u64) { REPORT[index].store(value, Ordering::Release); }
 fn increment(index: usize) { REPORT[index].fetch_add(1, Ordering::AcqRel); }
 
@@ -171,6 +178,28 @@ impl Vm {
     pub(in super::super) fn jit(
         &mut self, space: Space, deadline_ns: u64, request: Request,
     ) -> Result<Outcome, Errno> {
+        let started = now_ns();
+        let mut stage = 1;
+        let result = self.jit_execute(space, deadline_ns, request, &mut stage);
+        if let Err(error) = result {
+            let command = match request.command {
+                Command::BeginWrite => 4, Command::EndWrite => 5, Command::Flush => 6,
+                Command::RegisterObject => 7, Command::RetireObject => 8, Command::RetireRange => 9,
+            };
+            let row = [request.request_id, request.session_id, command, stage,
+                error as i64 as u64, started, now_ns(), deadline_ns];
+            DIAGNOSTIC[0].store(0, Ordering::Release);
+            for (cell, value) in DIAGNOSTIC[1..].iter().zip(row) {
+                cell.store(value, Ordering::Relaxed);
+            }
+            DIAGNOSTIC[0].store(0x4359_584a_4447_3131, Ordering::Release);
+        }
+        result
+    }
+
+    fn jit_execute(&mut self, space: Space, deadline_ns: u64, request: Request,
+        stage: &mut u64,
+    ) -> Result<Outcome, Errno> {
         if space.actor != self.subject()
             || request.request_id == 0 || request.session_id == 0 || !request.writer.valid()
             || self.execution.running_mask() != 0
@@ -184,10 +213,12 @@ impl Vm {
         }
         if let Some(pending) = self.jit.pending {
             if pending.request != request { return Err(Errno::Again); }
+            *stage = 10;
             return self.jit_advance(false);
         }
         if let Some(retirement) = self.jit.retirement {
             if retirement != request { return Err(Errno::Again); }
+            *stage = 22;
             return if matches!(request.command, Command::RetireObject | Command::RetireRange) {
                 self.jit_retire(request)
             } else { Ok(Outcome::Pending) };
@@ -209,20 +240,23 @@ impl Vm {
                 let generation = self.jit.content_generation.checked_add(1).ok_or(Errno::Capacity)?;
                 let ticket = Ticket { request_id: request.request_id,
                     content_generation: generation, session_id: request.session_id };
-                self.jit_begin_transition(request, deadline_ns, true)?;
+                self.jit_begin_transition(request, deadline_ns, true, stage)?;
                 self.jit.ticket = ticket;
                 self.jit.content_generation = generation;
                 self.jit.writer = Some(request.writer);
+                *stage = 10;
                 self.jit_advance(false)
             }
             Command::EndWrite => {
                 if !self.jit.writer_matches(request) { return Err(Errno::Auth); }
-                self.jit_begin_transition(request, deadline_ns, false)?;
+                self.jit_begin_transition(request, deadline_ns, false, stage)?;
+                *stage = 10;
                 self.jit_advance(false)
             }
-            Command::RegisterObject => self.jit_register(request),
-            Command::RetireObject | Command::RetireRange => self.jit_retire(request),
+            Command::RegisterObject => { *stage = 20; self.jit_register(request) }
+            Command::RetireObject | Command::RetireRange => { *stage = 22; self.jit_retire(request) }
             Command::Flush => {
+                *stage = 21;
                 let end = request.address.checked_add(request.length).ok_or(Errno::Format)?;
                 if request.length == 0 || !self.jit.objects.iter().flatten()
                     .any(|o| o.address <= request.address && end <= o.address + o.length)
@@ -279,9 +313,13 @@ impl Vm {
         Ok(Outcome::Complete(ticket))
     }
 
-    fn jit_begin_transition(&mut self, request: Request, deadline_ns: u64, write: bool) -> Result<(), Errno> {
+    fn jit_begin_transition(&mut self, request: Request, deadline_ns: u64, write: bool,
+        stage: &mut u64,
+    ) -> Result<(), Errno> {
+        *stage = 2;
         self.fence_sequence.checked_add(if write { 1 } else { 2 }).ok_or(Errno::Capacity)?;
         self.reserve_completion(self.active_pages(), self.completion_runs())?;
+        *stage = 3;
         managed(self.validate_leaves())?;
         let mut pages = [None; MAX_PAGES];
         let mut requests = [None; MAX_PAGES];
@@ -306,8 +344,11 @@ impl Vm {
                 transition: None, request: Some(transition_request) });
             count += 1;
         }
+        *stage = 4;
         try_metadata(self.subject(), deadline_ns, || {
+            *stage = 5;
             managed(with_business_ledger(|ledger| {
+                *stage = 6;
                 admit_vm(self.subject(), Some(deadline_ns))?;
                 for change in pages.iter().flatten() {
                     ledger.check_jit(change.previous.frame.handle, 0)?;
@@ -315,7 +356,9 @@ impl Vm {
                         return Err(SvcError::Unauthorized);
                     }
                 }
+                *stage = 7;
                 with_transitions(|transitions| {
+                    *stage = 8;
                     let (_, cpu, _) = owner_context::authorize(self.subject())?;
                     let (fence, targets) = self.begin_execution_fence()?;
                     let mut sequence = V020_TASK_VM_TRANSITION_GENERATION.load(Ordering::Relaxed);
@@ -328,6 +371,7 @@ impl Vm {
                         if let Some(page) = page { page.transition = ticket; }
                     }
                     self.jit.pending = Some(Pending { request, fence, phase: Phase::Break, pages, refused: false });
+                    *stage = 9;
                     self.jit.closed = true;
                     observe(11, request.request_id);
                     observe(8, self.execution.seen_mask());

@@ -33,6 +33,10 @@ def jit_bytes(**changes):
     return struct.pack("<16Q", *(row[name] for name in ci.JIT_FIELDS))
 
 
+def jit_captures(**changes):
+    return {"jit": jit_bytes(**changes), "jit-diagnostic": bytes(72)}
+
+
 class NativeVerdictTests(unittest.TestCase):
     def setUp(self):
         self.workload = ci.NativeWorkload("jit")
@@ -56,7 +60,7 @@ class NativeVerdictTests(unittest.TestCase):
 
     def test_publication_ack_and_native_retirement_cannot_be_omitted(self):
         base = self.workload.verify_report(report_bytes())
-        result = self.workload.verify_extra({"jit": jit_bytes()}, base)
+        result = self.workload.verify_extra(jit_captures(), base)
         self.assertEqual(result["jit"]["content_generation"], 2)
         for change in ({"begin_completed": 1}, {"end_completed": 1}, {"registered": 0},
                        {"cache_clean_pages": 0}, {"pte_breaks": 0},
@@ -66,8 +70,9 @@ class NativeVerdictTests(unittest.TestCase):
                        {"last_completed_request": 8}, {"live_explicit_refs": 1},
                        {"retained_retire_request": 8}, {"vm_physically_retired": 0}):
             with self.subTest(change=change), self.assertRaises(ValueError):
-                self.workload.verify_extra({"jit": jit_bytes(**change)}, base)
-        for captures in ({}, {"jit": jit_bytes()[:-8]}, {"jit": jit_bytes(), "extra": b""}):
+                self.workload.verify_extra(jit_captures(**change), base)
+        for captures in ({}, {"jit": jit_bytes()}, {**jit_captures(), "jit": jit_bytes()[:-8]},
+                         {**jit_captures(), "extra": b""}):
             with self.subTest(keys=list(captures)), self.assertRaises(ValueError):
                 self.workload.verify_extra(captures, base)
 
@@ -97,7 +102,7 @@ class NativeRunIdentityTests(unittest.TestCase):
     def data(self):
         workload = ci.NativeWorkload("jit")
         protected = workload.verify_report(report_bytes())
-        native = workload.verify_extra({"jit": jit_bytes()}, protected)
+        native = workload.verify_extra(jit_captures(), protected)
         prepared = {"outputs": {
             "catalog/linux-process.elf": {"sha256": "linux", "bytes": 1},
             "catalog/offline-config.bin": {"sha256": "config", "bytes": 2}},
@@ -167,6 +172,53 @@ class NativeRuntimeVerdictTests(unittest.TestCase):
             workload, protected, row = self.data(case)
             with self.subTest(case=case, changes=changes), self.assertRaises(ValueError):
                 workload.verify_extra({"runtime": self.encode({**row, **changes})}, protected)
+
+
+class NativeJitDiagnosticTests(unittest.TestCase):
+    def diagnostic(self, **changes):
+        row = {"magic": 0x4359584A44473131, "request_id": 3, "session_id": 1,
+               "wire_command": 4, "stage": 8, "native_errno": -13,
+               "started_ns": 90, "finished_ns": 100, "deadline_ns": 120}
+        row.update(changes)
+        return struct.pack("<5Qq3Q", *(row[name] for name in (
+            "magic", "request_id", "session_id", "wire_command", "stage", "native_errno",
+            "started_ns", "finished_ns", "deadline_ns")))
+
+    def test_actual_binary_fields_and_signed_errno_are_observation_only(self):
+        result = ci.decode_jit_diagnostic(self.diagnostic())
+        self.assertTrue(result["recorded"])
+        self.assertFalse(result["authoritative"])
+        self.assertEqual(result["native_errno"], -13)
+        self.assertEqual(result["request_id"], 3)
+        self.assertEqual(result["wire_command"], 4)
+        self.assertEqual(result["stage"], 8)
+        self.assertEqual(result["elapsed_ns"], 10)
+        self.assertFalse(result["counter_regressed"])
+
+    def test_unrecorded_slot_and_counter_regression_are_not_success_claims(self):
+        empty = ci.decode_jit_diagnostic(bytes(72))
+        self.assertFalse(empty["recorded"])
+        self.assertFalse(empty["authoritative"])
+        regression = ci.decode_jit_diagnostic(self.diagnostic(finished_ns=80))
+        self.assertTrue(regression["counter_regressed"])
+        self.assertEqual(regression["elapsed_ns"], -10)
+
+    def test_unknown_or_truncated_diagnostic_is_rejected_by_decoder(self):
+        for raw in (bytes(71), bytes(73), self.diagnostic(magic=1)):
+            with self.subTest(length=len(raw)), self.assertRaises(ValueError):
+                ci.decode_jit_diagnostic(raw)
+
+    def test_retained_again_or_malformed_observation_does_not_override_oracle(self):
+        workload = ci.NativeWorkload("jit")
+        protected = workload.verify_report(report_bytes())
+        for raw in (bytes(72), self.diagnostic(), self.diagnostic(magic=1)):
+            captures = {"jit": jit_bytes(), "jit-diagnostic": raw}
+            result = workload.verify_extra(captures, protected)
+            self.assertEqual(result["jit"]["status"], "PASS")
+            observation = workload.observations(captures)["jit_last_error"]
+            self.assertFalse(observation["authoritative"])
+        observation = workload.observations({"jit-diagnostic": self.diagnostic(magic=1)})
+        self.assertIn("decode_error", observation["jit_last_error"])
 
 
 class NativeInputBindingTests(unittest.TestCase):

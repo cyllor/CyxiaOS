@@ -129,6 +129,19 @@ struct Child {
 #[derive(Clone, Copy)]
 struct Admission { started: d02::Started, outcome: d02::Outcome, completed_ns: u64 }
 
+/// A private construction owns its FD references and saved Context before it
+/// has a D02/scheduler record. The immutable endpoint request remains the argv
+/// owner; this cursor never authorizes an EL0 entry or a replacement request.
+#[derive(Clone, Copy)]
+struct LaunchPreparation {
+    request: u64,
+    digest: [u8;32],
+    fork: bool,
+    page: usize,
+    memory_ready: bool,
+}
+const LAUNCH_COPY_PAGES_PER_TURN: usize = 2;
+
 pub(super) struct State {
     profile: Option<VerifiedNativeOwnerRuntime>,
     parent_sandbox: Option<StaticSandbox>,
@@ -143,6 +156,7 @@ pub(super) struct State {
     current: usize,
     entering: usize,
     admission: Option<Admission>,
+    launch: Option<LaunchPreparation>,
     sessions: [u64; 2],
     next_session: u64,
     parent_exited: bool,
@@ -175,6 +189,7 @@ impl State {
             current: 0,
             entering: 0,
             admission: None,
+            launch: None,
             sessions: [1, 2],
             next_session: 3,
             parent_exited: false,
@@ -287,7 +302,7 @@ impl Group {
 
     fn runtime_exec(&mut self,context:&mut user::Context)->Result<i64,RuntimeError>{
         let space=self.runtime_current_space();let table=self.runtime_table();let index=self.runtime.current;
-        if self.runtime.exec_in_progress.is_some() || self.runtime.prepared_exec.is_some()
+        if self.runtime.exec_in_progress.is_some() || self.runtime.prepared_exec.is_some() || self.runtime.launch.is_some()
             || self.vm.linux_retirement_usage().1!=0 || self.linux.pending() || !self.vm.jit_allows_exec()
             || self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&c.released)
             || self.runtime.parent_exited || !is_live_epoch(space.actor.generation) || recovery::audit_degraded()
@@ -398,25 +413,46 @@ impl Group {
             count as u64, true, |_,_,_| Ok(())).map_err(RuntimeError::from)
     }
 
-    /// Bounded copying of real writable image/stack pages. Read-only executable
-    /// bytes are the identical separately-qualified image staged by CPU0.
-    /// No direct RAM alias is created; source/destination use checked copy windows.
-    fn runtime_fork_static(&mut self) -> Result<(), RuntimeError> {
-        if self.vm.linux_retirement_usage().1 != 0 { return Err(RuntimeError::Rejected(-38)); }
-        if self.child.layout.image != self.owner.layout.image || self.child.layout.stack_top != self.owner.layout.stack_top {
-            return Err(RuntimeError::Rejected(-22));
-        }
-        let mut bytes = [0u8; PAGE];
-        let stack = self.owner.layout.stack_top - ROLE_STACK_BYTES as u64;
-        for (start, length) in [(self.owner.layout.image, IMAGE_BYTES), (stack, ROLE_STACK_BYTES)] {
-            for page in (0..length).step_by(PAGE) {
-                let at = start + page as u64;
-                if self.owner.fragment(Some(&self.vm), at, PAGE, true).is_err() { continue; }
-                self.runtime_validate_write(self.child, at, PAGE)?;
-                self.runtime_user_read(self.owner, at, &mut bytes)?;
-                self.runtime_user_write(self.child, at, &bytes)?;
+    /// At most two actual writable pages per existing D01 owner turn. Commit
+    /// the cursor only after both checked copy windows have closed. Even the
+    /// final batch yields, separating memory work from sandbox/D02 publication.
+    fn runtime_launch_memory_step(&mut self) -> Result<(), RuntimeError> {
+        let mut preparation=self.runtime.launch.ok_or(RuntimeError::Retained)?;
+        let image=self.runtime.image.ok_or(RuntimeError::Retained)?;
+        let total=(IMAGE_BYTES+ROLE_STACK_BYTES)/PAGE;
+        let mut copied=0;
+        let mut bytes=[0u8;PAGE];
+        while preparation.page<total && copied<LAUNCH_COPY_PAGES_PER_TURN {
+            let offset=preparation.page*PAGE;
+            let address=if offset<IMAGE_BYTES {self.child.layout.image+offset as u64}
+                else{self.child.layout.stack_top-ROLE_STACK_BYTES as u64+(offset-IMAGE_BYTES) as u64};
+            // Immutable RX/RELRO or unmapped image pages were independently
+            // installed by CPU0 and are never made writable for fork/exec.
+            if offset<IMAGE_BYTES && self.child.fragment(None,address,PAGE,true).is_err(){
+                preparation.page+=1;self.runtime.launch=Some(preparation);continue;
             }
+            self.runtime_validate_write(self.child,address,PAGE).map_err(|_|RuntimeError::Retained)?;
+            if preparation.fork {
+                self.runtime_user_read(self.owner,address,&mut bytes).map_err(|_|RuntimeError::Retained)?;
+            }else{
+                bytes.fill(0);
+                if offset<IMAGE_BYTES {
+                    for segment in image.loads[..image.load_count].iter().flatten(){
+                        let first=(offset as u64).max(segment.virtual_address);
+                        let end=((offset+PAGE) as u64).min(segment.virtual_address+segment.file_bytes);
+                        if end>first {
+                            let source=(segment.file_offset+first-segment.virtual_address) as usize;
+                            let target=(first-offset as u64) as usize;
+                            let length=(end-first) as usize;
+                            bytes[target..target+length].copy_from_slice(&image.verified_bytes[source..source+length]);
+                        }
+                    }
+                }
+            }
+            self.runtime_user_write(self.child,address,&bytes).map_err(|_|RuntimeError::Retained)?;
+            preparation.page+=1;copied+=1;self.runtime.launch=Some(preparation);
         }
+        if preparation.page==total {preparation.memory_ready=true;self.runtime.launch=Some(preparation);}
         Ok(())
     }
 
@@ -464,8 +500,10 @@ impl Group {
             return Err(RuntimeError::Rejected(-1));
         }
         let profile = self.runtime_profile();
-        if !is_live_epoch(self.owner.actor.generation) || recovery::audit_degraded()
-            || request_id == 0 || role > 4 || profile.allowed_child_roles() & (1<<role) == 0
+        if !is_live_epoch(self.owner.actor.generation) || recovery::audit_degraded(){
+            return Err(if self.runtime.launch.is_some(){RuntimeError::Retained}else{RuntimeError::Rejected(-1)});
+        }
+        if request_id == 0 || role > 4 || profile.allowed_child_roles() & (1<<role) == 0
             || profile.max_processes() < 2 || profile.max_contexts() < 2
             || descriptors.len() > usize::from(profile.max_fds())
         { return Err(RuntimeError::Rejected(-1)); }
@@ -496,28 +534,38 @@ impl Group {
             return Ok(self.child.actor.id);
         }
         if self.receipt.is_some() || self.pending.is_some() || self.child.tables.is_none() { return Err(RuntimeError::Rejected(-11)); }
-        let table = self.runtime.descriptors[0].as_ref().unwrap().prepare_child(self.child.actor.id as u32, &maps[..count], fork)?;
-        self.runtime.descriptors[1] = Some(table);
-        self.child_context = if fork { clone_context(parent_context) } else { clone_context(&self.runtime.initial_child) };
-        let prepared = if fork { self.runtime_fork_static() } else {
-            self.runtime_reset_image(self.child).and_then(|()|self.runtime_stage_arguments(arguments))
-        };
-        if let Err(error) = prepared {
-            self.runtime.descriptors[1].as_mut().unwrap().close_all(&mut self.runtime.pipes)?;
-            self.runtime.descriptors[1] = None;
-            return Err(error);
+        if let Some(preparation)=self.runtime.launch {
+            if preparation.request!=request_id || preparation.digest!=digest || preparation.fork!=fork {
+                return Err(RuntimeError::Retained);
+            }
+        }else{
+            if fork && self.vm.linux_retirement_usage().1!=0{return Err(RuntimeError::Rejected(-38));}
+            if self.child.layout.image!=self.owner.layout.image || self.child.layout.stack_top!=self.owner.layout.stack_top {
+                return Err(RuntimeError::Rejected(-22));
+            }
+            let table=self.runtime.descriptors[0].as_ref().unwrap().prepare_child(self.child.actor.id as u32,&maps[..count],fork)?;
+            self.runtime.descriptors[1]=Some(table);
+            self.child_context=if fork{clone_context(parent_context)}else{clone_context(&self.runtime.initial_child)};
+            self.child_context.regs[0]=0;
+            self.child_context.tpidr_el0=if fork{parent_context.tpidr_el0}else{0};
+            self.runtime.launch=Some(LaunchPreparation{request:request_id,digest,fork,page:0,memory_ready:false});
+            self::count(3,1);
         }
-        self.child_context.regs[0] = 0;
-        self.child_context.tpidr_el0 = if fork { parent_context.tpidr_el0 } else {0};
+        if !self.runtime.launch.unwrap().memory_ready{
+            self.runtime_launch_memory_step()?;
+            return Err(RuntimeError::Retained);
+        }
+        if !fork {self.runtime_stage_arguments(arguments).map_err(|_|RuntimeError::Retained)?;}
         let registration = Registration::new(self.linux.qualified_package(), self.child.actor,
-            self.child.root() | u64::from(self.child.asid)<<48).map_err(|_| RuntimeError::Rejected(-1))?;
-        let sandbox=StaticSandbox::install(profile,self.child.actor,self.child.root()|u64::from(self.child.asid)<<48,role,false,false)?;
+            self.child.root() | u64::from(self.child.asid)<<48).map_err(|_| RuntimeError::Retained)?;
+        let sandbox=StaticSandbox::install(profile,self.child.actor,self.child.root()|u64::from(self.child.asid)<<48,role,false,false)
+            .map_err(|_|RuntimeError::Retained)?;
         self.runtime.child = Some(Child { mode:if fork{Mode::Fork}else{Mode::Exec}, role, registration,
             request:request_id, digest, sandbox, released:false, reaped:false });
         self.runtime.actions[1]=if fork{self.runtime.actions[0].for_fork()}else{Actions::new()};
         self.runtime.signals[1]=if fork{self.runtime.signals[0].for_fork()}else{Signals::new()};
         self.runtime.altstack[1]=if fork{self.runtime.altstack[0]}else{AltStack::DISABLED};
-        self::count(3, 1);
+        self.runtime.launch=None;
         self.runtime_admit(request_id, digest)?;
         Ok(self.child.actor.id)
     }
@@ -674,7 +722,7 @@ impl Group {
         if flags & (CLONE_CHILD_SETTID|CLONE_CHILD_CLEARTID)!=0 {self.runtime_validate_write(self.owner,child_tid,4)?;}
         let replay=self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&!c.released)
             && self.receipt.is_none_or(|r|r.terminal.is_none());
-        if !replay && (self.runtime.child.is_some()||self.receipt.is_some()||self.pending.is_some()) {
+        if !replay && (self.runtime.launch.is_some()||self.runtime.child.is_some()||self.receipt.is_some()||self.pending.is_some()) {
             return Err(RuntimeError::Rejected(-11));
         }
         let request=if replay {self.runtime.child.as_ref().unwrap().request}
@@ -1163,6 +1211,7 @@ impl Group {
         self.runtime.exec_in_progress=None;
         if let Some(table)=self.runtime.descriptors[1].as_mut(){table.close_all(&mut self.runtime.pipes).unwrap_or_else(|_|fatal(BUSINESS_FAULT));}
         self.runtime.descriptors[1]=None;
+        self.runtime.launch=None;
         if let Some(table)=self.runtime.descriptors[0].as_mut(){
             table.close_all(&mut self.runtime.pipes).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
         }

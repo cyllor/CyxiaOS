@@ -91,8 +91,8 @@
       },
       {
         "path": "crates/kernel-core/src/frame_meta_v0199.rs",
-        "sha256": "7ce9c5b6a3b9ff66889fabf5bdbd4619a98371bf95c3cded9bf360b9fe05e740",
-        "drift_reason": " Native-owner trial: bind updated opt-in implementation bytes; production capacity and runtime acceptance unchanged. Previous af2ade7458468b4f8a435dc9724f265befdf1bd9c390d7a0b46d480a025c653b. Native-owner continuation review: bind the current source bytes; runtime qualification and capacity remain unchanged. Previous ab53e31902910f38f1e112081c9a5bb40091f3b07ed7b98370e4530496301619."
+        "sha256": "39febbc9bf46de091c0a1616e2dc7eeadd6a2019ff5c68cf0fad0d0c12c88679",
+        "drift_reason": " Native-owner trial: bind updated opt-in implementation bytes; production capacity and runtime acceptance unchanged. Previous af2ade7458468b4f8a435dc9724f265befdf1bd9c390d7a0b46d480a025c653b. Native-owner continuation review: bind the current source bytes; runtime qualification and capacity remain unchanged. Previous ab53e31902910f38f1e112081c9a5bb40091f3b07ed7b98370e4530496301619. Native-owner Rust 1.95.0 CI formatting: exact source bytes rebound; runtime acceptance remains pending."
       },
       {
         "path": "crates/kernel-core/src/frame_meta_v0199/dma.rs",
@@ -150,8 +150,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/copy_window.rs",
-        "sha256": "d869a68e8092bdca1a7762007b85ee464c87a60e81f0d60503fa098bca6c15c3",
-        "drift_reason": " Native-owner trial: bind updated opt-in implementation bytes; production capacity and runtime acceptance unchanged. Previous 6dc780001ce1a35f2d25af64dbd7419406349afaa864fe8ce80f3c60ac0c2bd8."
+        "sha256": "5b4cbf9c91ec97d0caeb1fd7808691fa0feacc2120c337fdcb6ff66f7073265c",
+        "drift_reason": " Native-owner trial: bind updated opt-in implementation bytes; production capacity and runtime acceptance unchanged. Previous 6dc780001ce1a35f2d25af64dbd7419406349afaa864fe8ce80f3c60ac0c2bd8. Native-owner Rust 1.95.0 CI formatting: exact source bytes rebound; runtime acceptance remains pending."
       },
       {
         "path": "kernel/src/arch/aarch64/kernel_address.rs",

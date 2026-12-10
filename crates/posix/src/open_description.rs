@@ -346,21 +346,24 @@ impl OpenDescriptions {
             return Err(Errno::Badf);
         }
         if fs.is_none()
-            && matches!(entry.value.ok_or(Errno::Badf)?.object,
-                Object::File(_) | Object::Directory { .. })
+            && matches!(
+                entry.value.ok_or(Errno::Badf)?.object,
+                Object::File(_) | Object::Directory { .. }
+            )
         {
             return Err(Errno::Access);
         }
         if entry.references == 1 {
             let description = entry.value.ok_or(Errno::Badf)?;
             match description.object {
-                Object::File(inode) => {
-                    fs.as_mut().ok_or(Errno::Access)?.notify_close(
-                        Some(inode), description.flags & 3 != super::O_RDONLY)?
-                }
-                Object::Directory { inode, .. } => {
-                    fs.as_mut().ok_or(Errno::Access)?.notify_close(inode, false)?
-                },
+                Object::File(inode) => fs
+                    .as_mut()
+                    .ok_or(Errno::Access)?
+                    .notify_close(Some(inode), description.flags & 3 != super::O_RDONLY)?,
+                Object::Directory { inode, .. } => fs
+                    .as_mut()
+                    .ok_or(Errno::Access)?
+                    .notify_close(inode, false)?,
                 _ => {}
             }
         }

@@ -124,17 +124,18 @@ fn native_owner_manifest_and_signature_substitutions_are_rejected() {
         let mut changed_signature = signed;
         changed_signature[0] ^= 1;
         assert_eq!(
-            catalog.qualify_native_owner_runtime(
-                policy,
-                package,
-                &elf,
-                &wire,
-                &changed_signature
-            ),
+            catalog.qualify_native_owner_runtime(policy, package, &elf, &wire, &changed_signature),
             Err(Error::Unauthorized)
         );
         let linux_signature = signer
-            .sign(&[LINUX_PROCESS_SIGNATURE_LABEL, &policy.digest(), &package.digest()].concat())
+            .sign(
+                &[
+                    LINUX_PROCESS_SIGNATURE_LABEL,
+                    &policy.digest(),
+                    &package.digest(),
+                ]
+                .concat(),
+            )
             .to_bytes();
         assert_eq!(
             catalog.qualify_native_owner_runtime(policy, package, &elf, &wire, &linux_signature),

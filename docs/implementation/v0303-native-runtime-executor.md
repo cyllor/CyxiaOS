@@ -2,7 +2,7 @@
 
 日期：2026-12-10。设计依据：`browser-lac-candidate-integration-r2`。
 
-状态：**IMPLEMENTED_CANDIDATE / NATIVE_BUILD_NOT_RUN / NATIVE_EXECUTION_NOT_RUN**。
+状态：**IMPLEMENTED_CANDIDATE / NATIVE_BUILD_PASS / THREAD_EXEC_GUEST_PASS / FORK_GUEST_FIX_PENDING**。通过结果对应 `44119c10`；续执行修复等待新提交的原生验证。
 本记录描述 `v0303-native-owner-trial` 特性下的具体执行路径，不代表完整 Chromium、动态 RuntimeBundle 或浏览器准入门禁通过。
 
 ## 真实作用点
@@ -39,6 +39,8 @@
 
 这是一条真实的静态私有复制路径，**不是 fork/COW 实现**。存在动态 VM reservation 时，fork 在产生子进程效果前拒绝；不会用空映射或共享可写页伪装复制成功。
 
+首轮 QEMU fork 准备 turn 耗时 2,656,655 ns，超过既有 2,000,000 ns 预算并被保守关闭。修复增加 `LaunchPreparation` 保管原请求、摘要、FD 引用和复制游标，每个 turn 最多处理两个实际可写页；窗口成功关闭后才推进游标。最后一批复制仍让出执行，下一 turn 才安装沙箱并向 D02 准入。中途撤权、重试或退休不重新建立 FD 表，也不会释放尚未完成的子上下文。新源码是否满足预算以新一轮实际 Guest 结果为准。
+
 ### 静态 launch/exec
 
 RuntimeOwner launch-exec 从已验证的同一静态 ELF 重新建立子进程数据与栈。标准 Linux execve 221 仅接受 `/proc/self/exe` 和有限 argv、空环境；不同程序、动态 loader、活动 JIT 写入/引用、动态 VM reservation 或仍运行的共享根线程均在效果开始前被拒绝。
@@ -68,7 +70,7 @@ exec 在第一次实际修改前设置进程保管门；不确定结果持续禁
 
 ## 验证文件与证据级别
 
-`crates/posix/tests/native_process.rs` 测试实际白名单移除 FD、共享 OFD 标志和 FIFO 字节、陈旧 generation/重复目标不增加引用、CLOEXEC、最后 reader 关闭导致 EPIPE，以及全引用退休。当前没有 Rust/Cargo，**这些 Rust 测试未运行**。
+`crates/posix/tests/native_process.rs` 测试实际白名单移除 FD、共享 OFD 标志和 FIFO 字节、陈旧 generation/重复目标不增加引用、CLOEXEC、最后 reader 关闭导致 EPIPE，以及全引用退休。Actions `48458999191` 的提交 `44119c10` 已执行包含该文件的 POSIX 测试：551 项通过。实际原生内核与 Guest 行为单独验证，不能用 POSIX 测试代替。
 
 两份面向真实原生 EL0 的 fixture：
 
@@ -76,6 +78,8 @@ exec 在第一次实际修改前设置进程保管门；不确定结果持续禁
 - `tools/fixtures/v0303-native-runtime-thread.S`：实际 CLONE、不同 TID/相同 PID、TLS、共享映射、至少一次真正排队的 futex waiter、clear_child_tid、join 后 self-exec、CLOEXEC/OFD 寿命、TLS/数据/信号/altstack 复位和新 session。
 
 两份 fixture 已由本地 Clang/LLD 编译链接为 AArch64 静态 PIE，独立 ELF 与机器码合同检查通过。RX text 和 RW/NX data 位于两个 PT_LOAD，满足 64 KiB 映像边界。这只证明 fixture 编译和合同吻合，**不证明内核 Rust 可编译或 native 行为已运行**。
+
+其后的 Actions `48458999191` 对提交 `44119c10` 完成实际原生 unsigned/signed 内核构建。runtime-thread 在 QEMU Cortex-A53、4 vCPU、控制面关闭配置下通过，并由下载的原始二进制报告独立复核：clone=1、exec=1、子 EL0 进入=5、真实 futex 排队/唤醒=1/1、clear_tid 写零=1；最终 state=4、exit=0，OFD refs、等待、VM 页和 reservation 全部归零。runtime-fork 的首轮失败与修复保持单独记录，不能继承线程用例的通过结论。
 
 `V0303_NATIVE_RUNTIME_REPORT[16]` 是实际作用点计数，不是权限或成功替代物：
 
@@ -98,6 +102,6 @@ CI runner 还必须同时观察原 Linux process 报告 state 4、退出码零�
 
 ## 尚未验证与未完成事项
 
-Rust 内核编译、cargo 行为测试、QEMU 实际执行、现场多核/TLB 证据和全程预算测量均为 **NOT_RUN**。新状态按真实 size_of 入账，没有增加控制池或内核栈额度；最终大小、栈帧和运行时间必须由原生构建及执行证据确认。
+core/POSIX cargo 行为测试已由 Actions 执行；原生 Rust 内核、QEMU 实际执行、现场多核/TLB 证据和全程预算测量仍须逐项确认。新状态按真实 size_of 入账，控制池限额保持原值；signed-catalog 的 SMP 执行栈为 64 KiB，该配置的启动栈保留 256 KiB，默认受限配置两者均保持 16 KiB。最终大小、栈帧和运行时间必须由原生构建及执行证据确认。
 
 动态 RuntimeBundle、完整运行库闭包、fork/COW、任意文件 exec、PT_TLS/vDSO、完整 Linux 线程/信号/FD/IPC 语义和真实 content_shell 启动仍未完成。host fixture、C++ 交叉编译或 installed 标志不能替代这些门禁。

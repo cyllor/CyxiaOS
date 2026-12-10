@@ -137,6 +137,11 @@ impl Group {
                         message[16]=ticket.request_id; message[17]=ticket.content_generation;
                         message[18]=ticket.session_id; Ok(false)
                     }
+                    // Metadata admission can exhaust this owner turn before
+                    // the VM has a pending transition. Keep the original
+                    // snapshot/context in endpoint custody and retry with the
+                    // next turn's deadline; a nested Begin still returns Busy.
+                    Err(Errno::Again) => Ok(true),
                     Err(error) => Err((self.vm.jit_request_retained(request.request_id), errno(error))),
                 }
             }

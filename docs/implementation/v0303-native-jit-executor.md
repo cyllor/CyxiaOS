@@ -20,13 +20,15 @@
 
 请求去重绑定受保护 session 与原始 request key；exec 产生新 session 后不复用内容代际、fence 或旧收据槽。真实 exec 在任何 writer、对象、显式引用或未决 JIT 义务存在时拒绝。最终 VM 退休另取自己的 pin，并在原 JIT pin 排空、NX/TLB 确认及最后独立 pin 排空后进入 FrameMeta quarantine/reclaim；JIT alias guard 不会提前开放新 Mapping/Share/DMA。
 
+元数据竞争或本次调度预算到期可在 VM 接受转换前返回 `Again`。受保护 endpoint 仍保留原始已验证请求和停止上下文，在下一轮预算内重试同一 key；不会分配新用户请求或重新进入 EL0。在元数据门前拒绝不会占有 fence 或改变内容代际、writer；一旦受理，则沿现有 pending 转换继续。`Busy` 等确定性拒绝不被无条件升级为可重试。
+
 **V8 unregister 和 PC/LR 快照不能证明旧栈、返回地址及回调引用全部终结。** 已发布代码的这些不透明引用继续保留；live-process `RetireObject` / `RetireRange` 保留原请求并关闭执行。请求者阻塞后不能再靠自身后续 exit 解除这条义务；须由原生生命周期所有者发起完整进程退休。完整进程上下文销毁后，原 VM 退休路径完成实际 NX、TLB 回执和 FrameMeta 回收；仍有显式 native 引用时继续等待。精确 V8 safepoint/stack/callback 退休接线尚未完成，不能称为完整 V8 GC 支持。
 
 共享/跨进程 JIT 别名、外部 remap、未驻留对象的自动提交及浏览器规模不在本候选可执行范围。
 
 ## 验证入口
 
-- `tests/host/test_native_jit_owner.py`：8 个行为测试执行实际 native 方法，在明确的硬件/账本 seams 下验证发布与重写、缺远核代码 ACK、仍运行上下文拒绝、VM 绕过拒绝、exec 会话分代、后页 clean 失败重试、退出时两类 pin 排空、部分切割及未知引用保留、单次原生引用释放和未发布对象退休。它不证明实际缓存/TLB 指令或真实 FrameMeta。
+- `tests/host/test_native_jit_owner.py`：9 个行为测试执行实际 native 方法，在明确的硬件/账本 seams 下验证发布与重写、缺远核代码 ACK、仍运行上下文拒绝、VM 绕过拒绝、exec 会话分代、后页 clean 失败重试、退出时两类 pin 排空、部分切割及未知引用保留、单次原生引用释放和未发布对象退休。第 9 项覆盖元数据竞争及预算耗尽产生 `Again` 后无 VM 副作用、原 key 在新预算内完成，且错误诊断不改变结果。它不证明实际缓存/TLB 指令或真实 FrameMeta。
 - `tests/host/test_process_vm_owner.py`：执行实际 registry/mailbox，覆盖独立代码发布轮和删除同步操作的 mutation。
 - kernel-core FrameMeta：真实账本的 Mapping/Share/DMA 排斥及 Pin 边界。ExecutionSet：第一轮完成不开放入口，第二轮不能继承 ACK。
 - `tools/fixtures/v0303-native-jit.S`：17 个顺序断言；实际发布并执行 `mov w0,#42; ret`，原地址改写为 `mov w0,#7`，再次发布执行；普通 mprotect/unmap 绕过拒绝；exit(0) 走实际退休。成功路径 13 个 SVC：9 次 owner ioctl 和 mmap/mprotect/munmap/exit。
@@ -34,3 +36,7 @@
 fixture 已由固定 Clang/LLD 编译并链接为 5,520 字节的 ELF64/AArch64 静态 PIE。源码 SHA-256 为 `e8e68a9049d111f3d106825619a444c50495e9bd60565264032e67d52fd95915`，本地 ELF SHA-256 为 `b2fc6a2ad2db283d9d0cd7fdc4465ea77618c7ae0922626681f2e389ff91d55d`。`jit-compile.json` 保存完整命令、编译器/链接器身份与解析结果，并明确 `guest_execution=false`；这仅是 fixture 构建证据。Rust 构建、host 行为测试、QEMU 和实体正确性须逐项引用本次实际产物，不能从汇编或链接成功推断 guest PASS。
 
 `V0303_NATIVE_JIT_REPORT` 为 16 个 u64 的非授权观测，依次为 magic、version、完成 Begin 次数、完成 End 次数、登记对象数、退休完成数、clean 页数、PTE break 数、实际执行历史 mask、最近发布 ACK mask、内容代际、未决请求、最近完成请求、保留退休请求、显式引用数、VM 物理退休标记。magic 为 `0x4359584a49543131`，version 为 1。报告仅由实际作用点更新，不反向产生权限、停止或 ACK。
+
+`V0303_NATIVE_JIT_DIAGNOSTIC` 另占 72 字节并计入现有 native owner 元数据账。9 个 u64 依次保存 magic/version 标识 `0x4359584a44473131`、请求 key、session、wire command、错误阶段、原生 RPC Errno（有符号 i64）、本次进入与退出观测时间、本次传入 deadline。仅在实际 `Vm::jit` 返回错误时覆盖；之后成功也不会擦除最后错误。全零表示尚无返回错误。阶段 1 为前置/收据检查，2 为容量预留，3 为叶子/别名预检，4 为 metadata gate，5 为 ledger gate，6 为 admission/deadline，7 为 transition gate，8 为真实 CPU freeze/BBM batch，9 为受理后打断，10 为推进原转换，20/21/22 为 Register/Flush/Retire。这些时钟读数只用于诊断，不延长预算或影响控制逻辑。成功判据仍使用原始进程退休报告、执行返回值及 128 字节 JIT 作用点计数。
+
+首次公开 CI `48458999191`（源码 `44119c10e3806176fe90d891b7b4825b5d748a65`）已经实际通过原有 8 项 JIT 方法测试、FrameMeta/ExecutionSet 测试和 native kernel 构建。其 JIT guest 在第一次 BeginWrite、EL0 phase 3 失败，未执行发布。该轮只保留阶段与作用点计数，不能追认失败 errno 或把它认定为缓存/ACK 失败；新增错误诊断及第 9 项测试须由后续同源 CI 验证。各轮正式结果与源绑定见 `v0303-native-owner-executors.md`。

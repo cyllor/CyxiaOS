@@ -95,15 +95,28 @@ pub(crate) unsafe fn clean_code(
     owner: Identity,
     user_asid: u8,
 ) -> Result<(), Error> {
-    copy_fragment(physical, owner, user_asid, PAGE_SIZE as usize, false, |mapped| {
-        let ctr: u64;
-        unsafe { asm!("mrs {}, ctr_el0", out(reg) ctr, options(nomem, nostack, preserves_flags)); }
-        let line = 4usize << ((ctr >> 16) & 15);
-        for offset in (0..PAGE_SIZE as usize).step_by(line) {
-            unsafe { asm!("dc cvau, {}", in(reg) mapped.add(offset), options(nostack, preserves_flags)); }
-        }
-        unsafe { asm!("dsb ish", options(nostack, preserves_flags)); }
-    })
+    copy_fragment(
+        physical,
+        owner,
+        user_asid,
+        PAGE_SIZE as usize,
+        false,
+        |mapped| {
+            let ctr: u64;
+            unsafe {
+                asm!("mrs {}, ctr_el0", out(reg) ctr, options(nomem, nostack, preserves_flags));
+            }
+            let line = 4usize << ((ctr >> 16) & 15);
+            for offset in (0..PAGE_SIZE as usize).step_by(line) {
+                unsafe {
+                    asm!("dc cvau, {}", in(reg) mapped.add(offset), options(nostack, preserves_flags));
+                }
+            }
+            unsafe {
+                asm!("dsb ish", options(nostack, preserves_flags));
+            }
+        },
+    )
 }
 
 /// # Safety

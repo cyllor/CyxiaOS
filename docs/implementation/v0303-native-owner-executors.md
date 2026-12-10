@@ -2,7 +2,7 @@
 
 日期：2026-12-10。基线：`91d2883bf7551dc92e82d233546441c47eed5c8e`（PR #297 合并）。设计包：同版 `browser-lac-candidate-integration-r2`。工作分支：`work/v0303-native-owner-executors-20261210`。
 
-状态：**已实现本地候选；原生 Rust 构建、QEMU 执行、Chromium/V8 完整运行尚未验证。** 本候选将上游调用桥接到实际内核作用点，并提供独立的原生验证入口。受限静态进程模型、运行中 V8 代码退休和完整动态运行时闭包仍有明确边界，不能据此把 BrowserProfile、BP-T17 或 G0–G5 提升为通过。
+状态：**候选已发布；实际 Rust core/POSIX、原生内核构建及 QEMU thread/exec 用例通过，JIT 与 fork 的首轮 Guest 失败正在修复。** 本候选将上游调用桥接到实际内核作用点，并提供独立的原生验证入口。受限静态进程模型、运行中 V8 代码退休和完整动态运行时闭包仍有明确边界，不能据此把 BrowserProfile、BP-T17 或 G0–G5 提升为通过。
 
 ## 入口与身份
 
@@ -69,14 +69,31 @@
 
 本地已执行的宿主测试、交叉编译命令、源码摘要和结果记录在 `evidence/native-owner-executors-local/validation.json`。它们属于宿主/编译证据。以下状态必须分别报告：
 
-- 新原生 Rust 内核构建：NOT_RUN；当前本地没有 Rust/Cargo。
-- 实际 Rust JIT/FrameMeta/进程行为测试：NOT_RUN；已添加源级测试和 CI 入口。
-- 新实现 QEMU Guest：NOT_RUN；模拟器可用，但没有本次 Rust 内核产物。
+- 新原生 Rust 内核构建：Actions 三个用例的 unsigned/signed 双构建全部通过，固定 Rust 1.95.0、AArch64 softfloat 目标，最终 ELF 摘要分别保留在对应 summary 中。
+- 实际 Rust JIT/FrameMeta/进程行为测试：Actions 提交 `44119c10e3806176fe90d891b7b4825b5d748a65` 的 core 1,253 项、POSIX 551 项以及实际方法/宿主验证组 57 项通过；core 另有 1 项 ignored，不计为通过。host job 因最后的格式补丁非空而失败，真实补丁已应用。
+- 新实现 QEMU Guest：runtime-thread 通过，jit 与 runtime-fork 首轮失败；下表保留真实结果。
 - 正常 V8 JIT、动态 RuntimeBundle 与多进程 content_shell：NOT_RUN，且仍受上述实现边界约束。
 - 正式验收结论：未提升。
 
+### 首轮 Actions 实际证据
+
+源码提交 `44119c10e3806176fe90d891b7b4825b5d748a65`，run `48458999191`。证据索引为 `evidence/native-owner-executors-ci/44119c10-ci.json`，小型原始报告包同时保留成功和失败快照；完整内核、QEMU、公开签名输入与失败磁盘位于该 run 的 artifact。
+
+| 验证项 | 首轮实际结果 |
+|---|---|
+| core / POSIX / 实际方法 | 1,253 / 551 / 57 项通过；core 另有 1 项 ignored。host job 最后因格式差异失败 |
+| runtime-thread | PASS；clone=1、exec=1、child EL0 entries=5、futex waits/woken=1/1、clear_tid=1；OFD refs、pending waits、VM pages、reservations 全部归零，exit=0 |
+| runtime-fork | FAIL；launch=1、child entries=0；单轮实际 2,656,655 ns 超过 2,000,000 ns 预留，保守关闭 exit=125，随后资源退休完成 |
+| jit | FAIL；EL0 phase 3 首次 BeginWrite 未完成，exit=3；尚未分配/发布代码页，退出后 VM 资源已退休 |
+| Foundation 回归 | native-build 与 native-window 通过；source-and-host 仅格式检查失败，后续宿主链未运行 |
+
+修复保留首轮失败记录：应用 CI 真实格式补丁并重绑受影响的源码摘要；JIT 端点对原生 `Again` 保管原请求到下一 owner turn；fork 准备按有界批次续执行。修复效果须由新源码提交的原生矩阵重跑证明，首轮通过数不继承为新提交的通过结果。
+
 ## 发布状态
 
-代码在本地分支提交。自动审批审查拒绝了向公开 `cyllor/CyxiaOS` 发布本轮新增代码的 git push；确认登录用户具有仓库所有权后，审批仍要求本轮明确的公开发布授权。因此没有通过其他通道替代推送，也没有启动本轮 Actions 或创建远端 PR。
+用户已明确授权“允许推送并运行 Actions”。工作分支已发布为 `44119c10e3806176fe90d891b7b4825b5d748a65`，其源码树 `746e5a8527ae8aaada0719f507483495b81ba4be` 与原本地两个提交的最终树完全一致。命令行缺少 GitHub 登录凭据，因此使用已连接的 GitHub Git Data 接口发布同一源码树。
 
-获得明确授权后，先发布这条有限工作分支，执行已准备的实际 Rust 与 QEMU 验证，处理构建/运行问题，再依据真实结果更新候选结论。原生验收通过以前，不能把本次代码实施计为用户要求的两条完整浏览器运行链已经关闭。
+- Native owner executors：<https://github.com/cyllor/CyxiaOS/actions/runs/48458999191>。
+- Chromium port foundation：<https://github.com/cyllor/CyxiaOS/actions/runs/48458999029>。
+
+第一轮 host 的唯一失败为格式检查，core/POSIX/实际方法行为测试通过。原生矩阵按 jit、runtime-fork、runtime-thread 分别验证；它们的结果必须依据各自实际产物记录。原生验收通过以前，不能把本次代码实施计为用户要求的两条完整浏览器运行链已经关闭。
