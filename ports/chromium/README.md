@@ -4,6 +4,12 @@
 
 当前交付包含真实上游 V8 补丁、显式小地址空间配置、固定源码切片的准备工具与 VA 检查、接入现有 AArch64 原生角色加载/分派路径的受保护 ABI 选择、真实 VM owner 使用的区间预留、稀疏页状态、FrameMeta 按需多级表页、任务至组的页表预算与临时页表写窗口，以及 r8/r9 的目标窗口/ASID 退休诊断夹具、浏览器布局 trial、四维 VM 预算与有界 Linux VM 候选。**尚未生成 Chromium/V8 完整目标二进制，也未在 CyxiaOS 运行浏览器。** 本目录的来源绑定是实施记录，不把冻结设计包中的 38 个候选字段或 124 个运行场景改成通过。
 
+## 目标 SDK、实际运行库与上游接线增量
+
+本轮增加固定 Clang/sysroot 的字节验证、经 Debian 签名元数据核验的真实 AArch64 loader/glibc、固定 Chromium libc++/libc++abi 源码构建及实际 ELF 依赖图。链接 sysroot 中的精简 `.so` 被明确排除为可执行运行时。JIT 与多进程 `content_shell` 的上游补丁通过 `chromium_runtime.py` 与原有 foundation 补丁组合，`chromium_port.py build-plan --target-sdk … --native-runtime` 消费相应输入。
+
+`cyxia_native_runtime` 默认关闭。真实 `RuntimeOwner` / `JitOwner` provider 仍待实现，缺 provider 的目标链接失败；交叉编译、宿主机制验证及静态依赖图不表示完整 V8 或浏览器已经运行。实施、复现入口和剩余目标依赖见 [SDK 与原生适配记录](../../docs/implementation/v0303-chromium-runtime-adapters.md)。
+
 ## 来源与补丁
 
 固定 Chromium `158.0.8127.107` / `03768130ff041b65ae5b9ec12e4f1902756ffb44`，V8 `87d7094b57ea42ac78cc43b88db46808eca9829f`。来源、原始字节摘要、补丁及产出摘要由 [upstream.lock.json](upstream.lock.json) 和 [source_inventory.json](source_inventory.json) 维护；获取的上游文件保留原有版权头。

@@ -1,0 +1,21 @@
+# Experimental native source-port adapter; ordinary upstream builds are unchanged.
+declare_args() {
+  cyxia_native_runtime = false
+  # Label of the reviewed target RuntimeOwner/JitOwner provider. Empty is useful
+  # for object compilation, but final linking then fails on the strong symbols.
+  cyxia_native_provider = ""
+}
+
+if (cyxia_native_runtime) {
+  assert(target_os == "linux" && target_cpu == "arm64",
+         "The native source-port adapter is currently Linux ABI/AArch64 only")
+  # Upstream V8 reuses current_toolchain for a same-OS/CPU mksnapshot. Until
+  # that configuration has a distinct host generator toolchain, reject it
+  # rather than linking the host generator to target-only native providers.
+  assert(host_os != target_os || host_cpu != target_cpu,
+         "Native adapters require a distinct cross-host generator toolchain")
+}
+
+# The supported cross-host generators and ordinary host tools stay upstream.
+cyxia_native_target = cyxia_native_runtime && current_os == target_os &&
+                      current_cpu == target_cpu

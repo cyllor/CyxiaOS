@@ -1,0 +1,122 @@
+name: Chromium target SDK and runtime closure
+
+on:
+  pull_request:
+    paths:
+      - 'ports/chromium/**'
+      - 'tools/chromium_*.py'
+      - 'tools/test_chromium_*.py'
+      - 'tests/host/test_chromium_*.py'
+      - 'tests/host/chromium_*harness.cc'
+      - 'docs/implementation/v0303-chromium-*.md'
+      - 'docs/implementation/v0303-v8-native-jit-wiring.md'
+      - '.github/workflows/chromium-runtime-sdk.yml'
+  push:
+    branches: ['work/v0303-unified-integration']
+    paths:
+      - 'ports/chromium/**'
+      - 'tools/chromium_*.py'
+      - 'tools/test_chromium_*.py'
+      - 'tests/host/test_chromium_*.py'
+      - 'tests/host/chromium_*harness.cc'
+      - 'docs/implementation/v0303-chromium-*.md'
+      - 'docs/implementation/v0303-v8-native-jit-wiring.md'
+      - '.github/workflows/chromium-runtime-sdk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chromium-runtime-sdk-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  target-sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Bind the exact source and record host tools
+        env:
+          EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          mkdir -p artifacts/chromium-sdk
+          git rev-parse HEAD HEAD^{tree} > artifacts/chromium-sdk/source.txt
+          python3 --version > artifacts/chromium-sdk/python.txt
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          command -v gpg
+          command -v g++
+          command -v readelf
+      - name: Test source composition, ELF closure and native adapter rejection paths
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest -v tests.host.test_chromium_sdk \
+            tests.host.test_chromium_runtime tests.host.test_chromium_content_shell \
+            tools.test_chromium_jit_bridge tests.host.test_chromium_port \
+            tests.host.test_chromium_binding_freshness \
+            2>&1 | tee artifacts/chromium-sdk/unit-tests.log
+      - name: Acquire exact SDK archives and authenticate real runtime packages
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from tools import chromium_sdk as sdk
+          from tools import chromium_debian_runtime as runtime
+          from tools import chromium_cxx as cxx
+          root = Path('artifacts/chromium-sdk')
+          cache = root / 'inputs'
+          records = {'sdk': sdk.fetch(cache), 'runtime': runtime.fetch(cache), 'cxx': cxx.fetch(cache)}
+          (root / 'fetch-receipt.json').write_text(json.dumps(records, indent=2) + '\n')
+          sdk.assemble(root / 'sdk', records['sdk']['archives']['clang'], records['sdk']['archives']['sysroot'])
+          runtime.assemble(cache, root / 'runtime')
+          cxx.prepare(cache, root / 'cxx-sources')
+          PY
+      - name: Cross-link actual AArch64 C and C++ runtime probes
+        run: |
+          set -euo pipefail
+          python3 -B tools/chromium_sdk.py probe --sdk artifacts/chromium-sdk/sdk --runtime artifacts/chromium-sdk/runtime --output artifacts/chromium-sdk/c-probe
+          python3 -B tools/chromium_cxx.py build --sdk artifacts/chromium-sdk/sdk --sources artifacts/chromium-sdk/cxx-sources --runtime artifacts/chromium-sdk/runtime --output artifacts/chromium-sdk/cxx-build --jobs 4
+      - name: Compose pinned upstream patches and compile actual AArch64 adapters
+        run: |
+          set -euo pipefail
+          python3 -B tools/chromium_runtime_ci.py --sdk artifacts/chromium-sdk/sdk \
+            --cxx-sources artifacts/chromium-sdk/cxx-sources \
+            --output artifacts/chromium-sdk/adapters --fetch-origin github-mirror
+      - name: Record remaining full browser build prerequisites
+        run: |
+          set -euo pipefail
+          python3 -B tools/chromium_port.py build-plan --target-sdk artifacts/chromium-sdk/sdk \
+            --native-runtime --sandbox-profile cyxiaos-arm64-small-va \
+            > artifacts/chromium-sdk/browser-build-plan.json
+      # These target object/ELF checks do not execute V8 or content_shell and
+      # cannot authorize a CyxiaOS RuntimeBundle or substitute for its provider.
+      - name: Retain source identities, signatures, actual ELF and dependency receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: chromium-target-runtime-sdk-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            artifacts/chromium-sdk/source.txt
+            artifacts/chromium-sdk/python.txt
+            artifacts/chromium-sdk/unit-tests.log
+            artifacts/chromium-sdk/fetch-receipt.json
+            artifacts/chromium-sdk/inputs/
+            artifacts/chromium-sdk/sdk/sdk-receipt.json
+            artifacts/chromium-sdk/runtime/
+            artifacts/chromium-sdk/cxx-sources/cxx-source-receipt.json
+            artifacts/chromium-sdk/c-probe/
+            artifacts/chromium-sdk/cxx-build/
+            artifacts/chromium-sdk/adapters/
+            artifacts/chromium-sdk/browser-build-plan.json
+            ports/chromium/runtime-provenance/
+            ports/chromium/*sources.lock.json
+            ports/chromium/sdk_materialization.lock.json
