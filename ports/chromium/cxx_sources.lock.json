@@ -1,4 +1,5 @@
 {
+  "archive_identity_note": "Gitiles +archive generates varying tar metadata for a fixed commit. first_observed_archive records the initial transport only; downloads are bounded to 64 MiB and must independently match the fixed Git tree and materialized SHA256/bytes/file_count before cache publication or source preparation.",
   "build": "NOT_RUN",
   "chromium_commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
   "chromium_config": [
@@ -48,36 +49,64 @@
   "deps_sha256": "8cd97bf5d05e75580f6e69d24ddbd8cb2a53570e05ff4f58950fd02332c511dc",
   "kind": "chromium.cxx_runtime_source_inputs",
   "native_execution": "NOT_RUN",
-  "schema_version": 1,
+  "schema_version": 2,
   "sources": [
     {
-      "archive_bytes": 9091076,
-      "archive_sha256": "c277fb5f65b0798b869ca7084884705df3b1d62c5efe6626640a58a31d9291c9",
+      "first_observed_archive": {
+        "bytes": 9091076,
+        "sha256": "c277fb5f65b0798b869ca7084884705df3b1d62c5efe6626640a58a31d9291c9"
+      },
       "git_tree": "afbfd4cfd7e42492da2c738ed3ffe6c24c1355b2",
+      "materialized": {
+        "bytes": 62418935,
+        "file_count": 12499,
+        "sha256": "53ac0b595eded24f613f5d9108a1eaa1a0012c60c5927747c5882e184960848e"
+      },
       "name": "libcxx",
       "revision": "9ba7713d3a0f1e179904c984bb626748b15e57d6",
       "url": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxx.git/+archive/9ba7713d3a0f1e179904c984bb626748b15e57d6.tar.gz"
     },
     {
-      "archive_bytes": 807565,
-      "archive_sha256": "028ffa78a3c521731a71f2da7d771d99a68efb85a65834d6c33e546e88c3f0cf",
+      "first_observed_archive": {
+        "bytes": 807565,
+        "sha256": "028ffa78a3c521731a71f2da7d771d99a68efb85a65834d6c33e546e88c3f0cf"
+      },
       "git_tree": "bf4dfadd946b2d597aefd37904e81cb920e6155d",
+      "materialized": {
+        "bytes": 6423452,
+        "file_count": 163,
+        "sha256": "f0aa37483912d578c6ce4f90c28ea90c4c0839fd085e5e8f7c0bad8bc9045dfe"
+      },
       "name": "libcxxabi",
       "revision": "440f88852530ac197479edb1463dda1916692cce",
       "url": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxxabi.git/+archive/440f88852530ac197479edb1463dda1916692cce.tar.gz"
     },
     {
-      "archive_bytes": 193304,
-      "archive_sha256": "115c7ec9708418063aac53c7c2fd6f67e229238e017844fa0c4b6e5bd195edd6",
+      "first_observed_archive": {
+        "bytes": 193304,
+        "sha256": "115c7ec9708418063aac53c7c2fd6f67e229238e017844fa0c4b6e5bd195edd6"
+      },
       "git_tree": "e12e2411804d48d8d001eb5fe6fc0f08438813c3",
+      "materialized": {
+        "bytes": 910955,
+        "file_count": 85,
+        "sha256": "1412b98d90096f5323cd4efabf45dd6073111c34aa1980bbf89a012835bb98fb"
+      },
       "name": "libunwind",
       "revision": "9e44ea2ff4f53a60c2a3d2b6f511d7bab9ab12f0",
       "url": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libunwind.git/+archive/9e44ea2ff4f53a60c2a3d2b6f511d7bab9ab12f0.tar.gz"
     },
     {
-      "archive_bytes": 44271164,
-      "archive_sha256": "db5577556a8071879ed6a6ad33a25ad6998a05ad12453f411cad81e84aee2b58",
+      "first_observed_archive": {
+        "bytes": 44271164,
+        "sha256": "db5577556a8071879ed6a6ad33a25ad6998a05ad12453f411cad81e84aee2b58"
+      },
       "git_tree": "c71c3dbe982a3d420251baae1d13ebf581c9b835",
+      "materialized": {
+        "bytes": 98138900,
+        "file_count": 8993,
+        "sha256": "0d636ec9965be3cb328de714788d2cdd07f8553b56da57d95085bc9187997faa"
+      },
       "name": "llvm-libc",
       "revision": "567c143bea85f11d15702a120561a8e51f46f02c",
       "url": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libc.git/+archive/567c143bea85f11d15702a120561a8e51f46f02c.tar.gz"

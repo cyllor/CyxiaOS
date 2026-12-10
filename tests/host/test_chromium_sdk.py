@@ -1,4 +1,5 @@
 import io
+import gzip
 import json
 from pathlib import Path
 import shutil
@@ -7,6 +8,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 from tools import chromium_runtime_closure as elf
 from tools import chromium_sdk as sdk
@@ -323,9 +325,9 @@ class CxxSourceTests(unittest.TestCase):
         lock = cxx.load_lock()
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp)
-            origin = cxx.DEFAULT_LOCK.parent / "cxx-upstream/buildtools/third_party/libc++"
             for name in ("__config_site", "__assertion_handler"):
-                shutil.copyfile(origin / name, config / name)
+                row = next(x for x in lock["chromium_config"] if x["path"].endswith("/" + name))
+                (config / name).write_bytes(cxx.config_bytes(row))
             original = sdk.tree_identity(config)
             cxx.verify_config(config, original, lock)
             (config / "vector").write_text("#error unauthorized replacement\n")
@@ -337,12 +339,140 @@ class CxxSourceTests(unittest.TestCase):
         lock = cxx.load_lock()
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp)
-            origin = cxx.DEFAULT_LOCK.parent / "cxx-upstream/buildtools/third_party/libc++"
             for name in ("__config_site", "__assertion_handler"):
-                shutil.copyfile(origin / name, config / name)
+                row = next(x for x in lock["chromium_config"] if x["path"].endswith("/" + name))
+                (config / name).write_bytes(cxx.config_bytes(row))
             (config / "__config_site").write_text("#define ALTERED_CONFIGURATION 1\n")
             with self.assertRaisesRegex(sdk.SdkError, "byte identity changed"):
                 cxx.verify_config(config, sdk.tree_identity(config), lock)
+
+    def test_armored_upstream_config_retains_exact_bytes_and_rejects_tampering(self):
+        lock = cxx.load_lock()
+        row = next(x for x in lock["chromium_config"] if x["path"].endswith("/__assertion_handler"))
+        original = cxx.config_bytes(row)
+        self.assertEqual(1200, len(original))
+        self.assertIn(b"!defined(DCHECK_ALWAYS_ON) \n", original)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "cxx-upstream" / (row["path"] + ".b64")
+            path.parent.mkdir(parents=True)
+            import base64
+            for candidate in (base64.b64encode(original.replace(b" \n", b"\n")) + b"\n",
+                              base64.b64encode(original) + b" \n"):
+                path.write_bytes(candidate)
+                with self.assertRaises(sdk.SdkError):
+                    cxx.config_bytes(row, root / "lock.json")
+
+
+class CxxTransportTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        source = self.root / "original"
+        source.mkdir()
+        (source / "header.h").write_bytes(b"fixed upstream source\n")
+        tree = sdk.tree_identity(source)
+        self.row = {"name": "libcxx", "revision": "1" * 40, "url": "https://chromium.googlesource.com/fixed",
+                    "git_tree": cxx.git_tree(source).hex(),
+                    "materialized": {key: tree[key] for key in ("sha256", "bytes", "file_count")}}
+        self.lock_path = self.root / "lock.json"
+        self.lock_path.write_text("{}\n")
+
+    def archive(self, name, *, mtime=1, content=b"fixed upstream source\n", mode=0o644, path="header.h"):
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode="w") as out:
+            entry = tarfile.TarInfo(path)
+            entry.size, entry.mode, entry.mtime = len(content), mode, mtime
+            out.addfile(entry, io.BytesIO(content))
+        target = self.root / name
+        target.write_bytes(gzip.compress(raw.getvalue(), mtime=0))
+        return target
+
+    def test_generated_tar_metadata_can_change_without_changing_fixed_source(self):
+        first = self.archive("first.tar.gz", mtime=1)
+        second = self.archive("second.tar.gz", mtime=123456789)
+        self.row["first_observed_archive"] = sdk.digest(first)
+        self.assertNotEqual(sdk.digest(first), sdk.digest(second))
+        first_receipt = cxx.verify_source_archive(first, self.row)
+        second_receipt = cxx.verify_source_archive(second, self.row)
+        self.assertEqual(first_receipt["materialized"], second_receipt["materialized"])
+        self.assertEqual(self.row["git_tree"], second_receipt["git_tree"])
+        self.assertEqual(sdk.digest(second), second_receipt["archive"])
+        self.assertEqual(cxx.SOURCE_IDENTITY, second_receipt["source_identity"])
+
+    def test_changed_source_and_forged_transport_observation_cannot_authorize_source(self):
+        bad = self.archive("changed.tar.gz", content=b"unapproved source\n")
+        self.row["first_observed_archive"] = sdk.digest(bad)
+        with self.assertRaisesRegex(sdk.SdkError, "Git tree"):
+            cxx.verify_source_archive(bad, self.row)
+
+    def test_git_tree_success_does_not_replace_independent_materialized_sha256(self):
+        archive = self.archive("original.tar.gz")
+        for field, replacement in (("sha256", "0" * 64), ("bytes", 1), ("file_count", 2)):
+            with self.subTest(field=field):
+                row = {**self.row, "materialized": {**self.row["materialized"], field: replacement}}
+                with self.assertRaisesRegex(sdk.SdkError, "fixed materialized identity"):
+                    cxx.verify_source_archive(archive, row)
+
+    def test_mode_change_and_unsafe_archive_paths_are_rejected(self):
+        executable = self.archive("executable.tar.gz", mode=0o755)
+        with self.assertRaisesRegex(sdk.SdkError, "Git tree"):
+            cxx.verify_source_archive(executable, self.row)
+        traversal = self.archive("traversal.tar.gz", path="../escaped")
+        with self.assertRaisesRegex(sdk.SdkError, "Unsafe archive"):
+            cxx.verify_source_archive(traversal, self.row)
+        self.assertFalse((self.root / "escaped").exists())
+
+    def download(self, cache, archive, *, bound=None):
+        response = io.BytesIO(archive.read_bytes())
+        response.status = 200
+        opener = mock.Mock()
+        opener.open.return_value = response
+        with mock.patch.object(cxx, "load_lock", return_value={"sources": [self.row]}), \
+                mock.patch.object(cxx, "build_opener", return_value=opener), \
+                mock.patch.object(cxx, "MAX_SOURCE_ARCHIVE_BYTES", bound or cxx.MAX_SOURCE_ARCHIVE_BYTES):
+            return cxx.fetch(cache, self.lock_path)
+
+    def test_download_is_published_only_after_both_fixed_source_identities_pass(self):
+        archive = self.archive("transport.tar.gz", mtime=123456789)
+        cache = self.root / "cache"
+        receipt = self.download(cache, archive)
+        self.assertEqual(archive.read_bytes(), (cache / "libcxx.tar.gz").read_bytes())
+        self.assertEqual(sdk.digest(archive), receipt["archives"]["libcxx"]["archive"])
+        (cache / "libcxx.tar.gz").write_bytes(self.archive("changed.tar.gz", content=b"changed").read_bytes())
+        with self.assertRaisesRegex(sdk.SdkError, "Git tree"):
+            self.download(cache, archive)
+
+    def test_changed_source_download_cannot_be_cached_even_with_forged_observation(self):
+        archive = self.archive("changed.tar.gz", content=b"changed")
+        self.row["first_observed_archive"] = sdk.digest(archive)
+        cache = self.root / "cache"
+        with self.assertRaisesRegex(sdk.SdkError, "Git tree"):
+            self.download(cache, archive)
+        self.assertEqual([], list(cache.iterdir()))
+
+    def test_download_and_existing_archive_enforce_independent_hard_byte_limit(self):
+        archive = self.archive("transport.tar.gz")
+        cache = self.root / "cache"
+        with self.assertRaisesRegex(sdk.SdkError, "fixed transport bound"):
+            self.download(cache, archive, bound=32)
+        self.assertEqual([], list(cache.iterdir()))
+        with mock.patch.object(cxx, "MAX_SOURCE_ARCHIVE_BYTES", 32):
+            with self.assertRaisesRegex(sdk.SdkError, "fixed transport bound"):
+                cxx.verify_source_archive(archive, self.row)
+
+    def test_prepare_rechecks_cached_source_before_publishing_receipt(self):
+        cache = self.root / "cache"
+        cache.mkdir()
+        bad = self.archive("changed.tar.gz", content=b"changed")
+        shutil.copyfile(bad, cache / "libcxx.tar.gz")
+        self.row["first_observed_archive"] = sdk.digest(bad)
+        output = self.root / "prepared"
+        with mock.patch.object(cxx, "load_lock", return_value={"sources": [self.row]}):
+            with self.assertRaisesRegex(sdk.SdkError, "Git tree"):
+                cxx.prepare(cache, output, self.lock_path)
+        self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ and from execution on CyxiaOS. No host C++ headers or libraries are substituted.
 from __future__ import annotations
 
 import argparse
+import base64
 import concurrent.futures
 import hashlib
 import json
@@ -31,6 +32,8 @@ else:
     import chromium_runtime_closure as elf
 
 DEFAULT_LOCK = sdk.ROOT / "ports/chromium/cxx_sources.lock.json"
+MAX_SOURCE_ARCHIVE_BYTES = 64 * 1024 * 1024
+SOURCE_IDENTITY = "FIXED_GIT_TREE_AND_MATERIALIZED_SHA256"
 
 
 def git_object(kind, raw):
@@ -55,14 +58,40 @@ def git_tree(root):
     return git_object("tree", b"".join(row[1] for row in sorted(rows)))
 
 
+def config_bytes(row, lock_path=DEFAULT_LOCK):
+    """Read a fixed upstream file; one whitespace-bearing snapshot is armored.
+
+    The repository whitespace gate stays unchanged. Decode the exact original
+    bytes before checking the original lock or supplying a compiler input.
+    """
+    path = Path(lock_path).parent / "cxx-upstream" / sdk.archive_path(row["path"])
+    if row["path"] == "buildtools/third_party/libc++/__assertion_handler":
+        sdk.require(not path.exists() and not path.is_symlink(), "Ambiguous upstream config representation")
+        path = path.with_name(path.name + ".b64")
+        sdk.plain(path)
+        sdk.require(path.is_file() and path.stat().st_size <= 64 * 1024,
+                    "Invalid armored upstream config")
+        encoded = path.read_bytes()
+        raw = base64.b64decode(encoded.strip(), validate=True)
+        sdk.require(encoded == base64.b64encode(raw) + b"\n", "Noncanonical upstream config armor")
+    else:
+        sdk.plain(path)
+        sdk.require(path.is_file() and path.stat().st_size <= 1024 * 1024,
+                    "Invalid upstream config file")
+        raw = path.read_bytes()
+    sdk.require(elf.identity(raw) == {"bytes": row["bytes"], "sha256": row["sha256"]},
+                "Upstream config byte identity changed: " + row["path"])
+    return raw
+
+
 def load_lock(lock_path=DEFAULT_LOCK, upstream_lock=sdk.DEFAULT_LOCK):
     lock = sdk.document(lock_path)
     upstream = sdk.document(upstream_lock)
-    sdk.require(lock.get("schema_version") == 1 and lock.get("kind") == "chromium.cxx_runtime_source_inputs"
+    sdk.require(lock.get("schema_version") == 2 and lock.get("kind") == "chromium.cxx_runtime_source_inputs"
                 and lock["chromium_commit"] == upstream["chromium"]["commit"]
                 and lock["deps_sha256"] == upstream["chromium"]["deps_sha256"], "C++ inputs differ from locked Chromium DEPS")
     sources = {row["name"]: row for row in lock["sources"]}
-    sdk.require(set(sources) == {"libcxx", "libcxxabi", "libunwind", "llvm-libc"}
+    sdk.require(len(lock["sources"]) == 4 and set(sources) == {"libcxx", "libcxxabi", "libunwind", "llvm-libc"}
                 and sources["libcxx"]["revision"] == upstream["dependencies"]["libcxx_revision"],
                 "Unexpected C++ source set")
     for row in lock["sources"]:
@@ -72,9 +101,19 @@ def load_lock(lock_path=DEFAULT_LOCK, upstream_lock=sdk.DEFAULT_LOCK):
         sdk.require(re.fullmatch("[0-9a-f]{40}", row["revision"]) is not None
                     and re.fullmatch("[0-9a-f]{40}", row["git_tree"]) is not None
                     and row["url"] == expected_url, "C++ source origin is not a fixed upstream revision")
+        tree = row["materialized"]
+        observed = row["first_observed_archive"]
+        sdk.require(set(tree) == {"sha256", "bytes", "file_count"}
+                    and re.fullmatch("[0-9a-f]{64}", tree["sha256"]) is not None
+                    and type(tree["bytes"]) is int and 0 < tree["bytes"] <= sdk.MAX_TREE_BYTES
+                    and type(tree["file_count"]) is int and 0 < tree["file_count"] <= sdk.MAX_TREE_FILES,
+                    "Invalid fixed C++ materialized source identity")
+        sdk.require(set(observed) == {"sha256", "bytes"}
+                    and re.fullmatch("[0-9a-f]{64}", observed["sha256"]) is not None
+                    and type(observed["bytes"]) is int and 0 < observed["bytes"] <= MAX_SOURCE_ARCHIVE_BYTES,
+                    "Invalid first-observed C++ transport identity")
     for row in lock["chromium_config"]:
-        path = Path(lock_path).parent / "cxx-upstream" / sdk.archive_path(row["path"])
-        debian.checked(path, row)
+        config_bytes(row, lock_path)
     return lock
 
 
@@ -86,14 +125,43 @@ class SourceOrigin(HTTPRedirectHandler):
         return super().redirect_request(request, fp, code, message, headers, url)
 
 
+def verify_source_tree(root, row, tree=None):
+    """Source identity is independent of Gitiles' generated tar metadata."""
+    root = sdk.plain(root)
+    tree = sdk.tree_identity(root) if tree is None else tree
+    sdk.require(git_tree(root).hex() == row["git_tree"], "C++ source differs from upstream Git tree: " + row["name"])
+    actual = {key: tree[key] for key in ("sha256", "bytes", "file_count")}
+    sdk.require(actual == row["materialized"], "C++ source differs from fixed materialized identity: " + row["name"])
+    return actual
+
+
+def unpack_source(archive, output, row):
+    archive = sdk.plain(archive)
+    sdk.require(archive.is_file() and 0 < archive.stat().st_size <= MAX_SOURCE_ARCHIVE_BYTES,
+                "C++ archive exceeds fixed transport bound or is empty")
+    transport = sdk.digest(archive)
+    tree = sdk.unpack(archive, output)
+    materialized = verify_source_tree(output, row, tree)
+    # The transport digest is an observation, never an authorization for source.
+    sdk.require(sdk.digest(archive) == transport, "C++ archive changed during verification")
+    return {"archive": transport, "git_tree": row["git_tree"], "materialized": materialized,
+            "source_identity": SOURCE_IDENTITY}
+
+
+def verify_source_archive(archive, row):
+    with tempfile.TemporaryDirectory(prefix=".cxx-verify-", dir=Path(archive).parent) as tmp:
+        return unpack_source(archive, Path(tmp) / "source", row)
+
+
 def fetch(cache, lock_path=DEFAULT_LOCK):
     cache = sdk.plain(cache)
     cache.mkdir(parents=True, exist_ok=True)
     lock = load_lock(lock_path)
+    archives = {}
     for row in lock["sources"]:
         output = cache / (row["name"] + ".tar.gz")
         if output.exists():
-            sdk.verify_archive(output, row)
+            archives[row["name"]] = verify_source_archive(output, row)
             continue
         fd, tmp = tempfile.mkstemp(prefix="cxx-source-", dir=cache)
         try:
@@ -102,13 +170,16 @@ def fetch(cache, lock_path=DEFAULT_LOCK):
                 size = 0
                 while chunk := response.read(1024 * 1024):
                     size += len(chunk)
-                    sdk.require(size <= row["archive_bytes"], "C++ archive exceeds locked length")
+                    sdk.require(size <= MAX_SOURCE_ARCHIVE_BYTES, "C++ archive exceeds fixed transport bound")
                     destination.write(chunk)
-            sdk.verify_archive(tmp, row)
+            # Publish no cache entry until both independent fixed source
+            # identities pass, even when the HTTP origin/revision is correct.
+            archives[row["name"]] = verify_source_archive(tmp, row)
             os.replace(tmp, output)
         finally:
             Path(tmp).unlink(missing_ok=True)
-    return {"status": "CXX_SOURCE_ARCHIVES_VERIFIED", "lock_sha256": sdk.digest(lock_path)["sha256"]}
+    return {"status": "CXX_SOURCE_ARCHIVES_VERIFIED", "lock_sha256": sdk.digest(lock_path)["sha256"],
+            "source_identity": SOURCE_IDENTITY, "archives": archives}
 
 
 def prepare(cache, output, lock_path=DEFAULT_LOCK):
@@ -117,20 +188,20 @@ def prepare(cache, output, lock_path=DEFAULT_LOCK):
     output.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".chromium-cxx-", dir=output.parent))
     try:
-        trees = {}
+        trees, archives = {}, {}
         for row in lock["sources"]:
             archive = cache / (row["name"] + ".tar.gz")
-            sdk.verify_archive(archive, row)
-            trees[row["name"]] = sdk.unpack(archive, stage / row["name"])
-            sdk.require(git_tree(stage / row["name"]).hex() == row["git_tree"], "C++ archive differs from upstream Git tree")
+            checked = unpack_source(archive, stage / row["name"], row)
+            trees[row["name"]] = checked["materialized"]
+            archives[row["name"]] = checked["archive"]
         config = stage / "config"
         config.mkdir()
         for name in ("__config_site", "__assertion_handler"):
-            source = Path(lock_path).parent / "cxx-upstream/buildtools/third_party/libc++" / name
-            shutil.copyfile(source, config / name)
+            row = next(x for x in lock["chromium_config"] if x["path"].endswith("/" + name))
+            (config / name).write_bytes(config_bytes(row, lock_path))
         receipt = {"schema_version": 1, "kind": "chromium.cxx_source_closure", "status": "SOURCE_TREES_VERIFIED_NOT_BUILT",
                    "lock_sha256": sdk.digest(lock_path)["sha256"], "sources": lock["sources"],
-                   "trees": {name: {k: tree[k] for k in ("sha256", "bytes", "file_count")} for name, tree in trees.items()},
+                   "trees": trees, "transport_archives": archives, "source_identity": SOURCE_IDENTITY,
                    "config": sdk.tree_identity(config), "native_execution": "NOT_RUN"}
         (stage / "cxx-source-receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
         os.rename(stage, output)
@@ -161,10 +232,11 @@ def verify_sources(sources, lock_path=DEFAULT_LOCK):
                 and receipt.get("status") == "SOURCE_TREES_VERIFIED_NOT_BUILT"
                 and receipt.get("lock_sha256") == sdk.digest(lock_path)["sha256"]
                 and receipt.get("sources") == lock["sources"]
+                and receipt.get("source_identity") == SOURCE_IDENTITY
                 and receipt.get("native_execution") == "NOT_RUN", "C++ source receipt scope/input mismatch")
     for row in lock["sources"]:
-        sdk.plain(sources / row["name"])
-        sdk.require(git_tree(sources / row["name"]).hex() == row["git_tree"], "C++ source tree changed: " + row["name"])
+        actual = verify_source_tree(sources / row["name"], row)
+        sdk.require(receipt["trees"].get(row["name"]) == actual, "C++ source tree receipt mismatch: " + row["name"])
     verify_config(sources / "config", receipt["config"], lock)
     return receipt
 

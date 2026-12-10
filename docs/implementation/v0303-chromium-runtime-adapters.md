@@ -50,7 +50,7 @@ Browser、zygote、renderer、network 和 graphics 的允许派生关系显式�
 
 ## 本轮实测与复现
 
-合并后的 SDK、source composition、content_shell adapter、JIT adapter、原有 source port 和 binding freshness 共 **105 项测试通过**。其中新增 SDK 检查为 30 项；内容进程行为 fixture 包含 11 组检查。负向路径包括未知创建结果不得重试、fork 子上下文身份不合法、JIT 发布/退休不完整、provider 缺失、配置 include 目录额外文件及同步伪造 receipt。
+合并后的 SDK、source composition、content_shell adapter、JIT adapter、原有 source port 和 binding freshness 共 **114 项测试通过**。其中新增 SDK 检查为 39 项；内容进程行为 fixture 包含 11 组检查。负向路径包括未知创建结果不得重试、fork 子上下文身份不合法、JIT 发布/退休不完整、provider 缺失、配置 include 目录额外文件及同步伪造 receipt。
 
 实际消费固定 SDK 和 C++ 头文件，编译 `runtime_bridge.cc` 与 `jit_bridge.cc` 为 ELF64 / AArch64 `ET_REL`，保留命令、stdout/stderr、文件摘要与真实 `GLOBAL UND` provider 符号。88 个固定原始上游文件组合为 96 个准备文件；固定 GN 成功解析其中 18 个构建文件。另用真实 `cyxia/config.gni` / `BUILD.gn` 和明确的工具链 fixture 执行 4 种 GN 图生成与配置传播检查，确认目标启用、宿主/snapshot 隔离、同架构 native 拒绝和默认关闭行为。此 fixture 不执行编译命令，不是完整 Chromium 构建图。
 

@@ -49,13 +49,25 @@ C++ 输入来自固定 Chromium DEPS：
 | libunwind | `9e44ea2ff4f53a60c2a3d2b6f511d7bab9ab12f0` | 完整源码与 Git tree 验证；本 Linux 配置不链接它 |
 | LLVM libc | `567c143bea85f11d15702a120561a8e51f46f02c` | `charconv` 实际所需的共享头文件 |
 
+Gitiles `+archive/<固定提交>.tar.gz` 会动态生成 tar 元数据，不能把首次下载的压缩包摘要当成该源码提交的永久容器身份。PR #297 的第一次 SDK CI 在 libc++ 下载阶段触发 `C++ archive exceeds locked length`；随后对同一官方 URL 的两次独立有界下载确认：
+
+| libc++ 归档观察 | 压缩字节数 | 压缩包 SHA256 |
+| --- | --- | --- |
+| 首次获取 | 9,091,076 | `c277fb5f65b0798b869ca7084884705df3b1d62c5efe6626640a58a31d9291c9` |
+| 复核获取 1 | 9,089,232 | `62ccd2418a4ffae949bd57342b170f63144972d8fc99e648d5c532c3fb6aad8f` |
+| 复核获取 2 | 9,090,959 | `f3cbd541b5b7c03fec4b6ad6e88b7323f00b5a0b078579045b40694c99124229` |
+
+首个 tar 成员 `.clang-format` 的时间戳分别为 `1796864454.042`、`1796866128.7`、`1796866141.537`，而三份归档的源码均重建为 Git tree `afbfd4cfd7e42492da2c738ed3ffe6c24c1355b2`；展开树 SHA256 均为 `53ac0b595eded24f613f5d9108a1eaa1a0012c60c5927747c5882e184960848e`，均含 12,499 个文件/链接、62,418,935 个普通文件字节。
+
+因此 C++ 源锁 schema 2 将初次归档身份标记为 `first_observed_archive`，保留四个固定修订与 Git tree，并额外锁定原已验证源码的展开树 SHA256、字节数和文件数。每次下载或复用缓存均受 64 MiB 压缩传输上限与原安全解包约束控制，必须同时通过两种独立固定源码身份后才发布缓存；`prepare` 与 `verify_sources` 再验证相同身份。每次实际容器的字节数和 SHA256 写入 receipt，只作传输观察。SDK 的 GCS 压缩包、Debian 索引及软件包仍使用其原固定容器长度与 SHA256 门禁。
+
 构建早期实际遇到 `charconv.cpp` 缺少 `shared/fp_bits.h`。按冻结 DEPS 补入 LLVM libc 源码，并消费上游 `third_party/llvm-libc/BUILD.gn` 的 include 和 `LIBC_NAMESPACE=__llvm_libc_cr` 配置后，66 个源文件全部编译成功。没有删除 charconv 来缩小分母。
 
 `build/config/unwind.gni` 对此 Linux 配置保持 `use_custom_libunwind=false`，因此使用固定目标 `libgcc_s.so.1` 提供展开功能。libunwind 的下载与 Git tree 验证不能被写成其目标编译或运行通过。
 
 ## 实际验证结果与适用范围
 
-本地执行 `python -m unittest tests.host.test_chromium_sdk -v`：30 个测试通过。包括实际宿主编译器生成的动态 ELF 解析，目标 ISA 错配、缺库、版本名缺失、空解释器、链接桩、错误 PT_DYNAMIC 映射、RWX、目录逃逸、符号链接循环、同名覆盖、设备节点、伪造展开 receipt 和真实 GPG 篡改签名拒绝。C++ 配置 include 目录必须精确包含两个锁定的普通文件；新增 `vector` 覆盖头、同时伪造 receipt 或改变固定配置字节均拒绝。
+本地执行 `python -m unittest tests.host.test_chromium_sdk -v`：39 个测试通过。包括实际宿主编译器生成的动态 ELF 解析，目标 ISA 错配、缺库、版本名缺失、空解释器、链接桩、错误 PT_DYNAMIC 映射、RWX、目录逃逸、符号链接循环、同名覆盖、设备节点、伪造展开 receipt 和真实 GPG 篡改签名拒绝。C++ 配置 include 目录必须精确包含两个锁定的普通文件；新增 `vector` 覆盖头、同时伪造 receipt 或改变固定配置字节均拒绝。新增传输回归覆盖合法 tar 元数据变化、源码篡改且伪造容器观察、Git tree 通过但展开 SHA256/字节数/文件数失败、模式变化、超限下载、污染缓存及 `prepare` 重新验证；失败不得发布缓存或 prepared receipt。
 
 实际执行固定 Clang AArch64 交叉链接：
 
@@ -68,6 +80,8 @@ C++ 输入来自固定 Chromium DEPS：
 | C++ 依赖图 | 8 个虚拟 ELF 路径、7 份不同 ELF 字节 | 不重复计数 loader 的别名；完整 content_shell 另行求闭包 |
 
 正式复现生成的 C++ PIE 为 429,296 字节，SHA256 `4f10ff93be3b3aedb68c237ca4e8609561f55a3fbb7b4dc4e47c4e36b8f1ce98`。libc++ 归档为 2,407,596 字节，SHA256 `46c09061632d11db54d6ddeb38c1d0f20440397b64fc215d6882a397c48fca66`；libc++abi 归档为 723,278 字节，SHA256 `26403cb32df2dc1515310c243637a01bad19d39d9486c0ecd244e6296d6ece70`。CI 对自己的命令、路径和生成物另行记录摘要，不继承这些本地字节的结论。
+
+上游 `__assertion_handler` 原文包含行尾空格，与仓库全量差异的格式检查冲突。该唯一快照以规范 `.b64` 文件保存；工具严格解码后仍校验原始 1,200 字节及 `6f9934…` 摘要，生成的编译输入逐字节不变。原材料锁、原生配置树和既有 receipt 保持相同；没有放宽 CI 格式门禁或修改上游字节。
 
 ## 使用入口
 
