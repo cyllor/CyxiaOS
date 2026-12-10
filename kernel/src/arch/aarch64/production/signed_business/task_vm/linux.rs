@@ -29,6 +29,20 @@ fn errno(error: Errno) -> LinuxError {
     }
 }
 
+fn backing_errno(error: LinuxError) -> Errno {
+    match error {
+        LinuxError::Access | LinuxError::Permission => Errno::Auth,
+        LinuxError::Again => Errno::Again,
+        LinuxError::NoMemory => Errno::NoMemory,
+        LinuxError::Fault => Errno::Fault,
+        LinuxError::Exists => Errno::Conflict,
+        LinuxError::NoSys | LinuxError::NotSupported => Errno::Unsupported,
+        LinuxError::Stale => Errno::Stale,
+        LinuxError::Io => Errno::Io,
+        LinuxError::Invalid => Errno::Format,
+    }
+}
+
 #[allow(dead_code)]
 impl Vm {
     /// All arguments come from a stopped, authenticated Linux registration.
@@ -41,7 +55,7 @@ impl Vm {
         request_id: u64,
         call: linux_vm::Call,
     ) -> Result<Outcome, LinuxError> {
-        if !is_live_epoch(space.actor.generation) || self.tables.leaf(space, self.base).is_err() {
+        if self.retiring || !self.live() || self.tables.leaf(space, self.base).is_err() {
             return Err(LinuxError::Access);
         }
         let operation = Operation::Linux(call);
@@ -60,7 +74,20 @@ impl Vm {
             if pending.receipt.operation != operation {
                 return Err(LinuxError::Invalid);
             }
-            return match self.advance_unmap() {
+            return match self.advance_unmap(Some(deadline_ns)) {
+                Ok(()) => Ok(Outcome::Complete(0)),
+                Err(Errno::Again) => Ok(Outcome::Pending),
+                Err(error) => Err(errno(error)),
+            };
+        }
+        if let Some(pending) = self.pending_protect {
+            if pending.receipt.id != request_id {
+                return Err(LinuxError::Again);
+            }
+            if pending.receipt.operation != operation {
+                return Err(LinuxError::Invalid);
+            }
+            return match self.advance_protect() {
                 Ok(()) => Ok(Outcome::Complete(0)),
                 Err(Errno::Again) => Ok(Outcome::Pending),
                 Err(error) => Err(errno(error)),
@@ -72,6 +99,7 @@ impl Vm {
                 length,
                 protection,
                 fixed_noreplace,
+                backing,
             } => {
                 if length == 0 || !length.is_multiple_of(PAGE as u64) {
                     return Err(LinuxError::Invalid);
@@ -80,7 +108,63 @@ impl Vm {
                 let address = self.linux_choose(hint, pages, protection, fixed_noreplace)?;
                 let permissions = Permissions::new(pages, protection)?;
                 let slot = try_metadata(space.actor, deadline_ns, || {
-                    self.reserve_owned(
+                    if !self.live() || self.retiring {
+                        return Err(Errno::Auth);
+                    }
+                    let subject = self.subject();
+                    let lease = match backing {
+                        linux_vm::Backing::Anonymous => None,
+                        linux_vm::Backing::File { fd, offset, shared } => Some(
+                            self.backings
+                                .acquire(
+                                    subject,
+                                    fd,
+                                    offset,
+                                    length,
+                                    protection,
+                                    shared,
+                                    self.mapping_authority,
+                                )
+                                .map_err(backing_errno)?,
+                        ),
+                        linux_vm::Backing::AnonymousShared => {
+                            // IDs are native monotonic objects, never Linux
+                            // descriptors/capabilities. Skip bounded imported
+                            // identities without wrapping the generation.
+                            let mut acquired = None;
+                            for _ in 0..=backing::MAX_BACKINGS {
+                                let id = self.next_backing_object;
+                                if id == 0 {
+                                    return Err(Errno::NoMemory);
+                                }
+                                self.next_backing_object = id.checked_add(1).unwrap_or(0);
+                                let object = Identity {
+                                    id,
+                                    generation: self.mapping_authority,
+                                };
+                                match self.backings.anonymous_shared(
+                                    object,
+                                    subject,
+                                    subject,
+                                    self.mapping_authority,
+                                    length,
+                                    protection,
+                                ) {
+                                    Ok(lease) => {
+                                        acquired = Some(lease);
+                                        break;
+                                    }
+                                    Err(LinuxError::Exists) => continue,
+                                    Err(error) => return Err(backing_errno(error)),
+                                }
+                            }
+                            Some(acquired.ok_or(Errno::NoMemory)?)
+                        }
+                    };
+                    // flags=0 publishes no physical frame/PTE. Reserve's
+                    // refusal is still a no-effects boundary, so any staged
+                    // lease can be rolled back under this metadata admission.
+                    let result = self.reserve_owned(
                         deadline_ns,
                         address,
                         length,
@@ -88,7 +172,30 @@ impl Vm {
                         request_id,
                         operation,
                         Some(permissions),
-                    )
+                    );
+                    match result {
+                        Ok(slot) => {
+                            if self.backing_leases[slot].is_some() {
+                                fatal(BUSINESS_FAULT);
+                            }
+                            self.backing_leases[slot] = lease;
+                            Ok(slot)
+                        }
+                        Err(error) => {
+                            if let Some(lease) = lease {
+                                let object = self
+                                    .backings
+                                    .release(lease)
+                                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                                if backing == linux_vm::Backing::AnonymousShared {
+                                    self.backings
+                                        .discard_unpublished(object)
+                                        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                                }
+                            }
+                            Err(error)
+                        }
+                    }
                 })
                 .map_err(errno)?;
                 Ok(Outcome::Complete(
@@ -103,7 +210,7 @@ impl Vm {
                 let result = self.unmap_owned(
                     space.actor,
                     deadline_ns,
-                    selector(self.owner.generation, REGION_CAP + slot as u32),
+                    selector(self.subject().generation, REGION_CAP + slot as u32),
                     offset,
                     length,
                     request_id,
@@ -141,34 +248,32 @@ impl Vm {
                 let end = first + length / PAGE as u64;
                 if protection.readable() {
                     self.check_mapping_range(address, length).map_err(errno)?;
-                }
-                let permissions = self.permissions[slot].as_ref().ok_or(LinuxError::Access)?;
-                // Existing mapped pages require a future permission-BBM
-                // protocol. Even a downgrade is not metadata-only success.
-                for (_, page, state) in self
-                    .states
-                    .iter()
-                    .filter(|(region, page, _)| *region == slot && (first..end).contains(page))
-                {
-                    if state.mapping.is_some() && permissions.at(page) != Some(protection) {
-                        return Err(LinuxError::NotSupported);
+                    if let Some(lease) = self.backing_leases[slot] {
+                        self.backings.check_protection(
+                            lease,
+                            self.subject(),
+                            self.mapping_authority,
+                            protection,
+                        )?;
                     }
                 }
+                let permissions = self.permissions[slot].as_ref().ok_or(LinuxError::Access)?;
                 let next = permissions.changed(first..end, protection)?;
-                self.reserve_completion(self.active_pages(), self.completion_runs())
-                    .map_err(errno)?;
-                self.preflight_budget(VmUsage::ZERO).map_err(errno)?;
-                self.validate_leaves().map_err(|_| LinuxError::Io)?;
-                try_metadata(space.actor, deadline_ns, || {
-                    managed(with_business_ledger(|_| {
-                        admit_vm(self.owner.generation, Some(deadline_ns))?;
-                        self.permissions[slot] = Some(next);
-                        self.record(request_id, operation, slot);
-                        Ok(())
-                    }))
-                })
-                .map_err(errno)?;
-                Ok(Outcome::Complete(0))
+                match self.protect_owned(
+                    space.actor,
+                    deadline_ns,
+                    request_id,
+                    operation,
+                    slot,
+                    first,
+                    end,
+                    protection,
+                    next,
+                ) {
+                    Ok(()) => Ok(Outcome::Complete(0)),
+                    Err(Errno::Again) if self.pending_protect.is_some() => Ok(Outcome::Pending),
+                    Err(error) => Err(errno(error)),
+                }
             }
         }
     }

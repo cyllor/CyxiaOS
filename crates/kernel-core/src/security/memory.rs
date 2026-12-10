@@ -4,10 +4,13 @@ use super::Error;
 
 pub mod asid_retirement;
 pub mod browser_layout;
+pub mod mapped_backing;
+pub mod process_owner;
 pub mod table_budget;
 pub mod transitions;
 pub mod virtual_ranges;
 pub mod vm_budget;
+pub mod vm_capacity;
 
 pub const PAGE_SIZE: u64 = 4096;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1,0 +1,708 @@
+//! Finite native backing custody for the process VM trial.
+//!
+//! Trusted staging imports immutable snapshot bytes or a shared-object
+//! definition. No Linux fd is translated into file-owner private state. File
+//! snapshots are copied through the protected copy window into newly committed
+//! private frames. A shared object owns one canonical FrameMeta frame per page
+//! and holds Share references independently of every alias's Mapping reference.
+
+use super::*;
+use cyxia_kernel_core::security::memory::mapped_backing::{
+    Kind, MappingLease, ObjectBinding, PageSource, Registry,
+};
+
+pub(super) const MAX_BACKINGS: usize = 4;
+pub(super) const MAX_BACKING_PAGES: usize = 8;
+pub(super) const MAX_BACKING_MAPPINGS: usize = 32;
+type BackingError = linux_vm::Error;
+
+#[derive(Clone, Copy)]
+struct SharedFrame {
+    frame: Frame,
+    share_held: bool,
+    // Borrowed frames remain charged to and reclaimed by their original
+    // native owner. A local Share never transfers that physical ownership.
+    reclaim_on_release: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Content {
+    // The trusted importer binds immutable runtime/package bytes or a stable
+    // completed file-service snapshot with at least this lifetime. No caller
+    // user pointer is ever converted into this slice.
+    Snapshot(&'static [u8]),
+    Shared([Option<SharedFrame>; MAX_BACKING_PAGES]),
+}
+
+#[derive(Clone, Copy)]
+struct Source {
+    binding: ObjectBinding,
+    // The protected native owner binding supplies this FrameMeta index; it is
+    // never derived from a logical subject/object id or a CPU number.
+    physical_owner: Option<Owner>,
+    fd: Option<u32>,
+    content: Content,
+    retiring: bool,
+}
+
+pub(super) struct NativeBackings {
+    registry: Registry<MAX_BACKINGS, MAX_BACKING_MAPPINGS>,
+    sources: [Option<Source>; MAX_BACKINGS],
+}
+
+pub(super) fn native(error: BackingError) -> SvcError {
+    match error {
+        BackingError::Access | BackingError::Permission => SvcError::Unauthorized,
+        BackingError::Stale => SvcError::Stale,
+        BackingError::Again => SvcError::Busy,
+        BackingError::NoMemory => SvcError::Capacity,
+        BackingError::Exists => SvcError::Conflict,
+        BackingError::Io => SvcError::Unknown,
+        _ => SvcError::Invalid,
+    }
+}
+
+impl NativeBackings {
+    pub(super) fn new() -> Self {
+        Self {
+            registry: Registry::new(),
+            sources: [None; MAX_BACKINGS],
+        }
+    }
+
+    fn index(&self, object: Identity) -> Result<usize, BackingError> {
+        self.sources
+            .iter()
+            .position(|s| s.is_some_and(|s| s.binding.object() == object))
+            .ok_or(BackingError::Stale)
+    }
+
+    fn import_slot(&self, binding: ObjectBinding) -> Result<usize, BackingError> {
+        if binding.byte_len() > MAX_BACKING_PAGES as u64 * PAGE as u64 {
+            return Err(BackingError::NoMemory);
+        }
+        if self.index(binding.object()).is_ok() {
+            return Err(BackingError::Exists);
+        }
+        self.sources
+            .iter()
+            .position(Option::is_none)
+            .ok_or(BackingError::NoMemory)
+    }
+
+    /// Only a trusted stopped-process staging path may call this. The caller
+    /// authenticates actual source bytes/object/ACL generation before import.
+    pub(super) fn import_snapshot(
+        &mut self,
+        fd: u32,
+        binding: ObjectBinding,
+        bytes: &'static [u8],
+    ) -> Result<(), BackingError> {
+        if binding.kind() != Kind::FileSnapshot || binding.byte_len() != bytes.len() as u64 {
+            return Err(BackingError::Invalid);
+        }
+        let slot = self.import_slot(binding)?;
+        self.registry.import(fd, binding)?;
+        self.sources[slot] = Some(Source {
+            binding,
+            physical_owner: None,
+            fd: Some(fd),
+            content: Content::Snapshot(bytes),
+            retiring: false,
+        });
+        Ok(())
+    }
+
+    /// Register an authorized shared object. Physical frames are allocated on
+    /// first fault through the VM's existing canonical FrameMeta/table path.
+    pub(super) fn import_shared(
+        &mut self,
+        fd: u32,
+        binding: ObjectBinding,
+    ) -> Result<(), BackingError> {
+        if binding.kind() != Kind::SharedMemory {
+            return Err(BackingError::Invalid);
+        }
+        // This creation path allocates from this holder's native account. A
+        // different existing physical owner requires a separately retained
+        // shared-handle import, never a metadata-only ownership rewrite.
+        if binding.owner() != binding.holder() {
+            return Err(BackingError::Access);
+        }
+        let slot = self.import_slot(binding)?;
+        self.registry.import(fd, binding)?;
+        self.sources[slot] = Some(Source {
+            binding,
+            physical_owner: None,
+            fd: Some(fd),
+            content: Content::Shared([None; MAX_BACKING_PAGES]),
+            retiring: false,
+        });
+        Ok(())
+    }
+
+    /// Import an existing native shared object without changing its physical
+    /// owner. Every handle is checked by its original canonical ledger and
+    /// receives one local Share. The caller authenticates the source grant and
+    /// holder before this trusted stopped-process import.
+    pub(super) fn import_shared_frames(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        fd: u32,
+        binding: ObjectBinding,
+        source_owner: Owner,
+        frames: &[Frame],
+    ) -> Result<(), SvcError> {
+        if binding.kind() != Kind::SharedMemory
+            || frames.is_empty()
+            || frames.len() > MAX_BACKING_PAGES
+            || binding.byte_len() != frames.len() as u64 * PAGE as u64
+        {
+            return Err(SvcError::Invalid);
+        }
+        for (index, frame) in frames.iter().enumerate() {
+            if frame.handle.owner() != source_owner
+                || frames[..index]
+                    .iter()
+                    .any(|prior| prior.handle == frame.handle)
+            {
+                return Err(SvcError::Unauthorized);
+            }
+        }
+        let slot = self.import_slot(binding).map_err(native)?;
+        self.registry.import(fd, binding).map_err(native)?;
+        self.sources[slot] = Some(Source {
+            binding,
+            physical_owner: Some(source_owner),
+            fd: Some(fd),
+            content: Content::Shared([None; MAX_BACKING_PAGES]),
+            retiring: false,
+        });
+        for (index, frame) in frames.iter().copied().enumerate() {
+            let retained = ledger.retain(frame.handle, Reference::Share, |pa| {
+                if pa != frame.address {
+                    return Err(SvcError::Stale);
+                }
+                Ok(())
+            });
+            if let Err(error) = retained {
+                // The source record already owns every successful Share. A
+                // failed cleanup retains that record for native retirement.
+                self.close(binding.holder(), fd).map_err(native)?;
+                self.retire_object(ledger, binding.object())?;
+                return Err(error);
+            }
+            let Content::Shared(owned) = &mut self.sources[slot].as_mut().unwrap().content else {
+                return Err(SvcError::Conflict);
+            };
+            owned[index] = Some(SharedFrame {
+                frame,
+                share_held: true,
+                reclaim_on_release: false,
+            });
+        }
+        Ok(())
+    }
+
+    /// The process owner supplies a new non-reused object identity; it is
+    /// unrelated to a CPU number, Linux fd or caller-provided capability.
+    pub(super) fn anonymous_shared(
+        &mut self,
+        object: Identity,
+        owner: Identity,
+        holder: Identity,
+        current_authority: u64,
+        length: u64,
+        protection: Protection,
+    ) -> Result<MappingLease, BackingError> {
+        let binding =
+            ObjectBinding::shared_memory(object, owner, holder, current_authority, length, true)?;
+        if owner != holder {
+            return Err(BackingError::Access);
+        }
+        let slot = self.import_slot(binding)?;
+        self.registry.import_anonymous(binding)?;
+        let lease = match self.registry.acquire_object(
+            holder,
+            object,
+            0,
+            length,
+            protection,
+            true,
+            current_authority,
+        ) {
+            Ok(lease) => lease,
+            Err(error) => {
+                // No native frame, page table or PTE exists for this object.
+                self.registry.retire(object)?;
+                return Err(error);
+            }
+        };
+        self.sources[slot] = Some(Source {
+            binding,
+            physical_owner: None,
+            fd: None,
+            content: Content::Shared([None; MAX_BACKING_PAGES]),
+            retiring: false,
+        });
+        Ok(lease)
+    }
+
+    pub(super) fn acquire(
+        &mut self,
+        holder: Identity,
+        fd: u32,
+        offset: u64,
+        length: u64,
+        protection: Protection,
+        shared: bool,
+        current_authority: u64,
+    ) -> Result<MappingLease, BackingError> {
+        self.registry.acquire(
+            holder,
+            fd,
+            offset,
+            length,
+            protection,
+            shared,
+            current_authority,
+        )
+    }
+
+    pub(super) fn page(
+        &self,
+        lease: MappingLease,
+        holder: Identity,
+        current_authority: u64,
+        relative_page: u64,
+        actual_protection: Protection,
+    ) -> Result<PageSource, BackingError> {
+        self.registry.page_for(
+            lease,
+            holder,
+            current_authority,
+            relative_page,
+            actual_protection,
+        )
+    }
+
+    pub(super) fn check_protection(
+        &self,
+        lease: MappingLease,
+        holder: Identity,
+        current_authority: u64,
+        protection: Protection,
+    ) -> Result<(), BackingError> {
+        self.registry
+            .check_protection(lease, holder, current_authority, protection)
+    }
+
+    /// The argument describes the whole remaining region: any writable span
+    /// keeps this aggregate writable. Only call after native BBM completion.
+    pub(super) fn publish_protection(
+        &mut self,
+        lease: MappingLease,
+        holder: Identity,
+        current_authority: u64,
+        aggregate: Protection,
+    ) -> Result<(), BackingError> {
+        self.registry
+            .publish_protection(lease, holder, current_authority, aggregate)
+    }
+
+    fn source(&self, page: PageSource) -> Result<Source, SvcError> {
+        let source = self.sources[self.index(page.object).map_err(native)?].unwrap();
+        if source.retiring
+            || source.binding.kind() != page.kind
+            || !page.offset.is_multiple_of(PAGE as u64)
+            || page.valid_bytes == 0
+            || page.valid_bytes > PAGE as u64
+            || page
+                .offset
+                .checked_add(page.valid_bytes)
+                .is_none_or(|end| end > source.binding.byte_len())
+            || source
+                .binding
+                .byte_len()
+                .checked_sub(page.offset)
+                .is_none_or(|remaining| page.valid_bytes != remaining.min(PAGE as u64))
+        {
+            return Err(SvcError::Stale);
+        }
+        Ok(source)
+    }
+
+    /// Returns the existing physical object, not a new allocation per alias.
+    pub(super) fn shared_frame(&self, page: PageSource) -> Result<Option<Frame>, SvcError> {
+        let source = self.source(page)?;
+        let Content::Shared(frames) = source.content else {
+            return Err(SvcError::Invalid);
+        };
+        if page.valid_bytes != PAGE as u64 {
+            return Err(SvcError::Invalid);
+        }
+        let index = usize::try_from(page.offset / PAGE as u64).map_err(|_| SvcError::Invalid)?;
+        let frame = frames.get(index).ok_or(SvcError::Invalid)?;
+        Ok(frame.map(|owned| owned.frame))
+    }
+
+    /// `frame` is newly committed/zeroed by the same canonical VM ledger and
+    /// has not been published to EL0. Record custody before adding an alias.
+    pub(super) fn install_shared_frame(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        page: PageSource,
+        frame: Frame,
+        expected_owner: Owner,
+    ) -> Result<(), SvcError> {
+        if self.shared_frame(page)?.is_some() {
+            return Err(SvcError::Conflict);
+        }
+        let index = self.index(page.object).map_err(native)?;
+        if frame.handle.owner() != expected_owner
+            || self.sources[index]
+                .unwrap()
+                .physical_owner
+                .is_some_and(|owner| owner != expected_owner)
+        {
+            return Err(SvcError::Unauthorized);
+        }
+        let Content::Shared(frames) = &mut self.sources[index].as_mut().unwrap().content else {
+            return Err(SvcError::Invalid);
+        };
+        let slot = &mut frames[(page.offset / PAGE as u64) as usize];
+        ledger.retain(frame.handle, Reference::Share, |pa| {
+            if pa != frame.address {
+                return Err(SvcError::Stale);
+            }
+            Ok(())
+        })?;
+        *slot = Some(SharedFrame {
+            frame,
+            share_held: true,
+            reclaim_on_release: true,
+        });
+        self.sources[index].as_mut().unwrap().physical_owner = Some(expected_owner);
+        Ok(())
+    }
+
+    /// The destination is a new, zeroed and unpublished private frame. Its
+    /// protected Pin covers the temporary copy window and is removed only
+    /// after that window has closed and completed its local invalidation.
+    pub(super) fn fill_snapshot(
+        &self,
+        ledger: &mut Ledger<'_>,
+        page: PageSource,
+        frame: Frame,
+        subject: Identity,
+        expected_owner: Owner,
+        asid: u8,
+    ) -> Result<(), SvcError> {
+        let source = self.source(page)?;
+        if source.binding.holder() != subject || frame.handle.owner() != expected_owner {
+            return Err(SvcError::Unauthorized);
+        }
+        let Content::Snapshot(bytes) = source.content else {
+            return Err(SvcError::Invalid);
+        };
+        let start = usize::try_from(page.offset).map_err(|_| SvcError::Invalid)?;
+        let end = start
+            .checked_add(page.valid_bytes as usize)
+            .ok_or(SvcError::Invalid)?;
+        let input = bytes.get(start..end).ok_or(SvcError::Invalid)?;
+        ledger.retain(frame.handle, Reference::Pin, |pa| {
+            if pa != frame.address {
+                return Err(SvcError::Stale);
+            }
+            Ok(())
+        })?;
+        // SAFETY: the canonical owner has freshly committed this exclusive
+        // native frame, input is a trusted immutable snapshot, and the Pin
+        // cannot be dropped until copy_out_and_check has closed its window.
+        let result = unsafe {
+            crate::machine::copy_window::copy_out_and_check(frame.address, subject, asid, input)
+        };
+        ledger.release_ref(frame.handle, Reference::Pin, |pa| {
+            if pa != frame.address {
+                return Err(SvcError::Stale);
+            }
+            Ok(())
+        })?;
+        match result {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(SvcError::Conflict),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Call only after every native mapping in this region has completed BBM
+    /// and Mapping/Pin release, or after a proven pre-publication refusal.
+    pub(super) fn release(&mut self, lease: MappingLease) -> Result<Identity, BackingError> {
+        self.registry.release(lease)?;
+        Ok(lease.object())
+    }
+
+    /// Undo an anonymous mmap admission that failed before native reserve
+    /// publication. No descriptor, mapping lease or physical frame may remain.
+    /// The caller has already released its unpublished region lease.
+    pub(super) fn discard_unpublished(&mut self, object: Identity) -> Result<(), BackingError> {
+        let index = self.index(object)?;
+        let source = self.sources[index].unwrap();
+        if source.fd.is_some()
+            || source.retiring
+            || !matches!(source.content, Content::Shared(frames) if frames.iter().all(Option::is_none))
+        {
+            return Err(BackingError::Again);
+        }
+        self.registry.retire(object)?;
+        self.sources[index] = None;
+        Ok(())
+    }
+
+    pub(super) fn close(&mut self, holder: Identity, fd: u32) -> Result<Identity, BackingError> {
+        let object = self.registry.close(holder, fd)?;
+        let index = self.index(object)?;
+        self.sources[index].as_mut().unwrap().fd = None;
+        Ok(object)
+    }
+
+    pub(super) fn revoke(&mut self, object: Identity) -> Result<(), BackingError> {
+        self.registry.revoke(object)
+    }
+
+    pub(super) fn seal_write(&mut self, object: Identity) -> Result<(), BackingError> {
+        self.registry.seal_write(object)
+    }
+
+    /// Registry closure is not physical completion. If FrameMeta still finds
+    /// another Mapping/Pin/DMA/Share reference, retain the allocated frame and
+    /// remember whether Share was already released for a later retry.
+    pub(super) fn retire_object(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        object: Identity,
+    ) -> Result<(), SvcError> {
+        let index = self.index(object).map_err(native)?;
+        if !self.sources[index].unwrap().retiring {
+            self.registry.retire(object).map_err(native)?;
+            self.sources[index].as_mut().unwrap().retiring = true;
+        }
+        if let Content::Shared(frames) = &mut self.sources[index].as_mut().unwrap().content {
+            for slot in frames.iter_mut() {
+                let Some(owned) = slot.as_mut() else {
+                    continue;
+                };
+                if owned.share_held {
+                    ledger.release_ref(owned.frame.handle, Reference::Share, |pa| {
+                        if pa != owned.frame.address {
+                            return Err(SvcError::Stale);
+                        }
+                        Ok(())
+                    })?;
+                    owned.share_held = false;
+                }
+                if owned.reclaim_on_release {
+                    // External Share/Mapping/Pin/DMA custody keeps the source
+                    // owner and its charge alive. Leave ALLOCATED until the
+                    // entire reference set drains, so another holder's valid
+                    // shared lease can still fault a new physical alias.
+                    ledger.check_unreferenced(owned.frame.handle)?;
+                    reclaim(ledger, owned.frame)?;
+                }
+                *slot = None;
+            }
+        }
+        self.sources[index] = None;
+        Ok(())
+    }
+
+    /// Closing the last mapping may leave a valid descriptor or another
+    /// lease. Those retain source custody without constituting a pending
+    /// hardware operation. Once all local custody closes, actual FrameMeta
+    /// Busy/errors must propagate and preserve the exact remaining records.
+    pub(super) fn retire_if_unreferenced(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        object: Identity,
+    ) -> Result<(), SvcError> {
+        let index = self.index(object).map_err(native)?;
+        let source = self.sources[index].unwrap();
+        if !source.retiring
+            && (source.fd.is_some()
+                || self.registry.mapping_references(object).map_err(native)? != 0)
+        {
+            return Ok(());
+        }
+        self.retire_object(ledger, object)
+    }
+
+    /// The process exit path must first release all region leases after real
+    /// native invalidation. This method closes descriptors and drains only the
+    /// resulting source custody; Busy keeps the exact remaining frame records.
+    pub(super) fn retire_all(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        holder: Identity,
+    ) -> Result<(), SvcError> {
+        for index in 0..MAX_BACKINGS {
+            let Some(source) = self.sources[index] else {
+                continue;
+            };
+            if source.binding.holder() != holder {
+                return Err(SvcError::Unauthorized);
+            }
+            if let Some(fd) = source.fd {
+                self.close(holder, fd).map_err(native)?;
+            }
+            self.retire_object(ledger, source.binding.object())?;
+        }
+        Ok(())
+    }
+
+    /// Each shared source frame is charged once, regardless of alias count.
+    /// Private copies remain charged by the VM sparse-page owner. Immutable
+    /// imported package bytes remain in their already registered source pool.
+    pub(super) fn committed_pages(&self) -> u64 {
+        self.sources
+            .iter()
+            .flatten()
+            .map(|source| match &source.content {
+                Content::Snapshot(_) => 0,
+                Content::Shared(frames) => frames
+                    .iter()
+                    .flatten()
+                    .filter(|owned| owned.reclaim_on_release)
+                    .count() as u64,
+            })
+            .sum()
+    }
+
+    /// Exit completion includes source metadata and every retained shared
+    /// frame, including borrowed frames already charged to another owner.
+    pub(super) fn custody_count(&self) -> usize {
+        self.sources
+            .iter()
+            .flatten()
+            .map(|source| {
+                1 + match &source.content {
+                    Content::Snapshot(_) => 0,
+                    Content::Shared(frames) => frames.iter().flatten().count(),
+                }
+            })
+            .sum()
+    }
+}
+
+impl Vm {
+    fn backing_import_gate(&self) -> Result<(), BackingError> {
+        if self.retiring
+            || self.pending_unmap.is_some()
+            || self.pending_protect.is_some()
+            || self.execution.seen_mask() != 0
+            || self.execution.running_mask() != 0
+            || self.execution.frozen_request().is_some()
+            || self.used != 0
+            || self.regions.iter().any(Option::is_some)
+            || self.mapping_authority == 0
+        {
+            return Err(BackingError::Access);
+        }
+        Ok(())
+    }
+
+    /// Trusted native object import, independent of the Linux trial fixture.
+    /// The caller has authenticated the source object's grant and supplied
+    /// its full owner binding. No syscall register can supply these handles.
+    /// Physical custody is a bounded Share under the source's original owner;
+    /// this VM never adopts or later reclaims the imported frames.
+    pub(in super::super) fn import_existing_shared(
+        &mut self,
+        fd: u32,
+        binding: ObjectBinding,
+        source_owner: OwnerBinding,
+        handles: &[Handle],
+    ) -> Result<(), SvcError> {
+        self.backing_import_gate().map_err(native)?;
+        if binding.holder() != self.subject() || binding.owner() != source_owner.subject() {
+            return Err(SvcError::Unauthorized);
+        }
+        if binding.authority_generation() != self.mapping_authority {
+            return Err(SvcError::Stale);
+        }
+        if binding.kind() != Kind::SharedMemory
+            || handles.is_empty()
+            || handles.len() > MAX_BACKING_PAGES
+            || binding.byte_len() != handles.len() as u64 * PAGE as u64
+        {
+            return Err(SvcError::Invalid);
+        }
+        if handles
+            .iter()
+            .any(|handle| handle.owner() != source_owner.frames())
+        {
+            return Err(SvcError::Unauthorized);
+        }
+        with_business_ledger(|ledger| {
+            let mut frames = [frame_for(ledger, handles[0]); MAX_BACKING_PAGES];
+            for (index, handle) in handles.iter().copied().enumerate() {
+                frames[index] = frame_for(ledger, handle);
+            }
+            // retain validates table/frame/owner generations under this same
+            // canonical borrow before any source record can authorize a PTE.
+            self.backings.import_shared_frames(
+                ledger,
+                fd,
+                binding,
+                source_owner.frames(),
+                &frames[..handles.len()],
+            )
+        })
+    }
+
+    /// Trusted trial bootstrap only. The loader has authenticated these exact
+    /// immutable package bytes before calling this on the unpublished owner.
+    /// This imports no file-service private state and exposes no open syscall.
+    pub(in super::super) fn import_trial_snapshot(
+        &mut self,
+        fd: u32,
+        object: Identity,
+        source_owner: Identity,
+        bytes: &'static [u8],
+        private_write: bool,
+    ) -> Result<(), BackingError> {
+        self.backing_import_gate()?;
+        let binding = ObjectBinding::file_snapshot(
+            object,
+            source_owner,
+            self.subject(),
+            self.mapping_authority,
+            bytes.len() as u64,
+            private_write,
+        )?;
+        self.backings.import_snapshot(fd, binding, bytes)
+    }
+
+    /// The bootstrap object is bounded and initially empty. The normal native
+    /// fault path allocates/zeros each shared frame exactly once on first use.
+    pub(in super::super) fn import_trial_shared(
+        &mut self,
+        fd: u32,
+        object: Identity,
+        pages: u64,
+        writable: bool,
+    ) -> Result<(), BackingError> {
+        self.backing_import_gate()?;
+        let length = pages
+            .checked_mul(PAGE as u64)
+            .ok_or(BackingError::Invalid)?;
+        let binding = ObjectBinding::shared_memory(
+            object,
+            self.subject(),
+            self.subject(),
+            self.mapping_authority,
+            length,
+            writable,
+        )?;
+        self.backings.import_shared(fd, binding)
+    }
+}

@@ -280,6 +280,13 @@ const _: () = assert!(core::mem::size_of::<ExecutorBindingV1>() <= BINDING_BYTES
 
 pub(super) fn verify_captured_role(frame: &ExceptionFrame, kind: u64) {
     if cpu::slot() == 0 && matches!(kind, 8 | 9) {
+        #[cfg(cyxia_business_task_services)]
+        if signed_business::tracked_entry_active(0) {
+            // This is a registered process entry, not a role turn. The shared
+            // SMP capture path next verifies its exact root/ASID, EL0 mode and
+            // one-shot tracked mailbox before returning to its original Context.
+            return;
+        }
         let captured = trapped_ttbr0();
         if captured == 0
             || frame.spsr & 0x1f != 0
@@ -3238,6 +3245,9 @@ pub(super) fn run(info: &BootInfo) -> ! {
     let (bbm_bytes, lock_ticket_bytes) = (0, 0);
     let kernel_metadata_bytes =
         core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES + lock_ticket_bytes;
+    #[cfg(cyxia_business_task_services)]
+    let kernel_metadata_bytes =
+        kernel_metadata_bytes + signed_business::OWNER_CONTEXT_METADATA_BYTES;
     #[cfg(cyxia_business_package)]
     let kernel_metadata_bytes = kernel_metadata_bytes
         + core::mem::size_of::<[DecisionTotals; 2]>()

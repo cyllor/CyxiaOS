@@ -232,6 +232,7 @@ fn authenticated_linux_dispatch_reaches_vm_and_single_thread_exit() {
                     length: 4096,
                     protection: Protection::ReadWrite,
                     fixed_noreplace: false,
+                    backing: crate::security::linux_vm::Backing::Anonymous,
                 },
             ),
             (

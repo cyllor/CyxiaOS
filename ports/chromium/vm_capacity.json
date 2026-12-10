@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "id": "CYX-PROCESS-VM-BOUNDED-CAPACITY-V1",
+  "status": "EXPERIMENTAL_BOUNDED_TRIAL",
+  "native_ready": false,
+  "browser_workload_capacity": "UNBOUND",
+  "sandbox_profile": "cyxiaos-arm64-small-va",
+  "hardware": {
+    "user_va_bits": 39,
+    "page_bytes": 4096,
+    "pool_pages": null
+  },
+  "implementation": {
+    "vm": {
+      "virtual_pages": 67108864,
+      "committed_pages": 16,
+      "page_table_pages": 123,
+      "metadata_bytes": 65536
+    },
+    "region_slots": 16,
+    "sparse_pages": 8,
+    "receipt_slots": 64,
+    "transition_pages": 8,
+    "backing_objects": 4,
+    "mapping_references": 32
+  },
+  "deployment": {
+    "revision": 1,
+    "vm": {
+      "virtual_pages": 67108864,
+      "committed_pages": 16,
+      "page_table_pages": 123,
+      "metadata_bytes": 65536
+    },
+    "region_slots": 16,
+    "sparse_pages": 8,
+    "receipt_slots": 64,
+    "completion_receipts": 16,
+    "transition_pages": 8,
+    "backing_objects": 4,
+    "mapping_references": 32,
+    "required_reservation_bytes": 274877906944
+  },
+  "actual_metadata_bytes": null,
+  "binding_policy": "The native owner supplies observed canonical-pool capacity and actual owner/continuation bytes, and intersects the finite configuration with its current grant. This bounded process-VM slice does not bind a full Chromium workload, physical supply guarantee or formal BrowserProfile."
+}

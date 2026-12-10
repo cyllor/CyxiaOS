@@ -34,6 +34,7 @@ BUSINESS = NATIVE.parent.with_suffix(".rs")
 FIXED = NATIVE.with_name("fixed_tables.rs")
 FILE_OWNER = NATIVE.with_name("file_owner.rs")
 TRAP = BUSINESS.with_name("signed_exec_trap.rs")
+RESIDENT = BUSINESS.with_name("signed_resident.rs")
 USER = ROOT / "crates/arch-aarch64/src/user.rs"
 TEMPLATE = Path(__file__).with_name("chromium_page_tables_harness.rs.in")
 OBSERVER = """
@@ -80,7 +81,7 @@ def digest(value):
 
 def input_hashes():
     files = [TABLES, WINDOW, WINDOW_PATH, MAINTENANCE, MAINTENANCE_ARCH, MAINTENANCE_ASM,
-             COPY_WINDOW, ALIASES, SMP, FIXED, FILE_OWNER, TRAP,
+             COPY_WINDOW, ALIASES, SMP, FIXED, FILE_OWNER, TRAP, RESIDENT,
              NATIVE, SERVICES, BUSINESS, TEMPLATE, Path(__file__),
              Path(__file__).with_name("test_chromium_native_vm.py"), ROOT / "Cargo.toml",
              ROOT / "Cargo.lock", ROOT / "rust-toolchain.toml",
@@ -92,10 +93,11 @@ def input_hashes():
     return {str(path.relative_to(ROOT)): digest(path.read_bytes()) for path in sorted(set(files))}
 
 
-def harness_source(module_path, fixed_path, window_path, alias_source=None):
+def harness_source(module_path, fixed_path, window_path, alias_source=None, business_source=None):
     native, business, services, window, aliases, smp, file_owner = (
         p.read_text() for p in (NATIVE, BUSINESS, SERVICES, WINDOW, ALIASES, SMP, FILE_OWNER))
     aliases = aliases if alias_source is None else alias_source
+    business = business if business_source is None else business_source
     trap, user = TRAP.read_text(), USER.read_text()
     page = re.search(r"#\[repr\(C, align\(4096\)\)\]\nstruct Page\(\[u64; 512\]\);", smp).group(0)
     replacements = {
@@ -129,11 +131,31 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None):
         "// ACTUAL_EXECUTION_ROUTINES": "\n".join([
             re.search(r"(?m)^static ACTIVE:.*;$", business).group(0),
             re.search(r"(?m)^static STOPPED_ROOTS:.*;$", business).group(0),
+            declaration(business, "TRACKED_CPUS"),
+            re.search(r"(?m)^static TRACKED_ACTIVE:.*;$", business).group(0),
+            re.search(r"(?m)^static TRACKED_STOPPED:.*;$", business).group(0),
             block(business, "struct Stopped {"),
             block(business, "pub(super) fn is_live_epoch("),
             block(business, "pub(crate) fn verify_captured_root("),
+            block(business, "fn consume_captured_root("),
+            block(business, "fn entry_mailboxes("),
+            block(business, "pub(in super::super) fn tracked_entry_active(").replace("pub(in super::super)", "pub(crate)"),
+            block(business, "pub(in super::super) fn verify_tracked_capture(").replace("pub(in super::super)", "pub(crate)"),
             block(business, "fn with_fixed_table_ledger<T>("),
             block(business, "fn enter("),
+            block(business, "fn enter_tracked("),
+        ]),
+        "// ACTUAL_OWNER_ENTER_STOP": "\n".join([
+            block(services, "pub(super) fn observe_owner_enter("),
+            block(services, "pub(super) fn observe_owner_stopped("),
+        ]),
+        "// ACTUAL_ENTRY_ROUTING": block(smp, "fn verify_business_trap(")
+            .replace("super::ExceptionFrame", "ExceptionFrame").replace("production::signed_business::", ""),
+        "// ACTUAL_ROLE_VERIFY": "\n".join([
+            declaration(RESIDENT.read_text(), "CAPTURED"),
+            declaration(RESIDENT.read_text(), "FATAL_ROLE_CONTEXT"),
+            block(RESIDENT.read_text(), "pub(super) fn verify_captured_role(")
+                .replace("signed_business::tracked_entry_active", "super::tracked_entry_active"),
         ]),
         "// ACTUAL_USER_CONTEXT": "\n".join([
             block(user, "pub struct Context {", True), block(user, "impl Context {"),
@@ -211,7 +233,7 @@ def build_dependencies(directory):
 
 def execute(directory, dependencies, table_source, filters=(), variant="actual", *,
             extra_source="", compile_only=False, fixed_source=None, alias_source=None,
-            window_path_source=None, production_extra_source=""):
+            window_path_source=None, production_extra_source="", business_source=None):
     directory.mkdir(parents=True, exist_ok=True)
     rustc, environment, libraries, metadata = dependencies
     module = directory / "actual_tables.rs"
@@ -222,7 +244,7 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     path_source = WINDOW_PATH.read_text() if window_path_source is None else window_path_source
     path_module = directory / "actual_window_path.rs"
     path_module.write_text(path_source + PATH_OBSERVER)
-    source = harness_source(module, fixed_module, path_module, alias_source)
+    source = harness_source(module, fixed_module, path_module, alias_source, business_source)
     if production_extra_source:
         # The template ends at the production module brace. Insert only a
         # compile-fail probe in that module; actual modules remain unchanged.
@@ -257,6 +279,13 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
             all_scopes - {"window_path", "fixed_retry_enter"},
         "production::actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias": {"aliases"},
         "production::actual_window_path_requires_all_control_aliases_readonly": {"aliases", "window_path"},
+        "production::registered_vm_cannot_fall_back_to_legacy_seal_cpu": all_scopes - {"window_path", "fixed_retry_enter"},
+        "production::actual_tracked_entry_observes_enter_and_validated_stop_in_order":
+            {"fixed_tables", "static_proofs", "fixed_retry_enter", "aliases"},
+        "production::actual_tracked_cpu0_entry_uses_registered_mailbox_and_stable_context":
+            {"fixed_tables", "static_proofs", "fixed_retry_enter", "aliases"},
+        "production::actual_tracked_entry_keeps_owner_running_when_stop_is_unproved":
+            {"fixed_tables", "static_proofs", "fixed_retry_enter", "aliases"},
         "production::control_boot_pages_derive_exact_layout_and_reject_bad_anchors": {"control"},
         "production::control_role_table_pages_geometry_and_bounds": {"control"},
         "production::control_seal_breaks_then_makes_all_aliases_with_two_invalidations": {"control", "aliases"},
@@ -278,9 +307,10 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
         set().union(*(scoped_tests[name] for name in selected)))
     alias_methods = "\n".join(block(ALIASES.read_text() if alias_source is None else alias_source, sig)
                               for sig in ("pub(crate) unsafe fn read(self)", "pub(crate) unsafe fn write(self,"))
-    business_routines = "\n".join(block(BUSINESS.read_text(), sig) for sig in (
+    business_routines = "\n".join(block(BUSINESS.read_text() if business_source is None else business_source, sig) for sig in (
         "struct Stopped {", "pub(super) fn is_live_epoch(",
-        "pub(crate) fn verify_captured_root(", "fn with_fixed_table_ledger<T>(", "fn enter("))
+        "pub(crate) fn verify_captured_root(", "fn with_fixed_table_ledger<T>(", "fn enter(",
+        "fn enter_tracked("))
     receipt = {
         "kind": "HOST_ACTUAL_FIXED_AND_DYNAMIC_TABLES_CANONICAL_LEDGER_BOUNDED_HARDWARE_SEAMS", "variant": variant,
         "guest_execution": False, "real_pte_tlb_execution": False, "window_asm_executed": False,
@@ -303,6 +333,8 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
         "actual_fixed_ledger_retry_and_enter_control_flow_executed": "fixed_retry_enter" in scopes,
         "ledger_gate_availability_and_scoped_static_borrow_are_seams": True,
         "timer_and_user_transition_are_counted_seams": True,
+        "group_owner_delegation_is_a_seam_with_actual_core_execution_set": True,
+        "business_entry_source_matches_current_tree": business_source is None or business_source == BUSINESS.read_text(),
         "captured_root_hardware_observation_is_a_seam": True,
         "actual_vector_capture_validation_and_stopped_result_extracted_verbatim": True,
         "actual_vector_capture_validation_executed": "fixed_retry_enter" in scopes,
@@ -366,9 +398,17 @@ class ChromiumPageTableTests(unittest.TestCase):
                      "actual_enter_busy_and_closed_leave_active_context_and_el0_untouched",
                      "actual_enter_rejects_wrong_missing_and_lost_vector_capture",
                      "actual_enter_rejects_unconsumed_stopped_root_before_user_entry",
+                     "actual_tracked_entry_observes_enter_and_validated_stop_in_order",
+                     "actual_tracked_entry_keeps_owner_running_when_stop_is_unproved",
+                     "actual_tracked_entry_migrates_seal_cpu2_to_cpu3_without_losing_history",
+                     "actual_tracked_cpu0_entry_uses_registered_mailbox_and_stable_context",
                      "failed_static_root_publication_releases_only_temporary_mapping_and_keeps_custody",
                      "actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias",
                      "actual_window_path_requires_all_control_aliases_readonly",
+                     "owner_frame_slot_is_independent_of_signed_subject_identity",
+                     "registered_vm_uses_bound_asid_and_live_cpu_instead_of_seal_cpu",
+                     "changed_registry_asid_generation_cannot_reuse_table_owner",
+                     "registered_vm_cannot_fall_back_to_legacy_seal_cpu",
                      "r7_normal_path_must_reject_rw_control_leaf",
                      "r7_normal_path_accepts_fully_ro_control_pages",
                      "actual_window_path_rejects_wrong_parent_links_and_physical_geometry",
@@ -466,7 +506,7 @@ class ChromiumPageTableTests(unittest.TestCase):
 
     def test_negative_control_missing_asid_retirement_is_detected(self):
         source = TABLES.read_text()
-        original = "invalidate_user_asid(OWNER_ASID);"
+        original = "invalidate_user_asid(self.space.asid);"
         self.assertGreater(source.count(original), 0)
         mutant = source.replace(original, "// negative: missing completed ASID invalidation")
         result = execute(self.folder / "negative-missing-asid", self.dependencies, mutant,
@@ -474,6 +514,52 @@ class ChromiumPageTableTests(unittest.TestCase):
         self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
         self.assertIn("ASID retirement must precede physical table reclaim", result.stdout + result.stderr)
         self.assertIn("0 passed; 1 failed", result.stdout)
+
+    def test_negative_control_registered_owner_cannot_use_seal_cpu_fallback(self):
+        source = FIXED.read_text()
+        original = "task_services::owner_context::registered_binding(self.binding.actor)?"
+        self.assertEqual(source.count(original), 1)
+        mutant = source.replace(original,
+            "None::<cyxia_kernel_core::security::memory::process_owner::OwnerBinding>")
+        result = execute(self.folder / "negative-legacy-seal-fallback", self.dependencies, TABLES.read_text(),
+            ("--exact", "production::registered_vm_cannot_fall_back_to_legacy_seal_cpu"),
+            "negative-legacy-seal-fallback", fixed_source=mutant)
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("0 passed; 1 failed", result.stdout)
+
+    def test_negative_control_actual_entry_requires_both_owner_hooks(self):
+        source = BUSINESS.read_text()
+        for name, original, replacement in (
+            ("missing-enter", "match group.observe_owner_enter(tables, context) {",
+             "match Ok::<(), SvcError>(()) {"),
+            ("missing-stop", "group\n            .observe_owner_stopped(context)",
+             "Ok::<(), SvcError>(())"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(source.count(original), 1)
+                result = execute(self.folder / ("negative-owner-" + name), self.dependencies, TABLES.read_text(),
+                    ("--exact", "production::actual_tracked_entry_observes_enter_and_validated_stop_in_order"),
+                    "negative-owner-" + name, business_source=source.replace(original, replacement))
+                self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+                self.assertIn("0 passed; 1 failed", result.stdout)
+
+    def test_negative_control_cpu0_requires_its_route_and_exact_captured_translation(self):
+        source = BUSINESS.read_text()
+        route = block(source, "pub(in super::super) fn tracked_entry_active(")
+        no_route = source.replace(route, route[:route.index("{") + 1] + " false }")
+        verify = block(source, "pub(in super::super) fn verify_tracked_capture(")
+        self.assertEqual(verify.count("consume_captured_root(active, stopped);"), 1)
+        assumed = verify.replace("consume_captured_root(active, stopped);",
+            "let assumed = active.swap(0, Ordering::AcqRel); stopped.store(assumed, Ordering::Release);")
+        for name, mutated, case in (
+            ("missing-cpu0-route", no_route, "actual_tracked_cpu0_entry_uses_registered_mailbox_and_stable_context"),
+            ("assumed-cpu0-root", source.replace(verify, assumed), "actual_tracked_entry_keeps_owner_running_when_stop_is_unproved"),
+        ):
+            with self.subTest(name=name):
+                result = execute(self.folder / ("negative-" + name), self.dependencies, TABLES.read_text(),
+                    ("--exact", "production::" + case), "negative-" + name, business_source=mutated)
+                self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+                self.assertIn("0 passed; 1 failed", result.stdout)
 
     def test_negative_control_pin_release_before_window_is_detected(self):
         source = TABLES.read_text()

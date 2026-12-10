@@ -131,6 +131,9 @@ impl Registration {
         #[cfg(feature = "v0303-asid-retire-selftest")]
         retirement::set_metadata(self.metadata.start.0);
         install_ledger(self.ledger);
+        // Registration already computed this inventory before any ordinary
+        // allocation. Publish the initial supply with the same ready marker.
+        super::ORDINARY_POOL_CAPACITY.store(u64::from(self.inventory.free), Ordering::Relaxed);
         publish_counts(
             u64::from(self.registered),
             u64::from(self.inventory.permanent),

@@ -1,0 +1,154 @@
+//! Actual native mailbox/registry code; hardware target and TLBI action seams.
+#![allow(dead_code)]
+extern crate self as cyxia_kernel_core;
+extern crate self as cyxia_driver_gicv2;
+// ACTUAL_TYPES
+#[derive(Debug, Clone, Copy)]
+pub enum PlatformError { Invalid }
+// ACTUAL_CPU_TARGETS
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Event { Enable(usize, u32), Send(usize, u8, u8), Invalidate(usize, u16) }
+static EVENTS: std::sync::Mutex<Vec<Event>> = std::sync::Mutex::new(Vec::new());
+static SEND_FAIL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+pub struct Gic;
+impl Gic {
+    pub fn discover_local_target(&self) -> Result<Option<u8>, PlatformError> {
+        Ok(Some([8, 2, 128, 32][native::cpu_slot()]))
+    }
+    pub fn enable(&self, irq: u32) -> Result<(), PlatformError> {
+        EVENTS.lock().unwrap().push(Event::Enable(native::cpu_slot(), irq)); Ok(())
+    }
+    pub fn send_sgi(&self, irq: u8, targets: u8) -> Result<(), PlatformError> {
+        EVENTS.lock().unwrap().push(Event::Send(native::cpu_slot(), irq, targets));
+        if SEND_FAIL.load(core::sync::atomic::Ordering::Relaxed) { Err(PlatformError::Invalid) } else { Ok(()) }
+    }
+}
+mod native {
+    use crate::control_plane::Identity;
+    use crate::security::Error as SvcError;
+    use crate::rpc::Error as Errno;
+    use core::ptr::{addr_of, addr_of_mut};
+    use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    const CLOSED: u64 = u64::MAX;
+    const BUSINESS_FAULT: u64 = 9;
+    static EPOCH: AtomicU64 = AtomicU64::new(0);
+    static PUBLISHED: AtomicU64 = AtomicU64::new(0);
+    static GIC: crate::Gic = crate::Gic;
+    mod cpu {
+        use super::*;
+        pub const MAX_CPUS: usize = 8;
+        pub static SLOT: AtomicUsize = AtomicUsize::new(0);
+        pub fn registered_slot() -> Option<usize> {
+            let slot = SLOT.load(Ordering::Relaxed);
+            (slot < MAX_CPUS).then_some(slot)
+        }
+    }
+    pub(super) fn cpu_slot() -> usize { cpu::SLOT.load(Ordering::Relaxed) }
+    #[derive(Clone, Copy)]
+    struct Space { actor: Identity, root: u64, asid: u8 }
+    impl Space { fn root(self) -> u64 { self.root } }
+    fn now_ns() -> u64 { 1 }
+    fn is_live_epoch(epoch: u64) -> bool { epoch != 0 && epoch != CLOSED && EPOCH.load(Ordering::Acquire) == epoch }
+    fn fatal(reason: u64) -> ! { panic!("native fail-stop: {reason}"); }
+    fn vm_tlb_gic() -> &'static crate::Gic { &GIC }
+    fn invalidate_local_user_asid(asid: u16) {
+        // This seam replaces only the local architectural instruction block.
+        // ACK must still be absent when that block is reached in real code.
+        let (request, ack) = task_services::tlb_requests::host_lane(asid, cpu_slot());
+        assert!(request != 0 && ack != request, "ACK cannot precede target CPU TLBI/DSB/ISB");
+        crate::EVENTS.lock().unwrap().push(crate::Event::Invalidate(cpu_slot(), asid));
+    }
+    mod task_services {
+        use super::*;
+        // ACTUAL_NATIVE_OWNER
+        // ACTUAL_NATIVE_TLB
+        #[test]
+        fn each_target_cpu_must_execute_its_own_keyed_invalidation() {
+            use owner_context::*;
+            use crate::frame_meta_v0199::Owner;
+            use crate::security::memory::process_owner::OwnerBinding;
+            let first = Space { actor: Identity { id: 0x1_0000_0008, generation: 9 }, root: 0x4000, asid: 8 };
+            let second = Space { actor: Identity { id: 900, generation: 11 }, root: 0x8000, asid: 20 };
+            let first_token = register(first, Owner { slot: 27, generation: 3 }, 17).unwrap();
+            let second_token = register(second, Owner { slot: 28, generation: 4 }, 17).unwrap();
+            let first_binding = binding(first).unwrap();
+            let second_binding = binding(second).unwrap();
+            tlb_requests::start(first_binding, 1, [0; 4]).unwrap();
+            assert_eq!(tlb_requests::completed(first_binding, 1, [0; 4]), Ok(0));
+            tlb_requests::finish(first_binding, 1).unwrap();
+            assert_eq!(tlb_requests::start(first_binding, 2, [17, 0, 0, 0]), Err(SvcError::Unauthorized),
+                "unpublished staging cannot invent prior execution");
+            for slot in 0..4 {
+                cpu::SLOT.store(slot, Ordering::Relaxed);
+                tlb_requests::register_cpu(&GIC, slot).unwrap();
+            }
+            cpu::SLOT.store(4, Ordering::Relaxed);
+            assert_eq!(tlb_requests::register_cpu(&GIC, 4), Err(SvcError::Unauthorized));
+            cpu::SLOT.store(0, Ordering::Relaxed);
+            PUBLISHED.store(17, Ordering::Release); EPOCH.store(17, Ordering::Release);
+            let foreground = activate(first_token).unwrap();
+            crate::EVENTS.lock().unwrap().clear();
+            let targets = [17, 0, 17, 0];
+            tlb_requests::start(first_binding, 4, targets).unwrap();
+            assert_eq!(crate::EVENTS.lock().unwrap().as_slice(), &[crate::Event::Send(0, 14, 128)],
+                "route through actual hardware target bits, never logical CPU bit positions");
+            assert_eq!(tlb_requests::completed(first_binding, 4, targets).unwrap(), 0,
+                "SGI send is not remote execution evidence");
+            assert_eq!(tlb_requests::finish(first_binding, 4), Err(SvcError::Busy));
+            tlb_requests::service_current();
+            assert_eq!(crate::EVENTS.lock().unwrap().last(), Some(&crate::Event::Invalidate(0, first.asid as u16)));
+            assert_eq!(tlb_requests::completed(first_binding, 4, targets).unwrap(), 1);
+            let after_local = crate::EVENTS.lock().unwrap().len();
+            tlb_requests::service_current();
+            assert_eq!(crate::EVENTS.lock().unwrap().len(), after_local, "duplicate delivery is idempotent");
+            cpu::SLOT.store(2, Ordering::Relaxed); PUBLISHED.store(18, Ordering::Release);
+            tlb_requests::service_current();
+            assert_eq!(crate::EVENTS.lock().unwrap().len(), after_local, "new CPU incarnation cannot ACK old generation");
+            PUBLISHED.store(17, Ordering::Release);
+            assert_eq!(current(), Err(SvcError::Unauthorized), "IRQ never activates VM custody");
+            tlb_requests::service_current();
+            assert_eq!(crate::EVENTS.lock().unwrap().last(), Some(&crate::Event::Invalidate(2, first.asid as u16)));
+            cpu::SLOT.store(0, Ordering::Relaxed);
+            assert_eq!(tlb_requests::completed(first_binding, 4, targets).unwrap(), 5);
+            assert_eq!(tlb_requests::completed(first_binding, 4, [17, 0, 18, 0]), Err(SvcError::Conflict));
+            tlb_requests::finish(first_binding, 4).unwrap();
+            assert_eq!(tlb_requests::start(first_binding, 4, targets), Err(SvcError::Stale), "completed key cannot be reused");
+            let changed = OwnerBinding::new(first.actor, first_binding.frames(), first.root,
+                u16::from(first.asid), first_binding.asid_generation() + 1).unwrap();
+            assert!(tlb_requests::start(changed, 5, targets).is_err(), "entire owner binding is immutable");
+
+            crate::SEND_FAIL.store(true, Ordering::Relaxed);
+            let remote = [0, 0, 0, 17];
+            assert_eq!(tlb_requests::start(first_binding, 5, remote), Err(SvcError::Busy));
+            assert_eq!(tlb_requests::completed(first_binding, 5, remote).unwrap(), 0);
+            assert_eq!(tlb_requests::start(first_binding, 6, remote), Err(SvcError::Busy), "failed send retains original custody");
+            assert_eq!(tlb_requests::start(first_binding, 5, [0, 17, 0, 0]), Err(SvcError::Conflict));
+            crate::SEND_FAIL.store(false, Ordering::Relaxed);
+            tlb_requests::start(first_binding, 5, remote).unwrap();
+            drop(foreground);
+            let second_foreground = activate(second_token).unwrap();
+            tlb_requests::start(second_binding, 5, remote).unwrap();
+            cpu::SLOT.store(3, Ordering::Relaxed);
+            tlb_requests::service_current();
+            cpu::SLOT.store(0, Ordering::Relaxed);
+            assert_eq!(tlb_requests::completed(second_binding, 5, remote).unwrap(), 8);
+            tlb_requests::finish(second_binding, 5).unwrap();
+            drop(second_foreground);
+            let foreground = activate(first_token).unwrap();
+            assert_eq!(tlb_requests::completed(first_binding, 5, remote).unwrap(), 8,
+                "separate owners may share the same target CPU without stealing ACKs");
+            tlb_requests::finish(first_binding, 5).unwrap();
+            tlb_requests::start(first_binding, 6, remote).unwrap();
+            assert_eq!(tlb_requests::completed(first_binding, 6, remote).unwrap(), 0, "prior ACK cannot authorize new fence");
+            assert_eq!(tlb_requests::finish(first_binding, 6), Err(SvcError::Busy), "withheld remote ACK retains custody");
+            cpu::SLOT.store(3, Ordering::Relaxed); tlb_requests::service_current();
+            cpu::SLOT.store(0, Ordering::Relaxed); tlb_requests::finish(first_binding, 6).unwrap();
+            let before = crate::EVENTS.lock().unwrap().len();
+            tlb_requests::start(first_binding, 7, [0; 4]).unwrap();
+            tlb_requests::service_current(); tlb_requests::finish(first_binding, 7).unwrap();
+            assert_eq!(crate::EVENTS.lock().unwrap().len(), before, "never executed address space has no invented CPU target");
+            drop(foreground);
+        }
+    }
+}

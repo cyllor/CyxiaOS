@@ -4,10 +4,12 @@
 //! Actual native unmap/retire and bounded Linux candidate methods execute.
 //! FrameMeta lifecycle, PTE formats, TLBI and window instructions are counted seams.
 #![allow(dead_code)]
+extern crate self as cyxia_kernel_core;
 
 mod control_plane {
     // ACTUAL_IDENTITY
 }
+mod frame_meta_v0199 { pub use crate::production::Owner; }
 mod security {
     // ACTUAL_SECURITY_ERROR
     // ACTUAL_LINUX_CORE
@@ -17,8 +19,11 @@ mod security {
         pub const PAGE_SIZE: u64 = 4096;
         pub mod virtual_ranges;
         pub mod vm_budget;
+        pub mod vm_capacity;
         pub mod browser_layout;
         pub mod transitions;
+        pub mod process_owner;
+        pub mod mapped_backing;
     }
 }
 mod rpc {
@@ -31,6 +36,12 @@ mod placement {
 }
 
 mod machine {
+    pub mod copy_window {
+        pub unsafe fn copy_out_and_check(physical: u64, _: crate::control_plane::Identity,
+            _: u8, input: &[u8]) -> Result<bool, crate::security::Error> {
+            crate::production::copy_backing_bytes(physical, input)
+        }
+    }
     pub mod table_window {
         use crate::security::Error;
         use core::marker::PhantomData;
@@ -65,9 +76,14 @@ mod production {
     use crate::security::linux_vm::{self, Permissions, Protection};
     use crate::security::memory::browser_layout::{BrowserLayout, Purpose};
     use crate::security::memory::vm_budget::{Limits as VmLimits, Usage as VmUsage, VmBudget};
+    use crate::security::memory::vm_capacity::{BoundVmCapacity, DeploymentProfile, HardwareCapabilities, ImplementationLimits};
     use crate::security::memory::transitions::{TransitionKey, TransitionPage, TransitionRequest};
+    use crate::security::memory::process_owner::{ExecutionSet, OwnerBinding};
+    use crate::security::memory::mapped_backing::{Kind as BackingKind, MappingLease};
     use std::sync::atomic::{AtomicU64, Ordering};
     // ACTUAL_LINUX_OWNER
+    // ACTUAL_PROTECT_OWNER
+    // ACTUAL_BACKING_OWNER
     use super::security::memory::virtual_ranges::{SparsePages, VirtualReservation, first_fit};
     use super::{placement, rpc::Error as Errno, security::Error as SvcError};
     use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, marker::PhantomData, ptr::addr_of};
@@ -153,6 +169,7 @@ mod production {
                 })
             }
             pub(super) fn prune_empty(&mut self, _ledger: &mut Ledger<'_>, _budget: &mut TableBudget<2>, retained: &[u64]) -> Result<(), SvcError> {
+                EFFECTS.with(|effects| effects.borrow_mut().prunes += 1);
                 self.paths.retain(|path| retained.iter().any(|page| (self.region.page_address(*page).unwrap() >> 21) == *path)
                     || LEAVES.with(|leaves| leaves.borrow().iter().any(|(page, value)| **value != 0 && (self.region.page_address(*page).unwrap() >> 21) == *path)));
                 Ok(())
@@ -191,8 +208,12 @@ mod production {
         ledger_error_once: Option<SvcError>,
         commit_error: Option<SvcError>,
         path_error: Option<SvcError>,
+        backing_copy_error_once: Option<SvcError>,
         metadata_error: Option<Errno>,
         busy_after_tlbi: bool,
+        now_ns: u64,
+        clock_after_tlbi: Option<u64>,
+        prunes: usize,
         reclaimed: Vec<Handle>,
         paths: Vec<(u64, u64, usize, usize)>,
         timeline: Vec<&'static str>,
@@ -211,6 +232,7 @@ mod production {
         reserved: Vec<Handle>,
         retained: Vec<Handle>,
         pins: Vec<Handle>,
+        shares: Vec<Handle>,
         lifetime: PhantomData<&'a mut ()>,
     }
     impl Ledger<'_> {
@@ -221,11 +243,16 @@ mod production {
                 reserved: Vec::new(),
                 retained: Vec::new(),
                 pins: Vec::new(),
+                shares: Vec::new(),
                 lifetime: PhantomData,
             }
         }
         fn address(&self, handle: Handle) -> u64 {
             FRAME_BASE + u64::from(handle.index) * PAGE as u64
+        }
+        fn check_unreferenced(&mut self, handle: Handle) -> Result<(), SvcError> {
+            if self.retained.contains(&handle) || self.pins.contains(&handle)
+                || self.shares.contains(&handle) { Err(SvcError::Busy) } else { Ok(()) }
         }
         fn reserve_batch_after<const N: usize>(
             &mut self,
@@ -258,7 +285,12 @@ mod production {
         fn release_ref(&mut self, handle: Handle, reference: Reference,
             access: impl FnOnce(u64) -> Result<(), SvcError>) -> Result<(), SvcError> {
             access(self.address(handle))?;
-            let list = if reference == Reference::Mapping { &mut self.retained } else { &mut self.pins };
+            let list = match reference {
+                Reference::Mapping => &mut self.retained,
+                Reference::Pin => &mut self.pins,
+                Reference::Share => &mut self.shares,
+                _ => panic!("unexpected seam reference"),
+            };
             let index = list.iter().position(|entry| *entry == handle).ok_or(SvcError::Conflict)?;
             list.remove(index);
             Ok(())
@@ -272,6 +304,7 @@ mod production {
             publish(self.address(handle))?;
             if reference == Reference::Mapping { self.retained.push(handle); }
             else if reference == Reference::Pin { self.pins.push(handle); }
+            else if reference == Reference::Share { self.shares.push(handle); }
             else { panic!("unexpected seam reference"); }
             Ok(())
         }
@@ -283,32 +316,99 @@ mod production {
         static LEDGER: RefCell<Ledger<'static>> = RefCell::new(Ledger::fresh());
         static LEAVES: RefCell<BTreeMap<u64, Box<u64>>> = RefCell::new(BTreeMap::new());
         static ALIASES: RefCell<Box<[u64; SEAM_FRAMES]>> = RefCell::new(Box::new([0; SEAM_FRAMES]));
+        static OWNER_CONTEXT: RefCell<Option<(OwnerBinding, usize, u64)>> = const { RefCell::new(None) };
+        static FRAME_BYTES: RefCell<Box<[[u8; PAGE]; SEAM_FRAMES]>> = RefCell::new(Box::new([[0; PAGE]; SEAM_FRAMES]));
     }
     const GROUP_CPU: usize = 2;
-    const OWNER_ASID: u16 = 42;
+    const OWNER_ASID: u8 = 42;
+    mod owner_context {
+        use super::*;
+        pub(super) fn authorize(holder: Identity) -> Result<(OwnerBinding, usize, u64), SvcError> {
+            OWNER_CONTEXT.with(|c| c.borrow().filter(|(b, _, _)| b.subject() == holder).ok_or(SvcError::Unauthorized))
+        }
+    }
+    // The real atomic mailbox/SGI module has a separate source-executed suite.
+    // This transport seam delivers only when its selected CPU actually polls;
+    // it never turns a broadcast into acknowledgements from absent CPUs.
+    mod tlb_requests {
+        use super::*;
+        #[derive(Clone, Copy)]
+        struct Request { binding: OwnerBinding, fence: u64, generations: [u64; 4], ack: u64 }
+        thread_local! { static REQUEST: RefCell<Option<Request>> = const { RefCell::new(None) }; }
+        pub(super) fn reset() { REQUEST.with(|r| *r.borrow_mut() = None); }
+        pub(super) fn start(binding: OwnerBinding, fence: u64, generations: [u64; 4]) -> Result<(), SvcError> {
+            if owner_context::authorize(binding.subject())?.0 != binding { return Err(SvcError::Stale); }
+            REQUEST.with(|r| {
+                let mut request = r.borrow_mut();
+                if let Some(old) = *request {
+                    if old.binding != binding || old.fence != fence || old.generations != generations {
+                        return Err(SvcError::Busy);
+                    }
+                } else { *request = Some(Request { binding, fence, generations, ack: 0 }); }
+                Ok(())
+            })
+        }
+        pub(super) fn service_current() {
+            let Some((_, cpu, generation)) = OWNER_CONTEXT.with(|c| *c.borrow()) else { return; };
+            REQUEST.with(|r| {
+                let mut request = r.borrow_mut();
+                if let Some(request) = request.as_mut() {
+                    if request.generations[cpu] == generation && generation != 0 && request.ack & (1 << cpu) == 0 {
+                        invalidate_user_asid(request.binding.asid() as u8);
+                        request.ack |= 1 << cpu;
+                    }
+                }
+            });
+        }
+        pub(super) fn completed(binding: OwnerBinding, fence: u64, generations: [u64; 4]) -> Result<u64, SvcError> {
+            REQUEST.with(|r| r.borrow().filter(|q| q.binding == binding && q.fence == fence && q.generations == generations)
+                .map(|q| q.ack).ok_or(SvcError::Stale))
+        }
+        pub(super) fn finish(binding: OwnerBinding, fence: u64) -> Result<(), SvcError> {
+            REQUEST.with(|r| {
+                let mut current = r.borrow_mut();
+                let request = current.as_ref().ok_or(SvcError::Stale)?;
+                if request.binding != binding || request.fence != fence { return Err(SvcError::Stale); }
+                let mask = request.generations.iter().enumerate().fold(0, |m, (i, g)| m | if *g == 0 { 0 } else { 1 << i });
+                if request.ack != mask { return Err(SvcError::Busy); }
+                *current = None; Ok(())
+            })
+        }
+    }
     static V020_TASK_VM_TRANSITION_GENERATION: AtomicU64 = AtomicU64::new(0);
     fn with_transitions<T>(f: impl FnOnce(&mut TransitionPage) -> Result<T, SvcError>) -> Result<T, SvcError> {
         TRANSITIONS.with(|transitions| f(&mut transitions.borrow_mut()))
     }
-    fn try_metadata<T>(holder: Identity, _deadline_ns: u64, f: impl FnOnce() -> Result<T, Errno>) -> Result<T, Errno> {
+    fn now_ns() -> u64 { EFFECTS.with(|effects| effects.borrow().now_ns) }
+    fn try_metadata<T>(holder: Identity, deadline_ns: u64, f: impl FnOnce() -> Result<T, Errno>) -> Result<T, Errno> {
         if holder != SPACE.actor { return Err(Errno::Auth); }
         if let Some(error) = EFFECTS.with(|effects| effects.borrow().metadata_error) { return Err(error); }
+        if now_ns() >= deadline_ns { return Err(Errno::Again); }
         f()
     }
     fn publish_breaks() { EFFECTS.with(|e| e.borrow_mut().timeline.push("break-barrier")); }
-    fn invalidate_user_asid(_asid: u16) {
+    fn invalidate_user_asid(_asid: u8) {
         EFFECTS.with(|e| { let mut e = e.borrow_mut(); e.timeline.push("tlbi");
             if e.busy_after_tlbi { e.ledger_error_once = Some(SvcError::Busy); e.busy_after_tlbi = false; }
+            if let Some(now) = e.clock_after_tlbi.take() { e.now_ns = now; }
         });
     }
     fn poll_later() { panic!("unexpected retirement retry in deterministic host seam"); }
     fn reclaim(ledger: &mut Ledger<'_>, frame: Frame) -> Result<(), SvcError> {
-        assert!(!ledger.retained.contains(&frame.handle) && !ledger.pins.contains(&frame.handle));
+        if ledger.retained.contains(&frame.handle) || ledger.pins.contains(&frame.handle)
+            || ledger.shares.contains(&frame.handle) { return Err(SvcError::Busy); }
         ledger.reserved.retain(|handle| *handle != frame.handle);
         EFFECTS.with(|e| { let mut e = e.borrow_mut();
             assert!(!e.reclaimed.contains(&frame.handle)); e.reclaimed.push(frame.handle); e.timeline.push("reclaim");
         });
         Ok(())
+    }
+    pub(super) fn copy_backing_bytes(physical: u64, input: &[u8]) -> Result<bool, SvcError> {
+        if let Some(error) = EFFECTS.with(|e| e.borrow_mut().backing_copy_error_once.take()) { return Err(error); }
+        let index = usize::try_from((physical - FRAME_BASE) / PAGE as u64).map_err(|_| SvcError::Invalid)?;
+        if index >= SEAM_FRAMES || input.len() > PAGE { return Err(SvcError::Invalid); }
+        FRAME_BYTES.with(|bytes| bytes.borrow_mut()[index][..input.len()].copy_from_slice(input));
+        Ok(true)
     }
     struct PhysAddr(u64);
     mod mmu {
@@ -327,13 +427,18 @@ mod production {
         }
         LEDGER.with(|ledger| access(&mut ledger.borrow_mut()))
     }
-    fn admit_vm(epoch: u64, deadline: Option<u64>) -> Result<(), SvcError> {
+    fn admit_vm(holder: Identity, deadline: Option<u64>) -> Result<(), SvcError> {
+        owner_context::authorize(holder)?;
         EFFECTS.with(|effects| {
             let mut effects = effects.borrow_mut();
-            effects.admissions.push((epoch, deadline));
+            effects.admissions.push((holder.generation, deadline));
             effects.timeline.push("admit");
             effects.admission_error.map_or(Ok(()), Err)
         })
+    }
+    fn revalidate_vm_make(holder: Identity) -> Result<(), SvcError> {
+        owner_context::authorize(holder)?;
+        EFFECTS.with(|effects| effects.borrow().admission_error.map_or(Ok(()), Err))
     }
     mod recovery {
         pub(super) fn audit_degraded() -> bool {
@@ -388,7 +493,8 @@ mod production {
                 .wrapping_add((relative / PAGE as u64) as usize)
         }))
     }
-    fn publish_leaf(entry: &mut Entry<'_>, mapping: Mapping) -> Result<(), SvcError> {
+    fn publish_leaf(entry: &mut Entry<'_>, mapping: Mapping, asid: u8) -> Result<(), SvcError> {
+        assert_eq!(asid, OWNER_ASID);
         // Opaque nonzero marker only: deliberately not an AArch64 descriptor.
         // The boxes remain allocated and each test owns its thread-local seam.
         entry.compare_replace(0, mmu::encode_user_leaf(PhysAddr(mapping.frame.address), mapping.write, false).unwrap())?;
@@ -418,15 +524,22 @@ mod production {
         fn vm() -> Vm { vm_with_geometry(placement::AnonymousGeometry::Legacy2MiB) }
         fn vm_with_geometry(geometry: placement::AnonymousGeometry) -> Vm {
             EFFECTS.with(|effects| *effects.borrow_mut() = Effects::default());
+            tlb_requests::reset();
             TRANSITIONS.with(|transitions| *transitions.borrow_mut() = TransitionPage::new());
             V020_TASK_VM_TRANSITION_GENERATION.store(0, Ordering::Relaxed);
             LEDGER.with(|ledger| *ledger.borrow_mut() = Ledger::fresh());
             LEAVES.with(|leaves| leaves.borrow_mut().clear());
             ALIASES.with(|aliases| aliases.borrow_mut().fill(0));
+            FRAME_BYTES.with(|bytes| bytes.borrow_mut().fill([0; PAGE]));
             let owner = Owner {
                 slot: 9,
                 generation: 7,
             };
+            let owner_binding = OwnerBinding::new(SPACE.actor, owner, 0x4800_0000, u16::from(OWNER_ASID), 11).unwrap();
+            let mut execution = ExecutionSet::new(owner_binding).unwrap();
+            execution.enter(owner_binding, 2, 7).unwrap();
+            execution.stopped(owner_binding, 2, 7).unwrap();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((owner_binding, 2, 7)));
             let mut owned = [None; MAX_PAGES];
             for (n, frame) in owned.iter_mut().take(2).enumerate() {
                 *frame = Some(Frame {
@@ -440,6 +553,14 @@ mod production {
                 });
             }
             let region = placement::AnonymousRegion::new(geometry, 64 << 30).unwrap();
+            let profile = DeploymentProfile::bounded_trial_v1();
+            let capacity = BoundVmCapacity::bind(HardwareCapabilities {
+                user_va_bits: 39, page_bytes: PAGE as u64, pool_pages: 256,
+            }, ImplementationLimits {
+                vm: profile.vm, region_slots: REGION_SLOTS as u16, sparse_pages: MAX_PAGES as u16,
+                receipt_slots: RECEIPTS as u16, transition_pages: MAX_PAGES as u16,
+                backing_objects: 4, mapping_references: 32,
+            }, profile, core::mem::size_of::<Vm>() as u64).unwrap();
             Vm {
                 base: 64 << 30,
                 region,
@@ -449,7 +570,11 @@ mod production {
                     committed_pages: (MAX_PAGES + 2) as u64, page_table_pages: 123,
                     metadata_bytes: VM_METADATA_LIMIT_BYTES,
                 }).unwrap(),
+                capacity,
                 owner,
+                owner_binding,
+                execution,
+                fence_sequence: 0,
                 tables: tables::Tables { region, paths: BTreeSet::new() },
                 quota: MAX_PAGES,
                 page_count: 2,
@@ -457,10 +582,19 @@ mod production {
                 owned_mapped: false,
                 regions: [None; REGION_SLOTS],
                 permissions: [None; REGION_SLOTS],
+                backings: backing::NativeBackings::new(),
+                backing_leases: [None; REGION_SLOTS],
+                mapping_authority: 31,
+                next_backing_object: 1,
                 states: SparsePages::new(),
                 receipts: [None; RECEIPTS],
                 used: 0,
                 pending_unmap: None,
+                pending_protect: None,
+                retiring: false,
+                retirement_key: None,
+                retirement_invalidated: false,
+                retired: false,
             }
         }
         fn reserve_operation(hint: u64) -> Operation {
@@ -1137,7 +1271,134 @@ mod production {
             no_reservation(&v);
         }
         fn linux_mmap(hint: u64, pages: u64, protection: Protection, fixed_noreplace: bool) -> linux_vm::Call {
-            linux_vm::Call::Mmap { hint, length: pages * PAGE as u64, protection, fixed_noreplace }
+            linux_vm::Call::Mmap { hint, length: pages * PAGE as u64, protection, fixed_noreplace, backing: linux_vm::Backing::Anonymous }
+        }
+
+        #[test]
+        fn linux_committed_permissions_use_bbm_and_preserve_backing_through_none() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            let original = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+            let commits = EFFECTS.with(|e| e.borrow().commits.len());
+            for (id, protection) in [(2, Protection::Read), (3, Protection::None), (4, Protection::ReadWrite)] {
+                let call = linux_vm::Call::Mprotect { address, length: PAGE as u64, protection };
+                assert_eq!(complete(v.linux_vm(SPACE, 123, id, call)), 0,
+                    "committed mprotect must complete through native permission BBM");
+                assert_eq!(v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle, original,
+                    "PROT_NONE and permission restoration must retain the original backing");
+                let leaf = v.tables.read_leaf(0).unwrap();
+                assert_eq!(leaf != 0, protection.readable());
+                if protection.readable() { assert_eq!(leaf & 2 != 0, protection.writable()); }
+                assert_eq!(v.usage().unwrap().committed_pages, 3);
+                v.validate_leaves().unwrap();
+            }
+            EFFECTS.with(|e| {
+                let e = e.borrow();
+                assert_eq!(e.commits.len(), commits, "permission changes must not replace data");
+                assert!(e.reclaimed.is_empty());
+                assert!(e.timeline.windows(2).any(|w| w == ["break-barrier", "tlbi"]));
+            });
+            finish_unmap(&mut v, 5, linux_vm::Call::Munmap { address, length: PAGE as u64 });
+            assert_eq!(EFFECTS.with(|e| e.borrow().reclaimed.len()), 1);
+        }
+
+        #[test]
+        fn linux_permission_pending_keeps_key_pins_and_blocks_other_work() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            let call = linux_vm::Call::Mprotect { address, length: PAGE as u64, protection: Protection::Read };
+            EFFECTS.with(|e| e.borrow_mut().busy_after_tlbi = true);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
+            LEDGER.with(|l| { let l = l.borrow(); assert_eq!(l.pins.len(), 1); assert_eq!(l.retained.len(), 1); });
+            assert_eq!(v.linux_vm(SPACE, 123, 3, call), Err(linux_vm::Error::Again));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, linux_vm::Call::Munmap { address, length: PAGE as u64 }),
+                Err(linux_vm::Error::Invalid));
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            LEDGER.with(|l| { let l = l.borrow(); assert!(l.pins.is_empty()); assert_eq!(l.retained.len(), 1); });
+            assert_eq!(v.tables.read_leaf(0).unwrap() & 2, 0);
+            let publications = EFFECTS.with(|e| e.borrow().publications);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            assert_eq!(EFFECTS.with(|e| e.borrow().publications), publications);
+        }
+
+        #[test]
+        fn migrated_cpu_history_requires_exact_ack_before_permission_or_retirement_completion() {
+            let mut v = vm();
+            let binding = v.owner_binding;
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            v.observe_enter(0, 7).unwrap();
+            v.observe_stopped(0, 7).unwrap();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            let protect = linux_vm::Call::Mprotect { address, length: PAGE as u64, protection: Protection::Read };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, protect), Ok(linux::Outcome::Pending));
+            assert_eq!(v.execution.pending_mask(), 1);
+            assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
+            assert!(EFFECTS.with(|e| e.borrow().reclaimed.is_empty()));
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 3, 7)));
+            assert_eq!(v.observe_enter(3, 7), Err(SvcError::Busy));
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 8)));
+            assert_eq!(v.advance_protect(), Err(Errno::Again));
+            assert_eq!(v.execution.pending_mask(), 1);
+            LEDGER.with(|l| assert_eq!(l.borrow().pins.len(), 1));
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            v.advance_protect().unwrap();
+            assert_ne!(v.tables.read_leaf(0).unwrap(), 0);
+            assert_eq!(v.tables.read_leaf(0).unwrap() & 2, 0);
+            assert_eq!(v.execution.seen_mask(), (1 << 0) | (1 << 2));
+            assert_eq!(v.try_retire(), Err(Errno::Again));
+            assert_eq!(v.execution.pending_mask(), 1 << 2);
+            assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
+            LEDGER.with(|l| { let l = l.borrow(); assert_eq!(l.pins.len(), 1); assert_eq!(l.retained.len(), 1); });
+            assert!(EFFECTS.with(|e| e.borrow().reclaimed.is_empty()));
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 2, 7)));
+            v.try_retire().unwrap();
+            assert!(v.retired && v.states.iter().next().is_none() && v.tables.paths.is_empty());
+            LEDGER.with(|l| { let l = l.borrow(); assert!(l.pins.is_empty() && l.retained.is_empty()); });
+        }
+
+        #[test]
+        fn final_make_admission_refusal_stays_invalid_and_replays_the_refusal() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            let call = linux_vm::Call::Mprotect { address, length: PAGE as u64, protection: Protection::Read };
+            EFFECTS.with(|e| e.borrow_mut().busy_after_tlbi = true);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            EFFECTS.with(|e| e.borrow_mut().admission_error = Some(SvcError::Unauthorized));
+            let publications = EFFECTS.with(|e| e.borrow().publications);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Err(linux_vm::Error::Access));
+            assert!(v.pending_protect.is_none());
+            assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
+            assert_eq!(v.permissions[0].as_ref().unwrap().at(0), Some(Protection::None));
+            assert_eq!(v.usage().unwrap().committed_pages, 3);
+            LEDGER.with(|l| { let l = l.borrow(); assert!(l.pins.is_empty()); assert_eq!(l.retained.len(), 1); });
+            EFFECTS.with(|e| e.borrow_mut().admission_error = None);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Err(linux_vm::Error::Access));
+            assert_eq!(EFFECTS.with(|e| e.borrow().publications), publications);
+            v.try_retire().unwrap();
+            assert!(v.retired);
+        }
+
+        #[test]
+        fn maximum_user_receipt_id_cannot_exhaust_internal_retirement_fence() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, u64::MAX,
+                linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            v.try_retire().unwrap();
+            assert!(v.retired);
+            assert_eq!(v.fence_sequence, 1);
+            assert_eq!(v.active_pages(), 0);
+            LEDGER.with(|l| { let l = l.borrow(); assert!(l.pins.is_empty() && l.retained.is_empty()); });
         }
         fn current_fault(vm: &Vm, address: u64, write: bool) -> user::Context {
             user::Context {
@@ -1148,6 +1409,225 @@ mod production {
         fn complete(result: Result<linux::Outcome, linux_vm::Error>) -> u64 {
             let linux::Outcome::Complete(value) = result.unwrap() else { panic!("unexpected pending call") };
             value
+        }
+
+        // Only drain the new data-progress boundary, never arbitrary Busy.
+        // Each Pending must remove exactly one row, retain the same owner/key,
+        // and leave the original VA reservation and fence unpublished.
+        fn finish_unmap(v: &mut Vm, id: u64, call: linux_vm::Call) -> u64 {
+            assert!(matches!(call, linux_vm::Call::Munmap { .. }));
+            let owner = v.owner_binding;
+            let targets = v.execution.generations();
+            let mut fence = None;
+            for _ in 0..=MAX_PAGES {
+                let before = v.states.len();
+                let active = v.active_pages();
+                let receipts = v.used;
+                match v.linux_vm(SPACE, 123, id, call).unwrap() {
+                    linux::Outcome::Complete(value) => return value,
+                    linux::Outcome::Pending => {
+                        assert_eq!(before - v.states.len(), 1,
+                            "unmap Pending must finish one data row, not spin or drain a batch");
+                        let pending = v.pending_unmap.unwrap();
+                        assert_eq!(pending.receipt.id, id);
+                        assert!(pending.receipt.operation == Operation::Linux(call));
+                        assert_eq!(*fence.get_or_insert(pending.fence), pending.fence);
+                        assert_eq!(v.execution.frozen_request(), Some(pending.fence));
+                        assert_eq!(v.execution.generations(), targets);
+                        assert_eq!(v.owner_binding, owner);
+                        assert!(!pending.data_retired);
+                        assert_eq!(v.active_pages(), active, "Pending published the VA hole");
+                        assert_eq!(v.used, receipts, "Pending published a completion receipt");
+                        LEDGER.with(|ledger| assert!(ledger.try_borrow_mut().is_ok()));
+                        TRANSITIONS.with(|transitions| assert!(transitions.try_borrow_mut().is_ok()));
+                    }
+                }
+            }
+            panic!("unmap exceeded its finite sparse-row continuation bound");
+        }
+
+        #[test]
+        fn linux_unmap_one_data_page_per_turn_keeps_fence_hole_and_exact_replay() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 2, Protection::ReadWrite, false)));
+            for offset in [0, PAGE as u64] {
+                assert!(v.fault(SPACE, &current_fault(&v, address + offset, true)));
+            }
+            let binding = v.owner_binding;
+            let targets = v.execution.generations();
+            let first_request = v.unmap_request(0, &v.regions[0].unwrap(), 0).unwrap().unwrap();
+            let call = linux_vm::Call::Munmap { address, length: 2 * PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending),
+                "first data cleanup must yield before pruning or completion");
+            assert_eq!(v.states.len(), 1, "one dispatch must not clean a second data page");
+            let pending = v.pending_unmap.unwrap();
+            assert!(v.states.get(0, 0).is_none());
+            assert_eq!(pending.receipt.id, 2);
+            assert!(!pending.data_retired);
+            assert_eq!((v.active_pages(), v.used), (2, 1));
+            assert_eq!(v.execution.frozen_request(), Some(pending.fence));
+            assert_eq!(v.execution.generations(), targets);
+            EFFECTS.with(|e| { let e = e.borrow(); assert_eq!(e.reclaimed.len(), 1); assert_eq!(e.prunes, 0); });
+            LEDGER.with(|l| { let l = l.borrow(); assert_eq!(l.retained.len(), 1); assert_eq!(l.pins.len(), 1); });
+            TRANSITIONS.with(|t| assert_eq!(t.borrow_mut().verify_invalid(
+                pending.tickets[0].unwrap(), first_request, 0), Err(SvcError::Stale),
+                "removed data row must have finished its exact transition"));
+            LEDGER.with(|l| assert!(l.try_borrow_mut().is_ok()));
+            TRANSITIONS.with(|t| assert!(t.try_borrow_mut().is_ok()));
+            assert_eq!(v.linux_vm(SPACE, 123, 3, linux_mmap(0, 1, Protection::None, false)),
+                       Err(linux_vm::Error::Again));
+            assert_eq!(v.linux_vm(SPACE, 123, 2,
+                linux_vm::Call::Munmap { address, length: PAGE as u64 }), Err(linux_vm::Error::Invalid));
+            assert_eq!(v.states.len(), 1);
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((binding, 0, 7)));
+            assert_eq!(v.observe_enter(0, 7), Err(SvcError::Busy));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending),
+                "last data page must yield before prune and finalize");
+            assert!(v.states.is_empty());
+            assert_eq!(v.pending_unmap.unwrap().fence, pending.fence);
+            assert_eq!(v.owner_binding, binding);
+            assert_eq!(v.execution.generations(), targets);
+            assert_eq!(v.execution.frozen_request(), Some(pending.fence));
+            assert_eq!((v.active_pages(), v.used), (2, 1));
+            EFFECTS.with(|e| { let e = e.borrow(); assert_eq!(e.reclaimed.len(), 2); assert_eq!(e.prunes, 0); });
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            assert!(v.pending_unmap.is_none());
+            assert_eq!(v.execution.frozen_request(), None);
+            assert_eq!((v.active_pages(), v.used), (0, 2));
+            EFFECTS.with(|e| { let e = e.borrow(); assert_eq!(e.reclaimed.len(), 2); assert_eq!(e.prunes, 1); });
+            let effects = EFFECTS.with(|e| e.borrow().timeline.clone());
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            assert_eq!(EFFECTS.with(|e| e.borrow().timeline.clone()), effects);
+            complete(v.linux_vm(SPACE, 123, 3, linux_mmap(address, 1, Protection::ReadWrite, true)));
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            assert_eq!(v.active_pages(), 1, "old completion removed a later VA reuse");
+        }
+
+        #[test]
+        fn linux_unmap_expired_deadline_has_no_new_effects_and_fresh_resume_progresses() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 2, Protection::ReadWrite, false)));
+            for offset in [0, PAGE as u64] {
+                assert!(v.fault(SPACE, &current_fault(&v, address + offset, true)));
+            }
+            let call = linux_vm::Call::Munmap { address, length: 2 * PAGE as u64 };
+            EFFECTS.with(|e| e.borrow_mut().now_ns = 123);
+            let effects = EFFECTS.with(|e| e.borrow().timeline.clone());
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Err(linux_vm::Error::Again));
+            assert!(v.pending_unmap.is_none());
+            assert_eq!((v.states.len(), v.used, v.fence_sequence), (2, 1, 0));
+            assert_eq!(EFFECTS.with(|e| e.borrow().timeline.clone()), effects);
+            EFFECTS.with(|e| e.borrow_mut().now_ns = 0);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            let pending = v.pending_unmap.unwrap();
+            let effects = EFFECTS.with(|e| e.borrow().timeline.clone());
+            EFFECTS.with(|e| e.borrow_mut().now_ns = 123);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.states.len(), 1, "expired continuation performed another data effect");
+            assert_eq!(v.advance_unmap(None), Err(Errno::Again));
+            assert_eq!(v.pending_unmap.unwrap().fence, pending.fence);
+            assert_eq!(v.execution.frozen_request(), Some(pending.fence));
+            assert_eq!((v.active_pages(), v.used), (2, 1));
+            assert_eq!(EFFECTS.with(|e| e.borrow().timeline.clone()), effects);
+            assert_eq!(v.linux_vm(SPACE, 200, 2, call), Ok(linux::Outcome::Pending));
+            assert!(v.states.is_empty());
+            assert_eq!(complete(v.linux_vm(SPACE, 200, 2, call)), 0);
+            assert!(v.pending_unmap.is_none());
+            assert_eq!(v.active_pages(), 0);
+        }
+
+        #[test]
+        fn linux_unmap_deadline_expiring_during_ack_keeps_data_custody() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            EFFECTS.with(|e| e.borrow_mut().clock_after_tlbi = Some(123));
+            let call = linux_vm::Call::Munmap { address, length: PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.states.get(0, 0).unwrap().cleanup_stage, 0);
+            LEDGER.with(|l| { let l = l.borrow(); assert_eq!(l.retained.len(), 1); assert_eq!(l.pins.len(), 1); });
+            EFFECTS.with(|e| { let e = e.borrow(); assert!(e.reclaimed.is_empty()); assert_eq!(e.prunes, 0); });
+            assert_eq!(v.linux_vm(SPACE, 200, 2, call), Ok(linux::Outcome::Pending));
+            assert!(v.states.is_empty());
+            assert_eq!(complete(v.linux_vm(SPACE, 200, 2, call)), 0);
+        }
+
+        #[test]
+        fn linux_unmap_partial_release_busy_retries_without_double_release() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            let frame = v.states.get(0, 0).unwrap().mapping.unwrap().frame.handle;
+            with_business_ledger(|l| l.retain(frame, Reference::Share, |_| Ok(()))).unwrap();
+            let call = linux_vm::Call::Munmap { address, length: PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.states.get(0, 0).unwrap().cleanup_stage, 2);
+            LEDGER.with(|l| { let l = l.borrow(); assert!(l.retained.is_empty()); assert!(l.pins.is_empty()); assert_eq!(l.shares, [frame]); });
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending),
+                "partial data cleanup must not release Mapping/Pin twice");
+            assert_eq!(v.states.get(0, 0).unwrap().cleanup_stage, 2);
+            EFFECTS.with(|e| assert!(e.borrow().reclaimed.is_empty()));
+            with_business_ledger(|l| l.release_ref(frame, Reference::Share, |_| Ok(()))).unwrap();
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert!(v.states.is_empty());
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, call)), 0);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed, [frame]));
+        }
+
+        #[test]
+        fn linux_unmap_without_data_does_not_create_synthetic_pending() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 2, Protection::None, false)));
+            let call = linux_vm::Call::Munmap { address, length: 2 * PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Complete(0)),
+                "no-data unmap must not create a synthetic Pending");
+            assert!(v.pending_unmap.is_none());
+            assert_eq!((v.active_pages(), v.used), (0, 2));
+        }
+
+        #[test]
+        fn native_unmap_continuation_keeps_legacy_drain_without_linux_deadline() {
+            let mut v = vm();
+            v.reserve(SPACE, 123, request(1, 2, 0)).unwrap();
+            let address = v.base;
+            for offset in [0, PAGE as u64] {
+                assert!(v.fault(SPACE, &current_fault(&v, address + offset, true)));
+            }
+            let args = [selector(v.owner.generation, REGION_CAP), 0, 2 * PAGE as u64, 2, 0, 0];
+            EFFECTS.with(|e| e.borrow_mut().busy_after_tlbi = true);
+            assert_eq!(v.unmap(SPACE.actor, 123, args), Err(Errno::Again));
+            assert_eq!(v.states.len(), 2);
+            EFFECTS.with(|e| e.borrow_mut().now_ns = u64::MAX);
+            assert_eq!(v.unmap(SPACE.actor, 0, args), Ok(()));
+            assert!(v.pending_unmap.is_none());
+            assert!(v.states.is_empty());
+            assert_eq!(v.active_pages(), 0);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 2));
+        }
+
+        #[test]
+        fn retirement_drains_linux_pending_without_an_expired_user_deadline() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 2, Protection::ReadWrite, false)));
+            for offset in [0, PAGE as u64] {
+                assert!(v.fault(SPACE, &current_fault(&v, address + offset, true)));
+            }
+            let call = linux_vm::Call::Munmap { address, length: 2 * PAGE as u64 };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.states.len(), 1);
+            EFFECTS.with(|e| e.borrow_mut().now_ns = u64::MAX);
+            v.try_retire().unwrap();
+            assert!(v.retired);
+            assert!(v.pending_unmap.is_none());
+            assert!(v.states.is_empty());
+            assert_eq!(v.active_pages(), 0);
+            LEDGER.with(|l| { let l = l.borrow(); assert!(l.retained.is_empty()); assert!(l.pins.is_empty()); });
         }
 
         #[test]
@@ -1174,12 +1654,12 @@ mod production {
             let (_, _, state) = v.states.iter().next().unwrap();
             assert!(!state.mapping.unwrap().write);
             assert_eq!(v.usage().unwrap().committed_pages, 3);
-            assert_eq!(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Mprotect {
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Mprotect {
                 address: sandbox, length: PAGE as u64, protection: Protection::ReadWrite,
-            }), Err(linux_vm::Error::NotSupported));
-            assert_eq!(v.used, 2);
+            })), 0);
+            assert_eq!(v.used, 3);
             let unmap = linux_vm::Call::Munmap { address: v.base, length: pages * PAGE as u64 };
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, unmap)), 0);
+            assert_eq!(finish_unmap(&mut v, 4, unmap), 0);
             assert_eq!(v.active_pages(), 0);
             assert_eq!(v.states.iter().count(), 0);
             assert!(v.tables.paths.is_empty());
@@ -1187,13 +1667,13 @@ mod production {
             EFFECTS.with(|e| {
                 let e = e.borrow();
                 assert_eq!(e.reclaimed.len(), 1);
-                assert_eq!(e.timeline.iter().filter(|v| **v == "tlbi").count(), 1);
+                assert_eq!(e.timeline.iter().filter(|v| **v == "tlbi").count(), 2);
                 assert!(e.timeline.iter().position(|v| *v == "tlbi").unwrap() < e.timeline.iter().position(|v| *v == "reclaim").unwrap());
             });
             let new = linux_mmap(sandbox, 1, Protection::ReadWrite, true);
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, new)), sandbox);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 5, new)), sandbox);
             assert_eq!(complete(v.linux_vm(SPACE, 123, 1, call)), v.base);
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 3, unmap)), 0);
+            assert_eq!(finish_unmap(&mut v, 4, unmap), 0);
             assert_eq!(v.active_pages(), 1, "old unmap replay must not remove reused VA");
         }
 
@@ -1214,7 +1694,7 @@ mod production {
             assert_eq!(v.linux_vm(SPACE, 123, 2, map), Err(linux_vm::Error::Invalid));
             let waiting_fault = current_fault(&v, address, true);
             assert!(v.fault(SPACE, &waiting_fault));
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, unmap)), 0);
+            assert_eq!(finish_unmap(&mut v, 2, unmap), 0);
             assert!(v.pending_unmap.is_none());
             assert_eq!(v.active_pages(), 0);
             assert_eq!(v.used, 2);
@@ -1256,11 +1736,12 @@ mod production {
             assert_eq!(complete(v.linux_vm(SPACE, 123, 3, linux_vm::Call::Mprotect {
                 address: address + PAGE as u64, length: 2 * PAGE as u64, protection: Protection::ReadWrite,
             })), 0);
-            assert_eq!(v.linux_vm(SPACE, 123, 4, linux_vm::Call::Mprotect {
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, linux_vm::Call::Mprotect {
                 address: address + PAGE as u64, length: 2 * PAGE as u64, protection: Protection::None,
-            }), Err(linux_vm::Error::NotSupported));
-            assert_eq!(v.permissions[0].as_ref().unwrap().at(1), Some(Protection::ReadWrite));
-            assert_eq!(v.used, 3);
+            })), 0);
+            assert_eq!(v.permissions[0].as_ref().unwrap().at(1), Some(Protection::None));
+            assert_eq!(v.states.iter().count(), 2);
+            assert_eq!(v.used, 4);
         }
 
         #[test]
@@ -1369,19 +1850,18 @@ mod production {
             let pages = v.region.pages();
             complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, pages, Protection::None, false)));
             // Repeated no-op protection requests consume their real receipts.
-            for id in 2..=63 {
+            for id in 2..=48 {
                 complete(v.linux_vm(SPACE, 123, id, linux_vm::Call::Mprotect {
                     address: v.base, length: pages * PAGE as u64, protection: Protection::None,
                 }));
             }
-            assert_eq!(v.used, 63);
-            assert_eq!(v.linux_vm(SPACE, 123, 64, linux_vm::Call::Mprotect {
+            assert_eq!(v.used, 48);
+            assert_eq!(v.linux_vm(SPACE, 123, 49, linux_vm::Call::Mprotect {
                 address: v.base, length: PAGE as u64, protection: Protection::None,
             }), Err(linux_vm::Error::NoMemory));
-            complete(v.linux_vm(SPACE, 123, 64, linux_vm::Call::Munmap {
-                address: v.base, length: pages * PAGE as u64,
-            }));
-            assert_eq!(v.used, 64);
+            let unmap = linux_vm::Call::Munmap { address: v.base, length: pages * PAGE as u64 };
+            finish_unmap(&mut v, 49, unmap);
+            assert_eq!(v.used, 49);
             assert_eq!(v.active_pages(), 0);
         }
 
@@ -1448,11 +1928,12 @@ mod production {
                 r[8] = number;
                 r
             };
-            // file-backed / shared / destructive MAP_FIXED / PROT_EXEC never
-            // decode to a Call, so the native owner is never asked to act.
+            // An invalid file descriptor, unsupported MAP_SHARED_VALIDATE,
+            // destructive MAP_FIXED and PROT_EXEC are rejected by the decoder.
+            // Supported backing classes are checked separately below.
             for (number, flags, protection, error) in [
-                (MMAP, MAP_PRIVATE, 3, linux_vm::Error::NotSupported),
-                (MMAP, MAP_SHARED | MAP_ANONYMOUS, 3, linux_vm::Error::NotSupported),
+                (MMAP, MAP_PRIVATE, 3, linux_vm::Error::Invalid),
+                (MMAP, MAP_SHARED | MAP_PRIVATE | MAP_ANONYMOUS, 3, linux_vm::Error::NotSupported),
                 (MMAP, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, 3, linux_vm::Error::NotSupported),
                 (MMAP, MAP_PRIVATE | MAP_ANONYMOUS, 7, linux_vm::Error::Permission),
                 (MPROTECT, 0, 7, linux_vm::Error::Permission),
@@ -1463,6 +1944,28 @@ mod production {
                 );
                 no_reservation(&v);
             }
+            // Decoding preserves supported backing identity without granting
+            // any native reservation, mapping lease or imported descriptor.
+            let shared = linux_vm::decode_aarch64(SVC64, &regs(MMAP, MAP_SHARED | MAP_ANONYMOUS, 3)).unwrap();
+            assert_eq!(shared, linux_vm::Call::Mmap {
+                hint: base, length: PAGE as u64, protection: Protection::ReadWrite,
+                fixed_noreplace: false, backing: linux_vm::Backing::AnonymousShared,
+            });
+            no_reservation(&v);
+            let mut file_regs = regs(MMAP, MAP_PRIVATE, 1);
+            file_regs[4] = 7;
+            file_regs[5] = PAGE as u64;
+            let file = linux_vm::decode_aarch64(SVC64, &file_regs).unwrap();
+            assert_eq!(file, linux_vm::Call::Mmap {
+                hint: base, length: PAGE as u64, protection: Protection::Read,
+                fixed_noreplace: false,
+                backing: linux_vm::Backing::File { fd: 7, offset: PAGE as u64, shared: false },
+            });
+            no_reservation(&v);
+            // A structurally valid fd still has no authority until the native
+            // owner imports it; refusal must leave the VM untouched.
+            assert_eq!(v.linux_vm(SPACE, 123, 1, file), Err(linux_vm::Error::Access));
+            no_reservation(&v);
             // The accepted private-anonymous path decodes and completes end to
             // end through the real decoder and the real native owner.
             let call = linux_vm::decode_aarch64(SVC64, &regs(MMAP, MAP_PRIVATE | MAP_ANONYMOUS, 3)).unwrap();
@@ -1492,12 +1995,12 @@ mod production {
             assert_eq!(v.linux_vm(SPACE, 123, 2, unmap), Ok(linux::Outcome::Pending));
             assert_eq!(v.pending_unmap.unwrap().receipt.id, 2);
             assert_eq!(v.used, 1);
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, unmap)), 0);
+            assert_eq!(finish_unmap(&mut v, 2, unmap), 0);
             assert!(v.pending_unmap.is_none());
             assert_eq!(v.used, 2);
             // Replaying the completed request keeps the original key and adds
             // no new reservation, receipt or physical effect.
-            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, unmap)), 0);
+            assert_eq!(finish_unmap(&mut v, 2, unmap), 0);
             assert_eq!(v.used, 2);
             assert_eq!(v.active_pages(), 0);
             LEDGER.with(|l| assert!(l.borrow().reserved.is_empty()));

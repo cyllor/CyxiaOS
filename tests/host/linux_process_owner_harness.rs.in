@@ -208,7 +208,7 @@ mod owner {
 
             fn original_call() -> Call {
                 Call::Mmap { hint: 0, length: 4096, protection: Protection::ReadWrite,
-                             fixed_noreplace: false }
+                             fixed_noreplace: false, backing: crate::security::linux_vm::Backing::Anonymous }
             }
 
             fn assert_result_context(context: &user::Context, mut original: Vec<u64>, value: u64) {

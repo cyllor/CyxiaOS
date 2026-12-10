@@ -1,5 +1,7 @@
 # V0.30.3：受保护 Linux 进程的最小运行链
 
+> 后续实现见 [进程 VM 补齐](v0303-chromium-process-vm.md)。本页的匿名 private 限制、原 fixture 计数和既有运行结果保留为本次补齐之前的历史证据。
+
 日期：2026-12-09。设计基线：V0.30.3 / `browser-port-integration-r1` / LAC 0.3。
 
 实现起点为 `work/v0303-chromium-port-foundation` 的 `1e76faa54b43aa3c23efa5278ad3fa67566d7fab`。本地实施分支为 `work/protected-linux-process-chain-20261209`。
