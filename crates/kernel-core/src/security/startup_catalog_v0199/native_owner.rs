@@ -28,6 +28,8 @@ pub const NATIVE_OWNER_SIGNATURE_LABEL: &[u8] = b"CYX/STARTUP-NATIVE-OWNER-TRIAL
 pub const STATIC_SELF_CONTAINED: u32 = 1;
 pub const STATIC_TLS_RELATIVE: u32 =
     crate::control_plane::pie_image_v0199::native_static::EXECUTION_MODEL;
+pub const DYNAMIC_RELATIVE: u32 =
+    crate::control_plane::pie_image_v0199::native_dynamic::EXECUTION_MODEL;
 pub const MAX_IMAGE_BYTES: usize = 128 * 1024;
 pub const MAX_PROCESSES: u16 = 2;
 pub const MAX_THREADS_PER_PROCESS: u16 = 2;
@@ -153,7 +155,7 @@ impl PinnedStartupCatalog<'_> {
             || usize::from(u16_at(manifest, 10)) != NATIVE_OWNER_RUNTIME_BYTES
             || !matches!(
                 u32_at(manifest, 12),
-                STATIC_SELF_CONTAINED | STATIC_TLS_RELATIVE
+                STATIC_SELF_CONTAINED | STATIC_TLS_RELATIVE | DYNAMIC_RELATIVE
             )
             || manifest[82..].iter().any(|byte| *byte != 0)
         {
@@ -206,7 +208,8 @@ impl PinnedStartupCatalog<'_> {
         verify_startup_signature(self.boot_public_key, signature, &message)?;
         // Model 1 keeps its historical TLS refusal. The separately selected
         // model 2 consumes actual signed TLS/RELA bytes with finite bounds.
-        // Both reject PT_INTERP/PT_DYNAMIC and cannot resolve external symbols.
+        // Model 3 consumes bounded PT_DYNAMIC/DT_RELA program headers.
+        // All reject PT_INTERP/DT_NEEDED and cannot resolve external symbols.
         let execution_model = u32_at(manifest, 12);
         PieImage::parse_verified_native_owner(elf, package.digest(), execution_model)
             .map_err(|_| Error::Invalid)?;

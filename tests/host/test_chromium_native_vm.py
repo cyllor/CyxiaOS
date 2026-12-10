@@ -79,11 +79,11 @@ def harness_source():
         "fn reserve_receipt(", "fn reserve_completion(", "fn available(", "fn choose(",
         "fn subject(", "fn browser_trial(", "fn usage(", "fn preflight_budget(",
         "fn asid(", "fn live(", "pub(super) fn observe_enter(", "pub(super) fn observe_stopped(", "fn acknowledge_targets(",
-        "fn begin_execution_fence(", "fn finish_execution_fence(",
+        "fn begin_execution_fence(", "fn finish_execution_fence(", "fn cancel_unpublished_execution_fence(",
         "fn completion_runs(", "fn check_mapping_range(", "fn reserve_owned(",
         "pub(super) fn reserve(", "pub(super) fn map(",
         "fn mapping(&self,", "pub(super) fn fault(", "fn retained_table_pages(&self)",
-        "pub(super) fn unmap(", "fn unmap_owned(", "fn unmap_request(",
+        "pub(super) fn unmap(", "fn unmap_owned(", "fn begin_unmap_batch(", "fn unmap_request(",
         "pub(super) fn advance_unmap(", "fn validate_leaves(", "fn drop_page(",
         "pub(super) fn retire(",
         "pub(super) fn try_retire(",
@@ -110,12 +110,14 @@ def harness_source():
             declaration(BUSINESS.read_text(), "PAGE"),
             declaration(services, "OWNED_PAGE_SLOT"),
             *(declaration(native, name) for name in (
-                "MAX_PAGES", "REGION_SLOTS", "REGION_CAP", "RECEIPTS", "REPLY_BYTES", "VM_METADATA_LIMIT_BYTES", "VM_EXECUTION_CPUS")),
+                "MAX_PAGES", "CAPACITY_PROFILE", "SPARSE_PAGE_SLOTS", "TABLE_PATH_SLOTS", "PAGE_STATE_BYTES", "METADATA_BYTES", "REGION_SLOTS", "REGION_CAP", "RECEIPTS", "REPLY_BYTES", "VM_METADATA_LIMIT_BYTES", "VM_EXECUTION_CPUS")),
             # This harness exercises the VM owner without enrolling a process.
             # Extract that build's zero continuation charge, not a host guess
             # about the production Process/Context layout or allocation.
             cfg_declaration(native, "CONTINUATION_BYTES",
                             'not(feature = "v0303-linux-process-trial")'),
+            cfg_declaration(native, "FORK_METADATA_BYTES",
+                            'not(feature = "v0303-native-fork-vm-trial")'),
         ]),
         "// ACTUAL_IDENTITIES": "\n".join(
             block(frame_meta, signature, True) for signature in (
@@ -126,9 +128,11 @@ def harness_source():
                 "enum Operation {", "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {",
                 "pub(super) struct Vm {")),
             declaration(native, "Region", "type"),
+            declaration(native, "PageStates", "type"),
         ]),
         "// ACTUAL_HELPERS": "\n".join([
             block(native, "fn managed<"), block(native, "fn frame_for("),
+            block(native, "fn initialize_sparse<"),
             block(services, "fn selector("), block(services, "fn check_selector("),
         ]),
         "// ACTUAL_VM_METHODS": "\n".join(block(native, signature) for signature in methods),

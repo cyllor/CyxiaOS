@@ -230,7 +230,8 @@ pub(super) fn is_staged_epoch(epoch: u64) -> bool {
 
 #[cfg(cyxia_business_task_services)]
 pub(super) fn is_group_child_identity(slot: usize, actor: Identity) -> bool {
-    slot == GROUP_CPU
+    (slot == GROUP_CPU
+        || (cfg!(feature = "v0303-group-parallel-trial") && slot == GROUP_CPU + 1))
         && PUBLISHED.load(Ordering::Acquire) == actor.generation
         && task_services::is_child(actor)
 }
@@ -735,8 +736,14 @@ pub(super) fn prepare(
         budget_ns
     };
     #[cfg(cyxia_business_task_services)]
-    let budget_ns = if slot == GROUP_CPU {
-        budget_ns - package.grant.child_budget_ns
+    let budget_ns = if slot == GROUP_CPU
+        || (cfg!(feature = "v0303-group-parallel-trial") && slot == GROUP_CPU + 1)
+    {
+        // A parallel child is admitted on the peer's real D01 budget. The
+        // peer's ordinary worker must leave that credit available; subtracting
+        // it only from CPU2 would defer every CPU3 admission forever. Keep the
+        // original CPU2 reserve for the legacy independent-child fallback.
+        budget_ns.checked_sub(package.grant.child_budget_ns).ok_or(Error::Exhausted)?
     } else {
         budget_ns
     };
@@ -1104,6 +1111,8 @@ fn retire(
     context: &mut user::Context,
     #[cfg(cyxia_business_task_services)] group: &mut Option<&mut task_services::Group>,
 ) -> ! {
+    #[cfg(feature = "v0303-group-parallel-trial")]
+    if slot == GROUP_CPU { task_services::parallel::retire(task.generation); }
     #[cfg(cyxia_file_owner_package)]
     file_owner::retire(slot, task.generation);
     #[cfg(cyxia_business_task_services)]
@@ -1131,6 +1140,16 @@ fn retire(
     ) {
         fatal(BUSINESS_FAULT);
     }
+    #[cfg(feature = "v0303-group-parallel-trial")]
+    if slot == GROUP_CPU {
+        task_services::parallel::clear_parent_root(
+            Identity { id: task.id, generation: task.generation },
+            tables,
+        );
+    } else {
+        clear_fixed_root(tables);
+    }
+    #[cfg(not(feature = "v0303-group-parallel-trial"))]
     clear_fixed_root(tables);
     *context = user::Context::empty();
     loop {
@@ -1140,6 +1159,8 @@ fn retire(
                 if let Some(group) = group {
                     group.finish_linux_retirement();
                 }
+                #[cfg(feature = "v0303-group-parallel-trial")]
+                if slot == GROUP_CPU { task_services::parallel::retirement_complete(task.generation); }
                 RETIRED.fetch_or(1 << slot, Ordering::Release);
             }
             break;
@@ -1358,6 +1379,8 @@ pub(crate) fn worker(slot: usize) -> ! {
         if let Some(group) = group.as_mut() {
             group.wake();
         }
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        task_services::parallel::wake(epoch);
         #[cfg(cyxia_file_owner_package)]
         file_owner::wake(slot, epoch);
         let start_ns = now_ns();
@@ -1448,6 +1471,53 @@ pub(crate) fn worker(slot: usize) -> ! {
             poll_later();
             continue;
         };
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        if task_services::parallel::owns(dispatch.thread) {
+            let margin = TASK_SERVICE_EXIT_MARGIN_NS;
+            let remaining = dispatch.reserved_ns.saturating_sub(margin)
+                .saturating_sub(timer::cpu_elapsed_ns(started));
+            let now = now_ns();
+            let latest = (dispatch.started_ns - dispatch.started_ns % WINDOW_NS)
+                .saturating_add(WINDOW_NS).saturating_sub(margin);
+            let wall = remaining.min(latest.saturating_sub(now));
+            let deadline_ns = now.saturating_add(wall);
+            let deadline = u64::try_from(u128::from(deadline_ns) * u128::from(timer::frequency()) / 1_000_000_000)
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            let turn = if wall != 0 && is_live_epoch(epoch) {
+                task_services::parallel::drive(slot, dispatch.thread, context, &mut sleeping_until,
+                    exec, deadline, deadline_ns)
+            } else {
+                task_services::parallel::Turn { state: RunState::Runnable, code: 0, entered: false, continued: false }
+            };
+            let (settled, cost, finished) = loop {
+                if let Some(result) = try_scheduler(|scheduler| {
+                    let cost = timer::cpu_elapsed_ns(started);
+                    let finished = now_ns();
+                    (scheduler.settle_dispatch(dispatch, cost, turn.state, finished, turn.entered), cost, finished)
+                }) { break result; }
+                poll_later();
+            };
+            drop(permit);
+            let parent = dispatch.thread == self::thread(GROUP_CPU, epoch);
+            if parent {
+                task_services::parallel::observe(epoch, dispatch.reserved_ns, cost, finished, settled.is_ok(), turn.continued);
+            }
+            if settled.is_err() {
+                if !parent {
+                    task_services::parallel::retire_child(epoch, 125);
+                    continue;
+                }
+                retire(slot, thread, storage, context, &mut group);
+            }
+            if parent && turn.entered {
+                let _ = TURNS[index].fetch_update(Ordering::Release, Ordering::Relaxed, |turns| turns.checked_add(1));
+            }
+            if turn.state == RunState::Exited {
+                if parent { retire(slot, thread, storage, context, &mut group); }
+                task_services::parallel::retire_child(epoch, turn.code);
+            }
+            continue;
+        }
         #[cfg(cyxia_resident_net)]
         if dispatch.thread == network_worker::thread(epoch) {
             let state = network_worker::advance(dispatch, started);

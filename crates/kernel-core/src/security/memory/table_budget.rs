@@ -169,6 +169,45 @@ impl<const N: usize> TableBudget<N> {
         self.next_totals(index, count).map(|_| ())
     }
 
+    /// Move only unconsumed allowance between two subjects of this exact
+    /// group budget. Existing fixed and dynamic charges cannot be revoked.
+    /// This permits a real child root to obtain its table paths without
+    /// copying the group's free allowance into a second budget instance.
+    pub fn transfer_available(
+        &mut self,
+        from: Account,
+        to: Account,
+        count: u16,
+    ) -> Result<(), Error> {
+        let from = self.account_index(from)?;
+        let to = self.account_index(to)?;
+        if from == to {
+            return Err(Error::Invalid);
+        }
+        let source = &self.subjects[from];
+        let remaining = source
+            .limit
+            .limit
+            .checked_sub(count)
+            .ok_or(Error::Capacity)?;
+        let charged = source
+            .limit
+            .fixed
+            .checked_add(source.dynamic)
+            .ok_or(Error::Capacity)?;
+        if remaining < charged {
+            return Err(Error::Capacity);
+        }
+        let target = self.subjects[to]
+            .limit
+            .limit
+            .checked_add(count)
+            .ok_or(Error::Capacity)?;
+        self.subjects[from].limit.limit = remaining;
+        self.subjects[to].limit.limit = target;
+        Ok(())
+    }
+
     /// Preflight the complete logical batch before changing either counter.
     /// A zero batch still authenticates the account but consumes no allowance.
     pub fn reserve<const M: usize>(

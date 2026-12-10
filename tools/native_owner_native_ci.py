@@ -31,7 +31,10 @@ ROOT = Path(__file__).resolve().parents[1]
 DRIVER = Path(__file__).resolve()
 FEATURE = "v0303-native-owner-trial"
 TARGET = build_ci.TARGET
-CASES = ("jit", "runtime-fork", "runtime-thread", "runtime-continuation", "provider")
+CASES = ("jit", "jit-tombstone", "runtime-fork", "runtime-fork-vm", "runtime-thread", "runtime-continuation", "runtime-parallel", "provider", "provider-dynamic")
+JIT_CASES = ("jit", "jit-tombstone")
+FORK_CASES = ("runtime-fork", "runtime-fork-vm")
+PROVIDER_CASES = ("provider", "provider-dynamic")
 JIT_MAGIC = 0x4359584A49543131
 JIT_FIELDS = ("magic", "version", "begin_completed", "end_completed", "registered",
               "retire_complete", "cache_clean_pages", "pte_breaks", "execution_seen_mask",
@@ -45,7 +48,14 @@ ADMISSION_DIAGNOSTIC_MAGIC = 0x43595841444D3131
 ADMISSION_DIAGNOSTIC_FIELDS = ("magic", "request_id", "actor_id", "actor_generation",
                                "stage", "error_domain", "raw_error", "custody_mask", "at_ns")
 JIT_SVCS = (29, 29, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 93)
+JIT_TOMBSTONE_SVCS = (29, 29, 29, 222, 29, 29, 29, 29, 226, 222, 215, 29, 29, 93)
+PARALLEL_SVCS = (29, 29, 220, 29, 222, 29, 29, 29, 226, 215, 29, 29, 29, 98, 93, 93)
+PARALLEL_MAGIC = 0x4359585041524131
+PARALLEL_FIELDS = ("magic", "version", "entered_cpu_mask", "max_contexts", "overlaps",
+                   "returned_cpu_mask", "metadata_contentions", "outstanding_after_retirement",
+                   "reserved_0", "reserved_1", "reserved_2", "reserved_3")
 FORK_SVCS = (29, 29, 59, 59, 25, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
+FORK_VM_SVCS = (29, 29, 59, 59, 25, 222, 226, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
 THREAD_SVCS = (59, 25, 220, 98, 98, 98, 132, 134, 221, 25, 25, 25, 64, 134, 132,
                29, 94, 178, 172, 98, 124, 98, 98, 93)
 CONTINUATION_SVCS = (59, 220, 63, 63, 98, 130, 220, 130, 98, 130, 94, 178, 172,
@@ -156,31 +166,47 @@ class NativeWorkload:
                         "max_fds": 16, "max_ipc": 8}
         self.svcs, self.phases = JIT_SVCS, 17
         self.base_syscalls, self.base_request, self.minimum_faults = 4, 3, 1
-        if case != "jit":
+        if case == "jit-tombstone":
+            self.feature = "v0303-jit-tombstone-trial"
+            self.svcs, self.phases = JIT_TOMBSTONE_SVCS, 19
+            self.base_syscalls, self.base_request, self.minimum_faults = 5, 4, 10
+        if case not in JIT_CASES:
             self.extra_reports = {"runtime": ("V0303_NATIVE_RUNTIME_REPORT", 128)}
             self.profile["max_contexts"] = 2
-            self.svcs, self.phases = (FORK_SVCS if case == "runtime-fork" else THREAD_SVCS), 14
+            self.svcs, self.phases = (FORK_SVCS if case in FORK_CASES else THREAD_SVCS), 14
             self.base_syscalls, self.base_request, self.minimum_faults = 1, int(case == "runtime-thread"), 0
-            if case == "runtime-fork":
+            if case in FORK_CASES:
                 self.profile.update(role=1, allowed_child_roles=1 << 2, max_processes=2)
             else:
                 self.profile["max_threads_per_process"] = 2
+        if case == "runtime-fork-vm":
+            self.feature = "v0303-native-fork-vm-trial"
+            self.svcs = FORK_VM_SVCS
+            self.base_syscalls, self.base_request, self.minimum_faults = 3, 2, 3
+            self.extra_reports["parallel"] = ("V0303_NATIVE_PARALLEL_REPORT", 96)
         if case == "runtime-continuation":
             self.extra_reports["continuation"] = ("V0303_NATIVE_RUNTIME_CONTINUATION_REPORT", 64)
             self.svcs, self.phases = CONTINUATION_SVCS, 15
             self.base_request = 2
-        if case == "provider":
+        if case == "runtime-parallel":
+            self.feature = "v0303-group-parallel-trial"
+            self.svcs, self.phases = PARALLEL_SVCS, 18
+            self.base_syscalls, self.base_request, self.minimum_faults = 4, 4, 1
+            self.extra_reports.update(jit=("V0303_NATIVE_JIT_REPORT", 128),
+                                      parallel=("V0303_NATIVE_PARALLEL_REPORT", 96),
+                                      **{"jit-diagnostic": ("V0303_NATIVE_JIT_DIAGNOSTIC", 72)})
+        if case in PROVIDER_CASES:
             self.source = ROOT / "tools/fixtures/v0303-native-provider.cc"
             self.extra_sources = tuple(dict.fromkeys((*self.extra_sources, *provider_input.INPUTS)))
             self.extra_reports.update(jit=("V0303_NATIVE_JIT_REPORT", 128),
                                       **{"jit-diagnostic": ("V0303_NATIVE_JIT_DIAGNOSTIC", 72)})
-            self.profile["execution_model"] = 2
+            self.profile["execution_model"] = 3 if case == "provider-dynamic" else 2
             self.base_syscalls, self.base_request, self.minimum_faults = 1, 2, 1
         self.extra_reports["runtime-admission-diagnostic"] = (
             "V0303_NATIVE_RUNTIME_ADMISSION_DIAGNOSTIC", 72)
 
     def preparation_arguments(self):
-        if self.case != "provider":
+        if self.case not in PROVIDER_CASES:
             return []
         require(self.target_sdk is not None and self.cxx_sources is not None,
                 "provider preparation requires explicit --target-sdk and --cxx-sources")
@@ -206,24 +232,45 @@ class NativeWorkload:
                   "protected_request_id": self.base_request,
                   "necessary_mapping_faults": self.minimum_faults,
                   "compiled_call_semantics": "static success graph including parent/child branches; not a dynamic call count"}
-        if self.case == "jit":
+        if self.case in (*JIT_CASES, "runtime-parallel"):
             result.update({"vm_requests": 3,
                 "fault_counter_semantics": "handled traps including Busy retries; one required first touch",
                 "owner_calls": 9, "generated_return_values": [42, 7],
                 "ordinary_vm_bypass_expected_errno": 13,
                 "live_code_object_retirement": "NOT_TESTED_FAIL_CLOSED",
                 "physical_release": "AFTER_FULL_PROCESS_RETIREMENT"})
+            if self.case == "runtime-parallel":
+                result.update(expected_clones=1, expected_execs=0, child_entries_minimum=1,
+                              actual_execution_mask=12, publication_ack_mask=12,
+                              max_simultaneously_entered_contexts=2,
+                              generated_code_values_on_each_context=[42, 7],
+                              peer_stopping="REMOTE_EL0_PREEMPTION_WITHOUT_COOPERATIVE_SYSCALL",
+                              clear_tid_stores=1)
+            if self.case == "jit-tombstone":
+                result.update(vm_requests=4, owner_calls=17, generated_return_values=[42, 7, 9],
+                              live_code_object_retirement="WHOLE_PRIVATE_PAGE_VA_GUARD",
+                              physical_release="WHILE_OTHER_CODE_CONTINUES",
+                              fixed_mapping_expected_errno=17,
+                              retired_pages=9, physical_pages_per_batch=8,
+                              fault_counter_semantics="handled traps including Busy retries; ten required first touches")
         else:
             result.update(vm_requests=0, dynamic_first_touch_faults=0,
                           protected_request_counter_semantics="clone shares the existing protected request allocator",
                           child_entries_minimum=1, max_live_children=1,
                           initial_role=runtime_input.ROLES[self.profile["role"]],
                           execution_model="STATIC_SELF_CONTAINED")
-            if self.case == "runtime-fork":
+            if self.case in FORK_CASES:
                 result.update(expected_launches=1, expected_clones=0, expected_execs=0,
                               pipe_bytes_read=1, pipe_bytes_written=1,
                               checks=["protected child session", "Renderer sandbox before entry",
                                       "explicit FD whitelist", "shared OFD flags", "private writable child pages"])
+                if self.case == "runtime-fork-vm":
+                    result.update(vm_requests=2, dynamic_first_touch_faults=3,
+                                  fork_memory="EAGER_PRIVATE_ANONYMOUS_INDEPENDENT_ROOT",
+                                  inherited_vm_pages=3, initially_populated_pages=2,
+                                  preserved_read_only_pages=1, child_lazy_zero_pages=1,
+                                  actual_execution_mask=12, returned_execution_mask=12,
+                                  copy_on_write=False, file_or_shared_mappings=False)
             elif self.case == "runtime-thread":
                 result.update(expected_launches=0, expected_clones=1, expected_execs=1,
                               futex_waits_minimum=1, futex_woken_minimum=1, clear_tid_stores=1,
@@ -239,8 +286,8 @@ class NativeWorkload:
         return result
 
     def contract(self, raw, parsed):
-        if self.case == "provider":
-            return {**provider_input.contract(raw, parsed),
+        if self.case in PROVIDER_CASES:
+            return {**provider_input.contract(raw, parsed, execution_model=self.profile["execution_model"]),
                     "linux_process_syscalls": 1, "protected_request_id": 2,
                     "necessary_mapping_faults": 1,
                     "fault_counter_semantics": "handled traps including Busy retries; one required JIT first touch",
@@ -251,7 +298,7 @@ class NativeWorkload:
                     "live_code_object_retirement": "NOT_TESTED_FAIL_CLOSED",
                     "physical_release": "AFTER_FULL_PROCESS_RETIREMENT"}
         runtime_input.check_static_elf(raw)
-        expected_loads = 1 if self.case == "jit" else 2
+        expected_loads = 1 if self.case in JIT_CASES else 2
         require((parsed["kind"], parsed["machine"], parsed["entry"]) == (3, 183, 4096)
                 and len(parsed["segments"]) == expected_loads,
                 "native trial must be the bounded static AArch64 PIE")
@@ -259,7 +306,7 @@ class NativeWorkload:
         require((load["type"], load["flags"], load["align"]) == (1, 5, 4096)
                 and 0 < load["mem"] and load["va"] + load["mem"] <= 65536,
                 "native fixture executable exceeds its finite layout")
-        if self.case != "jit":
+        if self.case not in JIT_CASES:
             data = parsed["segments"][1]
             require((data["type"], data["flags"], data["align"]) == (1, 6, 4096)
                     and 0 < data["mem"] and data["va"] % 4096 == 0
@@ -275,18 +322,19 @@ class NativeWorkload:
         return result
 
     def compile(self, clang, linker, output):
-        if self.case == "provider":
+        if self.case in PROVIDER_CASES:
             self.preparation_arguments()
             parsed, commands, contract = provider_input.compile_provider(
-                clang, linker, output, sdk_root=self.target_sdk, cxx_sources=self.cxx_sources)
+                clang, linker, output, sdk_root=self.target_sdk, cxx_sources=self.cxx_sources,
+                execution_model=self.profile["execution_model"])
             raw = output.read_bytes()
-            require(contract == provider_input.contract(raw, parsed),
+            require(contract == provider_input.contract(raw, parsed, execution_model=self.profile["execution_model"]),
                     "provider compiler receipt differs from the current ELF/source/lock closure")
             return parsed, commands, self.contract(raw, parsed)
         with tempfile.TemporaryDirectory(prefix="cyx-owner-elf-") as directory:
             temporary = Path(directory)
             obj, script = temporary / "owner.o", temporary / "owner.ld"
-            script.write_text(process_fixture.native_fixture.LINKER if self.case == "jit"
+            script.write_text(process_fixture.native_fixture.LINKER if self.case in JIT_CASES
                               else RUNTIME_LINKER, encoding="ascii")
             commands = [
                 [str(clang), "--target=aarch64-none-elf", "-c", str(self.source), "-o", str(obj)],
@@ -303,7 +351,7 @@ class NativeWorkload:
         return runtime_input.prepare(catalog, **self.profile)
 
     def validate_inputs(self, catalog, prepared, kernel):
-        require(prepared.get("feature") == FEATURE
+        require(prepared.get("feature") == self.feature
                 and prepared.get("production_authority") is False
                 and prepared.get("guest_execution") is False,
                 "prepared native trial has the wrong feature or authority")
@@ -343,7 +391,7 @@ class NativeWorkload:
                 "kernel does not embed the exact runtime manifest and signature")
         expected = {
             "schema_version": 1, "kind": "ISOLATED_NATIVE_OWNER_RUNTIME_INPUT", "feature": FEATURE,
-            "execution_model": "STATIC_TLS_RELATIVE" if self.case == "provider" else "STATIC_SELF_CONTAINED",
+            "execution_model": {1: "STATIC_SELF_CONTAINED", 2: "STATIC_TLS_RELATIVE", 3: "DYNAMIC_RELATIVE"}[self.profile.get("execution_model", 1)],
             "guest_execution": False,
             "production_authority": False, "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
             "policy_sha256": config_digest.hex(), "elf_sha256": elf_digest.hex(),
@@ -385,13 +433,30 @@ class NativeWorkload:
                 == set(self.extra_reports) - self.optional_observation_reports,
                 "native owner report set changed")
         result = {}
-        if self.case != "jit":
+        if self.case not in JIT_CASES:
             result.update(self.verify_runtime(captures["runtime"]))
             if self.case == "runtime-continuation":
                 result.update(self.verify_continuation(captures["continuation"]))
-        if self.case in ("jit", "provider"):
+        if self.case in (*JIT_CASES, *PROVIDER_CASES, "runtime-parallel"):
             result.update(self.verify_jit(captures["jit"]))
+        if self.case in ("runtime-parallel", "runtime-fork-vm"):
+            result.update(self.verify_parallel(captures["parallel"]))
         return result
+
+    def verify_parallel(self, raw):
+        require(len(raw) == 96, "incomplete native parallel report")
+        row = dict(zip(PARALLEL_FIELDS, struct.unpack("<12Q", raw), strict=True))
+        expected = {"magic": PARALLEL_MAGIC, "version": 1, "entered_cpu_mask": 12,
+                    "returned_cpu_mask": 12,
+                    "outstanding_after_retirement": 0,
+                    **{f"reserved_{index}": 0 for index in range(4)}}
+        require(all(row[name] == value for name, value in expected.items())
+                and 1 <= row["max_contexts"] <= 2,
+                "native CPU2/CPU3 entries or return custody differ from the signed case")
+        if self.case == "runtime-parallel":
+            require(row["max_contexts"] == 2 and row["overlaps"] > 0,
+                    "native contexts did not execute concurrently on the actual CPU2/CPU3 roots")
+        return {"parallel": {"status": "PASS", **row}}
 
     def verify_jit(self, raw):
         require(len(raw) == 128, "incomplete native JIT report")
@@ -401,13 +466,19 @@ class NativeWorkload:
                     "cache_clean_pages": 2, "pte_breaks": 3, "content_generation": 2,
                     "pending_request": 0, "last_completed_request": 9,
                     "retained_retire_request": 0, "live_explicit_refs": 0, "vm_physically_retired": 1}
-        if self.case == "provider":
+        if self.case in PROVIDER_CASES:
             expected["last_completed_request"] = 10
+        if self.case == "jit-tombstone":
+            expected.update(registered=10, retire_complete=1, cache_clean_pages=11, pte_breaks=21,
+                            last_completed_request=17)
         require(all(row[name] == value for name, value in expected.items()),
                 "native JIT publication/retirement counters differ from the signed case")
         require(0 < row["execution_seen_mask"] < 16
                 and row["last_publication_ack_mask"] == row["execution_seen_mask"],
                 "native JIT publication did not acknowledge its actual execution CPU set")
+        if self.case == "runtime-parallel":
+            require(row["execution_seen_mask"] == row["last_publication_ack_mask"] == 12,
+                    "parallel JIT requires both actual execution CPUs to acknowledge publication")
         return {"jit": {"status": "PASS", **row}}
 
     def observations(self, captures):
@@ -416,7 +487,7 @@ class NativeWorkload:
         except ValueError as error:
             admission = {"authoritative": False, "decode_error": str(error)}
         result = {"runtime_admission_last_error": admission}
-        if self.case in ("jit", "provider"):
+        if self.case in (*JIT_CASES, *PROVIDER_CASES, "runtime-parallel"):
             try:
                 observation = decode_jit_diagnostic(captures.get("jit-diagnostic", b""))
             except ValueError as error:
@@ -441,23 +512,23 @@ class NativeWorkload:
     def verify_runtime(self, raw):
         require(len(raw) == 128, "incomplete native runtime report")
         row = dict(zip(RUNTIME_FIELDS, struct.unpack("<16Q", raw), strict=True))
-        threaded = self.case == "runtime-thread"
+        threaded = self.case in ("runtime-thread", "runtime-parallel")
         expected = {"magic": RUNTIME_MAGIC, "version": 1, "state": 4,
-                    "launches": int(not threaded), "clones": int(threaded), "execs": int(threaded),
+                    "launches": int(not threaded), "clones": int(threaded), "execs": int(self.case == "runtime-thread"),
                     "bytes_read": int(not threaded), "bytes_written": int(not threaded),
                     "retired_children": 1, "live_ofd_refs": 0, "pending_waits": 0,
                     "clear_tid_stores": int(threaded), "identity_rejects": 0}
         if self.case == "runtime-continuation":
             expected.update(launches=0, clones=2, execs=0, bytes_read=1, bytes_written=1,
                             retired_children=2, clear_tid_stores=2)
-        elif self.case == "provider":
+        elif self.case in PROVIDER_CASES:
             expected.update(launches=0, clones=1, execs=1, bytes_read=0, bytes_written=0,
                             retired_children=1, clear_tid_stores=1)
         require(all(row[name] == value for name, value in expected.items()),
                 "native runtime lifecycle/FD counters differ from the signed case")
-        require(row["child_entries"] >= (2 if self.case == "provider" else 1),
+        require(row["child_entries"] >= (2 if self.case in PROVIDER_CASES else 1),
                 "native child never completed its actual EL0 entry graph")
-        if self.case == "provider":
+        if self.case in (*PROVIDER_CASES, "runtime-parallel"):
             require((row["futex_waits"], row["futex_woken"]) in ((0, 0), (1, 1)),
                     "provider clear-child-tid wait differs from its bounded scheduling branches")
         elif self.case != "runtime-continuation":
@@ -497,7 +568,7 @@ def check_run(result, protected, native, *, workload, kernel_sha, qemu_sha, judg
     require(result.get("kind") == workload.run_kind and result.get("status") == "PASS"
             and result.get("guest_execution") is True and result.get("qemu_started") is True
             and result.get("production_acceptance") is False and result.get("control_plane") == "off"
-            and result.get("feature") == FEATURE and result.get("qemu_exit") == 0,
+            and result.get("feature") == workload.feature and result.get("qemu_exit") == 0,
             "native owner guest did not complete its bounded trial")
     require(result.get("kernel", {}).get("sha256") == kernel_sha
             and result.get("qemu", {}).get("sha256") == qemu_sha
@@ -521,7 +592,7 @@ def run(args):
     output, target = args.output.resolve(), args.target_dir.resolve()
     output.mkdir(parents=True, exist_ok=False)
     report = {"schema_version": 1, "status": "FAIL", "proof_class": "RUNTIME_QEMU",
-              "case": args.case, "feature": FEATURE, "guest_execution": False,
+              "case": args.case, "feature": workload.feature, "guest_execution": False,
               "production_acceptance": False, "browser_execution": "NOT_RUN",
               "native_ready": False, "formal_gate_status_changed": False, "commands": []}
 
@@ -581,13 +652,13 @@ def run(args):
                            "--output", fixture, "--clang", args.clang.resolve(),
                            "--rustc", args.rustc.resolve(), *workload.preparation_arguments()], env)
         prepared = json.loads((fixture / "prepare.json").read_text())
-        require(prepared.get("kind") == workload.input_kind and prepared.get("feature") == FEATURE
+        require(prepared.get("kind") == workload.input_kind and prepared.get("feature") == workload.feature
                 and prepared.get("production_authority") is False
                 and prepared.get("test_signing_key") == "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1"
                 and prepared.get("lifecycle_signature") == "NOT_CREATED",
                 "expected the separate PUBLIC native owner input before lifecycle signing")
         build = [args.cargo.resolve(), "build", "--locked", "--offline", "--release", "-p", "cyxia-kernel",
-                 "--target", TARGET, "--features", FEATURE, "--message-format=json-render-diagnostics"]
+                 "--target", TARGET, "--features", workload.feature, "--message-format=json-render-diagnostics"]
         invoke("unsigned-build", build, env)
         unsigned = checked_build(output / "unsigned-build.jsonl", target, signed=False)
         (output / "lifecycle-message.bin").write_bytes(Path(unsigned["message"]).read_bytes())
@@ -595,6 +666,7 @@ def run(args):
                                   "--fixture", fixture, "--message", unsigned["message"]], env, timeout=60)
         invoke("signed-build", build, env)
         signed = checked_build(output / "signed-build.jsonl", target, signed=True)
+        require(workload.feature in signed["features"], "kernel lacks the case's requested feature")
         kernel = Path(signed["executable"])
         kernel_bytes = kernel.read_bytes()
         build_ci.check_rebuild(unsigned, signed,

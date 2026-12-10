@@ -50,10 +50,12 @@ impl<'a> PieImage<'a> {
         if execution_model == 1 {
             return Self::parse_verified(bytes, digest);
         }
-        if execution_model != EXECUTION_MODEL {
+        if execution_model != EXECUTION_MODEL && execution_model != native_dynamic::EXECUTION_MODEL
+        {
             return Err(Error::Denied);
         }
-        let mut image = Self::parse_verified_policy(bytes, digest, || {}, true)?;
+        let dynamic = execution_model == native_dynamic::EXECUTION_MODEL;
+        let mut image = Self::parse_verified_policy(bytes, digest, || {}, true, dynamic)?;
         let mut metadata = Metadata {
             tls: None,
             relocation_offset: 0,
@@ -109,53 +111,58 @@ impl<'a> PieImage<'a> {
                 data_offset: data_offset as usize,
             });
         }
-        let sections = le64(bytes, 40)?;
-        let count = usize::from(le16(bytes, 60)?);
-        if count == 0 {
-            // Extended section numbering is not part of this finite format.
-            if sections != 0 {
-                return Err(Error::Invalid);
-            }
+        if dynamic {
+            (metadata.relocation_offset, metadata.relocation_count) =
+                native_dynamic::relocations(&image)?;
         } else {
-            if count > MAX_SECTIONS
-                || le16(bytes, 58)? != 64
-                || !within(sections, (count * 64) as u64, 0, bytes.len() as u64)
-            {
-                return Err(Error::Invalid);
-            }
-            let mut found_relocations = false;
-            for index in 0..count {
-                let at = sections as usize + index * 64;
-                let kind = le32(bytes, at + 4)?;
-                let flags = le64(bytes, at + 8)?;
-                if flags & 2 == 0 {
-                    continue;
+            let sections = le64(bytes, 40)?;
+            let count = usize::from(le16(bytes, 60)?);
+            if count == 0 {
+                // Extended section numbering is not part of this finite format.
+                if sections != 0 {
+                    return Err(Error::Invalid);
                 }
-                // No implicit-addend/packed relocation interpretation.
-                if kind == 9
-                    || kind == 19
-                    || (matches!(kind, 14..=16) && le64(bytes, at + 32)? != 0)
+            } else {
+                if count > MAX_SECTIONS
+                    || le16(bytes, 58)? != 64
+                    || !within(sections, (count * 64) as u64, 0, bytes.len() as u64)
                 {
-                    return Err(Error::Denied);
+                    return Err(Error::Invalid);
                 }
-                if kind != 4 {
-                    continue;
+                let mut found_relocations = false;
+                for index in 0..count {
+                    let at = sections as usize + index * 64;
+                    let kind = le32(bytes, at + 4)?;
+                    let flags = le64(bytes, at + 8)?;
+                    if flags & 2 == 0 {
+                        continue;
+                    }
+                    // No implicit-addend/packed relocation interpretation.
+                    if kind == 9
+                        || kind == 19
+                        || (matches!(kind, 14..=16) && le64(bytes, at + 32)? != 0)
+                    {
+                        return Err(Error::Denied);
+                    }
+                    if kind != 4 {
+                        continue;
+                    }
+                    let offset = le64(bytes, at + 24)?;
+                    let size = le64(bytes, at + 32)?;
+                    if found_relocations
+                        || flags & !2 != 0
+                        || size % 24 != 0
+                        || le64(bytes, at + 56)? != 24
+                        || le64(bytes, at + 48)? != 8
+                        || !within(offset, size, 0, bytes.len() as u64)
+                        || size / 24 > MAX_STATIC_RELOCATIONS as u64
+                    {
+                        return Err(Error::Denied);
+                    }
+                    found_relocations = true;
+                    metadata.relocation_offset = offset as usize;
+                    metadata.relocation_count = (size / 24) as usize;
                 }
-                let offset = le64(bytes, at + 24)?;
-                let size = le64(bytes, at + 32)?;
-                if found_relocations
-                    || flags & !2 != 0
-                    || size % 24 != 0
-                    || le64(bytes, at + 56)? != 24
-                    || le64(bytes, at + 48)? != 8
-                    || !within(offset, size, 0, bytes.len() as u64)
-                    || size / 24 > MAX_STATIC_RELOCATIONS as u64
-                {
-                    return Err(Error::Denied);
-                }
-                found_relocations = true;
-                metadata.relocation_offset = offset as usize;
-                metadata.relocation_count = (size / 24) as usize;
             }
         }
         let mut entries = [RelativeRelocation {

@@ -341,3 +341,50 @@ fn native_owner_tls_requires_the_separately_signed_execution_model() {
         assert_eq!(admitted.package_digest(), qualified.digest());
     });
 }
+
+#[test]
+fn native_owner_dynamic_model_requires_its_own_signature_and_closed_program_headers() {
+    with_catalog(|catalog, policy, signer| {
+        let mut elf = std::vec![0u8; 0x3000];
+        elf[..64].copy_from_slice(&image()[..64]);
+        elf[24..32].copy_from_slice(&0x1000u64.to_le_bytes());
+        elf[56..58].copy_from_slice(&3u16.to_le_bytes());
+        for (index, kind, flags, offset, size, alignment) in [
+            (0, 1u32, 5u32, 0x1000u64, 4096u64, 4096u64),
+            (1, 1, 6, 0x2000, 4096, 4096),
+            (2, 2, 6, 0x2100, 16, 8),
+        ] {
+            let at = 64 + index * 56;
+            elf[at..at + 4].copy_from_slice(&kind.to_le_bytes());
+            elf[at + 4..at + 8].copy_from_slice(&flags.to_le_bytes());
+            for (position, value) in [
+                (8, offset),
+                (16, offset),
+                (32, size),
+                (40, size),
+                (48, alignment),
+            ] {
+                elf[at + position..at + position + 8].copy_from_slice(&value.to_le_bytes());
+            }
+        }
+        let qualified = package(catalog, policy, signer, &elf);
+        let mut wire = manifest(&elf);
+        wire[12..16].copy_from_slice(&native_owner::STATIC_TLS_RELATIVE.to_le_bytes());
+        let old_signature = signature(policy, signer, qualified, &wire);
+        assert_eq!(
+            catalog.qualify_native_owner_runtime(policy, qualified, &elf, &wire, &old_signature),
+            Err(Error::Invalid)
+        );
+        wire[12..16].copy_from_slice(&native_owner::DYNAMIC_RELATIVE.to_le_bytes());
+        assert_eq!(
+            catalog.qualify_native_owner_runtime(policy, qualified, &elf, &wire, &old_signature),
+            Err(Error::Unauthorized)
+        );
+        let signed = signature(policy, signer, qualified, &wire);
+        let admitted = catalog
+            .qualify_native_owner_runtime(policy, qualified, &elf, &wire, &signed)
+            .unwrap();
+        assert_eq!(admitted.execution_model(), native_owner::DYNAMIC_RELATIVE);
+        assert_eq!(admitted.package_digest(), qualified.digest());
+    });
+}

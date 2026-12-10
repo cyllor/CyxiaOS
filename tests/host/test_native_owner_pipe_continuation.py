@@ -230,6 +230,12 @@ mod user{
     pub struct Context{pub regs:[u64;31],pub sp:u64,pub pc:u64,pub status:u64,
         pub far:u64,pub esr:u64,pub simd:[[u64;2];32],pub fpsr:u64,pub fpcr:u64}
 }
+mod signed_exec_trap{
+    pub enum Return{Syscall,TerminateTask,FailStop,Preempt}
+}
+mod parallel{
+    pub struct Turn{pub state:super::RunState,pub code:i32,pub entered:bool,pub continued:bool}
+}
 struct State{
     current:usize,pipe_operations:[Option<PipeOperation>;2],pipes:Pipes,
     descriptors:[Option<Descriptors<'static>>;2],waits:[Option<Wait>;2],
@@ -238,14 +244,33 @@ struct State{
     child:Option<Child>,terminate_group:bool,robust_list:[u64;2],clear_tid:[u64;2],
     signals:[Signals;2],actions:[Actions;2],altstack:[AltStack;2],
     signal_resume:[bool;2],signal_stopped:[bool;2],
+    child_failure:Option<i32>,
+}
+#[derive(Clone,Copy,Debug)]
+enum Errno{Again}
+const BUSINESS_FAULT:u64=1;
+fn fatal(_:u64)->!{panic!("unexpected fatal")}
+struct Vm{batches:usize,calls:usize,parent_calls:usize,child_calls:usize}
+impl Vm{
+    fn step(&mut self)->Result<(),Errno>{
+        self.calls+=1;
+        if self.batches!=0{self.batches-=1;Err(Errno::Again)}else{Ok(())}
+    }
+    fn fork_retire(&mut self)->Result<(),Errno>{self.child_calls+=1;self.step()}
+    fn try_retire(&mut self)->Result<(),Errno>{self.parent_calls+=1;self.step()}
+    fn jit_allows_entry(&self,_:Identity)->bool{true}
 }
 struct Linux{exit_calls:usize}
 impl Linux{
-    fn syscall(&mut self,_:Space,_:u64,_:&mut user::Context,_:&mut u8,_:u64)->RunState{self.exit_calls+=1;RunState::Exited}
+    fn syscall(&mut self,_:Space,_:u64,_:&mut user::Context,_:&mut Vm,_:u64)->RunState{self.exit_calls+=1;RunState::Exited}
+    fn observe_native_runtime(&self,_:u64,_:u64){}
+    fn pending(&self)->bool{false}
 }
+struct Sandbox;
+impl Sandbox{fn allows(&self,_:u64)->bool{true}}
 struct Group{
     runtime:State,memory:[u8;PAGE],copy_out_error:Option<i64>,owner:Space,child:Space,
-    vm:u8,linux:Linux,receipt:Option<Receipt>,objects:&'static OpenDescriptions,
+    vm:Vm,linux:Linux,receipt:Option<Receipt>,objects:&'static OpenDescriptions,authenticated:bool,
 }
 impl Group{
     fn runtime_current_actor(&self)->Identity{if self.runtime.current==0{self.owner.actor}else{self.child.actor}}
@@ -253,8 +278,20 @@ impl Group{
     fn runtime_space_for(&self,_:usize)->Space{self.owner}
     fn runtime_table(&self)->usize{0}
     fn runtime_resume_exec(&mut self,_:&mut user::Context)->Option<RunState>{None}
+    fn resume_native_owner(&mut self,_:&mut user::Context,_:u64)->Option<RunState>{None}
+    fn native_owner_call(&mut self,_:&mut user::Context,_:u64,_:u64)->Option<RunState>{None}
+    fn parallel_fault(&mut self,_:&mut user::Context,_:u64)->bool{false}
     fn runtime_clone(&mut self,_:&user::Context)->Result<u64,RuntimeError>{Err(RuntimeError::Rejected(-38))}
-    fn runtime_syscall(&mut self,_:&mut user::Context,_:u64,_:u64)->Option<RunState>{None}
+    fn runtime_authenticate(&self,_:u64)->bool{self.authenticated}
+    fn runtime_sandbox(&self)->Sandbox{Sandbox}
+    fn runtime_process_identity(&self)->Identity{self.owner.actor}
+    fn runtime_futex(&mut self,_:&[u64;31])->Result<Option<i64>,RuntimeError>{Err(RuntimeError::Rejected(-38))}
+    fn runtime_exec(&mut self,_:&mut user::Context)->Result<i64,RuntimeError>{Err(RuntimeError::Rejected(-38))}
+    fn runtime_signal_state(&mut self,_:&mut user::Context)->Result<i64,RuntimeError>{Err(RuntimeError::Rejected(-14))}
+    fn runtime_send_signal(&mut self,_:&[u64;31])->Result<i64,RuntimeError>{Err(RuntimeError::Rejected(-38))}
+    fn runtime_pipe2(&mut self,_:u64,_:u64)->Result<i64,RuntimeError>{Err(RuntimeError::Rejected(-38))}
+    fn runtime_fcntl(&mut self,_:&[u64;31])->Result<i64,RuntimeError>{Err(RuntimeError::Rejected(-38))}
+    fn runtime_wait4(&mut self,_:&[u64;31])->Result<Option<i64>,RuntimeError>{Err(RuntimeError::Rejected(-38))}
     fn has_child(&self)->bool{self.receipt.is_some_and(|r|r.terminal.is_none())}
     fn runtime_read_u64(&self,_:Space,_:u64)->Result<u64,RuntimeError>{Err(RuntimeError::Rejected(-14))}
     fn runtime_owner_died(&mut self,_:usize,_:Space,_:u64)->bool{true}
@@ -286,10 +323,10 @@ fn setup()->(Group,user::Context){
             parent_exited:false,exit_code:0,child:None,terminate_group:false,
             robust_list:[0;2],clear_tid:[0;2],signals:[const{Signals::new()};2],
             actions:[const{Actions::new()};2],altstack:[AltStack::DISABLED;2],
-            signal_resume:[false;2],signal_stopped:[false;2]},
+            signal_resume:[false;2],signal_stopped:[false;2],child_failure:None},
         memory:[0;PAGE],copy_out_error:None,owner:Space{actor,asid:1},
         child:Space{actor:Identity{id:0x120,generation:7},asid:2},
-        vm:0,linux:Linux{exit_calls:0},receipt:None,objects,
+        vm:Vm{batches:0,calls:0,parent_calls:0,child_calls:0},linux:Linux{exit_calls:0},receipt:None,objects,authenticated:true,
     };
     let mut context=user::Context{regs:[0;31],sp:2048,pc:4096,status:0,far:0,esr:0x5600_0000,simd:[[0;2];32],fpsr:0,fpcr:0};
     context.regs[0]=read as u64;context.regs[1]=32;context.regs[2]=1;context.regs[8]=63;
@@ -387,6 +424,128 @@ fn blocked_terminate_and_handler_do_not_discard_committed_bytes(){
     }
 }
 
+#[cfg(feature="v0303-native-fork-vm-trial")]
+#[test]
+fn failed_child_signal_or_return_keeps_exit_until_each_charged_vm_batch(){
+    for path in 0..3{
+        let(mut g,mut c)=setup();
+        g.runtime.current=1;g.runtime.child=Some(Child{mode:Mode::Fork,released:true});
+        g.vm.batches=2;
+        let result=match path{
+            0=>{
+                // Real signal encoder rejects an invalid frame stack before copyout.
+                g.runtime.actions[0].set_action(10,signal::Action{handler:0x1000,flags:signal::SA_RESTORER,restorer:0x2000,mask:0}).unwrap();
+                g.runtime.signals[1].raise(&g.runtime.actions[0],10,signal::Info::EMPTY,false).unwrap();
+                c.sp=0;g.runtime_deliver_signal(&mut c)
+            },
+            1=>{c.regs[8]=139;g.runtime_syscall(&mut c,0x1000,1)},
+            _=>{g.authenticated=false;g.runtime_syscall(&mut c,0x1000,1)},
+        };
+        assert_eq!(result,Some(RunState::Blocked),"failed child must retain its original exit custody");
+        assert_eq!(g.vm.calls,0);
+        assert!(g.runtime.exit_pending[1]);
+        assert_eq!(g.runtime_resume_wait(&mut c,1),Some(RunState::Blocked));
+        assert_eq!(g.vm.calls,1);
+        assert_eq!(g.runtime_resume_wait(&mut c,2),Some(RunState::Blocked));
+        assert_eq!(g.vm.calls,2);
+        assert_eq!(g.runtime_resume_wait(&mut c,3),Some(RunState::Exited));
+        assert_eq!(g.vm.calls,3);
+        assert!(!g.runtime.exit_pending[1]);
+        assert_eq!(c.regs[0],if path==2{125}else{139});
+        assert_eq!(g.linux.exit_calls,0);
+    }
+}
+
+#[cfg(feature="v0303-browser-capacity-trial")]
+#[test]
+fn parent_exit_waits_for_one_vm_retirement_batch_per_charged_turn(){
+    for parent_already_exited in [false,true]{
+        let(mut g,mut c)=setup();g.vm.batches=2;c.regs[8]=93;c.regs[0]=7;
+        g.runtime.parent_exited=parent_already_exited;g.runtime.exit_code=7;
+        let first=if parent_already_exited{g.runtime_resume_wait(&mut c,1).unwrap()}
+            else{g.runtime_finish_exit(&mut c,1)};
+        assert_eq!(first,RunState::Blocked);
+        assert_eq!((g.vm.calls,g.linux.exit_calls),(1,0));
+        assert!(g.runtime.exit_pending[0]);
+        assert_eq!(g.runtime_resume_wait(&mut c,2),Some(RunState::Blocked));
+        assert_eq!((g.vm.calls,g.linux.exit_calls),(2,0));
+        assert_eq!(g.runtime_resume_wait(&mut c,3),Some(RunState::Exited));
+        assert_eq!((g.vm.calls,g.linux.exit_calls),(3,1));
+        assert!(!g.runtime.exit_pending[0]);assert_eq!(c.regs[0],7);
+    }
+}
+
+#[cfg(feature="v0303-browser-capacity-trial")]
+#[test]
+fn parent_group_exit_preserves_request_until_native_child_receipt_and_vm_retirement(){
+    for (nr,mode,actual_return) in [(94,Mode::Fork,false),(94,Mode::Fork,true),
+                                  (93,Mode::Fork,false),(94,Mode::Thread,true)]{
+        let(mut g,mut parent)=setup();let(_,mut child)=setup();
+        g.runtime.child=Some(Child{mode,released:true});
+        g.receipt=Some(Receipt{terminal:None});
+        parent.regs[0]=37;parent.regs[1]=0x12345678;parent.regs[8]=nr;
+        let parent_request=parent.regs;let peer_before=child.regs;
+        assert_eq!(g.runtime_syscall(&mut parent,0x1000,1),Some(RunState::Blocked));
+        assert!(g.runtime.terminate_group && g.runtime.exit_pending[0] && g.runtime.exit_pending[1]);
+        assert_eq!(g.runtime.exit_code,37);
+        assert_eq!(child.regs,peer_before,"parent must not edit an executing peer context");
+        for deadline in 2..5{
+            assert_eq!(g.runtime_resume_wait(&mut parent,deadline),Some(RunState::Blocked));
+            assert_eq!(parent.regs,parent_request);
+            assert_eq!((g.vm.calls,g.linux.exit_calls),(0,0));
+        }
+        g.runtime.current=1;g.vm.batches=if mode==Mode::Fork{2}else{0};
+        let first=if actual_return{
+            let turn=g.runtime_complete_child(&mut child,signed_exec_trap::Return::Preempt,0x1000,5);
+            assert!(turn.entered);assert_eq!(turn.code,37);turn.state
+        }else{g.runtime_prepare_child(&mut child,5).unwrap()};
+        assert_eq!(child.regs[8],93);assert_eq!(child.regs[0],37);
+        if mode==Mode::Fork{
+            assert_eq!(first,RunState::Blocked);assert_eq!(g.vm.child_calls,1);
+            assert_eq!(g.runtime_prepare_child(&mut child,6),Some(RunState::Blocked));
+            assert_eq!(g.vm.child_calls,2);
+            assert_eq!(g.runtime_prepare_child(&mut child,7),Some(RunState::Exited));
+            assert_eq!(g.vm.child_calls,3);
+        }else{assert_eq!(first,RunState::Exited);assert_eq!(g.vm.child_calls,0);}
+        // A child syscall return is not the native D02/root retirement receipt.
+        g.runtime.current=0;
+        assert_eq!(g.runtime_resume_wait(&mut parent,8),Some(RunState::Blocked));
+        assert_eq!(g.linux.exit_calls,0);assert_eq!(g.vm.parent_calls,0);
+        assert_eq!(parent.regs,parent_request);
+        assert!(!g.runtime.exit_pending[1],"repeated parent polls must not requeue a finished child exit");
+        g.receipt.as_mut().unwrap().terminal=Some((37,8));
+        g.runtime.child.as_mut().unwrap().released=false;
+        g.vm.batches=2;
+        assert_eq!(g.runtime_resume_wait(&mut parent,9),Some(RunState::Blocked));
+        assert_eq!((g.vm.parent_calls,g.linux.exit_calls),(1,0));
+        assert_eq!(g.runtime_resume_wait(&mut parent,10),Some(RunState::Blocked));
+        assert_eq!((g.vm.parent_calls,g.linux.exit_calls),(2,0));
+        assert_eq!(g.runtime_resume_wait(&mut parent,11),Some(RunState::Exited));
+        assert_eq!((g.vm.parent_calls,g.linux.exit_calls),(3,1));
+        assert_eq!(parent.regs,parent_request);
+    }
+}
+
+#[cfg(feature="v0303-browser-capacity-trial")]
+#[test]
+fn parent_thread_exit_and_unrequested_peer_return_do_not_terminate_live_peer(){
+    let(mut g,mut parent)=setup();let(_,mut child)=setup();
+    g.runtime.child=Some(Child{mode:Mode::Thread,released:true});
+    g.receipt=Some(Receipt{terminal:None});parent.regs[8]=93;parent.regs[0]=19;
+    assert_eq!(g.runtime_syscall(&mut parent,0x1000,1),Some(RunState::Blocked));
+    assert!(g.runtime.parent_exited);assert!(!g.runtime.terminate_group);
+    assert!(!g.runtime.exit_pending[1]);
+    let peer_before=child.regs;
+    g.runtime.current=1;
+    assert_eq!(g.runtime_prepare_child(&mut child,2),None);
+    let turn=g.runtime_complete_child(&mut child,signed_exec_trap::Return::Preempt,0x1000,3);
+    assert_eq!(turn.state,RunState::Runnable);assert_eq!(child.regs,peer_before);
+    assert_eq!((g.vm.calls,g.linux.exit_calls),(0,0));
+    g.runtime.current=0;
+    assert_eq!(g.runtime_resume_wait(&mut parent,4),Some(RunState::Blocked));
+    assert!(!g.runtime.exit_pending[1]);assert_eq!(g.linux.exit_calls,0);
+}
+
 '''
 
 class NativePipeContinuationTests(unittest.TestCase):
@@ -433,21 +592,27 @@ class NativePipeContinuationTests(unittest.TestCase):
         methods = "\n".join(block(text, item) for item in
                             ("fn runtime_pipe_io(", "fn runtime_cancel_wait(",
                              "pub(super) fn runtime_resume_wait(", "pub(super) fn runtime_deliver_signal(",
-                             "fn runtime_finish_exit(", "fn runtime_thread_exit("))
+                             "fn runtime_finish_exit(", "fn runtime_thread_exit(",
+                             "pub(super) fn runtime_queue_child_exit(", "pub(super) fn runtime_syscall(",
+                             "pub(super) fn runtime_child_shared(", "pub(super) fn runtime_prepare_child(",
+                             "pub(super) fn runtime_complete_child("))
         harness = REAL_BACKEND_HARNESS.replace("// RECORDS", records).replace(
             "// METHODS", methods.replace("pub(super)", "pub"))
         with tempfile.TemporaryDirectory(prefix="cyx-native-pipe-posix-") as directory:
             path, binary = Path(directory) / "pipe.rs", Path(directory) / "pipe"
             path.write_text(harness)
-            compiled = subprocess.run([rustc, "--edition=2024", "--test", str(path),
+            for feature in (None, "v0303-native-fork-vm-trial"):
+                flags = [] if feature is None else ["--cfg", 'feature="' + feature + '"',
+                    "--cfg", 'feature="v0303-browser-capacity-trial"']
+                compiled = subprocess.run([rustc, "--edition=2024", "--test", str(path), *flags,
                                        "-L", "dependency=" + str(metadata[0].parent),
                                        "--extern", "cyxia_posix=" + str(libraries[0]), "-o", str(binary)],
                                       text=True, capture_output=True, timeout=60)
-            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
-            ran = subprocess.run([str(binary), "--test-threads=1"], text=True,
+                self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+                ran = subprocess.run([str(binary), "--test-threads=1"], text=True,
                                  capture_output=True, timeout=30)
-            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("5 passed", ran.stdout)
+                self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+                self.assertIn("5 passed" if feature is None else "9 passed", ran.stdout)
 
 
 if __name__ == "__main__":

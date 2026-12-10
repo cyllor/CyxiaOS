@@ -84,7 +84,7 @@ mod production {
     // ACTUAL_LINUX_OWNER
     // ACTUAL_PROTECT_OWNER
     // ACTUAL_BACKING_OWNER
-    use super::security::memory::virtual_ranges::{SparsePages, VirtualReservation, first_fit};
+    use super::security::memory::virtual_ranges::{PageEntry, SparsePages, VirtualReservation, first_fit};
     use super::{placement, rpc::Error as Errno, security::Error as SvcError};
     use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, marker::PhantomData, ptr::addr_of};
 
@@ -553,14 +553,14 @@ mod production {
                 });
             }
             let region = placement::AnonymousRegion::new(geometry, 64 << 30).unwrap();
-            let profile = DeploymentProfile::bounded_trial_v1();
+            let profile = CAPACITY_PROFILE;
             let capacity = BoundVmCapacity::bind(HardwareCapabilities {
-                user_va_bits: 39, page_bytes: PAGE as u64, pool_pages: 256,
+                user_va_bits: 39, page_bytes: PAGE as u64, pool_pages: 8192,
             }, ImplementationLimits {
-                vm: profile.vm, region_slots: REGION_SLOTS as u16, sparse_pages: MAX_PAGES as u16,
+                vm: profile.vm, region_slots: REGION_SLOTS as u16, sparse_pages: SPARSE_PAGE_SLOTS as u16,
                 receipt_slots: RECEIPTS as u16, transition_pages: MAX_PAGES as u16,
                 backing_objects: 4, mapping_references: 32,
-            }, profile, core::mem::size_of::<Vm>() as u64).unwrap();
+            }, profile, core::mem::size_of::<Vm>() as u64 + PAGE_STATE_BYTES).unwrap();
             Vm {
                 base: 64 << 30,
                 region,
@@ -586,7 +586,7 @@ mod production {
                 backing_leases: [None; REGION_SLOTS],
                 mapping_authority: 31,
                 next_backing_object: 1,
-                states: SparsePages::new(),
+                states: Box::leak(Box::new(PageStates::new())),
                 receipts: [None; RECEIPTS],
                 used: 0,
                 pending_unmap: None,
@@ -594,6 +594,7 @@ mod production {
                 retiring: false,
                 retirement_key: None,
                 retirement_invalidated: false,
+                retirement_batch: [None; MAX_PAGES],
                 retired: false,
             }
         }

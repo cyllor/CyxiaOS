@@ -46,6 +46,31 @@ pub struct DeploymentProfile {
 }
 
 impl DeploymentProfile {
+    /// Finite 8 MiB page-state envelope, independently versioned from the
+    /// eight-page mechanism fixture. Not a measured Chromium workload or a
+    /// physical reservation; signed grants and real RAM still bound admission.
+    pub const fn browser_capacity_trial_v2() -> Self {
+        Self {
+            revision: 2,
+            vm: Limits {
+                virtual_pages: (256 << 30) / PAGE_SIZE,
+                committed_pages: 2048 + 8,
+                page_table_pages: 123,
+                // Sub-limit only: the native boot also charges all actual
+                // bytes to the unchanged 512 KiB KernelMetadata row.
+                metadata_bytes: 448 * 1024,
+            },
+            region_slots: 64,
+            sparse_pages: 2048,
+            receipt_slots: 128,
+            completion_receipts: 32,
+            transition_pages: 8,
+            backing_objects: 4,
+            mapping_references: 32,
+            required_reservation_bytes: 256 << 30,
+        }
+    }
+
     /// Explicit finite diagnostic configuration, not a Chromium workload claim.
     /// The caller still intersects its grants with these structural maxima.
     pub const fn bounded_trial_v1() -> Self {

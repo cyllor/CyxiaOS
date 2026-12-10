@@ -233,7 +233,7 @@ def build_dependencies(directory):
 
 def execute(directory, dependencies, table_source, filters=(), variant="actual", *,
             extra_source="", compile_only=False, fixed_source=None, alias_source=None,
-            window_path_source=None, production_extra_source="", business_source=None):
+            window_path_source=None, production_extra_source="", business_source=None, features=()):
     directory.mkdir(parents=True, exist_ok=True)
     rustc, environment, libraries, metadata = dependencies
     module = directory / "actual_tables.rs"
@@ -258,6 +258,8 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
                "--cfg", "cyxia_business_package", "--cfg", "cyxia_business_task_services",
                "--cfg", "cyxia_file_owner_package", "--cfg", 'feature="smp-selftest"',
                "--cfg", 'feature="v020-el1-kaslr"', "--cfg", 'feature="v0303-control-table-trial"']
+    for feature in features:
+        command += ["--cfg", f'feature="{feature}"']
     for dependency in sorted({p.parent for p in libraries.values()}):
         command += ["-L", "dependency=" + str(dependency)]
     for name, library in sorted(libraries.items()):
@@ -273,6 +275,8 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     all_scopes = {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs",
                   "window_predicates", "window_path", "fixed_retry_enter", "aliases", "control"}
     scoped_tests = {
+        "production::expanded_tables_keep_real_group_limit_and_bounded_reclamation":
+            {"ledger", "dynamic_tables", "budget", "fixed_tables", "static_proofs", "aliases"},
         "production::retire_records_parent_unlink_and_asid_before_each_physical_reclaim":
             all_scopes - {"window_path", "fixed_retry_enter"},
         "production::actual_pin_is_held_inside_window_and_released_after_both_results":
@@ -427,6 +431,49 @@ class ChromiumPageTableTests(unittest.TestCase):
                      "control_ram_mapping_entry_edit_uses_protected_static_window"):
             self.assertIn("::" + name + " ... ok", result.stdout)
         self.assertRegex(result.stdout, r"test result: ok\. [1-9][0-9]* passed; 0 failed")
+
+    def test_expanded_table_storage_keeps_group_budget_and_small_cleanup(self):
+        probe = r'''
+#[test]
+fn expanded_tables_keep_real_group_limit_and_bounded_reclamation() {
+    fixture_at(BASE, AnonymousGeometry::BrowserTrial256GiBV1, None, 123, |space, ledger, budget, account| {
+        let before = ledger.inventory().unwrap();
+        let mut tables = empty(space, ledger, budget, account);
+        let retained: Vec<u64> = (0..117).map(|index| index * 512).collect();
+        for (index, page) in retained.iter().copied().enumerate() {
+            grow(&mut tables, ledger, budget, page, 1).unwrap();
+            assert_eq!(budget.snapshot(account).unwrap().dynamic, index as u16 + 2);
+        }
+        assert_eq!(budget.snapshot(account).unwrap().group_dynamic, 118);
+        let full = ledger.inventory().unwrap();
+        assert_eq!(grow(&mut tables, ledger, budget, 117 * 512, 1), Err(SvcError::Capacity));
+        assert_eq!(ledger.inventory().unwrap(), full);
+        tables.prune_empty(ledger, budget, &retained).unwrap();
+        assert_eq!(ledger.inventory().unwrap(), full);
+        for _ in 0..20 {
+            let previous = budget.snapshot(account).unwrap().dynamic;
+            let result = tables.retire(ledger, budget);
+            let remaining = budget.snapshot(account).unwrap().dynamic;
+            assert!(previous - remaining <= MAX_PAGES as u16,
+                "aggregate table capacity must not widen one physical cleanup batch");
+            match result {
+                Ok(()) => {
+                    assert_eq!(remaining, 0);
+                    assert_eq!(ledger.inventory().unwrap(), before);
+                    return;
+                }
+                Err(SvcError::Busy) => assert!(remaining > 0),
+                other => panic!("unexpected table retirement {other:?}"),
+            }
+        }
+        panic!("table cleanup must make finite progress");
+    });
+}
+'''
+        result = execute(self.folder / "expanded-tables", self.dependencies, TABLES.read_text(),
+                         filters=("production::expanded_tables_keep_real_group_limit_and_bounded_reclamation",),
+                         production_extra_source=probe, features=("v0303-browser-capacity-trial",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_control_table_geometry_predicates(self):
         # Pure identity/geometry predicates need no sparse backing, so they run

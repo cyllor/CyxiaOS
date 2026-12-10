@@ -2,7 +2,7 @@ name: Native owner executors
 
 on:
   push:
-    branches: ['work/v0303-native-owner-*', 'work/v0303-unified-integration']
+    branches: ['work/v0303-group-*', 'work/v0303-native-owner-*', 'work/v0303-unified-integration']
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -134,6 +134,8 @@ jobs:
           set -euo pipefail
           cargo test --locked --offline -p cyxia-posix --features native-owner-trial \
             2>&1 | tee artifacts/native-owner-host/posix.log
+          cargo test --locked --offline -p cyxia-posix --features native-owner-trial,native-owner-metadata-v1 \
+            2>&1 | tee artifacts/native-owner-host/native-posix-metadata.log
           cargo test --locked --offline -p cyxia-prototype --test native_owner_admission_budget \
             2>&1 | tee artifacts/native-owner-host/admission-budget.log
       - name: Execute actual native methods and strong provider rejection controls
@@ -142,10 +144,15 @@ jobs:
           set -euo pipefail
           RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. \
             python3 -B -m unittest -v tests.host.test_native_jit_owner \
+              tests.host.test_native_jit_tombstone tests.host.test_native_jit_tombstone_ci \
+              tests.host.test_native_jit_stop_custody tests.host.test_parallel_vm_stop \
+              tests.host.test_parallel_fault_linux_custody \
               tests.host.test_process_vm_owner tests.host.test_linux_process_owner \
               tests.host.test_native_owner_runtime_fixture tests.host.test_chromium_native_owner \
               tests.host.test_linux_process_fixture tests.host.test_linux_process_native_ci \
               tests.host.test_native_owner_native_ci tests.host.test_native_owner_static_image \
+              tests.host.test_native_owner_dynamic_image tests.host.test_native_owner_group_custody \
+              tests.host.test_native_owner_parallel_ci tests.host.test_chromium_vm_expansion \
               tests.host.test_native_owner_stop tests.host.test_native_owner_recycle \
               tests.host.test_native_owner_runtime_lifecycle tests.host.test_native_owner_pipe_continuation \
               tests.host.test_native_owner_admission tests.host.test_native_owner_admission_state \
@@ -169,7 +176,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [jit, runtime-fork, runtime-thread, runtime-continuation, provider]
+        case: [jit, jit-tombstone, runtime-fork, runtime-fork-vm, runtime-thread, runtime-continuation, runtime-parallel, provider, provider-dynamic]
     env:
       EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
     runs-on: ubuntu-24.04
@@ -222,7 +229,7 @@ jobs:
           Path('artifacts/native-owner-native/tools/clang.json').write_text(json.dumps(receipt, indent=2) + '\n')
           PY
       - name: Materialize the provider's locked target SDK and C++ source closure
-        if: ${{ matrix.case == 'provider' }}
+        if: ${{ startsWith(matrix.case, 'provider') }}
         run: |
           set -euo pipefail
           python3 -B - <<'PY'
@@ -280,7 +287,7 @@ jobs:
           set -euo pipefail
           native_clang="$RUNNER_TEMP/native-owner-clang/bin/clang"
           provider_inputs=()
-          if [ "${{ matrix.case }}" = provider ]; then
+          if [[ "${{ matrix.case }}" == provider* ]]; then
             native_clang="$RUNNER_TEMP/native-owner-provider/sdk/clang/bin/clang"
             provider_inputs=(--target-sdk "$RUNNER_TEMP/native-owner-provider/sdk"
                              --cxx-sources "$RUNNER_TEMP/native-owner-provider/cxx-sources")

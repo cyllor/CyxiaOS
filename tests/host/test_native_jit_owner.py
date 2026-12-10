@@ -24,7 +24,7 @@ def source():
     jit += r"""
 pub(super) fn review_phase(vm: &super::Vm) -> u8 {
     vm.jit.pending.map_or(0, |p| match p.phase {
-        Phase::Break=>1, Phase::ReadyPublish=>2, Phase::Publish=>3, Phase::Commit=>4 })
+        Phase::Break=>1, Phase::ReadyPublish=>2, Phase::Publish=>3, Phase::Commit=>4, Phase::NextBatch=>5 })
 }
 pub(super) fn review_receipted(vm: &super::Vm, req: Request)->bool {
     vm.jit.receipts[..vm.jit.used].iter().flatten().any(|r|r.request==req)

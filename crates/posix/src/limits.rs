@@ -46,6 +46,16 @@ pub const PROFILE: ObjectProfile = if cfg!(feature = "cosmic-applets-v1") {
         inotify_per_owner: 8,
         inotify_instances: 32,
     }
+} else if cfg!(feature = "native-owner-metadata-v1") {
+    ObjectProfile {
+        name: "native-owner-metadata-v1",
+        fds_per_process: 16,
+        open_descriptions: 64,
+        epolls_per_owner: 2,
+        epoll_instances: 2,
+        inotify_per_owner: 2,
+        inotify_instances: 2,
+    }
 } else {
     ObjectProfile {
         name: "legacy-objects-v1",
@@ -57,3 +67,32 @@ pub const PROFILE: ObjectProfile = if cfg!(feature = "cosmic-applets-v1") {
         inotify_instances: 8,
     }
 };
+
+#[cfg(all(test, feature = "native-owner-metadata-v1", not(feature = "full-os")))]
+mod native_metadata_tests {
+    use super::*;
+    use crate::{Errno, OpenDescriptions};
+
+    #[test]
+    fn native_metadata_boot_caps_cannot_claim_unallocated_storage() {
+        let objects = OpenDescriptions::new();
+        let mut attempted = PROFILE;
+        attempted.open_descriptions = 65;
+        assert_eq!(objects.set_boot_limits(attempted), Err(Errno::Inval));
+        attempted = PROFILE;
+        attempted.epoll_instances = 3;
+        assert_eq!(objects.set_boot_limits(attempted), Err(Errno::Inval));
+        attempted = PROFILE;
+        attempted.inotify_instances = 3;
+        assert_eq!(objects.set_boot_limits(attempted), Err(Errno::Inval));
+        assert_eq!(objects.snapshot().capacity, 64);
+        assert_eq!(objects.snapshot().references, 0);
+    }
+
+    #[test]
+    fn native_metadata_actual_storage_is_below_its_candidate_ceiling() {
+        // Check the real representation, including epoll/inotify arrays and
+        // unused slots. A boot quota alone cannot satisfy this storage bound.
+        assert!(core::mem::size_of::<OpenDescriptions>() <= 64 * 1024);
+    }
+}

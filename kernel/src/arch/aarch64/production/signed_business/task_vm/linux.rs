@@ -47,6 +47,10 @@ fn backing_errno(error: LinuxError) -> Errno {
 impl Vm {
     #[cfg(feature = "v0303-native-owner-trial")]
     pub(in super::super) fn linux_request_retained(&self, request_id: u64) -> bool {
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        if self.pending_vm_stop.is_some_and(|(id, _)| id == request_id) {
+            return true;
+        }
         self.pending_unmap.is_some_and(|p| p.receipt.id == request_id)
             || self.pending_protect.is_some_and(|p| p.receipt.id == request_id)
     }
@@ -55,6 +59,66 @@ impl Vm {
     /// Call decoding alone is insufficient; this checks the exact native space
     /// and current epoch before touching request IDs or allocating resources.
     pub(in super::super) fn linux_vm(
+        &mut self,
+        space: Space,
+        deadline_ns: u64,
+        request_id: u64,
+        call: linux_vm::Call,
+    ) -> Result<Outcome, LinuxError> {
+        #[cfg(not(feature = "v0303-group-parallel-trial"))]
+        { self.linux_vm_inner(space, deadline_ns, request_id, call) }
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        {
+            if let Some((id, original)) = self.pending_vm_stop {
+                if id != request_id { return Err(LinuxError::Again); }
+                if original != call { return Err(LinuxError::Invalid); }
+            } else {
+                if self.retiring || !self.live() || self.tables.leaf(space, self.base).is_err() {
+                    return Err(LinuxError::Access);
+                }
+                // Replays and an already accepted architectural continuation
+                // retain their existing authority. A new request cannot take a
+                // JIT/fault stop, or replace another VM request's saved call.
+                if self.retry(request_id, Operation::Linux(call)).map_err(errno)?.is_some()
+                    || self.pending_unmap.is_some() || self.pending_protect.is_some() {
+                    return self.linux_vm_inner(space, deadline_ns, request_id, call);
+                }
+                if self.execution_stop.is_some() || self.jit_requires_retirement() {
+                    return Err(LinuxError::Again);
+                }
+                self.pending_vm_stop = Some((request_id, call));
+            }
+            if self.pending_unmap.is_none() && self.pending_protect.is_none() {
+                match managed(self.begin_execution_stop()) {
+                    Ok((_, true)) => (),
+                    Ok((_, false)) => return Ok(Outcome::Pending),
+                    Err(error) => {
+                        if self.execution_stop.is_none() {
+                            self.pending_vm_stop = None;
+                            return Err(errno(error));
+                        }
+                        // Even a failed notification leaves the exact accepted
+                        // stop in custody; it cannot become a new user errno.
+                        return Ok(Outcome::Pending);
+                    }
+                }
+            }
+            let result = self.linux_vm_inner(space, deadline_ns, request_id, call);
+            if matches!(result, Ok(Outcome::Pending) | Err(LinuxError::Again)) {
+                return Ok(Outcome::Pending);
+            }
+            if self.pending_unmap.is_some() || self.pending_protect.is_some() {
+                return result;
+            }
+            // Complete or definite no-effects refusal. If releasing the exact
+            // stop is deferred, replay still uses the same saved call/receipt.
+            self.mutation_resume().map_err(errno)?;
+            self.pending_vm_stop = None;
+            result
+        }
+    }
+
+    fn linux_vm_inner(
         &mut self,
         space: Space,
         deadline_ns: u64,
@@ -101,6 +165,16 @@ impl Vm {
         }
         // Completed receipts and accepted continuations keep their original
         // meaning. The JIT exclusion gate applies only to a new VM mutation.
+        #[cfg(feature = "v0303-jit-tombstone-trial")]
+        if let linux_vm::Call::Munmap { address, length } = call {
+            if self.jit_tombstone_covers(address, length) {
+                self.linux_empty_completion(space.actor, deadline_ns, request_id, operation)?;
+                return Ok(Outcome::Complete(0));
+            }
+        }
+        if self.execution.running_mask() != 0 {
+            return Err(LinuxError::Again);
+        }
         #[cfg(feature = "v0303-native-owner-trial")]
         match call {
             linux_vm::Call::Munmap { address, length }

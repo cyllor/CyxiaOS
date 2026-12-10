@@ -67,6 +67,12 @@ impl Group {
         let space = self.runtime_current_space();
         copy_out(space, (space.root() == self.owner.root()).then_some(&self.vm), address, bytes(message))
     }
+    fn owner_jit_reply_delivered(&mut self, message: &Message, copied: &Result<(), Errno>) {
+        if copied.is_ok() && (4..=9).contains(&message[2]) && message[13] == 0 {
+            self.vm.jit_receipt_delivered(message[6], message[3])
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        }
+    }
     pub(super) fn native_owner_pending(&self, actor: Identity) -> bool {
         self.native_owner.pending_for(actor)
     }
@@ -111,6 +117,7 @@ impl Group {
                 }
                 self.owner_message_session(&mut pending.message);
                 let copied = self.owner_copy_out(pending.context.regs[2], &pending.message);
+                self.owner_jit_reply_delivered(&pending.message, &copied);
                 if copied.is_ok() && pending.message[2] == 3 && pending.message[13] == 0
                     && self.runtime_release_child(pending.message[3]).is_err()
                 {
@@ -293,6 +300,7 @@ impl Group {
                 if let Err((retained, code)) = result { failure(&mut message, retained, code); }
                 self.owner_message_session(&mut message);
                 let copied = self.owner_copy_out(context.regs[2], &message);
+                self.owner_jit_reply_delivered(&message, &copied);
                 if copied.is_ok() && message[2] == 3 && message[13] == 0 {
                     if self.runtime_release_child(message[3]).is_err() {
                         self.native_owner.pending = Some(Pending {message, actor, root:captured_root,

@@ -32,7 +32,7 @@ def mailbox_host_source(text):
         "fn synchronize_instructions() { super::host_instruction_sync(); }")
 
 
-def native_types():
+def native_types(include_vm_layout=False):
     identity = (CORE / "control_plane/mod.rs").read_text()
     frame = (CORE / "frame_meta_v0199.rs").read_text()
     security = (CORE / "security/mod.rs").read_text()
@@ -43,6 +43,21 @@ def native_types():
     pool = (CORE / "control_plane/control_pool_v0199.rs").read_text().split("#[cfg(test)]", 1)[0]
     media = (CORE / "security/file_media_unified_v1.rs").read_text()
     snapshot_charge = re.search(r"pub const SNAP_MGMT_CONTROL_KIB: u32 = \d+;", media).group(0)
+    vm_frames = ""
+    vm_memory = ""
+    vm_linux = ""
+    if include_vm_layout:
+        from tests.host.test_chromium_native_vm import block
+        static = (CORE / "frame_meta_v0199/static_pages.rs").read_text()
+        vm_frames = "\n".join((
+            block(frame, "pub struct Handle {", True),
+            block(frame, "pub enum StaticClass {", True),
+            block(static, "pub struct StaticPage {", True),
+        ))
+        vm_memory = "\n".join(
+            f'pub mod {name} {{\n' + (CORE / "security/memory" / (name + ".rs")).read_text().split("#[cfg(test)]", 1)[0] + "\n}"
+            for name in ("table_budget", "vm_budget", "vm_capacity", "virtual_ranges", "mapped_backing"))
+        vm_linux = f'#[path = "{CORE / "security/linux_vm.rs"}"] pub mod linux_vm;'
     return "\n".join((
         "pub mod control_plane {",
         "#[derive(Clone, Copy, Debug, Eq, PartialEq)]",
@@ -55,15 +70,80 @@ def native_types():
         "pub mod policy_lock_v0199 { pub use super::{Error, Identity};",
         "pub mod tickets {", tickets, "}}}",
         "pub mod frame_meta_v0199 { #[derive(Clone, Copy, Debug, Eq, PartialEq)]",
-        item(frame, "pub struct Owner {"), "}",
+        item(frame, "pub struct Owner {"), vm_frames, "}",
         "pub mod security { #[derive(Clone, Copy, Debug, Eq, PartialEq)]",
-        item(security, "pub enum Error {"),
+        item(security, "pub enum Error {"), vm_linux,
         "pub mod file_media_unified_v1 {", snapshot_charge, "}",
         "pub mod memory { pub use super::Error; pub const PAGE_SIZE: u64 = 4096;",
         f'#[path = "{CORE / "security/memory/process_owner.rs"}"] pub mod process_owner;',
-        f'#[path = "{CORE / "security/memory/transitions.rs"}"] pub mod transitions;', "}}",
+        f'#[path = "{CORE / "security/memory/transitions.rs"}"] pub mod transitions;', vm_memory, "}}",
         "pub mod rpc { #[repr(i32)] #[derive(Clone, Copy, Debug, Eq, PartialEq)]",
         item(rpc, "pub enum Error {"), "}",
+    ))
+
+
+def native_vm_layout():
+    """Compile production field layouts without substituting host table seams.
+
+    This profile has no native runtime, Linux process or fork. Its disabled
+    continuation/fork charges are extracted from their actual cfg branches.
+    Every type stored by Vm, including Tables, fixed roots, Space and backing
+    custody, comes from the source used by the target build. No hardware
+    methods are required to evaluate size_of for these actual representations.
+    """
+    from tests.host.test_chromium_native_vm import block, declaration, cfg_declaration
+    directory = ROOT / "kernel/src/arch/aarch64/production/signed_business"
+    vm = (directory / "task_vm.rs").read_text()
+    business = directory.with_suffix(".rs").read_text()
+    services = (directory / "task_services.rs").read_text()
+    tables = (directory / "task_vm/tables.rs").read_text()
+    backing = (directory / "task_vm/backing.rs").read_text()
+    fixed = (directory / "fixed_tables.rs").read_text()
+    smp = (ROOT / "kernel/src/arch/aarch64/smp.rs").read_text()
+    pie = (CORE / "control_plane/pie_image_v0199.rs").read_text()
+    placement = (CORE / "control_plane/pie_image_v0199/placement.rs").read_text()
+    return "\n".join((
+        "mod vm { use super::*;",
+        "use crate::frame_meta_v0199::{Handle, Owner, StaticPage};",
+        "use crate::security::linux_vm::{self, Permissions, Protection};",
+        "use crate::security::memory::process_owner::{ExecutionSet, OwnerBinding};",
+        "use crate::security::memory::table_budget::TableBudget;",
+        "use crate::security::memory::vm_budget::VmBudget;",
+        "use crate::security::memory::vm_capacity::{BoundVmCapacity, DeploymentProfile};",
+        "use crate::security::memory::virtual_ranges::{SparsePages, VirtualReservation};",
+        "use crate::security::memory::mapped_backing::MappingLease;",
+        "use crate::security::memory::transitions::{TransitionKey, TransitionRequest};",
+        *(declaration(vm, name) for name in (
+            "MAX_PAGES", "CAPACITY_PROFILE", "SPARSE_PAGE_SLOTS", "REGION_SLOTS", "RECEIPTS",
+            "VM_EXECUTION_CPUS", "VM_METADATA_LIMIT_BYTES", "PAGE_STATE_BYTES", "METADATA_BYTES")),
+        cfg_declaration(vm, "CONTINUATION_BYTES", 'not(feature = "v0303-linux-process-trial")'),
+        cfg_declaration(vm, "FORK_METADATA_BYTES", 'not(feature = "v0303-native-fork-vm-trial")'),
+        declaration(business, "IMAGE_BYTES"), declaration(pie, "ROLE_STACK_BYTES"),
+        re.search(r"#\[repr\(C, align\(4096\)\)\]\nstruct Page\(\[u64; 512\]\);", smp).group(0),
+        block(business, "struct Backing {", True),
+        "mod placement {", block(placement, "pub enum AnonymousGeometry {", True),
+        block(placement, "pub struct AnonymousRegion {", True), "}",
+        block(business, "pub(super) struct Layout {", True),
+        block(services, "struct Space {", True),
+        "mod fixed_tables { use super::*;", declaration(fixed, "TABLES"),
+        block(fixed, "pub(super) struct Binding {", True),
+        block(fixed, "pub(super) struct Root {", True), "}",
+        "mod tables { use super::*; use crate::security::memory::table_budget::{Account, Charge};",
+        declaration(tables, "NODES"),
+        *(block(tables, signature, True) for signature in (
+            "enum State {", "enum Key {", "enum Parent {", "struct Node {", "pub(super) struct Tables {")),
+        "}",
+        "mod backing { use super::*; use crate::security::memory::mapped_backing::{ObjectBinding, Registry};",
+        *(declaration(backing, name) for name in ("MAX_BACKINGS", "MAX_BACKING_PAGES", "MAX_BACKING_MAPPINGS")),
+        *(block(backing, signature, True) for signature in (
+            "struct SharedFrame {", "enum Content {", "struct Source {", "pub(super) struct NativeBackings {")),
+        "}",
+        *(block(vm, signature, True) for signature in (
+            "struct Frame {", "struct Mapping {", "struct PageState {", "enum Operation {",
+            "struct Receipt {", "struct PendingUnmap {", "struct PendingProtect {", "pub(super) struct Vm {")),
+        declaration(vm, "Region", "type"), declaration(vm, "PageStates", "type"),
+        "const _: () = assert!(METADATA_BYTES as u64 <= VM_METADATA_LIMIT_BYTES);",
+        "}",
     ))
 
 
@@ -113,11 +193,12 @@ def native_startup_charge_check():
           for name in ("NORMAL_SLOTS", "RECOVERY_SLOTS", "CONTROL_RPC_SLOT_BYTES", "CONTROL_RPC_POOL_BYTES")),
         "}",
         "const TRACKED_CPUS: usize = crate::security::memory::transitions::CPU_COUNT;",
-        native_owner_charge, owner_charge,
+        native_vm_layout(), native_owner_charge, owner_charge,
         "fn actual_kernel_metadata_charge() -> usize {",
         "use startup_sizes::{DenialCounters, DecisionTotals, IRQ_TIMING_BYTES};",
-        "let lock_ticket_bytes = crate::control_plane::policy_lock_v0199::tickets::LOCK_TICKET_PAGE_BYTES;",
-        "mod signed_business { pub const OWNER_CONTEXT_METADATA_BYTES: usize = super::OWNER_CONTEXT_METADATA_BYTES; }",
+        "mod signed_business { pub const OWNER_CONTEXT_METADATA_BYTES: usize = super::OWNER_CONTEXT_METADATA_BYTES;",
+        "pub const LOCK_TICKET_PROTECTED_BYTES: usize = crate::control_plane::policy_lock_v0199::tickets::LOCK_TICKET_PAGE_BYTES; }",
+        item(resident, "const fn kernel_metadata_charge() -> usize {"),
         resident[charge_start:charge_end], "kernel_metadata_bytes }",
         """
         #[test]
@@ -141,8 +222,11 @@ def native_startup_charge_check():
                 check_charges(&[(Row::ProtectedContracts, actual_bbm + executor_bytes + rpc_bytes),
                                (Row::KernelMetadata, actual_metadata)])
             };
-            assert_eq!(OWNER_CONTEXT_METADATA_BYTES, 3486);
-            assert_eq!(metadata_bytes, 13_854);
+            assert_eq!(OWNER_CONTEXT_METADATA_BYTES - vm::METADATA_BYTES, 3494);
+            assert_eq!(metadata_bytes - vm::METADATA_BYTES, 13_862);
+            assert!(vm::METADATA_BYTES > 0, "actual preallocated VM storage is always charged");
+            println!("actual Vm bytes={} owner bytes={} kernel metadata bytes={}",
+                     vm::METADATA_BYTES, OWNER_CONTEXT_METADATA_BYTES, metadata_bytes);
             assert_eq!(4096 + executor_bytes + rpc_bytes, 43_008);
             assert_eq!(check(8192, metadata_bytes), Err(Error::Exhausted));
             assert_eq!(check(4096, Row::KernelMetadata.limit_bytes() + 1), Err(Error::Exhausted));
@@ -179,7 +263,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
             item(driver, "impl Default for CpuTargets {"), item(driver, "impl CpuTargets {"),
         ))
         template = Path(__file__).with_name("process_vm_tlb_requests_harness.rs.in").read_text()
-        source = template.replace("// ACTUAL_TYPES", native_types()).replace(
+        source = template.replace("// ACTUAL_TYPES", native_types(include_vm_layout=True)).replace(
             "// ACTUAL_CPU_TARGETS", targets).replace(
             "// ACTUAL_NATIVE_OWNER", f'#[path = "{owner}"] mod owner_context;\n' + native_startup_charge_check())
         rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
@@ -270,6 +354,8 @@ class ProcessVmOwnerTests(unittest.TestCase):
         template = Path(__file__).with_name("process_vm_owner_context_harness.rs.in").read_text()
         native = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/owner_context.rs"
         task_services = native.parent.with_suffix(".rs").read_text()
+        cleanup = item(native.with_name("parallel.rs").read_text(),
+                       "pub(in super::super) fn clear_parent_root(")
         admission = "\n".join((
             "use crate::control_plane::{Error, dispatch::AdmissionGate};",
             "static VM_ADMISSION: AdmissionGate = AdmissionGate::new();",
@@ -279,12 +365,18 @@ class ProcessVmOwnerTests(unittest.TestCase):
         ))
         source = template.replace("// ACTUAL_TYPES", types).replace(
             "// ACTUAL_NATIVE_OWNER", f'#[path = "{native}"] mod owner_context;').replace(
-            "// ACTUAL_NATIVE_ADMISSION", admission)
+            "// ACTUAL_NATIVE_ADMISSION", admission).replace(
+            "// ACTUAL_PARENT_ROOT_CLEANUP", cleanup)
         rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
-        for sharded in (False, True):
-            with self.subTest(sharded=sharded), tempfile.TemporaryDirectory(prefix="cyx-vm-context-") as directory:
+        for sharded, omit_cleanup_owner in ((False, False), (True, False), (False, True)):
+            with self.subTest(sharded=sharded, omit_cleanup_owner=omit_cleanup_owner), tempfile.TemporaryDirectory(prefix="cyx-vm-context-") as directory:
                 path = Path(directory)
-                (path / "context.rs").write_text(source)
+                selected = source
+                if omit_cleanup_owner:
+                    changed = re.sub(r"let _active = owner_context::activate\(token\)[^;]+;", "", cleanup)
+                    self.assertNotEqual(changed, cleanup)
+                    selected = source.replace(cleanup, changed)
+                (path / "context.rs").write_text(selected)
                 command = [rustc, "--edition=2024", "--test", str(path / "context.rs"), "-o", str(path / "context")]
                 if sharded:
                     command.extend(("--cfg", 'feature="v0301-sharded-tickets"'))
@@ -292,8 +384,9 @@ class ProcessVmOwnerTests(unittest.TestCase):
                 self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
                 run = subprocess.run([str(path / "context"), "--test-threads=1"],
                                      capture_output=True, text=True, timeout=30)
-                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-                self.assertIn("::actual_registration_activates_cpu0_and_migrates_without_cpu_authority ... ok", run.stdout)
+                self.assertEqual(run.returncode, 101 if omit_cleanup_owner else 0, run.stdout + run.stderr)
+                self.assertIn("::actual_registration_activates_cpu0_and_migrates_without_cpu_authority ... " +
+                              ("FAILED" if omit_cleanup_owner else "ok"), run.stdout)
 
     def test_actual_owner_execution_and_bbm_records(self):
         identity = (CORE / "control_plane/mod.rs").read_text()

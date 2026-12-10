@@ -341,7 +341,9 @@ pub fn first_fit<const RUNS: usize>(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct PageEntry<T: Copy> {
+/// Opaque row representation used by native in-place initialization. Its
+/// fields remain private: keys and values enter only through SparsePages.
+pub struct PageEntry<T: Copy> {
     region: usize,
     page: u64,
     value: T,
@@ -355,6 +357,7 @@ struct PageEntry<T: Copy> {
 /// stored value may contain both a physical commitment and an owned mapping;
 /// this container neither merges those responsibilities nor counts frames.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(transparent)]
 pub struct SparsePages<T: Copy, const N: usize> {
     entries: [Option<PageEntry<T>>; N],
 }
@@ -461,6 +464,24 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
             .iter()
             .flatten()
             .map(|entry| (entry.region, entry.page, &entry.value))
+    }
+
+    /// Scan a bounded metadata window, including empty slots in its bound.
+    /// Owners retain the next slot across turns instead of rescanning an
+    /// unbounded number of sparse entries to collect a fixed PTE batch.
+    pub fn slot_window(
+        &self,
+        start: usize,
+        length: usize,
+    ) -> Result<impl Iterator<Item = (usize, u64, &T)>, Error> {
+        let end = start
+            .checked_add(length)
+            .filter(|end| *end <= N)
+            .ok_or(Error::Invalid)?;
+        Ok(self.entries[start..end]
+            .iter()
+            .flatten()
+            .map(|entry| (entry.region, entry.page, &entry.value)))
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (usize, u64, &mut T)> {

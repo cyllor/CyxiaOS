@@ -14,7 +14,7 @@ use cyxia_kernel_core::security::memory::transitions::{
     BBM_TRANSITION_PAGE_BYTES, METADATA_BATCH_MAX, TransitionKey, TransitionPage, TransitionRequest,
 };
 use cyxia_kernel_core::security::memory::virtual_ranges::{
-    SparsePages, VirtualReservation, first_fit,
+    PageEntry, SparsePages, VirtualReservation, first_fit,
 };
 use cyxia_kernel_core::security::memory::vm_budget::{
     Limits as VmLimits, Usage as VmUsage, VmBudget,
@@ -27,6 +27,9 @@ use zeroize::Zeroize;
 
 #[path = "task_vm/backing.rs"]
 mod backing;
+#[cfg(feature = "v0303-native-fork-vm-trial")]
+#[path = "task_vm/fork.rs"]
+mod fork;
 #[cfg(feature = "v0303-native-owner-trial")]
 #[path = "task_vm/jit.rs"]
 pub(in super::super) mod jit;
@@ -40,6 +43,14 @@ mod tables;
 use crate::machine::table_window::Entry;
 
 pub(super) const MAX_PAGES: usize = 8;
+const CAPACITY_PROFILE: DeploymentProfile = if cfg!(feature = "v0303-browser-capacity-trial") {
+    DeploymentProfile::browser_capacity_trial_v2()
+} else {
+    DeploymentProfile::bounded_trial_v1()
+};
+/// Aggregate resident responsibilities are independent of one BBM batch.
+pub(super) const SPARSE_PAGE_SLOTS: usize = CAPACITY_PROFILE.sparse_pages as usize;
+const TABLE_PATH_SLOTS: usize = if cfg!(feature = "v0303-browser-capacity-trial") { 118 } else { 16 };
 pub(super) const BBM_PROTECTED_BYTES: usize = BBM_TRANSITION_PAGE_BYTES;
 // Check the real protected representation against the frozen resource owner,
 // not merely a matching self-declared storage-size constant.
@@ -49,18 +60,22 @@ const _: () = assert!(
 );
 pub(super) const LOCK_TICKET_PROTECTED_BYTES: usize = LOCK_TICKET_PAGE_BYTES;
 const _: () = assert!(MAX_PAGES <= METADATA_BATCH_MAX);
-const REGION_SLOTS: usize = 16;
+const REGION_SLOTS: usize = CAPACITY_PROFILE.region_slots as usize;
 const REGION_CAP: u32 = 0x410;
-const RECEIPTS: usize = 64;
+const RECEIPTS: usize = CAPACITY_PROFILE.receipt_slots as usize;
 const REPLY_BYTES: usize = 32;
 const VM_EXECUTION_CPUS: usize = 4;
 // Internal bounded owner-storage profile, including all preallocated slots.
-const VM_METADATA_LIMIT_BYTES: u64 = 64 * 1024;
+const VM_METADATA_LIMIT_BYTES: u64 = CAPACITY_PROFILE.vm.metadata_bytes;
 #[cfg(feature = "v0303-linux-process-trial")]
 const CONTINUATION_BYTES: u64 =
     core::mem::size_of::<super::linux_process::Process>() as u64 + unmap_diagnostic::BYTES as u64;
 #[cfg(not(feature = "v0303-linux-process-trial"))]
 const CONTINUATION_BYTES: u64 = 0;
+#[cfg(feature = "v0303-native-fork-vm-trial")]
+const FORK_METADATA_BYTES: u64 = fork::METADATA_BYTES as u64;
+#[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+const FORK_METADATA_BYTES: u64 = 0;
 // Each admitted owner/child Backing contains root, two middles and two leaves.
 // They remain permanently pinned Arena pages; the logical group budget must
 // include them without allocating those same physical frames a second time.
@@ -136,6 +151,40 @@ struct PageState {
     cleanup_stage: u8,
 }
 
+type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
+const PAGE_STATE_BYTES: u64 = core::mem::size_of::<PageStates>() as u64;
+// Preinitialized in the registered kernel arena. Never construct or move the
+// expanded page array on an EL1 stack. The one existing VM owner claims the
+// storage once before publication; no second allocator or frame ledger exists.
+#[unsafe(link_section = ".bss.sec_n")]
+static mut PAGE_STATES: core::mem::MaybeUninit<PageStates> = core::mem::MaybeUninit::uninit();
+static PAGE_STATES_CLAIMED: AtomicBool = AtomicBool::new(false);
+
+/// Initialize storage at its final arena address, one actual Rust `None`
+/// representation at a time. SparsePages is transparently an array of these
+/// opaque rows; unsafe initialization stays in this native architecture layer.
+fn initialize_sparse<const N: usize>(
+    storage: &mut core::mem::MaybeUninit<SparsePages<PageState, N>>,
+) -> &mut SparsePages<PageState, N> {
+    // SAFETY: the exclusive MaybeUninit borrow supplies aligned storage for
+    // the transparent array. Every element is initialized before the first
+    // reference to SparsePages; no large temporary or assumed zero tag exists.
+    unsafe {
+        let rows = storage.as_mut_ptr().cast::<Option<PageEntry<PageState>>>();
+        for index in 0..N { rows.add(index).write(None); }
+        storage.assume_init_mut()
+    }
+}
+
+fn claim_page_states() -> Result<&'static mut PageStates, Errno> {
+    if PAGE_STATES_CLAIMED.swap(true, Ordering::AcqRel) {
+        return Err(Errno::Conflict);
+    }
+    // SAFETY: the claim is never reset, including on failed boot preparation.
+    // Only this owner receives a mutable reference to the static metadata.
+    Ok(initialize_sparse(unsafe { &mut *addr_of_mut!(PAGE_STATES) }))
+}
+
 // Stable reservation descriptors retain their identity after the final unmap.
 // Only live VA extents live here; physical obligations are sparse and separate.
 type Region = VirtualReservation<MAX_PAGES>;
@@ -189,6 +238,8 @@ struct PendingProtect {
     fence: u64,
     first: u64,
     end: u64,
+    next_first: u64,
+    batch_complete: bool,
     permissions: Permissions<MAX_PAGES>,
     refused_permissions: Permissions<MAX_PAGES>,
     protection: Protection,
@@ -198,6 +249,8 @@ struct PendingProtect {
 }
 
 pub(super) struct Vm {
+    #[cfg(feature = "v0303-native-fork-vm-trial")]
+    fork: Option<&'static mut fork::Snapshot>,
     base: u64,
     region: placement::AnonymousRegion,
     owner: Owner,
@@ -222,20 +275,38 @@ pub(super) struct Vm {
     backing_leases: [Option<MappingLease>; REGION_SLOTS],
     mapping_authority: u64,
     next_backing_object: u64,
-    states: SparsePages<PageState, MAX_PAGES>,
+    states: &'static mut PageStates,
     receipts: [Option<Receipt>; RECEIPTS],
     used: usize,
     pending_unmap: Option<PendingUnmap>,
     pending_protect: Option<PendingProtect>,
+    #[cfg(feature = "v0303-group-parallel-trial")]
+    pending_vm_stop: Option<(u64, linux_vm::Call)>,
     #[cfg(feature = "v0303-native-owner-trial")]
     jit: jit::State,
     retiring: bool,
     retirement_key: Option<u64>,
     retirement_invalidated: bool,
+    retirement_batch: [Option<(usize, u64)>; MAX_PAGES],
     retired: bool,
 }
 const _: () =
-    assert!(core::mem::size_of::<Vm>() as u64 + CONTINUATION_BYTES <= VM_METADATA_LIMIT_BYTES);
+    assert!(core::mem::size_of::<Vm>() as u64 + PAGE_STATE_BYTES + CONTINUATION_BYTES + FORK_METADATA_BYTES <= VM_METADATA_LIMIT_BYTES);
+/// All fixed VM storage, including unused sparse/fork slots and continuations.
+/// The boot's KernelMetadata aggregate must include this exact charge.
+pub(super) const METADATA_BYTES: usize = core::mem::size_of::<Vm>()
+    + PAGE_STATE_BYTES as usize + CONTINUATION_BYTES as usize + FORK_METADATA_BYTES as usize;
+// Build identity/size observation only; none of these fields allocate pages,
+// grant capacity, establish timings or qualify a browser workflow.
+#[used]
+#[unsafe(export_name = "V0303_VM_CAPACITY_REPORT")]
+static CAPACITY_REPORT: [u64; 13] = [
+    0x4359_5856_4d43_4150, CAPACITY_PROFILE.revision as u64,
+    MAX_PAGES as u64, SPARSE_PAGE_SLOTS as u64, REGION_SLOTS as u64,
+    RECEIPTS as u64, CAPACITY_PROFILE.completion_receipts as u64,
+    core::mem::size_of::<Vm>() as u64, PAGE_STATE_BYTES,
+    CONTINUATION_BYTES, VM_METADATA_LIMIT_BYTES, TABLE_PATH_SLOTS as u64, FORK_METADATA_BYTES,
+];
 
 // One fixed observation for the first Linux munmap in the signed process trial.
 // Retain its most expensive returned turn, even if later syscalls pass. It is
@@ -549,6 +620,7 @@ impl Vm {
         if authority_generation == 0 {
             return Err(Errno::Stale);
         }
+        let states = claim_page_states()?;
         let region = space.layout.anonymous.ok_or(Errno::Auth)?;
         let trial = region.geometry() == placement::AnonymousGeometry::BrowserTrial256GiBV1;
         if trial && !cfg!(feature = "v0303-browser-vm-trial") {
@@ -594,7 +666,7 @@ impl Vm {
             page_table_pages: u64::from(PAGE_TABLE_PAGES_PER_GROUP - FIXED_TABLE_PAGES_PER_SUBJECT),
             metadata_bytes: VM_METADATA_LIMIT_BYTES,
         };
-        let mut profile = DeploymentProfile::bounded_trial_v1();
+        let mut profile = CAPACITY_PROFILE;
         profile.vm = limits;
         profile.required_reservation_bytes = limits.virtual_pages * PAGE as u64;
         let capacity = managed(BoundVmCapacity::bind(
@@ -605,16 +677,16 @@ impl Vm {
                 pool_pages: managed(super::super::super::frames::business_pool_capacity())?,
             },
             ImplementationLimits {
-                vm: DeploymentProfile::bounded_trial_v1().vm,
+                vm: CAPACITY_PROFILE.vm,
                 region_slots: REGION_SLOTS as u16,
-                sparse_pages: MAX_PAGES as u16,
+                sparse_pages: SPARSE_PAGE_SLOTS as u16,
                 receipt_slots: RECEIPTS as u16,
                 transition_pages: MAX_PAGES as u16,
                 backing_objects: backing::MAX_BACKINGS as u16,
                 mapping_references: backing::MAX_BACKING_MAPPINGS as u16,
             },
             profile,
-            core::mem::size_of::<Self>() as u64 + CONTINUATION_BYTES,
+            METADATA_BYTES as u64,
         ))?;
         let budget = managed(VmBudget::new(space.actor, capacity.vm_limits()))?;
         managed(budget.check(
@@ -622,7 +694,7 @@ impl Vm {
             VmUsage {
                 committed_pages: page_count as u64,
                 page_table_pages: u64::from(FIXED_TABLE_PAGES_PER_SUBJECT),
-                metadata_bytes: core::mem::size_of::<Self>() as u64 + CONTINUATION_BYTES,
+                metadata_bytes: METADATA_BYTES as u64,
                 ..VmUsage::ZERO
             },
         ))?;
@@ -653,6 +725,8 @@ impl Vm {
             Ok((frames, tables))
         }))?;
         Ok(Self {
+            #[cfg(feature = "v0303-native-fork-vm-trial")]
+            fork: None,
             base,
             region,
             owner,
@@ -675,16 +749,19 @@ impl Vm {
             backing_leases: [None; REGION_SLOTS],
             mapping_authority: authority_generation,
             next_backing_object: 1,
-            states: SparsePages::new(),
+            states,
             receipts: [None; RECEIPTS],
             used: 0,
             pending_unmap: None,
             pending_protect: None,
+            #[cfg(feature = "v0303-group-parallel-trial")]
+            pending_vm_stop: None,
             #[cfg(feature = "v0303-native-owner-trial")]
             jit: jit::State::new(),
             retiring: false,
             retirement_key: None,
             retirement_invalidated: false,
+            retirement_batch: [None; MAX_PAGES],
             retired: false,
         })
     }
@@ -776,8 +853,19 @@ impl Vm {
     }
 
     pub(super) fn observe_enter(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        if owner_context::current()?.0.subject() != self.subject() {
+            return self.fork_observe_enter(cpu, generation);
+        }
         if self.retiring || self.retired || !self.live() {
             return Err(SvcError::Unauthorized);
+        }
+        if self.pending_unmap.is_some() || self.pending_protect.is_some() {
+            return Err(SvcError::Busy);
+        }
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        if self.pending_vm_stop.is_some() {
+            return Err(SvcError::Busy);
         }
         let (binding, current, current_generation) = owner_context::authorize(self.subject())?;
         if binding != self.owner_binding || current != cpu || current_generation != generation {
@@ -795,6 +883,10 @@ impl Vm {
     }
 
     pub(super) fn observe_stopped(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        if owner_context::current()?.0.subject() != self.subject() {
+            return self.fork_observe_stopped(cpu, generation);
+        }
         let (binding, current, current_generation) = owner_context::authorize(self.subject())?;
         if binding != self.owner_binding || current != cpu || current_generation != generation {
             return Err(SvcError::Unauthorized);
@@ -876,8 +968,43 @@ impl Vm {
         Ok(())
     }
 
+    fn cancel_unpublished_execution_fence(&mut self, key: u64) -> Result<(), SvcError> {
+        #[cfg(feature = "v0303-native-owner-trial")]
+        if self.execution_stop.is_some() {
+            return self.cancel_stopped_execution_fence(key);
+        }
+        self.execution.cancel_unpublished(key)
+    }
+
     #[cfg(feature = "v0303-native-owner-trial")]
     fn execution_stop_key(&self) -> Option<u64> { self.execution_stop }
+
+    /// Group dispatch retains its original syscall/fault while this collects
+    /// target-written stop receipts. A notification or Busy is never a stop.
+    #[cfg(feature = "v0303-native-owner-trial")]
+    pub(super) fn mutation_stop(&mut self) -> Result<bool, Errno> {
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        if self.pending_vm_stop.is_some() {
+            return Err(Errno::Again);
+        }
+        if self.jit_requires_retirement() {
+            return Err(Errno::Again);
+        }
+        managed(self.begin_execution_stop()).map(|(_, complete)| complete)
+    }
+
+    /// Metadata-only mutations do not create an architectural fence. Release
+    /// only their completed stop; BBM/JIT owns and settles its own transfer.
+    #[cfg(feature = "v0303-native-owner-trial")]
+    pub(super) fn mutation_resume(&mut self) -> Result<(), Errno> {
+        let Some(key) = self.execution_stop else { return Ok(()); };
+        if self.pending_unmap.is_some() || self.pending_protect.is_some()
+            || self.execution.frozen_request().is_some() || self.retiring
+            || self.jit_requires_retirement() {
+            return Err(Errno::Again);
+        }
+        managed(self.cancel_execution_stop(key))
+    }
 
     /// An accepted stop owns its original key even when notification fails.
     /// Consumers inspect execution_stop_key on error and retain the request.
@@ -970,14 +1097,23 @@ impl Vm {
                     )
             })
             .sum::<u64>();
-        Ok(VmUsage {
+        #[allow(unused_mut)]
+        let mut usage = VmUsage {
             virtual_pages: self.active_pages(),
             committed_pages: self.owned.iter().flatten().count() as u64
                 + anonymous
                 + self.backings.committed_pages(),
             page_table_pages: u64::from(table.fixed) + u64::from(table.dynamic),
-            metadata_bytes: core::mem::size_of::<Self>() as u64 + CONTINUATION_BYTES,
-        })
+            metadata_bytes: METADATA_BYTES as u64,
+        };
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        {
+            let child = self.fork_usage()?;
+            usage.virtual_pages = usage.virtual_pages.checked_add(child.virtual_pages).ok_or(Errno::Capacity)?;
+            usage.committed_pages = usage.committed_pages.checked_add(child.committed_pages).ok_or(Errno::Capacity)?;
+            usage.page_table_pages = usage.page_table_pages.checked_add(child.page_table_pages).ok_or(Errno::Capacity)?;
+        }
+        Ok(usage)
     }
 
     fn preflight_budget(&self, added: VmUsage) -> Result<(), Errno> {
@@ -1097,7 +1233,7 @@ impl Vm {
         }
         if pages == 0
             || pages > self.budget.limits().virtual_pages
-            || (flags == 1 && pages > self.quota as u64)
+            || (flags == 1 && (pages > self.quota as u64 || pages > MAX_PAGES as u64))
         {
             return Err(Errno::NoMemory);
         }
@@ -1106,6 +1242,7 @@ impl Vm {
         } else {
             if self.pending_unmap.is_some()
                 || self.pending_protect.is_some()
+                || self.execution.running_mask() != 0
                 || recovery::audit_degraded()
             {
                 return Err(Errno::Again);
@@ -1201,6 +1338,7 @@ impl Vm {
         }
         if self.pending_unmap.is_some()
             || self.pending_protect.is_some()
+            || self.execution.running_mask() != 0
             || recovery::audit_degraded()
         {
             return Err(Errno::Again);
@@ -1338,51 +1476,75 @@ impl Vm {
         )?;
         self.validate_leaves()
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        self.begin_unmap_batch(holder, deadline_ns, PendingUnmap {
+            receipt: Receipt { id, operation, region: index, error: None },
+            fence: 0, first: range.start, end: range.end, remaining,
+            tickets: [None; MAX_PAGES], offsets: [None; MAX_PAGES],
+            data_retired: false, released_backing: None,
+        })?;
+        self.advance_unmap(Some(deadline_ns))
+    }
+
+    /// Start one architectural batch of the original immutable unmap request.
+    /// A preceding fence remains frozen until its successor owns every target.
+    fn begin_unmap_batch(&mut self, holder: Identity, deadline_ns: u64,
+                        pending: PendingUnmap) -> Result<(), Errno> {
+        let index = pending.receipt.region;
+        let region = self.regions[index].ok_or(Errno::Stale)?;
+        let range = pending.first..pending.end;
+        let region_start = region.start();
         let mut offsets = [None; MAX_PAGES];
         let mut requests = [None; MAX_PAGES];
         for (n, (_, i, _)) in self
             .states
             .iter()
             .filter(|(slot, page, _)| *slot == index && range.contains(page))
+            .take(MAX_PAGES)
             .enumerate()
         {
             offsets[n] = Some(i);
             requests[n] = managed(self.unmap_request(index, &region, i))?;
         }
-        let tickets = try_metadata(holder, deadline_ns, || {
+        try_metadata(holder, deadline_ns, || {
             managed(with_business_ledger(|ledger| {
                 with_transitions(|transitions| {
                     let (_, cpu, _) = owner_context::authorize(self.subject())?;
-                    let (fence, targets) = self.begin_execution_fence()?;
+                    let (fence, targets) = if pending.fence == 0 {
+                        self.begin_execution_fence()?
+                    } else {
+                        (self.fence_sequence.checked_add(1).ok_or(SvcError::Capacity)?,
+                         self.execution.generations())
+                    };
                     let mut sequence = V020_TASK_VM_TRANSITION_GENERATION.load(Ordering::Relaxed);
                     let tickets =
                         match transitions.begin_for_targets(cpu, &mut sequence, &requests, targets)
                         {
                             Ok(tickets) => tickets,
                             Err(error) => {
-                                self.execution
-                                    .cancel_unpublished(fence)
-                                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                                if pending.fence == 0 {
+                                    self.cancel_unpublished_execution_fence(fence)
+                                        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                                }
                                 return Err(error);
                             }
                         };
                     V020_TASK_VM_TRANSITION_GENERATION.store(sequence, Ordering::Release);
-                    self.pending_unmap = Some(PendingUnmap {
-                        receipt: Receipt {
-                            id,
-                            operation,
-                            region: index,
-                            error: None,
-                        },
-                        fence,
-                        first: range.start,
-                        end: range.end,
-                        remaining,
-                        tickets,
-                        offsets,
-                        data_retired: false,
-                        released_backing: None,
-                    });
+                    if pending.fence != 0 {
+                        // Previous batch data, pins and transition receipts are
+                        // settled. Rotate the architectural key while execution
+                        // remains closed; old CPU ACKs cannot settle this batch.
+                        tlb_requests::finish(self.owner_binding, pending.fence)
+                            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                        self.execution.next_phase(pending.fence, fence)
+                            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                        self.fence_sequence = fence;
+                    }
+                    let mut next = pending;
+                    next.fence = fence;
+                    next.tickets = tickets;
+                    next.offsets = offsets;
+                    next.data_retired = false;
+                    self.pending_unmap = Some(next);
                     for (n, i) in offsets
                         .iter()
                         .enumerate()
@@ -1391,7 +1553,7 @@ impl Vm {
                     {
                         let frame = self.states.get(index, i).unwrap().mapping.unwrap().frame;
                         self.tables
-                            .with_leaf(ledger, region.start() + i, |ledger, entry| {
+                            .with_leaf(ledger, region_start + i, |ledger, entry| {
                                 ledger.retain(frame.handle, Reference::Pin, |pa| {
                                     if pa != frame.address {
                                         return Err(SvcError::Stale);
@@ -1419,19 +1581,17 @@ impl Vm {
                             // retry and leave those obligations untracked.
                             let observed = self
                                 .tables
-                                .read_leaf(region.start() + i)
+                                .read_leaf(region_start + i)
                                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                             transitions
                                 .wait_ack(ticket, observed)
                                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                         }
                     }
-                    Ok(tickets)
+                    Ok(())
                 })
             }))
-        })?;
-        self.acknowledge_targets(self.pending_unmap.unwrap().fence, &tickets)?;
-        self.advance_unmap(Some(deadline_ns))
+        })
     }
 
     fn unmap_request(
@@ -1482,6 +1642,13 @@ impl Vm {
         }
         let index = pending.receipt.region;
         let region = self.regions[index].unwrap();
+        if !pending.data_retired
+            && pending.offsets.iter().flatten().all(|offset| self.states.get(index, *offset).is_none())
+            && self.states.iter().any(|(slot, page, _)| slot == index && (pending.first..pending.end).contains(&page))
+        {
+            self.begin_unmap_batch(self.subject(), deadline_ns.unwrap_or(u64::MAX), pending)?;
+            return Err(Errno::Again);
+        }
         managed(with_business_ledger(|ledger| {
             if expired() {
                 return Err(SvcError::Busy);
@@ -1568,13 +1735,18 @@ impl Vm {
                     // A later turn sees the removed row and cannot drop it twice.
                     return Err(SvcError::Busy);
                 }
+                if self.states.iter().any(|(slot, page, _)| slot == index
+                    && (pending.first..pending.end).contains(&page)) {
+                    // A later turn stages the next eight-page batch outside
+                    // these metadata/FrameMeta borrows, preserving this fence.
+                    return Err(SvcError::Busy);
+                }
                 // Every affected data mapping, pin, ACK and transition is now
                 // retired. Outstanding eager commitments elsewhere retain their
                 // actual page paths even when no data PTE is present yet.
                 let (retained, count) = self.retained_table_pages();
                 self.tables
-                    .prune_empty(ledger, &mut self.table_budget, &retained[..count])
-                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    .prune_empty(ledger, &mut self.table_budget, &retained[..count])?;
                 self.pending_unmap.as_mut().unwrap().data_retired = true;
                 #[cfg(feature = "v0303-linux-process-trial")]
                 diagnostic.pruned();
@@ -1625,8 +1797,11 @@ impl Vm {
         Ok(())
     }
 
-    fn retained_table_pages(&self) -> ([u64; MAX_PAGES], usize) {
-        let mut pages = [0; MAX_PAGES];
+    fn retained_table_pages(&self) -> ([u64; TABLE_PATH_SLOTS], usize) {
+        // One representative per occupied leaf is sufficient for pruning.
+        // Keep the legacy fixture's exact rows; expanded storage never creates
+        // an aggregate-pages-sized temporary array on the EL1 stack.
+        let mut pages = [0; TABLE_PATH_SLOTS];
         let mut count = 0;
         for (slot, offset, state) in self.states.iter() {
             if state.reserved.is_some() || state.mapping.is_some() {
@@ -1634,6 +1809,12 @@ impl Vm {
                     .as_ref()
                     .unwrap_or_else(|| fatal(BUSINESS_FAULT));
                 let page = region.start() + offset;
+                if SPARSE_PAGE_SLOTS > MAX_PAGES && pages[..count].iter().any(|previous| {
+                    (self.base + previous * PAGE as u64) >> 21
+                        == (self.base + page * PAGE as u64) >> 21
+                }) {
+                    continue;
+                }
                 if !region.owns(page) || count == pages.len() {
                     fatal(BUSINESS_FAULT);
                 }
@@ -1739,6 +1920,10 @@ impl Vm {
         count: usize,
         write: bool,
     ) -> Result<Fragment, Errno> {
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        if space.actor != self.subject() {
+            return self.fork_fragment(space, address, count, write);
+        }
         checked_user_span(address, count, self.base, self.region.end())
             .map_err(|_| Errno::Fault)?;
         let offset = address - self.base;
@@ -1760,6 +1945,10 @@ impl Vm {
     }
 
     pub(super) fn fault(&mut self, space: Space, context: &user::Context) -> bool {
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        if space.actor != self.subject() {
+            return self.fork_fault(space, context);
+        }
         // Require a classified lower-EL AArch64 translation abort matching
         // the first missing level in this exact root. Permission faults and fetches
         // still follow the ordinary task retirement path.
@@ -1773,6 +1962,16 @@ impl Vm {
             || self.tables.fault_level(space, context.far) != Ok(Some((esr & 0x3f) as u8))
         {
             return false;
+        }
+        #[cfg(feature = "v0303-jit-tombstone-trial")]
+        if self.jit_tombstone_overlaps(context.far, 1) {
+            return false;
+        }
+        // A translation fault may recur after the current entry stops. The
+        // parallel owner must collect the remaining actual CPUs before any
+        // table allocation or leaf publication; no guessed stop is recorded.
+        if self.execution.running_mask() != 0 {
+            return true;
         }
         let index = (context.far - self.base) / PAGE as u64;
         if self.pending_protect.is_some() {
@@ -1957,6 +2156,8 @@ impl Vm {
             return Ok(());
         }
         self.retiring = true;
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        self.fork_retire()?;
         #[cfg(feature = "v0303-native-owner-trial")]
         self.jit_drain_retirement()?;
         if let Err(error) = self.advance_protect() {
@@ -1981,18 +2182,21 @@ impl Vm {
                 self.validate_leaves()
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                 let mut live = [None; MAX_PAGES];
-                for (n, (slot, page, state)) in self.states.iter().enumerate() {
-                    live[n] = Some((slot, page, *state));
+                for (n, (slot, page, _)) in self.states.iter().take(MAX_PAGES).enumerate() {
+                    live[n] = Some((slot, page));
                 }
-                for (slot, offset, state) in live.into_iter().flatten() {
+                // Custody precedes every descriptor break and survives Busy
+                // during a later reference release. Never select fresh rows
+                // while this batch's old physical obligations remain.
+                self.retirement_batch = live;
+                for (slot, offset) in live.into_iter().flatten() {
+                    let state = *self.states.get(slot, offset).unwrap();
                     if let Some(mapping) = state.mapping {
                         let page = self.regions[slot].unwrap().start() + offset;
                         self.tables
                             .with_leaf(ledger, page, |ledger, entry| {
                                 ledger.retain(mapping.frame.handle, Reference::Pin, |pa| {
-                                    if pa != mapping.frame.address {
-                                        return Err(SvcError::Stale);
-                                    }
+                                    if pa != mapping.frame.address { return Err(SvcError::Stale); }
                                     Ok(())
                                 })?;
                                 entry.compare_replace(mapping.descriptor()?, 0)
@@ -2014,29 +2218,26 @@ impl Vm {
             return Err(Errno::Again);
         }
         managed(with_business_ledger(|ledger| {
-            let mut live = [None; MAX_PAGES];
-            for (n, (slot, page, state)) in self.states.iter().enumerate() {
-                if self
-                    .tables
-                    .read_leaf(self.regions[slot].unwrap().start() + page)?
-                    != 0
-                {
+            for (slot, page) in self.retirement_batch.into_iter().flatten() {
+                if self.states.get(slot, page).is_none() { continue; }
+                if self.tables.read_leaf(self.regions[slot].unwrap().start() + page)? != 0 {
                     fatal(BUSINESS_FAULT);
                 }
-                live[n] = Some((slot, page, *state));
-            }
-            for (slot, page, _) in live.into_iter().flatten() {
                 let region = self.regions[slot].unwrap_or_else(|| fatal(BUSINESS_FAULT));
                 let asid = self.asid();
-                Self::drop_page(
-                    ledger,
-                    &self.tables,
-                    &region,
-                    page,
-                    self.states.get_mut(slot, page).unwrap(),
-                    asid,
-                )?;
+                Self::drop_page(ledger, &self.tables, &region, page,
+                    self.states.get_mut(slot, page).unwrap(), asid)?;
                 self.states.remove(slot, page);
+            }
+            if !self.states.is_empty() {
+                let next = self.fence_sequence.checked_add(1).ok_or(SvcError::Capacity)?;
+                tlb_requests::finish(self.owner_binding, key)?;
+                self.execution.next_phase(key, next)?;
+                self.fence_sequence = next;
+                self.retirement_key = Some(next);
+                self.retirement_invalidated = false;
+                self.retirement_batch = [None; MAX_PAGES];
+                return Err(SvcError::Busy);
             }
             for slot in 0..REGION_SLOTS {
                 if let Some(lease) = self.backing_leases[slot] {
@@ -2052,13 +2253,14 @@ impl Vm {
                 }
             }
             self.tables
-                .retire(ledger, &mut self.table_budget)
-                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                .retire(ledger, &mut self.table_budget)?;
             for region in self.regions.iter_mut().flatten() {
                 *region = region.retired();
             }
             self.finish_execution_fence(key)?;
             self.retirement_key = None;
+            #[cfg(feature = "v0303-group-parallel-trial")]
+            { self.pending_vm_stop = None; }
             self.retired = true;
             #[cfg(feature = "v0303-native-owner-trial")]
             self.jit_observe_retired();
@@ -2091,6 +2293,12 @@ impl Vm {
             + self.backings.custody_count() as u64
             + self.backing_leases.iter().flatten().count() as u64
             + u64::from(self.retirement_key.is_some());
-        (physical, self.active_pages())
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        let physical = physical + u64::from(self.pending_vm_stop.is_some());
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        let child = self.fork_retirement_usage();
+        #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+        let child = (0, 0);
+        (physical + child.0, self.active_pages() + child.1)
     }
 }

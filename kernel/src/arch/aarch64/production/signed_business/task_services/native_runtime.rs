@@ -6,7 +6,9 @@
 //! Every actual
 //! EL0 entry is driven by the existing D01 scheduler; this is not a second
 //! scheduler. Static fork copies private writable backing, never aliases it.
-//! Dynamic VM fork/exec and a dynamic RuntimeBundle remain explicitly refused.
+//! The explicit fork-VM candidate also copies inherited private anonymous
+//! mappings into an independent tracked root. Shared/file/JIT fork and a full
+//! external dynamic RuntimeBundle remain explicitly refused.
 use super::*;
 use cyxia_kernel_core::security::linux_process::Registration;
 use cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime;
@@ -14,6 +16,84 @@ use cyxia_posix::{Errno as PosixError, OpenDescriptions};
 use cyxia_posix::native_process::{Descriptors, Mapping, PipeLease};
 use cyxia_posix::pipe::Pipes;
 use cyxia_posix::signal::{self, Action, Actions, AltStack, Signals};
+
+#[cfg(feature = "v0303-group-parallel-trial")]
+impl Group {
+    pub(super) fn runtime_select(&mut self, index: usize, entering: usize) {
+        assert!(index < 2);
+        self.runtime.current = index;
+        self.runtime.entering = entering;
+    }
+
+    pub(super) fn runtime_child_shared(&self) -> bool {
+        self.runtime.child.as_ref().is_some_and(|child| child.mode == Mode::Thread)
+    }
+
+    fn runtime_child_cpu(&self) -> usize {
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        if self.vm.fork_registration().is_some() { return GROUP_CPU + 1; }
+        if self.runtime_child_shared() { GROUP_CPU + 1 } else { GROUP_CPU }
+    }
+
+    pub(super) fn runtime_prepare_child(&mut self, context: &mut user::Context, deadline: u64) -> Option<RunState> {
+        let Some(child) = self.runtime.child.as_ref() else { return Some(RunState::Blocked); };
+        if !child.released { return Some(RunState::Blocked); }
+        #[cfg(feature = "v0303-browser-capacity-trial")]
+        if self.runtime.exit_pending[1] { return Some(self.runtime_finish_exit(context, deadline)); }
+        let space = self.runtime_current_space();
+        if !self.runtime_authenticate(space.root() | u64::from(space.asid) << 48) {
+            count(15, 1);
+            #[cfg(feature = "v0303-native-fork-vm-trial")]
+            return Some(self.runtime_queue_child_exit(125));
+            #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+            return Some(RunState::Exited);
+        }
+        if let Some(state) = self.resume_native_owner(context, deadline) { return Some(state); }
+        if let Some(state) = self.runtime_resume_wait(context, deadline) { return Some(state); }
+        if let Some(state) = self.runtime_deliver_signal(context) { return Some(state); }
+        if self.runtime_child_shared() && (self.linux.pending() || !self.vm.jit_allows_entry(self.child.actor)) {
+            return Some(RunState::Runnable);
+        }
+        None
+    }
+
+    pub(super) fn runtime_complete_child(&mut self, context: &mut user::Context,
+        event: signed_exec_trap::Return, root: u64, deadline: u64) -> parallel::Turn {
+        count(6, 1);
+        let code = context.regs[0] as i32;
+        if !self.runtime_authenticate(root) {
+            #[cfg(feature = "v0303-native-fork-vm-trial")]
+            return parallel::Turn { state: self.runtime_queue_child_exit(125), code: 125, entered: true, continued: false };
+            #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+            return parallel::Turn { state: RunState::Exited, code: -1, entered: true, continued: false };
+        }
+        #[cfg(feature = "v0303-browser-capacity-trial")]
+        if self.runtime.terminate_group && self.runtime.exit_pending[1]
+            && !matches!(event, signed_exec_trap::Return::FailStop) {
+            // The parent publishes only intent. This CPU owns the actually
+            // returned context and may now turn it into the retained exit.
+            let state = self.runtime_finish_exit(context, deadline);
+            return parallel::Turn { state, code: context.regs[0] as i32, entered: true, continued: false };
+        }
+        let shared = self.runtime_child_shared();
+        let state = match event {
+            signed_exec_trap::Return::Syscall => {
+                if let Some(state) = self.native_owner_call(context, root, deadline) { state }
+                else { self.runtime_syscall(context, root, deadline).unwrap_or_else(|| {
+                    context.regs[0] = (-38i64) as u64; RunState::Runnable
+                }) }
+            },
+            signed_exec_trap::Return::TerminateTask if self.parallel_fault(context, root) => RunState::Runnable,
+            #[cfg(feature = "v0303-native-fork-vm-trial")]
+            signed_exec_trap::Return::TerminateTask => self.runtime_queue_child_exit(139),
+            #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+            signed_exec_trap::Return::TerminateTask => RunState::Exited,
+            signed_exec_trap::Return::FailStop => fatal(BUSINESS_FAULT),
+            _ => RunState::Runnable,
+        };
+        parallel::Turn { state, code, entered: true, continued: false }
+    }
+}
 
 #[used]
 #[unsafe(export_name = "V0303_NATIVE_RUNTIME_REPORT")]
@@ -233,6 +313,8 @@ pub(super) struct State {
     exec_in_progress: Option<usize>,
     retained: [bool; 2],
     exit_pending: [bool; 2],
+    #[cfg(feature = "v0303-native-fork-vm-trial")]
+    child_failure: Option<i32>,
     actions: [Actions; 2],
     signals: [Signals; 2],
     altstack: [AltStack; 2],
@@ -269,6 +351,8 @@ impl State {
             exec_in_progress: None,
             retained: [false; 2],
             exit_pending: [false; 2],
+            #[cfg(feature = "v0303-native-fork-vm-trial")]
+            child_failure: None,
             actions: [const { Actions::new() }; 2],
             signals: [const { Signals::new() }; 2],
             altstack: [AltStack::DISABLED; 2],
@@ -335,7 +419,8 @@ impl Group {
             let offset=preparation.page*PAGE;
             let address=if offset<IMAGE_BYTES {space.layout.image+offset as u64}
                 else {space.layout.stack_top-ROLE_STACK_BYTES as u64+(offset-IMAGE_BYTES) as u64};
-            if offset<IMAGE_BYTES && space.fragment(None,address,PAGE,true).is_err(){preparation.page+=1;continue;}
+            if offset<IMAGE_BYTES && self.runtime_space_call(space, ||
+                space.fragment(None,address,PAGE,true).map_err(RuntimeError::from)).is_err(){preparation.page+=1;continue;}
             page.fill(0);
             if offset<IMAGE_BYTES {
                 image.restore_native_owner_page(offset,space.layout.image,&mut page)
@@ -530,20 +615,41 @@ impl Group {
         self.runtime.initial_child = clone_context(&self.child_context);
     }
 
+    #[cfg(feature = "v0303-native-fork-vm-trial")]
+    pub(super) fn runtime_queue_child_exit(&mut self, code: i32) -> RunState {
+        self.runtime.child_failure.get_or_insert(code);
+        self.runtime.exit_pending[1] = true;
+        RunState::Blocked
+    }
+
+    fn runtime_space_call<T>(&self, space: Space,
+        operation: impl FnOnce() -> Result<T, RuntimeError>) -> Result<T, RuntimeError> {
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        if space.actor == self.child.actor {
+            let registration = self.vm.fork_registration().ok_or(RuntimeError::Rejected(-13))?;
+            return owner_context::with_registration(registration, operation)
+                .map_err(|_| RuntimeError::Retained)?;
+        }
+        let _ = space;
+        operation()
+    }
+
     fn runtime_user_read(&self, space: Space, address: u64, bytes: &mut [u8]) -> Result<(), RuntimeError> {
-        visit_span(space, (space.root() == self.owner.root()).then_some(&self.vm), address,
+        self.runtime_space_call(space, || {
+        visit_span(space, Some(&self.vm), address,
             bytes.len() as u64, false, |fragment, start, len| {
                 vm::pinned(fragment, |physical| unsafe {
                     copy_window::copy_in(physical, space.actor, space.asid, &mut bytes[start..start+len])
                 })
             }).map_err(RuntimeError::from)
+        })
     }
     fn runtime_user_write(&self, space: Space, address: u64, bytes: &[u8]) -> Result<(), RuntimeError> {
-        copy_out(space, (space.root() == self.owner.root()).then_some(&self.vm), address, bytes).map_err(RuntimeError::from)
+        self.runtime_space_call(space, || copy_out(space, Some(&self.vm), address, bytes).map_err(RuntimeError::from))
     }
     fn runtime_validate_write(&self, space: Space, address: u64, count: usize) -> Result<(), RuntimeError> {
-        visit_span(space, (space.root() == self.owner.root()).then_some(&self.vm), address,
-            count as u64, true, |_,_,_| Ok(())).map_err(RuntimeError::from)
+        self.runtime_space_call(space, || visit_span(space, Some(&self.vm), address,
+            count as u64, true, |_,_,_| Ok(())).map_err(RuntimeError::from))
     }
 
     /// At most two actual writable pages per existing D01 owner turn. Commit
@@ -561,7 +667,8 @@ impl Group {
                 else{self.child.layout.stack_top-ROLE_STACK_BYTES as u64+(offset-IMAGE_BYTES) as u64};
             // Immutable RX/RELRO or unmapped image pages were independently
             // installed by CPU0 and are never made writable for fork/exec.
-            if offset<IMAGE_BYTES && self.child.fragment(None,address,PAGE,true).is_err(){
+            if offset<IMAGE_BYTES && self.runtime_space_call(self.child, ||
+                self.child.fragment(None,address,PAGE,true).map_err(RuntimeError::from)).is_err(){
                 preparation.page+=1;self.runtime.launch=Some(preparation);continue;
             }
             self.runtime_validate_write(self.child,address,PAGE).map_err(|_|RuntimeError::Retained)?;
@@ -669,6 +776,7 @@ impl Group {
                 return Err(RuntimeError::Retained);
             }
         }else{
+            #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
             if fork && self.vm.linux_retirement_usage().1!=0{return Err(RuntimeError::Rejected(-38));}
             if self.child.layout.image!=self.owner.layout.image || self.child.layout.stack_top!=self.owner.layout.stack_top {
                 return Err(RuntimeError::Rejected(-22));
@@ -681,8 +789,27 @@ impl Group {
             self.runtime.launch=Some(LaunchPreparation{request:request_id,digest,fork,page:0,memory_ready:false});
             self::count(3,1);
         }
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        if fork {
+            match self.vm.fork_start(request_id) {
+                Ok(true) => (),
+                Ok(false) => return Err(RuntimeError::Retained),
+                Err(_) if self.vm.fork_pending(request_id) => return Err(RuntimeError::Retained),
+                Err(error) => {
+                    self.runtime.descriptors[1].as_mut().unwrap().close_all(&mut self.runtime.pipes)
+                        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    self.runtime.descriptors[1] = None;
+                    self.runtime.launch = None;
+                    return Err(RuntimeError::from(error));
+                }
+            }
+        }
         if !self.runtime.launch.unwrap().memory_ready{
             self.runtime_launch_memory_step()?;
+            return Err(RuntimeError::Retained);
+        }
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        if fork && !self.vm.fork_copy_step(request_id).map_err(|_|RuntimeError::Retained)? {
             return Err(RuntimeError::Retained);
         }
         if !fork {self.runtime_stage_arguments(arguments).map_err(|_|RuntimeError::Retained)?;}
@@ -719,6 +846,9 @@ impl Group {
         if self.receipt.is_some_and(|r|r.request_id==request_id && r.digest==digest) {return Ok(());}
         let epoch = self.owner.actor.generation;
         let child = self.child_key();
+        let child_cpu = GROUP_CPU;
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        let child_cpu = self.runtime_child_cpu();
         let group = self.grant.group(epoch);
         let req = d02::Request { caller:self.owner.actor, request_id,
             package:Identity{id:self.grant.package_id,generation:epoch},
@@ -737,7 +867,7 @@ impl Group {
                 if self.pending.is_some() || self.runtime.admission.is_some(){RuntimeError::Retained}else{RuntimeError::Rejected(-11)}
             })?;
             match state {
-                d02::State::Created(actor) if actor==self.child.actor && scheduler.thread_affinity(child)==Ok(1<<GROUP_CPU)=>{
+                d02::State::Created(actor) if actor==self.child.actor && scheduler.thread_affinity(child)==Ok(1<<child_cpu)=>{
                     self.pending=None;
                     self.runtime.admission=None;
                     self.receipt=Some(ChildReceipt{request_id,digest,terminal:None});
@@ -768,8 +898,8 @@ impl Group {
                 // Deferred owns no scheduler reservation. Keep the one D02
                 // Started obligation across physical windows; never create a
                 // replacement request or spend the retired thread's credit.
-                admitted.outcome=match scheduler.prepare_admission(ThreadSpec{key:child,group,cpu:GROUP_CPU as u16,
-                    allowed_mask:1<<GROUP_CPU,minimum_ns:0,budget_ns},layout(epoch),now_ns()){
+                admitted.outcome=match scheduler.prepare_admission(ThreadSpec{key:child,group,cpu:child_cpu as u16,
+                    allowed_mask:1<<child_cpu,minimum_ns:0,budget_ns},layout(epoch),now_ns()){
                     Ok(Some(_reservation))=>{
                         scheduler.set_runnable(child,false,now_ns()).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
                         d02::Outcome::Created(self.child.actor)
@@ -783,7 +913,7 @@ impl Group {
             d02.complete_started(admitted.started,d02::Completion{outcome:admitted.outcome,completed_ns:admitted.completed_ns},now_ns(),|ticket,completion| {
                 if ticket.request != req {return Err(Error::Stale);}
                 match completion.outcome {
-                    d02::Outcome::Created(actor) if actor == self.child.actor && scheduler.thread_affinity(child)==Ok(1<<GROUP_CPU) => Ok(()),
+                    d02::Outcome::Created(actor) if actor == self.child.actor && scheduler.thread_affinity(child)==Ok(1<<child_cpu) => Ok(()),
                     d02::Outcome::NoEffect if scheduler.thread_affinity(child).is_err()=>Ok(()),
                     _=>Err(Error::Stale),
                 }
@@ -916,7 +1046,8 @@ impl Group {
     }
     fn runtime_futex_key(&self, space:Space, address:u64, private:bool)->Result<FutexKey,RuntimeError> {
         if address & 3 != 0 {return Err(RuntimeError::Rejected(-22));}
-        let fragment=space.fragment((space.root()==self.owner.root()).then_some(&self.vm),address,4,true)?;
+        let fragment=self.runtime_space_call(space, ||
+            space.fragment(Some(&self.vm),address,4,true).map_err(RuntimeError::from))?;
         Ok(FutexKey {root:if private{space.root()}else{0}, address:if private{address}else{0},
             physical:fragment.physical,frame:fragment.managed})
     }
@@ -1213,7 +1344,10 @@ impl Group {
                         context.regs[29]=address+signal::RT_FRAME_BYTES as u64;context.regs[30]=action.restorer;
                         context.sp=address;context.pc=action.handler;Ok(())
                     })();
-                    return Some(if result.is_ok(){RunState::Runnable}else{RunState::Exited});
+                    if result.is_ok(){return Some(RunState::Runnable);}
+                    #[cfg(feature = "v0303-native-fork-vm-trial")]
+                    if index==1{return Some(self.runtime_queue_child_exit(139));}
+                    return Some(RunState::Exited);
                 },
             }
         }
@@ -1293,7 +1427,19 @@ impl Group {
     }
 
     fn runtime_finish_exit(&mut self,context:&mut user::Context,deadline:u64)->RunState {
-        let index=self.runtime.current;let nr=context.regs[8];
+        let index=self.runtime.current;
+        #[cfg(feature = "v0303-browser-capacity-trial")]
+        if index==1 && self.runtime.terminate_group {
+            // Called only with this context's actual return/continuation
+            // custody. Never rewrite a peer context still executing in EL0.
+            context.regs[0]=u64::from(self.runtime.exit_code);
+            context.regs[8]=93;context.esr=0x5600_0000;
+        }
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        if index==1 && let Some(code)=self.runtime.child_failure {
+            context.regs[0]=code as u64;context.regs[8]=93;context.esr=0x5600_0000;
+        }
+        let nr=context.regs[8];
         if !self.runtime_thread_exit(index){self.runtime.exit_pending[index]=true;return RunState::Blocked;}
         self.runtime.exit_pending[index]=false;
         if index==0 {
@@ -1301,10 +1447,53 @@ impl Group {
                 self.runtime.parent_exited=true;self.runtime.exit_code=context.regs[0] as u8;
                 return RunState::Blocked;
             }
+            #[cfg(feature = "v0303-browser-capacity-trial")]
+            {
+                if self.has_child() {
+                    // This finite executor has a paired process lifetime:
+                    // parent shutdown closes its controlled child as before.
+                    // Keep the original parent request/code until the native
+                    // child terminal receipt, not merely a returned context.
+                    if !self.runtime.terminate_group {
+                        self.runtime.terminate_group=true;
+                        self.runtime.exit_code=context.regs[0] as u8;
+                        // The existing wake path schedules exit_pending even
+                        // for a child waiting on a pipe, futex, or signal stop.
+                        self.runtime.exit_pending[1]=true;
+                    }
+                    self.runtime.parent_exited=true;
+                    self.runtime.exit_pending[0]=true;
+                    return RunState::Blocked;
+                }
+                // Drain enlarged VM responsibility within D01 turns before
+                // publishing the Linux exit or settling its worker receipt.
+                match self.vm.try_retire() {
+                    Ok(()) => (),
+                    Err(Errno::Again) => {
+                        self.runtime.exit_pending[index]=true;
+                        return RunState::Blocked;
+                    }
+                    Err(_) => fatal(BUSINESS_FAULT),
+                }
+            }
             return self.linux.syscall(self.owner,self.owner.root()|u64::from(self.owner.asid)<<48,context,&mut self.vm,deadline);
         }
         if nr==94 && self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread){
             self.runtime.parent_exited=true;self.runtime.exit_code=context.regs[0] as u8;self.runtime.terminate_group=true;
+        }
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        if self.runtime.child.as_ref().is_some_and(|child|child.mode!=Mode::Thread) {
+            // This is still the actual charged child syscall continuation.
+            // Return between batches; the post-settlement finalizer must not
+            // turn an enlarged child VM into uncharged synchronous work.
+            match self.vm.fork_retire() {
+                Ok(()) => (),
+                Err(Errno::Again) => {
+                    self.runtime.exit_pending[index]=true;
+                    return RunState::Blocked;
+                }
+                Err(_) => fatal(BUSINESS_FAULT),
+            }
         }
         RunState::Exited
     }
@@ -1312,7 +1501,12 @@ impl Group {
     /// Runs only after the caller's actual stopped root was authenticated.
     /// None delegates to the original protected Linux decoder, never ABI3.
     pub(super) fn runtime_syscall(&mut self,context:&mut user::Context,captured_root:u64,_deadline:u64)->Option<RunState> {
-        if !self.runtime_authenticate(captured_root) {count(15,1);return Some(RunState::Exited);}
+        if !self.runtime_authenticate(captured_root) {
+            count(15,1);
+            #[cfg(feature = "v0303-native-fork-vm-trial")]
+            if self.runtime.current==1{return Some(self.runtime_queue_child_exit(125));}
+            return Some(RunState::Exited);
+        }
         if context.esr!=0x5600_0000 {context.regs[0]=(-22i64) as u64;return Some(RunState::Runnable);}
         let nr=context.regs[8];let regs=context.regs;let index=self.runtime.current;let table=self.runtime_table();
         self.linux.observe_native_runtime(0x100,nr);
@@ -1348,7 +1542,11 @@ impl Group {
         match result {
             Ok(_) if blocked=>Some(RunState::Blocked),
             Ok(value)=>{context.regs[0]=value as u64;Some(RunState::Runnable)},
-            Err(RuntimeError::Rejected(_)) if nr==139=>Some(RunState::Exited),
+            Err(RuntimeError::Rejected(_)) if nr==139=>{
+                #[cfg(feature = "v0303-native-fork-vm-trial")]
+                if index==1{return Some(self.runtime_queue_child_exit(139));}
+                Some(RunState::Exited)
+            },
             Err(RuntimeError::Rejected(error))=>{context.regs[0]=error as u64;Some(RunState::Runnable)},
             Err(RuntimeError::Retained)=>{
                 if nr!=220 && !(nr==221 && self.runtime.exec.as_ref().is_some_and(|p|p.caller==index)) {
@@ -1503,7 +1701,7 @@ impl Group {
         if self.runtime.current==0 && self.runtime.parent_exited && self.has_child(){return Some(RunState::Blocked);}
         if self.runtime.current==0 && self.runtime.parent_exited && !self.has_child() {
             context.regs[8]=94;context.regs[0]=u64::from(self.runtime.exit_code);context.esr=0x5600_0000;
-            return Some(self.linux.syscall(self.owner,self.owner.root()|u64::from(self.owner.asid)<<48,context,&mut self.vm,deadline));
+            return Some(self.runtime_finish_exit(context,deadline));
         }
         if self.runtime.current==0 && self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&!c.released)
             && self.receipt.is_none_or(|r|r.terminal.is_none()) {
@@ -1527,7 +1725,17 @@ impl Group {
         count(11,1);
         while !self.runtime_thread_exit(1){poll_later();}
         self.runtime.exit_pending[1]=false;
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        { self.runtime.child_failure=None; }
         if let Some(child)=self.runtime.child.as_mut(){child.registration.retire();child.released=false;}
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        loop {
+            match self.vm.fork_retire() {
+                Ok(()) => break,
+                Err(Errno::Again) => poll_later(),
+                Err(_) => fatal(BUSINESS_FAULT),
+            }
+        }
         if let Some(table)=self.runtime.descriptors[1].as_mut(){
             table.close_all(&mut self.runtime.pipes).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
         }
@@ -1618,6 +1826,9 @@ impl Group {
     /// the retained native ticket against the actual scheduler before teardown.
     pub(super) fn runtime_drain_creation(&mut self) {
         let Some(req)=self.pending else{return;};
+        let child_cpu = GROUP_CPU;
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        let child_cpu = self.runtime_child_cpu();
         loop {
             let result=try_scheduler(|scheduler|{
                 let d02=unsafe{&mut *addr_of_mut!(D02)};
@@ -1636,7 +1847,7 @@ impl Group {
                     d02.complete_started(a.started,d02::Completion{outcome:a.outcome,completed_ns:a.completed_ns},now_ns(),|ticket,completion|{
                         if ticket.request!=req{return Err(Error::Stale);}
                         match completion.outcome {
-                            d02::Outcome::Created(actor) if actor==self.child.actor && scheduler.thread_affinity(self.child_key())==Ok(1<<GROUP_CPU)=>Ok(()),
+                            d02::Outcome::Created(actor) if actor==self.child.actor && scheduler.thread_affinity(self.child_key())==Ok(1<<child_cpu)=>Ok(()),
                             d02::Outcome::NoEffect if scheduler.thread_affinity(self.child_key()).is_err()=>Ok(()),
                             _=>Err(Error::Stale),
                         }
@@ -1649,7 +1860,7 @@ impl Group {
                         }).map_err(|_|())?;
                     },
                     d02::State::Created(actor) if actor==self.child.actor=>{
-                        if scheduler.thread_affinity(self.child_key())!=Ok(1<<GROUP_CPU){return Err(());}
+                        if scheduler.thread_affinity(self.child_key())!=Ok(1<<child_cpu){return Err(());}
                         self.receipt=Some(ChildReceipt{request_id:req.request_id,digest:req.digest,terminal:None});
                     },
                     d02::State::Rejected=>{},

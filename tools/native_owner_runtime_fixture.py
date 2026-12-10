@@ -29,13 +29,13 @@ CHILD_MASKS = ((1 << 1) | (1 << 3) | (1 << 4), 1 << 2, 0, 0, 0)
 
 
 def check_static_elf(raw, execution_model=1):
-    require(type(execution_model) is int and execution_model in (1, 2), "unknown static execution model")
+    require(type(execution_model) is int and execution_model in (1, 2, 3), "unknown native execution model")
     require(64 <= len(raw) <= MAX_IMAGE_BYTES, "static trial ELF extent is invalid")
     elf = decode(raw)
     require((elf["kind"], elf["machine"]) == (3, 183)
             and 0 < len(elf["segments"]) <= 16,
             "static owner trial requires AArch64 PIE")
-    require(all(row["type"] in ((0, 1, 4, 6, 0x6474E551, 0x6474E552) + ((7,) if execution_model == 2 else ()))
+    require(all(row["type"] in ((0, 1, 4, 6, 0x6474E551, 0x6474E552) + ((7,) if execution_model in (2, 3) else ()) + ((2,) if execution_model == 3 else ()))
                 for row in elf["segments"]),
             "dynamic, interpreter, TLS or unknown segment is not a static closure")
     loads = [row for row in elf["segments"] if row["type"] == 1]
@@ -58,6 +58,9 @@ def check_static_elf(raw, execution_model=1):
     if execution_model == 2:
         from native_owner_static_image import validate
         validate(raw, elf)
+    elif execution_model == 3:
+        from native_owner_dynamic_image import validate
+        validate(raw, elf)
     return elf
 
 
@@ -66,7 +69,7 @@ def encode_manifest(elf_digest, *, generation=1, template_generation=1, role=1,
                     max_threads_per_process=2, max_fds=16, max_ipc=8,
                     max_contexts=2, execution_model=1):
     require(len(elf_digest) == 32 and elf_digest != bytes(32), "invalid ELF digest")
-    require(type(execution_model) is int and execution_model in (1, 2), "unknown static execution model")
+    require(type(execution_model) is int and execution_model in (1, 2, 3), "unknown native execution model")
     values = (generation, template_generation, role, allowed_child_roles, max_processes,
               max_threads_per_process, max_fds, max_ipc, max_contexts)
     require(all(type(value) is int for value in values), "profile values must be integers")
@@ -124,7 +127,7 @@ def prepare(catalog, **profile):
         stream.write(signed)
     return {
         "schema_version": 1, "kind": "ISOLATED_NATIVE_OWNER_RUNTIME_INPUT",
-        "feature": "v0303-native-owner-trial", "execution_model": ("STATIC_SELF_CONTAINED" if profile.get("execution_model", 1) == 1 else "STATIC_TLS_RELATIVE"),
+        "feature": "v0303-native-owner-trial", "execution_model": {1: "STATIC_SELF_CONTAINED", 2: "STATIC_TLS_RELATIVE", 3: "DYNAMIC_RELATIVE"}[profile.get("execution_model", 1)],
         "guest_execution": False, "production_authority": False,
         "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
         "policy_sha256": config_digest.hex(), "elf_sha256": elf_digest.hex(),

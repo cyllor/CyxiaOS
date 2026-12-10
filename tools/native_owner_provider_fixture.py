@@ -14,6 +14,7 @@ import chromium_cxx
 import chromium_sdk
 import native_owner_runtime_fixture as runtime_input
 from native_owner_static_image import validate
+from native_owner_dynamic_image import validate as validate_dynamic
 from elf64 import decode, require, symbol
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +35,7 @@ INPUTS = SOURCES + HEADERS + tuple(ROOT / path for path in (
     'tools/native_owner_provider_fixture.py',
     'tools/native_owner_runtime_fixture.py',
     'tools/native_owner_static_image.py',
+    'tools/native_owner_dynamic_image.py',
     'tools/elf64.py',
     'tools/verify_ed25519.py',
     'tools/test_v020_signed_scratch_vector.py',
@@ -69,12 +71,34 @@ SECTIONS {
 }
 '''
 
+DYNAMIC_LINKER = '''ENTRY(_start)
+PHDRS { text PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); tls PT_TLS FLAGS(4); dynamic PT_DYNAMIC FLAGS(6); }
+SECTIONS {
+  . = 0x1000;
+  .text : { KEEP(*(.text.start)) *(.text .text.*) *(.rodata .rodata.*) } :text
+  .rela.dyn : { *(.rela.dyn) } :text
+  .dynsym : { *(.dynsym) } :text
+  .dynstr : { *(.dynstr) } :text
+  .hash : { *(.hash) } :text
+  .gnu.hash : { *(.gnu.hash) } :text
+  . = ALIGN(4096);
+  .data : { *(.data .data.*) *(.data.rel.ro .data.rel.ro.*) *(.got .got.*) } :data
+  .dynamic : { *(.dynamic) } :data :dynamic
+  . = ALIGN(16);
+  .tdata : { *(.tdata .tdata.*) } :data :tls
+  .tbss : { *(.tbss .tbss.*) } :data :tls
+  .bss : { *(.bss .bss.*) *(COMMON) } :data
+  /DISCARD/ : { *(.comment .eh_frame .eh_frame_hdr) }
+}
+'''
 
-def contract(raw, parsed=None):
-    parsed = runtime_input.check_static_elf(raw, 2)
-    metadata = validate(raw, parsed)
+
+def contract(raw, parsed=None, *, execution_model=2):
+    require(execution_model in (2, 3), 'provider requires its explicit TLS execution model')
+    parsed = runtime_input.check_static_elf(raw, execution_model)
+    metadata = (validate_dynamic if execution_model == 3 else validate)(raw, parsed)
     loads = [row for row in parsed['segments'] if row['type'] == 1]
-    require(len(loads) == 2 and len(parsed['segments']) == 3
+    require(len(loads) == 2 and len(parsed['segments']) == (4 if execution_model == 3 else 3)
             and parsed['entry'] == 4096 and all(row['va'] + row['mem'] <= 65536 for row in loads),
             'provider exceeds its fixed two-LOAD 64 KiB image')
     require(metadata['tls'] is not None and metadata['tls']['file_bytes'] >= 8
@@ -97,7 +121,8 @@ def contract(raw, parsed=None):
             if index == 0 and info >> 4 in (1, 2):
                 undefined.append(name)
     require(not undefined, 'strong provider still has unresolved runtime symbols')
-    return {'case': 'provider', 'execution_model': 'STATIC_TLS_RELATIVE',
+    return {'case': 'provider-dynamic' if execution_model == 3 else 'provider',
+            'execution_model': metadata['execution_model'],
             'file_bytes': len(raw), 'elf_sha256': sha256(raw).hexdigest(),
             'tls': metadata['tls'], 'relative_relocation_count': len(metadata['relocations']),
             'generated_return_values': [42, 7], 'source_kind': 'REAL_STRONG_CPP_PROVIDER',
@@ -108,7 +133,8 @@ def contract(raw, parsed=None):
             'cxx_lock_sha256': sha256(chromium_cxx.DEFAULT_LOCK.read_bytes()).hexdigest()}
 
 
-def compile_provider(clang, linker, output, sdk_root=None, cxx_sources=None):
+def compile_provider(clang, linker, output, sdk_root=None, cxx_sources=None, *, execution_model=2):
+    require(execution_model in (2, 3), 'provider requires its explicit TLS execution model')
     sdk_root = Path(sdk_root or os.environ['CYXIA_NATIVE_TARGET_SDK']).resolve()
     cxx_sources = Path(cxx_sources or os.environ['CYXIA_NATIVE_CXX_SOURCES']).resolve()
     sdk_receipt = chromium_sdk.verify_sdk(sdk_root)
@@ -124,7 +150,7 @@ def compile_provider(clang, linker, output, sdk_root=None, cxx_sources=None):
         temporary = Path(directory)
         (temporary / 'cyxia').symlink_to(ROOT / 'ports/chromium/native', target_is_directory=True)
         script = temporary / 'provider.ld'
-        script.write_text(LINKER)
+        script.write_text(DYNAMIC_LINKER if execution_model == 3 else LINKER)
         flags = [str(compiler), '--target=aarch64-linux-gnu', '--sysroot=' + str(sdk_root / 'sysroot'),
                  '--gcc-toolchain=' + str(sdk_root / 'sysroot/usr'), '-std=c++23', '-O2', '-fPIC',
                  '-fno-exceptions', '-fno-rtti', '-fno-stack-protector', '-fno-unwind-tables',
@@ -143,7 +169,8 @@ def compile_provider(clang, linker, output, sdk_root=None, cxx_sources=None):
             require(result.returncode == 0, 'provider compile failed: ' + result.stderr)
             commands.append(command)
             objects.append(str(obj))
-        command = [str(linker), '-flavor', 'gnu', '-m', 'aarch64elf', '-pie', '-Bsymbolic',
+        command = [str(linker), '-flavor', 'gnu', '-m', 'aarch64elf', '-pie',
+                   *(['-Bsymbolic'] if execution_model == 2 else []),
                    '--no-dynamic-linker', '--gc-sections', '--no-undefined', '--build-id=none',
                    '--pack-dyn-relocs=none', '-z', 'max-page-size=4096', '-T', str(script), *objects, '-o', str(output)]
         result = subprocess.run(command, capture_output=True, text=True, timeout=120)
@@ -156,5 +183,5 @@ def compile_provider(clang, linker, output, sdk_root=None, cxx_sources=None):
             'verified libc++ sources changed during provider compilation')
     require(before == {path: sha256(path.read_bytes()).hexdigest() for path in INPUTS},
             'provider source input changed during compilation')
-    result = contract(raw)
+    result = contract(raw, execution_model=execution_model)
     return decode(raw), commands, result

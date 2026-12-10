@@ -87,6 +87,50 @@ fn table_budget_delegation_is_not_duplicated_as_parent_free_capacity() {
 }
 
 #[test]
+fn table_allowance_transfer_keeps_one_aggregate_and_never_revokes_charged_tables() {
+    let mut budget = TableBudget::new(GROUP, 128, limits(123, 5, 5)).unwrap();
+    let parent = budget.account(OWNER).unwrap();
+    let child = budget.account(CHILD).unwrap();
+    let mut parent_pages = budget.reserve::<2>(parent, 2).unwrap();
+    budget.transfer_available(parent, child, 3).unwrap();
+    let mut child_pages = budget.reserve::<3>(child, 3).unwrap();
+    let before = budget.snapshot(parent).unwrap();
+    assert_eq!(
+        (before.limit, before.group_dynamic, before.delegated),
+        (120, 5, 128)
+    );
+    assert_eq!(budget.snapshot(child).unwrap().limit, 8);
+    assert_eq!(
+        budget.transfer_available(child, parent, 1),
+        Err(Error::Capacity)
+    );
+    assert_eq!(
+        budget.transfer_available(parent, child, 114),
+        Err(Error::Capacity)
+    );
+    assert_eq!(budget.snapshot(parent).unwrap(), before);
+    assert_eq!(
+        budget.transfer_available(parent, parent, 1),
+        Err(Error::Invalid)
+    );
+    let other = TableBudget::new(GROUP, 128, limits(123, 5, 5)).unwrap();
+    assert_eq!(
+        budget.transfer_available(other.account(OWNER).unwrap(), child, 0),
+        Err(Error::Stale)
+    );
+    for charge in child_pages.iter_mut().flatten() {
+        budget.release(charge).unwrap();
+    }
+    budget.transfer_available(child, parent, 3).unwrap();
+    assert_eq!(budget.snapshot(parent).unwrap().limit, 123);
+    assert_eq!(budget.snapshot(child).unwrap().limit, 5);
+    for charge in parent_pages.iter_mut().flatten() {
+        budget.release(charge).unwrap();
+    }
+    assert_eq!(budget.snapshot(parent).unwrap().group_dynamic, 0);
+}
+
+#[test]
 fn table_budget_rejects_invalid_duplicate_and_mixed_epoch_identities() {
     for bad_group in [
         Identity { id: 0, ..GROUP },

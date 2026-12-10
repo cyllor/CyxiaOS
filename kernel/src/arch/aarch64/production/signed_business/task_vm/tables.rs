@@ -12,11 +12,11 @@ use cyxia_kernel_core::security::memory::table_budget::{Account, Charge, TableBu
 
 const ENTRIES: usize = PAGE / core::mem::size_of::<u64>();
 const TABLE_RO_FLAGS: u64 = DIRECT_FLAGS | (1 << 7);
-const NODES: usize = 2 * MAX_PAGES;
+const NODES: usize = if cfg!(feature = "v0303-browser-capacity-trial") { 118 } else { 2 * MAX_PAGES };
 // At most eight consecutive pages can cross one 2 MiB and one 1 GiB boundary.
 const PATH_BATCH: usize = 4;
 const FRAME_BATCH: usize = MAX_PAGES + PATH_BATCH;
-const _: () = assert!(ENTRIES == 512 && MAX_PAGES <= ENTRIES && NODES == 16);
+const _: () = assert!(ENTRIES == 512 && MAX_PAGES <= ENTRIES && NODES <= 118);
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum State {
@@ -546,6 +546,11 @@ impl Tables {
         Ok(result)
     }
 
+    #[cfg(feature = "v0303-native-fork-vm-trial")]
+    pub(super) fn required_tables(&self, first: u64, pages: u64) -> Result<usize, SvcError> {
+        self.plan(first, pages).map(|plan| plan.count)
+    }
+
     fn publish(&self, ledger: &mut Ledger<'_>, slot: usize) -> Result<(), SvcError> {
         let node = self.nodes[slot].as_ref().ok_or(SvcError::Conflict)?;
         match node.parent {
@@ -888,7 +893,7 @@ impl Tables {
     ) -> Result<(), SvcError> {
         self.active()?;
         self.check_budget(budget)?;
-        if retained_pages.len() > MAX_PAGES {
+        if retained_pages.len() > NODES {
             return Err(SvcError::Invalid);
         }
         self.validate_tree()?;
@@ -897,6 +902,7 @@ impl Tables {
                 return Err(SvcError::Conflict);
             }
         }
+        let mut removed = 0usize;
         for slot in 0..NODES {
             let Some(node) = &self.nodes[slot] else {
                 continue;
@@ -914,7 +920,9 @@ impl Tables {
             if !retained
                 && empty_table(node.frame.address).unwrap_or_else(|_| fatal(BUSINESS_FAULT))
             {
+                if removed == MAX_PAGES { return Err(SvcError::Busy); }
                 self.remove(ledger, budget, slot);
+                removed += 1;
             }
         }
         for slot in 0..NODES {
@@ -924,7 +932,9 @@ impl Tables {
             if matches!(node.key, Key::Middle { .. })
                 && empty_table(node.frame.address).unwrap_or_else(|_| fatal(BUSINESS_FAULT))
             {
+                if removed == MAX_PAGES { return Err(SvcError::Busy); }
                 self.remove(ledger, budget, slot);
+                removed += 1;
             }
         }
         Ok(())

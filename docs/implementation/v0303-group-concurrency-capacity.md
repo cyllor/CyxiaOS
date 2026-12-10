@@ -1,0 +1,78 @@
+# v0.30.3：Group 并发保管与容量增量
+
+日期：2026-12-10。实现基线：`b19a0603286ffd31c029bdcba87076109171ab49`。正式设计基线仍是 `docs/design/v0.30.3` 的 `browser-lac-candidate-integration-r2`。本页记录独立 opt-in 候选，不把宿主状态机结果或旧提交的 QEMU PASS 转移到当前源码。
+
+## 原因与实际变化
+
+原生 `Group` 曾由 CPU2 的 worker 永久持有 `&mut Group`。一个额外的线程或进程也在同一条 worker 链中串行进入 EL0。另一方面，VM 的总页状态容量与一次事务的八页工作数组共用同一常量。直接扩大这个常量既会扩大栈帧，也会扩大单次页表维护工作和静态元数据；仅修改运行时 manifest 的数量不产生实际进程、地址空间或回收能力。
+
+`v0303-group-parallel-trial` 引入两类不同的保管：一次短暂、互斥的 Group 元数据访问，以及独立的上下文借用。D01 仍是唯一的调度和 CPU 预算来源。准备入口时登记准确的 CPU/根/代际，随后释放整个 Group 的可变引用；只有独立 Context 和不可变的根页表凭证跨越真实 EL0 运行区间。返回后重新取得元数据访问，先记录实际停止，再写停止回执，再处理系统调用、缺页或退出。另一个 CPU 可以同时运行它自己的 Context。
+
+owner_context 的注册槽不再存一个唯一执行 CPU，而是记录当前各 CPU 的激活位。每个 CPU 仍只能激活一个准确的 owner/root/ASID。激活本身不授予调度额度，也不等于进入或停止的证据。独立 fork 子地址空间使用自己的 Registration；短暂的跨 owner 页表/复制操作由同步作用域切换并恢复原注册，EL0 则持有子地址空间自身的激活。
+
+测试部署将父线程放在 CPU2、共享线程和已注册 fork 子进程放在 CPU3。CPU3 的普通 worker 同时预留签名 child_budget，避免只在 CPU2 留出额度而使实际 CPU3 准入永远推迟。原 CPU2 额度仍保守预留，供 legacy 独立子进程 fallback 使用。这是确定性的测试亲和性，不给 CPU 编号新增身份或权限，不创建控制核/业务核角色，不改变统一 CPU 的架构原则。
+
+## VM 变更与停止上下文
+
+新的 Linux VM 请求在原请求号和参数下保管停止义务。只有真实执行 CPU 集合都返回并写下正确代际的回执，映射变更才开始。Busy、通知失败、缺 ACK 或下一批页表维护均保留原请求和 Context。已有 JIT、缺页或其他 VM 操作的停止门不能被另一个请求占用。
+
+缺页同样保留原 fault Context 与捕获根。它在后续收费调度 turn 收集停止回执、补充页表并恢复入口，而不会让 Context 在尚未解除的停止门上反复尝试 EL0。并发退出时，关闭状态转移子对象最终回收权给父进程；子线程在元数据锁内检查该状态，防止两个 CPU 重复退出 D02 对象或释放同一资源。
+
+扩大 VM 总容量后，单批物理页面操作、PTE 操作及页表页回收仍有独立上限。外置页状态表在静态注册 arena 内原地初始化，不依赖 Rust Option 的全零表示，不在 EL1 栈上构造大型数组。实际 Vm、外置页状态、续执行、fork 快照、运行时对象和运输元数据都计入既有 KernelMetadata 账本。
+
+详细容量、真实结构大小与限制见 [VM 容量说明](v0303-vm-capacity.md)；fork 与动态 PIE 见 [fork / 动态 PIE 说明](v0303-native-fork-dynamic-pie.md)；运行中代码页退役见 [JIT 退役说明](v0303-jit-page-retirement.md)。
+
+## 独立的原生并发判定
+
+`tools/fixtures/v0303-native-runtime-parallel.S` 的父、子线程通过真实 CLONE 产生，分别在两个 CPU 上进入同一受保护地址空间。父线程在用户态等子线程发布 ready；子线程不靠 syscall 主动配合 JIT 停止。双方执行同一段生成代码并观察返回值 42，原生 JIT 接着撤销执行权限、改写为 7、完成缓存与页表发布，然后双方必须都执行到 7。最后执行 clear_child_tid、退出和物理回收。
+
+独立 case `runtime-parallel` 同时检查：
+
+- 受保护 Linux 进程以成功码退出，VM 实际页与保留义务归零；
+- 原生 runtime 记录真实 clone、子上下文进入和一次子对象回收；
+- 两个真实 EL0 执行区间发生重叠，而非只把执行集合设置为两个 bit；
+- 实际进入与返回 CPU 集合都是 `0xC`，并发上下文峰值为 2；
+- JIT 两轮发布均完成，最终执行集合与发布 ACK 均是 `0xC`，不能用既有单 CPU 的 `0x4` 代替；
+- 最终不存在未归还的 Context 借用。
+
+`test_native_owner_parallel_ci.py` 只是判定器的负向校验：它拒绝单 CPU 回执、无真实重叠、残留借用、错误发布 ACK 和被截断的报告。`test_native_owner_group_custody.py` 使用真实宿主线程执行生产保管门，验证互斥元数据访问与独立 Context；它不证明真实 SGI、TLB 或 EL0 行为。
+
+## 最终本地验证（代码提交 `1bd64458`）
+
+完整代码提交为 `1bd644581ad910f63970d27b392cfc2fcab2fa71`。以下测试和构建开始、结束时工作树均为干净状态；95 项宿主测试前后 3,286 个源输入的聚合 SHA-256 均为 `8cb5b04be652a21d7f074582eab70919955b04e6a92de0dfa38c23dad2ffeaf4`。
+
+| 验证 | 实际结果 | 证据边界 |
+|---|---|---|
+| 17 个相关宿主套件 | 95 tests，全部 PASS | 包含真实保管/VM/runtime 方法与明确标注的硬件测试替身；不替代 Guest |
+| Signed fork AArch64 release | 编译、链接 PASS；metadata 519,363 / 524,288 B | ELF `7054e01cfc6d5844ce40bdb0bf4904ca598abb8d93b134e2f815d23738e9991c` |
+| VM + parallel + fork + JIT retirement 组合 release | 编译、链接 PASS；metadata 523,155 / 524,288 B | ELF `24cc6d266b2cffc4325633a4d67bcb92284e1bb3a8fa960f0e776a36994c8003` |
+| Formatting / diff whitespace | PASS | 未更改测试判定或门禁预算 |
+| 最终代码提交的 Guest / Actions | NOT_RUN | 早期本地 Guest 启动失败仍保留，不能移作最终提交通过证据 |
+| 正常 Chromium / content_shell | NOT_RUN | 本轮有限候选不能关闭此项 |
+
+日志、构建身份、实测布局和旧失败均见[证据索引](evidence/v0303-group-capacity-20261210/index.json)。原始日志采用无损 gzip 保存。一次完整宿主复核曾因本地构建缓存耗尽磁盘而出错，保留为 `environment-no-space-failure`；清理本轮可重建缓存并复用既有目标目录后，在同一干净提交上完成上述 95 项全部通过的复核。该环境错误没有被标记为源码测试通过。
+
+## 验证与范围
+
+本地日志、链接大小及失败 Guest 报告记录在[本轮证据索引](evidence/v0303-group-capacity-20261210/index.json)。这些是开发期间不同源码快照的证据，不共同构成最终提交的精确源码验收。所有本地失败均保留。当前已观察到本地 QEMU 在 Linux 发布前触发既有启动预算门禁；同一宿主重放先前已在 Actions 通过的 `b2970e0` JIT artifact，也在同一 8 ms 启动门禁前失败。这只能说明当前宿主条件也影响旧 artifact，不能证明当前候选的原生功能通过。没有提高预算、删除失败判定或把未进入业务进程标记成 PASS。
+
+本增量仍有明确结构边界。真实运行时仍是父上下文加一个同时存活的子槽；它不是普通 Chromium 所需的通用多进程表。扩大 sparse 页状态不等于已有对应数量的物理页，也不等于 Chromium 的 RSS/地址空间配置已合格。fork-VM 提供私有匿名页 eager-copy；COW、文件/共享/JIT 映射继承与任意映像 exec 仍未完成。动态模型 3 解析受保护的 PT_DYNAMIC 相对重定位闭包，仍不接纳外部 PT_INTERP/DT_NEEDED 动态运行时。JIT 页级 VA 保留阻断旧地址复用，但不证明所有 V8 栈、回调、GC 和 free-list 的不透明引用已经终结。
+
+收尾源码审核还确认以下容量边界，后续不能只提高 manifest 的数字：
+
+| 入口 | 当前限制 | 必须补足的结构 |
+|---|---|---|
+| `Group` / `native_runtime::State` | 总 Context 两槽；线程和独立进程共用唯一 child；child 不能继续创建后代 | 有代际的进程表、线程表、父子关系及原请求保管 |
+| `PAGE_STATES` / fork `SNAPSHOT` | 各一个全局存储；独立 fork 从 Staged 到 Retired，尚无运行期重建 | 按地址空间分配并回收的共享元数据池及完整生命周期 |
+| `owner_context` / `fixed_tables` | 注册限启动 staging；固定 child backing / ASID | 运行期注册、停止、精确 ACK、注销与安全复用 |
+| `TableBudget<2>` | 固定父子账户；每个根的固定表成本必须计入 128 页总账 | 按真实 subject 登记、仍受组总额限制的页表账户 |
+| sparse 页面 | 父 2,048 页、fork child 256 页 | fork 准入必须以 child 实际存储为限；不能宣称可复制整个 8 MiB 父 VM |
+| `OpenDescriptions` | 存储 64；实际 `max_fds * 2` 准入目前最高 32 | 区分每进程 FD、全局 OFD、在途引用和 backend 关闭义务 |
+
+已测组合内核的 KernelMetadata 为 523,155 / 524,288 字节，余 1,133 字节；仅一份 fork snapshot 已占 73,673 字节。下一阶段先将 sparse 元数据改为有预算、有代际、可回收的共享池，并以索引与续行游标控制扫描成本；随后拆开进程、线程、地址空间表以及运行期注册和复用。首个结构验收应包含三个同时存活的独立地址空间、child 再创建 child，以及退出后以新代际重复创建。通用 fork/COW 与 Chromium 进程树的容量验收依赖这些结构完成。
+
+收尾另修复两项确定阻断：父根页表清理重新取得短 owner Activation；fault 已拥有停止门时，尚未获 VM 接受而排队的 Linux 请求不能阻止原 fault 继续。实际 owner 与 Group/VM 宿主回归均包含移除修复的负向变异，分别检测失去授权和两个请求互等。已经接受的 Linux VM 请求仍由 `pending_vm_stop` 排斥 fault，未放松停止门的归属规则。
+
+容量候选的父进程带 live child 退出也已接入按调度轮次续行：保留父退出 Context、状态码和原请求，由 child 在自己的真实返回或后续 prepare 中处理退出，父进程等待真实 child terminal receipt 后才继续自身 VM 退休及 LinuxExit。父线程单独 `exit(93)` 且仍有共享线程时保持原有等待语义。这保留了当前候选的受控父子共同生命周期，不构成通用孤儿进程收养规则。强制 epoch 关闭与恢复 finalizer 的完整收费/WCET 证明仍待补足。
+
+因此，这些候选不能关闭正常 Chromium/content_shell、完整 V8、完整 fork/COW 或正式 BrowserProfile 验收项。默认 profile、原生 syscall/wire schema、冻结资源行和正式 NOT_RUN 状态保持各自的原有依据；当前增量的可用范围必须以所选 feature、签名输入、实际构建和对应运行证据共同确定。

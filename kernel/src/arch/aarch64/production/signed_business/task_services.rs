@@ -25,6 +25,12 @@ mod native_owner;
 #[cfg(feature = "v0303-native-owner-trial")]
 #[path = "task_services/stop_requests.rs"]
 pub(super) mod stop_requests;
+#[cfg(feature = "v0303-group-parallel-trial")]
+#[path = "task_services/group_custody.rs"]
+mod group_custody;
+#[cfg(feature = "v0303-group-parallel-trial")]
+#[path = "task_services/parallel.rs"]
+pub(super) mod parallel;
 #[path = "task_services/owner_context.rs"]
 pub(super) mod owner_context;
 #[path = "task_services/tlb_requests.rs"]
@@ -36,10 +42,15 @@ pub(in super::super) const BBM_PROTECTED_BYTES: usize = vm::BBM_PROTECTED_BYTES;
 pub(in super::super) const LOCK_TICKET_PROTECTED_BYTES: usize = vm::LOCK_TICKET_PROTECTED_BYTES;
 pub(in super::super) const OWNER_CONTEXT_METADATA_BYTES: usize = owner_context::METADATA_BYTES
     + tlb_requests::METADATA_BYTES
+    + vm::METADATA_BYTES
     + 2 * TRACKED_CPUS * core::mem::size_of::<AtomicU64>()
     + NATIVE_OWNER_METADATA_BYTES;
 #[cfg(feature = "v0303-native-owner-trial")]
-const NATIVE_OWNER_METADATA_BYTES: usize = native_runtime::METADATA_BYTES + native_owner::METADATA_BYTES + vm::jit::METADATA_BYTES + stop_requests::METADATA_BYTES + core::mem::size_of::<AtomicU64>();
+const NATIVE_OWNER_METADATA_BYTES: usize = native_runtime::METADATA_BYTES + native_owner::METADATA_BYTES + vm::jit::METADATA_BYTES + stop_requests::METADATA_BYTES + core::mem::size_of::<AtomicU64>() + PARALLEL_METADATA_BYTES;
+#[cfg(feature = "v0303-group-parallel-trial")]
+const PARALLEL_METADATA_BYTES: usize = parallel::METADATA_BYTES;
+#[cfg(not(feature = "v0303-group-parallel-trial"))]
+const PARALLEL_METADATA_BYTES: usize = 0;
 #[cfg(not(feature = "v0303-native-owner-trial"))]
 const NATIVE_OWNER_METADATA_BYTES: usize = 0;
 pub(in super::super) const GROUP_CPU: usize = 2;
@@ -98,8 +109,8 @@ pub(super) fn qualify(
         || GRANTS[4..8] != [0; 4]
         || usize::from(slot) != GROUP_CPU
         || !(MAX_SLICE_NS..=CPU_BUDGET_NS - MAX_SLICE_NS).contains(&child_budget_ns)
-        || !(1..=vm::MAX_PAGES as u32).contains(&vm_pages)
-        || !(1..=vm_pages).contains(&u32::from(owned_pages))
+        || !(1..=vm::SPARSE_PAGE_SLOTS as u32).contains(&vm_pages)
+        || !(1..=vm_pages.min(vm::MAX_PAGES as u32)).contains(&u32::from(owned_pages))
     {
         return Err(Error::Invalid);
     }
@@ -355,6 +366,8 @@ pub(super) struct Group {
     registration: owner_context::Registration,
     owner_context: *mut user::Context,
     foreground: Option<owner_context::Activation>,
+    #[cfg(feature = "v0303-group-parallel-trial")]
+    parallel_faults: [Option<u64>; 2],
     #[cfg(feature = "v0303-linux-process-trial")]
     linux: linux_process::Process,
     #[cfg(feature = "v0303-native-owner-trial")]
@@ -442,7 +455,10 @@ pub(super) fn prepare(
             #[cfg(feature = "v0303-native-owner-trial")]
             stack_top: root_layout.stack_top,
             child: None,
+            #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
             anonymous: None,
+            #[cfg(feature = "v0303-native-fork-vm-trial")]
+            anonymous: root_layout.anonymous,
             #[cfg(cyxia_file_owner_package)]
             file_owner: None,
         },
@@ -531,6 +547,8 @@ pub(super) fn prepare(
             registration,
             owner_context,
             foreground: None,
+            #[cfg(feature = "v0303-group-parallel-trial")]
+            parallel_faults: [None; 2],
             #[cfg(feature = "v0303-linux-process-trial")]
             linux,
             #[cfg(feature = "v0303-native-owner-trial")]
@@ -594,6 +612,8 @@ pub(super) fn prepare_child(
     )?;
     group.child_context = context;
     group.child.tables = Some(tables);
+    #[cfg(feature = "v0303-native-fork-vm-trial")]
+    group.vm.prepare_fork_child(group.child, group.registration).map_err(|_| Error::Denied)?;
     #[cfg(feature = "v0303-native-owner-trial")]
     group.runtime_child_staged();
     GROUP_READY.store(epoch, Ordering::Release);
@@ -612,6 +632,13 @@ pub(super) fn is_child(actor: Identity) -> bool {
     actor.id == child_id && actor.valid() && prepared(actor.generation)
 }
 
+#[cfg(feature = "v0303-group-parallel-trial")]
+pub(super) fn take(_slot: usize, _epoch: u64) -> Option<&'static mut Group> {
+    // Shared dispatch never obtains a permanent mutable Group reference.
+    None
+}
+
+#[cfg(not(feature = "v0303-group-parallel-trial"))]
 pub(super) fn take(slot: usize, epoch: u64) -> Option<&'static mut Group> {
     if slot != GROUP_CPU
         || cpu::registered_slot() != Some(slot)
@@ -1167,6 +1194,12 @@ impl Group {
     }
 
     pub(super) fn fault(&mut self, context: &user::Context, captured_root: u64) -> bool {
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        {
+            self.parallel_fault(context, captured_root)
+        }
+        #[cfg(not(feature = "v0303-group-parallel-trial"))]
+        {
         #[cfg(feature = "v0303-linux-process-trial")]
         if !self.linux.authenticate_stop(self.owner, captured_root) || self.linux.pending() {
             return false;
@@ -1178,6 +1211,7 @@ impl Group {
             self.linux.fault();
         }
         handled
+        }
     }
 
     #[cfg(feature = "v0303-linux-process-trial")]
@@ -1229,13 +1263,30 @@ impl Group {
     }
 
     fn disconnect_child(&mut self) {
+        #[cfg(feature = "v0303-native-fork-vm-trial")]
+        loop {
+            match self.vm.fork_retire() {
+                Ok(()) => break,
+                Err(Errno::Again) => poll_later(),
+                Err(_) => fatal(BUSINESS_FAULT),
+            }
+        }
         if let Some(tables) = self.child.tables {
             if !tables.bound_to(self.child.backing, self.child.actor, GROUP_CPU, CHILD_ASID) {
                 fatal(BUSINESS_FAULT);
             }
             // clear closes each edit window and completes this child's ASID
             // invalidation before any admission or receipt can be retired.
+            #[cfg(not(feature = "v0303-native-fork-vm-trial"))]
             clear_fixed_root(tables);
+            #[cfg(feature = "v0303-native-fork-vm-trial")]
+            if owner_context::staging() {
+                clear_fixed_root(tables);
+            } else {
+                let registration = self.vm.fork_registration().unwrap_or_else(|| fatal(BUSINESS_FAULT));
+                owner_context::with_registration(registration, || clear_fixed_root(tables))
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            }
             self.child.tables = None;
         }
         self.child_context = user::Context::empty();
@@ -1249,6 +1300,11 @@ impl Group {
         self.disconnect_child();
         loop {
             if let Some(result) = try_scheduler(|scheduler| scheduler.remove(key)) {
+                #[cfg(feature = "v0303-group-parallel-trial")]
+                if result == Err(cyxia_prototype::domains::Error::Busy) {
+                    poll_later();
+                    continue;
+                }
                 result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                 break;
             }

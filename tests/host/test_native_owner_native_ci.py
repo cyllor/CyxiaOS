@@ -143,7 +143,8 @@ class NativeRuntimeVerdictTests(unittest.TestCase):
     def data(self, case):
         threaded = case == "runtime-thread"
         workload = ci.NativeWorkload(case)
-        protected = workload.verify_report(report_bytes(syscalls=1, request_id=int(threaded), faults=0))
+        protected = workload.verify_report(report_bytes(syscalls=workload.base_syscalls,
+            request_id=workload.base_request, faults=workload.minimum_faults))
         values = (ci.RUNTIME_MAGIC, 1, 4, int(not threaded), int(threaded), int(threaded),
                   1, int(threaded), int(threaded), int(not threaded), int(not threaded),
                   1, 0, 0, int(threaded), 0)
@@ -153,14 +154,23 @@ class NativeRuntimeVerdictTests(unittest.TestCase):
     def encode(self, row):
         return struct.pack("<16Q", *(row[name] for name in ci.RUNTIME_FIELDS))
 
+    def captures(self, case, row, **parallel_changes):
+        captures = {"runtime": self.encode(row)}
+        if case == "runtime-fork-vm":
+            parallel = dict(zip(ci.PARALLEL_FIELDS, (
+                ci.PARALLEL_MAGIC, 1, 12, 1, 0, 12, 0, 0, 0, 0, 0, 0), strict=True))
+            parallel.update(parallel_changes)
+            captures["parallel"] = struct.pack("<12Q", *(parallel[name] for name in ci.PARALLEL_FIELDS))
+        return captures
+
     def test_runtime_requires_real_child_entry_and_complete_resource_retirement(self):
-        for case in ("runtime-fork", "runtime-thread"):
+        for case in ("runtime-fork", "runtime-fork-vm", "runtime-thread"):
             workload, protected, row = self.data(case)
-            workload.verify_extra({"runtime": self.encode(row)}, protected)
+            workload.verify_extra(self.captures(case, row), protected)
             for changes in ({"state": 1}, {"child_entries": 0}, {"retired_children": 0},
                             {"live_ofd_refs": 1}, {"pending_waits": 1}, {"identity_rejects": 1}):
                 with self.subTest(case=case, changes=changes), self.assertRaises(ValueError):
-                    workload.verify_extra({"runtime": self.encode({**row, **changes})}, protected)
+                    workload.verify_extra(self.captures(case, {**row, **changes}), protected)
 
     def test_fork_and_thread_have_independent_execution_oracles(self):
         for case, changes in (
@@ -172,6 +182,42 @@ class NativeRuntimeVerdictTests(unittest.TestCase):
             workload, protected, row = self.data(case)
             with self.subTest(case=case, changes=changes), self.assertRaises(ValueError):
                 workload.verify_extra({"runtime": self.encode({**row, **changes})}, protected)
+
+    def test_dynamic_fork_requires_its_own_memory_effects_and_cannot_reuse_static_receipt(self):
+        workload, protected, row = self.data("runtime-fork-vm")
+        self.assertEqual(workload.feature, "v0303-native-fork-vm-trial")
+        for change in ({"syscalls": 1}, {"request_id": 0}, {"faults": 2},
+                       {"vm_live_pages": 1}, {"reservations": 3}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                workload.verify_report(report_bytes(**{"syscalls": 3, "request_id": 2, "faults": 3, **change}))
+        words = [0xD2800013 | phase << 5 for phase in range(1, 15)]
+        for call in ci.FORK_VM_SVCS:
+            words.extend((0xD2800008 | call << 5, 0xD4000001))
+        code = struct.pack("<" + "I" * len(words), *words)
+        contract = workload.instruction_contract(code)
+        self.assertEqual(contract["fork_memory"], "EAGER_PRIVATE_ANONYMOUS_INDEPENDENT_ROOT")
+        self.assertEqual(contract["inherited_vm_pages"], 3)
+        self.assertIs(contract["copy_on_write"], False)
+        with self.assertRaisesRegex(ValueError, "syscall sequence"):
+            ci.NativeWorkload("runtime-fork").instruction_contract(code)
+
+    def test_dynamic_fork_requires_both_actual_cpu_returns_without_claiming_overlap(self):
+        workload, protected, row = self.data("runtime-fork-vm")
+        result = workload.verify_extra(self.captures(workload.case, row), protected)
+        self.assertEqual(result["parallel"]["entered_cpu_mask"], 12)
+        self.assertEqual(result["parallel"]["overlaps"], 0)
+        for change in ({"magic": 0}, {"version": 2}, {"entered_cpu_mask": 4},
+                       {"entered_cpu_mask": 8}, {"returned_cpu_mask": 4},
+                       {"returned_cpu_mask": 8}, {"max_contexts": 0},
+                       {"max_contexts": 3}, {"outstanding_after_retirement": 1},
+                       *({f"reserved_{index}": 1} for index in range(4))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                workload.verify_extra(self.captures(workload.case, row, **change), protected)
+        captures = self.captures(workload.case, row)
+        for changed in ({"runtime": captures["runtime"]},
+                        {**captures, "parallel": captures["parallel"][:-8]}):
+            with self.subTest(keys=changed.keys()), self.assertRaises(ValueError):
+                workload.verify_extra(changed, protected)
 
 
 class NativeContinuationVerdictTests(unittest.TestCase):
@@ -231,8 +277,11 @@ class NativeContinuationVerdictTests(unittest.TestCase):
 
 
 class NativeProviderVerdictTests(unittest.TestCase):
+    case = "provider"
+    execution_model = 2
+
     def data(self):
-        workload = ci.NativeWorkload("provider")
+        workload = ci.NativeWorkload(self.case)
         protected = workload.verify_report(report_bytes(syscalls=1, request_id=2))
         runtime = dict(zip(ci.RUNTIME_FIELDS, (
             ci.RUNTIME_MAGIC, 1, 4, 0, 1, 1, 2, 0, 0, 0, 0, 1, 0, 0, 1, 0), strict=True))
@@ -244,7 +293,7 @@ class NativeProviderVerdictTests(unittest.TestCase):
 
     def test_provider_requires_combined_clone_exec_and_real_jit_retirement(self):
         workload, protected, runtime = self.data()
-        self.assertEqual(workload.profile["execution_model"], 2)
+        self.assertEqual(workload.profile["execution_model"], self.execution_model)
         self.assertEqual(workload.profile["max_processes"], 1)
         self.assertEqual(workload.profile["max_threads_per_process"], 2)
         for waits in (0, 1):
@@ -279,13 +328,16 @@ class NativeProviderVerdictTests(unittest.TestCase):
 
 
 class NativeProviderPreparationTests(unittest.TestCase):
+    case = "provider"
+    execution_model = 2
+
     def test_dependencies_are_explicit_and_survive_sanitized_environment(self):
         with patch.dict(ci.os.environ, {"CYXIA_NATIVE_TARGET_SDK": "ambient-sdk",
                                        "CYXIA_NATIVE_CXX_SOURCES": "ambient-cxx"}, clear=True):
             with self.assertRaisesRegex(ValueError, "explicit"):
-                ci.NativeWorkload("provider").preparation_arguments()
+                ci.NativeWorkload(self.case).preparation_arguments()
         sdk, sources = ROOT / "synthetic-sdk", ROOT / "synthetic-cxx"
-        workload = ci.NativeWorkload("provider", target_sdk=sdk, cxx_sources=sources)
+        workload = ci.NativeWorkload(self.case, target_sdk=sdk, cxx_sources=sources)
         with patch.dict(ci.os.environ, {}, clear=True):
             self.assertEqual(workload.preparation_arguments(),
                              ["--target-sdk", sdk, "--cxx-sources", sources])
@@ -295,7 +347,7 @@ class NativeProviderPreparationTests(unittest.TestCase):
 
     def test_compiler_receipt_is_rederived_from_bytes_and_current_source_closure(self):
         sdk, sources = ROOT / "synthetic-sdk", ROOT / "synthetic-cxx"
-        workload = ci.NativeWorkload("provider", target_sdk=sdk, cxx_sources=sources)
+        workload = ci.NativeWorkload(self.case, target_sdk=sdk, cxx_sources=sources)
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "synthetic-provider.elf"
             output.write_bytes(b"synthetic compiler wiring only; not an executable")
@@ -304,13 +356,19 @@ class NativeProviderPreparationTests(unittest.TestCase):
                     patch.object(ci.provider_input, "contract", return_value=contract):
                 _, _, accepted = workload.compile(Path("clang"), Path("ld.lld"), output)
                 compiler.assert_called_once_with(Path("clang"), Path("ld.lld"), output,
-                                                 sdk_root=sdk, cxx_sources=sources)
+                                                 sdk_root=sdk, cxx_sources=sources,
+                                                 execution_model=self.execution_model)
                 self.assertEqual(accepted["protected_request_id"], 2)
                 self.assertEqual(accepted["jit_last_completed_request"], 10)
             with patch.object(ci.provider_input, "compile_provider", return_value=({}, [], {"case": "provider"})), \
                     patch.object(ci.provider_input, "contract", return_value=contract), \
                     self.assertRaisesRegex(ValueError, "compiler receipt"):
                 workload.compile(Path("clang"), Path("ld.lld"), output)
+
+
+class NativeProviderDynamicPreparationTests(NativeProviderPreparationTests):
+    case = "provider-dynamic"
+    execution_model = 3
 
 
 class NativeJitDiagnosticTests(unittest.TestCase):
@@ -530,14 +588,22 @@ class NativeAdmissionCaptureTests(unittest.TestCase):
                 workload.optional_observation_reports)
 
 
+class NativeProviderDynamicVerdictTests(NativeProviderVerdictTests):
+    case = "provider-dynamic"
+    execution_model = 3
+
+
 class NativeInputBindingTests(unittest.TestCase):
     case = "jit"
+
+    def elf(self):
+        return None
 
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.workload = ci.NativeWorkload(self.case)
-        self.catalog = runtime_fixture_tests.NativeOwnerRuntimeFixtureTests().catalog(self.temporary.name)
+        self.catalog = runtime_fixture_tests.NativeOwnerRuntimeFixtureTests().catalog(self.temporary.name, self.elf())
         native = self.workload.prepare_catalog(self.catalog)
         sources = (ROOT / "tools/v0303_linux_process_fixture.py", self.workload.source,
                    ROOT / "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs",
@@ -594,11 +660,14 @@ class NativeInputBindingTests(unittest.TestCase):
 
 class NativeProviderInputBindingTests(NativeInputBindingTests):
     case = "provider"
+    execution_model = "STATIC_TLS_RELATIVE"
 
     def test_model_and_header_closure_cannot_be_relabelled(self):
         self.workload.validate_inputs(self.catalog, self.prepared, self.kernel)
-        self.assertEqual(self.prepared["native_inputs"]["execution_model"], "STATIC_TLS_RELATIVE")
-        for model in ("STATIC_SELF_CONTAINED", "DYNAMIC_RUNTIME_BUNDLE"):
+        self.assertEqual(self.prepared["native_inputs"]["execution_model"], self.execution_model)
+        for model in ("STATIC_SELF_CONTAINED", "STATIC_TLS_RELATIVE", "DYNAMIC_RELATIVE", "DYNAMIC_RUNTIME_BUNDLE"):
+            if model == self.execution_model:
+                continue
             changed = deepcopy(self.prepared)
             changed["native_inputs"]["execution_model"] = model
             with self.subTest(model=model), self.assertRaisesRegex(ValueError, "receipt"):
@@ -608,6 +677,15 @@ class NativeProviderInputBindingTests(NativeInputBindingTests):
             del changed["source_sha256"][str(source.relative_to(ROOT))]
             with self.subTest(source=source.name), self.assertRaisesRegex(ValueError, "source manifest"):
                 self.workload.validate_inputs(self.catalog, changed, self.kernel)
+
+
+class NativeProviderDynamicInputBindingTests(NativeProviderInputBindingTests):
+    case = "provider-dynamic"
+    execution_model = "DYNAMIC_RELATIVE"
+
+    def elf(self):
+        from tests.host.test_native_owner_dynamic_image import dynamic_image
+        return bytes(dynamic_image())
 
 
 if __name__ == "__main__":

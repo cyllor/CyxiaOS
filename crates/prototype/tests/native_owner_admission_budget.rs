@@ -184,3 +184,80 @@ fn window_roll_cannot_discard_the_unsettled_parent_dispatch() {
     );
     assert_eq!(scheduler.thread_count(), 2);
 }
+
+#[test]
+fn peer_child_needs_credit_on_its_actual_cpu_and_keeps_independent_dispatches() {
+    const PEER: usize = 3;
+    let placement = CpuLayout {
+        business_mask: 0xC,
+        healthy_mask: 0xC,
+        generation: 1,
+    };
+    let ordinary = ObjectKey {
+        id: 0x103,
+        generation: 1,
+    };
+    let on_peer = |key, budget| ThreadSpec {
+        key,
+        group: GROUP,
+        cpu: PEER as u16,
+        allowed_mask: 1 << PEER,
+        minimum_ns: 0,
+        budget_ns: budget,
+    };
+    let make = |peer_budget| {
+        let mut scheduler = Scheduler::new();
+        scheduler.register_group(GROUP).unwrap();
+        scheduler
+            .admit(spec(PARENT, CPU_BUDGET_NS - CHILD_BUDGET), placement, 0)
+            .unwrap();
+        scheduler
+            .admit(on_peer(ordinary, peer_budget), placement, 0)
+            .unwrap();
+        scheduler
+    };
+    // Leaving spare credit only on the parent's CPU never makes the peer's
+    // child admissible, even after a physical budget-window roll.
+    let mut wrong_cpu = make(CPU_BUDGET_NS);
+    assert_eq!(
+        wrong_cpu.prepare_admission(on_peer(FIRST_CHILD, CHILD_BUDGET), placement, 1),
+        Ok(None)
+    );
+    assert_eq!(
+        wrong_cpu.prepare_admission(on_peer(FIRST_CHILD, CHILD_BUDGET), placement, WINDOW_NS),
+        Ok(None)
+    );
+    assert_eq!(wrong_cpu.thread_affinity(FIRST_CHILD), Err(Error::Stale));
+
+    let mut scheduler = make(CPU_BUDGET_NS - CHILD_BUDGET);
+    let admitted = scheduler
+        .prepare_admission(on_peer(FIRST_CHILD, CHILD_BUDGET), placement, 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!(admitted.cpu(), PEER as u16);
+    assert_eq!(scheduler.committed_ns(PEER), CPU_BUDGET_NS);
+    scheduler.set_runnable(ordinary, false, 2).unwrap();
+    scheduler.set_runnable(FIRST_CHILD, true, 2).unwrap();
+    let parent = scheduler
+        .dispatch(CPU, placement, 3, 1_000_000)
+        .unwrap()
+        .unwrap();
+    let child = scheduler
+        .dispatch(PEER, placement, 4, 1_000_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(parent.thread, PARENT);
+    assert_eq!(child.thread, FIRST_CHILD);
+    assert_eq!(scheduler.active(CPU), Some(parent));
+    assert_eq!(scheduler.active(PEER), Some(child));
+    scheduler
+        .settle_dispatch(child, 500, RunState::Exited, 1_000, true)
+        .unwrap();
+    scheduler.remove(FIRST_CHILD).unwrap();
+    assert_eq!(scheduler.active(CPU), Some(parent));
+    assert_eq!(scheduler.cpu_spent_ns(PEER), Ok(500));
+    scheduler
+        .settle_dispatch(parent, 800, RunState::Runnable, 1_001, true)
+        .unwrap();
+    assert_eq!(scheduler.cpu_spent_ns(CPU), Ok(800));
+}

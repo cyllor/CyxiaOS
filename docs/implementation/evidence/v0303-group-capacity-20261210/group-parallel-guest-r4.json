@@ -1,0 +1,292 @@
+{
+  "schema_version": 1,
+  "kind": "NATIVE_QEMU_PROTECTED_OWNER_EXECUTOR",
+  "status": "FAIL",
+  "guest_execution": true,
+  "production_acceptance": false,
+  "qemu_started": true,
+  "qmp_transport": "owned_stdio_pipes",
+  "control_plane": "UNVERIFIED",
+  "feature": "v0303-group-parallel-trial",
+  "kernel": {
+    "path": "/workspace/scratch/a1c55827eee0/group-build-target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+    "bytes": 2635712,
+    "sha256": "272261a0ce4c97605e2e795fe07e7ebdfcc9e101a982b163933c3939d329aefb"
+  },
+  "qemu": {
+    "path": "/workspace/scratch/9091a09814a8/qemu-artifact/qemu-system-aarch64",
+    "bytes": 116725360,
+    "sha256": "a3c9e171c9c27dbe5f5c372911e1d85fb2e72c9a929b1d650490ef6ab15096c3",
+    "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+  },
+  "linux_package": {
+    "bytes": 17096,
+    "sha256": "54161d5b2226a57b3b3a89af03d639116fa0546af5316d58b10d327d075f8d9b"
+  },
+  "workload_contract": {
+    "case": "runtime-parallel",
+    "compiled_success_svc_numbers": [
+      29,
+      29,
+      220,
+      29,
+      222,
+      29,
+      29,
+      29,
+      226,
+      215,
+      29,
+      29,
+      29,
+      98,
+      93,
+      93
+    ],
+    "compiled_success_sha256": "584f10995a6408c8a68945711de93a6dfabf67e0a55b7a8978262ba5403e39e4",
+    "assertion_phases": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18
+    ],
+    "linux_process_syscalls": 4,
+    "protected_request_id": 4,
+    "necessary_mapping_faults": 1,
+    "compiled_call_semantics": "static success graph including parent/child branches; not a dynamic call count",
+    "vm_requests": 3,
+    "fault_counter_semantics": "handled traps including Busy retries; one required first touch",
+    "owner_calls": 9,
+    "generated_return_values": [
+      42,
+      7
+    ],
+    "ordinary_vm_bypass_expected_errno": 13,
+    "live_code_object_retirement": "NOT_TESTED_FAIL_CLOSED",
+    "physical_release": "AFTER_FULL_PROCESS_RETIREMENT",
+    "expected_clones": 1,
+    "expected_execs": 0,
+    "child_entries_minimum": 1,
+    "actual_execution_mask": 12,
+    "publication_ack_mask": 12,
+    "max_simultaneously_entered_contexts": 2,
+    "generated_code_values_on_each_context": [
+      42,
+      7
+    ],
+    "peer_stopping": "REMOTE_EL0_PREEMPTION_WITHOUT_COOPERATIVE_SYSCALL",
+    "clear_tid_stores": 1,
+    "file_bytes": 17096
+  },
+  "offline_config": {
+    "bytes": 588,
+    "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+  },
+  "seed": {
+    "candidate": "g1-v1-independent-signed-genesis",
+    "legacy_continuity": "NOT_RUN",
+    "fs_uuid": "d15669e6dc8c470a9c047b10ebcbd37e",
+    "boot_epoch": 0,
+    "security_state_generation": 1,
+    "root_principal": {
+      "id": 2,
+      "generation": 1
+    },
+    "writes_open": false,
+    "signed_config_sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+    "file_volume_sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef",
+    "public_key_sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "image_bytes": 536870912,
+    "image_sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+    "nonzero_blocks": 31
+  },
+  "report_location": {
+    "va": 18446743799914438728,
+    "pa": 1082794056,
+    "size": 96
+  },
+  "diagnostic_location": {
+    "va": 18446743799914438656,
+    "pa": 1082793984,
+    "size": 72
+  },
+  "unmap_diagnostic_location": {
+    "va": 18446743799914438824,
+    "pa": 1082794152,
+    "size": 320
+  },
+  "timeout_seconds": 60,
+  "judge_sha256": "bde8c16b427357d83fcbad19340129c48a7532de951883e9405d6bf7627123de",
+  "native_inputs": {
+    "schema_version": 1,
+    "kind": "ISOLATED_NATIVE_OWNER_RUNTIME_INPUT",
+    "feature": "v0303-native-owner-trial",
+    "execution_model": "STATIC_SELF_CONTAINED",
+    "guest_execution": false,
+    "production_authority": false,
+    "test_signing_key": "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1",
+    "policy_sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+    "elf_sha256": "54161d5b2226a57b3b3a89af03d639116fa0546af5316d58b10d327d075f8d9b",
+    "manifest_sha256": "3821e3eab62ef9920b3a03a94a5e30654f282d288345c62580e90befa444ad3a",
+    "manifest_bytes": 128,
+    "signature_sha256": "2f306df6f78267b1dd88dc5460e6965cc0caecc40143b00517661a5f45e7fd51",
+    "signed_message_sha256": "30e476b829f3427a6f371972fce1d30423274a058870d0abedd212dd1420cb1e",
+    "generation": 1,
+    "initial_role": "browser",
+    "allowed_child_roles": 0,
+    "template_generation": 1,
+    "limits": {
+      "processes": 1,
+      "threads_per_process": 2,
+      "fds": 16,
+      "ipc_endpoints": 8,
+      "contexts": 2
+    },
+    "closure": [
+      {
+        "path": "linux-process.elf",
+        "sha256": "54161d5b2226a57b3b3a89af03d639116fa0546af5316d58b10d327d075f8d9b",
+        "bytes": 17096,
+        "interpreter": null,
+        "dynamic_dependencies": []
+      }
+    ]
+  },
+  "extra_report_locations": {
+    "runtime": {
+      "va": 18446743799914439576,
+      "pa": 1082794904,
+      "size": 128
+    },
+    "jit": {
+      "va": 18446743799914439216,
+      "pa": 1082794544,
+      "size": 128
+    },
+    "parallel": {
+      "va": 18446743799914439344,
+      "pa": 1082794672,
+      "size": 96
+    },
+    "jit-diagnostic": {
+      "va": 18446743799914439144,
+      "pa": 1082794472,
+      "size": 72
+    },
+    "runtime-admission-diagnostic": {
+      "va": 18446743799914439440,
+      "pa": 1082794768,
+      "size": 72
+    }
+  },
+  "command": [
+    "/workspace/scratch/9091a09814a8/qemu-artifact/qemu-system-aarch64",
+    "-machine",
+    "virt-10.2,gic-version=2,secure=off,virtualization=off",
+    "-cpu",
+    "cortex-a53",
+    "-smp",
+    "4",
+    "-m",
+    "1024M",
+    "-accel",
+    "tcg,thread=multi",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-nic",
+    "none",
+    "-global",
+    "virtio-mmio.force-legacy=false",
+    "-object",
+    "rng-random,id=rng0,filename=/dev/urandom",
+    "-device",
+    "virtio-rng-device,rng=rng0",
+    "-drive",
+    "file=/workspace/scratch/a1c55827eee0/group-parallel-guest-r4/disposable.raw,if=none,id=scratch,format=raw,cache=none",
+    "-device",
+    "virtio-blk-device,drive=scratch",
+    "-chardev",
+    "ringbuf,id=cyxlog,size=1048576",
+    "-serial",
+    "chardev:cyxlog",
+    "-qmp",
+    "stdio",
+    "-kernel",
+    "/workspace/scratch/a1c55827eee0/group-build-target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+    "-no-reboot",
+    "-L",
+    "/workspace/scratch/9091a09814a8/qemu-source/pc-bios"
+  ],
+  "diagnostic": {
+    "vm_stage": 0,
+    "vm_result": 0,
+    "reserved_ns": 0,
+    "actual_ns": 0,
+    "finished_ns": 0,
+    "settled": 0,
+    "setup_ns": 0,
+    "before_settle_ns": 0,
+    "continued": 0
+  },
+  "last_report": {
+    "magic": 0,
+    "version": 0,
+    "state": 0,
+    "task_id": 0,
+    "generation": 0,
+    "syscalls": 0,
+    "faults": 0,
+    "pending_resumes": 0,
+    "exit_code": 0,
+    "vm_live_pages": 0,
+    "reservations": 0,
+    "request_id": 0
+  },
+  "native_observations": {
+    "runtime_admission_last_error": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_RUNTIME_ADMISSION_ERROR"
+    },
+    "jit_last_error": {
+      "recorded": false,
+      "authoritative": false,
+      "static_bytes": 72,
+      "selection": "LAST_VM_JIT_ERROR",
+      "errno_domain": "CYXIA_NATIVE_RPC"
+    }
+  },
+  "native_observation_capture_errors": {},
+  "unmap_diagnostic": {
+    "recorded": false,
+    "authoritative": false,
+    "selection": "FIRST_LINUX_MUNMAP_MAX_CPU_RETURNED_TURN",
+    "static_bytes": 320
+  },
+  "error": "guest reported a startup failure before Linux retirement",
+  "qemu_exit": 0,
+  "transport": {
+    "frames": 26,
+    "lost": 0,
+    "corrupt": 0,
+    "pending_bytes": 0
+  },
+  "serial_sha256": "9b563b1d59d17840e5098b5d6eff6ca911e70ce7b7fbdfff550a6d4db8365059"
+}

@@ -1,0 +1,184 @@
+"""Source-executed VM stop custody with counted, explicit CPU return seams.
+
+This verifies the actual Linux/native VM dispatch path. It does not qualify
+hardware SGIs, native CPU concurrency or a Chromium workload.
+"""
+from pathlib import Path
+import unittest
+
+from tests.host.test_chromium_native_vm import NATIVE, block, execute
+from tests.host.test_native_jit_owner import source as jit_source
+
+
+CASES = r'''
+        fn parallel_peer_enter(v: &mut Vm) {
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((v.owner_binding, 0, 7)));
+            v.observe_enter(0, 7).unwrap();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((v.owner_binding, 2, 7)));
+        }
+        fn parallel_peer_return(v: &mut Vm) {
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((v.owner_binding, 0, 7)));
+            v.observe_stopped(0, 7).unwrap();
+            stop_requests::simulated_complete_user_return(v.owner_binding, 7);
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((v.owner_binding, 2, 7)));
+        }
+
+        #[test]
+        fn parallel_vm_stop_retains_original_call_until_actual_peer_return() {
+            let mut v = vm();
+            parallel_peer_enter(&mut v);
+            let call = linux_mmap(0, 2, Protection::ReadWrite, false);
+            assert_eq!(v.linux_vm(SPACE, 123, 1, call), Ok(linux::Outcome::Pending));
+            let stop = v.execution_stop.expect("accepted request must own its stop");
+            assert!(v.linux_request_retained(1));
+            assert_eq!((v.used, v.active_pages()), (0, 0));
+            no_allocations_or_publications();
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Err(linux_vm::Error::Again));
+            assert_eq!(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)),
+                Err(linux_vm::Error::Invalid));
+            assert_eq!(v.execution_stop, Some(stop));
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((v.owner_binding, 0, 8)));
+            stop_requests::service_current();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((v.owner_binding, 2, 7)));
+            assert_eq!(v.linux_vm(SPACE, 123, 1, call), Ok(linux::Outcome::Pending));
+            assert_eq!((v.used, v.active_pages()), (0, 0));
+            parallel_peer_return(&mut v);
+            assert_eq!(v.linux_vm(SPACE, 123, 1, call), Ok(linux::Outcome::Complete(v.base)));
+            assert!(v.execution_stop.is_none()); assert!(!v.linux_request_retained(1));
+            assert_eq!((v.used, v.active_pages()), (1, 2));
+            assert_eq!(v.linux_vm(SPACE, 123, 1, call), Ok(linux::Outcome::Complete(v.base)));
+            assert_eq!(v.used, 1);
+        }
+
+        #[test]
+        fn parallel_vm_stop_definite_refusal_releases_only_its_completed_stop() {
+            let mut v = vm();
+            parallel_peer_enter(&mut v);
+            let call = linux_vm::Call::Mmap { hint: 0, length: 3,
+                protection: Protection::ReadWrite, fixed_noreplace: false,
+                backing: linux_vm::Backing::Anonymous };
+            assert_eq!(v.linux_vm(SPACE, 123, 1, call), Ok(linux::Outcome::Pending));
+            parallel_peer_return(&mut v);
+            assert_eq!(v.linux_vm(SPACE, 123, 1, call), Err(linux_vm::Error::Invalid));
+            assert!(v.execution_stop.is_none()); assert!(!v.linux_request_retained(1));
+            assert_eq!((v.used, v.active_pages()), (0, 0));
+            no_allocations_or_publications();
+            v.observe_enter(2, 7).unwrap();
+            v.observe_stopped(2, 7).unwrap();
+            stop_requests::simulated_complete_user_return(v.owner_binding, 7);
+        }
+
+        #[test]
+        fn parallel_vm_stop_metadata_busy_keeps_the_same_custody() {
+            let mut v = vm();
+            let call = linux_mmap(0, 2, Protection::ReadWrite, false);
+            EFFECTS.with(|e| e.borrow_mut().metadata_error = Some(Errno::Again));
+            assert_eq!(v.linux_vm(SPACE, 123, 1, call), Ok(linux::Outcome::Pending));
+            let key = v.execution_stop.unwrap();
+            assert!(v.linux_request_retained(1));
+            assert_eq!(v.mutation_stop(), Err(Errno::Again), "fault cannot steal a VM request's stop");
+            assert_eq!(v.execution_stop, Some(key));
+            EFFECTS.with(|e| e.borrow_mut().metadata_error = None);
+            assert_eq!(v.linux_vm(SPACE, 123, 1, call), Ok(linux::Outcome::Complete(v.base)));
+            assert!(v.execution_stop.is_none()); assert_eq!(v.used, 1);
+        }
+
+        #[test]
+        fn parallel_vm_stop_does_not_take_an_existing_fault_stop() {
+            let mut v = vm();
+            assert_eq!(v.mutation_stop(), Ok(true));
+            let fault_key = v.execution_stop.unwrap();
+            let call = linux_mmap(0, 1, Protection::ReadWrite, false);
+            assert_eq!(v.linux_vm(SPACE, 123, 1, call), Err(linux_vm::Error::Again));
+            assert!(!v.linux_request_retained(1));
+            assert_eq!(v.execution_stop, Some(fault_key));
+            assert_eq!((v.used, v.active_pages()), (0, 0));
+            v.mutation_resume().unwrap();
+            assert_eq!(v.linux_vm(SPACE, 123, 1, call), Ok(linux::Outcome::Complete(v.base)));
+        }
+
+        #[test]
+        fn parallel_vm_stop_bbm_needs_separate_stop_and_tlb_receipts() {
+            let mut v = vm();
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                linux_mmap(0, 1, Protection::ReadWrite, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+            let original = v.tables.read_leaf(0).unwrap();
+            parallel_peer_enter(&mut v);
+            let call = linux_vm::Call::Mprotect { address, length: PAGE as u64, protection: Protection::Read };
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.tables.read_leaf(0).unwrap(), original);
+            let stop = v.execution_stop.unwrap();
+            parallel_peer_return(&mut v);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Pending));
+            assert_eq!(v.execution_stop, Some(stop));
+            assert_eq!(v.tables.read_leaf(0).unwrap(), 0);
+            assert_eq!(v.execution.pending_mask(), 1);
+            assert!(v.linux_request_retained(2));
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((v.owner_binding, 0, 7)));
+            tlb_requests::service_current();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((v.owner_binding, 2, 7)));
+            assert_eq!(v.linux_vm(SPACE, 123, 2, call), Ok(linux::Outcome::Complete(0)));
+            assert!(v.execution_stop.is_none()); assert!(!v.linux_request_retained(2));
+            assert_eq!(v.tables.read_leaf(0).unwrap() & 2, 0);
+            LEDGER.with(|l| assert!(l.borrow().pins.is_empty()));
+        }
+
+        #[test]
+        fn parallel_vm_stop_transition_capacity_failure_cancels_only_unpublished_work() {
+            for unmap in [false, true] {
+                let mut v = vm();
+                let address = complete(v.linux_vm(SPACE, 123, 1,
+                    linux_mmap(0, 1, Protection::ReadWrite, false)));
+                assert!(v.fault(SPACE, &current_fault(&v, address, true)));
+                let original = v.tables.read_leaf(0).unwrap();
+                V020_TASK_VM_TRANSITION_GENERATION.store(u64::MAX, Ordering::Relaxed);
+                let call = if unmap { linux_vm::Call::Munmap { address, length: PAGE as u64 } }
+                    else { linux_vm::Call::Mprotect { address, length: PAGE as u64, protection: Protection::Read } };
+                assert_eq!(v.linux_vm(SPACE, 123, 2, call), Err(linux_vm::Error::NoMemory));
+                assert!(v.execution_stop.is_none()); assert!(!v.linux_request_retained(2));
+                assert!(v.execution.frozen_request().is_none());
+                assert_eq!(v.tables.read_leaf(0).unwrap(), original);
+                LEDGER.with(|l| assert!(l.borrow().pins.is_empty()));
+                assert_eq!((v.states.len(), v.used), (1, 1));
+            }
+        }
+
+        #[test]
+        fn parallel_vm_stop_retirement_drains_a_retained_metadata_only_request() {
+            let mut v = vm();
+            EFFECTS.with(|e| e.borrow_mut().metadata_error = Some(Errno::Again));
+            assert_eq!(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)),
+                Ok(linux::Outcome::Pending));
+            assert!(v.linux_request_retained(1));
+            EFFECTS.with(|e| e.borrow_mut().metadata_error = None);
+            v.try_retire().unwrap();
+            assert!(v.retired); assert!(v.execution_stop.is_none());
+            assert!(!v.linux_request_retained(1));
+            assert_eq!((v.states.len(), v.active_pages()), (0, 0));
+        }
+'''
+
+
+def source():
+    actual = jit_source()
+    native = NATIVE.read_text()
+    actual = actual.replace("    impl Vm {", "    impl Vm {\n" + "\n".join(
+        block(native, signature) for signature in (
+            "pub(super) fn mutation_stop(", "pub(super) fn mutation_resume(")), 1)
+    if "pending_vm_stop:" in native:
+        actual = actual.replace("                pending_protect: None,",
+            "                pending_protect: None,\n                pending_vm_stop: None,", 1)
+    return actual.replace("mod tests {", "mod tests {\n" + CASES, 1)
+
+
+class ParallelVmStopTests(unittest.TestCase):
+    def test_actual_vm_dispatch_retains_stop_and_original_request(self):
+        result = execute(source(), "parallel-vm-stop", filters=("parallel_vm_stop_",),
+            features=("v0303-browser-vm-trial", "v0303-native-owner-trial", "v0303-group-parallel-trial"),
+            extra_inputs=(Path(__file__), Path(__file__).with_name("test_native_jit_owner.py")))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

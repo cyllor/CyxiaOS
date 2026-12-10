@@ -78,6 +78,28 @@ mod budget_trace;
 #[path = "signed_resident/snapshots.rs"]
 mod snapshots;
 
+const fn kernel_metadata_charge() -> usize {
+    let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES;
+    #[cfg(cyxia_business_task_services)]
+    let bytes = bytes + signed_business::LOCK_TICKET_PROTECTED_BYTES
+        + signed_business::OWNER_CONTEXT_METADATA_BYTES;
+    #[cfg(cyxia_business_package)]
+    let bytes = bytes + core::mem::size_of::<[DecisionTotals; 2]>()
+        + core::mem::size_of::<[[u64; 5]; 3]>() + core::mem::size_of::<AtomicU64>();
+    bytes
+}
+
+// Immutable compiled-size observation. Admission below consumes this same
+// value; the report never grants capacity or substitutes for check_charges.
+#[cfg(any(feature = "v0303-group-parallel-trial", feature = "v0303-browser-capacity-trial"))]
+#[used]
+#[unsafe(export_name = "V0303_KERNEL_METADATA_REPORT")]
+static KERNEL_METADATA_REPORT: [u64; 4] = [
+    0x4359_584d_4554_4131, 1,
+    kernel_metadata_charge() as u64,
+    Row::KernelMetadata.limit_bytes() as u64,
+];
+
 pub(super) const fn role_dispatch_enabled(role: Role) -> bool {
     crate::CONTROL_PLANE_ENABLED || matches!(role, Role::Supervisor)
 }
@@ -3237,22 +3259,10 @@ pub(super) fn run(info: &BootInfo) -> ! {
     let role_runtime = core::mem::size_of::<[super::Tables; ROLE_COUNT]>() + super::COPY;
     let endpoint_bytes = core::mem::size_of::<Services>();
     #[cfg(cyxia_business_task_services)]
-    let (bbm_bytes, lock_ticket_bytes) = (
-        signed_business::BBM_PROTECTED_BYTES,
-        signed_business::LOCK_TICKET_PROTECTED_BYTES,
-    );
+    let bbm_bytes = signed_business::BBM_PROTECTED_BYTES;
     #[cfg(not(cyxia_business_task_services))]
-    let (bbm_bytes, lock_ticket_bytes) = (0, 0);
-    let kernel_metadata_bytes =
-        core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES + lock_ticket_bytes;
-    #[cfg(cyxia_business_task_services)]
-    let kernel_metadata_bytes =
-        kernel_metadata_bytes + signed_business::OWNER_CONTEXT_METADATA_BYTES;
-    #[cfg(cyxia_business_package)]
-    let kernel_metadata_bytes = kernel_metadata_bytes
-        + core::mem::size_of::<[DecisionTotals; 2]>()
-        + core::mem::size_of::<[[u64; 5]; 3]>()
-        + core::mem::size_of::<AtomicU64>();
+    let bbm_bytes = 0;
+    let kernel_metadata_bytes = kernel_metadata_charge();
     #[cfg(cyxia_startup_catalog)]
     let finding_bytes = FINDING_REVIEW_POOL_BYTES;
     #[cfg(not(cyxia_startup_catalog))]
@@ -3272,6 +3282,13 @@ pub(super) fn run(info: &BootInfo) -> ! {
         (Contract::ExecutorBindings, executor_bytes),
         (Contract::ControlRpc, rpc_bytes),
     ];
+    #[cfg(any(feature = "v0303-group-parallel-trial", feature = "v0303-browser-capacity-trial"))]
+    report(
+        "V0303_KERNEL_METADATA_CHARGE",
+        kernel_metadata_bytes as u64,
+        Row::KernelMetadata.limit_bytes() as u64,
+        signed_business::OWNER_CONTEXT_METADATA_BYTES as u64,
+    );
     if contracts
         .iter()
         .any(|(contract, bytes)| *bytes > contract.limit_bytes())
